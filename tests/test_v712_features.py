@@ -76,7 +76,7 @@ class TestFloorBump:
             )
 
     def test_plugin_json_description_ace_sdk_core_3_2_2(self):
-        """plugin.json description Requires: line names the core the cli 4.4.5 pin brings (>= 3.11.0, since 8.4.0)."""
+        """plugin.json description Requires: line names the core the pinned cli locks (read from package-lock.json)."""
         data = json.loads(PLUGIN_JSON.read_text())
         desc = data['description']
         # The active Requires: line must have 3.2.2
@@ -84,9 +84,12 @@ class TestFloorBump:
         assert requires_match is not None, (
             f"plugin.json description has no 'Requires: ... @ace-sdk/core >= ...' pattern; desc: {desc!r}"
         )
-        assert requires_match.group(1) == '3.11.0', (
+        # the floor follows the lock: the core version the pinned cli resolves to (no hard-coded number to forget on a bump)
+        lock = json.loads((PLUGIN_JSON.parent.parent / 'package-lock.json').read_text())['packages']
+        core = lock['node_modules/@ace-sdk/core']['version']
+        assert requires_match.group(1) == core, (
             f"plugin.json Requires: @ace-sdk/core floor is {requires_match.group(1)!r}; "
-            f"must be 3.11.0 (core of the pinned cli 4.4.5)"
+            f"must be {core} (the core the pinned cli locks in package-lock.json)"
         )
 
     def test_ace_doctor_md_no_stale_4_1_1_as_minimum(self):
