@@ -48,7 +48,7 @@ export type SearchAnswer = { exitCode?: number; stdout?: string; stderr?: string
 export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; env?: Record<string, string>; files?: Record<string, string>
   engine?: (stdin?: string) => SearchAnswer; links?: string[]; noClassic?: boolean; defaultArm?: boolean
   learnExit?: number; early?: (agentId: string) => Promise<unknown>; beforeWrite?: (path: string) => Promise<unknown>; sid?: () => string
-  selfEval?: boolean; model?: (req: any) => any; compact?: (files: Map<string, string>) => any
+  afterRead?: (path: string, files: Map<string, string>) => void;  selfEval?: boolean; model?: (req: any) => any; compact?: (files: Map<string, string>) => any
   cli?: (args: string[], stdin?: string) => SearchAnswer | undefined; noSettings?: boolean; ignored?: boolean; root?: string; cwd?: string; noPython?: boolean
   authHeld?: (args: string[]) => string  // 8.4.0: `ace_trace_queue.py --auth-held` answers (the notice line, or '' = nothing); default ''
   installer?: (args: string[]) => { state: string, detail?: string }  // ace_cli_installer.py answers (8.1.1)
@@ -104,7 +104,7 @@ export function host(on: any, o: Opts = {}) {
     on('state.set', { plugin: 'ace', key: 'backfill-run' } as any, (_$: any, e: any) => { marker = e.value; markerV++; return { value: { isSet: true, version: markerV } } as any })
   }
   on('fs.exists', (_$: any, e: any) => ({ value: files.has(e.path) || [...files.keys()].some(k => k.startsWith(e.path + '/')) }))
-  on('fs.read', (_$: any, e: any) => { reads.push(e.path); if (!files.has(e.path)) throw new Error('ENOENT: ' + e.path); return { value: files.get(e.path) } })
+  on('fs.read', (_$: any, e: any) => { reads.push(e.path); if (!files.has(e.path)) throw new Error('ENOENT: ' + e.path); const v = files.get(e.path); o.afterRead?.(e.path, files); return { value: v } })
   on('fs.write', (_$: any, e: any) => { put(e.path, e.text); return { value: undefined } })
   on('fs.list', (_$: any, e: any) => (reads.push(e.path), { value: [...files.keys()].filter(k => k.startsWith(e.path + '/') && !k.slice(e.path.length + 1).includes('/'))
     .map(k => ({ name: k.slice(e.path.length + 1), kind: 'file', size: files.get(k)!.length, mtimeMs: mtime.get(k), isLink: false }))

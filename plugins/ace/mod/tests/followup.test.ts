@@ -403,3 +403,17 @@ test('notice: none when the switch is off', async ($, on) => {
   await submit($)
   expect(h.logs.some((l: string) => l.includes('Follow-up'))).toBe(false)
 })
+// 8.4.3 hardening: the session dir is removed (session.end) between the follow-up target read and the dir check -> row session_gone, nothing written, no dir recreated.
+// The mock's dir-exists is "some key under it", so the race is made by dropping every session key right after the target file is read.
+test('session_gone: the session dir vanishes after the target read -> followup_check session_gone, no pending file, no lock', async ($, on) => {
+  let armed = false   // set after the first task; afterRead drops every session key right after the target file is read
+  const h = host(on, { ...base({ mode: 'live' }), afterRead: (p: string, f: Map<string, string>) => { if (armed && p === TF) for (const x of [...f.keys()]) if (x.startsWith(SDIR + '/')) f.delete(x) } })
+  await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
+  expect(tfRid(h)).toBe(ridN(1))
+  armed = true
+  await submit($, 'das ist falsch, mach das anders'); await settle(h)
+  expect(fuRows(h).at(-1).failed).toBe('session_gone')
+  expect(h.files.has(`${SDIR}/last-followup-task`)).toBe(false)   // nothing of the follow-up was written (other handlers' own session files are not its business)
+  expect(h.files.has(PF)).toBe(false)
+  expect(JSON.stringify(fuRows(h)).includes('falsch')).toBe(false)   // text-free row
+})
