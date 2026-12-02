@@ -7,14 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.4.4] - 2026-12-02
+
+No behaviour change in the Mod. Mod chain, hooks and wire format are as in 8.4.3.
+
 ### Changed
 - ace-cli pin 4.4.5 -> 4.4.6 (`@ace-sdk/core` 3.11.0 -> 3.12.0, lock to npmjs). The only SDK change: the pattern field
-  `confidence` is optional (the server is removing ACE 1.0 legacy fields) and the local graph cache stores 0 when it is missing.
-  Auth / token refresh, the refresh lock, client headers, trace sending and the pass-through of the search answer's server
-  switches are unchanged (verified against the published tarballs; the real ace-cli test against the fake server still sees
-  all eight switches).
-- CI: the ace-cli-watch probe run installs bun (`oven-sh/setup-bun`, pinned by commit SHA) so its suite can run the TS/Python
-  parity tests; the core floor test reads the core version from `package-lock.json` instead of a hard-coded number.
+  `confidence` is optional (the server is removing ACE 1.0 legacy fields), so search answers without `confidence` work and the
+  local graph cache stores 0 when it is missing. Auth / token refresh, the refresh lock, client headers, trace sending and the
+  pass-through of the search answer's server switches are unchanged (verified against the published tarballs; the real ace-cli
+  test against the fake server still sees all eight switches).
+- The `Requires:` text of the manifests now reads ace-cli >= 4.4.6, @ace-sdk/core >= 3.12.0.
+
+### Tests
+- New Mod test: when the session directory vanishes between the follow-up target read and the directory check, the follow-up
+  check logs `session_gone` (text-free row), writes nothing and recreates no directory. Red with the guard removed, green on
+  Claude Code 2.1.332 and on the 2.1.311 floor. The mod test host gained an optional `afterRead` hook for it.
+- The core floor test reads the core version from `package-lock.json` instead of a hard-coded number.
 
 ## [8.4.3] - 2026-11-28
 

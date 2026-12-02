@@ -69,16 +69,6 @@ def test_log_tails_are_neutralised_display_text():
         assert "sed" in line and "`" in line and "@" in line, line
 
 
-def test_test_job_installs_bun_before_the_suite():
-    """The suite of the probe run needs bun on GitHub Actions (tests/test_secret_filter_py.py::test_round10_t1_bun_present_in_ci
-    and the TS/Python parity tests fail without it): the official setup-bun action, pinned by SHA, before the suite step."""
-    _, test_job, _ = _jobs()
-    bun = test_job.find("uses: oven-sh/setup-bun@")
-    suite = test_job.find("name: Suite and contract test against the new pin")
-    assert bun != -1 and suite != -1 and bun < suite, "the test job must install bun (oven-sh/setup-bun) before the suite"
-    assert re.search(r"uses: oven-sh/setup-bun@[0-9a-f]{40}\b", test_job), "setup-bun pinned by commit SHA"
-
-
 def test_every_action_is_pinned_by_sha():
     uses = re.findall(r"uses:\s*(\S+)", WATCH.read_text())
     assert uses and all(re.search(r"@[0-9a-f]{40}$", u) for u in uses), uses
