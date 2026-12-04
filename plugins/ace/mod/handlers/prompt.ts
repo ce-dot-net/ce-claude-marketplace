@@ -2,7 +2,7 @@
 // the status line and session title.
 import { python } from '../commands/py'
 import { readJson, readText, rm, writePrivate } from '../io/fs'
-import { nowIso, relLog, searchRow } from '../io/log'
+import { nowIso, relLog, searchRow, skipLog } from '../io/log'
 import { SEARCH_MS, search } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
@@ -12,7 +12,7 @@ import { num, pyDumps } from '../lib/pyjson'
 import { type ModelVerdict, classifyRejection, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
 import { domainsSummary, renderBudget, renderCompact, renderFull, renderLayoutBudget, renderLayoutFull, renderPatternsDict } from '../lib/render'
 import { type StateUpdate, mergeState } from '../lib/state'
-import { MACHINE_ORIGINS, domainNames, expandAbbreviations, isNoTaskCommand, skipReason } from '../lib/text'
+import { MACHINE_ORIGINS, domainNames, expandAbbreviations, isNoTaskCommand, skipKind, skipReason } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { isUuid } from '../lib/trace'
@@ -245,16 +245,16 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const text: string = e.command ? e.command.args : e.text
   // Typed over, or delivered into, a running turn: that turn's next turn.start must not be bound to anything here.
   const midTurn = e.turnId !== undefined
-  const reason = e.origin && MACHINE_ORIGINS.has(e.origin.kind) ? 'machine_prompt'
-    : e.isMeta ? 'machine_prompt' : e.command && isNoTaskCommand(e.command.name) ? 'ace_command'
-    : skipReason(text, s.minChars, s.extraPrefixes)
+  const skip = e.origin && MACHINE_ORIGINS.has(e.origin.kind) ? 'machine_origin'
+    : e.isMeta ? 'isMeta' : e.command && isNoTaskCommand(e.command.name) ? 'no_task_command' : null
+  const reason = skip === 'no_task_command' ? 'ace_command' : skip ? 'machine_prompt' : skipReason(text, s.minChars, s.extraPrefixes)
   if (!midTurn && !e.command) L.humanPrompt = reason === null || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
   if (!midTurn && !e.command && (reason === null || reason === 'prompt_too_short') && !(await disabled($, s)))
     try { await onRejection($, s, text, L) } catch { /* never break the prompt */ }
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
     if (!midTurn) L.pendingMain = reason === 'machine_prompt' ? await deferredAnchor($, L, s) : null
-    if (reason !== 'ace_command') await relLog($, s, { timestamp: await nowIso($), event: 'search_skipped', hook: 'UserPromptSubmit', reason, session_id: s.sessionId, project_id: s.project, origin: e.origin?.kind ?? null, source: 'mod' })
+    await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, skip ?? skipKind(reason), { origin: e.origin?.kind ?? null })
     return e
   }
   if (await disabled($, s)) { if (!midTurn) L.pendingMain = null; return e }
