@@ -136,6 +136,19 @@ test('P4: main trailer ids are credited; the trailer text (a none reason too) ne
   for (const x of rows) expect(JSON.stringify(x)).not.toContain(SECRET)
 })
 
+test('P4 review: the trailer never reaches the local rejection record (answer_tail), with or without a task', async ($, on) => {
+  const { h } = await setup($, on, true)
+  await mainTask($, h)
+  await done($, `finished\nPatterns used: none: ${SECRET}`)
+  expect(h.files.get(`${SDIR}/last-main-applied.json`)!).not.toContain(SECRET)
+  await submit($, 'why that?')  // a short human prompt: no task, its answer replaces the record
+  await $.turn.start({ text: 'why that?', turnId: 't2' } as any)
+  await $.turn.complete({ answer: `because\nPatterns used: none: ${SECRET}`, durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
+  const rec = h.files.get(`${SDIR}/last-main-applied.json`)!
+  expect(rec).toContain('because')
+  expect(rec).not.toContain(SECRET)
+})
+
 test('P4: a subagent trailer (its report) is credited to the subagent', async ($, on) => {
   const { h } = await setup($, on, true)
   await submit($)

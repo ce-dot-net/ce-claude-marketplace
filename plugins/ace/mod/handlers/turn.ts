@@ -43,6 +43,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (hook === 'Stop') await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: 'no_task_state', source: 'mod' })
     return false
   }
+  // P1+P4: with declared use on, the "Patterns used:" lines leave the answer before anything keeps it (the record, the trace)
+  const dOn = await declaredOn($, s), ta = parseTrailer(answer), tu = parseTrailer(usedText)
+  if (dOn) { answer = ta.rest; usedText = tu.rest }
   await noteMain()  // before the self-eval window: a quick rejection then finds [] (empty_ids), never an older task's ids
   const prompt: string = state.user_prompt ?? ''
   const agentType: string = agentId ? state.agent_type ?? 'unknown' : 'main'
@@ -64,13 +67,12 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // P1+P4 declared use (this conversation's switch): the ids the tool noted and the "Patterns used:" trailer of the answer / report
   // count like Haiku-confirmed ids (injected ones only); the trailer lines leave the answer the trace keeps (a none reason never leaves)
   let declared: string[] = []
-  if (await declaredOn($, s)) {
-    const ta = parseTrailer(answer), tu = parseTrailer(usedText), named = new Set([...ta.ids, ...tu.ids])
+  if (dOn) {
+    const named = new Set([...ta.ids, ...tu.ids])
     const fromTrailer = playbook.filter(id => named.has(id))
     declared = playbook.filter(id => fromTrailer.includes(id) || (state.declared_ids ?? []).includes(id))
     if (ta.found || tu.found) await relLog($, s, { timestamp: await nowIso($), event: 'declared_use', via: 'trailer', declared: fromTrailer.length,
       ignored: named.size - fromTrailer.length, none: ta.none || tu.none, session_id: s.sessionId, agent_id: agentId ?? null, source: 'mod' })
-    answer = ta.rest; usedText = tu.rest
   }
   const cenv = await cohortEnv($, s)
   // §31: stored label, else the conversation arm (stage c: the stored one; an unreadable arm file = no label); 8.4.3: the share frozen at render
@@ -298,7 +300,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       if ((human || e.reason !== 'answer' || e.isAborted || running) && await $.fs.exists(followupTargetFile(s)).catch(() => false))  // no rm process when there is none
         await rm($, followupTargetFile(s)).catch(() => {})
       if (!anchor && human && e.reason === 'answer' && !e.isAborted)
-        await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(e.answer), retrieval_id: null })).catch(() => {})
+        await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(await declaredOn($, s) ? parseTrailer(e.answer).rest : e.answer), retrieval_id: null })).catch(() => {})
       if (!anchor || (state && state.task_session_id !== anchor)) await clearTools($, L, s, 'main')
       else if (e.reason !== 'answer' || e.isAborted) { await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop') }
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification
