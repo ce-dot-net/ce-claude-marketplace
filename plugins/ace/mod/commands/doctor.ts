@@ -3,7 +3,7 @@ import { classify, globalConfigPath, problemLine, readEnv } from '../context/ind
 import { cliRun } from '../io/cli'
 import { run } from '../io/fs'
 import { installer } from '../io/installer'
-import { dataRoot } from '../io/state'
+import { dataRoot, readSwitch } from '../io/state'
 import { CLIENT_POLICY_FILE, clientPolicyLine } from '../lib/cohort'
 // Local checks plus one status call: binding (source, path, tried, warnings), CLI, auth/server, global projectId warning.
 export const doctor: Cmd = { name: 'doctor', md: 'ace-doctor', description: 'Diagnose binding, CLI, login and server' }
@@ -22,7 +22,7 @@ export async function doctorCmd($: any, { c, cli }: Kit): Promise<string> {
     const root = await dataRoot($), now = await $.clock.now()
     out.push(await deliveryLine($, root, `${c.root}/.claude/data/logs`, now))
     const manifest = await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`).then((t: string) => JSON.parse(t), () => null)
-    const pol = clientPolicyLine(await $.fs.read(`${root}/${CLIENT_POLICY_FILE}`).catch(() => undefined), String(manifest?.version ?? ''), now)
+    const pol = cc.bound ? clientPolicyLine(await readSwitch($, root, cc.orgId, cc.projectId, CLIENT_POLICY_FILE), String(manifest?.version ?? ''), now) : undefined
     if (pol) out.push(pol)
     const py = await run($, [`${$.plugin.root}/scripts/ace-python`])  // the fallback hooks' interpreter (>= 3.10)
     out.push(py && py.exitCode === 0 ? `python   ✓ ${String(py.stdout).trim()}` : 'python   ✗ Python >= 3.10 needed for the fallback hooks; the mod chain is unaffected')

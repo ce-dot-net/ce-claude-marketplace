@@ -8,11 +8,11 @@ import { pyLoads } from '../lib/pyjson.ts'
 import { LAYOUT_A_DEFAULT_PCT, layoutAPct, RENDER_LAYOUT_A_PCT_FILE, layoutA, layoutAMember, renderCohort, serverLayoutAPct, sha256Hex, storedLayoutAPct } from '../lib/cohort.ts'
 import { LAYOUT_A_FIELDS, renderLayoutBudget } from '../lib/render.ts'
 import { mergeState } from '../lib/state.ts'
-import { FULL_PCT, HUMAN, PDIR, ROOT, SDIR, done, execRow, host, mainTask, spawn, submit } from './helpers.ts'
+import { FULL_PCT, HUMAN, PDIR, ROOT, SDIR, SW, bound, done, execRow, host, mainTask, spawn, submit } from './helpers.ts'
 
-const LAYOUT_PCT = `${ROOT}/${RENDER_LAYOUT_A_PCT_FILE}`
+const LAYOUT_PCT = SW(RENDER_LAYOUT_A_PCT_FILE)
 const NOW = 1_800_000_000_000  // the host clock
-const fresh = (pct: number, ageDays = 0) => JSON.stringify({ pct, at: Math.floor(NOW / 1000) - ageDays * 86400 })
+const fresh = (pct: number, ageDays = 0) => bound({ pct, at: Math.floor(NOW / 1000) - ageDays * 86400 })
 const cfgEnv = (c: any, l?: string) => ({ ACE_AB_CONTROL_PCT: String(c.C), ACE_AB_COMPACT_PCT: String(c.K), ACE_RENDER_FULL_PCT: String(c.F), ...(l ? { ACE_RENDER_LAYOUT_A_PCT: l } : {}) })
 const bucket = (salt: string, id: string) => parseInt(sha256Hex(salt + id).slice(0, 8), 16) % 100
 const withLayoutPct = (pct: unknown) => { const o = JSON.parse(S8); o.render_layout_a_pct = pct; return JSON.stringify(o) }
@@ -127,7 +127,7 @@ test('server share: a search response render_layout_a_pct is persisted in its ow
   let pct: unknown = 40
   const h = host(on, { search: () => ({ stdout: withLayoutPct(pct) }) })
   await submit($)
-  expect(JSON.parse(h.files.get(LAYOUT_PCT)!)).toEqual({ pct: 40, at: Math.floor(h.now() / 1000) })
+  expect(JSON.parse(h.files.get(LAYOUT_PCT)!)).toEqual({ pct: 40, at: Math.floor(h.now() / 1000), org: 'org_t', project: 'prj_t' })
   expect(h.files.has(FULL_PCT)).toBe(false)  // render-full-pct.json is not touched
   for (const bad of ['off', -1, 101, true, 12.5]) { pct = bad; await submit($, HUMAN + ' again'); expect(JSON.parse(h.files.get(LAYOUT_PCT)!).pct).toBe(40) }
   pct = undefined; await submit($, HUMAN + ' once more'); expect(JSON.parse(h.files.get(LAYOUT_PCT)!).pct).toBe(40)

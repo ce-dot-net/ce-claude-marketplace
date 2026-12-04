@@ -3,7 +3,7 @@
 // Output: one text-free `auto_update` row (never the server's message or url, never the command output).
 import { readJson, readText, rm, run, writePrivate } from './fs'
 import { nowIso, relLog } from './log'
-import { type Load, type Sess, ensure } from './state'
+import { type Load, type Sess, ensure, readSwitch } from './state'
 import { CLIENT_POLICY_FILE } from '../lib/cohort'
 import { switchOff } from '../lib/switches'
 import { IS_EXEC_SH, UPDATE_LOCK_SH } from '../lib/sh'
@@ -44,7 +44,7 @@ export async function resolveClaude($: any): Promise<string | null> {
 export type UpdateResult = { result: 'ok' | 'failed' | 'timeout' | 'skipped'; reason?: string; target?: string; exit?: number | null }
 export async function runUpdate($: any, s: Sess, mode: 'auto' | 'click'): Promise<UpdateResult> {
   const version = s.clientId.slice(s.clientId.lastIndexOf('/') + 1), now = await $.clock.now()
-  const g = updateGate({ optOut: switchOff(await $.env.get('ACE_AUTO_UPDATE')), policyText: await readText($, `${s.root}/${CLIENT_POLICY_FILE}`),
+  const g = updateGate({ optOut: switchOff(await $.env.get('ACE_AUTO_UPDATE')), policyText: await readSwitch($, s.root, s.org, s.project, CLIENT_POLICY_FILE),
     version, nowMs: now, state: await readJson($, `${s.root}/${UPDATE_STATE_FILE}`), mode })
   const row = async (x: Record<string, unknown>) => relLog($, s, { timestamp: await nowIso($), event: 'auto_update', mode, installed: version, session_id: s.sessionId, ...x, source: 'mod' })
   if (!g.go) {
@@ -54,7 +54,7 @@ export async function runUpdate($: any, s: Sess, mode: 'auto' | 'click'): Promis
   const lock = `${s.root}/${UPDATE_LOCK}`
   if (!(await takeLock($, lock))) { await row({ result: 'skipped', reason: 'locked', target: g.target }); return { result: 'skipped', reason: 'locked', target: g.target } }
   // round 8 L1: the gate again, now under the lock (another session may have tried this target in between)
-  const g2 = updateGate({ optOut: switchOff(await $.env.get('ACE_AUTO_UPDATE')), policyText: await readText($, `${s.root}/${CLIENT_POLICY_FILE}`),
+  const g2 = updateGate({ optOut: switchOff(await $.env.get('ACE_AUTO_UPDATE')), policyText: await readSwitch($, s.root, s.org, s.project, CLIENT_POLICY_FILE),
     version, nowMs: now, state: await readJson($, `${s.root}/${UPDATE_STATE_FILE}`), mode })
   if (!g2.go) {
     await rm($, lock).catch(() => undefined)

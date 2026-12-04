@@ -2,7 +2,7 @@
 // patterns-used / mod-tools / pending / deferral files (queued read-merge-write), cohort env and server switches.
 import type { EventName, Hook } from 'claude-code'
 import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
-import { BACKFILL_FLAG_FILE, sha256Hex, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, followupFileFor, type FollowupMode, serverFollowup, storedFollowup, unresolvedFileFor, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, followupFileFor, type FollowupMode, serverFollowup, storedFollowup, unresolvedFileFor, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -263,41 +263,60 @@ export function clearTools($: any, L: Load, s: Sess, key: string) {
     for (const f of [toolsFile(s, key), toolsFile830(s, key)]) if (await $.fs.exists(f)) await rm($, f)
   })
 }
+// 8.4.5: a server switch of THIS binding (lib/cohort.ts switchFileFor): the text, or undefined when there is none or its stored
+// {org, project} is another binding's (a hash collision, a copied file). Writers write only these keyed files.
+export async function readSwitch($: any, root: string, org: string | null | undefined, project: string, file: string): Promise<string | undefined> {
+  const p = `${root}/${switchFileFor(file, org, project)}`, b = { org: org ?? null, project }
+  let text = await readText($, p)
+  // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
+  // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
+  if (text === undefined) {
+    const old = await readText($, `${root}/${file}`)
+    if (old === undefined) return undefined
+    try { const d = JSON.parse(old); if (d && typeof d === 'object' && !Array.isArray(d)) await writePrivate($, p, text = JSON.stringify({ ...d, ...b })) } catch { /* unusable: dropped */ }
+    await rm($, `${root}/${file}`)
+    if (text === undefined) return undefined
+  }
+  try { const d = JSON.parse(text); return d?.org === b.org && d?.project === b.project ? text : undefined } catch { return undefined }
+}
+function sw($: any, s: Sess, file: string) { return readSwitch($, s.root, s.org, s.project, file) }
+function writeSwitch($: any, s: Sess, file: string, body: object) {
+  return writePrivate($, `${s.root}/${switchFileFor(file, s.org, s.project)}`, JSON.stringify({ ...body, org: s.org ?? null, project: s.project }))
+}
 // Full share precedence (ace_pattern_render.full_pct_source): env if set > the server's render_full_pct (< 7 days) > 50.
 export async function cohortEnv($: any, s: Sess) {
   let full: string | undefined = await $.env.get('ACE_RENDER_FULL_PCT')
   if (full === undefined) {
-    const server = storedFullPct(await readText($, `${s.root}/${RENDER_FULL_PCT_FILE}`), await $.clock.now())
+    const server = storedFullPct(await sw($, s, RENDER_FULL_PCT_FILE), await $.clock.now())
     if (server !== undefined) full = String(server)
   }
   let layout: string | undefined = await $.env.get('ACE_RENDER_LAYOUT_A_PCT')  // env > the server's render_layout_a_pct (< 7 days) > LAYOUT_A_DEFAULT_PCT
   if (layout === undefined) {
-    const sl = storedLayoutAPct(await readText($, `${s.root}/${RENDER_LAYOUT_A_PCT_FILE}`), await $.clock.now())
+    const sl = storedLayoutAPct(await sw($, s, RENDER_LAYOUT_A_PCT_FILE), await $.clock.now())
     if (sl !== undefined) layout = String(sl)
   }
   let control: string | undefined = await $.env.get('ACE_AB_CONTROL_PCT')  // env > the server's render_control_pct (< 7 days) > 0
   if (control === undefined) {
-    const sc = storedControlPct(await readText($, `${s.root}/${RENDER_CONTROL_PCT_FILE}`), await $.clock.now())
+    const sc = storedControlPct(await sw($, s, RENDER_CONTROL_PCT_FILE), await $.clock.now())
     if (sc !== undefined) control = String(sc)
   }
   return { ACE_AB_CONTROL_PCT: control, ACE_AB_COMPACT_PCT: await $.env.get('ACE_AB_COMPACT_PCT'), ACE_RENDER_FULL_PCT: full,
     ACE_RENDER_LAYOUT_A_PCT: layout, ACE_RENDER_LAYOUT_A_HINT: await $.env.get('ACE_RENDER_LAYOUT_A_HINT') }
 }
-// Every real search persists the valid server switches (latest wins; missing/invalid keeps the stored value):
-// render_full_pct and feedback_downvote. A reuse-cache hit is older and never does.
+// Every real search persists the valid server switches of THIS binding (latest wins; missing/invalid keeps the stored value). A reuse-cache hit is older and never does.
 export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   const pct = serverFullPct(resp), down = serverDownvote(resp), at = Math.floor(await $.clock.now() / 1000)
-  try { if (pct !== undefined) await writePrivate($, `${s.root}/${RENDER_FULL_PCT_FILE}`, JSON.stringify({ pct, at })) } catch { /* keep the old value */ }
-  try { if (down !== undefined) await writePrivate($, `${s.root}/${FEEDBACK_DOWNVOTE_FILE}`, JSON.stringify({ on: down, at })) } catch { /* keep the old value */ }
+  try { if (pct !== undefined) await writeSwitch($, s, RENDER_FULL_PCT_FILE, { pct, at }) } catch { /* keep the old value */ }
+  try { if (down !== undefined) await writeSwitch($, s, FEEDBACK_DOWNVOTE_FILE, { on: down, at }) } catch { /* keep the old value */ }
   const lp = serverLayoutAPct(resp)
-  try { if (lp !== undefined) await writePrivate($, `${s.root}/${RENDER_LAYOUT_A_PCT_FILE}`, JSON.stringify({ pct: lp, at })) } catch { /* keep the old value */ }
+  try { if (lp !== undefined) await writeSwitch($, s, RENDER_LAYOUT_A_PCT_FILE, { pct: lp, at }) } catch { /* keep the old value */ }
   const cp = serverControlPct(resp)
-  try { if (cp !== undefined) await writePrivate($, `${s.root}/${RENDER_CONTROL_PCT_FILE}`, JSON.stringify({ pct: cp, at })) } catch { /* keep the old value */ }
+  try { if (cp !== undefined) await writeSwitch($, s, RENDER_CONTROL_PCT_FILE, { pct: cp, at }) } catch { /* keep the old value */ }
   const up = serverUpvote(resp)
-  try { if (up !== undefined) await writePrivate($, `${s.root}/${FEEDBACK_UPVOTE_FILE}`, JSON.stringify({ on: up, at })) } catch { /* keep the old value */ }
+  try { if (up !== undefined) await writeSwitch($, s, FEEDBACK_UPVOTE_FILE, { on: up, at }) } catch { /* keep the old value */ }
   const fs = serverFullSteps(resp)  // round 5 kill switch: a bool is stored; a non-bool keeps the stored value, logged without it
   try {
-    if (typeof fs === 'boolean') await writePrivate($, `${s.root}/${FULL_STEPS_FILE}`, JSON.stringify({ on: fs, at }))
+    if (typeof fs === 'boolean') await writeSwitch($, s, FULL_STEPS_FILE, { on: fs, at })
     else if (fs === 'invalid') await relLog($, s, { timestamp: new Date(at * 1000).toISOString(), event: 'full_steps_invalid', source: 'mod' })
   } catch { /* keep the old value */ }
   // 8.4.3: every real answer decides: an absent or invalid followup_judging is off at once; scoped to this org/project
@@ -308,29 +327,29 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (fm !== undefined || engine) await writePrivate($, `${s.root}/${followupFileFor(s.org, s.project)}`, JSON.stringify({ mode: fm ?? 'off', at, ...bind })) } catch { /* keep the old value */ }
   try { if (un !== undefined || engine) await writePrivate($, `${s.root}/${unresolvedFileFor(s.org, s.project)}`, JSON.stringify({ on: un ?? false, at, ...bind })) } catch { /* keep the old value */ }
   const bf = serverBackfill(resp)
-  try { if (bf !== undefined) await writePrivate($, `${s.root}/${BACKFILL_FLAG_FILE}`, JSON.stringify({ on: bf, at })) } catch { /* keep the old value */ }
+  try { if (bf !== undefined) await writeSwitch($, s, BACKFILL_FLAG_FILE, { on: bf, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
     const v = validClientPolicy(resp.client_policy)
     try {
-      if ('policy' in v) await writePrivate($, `${s.root}/${CLIENT_POLICY_FILE}`, JSON.stringify({ policy: v.policy, at }))
+      if ('policy' in v) await writeSwitch($, s, CLIENT_POLICY_FILE, { policy: v.policy, at })
       else await relLog($, s, { timestamp: new Date(at * 1000).toISOString(), event: 'client_policy_invalid', reason: v.why, source: 'mod' })
     } catch { /* keep the old value */ }
   }
 }
 // Round 5: full steps unless env ACE_TRACE_FULL_STEPS is 0/false/off/no (always wins) or the server's stored full_steps:false.
 export async function fullStepsEnabled($: any, s: Sess): Promise<boolean> {
-  return fullStepsOn(await $.env.get('ACE_TRACE_FULL_STEPS')) && storedFullSteps(await readText($, `${s.root}/${FULL_STEPS_FILE}`), await $.clock.now())
+  return fullStepsOn(await $.env.get('ACE_TRACE_FULL_STEPS')) && storedFullSteps(await sw($, s, FULL_STEPS_FILE), await $.clock.now())
 }
 export async function downvoteEnabled($: any, s: Sess): Promise<boolean> {
   const env = await $.env.get('ACE_FEEDBACK_DOWNVOTE')
   if (env === '1' || env === '0') return env === '1'
-  return storedDownvote(await readText($, `${s.root}/${FEEDBACK_DOWNVOTE_FILE}`), await $.clock.now())
+  return storedDownvote(await sw($, s, FEEDBACK_DOWNVOTE_FILE), await $.clock.now())
 }
 // env ACE_FEEDBACK_UPVOTE 1/0 > the server's feedback_upvote (when it ever sent one, < 7 days) > the downvote gate.
 export async function upvoteEnabled($: any, s: Sess): Promise<boolean> {
   const env = await $.env.get('ACE_FEEDBACK_UPVOTE')
   if (env === '1' || env === '0') return env === '1'
-  return storedUpvote(await readText($, `${s.root}/${FEEDBACK_UPVOTE_FILE}`), await $.clock.now()) ?? await downvoteEnabled($, s)
+  return storedUpvote(await sw($, s, FEEDBACK_UPVOTE_FILE), await $.clock.now()) ?? await downvoteEnabled($, s)
 }
 // 8.4.3: the stored follow-up judging mode (server-only, no env knob)
 export async function followupMode($: any, s: Sess): Promise<FollowupMode> { return storedFollowup(await readText($, `${s.root}/${followupFileFor(s.org, s.project)}`), await $.clock.now(), s.org ?? null, s.project) }

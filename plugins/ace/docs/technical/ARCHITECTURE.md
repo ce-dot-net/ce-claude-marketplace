@@ -262,7 +262,7 @@ object `client_policy` with `min_plugin_version`, `recommended_plugin_version` (
 points in both chains), `url` (https only, <= 200), all optional strings; any character of the Unicode categories Cc,
 Cf, Zl, Zp (controls, bidi and zero-width marks, BOM, line/paragraph separators) rejects the policy (never stripped). The engine passes it through
 (engine/search.js raw capture, like `render_full_pct`); the ace-cli fallback may drop it, then nothing changes. A valid
-one is stored in `<data>/client-policy.json` `{policy, at}` (atomic, 0600, 7 days); an invalid one is dropped and
+one is stored per org/project in `<data>/client-policy-<binding hash>.json` `{policy, at, org, project}` (atomic, 0600, 7 days; the Python chain keeps its global file); an invalid one is dropped and
 logged as `client_policy_invalid` with the reason only. Below recommended: one `/ace:ace-doctor` line. Below min: one
 line "ACE <version> ist zu alt, bitte /plugin update ausführen" (mod: the band, with a dismiss; Python chain: the
 SessionStart message). Versions compare numerically, unknown forms are ignored. ACE never turns itself off, never

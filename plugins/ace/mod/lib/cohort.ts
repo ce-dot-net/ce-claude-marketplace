@@ -105,7 +105,7 @@ export const layoutValue = (env: Record<string, string | undefined>): 'a' | 'a+h
 export const layoutLabel = (v: unknown): string => typeof v === 'string' && LAYOUT_A_VALUES.includes(v) ? '+layout_' + v : ''
 
 // Server kill switch (plugin_data_dir.store_render_full_pct): a search response MAY carry a top-level integer
-// render_full_pct 0-100, persisted to <root>/render-full-pct.json {pct, at (epoch s)}; used while < 7 days old.
+// render_full_pct 0-100, persisted per binding (switchFileFor) as {pct, at (epoch s), org, project}; used while < 7 days old.
 export const RENDER_FULL_PCT_FILE = 'render-full-pct.json'
 const RENDER_FULL_PCT_MAX_AGE_S = 7 * 86400
 const validPct = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100
@@ -133,6 +133,9 @@ export function storedDownvote(text: string | undefined, nowMs: number): boolean
 const bindingHash = (org: string | null | undefined, project: string) => sha256Hex(`${org ?? ''}\0${project}`).slice(0, 16)
 export const followupFileFor = (org: string | null | undefined, project: string) => `followup-judging-${bindingHash(org, project)}.json`
 export const unresolvedFileFor = (org: string | null | undefined, project: string) => `feedback-unresolved-${bindingHash(org, project)}.json`
+// 8.4.5: EVERY server switch file is per org/project the same way: <name>-<binding hash>.json, the body carries {org, project}
+// (io/state.ts readSwitch / writeSwitch), so B's search never changes A's render shares, vote gates or kill switches.
+export const switchFileFor = (file: string, org: string | null | undefined, project: string) => file.replace(/\.json$/, `-${bindingHash(org, project)}.json`)
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
   : resp.followup_judging === 'shadow' ? 'shadow' : resp.followup_judging === true ? 'live' : 'off'
@@ -216,7 +219,7 @@ export function clientPolicyLine(text: string | undefined, version: string, nowM
 }
 
 // 8.2.0 bootstrap backfill capability (DORMANT until the server sends it): a search response with top-level boolean
-// `bootstrap_backfill: true` switches the backfill on for the installation (global, the last search wins); stored {on, at (epoch s)}, < 7 days, else off.
+// `bootstrap_backfill: true` switches the backfill on for that org/project (switchFileFor); stored {on, at (epoch s), org, project}, < 7 days, else off.
 export const BACKFILL_FLAG_FILE = 'bootstrap-backfill.json'
 export const serverBackfill = (resp: any): boolean | undefined => typeof resp?.bootstrap_backfill === 'boolean' ? resp.bootstrap_backfill : undefined
 export function storedBackfill(text: string | undefined, nowMs: number): boolean {

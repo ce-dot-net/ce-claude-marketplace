@@ -321,7 +321,7 @@ After completing work, run `/ace-learn`:
 - `ACE_RENDER_FULL_PCT` (default 50, 0 = off): share of conversations the mod renders `full`; see the cost note above.
 - `ACE_AB_CONTROL_PCT` (0-100, default: the server's `render_control_pct`, else 0 = off): share of conversations in the control arm (search runs, nothing is injected); the env value overrides the server's.
 - `ACE_RENDER_LAYOUT_A_PCT` (default 0 = off, 0-100): share of conversations whose budget/full/subagent/domain-shift render uses the compact "layout (a)" (one JSON header + one array line per pattern); a search answer's `render_layout_a_pct` is used when the env is unset. `ACE_RENDER_LAYOUT_A_HINT=1` adds a one-line format hint.
-  The ACE server can switch the share for everyone without a plugin release: a search response field `render_full_pct` (0-100, kept for 7 days in `render-full-pct.json`) applies when the env is unset.
+  The ACE server can switch the share for everyone without a plugin release: a search response field `render_full_pct` (0-100, kept for 7 days per org/project in `render-full-pct-<binding hash>.json`) applies when the env is unset.
 - `ACE_ENGINE=cli`: never use the in-process engine.
 - `ACE_AUTO_INSTALL=0`: never install the pinned ace-cli in the background at SessionStart (default on).
 - `ACE_TRACE_QUEUE=0`: never keep a failed trace for a later replay; the loss is still logged (`learn_lost`).

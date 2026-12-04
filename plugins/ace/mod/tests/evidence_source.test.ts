@@ -8,7 +8,7 @@ import G from './fixtures/golden.ts'
 import { buildTrace } from '../lib/trace.ts'
 import { toItem } from '../lib/backfill_send.ts'
 import { RENDER_CONTROL_PCT_FILE } from '../lib/cohort.ts'
-import { ROOT, done, host, mainTask, settle, spawn, submit } from './helpers.ts'
+import { ROOT, SW, bound, done, host, mainTask, settle, spawn, submit } from './helpers.ts'
 
 const st8 = JSON.parse(G.state_main_8), [A, B] = Object.keys(st8.retrieval_log_ids)
 const review = (ids: string) => () => ({ isAnswered: true, text: `ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${ids}`, usage: {} })
@@ -38,7 +38,7 @@ test('evidence_source both: Haiku and H2', async ($, on) => {
   expect(t.evidence_source).toBe('both')
 })
 test('evidence_source control_arm: the control arm injected nothing; precedence over the (empty) evidence', async ($, on) => {
-  const ctrl = { [`${ROOT}/${RENDER_CONTROL_PCT_FILE}`]: JSON.stringify({ pct: 100, at: 1_800_000_000 }) }
+  const ctrl = { [SW(RENDER_CONTROL_PCT_FILE)]: bound({ pct: 100, at: 1_800_000_000 }) }
   const t = await traceOf($, on, { files: ctrl }, 'applied everything from the patterns ' + A)
   expect([t.render_variant, t.evidence_source, t.applied_log_ids]).toEqual(['control', 'control_arm', []])
 })

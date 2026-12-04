@@ -9,7 +9,7 @@ import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
-import { traceVariant, renderCohort, serverFullPct, storedFullPct } from '../lib/cohort.ts'
+import { traceVariant, renderCohort, serverFullPct, storedFullPct, switchFileFor } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH } from '../lib/sh.ts'
@@ -266,7 +266,10 @@ export const cmd = ($: any, name: string, args: string) =>
   $.prompt.submit({ text: `/${name} ${args}`.trim(), wait: false, origin: { kind: 'composer' }, command: { name, args } } as any)
 
 
-export const FULL_PCT = `${ROOT}/render-full-pct.json`
+// 8.4.5: a server switch file of the suite's binding (org_t, PRJ), and a body bound to it (lib/cohort.ts switchFileFor, io/state.ts readSwitch)
+export const SW = (file: string) => `${ROOT}/${switchFileFor(file, 'org_t', PRJ)}`
+export const bound = (o: object) => JSON.stringify({ ...o, org: 'org_t', project: PRJ })
+export const FULL_PCT = SW('render-full-pct.json')
 
 export const withPct = (pct: unknown) => { const o = JSON.parse(S8); o.render_full_pct = pct; return JSON.stringify(o) }
 

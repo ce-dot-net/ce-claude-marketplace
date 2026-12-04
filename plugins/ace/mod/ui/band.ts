@@ -9,12 +9,11 @@ import { cliRun, cap } from '../io/cli'
 import { cliHead } from '../io/spawn'
 import { installer } from '../io/installer'
 import { execExport, execPending } from '../io/pending'
-import { type Load } from '../io/state'
+import { type Load, readSwitch } from '../io/state'
 import { CLIENT_POLICY_FILE, clientPolicyBand } from '../lib/cohort'
 import { updateBandLine } from '../lib/update'
 import { switchOff } from '../lib/switches'
 import { clickUpdate } from '../io/update'
-import { readText } from '../io/fs'
 
 const BAND = { plugin: 'ace', key: 'band' } as const
 const PENDING = { plugin: 'ace', key: 'pending' } as const
@@ -175,7 +174,7 @@ export async function renderBand($: any, L: Load, e: any, next: any) {
     // 8.1.4 client_policy below min (dormant until the server sends it): ONE line. Round 4: ONE action 'Aktualisieren' (the fixed
     // update command, io/update.ts clickUpdate); ACE_AUTO_UPDATE=0 keeps the 8.1.4 line (dismiss only). ACE stays on meanwhile.
     const s = L.sess
-    const text = s ? await readText($, `${s.root}/${CLIENT_POLICY_FILE}`) : undefined
+    const text = s ? await readSwitch($, s.root, s.org, s.project, CLIENT_POLICY_FILE) : undefined
     const version = s ? s.clientId.slice(s.clientId.lastIndexOf('/') + 1) : ''
     const optOut = switchOff(await $.env.get('ACE_AUTO_UPDATE'))
     const now = await $.clock.now()

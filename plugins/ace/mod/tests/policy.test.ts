@@ -6,7 +6,7 @@ import { test } from './t.ts'
 import { CASES } from './fixtures/client_policy_cases.ts'
 import S8 from './fixtures/search_8.ts'
 import { CLIENT_POLICY_FILE, clientPolicyBand, clientPolicyState, validClientPolicy } from '../lib/cohort.ts'
-import { CWD, PROOT, REL, ROOT, host, submit } from './helpers.ts'
+import { CWD, PROOT, REL, ROOT, SW, bound, host, submit } from './helpers.ts'
 
 const DAY = 86_400_000
 const MANIFEST = { [`${PROOT}/.claude-plugin/plugin.json`]: '{"name": "ace", "version": "8.1.4"}' }
@@ -32,13 +32,13 @@ for (const c of CASES) {
 test('a search response stores a valid client_policy privately (known keys only)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: withPolicy({ min_plugin_version: '9.0.0', future: 1 }) }) })
   await submit($)
-  expect(JSON.parse(h.files.get(`${ROOT}/${CLIENT_POLICY_FILE}`)!).policy).toEqual({ min_plugin_version: '9.0.0' })
+  expect(JSON.parse(h.files.get(SW(CLIENT_POLICY_FILE))!).policy).toEqual({ min_plugin_version: '9.0.0' })
 })
 
 test('an invalid client_policy is dropped and logged (reason only)', async ($, on) => {
   const h2 = host(on, { search: () => ({ stdout: withPolicy({ url: 'javascript:alert(1)' }) }) })
   await submit($)
-  expect(h2.files.has(`${ROOT}/${CLIENT_POLICY_FILE}`)).toBe(false)
+  expect(h2.files.has(SW(CLIENT_POLICY_FILE))).toBe(false)
   const bad = h2.rows().filter((r: any) => r.event === 'client_policy_invalid')
   expect(bad.length).toBe(1)
   expect(bad[0].reason).toBe('bad_url')
@@ -46,7 +46,7 @@ test('an invalid client_policy is dropped and logged (reason only)', async ($, o
 })
 
 test('below min with ACE_AUTO_UPDATE=0: the 8.1.4 band line with one action (dismiss); ACE keeps searching and learning', async ($, on) => {
-  const h = host(on, { env: { ACE_AUTO_UPDATE: '0' }, files: { ...MANIFEST, [`${ROOT}/${CLIENT_POLICY_FILE}`]: JSON.stringify({ policy: { min_plugin_version: '8.1.5' }, at: 1_800_000_000 }) } })
+  const h = host(on, { env: { ACE_AUTO_UPDATE: '0' }, files: { ...MANIFEST, [SW(CLIENT_POLICY_FILE)]: bound({ policy: { min_plugin_version: '8.1.5' }, at: 1_800_000_000 }) } })
   await start($)
   await tick()
   const ui = await $.ui.mount(BAND)
@@ -58,8 +58,8 @@ test('below min with ACE_AUTO_UPDATE=0: the 8.1.4 band line with one action (dis
 })
 
 test('below recommended: no band, one doctor line', async ($, on) => {
-  const text = JSON.stringify({ policy: { recommended_plugin_version: '8.2.0', message: 'fixes trace loss', url: 'https://example.com/r' }, at: 1_800_000_000 })
-  host(on, { files: { ...MANIFEST, [`${ROOT}/${CLIENT_POLICY_FILE}`]: text } })
+  const text = bound({ policy: { recommended_plugin_version: '8.2.0', message: 'fixes trace loss', url: 'https://example.com/r' }, at: 1_800_000_000 })
+  host(on, { files: { ...MANIFEST, [SW(CLIENT_POLICY_FILE)]: text } })
   expect(clientPolicyBand(text, '8.1.4', 1_800_000_000_000)).toBeUndefined()  // the band steps aside (next)
   await start($)
   expect(await run($, 'doctor')).toContain('update   ACE 8.1.4 · empfohlen 8.2.0: fixes trace loss · https://example.com/r')

@@ -14,7 +14,7 @@ import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct } from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, bound, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
 // ---------- server kill switch: search response render_full_pct (env > server file < 7 days > 50) ----------
@@ -37,7 +37,7 @@ test('render_full_pct 0 in a search response -> the next arm of a full-bucket co
   let pct: unknown = 70
   const h = host(on, { defaultArm: true, search: () => ({ stdout: withPct(pct) }) })
   await submit($)
-  expect(JSON.parse(h.files.get(FULL_PCT)!)).toEqual({ pct: 70, at: Math.floor(h.now() / 1000) })
+  expect(JSON.parse(h.files.get(FULL_PCT)!)).toEqual({ pct: 70, at: Math.floor(h.now() / 1000), org: 'org_t', project: PRJ })
   pct = 0
   await submit($)  // this search stores 0, the render after it is already budget
   const arms = h.rows().filter((x: any) => x.event === 'search').map((x: any) => x.render_cohort)
@@ -60,7 +60,7 @@ test('render_full_pct: env ACE_RENDER_FULL_PCT overrides the server value', asyn
 })
 
 test('render_full_pct: a stale (> 7 days) server file falls back to the default 50', async ($, on) => {
-  const stale = JSON.stringify({ pct: 70, at: Math.floor(1_800_000_000_000 / 1000) - 8 * 86400 })
+  const stale = bound({ pct: 70, at: Math.floor(1_800_000_000_000 / 1000) - 8 * 86400 })
   const h = host(on, { defaultArm: true, files: { [FULL_PCT]: stale }, search: () => ({ stdout: S8 }) })
   await submit($)
   expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('budget')  // sess-1 = 66 >= 50

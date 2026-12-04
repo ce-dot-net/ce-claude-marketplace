@@ -6,11 +6,11 @@ import S8 from './fixtures/search_8.ts'
 import V from './fixtures/control_pct_vectors.ts'
 import { RENDER_CONTROL_PCT_FILE, appliedControlPct, normalizeVariant, renderCohort, serverControlPct, sha256Hex, storedControlPct, traceVariant } from '../lib/cohort.ts'
 import { buildTrace } from '../lib/trace.ts'
-import { FULL_PCT, HUMAN, ROOT, SID, done, host, mainTask, submit } from './helpers.ts'
+import { FULL_PCT, HUMAN, ROOT, SID, SW, bound, done, host, mainTask, submit } from './helpers.ts'
 
-const CTRL = `${ROOT}/${RENDER_CONTROL_PCT_FILE}`
+const CTRL = SW(RENDER_CONTROL_PCT_FILE)
 const NOW = 1_800_000_000_000  // the host clock
-const fresh = (pct: number, ageDays = 0) => JSON.stringify({ pct, at: Math.floor(NOW / 1000) - ageDays * 86400 })
+const fresh = (pct: number, ageDays = 0) => bound({ pct, at: Math.floor(NOW / 1000) - ageDays * 86400 })
 const bucket = (id: string) => parseInt(sha256Hex('render:' + id).slice(0, 8), 16) % 100
 const withCtrl = (pct: unknown) => { const o = JSON.parse(S8); o.render_control_pct = pct; return JSON.stringify(o) }
 const sidWith = (pred: (b: number) => boolean) => { for (let i = 0; i < 10000; i++) if (pred(bucket('cc-' + i))) return 'cc-' + i; throw new Error('no sid') }
@@ -89,13 +89,13 @@ test('server file: pct == bucket is not control', async ($, on) => { expect(awai
 test('server file: env 0 beats a file of 100', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(100) }, env: { ACE_AB_CONTROL_PCT: '0' } })).toBe('full') })
 test('server file: env 100 beats a file of 0', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(0) }, env: { ACE_AB_CONTROL_PCT: '100' } })).toBe('control') })
 test('server file: a stale (> 7 days) file is off', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(100, 8) } })).toBe('full') })
-test('server file: an invalid file is off', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: '{"pct": 500, "at": 1800000000}' } })).toBe('full') })
+test('server file: an invalid file is off', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: bound({ pct: 500, at: 1800000000 }) } })).toBe('full') })
 
 test('server share: a response render_control_pct is persisted in its own file; invalid values and a missing field keep it', async ($, on) => {
   let pct: unknown = 40
   const h = host(on, { search: () => ({ stdout: withCtrl(pct) }) })
   await submit($)
-  expect(JSON.parse(h.files.get(CTRL)!)).toEqual({ pct: 40, at: Math.floor(h.now() / 1000) })
+  expect(JSON.parse(h.files.get(CTRL)!)).toEqual({ pct: 40, at: Math.floor(h.now() / 1000), org: 'org_t', project: 'prj_t' })
   expect(h.files.has(FULL_PCT)).toBe(false)
   for (const bad of ['off', -1, 101, true, 12.5]) { pct = bad; await submit($, HUMAN + ' again'); expect(JSON.parse(h.files.get(CTRL)!).pct).toBe(40) }
   pct = undefined; await submit($, HUMAN + ' once more'); expect(JSON.parse(h.files.get(CTRL)!).pct).toBe(40)
