@@ -1,10 +1,11 @@
 // tool.call: tool records for the learn, the late subagent inject at a run's first tool call, the domain shift.
 import { logSubagentError, subagentRender } from './agent'
 import { armState } from './prompt'
+import { reinjectIds } from './compose'
 import { readJson, readText } from '../io/fs'
 import { nowIso, relLog } from '../io/log'
 import { DOMAIN_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
-import { type Load, type Sess, cohortEnv, conversationArm, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, uuid, type HookArgs, recordTool, refreshMarker } from '../io/state'
+import { type Load, type Sess, cohortEnv, conversationArm, enqueue, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, uuid, type HookArgs, recordTool, refreshMarker } from '../io/state'
 import { injectedContents } from '../lib/evidence'
 import { layoutAMember, layoutValue } from '../lib/cohort'
 import { renderDomainShift, renderLayoutDomainShift } from '../lib/render'
@@ -69,22 +70,27 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
     const arm = await conversationArm($, L, s)
     const env = await cohortEnv($, s)  // layout (a): the conversation's layout cohort (own salt), arms budget/full only
     const la = injects(arm) && (arm.arm === 'budget' || arm.arm === 'full') && layoutAMember(s.sessionId, env)
-    const seen = injects(arm) ? await visibleIds($, s, key) : new Set<string>()
+    // select + render + record in ONE critical section per context: parallel shifts (other domains) never pick the same id
     const pats: any[] = sr.resp?.similar_patterns || []
-    const fresh = pats.filter(p => !seen.has(p?.id))
-    const resp = fresh.length === pats.length ? sr.resp : { ...sr.resp, similar_patterns: fresh }
-    const rd = injects(arm) && fresh.length
-      ? la ? renderLayoutDomainShift(resp, matched, env.ACE_RENDER_LAYOUT_A_HINT === '1') : renderDomainShift(resp, matched) : null
+    const { rd, fresh } = await enqueue(L, `visible:${s.sdir}:${key}`, async () => {
+      const seen = !injects(arm) ? new Set<string>() : new Set([...await visibleIds($, s, key), ...(key === 'main' ? await reinjectIds($, L, s) : [])])
+      const fresh = pats.filter(p => !seen.has(p?.id))
+      const resp = fresh.length === pats.length ? sr.resp : { ...sr.resp, similar_patterns: fresh }
+      const rd = injects(arm) && fresh.length
+        ? la ? renderLayoutDomainShift(resp, matched, env.ACE_RENDER_LAYOUT_A_HINT === '1') : renderDomainShift(resp, matched) : null
+      if (rd?.shown) {
+        await noteVisible($, L, s, key, rd.ids)
+        // F-080: merge the injected ids + log ids; keep the task's FIRST retrieval_id.
+        await updateState($, L, s, key, { ids: rd.ids, rlog: rd.rlog, tsid, retrievalId: state?.retrieval_id ? undefined : sr.resp.retrieval_id || undefined,
+          contents: injectedContents(rd.patterns, rd.ids), renderLayout: la ? layoutValue(env) : undefined })  // undefined keeps what the main render set
+      }
+      return { rd, fresh }
+    })
     await relLog($, s, { timestamp: await nowIso($), event: 'domain_shift', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project,
       from_domain: last, to_domain: matched, file_path: file.slice(0, 200), patterns_found: rd?.shown ?? 0, search_succeeded: !!sr.resp,
       patterns_injected: rd?.ids.length ?? 0, render_cohort: arm?.arm ?? 'unset', patterns_deduped: pats.length - fresh.length,
       hook_ms: await $.clock.now() - t1, agent_id: e.agentId ?? null, cache_hit: !!cached, search_ms: sr.ms, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, source: 'mod' })
-    if (!rd || !rd.shown) return null
-    await noteVisible($, L, s, key, rd.ids)
-    // F-080: merge the injected ids + log ids; keep the task's FIRST retrieval_id.
-    await updateState($, L, s, key, { ids: rd.ids, rlog: rd.rlog, tsid, retrievalId: state?.retrieval_id ? undefined : sr.resp.retrieval_id || undefined,
-      contents: injectedContents(rd.patterns, rd.ids), renderLayout: la ? layoutValue(env) : undefined })  // undefined keeps what the main render set
-    return rd.context
+    return rd?.shown ? rd.context : null
   } finally { L.claims.delete(claim) }
 }
 

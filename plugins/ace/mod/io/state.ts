@@ -326,8 +326,15 @@ export function conversationArm($: any, L: Load, s: Sess): Promise<Arm | null> {
   return enqueue(L, f, async () => {
     try {
       if (!(await $.fs.exists(f))) {
-        const env = await cohortEnv($, s)
-        await writePrivate($, f, JSON.stringify({ arm: renderCohort(s.sessionId, env), control_pct: appliedControlPct(env) }))
+        // a conversation that already rendered (a lost file, or started before stage c) keeps the arm it rendered with;
+        // one with injections on record but no label is not new: closed. Only a fresh conversation draws from the share.
+        const main = await readState($, s, 'main'), prior = main?.render_variant
+        let rec: { arm: string; control_pct: number } | null
+        if (['control', 'compact', 'full', 'budget'].includes(prior)) rec = { arm: prior, control_pct: Number.isInteger(main.render_control_pct) ? main.render_control_pct : 0 }
+        else if (await $.fs.exists(seenFile(s))) rec = null
+        else { const env = await cohortEnv($, s); rec = { arm: renderCohort(s.sessionId, env), control_pct: appliedControlPct(env) } }
+        if (!rec) return null
+        await writePrivate($, f, JSON.stringify(rec))
       }
     } catch { return null }
     return readArm($, s)

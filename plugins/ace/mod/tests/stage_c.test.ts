@@ -159,3 +159,45 @@ test('stage c (b): a subagent starts with its own context: no dedupe against mai
   expect(d.some(id => a.includes(id))).toBe(false)
   expect(d.length).toBe(VALID8.length - 3)
 })
+
+// ---------- review fixes ----------
+test('stage c review: a lost arm file in an established control conversation stays closed (adopts the stored variant, not the new share)', async ($, on) => {
+  const h = host(on, { env: BUDGET, files: { [CTRL]: JSON.stringify({ pct: 100, at: 1_800_000_000 }) } })
+  expect(none(await submit($))).toBe(true)
+  h.files.set(CTRL, fresh(h, 0))   // the server now says 0 % control ...
+  h.files.delete(ARM)              // ... and the flag is lost
+  expect(none(await submit($, HUMAN + ' second'))).toBe(true)
+  expect(JSON.parse(h.files.get(ARM)!).arm).toBe('control')
+})
+
+test('stage c review: a lost arm file with no stored variant but injections on record -> fail closed', async ($, on) => {
+  host(on, { env: BUDGET, files: { [`${SDIR}/full-injected.json`]: '[]' } })
+  expect(none(await submit($))).toBe(true)
+})
+
+test('stage c review: after a compaction the re-inject copy counts as visible until the next prompt', async ($, on) => {
+  host(on, { env: BUDGET, files: DOMAINS, search: (argv) => ({ stdout: argv.includes('--top-k') ? S8 : withPats(VALID8.slice(0, 3)) }) })
+  const r1: any = await submit($)
+  const a = idsOf(r1.context[0])
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await done($)
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
+  const c: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
+  expect(c.sections.some((x: any) => x.id === 'ace:patterns')).toBe(true)
+  const r2: any = await $.tool.call(DS())
+  expect(dsIds(lastCtx(r2)).some(id => a.includes(id))).toBe(false)
+  const r3: any = await submit($, HUMAN + ' next')  // the section is gone with this prompt: the ids may come again
+  expect(idsOf(r3.context[0])).toEqual(a)
+})
+
+test('stage c review: two parallel domain shifts in the main context never inject the same id twice', async ($, on) => {
+  const h = host(on, { env: BUDGET, files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3, 'system-validation-and-testing': 2 }) }, search: () => ({ stdout: S8 }) })
+  const [x, y]: any[] = await Promise.all([
+    $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/a.md' } as any),
+    $.tool.call({ tool: 'Read', file_path: '/proj/system-validation/b.md' } as any),
+  ])
+  const all = [...(none(x) ? [] : dsIds(lastCtx(x))), ...(none(y) ? [] : dsIds(lastCtx(y)))]
+  expect(h.searches().length).toBe(2)
+  expect(all.length).toBe(new Set(all).size)
+  expect(all.length).toBe(VALID8.length)
+})

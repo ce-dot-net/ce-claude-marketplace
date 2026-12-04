@@ -42,7 +42,7 @@ test('render_full_pct 0 in a search response -> stored at once; the running conv
   await submit($)  // this search stores 0; stage c: the arm was decided once for this conversation and stays full
   const arms = h.rows().filter((x: any) => x.event === 'search').map((x: any) => x.render_cohort)
   expect(arms).toEqual(['full', 'full'])
-  h.files.delete(`${SDIR}/render-arm.json`)  // a new conversation (its own session dir) decides its arm afresh
+  for (const k of [...h.files.keys()]) if (k.startsWith(SDIR + '/') && !k.endsWith('/mod-classic')) h.files.delete(k)  // a new conversation (a fresh session dir) decides its arm afresh
   expect(JSON.parse(h.files.get(FULL_PCT)!).pct).toBe(0)
   pct = undefined  // a missing field keeps the stored value
   await submit($)
