@@ -43,9 +43,10 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (hook === 'Stop') await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: 'no_task_state', source: 'mod' })
     return false
   }
-  // P1+P4: with declared use on, the "Patterns used:" lines leave the answer before anything keeps it (the record, the trace)
+  // P1+P4: with declared use on, the "Patterns used:" lines leave the answer before anything keeps it (the record, the trace).
+  // usedText (token evidence only, never sent) stays whole: the credit is what it is with the switch off.
   const dOn = await declaredOn($, s), ta = parseTrailer(answer), tu = parseTrailer(usedText)
-  if (dOn) { answer = ta.rest; usedText = tu.rest }
+  if (dOn) answer = ta.rest
   await noteMain()  // before the self-eval window: a quick rejection then finds [] (empty_ids), never an older task's ids
   const prompt: string = state.user_prompt ?? ''
   const agentType: string = agentId ? state.agent_type ?? 'unknown' : 'main'
@@ -65,12 +66,12 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const playbook: string[] = state.pattern_ids ?? []
   const rlog: Record<string, number> = state.retrieval_log_ids ?? {}
   // P1+P4 declared use (this conversation's switch): the ids the tool noted and the "Patterns used:" trailer of the answer / report
-  // count like Haiku-confirmed ids (injected ones only); the trailer lines leave the answer the trace keeps (a none reason never leaves)
-  let declared: string[] = []
+  // (injected ones only) go to the trace as their own fields; they join neither the Haiku ids nor the credit (applied_log_ids)
+  let declared: { ids: string[]; via: 'tool' | 'trailer' } | undefined
   if (dOn) {
     const named = new Set([...ta.ids, ...tu.ids])
-    const fromTrailer = playbook.filter(id => named.has(id))
-    declared = playbook.filter(id => fromTrailer.includes(id) || (state.declared_ids ?? []).includes(id))
+    const fromTrailer = playbook.filter(id => named.has(id)), fromTool = playbook.filter(id => (state.declared_ids ?? []).includes(id))
+    declared = { ids: playbook.filter(id => fromTrailer.includes(id) || fromTool.includes(id)), via: fromTool.length ? 'tool' : 'trailer' }
     if (ta.found || tu.found) await relLog($, s, { timestamp: await nowIso($), event: 'declared_use', via: 'trailer', declared: fromTrailer.length,
       ignored: named.size - fromTrailer.length, none: ta.none || tu.none, session_id: s.sessionId, agent_id: agentId ?? null, source: 'mod' })
   }
@@ -90,7 +91,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   await reap($, L, s, key, state)
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
-    const m = new Set([...(modelUsed ?? []), ...declared]), tk = new Set(tokenUsed)
+    const m = new Set(modelUsed ?? []), tk = new Set(tokenUsed)
     const used = playbook.filter(id => m.has(id) || tk.has(id))  // item H: H1 ∪ H2, injected set, injected order
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
     // item 2: per-source counts (Haiku ids past the whitelist, H2 ids), for the server team
@@ -116,7 +117,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       if (git && commits.length) git.session_commits = commits
     } catch { /* git context is optional */ }
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
-      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, usedIds: { ...bySource, used_ids_model_list: modelList, used_ids_tokens_list: tokenList }, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, followup,
+      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, usedIds: { ...bySource, used_ids_model_list: modelList, used_ids_tokens_list: tokenList }, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, followup, declared,
       nowIso: await nowIso($), renderVariant: variant, renderControlPct: controlPct, renderLayout: state.render_layout, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1),
       interactive: L.interactive, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })

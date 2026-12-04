@@ -568,6 +568,7 @@ export function buildTrace(a: {
   hardCap?: number  // full steps: the hard byte cap (hardCapBytes(env ACE_TRACE_HARD_CAP_BYTES)), default TRACE_HARD_CAP_BYTES
   followup?: unknown  // 8.4.3: the pending follow-up taken at this main learn (io/state.ts takeFollowup)
   evidenceSource?: 'both' | 'model' | 'tokens' | 'none'  // turn.ts dispatch: where the used ids came from (H1 Haiku / H2 tokens)
+  declared?: { ids: string[]; via: 'tool' | 'trailer' }  // P1+P4: used_ids_declared / declared_via (tool when the tool named any)
 }) {
   const { success, failed_steps } = taskOutcome(a.tools)  // 8.1.3: end outcome + informational count
   const textCaps: TextCapHit[] = []
@@ -601,6 +602,8 @@ export function buildTrace(a: {
   trace.used_ids_tokens = a.usedIds?.used_ids_tokens ?? 0
   trace.used_ids_model_list = (a.usedIds?.used_ids_model_list ?? []).slice(0, USED_IDS_LIST_CAP)  // 8.2.7: [] when none, never omitted
   trace.used_ids_tokens_list = (a.usedIds?.used_ids_tokens_list ?? []).slice(0, USED_IDS_LIST_CAP)
+  // P1+P4 (switch declared_use on): the ids the model itself named, apart from the Haiku / token evidence and the credit; only when there are some
+  if (a.declared?.ids.length) { trace.used_ids_declared = a.declared.ids.slice(0, USED_IDS_LIST_CAP); trace.declared_via = a.declared.via }
   const upDetect = a.upvoteDetect?.detect_source === 'phrase' ? { detect_source: 'phrase' } : {}  // phrase only, never model_conf
   if (a.downvote?.length) trace.feedback = { kind: 'downvote', applied_log_ids: a.downvote, ...feedbackDetect(a.downvoteDetect) }  // never retrieval_id, never text
   // 8.4.3 unresolved (feedback_unresolved): no applied_log_ids and no retrieval_id in the feedback; the target only as a UUID

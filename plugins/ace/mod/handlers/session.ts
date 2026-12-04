@@ -21,6 +21,7 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
       description: 'Records which of the injected ACE patterns were applied in the current task, by their ids. Unknown ids are ignored. Answers "ok".',
       inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, description: 'ids of the applied patterns' },
         how: { type: 'string', description: 'optional, a few words on how they were applied' } }, required: ['ids'] } })).tool
+    if (L.declaredTool) await $.ui.invalidate('tool.offer')  // a reload asks nothing again on its own (tool.offer remarks)
   } catch { /* no tool: the trailer still works */ }
   try { autoUpdate($, L) } catch { /* round 4: below client_policy min, non-interactive only; never blocks the start */ }
   await registerCommands($).catch(() => undefined)

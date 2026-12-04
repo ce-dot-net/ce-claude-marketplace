@@ -336,7 +336,7 @@ export function conversationArm($: any, L: Load, s: Sess): Promise<Arm | null> {
         else {
           const env = await cohortEnv($, s); rec = { arm: renderCohort(s.sessionId, env), control_pct: appliedControlPct(env) }
           // P1+P4: declared use is drawn with the arm, so only a NEW conversation gets it (a failed write reads as off)
-          await writePrivate($, declaredFile(s), JSON.stringify({ on: !!L.declaredTool && await declaredUseEnabled($, s) })).catch(() => {})
+          await writePrivate($, declaredFile(s), JSON.stringify({ on: rec.arm !== 'control' && !!L.declaredTool && await declaredUseEnabled($, s) })).catch(() => {})
         }
         if (!rec) return null
         await writePrivate($, f, JSON.stringify(rec))

@@ -13,15 +13,22 @@ const SWITCH = `${ROOT}/${DECLARED_USE_FILE}`
 const on1 = (h: any, on = true) => JSON.stringify({ on, at: Math.floor(h.now() / 1000) })
 const BUDGET = { ACE_RENDER_FULL_PCT: '0' }
 const SECRET = 'zebra-secret-reason'
+const invalidated: string[] = []
 function regs(on: any) {
   const seen: any[] = []
+  invalidated.length = 0
   on('tool.register', (_$: any, e: any) => { seen.push(e); return { value: { tool: `mcp__ace__${e.name}` } } })
+  on('tool.offer', () => ({ isOffered: true }))  // beneath the plugins: every tool offered
+  on('ui.invalidate', (_$: any, e: any) => { invalidated.push(e.event); return { value: undefined } })
   return seen
 }
+// is the tool shown to that loop's model (for: list) / is that call let through (for: call); agentId = a subagent's loop
+const offered = async ($: any, agentId?: string, forWhat: 'list' | 'call' = 'list') =>
+  (await $.tool.offer({ tool: TOOL, provider: { plugin: 'ace' }, for: forWhat, ...(agentId ? { agentId } : {}) } as any)).isOffered as boolean
 // a host whose stored server switch is on (or off / absent), the tool registry captured, session.start heard
 async function setup($: any, on: any, sw: boolean | undefined, o: any = {}) {
   const seen = regs(on)
-  const h = host(on, { env: BUDGET, ...o })
+  const h = host(on, { ...o, env: { ...BUDGET, ...(o.env ?? {}) } })
   if (sw !== undefined) h.files.set(SWITCH, on1(h, sw))
   await $.session.start({ cwd: '/proj', surface: null, isInteractive: o.headless ? false : true } as any)
   return { h, seen }
@@ -70,7 +77,8 @@ test('P1: switch on -> session.start registers applied_patterns (in the prompt l
   expect(seen[0].inputSchema.required).toEqual(['ids'])
 })
 
-test('P1: main: declared ids are validated against the injected ids, unknown ids ignored, and credited like Haiku ids', async ($, on) => {
+// the declared ids travel in their own trace fields; the credit (applied_log_ids, evidence_source, the Haiku / token lists) stays as off
+test('P1: tool only: validated ids -> used_ids_declared + declared_via tool; unknown ids ignored; credit as off', async ($, on) => {
   const { h } = await setup($, on, true)
   await mainTask($, h)
   const injected: string[] = h.state()!.pattern_ids
@@ -79,9 +87,8 @@ test('P1: main: declared ids are validated against the injected ids, unknown ids
   expect(h.state()!.declared_ids).toEqual([injected[1], injected[0]])
   await done($, 'finished the change')
   const t = traceOf(h)
-  expect(t.used_ids_model_list).toEqual([injected[0], injected[1]])
-  expect(t.applied_log_ids.length).toBe(2)
-  expect(t.evidence_source).not.toBe('none')
+  expect([t.used_ids_declared, t.declared_via]).toEqual([[injected[0], injected[1]], 'tool'])
+  expect([t.used_ids_model_list, t.used_ids_tokens_list, t.applied_log_ids, t.evidence_source]).toEqual([[], [], [], 'none'])
   expect(JSON.stringify(t)).not.toContain(SECRET)  // `how` is never stored
   expect(JSON.stringify(t)).not.toContain(TOOL)    // the declaration is no trajectory step
   const row = h.rows().find((x: any) => x.event === 'declared_use')!
@@ -101,7 +108,7 @@ test('P1: a subagent declares into ITS own task state (agentId), not main', asyn
   await done($, 'subagent done', 'agent-1')
   const t = traceOf(h)
   expect(t.agent_id).toBe('agent-1')
-  expect(t.used_ids_model_list).toEqual([sub[0]])
+  expect([t.used_ids_declared, t.declared_via, t.used_ids_model_list]).toEqual([[sub[0]], 'tool', []])
 })
 
 // ---------- P4: the line and the trailer ----------
@@ -118,22 +125,34 @@ test('P4: switch on -> the injected block carries ONE factual line (golden), wit
   void h
 })
 
-test('P4: main trailer ids are credited; the trailer text (a none reason too) never reaches the trace', async ($, on) => {
+test('P4: trailer only -> declared_via trailer; the token credit stays what it is off; none: reason sends no field and no text', async ($, on) => {
   const { h } = await setup($, on, true)
   await mainTask($, h)
   const injected: string[] = h.state()!.pattern_ids
   await done($, `finished\nPatterns used: ${injected[2]}, ctx-not-injected-1`)
   const t = traceOf(h)
-  expect(t.used_ids_model_list).toEqual([injected[2]])
+  expect([t.used_ids_declared, t.declared_via, t.used_ids_model_list]).toEqual([[injected[2]], 'trailer', []])
+  expect(t.used_ids_tokens_list).toEqual([injected[2]])  // as off: an id in the final message is token evidence
   expect(JSON.stringify(t)).not.toContain('Patterns used')
   await mainTask($, h)
   await done($, `finished again\nPatterns used: none: ${SECRET}`)
   const t2 = traceOf(h, 1)
   expect(JSON.stringify(t2)).not.toContain(SECRET)
-  expect(t2.used_ids_model_list).toEqual([])
+  expect('used_ids_declared' in t2 || 'declared_via' in t2).toBe(false)
   const rows = h.rows().filter((x: any) => x.event === 'declared_use' && x.via === 'trailer')
   expect(rows.map((x: any) => [x.declared, x.ignored, x.none])).toEqual([[1, 1, false], [0, 0, true]])
   for (const x of rows) expect(JSON.stringify(x)).not.toContain(SECRET)
+})
+
+test('P1+P4: tool and trailer both -> one list, declared_via tool', async ($, on) => {
+  const { h } = await setup($, on, true)
+  await mainTask($, h)
+  const injected: string[] = h.state()!.pattern_ids
+  await callTool($, [injected[3]])
+  await done($, `finished\nPatterns used: ${injected[1]}, ${injected[3]}`)
+  const t = traceOf(h)
+  expect([t.used_ids_declared, t.declared_via]).toEqual([[injected[1], injected[3]], 'tool'])
+  expect(t.used_ids_model_list).toEqual([])
 })
 
 test('P4 review: the trailer never reaches the local rejection record (answer_tail), with or without a task', async ($, on) => {
@@ -149,14 +168,15 @@ test('P4 review: the trailer never reaches the local rejection record (answer_ta
   expect(rec).not.toContain(SECRET)
 })
 
-test('P4: a subagent trailer (its report) is credited to the subagent', async ($, on) => {
+test('P4: a subagent trailer (its report) is declared for the subagent', async ($, on) => {
   const { h } = await setup($, on, true)
   await submit($)
   await spawn($, 'review the domain shift python port for parity bugs')
   const sub: string[] = h.state('agent-1')!.pattern_ids
   await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b', agentId: 'agent-1' } as any)
   await done($, `report\nPatterns used: ${sub[1]}`, 'agent-1')
-  expect(traceOf(h).used_ids_model_list).toEqual([sub[1]])
+  const t = traceOf(h)
+  expect([t.used_ids_declared, t.declared_via]).toEqual([[sub[1]], 'trailer'])
 })
 
 test('P4 headless (-p, no Haiku self-eval): declared use is still recorded', async ($, on) => {
@@ -166,7 +186,8 @@ test('P4 headless (-p, no Haiku self-eval): declared use is still recorded', asy
   await callTool($, [injected[0]])
   await done($, `finished\nPatterns used: ${injected[3]}`)
   expect(h.modelCalls.length).toBe(0)
-  expect(traceOf(h).used_ids_model_list).toEqual([injected[0], injected[3]])
+  const t = traceOf(h)
+  expect([t.used_ids_declared, t.declared_via]).toEqual([[injected[0], injected[3]], 'tool'])
 })
 
 // ---------- off: nothing changes ----------
@@ -192,6 +213,7 @@ for (const sw of [undefined, false] as const) {
     expect(t.used_ids_model_list).toEqual([])
     expect(t.used_ids_tokens_list).toEqual([injected[0]])  // 8.x behaviour: an id in the final message is token evidence
     expect(JSON.stringify(t)).toContain('Patterns used')
+    expect('used_ids_declared' in t || 'declared_via' in t).toBe(false)
   })
 }
 
@@ -206,4 +228,50 @@ test('off -> on mid-conversation: only NEW conversations get it (the arm already
   const r: any = await submit($, HUMAN + ' second')
   expect((r.context ?? []).join('\n')).not.toContain(DECLARED_LINE)
   expect(JSON.parse(h.files.get(`${SDIR}/declared-use.json`)!).on).toBe(false)
+})
+
+// ---------- per conversation: the tool is offered only where this conversation's declared use is on ----------
+test('offer: an ON conversation is offered applied_patterns, its subagents too; the Read tool is untouched', async ($, on) => {
+  await setup($, on, true)
+  expect(await offered($)).toBe(true)
+  expect(await offered($, 'agent-1')).toBe(true)
+  expect(await offered($, 'agent-1', 'call')).toBe(true)
+  expect((await $.tool.offer({ tool: 'Read', provider: { plugin: 'engine' }, for: 'list' } as any)).isOffered).toBe(true)
+})
+
+test('offer: a CONTROL conversation is not offered it (main, subagent, and a call is refused)', async ($, on) => {
+  const { h } = await setup($, on, true, { env: { ACE_AB_CONTROL_PCT: '100' } })
+  await submit($)
+  expect(JSON.parse(h.files.get(`${SDIR}/render-arm.json`)!).arm).toBe('control')
+  expect(JSON.parse(h.files.get(`${SDIR}/declared-use.json`)!).on).toBe(false)  // control is never a declared-use conversation
+  expect([await offered($), await offered($, 'agent-1'), await offered($, undefined, 'call')]).toEqual([false, false, false])
+})
+
+test('offer: an OFF conversation is not offered it (its arm was drawn off; a reload then registered the tool)', async ($, on) => {
+  const { h, seen } = await setup($, on, false)
+  await submit($)
+  h.files.set(SWITCH, on1(h, true))
+  await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
+  expect(seen.length).toBe(1)
+  expect(invalidated).toContain('tool.offer')  // the reload asks the loops again
+  expect([await offered($), await offered($, 'agent-1')]).toEqual([false, false])
+})
+
+test('offer: asked before the first prompt, a fresh conversation draws its arm there (the prompt then keeps it)', async ($, on) => {
+  const { h } = await setup($, on, true)
+  expect(await offered($)).toBe(true)
+  expect(JSON.parse(h.files.get(`${SDIR}/declared-use.json`)!).on).toBe(true)
+  const r: any = await submit($)
+  expect(lastLine(r.context[r.context.length - 1])).toBe(DECLARED_LINE)
+})
+
+test('offer: a new conversation (/clear: a new session id and thread) re-decides', async ($, on) => {
+  let sid = 'sess-1'
+  const { h } = await setup($, on, true, { sid: () => sid })
+  expect(await offered($)).toBe(true)
+  h.files.set(SWITCH, on1(h, false))  // the server switched it off since
+  sid = 'sess-2'
+  expect(await offered($)).toBe(false)
+  sid = 'sess-1'  // the first conversation keeps its own decision
+  expect(await offered($)).toBe(true)
 })

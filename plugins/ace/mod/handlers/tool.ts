@@ -112,6 +112,19 @@ export async function declareUse($: any, L: Load, e: any): Promise<{ result: str
   return { result: 'ok' }
 }
 
+// P1: the tool is registered per process (session.start) but OFFERED per conversation: every loop (main and each subagent, asked
+// before its first request and again at each call) is offered it only while THIS conversation's declared use is on and its arm
+// injects; control and off conversations and their subagents are not shown it, and a call there is refused. A fresh conversation
+// draws its arm here if no prompt drew it yet; anything unreadable or a throw: not offered (fail closed).
+export async function toolOffer($: HookArgs<'tool.offer'>[0], L: Load, e: HookArgs<'tool.offer'>[1], next: HookArgs<'tool.offer'>[2]) {
+  if (!L.declaredTool || e.tool !== L.declaredTool) return next(e)
+  try {
+    const s = await ensure($, L)
+    if (s && injects(await conversationArm($, L, s)) && await declaredOn($, s)) return next(e)
+  } catch { /* not offered */ }
+  return { isOffered: false }
+}
+
 export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs<'tool.call'>[1], next: HookArgs<'tool.call'>[2]) {
   if (L.declaredTool && (e.tool as string) === L.declaredTool) return declareUse($, L, e) as any
   await refreshMarker($, L, true)  // handoff to the Python hook of this event
