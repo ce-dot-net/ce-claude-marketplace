@@ -273,7 +273,13 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   if (text === undefined) {
     const old = await readText($, `${root}/${file}`)
     if (old === undefined) return undefined
-    try { const d = JSON.parse(old); if (d && typeof d === 'object' && !Array.isArray(d)) await writePrivate($, p, text = JSON.stringify({ ...d, ...b })) } catch { /* unusable: dropped */ }
+    let d: any
+    try { d = JSON.parse(old) } catch { /* unusable: dropped below */ }
+    if (d && typeof d === 'object' && !Array.isArray(d)) {
+      const t = JSON.stringify({ ...d, ...b })
+      try { await writePrivate($, p, t) } catch { return undefined }  // keep the old file: the next read retries
+      text = t
+    }
     await rm($, `${root}/${file}`)
     if (text === undefined) return undefined
   }

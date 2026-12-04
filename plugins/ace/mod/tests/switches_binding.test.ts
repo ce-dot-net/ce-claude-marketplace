@@ -10,12 +10,12 @@ import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { CWD, HOME, PROOT, ROOT } from './helpers.ts'
 
 // a minimal $ over an in-memory fs (the readers/writers under test take $ directly): private writes, rm, env, a fixed clock
-function fake(o: { env?: Record<string, string>, files?: Record<string, string> } = {}) {
+function fake(o: { env?: Record<string, string>, files?: Record<string, string>, failWrite?: boolean } = {}) {
   const files = new Map(Object.entries(o.files ?? {})), env: Record<string, string | undefined> = { HOME, ...(o.env ?? {}) }
   const $: any = { env: { get: async (k: string) => env[k] }, plugin: { root: PROOT, name: 'ace' }, clock: { now: async () => T0S * 1000 },
     fs: { read: async (p: string) => { if (!files.has(p)) throw new Error('ENOENT: ' + p); return files.get(p) }, exists: async (p: string) => files.has(p) },
     process: { run: async (argv: string[], init: any = {}) => {
-      if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_WRITE_SH) files.set(argv[4]!, init.stdin ?? '')
+      if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_WRITE_SH) { if (o.failWrite) return { exitCode: 1, stdout: '', stderr: 'disk full' }; files.set(argv[4]!, init.stdin ?? '') }
       else if (argv[0] === 'rm') for (const a of argv.slice(2)) files.delete(a)
       return { exitCode: 0, stdout: '', stderr: '' } } } }
   return { $, files }
@@ -119,4 +119,13 @@ test('a binding without org: own file (stored org null), never read by the same 
   expect(await view($, N)).toEqual(VIEW_OFF)
   expect(JSON.parse(hf.get(`${ROOT}/${switchFileFor(RENDER_FULL_PCT_FILE, undefined, 'prj_a')}`)!)).toMatchObject({ pct: 0, org: null, project: 'prj_a' })
   expect(await view($, A)).toEqual(VIEW_DEFAULT)
+})
+
+test('migration: a failed keyed write keeps the old global file (retried at the next read); an unusable old file is dropped', async () => {
+  const at = T0S - 3600, old = `${ROOT}/${RENDER_FULL_PCT_FILE}`
+  const { $, files: hf } = fake({ files: { [old]: JSON.stringify({ pct: 0, at }), [`${ROOT}/${FULL_STEPS_FILE}`]: '[1]' }, failWrite: true })
+  expect((await cohortEnv($, A)).ACE_RENDER_FULL_PCT).toBe(undefined)
+  expect([hf.get(old), hf.has(`${ROOT}/${switchFileFor(RENDER_FULL_PCT_FILE, 'org_a', 'prj_a')}`)]).toEqual([JSON.stringify({ pct: 0, at }), false])
+  expect(await fullStepsEnabled($, A)).toBe(true)
+  expect(hf.has(`${ROOT}/${FULL_STEPS_FILE}`)).toBe(false)
 })
