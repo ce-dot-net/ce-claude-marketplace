@@ -18,7 +18,7 @@ const RID = JSON.parse(S8).retrieval_id as string
 const CAP_FILE = `${ROOT}/${unresolvedFileFor('org_t', PRJ)}`
 // every search answer carries the capability (a real answer without it switches it off)
 const resp = (extra: Record<string, unknown> = {}) => () => { const o = JSON.parse(S8); Object.assign(o, { feedback_unresolved: true }, extra); return { stdout: JSON.stringify(o) } }
-const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: o.search ?? resp(o.resp), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) },
+const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: o.search ?? resp(o.resp), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) },
   files: { ...(o.files ?? {}) }, ...(o.model ? { model: o.model } : {}) })
 const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const checks = (h: any, text: string) => h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...text].length)

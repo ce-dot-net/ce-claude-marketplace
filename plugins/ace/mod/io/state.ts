@@ -2,7 +2,7 @@
 // patterns-used / mod-tools / pending / deferral files (queued read-merge-write), cohort env and server switches.
 import type { EventName, Hook } from 'claude-code'
 import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
-import { BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, followupFileFor, type FollowupMode, serverFollowup, storedFollowup, unresolvedFileFor, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, followupFileFor, type FollowupMode, serverFollowup, storedFollowup, unresolvedFileFor, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -308,6 +308,43 @@ export async function cohortEnv($: any, s: Sess) {
   }
   return { ACE_AB_CONTROL_PCT: control, ACE_AB_COMPACT_PCT: await $.env.get('ACE_AB_COMPACT_PCT'), ACE_RENDER_FULL_PCT: full,
     ACE_RENDER_LAYOUT_A_PCT: layout, ACE_RENDER_LAYOUT_A_HINT: await $.env.get('ACE_RENDER_LAYOUT_A_HINT') }
+}
+// Stage c: the conversation's render arm, decided ONCE (the first injection path that asks, from cohortEnv) and kept as
+// <sdir>/render-arm.json {arm, control_pct}: the share that decided it travels with it. Every injection path reads it
+// back; unreadable, not an arm, or the write failed -> null = inject nothing (fail closed). Never overwritten, so a
+// broken file keeps the conversation closed; the session dir (and the arm) goes with session.end.
+export const armFile = (s: Sess) => `${s.sdir}/render-arm.json`
+export type Arm = { arm: Cohort; controlPct: number }
+export async function readArm($: any, s: Sess): Promise<Arm | null> {
+  const d = await readJson($, armFile(s))
+  if (!d || typeof d !== 'object' || !['control', 'compact', 'full', 'budget'].includes(d.arm)) return null
+  const pct = d.control_pct
+  return { arm: d.arm, controlPct: Number.isInteger(pct) && pct >= 0 && pct <= 100 ? pct : 0 }
+}
+export function conversationArm($: any, L: Load, s: Sess): Promise<Arm | null> {
+  const f = armFile(s)
+  return enqueue(L, f, async () => {
+    try {
+      if (!(await $.fs.exists(f))) {
+        const env = await cohortEnv($, s)
+        await writePrivate($, f, JSON.stringify({ arm: renderCohort(s.sessionId, env), control_pct: appliedControlPct(env) }))
+      }
+    } catch { return null }
+    return readArm($, s)
+  })
+}
+export const injects = (a: Arm | null): a is Arm => !!a && a.arm !== 'control'
+// §31 / stage c: the ids still visible in a context. main: everything injected since the last compaction
+// (<sdir>/full-injected.json, the session.compact hook removes it). A subagent: its own run's injected ids (its state).
+export const seenFile = (s: Sess) => `${s.sdir}/full-injected.json`
+export async function visibleIds($: any, s: Sess, key: string): Promise<Set<string>> {
+  const raw = key === 'main' ? await readJson($, seenFile(s)) : (await readState($, s, key))?.pattern_ids
+  return new Set(Array.isArray(raw) ? raw.filter((x: unknown) => typeof x === 'string') : [])
+}
+export function noteVisible($: any, L: Load, s: Sess, key: string, ids: string[]) {
+  if (key !== 'main' || !ids.length) return Promise.resolve()  // a subagent's state already merges them
+  const f = seenFile(s)
+  return enqueue(L, f, async () => { await writePrivate($, f, JSON.stringify([...new Set([...await visibleIds($, s, 'main'), ...ids])])) })
 }
 // Every real search persists the valid server switches of THIS binding (latest wins; missing/invalid keeps the stored value). A reuse-cache hit is older and never does.
 export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {

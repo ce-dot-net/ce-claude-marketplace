@@ -112,7 +112,8 @@ export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<strin
   const gate = new Promise<void>(r => { release = r })
   const live = (req: any) => sc.model ? sc.model(req) : { isAnswered: false, reason: 'api-error', status: 500, error: 'x' }
   const model = sc.selfEval ? (req: any) => req.system ? live(req) : gate.then(() => ({ isAnswered: true, text: '{"used": []}' })) : sc.model
-  const h = host(on, { defaultArm: true, mockClock: true, search: () => { if (!respExtra) return { stdout: S8 }; const o = JSON.parse(S8); respExtra(o); return { stdout: JSON.stringify(o) } }, env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(sc.env ?? {}), ...extraEnv },
+  const h = host(on, { defaultArm: true, noDedupe: true, mockClock: true,  // stage c: votes, not dedupe: each task injects its 8 as on 8.4.2
+    search: () => { if (!respExtra) return { stdout: S8 }; const o = JSON.parse(S8); respExtra(o); return { stdout: JSON.stringify(o) } }, env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(sc.env ?? {}), ...extraEnv },
     files: { ...(sc.files ?? {}), ...extraFiles }, ...(model ? { model } : {}), ...(sc.selfEval ? { selfEval: true } : {}) })
   const settle = async () => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
   let afterReply: any = null

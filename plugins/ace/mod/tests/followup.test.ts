@@ -21,7 +21,7 @@ const KEY: Record<string, unknown> = { live: true, shadow: 'shadow' }
 const ridN = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 // every search answers with its own retrieval_id: the rejected task and the carrying task differ (as in production)
 const rotating = (extra: (o: any) => void = () => {}) => { let n = 0; return () => { const o = JSON.parse(S8); o.retrieval_id = ridN(++n); extra(o); return { stdout: JSON.stringify(o) } } }
-const base = (o: any = {}) => ({ defaultArm: true, mockClock: true,
+const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true,
   search: o.search ?? rotating(r => { if (o.mode in KEY) r.followup_judging = KEY[o.mode]; o.extra?.(r) }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) },
   files: { ...(o.mode ? ON(o.mode) : {}), ...(o.files ?? {}) }, ...(o.model ? { model: o.model } : {}), ...(o.selfEval ? { selfEval: true } : {}) })
 const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }

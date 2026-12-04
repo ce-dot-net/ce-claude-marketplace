@@ -76,7 +76,7 @@ test('item 3: with the self-eval on, "learning sent" shows only once the learn w
     ['ACE_REVIEW: 55% | n/a | meh', 'ACE · learning sent · 55%'], ['ACE_REVIEW: 0% | 0m saved | none', 'ACE · learning sent'], ['no review here', 'ACE · learning sent']]
   let text = ''
   let release: () => void = () => {}
-  const h = host(on, { search: () => ({ stdout: S8 }), selfEval: true, defaultArm: true,  // budget arm: no dedupe across tasks
+  const h = host(on, { search: () => ({ stdout: S8 }), selfEval: true, defaultArm: true, noDedupe: true,  // budget arm; stage c: no dedupe across tasks here (each task injects its 8)
     model: () => new Promise(r => { release = () => r({ isAnswered: true, text, usage: {} }) }) })
   for (const [i, [t, want]] of cases.entries()) {
     text = t

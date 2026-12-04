@@ -157,12 +157,12 @@ test('item A: a finished task still survives compaction (rendered-main.txt); sub
   expect(after.sections.find((x: any) => x.id === 'ace:patterns').text).toBe(G.budget_main_8)
 })
 
-test('§31 budget never dedupes (it re-ranks the top-N every prompt)', async ($, on) => {
+test('§31 / stage c: budget dedupes too (was: never): a later prompt injects only the ids not injected since the last compaction', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), defaultArm: true })
   await submit($)
   const r2: any = await submit($, HUMAN + ' again')
-  expect(shownOf(r2.context[0])).toBe(8)
-  expect(h.files.has(`${SDIR}/full-injected.json`)).toBe(false)
+  expect(shownOf(r2.context[0])).toBe(2)  // only the two the fixture gives no valid id (never tracked, never credited)
+  expect(h.files.has(`${SDIR}/full-injected.json`)).toBe(true)
 })
 
 test('§31 a subagent trace carries the conversation id (inherited), its own pin', async ($, on) => {

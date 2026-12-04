@@ -24,6 +24,7 @@ test('domain shift: Read in a known domain → one --top-k 8 search, NO pin (§1
   const h = host(on)
   await submit($)
   const main = h.pin(h.searches()[0]!)!
+  h.files.delete(`${SDIR}/full-injected.json`)  // stage c: one S8 id is also in the main render (still visible -> skipped); this golden is the whole top-8
   const r1: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
   const r2: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/other.md' } as any)
   const ds = h.searches().filter(s => s.argv.includes('--top-k'))

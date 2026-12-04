@@ -47,6 +47,7 @@ export const MIN = 60_000
 export type SearchAnswer = { exitCode?: number; stdout?: string; stderr?: string; advanceMs?: number; killed?: boolean }
 export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; env?: Record<string, string>; files?: Record<string, string>
   engine?: (stdin?: string) => SearchAnswer; links?: string[]; noClassic?: boolean; defaultArm?: boolean
+  noDedupe?: boolean  // stage c: the visible set (full-injected.json) is never stored, so every task injects its patterns afresh (suites about votes, not dedupe)
   learnExit?: number; early?: (agentId: string) => Promise<unknown>; beforeWrite?: (path: string) => Promise<unknown>; sid?: () => string
   afterRead?: (path: string, files: Map<string, string>) => void;  selfEval?: boolean; model?: (req: any) => any; compact?: (files: Map<string, string>) => any
   cli?: (args: string[], stdin?: string) => SearchAnswer | undefined; noSettings?: boolean; ignored?: boolean; root?: string; cwd?: string; noPython?: boolean
@@ -151,6 +152,7 @@ export function host(on: any, o: Opts = {}) {
     if (argv.length === 2 && argv[1] === '--version') { const v = o.version ? o.version(argv) : '2.1.319 (Claude Code)'; return v === null ? res(1, '') : res(0, v + '\n') }  // round 5 F12
     if (argv[0] === '/bin/sh' && argv[2] === SINK_WRITE_SH) { if (o.sinkFail) return res(1, ''); put(argv[4], init.stdin ?? ''); return res(0, '') }  // F9 (real sh: tests/test_python_sink_round5.py)
     if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_APPEND_SH) { put(argv[4], (files.get(argv[4]) ?? '') + (init.stdin ?? '')); return res(0, '') }  // umask 077 + O_APPEND (real sh: scratchpad check)
+    if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_WRITE_SH && o.noDedupe && argv[4].endsWith('/full-injected.json')) return res(0, '')
     if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_WRITE_SH) { if (o.beforeWrite) return Promise.resolve(o.beforeWrite(argv[4])).then(() => { put(argv[4], init.stdin ?? ''); return res(0, '') }); put(argv[4], init.stdin ?? ''); return res(0, '') }  // umask 077 + rename
     if (o.git && (argv[0] === 'git' || argv[0].endsWith('/git'))) { const a = o.git(argv); if (a !== undefined) return res(0, a) }  // 8.2.0: answers for the bootstrap facts (throws = a spawn failure)
     if ((argv[0] === 'git' || argv[0].endsWith('/git')) && argv.includes('check-ignore')) return res(o.ignored && !files.has(`${argv[2]}/.gitignore-fixed`) ? 0 : 1, '')

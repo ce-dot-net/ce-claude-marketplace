@@ -4,7 +4,7 @@ import { SINK_WRITE_SH } from '../lib/sh'
 import { logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, gitContext, ids } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
+import { type Load, type Sess, armFile, readArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
 import { appliedControlPct, layoutLabel, traceVariant } from '../lib/cohort'
 import { type ToolRec, appliedLogIds, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
 import { pyDumps, pyLoads } from '../lib/pyjson'
@@ -62,7 +62,11 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const playbook: string[] = state.pattern_ids ?? []
   const rlog: Record<string, number> = state.retrieval_log_ids ?? {}
   const cenv = await cohortEnv($, s)
-  const variant = traceVariant(state.render_variant, s.sessionId, cenv), controlPct = typeof state.render_control_pct === 'number' ? state.render_control_pct : appliedControlPct(cenv)  // §31: stored label, else the conversation arm; 8.4.3: the share frozen at render
+  // §31: stored label, else the conversation arm (stage c: the stored one; an unreadable arm file = no label); 8.4.3: the share frozen at render
+  const arm = state.render_variant ? null : await readArm($, s)
+  const armBroken = !state.render_variant && !arm && await $.fs.exists(armFile(s))
+  const variant = armBroken ? undefined : traceVariant(state.render_variant ?? arm?.arm, s.sessionId, cenv)
+  const controlPct = typeof state.render_control_pct === 'number' ? state.render_control_pct : arm ? arm.controlPct : appliedControlPct(cenv)
   const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, usedText, recs.map(r => r.hay).filter(Boolean).join('\n'))
   const tsid: string | undefined = state.task_session_id ?? undefined
   const effort = effortEvent || await $.env.get('CLAUDE_EFFORT') || 'normal'

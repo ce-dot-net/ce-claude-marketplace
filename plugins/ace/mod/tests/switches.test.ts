@@ -32,16 +32,17 @@ test('render_full_pct: only a top-level integer 0-100 counts; the stored value e
   expect(renderCohort(full, { ACE_RENDER_FULL_PCT: '0' })).toBe('budget')
 })
 
-test('render_full_pct 0 in a search response -> the next arm of a full-bucket conversation is budget', async ($, on) => {
+test('render_full_pct 0 in a search response -> stored at once; the running conversation keeps its arm (stage c), the next conversation is budget', async ($, on) => {
   // sess-1 is bucket 66: full under a stored server share of 70
   let pct: unknown = 70
   const h = host(on, { defaultArm: true, search: () => ({ stdout: withPct(pct) }) })
   await submit($)
   expect(JSON.parse(h.files.get(FULL_PCT)!)).toEqual({ pct: 70, at: Math.floor(h.now() / 1000), org: 'org_t', project: PRJ })
   pct = 0
-  await submit($)  // this search stores 0, the render after it is already budget
+  await submit($)  // this search stores 0; stage c: the arm was decided once for this conversation and stays full
   const arms = h.rows().filter((x: any) => x.event === 'search').map((x: any) => x.render_cohort)
-  expect(arms).toEqual(['full', 'budget'])
+  expect(arms).toEqual(['full', 'full'])
+  h.files.delete(`${SDIR}/render-arm.json`)  // a new conversation (its own session dir) decides its arm afresh
   expect(JSON.parse(h.files.get(FULL_PCT)!).pct).toBe(0)
   pct = undefined  // a missing field keeps the stored value
   await submit($)
@@ -49,7 +50,7 @@ test('render_full_pct 0 in a search response -> the next arm of a full-bucket co
   pct = 'off'  // an invalid value is ignored
   await submit($)
   expect(JSON.parse(h.files.get(FULL_PCT)!).pct).toBe(0)
-  expect(h.rows().filter((x: any) => x.event === 'search').map((x: any) => x.render_cohort)).toEqual(['full', 'budget', 'budget', 'budget'])
+  expect(h.rows().filter((x: any) => x.event === 'search').map((x: any) => x.render_cohort)).toEqual(['full', 'full', 'budget', 'budget'])
 })
 
 test('render_full_pct: env ACE_RENDER_FULL_PCT overrides the server value', async ($, on) => {
@@ -98,7 +99,7 @@ test('rejection with a real (sub-second) clock: the stored seconds stamp is a fl
 test('rejection: gate off (default) -> nothing; the server gate in a search response turns it on', async ($, on) => {
   const { a } = st8a()
   let gate: boolean | undefined
-  const h = host(on, { defaultArm: true, search: () => { const o = JSON.parse(S8); if (gate !== undefined) o.feedback_downvote = gate; return { stdout: JSON.stringify(o) } } })
+  const h = host(on, { defaultArm: true, noDedupe: true, search: () => { const o = JSON.parse(S8); if (gate !== undefined) o.feedback_downvote = gate; return { stdout: JSON.stringify(o) } } })
   expect((await rejectFlow($, h, 'applied ' + a, () => submit($, "that's wrong"))).feedback).toBe(undefined)
   expect(h.rows().find((x: any) => x.event === 'rejection_detected')!.downvote_sent).toBe(false)
   gate = true
@@ -204,7 +205,7 @@ test('8.2.9 every human main prompt logs one text-free rejection_check row', asy
 
 test('8.2.9 rejection_check failed conditions: prev_stale, too_long, switch_off', async ($, on) => {
   const { a } = st8a()
-  const h = host(on, { defaultArm: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '0' } })
+  const h = host(on, { defaultArm: true, noDedupe: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '0' } })
   await submit($, 'falsch')                                 // no previous record
   await submit($, 'x '.repeat(200) + 'falsch')              // > 300 chars
   await mainTask($, h)

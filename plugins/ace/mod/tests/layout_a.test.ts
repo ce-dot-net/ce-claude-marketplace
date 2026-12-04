@@ -75,6 +75,7 @@ test('env 100: main (full arm), subagent and domain shift render layout (a); sta
   const st = h.state()!
   expect([st.render_variant, st.render_layout]).toEqual(['full', 'a'])
   expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('full+layout_a')
+  h.files.delete(`${SDIR}/full-injected.json`)  // stage c: the same 8 are still visible -> the domain shift would skip them; this golden is the whole top-8
   const ds: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
   expect(ds.context[ds.context.length - 1]).toBe(G.layout_a_domain_shift_8)
   const p1 = 'review the domain shift python port for parity bugs'

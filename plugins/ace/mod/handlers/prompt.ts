@@ -5,8 +5,8 @@ import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { nowIso, relLog, searchRow } from '../io/log'
 import { SEARCH_MS, search } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
-import { type Cohort, appliedControlPct, layoutA, layoutLabel, layoutValue, renderCohort } from '../lib/cohort'
+import { type Load, type Sess, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
+import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/cohort'
 import { REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type ModelVerdict, classifyRejection, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
@@ -169,28 +169,34 @@ export async function followupNotice($: any, s: Sess, L: Load): Promise<string |
 }
 // §13.1 cohort arms; `rendered` = the ≤ 10K re-inject copy (C1). control: search + anchor, nothing injected.
 // §28: bucket on the STABLE CC session id (one arm per conversation; subagents share it), never the per-task pin.
-// §31 dedupe (main prompts only): under full, ids already injected in this conversation since the last compaction
-// (`seen`) are left out; nothing new -> nothing injected.
-export async function renderArm($: any, resp: any, tag: string, attrs: string, s: Sess, seen?: Set<string>) {
+// Stage c: the arm is the conversation's stored one (io/state.ts conversationArm); unreadable -> nothing injected (label
+// 'unset', no render_variant stored). Dedupe with refill (every arm, main prompts only: `seen` = ids still visible since the
+// last compaction): seen ids leave the candidate list BEFORE the render, so the arm packs the next fresh ones in bandit_rank
+// order; nothing fresh -> nothing injected (no empty block).
+export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: string, s: Sess, seen?: Set<string>) {
+  const a = await conversationArm($, L, s)
+  const cohort: Cohort | 'unset' = a?.arm ?? 'unset'
+  const controlPct = a?.controlPct ?? 0  // 8.4.3: frozen into the task state with the variant (stage c: the share that decided the arm)
+  const nothing = (rendered: string, layout: string | null | undefined) => ({ cohort, controlPct, layout, context: null as string | null, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered, truncated: false })
+  if (!injects(a)) return nothing('', null)
   const env = await cohortEnv($, s)
-  const cohort: Cohort = renderCohort(s.sessionId, env)
-  const controlPct = appliedControlPct(env)  // 8.4.3: frozen into the task state with the variant
   // layout (a): a second, orthogonal arm (own salt) on the budget and full renders; control/compact stay as they are
-  const inLayout = layoutA(s.sessionId, env), hint = env.ACE_RENDER_LAYOUT_A_HINT === '1'
+  const inLayout = (cohort === 'budget' || cohort === 'full') && layoutAMember(s.sessionId, env), hint = env.ACE_RENDER_LAYOUT_A_HINT === '1'
   const budgetRender = (r: any) => inLayout ? renderLayoutBudget(r, tag, attrs, hint) : renderBudget(r, tag, attrs)
-  // item 3: the full arm's re-inject copy is the budget render (<= 9,500) of the WHOLE response, never the deduped subset
-  const reinject = cohort === 'full' ? budgetRender(resp).context as string : ''
-  if (cohort === 'full' && seen?.size) {
-    resp = { ...resp, similar_patterns: (resp.similar_patterns || []).filter((p: any) => !seen.has(p?.id)) }
-    if (!resp.similar_patterns.length) return { cohort, controlPct, layout: undefined as string | null | undefined, context: null as string | null, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered: reinject, truncated: false }
-  }
-  if (cohort === 'control') return { cohort, controlPct, layout: null as string | null | undefined, context: null as string | null, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered: '', truncated: false }
+  // item 3 / stage c: the re-inject copy (after a compaction) renders the WHOLE response, never the deduped subset
+  // (full: its budget render; budget / compact: their own render)
+  const all: any[] = resp.similar_patterns || []
+  const rendered: string = all.length ? (cohort === 'compact' ? renderCompact(resp, tag, attrs) : budgetRender(resp)).context : ''
+  const fresh = seen?.size ? all.filter((p: any) => !seen.has(p?.id)) : all
+  if (!fresh.length) return nothing(rendered, undefined)
+  if (fresh !== all) resp = { ...resp, similar_patterns: fresh }
   const r = cohort === 'compact' ? renderCompact(resp, tag, attrs) : cohort === 'budget' ? budgetRender(resp)
     : inLayout ? renderLayoutFull(resp, tag, attrs, hint) : renderFull(resp, tag, attrs)
-  const rendered = cohort === 'full' ? reinject : r.context
   // layout: the render_layout to store; null = rendered without layout (clears an earlier value), undefined = nothing rendered (keeps it)
   return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: r.context as string | null, ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, truncated: cohort === 'full' && r.shown < r.total }
 }
+// the state keys of a render's arm: none when the arm flag was unreadable (the trace then omits render_variant)
+export const armState = (r: { cohort: string; controlPct: number }) => r.cohort === 'unset' ? {} : { renderVariant: r.cohort, renderControlPct: r.controlPct }
 // relevance-log label of a render: the arm, '+layout_a' when the layout arm rendered it (render_variant itself stays budget|full)
 export const cohortLabel = (r: { cohort: string; layout?: string | null }) => r.cohort + layoutLabel(r.layout)
 // 8.4.0: a rejected token (dead/ entries with last_error 'auth' < 30 min old) is shown ONCE per conversation, from the queue state
@@ -294,13 +300,10 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     $.ui.log(searchErrorLine(sr.error))
     return withEval([])
   }
-  const seenFile = `${s.sdir}/full-injected.json`  // §31; the SessionStart compact hook removes it
-  const seenRaw = await readJson($, seenFile)
-  const seen: string[] = Array.isArray(seenRaw) ? seenRaw.filter((x: unknown) => typeof x === 'string') : []
-  const r = await renderArm($, sr.resp, 'ace-patterns', 'agent-type="main"', s, new Set(seen))
-  if (r.cohort === 'full' && r.ids.length) await writePrivate($, seenFile, JSON.stringify([...new Set([...seen, ...r.ids])]))
+  const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'))
+  await noteVisible($, L, s, 'main', r.ids)
   await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, tsid, userPrompt: e.text, rendered: r.rendered, hook: 'UserPromptSubmit',
-    renderVariant: r.cohort, renderControlPct: r.controlPct, renderLayout: r.layout, contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
+    ...armState(r), renderLayout: r.layout, contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
   const ds = domainsSummary(sr.resp)
   if (Object.keys(ds).length) {
     L.domains = domainNames(ds)
