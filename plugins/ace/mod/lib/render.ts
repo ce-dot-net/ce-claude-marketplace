@@ -33,14 +33,18 @@ export function hoistAndStrip(p: any): any {
 
 const isPyInt = (x: any) => typeof x === 'number' && Number.isInteger(x) // bool/PyFloat excluded by type
 
-export function renderPatternsDict(resp: any): { dict: any; ids: string[]; rlog: Record<string, number> } {
-  const pats: any[] = resp.similar_patterns || []
-  const rank = (p: any) => { const mf = p.match_factors; return mf && typeof mf === 'object' ? num(mf.bandit_rank) ?? null : null }
-  const sorted = pats.map((p, idx) => ({ p, idx })).sort((a, b) => {
+// bandit_rank ascending (match_factors), unranked last, ties in server order
+export function rankSort(pats: any[]): any[] {
+  const rank = (p: any) => { const mf = p?.match_factors; return mf && typeof mf === 'object' ? num(mf.bandit_rank) ?? null : null }
+  return pats.map((p, idx) => ({ p, idx })).sort((a, b) => {
     const ra = rank(a.p), rb = rank(b.p)
     if (ra === null || rb === null) return ra === null && rb === null ? a.idx - b.idx : ra === null ? 1 : -1
     return ra - rb || a.idx - b.idx
   }).map(x => x.p)
+}
+
+export function renderPatternsDict(resp: any): { dict: any; ids: string[]; rlog: Record<string, number> } {
+  const sorted = rankSort(resp.similar_patterns || [])
   const rlog: Record<string, number> = {}
   for (const p of sorted) {
     const rl = p.match_factors && typeof p.match_factors === 'object' ? p.match_factors.retrieval_log_id : undefined
@@ -161,18 +165,20 @@ export function renderCompact(resp: any, tag: string, attrs: string, budget = BU
   return { context, ...credit(pats, rlog), patterns: pats, shown: pats.length, total }
 }
 
+const escAttr = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
+// the domain-shift tag; P3 (moment of need): no domain, a factual reason attribute instead
+const dsOpen = (domain: string, reason?: string) => `<ace-patterns-domain-shift${domain ? ` domain="${escAttr(domain)}"` : ''}${reason ? ` reason="${escAttr(reason)}"` : ''}>`
 // ace_domain_shift._context, trailing patterns dropped until <= 10,000 chars (count follows).
-export function renderDomainShift(resp: any, domain: string) {
+export function renderDomainShift(resp: any, domain: string, reason?: string, cap = DOMAIN_CAP) {
   const { dict, rlog } = renderPatternsDict(resp)
-  const attr = domain.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
   const pats: any[] = dict.similar_patterns
   const items = dumpSorted(pats)
   let n = pats.length, context = ''
   for (;;) {
     const body = '{' + Object.keys(dict).map(k => pyDumps(k) + ': ' + (k === 'similar_patterns' ? '[' + items.slice(0, n).join(', ') + ']'
       : k === 'count' ? String(n) : pyDumps(dict[k]))).join(', ') + '}'
-    context = `<ace-patterns-domain-shift domain="${attr}">${body}</ace-patterns-domain-shift>`
-    if (context.length <= DOMAIN_CAP || n === 0) break
+    context = `${dsOpen(domain, reason)}${body}</ace-patterns-domain-shift>`
+    if (context.length <= cap || n === 0) break
     n--
   }
   return { context, ...credit(pats.slice(0, n), rlog), shown: n, patterns: pats.slice(0, n) }
@@ -233,14 +239,13 @@ export function renderLayoutFull(resp: any, tag: string, attrs: string, hint = f
   return { context, ...credit(pats.slice(0, n), rlog), patterns: pats.slice(0, n), shown: n, total }
 }
 
-export function renderLayoutDomainShift(resp: any, domain: string, hint = false) {
+export function renderLayoutDomainShift(resp: any, domain: string, hint = false, reason?: string, cap = DOMAIN_CAP) {
   const { dict, rlog } = renderPatternsDict(resp)
-  const attr = domain.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
   const pats: any[] = dict.similar_patterns, rows = pats.map(laRow)
   let n = pats.length, context = ''
   for (;;) {
-    context = laAssemble(`<ace-patterns-domain-shift domain="${attr}">`, laHead(dict, n), rows.slice(0, n), '</ace-patterns-domain-shift>', hint)
-    if (context.length <= DOMAIN_CAP || n === 0) break
+    context = laAssemble(dsOpen(domain, reason), laHead(dict, n), rows.slice(0, n), '</ace-patterns-domain-shift>', hint)
+    if (context.length <= cap || n === 0) break
     n--
   }
   return { context, ...credit(pats.slice(0, n), rlog), shown: n, patterns: pats.slice(0, n) }

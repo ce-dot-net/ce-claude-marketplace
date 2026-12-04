@@ -2,15 +2,16 @@
 import { logSubagentError, subagentRender } from './agent'
 import { armState } from './prompt'
 import { reinjectIds } from './compose'
-import { readJson, readText } from '../io/fs'
+import { readJson, readText, writePrivate } from '../io/fs'
 import { nowIso, relLog } from '../io/log'
 import { DOMAIN_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
-import { type Load, type Sess, cohortEnv, conversationArm, declaredOn, enqueue, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, uuid, type HookArgs, recordTool, refreshMarker } from '../io/state'
-import { injectedContents } from '../lib/evidence'
-import { layoutAMember, layoutValue } from '../lib/cohort'
-import { renderDomainShift, renderLayoutDomainShift } from '../lib/render'
+import { type Arm, type Load, type Sess, cohortEnv, conversationArm, declaredOn, enqueue, injects, momentOn, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, uuid, type HookArgs, recordTool, refreshMarker } from '../io/state'
+import { DECLARED_LINE, injectedContents } from '../lib/evidence'
+import { MOMENT_CAP, MOMENT_HEAD, MOMENT_TOP, layoutAMember, layoutValue } from '../lib/cohort'
+import { DOMAIN_CAP, rankSort, renderDomainShift, renderLayoutDomainShift } from '../lib/render'
+import { redact } from '../lib/redact'
 import { safeComponent as safe } from '../lib/state'
-import { basenameQuery, domainNames, matchDomainToPath } from '../lib/text'
+import { basenameQuery, cpSlice, domainNames, matchDomainToPath, normWs } from '../lib/text'
 import { fullStepsOn, toolRec } from '../lib/trace'
 
 // The subagent report tool. CC 2.1.316's typed tool table (claude-code-tools) has no entry for it (only the Agent
@@ -64,34 +65,92 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
     if (!cached) await reuseStore($, L, s, 'domain', query, key, sr.resp)
     // A failed search stays retryable. Parallel domains: the newest claim writes, so the finishing order cannot flip it.
     if (sr.resp && L.lastClaim.get(key) === matched) await $.fs.write(lastFile, matched)
-    // stage c: the conversation's arm gates this path too (control or an unreadable flag: the search ran, nothing is injected);
-    // ids still visible in THIS context (main: since the last compaction; a subagent: its own run) are skipped, the rest of the
-    // server's top-8 fill in (no extra search: the server decides how many)
     const arm = await conversationArm($, L, s)
-    const env = await cohortEnv($, s)  // layout (a): the conversation's layout cohort (own salt), arms budget/full only
-    const la = injects(arm) && (arm.arm === 'budget' || arm.arm === 'full') && layoutAMember(s.sessionId, env)
-    // select + render + record in ONE critical section per context: parallel shifts (other domains) never pick the same id
     const pats: any[] = sr.resp?.similar_patterns || []
-    const { rd, fresh } = await enqueue(L, `visible:${s.sdir}:${key}`, async () => {
-      const seen = !injects(arm) ? new Set<string>() : new Set([...await visibleIds($, s, key), ...(key === 'main' ? await reinjectIds($, L, s) : [])])
-      const fresh = pats.filter(p => !seen.has(p?.id))
-      const resp = fresh.length === pats.length ? sr.resp : { ...sr.resp, similar_patterns: fresh }
-      const rd = injects(arm) && fresh.length
-        ? la ? renderLayoutDomainShift(resp, matched, env.ACE_RENDER_LAYOUT_A_HINT === '1') : renderDomainShift(resp, matched) : null
-      if (rd?.shown) {
-        await noteVisible($, L, s, key, rd.ids)
-        // F-080: merge the injected ids + log ids; keep the task's FIRST retrieval_id.
-        await updateState($, L, s, key, { ids: rd.ids, rlog: rd.rlog, tsid, retrievalId: state?.retrieval_id ? undefined : sr.resp.retrieval_id || undefined,
-          contents: injectedContents(rd.patterns, rd.ids), renderLayout: la ? layoutValue(env) : undefined })  // undefined keeps what the main render set
-      }
-      return { rd, fresh }
-    })
+    const { rd, fresh } = await surface($, L, s, key, sr, state, tsid, arm, matched)
     await relLog($, s, { timestamp: await nowIso($), event: 'domain_shift', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project,
       from_domain: last, to_domain: matched, file_path: file.slice(0, 200), patterns_found: rd?.shown ?? 0, search_succeeded: !!sr.resp,
       patterns_injected: rd?.ids.length ?? 0, render_cohort: arm?.arm ?? 'unset', patterns_deduped: pats.length - fresh.length,
       hook_ms: await $.clock.now() - t1, agent_id: e.agentId ?? null, cache_hit: !!cached, search_ms: sr.ms, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, source: 'mod' })
     return rd?.shown ? rd.context : null
   } finally { L.claims.delete(claim) }
+}
+
+// stage c: the conversation's arm gates a domain-shift style injection (control or an unreadable flag: the search ran, nothing is
+// injected); ids still visible in THIS context (main: since the last compaction; a subagent: its own run) are skipped, the rest of the
+// server's answer fill in (no extra search: the server decides how many). P3: `reason` (no domain) and `top` (the first fresh rows
+// in bandit_rank order) for the moment-of-need re-surface; with declared use on, its factual id line follows that block.
+async function surface($: any, L: Load, s: Sess, key: string, sr: any, state: any, tsid: string, arm: Arm | null, domain: string, reason?: string, top?: number) {
+  const env = await cohortEnv($, s)  // layout (a): the conversation's layout cohort (own salt), arms budget/full only
+  const la = injects(arm) && (arm.arm === 'budget' || arm.arm === 'full') && layoutAMember(s.sessionId, env)
+  const line = reason && injects(arm) && await declaredOn($, s) ? '\n' + DECLARED_LINE : ''
+  // select + render + record in ONE critical section per context: parallel shifts (other domains) never pick the same id
+  const pats: any[] = sr.resp?.similar_patterns || []
+  return enqueue(L, `visible:${s.sdir}:${key}`, async () => {
+    const seen = !injects(arm) ? new Set<string>() : new Set([...await visibleIds($, s, key), ...(key === 'main' ? await reinjectIds($, L, s) : [])])
+    let fresh = pats.filter(p => !seen.has(p?.id))
+    if (top !== undefined) fresh = rankSort(fresh).slice(0, top)
+    const resp = fresh.length === pats.length ? sr.resp : { ...sr.resp, similar_patterns: fresh }
+    const cap = DOMAIN_CAP - line.length  // the 10K hook cap holds with the line
+    const rd = injects(arm) && fresh.length
+      ? la ? renderLayoutDomainShift(resp, domain, env.ACE_RENDER_LAYOUT_A_HINT === '1', reason, cap) : renderDomainShift(resp, domain, reason, cap) : null
+    if (rd?.shown) {
+      await noteVisible($, L, s, key, rd.ids)
+      // F-080: merge the injected ids + log ids; keep the task's FIRST retrieval_id.
+      await updateState($, L, s, key, { ids: rd.ids, rlog: rd.rlog, tsid, retrievalId: state?.retrieval_id ? undefined : sr.resp.retrieval_id || undefined,
+        contents: injectedContents(rd.patterns, rd.ids), renderLayout: la ? layoutValue(env) : undefined })  // undefined keeps what the main render set
+    }
+    return { rd: rd?.shown ? { ...rd, context: rd.context + line } : rd, fresh }
+  })
+}
+
+// P3 moment of need (this conversation's switch on): the first successful edit of a file and the first failed tool call of a task
+// re-surface the top MOMENT_TOP fresh rows of a search for that file / that failure, as context on the tool's result. At most
+// MOMENT_CAP per task (main: the prompt's task; a subagent: its run, by agentId). Claimed before the search (parallel calls of a
+// batch); a claim is kept when the search fails (no retry loop). One text-free `moment_of_need` row per search.
+export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+export const momentClaimFile = (s: Sess, key: string) => `${s.sdir}/moment-${safe(key)}.json`
+// (c) the query: the failing command and the error head, redacted BEFORE it is cut and leaves the machine
+export function failureQuery(e: any, r: any): string {
+  const err = typeof r?.text === 'string' ? r.text : typeof r?.result === 'string' ? r.result : ''
+  const raw = [typeof e?.command === 'string' ? e.command : '', err].filter(Boolean).join('\n').slice(0, 4000)
+  return cpSlice(normWs(redact(raw)), MOMENT_HEAD)
+}
+export async function momentOfNeed($: any, L: Load, e: any, r: any, key: string): Promise<string | null> {
+  const reason = r.isError ? 'first_failure' : EDIT_TOOLS.has(e.tool) ? 'first_edit' : null
+  if (!reason) return null
+  const s = await ensure($, L)
+  if (!s || await disabled($, s) || !(await momentOn($, s))) return null
+  const file: unknown = reason === 'first_edit' ? e.file_path ?? e.notebook_path : undefined
+  if (reason === 'first_edit' && (typeof file !== 'string' || !file)) return null
+  const query = reason === 'first_edit' ? basenameQuery(file as string) : failureQuery(e, r)
+  if (!query) return null
+  const state = await readState($, s, key)
+  const tsid = state?.task_session_id
+  if (typeof tsid !== 'string' || !tsid) return null  // no task to credit into
+  const f = momentClaimFile(s, key)
+  const claimed = await enqueue(L, f, async () => {
+    const d = await readJson($, f)
+    const cur = d?.tsid === tsid && Array.isArray(d.files) && Number.isInteger(d.n) ? d : { tsid, files: [] as unknown[], failure: false, n: 0 }
+    if (cur.n >= MOMENT_CAP) return false
+    if (reason === 'first_edit') { if (cur.files.includes(file)) return false; cur.files.push(file) }
+    else { if (cur.failure === true) return false; cur.failure = true }
+    cur.n++
+    await writePrivate($, f, JSON.stringify(cur))
+    return true
+  })
+  if (!claimed) return null
+  const t1 = await $.clock.now()
+  const cached = reason === 'first_edit' ? await reuseGet($, L, s, 'domain', query, key) : null
+  const sr: any = cached ? hitResult(cached) : await search($, s, query, undefined, 8, DOMAIN_MS, tsid, await searchOrigin($, L, s), L)
+  if (!cached && reason === 'first_edit') await reuseStore($, L, s, 'domain', query, key, sr.resp)
+  const arm = await conversationArm($, L, s)
+  const pats: any[] = sr.resp?.similar_patterns || []
+  const { rd } = await surface($, L, s, key, sr, state, tsid, arm, '', reason, MOMENT_TOP)
+  await relLog($, s, { timestamp: await nowIso($), event: 'moment_of_need', hook: 'PostToolUse', reason, session_id: s.sessionId, project_id: s.project,
+    returned: pats.length, injected: rd?.shown ?? 0, ids: rd?.ids.length ?? 0, search_succeeded: !!sr.resp,
+    render_cohort: arm?.arm ?? 'unset', search_ms: sr.ms, hook_ms: await $.clock.now() - t1, agent_id: e.agentId ?? null, cache_hit: !!cached, source: 'mod' })
+  return rd?.shown ? rd.context : null
 }
 
 // P1: applied_patterns, served here (ahead of the permission check: it only notes ids, so no prompt). The ids injected into THIS
@@ -151,6 +210,10 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
     if (!r.deny && !r.isError && ['Read', 'Glob', 'Grep'].includes(e.tool)) {
       const shift = await domainShift($, L, e, key)
       if (shift) contexts.push(shift)
+    }
+    if (!r.deny) {
+      const mon = await momentOfNeed($, L, e, r, key)
+      if (mon) contexts.push(mon)
     }
   } catch { /* injection never breaks a tool call */ }
   return contexts.length ? { ...r, context: [...(r.context ?? []), ...contexts] } : r

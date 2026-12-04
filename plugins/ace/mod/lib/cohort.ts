@@ -179,6 +179,17 @@ export function storedDeclaredUse(text: string | undefined, nowMs: number): bool
   try { const d = JSON.parse(text as string); return d?.on === true && typeof d.at === 'number' && nowMs / 1000 - d.at < RENDER_FULL_PCT_MAX_AGE_S } catch { return false }
 }
 
+// P3 moment of need (DORMANT until the server sends it): search response moment_of_need (bool), stored and read like declared_use
+// (< 7 days; missing, stale or not exactly true = off); drawn with the arm, so only a NEW conversation gets it.
+export const MOMENT_OF_NEED_FILE = 'moment-of-need.json'
+export const serverMomentOfNeed = (resp: any): boolean | undefined => typeof resp?.moment_of_need === 'boolean' ? resp.moment_of_need : undefined
+export const storedMomentOfNeed = storedDeclaredUse
+// fixed for now; the server may later send them with the switch
+export const MOMENT_PROMPT_N = 5   // (a) main prompt: at most this many fresh rows (subagent start keeps its count)
+export const MOMENT_TOP = 3        // (b)/(c) re-surface: the top fresh rows of the server's top-8
+export const MOMENT_CAP = 2        // (b)+(c) re-surfaces per task, so a failing loop cannot spam
+export const MOMENT_HEAD = 200     // (c) chars of the redacted failing command / error head sent as the query
+
 // 8.1.4 client_policy (DORMANT until the server sends it): plugin_data_dir.valid_client_policy / client_policy_state,
 // same rules (shared cases: tests-fixtures/client-policy). A search response MAY carry a top-level object
 // client_policy {min_plugin_version, recommended_plugin_version, message, url}, stored as {policy, at (epoch s)}, < 7 days.

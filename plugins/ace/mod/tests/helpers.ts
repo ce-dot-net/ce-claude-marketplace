@@ -183,7 +183,9 @@ export function host(on: any, o: Opts = {}) {
     if (o.early) await o.early(agentId)
     return { model: 'claude-haiku-4-5', agentId, seenPrompt: e.prompt }
   })
-  on('tool.call', (_$: any, e: any) => e.tool === 'Bash' ? ({ result: { stdout: e.command === 'big' ? 'y'.repeat(30000) : String(e.command).startsWith('git commit') ? '[main abc1234f] msg\n 1 file changed' : 'ok', stderr: '', interrupted: false } })
+  // P3: a Bash command starting with 'fail' answers an error (exit 1), as a failing test run does
+  on('tool.call', (_$: any, e: any) => e.tool === 'Bash' && String(e.command).startsWith('fail') ? ({ isError: true, result: 'Exit code 1\nFAILED tests/test_x.py::test_y', text: 'Exit code 1\nFAILED tests/test_x.py::test_y' })
+    : e.tool === 'Bash' ? ({ result: { stdout: e.command === 'big' ? 'y'.repeat(30000) : String(e.command).startsWith('git commit') ? '[main abc1234f] msg\n 1 file changed' : 'ok', stderr: '', interrupted: false } })
     : e.tool === 'Edit' || e.tool === 'Write' ? ({ result: { filePath: e.file_path } })
     : ({ result: { type: 'text', file: { content: 'a\nb', filePath: e.file_path } }, ...(e.tool === 'Read' ? { text: o.readText?.(e.file_path) ?? '     1\ta\n     2\tb' } : {}) }))  // round 5 C3: the model-facing text, line-numbered like Read
   on('turn.start', (_$: any, e: any) => ({ turnId: e.turnId }))
