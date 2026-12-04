@@ -26,7 +26,9 @@ export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: s
 export async function anchorRun($: any, L: Load, s: Sess, key: string, text: string, fallback: string | undefined, agentType: string | undefined, parent: string | undefined) {
   const query = subagentQuery(text)
   await updateState($, L, s, key, { tsid: uuid(), userPrompt: query || fallback, hook: 'SubagentStart', parentTaskId: parent, agentType }, true)
-  if (query && !skipReason(query, s.minChars, s.extraPrefixes)) L.late.set(key, query)
+  const skip = query ? skipReason(query, s.minChars, s.extraPrefixes) : null
+  if (query && !skip) L.late.set(key, query)
+  else if (skip) await skipLog($, s, L.interactive, 'SubagentStart', skip, skipKind(skip), { late: true })
 }
 // Workflow placeholder (§13.1): the prompt agent.spawn searched for is not what the agent runs, so its patterns never
 // reached it: no credit, and a fresh pin so the search stays out of the learn's session. "" says nothing (docs: a run no hook sees).

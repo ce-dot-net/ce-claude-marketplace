@@ -2,7 +2,7 @@
 // `skip` reason, `headless` and a per-conversation counter `skip_n`. Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { PLACEHOLDER, SDIR, cmd, host, spawn, submit } from './helpers.ts'
+import { PLACEHOLDER, SDIR, cmd, done, host, spawn, submit } from './helpers.ts'
 
 const skips = (h: any) => h.rows().filter((x: any) => x.event === 'search_skipped')
 const start = ($: any, isInteractive?: boolean) => $.session.start({ cwd: '/proj', surface: null, ...(isInteractive === undefined ? {} : { isInteractive }) } as any)
@@ -55,6 +55,16 @@ test('P6 main: a searched prompt writes no search_skipped row', async ($, on) =>
   await submit($)
   expect(h.searches().length).toBe(1)
   expect(skips(h).length).toBe(0)
+})
+
+test('P6 review: a resumed run whose prompt is skipped logs one row (late: true) instead of skipping silently', async ($, on) => {
+  const h = host(on)
+  await spawn($, 'review the domain shift python port for parity bugs')
+  await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
+  await done($, 'first', 'agent-1')
+  await spawn($, 'go on', { resume: { agentId: 'agent-1' } })
+  const rows = skips(h)
+  expect(rows.map((r: any) => [r.hook, r.skip, r.late])).toEqual([['SubagentStart', 'too_short', true]])
 })
 
 test('P6 subagent: too short / machine prefix / workflow placeholder / fork -> one SubagentStart row each with skip', async ($, on) => {
