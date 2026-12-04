@@ -10,11 +10,11 @@ import { isValidPatternId, renderBudget } from '../lib/render.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { DECLARED_LINE } from '../lib/evidence.ts'
 import { MOMENT_OF_NEED_FILE, serverMomentOfNeed, storedMomentOfNeed } from '../lib/cohort.ts'
-import { HUMAN, ROOT, SDIR, bodyOf, host, ranked, shownOf, spawn, submit } from './helpers.ts'
+import { HUMAN, ROOT, SDIR, SW, bodyOf, bound, host, ranked, shownOf, spawn, submit } from './helpers.ts'
 
-const SWITCH = `${ROOT}/${MOMENT_OF_NEED_FILE}`
+const SWITCH = SW(MOMENT_OF_NEED_FILE)
 const AT = 1_800_000_000  // the harness clock (s)
-const sw = (on: boolean) => JSON.stringify({ on, at: AT })
+const sw = (on: boolean) => bound({ on, at: AT })
 const BUDGET = { ACE_RENDER_FULL_PCT: '0' }
 const ON = { [SWITCH]: sw(true) }
 const TAG = '<ace-patterns-domain-shift'

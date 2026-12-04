@@ -171,7 +171,7 @@ export function storedUpvote(text: string | undefined, nowMs: number): boolean |
   try { const d = JSON.parse(text as string); return typeof d?.on === 'boolean' && typeof d.at === 'number' && nowMs / 1000 - d.at < RENDER_FULL_PCT_MAX_AGE_S ? d.on : undefined } catch { return undefined }
 }
 
-// P1+P4 declared use (DORMANT until the server sends it): search response declared_use (bool), persisted {on, at} like
+// P1+P4 declared use (DORMANT until the server sends it): search response declared_use (bool), persisted per binding (switchFileFor) {on, at, org, project} like
 // feedback_upvote, < 7 days; missing, stale or not exactly true = off. Read at session.start and when a conversation draws its arm.
 export const DECLARED_USE_FILE = 'declared-use.json'
 export const serverDeclaredUse = (resp: any): boolean | undefined => typeof resp?.declared_use === 'boolean' ? resp.declared_use : undefined

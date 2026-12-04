@@ -162,7 +162,7 @@ test('stage c (b): a subagent starts with its own context: no dedupe against mai
 
 // ---------- review fixes ----------
 test('stage c review: a lost arm file in an established control conversation stays closed (adopts the stored variant, not the new share)', async ($, on) => {
-  const h = host(on, { env: BUDGET, files: { [CTRL]: JSON.stringify({ pct: 100, at: 1_800_000_000 }) } })
+  const h = host(on, { env: BUDGET, files: { [CTRL]: bound({ pct: 100, at: 1_800_000_000 }) } })
   expect(none(await submit($))).toBe(true)
   h.files.set(CTRL, fresh(h, 0))   // the server now says 0 % control ...
   h.files.delete(ARM)              // ... and the flag is lost

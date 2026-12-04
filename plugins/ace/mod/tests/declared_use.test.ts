@@ -6,11 +6,11 @@ import { test } from './t.ts'
 import { DECLARED_LINE, parseTrailer } from '../lib/evidence.ts'
 import { DECLARED_USE_FILE, serverDeclaredUse, storedDeclaredUse } from '../lib/cohort.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, ROOT, SDIR, done, host, mainTask, spawn, submit } from './helpers.ts'
+import { HUMAN, ROOT, SDIR, SW, bound, done, host, mainTask, spawn, submit } from './helpers.ts'
 
 const TOOL = 'mcp__ace__applied_patterns'
-const SWITCH = `${ROOT}/${DECLARED_USE_FILE}`
-const on1 = (h: any, on = true) => JSON.stringify({ on, at: Math.floor(h.now() / 1000) })
+const SWITCH = SW(DECLARED_USE_FILE)
+const on1 = (h: any, on = true) => bound({ on, at: Math.floor(h.now() / 1000) })
 const BUDGET = { ACE_RENDER_FULL_PCT: '0' }
 const SECRET = 'zebra-secret-reason'
 const invalidated: string[] = []

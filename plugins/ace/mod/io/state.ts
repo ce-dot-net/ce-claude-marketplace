@@ -338,7 +338,7 @@ export function conversationArm($: any, L: Load, s: Sess): Promise<Arm | null> {
           // P1+P4: declared use is drawn with the arm, so only a NEW conversation gets it (a failed write reads as off)
           await writePrivate($, declaredFile(s), JSON.stringify({ on: rec.arm !== 'control' && !!L.declaredTool && await declaredUseEnabled($, s) })).catch(() => {})
           // P3: moment of need, drawn the same way (never on for control: its paths would inject nothing; a failed write reads as off)
-          await writePrivate($, momentFile(s), JSON.stringify({ on: rec.arm !== 'control' && storedMomentOfNeed(await readText($, `${s.root}/${MOMENT_OF_NEED_FILE}`), await $.clock.now()) })).catch(() => {})
+          await writePrivate($, momentFile(s), JSON.stringify({ on: rec.arm !== 'control' && await momentOfNeedEnabled($, s) })).catch(() => {})
         }
         if (!rec) return null
         await writePrivate($, f, JSON.stringify(rec))
@@ -349,9 +349,11 @@ export function conversationArm($: any, L: Load, s: Sess): Promise<Arm | null> {
 }
 export const injects = (a: Arm | null): a is Arm => !!a && a.arm !== 'control'
 // P1+P4: the stored server switch (no env knob) and this conversation's decision (<sdir>/declared-use.json {on}, written with the arm)
-export async function declaredUseEnabled($: any, s: Sess): Promise<boolean> { return storedDeclaredUse(await readText($, `${s.root}/${DECLARED_USE_FILE}`), await $.clock.now()) }
+export async function declaredUseEnabled($: any, s: Sess): Promise<boolean> { return storedDeclaredUse(await sw($, s, DECLARED_USE_FILE), await $.clock.now()) }
 export const declaredFile = (s: Sess) => `${s.sdir}/declared-use.json`
 export async function declaredOn($: any, s: Sess): Promise<boolean> { return (await readJson($, declaredFile(s)))?.on === true }
+// P3: the stored server switch (no env knob)
+export async function momentOfNeedEnabled($: any, s: Sess): Promise<boolean> { return storedMomentOfNeed(await sw($, s, MOMENT_OF_NEED_FILE), await $.clock.now()) }
 // P3: this conversation's moment-of-need decision (<sdir>/moment-of-need.json {on}, written with the arm; no env knob)
 export const momentFile = (s: Sess) => `${s.sdir}/${MOMENT_OF_NEED_FILE}`
 export async function momentOn($: any, s: Sess): Promise<boolean> { return (await readJson($, momentFile(s)))?.on === true }
@@ -379,9 +381,9 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   const up = serverUpvote(resp)
   try { if (up !== undefined) await writeSwitch($, s, FEEDBACK_UPVOTE_FILE, { on: up, at }) } catch { /* keep the old value */ }
   const du = serverDeclaredUse(resp)
-  try { if (du !== undefined) await writePrivate($, `${s.root}/${DECLARED_USE_FILE}`, JSON.stringify({ on: du, at })) } catch { /* keep the old value */ }
+  try { if (du !== undefined) await writeSwitch($, s, DECLARED_USE_FILE, { on: du, at }) } catch { /* keep the old value */ }
   const mn = serverMomentOfNeed(resp)
-  try { if (mn !== undefined) await writePrivate($, `${s.root}/${MOMENT_OF_NEED_FILE}`, JSON.stringify({ on: mn, at })) } catch { /* keep the old value */ }
+  try { if (mn !== undefined) await writeSwitch($, s, MOMENT_OF_NEED_FILE, { on: mn, at }) } catch { /* keep the old value */ }
   const fs = serverFullSteps(resp)  // round 5 kill switch: a bool is stored; a non-bool keeps the stored value, logged without it
   try {
     if (typeof fs === 'boolean') await writeSwitch($, s, FULL_STEPS_FILE, { on: fs, at })
