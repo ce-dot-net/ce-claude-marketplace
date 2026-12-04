@@ -171,6 +171,14 @@ export function storedUpvote(text: string | undefined, nowMs: number): boolean |
   try { const d = JSON.parse(text as string); return typeof d?.on === 'boolean' && typeof d.at === 'number' && nowMs / 1000 - d.at < RENDER_FULL_PCT_MAX_AGE_S ? d.on : undefined } catch { return undefined }
 }
 
+// P1+P4 declared use (DORMANT until the server sends it): search response declared_use (bool), persisted {on, at} like
+// feedback_upvote, < 7 days; missing, stale or not exactly true = off. Read at session.start and when a conversation draws its arm.
+export const DECLARED_USE_FILE = 'declared-use.json'
+export const serverDeclaredUse = (resp: any): boolean | undefined => typeof resp?.declared_use === 'boolean' ? resp.declared_use : undefined
+export function storedDeclaredUse(text: string | undefined, nowMs: number): boolean {
+  try { const d = JSON.parse(text as string); return d?.on === true && typeof d.at === 'number' && nowMs / 1000 - d.at < RENDER_FULL_PCT_MAX_AGE_S } catch { return false }
+}
+
 // 8.1.4 client_policy (DORMANT until the server sends it): plugin_data_dir.valid_client_policy / client_policy_state,
 // same rules (shared cases: tests-fixtures/client-policy). A search response MAY carry a top-level object
 // client_policy {min_plugin_version, recommended_plugin_version, message, url}, stored as {policy, at (epoch s)}, < 7 days.

@@ -2,7 +2,7 @@
 // patterns-used / mod-tools / pending / deferral files (queued read-merge-write), cohort env and server switches.
 import type { EventName, Hook } from 'claude-code'
 import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, followupFileFor, type FollowupMode, serverFollowup, storedFollowup, unresolvedFileFor, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, followupFileFor, type FollowupMode, serverFollowup, storedFollowup, unresolvedFileFor, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy, DECLARED_USE_FILE, serverDeclaredUse, storedDeclaredUse } from '../lib/cohort'
 import { relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -113,6 +113,7 @@ export type Load = {
   humanPrompt: boolean                           // 8.3.0: the last main prompt was a human one (a Stop without task state then still moves the rejection record on)
   interactive: boolean | undefined              // item 1a: session.start isInteractive (false: -p / SDK, no Haiku wait); undefined = unknown
   pendingLearns: Set<{ ctl: AbortController; flush: () => Promise<boolean> }>  // item 1b: self-evals session.end must not lose
+  declaredTool?: string                          // P1: mcp__<plugin>__applied_patterns, set when session.start registered it (switch declared_use on)
 }
 export async function ensure($: any, L: Load): Promise<Sess | null> {
   if (L.sess && L.sess.sessionId === await $.session.id()) return L.sess
@@ -332,7 +333,11 @@ export function conversationArm($: any, L: Load, s: Sess): Promise<Arm | null> {
         let rec: { arm: string; control_pct: number } | null
         if (['control', 'compact', 'full', 'budget'].includes(prior)) rec = { arm: prior, control_pct: Number.isInteger(main.render_control_pct) ? main.render_control_pct : 0 }
         else if (await $.fs.exists(seenFile(s))) rec = null
-        else { const env = await cohortEnv($, s); rec = { arm: renderCohort(s.sessionId, env), control_pct: appliedControlPct(env) } }
+        else {
+          const env = await cohortEnv($, s); rec = { arm: renderCohort(s.sessionId, env), control_pct: appliedControlPct(env) }
+          // P1+P4: declared use is drawn with the arm, so only a NEW conversation gets it (a failed write reads as off)
+          await writePrivate($, declaredFile(s), JSON.stringify({ on: !!L.declaredTool && await declaredUseEnabled($, s) })).catch(() => {})
+        }
         if (!rec) return null
         await writePrivate($, f, JSON.stringify(rec))
       }
@@ -341,6 +346,10 @@ export function conversationArm($: any, L: Load, s: Sess): Promise<Arm | null> {
   })
 }
 export const injects = (a: Arm | null): a is Arm => !!a && a.arm !== 'control'
+// P1+P4: the stored server switch (no env knob) and this conversation's decision (<sdir>/declared-use.json {on}, written with the arm)
+export async function declaredUseEnabled($: any, s: Sess): Promise<boolean> { return storedDeclaredUse(await readText($, `${s.root}/${DECLARED_USE_FILE}`), await $.clock.now()) }
+export const declaredFile = (s: Sess) => `${s.sdir}/declared-use.json`
+export async function declaredOn($: any, s: Sess): Promise<boolean> { return (await readJson($, declaredFile(s)))?.on === true }
 // §31 / stage c: the ids still visible in a context. main: everything injected since the last compaction
 // (<sdir>/full-injected.json, the session.compact hook removes it). A subagent: its own run's injected ids (its state).
 export const seenFile = (s: Sess) => `${s.sdir}/full-injected.json`
@@ -364,6 +373,8 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (cp !== undefined) await writeSwitch($, s, RENDER_CONTROL_PCT_FILE, { pct: cp, at }) } catch { /* keep the old value */ }
   const up = serverUpvote(resp)
   try { if (up !== undefined) await writeSwitch($, s, FEEDBACK_UPVOTE_FILE, { on: up, at }) } catch { /* keep the old value */ }
+  const du = serverDeclaredUse(resp)
+  try { if (du !== undefined) await writePrivate($, `${s.root}/${DECLARED_USE_FILE}`, JSON.stringify({ on: du, at })) } catch { /* keep the old value */ }
   const fs = serverFullSteps(resp)  // round 5 kill switch: a bool is stored; a non-bool keeps the stored value, logged without it
   try {
     if (typeof fs === 'boolean') await writeSwitch($, s, FULL_STEPS_FILE, { on: fs, at })

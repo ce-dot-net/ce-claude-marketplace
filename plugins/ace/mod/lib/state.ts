@@ -26,7 +26,8 @@ export type StateUpdate = { ids?: string[]; retrievalId?: string | null; rlog?: 
   renderControlPct?: number  // 8.4.3: the control share that applied when render_variant was rendered (frozen for the trace)
   contents?: Record<string, string>; evalStats?: { avg_relevance: number; domains: number }
   searchOrg?: string; searchProject?: string
-  forkOf?: string }  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
+  forkOf?: string
+  declared?: string[] }  // P1: ids the model declared with applied_patterns (already checked against pattern_ids)  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
 export function mergeState(prior: any, u: StateUpdate): any {
   const p = prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : {}
   const ids: string[] = Array.isArray(p.pattern_ids) ? [...p.pattern_ids] : Array.isArray(prior) ? [...prior] : []
@@ -65,6 +66,10 @@ export function mergeState(prior: any, u: StateUpdate): any {
   if (fo) state.fork_of_retrieval_id = fo
   const at = u.agentType ?? p.agent_type // mod-only: its turn.complete carries no agent type; Python ignores the key
   if (at) state.agent_type = at
+  const dec = [...(Array.isArray(p.declared_ids) ? p.declared_ids : [])]  // mod-only: P1 declared ids, kept only while injected
+  for (const id of u.declared ?? []) if (!dec.includes(id)) dec.push(id)
+  const decl = dec.filter(id => typeof id === 'string' && ids.includes(id))
+  if (decl.length) state.declared_ids = decl
   return state
 }
 

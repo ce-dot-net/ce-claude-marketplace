@@ -5,7 +5,7 @@ import { reinjectIds } from './compose'
 import { readJson, readText } from '../io/fs'
 import { nowIso, relLog } from '../io/log'
 import { DOMAIN_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
-import { type Load, type Sess, cohortEnv, conversationArm, enqueue, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, uuid, type HookArgs, recordTool, refreshMarker } from '../io/state'
+import { type Load, type Sess, cohortEnv, conversationArm, declaredOn, enqueue, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, uuid, type HookArgs, recordTool, refreshMarker } from '../io/state'
 import { injectedContents } from '../lib/evidence'
 import { layoutAMember, layoutValue } from '../lib/cohort'
 import { renderDomainShift, renderLayoutDomainShift } from '../lib/render'
@@ -94,7 +94,26 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
   } finally { L.claims.delete(claim) }
 }
 
+// P1: applied_patterns, served here (ahead of the permission check: it only notes ids, so no prompt). The ids injected into THIS
+// context's task (main, or the subagent's own state by agentId) count; the rest is ignored. Off for this conversation: noted nowhere.
+// Not a trajectory step (no tool record): the declaration is evidence, not work.
+export async function declareUse($: any, L: Load, e: any): Promise<{ result: string }> {
+  try {
+    const s = await ensure($, L)
+    if (!s || !(await declaredOn($, s))) return { result: 'ok' }
+    const key: string = e.agentId ?? 'main'
+    const asked: unknown[] = Array.isArray(e.ids) ? e.ids : []
+    const known = new Set<string>((await readState($, s, key))?.pattern_ids ?? [])
+    const ids = [...new Set(asked.filter((x): x is string => typeof x === 'string' && known.has(x)))]
+    if (ids.length) await updateState($, L, s, key, { declared: ids })
+    await relLog($, s, { timestamp: await nowIso($), event: 'declared_use', via: 'tool', declared: ids.length, ignored: asked.length - ids.length,
+      session_id: s.sessionId, agent_id: e.agentId ?? null, source: 'mod' })
+  } catch { /* a declaration never fails the call */ }
+  return { result: 'ok' }
+}
+
 export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs<'tool.call'>[1], next: HookArgs<'tool.call'>[2]) {
+  if (L.declaredTool && (e.tool as string) === L.declaredTool) return declareUse($, L, e) as any
   await refreshMarker($, L, true)  // handoff to the Python hook of this event
   const t0 = Date.now()
   const r: any = await next(e)

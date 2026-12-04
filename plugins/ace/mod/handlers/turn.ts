@@ -4,9 +4,9 @@ import { SINK_WRITE_SH } from '../lib/sh'
 import { logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, gitContext, ids } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, armFile, readArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
+import { type Load, type Sess, armFile, declaredOn, readArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
 import { appliedControlPct, layoutLabel, traceVariant } from '../lib/cohort'
-import { type ToolRec, appliedLogIds, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
+import { type ToolRec, appliedLogIds, parseAceReview, parseTrailer, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
 import { pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { safeComponent as safe } from '../lib/state'
@@ -61,6 +61,17 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const park = !sinkSet && await authHeld($, s)
   const playbook: string[] = state.pattern_ids ?? []
   const rlog: Record<string, number> = state.retrieval_log_ids ?? {}
+  // P1+P4 declared use (this conversation's switch): the ids the tool noted and the "Patterns used:" trailer of the answer / report
+  // count like Haiku-confirmed ids (injected ones only); the trailer lines leave the answer the trace keeps (a none reason never leaves)
+  let declared: string[] = []
+  if (await declaredOn($, s)) {
+    const ta = parseTrailer(answer), tu = parseTrailer(usedText), named = new Set([...ta.ids, ...tu.ids])
+    const fromTrailer = playbook.filter(id => named.has(id))
+    declared = playbook.filter(id => fromTrailer.includes(id) || (state.declared_ids ?? []).includes(id))
+    if (ta.found || tu.found) await relLog($, s, { timestamp: await nowIso($), event: 'declared_use', via: 'trailer', declared: fromTrailer.length,
+      ignored: named.size - fromTrailer.length, none: ta.none || tu.none, session_id: s.sessionId, agent_id: agentId ?? null, source: 'mod' })
+    answer = ta.rest; usedText = tu.rest
+  }
   const cenv = await cohortEnv($, s)
   // §31: stored label, else the conversation arm (stage c: the stored one; an unreadable arm file = no label); 8.4.3: the share frozen at render
   const arm = state.render_variant ? null : await readArm($, s)
@@ -77,7 +88,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   await reap($, L, s, key, state)
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
-    const m = new Set(modelUsed ?? []), tk = new Set(tokenUsed)
+    const m = new Set([...(modelUsed ?? []), ...declared]), tk = new Set(tokenUsed)
     const used = playbook.filter(id => m.has(id) || tk.has(id))  // item H: H1 ∪ H2, injected set, injected order
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
     // item 2: per-source counts (Haiku ids past the whitelist, H2 ids), for the server team
