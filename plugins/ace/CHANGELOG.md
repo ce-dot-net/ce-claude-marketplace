@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.4.5] - 2026-12-05
+
+Mod chain only. No new env knobs; the Python chain, hooks and ace-cli pin (4.4.6, core 3.12.0) are unchanged.
+
+### Fixed
+- Server switches were shared by every project and org on a machine: render share, control share, layout share, the vote
+  switches, full steps, the client policy and the backfill flag lived in one global file each, so the last search of any project
+  decided for all. They are now kept per org/project binding (`<name>-<binding hash>.json`, with the binding stored inside and
+  checked on read). The old global file is taken once by the first binding that reads it and then deleted; a later binding
+  starts from its default until its own search. The backfill capability is read on the bound binding, also for
+  `/ace:ace-bootstrap --target-project`.
+
+### Changed
+- One fail-closed per-conversation arm flag is obeyed by the prompt injection, SubagentStart, domain shift and the
+  post-compaction re-inject. In the control arm nothing is injected any more, domain shift included.
+- Patterns already visible since the last compaction are not injected again; the slot is refilled from the next candidate
+  (all arms).
+- `search_skipped` rows now name more skip reasons and whether the run was headless (`headless`; text-free). The existing
+  `reason` values are unchanged; newly logged: `ace_command` (/ace text and ACE commands), `no_task_command` (other commands
+  without a task), and a resumed or woken run whose prompt is skipped (its reason, with `late: true`).
+
+### Maintenance
+- Type fix in `mod/commands/bootstrap.ts` so `claude plugin validate plugins/ace --strict` passes.
+- The migration block in `mod/io/state.ts` (`readSwitch`) can be deleted 7 days after the minimum supported version passes 8.4.5.
+
 ## [8.4.4] - 2026-12-02
 
 No behaviour change in the Mod. Mod chain, hooks and wire format are as in 8.4.3.
