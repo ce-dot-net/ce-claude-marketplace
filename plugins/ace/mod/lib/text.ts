@@ -26,9 +26,6 @@ export function skipReason(prompt: string, minChars = 12, extra: string[] = []):
   return null
 }
 
-// P6: the finer skip reason a search_skipped row carries beside skipReason's (kept for the rows since 8.x)
-export const skipKind = (reason: string) => reason === 'prompt_too_short' ? 'too_short' : reason === 'machine_prompt' || reason === 'ace_command' ? 'machine_prefix' : reason
-
 // mod-only: slash commands that carry no task of their own (ACE's, and session built-ins whose arguments are not work).
 const NO_TASK_COMMANDS = new Set(['compact', 'clear', 'model', 'config', 'help', 'status', 'memory', 'resume', 'mcp', 'hooks',
   'cost', 'context', 'login', 'logout', 'exit', 'quit', 'plugin', 'reload-plugins', 'effort', 'permissions', 'agents', 'rename'])

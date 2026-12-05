@@ -6,7 +6,7 @@ import { SEARCH_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
 import { type Load, type Sess, readState, searchOrigin, updateState, uuid, type HookArgs, disabled, ensure, refreshMarker } from '../io/state'
 import { injectedContents } from '../lib/evidence'
 import { type StateUpdate } from '../lib/state'
-import { skipKind, skipReason, subagentQuery } from '../lib/text'
+import { skipReason, subagentQuery } from '../lib/text'
 import { switchOn } from '../lib/switches'
 
 export async function logSubagentError($: any, s: Sess, sr: any) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, source: 'mod' }) }
@@ -28,7 +28,7 @@ export async function anchorRun($: any, L: Load, s: Sess, key: string, text: str
   await updateState($, L, s, key, { tsid: uuid(), userPrompt: query || fallback, hook: 'SubagentStart', parentTaskId: parent, agentType }, true)
   const skip = query ? skipReason(query, s.minChars, s.extraPrefixes) : null
   if (query && !skip) L.late.set(key, query)
-  else if (skip) await skipLog($, s, L.interactive, 'SubagentStart', skip, skipKind(skip), { late: true })
+  else if (skip) await skipLog($, s, L.interactive, 'SubagentStart', skip, { late: true })
 }
 // Workflow placeholder (§13.1): the prompt agent.spawn searched for is not what the agent runs, so its patterns never
 // reached it: no credit, and a fresh pin so the search stays out of the learn's session. "" says nothing (docs: a run no hook sees).
@@ -50,7 +50,7 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
   const state: StateUpdate = { tsid, userPrompt: query, hook: 'SubagentStart', parentTaskId: parent?.task_session_id ?? undefined, agentType: e.subagentType }
   const skip = L.placeholders.has(e.prompt) ? 'workflow_placeholder' : skipReason(query, s.minChars, s.extraPrefixes)
   if (skip) {
-    await skipLog($, s, L.interactive, 'SubagentStart', skip, skipKind(skip))
+    await skipLog($, s, L.interactive, 'SubagentStart', skip)
     return { out: e, state }
   }
   const cached = await reuseGet($, L, s, 'subagent', query, 'spawn:' + tsid)  // a spawn is a new agent: it has used nothing yet
@@ -82,7 +82,7 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
           parentTaskId: parent?.task_session_id ?? undefined, agentType: e.subagentType || 'fork',
           ...(forkRid && typeof parent?.retrieval_id === 'string' && parent.retrieval_id ? { retrievalId: parent.retrieval_id, forkOf: parent.retrieval_id,
             ...(parent.search_org && parent.search_project ? { searchOrg: parent.search_org, searchProject: parent.search_project } : {}) } : {}) } }  // 8.2.6: and its binding
-        await skipLog($, s, L.interactive, 'SubagentStart', 'fork_inherits_context', 'fork')
+        await skipLog($, s, L.interactive, 'SubagentStart', 'fork_inherits_context')
       } else if (e.resume) {  // a rewrite of a resume is not applied. Same run with state: same task (§12). Reaped: a new one.
         const key = e.resume.agentId
         L.agentTypes.set(key, e.subagentType)

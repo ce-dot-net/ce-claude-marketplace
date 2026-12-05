@@ -1,6 +1,6 @@
 // Relevance-log rows (ace_relevance_logger) through `$`: the search row builder, timestamps, APPEND_SH appends,
 // and the symlink check for files written into the repo-controlled logs dir.
-import { readJson, run, writePrivate } from './fs'
+import { run } from './fs'
 import { type Sess } from './state'
 import { num, pyDumps } from '../lib/pyjson'
 import { APPEND_SH } from '../lib/sh'
@@ -30,18 +30,10 @@ export async function nowIso($: any) { return new Date(await $.clock.now()).toIS
 export function relLog($: any, s: Sess, obj: any) {
   return run($, ['/bin/sh', '-c', APPEND_SH, 'sh', `${s.logs}/ace-relevance.jsonl`, s.logRoot], { stdin: pyDumps(obj) + '\n' })
 }
-// P6: one text-free `search_skipped` row per prompt / spawn the mod did not search for. `reason` keeps its old values; `skip` is the
-// finer one (too_short, machine_prefix, machine_origin, isMeta, no_task_command, workflow_placeholder, fork); `headless` = session.start
-// isInteractive false (null = not heard); `skip_n` = this conversation's count of that hook + skip (<sdir>/skip-counts.json).
-export async function skipLog($: any, s: Sess, interactive: boolean | undefined, hook: string, reason: string, skip: string, extra: Record<string, unknown> = {}) {
-  const f = `${s.sdir}/skip-counts.json`, key = `${hook}:${skip}`
-  let n: number | null = null  // ponytail: read-modify-write without a lock, parallel spawns may lose a count; the rows are the record
-  try {
-    const c = await readJson($, f), counts = c && typeof c === 'object' && !Array.isArray(c) ? c : {}
-    n = (num(counts[key]) ?? 0) + 1
-    await writePrivate($, f, JSON.stringify({ ...counts, [key]: n }))
-  } catch { /* the row still goes out */ }
-  return relLog($, s, { timestamp: await nowIso($), event: 'search_skipped', hook, reason, skip, skip_n: n,
+// P6: one text-free `search_skipped` row per prompt / spawn the mod did not search for: `reason` names why, `headless` =
+// session.start isInteractive false (null = not heard).
+export async function skipLog($: any, s: Sess, interactive: boolean | undefined, hook: string, reason: string, extra: Record<string, unknown> = {}) {
+  return relLog($, s, { timestamp: await nowIso($), event: 'search_skipped', hook, reason,
     headless: typeof interactive === 'boolean' ? !interactive : null, session_id: s.sessionId, project_id: s.project, ...extra, source: 'mod' })
 }
 // §24: never write through a symlinked .claude, .claude/data, .claude/data/logs or target (repo-controlled).

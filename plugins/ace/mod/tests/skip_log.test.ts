@@ -1,46 +1,46 @@
-// ACE mod suite, P6: one text-free `search_skipped` row per prompt / spawn the mod did not search for, with the finer
-// `skip` reason, `headless` and a per-conversation counter `skip_n`. Harness: ./helpers.ts.
+// ACE mod suite, P6: one text-free `search_skipped` row per prompt / spawn the mod did not search for. The `reason`
+// field keeps its old values; paths that logged nothing before get their own reason; `headless` says whether the run
+// was headless (session.start isInteractive false; null = not heard). Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { PLACEHOLDER, SDIR, cmd, done, host, spawn, submit } from './helpers.ts'
+import { PLACEHOLDER, cmd, done, host, spawn, submit } from './helpers.ts'
 
 const skips = (h: any) => h.rows().filter((x: any) => x.event === 'search_skipped')
 const start = ($: any, isInteractive?: boolean) => $.session.start({ cwd: '/proj', surface: null, ...(isInteractive === undefined ? {} : { isInteractive }) } as any)
 const SECRET = 'zebra-secret-text'
 const noText = (row: any) => expect(JSON.stringify(row)).not.toContain(SECRET)
+const noExtra = (row: any) => { expect('skip' in row).toBe(false); expect('skip_n' in row).toBe(false) }
 
-for (const [skip, reason, send] of [
-  ['too_short', 'prompt_too_short', ($: any) => submit($, 'zebra')],
-  ['machine_prefix', 'machine_prompt', ($: any) => submit($, `<task-notification>${SECRET} done</task-notification>`)],
-  ['machine_prefix', 'machine_prompt', ($: any) => submit($, `<system-reminder>${SECRET}</system-reminder>`)],
-  ['machine_prefix', 'ace_command', ($: any) => submit($, `/ace-status ${SECRET} please`)],
-  ['machine_origin', 'machine_prompt', ($: any) => submit($, `a long enough ${SECRET} text from a peer`, 'peer')],
-  ['isMeta', 'machine_prompt', ($: any) => $.prompt.submit({ text: `a long enough ${SECRET} meta text`, wait: false, origin: { kind: 'composer' }, isMeta: true } as any)],
-  ['no_task_command', 'ace_command', ($: any) => cmd($, 'compact', `keep ${SECRET} and the rest`)],
+for (const [reason, send] of [
+  ['prompt_too_short', ($: any) => submit($, 'zebra')],
+  ['machine_prompt', ($: any) => submit($, `<task-notification>${SECRET} done</task-notification>`)],
+  ['machine_prompt', ($: any) => submit($, `<system-reminder>${SECRET}</system-reminder>`)],
+  ['machine_prompt', ($: any) => submit($, `a long enough ${SECRET} text from a peer`, 'peer')],
+  ['machine_prompt', ($: any) => $.prompt.submit({ text: `a long enough ${SECRET} meta text`, wait: false, origin: { kind: 'composer' }, isMeta: true } as any)],
+  ['ace_command', ($: any) => submit($, `/ace-status ${SECRET} please`)],             // logged nothing before P6
+  ['ace_command', ($: any) => cmd($, 'ace:ace-status', `${SECRET} please`)],         // logged nothing before P6
+  ['no_task_command', ($: any) => cmd($, 'compact', `keep ${SECRET} and the rest`)],  // logged nothing before P6
 ] as const) {
-  test(`P6 main: ${skip} (${reason}) -> one text-free search_skipped row, no search`, async ($, on) => {
+  test(`P6 main: ${reason} -> one text-free search_skipped row, no search`, async ($, on) => {
     const h = host(on)
     await send($)
     expect(h.searches().length).toBe(0)
     const rows = skips(h)
     expect(rows.length).toBe(1)
     expect(rows[0].hook).toBe('UserPromptSubmit')
-    expect(rows[0].reason).toBe(reason)  // the old field keeps its values
-    expect(rows[0].skip).toBe(skip)
-    expect(rows[0].skip_n).toBe(1)
+    expect(rows[0].reason).toBe(reason)
     expect(rows[0].headless).toBe(null)  // no session.start heard: unknown
+    noExtra(rows[0])
     noText(rows[0])
   })
 }
 
-test('P6 main: headless is an attribute (isInteractive false -> true, true -> false); skip_n counts per reason per conversation', async ($, on) => {
+test('P6 main: headless is an attribute (isInteractive false -> true)', async ($, on) => {
   const h = host(on)
   await start($, false)
   await submit($, 'zebra')
-  await submit($, 'zebu')
   await submit($, '<task-notification>x</task-notification>')
-  const rows = skips(h)
-  expect(rows.map((r: any) => [r.skip, r.skip_n, r.headless])).toEqual([['too_short', 1, true], ['too_short', 2, true], ['machine_prefix', 1, true]])
+  expect(skips(h).map((r: any) => [r.reason, r.headless])).toEqual([['prompt_too_short', true], ['machine_prompt', true]])
 })
 
 test('P6 main: an interactive session logs headless false', async ($, on) => {
@@ -64,10 +64,11 @@ test('P6 review: a resumed run whose prompt is skipped logs one row (late: true)
   await done($, 'first', 'agent-1')
   await spawn($, 'go on', { resume: { agentId: 'agent-1' } })
   const rows = skips(h)
-  expect(rows.map((r: any) => [r.hook, r.skip, r.late])).toEqual([['SubagentStart', 'too_short', true]])
+  expect(rows.map((r: any) => [r.hook, r.reason, r.late])).toEqual([['SubagentStart', 'prompt_too_short', true]])
+  noExtra(rows[0])
 })
 
-test('P6 subagent: too short / machine prefix / workflow placeholder / fork -> one SubagentStart row each with skip', async ($, on) => {
+test('P6 subagent: too short / machine prefix / workflow placeholder / fork -> one SubagentStart row each, old reasons, headless', async ($, on) => {
   const h = host(on)
   await start($, false)
   await spawn($, 'zebra')
@@ -77,9 +78,7 @@ test('P6 subagent: too short / machine prefix / workflow placeholder / fork -> o
   await spawn($, PLACEHOLDER, { workflow: { runId: 'wf_x', agentIndex: 2 } })
   await spawn($, `fork ${SECRET} with a long enough prompt`, { fork: true })
   const rows = skips(h).filter((r: any) => r.hook === 'SubagentStart')
-  expect(rows.map((r: any) => [r.skip, r.skip_n, r.headless])).toEqual([['too_short', 1, true], ['machine_prefix', 1, true], ['workflow_placeholder', 1, true], ['fork', 1, true]])
-  expect(rows.map((r: any) => r.reason)).toEqual(['prompt_too_short', 'machine_prompt', 'workflow_placeholder', 'fork_inherits_context'])
-  for (const r of rows) noText(r)
-  const counts = JSON.parse(h.files.get(`${SDIR}/skip-counts.json`)!)
-  expect(counts).toEqual({ 'SubagentStart:too_short': 1, 'SubagentStart:machine_prefix': 1, 'SubagentStart:workflow_placeholder': 1, 'SubagentStart:fork': 1 })
+  expect(rows.map((r: any) => [r.reason, r.headless])).toEqual([['prompt_too_short', true], ['machine_prompt', true], ['workflow_placeholder', true], ['fork_inherits_context', true]])
+  for (const r of rows) { noText(r); noExtra(r) }
+  expect([...h.files.keys()].some((k: string) => k.endsWith('/skip-counts.json'))).toBe(false)
 })
