@@ -36,12 +36,12 @@ test('item D/H1: Haiku self-eval (not blocking the turn) writes the review and i
   expect(JSON.parse(h.files.get(`${CWD}/.claude/data/logs/ace-review-result.json`)!)).toEqual({ quality_pct: 70, time_saved: '4m' })
   const t = h.trace(h.learns()[0]!)
   expect(t.applied_log_ids).toEqual([st8.retrieval_log_ids[b]])  // the non-injected id is dropped
-  expect([t.used_ids_model, t.used_ids_tokens]).toEqual([1, 0])  // per-source counters in the trace itself
+  expect(['used_ids_model', 'used_ids_tokens', 'used_ids_model_list', 'used_ids_tokens_list'].filter(k => k in t)).toEqual([])  // 8.4.5: no per-source fields in the trace
   const row = execRow(h)
   expect([row.used_ids_count, row.used_source]).toEqual([1, 'model'])
-  expect([row.used_ids_model, row.used_ids_tokens]).toEqual([1, 0])  // item 2: per-source counts for the server team
+  expect(['used_ids_model' in row, 'used_ids_tokens' in row]).toEqual([false, false])  // 8.4.5: used_source says which source
   const disp = h.rows().find((x: any) => x.event === 'learn_dispatched')!
-  expect([disp.used_ids_model, disp.used_ids_tokens]).toEqual([1, 0])
+  expect([disp.used_source, 'used_ids_model' in disp, 'used_ids_tokens' in disp]).toEqual(['model', false, false])
   expect(h.files.has(EVAL_REQ)).toBe(false)  // no HTML-comment self-eval request while the mod is active
 })
 
@@ -120,7 +120,7 @@ test('item D/H1: a failed or timed-out model call falls back to the token eviden
   expect(h.learns().length).toBe(1)
   expect(h.trace(h.learns()[0]!).applied_log_ids).toEqual([])
   expect(execRow(h).used_source).toBe('none')
-  expect([h.trace(h.learns()[0]!).used_ids_model, h.trace(h.learns()[0]!).used_ids_tokens]).toEqual([0, 0])
+  expect(['used_ids_model', 'used_ids_tokens', 'used_ids_model_list', 'used_ids_tokens_list'].filter(k => k in h.trace(h.learns()[0]!))).toEqual([])
 })
 
 test('item D: ACE_SELF_EVAL=0 makes no model call (the learn goes out at once)', async ($, on) => {
@@ -141,7 +141,7 @@ test('item 1a: a non-interactive session (-p, SDK) skips the Haiku wait: the lea
   expect(h.modelCalls.length).toBe(0)
   expect(h.trace(h.learns()[0]!).applied_log_ids).toEqual([st8.retrieval_log_ids[a]])
   expect(execRow(h).used_source).toBe('tokens')
-  expect([execRow(h).used_ids_model, execRow(h).used_ids_tokens]).toEqual([0, 1])
+  expect(['used_ids_model' in execRow(h), 'used_ids_tokens' in execRow(h)]).toEqual([false, false])
 })
 
 test('item 1b: a self-eval still pending at session.end dispatches once with H2 ids; Haiku answering later sends no second learn', async ($, on) => {

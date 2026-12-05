@@ -125,6 +125,6 @@ test('control trace: render_variant control unchanged, applied_log_ids [], playb
   const L = h.learns()[0]!, t = h.trace(L)
   expect(t.render_variant).toBe('control')
   expect([t.applied_log_ids, t.playbook_used]).toEqual([[], []])
-  expect([t.used_ids_model_list, t.used_ids_tokens_list, t.used_ids_model, t.used_ids_tokens]).toEqual([[], [], 0, 0])
+  expect(['used_ids_model', 'used_ids_tokens', 'used_ids_model_list', 'used_ids_tokens_list'].filter(k => k in t)).toEqual([])
   expect(h.learnArgv(L).includes('--applied-log-ids')).toBe(false)
 })

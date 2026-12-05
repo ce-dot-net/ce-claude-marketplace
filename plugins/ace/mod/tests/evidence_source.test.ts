@@ -31,7 +31,7 @@ test('evidence_source token: H2 only (id in the answer, self-eval failed)', asyn
 })
 test('evidence_source self_eval: Haiku ACE_USED only', async ($, on) => {
   const t = await traceOf($, on, { selfEval: true, model: review(B) })
-  expect([t.evidence_source, t.used_ids_tokens]).toEqual(['self_eval', 0])
+  expect([t.evidence_source, 'used_ids_tokens' in t]).toEqual(['self_eval', false])
 })
 test('evidence_source both: Haiku and H2', async ($, on) => {
   const t = await traceOf($, on, { selfEval: true, model: review(`${A}, ${B}`) }, 'applied ' + A)

@@ -548,14 +548,11 @@ export function trimPayloads(recs: ToolRec[], budget: number, bytes: number): Bu
   return { bytes_before: before, bytes_after: bytes, records: recs.length, outputs_truncated: outputs, hay_dropped: hay }
 }
 
-export const USED_IDS_LIST_CAP = 50
 const EVIDENCE_SOURCE = { none: 'none', model: 'self_eval', tokens: 'token', both: 'both' } as const
 export function buildTrace(a: {
   userPrompt: string; tools: ToolRec[]; answer: string; playbookUsed: string[]; agentType: string; tsid?: string; agentId?: string
   parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; nowIso: string; renderVariant?: string; renderControlPct?: number; renderLayout?: string; effort: string; git?: any
   conversationId?: string
-  // per-source counters (Haiku, H2), 0 when none; 8.2.7: the ids themselves per source (ids only, injected order, <= 50)
-  usedIds?: { used_ids_model: number; used_ids_tokens: number; used_ids_model_list?: string[]; used_ids_tokens_list?: string[] }
   downvote?: number[]  // the previous main task's evidenced ids after a user rejection
   downvoteDetect?: { detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // 8.3.0: how the rejection was found (read from the pending file; validated here)
   upvote?: number[]; upvoteDetect?: { detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // the previous main task's evidenced ids after a user approval
@@ -597,10 +594,6 @@ export function buildTrace(a: {
   trace.applied_log_ids = a.appliedLogIds // server contract: [] when nothing was used, never omitted
   // 8.4.1: why applied_log_ids is what it is, never omitted; the control arm (0 injected) wins over the evidence
   trace.evidence_source = a.renderVariant === 'control' ? 'control_arm' : EVIDENCE_SOURCE[a.evidenceSource ?? 'none']
-  trace.used_ids_model = a.usedIds?.used_ids_model ?? 0  // used_ids_* and effort_*: the server stores them, does not evaluate them yet
-  trace.used_ids_tokens = a.usedIds?.used_ids_tokens ?? 0
-  trace.used_ids_model_list = (a.usedIds?.used_ids_model_list ?? []).slice(0, USED_IDS_LIST_CAP)  // 8.2.7: [] when none, never omitted
-  trace.used_ids_tokens_list = (a.usedIds?.used_ids_tokens_list ?? []).slice(0, USED_IDS_LIST_CAP)
   const upDetect = a.upvoteDetect?.detect_source === 'phrase' ? { detect_source: 'phrase' } : {}  // phrase only, never model_conf
   if (a.downvote?.length) trace.feedback = { kind: 'downvote', applied_log_ids: a.downvote, ...feedbackDetect(a.downvoteDetect) }  // never retrieval_id, never text
   // 8.4.3 unresolved (feedback_unresolved): no applied_log_ids and no retrieval_id in the feedback; the target only as a UUID

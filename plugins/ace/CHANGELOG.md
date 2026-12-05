@@ -27,6 +27,9 @@ Mod chain only. No new env knobs; the Python chain, hooks and ace-cli pin (4.4.6
 - `search_skipped` rows now name more skip reasons and whether the run was headless (`headless`; text-free). The existing
   `reason` values are unchanged; newly logged: `ace_command` (/ace text and ACE commands), `no_task_command` (other commands
   without a task), and a resumed or woken run whose prompt is skipped (its reason, with `late: true`).
+- The trace no longer carries used_ids_model, used_ids_tokens and the two used_ids_*_list fields (the server never read them;
+  applied_log_ids is unchanged). The local execution / learn_dispatched rows drop the two per-source counts too (`used_source`
+  still names the source; `used_ids_count` stays).
 
 ### Maintenance
 - Type fix in `mod/commands/bootstrap.ts` so `claude plugin validate plugins/ace --strict` passes.
