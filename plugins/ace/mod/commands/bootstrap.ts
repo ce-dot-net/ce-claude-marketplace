@@ -58,7 +58,7 @@ export async function bootstrapCmd($: any, { c, args, cli }: Kit): Promise<strin
     const target = moved ? { project: tProject, ...(bfl.org ? { org: bfl.org } : {}) } : {}
     const zielLine = `Ziel: ${tOrg ?? '?'}/${tProject} (gebunden ist: ${bound.projectId})`
     if (bfl.only) {  // 8.2.0: no legacy CLI bootstrap (no source bodies, docs, diffs): only the redacted backfill
-      if (!await flagOn($, c)) return 'Backfill: Server unterstützt es noch nicht'
+      if (!await flagOn($, bound)) return 'Backfill: Server unterstützt es noch nicht'
       const b = previewLines(await collect($, { ...c, projectId: tProject, orgId: tOrg } as any, days, lim.limit, bfl.sources), { flag: true, limit: lim.limit, sources: bfl.sources })
         .filter(l => !l.startsWith('Aufgaben (Titel'))
       return confirm($, { label: 'Backfill starten', kind: 'cli', argv: [], backfill: { days, limit: lim.limit, only: true, ...target, ...(bfl.sources ? { sources: bfl.sources } : {}) },
@@ -70,7 +70,7 @@ export async function bootstrapCmd($: any, { c, args, cli }: Kit): Promise<strin
     if (f.patterns !== null && f.patterns >= 100) warn.push(`Playbook hat schon ${f.patterns} Patterns: Online-Lernen ist meist besser.`)
     if (f.commits !== null && f.commits < 20) warn.push(`Nur ${f.commits} Commits im Fenster: Online-Lernen ist meist besser.`)
     const argv = ['bootstrap', '--json', ...(a.mode ? ['--mode', a.mode] : []), ...(a.level ? ['--thoroughness', a.level] : []), ...a.flags, '--repo-path', c.root, ...cliIds(c)]
-    const on = await flagOn($, c)
+    const on = await flagOn($, bound)
     const bf = previewLines(on ? await collect($, c as any, days, lim.limit) : { items: [], sources: {}, sessionTasks: 0, gitTasks: 0, skipped: 0 }, { flag: on, limit: lim.limit })
     return confirm($, { label: 'Bootstrap starten', kind: 'cli', argv, report: 'bootstrap', ...(on ? { backfill: { days, limit: lim.limit } } : {}),
       preview: [`Bootstrap von ${c.root} in ${(c as any).projectId}: Modus ${a.mode ?? 'Standard des Servers'}, Tiefe ${a.level ?? 'Standard des Servers'} (merged mit dem Playbook)`,
