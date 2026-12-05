@@ -4,7 +4,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import V from './fixtures/control_pct_vectors.ts'
-import { RENDER_CONTROL_PCT_FILE, appliedControlPct, normalizeVariant, renderCohort, serverControlPct, sha256Hex, storedControlPct, traceVariant } from '../lib/cohort.ts'
+import { RENDER_CONTROL_PCT_FILE, appliedControlPct, normalizeVariant, renderCohort, serverControlPct, sha256Hex, storedControlPct } from '../lib/cohort.ts'
 import { buildTrace } from '../lib/trace.ts'
 import { FULL_PCT, HUMAN, ROOT, SID, SW, bound, done, host, mainTask, submit } from './helpers.ts'
 
@@ -57,7 +57,7 @@ test('200-id parity vectors (tests-fixtures/control-pct, same file the Python ch
 test('trace label: control is a label now (compact is not); a missing stored label falls back to the control arm', async () => {
   expect(normalizeVariant(' Control ')).toBe('control')
   expect([normalizeVariant('compact'), normalizeVariant('full'), normalizeVariant('budget')]).toEqual([undefined, 'full', 'budget'])
-  expect(traceVariant(undefined, 'conv-1', { ACE_AB_CONTROL_PCT: '100', ACE_RENDER_FULL_PCT: '0' })).toBe('control')
+  expect(renderCohort('conv-1', { ACE_AB_CONTROL_PCT: '100', ACE_RENDER_FULL_PCT: '0' })).toBe('control')  // the arm a fresh conversation draws (conversationArm)
 })
 
 test('buildTrace: render_control_pct travels with render_variant (0 when off), omitted without it', async () => {

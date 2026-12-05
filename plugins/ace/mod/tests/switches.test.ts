@@ -9,7 +9,7 @@ import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
-import { traceVariant, renderCohort, serverFullPct, storedFullPct } from '../lib/cohort.ts'
+import { renderCohort, serverFullPct, storedFullPct } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
@@ -57,7 +57,7 @@ test('render_full_pct: env ACE_RENDER_FULL_PCT overrides the server value', asyn
   const h = host(on, { env: { ACE_RENDER_FULL_PCT: '100' }, search: () => ({ stdout: withPct(0) }) })
   await submit($)
   expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('full')
-  expect(traceVariant(undefined, SID, { ACE_RENDER_FULL_PCT: '0' })).toBe('budget')
+  expect(renderCohort(SID, { ACE_RENDER_FULL_PCT: '0' })).toBe('budget')
 })
 
 test('render_full_pct: a stale (> 7 days) server file falls back to the default 50', async ($, on) => {
@@ -141,12 +141,6 @@ test('rejection: a previous-task record older than 6 h is ignored', async ($, on
   expect(t2.feedback).toBe(undefined)
 })
 
-test('trace label without a search: the conversation arm (server request); a stored label wins', async () => {
-  expect(traceVariant(undefined, 'conv-1', { ACE_RENDER_FULL_PCT: '100' })).toBe('full')
-  expect(traceVariant('budget', 'conv-1', { ACE_RENDER_FULL_PCT: '100' })).toBe('budget')
-  expect(traceVariant(undefined, undefined, {})).toBe(undefined)
-  expect(traceVariant(undefined, 'conv-1', { ACE_AB_CONTROL_PCT: '100', ACE_RENDER_FULL_PCT: '0' })).toBe('control')  // control is a label now (render_control_pct)
-})
 
 test('handoff: the mod rewrites mod-active right before the Python UPS runs (after its own search)', async ($, on) => {
   let hh: any

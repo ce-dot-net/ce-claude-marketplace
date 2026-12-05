@@ -56,9 +56,7 @@ export const normalizeVariant = (v: unknown): 'budget' | 'full' | 'control' | un
   return t === 'budget' || t === 'full' || t === 'control' ? t : undefined
 }
 // §31: the variant stored at render time, normalized; never recomputed, never defaulted (a missing label = unknown).
-// a stored label wins; without one (no search before this trace) the conversation's arm (server request 2026-11-02)
-export const traceVariant = (stored: unknown, conversationId?: string, env: Record<string, string | undefined> = {}): string | undefined =>
-  normalizeVariant(stored) ?? (conversationId ? normalizeVariant(renderCohort(conversationId, env)) : undefined)
+// without a stored label the conversation's arm (server request 2026-11-02) comes from io/state.ts conversationArm (handlers/turn.ts learn)
 // ace_pattern_render.render_arm (§31): arms in bucket order control, compact, full (ACE_RENDER_FULL_PCT, default 50,
 // invalid -> 0; register.cohortEnv fills it from the server file when the env is unset), rest budget. No conversation id -> budget.
 // control + compact over 100 (or either invalid/negative) -> both 0; the control share applied, 0 = off (trace render_control_pct)

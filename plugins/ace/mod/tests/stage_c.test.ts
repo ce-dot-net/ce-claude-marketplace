@@ -5,7 +5,7 @@ import S100 from './fixtures/search_100.ts'
 import S8 from './fixtures/search_8.ts'
 import { renderBudget, isValidPatternId } from '../lib/render.ts'
 import { pyLoads } from '../lib/pyjson.ts'
-import { HUMAN, PDIR, ROOT, SDIR, SW, bodyOf, bound, done, host, shownOf, spawn, submit } from './helpers.ts'
+import { HUMAN, PDIR, ROOT, SDIR, SW, bodyOf, bound, done, host, mainTask, settle, shownOf, spawn, submit } from './helpers.ts'
 
 const ARM = `${SDIR}/render-arm.json`
 const CTRL = SW('render-control-pct.json')
@@ -200,4 +200,40 @@ test('stage c review: two parallel domain shifts in the main context never injec
   expect(h.searches().length).toBe(2)
   expect(all.length).toBe(new Set(all).size)
   expect(all.length).toBe(VALID8.length)
+})
+
+// ---------- the trace label: ONE arm path (conversationArm) ----------
+// a skipped spawn ('zebra' < 12 chars) searches nothing: its trace has no stored render_variant, so the label comes from the arm path
+const skippedRun = async ($: any, h: any) => {
+  await spawn($, 'zebra')
+  await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
+  await done($, 'finished', 'agent-1')
+  await settle(h)
+  return h.trace(h.learns()[0]!)
+}
+test('trace label: a stored render_variant wins (the arm file is not consulted)', async ($, on) => {
+  const h = host(on, { env: BUDGET, files: { [ARM]: JSON.stringify({ arm: 'full', control_pct: 9 }) } })
+  await mainTask($, h)
+  h.files.set(ARM, JSON.stringify({ arm: 'control', control_pct: 50 }))
+  await done($)
+  await settle(h)
+  const t = h.trace(h.learns()[0]!)
+  expect([t.render_variant, t.render_control_pct]).toEqual(['full', 9])
+})
+test('trace label: no stored label, arm file present -> the stored arm and its share', async ($, on) => {
+  const h = host(on, { env: BUDGET, files: { [ARM]: JSON.stringify({ arm: 'full', control_pct: 7 }) } })
+  const t = await skippedRun($, h)
+  expect([t.render_variant, t.render_control_pct]).toEqual(['full', 7])
+})
+test('trace label: no stored label, arm file unreadable -> no label (fail closed, nothing recomputed)', async ($, on) => {
+  const h = host(on, { env: BUDGET, files: { [ARM]: 'junk' } })
+  const t = await skippedRun($, h)
+  expect(['render_variant' in t, 'render_control_pct' in t]).toEqual([false, false])
+  expect(h.files.get(ARM)).toBe('junk')
+})
+test('trace label: nothing stored -> the conversation\'s arm, drawn ONCE through the stage c path and kept for later injections', async ($, on) => {
+  const h = host(on, { env: BUDGET })
+  const t = await skippedRun($, h)
+  expect([t.render_variant, t.render_control_pct]).toEqual(['budget', 0])
+  expect(JSON.parse(h.files.get(ARM)!)).toEqual({ arm: 'budget', control_pct: 0 })
 })

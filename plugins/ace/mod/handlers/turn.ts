@@ -4,8 +4,8 @@ import { SINK_WRITE_SH } from '../lib/sh'
 import { logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, gitContext, ids } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, armFile, readArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
-import { appliedControlPct, layoutLabel, traceVariant } from '../lib/cohort'
+import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
+import { appliedControlPct, layoutLabel, normalizeVariant } from '../lib/cohort'
 import { type ToolRec, appliedLogIds, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
 import { pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
@@ -61,12 +61,13 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const park = !sinkSet && await authHeld($, s)
   const playbook: string[] = state.pattern_ids ?? []
   const rlog: Record<string, number> = state.retrieval_log_ids ?? {}
-  const cenv = await cohortEnv($, s)
-  // §31: stored label, else the conversation arm (stage c: the stored one; an unreadable arm file = no label); 8.4.3: the share frozen at render
-  const arm = state.render_variant ? null : await readArm($, s)
-  const armBroken = !state.render_variant && !arm && await $.fs.exists(armFile(s))
-  const variant = armBroken ? undefined : traceVariant(state.render_variant ?? arm?.arm, s.sessionId, cenv)
-  const controlPct = typeof state.render_control_pct === 'number' ? state.render_control_pct : arm ? arm.controlPct : appliedControlPct(cenv)
+  // §31: the label stored at render wins; without one (no search before this trace: a skipped prompt / spawn, a fork, a failed search)
+  // the conversation's arm (server request 2026-11-02) through the ONE stage c path (conversationArm: the stored arm, or drawn once and
+  // kept; unreadable or closed = no label, nothing recomputed). 8.4.3: the share frozen at render
+  const stored = normalizeVariant(state.render_variant)
+  const arm = stored ? null : await conversationArm($, L, s)
+  const variant = stored ?? normalizeVariant(arm?.arm)
+  const controlPct = typeof state.render_control_pct === 'number' ? state.render_control_pct : arm ? arm.controlPct : appliedControlPct(await cohortEnv($, s))
   const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, usedText, recs.map(r => r.hay).filter(Boolean).join('\n'))
   const tsid: string | undefined = state.task_session_id ?? undefined
   const effort = effortEvent || await $.env.get('CLAUDE_EFFORT') || 'normal'
