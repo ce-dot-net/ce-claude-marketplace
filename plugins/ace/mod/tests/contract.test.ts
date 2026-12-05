@@ -14,7 +14,7 @@ import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct } from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct, hinted } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
 // ---------- §31 final client contract (render_variant, conversation_id, used-only applied ids, dedupe) ----------
@@ -96,10 +96,10 @@ test('§31 dedupe under full: later prompts inject only new ids; a compaction (r
 test('item 3: full arm re-inject copy = budget render of the FULL response, independent of the dedupe', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await submit($)
-  expect(h.state()!.rendered_context).toBe(G.budget_main_8)
+  expect(h.state()!.rendered_context).toBe(hinted(G.budget_main_8))
   const r2: any = await submit($, HUMAN + ' again')  // all tracked ids already seen: almost nothing injected
   expect(shownOf(r2.context[0])).toBe(2)
-  expect(h.state()!.rendered_context).toBe(G.budget_main_8)
+  expect(h.state()!.rendered_context).toBe(hinted(G.budget_main_8))
   expect(G.budget_main_8.length <= 9500).toBe(true)
   expect(shownOf(G.budget_main_8)).toBe(8)
 })
@@ -115,7 +115,7 @@ test('item A: after a main compaction prompt.compose carries the task patterns a
   const after: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
   const sec = after.sections.find((x: any) => x.id === 'ace:patterns')
   expect(sec.scope).toBe('session')
-  expect(sec.text).toBe(G.budget_main_8)
+  expect(sec.text).toBe(hinted(G.budget_main_8))
   await submit($, HUMAN + ' next')
   const later: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
   expect((later.sections ?? []).some((x: any) => x.id === 'ace:patterns')).toBe(false)
@@ -154,7 +154,7 @@ test('item A: a finished task still survives compaction (rendered-main.txt); sub
   expect(h.files.has(`${SDIR}/mod-compact`)).toBe(false)
   await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
   const after: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
-  expect(after.sections.find((x: any) => x.id === 'ace:patterns').text).toBe(G.budget_main_8)
+  expect(after.sections.find((x: any) => x.id === 'ace:patterns').text).toBe(hinted(G.budget_main_8))
 })
 
 test('§31 / stage c: budget dedupes too (was: never): a later prompt injects only the ids not injected since the last compaction', async ($, on) => {

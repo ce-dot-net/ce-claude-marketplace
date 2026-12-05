@@ -15,7 +15,7 @@ import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct } from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct, hinted } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
 // ---------- agent.spawn: §12 own ACE session per subagent ----------
@@ -37,7 +37,7 @@ test('agent.spawn: own search, FRESH uuid4 pin per subagent (never the parent pi
   expect(h.flag(h.searches()[1]!.argv, '--session-id')).toBe(s1)  // SubagentStart: the subagent's own task session
   expect(h.searches()[1]!.stdin).toBe(p1)
   expect(h.searches()[1]!.timeoutMs! <= 25000).toBe(true)
-  expect(r1.seenPrompt).toBe(p1 + '\n\n' + G.full_sub_8)
+  expect(r1.seenPrompt).toBe(p1 + '\n\n' + hinted(G.full_sub_8))
   expect(r2.seenPrompt.includes('<ace-patterns-subagent shown="8" of="8"')).toBe(true)
   const st = h.state('agent-1')!
   expect(st.task_session_id).toBe(s1)
@@ -391,7 +391,7 @@ test('§32 agent.spawn: the same task text for a new agent is served from the ca
   await spawn($, p1)
   const r2: any = await spawn($, p1)
   expect(h.searches().length).toBe(1)
-  expect(r2.seenPrompt).toBe(p1 + '\n\n' + G.full_sub_8)
+  expect(r2.seenPrompt).toBe(p1 + '\n\n' + hinted(G.full_sub_8))
   expect(h.state('agent-2')!.retrieval_id).toBe(JSON.parse(S8).retrieval_id)
   expect(h.rows().filter((x: any) => x.hook === 'SubagentStart').map((x: any) => x.cache_hit)).toEqual([false, true])
 })

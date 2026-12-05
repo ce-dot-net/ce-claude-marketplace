@@ -68,6 +68,9 @@ export function parseUsedIds(text: string, injected: string[]): string[] {
 // in more than 30% of the injected patterns (and more than one) is too generic. An absolute
 // count, never a share of the pattern's tokens: a long pattern does not fire more often than a short one. Injected order.
 export const CONTENT_CAP = 600, USED_MESSAGE_CAP = 50000
+// 8.4.5: the last line of every injected block (main, SubagentStart, re-inject copy; not the domain shift). An injected id written
+// in the final message / report is credited by usedPatternIds below: no parser, no extra field.
+export const HINT_LINE = 'Each pattern has an id. The ids of the patterns applied in a task can be reported as a final line "Patterns used: <ids>".'
 const TOOL_INPUT_KEYS = ['command', 'file_path', 'path', 'pattern', 'glob', 'notebook_path', 'url']
 const TOKEN_STOP = new Set(['and/or', 'e.g.', 'i.e.', 'etc.', 'n/a', 'w/o', 'http://', 'https://', 'true/false', 'yes/no'])
 const STRIP = new Set(Array.from("`'\"()[]{}<>,;:!?*"))

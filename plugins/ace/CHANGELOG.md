@@ -27,6 +27,9 @@ Mod chain only. No new env knobs; the Python chain, hooks and ace-cli pin (4.4.6
 - `search_skipped` rows now name more skip reasons and whether the run was headless (`headless`; text-free). The existing
   `reason` values are unchanged; newly logged: `ace_command` (/ace text and ACE commands), `no_task_command` (other commands
   without a task), and a resumed or woken run whose prompt is skipped (its reason, with `late: true`).
+- The injected block ends with one factual sentence that names the optional final line "Patterns used: <ids>"; ids written
+  there are credited through the existing applied_log_ids evidence (no new field). Main prompt, SubagentStart and the
+  post-compaction re-inject copy carry it; domain shift blocks and the control arm do not.
 - The trace no longer carries used_ids_model, used_ids_tokens and the two used_ids_*_list fields (the server never read them;
   applied_log_ids is unchanged). The local execution / learn_dispatched rows drop the two per-source counts too (`used_source`
   still names the source; `used_ids_count` stays).

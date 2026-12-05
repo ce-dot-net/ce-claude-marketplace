@@ -11,7 +11,7 @@ import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
 import { renderCohort, serverFullPct, storedFullPct, switchFileFor } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
-import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
+import { HINT_LINE, rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
 
@@ -228,7 +228,10 @@ export const ranked = (text: string) => JSON.parse(text).similar_patterns.map((p
     return ra - rb || a.i - b.i
   }).map((x: any) => x.p)
 export const shownOf = (ctx: string) => Number(/shown="(\d+)"/.exec(ctx)![1])
-export const bodyOf = (ctx: string) => JSON.parse(ctx.slice(ctx.indexOf('\n') + 1, ctx.lastIndexOf('\n')))
+// 8.4.5: an injected block = the render + '\n' + HINT_LINE; unhint gives the render (goldens, envelopes)
+export const unhint = (ctx: string) => { expect(ctx.endsWith('\n' + HINT_LINE)).toBe(true); return ctx.slice(0, -(HINT_LINE.length + 1)) }
+export const hinted = (render: string) => render + '\n' + HINT_LINE
+export const bodyOf = (ctx: string) => { const c = ctx.endsWith('\n' + HINT_LINE) ? ctx.slice(0, -(HINT_LINE.length + 1)) : ctx; return JSON.parse(c.slice(c.indexOf('\n') + 1, c.lastIndexOf('\n'))) }
 
 
 export const PLACEHOLDER = 'workflow agent prompt placeholder text'

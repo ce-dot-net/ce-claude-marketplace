@@ -8,7 +8,7 @@ import { pyLoads } from '../lib/pyjson.ts'
 import { LAYOUT_A_DEFAULT_PCT, layoutAPct, RENDER_LAYOUT_A_PCT_FILE, layoutA, layoutAMember, renderCohort, serverLayoutAPct, sha256Hex, storedLayoutAPct } from '../lib/cohort.ts'
 import { LAYOUT_A_FIELDS, renderLayoutBudget } from '../lib/render.ts'
 import { mergeState } from '../lib/state.ts'
-import { FULL_PCT, HUMAN, PDIR, ROOT, SDIR, SW, bound, done, execRow, host, mainTask, spawn, submit } from './helpers.ts'
+import { FULL_PCT, HUMAN, PDIR, ROOT, SDIR, SW, bound, done, execRow, host, mainTask, spawn, submit, hinted } from './helpers.ts'
 
 const LAYOUT_PCT = SW(RENDER_LAYOUT_A_PCT_FILE)
 const NOW = 1_800_000_000_000  // the host clock
@@ -59,19 +59,19 @@ test('layoutAMember: default 0 = off, env not an integer -> 0, negative -> 0, cl
 test('default (no env, no file): the render is byte-identical to today, no render_layout anywhere', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const r: any = await submit($)
-  expect(r.context[0]).toBe(G.full_main_8)
+  expect(r.context[0]).toBe(hinted(G.full_main_8))
   expect('render_layout' in h.state()!).toBe(false)
   expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('full')
   await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
   const sp: any = await spawn($, 'review the domain shift python port for parity bugs')
-  expect(sp.seenPrompt).toBe('review the domain shift python port for parity bugs\n\n' + G.full_sub_8)
+  expect(sp.seenPrompt).toBe('review the domain shift python port for parity bugs\n\n' + hinted(G.full_sub_8))
 })
 
 test('env 100: main (full arm), subagent and domain shift render layout (a); state, log and trace carry it; render_variant stays', async ($, on) => {
   const h = host(on, { env: { ACE_RENDER_LAYOUT_A_PCT: '100' }, search: () => ({ stdout: S8 }) })
   const r: any = await submit($)
-  expect(r.context[0]).toBe(G.layout_a_full_8)
-  expect(r.context[0].split('\n').length).toBe(2 + 1 + 8)
+  expect(r.context[0]).toBe(hinted(G.layout_a_full_8))
+  expect(r.context[0].split('\n').length).toBe(2 + 1 + 8 + 1)  // 8.4.5: + the hint line
   const st = h.state()!
   expect([st.render_variant, st.render_layout]).toEqual(['full', 'a'])
   expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('full+layout_a')
@@ -80,7 +80,7 @@ test('env 100: main (full arm), subagent and domain shift render layout (a); sta
   expect(ds.context[ds.context.length - 1]).toBe(G.layout_a_domain_shift_8)
   const p1 = 'review the domain shift python port for parity bugs'
   const sp: any = await spawn($, p1)
-  expect(sp.seenPrompt).toBe(p1 + '\n\n' + G.layout_a_sub_8)
+  expect(sp.seenPrompt).toBe(p1 + '\n\n' + hinted(G.layout_a_sub_8))
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
   await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
@@ -93,7 +93,7 @@ test('env 100: main (full arm), subagent and domain shift render layout (a); sta
 test('budget arm (full share 0) renders layout (a) too: the layout_a_main_8 golden', async ($, on) => {
   host(on, { defaultArm: true, env: { ACE_RENDER_FULL_PCT: '0', ACE_RENDER_LAYOUT_A_PCT: '100' }, search: () => ({ stdout: S8 }) })
   const r: any = await submit($)
-  expect(r.context[0]).toBe(G.layout_a_main_8)
+  expect(r.context[0]).toBe(hinted(G.layout_a_main_8))
 })
 
 test('control and compact arms never get layout (a), whatever the layout share', async ($, on) => {
@@ -112,17 +112,17 @@ test('compact arm: one-liners as today, no layout (a)', async ($, on) => {
 
 test('server share: file on -> arm on; stale file, env 0 -> off; the search response stores its own file, never render-full-pct.json', async ($, on) => {
   const on100 = host(on, { files: { [LAYOUT_PCT]: fresh(100) }, search: () => ({ stdout: S8 }) })
-  expect(((await submit($)) as any).context[0]).toBe(G.layout_a_full_8)
+  expect(((await submit($)) as any).context[0]).toBe(hinted(G.layout_a_full_8))
   expect(on100.state()!.render_layout).toBe('a')
 })
 test('server share: a stale (> 7 days) file is the default (off)', async ($, on) => {
   const h = host(on, { files: { [LAYOUT_PCT]: fresh(100, 8) }, search: () => ({ stdout: S8 }) })
-  expect(((await submit($)) as any).context[0]).toBe(G.full_main_8)
+  expect(((await submit($)) as any).context[0]).toBe(hinted(G.full_main_8))
   expect(h.files.get(LAYOUT_PCT)).toBe(fresh(100, 8))
 })
 test('server share: env 0 beats a fresh file, env 100 beats a file of 0', async ($, on) => {
   host(on, { env: { ACE_RENDER_LAYOUT_A_PCT: '0' }, files: { [LAYOUT_PCT]: fresh(100) }, search: () => ({ stdout: S8 }) })
-  expect(((await submit($)) as any).context[0]).toBe(G.full_main_8)
+  expect(((await submit($)) as any).context[0]).toBe(hinted(G.full_main_8))
 })
 test('server share: a search response render_layout_a_pct is persisted in its own file; invalid values and a missing field keep it', async ($, on) => {
   let pct: unknown = 40

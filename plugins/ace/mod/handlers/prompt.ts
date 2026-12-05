@@ -7,7 +7,7 @@ import { SEARCH_MS, search } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
 import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/cohort'
-import { REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
+import { HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type ModelVerdict, classifyRejection, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
 import { domainsSummary, renderBudget, renderCompact, renderFull, renderLayoutBudget, renderLayoutFull, renderPatternsDict } from '../lib/render'
@@ -186,14 +186,16 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   // item 3 / stage c: the re-inject copy (after a compaction) renders the WHOLE response, never the deduped subset
   // (full: its budget render; budget / compact: their own render)
   const all: any[] = resp.similar_patterns || []
-  const rendered: string = all.length ? (cohort === 'compact' ? renderCompact(resp, tag, attrs) : budgetRender(resp)).context : ''
+  // 8.4.5: every injected block ends with the hint line (budget <= 9,500 + the line stays under the 10,000 hook cap)
+  const withHint = (c: string | null | undefined) => c ? c + '\n' + HINT_LINE : c
+  const rendered: string = all.length ? withHint((cohort === 'compact' ? renderCompact(resp, tag, attrs) : budgetRender(resp)).context) ?? '' : ''
   const fresh = seen?.size ? all.filter((p: any) => !seen.has(p?.id)) : all
   if (!fresh.length) return nothing(rendered, undefined)
   if (fresh !== all) resp = { ...resp, similar_patterns: fresh }
   const r = cohort === 'compact' ? renderCompact(resp, tag, attrs) : cohort === 'budget' ? budgetRender(resp)
     : inLayout ? renderLayoutFull(resp, tag, attrs, hint) : renderFull(resp, tag, attrs)
   // layout: the render_layout to store; null = rendered without layout (clears an earlier value), undefined = nothing rendered (keeps it)
-  return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: r.context as string | null, ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, truncated: cohort === 'full' && r.shown < r.total }
+  return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: withHint(r.context) as string | null, ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, truncated: cohort === 'full' && r.shown < r.total }
 }
 // the state keys of a render's arm: none when the arm flag was unreadable (the trace then omits render_variant)
 export const armState = (r: { cohort: string; controlPct: number }) => r.cohort === 'unset' ? {} : { renderVariant: r.cohort, renderControlPct: r.controlPct }
