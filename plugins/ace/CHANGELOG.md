@@ -34,6 +34,11 @@ Mod chain only. No new env knobs; the Python chain, hooks and ace-cli pin (4.4.6
   applied_log_ids is unchanged). The local execution / learn_dispatched rows drop the two per-source counts too (`used_source`
   still names the source; `used_ids_count` stays).
 
+### Added
+- `/ace:ace-doctor` warns in one line when no Python >= 3.10 is found: on a seat with a managed guard (Team/Enterprise) the
+  patterns are then not re-injected after a compaction (session.compact does not run for the mod there; the Python fallback
+  does that job).
+
 ### Maintenance
 - Type fix in `mod/commands/bootstrap.ts` so `claude plugin validate plugins/ace --strict` passes.
 - The migration block in `mod/io/state.ts` (`readSwitch`) can be deleted 7 days after the minimum supported version passes 8.4.5.

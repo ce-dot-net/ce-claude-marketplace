@@ -26,6 +26,8 @@ export async function doctorCmd($: any, { c, cli }: Kit): Promise<string> {
     if (pol) out.push(pol)
     const py = await run($, [`${$.plugin.root}/scripts/ace-python`])  // the fallback hooks' interpreter (>= 3.10)
     out.push(py && py.exitCode === 0 ? `python   ✓ ${String(py.stdout).trim()}` : 'python   ✗ Python >= 3.10 needed for the fallback hooks; the mod chain is unaffected')
+    // ponytail: the guard state is not known here (mod-classic needs a classic.* event first), so the line names the condition
+    if (!py || py.exitCode !== 0) out.push('warning  on a seat with a managed guard (Team/Enterprise) the patterns are not re-injected after a compaction: session.compact does not run for the mod there and the Python fallback needs Python >= 3.10')
     const v = await cliRun($, null, ['--version'], { timeoutMs: 10_000 })
     const ai = await installer($, ['--status'], 15_000)  // 8.1.1: the background install of the pinned CLI
     const tool = ai.state === 'unavailable' && /Node >= \d+/.test(ai.detail) ? ai.detail : ''  // 8.2.5: no node/npm
