@@ -131,11 +131,12 @@ export function storedDownvote(text: string | undefined, nowMs: number): boolean
 // 8.4.3 (review 2): ONE file per org/project (a short hash of org + NUL + project, no plain names), so a search of project B can never
 // switch project A. The pre-hash global files (followup-judging.json, feedback-unresolved.json) are never read: they count as off.
 const bindingHash = (org: string | null | undefined, project: string) => sha256Hex(`${org ?? ''}\0${project}`).slice(0, 16)
-export const followupFileFor = (org: string | null | undefined, project: string) => `followup-judging-${bindingHash(org, project)}.json`
-export const unresolvedFileFor = (org: string | null | undefined, project: string) => `feedback-unresolved-${bindingHash(org, project)}.json`
 // 8.4.5: EVERY server switch file is per org/project the same way: <name>-<binding hash>.json, the body carries {org, project}
 // (io/state.ts readSwitch / writeSwitch), so B's search never changes A's render shares, vote gates or kill switches.
 export const switchFileFor = (file: string, org: string | null | undefined, project: string) => file.replace(/\.json$/, `-${bindingHash(org, project)}.json`)
+export const FOLLOWUP_FILE = 'followup-judging.json', UNRESOLVED_FILE = 'feedback-unresolved.json'
+export const followupFileFor = (org: string | null | undefined, project: string) => switchFileFor(FOLLOWUP_FILE, org, project)
+export const unresolvedFileFor = (org: string | null | undefined, project: string) => switchFileFor(UNRESOLVED_FILE, org, project)
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
   : resp.followup_judging === 'shadow' ? 'shadow' : resp.followup_judging === true ? 'live' : 'off'

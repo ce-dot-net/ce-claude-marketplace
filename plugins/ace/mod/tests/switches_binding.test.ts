@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { BACKFILL_FLAG_FILE, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE,
-  RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, storedClientPolicy, switchFileFor } from '../lib/cohort.ts'
+  RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, followupFileFor, sha256Hex, storedClientPolicy, switchFileFor, unresolvedFileFor } from '../lib/cohort.ts'
 import { cohortEnv, downvoteEnabled, fullStepsEnabled, readSwitch, storeFullPct, upvoteEnabled } from '../io/state.ts'
 import { flagOn } from '../io/backfill_io.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
@@ -128,4 +128,13 @@ test('migration: a failed keyed write keeps the old global file (retried at the 
   expect([hf.get(old), hf.has(`${ROOT}/${switchFileFor(RENDER_FULL_PCT_FILE, 'org_a', 'prj_a')}`)]).toEqual([JSON.stringify({ pct: 0, at }), false])
   expect(await fullStepsEnabled($, A)).toBe(true)
   expect(hf.has(`${ROOT}/${FULL_STEPS_FILE}`)).toBe(false)
+})
+
+test('followup / unresolved keep their 8.4.3 file names and bodies through the shared switch helpers', async () => {
+  const h = sha256Hex('org_a\0prj_a').slice(0, 16)
+  expect([followupFileFor('org_a', 'prj_a'), unresolvedFileFor('org_a', 'prj_a')]).toEqual([`followup-judging-${h}.json`, `feedback-unresolved-${h}.json`])
+  const { $, files: hf } = fake({})
+  await storeFullPct($, A, { followup_judging: 'shadow', feedback_unresolved: true }, true)
+  expect(JSON.parse(hf.get(`${ROOT}/followup-judging-${h}.json`)!)).toEqual({ mode: 'shadow', at: T0S, org: 'org_a', project: 'prj_a' })
+  expect(JSON.parse(hf.get(`${ROOT}/feedback-unresolved-${h}.json`)!)).toEqual({ on: true, at: T0S, org: 'org_a', project: 'prj_a' })
 })

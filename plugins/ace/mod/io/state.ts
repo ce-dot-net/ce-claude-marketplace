@@ -2,7 +2,7 @@
 // patterns-used / mod-tools / pending / deferral files (queued read-merge-write), cohort env and server switches.
 import type { EventName, Hook } from 'claude-code'
 import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, followupFileFor, type FollowupMode, serverFollowup, storedFollowup, unresolvedFileFor, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, followupFileFor, type FollowupMode, serverFollowup, storedFollowup, unresolvedFileFor, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -373,9 +373,9 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   // 8.4.3: followup_judging / feedback_unresolved, per org/project (the search ran with this session's binding). A present key always
   // counts; an ABSENT key means off only on an ENGINE answer (engine/search.js captures the raw body, so absent = the server did not send
   // it). An ace-cli fallback answer without the key keeps the stored value: an ace-cli on an old core may drop unknown keys.
-  const fm = serverFollowup(resp), un = serverUnresolved(resp), bind = { org: s.org ?? null, project: s.project }
-  try { if (fm !== undefined || engine) await writePrivate($, `${s.root}/${followupFileFor(s.org, s.project)}`, JSON.stringify({ mode: fm ?? 'off', at, ...bind })) } catch { /* keep the old value */ }
-  try { if (un !== undefined || engine) await writePrivate($, `${s.root}/${unresolvedFileFor(s.org, s.project)}`, JSON.stringify({ on: un ?? false, at, ...bind })) } catch { /* keep the old value */ }
+  const fm = serverFollowup(resp), un = serverUnresolved(resp)
+  try { if (fm !== undefined || engine) await writeSwitch($, s, FOLLOWUP_FILE, { mode: fm ?? 'off', at }) } catch { /* keep the old value */ }
+  try { if (un !== undefined || engine) await writeSwitch($, s, UNRESOLVED_FILE, { on: un ?? false, at }) } catch { /* keep the old value */ }
   const bf = serverBackfill(resp)
   try { if (bf !== undefined) await writeSwitch($, s, BACKFILL_FLAG_FILE, { on: bf, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
