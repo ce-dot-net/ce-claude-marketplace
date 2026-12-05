@@ -54,29 +54,6 @@ export function selfEvalPrompt(a: { task: string; answer: string; ids: string[];
     'ACE_USED: the comma-separated ids of the patterns the task DEMONSTRABLY applied (visible in its tool calls or answer), or none'
 }
 // ACE_USED ids, whitelisted against the injected set, injected order
-// P1+P4 declared use (switch declared_use): the ONE line the injected block gets, a factual statement (no imperative: those can
-// trip injection defenses), and the "Patterns used:" trailer of an answer. The tool is mcp__<plugin>__applied_patterns (handlers/session.ts).
-export const DECLARED_LINE = 'Each pattern has an id. The ids of the patterns applied in a task can be reported with the applied_patterns tool or as a final line "Patterns used: <ids>" ("Patterns used: none: <reason>" when none applied).'
-const TRAILER = /^\s*(?:[-*>#]\s+)?[*_`]*patterns used[*_`]*\s*:\s*[*_`]*\s*(.*)$/i
-const ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/
-// Every "Patterns used:" line: its id-shaped tokens (validated against the injected ids by the caller), whether one said none,
-// and the text without those lines (what the trace keeps: a none reason never leaves).
-export function parseTrailer(text: string): { ids: string[]; none: boolean; found: boolean; rest: string } {
-  const ids: string[] = [], keep: string[] = []
-  let found = false, none = false
-  for (const line of String(text ?? '').split('\n')) {
-    const m = TRAILER.exec(line)
-    if (!m) { keep.push(line); continue }
-    found = true
-    if (/^none\b/i.test(m[1]!.trim())) { none = true; continue }
-    for (const t of m[1]!.split(/[\s,;]+/)) {
-      const id = t.replace(/^[`'"<\[(*]+|[`'">\]).,*]+$/g, '')
-      if (ID_SHAPE.test(id) && !ids.includes(id)) ids.push(id)
-    }
-  }
-  return { ids, none, found, rest: found ? keep.join('\n').trimEnd() : String(text ?? '') }
-}
-
 export function parseUsedIds(text: string, injected: string[]): string[] {
   const m = /ACE_USED:\s*([^\n]*)/.exec(text || '')
   if (!m) return []

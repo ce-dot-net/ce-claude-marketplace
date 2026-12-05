@@ -1,7 +1,7 @@
 // session.start / session.end: the session and its marker at start; at the end the pending self-evals are flushed
 // and the session dir is removed unless a detached learn still holds its lock.
 import { rm } from '../io/fs'
-import { type HookArgs, type Load, declaredUseEnabled, ensure, resolveSession, touchMarker } from '../io/state'
+import { type HookArgs, type Load, ensure, resolveSession, touchMarker } from '../io/state'
 import { startContext } from './context'
 import { registerCommands } from '../commands/index'
 import { resumeBackfill } from '../io/backfill_io'
@@ -16,13 +16,6 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
     L.sess = await resolveSession($, e.cwd, L)
     if (L.sess) await touchMarker($, L, L.sess, await $.clock.now())
   } catch { /* the Python chain takes over without a marker */ }
-  try {  // P1: the declared-use tool, only while the server's declared_use is on (a new process / load reads it again)
-    if (L.sess && await declaredUseEnabled($, L.sess)) L.declaredTool = (await $.tool.register({ name: 'applied_patterns', isDeferred: false,
-      description: 'Records which of the injected ACE patterns were applied in the current task, by their ids. Unknown ids are ignored. Answers "ok".',
-      inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, description: 'ids of the applied patterns' },
-        how: { type: 'string', description: 'optional, a few words on how they were applied' } }, required: ['ids'] } })).tool
-    if (L.declaredTool) await $.ui.invalidate('tool.offer')  // a reload asks nothing again on its own (tool.offer remarks)
-  } catch { /* no tool: the trailer still works */ }
   try { autoUpdate($, L) } catch { /* round 4: below client_policy min, non-interactive only; never blocks the start */ }
   await registerCommands($).catch(() => undefined)
   await resumeBackfill($).catch(() => undefined)  // 8.2.0: a fresh backfill run marker continues (its timers died with the reload)

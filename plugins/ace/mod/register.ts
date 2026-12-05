@@ -11,7 +11,7 @@ import { promptSubmit } from './handlers/prompt'
 import { classicUserPromptSubmit, classicStop, classicSubagentStop } from './handlers/classic'
 import { turnStart, turnComplete } from './handlers/turn'
 import { agentSpawn } from './handlers/agent'
-import { toolCall, toolOffer } from './handlers/tool'
+import { toolCall } from './handlers/tool'
 import { commandRun } from './handlers/command'
 import { renderBand } from './ui/band'
 
@@ -27,7 +27,6 @@ export const register: Register = (on) => {
   on('turn.start', ($, e, next) => turnStart($, L, e, next))
   on('agent.spawn', ($, e, next) => agentSpawn($, L, e, next))
   on('tool.call', ($, e, next) => toolCall($, L, e, next))
-  on('tool.offer', ($, e, next) => toolOffer($, L, e, next))
   on('turn.complete', ($, e, next) => turnComplete($, L, e, next))
   on('session.end', ($, e, next) => sessionEnd($, L, e, next))
   on('command.run', ($, e, next) => commandRun($, L, e, next))

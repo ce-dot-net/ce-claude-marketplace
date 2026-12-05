@@ -5,12 +5,12 @@ import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { nowIso, relLog, searchRow, skipLog } from '../io/log'
 import { SEARCH_MS, search } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, conversationArm, declaredOn, momentOn, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
-import { type Cohort, MOMENT_PROMPT_N, layoutAMember, layoutLabel, layoutValue } from '../lib/cohort'
-import { DECLARED_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
+import { type Load, type Sess, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
+import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/cohort'
+import { REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type ModelVerdict, classifyRejection, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
-import { domainsSummary, rankSort, renderBudget, renderCompact, renderFull, renderLayoutBudget, renderLayoutFull, renderPatternsDict } from '../lib/render'
+import { domainsSummary, renderBudget, renderCompact, renderFull, renderLayoutBudget, renderLayoutFull, renderPatternsDict } from '../lib/render'
 import { type StateUpdate, mergeState } from '../lib/state'
 import { MACHINE_ORIGINS, domainNames, expandAbbreviations, isNoTaskCommand, skipKind, skipReason } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
@@ -173,9 +173,7 @@ export async function followupNotice($: any, s: Sess, L: Load): Promise<string |
 // 'unset', no render_variant stored). Dedupe with refill (every arm, main prompts only: `seen` = ids still visible since the
 // last compaction): seen ids leave the candidate list BEFORE the render, so the arm packs the next fresh ones in bandit_rank
 // order; nothing fresh -> nothing injected (no empty block).
-// P3 (a): `prompt` (the main prompt) with this conversation's moment of need on: at most MOMENT_PROMPT_N rows, the first fresh ones in
-// bandit_rank order (the re-inject copy too: the top MOMENT_PROMPT_N of the whole response).
-export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: string, s: Sess, seen?: Set<string>, prompt = false) {
+export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: string, s: Sess, seen?: Set<string>) {
   const a = await conversationArm($, L, s)
   const cohort: Cohort | 'unset' = a?.arm ?? 'unset'
   const controlPct = a?.controlPct ?? 0  // 8.4.3: frozen into the task state with the variant (stage c: the share that decided the arm)
@@ -187,21 +185,15 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   const budgetRender = (r: any) => inLayout ? renderLayoutBudget(r, tag, attrs, hint) : renderBudget(r, tag, attrs)
   // item 3 / stage c: the re-inject copy (after a compaction) renders the WHOLE response, never the deduped subset
   // (full: its budget render; budget / compact: their own render)
-  const top = prompt && await momentOn($, s) ? MOMENT_PROMPT_N : undefined
-  const cut = (ps: any[]) => top === undefined ? ps : rankSort(ps).slice(0, top)
-  const whole: any[] = resp.similar_patterns || []
-  const all = cut(whole)
-  const allResp = all === whole ? resp : { ...resp, similar_patterns: all }
-  // P1+P4: with declared use on, the block ends with ONE factual line (the budget renders stay <= 9500, so the 10K cap holds)
-  const line = await declaredOn($, s) ? '\n' + DECLARED_LINE : ''
-  const rendered: string = all.length ? (cohort === 'compact' ? renderCompact(allResp, tag, attrs) : budgetRender(allResp)).context + line : ''
-  const fresh = cut(seen?.size ? whole.filter((p: any) => !seen.has(p?.id)) : whole)
+  const all: any[] = resp.similar_patterns || []
+  const rendered: string = all.length ? (cohort === 'compact' ? renderCompact(resp, tag, attrs) : budgetRender(resp)).context : ''
+  const fresh = seen?.size ? all.filter((p: any) => !seen.has(p?.id)) : all
   if (!fresh.length) return nothing(rendered, undefined)
-  if (fresh !== whole) resp = { ...resp, similar_patterns: fresh }
+  if (fresh !== all) resp = { ...resp, similar_patterns: fresh }
   const r = cohort === 'compact' ? renderCompact(resp, tag, attrs) : cohort === 'budget' ? budgetRender(resp)
     : inLayout ? renderLayoutFull(resp, tag, attrs, hint) : renderFull(resp, tag, attrs)
   // layout: the render_layout to store; null = rendered without layout (clears an earlier value), undefined = nothing rendered (keeps it)
-  return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: r.context + line as string | null, ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, truncated: cohort === 'full' && r.shown < r.total }
+  return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: r.context as string | null, ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, truncated: cohort === 'full' && r.shown < r.total }
 }
 // the state keys of a render's arm: none when the arm flag was unreadable (the trace then omits render_variant)
 export const armState = (r: { cohort: string; controlPct: number }) => r.cohort === 'unset' ? {} : { renderVariant: r.cohort, renderControlPct: r.controlPct }
@@ -308,7 +300,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     $.ui.log(searchErrorLine(sr.error))
     return withEval([])
   }
-  const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'), true)
+  const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'))
   await noteVisible($, L, s, 'main', r.ids)
   await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, tsid, userPrompt: e.text, rendered: r.rendered, hook: 'UserPromptSubmit',
     ...armState(r), renderLayout: r.layout, contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })

@@ -3,8 +3,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { BACKFILL_FLAG_FILE, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE,
-  RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, DECLARED_USE_FILE, MOMENT_OF_NEED_FILE, storedClientPolicy, switchFileFor } from '../lib/cohort.ts'
-import { cohortEnv, declaredUseEnabled, downvoteEnabled, fullStepsEnabled, momentOfNeedEnabled, readSwitch, storeFullPct, upvoteEnabled } from '../io/state.ts'
+  RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, storedClientPolicy, switchFileFor } from '../lib/cohort.ts'
+import { cohortEnv, downvoteEnabled, fullStepsEnabled, readSwitch, storeFullPct, upvoteEnabled } from '../io/state.ts'
 import { flagOn } from '../io/backfill_io.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { CWD, HOME, PROOT, ROOT } from './helpers.ts'
@@ -128,26 +128,4 @@ test('migration: a failed keyed write keeps the old global file (retried at the 
   expect([hf.get(old), hf.has(`${ROOT}/${switchFileFor(RENDER_FULL_PCT_FILE, 'org_a', 'prj_a')}`)]).toEqual([JSON.stringify({ pct: 0, at }), false])
   expect(await fullStepsEnabled($, A)).toBe(true)
   expect(hf.has(`${ROOT}/${FULL_STEPS_FILE}`)).toBe(false)
-})
-
-test('declared_use and moment_of_need: two bindings, interleaved, never see each other\'s value; only keyed files are written', async () => {
-  const { $, files: hf } = fake({})
-  const both = async (s: any) => [await declaredUseEnabled($, s), await momentOfNeedEnabled($, s)]
-  await storeFullPct($, A, { declared_use: false, moment_of_need: false }, true)
-  await storeFullPct($, B, { declared_use: true, moment_of_need: true }, true)
-  expect([await both(A), await both(B)]).toEqual([[false, false], [true, true]])
-  await storeFullPct($, A, { declared_use: true, moment_of_need: false }, true)
-  expect([await both(A), await both(B)]).toEqual([[true, false], [true, true]])
-  await storeFullPct($, B, { declared_use: false, moment_of_need: false }, true)
-  expect([await both(A), await both(B)]).toEqual([[true, false], [false, false]])
-  for (const f of [DECLARED_USE_FILE, MOMENT_OF_NEED_FILE]) {
-    expect(hf.has(`${ROOT}/${f}`)).toBe(false)
-    expect(JSON.parse(hf.get(`${ROOT}/${switchFileFor(f, 'org_a', 'prj_a')}`)!)).toMatchObject({ org: 'org_a', project: 'prj_a' })
-  }
-})
-test('declared_use / moment_of_need: a keyed file with another binding\'s bind is off', async () => {
-  const files: Record<string, string> = {}
-  for (const f of [DECLARED_USE_FILE, MOMENT_OF_NEED_FILE]) files[`${ROOT}/${switchFileFor(f, 'org_a', 'prj_a')}`] = JSON.stringify({ on: true, at: T0S, org: 'org_b', project: 'prj_b' })
-  const { $ } = fake({ files })
-  expect([await declaredUseEnabled($, A), await momentOfNeedEnabled($, A)]).toEqual([false, false])
 })

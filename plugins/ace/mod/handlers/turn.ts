@@ -4,9 +4,9 @@ import { SINK_WRITE_SH } from '../lib/sh'
 import { logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, gitContext, ids } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, armFile, declaredOn, readArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
+import { type Load, type Sess, armFile, readArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
 import { appliedControlPct, layoutLabel, traceVariant } from '../lib/cohort'
-import { type ToolRec, appliedLogIds, parseAceReview, parseTrailer, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
+import { type ToolRec, appliedLogIds, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
 import { pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { safeComponent as safe } from '../lib/state'
@@ -43,10 +43,6 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (hook === 'Stop') await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: 'no_task_state', source: 'mod' })
     return false
   }
-  // P1+P4: with declared use on, the "Patterns used:" lines leave the answer before anything keeps it (the record, the trace).
-  // usedText (token evidence only, never sent) stays whole: the credit is what it is with the switch off.
-  const dOn = await declaredOn($, s), ta = parseTrailer(answer), tu = parseTrailer(usedText)
-  if (dOn) answer = ta.rest
   await noteMain()  // before the self-eval window: a quick rejection then finds [] (empty_ids), never an older task's ids
   const prompt: string = state.user_prompt ?? ''
   const agentType: string = agentId ? state.agent_type ?? 'unknown' : 'main'
@@ -65,16 +61,6 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const park = !sinkSet && await authHeld($, s)
   const playbook: string[] = state.pattern_ids ?? []
   const rlog: Record<string, number> = state.retrieval_log_ids ?? {}
-  // P1+P4 declared use (this conversation's switch): the ids the tool noted and the "Patterns used:" trailer of the answer / report
-  // (injected ones only) go to the trace as their own fields; they join neither the Haiku ids nor the credit (applied_log_ids)
-  let declared: { ids: string[]; via: 'tool' | 'trailer' } | undefined
-  if (dOn) {
-    const named = new Set([...ta.ids, ...tu.ids])
-    const fromTrailer = playbook.filter(id => named.has(id)), fromTool = playbook.filter(id => (state.declared_ids ?? []).includes(id))
-    declared = { ids: playbook.filter(id => fromTrailer.includes(id) || fromTool.includes(id)), via: fromTool.length ? 'tool' : 'trailer' }
-    if (ta.found || tu.found) await relLog($, s, { timestamp: await nowIso($), event: 'declared_use', via: 'trailer', declared: fromTrailer.length,
-      ignored: named.size - fromTrailer.length, none: ta.none || tu.none, session_id: s.sessionId, agent_id: agentId ?? null, source: 'mod' })
-  }
   const cenv = await cohortEnv($, s)
   // §31: stored label, else the conversation arm (stage c: the stored one; an unreadable arm file = no label); 8.4.3: the share frozen at render
   const arm = state.render_variant ? null : await readArm($, s)
@@ -117,7 +103,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       if (git && commits.length) git.session_commits = commits
     } catch { /* git context is optional */ }
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
-      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, usedIds: { ...bySource, used_ids_model_list: modelList, used_ids_tokens_list: tokenList }, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, followup, declared,
+      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, usedIds: { ...bySource, used_ids_model_list: modelList, used_ids_tokens_list: tokenList }, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, followup,
       nowIso: await nowIso($), renderVariant: variant, renderControlPct: controlPct, renderLayout: state.render_layout, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1),
       interactive: L.interactive, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
@@ -301,7 +287,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       if ((human || e.reason !== 'answer' || e.isAborted || running) && await $.fs.exists(followupTargetFile(s)).catch(() => false))  // no rm process when there is none
         await rm($, followupTargetFile(s)).catch(() => {})
       if (!anchor && human && e.reason === 'answer' && !e.isAborted)
-        await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(await declaredOn($, s) ? parseTrailer(e.answer).rest : e.answer), retrieval_id: null })).catch(() => {})
+        await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(e.answer), retrieval_id: null })).catch(() => {})
       if (!anchor || (state && state.task_session_id !== anchor)) await clearTools($, L, s, 'main')
       else if (e.reason !== 'answer' || e.isAborted) { await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop') }
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification
