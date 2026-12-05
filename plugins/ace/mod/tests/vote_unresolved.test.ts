@@ -9,12 +9,12 @@ import S8 from './fixtures/search_8.ts'
 import { CWD, HOME, PRJ, ROOT, SDIR, done, host, mainTask, st8a, submit } from './helpers.ts'
 import { GOLDEN, NEUTRAL, SCENARIOS, T0S, ans, snapshot } from './vote_scenarios.ts'
 import { flushRejections } from '../handlers/prompt.ts'
-import { serverUnresolved, storedUnresolved, sha256Hex, unresolvedFileFor } from '../lib/cohort.ts'
+import { UNRESOLVED_FILE as UJ, serverUnresolved, storedUnresolved, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { PROOT } from './helpers.ts'
 import { buildTrace } from '../lib/trace.ts'
 
 const RID = JSON.parse(S8).retrieval_id as string
-const CAP_FILE = `${ROOT}/${unresolvedFileFor('org_t', PRJ)}`
+const CAP_FILE = `${ROOT}/${switchFileFor(UJ, 'org_t', PRJ)}`
 // every search answer carries the capability (a real answer without it switches it off)
 const resp = (extra: Record<string, unknown> = {}) => () => { const o = JSON.parse(S8); Object.assign(o, { feedback_unresolved: true }, extra); return { stdout: JSON.stringify(o) } }
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: o.search ?? resp(o.resp), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) },
@@ -34,14 +34,14 @@ async function flow($: any, h: any, reply: string, prev = 'done') {
 const DOWN = (extra: any = {}) => ({ kind: 'downvote', unresolved: true, target_retrieval_id: RID, detect_label: 'reject', detect_source: 'phrase', ...extra })
 
 // ---------- the capability ----------
-test('serverUnresolved: only exactly true; absent -> undefined; storedUnresolved: {on: true, at, org, project} < 7 days for this org/project', () => {
+test('serverUnresolved: only exactly true; absent -> undefined; storedUnresolved: {on: true, at} < 7 days (the bind check is the shared reader\'s)', () => {
   expect(serverUnresolved({ feedback_unresolved: true })).toBe(true)
   for (const v of [false, 'true', 1, null, {}, [true]]) expect(serverUnresolved({ feedback_unresolved: v })).toBe(false)
   expect([serverUnresolved({}), serverUnresolved(null)]).toEqual([undefined, undefined])
   const f = (o: any) => JSON.stringify({ on: true, at: T0S, org: 'o', project: 'p', ...o }), now = T0S * 1000
-  expect(storedUnresolved(f({}), now, 'o', 'p')).toBe(true)
-  for (const t of [f({ on: 'true' }), f({ on: false }), f({ at: T0S - 8 * 86400 }), f({ at: T0S + 3600 }), f({ project: 'x' }), f({ org: 'x' }), 'junk', undefined])
-    expect(storedUnresolved(t, now, 'o', 'p')).toBe(false)
+  expect(storedUnresolved(f({}), now)).toBe(true)
+  for (const t of [f({ on: 'true' }), f({ on: false }), f({ at: T0S - 8 * 86400 }), f({ at: T0S + 3600 }), 'junk', undefined])
+    expect(storedUnresolved(t, now)).toBe(false)
 })
 const ENGINE = { [`${PROOT}/engine/search.js`]: '' }
 test('capture (engine answer): stores {on, at, org, project} in this project\'s file; an engine answer without the key stores off', async ($, on) => {
@@ -64,7 +64,7 @@ test('ace-cli fallback answer WITHOUT the key keeps the stored capability; WITH 
   expect(JSON.parse(h.files.get(CAP_FILE)!).on).toBe(false)
 })
 test('another project\'s file is never written by this project\'s answers; a legacy global file is ignored', async ($, on) => {
-  const other = `${ROOT}/${unresolvedFileFor('org_t', 'prj_other')}`, legacy = `${ROOT}/feedback-unresolved.json`
+  const other = `${ROOT}/${switchFileFor(UJ, 'org_t', 'prj_other')}`, legacy = `${ROOT}/feedback-unresolved.json`
   const otherText = JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_other' })
   const h = host(on, { ...base({ files: { ...ENGINE, [other]: otherText, [legacy]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) } }), engine: () => ({ stdout: S8 }) })
   await mainTask($, h); await done($, 'done'); await settle(h)

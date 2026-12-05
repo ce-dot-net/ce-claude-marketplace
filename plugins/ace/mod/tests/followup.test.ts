@@ -8,7 +8,7 @@ import S8 from './fixtures/search_8.ts'
 import { CWD, HOME, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, st8a, submit } from './helpers.ts'
 import { FOLLOWUP_FILE, GOLDEN, NEUTRAL, SCENARIOS, T0S, ans, snapshot } from './vote_scenarios.ts'
 import { FOLLOWUP_LINE_LIVE, FOLLOWUP_LINE_SHADOW, flushRejections } from '../handlers/prompt.ts'
-import { followupFileFor, serverFollowup, storedFollowup, sha256Hex } from '../lib/cohort.ts'
+import { FOLLOWUP_FILE as FJ, serverFollowup, storedFollowup, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { FOLLOWUP_TEXT_MAX, buildTrace, followupField } from '../lib/trace.ts'
 import { HUMAN_MARK, humanPart } from '../lib/humanpart.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
@@ -48,15 +48,15 @@ test('serverFollowup: exactly "shadow" -> shadow, exactly true -> live, absent -
   expect(serverFollowup(null)).toBe(undefined)
   for (const v of [false, 'true', 'Shadow', 'live', 1, 0, null, {}, ['shadow'], ' shadow']) expect(serverFollowup({ followup_judging: v })).toBe('off')
 })
-test('storedFollowup: {mode shadow|live, at, org, project} < 7 days for THIS org/project; anything else off', () => {
+test('storedFollowup: {mode shadow|live, at} < 7 days; anything else off (the bind check is the shared reader\'s: switches_binding.test.ts)', () => {
   const now = T0, f = (o: any) => JSON.stringify({ org: 'o', project: 'p', ...o })
-  expect(storedFollowup(f({ mode: 'shadow', at: T0S - 6 * 86400 }), now, 'o', 'p')).toBe('shadow')
-  expect(storedFollowup(f({ mode: 'live', at: T0S }), now, 'o', 'p')).toBe('live')
-  expect(storedFollowup(f({ mode: 'live', at: T0S + 60 }), now, 'o', 'p')).toBe('live')            // small clock skew
+  expect(storedFollowup(f({ mode: 'shadow', at: T0S - 6 * 86400 }), now)).toBe('shadow')
+  expect(storedFollowup(f({ mode: 'live', at: T0S }), now)).toBe('live')
+  expect(storedFollowup(f({ mode: 'live', at: T0S + 60 }), now)).toBe('live')            // small clock skew
   for (const t of [f({ mode: 'live', at: T0S - 8 * 86400 }), f({ mode: 'off', at: T0S }), f({ mode: true, at: T0S }), f({ mode: 'LIVE', at: T0S }),
     f({ mode: 'shadow' }), f({ mode: 'shadow', at: String(T0S) }), f({ mode: 'live', at: T0S + 3600 }),               // a future at
-    f({ mode: 'live', at: T0S, project: 'other' }), f({ mode: 'live', at: T0S, org: 'other' }), JSON.stringify({ mode: 'live', at: T0S }), 'x', undefined, '[]'])
-    expect(storedFollowup(t, now, 'o', 'p')).toBe('off')
+    'x', undefined, '[]'])
+    expect(storedFollowup(t, now)).toBe('off')
 })
 test('another project\'s stored switch is off here (no followup, vote path as 8.4.2)', async ($, on) => {
   const h = host(on, base({ extra: (r: any) => { r.followup_judging = true } }))
@@ -77,7 +77,7 @@ test('capture (engine answer): stores {mode, at, org, project}; an invalid or AB
   v = 'true'; await submit($, 'fifth prompt please'); expect(mode()).toBe('off')
 })
 test('ace-cli fallback answer without the key keeps the stored mode; another project\'s file is never touched', async ($, on) => {
-  const other = `${ROOT}/${followupFileFor('org_t', 'prj_other')}`, otherText = JSON.stringify({ mode: 'live', at: T0S, org: 'org_t', project: 'prj_other' })
+  const other = `${ROOT}/${switchFileFor(FJ, 'org_t', 'prj_other')}`, otherText = JSON.stringify({ mode: 'live', at: T0S, org: 'org_t', project: 'prj_other' })
   const h = host(on, base({ files: { ...ON('shadow'), [other]: otherText }, search: rotating() }))
   await submit($)
   expect([JSON.parse(h.files.get(FOLLOWUP_FILE)!).mode, h.files.get(other)]).toEqual(['shadow', otherText])

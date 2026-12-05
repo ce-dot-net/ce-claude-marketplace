@@ -2,7 +2,7 @@
 // patterns-used / mod-tools / pending / deferral files (queued read-merge-write), cohort env and server switches.
 import type { EventName, Hook } from 'claude-code'
 import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, followupFileFor, type FollowupMode, serverFollowup, storedFollowup, unresolvedFileFor, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -270,7 +270,8 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   let text = await readText($, p)
   // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
   // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
-  if (text === undefined) {
+  // followup / unresolved were per binding from their start (8.4.3): their pre-hash global files are never read
+  if (text === undefined && file !== FOLLOWUP_FILE && file !== UNRESOLVED_FILE) {
     const old = await readText($, `${root}/${file}`)
     if (old === undefined) return undefined
     let d: any
@@ -285,7 +286,7 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   }
   try { const d = JSON.parse(text); return d?.org === b.org && d?.project === b.project ? text : undefined } catch { return undefined }
 }
-function sw($: any, s: Sess, file: string) { return readSwitch($, s.root, s.org, s.project, file) }
+export function sw($: any, s: Sess, file: string) { return readSwitch($, s.root, s.org, s.project, file) }
 function writeSwitch($: any, s: Sess, file: string, body: object) {
   return writePrivate($, `${s.root}/${switchFileFor(file, s.org, s.project)}`, JSON.stringify({ ...body, org: s.org ?? null, project: s.project }))
 }
@@ -401,9 +402,9 @@ export async function upvoteEnabled($: any, s: Sess): Promise<boolean> {
   return storedUpvote(await sw($, s, FEEDBACK_UPVOTE_FILE), await $.clock.now()) ?? await downvoteEnabled($, s)
 }
 // 8.4.3: the stored follow-up judging mode (server-only, no env knob)
-export async function followupMode($: any, s: Sess): Promise<FollowupMode> { return storedFollowup(await readText($, `${s.root}/${followupFileFor(s.org, s.project)}`), await $.clock.now(), s.org ?? null, s.project) }
+export async function followupMode($: any, s: Sess): Promise<FollowupMode> { return storedFollowup(await sw($, s, FOLLOWUP_FILE), await $.clock.now()) }
 // 8.4.3: the stored feedback_unresolved capability (server-only, no env knob)
-export async function unresolvedEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await readText($, `${s.root}/${unresolvedFileFor(s.org, s.project)}`), await $.clock.now(), s.org ?? null, s.project) }
+export async function unresolvedEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, UNRESOLVED_FILE), await $.clock.now()) }
 export const pendingFollowupFile = (s: Sess) => `${s.sdir}/pending-followup.json`
 // the task a follow-up may target: written only with a main task's FINAL record (handlers/turn.ts), removed at every human main
 // turn.complete before it branches (abort, deferral, a task-less answer leave none); the vote record last-main-applied.json is separate

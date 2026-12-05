@@ -1,7 +1,7 @@
 // 8.4.3: the vote scenarios of the golden test (vote_golden.test.ts), shared with followup.test.ts (the shadow mode keeps every one of them). Not a *.test.ts file.
 import S8 from './fixtures/search_8.ts'
 import { HOME, PROOT, ROOT, SDIR, SID, done, host, mainTask, st8a, submit } from './helpers.ts'
-import { followupFileFor, sha256Hex, unresolvedFileFor } from '../lib/cohort.ts'
+import { FOLLOWUP_FILE as FJ, UNRESOLVED_FILE as UJ, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 import GOLDEN_842 from './fixtures/vote_golden_842.ts'
@@ -12,10 +12,10 @@ const CFG = `${HOME}/.config/ace/config.json`
 export const T0S = 1_800_000_000
 // the stored follow-up switch (followup-judging.json) in states that must all be OFF: byte-identical to 8.4.2
 // the stored switch of THIS session's org/project (review 2: one file per org/project; the legacy global file is ignored)
-export const FOLLOWUP_FILE = `${ROOT}/${followupFileFor('org_t', 'prj_t')}`
+export const FOLLOWUP_FILE = `${ROOT}/${switchFileFor(FJ, 'org_t', 'prj_t')}`
 export const LEGACY_FOLLOWUP_FILE = `${ROOT}/followup-judging.json`
 const fj = (o: any) => ({ [FOLLOWUP_FILE]: typeof o === 'string' ? o : JSON.stringify(o) })
-export const UNRESOLVED_FILE = `${ROOT}/${unresolvedFileFor('org_t', 'prj_t')}`
+export const UNRESOLVED_FILE = `${ROOT}/${switchFileFor(UJ, 'org_t', 'prj_t')}`
 const fu = (o: any) => ({ [UNRESOLVED_FILE]: typeof o === 'string' ? o : JSON.stringify(o) })
 export const SWITCHES: Record<string, Record<string, string>> = {
   none: {},

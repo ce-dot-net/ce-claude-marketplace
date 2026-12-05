@@ -3,8 +3,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { BACKFILL_FLAG_FILE, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE,
-  RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, followupFileFor, sha256Hex, storedClientPolicy, switchFileFor, unresolvedFileFor } from '../lib/cohort.ts'
-import { cohortEnv, downvoteEnabled, fullStepsEnabled, readSwitch, storeFullPct, upvoteEnabled } from '../io/state.ts'
+  RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, FOLLOWUP_FILE as FJ, UNRESOLVED_FILE as UJ, sha256Hex, storedClientPolicy, switchFileFor } from '../lib/cohort.ts'
+import { cohortEnv, downvoteEnabled, followupMode, fullStepsEnabled, readSwitch, storeFullPct, unresolvedEnabled, upvoteEnabled } from '../io/state.ts'
 import { flagOn } from '../io/backfill_io.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { CWD, HOME, PROOT, ROOT } from './helpers.ts'
@@ -132,9 +132,21 @@ test('migration: a failed keyed write keeps the old global file (retried at the 
 
 test('followup / unresolved keep their 8.4.3 file names and bodies through the shared switch helpers', async () => {
   const h = sha256Hex('org_a\0prj_a').slice(0, 16)
-  expect([followupFileFor('org_a', 'prj_a'), unresolvedFileFor('org_a', 'prj_a')]).toEqual([`followup-judging-${h}.json`, `feedback-unresolved-${h}.json`])
+  expect([switchFileFor(FJ, 'org_a', 'prj_a'), switchFileFor(UJ, 'org_a', 'prj_a')]).toEqual([`followup-judging-${h}.json`, `feedback-unresolved-${h}.json`])
   const { $, files: hf } = fake({})
   await storeFullPct($, A, { followup_judging: 'shadow', feedback_unresolved: true }, true)
   expect(JSON.parse(hf.get(`${ROOT}/followup-judging-${h}.json`)!)).toEqual({ mode: 'shadow', at: T0S, org: 'org_a', project: 'prj_a' })
   expect(JSON.parse(hf.get(`${ROOT}/feedback-unresolved-${h}.json`)!)).toEqual({ on: true, at: T0S, org: 'org_a', project: 'prj_a' })
+})
+
+test('followup / unresolved through the shared reader: own file on; a foreign bind, another binding\'s file and the pre-hash global file are off and untouched', async () => {
+  const live = (org: string, project: string) => ({ [`${ROOT}/${switchFileFor(FJ, 'org_a', 'prj_a')}`]: JSON.stringify({ mode: 'live', at: T0S, org, project }),
+    [`${ROOT}/${switchFileFor(UJ, 'org_a', 'prj_a')}`]: JSON.stringify({ on: true, at: T0S, org, project }) })
+  expect([await followupMode(fake({ files: live('org_a', 'prj_a') }).$, A), await unresolvedEnabled(fake({ files: live('org_a', 'prj_a') }).$, A)]).toEqual(['live', true])
+  expect([await followupMode(fake({ files: live('org_b', 'prj_b') }).$, A), await unresolvedEnabled(fake({ files: live('org_b', 'prj_b') }).$, A)]).toEqual(['off', false])
+  expect([await followupMode(fake({ files: live('org_a', 'prj_a') }).$, B), await unresolvedEnabled(fake({ files: live('org_a', 'prj_a') }).$, B)]).toEqual(['off', false])
+  const g = { [`${ROOT}/followup-judging.json`]: JSON.stringify({ mode: 'live', at: T0S }), [`${ROOT}/feedback-unresolved.json`]: JSON.stringify({ on: true, at: T0S }) }
+  const { $, files: hf } = fake({ files: g })
+  expect([await followupMode($, A), await unresolvedEnabled($, A)]).toEqual(['off', false])
+  expect([...hf.keys()].sort()).toEqual(Object.keys(g).sort())  // never migrated, never deleted
 })

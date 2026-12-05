@@ -133,8 +133,6 @@ const bindingHash = (org: string | null | undefined, project: string) => sha256H
 // (io/state.ts readSwitch / writeSwitch), so B's search never changes A's render shares, vote gates or kill switches.
 export const switchFileFor = (file: string, org: string | null | undefined, project: string) => file.replace(/\.json$/, `-${bindingHash(org, project)}.json`)
 export const FOLLOWUP_FILE = 'followup-judging.json', UNRESOLVED_FILE = 'feedback-unresolved.json'
-export const followupFileFor = (org: string | null | undefined, project: string) => switchFileFor(FOLLOWUP_FILE, org, project)
-export const unresolvedFileFor = (org: string | null | undefined, project: string) => switchFileFor(UNRESOLVED_FILE, org, project)
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
   : resp.followup_judging === 'shadow' ? 'shadow' : resp.followup_judging === true ? 'live' : 'off'
@@ -142,16 +140,17 @@ const FOLLOWUP_SKEW_S = 300
 // 8.4.3 unresolved votes: search response feedback_unresolved, exactly true = on; any other present value = false; absent = undefined
 // (io/state.ts then stores false: a real answer without the key is off). Stored {on, at, org, project}, same rules as followup_judging.
 export const serverUnresolved = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('feedback_unresolved' in resp) ? undefined : resp.feedback_unresolved === true
-export function storedUnresolved(text: string | undefined, nowMs: number, org: string | null, project: string): boolean {
+// the text comes from io/state.ts readSwitch (the bind check is there)
+export function storedUnresolved(text: string | undefined, nowMs: number): boolean {
   try {
     const d = JSON.parse(text as string), age = typeof d?.at === 'number' ? nowMs / 1000 - d.at : NaN
-    return d?.on === true && age < RENDER_FULL_PCT_MAX_AGE_S && age > -FOLLOWUP_SKEW_S && d.org === org && d.project === project
+    return d?.on === true && age < RENDER_FULL_PCT_MAX_AGE_S && age > -FOLLOWUP_SKEW_S
   } catch { return false }
 }
-export function storedFollowup(text: string | undefined, nowMs: number, org: string | null, project: string): FollowupMode {
+export function storedFollowup(text: string | undefined, nowMs: number): FollowupMode {
   try {
     const d = JSON.parse(text as string), age = typeof d?.at === 'number' ? nowMs / 1000 - d.at : NaN
-    return (d?.mode === 'shadow' || d?.mode === 'live') && age < RENDER_FULL_PCT_MAX_AGE_S && age > -FOLLOWUP_SKEW_S && d.org === org && d.project === project ? d.mode : 'off'
+    return (d?.mode === 'shadow' || d?.mode === 'live') && age < RENDER_FULL_PCT_MAX_AGE_S && age > -FOLLOWUP_SKEW_S ? d.mode : 'off'
   } catch { return 'off' }
 }
 // Round 5 kill switch: search response full_steps (bool), persisted {on, at}, < 7 days. The server can only switch full steps
