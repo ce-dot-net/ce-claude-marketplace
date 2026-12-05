@@ -4,15 +4,7 @@
 // 8.4.2 code (4c8fb1b). last-main-applied.json is compared without its new retrieval_id field (8.4.3 adds it; nothing reads it without the capability).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import GOLDEN_842 from './fixtures/vote_golden_842.ts'
-import { SCENARIOS, SWITCHES, snapshot } from './vote_scenarios.ts'
-
-// 8.4.5: the trace no longer carries the four used_ids_* fields and the execution / learn_dispatched rows no longer the two
-// per-source counts; the captured golden is compared without exactly those (everything else stays byte-identical).
-const GONE = ['used_ids_model', 'used_ids_tokens', 'used_ids_model_list', 'used_ids_tokens_list']
-const drop845 = (v: any): any => typeof v === 'string' ? v.replace(/, "used_ids_model": \d+, "used_ids_tokens": \d+/g, '')
-  : Array.isArray(v) ? v.map(drop845) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !GONE.includes(k)).map(([k, x]) => [k, drop845(x)])) : v
-const GOLDEN = drop845(GOLDEN_842)
+import { GOLDEN, SCENARIOS, SWITCHES, snapshot } from './vote_scenarios.ts'
 
 for (const [name, sc] of Object.entries(SCENARIOS))
   for (const [sw, files] of Object.entries(SWITCHES))

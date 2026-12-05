@@ -4,6 +4,7 @@ import { HOME, PROOT, ROOT, SDIR, SID, done, host, mainTask, st8a, submit } from
 import { followupFileFor, sha256Hex, unresolvedFileFor } from '../lib/cohort.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
+import GOLDEN_842 from './fixtures/vote_golden_842.ts'
 
 export const ans = (label: string, confidence: number) => () => ({ isAnswered: true, text: JSON.stringify({ label, confidence }) })
 export const NEUTRAL = 'could you look at the second file again please'
@@ -138,3 +139,9 @@ export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<strin
         .sort((a: any, b: any) => String(a.result?.summary).localeCompare(String(b.result?.summary))) } }) }
 }
 
+// 8.4.5: the trace no longer carries the four used_ids_* fields and the execution / learn_dispatched rows no longer the two
+// per-source counts; the captured golden is compared without exactly those (everything else stays byte-identical).
+const GONE = ['used_ids_model', 'used_ids_tokens', 'used_ids_model_list', 'used_ids_tokens_list']
+const drop845 = (v: any): any => typeof v === 'string' ? v.replace(/, "used_ids_model": \d+, "used_ids_tokens": \d+/g, '')
+  : Array.isArray(v) ? v.map(drop845) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !GONE.includes(k)).map(([k, x]) => [k, drop845(x)])) : v
+export const GOLDEN: any = drop845(GOLDEN_842)
