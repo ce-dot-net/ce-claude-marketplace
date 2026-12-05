@@ -243,7 +243,7 @@ send is logged (`child_killed`), not replayed. A DB error in the server's dedup 
 **`result.plugin_version` and `result.outcome_rule`.** Last confirmed with the server: it keeps task, trajectory, result,
 playbook_used, timestamp, git of a trace. The plugin sends more top-level fields (`mod/lib/trace.ts` `buildTrace`:
 agent_type, session_id, render_variant, render_path, conversation_id, interactive, prompt_origin, human_prompt_count,
-agent_id, parent_agent_id, retrieval_id, applied_log_ids, used_ids_*, feedback, effort_level, effort_weight); for several
+agent_id, parent_agent_id, retrieval_id, applied_log_ids, used_ids_* (Python chain only since 8.4.5), feedback, effort_level, effort_weight); for several
 of them the server's use is unconfirmed, so do not rely on them being stored. Both fields therefore live inside `result`, in every automatic trace (Stop, SubagentStop, mod
 turn.complete, PermissionDenied). `plugin_version` = the manifest version (x.y.z, the same as in
 `X-ACE-Client: claude-code-plugin/<version>`). `outcome_rule` is one value of a fixed list

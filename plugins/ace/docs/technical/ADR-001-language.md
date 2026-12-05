@@ -92,4 +92,4 @@ Round 2 of 8.0.0 already ships `prompt_id` as the task anchor (PreToolUse `Agent
   bool / non-negative integer) to the core's plain-object request body, so no SDK change. The ace-cli fallback has no
   flag for them and sends neither (absent = unknown); the Python chain never sends them.
 - `parent_agent_id` is the server-declared name for the parent prompt id (the local state keeps `parent_task_id`).
-- `effort_level` / `effort_weight` and the `used_ids_*` counters/lists stay in the trace: the server stores them (trace schema) but does not evaluate them yet.
+- `effort_level` / `effort_weight` stay in the trace: the server stores them (trace schema) but does not evaluate them yet. The `used_ids_*` counters/lists left the mod trace in 8.4.5 (never read by the server); only the Python fallback chain still sends them.

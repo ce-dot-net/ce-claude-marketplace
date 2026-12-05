@@ -369,8 +369,7 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
     if (typeof fs === 'boolean') await writeSwitch($, s, FULL_STEPS_FILE, { on: fs, at })
     else if (fs === 'invalid') await relLog($, s, { timestamp: new Date(at * 1000).toISOString(), event: 'full_steps_invalid', source: 'mod' })
   } catch { /* keep the old value */ }
-  // 8.4.3: every real answer decides: an absent or invalid followup_judging is off at once; scoped to this org/project
-  // 8.4.3: followup_judging / feedback_unresolved, per org/project (the search ran with this session's binding). A present key always
+  // 8.4.3: followup_judging / feedback_unresolved: every real answer decides, per org/project (the search ran with this session's binding). A present key always
   // counts; an ABSENT key means off only on an ENGINE answer (engine/search.js captures the raw body, so absent = the server did not send
   // it). An ace-cli fallback answer without the key keeps the stored value: an ace-cli on an old core may drop unknown keys.
   const fm = serverFollowup(resp), un = serverUnresolved(resp)
