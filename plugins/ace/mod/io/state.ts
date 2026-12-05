@@ -271,7 +271,8 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
   // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
   // followup / unresolved were per binding from their start (8.4.3): their pre-hash global files are never read
-  if (text === undefined && file !== FOLLOWUP_FILE && file !== UNRESOLVED_FILE) {
+  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE)) return undefined
+  if (text === undefined) {
     const old = await readText($, `${root}/${file}`)
     if (old === undefined) return undefined
     let d: any
