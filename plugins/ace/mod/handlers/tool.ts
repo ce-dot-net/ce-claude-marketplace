@@ -29,7 +29,7 @@ export async function lateInject($: any, L: Load, s: Sess, key: string): Promise
   const tsid: string = st.task_session_id
   const sr = await search($, s, query, tsid, undefined, DOMAIN_MS, tsid, await searchOrigin($, L, s), L)
   if (!sr.resp) { await logSubagentError($, s, sr); return null }
-  const r = await subagentRender($, L, s, sr, query, st.agent_type ?? (key === 'main' ? 'main' : 'unknown'), tsid, t0, st.parent_task_id, { late: true })
+  const r = await subagentRender($, L, s, sr, query, st.agent_type ?? 'unknown', tsid, t0, st.parent_task_id, { late: true })
   await updateState($, L, s, key, { ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, rendered: r.rendered, ...armState(r), renderLayout: r.layout,
     contents: injectedContents(r.patterns, r.ids) })
   return r.context

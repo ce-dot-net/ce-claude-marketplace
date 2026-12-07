@@ -1,9 +1,7 @@
-// Lost-event fixes (B report): hold release on a token-file change, requeue of dead/auth traces, one retry of a timed-out main
-// search, one retry on 502/503/504, dead-letter counts in doctor. Harness: ./helpers.ts.
+// Lost-event fixes (B report): hold release on a token-file change, error-row fields of a search timeout, one retry on 502/503/504, dead-letter counts in doctor. Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { FRAMING_LINE } from '../lib/evidence.ts'
 import { deadLines } from '../io/health.ts'
 import { HOME, HUMAN, MIN, PROOT, ROOT, host, submit } from './helpers.ts'
 
@@ -28,57 +26,15 @@ test('(1) hold release: the token file rewritten (new mtime, same text) lets the
   expect(engine).toBe(n + 1)
 })
 
-const ID1 = 'a'.repeat(32), ID2 = 'b'.repeat(32), ID3 = 'c'.repeat(32)
-const entry = (o: any, ageS: number, now: number) => JSON.stringify({ v: 1, created_at: now / 1000 - ageS, next_at: 0, attempts: 6, last_error: 'auth', key_gen: 0, answered: false, meta: {}, trace: { task: 'x' }, hmac: 'f'.repeat(64), ...o })
-test('(2) requeue: after the held token works again, young dead/auth entries go back to the queue once; others stay', async ($, on) => {
-  const D = `${ROOT}/trace-queue/dead`, Q = `${ROOT}/trace-queue`
-  const t0 = 1_800_000_000_000
-  const h = host(on, { files: { ...ENGINE, [CFG]: '{}', [`${ROOT}/auth-rejected`]: 'stale',
-    [`${D}/${ID1}.json`]: entry({}, 3600, t0), [`${D}/${ID2}.json`]: entry({}, 30 * 3600, t0), [`${D}/${ID3}.json`]: entry({ last_error: 'no_access' }, 3600, t0) }, engine: () => ({ stdout: S8 }) })
-  await submit($)
-  const q = JSON.parse(h.files.get(`${Q}/${ID1}.json`)!)
-  expect([q.attempts, q.last_error, q.hmac, q.trace]).toEqual([1, null, 'f'.repeat(64), { task: 'x' }])  // signature fields untouched, retry budget reset
-  expect(h.files.has(`${D}/${ID1}.json`)).toBe(false)
-  expect(h.files.has(`${D}/${ID2}.json`)).toBe(true)   // older than the 23 h replay window
-  expect(h.files.has(`${D}/${ID3}.json`)).toBe(true)   // not an auth entry
-  // it dies again with the same id: never requeued a second time
-  h.files.delete(`${Q}/${ID1}.json`); h.put(`${D}/${ID1}.json`, entry({}, 3600, h.now())); h.put(`${ROOT}/auth-rejected`, 'stale')
-  await submit($, HUMAN + ' next')
-  expect(h.files.has(`${D}/${ID1}.json`)).toBe(true)
-  expect(h.files.has(`${Q}/${ID1}.json`)).toBe(false)
-})
-
-test('(3) timeout: the error row carries budget_ms and size_class; the first tool.call after retries once and injects; never more than one retry', async ($, on) => {
-  let n = 0
-  const h = host(on, { files: ENGINE, engine: () => (n++, n === 1 ? { killed: true } : { stdout: S8 }) })
-  const r0: any = await submit($)
-  const err = h.rows().find((r: any) => r.event === 'error' && r.location === 'mod.search')
-  expect([typeof err.budget_ms, err.size_class]).toEqual(['number', 'unknown'])
-  expect(has(r0?.context)).toBe(false)
-  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
-  const r1: any = await $.tool.call({ tool: 'Bash', command: 'ls' } as any)
-  expect(n).toBe(2)
-  expect(has(r1?.context)).toBe(true)
-  await $.tool.call({ tool: 'Bash', command: 'ls' } as any)
-  expect(n).toBe(2)
-})
-test('(3b) a retry that times out again is not retried; the control arm searches but injects nothing', async ($, on) => {
+test('(3) timeout: the mod.search error row carries budget_ms and size_class (no retry, no late search)', async ($, on) => {
   let n = 0
   const h = host(on, { files: ENGINE, engine: () => (n++, { killed: true }) })
   await submit($)
+  const err = h.rows().find((r: any) => r.event === 'error' && r.location === 'mod.search')
+  expect([typeof err.budget_ms, err.size_class]).toEqual(['number', 'unknown'])
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   await $.tool.call({ tool: 'Bash', command: 'ls' } as any)
-  await $.tool.call({ tool: 'Bash', command: 'ls' } as any)
-  expect(n).toBe(2)
-  void h
-})
-test('(3c) control arm: the late search runs, nothing is injected', async ($, on) => {
-  let n = 0
-  host(on, { files: ENGINE, env: { ACE_AB_CONTROL_PCT: '100' }, engine: () => (n++, n === 1 ? { killed: true } : { stdout: S8 }) })
-  await submit($)
-  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
-  const r: any = await $.tool.call({ tool: 'Bash', command: 'ls' } as any)
-  expect([n, has(r?.context), JSON.stringify(r?.context ?? '').includes(FRAMING_LINE)]).toEqual([2, false, false])
+  expect(n).toBe(1)
 })
 
 for (const code of ['502', '503', '504']) test(`(4) ${code} then 200: one immediate retry, rendered, one search row, no error row`, async ($, on) => {
@@ -97,10 +53,25 @@ test('(4b) a 400 or a second 502 is not retried more than once', async ($, on) =
   expect(engineRuns(h)).toBe(2)
 })
 
-test('(5) doctor: dead-letter counts by last_error, counts only; none is shown as 0', async () => {
-  const mk = (files: Record<string, string>): any => ({ fs: { list: async () => Object.keys(files).map(name => ({ name, kind: 'file', isLink: false })) },
-    process: { run: async (a: string[]) => ({ exitCode: 0, stdout: files[a[a.length - 1]!.split('/').pop()!] ?? '', stderr: '' }) } })
-  const l = await deadLines(mk({ 'a.json': '{"v":1,"last_error":"auth"', 'b.json': '{"v":1,"last_error":"auth"', 'c.json': '{"v":1,"last_error":"network"', 'd.json': 'junk' }), ROOT)
-  expect(l).toBe('dead     4 (auth 2, network 1, unknown 1)')
-  expect(await deadLines(mk({}), ROOT)).toBe('dead     0')
+const mkDead = (n: number, ran: any[] = []): any => {
+  const names = Array.from({ length: n }, (_, i) => `${String(i).padStart(32, '0')}.json`)
+  return { fs: { list: async () => names.map((name, i) => ({ name, kind: 'file', isLink: false, mtimeMs: i })) },
+    process: { run: async (argv: string[], init: any) => { ran.push({ argv, init }); return { exitCode: 0, stdout: argv.slice(4).map((_, i) => i % 3 === 0 ? '"last_error": "auth"' : '').join('\n') + '\n', stderr: '' } } } }
+}
+test('(5) doctor: dead-letter counts by last_error in ONE bounded call, counts only; none is 0', async () => {
+  const ran: any[] = []
+  const l = await deadLines(mkDead(4, ran), ROOT)
+  expect(l).toBe('dead     4 (auth 2, unknown 2)')
+  expect(ran.length).toBe(1)
+  expect(await deadLines(mkDead(0), ROOT)).toBe('dead     0')
+})
+test('(5b) doctor: a big dead/ is sampled (<= 50 files, one call, <= 5 s) and the line says so; a failed call says "causes unavailable"', async () => {
+  const ran: any[] = []
+  const l = await deadLines(mkDead(120, ran), ROOT)
+  expect(ran.length).toBe(1)
+  expect(ran[0].argv.length - 4).toBeLessThanOrEqual(50)
+  expect(ran[0].init.timeoutMs).toBeLessThanOrEqual(5000)
+  expect(l).toMatch(/^dead     120 \(newest 50 sampled: /)
+  const bad: any = mkDead(7); bad.process.run = async () => { throw new Error('timeout') }
+  expect(await deadLines(bad, ROOT)).toBe('dead     7 (causes unavailable)')
 })

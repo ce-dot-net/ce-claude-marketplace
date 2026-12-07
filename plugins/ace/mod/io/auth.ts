@@ -4,7 +4,7 @@
 // (never the token); released = 'ok' (the file stays: its mtime is the barrier for older dead/ entries). Python twin:
 // ace_cli._auth_held / _hold_auth (no time bound and no release there: the Python chain stays held until the token file changes).
 import { sha256Hex } from '../lib/cohort'
-import { rm, run, writePrivate } from './fs'
+import { run, writePrivate } from './fs'
 
 export const AUTH_HOLD_MS = 30 * 60_000  // self-heal: a wrongly rejected token is retried once after this (a new 401 holds again)
 export const RELOGIN_MARGIN_MS = 60_000  // a dead/ auth entry within this of a token-file write may be the OLD token's learn child
@@ -39,7 +39,7 @@ export async function holdAuth($: any, s: Root) { try { await writePrivate($, `$
 export async function releaseAuth($: any, s: Root) {
   try {
     const m = `${s.root}/auth-rejected`
-    if (String(await $.fs.read(m)).trim() !== 'ok') { await writePrivate($, m, 'ok'); await requeueDeadAuth($, s) }
+    if (String(await $.fs.read(m)).trim() !== 'ok') await writePrivate($, m, 'ok')
   } catch { /* no marker: nothing held */ }
 }
 
@@ -64,35 +64,4 @@ export async function noteDeadAuth($: any, s: Root, seen: { deadSeen?: number })
     // 8.4.2: moved only after the reads (and the hold): a concurrent learn scanning meanwhile reads the same entries, never skips them
     if (recent.length) seen.deadSeen = Math.max(seen.deadSeen ?? 0, recent[0].mtimeMs)
   } catch { /* the guard is an optimisation */ }
-}
-
-// The token works again: dead/ entries a 401 sent there (last_error 'auth', created < 23 h ago = the server's 24 h Idempotency-Key window, see
-// ace_trace_queue.REPLAY_WINDOW) go back to trace-queue/ ONCE each (requeued-auth/<id> marks it). The HMAC covers id, created_at, meta and trace
-// only, so no key is needed: only the head fields next_at / attempts / last_error change, by TEXT edit (a JSON round trip would turn 1.0 into 1
-// and break the signature). The next replay run (after a good learn) sends them. ponytail: entries over 4 MiB are not read ($.fs.read limit).
-export const REQUEUE_MAX = 20, REPLAY_WINDOW_MS = 23 * 3600_000
-export async function requeueDeadAuth($: any, s: Root): Promise<void> {
-  try {
-    const dir = `${s.root}/trace-queue/dead`, now = await $.clock.now()
-    const list: any[] = await $.fs.list(dir).catch(() => [])
-    const young = list.filter(f => /^([0-9a-f]{32}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})\.json$/.test(String(f.name)) && !f.isLink && now - f.mtimeMs < 24 * 3600_000)
-      .sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, REQUEUE_MAX)
-    for (const f of young) {
-      try {
-        const id = String(f.name).slice(0, -5), mark = `${s.root}/requeued-auth/${id}`
-        if (await $.fs.exists(mark)) continue
-        const text = String(await $.fs.read(`${dir}/${f.name}`))
-        const cut = text.indexOf('"key_gen"')  // the head: v, created_at, next_at, attempts, last_error come first
-        if (cut < 0 || cut > 400) continue
-        let head = text.slice(0, cut)
-        const created = /"created_at":\s*([0-9.eE+-]+)/.exec(head)
-        if (!created || !/"last_error":\s*"auth"/.test(head) || now - Number(created[1]) * 1000 >= REPLAY_WINDOW_MS) continue
-        const edits: [RegExp, string][] = [[/("next_at":\s*)[0-9.eE+-]+/, `$1${now / 1000}`], [/("attempts":\s*)\d+/, '$11'], [/("last_error":\s*)"auth"/, '$1null']]
-        for (const [re, to] of edits) { if (!re.test(head)) throw new Error('shape'); head = head.replace(re, to) }
-        await writePrivate($, mark, '')  // first: a crash after it loses one requeue, never duplicates one
-        await writePrivate($, `${s.root}/trace-queue/${f.name}`, head + text.slice(cut))
-        await rm($, `${dir}/${f.name}`)
-      } catch { /* this entry stays in dead/ */ }
-    }
-  } catch { /* an optimisation: never blocks a search */ }
 }

@@ -111,18 +111,26 @@ async function staleScan($: any, L: Load, s: Sess) {
   }
 }
 
-// /ace:doctor: dead-letter counts by last_error (counts only, never trace content); the 200 newest entries, the head of each file
+// /ace:doctor: dead-letter counts by last_error (counts only, never trace content). The total is the listing; the causes come from the
+// newest DEAD_SAMPLE files, ONE shell call (head of each file) under a 5 s deadline, so a big dead/ never costs 200 subprocesses.
+export const DEAD_SAMPLE = 50
+const DEAD_HEADS_SH = 'for f in "$@"; do head -c 1024 "$f" 2>/dev/null | grep -o \'"last_error": *"[a-z_]*"\' | head -1; echo; done'
 export async function deadLines($: any, root: string): Promise<string> {
   try {
     const dir = `${root}/trace-queue/dead`
-    const list: any[] = (await $.fs.list(dir).catch(() => [])).filter((f: any) => String(f.name).endsWith('.json') && !f.isLink)
-      .sort((a: any, b: any) => (b.mtimeMs ?? 0) - (a.mtimeMs ?? 0)).slice(0, 200)
+    const all: any[] = (await $.fs.list(dir).catch(() => [])).filter((f: any) => String(f.name).endsWith('.json') && !f.isLink)
+    if (!all.length) return 'dead     0'
+    const sample = [...all].sort((a, b) => (b.mtimeMs ?? 0) - (a.mtimeMs ?? 0)).slice(0, DEAD_SAMPLE)
+    let out: string | null = null
+    try {
+      const r = await $.process.run(['/bin/sh', '-c', DEAD_HEADS_SH, 'sh', ...sample.map(f => `${dir}/${f.name}`)], { timeoutMs: 5000 })
+      if (r && r.exitCode === 0) out = String(r.stdout)
+    } catch { /* causes unavailable */ }
+    if (out === null) return `dead     ${all.length} (causes unavailable)`
     const c: Record<string, number> = {}
-    for (const f of list) {
-      const r = await run($, ['head', '-c', '1024', `${dir}/${f.name}`], { timeoutMs: 2000 })
-      const k = /"last_error"\s*:\s*"(\w{1,24})"/.exec(String(r?.stdout ?? ''))?.[1] ?? 'unknown'
-      c[k] = (c[k] ?? 0) + 1
-    }
-    return list.length ? `dead     ${list.length} (${Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', ')})` : 'dead     0'
+    const lines = out.split('\n')
+    for (let i = 0; i < sample.length; i++) { const k = /"last_error"\s*:\s*"(\w{1,24})"/.exec(lines[i] ?? '')?.[1] ?? 'unknown'; c[k] = (c[k] ?? 0) + 1 }
+    const causes = Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', ')
+    return `dead     ${all.length} (${all.length > sample.length ? `newest ${sample.length} sampled: ` : ''}${causes})`
   } catch { return 'dead     ? unreadable' }
 }
