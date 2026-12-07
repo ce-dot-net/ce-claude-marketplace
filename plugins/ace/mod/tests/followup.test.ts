@@ -7,7 +7,8 @@ import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HOME, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, st8a, submit } from './helpers.ts'
 import { FOLLOWUP_FILE, GOLDEN, NEUTRAL, SCENARIOS, T0S, ans, snapshot } from './vote_scenarios.ts'
-import { FOLLOWUP_LINE_LIVE, FOLLOWUP_LINE_SHADOW, flushRejections } from '../handlers/prompt.ts'
+import { FOLLOWUP_LINE_LIVE, FOLLOWUP_LINE_SHADOW, FOLLOWUP_LINE_SINK, flushRejections } from '../handlers/prompt.ts'
+import { APPEND_SH, PRIVATE_WRITE_SH, SINK_WRITE_SH } from '../lib/sh.ts'
 import { FOLLOWUP_FILE as FJ, serverFollowup, storedFollowup, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { FOLLOWUP_TEXT_MAX, buildTrace, followupField } from '../lib/trace.ts'
 import { HUMAN_MARK, humanPart } from '../lib/humanpart.ts'
@@ -392,6 +393,30 @@ for (const [mode, line] of [['live', () => FOLLOWUP_LINE_LIVE], ['shadow', () =>
     expect(h.logs.filter((l: string) => l === line()).length).toBe(1)
     expect(line().startsWith('ACE: Follow-up-Text (geschwärzt, rund 600 Zeichen) geht zur Bewertung an den Server')).toBe(true)
   })
+// 8.4.5: ACE_TRACE_SINK on = nothing learn-related leaves the machine. The follow-up rides only in the sinked trace (a file), the
+// notice says so, and the rejection model ($.model.complete) is not asked: the phrase path judges locally. Sink off: unchanged.
+const SINKD = { ACE_TRACE_SINK: 'file:/home/u/sink' }
+test('sink on: the follow-up notice says it stays in the local sink (never the server line)', async ($, on) => {
+  const h = host(on, base({ mode: 'live', env: SINKD }))
+  await submit($)
+  expect([h.logs.includes(FOLLOWUP_LINE_SINK), h.logs.some((l: string) => l.includes('an den Server'))]).toEqual([true, false])
+})
+test('sink on: no rejection model call, no learn spawn, no spawn but the search carries the follow-up text', async ($, on) => {
+  const h = host(on, base({ mode: 'shadow', env: SINKD, model: ans('reject', 0.93) }))  // shadow: the client model vote runs too
+  await flow($, h, NEUTRAL)
+  expect(rejCalls(h, NEUTRAL).length).toBe(0)
+  expect(h.learns().length).toBe(0)
+  const local = (r: any) => r.argv[0] === '/bin/sh' && [PRIVATE_WRITE_SH, SINK_WRITE_SH, APPEND_SH].includes(r.argv[2])  // file writes on this machine (state, sink, the local relevance log)
+  const carrying = h.runs.filter((r: any) => !local(r) && (r.argv.join(' ') + (r.stdin ?? '')).includes(NEUTRAL))
+  expect(carrying.map((r: any) => r.argv.slice(0, 2))).toEqual([['ace-cli', 'search']])  // only the prompt search itself: not learn
+  const fu = [...h.files.keys()].filter(k => k.startsWith('/home/u/sink/')).map(k => JSON.parse(h.files.get(k)!).followup).filter(Boolean)
+  expect(fu.map((f: any) => f.text)).toEqual([NEUTRAL])
+})
+test('sink off: the rejection model is asked and the server notice shows (unchanged)', async ($, on) => {
+  const h = host(on, base({ mode: 'shadow', model: ans('reject', 0.93) }))
+  await flow($, h, NEUTRAL)
+  expect([rejCalls(h, NEUTRAL).length, h.logs.includes(FOLLOWUP_LINE_SHADOW)]).toEqual([1, true])
+})
 test('notice: none when off or with ACE_REJECTION_MODEL=0', async ($, on) => {
   const h = host(on, base({ mode: 'live', env: { ACE_REJECTION_MODEL: '0' } }))
   await submit($)

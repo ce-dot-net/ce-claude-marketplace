@@ -60,6 +60,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
   const upGate = tooLong ? 'too_long' : !fresh && !unresolved ? 'prev_stale' : !ids.length && !unresolved ? 'empty_ids' : !upOn ? 'switch_off' : matched ? 'reject_phrase' : up.bareAck ? 'bare_ack' : null
   const upPhrase = upGate === null && up.matched !== null
   const modelOk = async () => String(text ?? '').trim() !== '' && L?.interactive !== false && (await $.env.get('ACE_REJECTION_MODEL')) !== '0'
+    && !(await $.env.get('ACE_TRACE_SINK'))?.trim()  // 8.4.5: a sink session sends nothing learn-related: the phrase path judges locally
   // S4: headless (-p / SDK, interactive === false) skips the model like the self-eval does; the phrase path is unchanged. Empty text: nothing to classify.
   // 8.4.3 (save Haiku): with the capability the model runs only on a record with a valid retrieval_id (so a model vote always
   // has a target); no record / a record without one: the phrase path only (its unresolved vote then has no target)
@@ -156,6 +157,7 @@ async function queueFollowup($: any, s: Sess, text: string, L: Load | undefined,
 }
 // 8.4.3: shown once per conversation while the follow-up is on and allowed to leave the machine (marker followup_notified).
 export const FOLLOWUP_LINE_LIVE = 'ACE: Follow-up-Text (geschwärzt, rund 600 Zeichen) geht zur Bewertung an den Server; aus mit ACE_REJECTION_MODEL=0.'
+export const FOLLOWUP_LINE_SINK = 'ACE: Follow-up-Text bleibt in der lokalen Senke (ACE_TRACE_SINK); es geht nichts an den ACE-Server.'
 export const FOLLOWUP_LINE_SHADOW = 'ACE: Follow-up-Text (geschwärzt, rund 600 Zeichen) geht zur Bewertung an den Server (Vergleichsphase, eigene Bewertung läuft weiter); aus mit ACE_REJECTION_MODEL=0.'
 export async function followupNotice($: any, s: Sess, L: Load): Promise<string | null> {
   try {
@@ -164,6 +166,7 @@ export async function followupNotice($: any, s: Sess, L: Load): Promise<string |
     const marker = `${s.sdir}/followup_notified`
     if (await $.fs.exists(marker)) return null
     await writePrivate($, marker, '1')
+    if ((await $.env.get('ACE_TRACE_SINK'))?.trim()) return FOLLOWUP_LINE_SINK  // 8.4.5: the follow-up only rides in the sinked trace (a file)
     return mode === 'live' ? FOLLOWUP_LINE_LIVE : FOLLOWUP_LINE_SHADOW
   } catch { return null }
 }

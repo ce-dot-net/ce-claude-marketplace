@@ -144,4 +144,12 @@ export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<strin
 const GONE = ['used_ids_model', 'used_ids_tokens', 'used_ids_model_list', 'used_ids_tokens_list']
 const drop845 = (v: any): any => typeof v === 'string' ? v.replace(/, "used_ids_model": \d+, "used_ids_tokens": \d+/g, '')
   : Array.isArray(v) ? v.map(drop845) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !GONE.includes(k)).map(([k, x]) => [k, drop845(x)])) : v
-export const GOLDEN: any = drop845(GOLDEN_842)
+// 8.4.5: with ACE_TRACE_SINK set the rejection model is not asked (nothing learn-related leaves the machine): in the sink
+// scenario a prompt without a phrase is a local no_phrase check instead of a model call; everything else stays as captured.
+const sink845 = (v: any): any => Array.isArray(v) ? v.map(sink845) : v && typeof v === 'object'
+  ? (v.event === 'rejection_check' && v.detect_source === 'model'
+      ? { ...v, failed: 'no_phrase', detect_source: null, model_ms: 'object' }
+      : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'model' && Array.isArray(x) ? x.filter((c: unknown) => c !== 'rejection') : sink845(x)])))
+  : v
+const G845: any = drop845(GOLDEN_842)
+export const GOLDEN: any = { ...G845, sink_phrase_down: sink845(G845.sink_phrase_down) }

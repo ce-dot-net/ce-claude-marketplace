@@ -71,6 +71,10 @@ block at all).
   applied_log_ids is unchanged). The local execution / learn_dispatched rows drop the two per-source counts too (`used_source`
   still names the source; `used_ids_count` stays).
 
+- With `ACE_TRACE_SINK` set nothing learn-related leaves the machine on the follow-up / rejection path: the follow-up rides
+  only in the sinked trace file and the notice says so ("bleibt in der lokalen Senke"), and the rejection model is not
+  asked (the phrase path judges locally). The prompt search itself is unchanged. Sink off: unchanged.
+
 ### Added
 - `/ace:ace-doctor` warns in one line when no Python >= 3.10 is found: on a seat with a managed guard (Team/Enterprise) the
   patterns are then not re-injected after a compaction (session.compact does not run for the mod there; the Python fallback
