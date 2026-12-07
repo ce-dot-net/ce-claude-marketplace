@@ -41,6 +41,12 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
   budget. A task rendered full before the upgrade keeps its historical label (`render_variant` full, `render_path` mod);
   no new task gets it (this reverses the first cut, which omitted the label). Caps count code points (as Python):
   budget blocks <= 9,500 plus the lines, domain shift blocks <= 10,000 with the framing line.
+- Measurement contract (block size): within a compaction segment only the first main block renders at the 9,500 budget;
+  every later main block (visible ids exist) renders fresh ids at 3,000 chars (SEGMENT_BUDGET; layout (a), subagent,
+  domain shift and the re-inject copy unchanged). Design estimate at 20 prompts per segment: -61 % cumulative block reads.
+- The visible set also starts over when the context shrinks by >= 25 % between main prompts (`$.session.usage`): a
+  compaction the mod's `session.compact` did not see (guarded seats) or cleared tool results no longer suppress patterns
+  that are gone from the context.
 - Measurement contract: the COMPACT render arm is removed too (`ACE_AB_COMPACT_PCT`, the one-liner render); the mod's arms are
   control and budget, the control share alone decides. A legacy compact arm file or state renders budget; a compact
   label was never sent and still is not.

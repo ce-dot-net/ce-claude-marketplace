@@ -50,7 +50,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   noDedupe?: boolean  // stage c: the visible set (full-injected.json) is never stored, so every task injects its patterns afresh (suites about votes, not dedupe)
   learnExit?: number; early?: (agentId: string) => Promise<unknown>; beforeWrite?: (path: string) => Promise<unknown>; sid?: () => string
   afterRead?: (path: string, files: Map<string, string>) => void;  selfEval?: boolean; model?: (req: any) => any; compact?: (files: Map<string, string>) => any
-  cli?: (args: string[], stdin?: string) => SearchAnswer | undefined; noSettings?: boolean; ignored?: boolean; root?: string; cwd?: string; noPython?: boolean
+  cli?: (args: string[], stdin?: string) => SearchAnswer | undefined; noSettings?: boolean; ignored?: boolean; root?: string; cwd?: string; noPython?: boolean; tokens?: () => number | undefined
   authHeld?: (args: string[]) => string  // 8.4.0: `ace_trace_queue.py --auth-held` answers (the notice line, or '' = nothing); default ''
   installer?: (args: string[]) => { state: string, detail?: string }  // ace_cli_installer.py answers (8.1.1)
   git?: (argv: string[]) => string | undefined  // 8.2.0: git answers (full argv); undefined = the default stub
@@ -81,7 +81,7 @@ export function host(on: any, o: Opts = {}) {
   const debug: string[] = [], registered: string[] = [], runs: Run[] = [], logs: string[] = [], statuses: (string | undefined)[] = [], toasts: string[] = [], envAsked: string[] = [], envSet: [string, string | undefined][] = []
   // §31 default is ACE_RENDER_FULL_PCT=50 (50/50 split); this suite pins the full arm unless defaultArm (its own tests below)
   // item D: the Haiku self-eval is off in this suite unless selfEval (its own tests below): learns stay synchronous
-  const env: Record<string, string> = { HOME, ...(o.defaultArm ? {} : { ACE_RENDER_FULL_PCT: '100' }), ...(o.selfEval ? {} : { ACE_SELF_EVAL: '0' }), ...(o.env ?? {}) }
+  const env: Record<string, string> = { HOME, ...(o.selfEval ? {} : { ACE_SELF_EVAL: '0' }), ...(o.env ?? {}) }  // 8.4.5: no full arm to pin
   const modelCalls: any[] = []
   let spawnN = 0
   const res = (exitCode: number, stdout: string, stderr = '') =>
@@ -92,6 +92,7 @@ export function host(on: any, o: Opts = {}) {
     : argv.includes('--git-dir') ? '.git\n' : argv.includes('--is-inside-work-tree') ? 'true\n' : ''
 
   on('session.id', () => ({ value: o.sid?.() ?? SID }))  // 8.2.2: sid lets a test switch conversations (/clear)
+  if (o.tokens) on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: o.tokens!(), window: 200000 } } }) as any)  // 8.4.5: the context size
   on('session.cwd', () => ({ value: o.cwd ?? o.root ?? CWD }))
   on('session.root', () => ({ value: o.root ?? CWD }))
   on('env.get', (_$: any, e: any) => { envAsked.push(e.name); return { value: env[e.name] } })

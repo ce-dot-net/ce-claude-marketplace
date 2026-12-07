@@ -5,12 +5,12 @@ import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { nowIso, relLog, searchRow, skipLog } from '../io/log'
 import { SEARCH_MS, search } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
+import { type Load, type Sess, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
 import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/cohort'
 import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type ModelVerdict, classifyRejection, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
-import { domainsSummary, renderBudget, renderLayoutBudget, renderPatternsDict } from '../lib/render'
+import { BUDGET, SEGMENT_BUDGET, domainsSummary, renderBudget, renderLayoutBudget, renderPatternsDict } from '../lib/render'
 import { type StateUpdate, mergeState } from '../lib/state'
 import { MACHINE_ORIGINS, domainNames, expandAbbreviations, isNoTaskCommand, skipReason } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
@@ -182,7 +182,7 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   const env = await cohortEnv($, s)
   // layout (a): a second, orthogonal arm (own salt) on the budget and full renders; control/compact stay as they are
   const inLayout = cohort === 'budget' && layoutAMember(s.sessionId, env), hint = env.ACE_RENDER_LAYOUT_A_HINT === '1'
-  const budgetRender = (r: any) => inLayout ? renderLayoutBudget(r, tag, attrs, hint) : renderBudget(r, tag, attrs)
+  const budgetRender = (r: any, budget = BUDGET) => inLayout ? renderLayoutBudget(r, tag, attrs, hint) : renderBudget(r, tag, attrs, budget)
   // item 3 / stage c: the re-inject copy (after a compaction) renders the WHOLE response, never the deduped subset
   const all: any[] = resp.similar_patterns || []
   // 8.4.5: every injected block ends with the framing line, then the hint line (budget <= 9,500 + both lines stay under the 10,000
@@ -192,7 +192,9 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   const fresh = seen?.size ? all.filter((p: any) => !seen.has(p?.id)) : all
   if (!fresh.length) return nothing(rendered, undefined)
   if (fresh !== all) resp = { ...resp, similar_patterns: fresh }
-  const r = budgetRender(resp)  // 8.4.5: budget is the only rendering arm (no full, no compact)
+  // 8.4.5: budget is the only rendering arm (no full, no compact). G: a later block of a compaction segment (visible ids exist)
+  // gets the small budget; the first one the full 9,500 (layout (a) keeps its own budget)
+  const r = budgetRender(resp, seen?.size ? SEGMENT_BUDGET : BUDGET)
   // layout: the render_layout to store; null = rendered without layout (clears an earlier value), undefined = nothing rendered (keeps it)
   return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: withHint(r), ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered }
 }
@@ -301,6 +303,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     $.ui.log(searchErrorLine(sr.error))
     return withEval([])
   }
+  await contextDropReset($, L, s)  // 8.4.5: a context drop (a compaction session.compact did not report) starts a new segment
   const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'))
   await noteVisible($, L, s, 'main', r.ids)
   await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, tsid, userPrompt: e.text, rendered: r.rendered, hook: 'UserPromptSubmit',

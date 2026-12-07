@@ -66,6 +66,8 @@ export function domainsSummary(resp: any): Record<string, any> {
 
 // ---------- renderers (ace_pattern_render; per-pattern keys SORTED: Python's own order comes from a
 // frozenset and changes with PYTHONHASHSEED, so it has no stable byte form to copy) ----------
+// 8.4.5 G: a later block of a compaction segment (visible ids exist) renders with this smaller budget
+export const SEGMENT_BUDGET = 3000
 export const BUDGET = 9500, STATE_CAP = 10000, DOMAIN_CAP = 10000
 
 const dumpSorted = (pats: any[]) => pats.map(p => pyDumps(p, true))

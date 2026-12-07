@@ -3,7 +3,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S100 from './fixtures/search_100.ts'
 import S8 from './fixtures/search_8.ts'
-import { renderBudget, isValidPatternId } from '../lib/render.ts'
+import { SEGMENT_BUDGET, renderBudget, isValidPatternId } from '../lib/render.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { HUMAN, PDIR, ROOT, SDIR, SW, bodyOf, bound, done, host, mainTask, settle, shownOf, spawn, submit, hinted } from './helpers.ts'
 
@@ -91,9 +91,9 @@ test('stage c (b): budget arm: the second prompt skips the ids already injected 
   expect(b.some(id => a.includes(id))).toBe(false)
   const seen = new Set(a)
   const S100Y = pyLoads(S100)  // Python floats kept (1.0 stays 1.0), as the hook reads the answer
-  const want = renderBudget({ ...S100Y, similar_patterns: S100Y.similar_patterns.filter((p: any) => !seen.has(p.id)) }, 'ace-patterns', 'agent-type="main"')
-  expect(r2.context[0]).toBe(hinted(want.context))  // the refill: the next fresh candidates, packed like any budget render
-  expect(b.length >= 7).toBe(true)
+  const want = renderBudget({ ...S100Y, similar_patterns: S100Y.similar_patterns.filter((p: any) => !seen.has(p.id)) }, 'ace-patterns', 'agent-type="main"', SEGMENT_BUDGET)
+  expect(r2.context[0]).toBe(hinted(want.context))  // the refill: the next fresh candidates, packed at the segment budget (8.4.5 G)
+  expect(b.length >= 1).toBe(true)
   expect(h.state()!.pattern_ids).toEqual(b)  // F-080: only the ids actually rendered this task
   expect(JSON.parse(h.files.get(`${SDIR}/full-injected.json`)!).sort()).toEqual([...a, ...b].sort())
 })
