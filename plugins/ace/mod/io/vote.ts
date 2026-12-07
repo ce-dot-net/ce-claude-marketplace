@@ -4,7 +4,9 @@
 // trace. Text-free by construction: ids, a task id and a time, never the answer or the prompt.
 import { REJECTION_PREV_MAX_AGE_S } from '../lib/evidence'
 import { num } from '../lib/pyjson'
-import { readJson, readText, writePrivate } from './fs'
+import { UPDATE_LOCK_SH } from '../lib/sh'
+import { safeComponent } from '../lib/state'
+import { readJson, readText, run, writePrivate } from './fs'
 import { type Load, type Sess, ensure, pendingVoteFile, readArm } from './state'
 
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts, handlers/turn.ts)
@@ -27,12 +29,22 @@ export async function ballot($: any, L: Load): Promise<Ballot | 'voted' | null> 
   if ((await readText($, voteLock(s)))?.trim() === tsid) return 'voted'
   return { s, ids, tsid, tail: typeof rec.answer_tail === 'string' ? rec.answer_tail : '' }
 }
-export async function castVote($: any, L: Load, kind: VoteKind): Promise<'ok' | 'voted' | 'none'> {
+// ONE feedback per task across EVERY producer (this, and the phrase writers of handlers/prompt.ts): an atomic exclusive claim (mkdir, the
+// repo's UPDATE_LOCK_SH) taken BEFORE the pending file is written. Exit 0 = this producer holds the task; anything else (held by another,
+// or the spawn failed) = no vote: it fails closed, never twice.
+export async function claimVote($: any, s: Sess, key: string): Promise<boolean> {
+  const r = await run($, ['/bin/sh', '-c', UPDATE_LOCK_SH, 'sh', `${s.sdir}/vote-claim-${safeComponent(key)}`])
+  return !!r && r.exitCode === 0
+}
+// expectTsid: the task the caller RENDERED (the band row); a record that moved on since (the next task's Stop) is 'stale', never voted on.
+export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: string): Promise<'ok' | 'voted' | 'none' | 'stale'> {
   const b = await ballot($, L)
   if (b === 'voted') return 'voted'
   if (!b) return 'none'
+  if (expectTsid !== undefined && b.tsid !== expectTsid) return 'stale'
+  if (!(await claimVote($, b.s, b.tsid))) return 'voted'
   await writePrivate($, pendingVoteFile(b.s, kind), JSON.stringify({ applied_log_ids: b.ids, at: await $.clock.now() / 1000, task_session_id: b.tsid, detect_source: 'ui' }))
-  await writePrivate($, voteLock(b.s), b.tsid).catch(() => {})
+  await writePrivate($, voteLock(b.s), b.tsid)  // not swallowed: the phrase path reads this file
   await $.state.set(VOTE_STATE, `voted:${b.tsid}`).catch(() => {})  // the row draws again and finds its lock
   return 'ok'
 }

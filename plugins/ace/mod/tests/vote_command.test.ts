@@ -34,7 +34,7 @@ test('an alias the engine refuses: the primary name is still registered (no alia
 test('/ace-up writes the pending upvote like the band: ids, task id, detect_source ui, the lock; a one-line answer', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
   const t = await run($, 'ace-up')
-  expect(t).toMatch(/Vote noted/)
+  expect(t).toMatch(/Vote noted.*last (completed )?answer/)  // the rule: a command acts on the last COMPLETED answer (the record changes at Stop)
   const f = JSON.parse(hh.files.get(UP)!)
   expect([f.applied_log_ids, f.task_session_id, f.detect_source]).toEqual([[11, 12], TSID, 'ui'])
   expect(hh.files.get(LOCK)?.trim()).toBe(TSID)
@@ -54,7 +54,7 @@ test('the command and the band press write the SAME file (one castVote)', async 
   const a = host(on, base()); await start($); await tick(); seed(a)
   await run($, 'ace-down')
   const viaCommand = a.files.get(DOWN)
-  a.files.delete(DOWN); a.files.delete(LOCK)
+  a.files.delete(DOWN); a.files.delete(LOCK); a.files.delete(`${SDIR}/vote-claim-${TSID}`)
   const ui = await $.ui.mount(BAND)
   await ui.press({ key: 'vote-down' }); await tick()
   expect(a.files.get(DOWN)).toBe(viaCommand)

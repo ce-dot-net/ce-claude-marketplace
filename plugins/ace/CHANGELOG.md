@@ -74,9 +74,9 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
 - `/ace:ace-doctor` warns in one line when no Python >= 3.10 is found: on a seat with a managed guard (Team/Enterprise) the
   patterns are then not re-injected after a compaction (session.compact does not run for the mod there; the Python fallback
   does that job).
-- Vote row above the prompt after an answer that used patterns: "ACE: patterns used. [1] helpful [2] not helpful" (digit hotkeys 1 / 2, or a click).
+- Vote row above the prompt after an answer that used patterns: "ACE: patterns used. [u] helpful [d] not helpful" (letter hotkeys u / d while the band has the focus, or a click; never a bare digit).
   It is another way to write the same pending vote the phrase path writes (feedback `detect_source: "ui"`), delivered by the next main trace.
-  Shown only for a fresh (< 6 h) previous task with injected patterns, not yet voted, interactive, no survey, an answer that does not end with a
+  Shown only for a fresh (< 6 h) previous task with injected patterns, not yet voted, interactive, no survey, not while a turn runs, an answer that does not end with a
   question; never in the control arm; never in place of the login / bind / update / confirm rows. No text of the answer or the prompt is stored.
 - `/ace-up` and `/ace-down` (aliases `aup` / `adown` where the engine accepts them): the same vote from the keyboard, also while Claude works
   (`immediate`); one line back, no model call, no task. Nothing to vote on (no record, older than 6 h, no injected patterns, control arm, already voted) says so.

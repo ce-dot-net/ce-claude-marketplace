@@ -157,19 +157,21 @@ export async function bandAction($: any, L: Load, p: any): Promise<string> {
 }
 
 // 8.4.5 the vote row, the last thing the band shows (login / bind / update / confirm rows come first and are never displaced). One press
-// = castVote (io/vote.ts, the same as /ace-up /ace-down), a toast, and the row is gone. Never while a survey holds the band, while the
+// = castVote (io/vote.ts, the same as /ace-up /ace-down), a toast, and the row is gone. LETTER hotkeys u / d only: they fire while the band
+// holds the focus, never from the composer; a bare digit would answer a numbered menu typed into an empty composer (the platform lets a band
+// Button take it), so none is used. Never while a survey holds the band, while the
 // band is collapsed, headless, or when the answer ended with a question (the person's reply is the next prompt, not a vote).
 const QUESTION = /\?[\s"'*_)»”]*$/
 async function voteRow($: any, L: Load, e: any, { Box, Text, Button }: any) {
   const p = e?.props ?? e
-  if (L.interactive === false || p?.hasSurvey || p?.isCollapsed) return undefined
+  if (L.interactive === false || p?.hasSurvey || p?.isCollapsed || p?.isWorking) return undefined  // working: the record still names the PREVIOUS task until this one's Stop
   await $.state.get(VOTE_STATE)  // read while drawn: a write of it (a vote, a new record) draws the row again
   const b = await ballot($, L)
   if (!b || b === 'voted' || QUESTION.test(b.tail.trim())) return undefined
-  const press = (kind: VoteKind) => async () => { if (await castVote($, L, kind) === 'ok') $.ui.toast('ACE: Vote noted') }
+  const press = (kind: VoteKind) => async () => { if (await castVote($, L, kind, b.tsid) === 'ok') $.ui.toast('ACE: Vote noted') }  // the task this row was drawn for
   return h(Box, null, h(Text, null, 'ACE: patterns used. '),
-    h(Button, { key: 'vote-up', plain: true, hotkey: '1', label: 'helpful', onPress: press('upvote') }), h(Text, null, '  '),
-    h(Button, { key: 'vote-down', plain: true, hotkey: '2', label: 'not helpful', onPress: press('downvote') }))
+    h(Button, { key: 'vote-up', plain: true, hotkey: 'u', label: 'helpful', onPress: press('upvote') }), h(Text, null, '  '),
+    h(Button, { key: 'vote-down', plain: true, hotkey: 'd', label: 'not helpful', onPress: press('downvote') }))
 }
 
 export async function renderBand($: any, L: Load, e: any, next: any) {

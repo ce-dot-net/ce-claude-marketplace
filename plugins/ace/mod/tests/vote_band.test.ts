@@ -4,7 +4,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, SDIR, done, host as baseHost, mainTask, st8a } from './helpers.ts'
+import { CWD, SDIR, done, host as baseHost, mainTask, st8a, submit } from './helpers.ts'
+import { flushRejections } from '../handlers/prompt.ts'
 
 declare const h: any
 const host = (on: any, o: any = {}) => { on('ui.render', async (x: any, e: any, next: any) => { try { return await next(e) } catch (err) { if (!/no implementation for ui\.render/.test(String(err))) throw err; return h(x.ui.resolve(e).Box, null) } }); return baseHost(on, o) }
@@ -19,12 +20,12 @@ const shown = async (ui: any) => /patterns used/.test(await rowText(ui))
 const json = (hh: any, p: string) => JSON.parse(hh.files.get(p)!)
 const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, ...o })
 
-test('shown for a fresh record with ids, unvoted, interactive: the row and its two buttons with digit hotkeys', async ($, on) => {
+test('shown for a fresh record with ids, unvoted, interactive: the row and its two buttons with LETTER hotkeys u / d (never a bare digit: it would answer a menu typed into the composer)', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
   const ui = await $.ui.mount(BAND())
   expect(await shown(ui)).toBe(true)
   const up = await ui.find({ key: 'vote-up' }), down = await ui.find({ key: 'vote-down' })
-  expect([(up as any)?.props?.hotkey, (down as any)?.props?.hotkey]).toEqual(['1', '2'])
+  expect([(up as any)?.props?.hotkey, (down as any)?.props?.hotkey]).toEqual(['u', 'd'])
   expect([(up as any)?.props?.label, (down as any)?.props?.label]).toEqual(['helpful', 'not helpful'])
   await ui.unmount()
 })
@@ -33,6 +34,7 @@ const HIDDEN: [string, (hh: any, $: any) => any, any?][] = [
   ['voted already (the task lock)', hh => hh.put(LOCK, TSID)],
   ['stale record (> 6 h)', hh => hh.clock.advance(6 * 3600_000 + 1000)],
   ['no injected ids', hh => seed(hh, { applied_log_ids: [] })],
+  ['a turn is running (isWorking): the row would target the previous task', () => {}, { isWorking: true }],
   ['a survey holds the band', () => {}, { hasSurvey: true }],
   ['the band is collapsed', () => {}, { isCollapsed: true }],
   ['the answer ends with a question', hh => seed(hh, { answer_tail: 'which file do you mean?' })],
@@ -40,7 +42,9 @@ const HIDDEN: [string, (hh: any, $: any) => any, any?][] = [
   ['no task session id', hh => seed(hh, { task_session_id: null })],
 ]
 for (const [name, mutate, props] of HIDDEN) test(`hidden: ${name}`, async ($, on) => {
-  const hh = host(on, base()); await start($); await tick(); seed(hh); await mutate(hh, $)
+  const hh = host(on, base()); await start($); await tick(); seed(hh)
+  const ui0 = await $.ui.mount(BAND()); expect(await shown(ui0)).toBe(true); await ui0.unmount()  // the same fixture shows the row: the mutation is what hides it
+  await mutate(hh, $)
   const ui = await $.ui.mount(BAND(props))
   expect(await shown(ui)).toBe(false)
   await ui.unmount()
@@ -133,5 +137,46 @@ test('text-free: neither the vote files nor the row carry the answer or prompt t
   await ui.press({ key: 'vote-down' }); await tick()
   expect(hh.files.get(DOWN)).not.toContain('SECRET')
   expect(hh.files.get(LOCK)).not.toContain('SECRET')
+  await ui.unmount()
+})
+
+test('no digit hotkey anywhere in the row: a bare 1 / 2 typed into an empty composer is never intercepted', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh)
+  const ui = await $.ui.mount(BAND())
+  const hot = ((await ui.findAll({ type: 'Button' })) as any[]).map(b => b.props?.hotkey)
+  expect(hot.length).toBe(2)
+  expect(hot.some(k => /^[0-9]$/.test(String(k)))).toBe(false)
+  await ui.unmount()
+})
+
+test('same mount: after a press the row redraws away (no remount)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh)
+  const ui = await $.ui.mount(BAND())
+  expect(await ui.find({ key: 'vote-up' })).toBeDefined()
+  await ui.press({ key: 'vote-up' }); await tick()
+  expect(await ui.find({ key: 'vote-up' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('stale target: the record changes (next task) after the row was drawn; the old press writes nothing', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh)
+  const ui = await $.ui.mount(BAND())
+  seed(hh, { task_session_id: 'task-2', applied_log_ids: [21] })  // no redraw: the old closure still holds task-1
+  await ui.press({ key: 'vote-up' }); await tick()
+  expect(hh.files.has(UP) || hh.files.has(DOWN) || hh.files.has(LOCK)).toBe(false)
+  await ui.unmount()
+})
+
+test('two concurrent producers (down + up castVote): exactly one pending file, one claim', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh)
+  await Promise.all([$.command.run({ command: 'ace-down', args: '' }), $.command.run({ command: 'ace-up', args: '' })])
+  expect([hh.files.has(UP), hh.files.has(DOWN)].filter(Boolean).length).toBe(1)
+})
+
+test('a band press racing a phrase upvote: exactly one pending file', async ($, on) => {
+  const hh = host(on, base({ env: { ACE_FEEDBACK_DOWNVOTE: '1', ACE_FEEDBACK_UPVOTE: '1' } })); await start($); await tick(); seed(hh)
+  const ui = await $.ui.mount(BAND())
+  await Promise.all([ui.press({ key: 'vote-down' }), submit($, 'Perfekt, danke!')]); await tick(); await hh.clock.advance(1); await flushRejections()
+  expect([hh.files.has(UP), hh.files.has(DOWN)].filter(Boolean).length).toBe(1)
   await ui.unmount()
 })
