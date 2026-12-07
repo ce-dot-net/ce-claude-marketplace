@@ -140,7 +140,6 @@ EXPECTED_EVENTS = [
     "UserPromptSubmit",
     "PostToolUse",
     "PostToolUseFailure",
-    "SubagentStart",
     "PermissionDenied",
     "Stop",
     "SessionEnd",

@@ -86,26 +86,6 @@ def test_control_and_compact_never_get_layout(henv, arm_env, tag):
     assert "+layout_a" not in _search_row(henv)["render_cohort"]
 
 
-def test_subagent_start_on_and_off(henv):
-    def run(aid, **extra):
-        ev = {"session_id": SID, "cwd": str(henv.proj), "hook_event_name": "SubagentStart", "agent_id": aid,
-              "agent_type": "general-purpose", "prompt_id": "44444444-4444-4444-8444-444444444444",
-              "transcript_path": str(henv.tmp / "t.jsonl"),
-              "prompt": "audit the session-end reaper for races between the learn lock and the GC"}
-        tr = henv.tmp / "sub-transcript.jsonl"  # CC 2.1.170+: the query comes from the parent's Task tool_use in the transcript
-        tr.write_text(json.dumps({"type": "assistantMessage", "uuid": "u0", "timestamp": "2026-06-10T10:00:00.000Z", "message": {
-            "role": "assistant", "content": [{"type": "tool_use", "id": "toolu_0000", "name": "Task",
-                                              "input": {"subagent_type": "general-purpose", "prompt": ev["prompt"]}}]}}) + "\n")
-        ev["transcript_path"] = str(tr)
-        henv.write_state(SID, None, task_session_id="44444444-4444-4444-8444-444444444444", user_prompt=ev["prompt"])
-        p = henv.run("ace_subagent_start_wrapper.sh", ev, extra_env=extra)
-        assert p.returncode == 0, (p.stdout, p.stderr)
-        return json.loads(p.stdout)["hookSpecificOutput"]["additionalContext"]
-    off = run("agent-la-off")
-    assert '"similar_patterns": [' in off and "render_layout" not in henv.read_state(SID, "agent-la-off")
-    on = run("agent-la-on", **ON)
-    assert on.startswith('<ace-patterns-subagent shown="2" of="2" agent-type="general-purpose" agent-id="agent-la-on">\n{"retrieval_id"')
-    assert henv.read_state(SID, "agent-la-on")["render_layout"] == "a"
 
 
 # ---------- learn: the trace field render_layout (own optional field, next to render_variant / render_path) ----------

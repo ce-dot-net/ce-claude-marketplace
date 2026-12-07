@@ -57,7 +57,6 @@ V8_HOOK_SCRIPTS = [
     "ace_before_task_wrapper.sh",
     "ace_posttooluse_wrapper.sh",
     "ace_posttoolusefailure_wrapper.sh",
-    "ace_subagent_start_wrapper.sh",
     "ace_stop_wrapper.sh",
     "ace_subagent_stop_wrapper.sh",
     "ace_permission_denied_wrapper.sh",

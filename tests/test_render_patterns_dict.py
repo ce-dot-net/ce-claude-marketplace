@@ -465,55 +465,6 @@ class TestRenderPatternsDryDelegation:
 # Section F: NICE-TO-HAVE 3 — dead code removed from ace_subagent_start
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestDeadCodeRemoved:
-
-    def _load_subagent_start_source(self):
-        src_path = SHARED / "ace_subagent_start.py"
-        return src_path.read_text()
-
-    def test_strip_patterns_function_removed(self):
-        """_strip_patterns must NOT be defined in ace_subagent_start.py."""
-        src = self._load_subagent_start_source()
-        assert "def _strip_patterns" not in src, (
-            "_strip_patterns is unused dead code and must be removed from ace_subagent_start.py"
-        )
-
-    def test_extract_retrieval_ids_function_removed(self):
-        """_extract_retrieval_ids must NOT be defined in ace_subagent_start.py."""
-        src = self._load_subagent_start_source()
-        assert "def _extract_retrieval_ids" not in src, (
-            "_extract_retrieval_ids is unused dead code and must be removed from ace_subagent_start.py"
-        )
-
-    def test_useful_fields_constant_removed(self):
-        """_USEFUL_FIELDS constant must NOT appear in ace_subagent_start.py (was only used by dead code)."""
-        src = self._load_subagent_start_source()
-        assert "_USEFUL_FIELDS" not in src, (
-            "_USEFUL_FIELDS was only used by _strip_patterns; it must be removed with the dead code"
-        )
-
-    def test_subagent_start_still_importable(self):
-        """ace_subagent_start must still be importable after dead code removal."""
-        import importlib.util
-        mod_path = SHARED / "ace_subagent_start.py"
-        spec = importlib.util.spec_from_file_location("ace_subagent_start_deadcode_test", mod_path)
-        mod = importlib.util.module_from_spec(spec)
-        # Should not raise
-        spec.loader.exec_module(mod)
-        # render_patterns must still be imported
-        assert hasattr(mod, "render_patterns"), (
-            "render_patterns import must still be present in ace_subagent_start"
-        )
-
-    def test_subagent_start_has_no_strip_patterns_call(self):
-        """_strip_patterns must not be called anywhere in ace_subagent_start.py."""
-        src = self._load_subagent_start_source()
-        assert "_strip_patterns(" not in src, "_strip_patterns must not be called"
-
-    def test_subagent_start_has_no_extract_retrieval_ids_call(self):
-        """_extract_retrieval_ids must not be called anywhere in ace_subagent_start.py."""
-        src = self._load_subagent_start_source()
-        assert "_extract_retrieval_ids(" not in src, "_extract_retrieval_ids must not be called"
 
 
 # ─────────────────────────────────────────────────────────────────────────────

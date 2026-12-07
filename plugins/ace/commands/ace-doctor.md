@@ -63,7 +63,7 @@ CLAUDE_PLUGIN_DATA="$DATA" python3 -c 'import sys; sys.path.insert(0, sys.argv[1
 - INFO: `delivery queue N · oldest X · 7d replayed A · dead B · expired C` (8.1.4): N traces wait for a replay (sent at the next session start or after the next good learn); dead = rejected (4xx) or given up after 6 attempts, kept 7 days; WARN when N grows or the oldest is older than a day (server unreachable for that long)
 - WARN: `update   ACE <v> ist zu alt (min …)` / INFO `update   ACE <v> · empfohlen …` (8.1.4 client_policy from the server; absent while the server sends none)
 - INFO: render full share = N% (source: env | server | default): the retiring Python fallback chain only (it renders budget anyway); the mod has no full arm since 8.4.5
-- INFO: chain = mod (mod-active younger than 15 s for UserPromptSubmit/Agent stash/SubagentStart/Stop/SubagentStop, 120 s for the hooks after a tool: domain shift, tool accumulation; `plugin_data_dir.MOD_HANDOFF_S` / `MOD_AFTER_TOOL_S`), Python (absent or older), or mod + Python learn (mod-active fresh, mod-classic absent or older: the managed-settings guard filters the mod's classic hooks)
+- INFO: chain = mod (mod-active younger than 15 s for UserPromptSubmit/Stop/SubagentStop, 120 s for the hooks after a tool: domain shift, tool accumulation; `plugin_data_dir.MOD_HANDOFF_S` / `MOD_AFTER_TOOL_S`), Python (absent or older), or mod + Python learn (mod-active fresh, mod-classic absent or older: the managed-settings guard filters the mod's classic hooks)
 
 ---
 
@@ -90,7 +90,6 @@ ace/
 │   ├── ace_permission_denied_wrapper.sh
 │   ├── ace_stop_wrapper.sh
 │   ├── ace_sessionend_wrapper.sh
-│   ├── ace_subagent_start_wrapper.sh
 │   └── ace_subagent_stop_wrapper.sh
 ├── shared-hooks/       # Python hook utilities
 └── .claude-plugin/plugin.json
@@ -338,7 +337,6 @@ test -f "$PLUGIN_ROOT/scripts/ace_sessionstart_compact.sh" && echo "sessionstart
 test -f "$PLUGIN_ROOT/scripts/ace_permission_denied_wrapper.sh" && echo "permission_denied: EXISTS" || echo "permission_denied: MISSING"
 test -f "$PLUGIN_ROOT/scripts/ace_stop_wrapper.sh" && echo "stop: EXISTS" || echo "stop: MISSING"
 test -f "$PLUGIN_ROOT/scripts/ace_sessionend_wrapper.sh" && echo "sessionend: EXISTS" || echo "sessionend: MISSING"
-test -f "$PLUGIN_ROOT/scripts/ace_subagent_start_wrapper.sh" && echo "subagent_start: EXISTS" || echo "subagent_start: MISSING"
 test -f "$PLUGIN_ROOT/scripts/ace_subagent_stop_wrapper.sh" && echo "subagent_stop: EXISTS" || echo "subagent_stop: MISSING"
 
 # Check hooks.json
@@ -351,16 +349,15 @@ test -f "$PLUGIN_ROOT/hooks/hooks.json" && echo "hooks.json: EXISTS"
 3. `UserPromptSubmit` (sync) → `ace_before_task_wrapper.sh`
 4. `PostToolBatch` (async, one event per parallel tool batch) → accumulator script (`ace_posttooluse_wrapper.sh --batch`)
 5. `PostToolUseFailure` (async, matcher `*`) → `ace_posttoolusefailure_wrapper.sh`
-6. `SubagentStart` → `ace_subagent_start_wrapper.sh`
-7. `Stop` (sync, timeout 15; only dispatches a detached learn) → `ace_stop_wrapper.sh`
-8. `SubagentStop` (sync, timeout 15; only dispatches a detached learn) → `ace_subagent_stop_wrapper.sh`
-9. `PermissionDenied` (async) → `ace_permission_denied_wrapper.sh`
-10. `SessionEnd` → `ace_sessionend_wrapper.sh`
+6. `Stop` (sync, timeout 15; only dispatches a detached learn) → `ace_stop_wrapper.sh`
+7. `SubagentStop` (sync, timeout 15; only dispatches a detached learn) → `ace_subagent_stop_wrapper.sh`
+8. `PermissionDenied` (async) → `ace_permission_denied_wrapper.sh`
+9. `SessionEnd` → `ace_sessionend_wrapper.sh`
 
 **Report**:
-- ✅ All hooks registered (10/10)
-- ⚠️ Some hooks missing (e.g., 7/10)
-- ❌ No hooks registered (0/10)
+- ✅ All hooks registered (9/9)
+- ⚠️ Some hooks missing (e.g., 7/9)
+- ❌ No hooks registered (0/9)
 
 **If Failed**:
 ```
@@ -375,7 +372,6 @@ Expected Hook Scripts:
 - ace_permission_denied_wrapper.sh (permission denied redaction)
 - ace_stop_wrapper.sh (learning capture at Stop)
 - ace_sessionend_wrapper.sh (session end cleanup)
-- ace_subagent_start_wrapper.sh (per-subagent ACE search at spawn)
 - ace_subagent_stop_wrapper.sh (subagent learning capture)
 
 Recommended Actions:
@@ -641,7 +637,7 @@ After running all checks, present results in this format:
 [3] Project Configuration................ ✅ PASS
 [4] CLI Availability..................... ✅ PASS (v4.4.6)
 [5] ACE Server Connectivity.............. ✅ PASS (ace-cli status)
-[6] Hooks Registered..................... ✅ PASS (10/10)
+[6] Hooks Registered..................... ✅ PASS (9/9)
 [7] CLI Configuration.................... ✅ PASS (device-code)
 [8] Version Status....................... ✅ PASS
 [9] Cache Diagnostics.................... ✅ PASS
@@ -673,7 +669,6 @@ Registered Hooks:
 • PermissionDenied → ace_permission_denied_wrapper.sh
 • Stop → ace_stop_wrapper.sh
 • SessionEnd → ace_sessionend_wrapper.sh
-• SubagentStart → ace_subagent_start_wrapper.sh
 • SubagentStop → ace_subagent_stop_wrapper.sh
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

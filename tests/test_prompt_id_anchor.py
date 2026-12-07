@@ -74,31 +74,7 @@ def _sstart(env, agent_id, prompt_id=PROMPT_ID):
     return env.run("ace_subagent_start_wrapper.sh", ev, extra_env={"ACE_LOCAL_REUSE": ""})  # per-agent pins, not §32 reuse
 
 
-def test_subagent_start_pin_is_fresh_uuid4_not_prompt_id(env):
-    """§12: a subagent is its own ACE session; the parent prompt_id is only parent_task_id."""
-    proc = _sstart(env, "agent-a1")
-    assert proc.returncode == 0, proc.stderr
-    pins = _pins(env)
-    assert len(pins) == 1 and pins[0] != PROMPT_ID and uuid.UUID(pins[0]).version == 4
-    st = env.read_state(SID, "agent-a1")
-    assert st["task_session_id"] == pins[0]
-    assert st["parent_task_id"] == PROMPT_ID
-    rows = [r for r in env.relevance_rows() if r.get("hook") == "SubagentStart"]
-    assert rows and rows[-1].get("parent_task_id") == PROMPT_ID
 
 
-def test_two_concurrent_agents_get_different_ids(env):
-    _sstart(env, "agent-c1")
-    _sstart(env, "agent-c2")
-    pins = _pins(env)
-    assert len(pins) == 2 and pins[0] != pins[1] and PROMPT_ID not in pins
-    assert env.read_state(SID, "agent-c1")["task_session_id"] != env.read_state(SID, "agent-c2")["task_session_id"]
 
 
-def test_subagent_start_without_prompt_id_pins_uuid4(env):
-    """Regression guard for the no-prompt_id fallback."""
-    ev = {"session_id": SID, "cwd": str(env.proj), "hook_event_name": "SubagentStart",
-          "transcript_path": str(_transcript(env)), "agent_id": "agent-a2", "agent_type": "Explore"}
-    env.run("ace_subagent_start_wrapper.sh", ev)
-    pins = _pins(env)
-    assert len(pins) == 1 and uuid.UUID(pins[0]).version == 4

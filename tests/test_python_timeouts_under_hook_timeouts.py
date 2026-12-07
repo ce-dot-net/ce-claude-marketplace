@@ -39,7 +39,6 @@ def _hook_timeout(event, script):
 
 @pytest.mark.parametrize("event,script,expected", [
     ("UserPromptSubmit", "ace_before_task_wrapper.sh", 30),
-    ("SubagentStart", "ace_subagent_start_wrapper.sh", 30),
     ("SessionStart", "ace_install_cli.sh", 30),
 ])
 def test_hooks_json_timeouts(event, script, expected):
@@ -116,16 +115,6 @@ def test_ups_search_timeout(proj, spawns, monkeypatch, capsys):
     _check(spawns, "UserPromptSubmit", "ace_before_task_wrapper.sh", 25)
 
 
-def test_subagent_start_search_timeout(proj, spawns, monkeypatch, capsys):
-    t = proj / "parent.jsonl"
-    t.write_text(json.dumps({"message": {"role": "assistant", "content": [
-        {"type": "tool_use", "name": "Agent",
-         "input": {"subagent_type": "Explore", "prompt": "map the auth module endpoints"}}]}}) + "\n")
-    mod = _load("ace_subagent_start")
-    _run_main(mod, monkeypatch, {"session_id": "s-to", "prompt_id": "p-to", "cwd": str(proj),
-                                 "hook_event_name": "SubagentStart", "transcript_path": str(t),
-                                 "agent_id": "agent-to", "agent_type": "Explore"}, pass_event=True)
-    _check(spawns, "SubagentStart", "ace_subagent_start_wrapper.sh", 25)
 
 
 def test_run_search_default_is_25():

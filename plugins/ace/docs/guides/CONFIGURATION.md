@@ -103,9 +103,9 @@ Each row was taken from the code (the Where column). All are read from the envir
 |---|---|---|---|
 | `ACE_AB_CONTROL_PCT` | 0 (dormant; the server's `render_control_pct` when unset) | Percent of conversations that render no patterns (control); the rest renders the budget block. 0..100 (invalid or negative = 0). 8.4.5: the mod has no compact and no full arm (`ACE_AB_COMPACT_PCT` / `ACE_RENDER_FULL_PCT` only reach the retiring Python chain). Bucket = sha256(`render:` + conversation id) % 100. The arm is stamped on the trace and the relevance log. | `mod/lib/cohort.ts` `renderCohort`, `shared-hooks/utils/ace_pattern_render.py` |
 | `ACE_FEEDBACK_DOWNVOTE` | unset: the server's stored switch (`feedback-downvote-<binding hash>.json` in the data root, per org/project: only this project's own search sets it; valid < 7 days, else off) | `1` forces the rejection downvote on, `0` forces it off. | `mod/io/state.ts` `downvoteEnabled`, `utils/ace_feedback.py` `downvote_enabled` |
-| `ACE_LOCAL_REUSE` | `domain,subagent` | Comma list of the searches that may reuse a local cached result (same project and query, < 15 min). Kinds: `domain`, `subagent`; the main prompt search never reuses. Empty string = none. | `mod/lib/state.ts` `reuseEnabled`, `utils/ace_search_cache.py` |
+| `ACE_LOCAL_REUSE` | `domain,subagent` | Comma list of the searches that may reuse a local cached result (same project and query, < 15 min). Kinds: `domain`, `subagent`; the main prompt search never reuses. Empty string = none. | `mod/lib/state.ts` `reuseEnabled` |
 | `ACE_MACHINE_PROMPT_PREFIXES` | empty | Comma list of extra prompt prefixes (lower-cased) treated as machine prompts from local daemons, so they skip pattern search; added to the built-in list. | `mod/io/state.ts`, `utils/machine_prompts.py` |
-| `ACE_SUBAGENT_INJECT_FORKS` | unset (forks get no second search) | `1` makes a forked subagent search and inject its own patterns although it inherits the parent's context. | `mod/handlers/agent.ts`, `ace_subagent_start.py` |
+| `ACE_SUBAGENT_INJECT_FORKS` | unset (forks get no second search) | `1` makes a forked subagent search and inject its own patterns although it inherits the parent's context. | `mod/handlers/agent.ts` |
 | `ACE_SELF_EVAL` | on | `0` skips the Haiku self-review before the learn; the used ids then come from the token evidence only. | `mod/handlers/turn.ts` |
 | `ACE_REJECTION_MODEL` | on | `0` turns off the model that classifies a rejecting prompt; only the phrase list can queue a downvote. | `mod/handlers/prompt.ts` |
 | `ACE_REJECTION_MIN_CONF` | 0.8 | Minimum model confidence (0..1) to accept a rejection; a value outside 0..1 or not a number falls back to 0.8. | `mod/handlers/prompt.ts`, `mod/lib/rejection.ts` |
@@ -130,7 +130,6 @@ Each row was taken from the code (the Where column). All are read from the envir
 
 - SessionStart: 30
 - UserPromptSubmit: 30 (pattern retrieval)
-- SubagentStart: 30
 - Stop / SubagentStop: async, detached learning
 
 ---

@@ -136,12 +136,6 @@ class World:
             os.utime(str(p), (t, t))
         return self.session_dir / "mod-active"
 
-    def stash_agent_prompt(self, prompt=STORED_QUERY, subagent_type="general-purpose"):
-        d = self.session_dir / "agent-prompts"
-        d.mkdir(parents=True, exist_ok=True)
-        (d / ("%s-%s.json" % (self.prompt_id, subagent_type))).write_text(json.dumps(
-            {"prompt": prompt, "subagent_type": subagent_type, "description": "audit"}))
-
     def tool_rows(self):
         import sqlite3
         db = self.session_dir / "tools.db"
@@ -282,25 +276,6 @@ def test_stop_learn_argv_has_no_stream(w):
     assert "--no-stream" in learns[0]["argv"], learns[0]["argv"]
 
 
-# ── §13.2 SubagentStop: <system-reminder> first user entry -> stored SubagentStart query ───
-
-def test_subagent_stop_learns_with_stored_subagentstart_query(w):
-    """m2 F-V3 (0/3 subagent learns): the subagent transcript's user entry is the injected
-    <system-reminder> CLAUDE.md block -> trivial skip. Real chain: stashed prompt ->
-    SubagentStart (stores the query) -> SubagentStop learns with THAT query."""
-    w.stash_agent_prompt()  # ponytail: no Python writer is left (S0); the SubagentStart reader of the stash goes in S1
-    for ev in (w.event("SubagentStart", prompt_id=w.prompt_id, agent_type="general-purpose"),):
-        for _h, rc, _o, se, _t in w.run(ev):
-            assert rc == 0, se
-    stop = w.event("SubagentStop", prompt_id=w.prompt_id, agent_type="general-purpose")
-    for _h, rc, so, se, _t in w.run(stop):
-        assert rc == 0, se
-        assert so == ""
-    learns = w.cli_calls("learn")
-    assert len(learns) == 1, "subagent learn skipped; calls=%s" % w.cli_calls()
-    assert learns[0]["trace"]["task"] == "User request: " + STORED_QUERY
-
-
 # ── §13.2 PostToolBatch Write/Edit recorded as success ───────────────────────────────────
 
 def test_posttoolbatch_write_edit_recorded_success(w):
@@ -346,9 +321,6 @@ def _covered_case(w, name):
     work to do (so a no-op proves the marker check, not a missing input)."""
     if name == "UserPromptSubmit":
         return w.event("UserPromptSubmit_human", prompt_id=w.prompt_id), lambda: None
-    if name == "SubagentStart":
-        return (w.event("SubagentStart", prompt_id=w.prompt_id, agent_type="general-purpose"),
-                w.stash_agent_prompt)
     if name == "PostToolBatch":
         return w.event("PostToolBatch"), lambda: None
     if name == "PostToolUseFailure":
@@ -362,7 +334,7 @@ def _covered_case(w, name):
     raise KeyError(name)
 
 
-COVERED = ["UserPromptSubmit", "SubagentStart", "PostToolBatch",
+COVERED = ["UserPromptSubmit", "PostToolBatch",
            "PostToolUseFailure", "Stop", "SubagentStop"]
 
 
@@ -413,7 +385,7 @@ def test_sibling_fanout_uses_own_transcript_not_parent_scan_guess(w):
     ents[0]["message"]["content"] = b
     ents[1]["message"]["content"][1]["text"] = b
     w._write(w.agent_transcript, ents)
-    for ev in ("SubagentStart", "SubagentStop"):
+    for ev in ("SubagentStop",):
         for _h, rc, _o, se, _t in w.run(w.event(ev, prompt_id=w.prompt_id, agent_type="general-purpose")):
             assert rc == 0, se
     assert w.cli_calls("learn")[0]["trace"]["task"] == "User request: " + b

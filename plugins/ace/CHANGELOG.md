@@ -134,6 +134,7 @@ block at all).
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.
+- Python SubagentStart hook (`ace_subagent_start.py`, its shim, the search cache `ace_search_cache.py`) removed; the mod's agent.spawn replaces it and the Python hook already stood down whenever the mod had run. A mod-less run no longer gets a subagent search from Python.
 
 ### Maintenance
 - Type fix in `mod/commands/bootstrap.ts` so `claude plugin validate plugins/ace --strict` passes.

@@ -96,19 +96,6 @@ def test_ups_cohort_buckets_on_cc_session_id_not_the_prompt_id(henv, want):
         assert st["task_session_id"] == pid, "the pin stays per task (§12)"
 
 
-def test_subagent_inherits_the_conversation_arm(henv):
-    sid = _sid_with(lambda b: b < 50)
-    ev = {"session_id": sid, "cwd": str(henv.proj), "hook_event_name": "SubagentStart",
-          "agent_id": "agent-rv-1", "agent_type": "workflow-subagent",
-          "prompt_id": "44444444-4444-4444-8444-444444444444", "transcript_path": str(henv.tmp / "t.jsonl"),
-          "prompt": "audit the session-end reaper for races between the learn lock and the GC"}
-    henv.write_state(sid, None, task_session_id="44444444-4444-4444-8444-444444444444",
-                     user_prompt="audit the session-end reaper for races between the learn lock and the GC")
-    p = henv.run("ace_subagent_start_wrapper.sh", ev, extra_env={"ACE_AB_CONTROL_PCT": "50"})
-    assert p.returncode == 0, p.stderr
-    st = henv.read_state(sid, "agent-rv-1")
-    assert st["render_variant"] == "control"
-    assert st["task_session_id"] not in (None, "44444444-4444-4444-8444-444444444444"), "own pin (§12)"
 
 
 # ── learn: §29 + render_variant on every trace ──────────────────────────────────────────

@@ -62,28 +62,10 @@ def _sa_event(env, agent_id="agent-a1"):
             "hook_event_name": "SubagentStart", "agent_id": agent_id, "agent_type": "coder"}
 
 
-def test_subagent_resume_reemits_stored_context_without_search(env):
-    env.write_state(SID, "agent-a1", task_session_id="tsid-1", rendered_context=RENDERED)
-    proc = env.run("ace_subagent_start_wrapper.sh", _sa_event(env))
-    assert env.cli_calls() == []
-    out = json.loads(proc.stdout)
-    assert out["hookSpecificOutput"]["additionalContext"] == RENDERED
-    assert out["hookSpecificOutput"]["hookEventName"] == "SubagentStart"
 
 
-def test_subagent_injection_stores_rendered_context(env):
-    env.set_search_response({"count": 1, "retrieval_id": "r1",
-                             "similar_patterns": [_pattern("ctx-1111111111-aaaa", "hello", 1)]})
-    proc = env.run("ace_subagent_start_wrapper.sh", _sa_event(env))
-    ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-    assert env.read_state(SID, "agent-a1")["rendered_context"] == ctx
 
 
-def test_subagent_no_project_context_writes_no_default_dir(env):
-    (env.proj / ".claude" / "settings.json").unlink()
-    proc = env.run("ace_subagent_start_wrapper.sh", _sa_event(env))
-    assert proc.returncode == 0
-    assert not (env.pd / "projects" / "default" / "sessions" / SID).exists()
 
 
 def test_compact_exception_is_logged(env):

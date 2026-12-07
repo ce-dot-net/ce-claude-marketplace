@@ -79,48 +79,6 @@ def _calls(sandbox):
     return [json.loads(l) for l in log.read_text().splitlines() if l.strip()] if log.exists() else []
 
 
-@pytest.mark.parametrize("arm", sorted(ARMS))
-def test_e2e_subagent_learn_goes_to_the_search_project(arm):
-    root, sandbox, a, b, data, env = _sandbox(arm)
-    try:
-        sid, aid = "sess-e2e-lp", "a0123456789abcdef"
-        main_tr, agent_tr = sandbox / "main.jsonl", sandbox / ("agent-%s.jsonl" % aid)
-        main_tr.write_text("".join(json.dumps(x) + "\n" for x in (  # the parent's Agent call: SubagentStart's query
-            {"type": "user", "message": {"role": "user", "content": PROMPT}},
-            {"type": "assistant", "message": {"role": "assistant", "content": [
-                {"type": "tool_use", "id": "toolu_0", "name": "Agent",
-                 "input": {"subagent_type": "general-purpose", "prompt": PROMPT}}]}})))
-        agent_tr.write_text("".join(json.dumps(x) + "\n" for x in (
-            {"type": "user", "message": {"role": "user", "content": PROMPT}},
-            {"type": "assistant", "message": {"role": "assistant", "content": [
-                {"type": "tool_use", "id": "toolu_1", "name": "Write", "input": {"file_path": str(b / "f.py"), "content": "x"}},
-                {"type": "tool_use", "id": "toolu_2", "name": "Bash", "input": {"command": "pytest -q"}}]}},
-            {"type": "user", "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": "toolu_1", "content": "ok"},
-                {"type": "tool_result", "tool_use_id": "toolu_2", "content": "1 passed"}]}},
-            {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Done."}]}})))
-
-        # the search: SubagentStart in project A; the post-search writer of this arm leaves the binding
-        _run({"session_id": sid, "transcript_path": str(main_tr), "cwd": str(a), "hook_event_name": "SubagentStart",
-              "agent_id": aid, "agent_type": "general-purpose"}, a, env, root)
-        assert any(c["argv"][:1] == ["search"] for c in _calls(sandbox)), _calls(sandbox)
-        st = json.loads((data / "projects" / "prj_A" / "sessions" / sid / ("patterns-used-%s.json" % aid)).read_text())
-        assert st.get("retrieval_id")
-        assert (st.get("search_org"), st.get("search_project")) == ("org_X", "prj_A"), st
-
-        # the learn: SubagentStop with the subagent's cwd in B
-        _run({"session_id": sid, "transcript_path": str(main_tr), "cwd": str(b), "hook_event_name": "SubagentStop",
-              "stop_hook_active": False, "agent_id": aid, "agent_type": "general-purpose",
-              "agent_transcript_path": str(agent_tr), "last_assistant_message": "Done.", "background_tasks": []},
-             b, env, root)
-        learns = [c["argv"] for c in _calls(sandbox) if c["argv"][:1] == ["learn"]]
-        assert len(learns) == 1, _calls(sandbox)
-        argv = learns[0]
-        print("recorded learn argv:", argv)
-        assert argv[argv.index("--project") + 1] == "prj_A" and argv[argv.index("--org") + 1] == "org_X", argv
-        assert argv[argv.index("--retrieval-id") + 1] == st["retrieval_id"], argv
-    finally:
-        shutil.rmtree(sandbox, ignore_errors=True)
 
 
 def test_e2e_main_search_state_carries_its_binding():

@@ -79,19 +79,6 @@ def test_stop_with_long_lived_task_learns(w, type_):
     assert len(w.cli_calls("learn")) == 1
 
 
-def test_fork_chain_no_search_no_inject_but_learns_with_own_pin(w):
-    _run_ok(w, w.event("UserPromptSubmit_human", prompt=HUMAN, prompt_id=w.prompt_id))
-    n = len(w.cli_calls("search"))
-    w.stash_agent_prompt(subagent_type="fork")  # a query IS available: the skip must be deliberate
-    out = _run_ok(w, w.event("SubagentStart_fork", prompt_id=w.prompt_id))
-    assert out == [""] and len(w.cli_calls("search")) == n, "forks inherit the parent's injected block"
-    tsid = json.loads(_state(w, w.agent_id).read_text())["task_session_id"]
-    assert tsid != w.prompt_id
-    seed = w.event("PostToolBatch", agent_id=w.agent_id, agent_type="fork", prompt_id=w.prompt_id)
-    _run_ok(w, seed)
-    _run_ok(w, w.event("SubagentStop", agent_type="fork", prompt_id=w.prompt_id, last_assistant_message="fork done"))
-    (learn,) = w.cli_calls("learn")
-    assert learn["trace"]["session_id"] == tsid and learn["trace"]["parent_agent_id"] == w.prompt_id
 
 
 def test_subagent_handback_reaches_the_trace(w):
@@ -99,8 +86,6 @@ def test_subagent_handback_reaches_the_trace(w):
     with w.agent_transcript.open("a") as f:
         f.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
             {"type": "tool_use", "id": "toolu_hb", "name": "SubagentHandback", "input": {"message": report}}]}}) + "\n")
-    w.stash_agent_prompt()
-    _run_ok(w, w.event("SubagentStart", prompt_id=w.prompt_id, agent_type="general-purpose"))
     _run_ok(w, w.event("SubagentStop", agent_type="general-purpose", last_assistant_message="closing."))
     (learn,) = w.cli_calls("learn")
     assert learn["trace"]["result"]["summary"].startswith("## Report")

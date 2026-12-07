@@ -78,20 +78,6 @@
         ]
       }
     ],
-    "SubagentStart": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/ace_subagent_start_wrapper.sh",
-            "args": [],
-            "timeout": 30,
-            "statusMessage": "ACE: loading patterns for subagent\u2026"
-          }
-        ]
-      }
-    ],
     "Stop": [
       {
         "hooks": [

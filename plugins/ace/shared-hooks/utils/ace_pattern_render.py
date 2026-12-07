@@ -25,7 +25,7 @@ applied. Used by strip_and_gate (domain-shift, ≤8 patterns always fit).
 
 Wired into all 3 injection sites:
   1. ace_before_task.py      — <ace-patterns agent-type="...">
-  2. ace_subagent_start.py   — <ace-patterns-subagent agent-type="..." agent-id="...">
+  2. (retired in S1) the mod's agent.spawn renders <ace-patterns-subagent agent-type="...">
   3. patterns_used_state.py  — strip_and_gate / --strip-and-gate (domain-shift bash paths)
 """
 

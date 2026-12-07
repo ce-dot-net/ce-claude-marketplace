@@ -217,7 +217,7 @@ def test_detached_learn_survives_sighup_and_cleans_up(tmp_path, rc, sent):
 
 # ---------- coexistence: the Python hooks step aside while the mod is active ----------
 
-COVERED = ["UserPromptSubmit_human", "SubagentStart", "PostToolBatch",
+COVERED = ["UserPromptSubmit_human", "PostToolBatch",
            "PostToolUseFailure_Bash", "Stop", "SubagentStop"]
 
 
@@ -263,7 +263,7 @@ def test_fresh_mod_marker_silences_covered_python_hooks(name):
 # Team/Enterprise or managed settings: the built-in guard filters the mod's classic.* hooks but the mod runs.
 # mod-active stays fresh (prompt/tool/agent events), mod-classic never appears: the Python chain takes over the
 # classic duties (tool accumulation + Stop/SubagentStop learn with deferral and effort, session title), per duty.
-INJECT_DUTIES = ["UserPromptSubmit_human", "SubagentStart"]
+INJECT_DUTIES = ["UserPromptSubmit_human"]
 LEARN_DUTIES = ["PostToolBatch", "PostToolUseFailure_Bash", "Stop", "SubagentStop"]
 
 

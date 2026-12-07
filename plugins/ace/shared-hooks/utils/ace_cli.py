@@ -3,7 +3,7 @@
 
 v8 (DESIGN §5 C2): run_search / run_learn are exactly ONE ace-cli spawn each.
 No --version probe, no whoami pre-check; both return (result_or_None, duration_ms).
-The search cache moved to ace_search_cache (disk) and is consulted by the hooks.
+The search cache lives in the mod (`mod/io/spawn.ts`).
 
 v8 (DESIGN §14): when the ace_engine gate passes they spawn the in-process core engine
 instead, and fall back to the ace-cli path below.

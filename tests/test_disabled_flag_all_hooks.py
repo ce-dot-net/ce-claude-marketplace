@@ -51,13 +51,10 @@ def _events(env):
     return {
         "ace_before_task_wrapper.sh": dict(base, hook_event_name="UserPromptSubmit",
                                            prompt="refactor the authentication middleware to use JWT"),
-        "ace_subagent_start_wrapper.sh": dict(base, hook_event_name="SubagentStart",
-                                              transcript_path=_transcript(env),
-                                              agent_id="agent-d1", agent_type="Explore"),
     }
 
 
-HOOKS = ["ace_before_task_wrapper.sh", "ace_subagent_start_wrapper.sh"]
+HOOKS = ["ace_before_task_wrapper.sh"]
 
 
 def _state_files(env):
