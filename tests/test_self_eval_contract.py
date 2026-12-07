@@ -59,14 +59,6 @@ def _stop(box, sid, msg="Done."):
     return p
 
 
-def test_stop_writes_eval_request_when_patterns_were_used(box):
-    sid = "s-c7-req"
-    box.seed_tools(sid, WORK)
-    box.write_state(sid, user_prompt="implement the uploader retry policy", pattern_ids=["ctx-c7-0"])
-    _stop(box, sid)
-    req = json.loads((_logs(box) / "ace-eval-request.json").read_text())
-    assert req["patterns_injected"] == 1 and req["tools_executed"] == 1
-    assert req["timestamp"].endswith("Z")
 
 
 def test_stop_without_patterns_writes_no_eval_request(box):

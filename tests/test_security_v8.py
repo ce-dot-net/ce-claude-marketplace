@@ -87,33 +87,29 @@ def test_relevance_logger_still_writes_a_normal_dir(proj):
 
 
 @pytest.mark.parametrize("level", ["logs", "claude"])
-def test_review_and_eval_writers_refuse_a_symlinked_dir(tmp_path, proj, level):
+def test_review_writer_refuse_a_symlinked_dir(tmp_path, proj, level):
     outside = _symlinked_logs(tmp_path, proj, level)
     at = _load("ace_after_task")
     at.parse_ace_review("ACE_REVIEW: 80% | 5m saved | ok")
-    at.write_eval_request(3, 4)
     assert not [p for p in outside.rglob("*") if p.is_file()]
 
 
-def test_review_and_eval_writers_refuse_symlinked_targets(tmp_path, proj):
+def test_review_writer_refuse_symlinked_targets(tmp_path, proj):
     victims = []
-    for name in ("ace-review-result.json", "ace-eval-request.json"):
+    for name in ("ace-review-result.json",):
         v = tmp_path / ("victim-" + name)
         v.write_text("keep")
         os.symlink(v, proj / ".claude/data/logs" / name)
         victims.append(v)
     at = _load("ace_after_task")
     at.parse_ace_review("ACE_REVIEW: 80% | 5m saved | ok")
-    at.write_eval_request(3, 4)
-    assert [v.read_text() for v in victims] == ["keep", "keep"]
+    assert [v.read_text() for v in victims] == ["keep"]
 
 
-def test_review_and_eval_writers_still_write_normally(proj):
+def test_review_writer_still_write_normally(proj):
     at = _load("ace_after_task")
     at.parse_ace_review("ACE_REVIEW: 80% | 5m saved | ok")
-    at.write_eval_request(3, 4)
     assert json.loads((proj / ".claude/data/logs/ace-review-result.json").read_text())["quality_pct"] == 80
-    assert json.loads((proj / ".claude/data/logs/ace-eval-request.json").read_text())["patterns_injected"] == 3
 
 
 # ── 3. modes ────────────────────────────────────────────────────────────────────────────

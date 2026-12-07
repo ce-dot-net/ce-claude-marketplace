@@ -153,14 +153,6 @@ def test_sink_line_text_and_mod_parity():
     assert "export const SINK_LINE = %r" % SINK_LINE in ts or 'export const SINK_LINE = "%s"' % SINK_LINE in ts
 
 
-def test_sink_line_function(monkeypatch):
-    monkeypatch.delenv("ACE_TRACE_SINK", raising=False)
-    assert Q.sink_line() is None
-    for v in ("", "   ", "\t"):
-        monkeypatch.setenv("ACE_TRACE_SINK", v)
-        assert Q.sink_line() is None
-    monkeypatch.setenv("ACE_TRACE_SINK", "file:/tmp/x")
-    assert Q.sink_line() == SINK_LINE
 
 
 

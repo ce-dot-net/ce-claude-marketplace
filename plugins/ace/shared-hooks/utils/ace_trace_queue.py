@@ -805,11 +805,6 @@ def auth_held_line(qdir, now=None):
 SINK_LINE = "ACE: Traces gehen in die lokale Senke (ACE_TRACE_SINK), es wird NICHTS gesendet."  # same text: mod handlers/prompt.ts
 
 
-def sink_line():
-    """The once-per-session notice while ACE_TRACE_SINK is set (not blank): the traces are written to a file, nothing is sent."""
-    return SINK_LINE if (os.environ.get("ACE_TRACE_SINK") or "").strip() else None
-
-
 def has_entries(qdir):
     return bool(_names(str(qdir)))
 

@@ -107,11 +107,6 @@ def _check(spawns, event, script, expected):
 
 
 
-def test_run_search_default_is_25():
-    sys.path.insert(0, str(SHARED / "utils"))
-    import inspect
-    import ace_cli
-    assert inspect.signature(ace_cli.run_search).parameters["timeout"].default == 25
 
 
 def test_sessionend_cold_under_half_second(tmp_path):

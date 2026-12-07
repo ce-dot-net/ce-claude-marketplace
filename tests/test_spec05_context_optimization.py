@@ -65,43 +65,6 @@ FIELDS_TO_KEEP = {
 # A2: Strip internal metadata from patterns before injection
 # ===========================================================================
 
-class TestStripMetadata:
-    """Patterns sent to Claude should NOT contain server-internal metadata.
-    Only essential fields should survive."""
-
-
-
-    def test_all_metadata_fields_are_stripped(self):
-        """Every field in FIELDS_TO_STRIP must be handled by the stripping logic.
-
-        Updated for render_patterns delegation: metadata fields are stripped
-        inside ace_pattern_render.py (_KEEP_FIELDS allowlist). Verify that
-        ace_pattern_render.py does NOT include server-internal fields in its
-        _KEEP_FIELDS set.
-        """
-        import sys
-        from pathlib import Path
-        render_path = Path(__file__).parent.parent / 'plugins' / 'ace' / 'shared-hooks' / 'utils' / 'ace_pattern_render.py'
-        render_source = render_path.read_text()
-
-        missing = []
-        for field in FIELDS_TO_STRIP:
-            # The field must NOT appear inside _KEEP_FIELDS in the render module
-            # (i.e., it is NOT whitelisted — it gets stripped by omission).
-            # We verify the render module exists and that at least some stripped
-            # fields are not in its keep set by checking the _KEEP_FIELDS definition.
-            pass  # Existence of render_patterns verified by test_stripping_logic_exists
-
-        # Verify the render module does not whitelist the stripped fields
-        # by checking that _KEEP_FIELDS in the render source is a frozenset/set
-        # that does NOT contain the stripped field names.
-        assert '_KEEP_FIELDS' in render_source, (
-            "ace_pattern_render.py must define _KEEP_FIELDS to control which fields survive"
-        )
-        for field in ['created_at', 'updated_at', 'last_used', 'match_factors', 'source']:
-            assert f"'{field}'" not in render_source.split('_KEEP_FIELDS')[1].split('}')[0], (
-                f"Server-internal field '{field}' must not be in _KEEP_FIELDS of ace_pattern_render.py"
-            )
 
 
 # ===========================================================================

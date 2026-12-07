@@ -46,7 +46,7 @@ PLUGIN_UTILS = REPO / "plugins" / "ace" / "utils"
 sys.path.insert(0, str(UTILS))
 sys.path.insert(0, str(PLUGIN_UTILS))
 
-from ace_pattern_render import render_cohort, render_compact_all, render_patterns  # noqa: E402
+from ace_pattern_render import render_cohort  # noqa: E402
 
 
 # ── shared fixture factories (borrowed pattern from test_ace_pattern_render.py) ─
@@ -306,253 +306,16 @@ class TestRenderCohortBadEnv:
 # Section 2: render_compact_all — shape, budget, completeness
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestRenderCompactAllShape:
-
-    def test_returns_four_tuple(self):
-        """render_compact_all must return a 4-tuple."""
-        resp = _make_small_fixture(n=5)
-        result = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        assert isinstance(result, tuple) and len(result) == 4, (
-            f"render_compact_all must return 4-tuple; got {type(result)}, len={len(result) if hasattr(result, '__len__') else '?'}"
-        )
-
-    def test_first_element_is_string(self):
-        resp = _make_small_fixture(n=5)
-        ctx, _, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        assert isinstance(ctx, str), f"ctx must be str; got {type(ctx)}"
-
-    def test_second_element_is_list_of_ids(self):
-        resp = _make_small_fixture(n=5)
-        _, ids, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        assert isinstance(ids, list), f"injected_ids must be list; got {type(ids)}"
-        for item in ids:
-            assert isinstance(item, str), f"Each id must be str; got {type(item)}"
-
-    def test_third_element_is_empty_string(self):
-        """Third element is reserved empty string (API compat with render_patterns)."""
-        resp = _make_small_fixture(n=5)
-        _, _, reserved, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        assert reserved == "", f"Third element must be '' (reserved); got {reserved!r}"
-
-    def test_fourth_element_is_dict(self):
-        resp = _make_small_fixture(n=5)
-        _, _, _, rl_map = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        assert isinstance(rl_map, dict), f"retrieval_log_map must be dict; got {type(rl_map)}"
-
-    def test_xml_tag_wraps_output(self):
-        """ctx must open with <tag ...> and close with </tag>."""
-        resp = _make_small_fixture(n=5)
-        ctx, _, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        assert ctx.startswith("<ace-patterns"), f"Must open with <ace-patterns; got {ctx[:60]!r}"
-        assert ctx.rstrip().endswith("</ace-patterns>"), (
-            f"Must close with </ace-patterns>; got {ctx[-40:]!r}"
-        )
-
-    def test_mode_compact_in_header(self):
-        """The opening tag must include mode=\"compact\"."""
-        resp = _make_small_fixture(n=5)
-        ctx, _, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        first_line = ctx.split("\n")[0]
-        assert 'mode="compact"' in first_line, (
-            f"Opening tag must contain mode=\"compact\"; got {first_line!r}"
-        )
-
-    def test_shown_of_n_in_header(self):
-        """The opening tag must include shown=\"N\" of=\"N\" (all patterns)."""
-        resp = _make_small_fixture(n=10)
-        ctx, _, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        first_line = ctx.split("\n")[0]
-        assert 'shown="10"' in first_line, (
-            f"Header must show shown=\"10\"; got {first_line!r}"
-        )
-        assert 'of="10"' in first_line, (
-            f"Header must show of=\"10\"; got {first_line!r}"
-        )
 
 
-class TestRenderCompactAllBudget:
-
-    def test_within_default_budget(self):
-        """render_compact_all ctx length must be ≤ 9500 chars (default budget)."""
-        resp = _make_small_fixture(n=100)
-        ctx, _, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        assert len(ctx) <= 9500, f"len(ctx)={len(ctx)} exceeds default budget 9500"
-
-    def test_within_custom_budget(self):
-        """render_compact_all must respect a custom budget parameter."""
-        resp = _make_small_fixture(n=100)
-        ctx, _, _, _ = render_compact_all(
-            resp, tag="ace-patterns", attrs='agent-type="main"', budget=5000
-        )
-        assert len(ctx) <= 5000, f"len(ctx)={len(ctx)} exceeds custom budget 5000"
-
-    def test_all_patterns_present_20(self):
-        """With 20 short patterns, ALL must appear in injected_ids (all fit in 9500)."""
-        resp = _make_small_fixture(n=20)
-        _, ids, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        all_ids = {p["id"] for p in resp["similar_patterns"]}
-        assert set(ids) == all_ids, (
-            f"All 20 patterns must appear in injected_ids; missing: {all_ids - set(ids)}"
-        )
-
-    def test_compact_all_valid_output_under_budget(self):
-        """100-pattern fixture: ALL patterns fit in compact form within 9500 chars."""
-        patterns = [
-            _make_pattern(
-                f"ctx-compact-{i:04d}",
-                bandit_rank=i + 1,
-                retrieval_log_id=200 + i,
-                content=f"Short compact line {i}.",
-            )
-            for i in range(100)
-        ]
-        resp = _make_response(patterns)
-        ctx, ids, _, rl_map = render_compact_all(
-            resp, tag="ace-patterns", attrs='agent-type="main"'
-        )
-        assert len(ctx) <= 9500, f"len(ctx)={len(ctx)}"
-        assert len(ids) == 100, f"All 100 must be injected; got {len(ids)}"
 
 
-class TestRenderCompactAllContent:
-
-    def test_compact_lines_contain_rank_domain_reward(self):
-        """Each compact line must contain rank, domain, and reward info."""
-        resp = _make_small_fixture(n=5)
-        ctx, _, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        lines = ctx.split("\n")
-        # Lines between the opening tag and closing tag are the compact entries
-        content_lines = [
-            l for l in lines
-            if l.strip() and not l.startswith("<")
-        ]
-        assert content_lines, "There must be content lines (compact one-liners)"
-        # Each compact line must reference rank (#N) and domain
-        for line in content_lines[:5]:
-            assert "#" in line, f"Compact line must contain '#rank'; got {line!r}"
-
-    def test_content_snippet_near_start(self):
-        """Content snippet must appear near the start of each compact line (≤ char 0 of line)."""
-        resp = _make_small_fixture(n=3)
-        ctx, _, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        # Check that lines are compact (not multi-line JSON objects)
-        content_lines = [
-            l for l in ctx.split("\n")
-            if l.strip() and not l.strip().startswith("<")
-        ]
-        for line in content_lines:
-            # Compact lines must be a single line (no nested JSON arrays etc.)
-            assert "\n" not in line, f"Compact line must not contain embedded newlines"
-
-    def test_no_domains_summary_or_expanded_in_output(self):
-        """domains_summary and expanded must NOT appear in compact output."""
-        resp = _make_small_fixture(n=5)
-        resp["expanded"] = [{"cached": True}]
-        ctx, _, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        assert "domains_summary" not in ctx, "domains_summary must not appear in compact output"
-        assert '"expanded"' not in ctx, "expanded must not appear in compact output"
-
-    def test_f080_retrieval_log_map_covers_all(self):
-        """retrieval_log_map must cover all injected patterns."""
-        resp = _make_small_fixture(n=10)
-        _, ids, _, rl_map = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        for pid in ids:
-            assert pid in rl_map, (
-                f"retrieval_log_map must cover all injected patterns; missing {pid!r}"
-            )
-
-    def test_f080_retrieval_log_map_values_correct(self):
-        """retrieval_log_map values must be the correct int retrieval_log_ids."""
-        patterns = [
-            _make_pattern(f"ctx-rl-compact-{i:04d}", bandit_rank=i + 1, retrieval_log_id=700 + i)
-            for i in range(5)
-        ]
-        resp = _make_response(patterns)
-        _, _, _, rl_map = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        for i, p in enumerate(patterns):
-            pid = p["id"]
-            assert rl_map.get(pid) == 700 + i, (
-                f"Pattern {pid}: expected retrieval_log_id={700 + i}, got {rl_map.get(pid)}"
-            )
-
-    def test_injected_ids_no_duplicates(self):
-        """injected_ids must have no duplicates."""
-        resp = _make_small_fixture(n=15)
-        _, ids, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        assert len(ids) == len(set(ids)), (
-            f"injected_ids has duplicates; len={len(ids)}, unique={len(set(ids))}"
-        )
-
-    def test_ordered_by_bandit_rank(self):
-        """Compact lines must appear in ascending bandit_rank order."""
-        # Provide patterns in shuffled order
-        import random
-        pats = [
-            _make_pattern(f"ctx-rank-compact-{r:04d}", bandit_rank=r, retrieval_log_id=300 + r)
-            for r in [5, 3, 1, 4, 2]
-        ]
-        resp = _make_response(pats)
-        _, ids, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        # Injected IDs should be in bandit_rank order
-        # bandit_rank N corresponds to "ctx-rank-compact-{N:04d}"
-        ranks_in_order = [int(pid.replace("ctx-rank-compact-", "").replace("\x00", "")) for pid in ids]
-        assert ranks_in_order == sorted(ranks_in_order), (
-            f"Compact output must be in bandit_rank ASC order; got {ranks_in_order}"
-        )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Section 3: render_compact_all JSON validity
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestRenderCompactAllJsonValidity:
-
-    def _assert_valid_compact(self, ctx, ids, budget=9500):
-        """Compact output: must be parseable, length ≤ budget."""
-        # The compact format has each pattern as a one-liner INSIDE the XML tag,
-        # not necessarily as a single JSON blob in line[1].
-        # The whole ctx must be ≤ budget.
-        assert len(ctx) <= budget, f"len(ctx)={len(ctx)} exceeds budget={budget}"
-        assert ctx.strip(), "ctx must not be empty"
-        # Opening/closing XML tags must be present
-        lines = ctx.split("\n")
-        assert lines[0].strip().startswith("<"), f"First line must be XML tag; got {lines[0]!r}"
-        assert lines[-1].strip().startswith("</"), f"Last line must be closing tag; got {lines[-1]!r}"
-        # injected_ids and ctx must be consistent
-        assert len(ids) >= 0  # no crash
-
-    def test_5_patterns_valid(self):
-        resp = _make_small_fixture(n=5)
-        ctx, ids, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        self._assert_valid_compact(ctx, ids)
-
-    def test_100_patterns_valid(self):
-        patterns = [
-            _make_pattern(
-                f"ctx-cv-{i:04d}", bandit_rank=i + 1,
-                retrieval_log_id=400 + i,
-                content=f"Content line {i}.",
-            )
-            for i in range(100)
-        ]
-        resp = _make_response(patterns)
-        ctx, ids, _, _ = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        self._assert_valid_compact(ctx, ids)
-        assert len(ids) == 100
-
-    def test_zero_patterns_valid(self):
-        resp = _make_response([])
-        ctx, ids, _, rl_map = render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"')
-        self._assert_valid_compact(ctx, ids)
-        assert ids == []
-        assert rl_map == {}
-
-    def test_custom_budget_valid(self):
-        resp = _make_small_fixture(n=50)
-        ctx, ids, _, _ = render_compact_all(
-            resp, tag="ace-patterns", attrs='agent-type="main"', budget=4000
-        )
-        self._assert_valid_compact(ctx, ids, budget=4000)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -662,23 +425,6 @@ class TestObservabilityRenderCohort:
 
 class TestDormantDefault:
 
-    def test_render_patterns_unchanged_when_no_env(self, monkeypatch):
-        """render_patterns must behave identically to pre-AB behavior when no env vars set."""
-        monkeypatch.delenv("ACE_AB_CONTROL_PCT", raising=False)
-        monkeypatch.delenv("ACE_AB_COMPACT_PCT", raising=False)
-        patterns = [
-            _make_pattern(f"ctx-dormant-{i:04d}", bandit_rank=i + 1, retrieval_log_id=900 + i)
-            for i in range(10)
-        ]
-        resp = _make_response(patterns)
-        ctx, ids, reserved, rl_map = render_patterns(
-            resp, tag="ace-patterns", attrs='agent-type="main"'
-        )
-        # All 10 small patterns must fit (budget-verbatim, not compact, not empty)
-        assert len(ids) == 10, f"All 10 must be injected in budget-verbatim mode; got {len(ids)}"
-        assert len(ctx) <= 9500
-        assert reserved == ""
-        assert len(rl_map) == 10
 
     def test_render_cohort_100pct_budget_every_session(self, monkeypatch):
         """With no env vars, 100% of sessions must get 'budget' cohort."""

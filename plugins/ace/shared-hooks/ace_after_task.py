@@ -984,14 +984,6 @@ def skip_learning(reason, event=None, agent_id=None, session_id=None, working_di
         except Exception:
             pass
         aid = agent_id or event.get('agent_id') or None
-        try:
-            if hook == 'Stop':
-                st = load_state(sid, None, hook)
-                n = len(st.get('pattern_ids') or [])
-                if n:
-                    write_eval_request(n, 0, st.get('eval_stats'))
-        except Exception:
-            pass
         if hook != 'SubagentStop' or aid:
             try:
                 reap_patterns_used(sid, aid, hook)
@@ -1108,23 +1100,6 @@ def parse_ace_review(message, review_file=None):
         if f is not None:
             with f:
                 f.write(json.dumps(r))
-    except Exception:
-        pass
-
-
-def write_eval_request(patterns_injected, tools_executed, stats=None, path=None):
-    """Next UserPromptSubmit (ace_before_task.check_eval_request_and_review) turns this into a silent self-eval."""
-    try:
-        from ace_project_context import log_root, logs_dir
-        f = plugin_data_dir.open_project_log(path or os.path.join(logs_dir(), 'ace-eval-request.json'),
-                                             append=False, base=None if path else log_root())  # §24
-        if f is not None:
-            with f:
-                f.write(json.dumps({
-                    'patterns_injected': patterns_injected,
-                    'avg_relevance': (stats or {}).get('avg_relevance', 0), 'domains': (stats or {}).get('domains', 0),
-                    'tools_executed': tools_executed, 'success': True,
-                    'timestamp': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}))
     except Exception:
         pass
 
@@ -1819,10 +1794,6 @@ def main():
         except Exception as e:
             log_hook_exception(hook_name, e)
             job = None
-
-        # Self-eval request for the next UserPromptSubmit (Stop only)
-        if hook_event_name == 'Stop' and playbook_used:
-            write_eval_request(len(playbook_used), len(tools), st.get('eval_stats'))
 
         # STEP 9: Clear accumulated tools (cleanup)
         # Scope to this agent: a subagent stop must not wipe the main agent's rows; a

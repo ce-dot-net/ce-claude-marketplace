@@ -195,31 +195,10 @@ def test_write_binding_refuses_bad_ids(tmp_path):
 
 # ---- the Python chain's one line per session, and the one log row ----
 
-def test_session_notice_unbound_once_and_no_log_litter(tmp_path):
-    main = mkrepo(tmp_path / 'r')
-    assert apc.session_notice('s1', str(main), spawn_verify=False) == apc.LINES['unbound']
-    assert apc.session_notice('s1', str(main), spawn_verify=False) is None
-    assert not (main / '.claude/data/logs').exists()  # an unrelated repo gets no log dir
 
 
-def test_session_notice_adoption_line_once_and_context_row(tmp_path):
-    main = mkrepo(tmp_path / 'r')
-    legacy(main)
-    (main / '.claude/data/logs').mkdir(parents=True)
-    assert apc.session_notice('s2', str(main), spawn_verify=False) == apc.ADOPT_LINE
-    assert apc.session_notice('s2', str(main), spawn_verify=False) is None
-    apc._CACHE.clear()
-    s = apc.verify_session('s2', str(main))  # the fake ace-cli (conftest) answers status with exit 0
-    rows = [json.loads(l) for l in (main / '.claude/data/logs/ace-relevance.jsonl').read_text().splitlines()]
-    ctx = [x for x in rows if x['event'] == 'context']
-    assert len(ctx) == 1 and ctx[0]['state'] == s and ctx[0]['source'] == 'repo_file'
 
 
-def test_config_invalid_line(tmp_path):
-    main = mkrepo(tmp_path / 'r')
-    (main / '.claude').mkdir()
-    (main / '.claude/settings.json').write_text('{broken')
-    assert apc.session_notice('s3', str(main), spawn_verify=False) == apc.LINES['config_invalid']
 
 
 # ---- the entrypoint the markdown commands use ----
@@ -310,14 +289,6 @@ def test_safe_repo_write_refuses_traversal(tmp_path):
         apc.safe_repo_write(str(tmp_path), '../x', 'y')
 
 
-def test_a_fresh_unbound_mod_export_silences_the_python_notice_and_row(tmp_path):
-    main = mkrepo(tmp_path / 'r')
-    (main / '.claude/data/logs').mkdir(parents=True)
-    env = dict(os.environ, ACE_CONTEXT=json.dumps({'root': str(main), 'bound': False, 'reason': 'no_binding', 'at': time.time() * 1000}))
-    assert apc.session_notice('s9', str(main), env=env, spawn_verify=False) is None
-    assert not (main / '.claude/data/logs/ace-relevance.jsonl').exists()
-    stale = dict(env, ACE_CONTEXT=json.dumps({'root': str(main), 'bound': False, 'at': (time.time() - 3600) * 1000}))
-    assert apc.session_notice('s9', str(main), env=stale, spawn_verify=False) == apc.LINES['unbound']
 
 
 # ---- the markdown export fallback: ace-context --write-export (inside the repo root only) ----

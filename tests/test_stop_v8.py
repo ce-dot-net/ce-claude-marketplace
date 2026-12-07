@@ -525,35 +525,8 @@ def test_learn_lock_is_per_agent_in_plugin_data(box, hook):
     assert not lock.exists(), "the learn lock must be removed after learning"
 
 
-def test_eval_request_written_by_python_when_patterns_were_injected(box):
-    """DESIGN §6 WP-C (all bash logic moves to Python): the Stop wrapper's
-    METRICS block (full re-parse of ace-relevance.jsonl, code-stop F15) is
-    replaced by Python writing .claude/data/logs/ace-eval-request.json (read by
-    UPS ace_before_task.py) from what it already knows (playbook_used)."""
-    sid = "sess-eval"
-    box.seed_tools(sid, WORK)
-    box.write_state(sid, user_prompt="implement the retry policy for the uploader",
-                    pattern_ids=["ctx-abc123", "ctx-def456"])
-    proc = box.run_after_task(box.stop_event(sid),
-                              ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID)
-    assert proc.returncode == 0, proc.stderr
-    req = box.project / ".claude" / "data" / "logs" / "ace-eval-request.json"
-    assert req.exists(), "after_task must write the eval request when patterns were used"
-    data = json.loads(req.read_text())
-    assert data["patterns_injected"] >= 1
-    assert data["timestamp"].endswith("Z")
 
 
-def test_eval_request_carries_the_task_eval_stats(box):
-    """Item 1: avg_relevance / domains come from the task's search (state eval_stats), not a hardcoded 0."""
-    sid = "sess-eval-stats"
-    box.seed_tools(sid, WORK)
-    box.write_state(sid, user_prompt="implement the retry policy for the uploader",
-                    pattern_ids=["ctx-abc123", "ctx-def456"], eval_stats={"avg_relevance": 80, "domains": 2})
-    proc = box.run_after_task(box.stop_event(sid), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID)
-    assert proc.returncode == 0, proc.stderr
-    data = json.loads((box.project / ".claude" / "data" / "logs" / "ace-eval-request.json").read_text())
-    assert (data["avg_relevance"], data["domains"]) == (80, 2)
 
 
 def _main_transcript(box, entries):

@@ -44,9 +44,9 @@ def env(monkeypatch, tmp_path):
 
 
 def _search(payload):
-    r = MagicMock(returncode=0, stdout=json.dumps(payload).encode(), stderr=b"")
-    with patch("subprocess.run", return_value=r):
-        return ace_cli.run_search("q", hook_event_name="UserPromptSubmit")[0]
+    """The server's answer reaches the stored switches (no Python search is left; the storage and its readers still are)."""
+    plugin_data_dir.store_server_switches(payload)
+    return payload
 
 
 def _resp(**extra):

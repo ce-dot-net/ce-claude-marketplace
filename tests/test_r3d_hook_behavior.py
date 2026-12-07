@@ -382,48 +382,14 @@ def _res(rc, out=b"", err=b""):
     return r
 
 
-def test_token_expired_is_an_auth_failure(cli):
-    with patch("subprocess.run", return_value=_res(1, err=b'{"error":"token_expired"}')):
-        res, _ = cli.run_search("q")
-    assert res and res.get("error") == "not_authenticated", res
 
 
-def test_check_auth_status_unauthenticated_with_rc_zero_warns(cli):
-    r = MagicMock(returncode=0, stdout='{"authenticated":false,"message":"Not logged in"}', stderr="")
-    with patch("subprocess.run", return_value=r):
-        assert "Not authenticated" in (cli.check_auth_status() or "")
 
 
-def test_check_auth_status_authenticated_is_silent(cli):
-    r = MagicMock(returncode=0, stdout='{"authenticated":true}', stderr="")
-    with patch("subprocess.run", return_value=r):
-        assert cli.check_auth_status() is None
 
 
-def test_missing_sqlite_binary_suspends_pins_like_the_lock(cli):
-    """Measured on `npm ci --ignore-scripts` of 4.2.2 (what CC installs): before the rebuild, --pin-session
-    exits 1 with empty stdout. Search still works unpinned, but must not cost two spawns on every prompt."""
-    binding = _res(1, err=b'{"level":"warn","message":"SQLite cache disabled (Could not locate the bindings file."}')
-    good = _res(0, out=json.dumps(RESPONSE).encode())
-    with patch("subprocess.run", side_effect=[binding, good]) as run:
-        res, _ = cli.run_search("q", session_id="pin-1")
-        assert res["retrieval_id"] == "r" and run.call_count == 2
-    with patch("subprocess.run", return_value=good) as run:
-        cli.run_search("q", session_id="pin-2")
-    assert run.call_count == 1 and "--pin-session" not in run.call_args[0][0]
 
 
-@pytest.mark.parametrize("err", [
-    b"Error: The module '/x/better_sqlite3.node' was compiled against a different Node.js version using NODE_MODULE_VERSION 127.",
-    b"Could not locate the bindings file."])
-def test_node_abi_mismatch_suspends_pins_like_a_missing_binary(cli, err):
-    bad = _res(1, err=err)
-    good = _res(0, out=json.dumps(RESPONSE).encode())
-    with patch("subprocess.run", side_effect=[bad, good]):
-        cli.run_search("q", session_id="pin-1")
-    with patch("subprocess.run", return_value=good) as run:
-        cli.run_search("q", session_id="pin-2")
-    assert run.call_count == 1 and "--pin-session" not in run.call_args[0][0]
 
 
 def _denied_then_api_requests(tmp_path, n, size):

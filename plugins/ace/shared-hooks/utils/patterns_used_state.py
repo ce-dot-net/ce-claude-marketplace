@@ -16,7 +16,6 @@ import re
 import os
 import sys
 import tempfile
-import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -38,13 +37,6 @@ import plugin_data_dir  # noqa: E402
 USER_PROMPT_MAX = 200_000  # full steps: the whole request (= ace_after_task.TEXT_HARD_CAP_CHARS; mod lib/state.ts USER_PROMPT_MAX); was 4000
 RENDERED_CONTEXT_MAX = 10000
 RENDERED_SIDECAR = 'rendered-main.txt'
-
-
-def task_session_id_for(event):
-    """G2: the hook input prompt_id is the task anchor (identical on UPS -> subagent hooks
-    -> Stop); headless / old CC without one -> fresh uuid4."""
-    pid = event.get('prompt_id') if isinstance(event, dict) else None
-    return pid if isinstance(pid, str) and pid else str(uuid.uuid4())
 
 
 def _project_id(project_id=None):
@@ -321,12 +313,6 @@ def used_pattern_ids(ids, contents, message, haystack=""):
                     or any(st and " " in t and t.split(" ")[0] not in _UNIVERSAL for t, st in hits)):
                 out.append(pid)
     return out
-
-
-def injected_contents(patterns, ids):
-    """{id: content[:CONTENT_CAP]} for the injected ids (state key pattern_contents)."""
-    by_id = {p.get("id"): p.get("content") for p in patterns or [] if isinstance(p, dict)}
-    return {pid: str(by_id[pid])[:CONTENT_CAP] for pid in ids or [] if by_id.get(pid)}  # injected order (mod parity)
 
 
 def eval_stats(injected, returned):
@@ -624,21 +610,12 @@ def load_state(session_id, agent_id, hook_event_name='Stop', state_dir=None, pro
 
 
 # ---------------------------------------------------------------------------
-# Render + strip helper (shared by bash domain-shift inject paths).
-# Uses ace_pattern_render.render_patterns — NO quality gate, bandit_rank sort,
-# bandit_rank/semantic_score hoisted, expanded dropped.
 # ---------------------------------------------------------------------------
-
-# NOTE: The domain-shift count bound is server-side (v7.1.1+).
-# Both domain-shift scripts pass --top-k 8 to ace-cli search so the SERVER
-# selects the top-8 patterns.  strip_and_gate renders all returned patterns
-# (no client-side cap, no gate, no ucb_score sort).
 
 
 def _quality_gate(patterns):
     """Dual-format quality gate — RETAINED for backward compat with existing tests
-    and for any callers outside the injection path.  The INJECTION path now uses
-    render_patterns (no gate).  This function is no longer called from strip_and_gate.
+    and for any callers outside the injection path (the render is the mod's).
 
     v15 path  (cumulative_v15_reward present):
         keep if NOT isAtRisk AND reward >= 0
@@ -655,31 +632,6 @@ def _quality_gate(patterns):
             if p.get('confidence', 0) >= 0.5 or p.get('helpful', 0) >= 2:
                 result.append(p)
     return result
-
-
-def strip_and_gate(data):
-    """Render search-result dict via ace_pattern_render (NO quality gate).
-
-    Returns a new dict with:
-      - similar_patterns: sorted by bandit_rank ASC (None→tail), all patterns
-        retained (no gate), server-internal fields stripped, bandit_rank and
-        semantic_score hoisted from match_factors, evidence capped to 2.
-      - expanded dropped
-      - count updated to reflect the full rendered pattern count
-      - top-level fields (retrieval_id, etc.) preserved
-
-    Used by both domain-shift bash scripts via --strip-and-gate CLI mode.
-    Domain-shift sets are small (≤8 via --top-k 8 server-side), so all
-    patterns are rendered verbatim (tier_k parameter is a no-op in render_patterns_dict
-    — budget is not applied here; all patterns are returned).
-    The bash scripts wrap this JSON output in their own <ace-patterns-domain-shift> tag.
-
-    Delegates directly to render_patterns_dict (structured return) to avoid
-    the fragile string-split / parse-back / silent fallback approach.
-    """
-    from ace_pattern_render import render_patterns_dict
-    output_dict, _ids, _rl_map = render_patterns_dict(data, tier_k=100)
-    return output_dict
 
 
 # CLI entrypoint for the bash PreToolUse/PostToolUse wrappers.
@@ -707,18 +659,7 @@ if __name__ == '__main__':
     ap.add_argument('--task-session-id', default=None)
     # Change A: read-only mode — print stored task_session_id and exit
     ap.add_argument('--read-task-session-id', action='store_true', default=False)
-    # Change B: strip+gate mode — stateless quality-gate transform
-    ap.add_argument('--strip-and-gate', action='store_true', default=False)
     a = ap.parse_args()
-
-    # ── --strip-and-gate mode (stateless, no --session required) ─────────────
-    if a.strip_and_gate:
-        try:
-            data = json.load(sys.stdin)
-        except Exception:
-            sys.exit(0)
-        print(json.dumps(strip_and_gate(data)))
-        sys.exit(0)
 
     # ── --read-task-session-id mode (read-only, no write) ────────────────────
     if a.read_task_session_id:

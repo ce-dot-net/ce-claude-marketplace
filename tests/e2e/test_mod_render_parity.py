@@ -14,8 +14,7 @@ from pathlib import Path
 import pytest
 
 import mod_reference as R
-from ace_pattern_render import (normalize_render_variant, render_cohort, render_patterns,
-                                render_patterns_dict)
+from ace_pattern_render import normalize_render_variant, render_cohort
 from patterns_used_state import used_pattern_ids
 
 NODE = shutil.which("node")
@@ -66,35 +65,10 @@ def test_fixture_set_is_not_empty():
     assert len(FIXTURES) >= 4
 
 
-@pytest.mark.parametrize("path", FIXTURES, ids=lambda p: Path(p).name)
-def test_per_pattern_bytes_match_python_sorted_dump(node_out, path):
-    d, ids, rlog = render_patterns_dict(_resp(path))
-    got = node_out["fixtures"][path]
-    want = [json.dumps(p, sort_keys=True) for p in d["similar_patterns"]]
-    assert len(got["patterns_sorted_bytes"]) == len(want)
-    for i, (a, b) in enumerate(zip(want, got["patterns_sorted_bytes"])):
-        assert a == b, "pattern %d differs:\npy:  %s\nmod: %s" % (i, a[:400], b[:400])
-    assert got["top_keys"] == list(d.keys())
-    assert got["top_rest_bytes"] == {k: json.dumps(v) for k, v in d.items() if k != "similar_patterns"}
-    assert got["ids"] == ids
-    assert got["rlog_entries"] == [list(x) for x in rlog.items()]
 
 
-@pytest.mark.parametrize("path", FIXTURES, ids=lambda p: Path(p).name)
-def test_budget_arm_matches_render_patterns(node_out, path):
-    ctx, ids, _r, rlog = render_patterns(_resp(path), tag="ace-patterns", attrs='agent-type="main"')
-    got = node_out["fixtures"][path]["budget"]
-    assert got["context"].split("\n", 1)[0] == ctx.split("\n", 1)[0]
-    assert len(got["context"]) == len(ctx) <= 9500
-    body = lambda s: json.loads(s[s.index("\n") + 1:s.rindex("\n")])  # noqa: E731
-    assert body(got["context"]) == body(ctx)
-    assert got["ids"] == ids
-    assert got["rlog"] == rlog
 
 
-@pytest.mark.parametrize("path", FIXTURES, ids=lambda p: Path(p).name)
-def test_domain_shift_render_matches_reference(node_out, path):
-    assert node_out["fixtures"][path]["domain_shift"] == R.render_domain_shift(_resp(path), "ace-cli")
 
 
 def test_render_arm_python_ts_parity(node_out, monkeypatch):
@@ -129,20 +103,3 @@ def test_data_root_derives_from_plugin_root(node_out):
                                  "/h/.claude/plugins/data/ace-inline"]
 
 
-def test_nested_evidence_dict_bytes_match_the_mod(tmp_path):
-    """Dict items in evidence: Python sorts them deep like the mod's pyDumps(p, true). Own temp fixture, goldens untouched.
-    Keys are sorted by code point on both sides (an astral key after one above U+E000)."""
-    pats = [{"id": "a799d7ed-b5d0-5287-8c19-33645cc1000%d" % i, "content": "c", "section": "s",
-             "evidence": [{"b": 1, "10": 2, "2": 3, "a": {"z": 1, "y": [{"q": 1, "p": 2}]}},
-                          {"ü": 1, "\U0001F600": 2, "￮": 5, "a": 3, "Z": 4}],
-             "match_factors": {"bandit_rank": i + 1}} for i in range(3)]
-    f = tmp_path / "search_nested.json"
-    f.write_text(json.dumps({"retrieval_id": "r", "similar_patterns": pats, "count": 3}))
-    job = {"fixtures": [str(f)], "sids": [], "envs": [], "roots": [], "learnJob": None, "used": [], "variants": []}
-    p = subprocess.run([NODE, "--experimental-strip-types", "--no-warnings", "--import", str(HERE / "ts_resolve.mjs"),
-                        str(HERE / "mod_parity_node.mjs")], input=json.dumps(job), capture_output=True, text=True, timeout=120)
-    assert p.returncode == 0, p.stderr[-2000:]
-    got = json.loads(p.stdout)["fixtures"][str(f)]["patterns_sorted_bytes"]
-    d = render_patterns_dict(_resp(str(f)))[0]
-    assert got == [json.dumps(x) for x in d["similar_patterns"]]  # the rendered form itself, no sort_keys
-    assert any('{"10": 2, "2": 3, "a": {"y": [{"p": 2, "q": 1}], "z": 1}, "b": 1}' in g for g in got)

@@ -120,15 +120,6 @@ def test_learn_command_cli_and_lib(env, tmp_path):
     assert lib[lib.index("--applied-log-ids") + 1] == "1,2"
 
 
-def test_ace_cli_builds_argv_via_ace_engine(env, tmp_path, monkeypatch):
-    """§14: ace_cli keeps its logic; only the argv comes from ace_engine (looked up at call time)."""
-    e = env.use(E.make_prefix(tmp_path))
-    monkeypatch.setenv("ACE_ENGINE", "cli")
-    script = "import sys; sys.stdin.read(); print('{\"count\": 0, \"similar_patterns\": [], \"sentinel\": true}')"
-    monkeypatch.setattr(e.engine, "search_command",
-                        lambda *a, **k: ([sys.executable, "-c", script], b"q"))
-    result, _ = e.cli.run_search("q", org="o", project="p")
-    assert result and result.get("sentinel") is True
 
 
 # ---------------------------------------------------------------- select(): gate + every fallback reason
@@ -196,16 +187,6 @@ def _run_in_copy(plugin, code, path, cwd):
     return json.loads(r.stdout)
 
 
-@needs_node
-def test_plugin_local_core_runs_the_engine_without_any_ace_cli(tmp_path):
-    """§18 clean machine, §23: node + plugin-local core, no ace-cli on PATH."""
-    plugin = E.make_plugin_local(tmp_path)
-    path = E.path_with(E.make_prefix(tmp_path, core=None, with_cli=False))
-    sel = _run_in_copy(plugin, "import ace_engine; print(json.dumps(ace_engine.select()))", path, tmp_path)
-    assert sel["engine"] == "lib" and sel["core_version"] == "3.3.2", sel
-    res = _run_in_copy(plugin, "import ace_cli; print(json.dumps(ace_cli.run_search('q', org='o', project='p')[0]))",
-                       path, tmp_path)
-    assert res == E.CORE_RESPONSE
 
 
 @needs_node
@@ -251,35 +232,10 @@ def test_preflight_rejects_a_partial_engine_dir(env, tmp_path, monkeypatch, scri
 
 # ---------------------------------------------------------------- run_search through the engine
 
-@needs_node
-def test_run_search_uses_lib_engine(env, tmp_path):
-    e = env.use(E.make_prefix(tmp_path))
-    result, ms = e.cli.run_search("fix hook", org="org_a", project="prj_b", session_id="tsid-9", top_k=8,
-                                  hook_event_name="UserPromptSubmit")
-    assert result == E.CORE_RESPONSE
-    assert isinstance(ms, int)
-    assert e.cli_calls("search") == [], "lib engine must not spawn ace-cli"
-    s = e.core_ops("search")[0]["params"]
-    assert s["session_id"] == "tsid-9" and s["top_k"] == 8 and s["query"] == "fix hook"
-    rows = e.engine_rows()
-    assert any(r["engine"] == "lib" and r.get("hook") == "UserPromptSubmit" for r in rows), rows
 
 
-@needs_node
-def test_run_search_lib_unpinned_still_sends_task_session(env, tmp_path):
-    """Domain shift (pin=False): the engine stdin still carries session_id = the task session (server credits it)."""
-    e = env.use(E.make_prefix(tmp_path))
-    e.cli.run_search("notes", session_id="tsid-ds", top_k=8, pin=False, hook_event_name="PostToolUse")
-    assert e.core_ops("search")[0]["params"]["session_id"] == "tsid-ds"
 
 
-@needs_node
-def test_run_search_lib_never_touches_pin_store_or_backoff(env, tmp_path):
-    e = env.use(E.make_prefix(tmp_path))
-    e.cli.run_search("q", session_id="tsid-1", hook_event_name="SubagentStart")
-    import plugin_data_dir
-    assert not plugin_data_dir.pin_backoff_file().exists()
-    assert not any(r.get("pin_failed") for r in E.read_jsonl(tmp_path / ".claude/data/logs/ace-relevance.jsonl"))
 
 
 def _assert_cli_fallback(e, reason_substr=None):
@@ -293,54 +249,14 @@ def _assert_cli_fallback(e, reason_substr=None):
         assert any(reason_substr in r["reason"] for r in cli_rows), rows
 
 
-@needs_node
-def test_run_search_env_cli(env, tmp_path, monkeypatch):
-    monkeypatch.setenv("ACE_ENGINE", "cli")
-    e = env.use(E.make_prefix(tmp_path))
-    result, _ = e.cli.run_search("q", session_id="tsid-1")
-    assert result == E.CLI_RESPONSE
-    _assert_cli_fallback(e, "ACE_ENGINE")
-    assert e.core_ops("search") == []
-    assert "--pin-session" in e.cli_calls("search")[0]["argv"], "CLI path keeps the pin (A1 unchanged)"
 
 
-def test_run_search_no_node(env, tmp_path):
-    if any(os.path.exists(os.path.join(d, "node")) for d in ("/usr/bin", "/bin")):
-        pytest.skip("system node in /usr/bin")
-    e = env.use(E.make_prefix(tmp_path, with_node=False))
-    result, _ = e.cli.run_search("q")
-    assert result == E.CLI_RESPONSE
-    _assert_cli_fallback(e, "node")
 
 
-@needs_node
-@pytest.mark.parametrize("kw", [{"core": None}, {"version": "3.2.1"}, {"no_export": True},
-                                {"missing": "client/ace-client.js"}])
-def test_run_search_gate_failure_falls_back(env, tmp_path, kw):
-    e = env.use(E.make_prefix(tmp_path, **kw))
-    result, _ = e.cli.run_search("q", session_id="tsid-1")
-    assert result == E.CLI_RESPONSE
-    _assert_cli_fallback(e)
 
 
-@needs_node
-def test_run_search_no_ace_cli_at_all(env, tmp_path):
-    e = env.use(E.make_prefix(tmp_path, with_cli=False))
-    result, _ = e.cli.run_search("q")
-    assert isinstance(result, dict) and result.get("error") == "cli_not_found"
 
 
-@needs_node
-@pytest.mark.parametrize("mode", ["crash", "throw", "garbage", "drift"])
-def test_run_search_engine_failure_falls_back_to_cli(env, tmp_path, monkeypatch, mode):
-    monkeypatch.setenv("ACE_FAKE_CORE_MODE", mode)
-    e = env.use(E.make_prefix(tmp_path))
-    result, _ = e.cli.run_search("q", session_id="tsid-1", hook_event_name="SubagentStart")
-    assert result == E.CLI_RESPONSE, "engine crash must not lose patterns"
-    assert e.core_ops("search"), "engine was tried first"
-    _assert_cli_fallback(e)
-    assert any(r["engine"] == "lib" and r.get("ok") is False for r in e.engine_rows()), \
-        "the failed lib attempt is logged too"
 
 
 # ---------------------------------------------------------------- run_learn through the engine

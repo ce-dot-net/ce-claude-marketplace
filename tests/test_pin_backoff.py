@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""WP-G RED — DESIGN §11 A1: run_search pin-drop + backoff (replaces the §8 pinned retry).
+"""Fake ace-cli fixture (ACE_FAKE_PIN_MODE) shared by test_auth_guard. S2: the run_search pin-drop/backoff tests went with run_search.
+
+WP-G RED — DESIGN §11 A1: run_search pin-drop + backoff (replaces the §8 pinned retry).
 
 p2 (SYNTHESIS §0.1): `ace-cli search --pin-session X` exits 1 with EMPTY stdout and
 `SqliteError: database is locked` while the no-pin search succeeds; the lock is held
@@ -106,135 +108,33 @@ def _search(f):
     return [c for c in f.calls() if c["argv"][:1] == ["search"]]
 
 
-@pytest.mark.parametrize("mode", ["locked", "empty"])
-def test_pin_failure_drops_pin_once(fake, monkeypatch, mode):
-    """A1: locked stderr / empty stdout on the pinned spawn -> exactly 2 spawns, the
-    second WITHOUT --pin-session; patterns are not lost."""
-    monkeypatch.setenv("ACE_FAKE_PIN_MODE", mode)
-    result, ms = fake.cli.run_search("fix the hook", session_id="tsid-1",
-                                     hook_event_name="UserPromptSubmit")
-    calls = _search(fake)
-    assert len(calls) == 2, [c["argv"] for c in calls]
-    assert flag_value(calls[0]["argv"], "--pin-session") == "tsid-1"
-    assert "--pin-session" not in calls[1]["argv"], "fallback must drop --pin-session"
-    assert flag_value(calls[1]["argv"], "--session-id") == "tsid-1", "the unpinned retry still stamps the task session"
-    assert calls[1]["stdin"] == "fix the hook"
-    assert isinstance(result, dict) and result.get("similar_patterns"), result
-    assert isinstance(ms, int)
 
 
-def test_pinned_command_is_never_rerun(fake, monkeypatch):
-    """A1: the lock is held for hours (p2) -> the §8 'retry the same pinned command'
-    must be gone: at most ONE spawn carries --pin-session."""
-    monkeypatch.setenv("ACE_FAKE_PIN_MODE", "locked")
-    fake.cli.run_search("q", session_id="tsid-1", hook_event_name="UserPromptSubmit")
-    pinned = [c for c in _search(fake) if "--pin-session" in c["argv"]]
-    assert len(pinned) == 1
 
 
-def test_pin_failure_logs_pin_failed_and_touches_backoff(fake, monkeypatch):
-    """A1: relevance row carries pin_failed: true; <root>/pin-backoff is touched."""
-    monkeypatch.setenv("ACE_FAKE_PIN_MODE", "locked")
-    fake.cli.run_search("q", session_id="tsid-1", hook_event_name="SubagentStart")
-    assert any(r.get("pin_failed") is True for r in fake.rows()), fake.rows()
-    assert fake.pdd.pin_backoff_file().exists()
 
 
-def test_fresh_backoff_skips_pin_up_front(fake, monkeypatch):
-    """A1: pin-backoff younger than 30 min -> 1 spawn, no --pin-session, pin_skipped='backoff'."""
-    monkeypatch.setenv("ACE_FAKE_PIN_MODE", "locked")
-    fake.pdd.pin_backoff_file().touch()
-    result, _ = fake.cli.run_search("q", session_id="tsid-2", hook_event_name="UserPromptSubmit")
-    calls = _search(fake)
-    assert len(calls) == 1 and "--pin-session" not in calls[0]["argv"], [c["argv"] for c in calls]
-    assert flag_value(calls[0]["argv"], "--session-id") == "tsid-2", "backoff skips the pin, not the session stamp"
-    assert result and result.get("similar_patterns")
-    assert any(r.get("pin_skipped") == "backoff" for r in fake.rows()), fake.rows()
 
 
-def test_expired_backoff_pins_again(fake):
-    """A1: an old backoff (> 5 min, default since SDK 4.3.0) no longer suppresses the pin (healthy path primary)."""
-    b = fake.pdd.pin_backoff_file()
-    b.touch()
-    old = time.time() - 6 * 60
-    os.utime(str(b), (old, old))
-    fake.cli.run_search("q", session_id="tsid-3", hook_event_name="UserPromptSubmit")
-    calls = _search(fake)
-    assert len(calls) == 1 and flag_value(calls[0]["argv"], "--pin-session") == "tsid-3"
 
 
-def test_backoff_window_env_override(fake, monkeypatch):
-    """A1: ACE_PIN_BACKOFF_MIN sets the window (10-min-old file, window 5 -> pin again)."""
-    monkeypatch.setenv("ACE_PIN_BACKOFF_MIN", "5")
-    b = fake.pdd.pin_backoff_file()
-    b.touch()
-    old = time.time() - 10 * 60
-    os.utime(str(b), (old, old))
-    fake.cli.run_search("q", session_id="tsid-4", hook_event_name="UserPromptSubmit")
-    assert flag_value(_search(fake)[0]["argv"], "--pin-session") == "tsid-4"
 
 
-def test_healthy_pin_is_single_pinned_spawn(fake):
-    """A1: healthy -> exactly one spawn, pinned (task_session_id semantics unchanged); no backoff file."""
-    result, _ = fake.cli.run_search("q", session_id="tsid-5", hook_event_name="UserPromptSubmit")
-    calls = _search(fake)
-    assert len(calls) == 1 and flag_value(calls[0]["argv"], "--pin-session") == "tsid-5"
-    assert result.get("similar_patterns")
-    assert not fake.pdd.pin_backoff_file().exists()
 
 
-def test_auth_failure_with_pin_is_not_retried(fake, monkeypatch):
-    """A1 applies only to the lock/empty signature: an auth failure is reported, not re-spawned."""
-    monkeypatch.setenv("ACE_FAKE_PIN_MODE", "auth")
-    result, _ = fake.cli.run_search("q", session_id="tsid-6", hook_event_name="UserPromptSubmit")
-    assert len(_search(fake)) == 1
-    assert result.get("error") == "not_authenticated"
 
 
-def test_unpinned_search_never_creates_backoff(fake, monkeypatch):
-    """No pin requested -> one spawn, no pin-backoff side effect."""
-    monkeypatch.setenv("ACE_FAKE_PIN_MODE", "locked")
-    fake.cli.run_search("q", top_k=8, hook_event_name="PostToolUse")
-    assert len(_search(fake)) == 1
-    assert not fake.pdd.pin_backoff_file().exists()
 
 
 # ── end to end through the UPS shim (fake ace-cli on PATH, hermetic tmp dirs) ──
 
 
 
-def test_empty_stdout_retries_but_does_not_touch_backoff(fake, monkeypatch):
-    """Empty stdout without lock text (network/5xx/crash): re-run unpinned, but do NOT
-    suspend pinning globally for 30 min."""
-    monkeypatch.setenv("ACE_FAKE_PIN_MODE", "empty")
-    result, _ = fake.cli.run_search("q", session_id="tsid-7", hook_event_name="UserPromptSubmit")
-    assert len(_search(fake)) == 2 and result.get("similar_patterns")
-    assert not fake.pdd.pin_backoff_file().exists()
-
-
-def test_retry_skipped_when_under_two_seconds_remain(fake, monkeypatch):
-    """A2: lock failure after 2.5 s of a 3 s budget -> no floored retry; backoff still set."""
-    monkeypatch.setenv("ACE_FAKE_PIN_MODE", "slowlock")
-    fake.cli.run_search("q", session_id="tsid-8", timeout=3, hook_event_name="PostToolUse")
-    assert len(_search(fake)) == 1
-    assert fake.pdd.pin_backoff_file().exists()
-
-
-def test_pinned_timeout_touches_backoff(fake, monkeypatch):
-    monkeypatch.setenv("ACE_FAKE_PIN_MODE", "hang")
-    result, _ = fake.cli.run_search("q", session_id="tsid-9", timeout=1, hook_event_name="UserPromptSubmit")
-    assert result.get("error") == "timeout"
-    assert fake.pdd.pin_backoff_file().exists()
 
 
 
 
-def test_unpinned_search_with_session_id_stamps_without_pin_or_backoff(fake, monkeypatch):
-    """Domain shift (pin=False): --session-id only; a locked pin store is irrelevant (no pin, no retry, no backoff)."""
-    monkeypatch.setenv("ACE_FAKE_PIN_MODE", "locked")
-    result, _ = fake.cli.run_search("q", session_id="tsid-ds", pin=False, top_k=8, hook_event_name="PostToolUse")
-    calls = _search(fake)
-    assert len(calls) == 1 and "--pin-session" not in calls[0]["argv"]
-    assert flag_value(calls[0]["argv"], "--session-id") == "tsid-ds"
-    assert result.get("similar_patterns") and not fake.pdd.pin_backoff_file().exists()
-    assert not any(r.get("event") == "pin" for r in fake.rows())
+
+
+
+

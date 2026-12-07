@@ -67,90 +67,26 @@ def test_check_session_pinning_available_removed(cli):
     assert not hasattr(cli, "check_session_pinning_available")
 
 
-def test_run_search_single_spawn_minimal_argv(cli):
-    with patch("subprocess.run", return_value=_ok()) as run:
-        result, ms = cli.run_search("fix auth bug", hook_event_name="UserPromptSubmit")
-    assert run.call_count == 1, "exactly one spawn; no --version / whoami probes"
-    assert run.call_args.args[0] == ["ace-cli", "search", "--stdin", "--json"]
-    assert run.call_args.kwargs["timeout"] == 25, "DESIGN §11 A2: run_search default timeout 25 s"
-    assert run.call_args.kwargs["input"] == "fix auth bug".encode()
-    assert result == RESP
-    assert isinstance(ms, int) and ms >= 0
 
 
-def test_run_search_pin_session_and_top_k(cli):
-    with patch("subprocess.run", return_value=_ok()) as run:
-        cli.run_search("q", session_id="tsid-1", top_k=8, hook_event_name="PostToolUse")
-    assert run.call_args.args[0] == [
-        "ace-cli", "search", "--stdin", "--json", "--pin-session", "tsid-1", "--session-id", "tsid-1", "--top-k", "8"]
 
 
-def test_run_search_top_k_only(cli):
-    with patch("subprocess.run", return_value=_ok()) as run:
-        cli.run_search("q", top_k=8, hook_event_name="PostToolUse")
-    assert run.call_args.args[0] == ["ace-cli", "search", "--stdin", "--json", "--top-k", "8"]
 
 
-def test_run_search_custom_timeout(cli):
-    with patch("subprocess.run", return_value=_ok()) as run:
-        cli.run_search("q", timeout=7, hook_event_name="SubagentStart")
-    assert run.call_args.kwargs["timeout"] == 7
 
 
-def test_run_search_no_whoami_or_version_on_success(cli):
-    with patch("subprocess.run", return_value=_ok()) as run:
-        cli.run_search("q", session_id="s", hook_event_name="UserPromptSubmit")
-    for c in run.call_args_list:
-        argv = c.args[0]
-        assert "whoami" not in argv and "--version" not in argv
 
 
-def test_run_search_invalid_json_returns_none_and_logs_hook(cli, tmp_path):
-    bad = MagicMock(returncode=0, stdout=b"{ nope", stderr=b"")
-    with patch("subprocess.run", return_value=bad):
-        result, ms = cli.run_search("q", hook_event_name="SubagentStart")
-    assert result is None and isinstance(ms, int)
-    errs = [e for e in _relevance(tmp_path) if e.get("event") == "error"]
-    assert errs and errs[-1]["hook"] == "SubagentStart"
 
 
-def test_run_search_nonzero_exit_logs_passed_hook(cli, tmp_path):
-    with patch("subprocess.run", return_value=_fail()):
-        result, _ = cli.run_search("q", hook_event_name="PostToolUse")
-    assert result is None
-    errs = [e for e in _relevance(tmp_path) if e.get("event") == "error"]
-    assert errs, "non-zero exit must be logged"
-    assert errs[-1]["hook"] == "PostToolUse", "must not hard-code UserPromptSubmit"
-    assert errs[-1]["timestamp"].endswith("Z")
 
 
-def test_run_search_timeout_logs_passed_hook(cli, tmp_path):
-    with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("ace-cli", 15)):
-        result, ms = cli.run_search("q", hook_event_name="SubagentStart")
-    assert isinstance(result, dict) and result.get("error") == "timeout"
-    assert isinstance(ms, int)
-    errs = [e for e in _relevance(tmp_path) if e.get("event") == "error"]
-    assert errs and errs[-1]["hook"] == "SubagentStart"
 
 
-def test_run_search_auth_failure_structured(cli):
-    with patch("subprocess.run", return_value=_fail(stdout=b'{"error":"Not logged in"}', stderr=b"")):
-        result, _ = cli.run_search("q", hook_event_name="UserPromptSubmit")
-    assert result == {"error": "not_authenticated",
-                      "message": "Not logged in. Run /ace-login first."}
 
 
-def test_run_search_cli_missing(cli):
-    with patch("subprocess.run", side_effect=FileNotFoundError()):
-        result, _ = cli.run_search("q", hook_event_name="UserPromptSubmit")
-    assert result.get("error") == "cli_not_found"
 
 
-def test_run_search_keyword_only_options(cli):
-    """C2 signature: everything after `query` is keyword-only."""
-    with patch("subprocess.run", return_value=_ok()):
-        with pytest.raises(TypeError):
-            cli.run_search("q", "org", "prj", "sess")
 
 
 # ── run_learn ──
@@ -225,7 +161,7 @@ def _plugin_version():
     return json.loads((REPO / "plugins" / "ace" / ".claude-plugin" / "plugin.json").read_text())["version"]
 
 
-@pytest.mark.parametrize("call", ["search", "learn"])
+@pytest.mark.parametrize("call", ["learn"])
 def test_client_id_env_on_every_spawn(cli, monkeypatch, call):
     """DESIGN §10 P-8: shims no longer source _ace_env.sh, so ace_cli._env() sets
     ACE_CLIENT_ID=claude-code-plugin/<plugin.json version> on every spawn when unset."""
@@ -244,6 +180,6 @@ def test_client_id_env_on_every_spawn(cli, monkeypatch, call):
 def test_client_id_user_override_kept(cli, monkeypatch):
     """P-8: a user-set ACE_CLIENT_ID is not overwritten."""
     monkeypatch.setenv("ACE_CLIENT_ID", "custom/1")
-    with patch("subprocess.run", return_value=_ok()) as run:
-        cli.run_search("q", hook_event_name="UserPromptSubmit")
+    with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="{}", stderr="")) as run:
+        cli.run_learn({"task": "t"}, hook_event_name="Stop")
     assert run.call_args.kwargs["env"]["ACE_CLIENT_ID"] == "custom/1"

@@ -325,21 +325,10 @@ def _notice(box, tmp_path, state):
     return apc, line, apc._load(p)
 
 
-def test_notice_quiet_while_installing(box, tmp_path):
-    box.inst._pdd().cli_install_lock().write_text(json.dumps({"pid": os.getpid(), "at": time.time()}))
-    apc, line, st = _notice(box, tmp_path, "cli_missing")
-    assert line is None and st["state"] == "cli_missing" and not st["shown"]
 
 
-def test_notice_shows_cli_missing_when_no_install_runs(box, tmp_path):
-    apc, line, st = _notice(box, tmp_path, "cli_missing")
-    assert line == apc.LINES["cli_missing"] and st["shown"]
 
 
-def test_notice_drops_stale_cli_missing_once_the_cli_arrived(box, tmp_path):
-    assert box.inst.run(auto=True)["state"] == "ok"
-    apc, line, st = _notice(box, tmp_path, "cli_missing")
-    assert line is None and st["state"] is None
 
 
 # ---- 8.1.2: pinned CLI present but NO better-sqlite3 binding -> only `npm rebuild better-sqlite3` ----

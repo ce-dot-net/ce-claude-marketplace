@@ -26,11 +26,6 @@ class TestStopHookNoBlock:
         assert '"block"' not in exec_content, \
             "Stop wrapper must NOT use decision:block"
 
-    def test_stop_writes_eval_request(self):
-        """Stop hook must write eval request data to state file for next task."""
-        content = STOP_WRAPPER.read_text()
-        assert 'ace-eval-request.json' in content, \
-            "Stop wrapper must write eval request to ace-eval-request.json"
 
     def test_eval_request_includes_task_data(self):
         """Eval request must include patterns injected, relevance, domains, tools."""

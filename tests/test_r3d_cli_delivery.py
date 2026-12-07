@@ -142,11 +142,6 @@ def test_ace_activates_by_itself_once_the_cli_appears(tmp_path):
     assert b.resolve()[1] == "plugin-local"
 
 
-def test_run_search_spawns_plugin_local(tmp_path):
-    b = Box3d(tmp_path, local=True, global_version="4.4.6")
-    res = b.py("import ace_cli; print(json.dumps(ace_cli.run_search('q', org='o', project='p')[0]))")
-    assert res["retrieval_id"] == "r-r3d"
-    assert [c["source"] for c in b.cli_calls()] == ["plugin-local"]
 
 
 def test_run_learn_spawns_plugin_local(tmp_path):
@@ -157,10 +152,6 @@ def test_run_learn_spawns_plugin_local(tmp_path):
     assert "--no-stream" in calls[0]["argv"] and calls[0]["trace"] == {"task": "t"}
 
 
-def test_check_auth_status_spawns_plugin_local(tmp_path):
-    b = Box3d(tmp_path, local=True, global_version="4.4.6")
-    b.py("import ace_cli; print(json.dumps(ace_cli.check_auth_status()))")
-    assert [c["source"] for c in b.cli_calls("whoami")] == ["plugin-local"]
 
 
 
@@ -220,11 +211,6 @@ def test_floor_is_read_from_package_json(tmp_path):
 
 
 
-def test_cli_not_found_error_names_the_repair_command(tmp_path):
-    b = Box3d(tmp_path)
-    res = b.py("import ace_cli; print(json.dumps(ace_cli.run_search('q')[0]))")
-    assert res["error"] == "cli_not_found"
-    assert "/ace:ace-install-cli" in res["message"] and "npm install" not in res["message"]
 
 
 # ── §23 / §20.1: no npm on hook paths ───────────────────────────────────────────────────
@@ -384,9 +370,9 @@ def test_rebuild_without_npm_on_path_is_silent(tmp_path):
 
 def test_error_rows_filter_the_notifier_and_keep_the_real_error(tmp_path):
     b = Box3d(tmp_path, local=True)
-    b.py("import ace_cli; print(json.dumps(ace_cli.run_search('q', org='o', project='p')[0]))",
+    b.py("import ace_cli; print(json.dumps(ace_cli.run_learn({'task': 't'}, org='o', project='p')[0]))",
          FAKE_CLI_NOTIFY=1, FAKE_CLI_RC=1, FAKE_CLI_STDERR="boom-real-error")
-    rows = [r for r in b.relevance() if r.get("location") == "ace_cli_nonzero_exit"]
+    rows = [r for r in b.relevance() if r.get("location") == "ace_cli_learn_nonzero_exit"]
     assert rows, b.relevance()
     assert "boom-real-error" in rows[-1]["stderr_sample"], rows[-1]["stderr_sample"]
     assert "npm install -g" not in rows[-1]["stderr_sample"]

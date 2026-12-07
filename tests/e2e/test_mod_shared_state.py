@@ -50,15 +50,8 @@ def _write_mod_state(root):
 
 # ---------- fixtures ----------
 
-def test_committed_fixtures_match_the_generator():
-    for path, text in R.generated_files().items():
-        assert path.exists(), "missing generated fixture %s (run: python3 tests/e2e/mod_reference.py --write)" % path
-        assert path.read_text() == text, "stale fixture %s (run: python3 tests/e2e/mod_reference.py --write)" % path
 
 
-def test_state_fixture_is_exactly_what_the_python_writer_produces():
-    assert json.loads((R.FIX_JSON / "golden.json").read_text())["state_main_8"] == R.expected_main_state(
-        (R.FIX_JSON / "search_8.json").read_text())
 
 
 # ---------- the mod's state output, read by the Python chain ----------
