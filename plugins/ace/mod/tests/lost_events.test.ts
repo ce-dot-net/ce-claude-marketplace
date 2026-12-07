@@ -2,7 +2,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { deadLines } from '../io/health.ts'
+import { DEAD_HEADS_SH, deadLines } from '../io/health.ts'
 import { HOME, HUMAN, MIN, PROOT, ROOT, host, submit } from './helpers.ts'
 
 const CFG = `${HOME}/.config/ace/config.json`
@@ -46,7 +46,7 @@ for (const code of ['502', '503', '504']) test(`(4) ${code} then 200: one immedi
   expect(h.rows().filter((x: any) => x.event === 'search').length).toBe(1)
   expect(h.rows().some((x: any) => x.event === 'error')).toBe(false)
 })
-test('(4b) a 400 or a second 502 is not retried more than once', async ($, on) => {
+test('(4b) a second 502 is not retried a third time', async ($, on) => {
   let n = 0
   const h = host(on, { files: ENGINE, engine: () => (n++, { exitCode: 1, stderr: 'Error: 502 Bad Gateway' }), search: () => ({ exitCode: 1, stderr: 'x' }) })
   await submit($)
@@ -75,3 +75,32 @@ test('(5b) doctor: a big dead/ is sampled (<= 50 files, one call, <= 5 s) and th
   const bad: any = mkDead(7); bad.process.run = async () => { throw new Error('timeout') }
   expect(await deadLines(bad, ROOT)).toBe('dead     7 (causes unavailable)')
 })
+
+// The kit cannot run a real shell (a test module imports nothing but relative files and claude-code), so the script's shape is pinned
+// here: ONE line per file, the cause captured into a variable and echoed once ("unknown" when nothing matched). The real-shell run
+// (two auth files, mixed causes, no match, paths with spaces and quotes) was done by hand against this exact text: see the commit message.
+test('(5c) the dead/ head script prints exactly one line per file: capture, then one echo', async () => {
+  expect(DEAD_HEADS_SH).toMatch(/r=\$\(.*\)/)
+  expect(DEAD_HEADS_SH).toMatch(/echo "\$r"/)
+  expect((DEAD_HEADS_SH.match(/echo/g) ?? []).length).toBe(1)
+  expect(DEAD_HEADS_SH).not.toMatch(/head -1; echo/)
+})
+test('(5d) doctor: an absent dead/ is 0, an unreadable listing (EACCES) is not "0"', async () => {
+  const mk = (err: string): any => ({ fs: { list: async () => { throw new Error(err) } } })
+  expect(await deadLines(mk("ENOENT: no such file or directory, scandir '/x'"), ROOT)).toBe('dead     0')
+  expect(await deadLines(mk("EACCES: permission denied, scandir '/x'"), ROOT)).toBe('dead     ? (unreadable)')
+})
+
+// retry boundaries: SEARCH_MS is 25 000; the retry needs >= 2 000 ms of it left after the first attempt
+const retryCase = (name: string, first: { exitCode: number; stderr: string; advanceMs?: number }, runs: number, env: Record<string, string> = {}, injects = true) =>
+  test(name, async ($, on) => {
+    let n = 0
+    const h = host(on, { files: ENGINE, env, engine: () => (n++, n === 1 ? first : { stdout: S8 }), search: () => ({ exitCode: 1, stderr: 'cli must not matter' }) })
+    const r: any = await submit($)
+    expect(engineRuns(h)).toBe(runs)
+    if (runs === 2) expect(has(r?.context)).toBe(injects)
+  })
+retryCase('(4c) a 400 is not retried', { exitCode: 1, stderr: 'Error: Request failed with status code 400 Bad Request' }, 1)
+retryCase('(4d) exactly 2 s of budget left: retried', { exitCode: 1, stderr: 'Error: 502 Bad Gateway', advanceMs: 23_000 }, 2)
+retryCase('(4e) 1.999 s of budget left: not retried', { exitCode: 1, stderr: 'Error: 502 Bad Gateway', advanceMs: 23_001 }, 1)
+retryCase('(4f) control arm: 502 then 200 retried once, nothing injected', { exitCode: 1, stderr: 'Error: 502 Bad Gateway' }, 2, { ACE_AB_CONTROL_PCT: '100' }, false)

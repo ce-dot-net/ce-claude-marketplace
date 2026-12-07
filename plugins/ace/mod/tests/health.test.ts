@@ -189,7 +189,7 @@ test('(2-resume) resuming a dir that kept mod-ended: the marker is reset, the se
   expect(JSON.parse(h.files.get(`${r}/mod-registered`)!).started > 1).toBe(true)
 })
 
-test('(3-race) two concurrent detections of the same dead session write one row; a broken sibling does not stop the scan', async ($, on) => {
+test('(3-race) two concurrent detections write one row per dead session (no duplicates)', async ($, on) => {
   const a = `${PDIR}/sessions/dead-a`, b = `${PDIR}/sessions/dead-b`
   const h = host(on, { files: { [`${a}/mod-registered`]: '{}', [`${a}/mod-active`]: '1', [`${b}/mod-registered`]: '{}' } })
   h.advance(30 * MIN)

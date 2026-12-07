@@ -114,11 +114,13 @@ async function staleScan($: any, L: Load, s: Sess) {
 // /ace:doctor: dead-letter counts by last_error (counts only, never trace content). The total is the listing; the causes come from the
 // newest DEAD_SAMPLE files, ONE shell call (head of each file) under a 5 s deadline, so a big dead/ never costs 200 subprocesses.
 export const DEAD_SAMPLE = 50
-const DEAD_HEADS_SH = 'for f in "$@"; do head -c 1024 "$f" 2>/dev/null | grep -o \'"last_error": *"[a-z_]*"\' | head -1; echo; done'
+export const DEAD_HEADS_SH = 'for f in "$@"; do r=$(head -c 1024 "$f" 2>/dev/null | grep -o \'"last_error": *"[a-z_]*"\' | head -1); echo "$r"; done'  // exactly ONE line per file
 export async function deadLines($: any, root: string): Promise<string> {
   try {
     const dir = `${root}/trace-queue/dead`
-    const all: any[] = (await $.fs.list(dir).catch(() => [])).filter((f: any) => String(f.name).endsWith('.json') && !f.isLink)
+    let listed: any[]
+    try { listed = await $.fs.list(dir) } catch (e) { return /ENOENT|no such file|not found/i.test(String(e)) ? 'dead     0' : 'dead     ? (unreadable)' }  // absent = 0, EACCES/I-O = unknown
+    const all = listed.filter((f: any) => String(f.name).endsWith('.json') && !f.isLink)
     if (!all.length) return 'dead     0'
     const sample = [...all].sort((a, b) => (b.mtimeMs ?? 0) - (a.mtimeMs ?? 0)).slice(0, DEAD_SAMPLE)
     let out: string | null = null
