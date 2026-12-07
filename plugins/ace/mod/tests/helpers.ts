@@ -179,6 +179,7 @@ export function host(on: any, o: Opts = {}) {
     if (argv[0] === 'mv' && argv[1] === '-n') {  // rename(2): the trace hand-over between launcher and child (8.1.4)
       if (o.claimed) files.delete(argv[2])
       if (!files.has(argv[2])) return res(1, '')
+      if (files.has(argv[3])) return res(0, '')  // -n: an existing target is never overwritten, and mv still exits 0
       put(argv[3], files.get(argv[2])!); files.delete(argv[2]); return res(0, '')
     }
     if (argv.some(a => /(^|[\s;&|(])rm($|\s)/.test(a) || a === 'rm'))

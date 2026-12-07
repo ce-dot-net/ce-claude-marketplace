@@ -130,3 +130,36 @@ test('learn in flight + session.end: the vote leaves exactly once (atomic claim,
   const viaLearn = hh.learns().length > 1 && hh.trace(hh.learns()[1]!).feedback?.kind === 'upvote' ? 1 : 0
   expect(viaLearn + hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback).length).toBe(1)
 })
+
+const PDIR = '/home/u/.claude/plugins/data/ace-inline/projects/prj_t'
+const unsentFiles = (hh: any, kind = 'upvote') => [...hh.files.keys()].filter((k: string) => k.startsWith(`${PDIR}/unsent-vote-${kind}`))
+
+test('a second vote of the same kind that also fails to queue is not lost: it gets its own slot, and both are delivered over later flushes', async ($, on) => {
+  let code = 1
+  const hh = host(on, base({ queueExit: () => code })); await start($); await tick()
+  hh.put(unsent, JSON.stringify({ applied_log_ids: [1, 2], at: hh.now() / 1000 - 90, task_session_id: 'task-0', detect_source: 'ui' }))
+  rec(hh); vote(hh, 'up')  // the restore finds the slot taken by the pending vote of this session? no: pending exists, so unsent stays
+  await end($)
+  expect(unsentFiles(hh).length).toBe(2)
+  const kept = unsentFiles(hh).map((k: string) => JSON.parse(hh.files.get(k)!).applied_log_ids.join()).sort()
+  expect(kept).toEqual(['1,2', '11,12'])
+  code = 0
+  await start($); await tick(); await end($)
+  await start($); await tick(); await end($)
+  expect(unsentFiles(hh).length).toBe(0)
+  expect(hh.rows().filter((x: any) => x.event === 'vote_flushed' && x.queued).length).toBe(2)
+})
+
+test('a vote parked in one session and restored in a later one still sends feedback.retrieval_id (inside feedback only)', async ($, on) => {
+  let code = 1
+  const hh = host(on, base({ queueExit: () => code })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(JSON.parse(hh.files.get(unsent)!).retrieval_id).toBe(RID)
+  code = 0
+  hh.files.delete(REC)  // the later session has no (matching) last record
+  await start($); await tick(); await end($)
+  const t = traces(hh).filter((x: any) => x.feedback).pop()
+  expect(t.feedback.retrieval_id).toBe(RID)
+  expect('retrieval_id' in t).toBe(false)
+  expect(JSON.stringify(t).split(RID).length - 1).toBe(1)
+})

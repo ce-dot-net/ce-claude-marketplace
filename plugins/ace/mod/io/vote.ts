@@ -64,8 +64,12 @@ export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: str
 export const unsentVote = (s: Sess, kind: VoteKind) => `${s.pdir}/unsent-vote-${kind}.json`
 export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   if ((await $.env.get('ACE_TRACE_SINK'))?.trim()) return false
-  for (const k of ['downvote', 'upvote'] as const)  // a vote an earlier session could not queue: back into this session's pending slot
-    if (await $.fs.exists(unsentVote(s, k)).catch(() => false) && !(await $.fs.exists(pendingVoteFile(s, k)).catch(() => false))) await run($, ['mv', '-n', unsentVote(s, k), pendingVoteFile(s, k)])
+  const parked: any[] = await $.fs.list(s.pdir).catch(() => [])
+  for (const k of ['downvote', 'upvote'] as const)  // a vote an earlier session could not queue: back into this session's pending slot (one per flush; the rest wait for the next)
+    if (!(await $.fs.exists(pendingVoteFile(s, k)).catch(() => false))) {
+      const f = parked.map(e => e.name as string).filter(n => n === `unsent-vote-${k}.json` || (n.startsWith(`unsent-vote-${k}-`) && n.endsWith('.json'))).sort()[0]
+      if (f) await run($, ['mv', '-n', `${s.pdir}/${f}`, pendingVoteFile(s, k)])
+    }
   const dv = await takeDownvote($, s, undefined, true)
   const uv = dv ? undefined : await takeUpvote($, s, undefined, true)
   if (dv) await rm($, pendingVoteFile(s, 'upvote'))
@@ -73,15 +77,20 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   if (!v) return false
   const kind: VoteKind = dv ? 'downvote' : 'upvote'
   const claimed = v.claimed!
+  const rec = await readJson($, lastRecord(s)), kept = await readJson($, claimed)
+  const tsid = v.task_session_id ?? (typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : undefined)
+  // the record of THAT task only; a vote parked earlier carries its own retrieval id inside the file (a later session has another record)
+  const rid = rec?.task_session_id === tsid && typeof rec?.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id
+    : typeof kept?.retrieval_id === 'string' && kept.retrieval_id ? kept.retrieval_id : undefined
   const fail = async (why: string, qid?: string): Promise<false> => {
-    await run($, ['mv', '-n', claimed, unsentVote(s, kind)])  // durable: the next flush retries
+    // durable: the next flush retries. The retrieval id travels inside the file; a taken slot never loses the vote (own slot name)
+    if (rid && kept && !kept.retrieval_id) await writePrivate($, claimed, JSON.stringify({ ...kept, retrieval_id: rid })).catch(() => {})
+    const slot = await $.fs.exists(unsentVote(s, kind)).catch(() => false) ? `${s.pdir}/unsent-vote-${kind}-${uuid()}.json` : unsentVote(s, kind)
+    await run($, ['mv', '-n', claimed, slot])
     await relLog($, s, { timestamp: await nowIso($), event: 'vote_flushed', kind, queued: false, why, trace_id: qid ?? null, session_id: s.sessionId, source: 'mod' })
     return false
   }
   if (!(v.ids.length || v.unresolved)) { await rm($, claimed); return false }
-  const rec = await readJson($, lastRecord(s))
-  const tsid = v.task_session_id ?? (typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : undefined)
-  const rid = rec?.task_session_id === tsid && typeof rec?.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id : undefined  // the record of THAT task only
   // server ruling: a feedback-only trace must not link to the voted task's search or trace (its search would be booked COLD, the task's
   // WARM credit lost): no top-level retrieval_id / session_id / task_session_id / conversation_id / agent ids / render_* here, the retrieval id
   // only inside feedback (HOT booking). Envelope that remains: task, trajectory [], result, playbook_used [], applied_log_ids [], timestamp,
