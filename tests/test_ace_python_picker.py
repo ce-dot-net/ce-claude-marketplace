@@ -28,6 +28,17 @@ def run(tmp, path, cached=None):
     return subprocess.run(['/bin/bash', str(PLUGIN / 'scripts/ace-python')], capture_output=True, text=True, env=env), data
 
 
+def test_a_shim_exits_0_silently_without_a_new_enough_python(tmp_path):
+    """Restored (S1b), through a surviving shim (the Python UserPromptSubmit shim is gone)."""
+    b = tmp_path / 'bin'
+    b.mkdir()
+    fake_py(b, 'python3', 9)
+    env = {'PATH': str(b), 'HOME': str(tmp_path), 'CLAUDE_PLUGIN_DATA': str(tmp_path / 'd'),
+           'CLAUDE_PLUGIN_ROOT': str(PLUGIN)}
+    p = subprocess.run(['/bin/bash', str(PLUGIN / 'scripts/ace_stop_wrapper.sh')], input='{}', capture_output=True, text=True, env=env)
+    assert (p.returncode, p.stdout) == (0, '')
+
+
 def test_newest_versioned_python_wins(tmp_path):
     b = tmp_path / 'bin'
     b.mkdir()

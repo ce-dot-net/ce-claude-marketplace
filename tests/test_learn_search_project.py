@@ -432,3 +432,16 @@ def test_state_path_finds_the_session_file_in_another_project(tmp_path, monkeypa
     assert pus.state_file_path(SID, AGENT) != pus.state_file_path(SID, AGENT, project_id="prj_A"), "writers never follow"
     _seed_state("prj_A", agent=None)
     assert pus.state_file_path(SID, None, find=True) != pus.state_file_path(SID, None, project_id="prj_A"), "never main"
+
+
+def test_main_stop_in_other_project_learns_into_the_search_project_and_keeps_the_record_with_the_cwd_project(tmp_path, fake_cli_calls):
+    """Restored (S1b): the state is seeded the way the mod's prompt.submit leaves it (no Python UserPromptSubmit left); the
+    Stop in cwd B learns into the search project A, and the rejection record (last-main-applied.json) stays with the cwd project."""
+    a, b = _two_projects(tmp_path)
+    fake = _trace_cli(tmp_path)
+    _seed_state("prj_A", {**BIND_A, "task_session_id": "pid-1", "hook_event_name": "UserPromptSubmit"}, agent=None)
+    _stop(b, a, tmp_path, hook="Stop", prompt_id="pid-1", fake_bin=fake)
+    learns = _learns(fake_cli_calls)
+    assert len(learns) == 1 and (_flag(learns[0], "--org"), _flag(learns[0], "--project")) == ("org_X", "prj_A")
+    assert (_sdir("prj_B") / "last-main-applied.json").exists()
+    assert not (_sdir("prj_A") / "last-main-applied.json").exists()

@@ -102,6 +102,12 @@ def test_queue_entries_with_the_new_trace_field_stay_valid(tmp_path, monkeypatch
 HINT = {"ACE_RENDER_LAYOUT_A_HINT": "1"}
 
 
+def test_i8_hint_value_in_trace_and_execution_row(box):
+    """Restored (S1b): the Stop half (state -> trace + local execution row); the UPS render half is mod-only now."""
+    t = _learn(box, pattern_ids=IDS, retrieval_log_ids={IDS[0]: 7}, render_variant="budget", render_layout="a+hint")
+    assert t["render_layout"] == "a+hint" and t["render_variant"] == "budget"
+    assert box.relevance_rows("execution")[-1]["render_cohort"] == "budget+layout_a+hint"
+    assert A.LAYOUT_A_VALUES == ("a", "a+hint")
 
 
 def test_w2_state_writer_clears_and_keeps(tmp_path):

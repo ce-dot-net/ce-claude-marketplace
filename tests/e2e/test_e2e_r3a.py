@@ -276,6 +276,39 @@ def test_stop_learn_argv_has_no_stream(w):
     assert "--no-stream" in learns[0]["argv"], learns[0]["argv"]
 
 
+# ── §13.2 SubagentStop: <system-reminder> first user entry -> the query the mod's agent.spawn stored ───
+
+def _seed_mod_agent_state(w):
+    """The state the mod's agent.spawn leaves for the subagent (no query_source key: only the Python SubagentStart wrote it)."""
+    w.session_dir.mkdir(parents=True, exist_ok=True)
+    (w.session_dir / ("patterns-used-%s.json" % w.agent_id)).write_text(json.dumps({
+        "pattern_ids": [], "retrieval_id": "ret-sub", "retrieval_log_ids": {}, "task_session_id": "tsid-sub-1",
+        "user_prompt": STORED_QUERY, "hook_event_name": "SubagentStart", "parent_task_id": w.prompt_id}))
+
+
+def _subagent_stop(w):
+    for _h, rc, so, se, _t in w.run(w.event("SubagentStop", prompt_id=w.prompt_id, agent_type="general-purpose")):
+        assert rc == 0, se
+        assert so == ""
+    learns = w.cli_calls("learn")
+    assert len(learns) == 1, "subagent learn skipped; calls=%s" % w.cli_calls()
+    return learns[0]["trace"]
+
+
+def test_subagent_stop_with_mod_state_learns_with_the_transcripts_own_prompt(w):
+    """Restored (S1): m2 F-V3 (0/3 subagent learns): the <system-reminder> blob entry is not the task. With the mod's state
+    (no query_source) the subagent's own transcript prompt wins; the stored query is the fallback."""
+    _seed_mod_agent_state(w)
+    t = _subagent_stop(w)
+    assert t["task"] == "User request: " + TRANSCRIPT_PROMPT and t["session_id"] == "tsid-sub-1", t["task"]
+
+
+def test_subagent_stop_with_mod_state_falls_back_to_the_stored_query(w):
+    _seed_mod_agent_state(w)
+    w._write(w.agent_transcript, w.subagent_entries()[2:])  # no user prompt entry left in the transcript
+    assert _subagent_stop(w)["task"] == "User request: " + STORED_QUERY
+
+
 # ── §13.2 PostToolBatch Write/Edit recorded as success ───────────────────────────────────
 
 def test_posttoolbatch_write_edit_recorded_success(w):

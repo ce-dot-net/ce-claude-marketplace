@@ -37,6 +37,9 @@ def _hook_timeout(event, script):
     return None
 
 
+def test_hooks_json_timeouts():
+    """Restored (S1b): UPS and SubagentStart left hooks.json; the SessionStart installer row keeps its 30 s."""
+    assert _hook_timeout("SessionStart", "ace_install_cli.sh") == 30
 
 
 def test_sessionend_has_no_timeout():

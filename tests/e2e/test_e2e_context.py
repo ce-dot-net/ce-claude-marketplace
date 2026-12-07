@@ -78,6 +78,46 @@ def rows(main):
 
 # ---- the must-have: already-bound repos, worktrees and subfolders, zero manual steps ----
 
+def test_unbound_temp_dir_one_line_no_log_dir(box):
+    """Restored (S1b): the resolver CLI (scripts/ace-context) half; the Python UPS adoption notice is gone."""
+    d = box / 'plain'
+    d.mkdir()
+    p = ctx_cli(d, '--shell')
+    assert p.returncode == 5 and p.stdout == '' and p.stderr.strip() == apc.LINES['unbound']
+    assert not (d / '.claude').exists()
+
+
+@pytest.mark.parametrize('body,state', [('{"orgId":"org_a","projectId":"prj_a","apiToken":"ace_user_secret"}', 'config_refused'),
+                                        ('{"orgId": "org_a", ', 'config_invalid'),
+                                        ('{"orgId":"org_a","projectId":"prj_a/../../etc"}', 'config_invalid')])
+def test_bad_config_is_refused_by_the_resolver(box, body, state):
+    main = mkrepo(box / 'r')
+    (main / '.ace').mkdir()
+    (main / '.ace/config.json').write_text(body)
+    p = ctx_cli(main, '--shell')
+    assert p.returncode == 5 and p.stdout == '' and p.stderr.strip() == apc.LINES[state], (p.returncode, p.stderr)
+
+
+def test_forged_commondir_never_binds_both_chains(box):
+    """Restored (S1b): both resolver halves (the Python CLI and the mod's resolve.ts); the Python UPS hook is gone."""
+    import shutil
+    a, victim = forged_layout(box)
+    p = ctx_cli(a, '--json', env={'ACE_AUTO_ADOPT': '1'})
+    r = json.loads(p.stdout)
+    assert p.returncode == 5 and r['reason'] == 'no_binding' and 'worktree_topology_untrusted' in r['warnings'], p.stdout
+    assert not (victim / '.claude/data').exists() and not (victim / '.ace').exists()
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node not found')
+    out = subprocess.run([node, '--experimental-transform-types', '--no-warnings', '--import', str(REPO / 'tests/e2e/ts_resolve.mjs'), '--input-type=module', '-e',
+                          MOD_RESOLVE % (PLUGIN, PLUGIN), str(a)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    m = json.loads(out.stdout)
+    assert (m['r']['bound'], m['r']['reason'], m['r']['warnings']) == (False, 'no_binding', ['worktree_topology_untrusted'])
+    assert (m['g']['root'], m['g']['mainRoot'], m['g']['untrusted']) == (str(a), None, True)
+    assert m['t'] == {'root': str(a), 'mainCheckout': False, 'untrusted': True}
+
+
 def test_worktree_and_subfolder_of_a_legacy_bound_repo(box):
     main = mkrepo(box / 'ace-web')
     legacy(main)

@@ -124,6 +124,24 @@ def test_cli_argv_spawns_nothing(tmp_path):
     assert b.cli_calls() == []
 
 
+def test_sessionstart_global_below_pin_message_no_flag_and_not_used(tmp_path):
+    """Restored (S1b): the SessionStart half; the resolver (no UPS hook is left) must not pick a global below the pin floor."""
+    b = Box3d(tmp_path, global_version="4.0.0")
+    msg = system_message(b.session_start())
+    assert "/ace:ace-install-cli" in msg and "npm install -g" not in msg, msg
+    assert b.flags() == []
+    assert tuple(b.resolve()) == (None, None), "a global below the pin floor is resolution step 3 (none)"
+
+
+def test_ace_activates_by_itself_once_the_cli_appears(tmp_path):
+    """Restored (S1b): through the resolver: no restart, no flag to clear."""
+    b = Box3d(tmp_path)
+    b.session_start()
+    assert tuple(b.resolve()) == (None, None)
+    b.install_local()
+    assert b.resolve()[1] == "plugin-local"
+
+
 def test_run_search_spawns_plugin_local(tmp_path):
     b = Box3d(tmp_path, local=True, global_version="4.4.6")
     res = b.py("import ace_cli; print(json.dumps(ace_cli.run_search('q', org='o', project='p')[0]))")

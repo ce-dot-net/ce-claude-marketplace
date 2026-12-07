@@ -100,9 +100,44 @@ def _skipped_stop(box, sid, tsid):
     assert p.returncode == 0, p.stderr
 
 
+# ---- restored (S1b): the Python Stop side of the vote contract (the mod's prompt.submit writes pending-downvote.json) ----
+
+def _pending(box, sid, ids, age_s=0):
+    d = box.session_dir(sid)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "pending-downvote.json").write_text(json.dumps({"applied_log_ids": ids, "at": time.time() - age_s,
+                                                          "task_session_id": "tsid-aaaaaaaa-1"}))
 
 
+def test_mod_pending_downvote_rides_the_next_python_trace_once(box):
+    sid = "rej-s1b-1"
+    _task(box, sid, "tsid-aaaaaaaa-1", "applied " + A)
+    rec = json.loads((box.session_dir(sid) / "last-main-applied.json").read_text())
+    assert rec["task_session_id"] == "tsid-aaaaaaaa-1" and rec["applied_log_ids"] == [7]
+    _pending(box, sid, [7])
+    assert _task(box, sid, "tsid-bbbbbbbb-2", "next")["feedback"] == {"kind": "downvote", "applied_log_ids": [7]}
+    assert "feedback" not in _task(box, sid, "tsid-cccccccc-3", "again"), "a downvote is sent once"
 
 
+def test_pending_downvote_older_than_6h_is_ignored(box):
+    sid = "rej-s1b-2"
+    _pending(box, sid, [7], age_s=7 * 3600)
+    assert "feedback" not in _task(box, sid, "tsid-aaaaaaaa-1", "applied " + A)
 
+
+def test_skipped_main_task_replaces_the_record_with_empty_ids_s1b(box):
+    sid = "rej-s1b-3"
+    _task(box, sid, "tsid-aaaaaaaa-1", "applied " + A)
+    _skipped_stop(box, sid, "tsid-bbbbbbbb-2")
+    rec = json.loads((box.session_dir(sid) / "last-main-applied.json").read_text())
+    assert rec["task_session_id"] == "tsid-bbbbbbbb-2" and rec["applied_log_ids"] == []
+
+
+def test_main_stop_without_state_keeps_the_previous_record_s1b(box):
+    sid = "rej-s1b-4"
+    _task(box, sid, "tsid-aaaaaaaa-1", "applied " + A)
+    p = box.run_after_task(box.stop_event(sid, last_assistant_message="notified"), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID)  # no state
+    assert p.returncode == 0, p.stderr
+    rec = json.loads((box.session_dir(sid) / "last-main-applied.json").read_text())
+    assert rec["task_session_id"] == "tsid-aaaaaaaa-1" and rec["applied_log_ids"] == [7]
 

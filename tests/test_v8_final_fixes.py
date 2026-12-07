@@ -59,6 +59,36 @@ def test_machine_prompt_env_prefixes(monkeypatch):
     assert is_machine_prompt("ZUSTELLUNG abc")
 
 
+MACHINE_PROMPTS = [
+    "<task-notification>\n<task-id>abc</task-id>\n<status>completed</status>\n</task-notification>",
+    "<agent-message from=\"coder\">done with the refactor of the hooks</agent-message>",
+    "<cross-session-message from=\"s2\">please review the diff now</cross-session-message>",
+    "[SYSTEM NOTIFICATION] background task finished with exit code 0",
+    "<local-command-stdout>Compacted conversation history</local-command-stdout>",
+    "<command-name>/model</command-name>\n<command-message>model</command-message>",
+    "<bash-input>git status --short</bash-input>",
+    "<bash-stdout>On branch main, nothing to commit</bash-stdout>",
+    "<bash-stderr>fatal: not a git repository at all</bash-stderr>",
+    "<system-reminder>\nTodo list changed; continue with the current task please.\n</system-reminder>\n",
+    "<system-reminder>x</system-reminder><system-reminder>y</system-reminder>",
+]
+
+
+@pytest.mark.parametrize("prompt", MACHINE_PROMPTS, ids=lambda p: p[:16])
+def test_machine_prompt_prefixes_are_machine(prompt):
+    """Restored (S1b) from the UPS guard tests: the shared prefix list the Python Stop still uses (a leading blank is ignored)."""
+    sys.path.insert(0, str(AFTER_TASK.parent / "utils"))
+    from machine_prompts import is_machine_prompt
+    assert is_machine_prompt("  \n" + prompt)
+
+
+def test_machine_marker_mid_prompt_is_not_machine():
+    """The guard is prefix-only: a human prompt that merely mentions <task-notification> later on is not machine."""
+    sys.path.insert(0, str(AFTER_TASK.parent / "utils"))
+    from machine_prompts import is_machine_prompt
+    assert not is_machine_prompt("explain why the <task-notification> prompts were searched")
+
+
 def test_ups_machine_prompt_in_unconfigured_dir_creates_no_logs(tmp_path):
     hook = AFTER_TASK.parent / "ace_before_task.py"
     ev = {"prompt": "<task-notification>x</task-notification>", "cwd": str(tmp_path),

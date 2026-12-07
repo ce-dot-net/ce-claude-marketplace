@@ -82,6 +82,19 @@ def test_stop_with_long_lived_task_learns(w, type_):
 
 
 
+def test_fork_state_from_the_mod_learns_with_its_own_pin_and_the_parent_id(w):
+    """Restored (S1): the fork's state is seeded the way the mod's agent.spawn leaves it (own pin, parent = the prompt id)."""
+    tsid = "tsid-fork-own-1"
+    w.session_dir.mkdir(parents=True, exist_ok=True)
+    _state(w, w.agent_id).write_text(json.dumps({"pattern_ids": [], "retrieval_id": None, "retrieval_log_ids": {},
+        "task_session_id": tsid, "hook_event_name": "SubagentStart", "parent_task_id": w.prompt_id, "agent_type": "fork"}))
+    seed = w.event("PostToolBatch", agent_id=w.agent_id, agent_type="fork", prompt_id=w.prompt_id)
+    _run_ok(w, seed)
+    _run_ok(w, w.event("SubagentStop", agent_type="fork", prompt_id=w.prompt_id, last_assistant_message="fork done"))
+    (learn,) = w.cli_calls("learn")
+    assert learn["trace"]["session_id"] == tsid and learn["trace"]["parent_agent_id"] == w.prompt_id
+
+
 def test_subagent_handback_reaches_the_trace(w):
     report = "## Report\n" + "body " * 300
     with w.agent_transcript.open("a") as f:
