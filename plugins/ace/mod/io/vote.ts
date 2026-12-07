@@ -56,16 +56,29 @@ export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: str
 
 // session.end: a pending vote must not die with the session dir. It becomes a QUEUED feedback trace through the trace queue the learn
 // already uses (the park path: ace_trace_queue.py --enqueue, replayed by the next good learn of any session): no new channel. The trace
-// is the feedback only: no tools, no answer, no prompt. takeVote keeps every rule (6 h, ids, the file consumed once, so the next main
-// learn cannot send it again); one feedback per trace: a downvote wins and a waiting upvote is dropped with the session.
-// ACE_TRACE_SINK set: nothing is sent anywhere, so nothing is flushed (the vote stays for a main trace, which the sink writes).
+// is the feedback only: no tools, no answer, no prompt. takeVote keeps every rule (6 h, ids) and CLAIMS the file by an atomic rename, so a
+// learn in flight and this flush never both deliver it; one feedback per trace: a downvote wins and a waiting upvote is dropped.
+// The claimed file is the durable artifact: it is deleted only after the queue entry is seen to exist (the script exits 0 also when it only
+// logged learn_lost, e.g. ACE_TRACE_QUEUE=0). On any failure it is moved to the project dir (outlives the session dir) and the next flush
+// retries it while it is still < 6 h; the log row names the failure class only. ACE_TRACE_SINK set: nothing is sent anywhere, no flush.
+export const unsentVote = (s: Sess, kind: VoteKind) => `${s.pdir}/unsent-vote-${kind}.json`
 export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   if ((await $.env.get('ACE_TRACE_SINK'))?.trim()) return false
-  const dv = await takeDownvote($, s)
-  const uv = dv ? undefined : await takeUpvote($, s)
+  for (const k of ['downvote', 'upvote'] as const)  // a vote an earlier session could not queue: back into this session's pending slot
+    if (await $.fs.exists(unsentVote(s, k)).catch(() => false) && !(await $.fs.exists(pendingVoteFile(s, k)).catch(() => false))) await run($, ['mv', '-n', unsentVote(s, k), pendingVoteFile(s, k)])
+  const dv = await takeDownvote($, s, undefined, true)
+  const uv = dv ? undefined : await takeUpvote($, s, undefined, true)
   if (dv) await rm($, pendingVoteFile(s, 'upvote'))
   const v = dv ?? uv
-  if (!v || !(v.ids.length || v.unresolved)) return false
+  if (!v) return false
+  const kind: VoteKind = dv ? 'downvote' : 'upvote'
+  const claimed = v.claimed!
+  const fail = async (why: string, qid?: string): Promise<false> => {
+    await run($, ['mv', '-n', claimed, unsentVote(s, kind)])  // durable: the next flush retries
+    await relLog($, s, { timestamp: await nowIso($), event: 'vote_flushed', kind, queued: false, why, trace_id: qid ?? null, session_id: s.sessionId, source: 'mod' })
+    return false
+  }
+  if (!(v.ids.length || v.unresolved)) { await rm($, claimed); return false }
   const rec = await readJson($, lastRecord(s))
   const tsid = v.task_session_id ?? (typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : undefined)
   const rid = rec?.task_session_id === tsid && typeof rec?.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id : undefined  // the record of THAT task only
@@ -78,16 +91,18 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
     pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), evidenceSource: 'none' })
   if (rid && trace.feedback && !trace.feedback.unresolved) trace.feedback.retrieval_id = rid
   const qid = uuid(), traceFile = `${s.root}/tmp/ace-trace-${qid}.json`
-  await writePrivate($, traceFile, pyDumps(trace))
+  try { await writePrivate($, traceFile, pyDumps(trace)) } catch { return fail('trace_write', qid) }
   const python = (await readText($, `${s.root}/python_path`))?.trim()
   const utils = `${$.plugin.root}/shared-hooks/utils`
   const queue = pyDumps({ id: qid, root: s.root, utils, log: `${s.logs}/ace-relevance.jsonl`, cwd: s.logRoot, on: (await $.env.get('ACE_TRACE_QUEUE')) !== '0',
     meta: { org: s.org ?? null, project: s.project, retrieval_id: null,  // the replay passes meta.retrieval_id as a flag: never set
       applied_log_ids: [], hook: 'SessionEnd', agent_type: 'main', session_id: s.sessionId } })
   const q = await run($, [python || 'python3', '-I', `${utils}/ace_trace_queue.py`, '--enqueue', traceFile, queue], { timeoutMs: 5000 })
-  const queued = !!q && q.exitCode === 0
   await rm($, traceFile)
-  await relLog($, s, { timestamp: await nowIso($), event: 'vote_flushed', kind: dv ? 'downvote' : 'upvote', ids: v.ids.length, detect_source: trace.feedback?.detect_source ?? null,
-    queued, trace_id: qid, session_id: s.sessionId, source: 'mod' })
-  return queued
+  if (!q || q.exitCode !== 0) return fail('enqueue_failed', qid)
+  if (!(await $.fs.exists(`${s.root}/trace-queue/${qid}.json`).catch(() => false))) return fail('no_queue_entry', qid)  // exit 0 without an entry (queue off, rejected meta)
+  await rm($, claimed)
+  await relLog($, s, { timestamp: await nowIso($), event: 'vote_flushed', kind, ids: v.ids.length, detect_source: trace.feedback?.detect_source ?? null,
+    queued: true, trace_id: qid, session_id: s.sessionId, source: 'mod' })
+  return true
 }

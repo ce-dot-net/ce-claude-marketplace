@@ -2,7 +2,7 @@
 // patterns-used / mod-tools / pending / deferral files (queued read-merge-write), cohort env and server switches.
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
-import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
+import { appendPrivate, readJson, readText, rm, run, writePrivate } from './fs'
 import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
@@ -447,23 +447,29 @@ export async function takeFollowup($: any, s: Sess, carryingRid: string | null |
 }
 export const pendingVoteFile = (s: Sess, kind: 'downvote' | 'upvote') => `${s.sdir}/pending-${kind}.json`
 // At the next main trace: the pending downvote's ids (and how the rejection was found), consumed once.
-export function takeDownvote($: any, s: Sess, carryingTsid?: string | null) { return takeVote($, s, 'downvote', carryingTsid) }
-export function takeUpvote($: any, s: Sess, carryingTsid?: string | null) { return takeVote($, s, 'upvote', carryingTsid) }
+export function takeDownvote($: any, s: Sess, carryingTsid?: string | null, keep = false) { return takeVote($, s, 'downvote', carryingTsid, keep) }
+export function takeUpvote($: any, s: Sess, carryingTsid?: string | null, keep = false) { return takeVote($, s, 'upvote', carryingTsid, keep) }
 // 8.4.3 unresolved (feedback_unresolved): a pending vote with [] ids counts only with unresolved exactly true while the capability is
 // still on; its target_retrieval_id is passed on only when it is a UUID. An unresolved vote on the carrying task itself (same
 // task_session_id: written in the self-eval window) stays pending for the next main learn.
-export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', carryingTsid?: string | null): Promise<{ ids: number[]; vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: true; target_retrieval_id?: string; task_session_id?: string } | undefined> {
+export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', carryingTsid?: string | null, keep = false): Promise<{ claimed?: string; ids: number[]; vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: true; target_retrieval_id?: string; task_session_id?: string } | undefined> {
   const f = pendingVoteFile(s, kind), d = await readJson($, f)
   if (d === undefined) return undefined
   const unres = Array.isArray(d?.applied_log_ids) && !d.applied_log_ids.length && d.unresolved === true
   if (unres && carryingTsid && d.task_session_id === carryingTsid) return undefined
-  await rm($, f)
+  // 8.4.5: the consumer CLAIMS the file by an atomic rename (a second consumer, a learn and a session.end flush, finds nothing): one delivery.
+  // keep: the claimed file stays (its path is returned) until the caller has verified the delivery; else it goes at once.
+  const claimed = `${f}.claim-${uuid()}`
+  const mv = await run($, ['mv', '-n', f, claimed])
+  if (!mv || mv.exitCode !== 0) return undefined
   const dAt = num(d?.at)
-  if (!(Array.isArray(d?.applied_log_ids) && (d.applied_log_ids.length || unres) && dAt !== undefined && await $.clock.now() / 1000 - dAt < REJECTION_PREV_MAX_AGE_S)) return undefined
+  const done = () => keep ? claimed : undefined
+  if (!(Array.isArray(d?.applied_log_ids) && (d.applied_log_ids.length || unres) && dAt !== undefined && await $.clock.now() / 1000 - dAt < REJECTION_PREV_MAX_AGE_S)) { await rm($, claimed); return undefined }
+  if (!keep) await rm($, claimed)
   const task_session_id = typeof d.task_session_id === 'string' && d.task_session_id ? d.task_session_id : undefined  // 8.4.5: which task the vote is for (session.end flush)
-  if (!unres) return { ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id }
-  if (!(await unresolvedEnabled($, s))) return undefined
-  return { ids: [], detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) }
+  if (!unres) return { claimed: done(), ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id }
+  if (!(await unresolvedEnabled($, s))) { if (keep) await rm($, claimed); return undefined }
+  return { claimed: done(), ids: [], detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) }
 }
 // §16 P2: the deferral survives a mod reload on disk (tsid only).
 export const deferFile = (s: Sess) => `${s.sdir}/learn-deferred`

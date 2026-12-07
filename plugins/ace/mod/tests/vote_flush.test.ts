@@ -88,3 +88,45 @@ test('a held token parks as it does for a learn: still queued, never sent direct
   expect(hh.enqueued.length).toBe(1)
   expect(hh.learns().length).toBe(0)
 })
+
+const unsent = `${'/home/u/.claude/plugins/data/ace-inline/projects/prj_t'}/unsent-vote-upvote.json`
+
+test('enqueue fails (Python missing / timeout): the vote is NOT destroyed, it is kept durably in the project dir, the reason logged (class only)', async ($, on) => {
+  const hh = host(on, base({ queueExit: 1 })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(hh.files.has(unsent)).toBe(true)
+  expect(JSON.parse(hh.files.get(unsent)!).applied_log_ids).toEqual([11, 12])
+  const r = hh.rows().find((x: any) => x.event === 'vote_flushed')
+  expect([r.queued, r.why]).toEqual([false, 'enqueue_failed'])
+  expect(JSON.stringify(r)).not.toContain('SECRET')
+})
+
+test('exit 0 but no queue entry (ACE_TRACE_QUEUE=0 style): not counted as queued, the vote is kept', async ($, on) => {
+  const hh = host(on, base({ queueDrop: true })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(hh.files.has(unsent)).toBe(true)
+  expect(hh.rows().find((x: any) => x.event === 'vote_flushed').why).toBe('no_queue_entry')
+})
+
+test('a kept vote is retried at the next session end and then leaves once', async ($, on) => {
+  let code = 1
+  const hh = host(on, base({ queueExit: () => code })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(hh.files.has(unsent)).toBe(true)
+  code = 0
+  await start($); await tick(); await end($)
+  expect(hh.files.has(unsent)).toBe(false)
+  expect(traces(hh).filter((t: any) => t.feedback).length).toBe(2)  // the failed attempt's body was recorded too; the retry is the one that left
+  expect(hh.rows().filter((x: any) => x.event === 'vote_flushed' && x.queued).length).toBe(1)
+})
+
+test('learn in flight + session.end: the vote leaves exactly once (atomic claim, not a read-then-remove)', async ($, on) => {
+  const hh = host(on, base()); const { a, log } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  hh.put(UP, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: null, detect_source: 'ui' }))
+  await mainTask($, hh)
+  await Promise.all([done($, 'next'), end($)])
+  const viaLearn = hh.learns().length > 1 && hh.trace(hh.learns()[1]!).feedback?.kind === 'upvote' ? 1 : 0
+  expect(viaLearn + hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback).length).toBe(1)
+})

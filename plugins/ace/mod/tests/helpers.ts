@@ -57,6 +57,8 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   realpaths?: Record<string, string>  // REALPATH_SH answers (a symlinked path); default: the path as given
   backfill?: (cmd: string, argv: string[], stdin?: string) => { exit?: number, status?: number, body?: any } | undefined  // 8.2.0: engine/backfill.js answers
   refuseAliases?: boolean  // 8.4.5: $.command.register throws for a spec with aliases (an alias another command holds refuses the whole registration)
+  queueExit?: number | (() => number)  // 8.4.5: ace_trace_queue.py --enqueue exits with this
+  queueDrop?: boolean  // 8.4.5: --enqueue exits 0 but writes no queue entry (queue off, rejected meta)
   mockClock?: boolean  // 8.2.0: $.clock timers held on mock.clock (h.clock.advance moves them); clock.now follows it
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
   update?: (argv: string[]) => { exitCode?: number; killed?: boolean } | undefined | Promise<{ exitCode?: number; killed?: boolean } | undefined>  // round 4: `<claude> plugin update ...` answers (never really run); round 5: may resolve later
@@ -148,7 +150,13 @@ export function host(on: any, o: Opts = {}) {
     if (argv[0] === 'sleep') { now += Number(argv[1]) * 1000; return res(0, '') }
     if (o.cli && cliOf(argv)) { const a = o.cli(cliOf(argv)!, init.stdin); if (a) { now += a.advanceMs ?? 0; if (a.killed) throw new Error('ace: $.process.run aborted: still running after timeoutMs'); return res(a.exitCode ?? 0, a.stdout ?? '', a.stderr ?? '') } }
     if (argv.some(a => a.endsWith('/ace_trace_queue.py')) && argv.includes('--auth-held')) return res(0, o.authHeld?.(argv) ?? '')
-    if (argv.some(a => a.endsWith('/ace_trace_queue.py')) && argv.includes('--enqueue')) enqueued.push({ argv, body: files.get(argv[argv.indexOf('--enqueue') + 1]!) })  // 8.4.1: what was parked
+    if (argv.some(a => a.endsWith('/ace_trace_queue.py')) && argv.includes('--enqueue')) {  // 8.4.1: what was parked; 8.4.5: the queue entry exists afterwards (the real script writes it) unless queueDrop; queueExit = a failing run
+      enqueued.push({ argv, body: files.get(argv[argv.indexOf('--enqueue') + 1]!) })
+      const job = JSON.parse(argv[argv.length - 1]!)
+      const qx = typeof o.queueExit === 'function' ? o.queueExit() : o.queueExit
+      if (qx) return res(qx, '', 'x')
+      if (!o.queueDrop) put(`${job.root}/trace-queue/${job.id}.json`, '')
+    }
     if (argv[0] === 'head' && argv[1] === '-c') return files.has(argv[3]!) ? res(0, files.get(argv[3]!)!.slice(0, Number(argv[2]))) : res(1, '')  // 8.4.1: the dead/ entry head
     if (o.installer && argv.some(a => a.endsWith('/ace_cli_installer.py'))) return res(0, JSON.stringify(o.installer(argv.slice(argv.findIndex(a => a.endsWith('/ace_cli_installer.py')) + 1))) + '\n')
     if (argv[0].endsWith('/scripts/ace-python')) return o.noPython ? res(1, '') : res(0, '/usr/bin/python3.13\n')
