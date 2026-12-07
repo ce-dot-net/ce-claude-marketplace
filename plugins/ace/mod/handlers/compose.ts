@@ -1,5 +1,6 @@
 // prompt.compose: after a main compaction, the task's re-inject copy of the patterns as its own section.
 import { readText } from '../io/fs'
+import { noteSwallowed } from '../io/health'
 import { type HookArgs, type Load, type Sess, conversationArm, injects, readState } from '../io/state'
 import { isValidPatternId } from '../lib/render'
 
@@ -20,6 +21,6 @@ export async function promptCompose($: HookArgs<'prompt.compose'>[0], L: Load, e
     const text = await reinjectText($, L.sess)
     // ponytail: subagent requests composed in this window get the section too; per-request agent scoping when compose says who asks
     if (text) return { ...r, sections: [...(r?.sections ?? []).filter((x: any) => x.id !== 'ace:patterns'), { id: 'ace:patterns', text, scope: 'session' }] }
-  } catch { /* never break the prompt */ }
+  } catch { /* never break the prompt */ void noteSwallowed($, L, 'compose') }
   return r
 }

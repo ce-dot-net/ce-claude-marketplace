@@ -6,6 +6,7 @@ import { startContext } from './context'
 import { registerCommands } from '../commands/index'
 import { resumeBackfill } from '../io/backfill_io'
 import { autoUpdate } from '../io/update'
+import { markEnded, noteSwallowed, register, uncleanEnds } from '../io/health'
 
 export const LEARN_LOCK_MS = 600_000              // ace_session_end.py: learn timeout 300 s + margin
 
@@ -14,8 +15,12 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
   L.interactive = typeof e.isInteractive === 'boolean' ? e.isInteractive : undefined
   try {
     L.sess = await resolveSession($, e.cwd, L)
-    if (L.sess) await touchMarker($, L, L.sess, await $.clock.now())
-  } catch { /* the Python chain takes over without a marker */ }
+    if (L.sess) {
+      await touchMarker($, L, L.sess, await $.clock.now())
+      await register($, L.sess, L.sess.clientId.slice(L.sess.clientId.lastIndexOf('/') + 1))
+      await uncleanEnds($, L, L.sess)
+    }
+  } catch { /* the Python chain takes over without a marker */ void noteSwallowed($, L, 'session.start') }
   try { autoUpdate($, L) } catch { /* round 4: below client_policy min, non-interactive only; never blocks the start */ }
   await registerCommands($).catch(() => undefined)
   await resumeBackfill($).catch(() => undefined)  // 8.2.0: a fresh backfill run marker continues (its timers died with the reload)
@@ -29,6 +34,7 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
   for (const p of [...L.pendingLearns]) { p.ctl.abort(); await p.flush().catch(() => false) }
   try {
     if (s) {
+      await markEnded($, s)  // a clean end: the next session.start of this project reads it
       // A detached learn may still run (it owns its lock): keep the dir until the lock is stale, as ace_session_end.py.
       const now = await $.clock.now()
       const entries: any[] = await $.fs.list(s.sdir).catch(() => [])

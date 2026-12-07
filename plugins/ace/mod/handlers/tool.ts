@@ -1,4 +1,5 @@
 // tool.call: tool records for the learn, the late subagent inject at a run's first tool call, the domain shift.
+import { noteSwallowed } from '../io/health'
 import { logSubagentError, subagentRender } from './agent'
 import { armState } from './prompt'
 import { reinjectIds } from './compose'
@@ -112,7 +113,7 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
       await recordTool($, L, s, key, rec)
     }
     if ((e.tool as string) === HANDBACK_TOOL && key !== 'main' && typeof (e as any).message === 'string') L.handback.set(key, (e as any).message)
-  } catch { /* accumulation never breaks a tool call */ }
+  } catch { /* accumulation never breaks a tool call */ void noteSwallowed($, L, 'tool.accumulate') }
   const contexts: string[] = []
   try {
     const late = s && !r.deny ? await lateInject($, L, s, key) : null
@@ -121,6 +122,6 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
       const shift = await domainShift($, L, e, key)
       if (shift) contexts.push(shift)
     }
-  } catch { /* injection never breaks a tool call */ }
+  } catch { /* injection never breaks a tool call */ void noteSwallowed($, L, 'tool.inject') }
   return contexts.length ? { ...r, context: [...(r.context ?? []), ...contexts] } : r
 }

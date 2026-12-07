@@ -109,6 +109,7 @@ export function host(on: any, o: Opts = {}) {
   on('fs.write', (_$: any, e: any) => { put(e.path, e.text); return { value: undefined } })
   on('fs.list', (_$: any, e: any) => (reads.push(e.path), { value: [...files.keys()].filter(k => k.startsWith(e.path + '/') && !k.slice(e.path.length + 1).includes('/'))
     .map(k => ({ name: k.slice(e.path.length + 1), kind: 'file', size: files.get(k)!.length, mtimeMs: mtime.get(k), isLink: false }))
+    .concat([...new Set([...files.keys()].filter(k => k.startsWith(e.path + '/') && k.slice(e.path.length + 1).includes('/')).map(k => k.slice(e.path.length + 1).split('/')[0]!))].map(n => ({ name: n, kind: 'dir', size: 0, mtimeMs: now, isLink: false })))
     .concat((o.links ?? []).filter(l => l.slice(0, l.lastIndexOf('/')) === e.path).map(l => ({ name: l.slice(l.lastIndexOf('/') + 1), kind: 'file', size: 0, mtimeMs: now, isLink: true }))) }))
   on('fs.stat', (_$: any, e: any) => {
     if (!files.has(e.path)) throw new Error('ENOENT: ' + e.path)
