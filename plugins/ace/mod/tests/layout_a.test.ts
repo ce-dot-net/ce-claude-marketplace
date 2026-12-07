@@ -24,8 +24,9 @@ test('cohort vectors: buckets, arms of both configs and layout_a, exactly (contr
   for (const c of v.cases) {
     if (c.id) expect([bucket('render:', c.id), bucket('layout:', c.id)]).toEqual([c.render_bucket, c.layout_bucket])
     const sid = c.id || undefined
-    expect([c.id, renderCohort(sid, cfgEnv(v.configs.c0))]).toEqual([c.id, c.arm_c0])
-    expect([c.id, renderCohort(sid, cfgEnv(v.configs.c10))]).toEqual([c.id, c.arm_c10])
+    const mod = (a: string) => a === 'full' ? 'budget' : a  // 8.4.5: the mod has no full arm (a full bucket renders budget)
+    expect([c.id, renderCohort(sid, cfgEnv(v.configs.c0))]).toEqual([c.id, mod(c.arm_c0)])
+    expect([c.id, renderCohort(sid, cfgEnv(v.configs.c10))]).toEqual([c.id, mod(c.arm_c10)])
     expect([c.id, layoutA(sid, cfgEnv(v.configs[v.layout_config], String(v.L)))]).toEqual([c.id, c.layout_a])
   }
   const byId = (id: string) => v.cases.find((c: any) => c.id === id)
@@ -61,20 +62,20 @@ test('default (no env, no file): the render is byte-identical to today, no rende
   const r: any = await submit($)
   expect(r.context[0]).toBe(hinted(G.full_main_8))
   expect('render_layout' in h.state()!).toBe(false)
-  expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('full')
+  expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('budget')
   await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
   const sp: any = await spawn($, 'review the domain shift python port for parity bugs')
   expect(sp.seenPrompt).toBe('review the domain shift python port for parity bugs\n\n' + hinted(G.full_sub_8))
 })
 
-test('env 100: main (full arm), subagent and domain shift render layout (a); state, log and trace carry it; render_variant stays', async ($, on) => {
+test('env 100: main (budget arm), subagent and domain shift render layout (a); state, log and trace carry it; render_variant stays', async ($, on) => {
   const h = host(on, { env: { ACE_RENDER_LAYOUT_A_PCT: '100' }, search: () => ({ stdout: S8 }) })
   const r: any = await submit($)
   expect(r.context[0]).toBe(hinted(G.layout_a_full_8))
   expect(r.context[0].split('\n').length).toBe(2 + 1 + 8 + 2)  // 8.4.5: + the framing and hint lines
   const st = h.state()!
-  expect([st.render_variant, st.render_layout]).toEqual(['full', 'a'])
-  expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('full+layout_a')
+  expect([st.render_variant, st.render_layout]).toEqual(['budget', 'a'])
+  expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('budget+layout_a')
   h.files.delete(`${SDIR}/full-injected.json`)  // stage c: the same 8 are still visible -> the domain shift would skip them; this golden is the whole top-8
   const ds: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
   expect(ds.context[ds.context.length - 1]).toBe(framed(G.layout_a_domain_shift_8))
@@ -87,7 +88,7 @@ test('env 100: main (full arm), subagent and domain shift render layout (a); sta
   await done($, 'finished the change')
   for (let i = 0; i < 200 && h.learns().length < 1; i++) await new Promise(r => setTimeout(r, 5))
   const t = h.trace(h.learns()[0]!)
-  expect([t.render_variant, t.render_path, t.render_layout]).toEqual(['full', 'mod', 'a'])
+  expect([t.render_variant, t.render_path, t.render_layout]).toEqual(['budget', 'mod', 'a'])
 })
 
 test('budget arm (full share 0) renders layout (a) too: the layout_a_main_8 golden', async ($, on) => {
@@ -134,12 +135,11 @@ test('server share: a search response render_layout_a_pct is persisted in its ow
   pct = undefined; await submit($, HUMAN + ' once more'); expect(JSON.parse(h.files.get(LAYOUT_PCT)!).pct).toBe(40)
   pct = 0; await submit($, HUMAN + ' and zero'); expect(JSON.parse(h.files.get(LAYOUT_PCT)!).pct).toBe(0)
 })
-test('server share: render_full_pct in the response writes only the full file', async ($, on) => {
+test('server share: render_full_pct in the response writes nothing any more (8.4.5: no full arm)', async ($, on) => {
   const o = JSON.parse(S8); o.render_full_pct = 70
   const h = host(on, { search: () => ({ stdout: JSON.stringify(o) }) })
   await submit($)
-  expect(h.files.has(FULL_PCT)).toBe(true)
-  expect(h.files.has(LAYOUT_PCT)).toBe(false)
+  expect([h.files.has(FULL_PCT), h.files.has(LAYOUT_PCT)]).toEqual([false, false])
 })
 
 // ---------- format: head + one line per pattern ----------
@@ -198,14 +198,14 @@ test('I8: the hint env makes the value a+hint in state, log label and trace; a h
   const r: any = await submit($)
   expect(r.context[0].split('\n')[1]!.startsWith('Format:')).toBe(true)
   expect(h.state()!.render_layout).toBe('a+hint')
-  expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('full+layout_a+hint')
+  expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('budget+layout_a+hint')
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
   await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
   await done($, 'finished the change')
   for (let i = 0; i < 200 && h.learns().length < 1; i++) await new Promise(r => setTimeout(r, 5))
   expect(h.trace(h.learns()[0]!).render_layout).toBe('a+hint')
-  expect(execRow(h).render_cohort).toBe('full+layout_a+hint')
+  expect(execRow(h).render_cohort).toBe('budget+layout_a+hint')
 })
 test('I2: ACE_RENDER_LAYOUT_A_PCT parses like Python (ASCII digits, sign, outer blanks only)', async () => {
   const vals = ['5_0', ' 50 ', '+50', '50.0', '0x10', '', '1e1', '-5', '\uff15\uff10', '50\n', '007', '100', '101', '-0', '5 0']

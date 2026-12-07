@@ -66,7 +66,7 @@ export function domainsSummary(resp: any): Record<string, any> {
 
 // ---------- renderers (ace_pattern_render; per-pattern keys SORTED: Python's own order comes from a
 // frozenset and changes with PYTHONHASHSEED, so it has no stable byte form to copy) ----------
-export const FULL_CAP = 95000, BUDGET = 9500, STATE_CAP = 10000, DOMAIN_CAP = 10000
+export const BUDGET = 9500, STATE_CAP = 10000, DOMAIN_CAP = 10000
 
 const dumpSorted = (pats: any[]) => pats.map(p => pyDumps(p, true))
 const baseOf = (dict: any) => Object.keys(dict).filter(k => k !== 'similar_patterns' && k !== 'count')
@@ -83,21 +83,6 @@ function credit(pats: any[], rlog: Record<string, number>) {
   return { ids, rlog: out }
 }
 
-// The mod's default arm: ALL patterns (user ruling 1), whole tail patterns dropped until <= cap (§13.1 100K guard).
-export function renderFull(resp: any, tag: string, attrs: string, cap = FULL_CAP) {
-  const { dict, rlog } = renderPatternsDict(resp)
-  const total: number = dict.count
-  let pats: any[] = dict.similar_patterns
-  const items = dumpSorted(pats)
-  let n = pats.length, context = ''
-  for (;;) {
-    context = `${openTag(tag, n, total, attrs)}\n${envelope(dict, items.slice(0, n), n)}\n</${tag}>`
-    if (context.length <= cap || n === 0) break
-    n--
-  }
-  pats = pats.slice(0, n)
-  return { context, ...credit(pats, rlog), patterns: pats, shown: n, total }
-}
 
 // render_patterns: top-N verbatim until the whole string fits the budget; count stays the total.
 export function renderBudget(resp: any, tag: string, attrs: string, budget = BUDGET) {
@@ -222,17 +207,6 @@ export function renderLayoutBudget(resp: any, tag: string, attrs: string, hint =
   return { context, ...credit(picked, rlog), patterns: picked, shown: picked.length, total }
 }
 
-export function renderLayoutFull(resp: any, tag: string, attrs: string, hint = false, cap = FULL_CAP) {
-  const { dict, rlog } = renderPatternsDict(resp)
-  const total: number = dict.count, pats: any[] = dict.similar_patterns, rows = pats.map(laRow)
-  let n = pats.length, context = ''
-  for (;;) {
-    context = laAssemble(laOpen(tag, n, total, attrs), laHead(dict, n), rows.slice(0, n), `</${tag}>`, hint)
-    if (context.length <= cap || n === 0) break
-    n--
-  }
-  return { context, ...credit(pats.slice(0, n), rlog), patterns: pats.slice(0, n), shown: n, total }
-}
 
 export function renderLayoutDomainShift(resp: any, domain: string, hint = false, tail = '') {
   const { dict, rlog } = renderPatternsDict(resp)

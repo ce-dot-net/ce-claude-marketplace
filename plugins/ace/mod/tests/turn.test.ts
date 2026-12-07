@@ -9,12 +9,12 @@ import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
-import { renderCohort, serverFullPct, storedFullPct } from '../lib/cohort.ts'
+import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct } from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct , TINY} from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
 // ---------- turn.complete: learn ----------
@@ -47,7 +47,7 @@ test('item D/H1: Haiku self-eval (not blocking the turn) writes the review and i
 
 test('server 5.15.8: more than 20 used ids -> 20 applied_log_ids, Haiku ids first (injected order), then token ids', async ($, on) => {
   let model: string[] = []
-  const h = host(on, { search: () => ({ stdout: S100 }), selfEval: true,
+  const h = host(on, { search: () => ({ stdout: TINY(50) }), selfEval: true,
     model: () => ({ isAnswered: true, text: `ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${model.join(', ')}`, usage: {} }) })
   await submit($)
   const st = h.state()!, rlog = st.retrieval_log_ids, ids: string[] = st.pattern_ids.filter((id: string) => id in rlog)
@@ -264,7 +264,7 @@ test('trace parity with ace_after_task.py: fields, effort from classic.Stop, git
   expect(/^\d{4}-\d\d-\d\dT.*Z$/.test(t.timestamp)).toBe(true)
   expect(t.agent_type).toBe('main')
   expect(t.session_id).toBe(tsid)
-  expect(t.render_variant).toBe('full')
+  expect(t.render_variant).toBe('budget')
   expect(t.render_path).toBe('mod')  // 8.2.1: which chain rendered
   expect(t.conversation_id).toBe(SID)  // §31: the stable CC session id
   expect(t.retrieval_id).toBe(JSON.parse(S8).retrieval_id)

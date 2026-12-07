@@ -9,7 +9,7 @@ import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
-import { renderCohort, serverFullPct, storedFullPct, switchFileFor } from '../lib/cohort.ts'
+import { renderCohort, switchFileFor } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { FRAMING_LINE, HINT_LINE, rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH } from '../lib/sh.ts'
@@ -292,3 +292,7 @@ export async function rejectFlow($: any, h: any, prevAnswer: string, reply: () =
 }
 
 export const st8a = () => { const st8 = JSON.parse(G.state_main_8), a = Object.keys(st8.retrieval_log_ids)[0]; return { a, log: st8.retrieval_log_ids[a] } }
+
+// 8.4.5: the budget block holds ~10 patterns of the shared fixtures; tests that need many injected ids use n tiny ones
+export const TINY = (n: number) => JSON.stringify({ retrieval_id: 'ret-tiny', count: n, similar_patterns: Array.from({ length: n }, (_, k) => ({
+  id: `ctx-${1000000000 + k}-aaaa`, content: `p${k}`, section: 's', confidence: 0.5, match_factors: { bandit_rank: k + 1, semantic_score: 0.5, retrieval_log_id: 100 + k } })) })

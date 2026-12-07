@@ -9,7 +9,7 @@ import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
-import { renderCohort, serverFullPct, storedFullPct } from '../lib/cohort.ts'
+import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
@@ -17,58 +17,7 @@ import { statusLine, learnLine } from '../ui/status.ts'
 import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, bound, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
-// ---------- server kill switch: search response render_full_pct (env > server file < 7 days > 50) ----------
-
-test('render_full_pct: only a top-level integer 0-100 counts; the stored value expires after 7 days', async () => {
-  for (const v of [0, 50, 100]) expect(serverFullPct({ render_full_pct: v })).toBe(v)
-  for (const v of [-1, 101, '0', 12.5, true, null, [0]]) expect(serverFullPct({ render_full_pct: v })).toBe(undefined)
-  expect(serverFullPct(pyLoads('{"render_full_pct": 50.0}'))).toBe(undefined)  // a float, as in Python
-  expect(serverFullPct(null)).toBe(undefined)
-  const now = 1_800_000_000_000
-  expect(storedFullPct(JSON.stringify({ pct: 0, at: now / 1000 - 6 * 86400 }), now)).toBe(0)
-  expect(storedFullPct(JSON.stringify({ pct: 0, at: now / 1000 - 8 * 86400 }), now)).toBe(undefined)
-  for (const t of [undefined, 'x', '[]', '{"pct": 200, "at": 1800000000}', '{"pct": 0}']) expect(storedFullPct(t, now)).toBe(undefined)
-  const full = Array.from({ length: 1000 }, (_, i) => `conv-${i}`).find(c => renderCohort(c, {}) === 'full')!
-  expect(renderCohort(full, { ACE_RENDER_FULL_PCT: '0' })).toBe('budget')
-})
-
-test('render_full_pct 0 in a search response -> stored at once; the running conversation keeps its arm (stage c), the next conversation is budget', async ($, on) => {
-  // sess-1 is bucket 66: full under a stored server share of 70
-  let pct: unknown = 70
-  const h = host(on, { defaultArm: true, search: () => ({ stdout: withPct(pct) }) })
-  await submit($)
-  expect(JSON.parse(h.files.get(FULL_PCT)!)).toEqual({ pct: 70, at: Math.floor(h.now() / 1000), org: 'org_t', project: PRJ })
-  pct = 0
-  await submit($)  // this search stores 0; stage c: the arm was decided once for this conversation and stays full
-  const arms = h.rows().filter((x: any) => x.event === 'search').map((x: any) => x.render_cohort)
-  expect(arms).toEqual(['full', 'full'])
-  for (const k of [...h.files.keys()]) if (k.startsWith(SDIR + '/') && !k.endsWith('/mod-classic')) h.files.delete(k)  // a new conversation (a fresh session dir) decides its arm afresh
-  expect(JSON.parse(h.files.get(FULL_PCT)!).pct).toBe(0)
-  pct = undefined  // a missing field keeps the stored value
-  await submit($)
-  expect(JSON.parse(h.files.get(FULL_PCT)!).pct).toBe(0)
-  pct = 'off'  // an invalid value is ignored
-  await submit($)
-  expect(JSON.parse(h.files.get(FULL_PCT)!).pct).toBe(0)
-  expect(h.rows().filter((x: any) => x.event === 'search').map((x: any) => x.render_cohort)).toEqual(['full', 'full', 'budget', 'budget'])
-})
-
-test('render_full_pct: env ACE_RENDER_FULL_PCT overrides the server value', async ($, on) => {
-  const h = host(on, { env: { ACE_RENDER_FULL_PCT: '100' }, search: () => ({ stdout: withPct(0) }) })
-  await submit($)
-  expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('full')
-  expect(renderCohort(SID, { ACE_RENDER_FULL_PCT: '0' })).toBe('budget')
-})
-
-test('render_full_pct: a stale (> 7 days) server file falls back to the default 50', async ($, on) => {
-  const stale = bound({ pct: 70, at: Math.floor(1_800_000_000_000 / 1000) - 8 * 86400 })
-  const h = host(on, { defaultArm: true, files: { [FULL_PCT]: stale }, search: () => ({ stdout: S8 }) })
-  await submit($)
-  expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('budget')  // sess-1 = 66 >= 50
-  expect(h.files.get(FULL_PCT)).toBe(stale)
-})
-
-// ---------- user rejection -> downvote on the next main trace (ace_feedback.py parity) ----------
+// 8.4.5: the full arm and its render_full_pct switch are gone (tests/full_removed.test.ts pins that they have no effect).
 
 test('rejection phrases: the shared fixture cases (parity with ace_feedback.rejection_probe)', async () => {
   for (const c of REJECTION_CASES as any[]) expect([c.text, rejectionProbe(c.text).matched]).toEqual([c.text, c.match])

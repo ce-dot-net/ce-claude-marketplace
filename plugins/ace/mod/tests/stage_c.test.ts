@@ -212,18 +212,18 @@ const skippedRun = async ($: any, h: any) => {
   return h.trace(h.learns()[0]!)
 }
 test('trace label: a stored render_variant wins (the arm file is not consulted)', async ($, on) => {
-  const h = host(on, { env: BUDGET, files: { [ARM]: JSON.stringify({ arm: 'full', control_pct: 9 }) } })
+  const h = host(on, { env: BUDGET, files: { [ARM]: JSON.stringify({ arm: 'budget', control_pct: 9 }) } })
   await mainTask($, h)
   h.files.set(ARM, JSON.stringify({ arm: 'control', control_pct: 50 }))
   await done($)
   await settle(h)
   const t = h.trace(h.learns()[0]!)
-  expect([t.render_variant, t.render_control_pct]).toEqual(['full', 9])
+  expect([t.render_variant, t.render_control_pct]).toEqual(['budget', 9])
 })
 test('trace label: no stored label, arm file present -> the stored arm and its share', async ($, on) => {
-  const h = host(on, { env: BUDGET, files: { [ARM]: JSON.stringify({ arm: 'full', control_pct: 7 }) } })
+  const h = host(on, { env: BUDGET, files: { [ARM]: JSON.stringify({ arm: 'full', control_pct: 7 }) } })  // a legacy full arm file reads as budget
   const t = await skippedRun($, h)
-  expect([t.render_variant, t.render_control_pct]).toEqual(['full', 7])
+  expect([t.render_variant, t.render_control_pct]).toEqual(['budget', 7])
 })
 test('trace label: no stored label, arm file unreadable -> no label (fail closed, nothing recomputed)', async ($, on) => {
   const h = host(on, { env: BUDGET, files: { [ARM]: 'junk' } })

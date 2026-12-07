@@ -10,7 +10,7 @@ import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/coh
 import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type ModelVerdict, classifyRejection, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
-import { domainsSummary, renderBudget, renderCompact, renderFull, renderLayoutBudget, renderLayoutFull, renderPatternsDict } from '../lib/render'
+import { domainsSummary, renderBudget, renderCompact, renderLayoutBudget, renderPatternsDict } from '../lib/render'
 import { type StateUpdate, mergeState } from '../lib/state'
 import { MACHINE_ORIGINS, domainNames, expandAbbreviations, isNoTaskCommand, skipReason } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
@@ -177,14 +177,13 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   const a = await conversationArm($, L, s)
   const cohort: Cohort | 'unset' = a?.arm ?? 'unset'
   const controlPct = a?.controlPct ?? 0  // 8.4.3: frozen into the task state with the variant (stage c: the share that decided the arm)
-  const nothing = (rendered: string, layout: string | null | undefined) => ({ cohort, controlPct, layout, context: null as string | null, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered, truncated: false })
+  const nothing = (rendered: string, layout: string | null | undefined) => ({ cohort, controlPct, layout, context: null as string | null, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered })
   if (!injects(a)) return nothing('', null)
   const env = await cohortEnv($, s)
   // layout (a): a second, orthogonal arm (own salt) on the budget and full renders; control/compact stay as they are
-  const inLayout = (cohort === 'budget' || cohort === 'full') && layoutAMember(s.sessionId, env), hint = env.ACE_RENDER_LAYOUT_A_HINT === '1'
+  const inLayout = cohort === 'budget' && layoutAMember(s.sessionId, env), hint = env.ACE_RENDER_LAYOUT_A_HINT === '1'
   const budgetRender = (r: any) => inLayout ? renderLayoutBudget(r, tag, attrs, hint) : renderBudget(r, tag, attrs)
   // item 3 / stage c: the re-inject copy (after a compaction) renders the WHOLE response, never the deduped subset
-  // (full: its budget render; budget / compact: their own render)
   const all: any[] = resp.similar_patterns || []
   // 8.4.5: every injected block ends with the framing line, then the hint line (budget <= 9,500 + both lines stay under the 10,000
   // hook cap). A render that shows zero rows yields nothing: no block, no lines, no stored re-inject copy (each render on its own).
@@ -193,10 +192,9 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   const fresh = seen?.size ? all.filter((p: any) => !seen.has(p?.id)) : all
   if (!fresh.length) return nothing(rendered, undefined)
   if (fresh !== all) resp = { ...resp, similar_patterns: fresh }
-  const r = cohort === 'compact' ? renderCompact(resp, tag, attrs) : cohort === 'budget' ? budgetRender(resp)
-    : inLayout ? renderLayoutFull(resp, tag, attrs, hint) : renderFull(resp, tag, attrs)
+  const r = cohort === 'compact' ? renderCompact(resp, tag, attrs) : budgetRender(resp)  // 8.4.5: no full arm
   // layout: the render_layout to store; null = rendered without layout (clears an earlier value), undefined = nothing rendered (keeps it)
-  return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: withHint(r), ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, truncated: cohort === 'full' && r.shown < r.total }
+  return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: withHint(r), ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered }
 }
 // the state keys of a render's arm: none when the arm flag was unreadable (the trace then omits render_variant)
 export const armState = (r: { cohort: string; controlPct: number }) => r.cohort === 'unset' ? {} : { renderVariant: r.cohort, renderControlPct: r.controlPct }
@@ -315,7 +313,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const returned = sr.resp.similar_patterns || []
   await relLog($, s, searchRow({ hook: 'UserPromptSubmit', sessionId: s.sessionId, userPrompt: e.text, query, returned, injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType: 'main', cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
-    extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, truncated_for_cap: r.truncated || undefined,
+    extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped,
       context_chars: r.context?.length ?? 0, task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
   const processed = renderPatternsDict(sr.resp).dict.similar_patterns
   $.ui.log(statusLine({ injected: r.patterns.length, returned: returned.length, cohort: r.cohort, domains: topDomains(r.patterns) }))

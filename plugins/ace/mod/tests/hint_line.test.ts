@@ -6,7 +6,7 @@ import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import S100 from './fixtures/search_100.ts'
 import { FRAMING_LINE, HINT_LINE } from '../lib/evidence.ts'
-import { HUMAN, PDIR, done, execRow, host, mainTask, settle, spawn, submit } from './helpers.ts'
+import { HUMAN, PDIR, TINY, done, execRow, host, mainTask, settle, spawn, submit } from './helpers.ts'
 
 const BUDGET = { ACE_RENDER_FULL_PCT: '0' }
 const DOMAINS = { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }
@@ -92,7 +92,7 @@ test('e2e: "Patterns used: none: <reason>" credits nothing', async ($, on) => {
   expect(h.trace(h.learns()[0]!).applied_log_ids).toEqual([])
 })
 test('e2e: more than 20 ids on the line -> 20 applied_log_ids, used_ids_capped', async ($, on) => {
-  const h = host(on, { env: { ACE_RENDER_FULL_PCT: '100' }, search: () => ({ stdout: S100 }) })
+  const h = host(on, { env: BUDGET, search: () => ({ stdout: TINY(30) }) })
   await mainTask($, h)
   const { ids, rlog } = injected(h), withLog = ids.filter(id => id in rlog)
   expect(withLog.length > 20).toBe(true)
@@ -106,18 +106,13 @@ test('e2e: more than 20 ids on the line -> 20 applied_log_ids, used_ids_capped',
 const SOLE = (o: any) => JSON.stringify({ retrieval_id: 'r-zero', count: 1, similar_patterns: [{ id: 'ctx-1111111111-aaaa', content: 'c', section: 's',
   confidence: 0.5, helpful: 1, harmful: 0, match_factors: { bandit_rank: 1, semantic_score: 0.5, retrieval_log_id: 7 }, ...o }] })
 const BIG_META = SOLE({ root_cause: 'r'.repeat(10000) })   // budget / layout: oversized metadata empties the render
-const BIG_FULL = SOLE({ content: 'x'.repeat(96000) })     // full: the sole row is dropped by the 95,000 cap
 const framed = (r: any) => (r?.context ?? []).some((c: string) => c.includes(FRAMING_LINE))
-for (const [name, env, stdout] of [['budget', BUDGET, BIG_META], ['layout a', { ...BUDGET, ACE_RENDER_LAYOUT_A_PCT: '100' }, BIG_META],
-  ['full', { ACE_RENDER_FULL_PCT: '100' }, BIG_FULL]] as const)
+for (const [name, env, stdout] of [['budget', BUDGET, BIG_META], ['layout a', { ...BUDGET, ACE_RENDER_LAYOUT_A_PCT: '100' }, BIG_META]] as const)
   test(`zero rows (${name}): no framing/hint, no stored re-inject copy`, async ($, on) => {
     const h = host(on, { env, search: () => ({ stdout }) })
     const r: any = await submit($)
     expect(framed(r)).toBe(false)
-    // the stored re-inject copy is its own render: empty when it shows zero rows (budget / layout a); the full arm's copy is
-    // the budget render, which cuts content to fit and so still shows the row
-    const rc: string = h.state()?.rendered_context ?? ''
-    expect(name === 'full' ? /shown="1"/.test(rc) && rc.endsWith(HINT_LINE) : rc === '').toBe(true)
+    expect(h.state()?.rendered_context ?? '').toBe('')  // the stored re-inject copy too
   })
 test('zero rows (subagent): no framing/hint in its prompt', async ($, on) => {
   host(on, { env: BUDGET, search: () => ({ stdout: BIG_META }) })

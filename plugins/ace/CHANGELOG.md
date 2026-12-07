@@ -32,6 +32,10 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
 - The injected block ends with one factual sentence that names the optional final line "Patterns used: <ids>"; ids written
   there are credited through the existing applied_log_ids evidence (no new field). Main prompt, SubagentStart and the
   post-compaction re-inject copy carry it; domain shift blocks and the control arm do not.
+- Measurement contract: the FULL render arm is removed (client default had been 50 % FULL when the server advertised none;
+  prod saw 9.7 % full rows); the only non-control render is the budget block; full/budget comparisons across this version
+  are not valid. `ACE_RENDER_FULL_PCT` and the server's `render_full_pct` are ignored; a legacy `full` arm file renders
+  budget, and a task whose state still says `full` sends no `render_variant`.
 - Measurement contract: the control cohort receives no patterns at all in the mod chain (8.4.4 control still received
   domain-shift blocks); control data before and after are not comparable; search and trace behaviour unchanged (every
   search still runs; the trace keeps playbook_used [], applied_log_ids [], render_variant control, evidence_source

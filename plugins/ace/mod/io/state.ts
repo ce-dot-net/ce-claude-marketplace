@@ -2,7 +2,7 @@
 // patterns-used / mod-tools / pending / deferral files (queued read-merge-write), cohort env and server switches.
 import type { EventName, Hook } from 'claude-code'
 import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -291,13 +291,8 @@ export function sw($: any, s: Sess, file: string) { return readSwitch($, s.root,
 function writeSwitch($: any, s: Sess, file: string, body: object) {
   return writePrivate($, `${s.root}/${switchFileFor(file, s.org, s.project)}`, JSON.stringify({ ...body, org: s.org ?? null, project: s.project }))
 }
-// Full share precedence (ace_pattern_render.full_pct_source): env if set > the server's render_full_pct (< 7 days) > 50.
+// The render shares of this binding (8.4.5: no full share any more; ACE_RENDER_FULL_PCT / render_full_pct are ignored).
 export async function cohortEnv($: any, s: Sess) {
-  let full: string | undefined = await $.env.get('ACE_RENDER_FULL_PCT')
-  if (full === undefined) {
-    const server = storedFullPct(await sw($, s, RENDER_FULL_PCT_FILE), await $.clock.now())
-    if (server !== undefined) full = String(server)
-  }
   let layout: string | undefined = await $.env.get('ACE_RENDER_LAYOUT_A_PCT')  // env > the server's render_layout_a_pct (< 7 days) > LAYOUT_A_DEFAULT_PCT
   if (layout === undefined) {
     const sl = storedLayoutAPct(await sw($, s, RENDER_LAYOUT_A_PCT_FILE), await $.clock.now())
@@ -308,7 +303,7 @@ export async function cohortEnv($: any, s: Sess) {
     const sc = storedControlPct(await sw($, s, RENDER_CONTROL_PCT_FILE), await $.clock.now())
     if (sc !== undefined) control = String(sc)
   }
-  return { ACE_AB_CONTROL_PCT: control, ACE_AB_COMPACT_PCT: await $.env.get('ACE_AB_COMPACT_PCT'), ACE_RENDER_FULL_PCT: full,
+  return { ACE_AB_CONTROL_PCT: control, ACE_AB_COMPACT_PCT: await $.env.get('ACE_AB_COMPACT_PCT'),
     ACE_RENDER_LAYOUT_A_PCT: layout, ACE_RENDER_LAYOUT_A_HINT: await $.env.get('ACE_RENDER_LAYOUT_A_HINT') }
 }
 // Stage c: the conversation's render arm, decided ONCE (the first injection path that asks, from cohortEnv) and kept as
@@ -321,7 +316,7 @@ export async function readArm($: any, s: Sess): Promise<Arm | null> {
   const d = await readJson($, armFile(s))
   if (!d || typeof d !== 'object' || !['control', 'compact', 'full', 'budget'].includes(d.arm)) return null
   const pct = d.control_pct
-  return { arm: d.arm, controlPct: Number.isInteger(pct) && pct >= 0 && pct <= 100 ? pct : 0 }
+  return { arm: d.arm === 'full' ? 'budget' : d.arm, controlPct: Number.isInteger(pct) && pct >= 0 && pct <= 100 ? pct : 0 }
 }
 export function conversationArm($: any, L: Load, s: Sess): Promise<Arm | null> {
   const f = armFile(s)
@@ -332,7 +327,8 @@ export function conversationArm($: any, L: Load, s: Sess): Promise<Arm | null> {
         // one with injections on record but no label is not new: closed. Only a fresh conversation draws from the share.
         const main = await readState($, s, 'main'), prior = main?.render_variant
         let rec: { arm: string; control_pct: number } | null
-        if (['control', 'compact', 'full', 'budget'].includes(prior)) rec = { arm: prior, control_pct: Number.isInteger(main.render_control_pct) ? main.render_control_pct : 0 }
+        if (['control', 'compact', 'full', 'budget'].includes(prior)) rec = { arm: prior === 'full' ? 'budget' : prior,  // 8.4.5: a legacy full arm renders budget
+          control_pct: Number.isInteger(main.render_control_pct) ? main.render_control_pct : 0 }
         else if (await $.fs.exists(seenFile(s))) rec = null
         else { const env = await cohortEnv($, s); rec = { arm: renderCohort(s.sessionId, env), control_pct: appliedControlPct(env) } }
         if (!rec) return null
@@ -357,8 +353,7 @@ export function noteVisible($: any, L: Load, s: Sess, key: string, ids: string[]
 }
 // Every real search persists the valid server switches of THIS binding (latest wins; missing/invalid keeps the stored value). A reuse-cache hit is older and never does.
 export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
-  const pct = serverFullPct(resp), down = serverDownvote(resp), at = Math.floor(await $.clock.now() / 1000)
-  try { if (pct !== undefined) await writeSwitch($, s, RENDER_FULL_PCT_FILE, { pct, at }) } catch { /* keep the old value */ }
+  const down = serverDownvote(resp), at = Math.floor(await $.clock.now() / 1000)  // 8.4.5: render_full_pct is ignored (no full arm)
   try { if (down !== undefined) await writeSwitch($, s, FEEDBACK_DOWNVOTE_FILE, { on: down, at }) } catch { /* keep the old value */ }
   const lp = serverLayoutAPct(resp)
   try { if (lp !== undefined) await writeSwitch($, s, RENDER_LAYOUT_A_PCT_FILE, { pct: lp, at }) } catch { /* keep the old value */ }

@@ -70,7 +70,7 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
     // server's top-8 fill in (no extra search: the server decides how many)
     const arm = await conversationArm($, L, s)
     const env = await cohortEnv($, s)  // layout (a): the conversation's layout cohort (own salt), arms budget/full only
-    const la = injects(arm) && (arm.arm === 'budget' || arm.arm === 'full') && layoutAMember(s.sessionId, env)
+    const la = injects(arm) && arm.arm === 'budget' && layoutAMember(s.sessionId, env)
     // select + render + record in ONE critical section per context: parallel shifts (other domains) never pick the same id
     const pats: any[] = sr.resp?.similar_patterns || []
     const { rd, fresh } = await enqueue(L, `visible:${s.sdir}:${key}`, async () => {

@@ -173,13 +173,12 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   Team/Enterprise or managed-settings seats Claude Code's built-in guard filters the mod's `classic.*` hooks: the mod
   still searches and injects, and the Python hooks take over tool accumulation, the Stop/SubagentStop learn and the
   session title.
-- **Render: a 50/50 split of `budget` and `full`.** Both chains inject the server-ranked top patterns verbatim up to 9,500 chars
-  (Claude Code caps hook context at 10,000). The mod can also render `full` (all server patterns, cut by whole
-  patterns at 95,000 chars), but only for the share of conversations set by `ACE_RENDER_FULL_PCT` (default 50 =
-  half of all conversations; 0 turns full off). `full` costs about 2.1-2.3x input tokens and 2.5x USD per task against budget; within one conversation the
-  mod re-injects only patterns not yet injected since the last compaction. 8.0.0 ships the 50/50 split (the ACE server
-  has AOP-1333 and AOP-1334 on prod); set `ACE_RENDER_FULL_PCT=0` to stay on budget only.
-- **What each learn trace carries:** `render_variant` (`budget` or `full`, omitted when unknown; the Python chain
+- **Render: the `budget` block.** Both chains inject the server-ranked top patterns verbatim up to 9,500 chars
+  (Claude Code caps hook context at 10,000); within one conversation the mod re-injects only patterns not yet injected
+  since the last compaction. 8.4.5 removes the mod's `full` arm (all server patterns up to 95,000 chars, client default
+  50 % of conversations, `ACE_RENDER_FULL_PCT` / `render_full_pct`); the retiring Python chain still reads that knob but
+  has always rendered budget.
+- **What each learn trace carries:** `render_variant` (`budget` or `control`, omitted when unknown; 8.4.5: no `full` from the mod; the Python chain
   always renders budget), `render_path` (`mod` or `python`, the chain that rendered; only next to `render_variant`),
   `conversation_id` (the Claude Code session id; subagents share it), the per-task pin as `session_id`; mod chain only,
   each omitted when unknown: `interactive` (session.start `isInteractive`), `prompt_origin` (the conversation's first
@@ -318,10 +317,8 @@ After completing work, run `/ace-learn`:
 
 ### Render knobs (environment)
 
-- `ACE_RENDER_FULL_PCT` (default 50, 0 = off): share of conversations the mod renders `full`; see the cost note above.
 - `ACE_AB_CONTROL_PCT` (0-100, default: the server's `render_control_pct`, else 0 = off): share of conversations in the control arm (search runs, nothing is injected); the env value overrides the server's.
-- `ACE_RENDER_LAYOUT_A_PCT` (default 0 = off, 0-100): share of conversations whose budget/full/subagent/domain-shift render uses the compact "layout (a)" (one JSON header + one array line per pattern); a search answer's `render_layout_a_pct` is used when the env is unset. `ACE_RENDER_LAYOUT_A_HINT=1` adds a one-line format hint.
-  The ACE server can switch the share for everyone without a plugin release: a search response field `render_full_pct` (0-100, kept for 7 days per org/project in `render-full-pct-<binding hash>.json`) applies when the env is unset.
+- `ACE_RENDER_LAYOUT_A_PCT` (default 0 = off, 0-100): share of conversations whose budget/subagent/domain-shift render uses the compact "layout (a)" (one JSON header + one array line per pattern); a search answer's `render_layout_a_pct` is used when the env is unset. `ACE_RENDER_LAYOUT_A_HINT=1` adds a one-line format hint.
 - `ACE_ENGINE=cli`: never use the in-process engine.
 - `ACE_AUTO_INSTALL=0`: never install the pinned ace-cli in the background at SessionStart (default on).
 - `ACE_TRACE_QUEUE=0`: never keep a failed trace for a later replay; the loss is still logged (`learn_lost`).

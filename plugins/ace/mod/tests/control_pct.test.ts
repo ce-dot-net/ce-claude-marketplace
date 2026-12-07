@@ -32,14 +32,14 @@ test('bucket boundary: bucket < pct is control, bucket == pct is not; no id is n
   expect(renderCohort('', { ACE_AB_CONTROL_PCT: '100' })).toBe('budget')
 })
 
-test('control + compact > 100: both 0 (rule unchanged); the full share is capped to the rest', async () => {
+test('control + compact > 100: both 0 (rule unchanged); 8.4.5: the rest is budget (no full share)', async () => {
   const ids = Array.from({ length: 300 }, (_, i) => 'cc-' + i)
   const over = { ACE_AB_CONTROL_PCT: '60', ACE_AB_COMPACT_PCT: '50', ACE_RENDER_FULL_PCT: '0' }
   expect(ids.every(i => renderCohort(i, over) === 'budget')).toBe(true)
   expect(appliedControlPct(over)).toBe(0)
   expect(appliedControlPct({ ACE_AB_CONTROL_PCT: '60', ACE_AB_COMPACT_PCT: '40' })).toBe(60)
   const capped = { ACE_AB_CONTROL_PCT: '80', ACE_RENDER_FULL_PCT: '100' }
-  expect(new Set(ids.map(i => renderCohort(i, capped)))).toEqual(new Set(['control', 'full']))
+  expect(new Set(ids.map(i => renderCohort(i, capped)))).toEqual(new Set(['control', 'budget']))
   expect(appliedControlPct({})).toBe(0)
   expect(appliedControlPct({ ACE_AB_CONTROL_PCT: 'abc' })).toBe(0)
 })
@@ -50,13 +50,13 @@ test('200-id parity vectors (tests-fixtures/control-pct, same file the Python ch
   for (const c of v.configs) {
     const raw = c.raw ?? c
     const env = { ACE_AB_CONTROL_PCT: String(raw.ctrl), ACE_AB_COMPACT_PCT: String(raw.comp), ACE_RENDER_FULL_PCT: String(raw.full) }
-    expect(v.ids.map((i: string) => renderCohort(i, env))).toEqual(c.arms)
+    expect(v.ids.map((i: string) => renderCohort(i, env))).toEqual(c.arms.map((a: string) => a === 'full' ? 'budget' : a))  // 8.4.5: no full arm in the mod
   }
 })
 
 test('trace label: control is a label now (compact is not); a missing stored label falls back to the control arm', async () => {
   expect(normalizeVariant(' Control ')).toBe('control')
-  expect([normalizeVariant('compact'), normalizeVariant('full'), normalizeVariant('budget')]).toEqual([undefined, 'full', 'budget'])
+  expect([normalizeVariant('compact'), normalizeVariant('full'), normalizeVariant('budget')]).toEqual([undefined, undefined, 'budget'])  // 8.4.5
   expect(renderCohort('conv-1', { ACE_AB_CONTROL_PCT: '100', ACE_RENDER_FULL_PCT: '0' })).toBe('control')  // the arm a fresh conversation draws (conversationArm)
 })
 
@@ -85,11 +85,11 @@ test('server file: sess-1 is bucket 66; pct 67 -> control, pct 66 -> not (bounda
   expect(bucket(SID)).toBe(66)
   expect(await arm($, on, { files: { [CTRL]: fresh(67) } })).toBe('control')
 })
-test('server file: pct == bucket is not control', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(66) } })).toBe('full') })
-test('server file: env 0 beats a file of 100', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(100) }, env: { ACE_AB_CONTROL_PCT: '0' } })).toBe('full') })
+test('server file: pct == bucket is not control', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(66) } })).toBe('budget') })
+test('server file: env 0 beats a file of 100', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(100) }, env: { ACE_AB_CONTROL_PCT: '0' } })).toBe('budget') })
 test('server file: env 100 beats a file of 0', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(0) }, env: { ACE_AB_CONTROL_PCT: '100' } })).toBe('control') })
-test('server file: a stale (> 7 days) file is off', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(100, 8) } })).toBe('full') })
-test('server file: an invalid file is off', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: bound({ pct: 500, at: 1800000000 }) } })).toBe('full') })
+test('server file: a stale (> 7 days) file is off', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(100, 8) } })).toBe('budget') })
+test('server file: an invalid file is off', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: bound({ pct: 500, at: 1800000000 }) } })).toBe('budget') })
 
 test('server share: a response render_control_pct is persisted in its own file; invalid values and a missing field keep it', async ($, on) => {
   let pct: unknown = 40
@@ -112,9 +112,9 @@ test('trace: control arm from the server file carries render_variant control + r
   const t = await traceOf($, on, { [CTRL]: fresh(100) })
   expect([t.render_variant, t.render_control_pct, t.conversation_id]).toEqual(['control', 100, SID])
 })
-test('trace: a full-arm conversation carries the share applied (10)', async ($, on) => {
+test('trace: a budget-arm conversation carries the share applied (10)', async ($, on) => {
   const t = await traceOf($, on, { [CTRL]: fresh(10) })
-  expect([t.render_variant, t.render_control_pct]).toEqual(['full', 10])
+  expect([t.render_variant, t.render_control_pct]).toEqual(['budget', 10])
 })
 test('trace: render_control_pct is 0 when off', async ($, on) => { expect((await traceOf($, on, {})).render_control_pct).toBe(0) })
 

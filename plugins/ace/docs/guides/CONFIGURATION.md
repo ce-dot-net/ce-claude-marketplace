@@ -93,7 +93,7 @@ The Python fallback chain shows the same words once per session as a single line
   feature-detects the CLI).
 - `ACE_MIN_PROMPT_CHARS`: prompts shorter than this skip the pattern search (default 12).
 - `ACE_PIN_BACKOFF_MIN`: minutes to back off pinning a task session after a pin failure (default 5).
-- `ACE_RENDER_FULL_PCT`, `ACE_ENGINE=cli`: see the README.
+- `ACE_ENGINE=cli`: see the README. (`ACE_RENDER_FULL_PCT` is gone from the mod in 8.4.5.)
 
 ### More switches the code reads
 

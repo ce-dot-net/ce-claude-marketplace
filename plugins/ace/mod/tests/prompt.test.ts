@@ -9,7 +9,7 @@ import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
-import { renderCohort, serverFullPct, storedFullPct } from '../lib/cohort.ts'
+import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
@@ -20,7 +20,7 @@ import type { Opts, Run, SearchAnswer } from './helpers.ts'
 // ---------- prompt.submit: search, pin, render, state ----------
 
 
-test('prompt.submit: one pinned search with a fresh uuid4 task pin per human prompt, full render golden', async ($, on) => {
+test('prompt.submit: one pinned search with a fresh uuid4 task pin per human prompt, budget render golden', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const r: any = await submit($)
   expect(h.searches().length).toBe(1)
@@ -44,18 +44,19 @@ test('prompt.submit: one pinned search with a fresh uuid4 task pin per human pro
   expect(row.session_id).toBe(SID)
   expect(row.patterns_returned).toBe(8)
   expect(row.patterns_injected).toBe(8)
-  expect(row.render_cohort).toBe('full')
+  expect(row.render_cohort).toBe('budget')
   expect(row.task_session_id).toBe(h.pin(s))
   expect(row.source).toBe('mod')
   expect(/Z$/.test(row.timestamp)).toBe(true)
 })
 
-test('prompt.submit renders ALL 100 patterns, and the edge-case fixture byte-exactly', async ($, on) => {
+test('prompt.submit renders the budget block of a 100-pattern answer (8.4.5: no full arm), and the edge-case fixture byte-exactly', async ($, on) => {
   let out = S100
   const h = host(on, { search: () => ({ stdout: out }) })
   const r: any = await submit($)
-  expect(r.context[0].startsWith('<ace-patterns shown="100" of="100" agent-type="main">\n{')).toBe(true)
-  expect(bodyOf(r.context[0]).similar_patterns.length).toBe(100)
+  const k = shownOf(r.context[0])
+  expect(k > 0 && k < 100 && r.context[0].startsWith(`<ace-patterns shown="${k}" of="100" agent-type="main">\n{`)).toBe(true)
+  expect(bodyOf(r.context[0]).similar_patterns.length).toBe(k)
   out = SEDGE
   h.files.delete(`${SDIR}/full-injected.json`)  // a new conversation for the dedupe (§31): the edge render byte-exactly
   const r2: any = await submit($, HUMAN + ' edge')
@@ -72,7 +73,9 @@ test('state: patterns-used-main.json is byte-identical to the Python writer (sha
   expect(JSON.parse(text).render_control_pct).toBe(0)
   // 8.4.5: and the framing + hint lines at the end of rendered_context (mod only; the Python chain does not write it)
   expect(text.includes(JSON.stringify(TAIL).slice(1, -1) + '"')).toBe(true)
-  expect(text.replace(/, "render_control_pct": \d+/, '').replace(JSON.stringify(TAIL).slice(1, -1), '').split(tsid).join('__TSID__')).toBe(G.state_main_8)
+  expect(text.replace(/, "render_control_pct": \d+/, '').replace(JSON.stringify(TAIL).slice(1, -1), '')
+    .replace('"render_variant": "budget"', '"render_variant": "full"')  // the shared fixture predates 8.4.5 (it was the full arm)
+    .split(tsid).join('__TSID__')).toBe(G.state_main_8)
 })
 
 test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 10000 and a complete envelope, F-080 ids of the injected set', async ($, on) => {
@@ -84,8 +87,8 @@ test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 10
   expect(st.hook_event_name).toBe('UserPromptSubmit')
   expect(st.retrieval_id).toBe(JSON.parse(S100).retrieval_id)
   expect(st.task_session_id).toBe(h.pin(h.searches()[0]!))
-  expect(st.pattern_ids.length).toBe(98)
-  expect(Object.keys(st.retrieval_log_ids).length).toBe(84)
+  expect(st.pattern_ids.length > 0 && st.pattern_ids.length < 98).toBe(true)  // 8.4.5: the budget block, not all 98 tracked ids
+  expect(Object.keys(st.retrieval_log_ids).every((id: string) => st.pattern_ids.includes(id))).toBe(true)
   expect(Object.values(st.retrieval_log_ids).every((v: any) => Number.isInteger(v))).toBe(true)
   const rc: string = st.rendered_context
   expect(rc.length <= 10000).toBe(true)
@@ -124,24 +127,7 @@ test('disabled.flag (session or project) → no search, no context', async ($, o
 // ---------- §13.1 gaps: 100K guard, pin-drop budget, cohorts ----------
 
 
-test('100K guard: an oversized render is cut to <= 95,000 chars by dropping tail patterns, logged truncated_for_cap', async ($, on) => {
-  const big = JSON.parse(S100)
-  big.similar_patterns.forEach((p: any, i: number) => { p.content = 'x'.repeat(1500) + ' #' + i })
-  const BIG = JSON.stringify(big)
-  const h = host(on, { search: () => ({ stdout: BIG }) })
-  const r: any = await submit($)
-  const ctx: string = r.context[0]
-  expect(ctx.length <= 95000).toBe(true)
-  expect(ctx.length > 85000).toBe(true)
-  const k = shownOf(ctx)
-  expect(k < 100).toBe(true)
-  expect(ctx.startsWith(`<ace-patterns shown="${k}" of="100" agent-type="main">\n`)).toBe(true)
-  expect(bodyOf(ctx).similar_patterns.map((p: any) => p.content)).toEqual(ranked(BIG).slice(0, k).map((p: any) => p.content))
-  const row = h.rows().find((x: any) => x.event === 'search')!
-  expect(row.truncated_for_cap).toBe(true)
-  expect(row.patterns_injected).toBe(k)
-  expect(h.state()!.pattern_ids.every((id: string) => bodyOf(ctx).similar_patterns.some((p: any) => p.id === id))).toBe(true)
-})
+// 8.4.5: the 100K guard went with the full arm (tests/full_removed.test.ts: no path renders more than the budget block)
 
 test('pin-drop: "database is locked" → ONE unpinned re-run, pin_failed logged, pin-backoff touched', async ($, on) => {
   const h = host(on, { search: (argv) => argv.includes('--pin-session') ? LOCKED : { stdout: S8 } })
@@ -243,7 +229,7 @@ test('notice: ONE transcript line after the prompt on success, an [ACE] error li
   let fail = false
   const h = host(on, { search: () => fail ? { exitCode: 1, stdout: '', stderr: 'boom' } : { stdout: S8 } })
   await submit($)
-  expect(h.logs.some(l => /^ACE · 8 patterns · full/.test(l))).toBe(true)
+  expect(h.logs.some(l => /^ACE · 8 patterns · budget/.test(l))).toBe(true)
   expect(h.logs.every(l => !l.includes('\n'))).toBe(true)  // $.ui.log is one line
   fail = true
   await submit($, HUMAN + ' fail')
