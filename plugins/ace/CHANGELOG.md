@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [8.4.5] - 2026-12-05
 
 Mod chain only. No new env knobs; the Python chain, hooks and ace-cli pin (4.4.6, core 3.12.0) are unchanged.
+Known limitation: the framing sentence and the "Patterns used" line are mod-only; the Python fallback chain is being retired
+and gets no new features (guarded Team/Enterprise seats that fall back to it get neither line).
 
 ### Fixed
 - Server switches were shared by every project and org on a machine: render share, control share, layout share, the vote
@@ -30,6 +32,13 @@ Mod chain only. No new env knobs; the Python chain, hooks and ace-cli pin (4.4.6
 - The injected block ends with one factual sentence that names the optional final line "Patterns used: <ids>"; ids written
   there are credited through the existing applied_log_ids evidence (no new field). Main prompt, SubagentStart and the
   post-compaction re-inject copy carry it; domain shift blocks and the control arm do not.
+- Framing sentence on every injected block of the mod (evidence, not instructions; the code and the user's request take
+  precedence): main, SubagentStart and the re-inject copy before the "Patterns used" line, domain shift blocks alone; the
+  control arm and a render that shows no row carry no line. Budget/compact and domain shift blocks stay within the
+  10,000-char cap with it; the full arm renders up to 95,000 chars plus the lines (its limit is 100,000 per entry).
+  Motivation: the stored-run conflict count is within noise (B minus matched control +4.7 pp, 95% CI -4.2..+13.6, Fisher
+  p 0.34); the cited paper tests an analogous instruction-vs-code case, not patterns. The effect is to be judged by the prod
+  funnel before/after; release only with the pilot numbers.
 - The trace no longer carries used_ids_model, used_ids_tokens and the two used_ids_*_list fields (the server never read them;
   applied_log_ids is unchanged). The local execution / learn_dispatched rows drop the two per-source counts too (`used_source`
   still names the source; `used_ids_count` stays).
