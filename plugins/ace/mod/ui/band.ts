@@ -14,11 +14,13 @@ import { CLIENT_POLICY_FILE, clientPolicyBand } from '../lib/cohort'
 import { updateBandLine } from '../lib/update'
 import { switchOff } from '../lib/switches'
 import { clickUpdate } from '../io/update'
+import { ballot, castVote, type VoteKind } from '../io/vote'
 
 const BAND = { plugin: 'ace', key: 'band' } as const
 const PENDING = { plugin: 'ace', key: 'pending' } as const
 const SHADOW = { plugin: 'ace', key: 'shadow' } as const  // a worktree-local .ace/config.json that overrides main's
 const POLICY = { plugin: 'ace', key: 'policy' } as const  // 8.1.4: the dismissed client_policy line
+const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // 8.4.5: read while drawn, a write of it (a vote, a new record) draws the vote row again
 
 async function rebind($: any, L: Load, cwd: string) {
   L.ctx = undefined; L.sess = null; L.ctxLogged = false
@@ -154,6 +156,22 @@ export async function bandAction($: any, L: Load, p: any): Promise<string> {
   return p.kind === 'login' ? startLogin($, L) : p.kind === 'bind' ? bindTo($, L, p.orgId, p.projectId, p.cwd) : install($, L)
 }
 
+// 8.4.5 the vote row, the last thing the band shows (login / bind / update / confirm rows come first and are never displaced). One press
+// = castVote (io/vote.ts, the same as /ace-up /ace-down), a toast, and the row is gone. Never while a survey holds the band, while the
+// band is collapsed, headless, or when the answer ended with a question (the person's reply is the next prompt, not a vote).
+const QUESTION = /\?[\s"'*_)»”]*$/
+async function voteRow($: any, L: Load, e: any, { Box, Text, Button }: any) {
+  const p = e?.props ?? e
+  if (L.interactive === false || p?.hasSurvey || p?.isCollapsed) return undefined
+  await $.state.get(VOTE_STATE)  // read while drawn: a write of it (a vote, a new record) draws the row again
+  const b = await ballot($, L)
+  if (!b || b === 'voted' || QUESTION.test(b.tail.trim())) return undefined
+  const press = (kind: VoteKind) => async () => { if (await castVote($, L, kind) === 'ok') $.ui.toast('ACE: Vote noted') }
+  return h(Box, null, h(Text, null, 'ACE: patterns used. '),
+    h(Button, { key: 'vote-up', plain: true, hotkey: '1', label: 'helpful', onPress: press('upvote') }), h(Text, null, '  '),
+    h(Button, { key: 'vote-down', plain: true, hotkey: '2', label: 'not helpful', onPress: press('downvote') }))
+}
+
 export async function renderBand($: any, L: Load, e: any, next: any) {
   if (L.ctx && !L.ctx.bound) void refreshUnbound($, L)  // 8.2.7: throttled (unboundStale); a rebind republishes the band state
   const pending: any = (await $.state.get(PENDING)).value
@@ -183,7 +201,7 @@ export async function renderBand($: any, L: Load, e: any, next: any) {
       return optOut ? h(Box, null, h(Text, null, `${pline} `), dismiss(() => $.state.set(POLICY, pline)))
         : h(Box, null, h(Text, null, `${pline} `), h(Button, { key: 'update', variant: 'primary', label: 'Aktualisieren', onPress: () => clickUpdate($, L) }),
           dismiss(() => $.state.set(POLICY, pline)))
-    return next(e)
+    return await voteRow($, L, e, { Box, Text, Button }) ?? next(e)
   }
   const close = dismiss(() => $.state.set(BAND, { ...band, dismissed: true }))
   const line = h(Text, { color: band.state.startsWith('config') ? 'error' : undefined }, `${band.line ?? 'ACE ▼'} `)

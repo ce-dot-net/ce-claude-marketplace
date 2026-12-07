@@ -32,6 +32,7 @@ declare module 'claude-code' {
   interface PluginState {
     ace: {
       band: AceBand; pending: AcePending; shadow: AceShadow; policy: AcePolicy
+      vote: string | null  // 8.4.5: a redraw trigger of the vote row (the voted / recorded task); never any text
       'backfill-run': AceBackfillRun   // 8.2.0: the running backfill's JSON state (lib/backfill_run.ts RunState)
       'backfill-resume': { at: number } | null  // 8.2.0: the earliest next backfill start after a quota stop (epoch ms)
     }

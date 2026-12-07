@@ -74,6 +74,10 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
 - `/ace:ace-doctor` warns in one line when no Python >= 3.10 is found: on a seat with a managed guard (Team/Enterprise) the
   patterns are then not re-injected after a compaction (session.compact does not run for the mod there; the Python fallback
   does that job).
+- Vote row above the prompt after an answer that used patterns: "ACE: patterns used. [1] helpful [2] not helpful" (digit hotkeys 1 / 2, or a click).
+  It is another way to write the same pending vote the phrase path writes (feedback `detect_source: "ui"`), delivered by the next main trace.
+  Shown only for a fresh (< 6 h) previous task with injected patterns, not yet voted, interactive, no survey, an answer that does not end with a
+  question; never in the control arm; never in place of the login / bind / update / confirm rows. No text of the answer or the prompt is stored.
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.

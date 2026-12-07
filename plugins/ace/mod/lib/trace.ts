@@ -596,7 +596,8 @@ export function buildTrace(a: {
   trace.applied_log_ids = a.appliedLogIds // server contract: [] when nothing was used, never omitted
   // 8.4.1: why applied_log_ids is what it is, never omitted; the control arm (0 injected) wins over the evidence
   trace.evidence_source = a.renderVariant === 'control' ? 'control_arm' : EVIDENCE_SOURCE[a.evidenceSource ?? 'none']
-  const upDetect = a.upvoteDetect?.detect_source === 'phrase' ? { detect_source: 'phrase' } : {}  // phrase only, never model_conf
+  const upSrc = feedbackDetect(a.upvoteDetect).detect_source
+  const upDetect = upSrc && upSrc !== 'model' ? { detect_source: upSrc } : {}  // phrase or ui, never model, never model_conf
   if (a.downvote?.length) trace.feedback = { kind: 'downvote', applied_log_ids: a.downvote, ...feedbackDetect(a.downvoteDetect) }  // never retrieval_id, never text
   // 8.4.3 unresolved (feedback_unresolved): no applied_log_ids and no retrieval_id in the feedback; the target only as a UUID
   else if (a.downvote && a.downvoteDetect?.unresolved === true) trace.feedback = { kind: 'downvote', ...unresolvedPart(a.downvoteDetect), detect_label: 'reject', ...feedbackDetect(a.downvoteDetect) }
@@ -628,11 +629,16 @@ export function followupField(d: any): Followup | undefined {
   if (!isUuid(d.target_retrieval_id) || !Array.isArray(ids) || !ids.every(Number.isInteger) || typeof d.ts !== 'string' || !ISO_Z.test(d.ts)) return undefined
   return { text, target_retrieval_id: d.target_retrieval_id, applied_log_ids: ids, ts: d.ts }
 }
-// feedback.detect_source 'phrase'|'model'; feedback.model_conf (only with 'model') finite 0..1, 2 decimals; anything else is left out
+// The detect_source values a feedback may carry: ONE constant. 8.4.5 'ui' = a vote cast from the band row or /ace-up /ace-down.
+// If the server does not take 'ui', drop it HERE and a ui vote is sent as {kind, applied_log_ids} without detect_source.
+export const FEEDBACK_DETECT_SOURCES = ['phrase', 'model', 'ui'] as const
+export type FeedbackDetectSource = typeof FEEDBACK_DETECT_SOURCES[number]
+// feedback.detect_source (FEEDBACK_DETECT_SOURCES); feedback.model_conf (only with 'model') finite 0..1, 2 decimals; anything else is left out
 // (a legacy pending file from the Python path carries neither: the feedback stays {kind, applied_log_ids}).
-export function feedbackDetect(d: { detect_source?: unknown; model_conf?: unknown } | undefined): { detect_source?: 'phrase' | 'model'; model_conf?: number } {
-  const src = d?.detect_source
-  if (src !== 'phrase' && src !== 'model') return {}
+export function feedbackDetect(d: { detect_source?: unknown; model_conf?: unknown } | undefined): { detect_source?: FeedbackDetectSource; model_conf?: number } {
+  const raw = d?.detect_source
+  if (!FEEDBACK_DETECT_SOURCES.includes(raw as FeedbackDetectSource)) return {}
+  const src = raw as FeedbackDetectSource
   const c = d?.model_conf
   return src === 'model' && typeof c === 'number' && Number.isFinite(c) && c >= 0 && c <= 1 ? { detect_source: src, model_conf: Math.round(c * 100) / 100 } : { detect_source: src }
 }

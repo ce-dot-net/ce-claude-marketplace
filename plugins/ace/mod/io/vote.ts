@@ -1,0 +1,38 @@
+// 8.4.5 vote surface: the ONE castVote of the band row ([1] helpful / [2] not helpful) and /ace-up /ace-down. It writes the pending vote
+// file exactly as the phrase path does (handlers/prompt.ts write: applied_log_ids, at, task_session_id, detect_source), with detect_source
+// 'ui', and locks the task (last-downvoted-task: one feedback per task, up or down). No new channel: takeVote hands it to the next main
+// trace. Text-free by construction: ids, a task id and a time, never the answer or the prompt.
+import { REJECTION_PREV_MAX_AGE_S } from '../lib/evidence'
+import { num } from '../lib/pyjson'
+import { readJson, readText, writePrivate } from './fs'
+import { type Load, type Sess, ensure, pendingVoteFile, readArm } from './state'
+
+const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts, handlers/turn.ts)
+export const lastRecord = (s: Sess) => `${s.sdir}/last-main-applied.json`
+export const voteLock = (s: Sess) => `${s.sdir}/last-downvoted-task`
+export type Ballot = { s: Sess; ids: number[]; tsid: string; tail: string }
+export type VoteKind = 'upvote' | 'downvote'
+
+// What can be voted on: the previous main task, younger than 6 h, with injected ids and a task id (a task with nothing injected is never
+// voted on), not in the control arm. 'voted' = the task already has its one feedback; null = nothing to vote on.
+export async function ballot($: any, L: Load): Promise<Ballot | 'voted' | null> {
+  const s = await ensure($, L).catch(() => null)
+  if (!s) return null
+  const rec = await readJson($, lastRecord(s))
+  const at = num(rec?.at), tsid = rec?.task_session_id
+  if (at === undefined || await $.clock.now() / 1000 - at >= REJECTION_PREV_MAX_AGE_S) return null
+  const ids: number[] = Array.isArray(rec.applied_log_ids) ? rec.applied_log_ids.filter((x: unknown) => Number.isInteger(x)) : []
+  if (!ids.length || typeof tsid !== 'string' || !tsid) return null
+  if ((await readArm($, s))?.arm === 'control') return null
+  if ((await readText($, voteLock(s)))?.trim() === tsid) return 'voted'
+  return { s, ids, tsid, tail: typeof rec.answer_tail === 'string' ? rec.answer_tail : '' }
+}
+export async function castVote($: any, L: Load, kind: VoteKind): Promise<'ok' | 'voted' | 'none'> {
+  const b = await ballot($, L)
+  if (b === 'voted') return 'voted'
+  if (!b) return 'none'
+  await writePrivate($, pendingVoteFile(b.s, kind), JSON.stringify({ applied_log_ids: b.ids, at: await $.clock.now() / 1000, task_session_id: b.tsid, detect_source: 'ui' }))
+  await writePrivate($, voteLock(b.s), b.tsid).catch(() => {})
+  await $.state.set(VOTE_STATE, `voted:${b.tsid}`).catch(() => {})  // the row draws again and finds its lock
+  return 'ok'
+}
