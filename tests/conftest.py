@@ -176,6 +176,34 @@ def _hermetic_test(request, monkeypatch, tmp_path):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _restore_engine_modules():
+    """A test that reloaded ace_engine/ace_cli under another CLAUDE_PLUGIN_ROOT (e.g. the repo plugin with node_modules)
+    must not leak that state: if ENGINE_DIR left the hermetic root, reload both under it. Costs nothing otherwise."""
+    yield
+    eng = sys.modules.get("ace_engine")
+    if eng is None:
+        return
+    from plugin_copy import REPO_PLUGIN, hermetic_root
+    if not (REPO_PLUGIN / "node_modules").exists():
+        return
+    root = hermetic_root()
+    if eng.ENGINE_DIR == root / "engine":
+        return
+    import importlib
+    saved = os.environ.get("CLAUDE_PLUGIN_ROOT")
+    os.environ["CLAUDE_PLUGIN_ROOT"] = str(root)
+    try:
+        importlib.reload(eng)
+        if "ace_cli" in sys.modules:
+            importlib.reload(sys.modules["ace_cli"])
+    finally:
+        if saved is None:
+            os.environ.pop("CLAUDE_PLUGIN_ROOT", None)
+        else:
+            os.environ["CLAUDE_PLUGIN_ROOT"] = saved
+
+
 @pytest.fixture
 def fake_cli_calls():
     """Return a callable that reads the fake ace-cli invocations of the current test."""
