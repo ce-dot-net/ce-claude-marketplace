@@ -197,14 +197,6 @@ test('render_cohort ACE_AB_CONTROL_PCT=100 → control: search + state, NO injec
   expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('control')
 })
 
-test('render_cohort ACE_AB_COMPACT_PCT=100 → compact one-liners <= 9,500 chars', async ($, on) => {
-  const h = host(on, { env: { ACE_AB_COMPACT_PCT: '100' } })
-  const r: any = await submit($)
-  expect(unhint(r.context[0]).length <= 9500 && r.context[0].length <= 10000).toBe(true)  // 8.4.5: the render <= 9,500, with the hint line <= the 10,000 cap
-  expect(r.context[0].startsWith('<ace-patterns shown="100" of="100" mode="compact" agent-type="main">\n#')).toBe(true)
-  expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('compact')
-})
-
 test('render_cohort ACE_RENDER_FULL_PCT=0 → budget-verbatim (render_patterns, <= 9,500 chars)', async ($, on) => {
   const h = host(on, { env: { ACE_RENDER_FULL_PCT: '0' } })
   const r: any = await submit($)

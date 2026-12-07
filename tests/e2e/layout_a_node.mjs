@@ -18,7 +18,7 @@ for (const text of job.lists) {
   out.lists.push(row)
 }
 for (const env of job.envs) out.members.push(job.sids.map(s => C.layoutAMember(s || undefined, env)))
-const cfg = c => ({ ACE_AB_CONTROL_PCT: String(c.C), ACE_AB_COMPACT_PCT: String(c.K) })  // 8.4.5: the mod has no full share
+const cfg = c => ({ ACE_AB_CONTROL_PCT: String(c.C), ACE_AB_COMPACT_PCT: String(c.K) })  // 8.4.5: the mod reads neither a full nor a compact share
 out.vectors = (job.vectors?.cases ?? []).map(c => {
   const sid = c.id || undefined
   return { arm_c0: C.renderCohort(sid, cfg(job.vectors.configs.c0)), arm_c10: C.renderCohort(sid, cfg(job.vectors.configs.c10)),

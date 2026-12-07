@@ -1,6 +1,6 @@
 // Pattern rendering (ace_pattern_render): allow-list strip, bandit_rank sort, full/budget/compact/domain-shift renders.
 // Pure: no `$`, no I/O.
-import { PyFloat, num, pyDumps, pyFloatRepr } from './pyjson'
+import { PyFloat, num, pyDumps } from './pyjson'
 import { cps, cpLen, cpSlice } from './text'
 
 // ---------- utils/validation.is_valid_pattern_id ----------
@@ -115,35 +115,6 @@ export function renderBudget(resp: any, tag: string, attrs: string, budget = BUD
     picked.pop()
   }
   return { context, ...credit(picked, rlog), patterns: picked, shown: picked.length, total }
-}
-
-// f"{x:.1f}": toFixed picks the larger digit on an exact tie (x*4 odd), Python the even one.
-function fmt1(v: any): string {
-  const x = num(v) ?? 0
-  if (Object.is(x, -0)) return '-0.0'
-  if (Number.isInteger(x * 4) && (x * 4) % 2 !== 0) {
-    let n = Math.floor(Math.abs(x) * 10); n += n % 2
-    return (x < 0 ? '-' : '') + (n / 10).toFixed(1)
-  }
-  return x.toFixed(1)
-}
-
-// render_compact_all: every pattern a one-liner, snippet length sized to the budget.
-export function renderCompact(resp: any, tag: string, attrs: string, budget = BUDGET) {
-  const { dict, rlog } = renderPatternsDict(resp)
-  const all: any[] = dict.similar_patterns, total: number = dict.count, close = `</${tag}>`
-  const open = (n: number) => openTag(tag, n, total, attrs, ' mode="compact"')
-  if (!all.length) return { context: `${open(0)}\n${close}`, ids: [] as string[], rlog: {} as Record<string, number>, patterns: all, shown: 0, total }
-  const head = (p: any) => {
-    const r = p.bandit_rank
-    return `#${r === undefined ? '?' : r instanceof PyFloat ? pyFloatRepr(r.v) : r} [${p.domain ?? ''}] r=${fmt1(p.cumulative_v15_reward)} `
-  }
-  const fixed = open(total).length + 1 + close.length + all.reduce((a, p) => a + cpLen(head(p)), 0) + all.length
-  const snip = Math.max(0, Math.floor((budget - fixed) / all.length))
-  const build = (ps: any[]) => `${open(ps.length)}\n${ps.map(p => head(p) + cpSlice(String(p.content ?? ''), snip)).join('\n')}\n${close}`
-  let pats = all, context = build(pats)
-  while (pats.length && cpLen(context) > budget) { pats = pats.slice(0, -1); context = build(pats) }
-  return { context, ...credit(pats, rlog), patterns: pats, shown: pats.length, total }
 }
 
 // ace_domain_shift._context, trailing patterns dropped until <= 10,000 chars (count follows).

@@ -114,14 +114,6 @@ test('stage c (b): budget arm: fewer fresh candidates -> fewer rows; none fresh 
   expect(h.state()!.retrieval_id).toBeTruthy()
 })
 
-test('stage c (b): compact arm dedupes too', async ($, on) => {
-  const h = host(on, { env: { ACE_AB_COMPACT_PCT: '100' }, search: () => ({ stdout: withPats(VALID8) }) })
-  const r1: any = await submit($)
-  expect(r1.context[0]).toContain('mode="compact"')
-  const r2: any = await submit($, HUMAN + ' second')
-  expect(none(r2)).toBe(true)
-})
-
 test('stage c (b): a compaction resets the visible set: the same ids are injected again', async ($, on) => {
   const h = host(on, { env: BUDGET, search: () => ({ stdout: withPats(VALID8) }) })
   const r1: any = await submit($)

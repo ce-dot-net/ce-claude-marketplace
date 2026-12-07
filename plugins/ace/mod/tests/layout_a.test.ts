@@ -18,22 +18,22 @@ const bucket = (salt: string, id: string) => parseInt(sha256Hex(salt + id).slice
 const withLayoutPct = (pct: unknown) => { const o = JSON.parse(S8); o.render_layout_a_pct = pct; return JSON.stringify(o) }
 
 // ---------- the server's cohort vectors (plugins/ace/tests-fixtures/layout-a/cohort_vectors.json) ----------
-test('cohort vectors: buckets, arms of both configs and layout_a, exactly (control and compact never get layout_a)', async () => {
+test('cohort vectors: buckets, arms of both configs and layout_a, exactly (control never gets layout_a; 8.4.5: no compact arm)', async () => {
   const v: any = V
   expect(v.cases.length >= 14).toBe(true)
   for (const c of v.cases) {
     if (c.id) expect([bucket('render:', c.id), bucket('layout:', c.id)]).toEqual([c.render_bucket, c.layout_bucket])
     const sid = c.id || undefined
-    const mod = (a: string) => a === 'full' ? 'budget' : a  // 8.4.5: the mod has no full arm (a full bucket renders budget)
+    const mod = (a: string) => a === 'full' || a === 'compact' ? 'budget' : a  // 8.4.5: the mod has neither a full nor a compact arm
     expect([c.id, renderCohort(sid, cfgEnv(v.configs.c0))]).toEqual([c.id, mod(c.arm_c0)])
     expect([c.id, renderCohort(sid, cfgEnv(v.configs.c10))]).toEqual([c.id, mod(c.arm_c10)])
     expect([c.id, layoutA(sid, cfgEnv(v.configs[v.layout_config], String(v.L)))]).toEqual([c.id, c.layout_a])
   }
   const byId = (id: string) => v.cases.find((c: any) => c.id === id)
   expect(byId('tv-02').arm_c10).toBe('compact'); expect(byId('tv-05').arm_c10).toBe('control')
-  // the layout bucket alone would say yes there: the arm gate is what says no
+  // the layout bucket alone would say yes there: the arm gate says no for control (8.4.5: a compact bucket renders budget, so yes)
   const env = cfgEnv(v.configs.c10, '100')
-  expect([layoutAMember('tv-02', env), layoutA('tv-02', env), layoutAMember('tv-05', env), layoutA('tv-05', env)]).toEqual([true, false, true, false])
+  expect([layoutAMember('tv-02', env), layoutA('tv-02', env), layoutAMember('tv-05', env), layoutA('tv-05', env)]).toEqual([true, true, true, false])
 })
 
 // ---------- server share render_layout_a_pct: env > file (< 7 days) > LAYOUT_A_DEFAULT_PCT (0) ----------
@@ -103,14 +103,6 @@ test('control and compact arms never get layout (a), whatever the layout share',
   expect(r.context === undefined || r.context.length === 0).toBe(true)
   expect('render_layout' in h.state()!).toBe(false)
 })
-test('compact arm: one-liners as today, no layout (a)', async ($, on) => {
-  const h = host(on, { env: { ACE_AB_COMPACT_PCT: '100', ACE_RENDER_LAYOUT_A_PCT: '100' }, search: () => ({ stdout: S8 }) })
-  const r: any = await submit($)
-  expect(r.context[0].includes('mode="compact"')).toBe(true)
-  expect(r.context[0].includes('"fields"')).toBe(false)
-  expect('render_layout' in h.state()!).toBe(false)
-})
-
 test('server share: file on -> arm on; stale file, env 0 -> off; the search response stores its own file, never render-full-pct.json', async ($, on) => {
   const on100 = host(on, { files: { [LAYOUT_PCT]: fresh(100) }, search: () => ({ stdout: S8 }) })
   expect(((await submit($)) as any).context[0]).toBe(hinted(G.layout_a_full_8))
@@ -177,11 +169,6 @@ test('W1: domain shift without layout cohort sets no render_layout', async ($, o
 })
 test('W1: domain shift in the control arm sets no render_layout', async ($, on) => {
   const h = host(on, { env: { ACE_RENDER_LAYOUT_A_PCT: '100', ACE_AB_CONTROL_PCT: '100' }, files: DOMAINS, search: () => ({ stdout: S8 }) })
-  await $.tool.call(DS)
-  expect('render_layout' in (h.state() ?? {})).toBe(false)
-})
-test('W1: domain shift in the compact arm sets no render_layout', async ($, on) => {
-  const h = host(on, { env: { ACE_RENDER_LAYOUT_A_PCT: '100', ACE_AB_COMPACT_PCT: '100' }, files: DOMAINS, search: () => ({ stdout: S8 }) })
   await $.tool.call(DS)
   expect('render_layout' in (h.state() ?? {})).toBe(false)
 })

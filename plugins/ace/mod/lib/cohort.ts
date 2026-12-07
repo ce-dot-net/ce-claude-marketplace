@@ -49,7 +49,7 @@ const pyInt = (v: string | undefined, dflt: number): number | null => {
   if (v === undefined) return dflt
   return /^\s*[+-]?\d+\s*$/.test(v) ? parseInt(v, 10) : null
 }
-export type Cohort = 'control' | 'compact' | 'budget'
+export type Cohort = 'control' | 'budget'
 // §31: the trace label is 'budget' | 'control' (stripped, lowercase); anything else is unknown -> undefined (OMIT). 8.4.5: the full
 // arm is gone; a task whose state still says 'full' keeps that historical label (handlers/turn.ts learn), nothing new draws it.
 export const normalizeVariant = (v: unknown): 'budget' | 'control' | undefined => {
@@ -58,20 +58,16 @@ export const normalizeVariant = (v: unknown): 'budget' | 'control' | undefined =
 }
 // §31: the variant stored at render time, normalized; never recomputed, never defaulted (a missing label = unknown).
 // without a stored label the conversation's arm (server request 2026-11-02) comes from io/state.ts conversationArm (handlers/turn.ts learn)
-// ace_pattern_render.render_arm (§31): arms in bucket order control, compact, rest budget. 8.4.5: no full arm any more (it was
-// ACE_RENDER_FULL_PCT, client default 50, the Python chain still has it). No conversation id -> budget.
-// control + compact over 100 (or either invalid/negative) -> both 0; the control share applied, 0 = off (trace render_control_pct)
-function abPcts(env: Record<string, string | undefined>): [number, number] {
-  const ctrl = pyInt(env.ACE_AB_CONTROL_PCT, 0), comp = pyInt(env.ACE_AB_COMPACT_PCT, 0)
-  if (ctrl === null || comp === null || ctrl < 0 || comp < 0 || Math.min(ctrl, 100) + Math.min(comp, 100) > 100) return [0, 0]
-  return [Math.min(ctrl, 100), Math.min(comp, 100)]
+// ace_pattern_render.render_arm (§31): control below the control share, else budget. 8.4.5: no full arm (ACE_RENDER_FULL_PCT)
+// and no compact arm (ACE_AB_COMPACT_PCT) any more; the retiring Python chain still reads both. No conversation id -> budget.
+// The control share applied (trace render_control_pct): invalid or negative -> 0 = off, clamped to 100.
+export const appliedControlPct = (env: Record<string, string | undefined>): number => {
+  const ctrl = pyInt(env.ACE_AB_CONTROL_PCT, 0)
+  return ctrl === null || ctrl < 0 ? 0 : Math.min(ctrl, 100)
 }
-export const appliedControlPct = (env: Record<string, string | undefined>): number => abPcts(env)[0]
 export function renderCohort(sid: string | undefined, env: Record<string, string | undefined>): Cohort {
-  const [ctrl, comp] = abPcts(env)
   if (!sid) return 'budget'
-  const b = parseInt(sha256Hex('render:' + sid).slice(0, 8), 16) % 100
-  return b < ctrl ? 'control' : b < ctrl + comp ? 'compact' : 'budget'
+  return parseInt(sha256Hex('render:' + sid).slice(0, 8), 16) % 100 < appliedControlPct(env) ? 'control' : 'budget'
 }
 
 // Server control share (search response render_control_pct, int 0-100), persisted per binding {pct, at, org, project}; < 7 days.

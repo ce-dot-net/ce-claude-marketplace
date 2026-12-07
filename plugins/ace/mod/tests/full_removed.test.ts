@@ -64,3 +64,20 @@ test('a legacy task state labelled full keeps its historical label: render_varia
   await submit($, HUMAN + ' fresh')
   expect(h.state()!.render_variant).toBe('budget')
 })
+
+// ---------- 8.4.5: the compact arm is gone too ----------
+test('compact removed: ACE_AB_COMPACT_PCT=100 has no effect; every conversation renders budget', async ($, on) => {
+  expect(convs.every(c => renderCohort(c, { ACE_AB_COMPACT_PCT: '100' }) === 'budget')).toBe(true)
+  const h = host(on, { env: { ACE_AB_COMPACT_PCT: '100' }, search: () => ({ stdout: S100 }) })
+  const r: any = await submit($)
+  expect([h.state()!.render_variant, r.context[0].includes('mode="compact"')]).toEqual(['budget', false])
+})
+test('compact removed: a legacy arm file saying compact renders the budget block', async ($, on) => {
+  const h = host(on, { files: { [`${SDIR}/render-arm.json`]: JSON.stringify({ arm: 'compact', control_pct: 0 }) }, search: () => ({ stdout: S100 }) })
+  const r: any = await submit($)
+  expect([h.state()!.render_variant, r.context[0].includes('mode="compact"')]).toEqual(['budget', false])
+})
+test('compact removed: the control share alone decides control (a compact share no longer zeroes it)', () => {
+  const ids = Array.from({ length: 300 }, (_, i) => 'cc-' + i)
+  expect(new Set(ids.map(i => renderCohort(i, { ACE_AB_CONTROL_PCT: '70', ACE_AB_COMPACT_PCT: '40' })))).toEqual(new Set(['control', 'budget']))
+})

@@ -26,9 +26,9 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
   post-compaction re-inject. In the control arm nothing is injected any more, domain shift included.
 - Patterns already visible since the last compaction are not injected again; the slot is refilled from the next candidate
   (all arms).
-- Prompts from a plugin (`origin.kind` plugin, also `asUser`) and programmatic follow-ups (`auto-continuation`) and unstamped entries (`unclassified`: 7 rows in
-  30 days, all isMeta system entries) are machine
-  prompts in the mod: no search, no block, one `search_skipped` row (`machine_prompt`).
+- Prompts from a plugin (`origin.kind` plugin, also `asUser`), programmatic follow-ups (`auto-continuation`) and unstamped
+  entries (`unclassified`: 7 rows in 30 days, all isMeta system entries) are machine prompts in the mod: no search, no
+  block, one `search_skipped` row (`machine_prompt`).
 - `search_skipped` rows now name more skip reasons and whether the run was headless (`headless`; text-free). The existing
   `reason` values are unchanged; newly logged: `ace_command` (/ace text and ACE commands), `no_task_command` (other commands
   without a task), and a resumed or woken run whose prompt is skipped (its reason, with `late: true`).
@@ -41,6 +41,9 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
   budget. A task rendered full before the upgrade keeps its historical label (`render_variant` full, `render_path` mod);
   no new task gets it (this reverses the first cut, which omitted the label). Caps count code points (as Python):
   budget blocks <= 9,500 plus the lines, domain shift blocks <= 10,000 with the framing line.
+- Measurement contract: the COMPACT render arm is removed too (`ACE_AB_COMPACT_PCT`, the one-liner render); the mod's arms are
+  control and budget, the control share alone decides. A legacy compact arm file or state renders budget; a compact
+  label was never sent and still is not.
 - Measurement contract: the control cohort receives no patterns at all in the mod chain (8.4.4 control still received
   domain-shift blocks); control data before and after are not comparable; search and trace behaviour unchanged (every
   search still runs; the trace keeps playbook_used [], applied_log_ids [], render_variant control, evidence_source

@@ -411,7 +411,7 @@ def test_vectors_python_chain(monkeypatch):
 def test_vectors_ts_chain_equals_the_table(node_out):
     out, _, _ = node_out
     for c, ts in zip(VECTORS["cases"], out["vectors"]):
-        mod = lambda a: "budget" if a == "full" else a  # 8.4.5: the mod has no full arm (a 'full' bucket renders budget)  # noqa: E731
+        mod = lambda a: "budget" if a in ("full", "compact") else a  # 8.4.5: the mod has neither a full nor a compact arm  # noqa: E731
         assert (ts["arm_c0"], ts["arm_c10"], ts["layout_a"]) == (mod(c["arm_c0"]), mod(c["arm_c10"]), c["layout_a"]), c
 
 

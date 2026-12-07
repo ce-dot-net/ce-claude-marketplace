@@ -22,7 +22,6 @@ for (const f of job.fixtures) {
     top_rest_bytes: Object.fromEntries(Object.keys(dict).filter(k => k !== 'similar_patterns').map(k => [k, M.pyDumps(dict[k])])),
     ids, rlog_entries: Object.entries(rlog),
     budget: M.renderBudget(resp, 'ace-patterns', 'agent-type="main"'),
-    compact: M.renderCompact(resp, 'ace-patterns', 'agent-type="main"'),
     domain_shift: M.renderDomainShift(resp, 'ace-cli').context,
   }
 }

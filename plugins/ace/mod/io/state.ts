@@ -303,7 +303,7 @@ export async function cohortEnv($: any, s: Sess) {
     const sc = storedControlPct(await sw($, s, RENDER_CONTROL_PCT_FILE), await $.clock.now())
     if (sc !== undefined) control = String(sc)
   }
-  return { ACE_AB_CONTROL_PCT: control, ACE_AB_COMPACT_PCT: await $.env.get('ACE_AB_COMPACT_PCT'),
+  return { ACE_AB_CONTROL_PCT: control,
     ACE_RENDER_LAYOUT_A_PCT: layout, ACE_RENDER_LAYOUT_A_HINT: await $.env.get('ACE_RENDER_LAYOUT_A_HINT') }
 }
 // Stage c: the conversation's render arm, decided ONCE (the first injection path that asks, from cohortEnv) and kept as
@@ -316,7 +316,7 @@ export async function readArm($: any, s: Sess): Promise<Arm | null> {
   const d = await readJson($, armFile(s))
   if (!d || typeof d !== 'object' || !['control', 'compact', 'full', 'budget'].includes(d.arm)) return null
   const pct = d.control_pct
-  return { arm: d.arm === 'full' ? 'budget' : d.arm, controlPct: Number.isInteger(pct) && pct >= 0 && pct <= 100 ? pct : 0 }
+  return { arm: d.arm === 'control' ? 'control' : 'budget', controlPct: Number.isInteger(pct) && pct >= 0 && pct <= 100 ? pct : 0 }
 }
 export function conversationArm($: any, L: Load, s: Sess): Promise<Arm | null> {
   const f = armFile(s)
@@ -327,7 +327,7 @@ export function conversationArm($: any, L: Load, s: Sess): Promise<Arm | null> {
         // one with injections on record but no label is not new: closed. Only a fresh conversation draws from the share.
         const main = await readState($, s, 'main'), prior = main?.render_variant
         let rec: { arm: string; control_pct: number } | null
-        if (['control', 'compact', 'full', 'budget'].includes(prior)) rec = { arm: prior === 'full' ? 'budget' : prior,  // 8.4.5: a legacy full arm renders budget
+        if (['control', 'compact', 'full', 'budget'].includes(prior)) rec = { arm: prior === 'control' ? 'control' : 'budget',  // 8.4.5: a legacy full / compact arm renders budget
           control_pct: Number.isInteger(main.render_control_pct) ? main.render_control_pct : 0 }
         else if (await $.fs.exists(seenFile(s))) rec = null
         else { const env = await cohortEnv($, s); rec = { arm: renderCohort(s.sessionId, env), control_pct: appliedControlPct(env) } }

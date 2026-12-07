@@ -10,7 +10,7 @@ import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/coh
 import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type ModelVerdict, classifyRejection, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
-import { domainsSummary, renderBudget, renderCompact, renderLayoutBudget, renderPatternsDict } from '../lib/render'
+import { domainsSummary, renderBudget, renderLayoutBudget, renderPatternsDict } from '../lib/render'
 import { type StateUpdate, mergeState } from '../lib/state'
 import { MACHINE_ORIGINS, domainNames, expandAbbreviations, isNoTaskCommand, skipReason } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
@@ -188,11 +188,11 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   // 8.4.5: every injected block ends with the framing line, then the hint line (budget <= 9,500 + both lines stay under the 10,000
   // hook cap). A render that shows zero rows yields nothing: no block, no lines, no stored re-inject copy (each render on its own).
   const withHint = (x: { context: string | null; shown: number }) => x.shown > 0 && x.context ? x.context + '\n' + FRAMING_LINE + '\n' + HINT_LINE : null
-  const rendered: string = all.length ? withHint(cohort === 'compact' ? renderCompact(resp, tag, attrs) : budgetRender(resp)) ?? '' : ''
+  const rendered: string = all.length ? withHint(budgetRender(resp)) ?? '' : ''
   const fresh = seen?.size ? all.filter((p: any) => !seen.has(p?.id)) : all
   if (!fresh.length) return nothing(rendered, undefined)
   if (fresh !== all) resp = { ...resp, similar_patterns: fresh }
-  const r = cohort === 'compact' ? renderCompact(resp, tag, attrs) : budgetRender(resp)  // 8.4.5: no full arm
+  const r = budgetRender(resp)  // 8.4.5: budget is the only rendering arm (no full, no compact)
   // layout: the render_layout to store; null = rendered without layout (clears an earlier value), undefined = nothing rendered (keeps it)
   return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: withHint(r), ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered }
 }

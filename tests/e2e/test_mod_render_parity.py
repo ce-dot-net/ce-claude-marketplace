@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 import mod_reference as R
-from ace_pattern_render import (normalize_render_variant, render_cohort, render_compact_all, render_patterns,
+from ace_pattern_render import (normalize_render_variant, render_cohort, render_patterns,
                                 render_patterns_dict)
 from patterns_used_state import used_pattern_ids
 
@@ -93,15 +93,6 @@ def test_budget_arm_matches_render_patterns(node_out, path):
 
 
 @pytest.mark.parametrize("path", FIXTURES, ids=lambda p: Path(p).name)
-def test_compact_arm_matches_render_compact_all(node_out, path):
-    ctx, ids, _r, rlog = render_compact_all(_resp(path), tag="ace-patterns", attrs='agent-type="main"')
-    got = node_out["fixtures"][path]["compact"]
-    assert got["context"] == ctx
-    assert got["ids"] == ids
-    assert got["rlog"] == rlog
-
-
-@pytest.mark.parametrize("path", FIXTURES, ids=lambda p: Path(p).name)
 def test_domain_shift_render_matches_reference(node_out, path):
     assert node_out["fixtures"][path]["domain_shift"] == R.render_domain_shift(_resp(path), "ace-cli")
 
@@ -115,6 +106,9 @@ def test_render_arm_python_ts_parity(node_out, monkeypatch):
             monkeypatch.delenv(k, raising=False)
             if k in env:
                 monkeypatch.setenv(k, env[k])
+        if "ACE_AB_COMPACT_PCT" in env:  # 8.4.5: the mod has no compact arm (the retiring Python chain still reads the share)
+            assert "compact" not in got, env
+            continue
         assert got == [render_cohort(s or None) for s in SIDS], env
 
 

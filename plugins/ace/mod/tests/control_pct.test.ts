@@ -32,12 +32,12 @@ test('bucket boundary: bucket < pct is control, bucket == pct is not; no id is n
   expect(renderCohort('', { ACE_AB_CONTROL_PCT: '100' })).toBe('budget')
 })
 
-test('control + compact > 100: both 0 (rule unchanged); 8.4.5: the rest is budget (no full share)', async () => {
+test('8.4.5: the control share alone decides (no compact, no full share); the rest is budget', async () => {
   const ids = Array.from({ length: 300 }, (_, i) => 'cc-' + i)
   const over = { ACE_AB_CONTROL_PCT: '60', ACE_AB_COMPACT_PCT: '50', ACE_RENDER_FULL_PCT: '0' }
-  expect(ids.every(i => renderCohort(i, over) === 'budget')).toBe(true)
-  expect(appliedControlPct(over)).toBe(0)
-  expect(appliedControlPct({ ACE_AB_CONTROL_PCT: '60', ACE_AB_COMPACT_PCT: '40' })).toBe(60)
+  expect(new Set(ids.map(i => renderCohort(i, over)))).toEqual(new Set(['control', 'budget']))
+  expect(appliedControlPct(over)).toBe(60)
+  expect(appliedControlPct({ ACE_AB_CONTROL_PCT: '160' })).toBe(100)
   const capped = { ACE_AB_CONTROL_PCT: '80', ACE_RENDER_FULL_PCT: '100' }
   expect(new Set(ids.map(i => renderCohort(i, capped)))).toEqual(new Set(['control', 'budget']))
   expect(appliedControlPct({})).toBe(0)
@@ -50,7 +50,10 @@ test('200-id parity vectors (tests-fixtures/control-pct, same file the Python ch
   for (const c of v.configs) {
     const raw = c.raw ?? c
     const env = { ACE_AB_CONTROL_PCT: String(raw.ctrl), ACE_AB_COMPACT_PCT: String(raw.comp), ACE_RENDER_FULL_PCT: String(raw.full) }
-    expect(v.ids.map((i: string) => renderCohort(i, env))).toEqual(c.arms.map((a: string) => a === 'full' ? 'budget' : a))  // 8.4.5: no full arm in the mod
+    const got = v.ids.map((i: string) => renderCohort(i, env))
+    // 8.4.5: the mod has no full and no compact arm; where the shared vectors use a compact share, only 'no compact' is asserted
+    if (Number(raw.comp)) { expect(got.includes('compact')).toBe(false); continue }
+    expect(got).toEqual(c.arms.map((a: string) => a === 'full' ? 'budget' : a))
   }
 })
 
