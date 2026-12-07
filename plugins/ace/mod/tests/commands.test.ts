@@ -21,7 +21,7 @@ test('the table holds every command; each markdown name maps to one entry; /ace 
   expect(findCommand('ace:ace-recap')).toBe(undefined)  // model-driven markdown stays the model's
   const h = host(on)
   await start($)
-  expect(h.registered).toEqual(['ace'])
+  expect(h.registered).toEqual(['ace', 'ace-up', 'ace-down'])  // 8.4.5: the two vote commands (tests/vote_command.test.ts)
 })
 
 test('search: model-free, the query on stdin (never argv), --org/--project, patterns listed', async ($, on) => {
