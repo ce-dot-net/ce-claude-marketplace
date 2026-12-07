@@ -98,7 +98,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     // the target of a later follow-up (server-side judging)
     if (key === 'main' && !park) {
       await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: tsid ?? null, applied_log_ids: applied, at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null })).catch(() => {})
-      if (applied.length) await $.state.set(VOTE_STATE, `rec:${tsid ?? ''}`).catch(() => {})  // 8.4.5: the band's vote row draws again and finds this record
+      // 8.4.5: the band's vote row draws again: with ids it finds this record; without, an empty write clears the previous task's row
+      await $.state.set(VOTE_STATE, applied.length ? `rec:${tsid ?? ''}` : '').catch(() => {})
     }
     if (key === 'main' && !park && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: applied, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
