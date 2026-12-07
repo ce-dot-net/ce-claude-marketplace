@@ -162,26 +162,10 @@ def test_pinned_learn_dead_letters_after_four_502(server, tmp_path, engine):
     _check_wire(srv, r, 4)
 
 
-@pytest.fixture
-def _reload_after():
-    """The test below reloads ace_engine/ace_cli under the repo plugin root (node_modules); reload them again under
-    the original hermetic env so later tests do not see a leaked node preflight."""
-    saved = os.environ.get("CLAUDE_PLUGIN_ROOT")
-    yield
-    if saved is None:
-        os.environ.pop("CLAUDE_PLUGIN_ROOT", None)
-    else:
-        os.environ["CLAUDE_PLUGIN_ROOT"] = saved
-    import ace_cli
-    import ace_engine
-    importlib.reload(ace_engine)
-    importlib.reload(ace_cli)
-
-
 @pinned
 @pytest.mark.parametrize("server", [2], indirect=True)
 @pytest.mark.parametrize("engine", ["lib", "cli"])
-def test_python_chain_run_learn_rows_from_the_real_pinned_learn(_reload_after, server, tmp_path, monkeypatch, engine):
+def test_python_chain_run_learn_rows_from_the_real_pinned_learn(server, tmp_path, monkeypatch, engine):
     srv, env = server
     for k in [k for k in os.environ if k.startswith("ACE_")]:
         monkeypatch.delenv(k)
