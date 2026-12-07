@@ -33,7 +33,8 @@ export const isNoTaskCommand = (name: string) => /^ace([:-]|$)/i.test(name) || N
 
 // mod-only: origins that are never a human task (PromptOrigin kinds), checked before the text.
 export const MACHINE_ORIGINS = new Set(['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message',
-  'observer', 'observer-activity', 'projects-relay', 'coordinator'])
+  'observer', 'observer-activity', 'projects-relay', 'coordinator',
+  'plugin', 'auto-continuation'])  // 8.4.5: a plugin's $.prompt.submit (also asUser) and a programmatic follow-up are no typed task
 
 // ace_before_task.expand_abbreviations
 export function expandAbbreviations(prompt: string): string {

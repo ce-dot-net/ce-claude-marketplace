@@ -26,6 +26,8 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
   post-compaction re-inject. In the control arm nothing is injected any more, domain shift included.
 - Patterns already visible since the last compaction are not injected again; the slot is refilled from the next candidate
   (all arms).
+- Prompts from a plugin (`origin.kind` plugin, also `asUser`) and programmatic follow-ups (`auto-continuation`) are machine
+  prompts in the mod: no search, no block, one `search_skipped` row (`machine_prompt`).
 - `search_skipped` rows now name more skip reasons and whether the run was headless (`headless`; text-free). The existing
   `reason` values are unchanged; newly logged: `ace_command` (/ace text and ACE commands), `no_task_command` (other commands
   without a task), and a resumed or woken run whose prompt is skipped (its reason, with `late: true`).

@@ -35,6 +35,18 @@ for (const [reason, send] of [
   })
 }
 
+for (const kind of ['plugin', 'auto-continuation'])
+  test(`machine origin ${kind}: a plain-text prompt (no machine prefix) is machine_prompt: no search, no block, one skip row`, async ($, on) => {
+    const h = host(on)
+    const r: any = await submit($, `a long enough ${SECRET} plain request from a ${kind}`, kind)
+    expect([h.searches().length, (r?.context ?? []).length, skips(h).map((x: any) => x.reason)]).toEqual([0, 0, ['machine_prompt']])
+  })
+test('isMeta regression: a plain-text isMeta entry from a human-looking origin never searches', async ($, on) => {
+  const h = host(on)
+  const r: any = await $.prompt.submit({ text: 'please refactor the parser module and add tests', wait: false, origin: { kind: 'composer' }, isMeta: true } as any)
+  expect([h.searches().length, (r?.context ?? []).length, skips(h).map((x: any) => x.reason)]).toEqual([0, 0, ['machine_prompt']])
+})
+
 test('P6 main: headless is an attribute (isInteractive false -> true)', async ($, on) => {
   const h = host(on)
   await start($, false)
