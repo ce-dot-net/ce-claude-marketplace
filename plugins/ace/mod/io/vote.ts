@@ -69,15 +69,21 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   const rec = await readJson($, lastRecord(s))
   const tsid = v.task_session_id ?? (typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : undefined)
   const rid = rec?.task_session_id === tsid && typeof rec?.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id : undefined  // the record of THAT task only
-  const { trace } = buildTrace({ userPrompt: '', tools: [], answer: '', playbookUsed: [], agentType: 'main', tsid, retrievalId: rid, appliedLogIds: [],
+  // server ruling: a feedback-only trace must not link to the voted task's search or trace (its search would be booked COLD, the task's
+  // WARM credit lost): no top-level retrieval_id / session_id / task_session_id / conversation_id / agent ids / render_* here, the retrieval id
+  // only inside feedback (HOT booking). Envelope that remains: task, trajectory [], result, playbook_used [], applied_log_ids [], timestamp,
+  // agent_type, chain, evidence_source, effort_*, metadata.mod_health (counts), feedback.
+  const { trace } = buildTrace({ userPrompt: '', tools: [], answer: '', playbookUsed: [], agentType: 'main', appliedLogIds: [],
     ...(dv ? { downvote: dv.ids, downvoteDetect: dv } : { upvote: uv!.ids, upvoteDetect: uv }), nowIso: await nowIso($), effort: await $.env.get('CLAUDE_EFFORT') || 'normal',
-    conversationId: s.sessionId, pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), interactive: L.interactive, modHealth: healthMeta(L), evidenceSource: 'none' })
+    pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), evidenceSource: 'none' })
+  if (rid && trace.feedback && !trace.feedback.unresolved) trace.feedback.retrieval_id = rid
   const qid = uuid(), traceFile = `${s.root}/tmp/ace-trace-${qid}.json`
   await writePrivate($, traceFile, pyDumps(trace))
   const python = (await readText($, `${s.root}/python_path`))?.trim()
   const utils = `${$.plugin.root}/shared-hooks/utils`
   const queue = pyDumps({ id: qid, root: s.root, utils, log: `${s.logs}/ace-relevance.jsonl`, cwd: s.logRoot, on: (await $.env.get('ACE_TRACE_QUEUE')) !== '0',
-    meta: { org: s.org ?? null, project: s.project, retrieval_id: rid ?? null, applied_log_ids: [], hook: 'SessionEnd', agent_type: 'main', session_id: s.sessionId } })
+    meta: { org: s.org ?? null, project: s.project, retrieval_id: null,  // the replay passes meta.retrieval_id as a flag: never set
+      applied_log_ids: [], hook: 'SessionEnd', agent_type: 'main', session_id: s.sessionId } })
   const q = await run($, [python || 'python3', '-I', `${utils}/ace_trace_queue.py`, '--enqueue', traceFile, queue], { timeoutMs: 5000 })
   const queued = !!q && q.exitCode === 0
   await rm($, traceFile)

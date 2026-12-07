@@ -20,18 +20,21 @@ test('a pending upvote at session.end -> ONE queued feedback trace {kind, ids, d
   await end($)
   expect(hh.enqueued.length).toBe(1)
   const t = traces(hh)[0]
-  expect(t.feedback).toEqual({ kind: 'upvote', applied_log_ids: [11, 12], detect_source: 'ui' })
-  expect(t.session_id).toBe(TSID)
-  expect(t.retrieval_id).toBe(RID)
+  expect(t.feedback).toEqual({ kind: 'upvote', applied_log_ids: [11, 12], retrieval_id: RID, detect_source: 'ui' })
+  // server ruling (feedback-only early exit): nothing that could link the trace to the voted task's search or trace
+  for (const k of ['retrieval_id', 'session_id', 'task_session_id', 'conversation_id', 'agent_id', 'parent_agent_id', 'fork_of', 'render_variant', 'render_path', 'render_control_pct', 'render_layout'])
+    expect(k in t).toBe(false)
+  expect([t.applied_log_ids, t.playbook_used, t.trajectory]).toEqual([[], [], []])
+  expect(JSON.stringify(t).split(RID).length - 1).toBe(1)  // the retrieval id appears once: inside feedback
   expect(hh.files.has(UP)).toBe(false)
   const job = JSON.parse(hh.enqueued[0].argv[hh.enqueued[0].argv.length - 1])
-  expect([job.meta.retrieval_id, job.meta.session_id]).toEqual([RID, SID])
+  expect([job.meta.retrieval_id, job.meta.applied_log_ids, job.meta.session_id]).toEqual([null, [], SID])  // the replay passes meta.retrieval_id as a flag: never set
 })
 
 test('a phrase vote is flushed too (any detect_source), with its own source kept', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'down', { detect_source: 'phrase' })
   await end($)
-  expect(traces(hh)[0].feedback).toEqual({ kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'phrase' })
+  expect(traces(hh)[0].feedback).toEqual({ kind: 'downvote', applied_log_ids: [11, 12], retrieval_id: RID, detect_source: 'phrase' })
 })
 
 test('downvote beats a waiting upvote: one feedback per trace', async ($, on) => {
