@@ -30,10 +30,7 @@ EXPECTED = {
     ("SessionStart", "compact", "ace_sessionstart_compact.sh", (), False, 10, None),
     ("UserPromptSubmit", "", "ace_before_task_wrapper.sh", (), False, 30,
      "ACE: searching patterns…"),
-    ("PreToolUse", "Agent", "ace_pretooluse_agent_stash.sh", (), False, 5, None),
     ("PostToolBatch", "", "ace_posttooluse_wrapper.sh", ("--batch",), True, None, None),
-    ("PostToolUse", "Read|Glob|Grep", "ace_posttooluse_domain_inject.sh", (), False, 20,
-     "ACE: domain shift…"),
     ("PostToolUseFailure", "*", "ace_posttoolusefailure_wrapper.sh", (), True, None, None),
     ("SubagentStart", "", "ace_subagent_start_wrapper.sh", (), False, 30,
      "ACE: loading patterns for subagent…"),
@@ -72,24 +69,17 @@ def test_hooks_json_rows_match_design_table():
 
 def test_removed_events_absent():
     """DESIGN §3 REMOVED: PreCompact (never block compaction), PermissionRequest (no-op).
-    PreToolUse came back in round 2 for the Agent stash only (§9 G1)."""
+    PreToolUse and PostToolUse are gone too (S0: the mod's tool.call / agent.spawn replace them)."""
     hooks = json.loads(HOOKS_JSON.read_text())["hooks"]
-    for gone in ("PreCompact", "PermissionRequest"):
+    for gone in ("PreCompact", "PermissionRequest", "PreToolUse", "PostToolUse"):
         assert gone not in hooks, "%s must be removed from hooks.json (DESIGN §3)" % gone
-
-
-def test_pretooluse_only_agent_never_task():
-    """§9 G1 / p4.a: `Task` is a live alias of `Agent` -> declaring both double-fires."""
-    hooks = json.loads(HOOKS_JSON.read_text())["hooks"]
-    matchers = [g.get("matcher") for g in hooks.get("PreToolUse", [])]
-    assert matchers == ["Agent"], matchers
 
 
 def test_no_per_tool_posttooluse_accumulator():
     """§9 G4: PostToolBatch (one event per batch, no matcher support, doc :311/:2351)
-    replaces the PostToolUse `*` accumulator; only the sync domain-shift stays on PostToolUse."""
+    replaces the PostToolUse `*` accumulator; PostToolUse itself is gone (S0)."""
     hooks = json.loads(HOOKS_JSON.read_text())["hooks"]
-    assert [g.get("matcher") for g in hooks["PostToolUse"]] == ["Read|Glob|Grep"]
+    assert "PostToolUse" not in hooks
     assert all("matcher" not in g for g in hooks["PostToolBatch"]), \
         "PostToolBatch has no matcher support (doc :311); omit the key"
 
@@ -114,8 +104,7 @@ def test_async_hooks_carry_no_timeout():
 
 
 def test_no_if_field():
-    """DESIGN §3: remove the `if: Read(*)` — the domain-shift row uses the
-    Read|Glob|Grep matcher instead."""
+    """DESIGN §3: no hook uses `if`."""
     bad = [(e, m, h.get("command")) for e, m, h in _flat() if "if" in h]
     assert not bad, "no hook may use `if`: %s" % bad
 

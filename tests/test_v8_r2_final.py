@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""v8 round 2 FINAL fix regressions: SessionEnd/Stop race, domain-shift claim, Agent stash
-interleave, is_interrupt, denied batch rows, batch ordering, SubagentStop parent_task_id."""
+"""v8 round 2 FINAL fix regressions: SessionEnd/Stop race, is_interrupt, denied batch rows, batch ordering, SubagentStop parent_task_id."""
 import json
 import sqlite3
 import subprocess
@@ -11,7 +10,6 @@ import uuid
 import pytest
 
 from test_stop_v8 import Box, WORK, PROJECT_ID, ORG_ID, SCRIPTS  # noqa: F401
-from wpd_harness import HookEnv, flag_value, SCRIPTS as WPD_SCRIPTS
 
 
 def _wait(pred, secs=8.0):
@@ -47,77 +45,6 @@ def test_session_end_right_after_stop_still_learns_once(tmp_path, delay):
     assert _wait(lambda: len(box.cli_calls("learn")) >= 1, 10), "learn lost to SessionEnd"
     time.sleep(0.5)
     assert len(box.cli_calls("learn")) == 1
-
-
-# ── domain-shift: one search per shift under parallel Reads ──────────────────
-
-def test_parallel_reads_one_domain_shift_search(tmp_path):
-    env = HookEnv(tmp_path, project_id="prj_par_%s" % uuid.uuid4().hex[:6])
-    env.set_search_response({"count": 1, "retrieval_id": "r", "similar_patterns": [{
-        "id": "ctx-1234567890-abcd", "content": "p", "section": "s", "confidence": 0.9,
-        "cumulative_v15_reward": 1.0, "isAtRisk": False, "match_factors": {"bandit_rank": 1}}]})
-    cli = env.bin / "ace-cli"
-    cli.write_text(cli.read_text().replace("log = os.environ", "import time\ntime.sleep(0.6)\nlog = os.environ", 1))
-    env.write_domains({"auth:local": {"count": 2}})
-    procs = []
-    for i in range(3):
-        ev = {"session_id": "s-par", "cwd": str(env.proj), "prompt_id": "pid", "hook_event_name": "PostToolUse",
-              "tool_name": "Read", "tool_input": {"file_path": str(env.proj / ("src/auth/f%d.py" % i))},
-              "tool_response": {}, "tool_use_id": "t%d" % i, "transcript_path": str(env.tmp / "t.jsonl")}
-        p = subprocess.Popen(["bash", str(WPD_SCRIPTS / "ace_posttooluse_domain_inject.sh")],
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                             cwd=str(env.elsewhere), env=env.env())
-        p.stdin.write(json.dumps(ev))
-        p.stdin.close()
-        procs.append(p)
-    outs = [p.stdout.read() for p in procs]
-    for p in procs:
-        p.wait(timeout=30)
-    searches = [c for c in env.cli_calls() if c["argv"][:1] == ["search"]]
-    assert len(searches) == 1, "expected 1 search for 3 parallel reads, got %d" % len(searches)
-    assert sum(1 for o in outs if o.strip()) == 1, "expected exactly 1 injection"
-
-
-def test_failed_domain_search_keeps_domain_retryable(tmp_path):
-    env = HookEnv(tmp_path, project_id="prj_retry")
-    env.write_domains({"auth:local": {"count": 2}})
-    ev = {"session_id": "s-r", "cwd": str(env.proj), "prompt_id": "pid", "hook_event_name": "PostToolUse",
-          "tool_name": "Read", "tool_input": {"file_path": str(env.proj / "src/auth/f.py")},
-          "tool_response": {}, "tool_use_id": "t", "transcript_path": str(env.tmp / "t.jsonl")}
-    env.run("ace_posttooluse_domain_inject.sh", ev, extra_env={"ACE_FAKE_CLI_EXIT": "1"})
-    env.run("ace_posttooluse_domain_inject.sh", ev)
-    assert len([c for c in env.cli_calls() if c["argv"][:1] == ["search"]]) >= 2
-    assert not list(env.session_dir("s-r").glob("domain-claim-*"))
-
-
-# ── Agent prompt stash interleave ────────────────────────────────────────────
-
-def test_stash_interleave_never_leaks_sibling_prompt(tmp_path):
-    env = HookEnv(tmp_path, project_id="prj_stash")
-    env.set_search_response({"count": 0, "similar_patterns": []})
-    sid, pid = "s-stash", "pid-stash"
-    tr = env.tmp / "parent.jsonl"
-    tr.write_text(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
-        {"type": "tool_use", "id": "t1", "name": "Agent",
-         "input": {"subagent_type": "Explore", "prompt": "transcript fallback prompt about auth"}}]}}) + "\n")
-
-    def pre(tag):
-        env.run("ace_pretooluse_agent_stash.sh", {
-            "session_id": sid, "cwd": str(env.proj), "prompt_id": pid, "hook_event_name": "PreToolUse",
-            "tool_name": "Agent", "tool_use_id": "u" + tag, "transcript_path": str(tr),
-            "tool_input": {"prompt": "PROMPT-%s css styling" % tag, "subagent_type": "Explore"}})
-
-    def start(agent):
-        env.run("ace_subagent_start_wrapper.sh", {
-            "session_id": sid, "cwd": str(env.proj), "prompt_id": pid, "hook_event_name": "SubagentStart",
-            "transcript_path": str(tr), "agent_id": agent, "agent_type": "Explore"})
-
-    pre("A"); pre("B"); start("agA"); pre("C"); start("agB")
-    for ag in ("agA", "agB"):
-        st = env.read_state(sid, ag)
-        assert st and st.get('user_prompt'), (ag, st)
-        assert "PROMPT-C" not in (st.get("user_prompt") or ""), ag
-        assert "PROMPT-B" not in (st.get("user_prompt") or ""), ag
 
 
 # ── accumulator ──────────────────────────────────────────────────────────────

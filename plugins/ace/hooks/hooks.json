@@ -51,33 +51,6 @@
         ]
       }
     ],
-    "PreToolUse": [
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/ace_pretooluse_agent_stash.sh",
-            "args": [],
-            "timeout": 5
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Read|Glob|Grep",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/ace_posttooluse_domain_inject.sh",
-            "args": [],
-            "timeout": 20,
-            "statusMessage": "ACE: domain shift\u2026"
-          }
-        ]
-      }
-    ],
     "PostToolBatch": [
       {
         "hooks": [

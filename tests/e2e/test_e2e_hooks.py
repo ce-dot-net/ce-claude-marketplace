@@ -41,9 +41,9 @@ EXPECTED_ROUTES = {
     "SessionStart_compact": [("ace_sessionstart_compact.sh", False)],
     "UserPromptSubmit_human": [("ace_before_task_wrapper.sh", False)],
     "UserPromptSubmit_task_notification": [("ace_before_task_wrapper.sh", False)],
-    # §9 G4: the accumulator moved to PostToolBatch; PostToolUse keeps only the sync domain-shift
+    # §9 G4: the accumulator moved to PostToolBatch; S0: no PostToolUse hook is left (the mod's tool.call owns the domain shift)
     "PostToolUse_Write": [],
-    "PostToolUse_Read": [("ace_posttooluse_domain_inject.sh", False)],
+    "PostToolUse_Read": [],
     "PostToolBatch": [("ace_posttooluse_wrapper.sh", True)],
     "PostToolUseFailure_Bash": [("ace_posttoolusefailure_wrapper.sh", True)],
     "SubagentStart": [("ace_subagent_start_wrapper.sh", False)],
@@ -67,7 +67,7 @@ def test_every_fixture_has_an_expected_route():
 def test_e2e_routes_event_to_v8_hooks(name):
     """DESIGN §3 table: hooks.json routes each realistic event to exactly the v8 shims
     with the v8 sync/async mode (PreToolUse/PreCompact/PermissionRequest gone,
-    PostToolUseFailure added, domain-shift on Read|Glob|Grep without `if`)."""
+    PostToolUseFailure added; S0: no PreToolUse, no PostToolUse)."""
     r = result(name)
     got = sorted((s, bool(run["hook"].get("async"))) for run in r["runs"] for s in run["scripts"][:1])
     assert got == sorted(EXPECTED_ROUTES[name]), "routes for %s: got %s" % (name, got)

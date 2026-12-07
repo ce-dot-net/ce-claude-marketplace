@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [8.4.5] - 2026-12-05
 
-Mod chain only. No new env knobs; the Python chain, hooks and ace-cli pin (4.4.6, core 3.12.0) are unchanged.
+Mod chain only. No new env knobs; the ace-cli pin (4.4.6, core 3.12.0) is unchanged. The remaining Python chain is unchanged apart from the two hooks under Removed.
 Known limitation: the framing sentence and the "Patterns used" line are mod-only; the Python fallback chain is being retired
 and gets no new features (guarded Team/Enterprise seats that fall back to it get neither line).
 
@@ -52,6 +52,9 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
 - `/ace:ace-doctor` warns in one line when no Python >= 3.10 is found: on a seat with a managed guard (Team/Enterprise) the
   patterns are then not re-injected after a compaction (session.compact does not run for the mod there; the Python fallback
   does that job).
+
+### Removed
+- Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.
 
 ### Maintenance
 - Type fix in `mod/commands/bootstrap.ts` so `claude plugin validate plugins/ace --strict` passes.

@@ -130,9 +130,7 @@ Each row was taken from the code (the Where column). All are read from the envir
 
 - SessionStart: 30
 - UserPromptSubmit: 30 (pattern retrieval)
-- PostToolUse domain shift: 20
 - SubagentStart: 30
-- PreToolUse (Agent prompt stash): 5
 - Stop / SubagentStop: async, detached learning
 
 ---

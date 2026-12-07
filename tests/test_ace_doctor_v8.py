@@ -56,7 +56,6 @@ V8_HOOK_SCRIPTS = [
     "ace_sessionstart_compact.sh",
     "ace_before_task_wrapper.sh",
     "ace_posttooluse_wrapper.sh",
-    "ace_posttooluse_domain_inject.sh",
     "ace_posttoolusefailure_wrapper.sh",
     "ace_subagent_start_wrapper.sh",
     "ace_stop_wrapper.sh",
@@ -94,17 +93,13 @@ def test_command_does_not_reference_removed_hook_scripts(cmd):
 
 
 def test_doctor_does_not_register_removed_hook_events():
-    """DESIGN §3 REMOVED: PreCompact / PermissionRequest are gone. Round 2 (§9 G1) re-adds
-    PreToolUse ONLY with matcher `Agent` (prompt stash), so a PreToolUse mapping is allowed
-    only on a line that names `Agent`."""
+    """DESIGN §3 REMOVED: PreCompact / PermissionRequest are gone; S0 removed PreToolUse and PostToolUse (Read|Glob|Grep)."""
     doc = _doc()
-    for ev in ("PreCompact", "PermissionRequest"):
+    for ev in ("PreCompact", "PermissionRequest", "PreToolUse"):
         assert not re.search(r"`?%s`?\s*→" % ev, doc), (
             "ace-doctor.md still maps %s → a wrapper script" % ev
         )
-    for line in doc.splitlines():
-        if re.search(r"`?PreToolUse`?[^\n]*→", line):
-            assert "Agent" in line, "PreToolUse may only be registered for matcher Agent: " + line
+    assert not re.search(r"`?PostToolUse`?[^\n]*→", doc.replace("PostToolUseFailure", ""))
 
 
 def test_doctor_writes_no_tmp_files():
@@ -204,10 +199,8 @@ def test_no_command_downloads_or_writes_under_tmp(cmd):
 
 
 def test_doctor_describes_round2_topology():
-    """DESIGN §9 G1/G4: doctor's hook check names PostToolBatch and the PreToolUse `Agent` prompt stash."""
-    doc = _doc()
-    assert "PostToolBatch" in doc
-    assert re.search(r"PreToolUse[^\n]*Agent", doc)
+    """DESIGN §9 G4: doctor's hook check names PostToolBatch (the PreToolUse Agent stash is gone since S0)."""
+    assert "PostToolBatch" in _doc()
 
 
 def test_a5_counts_pin_failed_and_backoff_rows(tmp_path):

@@ -1,4 +1,4 @@
-"""Layout (a) arm in the Python chain: the hooks (UPS, SubagentStart, domain shift), state key render_layout, the trace field
+"""Layout (a) arm in the Python chain: the hooks (UPS, SubagentStart), state key render_layout, the trace field
 render_layout, the relevance-log label, queue validity. render_variant itself stays 'budget' | 'full'. Synthetic data only."""
 import json
 import sys
@@ -108,29 +108,6 @@ def test_subagent_start_on_and_off(henv):
     assert henv.read_state(SID, "agent-la-on")["render_layout"] == "a"
 
 
-def _read_event(env, path):
-    return {"session_id": SID, "transcript_path": str(env.tmp / "t.jsonl"), "cwd": str(env.proj), "permission_mode": "default",
-            "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": path},
-            "tool_response": {"type": "text"}, "tool_use_id": "toolu_la"}
-
-
-def test_domain_shift_on_and_off(henv):
-    def run(path, **extra):
-        p = henv.run("ace_posttooluse_domain_inject.sh", _read_event(henv, path), extra_env=extra)
-        assert p.returncode == 0, (p.stdout, p.stderr)
-        return json.loads(p.stdout)["hookSpecificOutput"]["additionalContext"]
-    off = run(str(henv.proj / "src/auth/a.py"))
-    assert off.startswith('<ace-patterns-domain-shift domain="auth">{') and '"fields"' not in off
-    henv.disable  # noqa: B018  (fresh domain visit below: another conversation)
-    on_ev = _read_event(henv, str(henv.proj / "src/auth/b.py"))
-    on_ev["session_id"] = SID + "-2"
-    p = henv.run("ace_posttooluse_domain_inject.sh", on_ev, extra_env=ON)
-    on = json.loads(p.stdout)["hookSpecificOutput"]["additionalContext"]
-    lines = on.split("\n")
-    assert lines[0] == '<ace-patterns-domain-shift domain="auth">' and lines[-1] == "</ace-patterns-domain-shift>"
-    assert json.loads(lines[1])["fields"] == A.LAYOUT_A_FIELDS and len(lines) == 2 + 1 + 2
-
-
 # ---------- learn: the trace field render_layout (own optional field, next to render_variant / render_path) ----------
 def _learn(box, **state):
     box.write_state("s-la", "main", user_prompt="refactor the parser module", **state)
@@ -172,33 +149,8 @@ def test_queue_entries_with_the_new_trace_field_stay_valid(tmp_path, monkeypatch
     assert e["trace"]["render_layout"] == "a" and Q._valid_entry(e)
 
 
-# ---------- review fixes: W1 domain-shift marks state, W2 no sticky field, I3 recap rows, I8 hint value ----------
+# ---------- review fixes: W2 no sticky field, I3 recap rows, I8 hint value ----------
 HINT = {"ACE_RENDER_LAYOUT_A_HINT": "1"}
-
-
-def _ds(env, sid, path, **extra):
-    ev = _read_event(env, str(env.proj / path))
-    ev["session_id"] = sid
-    p = env.run("ace_posttooluse_domain_inject.sh", ev, extra_env=extra)
-    assert p.returncode == 0, p.stderr
-    return json.loads(p.stdout).get("hookSpecificOutput", {}).get("additionalContext") if p.stdout.strip() else None
-
-
-def test_w1_domain_shift_only_turn_marks_state(henv):
-    assert '"fields"' in _ds(henv, "ds-only", "src/auth/a.py", **ON)
-    assert henv.read_state("ds-only")["render_layout"] == "a"
-    assert '"fields"' in _ds(henv, "ds-hint", "src/auth/a.py", **ON, **HINT)
-    assert henv.read_state("ds-hint")["render_layout"] == "a+hint"
-
-
-def test_w1_domain_shift_non_member_or_control_or_compact_sets_nothing(henv):
-    _ds(henv, "ds-off", "src/auth/a.py")
-    assert "render_layout" not in henv.read_state("ds-off")
-    for i, arm in enumerate(({"ACE_AB_CONTROL_PCT": "100"}, {"ACE_AB_COMPACT_PCT": "100"})):
-        sid = "ds-arm-%d" % i
-        _ds(henv, sid, "src/auth/a.py", **ON, **arm)
-        st = henv.read_state(sid)
-        assert "render_layout" not in st, arm
 
 
 def test_w2_render_without_layout_clears_an_earlier_value(henv):
@@ -259,18 +211,6 @@ def test_i3_recap_lists_layout_arms_as_own_rows():
 
 
 # ---------- re-review: zero rendered patterns stamp nothing; PermissionDenied trace carries the stored value ----------
-def test_domain_shift_with_an_oversize_single_pattern_renders_nothing_and_stamps_nothing(henv):
-    big = dict(_pat(IDS[0], 1, "x" * 12000))
-    henv.set_search_response({"count": 1, "retrieval_id": "ret-big", "similar_patterns": [big]})
-    assert _ds(henv, "ds-big", "src/auth/a.py", **ON) is None  # nothing fits the 10,000 cap: no header-only block
-    assert "render_layout" not in (henv.read_state("ds-big") or {})
-
-
-def test_domain_shift_normal_case_still_stamps_a(henv):
-    assert '"fields"' in _ds(henv, "ds-ok", "src/auth/a.py", **ON)
-    assert henv.read_state("ds-ok")["render_layout"] == "a"
-
-
 @pytest.mark.parametrize("stored,want", [("a", "a"), ("a+hint", "a+hint"), (None, None), ("b", None)])
 def test_permission_denied_trace_carries_render_layout_only_when_stored(tmp_path, monkeypatch, stored, want):
     from test_permission_denied_v8 import _stored
