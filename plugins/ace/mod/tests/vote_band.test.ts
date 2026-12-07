@@ -91,6 +91,19 @@ test('press 2: pending-downvote.json; a second press is a no-op (one feedback pe
   await ui.unmount()
 })
 
+test('task A with ids -> row; task B without ids -> the same mount redraws the row away; /ace-up after B votes on nothing (never on A)', async ($, on) => {
+  const hh = host(on, base()); const { a } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  const ui = await $.ui.mount(BAND())
+  expect(await shown(ui)).toBe(true)
+  await mainTask($, hh); await done($, 'did something else'); await tick()   // B: no evidenced ids
+  expect(await shown(ui)).toBe(false)
+  expect(String((await $.command.run({ command: 'ace-up', args: '' })).text)).toMatch(/nothing to vote on/i)
+  expect([hh.files.has(UP), hh.files.has(LOCK)]).toEqual([false, false])
+  await ui.unmount()
+})
+
 test('the real flow: press 1 after a task -> the next main trace carries feedback {upvote, ids, detect_source ui}', async ($, on) => {
   const hh = host(on, base()); const { a, log } = st8a()
   await start($); await tick()
