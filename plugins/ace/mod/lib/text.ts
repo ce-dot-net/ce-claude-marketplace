@@ -32,10 +32,10 @@ const NO_TASK_COMMANDS = new Set(['compact', 'clear', 'model', 'config', 'help',
 export const isNoTaskCommand = (name: string) => /^ace([:-]|$)/i.test(name) || NO_TASK_COMMANDS.has(name)
 
 // mod-only: origins the mod does not search for (PromptOrigin kinds), checked before the text. The rest (composer, bridge,
-// slack-ping, sdk, channel, unclassified) is searched; sdk is host-authored and unclassified unknown, neither necessarily typed.
+// slack-ping, sdk, channel) is searched; sdk is host-authored, not necessarily typed.
 export const MACHINE_ORIGINS = new Set(['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message',
   'observer', 'observer-activity', 'projects-relay', 'coordinator',
-  'plugin', 'auto-continuation'])  // 8.4.5: a plugin's $.prompt.submit (also asUser) and a programmatic follow-up are no typed task
+  'plugin', 'auto-continuation', 'unclassified'])  // 8.4.5: a plugin's $.prompt.submit (also asUser), a programmatic follow-up, an unstamped (isMeta) entry
 
 // ace_before_task.expand_abbreviations
 export function expandAbbreviations(prompt: string): string {

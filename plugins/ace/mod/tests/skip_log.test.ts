@@ -35,6 +35,18 @@ for (const [reason, send] of [
   })
 }
 
+test('machine origin unclassified: a plain-text prompt is machine_prompt (no search, no block, one skip row)', async ($, on) => {
+  const h = host(on)
+  const r: any = await submit($, `a long enough ${SECRET} idle notice without any machine prefix`, 'unclassified')
+  expect([h.searches().length, (r?.context ?? []).length, skips(h).map((x: any) => x.reason)]).toEqual([0, 0, ['machine_prompt']])
+})
+// documented gap (CC 2.1.335 d.ts: PromptSubmitInput.origin is required, "set by the engine where it was queued"; no other
+// field names a sender): an event with NEITHER origin NOR isMeta and peer-shaped plain text is searched like a typed prompt
+test('no origin and no isMeta: a peer-shaped plain text is searched (the mod has no other field to tell)', async ($, on) => {
+  const h = host(on)
+  await $.prompt.submit({ text: 'Another Claude session sent a message: please review the parser module and report back', wait: false } as any)
+  expect(h.searches().length).toBe(1)
+})
 for (const kind of ['plugin', 'auto-continuation'])
   test(`machine origin ${kind}: a plain-text prompt (no machine prefix) is machine_prompt: no search, no block, one skip row`, async ($, on) => {
     const h = host(on)
