@@ -101,3 +101,39 @@ test('e2e: more than 20 ids on the line -> 20 applied_log_ids, used_ids_capped',
   expect(h.trace(h.learns()[0]!).applied_log_ids).toEqual(withLog.slice(0, 20).map(id => rlog[id]))
   expect(execRow(h).used_ids_capped).toBe(true)
 })
+
+// ---------- re-review: no lines and no stored copy when a render shows ZERO rows ----------
+const SOLE = (o: any) => JSON.stringify({ retrieval_id: 'r-zero', count: 1, similar_patterns: [{ id: 'ctx-1111111111-aaaa', content: 'c', section: 's',
+  confidence: 0.5, helpful: 1, harmful: 0, match_factors: { bandit_rank: 1, semantic_score: 0.5, retrieval_log_id: 7 }, ...o }] })
+const BIG_META = SOLE({ root_cause: 'r'.repeat(10000) })   // budget / layout: oversized metadata empties the render
+const BIG_FULL = SOLE({ content: 'x'.repeat(96000) })     // full: the sole row is dropped by the 95,000 cap
+const framed = (r: any) => (r?.context ?? []).some((c: string) => c.includes(FRAMING_LINE))
+for (const [name, env, stdout] of [['budget', BUDGET, BIG_META], ['layout a', { ...BUDGET, ACE_RENDER_LAYOUT_A_PCT: '100' }, BIG_META],
+  ['full', { ACE_RENDER_FULL_PCT: '100' }, BIG_FULL]] as const)
+  test(`zero rows (${name}): no framing/hint, no stored re-inject copy`, async ($, on) => {
+    const h = host(on, { env, search: () => ({ stdout }) })
+    const r: any = await submit($)
+    expect(framed(r)).toBe(false)
+    // the stored re-inject copy is its own render: empty when it shows zero rows (budget / layout a); the full arm's copy is
+    // the budget render, which cuts content to fit and so still shows the row
+    const rc: string = h.state()?.rendered_context ?? ''
+    expect(name === 'full' ? /shown="1"/.test(rc) && rc.endsWith(HINT_LINE) : rc === '').toBe(true)
+  })
+test('zero rows (subagent): no framing/hint in its prompt', async ($, on) => {
+  host(on, { env: BUDGET, search: () => ({ stdout: BIG_META }) })
+  const r: any = await spawn($, 'review the domain shift python port for parity bugs')
+  expect(String(r.seenPrompt).includes(FRAMING_LINE)).toBe(false)
+})
+test('zero rows (re-inject): the compaction section is absent', async ($, on) => {
+  host(on, { env: BUDGET, search: () => ({ stdout: BIG_META }) })
+  await submit($)
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await done($)
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
+  const c: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
+  expect((c?.sections ?? []).some((x: any) => x.id === 'ace:patterns')).toBe(false)
+})
+test('control arm: a domain shift carries no framing line', async ($, on) => {
+  host(on, { env: { ACE_AB_CONTROL_PCT: '100' }, files: DOMAINS, search: () => ({ stdout: S8 }) })
+  expect(framed(await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any))).toBe(false)
+})

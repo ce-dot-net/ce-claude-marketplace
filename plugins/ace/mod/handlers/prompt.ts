@@ -186,16 +186,17 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   // item 3 / stage c: the re-inject copy (after a compaction) renders the WHOLE response, never the deduped subset
   // (full: its budget render; budget / compact: their own render)
   const all: any[] = resp.similar_patterns || []
-  // 8.4.5: every injected block ends with the framing line, then the hint line (budget <= 9,500 + both lines stay under the 10,000 hook cap)
-  const withHint = (c: string | null | undefined) => c ? c + '\n' + FRAMING_LINE + '\n' + HINT_LINE : c
-  const rendered: string = all.length ? withHint((cohort === 'compact' ? renderCompact(resp, tag, attrs) : budgetRender(resp)).context) ?? '' : ''
+  // 8.4.5: every injected block ends with the framing line, then the hint line (budget <= 9,500 + both lines stay under the 10,000
+  // hook cap). A render that shows zero rows yields nothing: no block, no lines, no stored re-inject copy (each render on its own).
+  const withHint = (x: { context: string | null; shown: number }) => x.shown > 0 && x.context ? x.context + '\n' + FRAMING_LINE + '\n' + HINT_LINE : null
+  const rendered: string = all.length ? withHint(cohort === 'compact' ? renderCompact(resp, tag, attrs) : budgetRender(resp)) ?? '' : ''
   const fresh = seen?.size ? all.filter((p: any) => !seen.has(p?.id)) : all
   if (!fresh.length) return nothing(rendered, undefined)
   if (fresh !== all) resp = { ...resp, similar_patterns: fresh }
   const r = cohort === 'compact' ? renderCompact(resp, tag, attrs) : cohort === 'budget' ? budgetRender(resp)
     : inLayout ? renderLayoutFull(resp, tag, attrs, hint) : renderFull(resp, tag, attrs)
   // layout: the render_layout to store; null = rendered without layout (clears an earlier value), undefined = nothing rendered (keeps it)
-  return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: withHint(r.context) as string | null, ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, truncated: cohort === 'full' && r.shown < r.total }
+  return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: withHint(r), ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, truncated: cohort === 'full' && r.shown < r.total }
 }
 // the state keys of a render's arm: none when the arm flag was unreadable (the trace then omits render_variant)
 export const armState = (r: { cohort: string; controlPct: number }) => r.cohort === 'unset' ? {} : { renderVariant: r.cohort, renderControlPct: r.controlPct }
