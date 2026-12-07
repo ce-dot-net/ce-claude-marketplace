@@ -8,8 +8,12 @@
 //    one cannot, which would fake a slope; equally long measurements are hit alike and cancel;
 //  - the minimum per size over up to 6 attempts (noise only adds time), after a warm-up; it stops at the first pass;
 //  - a constant-factor blow-up (bounded backtracking: n x 65k steps, linear but 100x slower per char) has a fine slope, so a string
-//    input is also compared with BENIGN text of the same length, run in the same process and attempt (load hits both alike): the cost
-//    per char may exceed the benign one by `maxFactor` at most;
+//    input is also compared with BENIGN text of the same length: the cost per char may exceed the benign one by `maxFactor` at most.
+//    The benign run is INTERLEAVED with the hostile one at every size step of every attempt (same time window, equally long
+//    measurement), so a load that comes and goes hits both alike; it is not measured once up front;
+//  - the noise floor is MEASURED, not a fixed number of ms: the smallest size is run 7 times and median - min is the jitter of this
+//    host right now (scaled to full size). It floors the benign denominator (a benign run below the jitter is not a baseline) and
+//    decides what is too cheap to matter;
 //  - it fails only when the slope or the factor is bad AND the full-size run is slow in absolute terms (floorMs). On a host that is
 //    oversubscribed 10-30x wall time is far above CPU time, so before failing the floor is judged in CPU-equivalent terms: the
 //    contention is estimated with a fixed busy-loop kernel (slowest-now / fastest-ever in this process) and the run time divided by it.
@@ -25,8 +29,15 @@ function contention(): number {
   calMin = Math.min(calMin, b)
   return b / calMin
 }
-const TRIVIAL = 15     // ms: a full-size run this cheap is no complexity problem (a regression costs seconds), not measured
 const BENIGN = 'The quick brown fox jumps over the lazy dog and walks home. total = sum(items) // ok\n'
+
+/** Per-run jitter in ms of `run(x)`: median - min of 7 repeats (preemption only adds time), at least 0.01. */
+function jitter(run: () => unknown): number {
+  const ts: number[] = []
+  for (let i = 0; i < 7; i++) { const t0 = now(); run(); ts.push(now() - t0) }
+  ts.sort((a, b) => a - b)
+  return Math.max(ts[3] - ts[0], 0.01)
+}
 
 export function fitSlope(xs: number[], ts: number[]): number {
   const lx = xs.map(Math.log), ly = ts.map(t => Math.log(Math.max(t, 0.01)))
@@ -40,21 +51,32 @@ export function expectLinear<T>(make: (frac: number) => T, run: (x: T) => unknow
   if (calMin === Infinity) contention()  // the first call sets the idle reference
   run(inputs[1])  // warm-up (JIT / regex compile)
   let t0w = now(); run(inputs[inputs.length - 1]); const tFull = now() - t0w
-  if (tFull < TRIVIAL) return
+  const noiseFull = jitter(() => run(inputs[0])) / FRACS[0]  // measured jitter, scaled to the full size
+  // a full-size run within a few jitters is below what can be measured, and (< floorMs / 4) no complexity problem: a regression costs seconds
+  if (tFull < Math.min(4 * noiseFull, floorMs / 4)) return
   const best = FRACS.map(() => Infinity)
   const full = inputs[inputs.length - 1]
-  const ref = typeof full === 'string' ? (BENIGN.repeat(Math.ceil(full.length / BENIGN.length)).slice(0, full.length) as unknown as T) : null
-  let slope = NaN, refBest = Infinity, factor = 0
+  const refs = typeof full === 'string' ? FRACS.map((_, i) => BENIGN.repeat(Math.ceil((inputs[i] as unknown as string).length / BENIGN.length)).slice(0, (inputs[i] as unknown as string).length) as unknown as T) : null
+  const refBest = FRACS.map(() => Infinity)
+  const reps = (t: number, f: number) => Math.min(5000, Math.max(Math.round(1 / f), Math.ceil(MIN_TOTAL / Math.max(t * f, 0.05))))
+  const refReps = refs ? refs.map((r, i) => { const t0 = now(); run(r); return reps(now() - t0, 1) }) : []
+  let slope = NaN, factor = 0
   for (let a = 0; a < attempts; a++) {
     FRACS.forEach((f, i) => {
-      const reps = Math.max(Math.round(1 / f), Math.ceil(MIN_TOTAL / Math.max(tFull * f, 0.05))), t0 = now()
-      for (let j = 0; j < reps; j++) run(inputs[i])
-      best[i] = Math.min(best[i], (now() - t0) / reps)
+      const n = reps(tFull, f), t0 = now()
+      for (let j = 0; j < n; j++) run(inputs[i])
+      best[i] = Math.min(best[i], (now() - t0) / n)
+      if (refs) {  // benign at the same size right after, same window
+        const m = refReps[i], t1 = now()
+        for (let j = 0; j < m; j++) run(refs[i])
+        refBest[i] = Math.min(refBest[i], (now() - t1) / m)
+      }
     })
-    if (ref !== null) { const t0 = now(); run(ref); refBest = Math.min(refBest, now() - t0); factor = best[best.length - 1] / Math.max(refBest, 1) }
+    const last = FRACS.length - 1
+    if (refs) factor = best[last] / Math.max(refBest[last], noiseFull)
     slope = fitSlope(FRACS, best)
     // pass: linear exponent and no constant-factor blow-up, or too cheap to matter (a regression on these inputs costs seconds)
-    if ((slope <= limit && factor <= maxFactor) || best[best.length - 1] < floorMs) return
+    if ((slope <= limit && factor <= maxFactor) || best[last] < floorMs) return
   }
   if (best[best.length - 1] / contention() < floorMs) return  // slow only because the host is oversubscribed: cheap in CPU terms
   throw new Error(`not linear${label ? ` (${label})` : ''}: slope ${slope.toFixed(2)} (limit ${limit}; linear ~1, quadratic 2), x${factor.toFixed(0)} the benign cost (limit ${maxFactor}), per-run ms at 1/8..1: ${best.map(t => t.toFixed(1)).join(' / ')}`)
