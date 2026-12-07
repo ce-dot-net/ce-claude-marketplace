@@ -20,6 +20,10 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
   checked on read). The old global file is taken once by the first binding that reads it and then deleted; a later binding
   starts from its default until its own search. The backfill capability is read on the bound binding, also for
   `/ace:ace-bootstrap --target-project`.
+- A search held after a login failure is released when the token file changes (a rewrite after the hold), not only when its text changes.
+- `mod.search` error rows carry `budget_ms` and `size_class` (small/medium/large from the last server answer, else unknown).
+- A search that fails with 502/503/504 is retried once at once, within the remaining budget (an ambiguous gateway failure can create duplicate server retrieval work).
+- `/ace:doctor` prints dead-letter counts by cause (one bounded call, sampled over 50 files) and mod health (hook failures, swallowed errors, stale sessions); the mod records a registration marker, a heartbeat and `.catch` per hook, and ships counts as `metadata.mod_health` in the trace.
 
 ### Changed
 - One fail-closed per-conversation arm flag is obeyed by the prompt injection, SubagentStart, domain shift and the

@@ -183,6 +183,7 @@ test('a successful search releases a held token (marker kept as a barrier: the d
 })
 test('boundary: 29:59.999 is still held; a marker mtime in the future counts as expired', async ($, on) => {
   const h = host(on, { files: HELD, search: () => ({ stdout: S8 }) })
+  h.mtime.set(CFG, h.now() - 40 * 60_000)  // the token file is older than the hold (a rewrite after the hold releases it)
   h.mtime.set(`${ROOT}/auth-rejected`, h.now() - 30 * 60_000 + 1)
   await submit($)
   expect(h.searches().length).toBe(0)

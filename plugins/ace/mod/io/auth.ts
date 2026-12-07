@@ -28,6 +28,8 @@ export async function heldSince($: any, s: Root): Promise<number | undefined> {
     const m = `${s.root}/auth-rejected`
     if (String(await $.fs.read(m)).trim() !== await authFp($)) return undefined
     const at = await mtimeOf($, m), now = await $.clock.now()
+    const cfg = await mtimeOf($, await cfgPath($))
+    if (at !== undefined && cfg !== undefined && cfg > at) return undefined  // the token file was rewritten after the hold (a login): search again
     return at !== undefined && at <= now && now - at < AUTH_HOLD_MS ? at : undefined  // no stat / a future mtime: expired
   } catch { return undefined }
 }

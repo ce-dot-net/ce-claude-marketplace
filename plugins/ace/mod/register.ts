@@ -14,21 +14,22 @@ import { agentSpawn } from './handlers/agent'
 import { toolCall } from './handlers/tool'
 import { commandRun } from './handlers/command'
 import { renderBand } from './ui/band'
+import { caught } from './io/health'
 
 export const register: Register = (on) => {
   const L = newLoad()
-  on('session.start', ($, e, next) => sessionStart($, L, e, next))
-  on('session.compact', ($, e, next) => sessionCompact($, L, e, next))
-  on('prompt.compose', ($, e, next) => promptCompose($, L, e, next))
-  on('prompt.submit', ($, e, next) => promptSubmit($, L, e, next))
-  on('classic.UserPromptSubmit', ($, e, next) => classicUserPromptSubmit($, L, e, next))
-  on('classic.Stop', ($, e, next) => classicStop($, L, e, next))
-  on('classic.SubagentStop', ($, e, next) => classicSubagentStop($, L, e, next))
-  on('turn.start', ($, e, next) => turnStart($, L, e, next))
-  on('agent.spawn', ($, e, next) => agentSpawn($, L, e, next))
-  on('tool.call', ($, e, next) => toolCall($, L, e, next))
-  on('turn.complete', ($, e, next) => turnComplete($, L, e, next))
-  on('session.end', ($, e, next) => sessionEnd($, L, e, next))
-  on('command.run', ($, e, next) => commandRun($, L, e, next))
-  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => renderBand($, L, e, next))
+  on('session.start', ($, e, next) => sessionStart($, L, e, next)).catch(($, e, next) => caught($, L, 'session.start', e, next))
+  on('session.compact', ($, e, next) => sessionCompact($, L, e, next)).catch(($, e, next) => caught($, L, 'session.compact', e, next))
+  on('prompt.compose', ($, e, next) => promptCompose($, L, e, next)).catch(($, e, next) => caught($, L, 'prompt.compose', e, next))
+  on('prompt.submit', ($, e, next) => promptSubmit($, L, e, next)).catch(($, e, next) => caught($, L, 'prompt.submit', e, next))
+  on('classic.UserPromptSubmit', ($, e, next) => classicUserPromptSubmit($, L, e, next)).catch(($, e, next) => caught($, L, 'classic.UserPromptSubmit', e, next))
+  on('classic.Stop', ($, e, next) => classicStop($, L, e, next)).catch(($, e, next) => caught($, L, 'classic.Stop', e, next))
+  on('classic.SubagentStop', ($, e, next) => classicSubagentStop($, L, e, next)).catch(($, e, next) => caught($, L, 'classic.SubagentStop', e, next))
+  on('turn.start', ($, e, next) => turnStart($, L, e, next)).catch(($, e, next) => caught($, L, 'turn.start', e, next))
+  on('agent.spawn', ($, e, next) => agentSpawn($, L, e, next)).catch(($, e, next) => caught($, L, 'agent.spawn', e, next))
+  on('tool.call', ($, e, next) => toolCall($, L, e, next)).catch(($, e, next) => caught($, L, 'tool.call', e, next))
+  on('turn.complete', ($, e, next) => turnComplete($, L, e, next)).catch(($, e, next) => caught($, L, 'turn.complete', e, next))
+  on('session.end', ($, e, next) => sessionEnd($, L, e, next)).catch(($, e, next) => caught($, L, 'session.end', e, next))
+  on('command.run', ($, e, next) => commandRun($, L, e, next)).catch(($, e, next) => caught($, L, 'command.run', e, next))
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => renderBand($, L, e, next)).catch(($, e, next) => caught($, L, 'ui.render', e, next))
 }

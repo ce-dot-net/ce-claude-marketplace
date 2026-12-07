@@ -1,6 +1,7 @@
 // agent.spawn: the subagent search + inject (fork, resume and workflow-placeholder rules), and the anchors a run
 // gets when no hook can rewrite its prompt.
 import { armState, cohortLabel, renderArm } from './prompt'
+import { noteSwallowed } from '../io/health'
 import { nowIso, relLog, searchRow, skipLog } from '../io/log'
 import { SEARCH_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
 import { type Load, type Sess, readState, searchOrigin, updateState, uuid, type HookArgs, disabled, ensure, refreshMarker } from '../io/state'
@@ -95,7 +96,7 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
         out = pending.out
       }
     }
-  } catch { pending = null; out = e }
+  } catch { pending = null; out = e; void noteSwallowed($, L, 'agent.before') }
   const res: any = await next(out)
   try {
     const s = L.sess
@@ -113,6 +114,6 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
         else await checkPlaceholder($, L, s, key, (e as any).prompt, early)
       }
     }
-  } catch { /* state failure: this subagent simply is not learned */ }
+  } catch { /* state failure: this subagent simply is not learned */ void noteSwallowed($, L, 'agent.state') }
   return res
 }

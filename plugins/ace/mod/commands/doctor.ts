@@ -1,4 +1,5 @@
 import { type Cmd, type Kit, json } from './kit'
+import { deadLines, healthLines } from '../io/health'
 import { classify, globalConfigPath, problemLine, readEnv } from '../context/index'
 import { cliRun } from '../io/cli'
 import { run } from '../io/fs'
@@ -19,6 +20,8 @@ export async function doctorCmd($: any, { c, cli }: Kit): Promise<string> {
       ? `global projectId in ${gpath} is ignored: bind each repo with .ace/config.json` : w}`)
     out.push(`log root ${c.root}`)
     out.push(await logCounts($, `${c.root}/.claude/data/logs`))
+    out.push(await healthLines($, `${c.root}/.claude/data/logs`))
+    out.push(await deadLines($, await dataRoot($)))
     const root = await dataRoot($), now = await $.clock.now()
     out.push(await deliveryLine($, root, `${c.root}/.claude/data/logs`, now))
     const manifest = await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`).then((t: string) => JSON.parse(t), () => null)
