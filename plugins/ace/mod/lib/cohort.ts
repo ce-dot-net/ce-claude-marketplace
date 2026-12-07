@@ -51,7 +51,7 @@ const pyInt = (v: string | undefined, dflt: number): number | null => {
 }
 export type Cohort = 'control' | 'compact' | 'budget'
 // §31: the trace label is 'budget' | 'control' (stripped, lowercase); anything else is unknown -> undefined (OMIT). 8.4.5: the full
-// arm is gone, so a legacy stored 'full' label is omitted too (the task really rendered full; never relabelled, never sent).
+// arm is gone; a task whose state still says 'full' keeps that historical label (handlers/turn.ts learn), nothing new draws it.
 export const normalizeVariant = (v: unknown): 'budget' | 'control' | undefined => {
   const t = typeof v === 'string' ? v.trim().toLowerCase() : ''
   return t === 'budget' || t === 'control' ? t : undefined

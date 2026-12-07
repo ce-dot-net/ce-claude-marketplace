@@ -88,7 +88,8 @@ test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 10
   expect(st.retrieval_id).toBe(JSON.parse(S100).retrieval_id)
   expect(st.task_session_id).toBe(h.pin(h.searches()[0]!))
   expect(st.pattern_ids.length > 0 && st.pattern_ids.length < 98).toBe(true)  // 8.4.5: the budget block, not all 98 tracked ids
-  expect(Object.keys(st.retrieval_log_ids).every((id: string) => st.pattern_ids.includes(id))).toBe(true)
+  const logged = Object.keys(st.retrieval_log_ids)
+  expect(logged.length > 0 && logged.every((id: string) => st.pattern_ids.includes(id))).toBe(true)  // non-empty: the mapping exists
   expect(Object.values(st.retrieval_log_ids).every((v: any) => Number.isInteger(v))).toBe(true)
   const rc: string = st.rendered_context
   expect(rc.length <= 10000).toBe(true)

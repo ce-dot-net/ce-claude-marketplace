@@ -31,7 +31,8 @@ const NO_TASK_COMMANDS = new Set(['compact', 'clear', 'model', 'config', 'help',
   'cost', 'context', 'login', 'logout', 'exit', 'quit', 'plugin', 'reload-plugins', 'effort', 'permissions', 'agents', 'rename'])
 export const isNoTaskCommand = (name: string) => /^ace([:-]|$)/i.test(name) || NO_TASK_COMMANDS.has(name)
 
-// mod-only: origins that are never a human task (PromptOrigin kinds), checked before the text.
+// mod-only: origins the mod does not search for (PromptOrigin kinds), checked before the text. The rest (composer, bridge,
+// slack-ping, sdk, channel, unclassified) is searched; sdk is host-authored and unclassified unknown, neither necessarily typed.
 export const MACHINE_ORIGINS = new Set(['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message',
   'observer', 'observer-activity', 'projects-relay', 'coordinator',
   'plugin', 'auto-continuation'])  // 8.4.5: a plugin's $.prompt.submit (also asUser) and a programmatic follow-up are no typed task

@@ -37,7 +37,9 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
 - Measurement contract: the FULL render arm is removed (client default had been 50 % FULL when the server advertised none;
   prod saw 9.7 % full rows); the only non-control render is the budget block; full/budget comparisons across this version
   are not valid. `ACE_RENDER_FULL_PCT` and the server's `render_full_pct` are ignored; a legacy `full` arm file renders
-  budget, and a task whose state still says `full` sends no `render_variant`.
+  budget. A task rendered full before the upgrade keeps its historical label (`render_variant` full, `render_path` mod);
+  no new task gets it (this reverses the first cut, which omitted the label). Caps count code points (as Python):
+  budget blocks <= 9,500 plus the lines, domain shift blocks <= 10,000 with the framing line.
 - Measurement contract: the control cohort receives no patterns at all in the mod chain (8.4.4 control still received
   domain-shift blocks); control data before and after are not comparable; search and trace behaviour unchanged (every
   search still runs; the trace keeps playbook_used [], applied_log_ids [], render_variant control, evidence_source

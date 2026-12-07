@@ -111,7 +111,7 @@ export function renderBudget(resp: any, tag: string, attrs: string, budget = BUD
   let context = ''
   for (;;) {
     context = `${openTag(tag, picked.length, total, attrs)}\n${envelope(dict, dumpSorted(picked), total)}\n${close}`
-    if (context.length <= budget || !picked.length) break
+    if (cpLen(context) <= budget || !picked.length) break  // 8.4.5: caps count code points (as compact, as Python)
     picked.pop()
   }
   return { context, ...credit(picked, rlog), patterns: picked, shown: picked.length, total }
@@ -158,7 +158,7 @@ export function renderDomainShift(resp: any, domain: string, tail = '') {
     const body = '{' + Object.keys(dict).map(k => pyDumps(k) + ': ' + (k === 'similar_patterns' ? '[' + items.slice(0, n).join(', ') + ']'
       : k === 'count' ? String(n) : pyDumps(dict[k]))).join(', ') + '}'
     context = `<ace-patterns-domain-shift domain="${attr}">${body}</ace-patterns-domain-shift>${tail}`
-    if (context.length <= DOMAIN_CAP || n === 0) break
+    if (cpLen(context) <= DOMAIN_CAP || n === 0) break
     n--
   }
   return { context, ...credit(pats.slice(0, n), rlog), shown: n, patterns: pats.slice(0, n) }
@@ -201,7 +201,7 @@ export function renderLayoutBudget(resp: any, tag: string, attrs: string, hint =
   let context = ''
   for (;;) {
     context = laAssemble(laOpen(tag, picked.length, total, attrs), laHead(dict, total), picked.map(laRow), close, hint)
-    if (context.length <= budget || !picked.length) break
+    if (cpLen(context) <= budget || !picked.length) break  // 8.4.5: caps count code points (as compact, as Python)
     picked.pop()
   }
   return { context, ...credit(picked, rlog), patterns: picked, shown: picked.length, total }
@@ -215,7 +215,7 @@ export function renderLayoutDomainShift(resp: any, domain: string, hint = false,
   let n = pats.length, context = ''
   for (;;) {
     context = laAssemble(`<ace-patterns-domain-shift domain="${attr}">`, laHead(dict, n), rows.slice(0, n), '</ace-patterns-domain-shift>', hint) + tail
-    if (context.length <= DOMAIN_CAP || n === 0) break
+    if (cpLen(context) <= DOMAIN_CAP || n === 0) break
     n--
   }
   return { context, ...credit(pats.slice(0, n), rlog), shown: n, patterns: pats.slice(0, n) }

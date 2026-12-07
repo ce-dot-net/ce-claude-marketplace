@@ -296,7 +296,7 @@ Patterns accumulate **helpful/harmful scores** based on usage feedback.
 
 ```
 prompt -> mod prompt.submit (or ace_before_task.py) -> engine / ace-cli search --pin-session <task pin>
-       -> <ace-patterns> context (budget, or full in the split)
+       -> <ace-patterns> context (the budget block; control: none)
 task end -> mod turn.complete (or ace_after_task.py) -> detached ace-cli/engine learn --no-stream
        (render_variant, conversation_id, applied_log_ids of the used patterns)
 ```

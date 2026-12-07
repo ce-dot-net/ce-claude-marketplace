@@ -66,9 +66,10 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // kept; unreadable or closed = no label, nothing recomputed). 8.4.3: the share frozen at render
   const stored = normalizeVariant(state.render_variant)
   const arm = stored ? null : await conversationArm($, L, s)
-  // 8.4.5: a task rendered by the removed full arm (legacy state label 'full') carries no label: never sent, never relabelled
+  // 8.4.5: a task rendered by the removed full arm before the upgrade keeps its historical label (known provenance for the
+  // server's online eval; the queue replay keeps it too). New tasks can never be 'full': renderCohort draws none.
   const legacyFull = typeof state.render_variant === 'string' && state.render_variant.trim().toLowerCase() === 'full'
-  const variant = legacyFull ? undefined : stored ?? normalizeVariant(arm?.arm)
+  const variant = legacyFull ? 'full' : stored ?? normalizeVariant(arm?.arm)
   const controlPct = typeof state.render_control_pct === 'number' ? state.render_control_pct : arm ? arm.controlPct : appliedControlPct(await cohortEnv($, s))
   const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, usedText, recs.map(r => r.hay).filter(Boolean).join('\n'))
   const tsid: string | undefined = state.task_session_id ?? undefined
