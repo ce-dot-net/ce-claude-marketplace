@@ -273,14 +273,13 @@ updates itself and never fetches code because of it; it keeps learning. Shared c
 | Event | Mode | Script |
 |---|---|---|
 | SessionStart (startup/clear, async update check, compact) | sync/async | `ace_install_cli.sh`, `ace_sessionstart_compact.sh` |
-| UserPromptSubmit | sync | `ace_before_task_wrapper.sh` (one `ace-cli search`) |
 | PostToolBatch | async accumulator, one event per parallel tool batch | `ace_posttooluse_wrapper.sh --batch` |
 | PostToolUseFailure (`*`) | async, deduped with PostToolBatch by `tool_use_id` | `ace_posttoolusefailure_wrapper.sh` |
 | Stop / SubagentStop | async | `ace_stop_wrapper.sh`, `ace_subagent_stop_wrapper.sh` |
 | PermissionDenied | async | `ace_permission_denied_wrapper.sh` |
 | SessionEnd | sync | `ace_sessionend_wrapper.sh` |
 
-Every script is a thin shim that execs the Python hook (no jq, no cat). Removed in v8: the pre-tool domain-shift hook and the pre-compaction and permission-request hooks; S0 removed the Python PreToolUse(Agent) stash and PostToolUse(Read|Glob|Grep) domain shift, S1 the Python SubagentStart search (the mod's `agent.spawn` / `tool.call` own them). Patterns survive compaction because UserPromptSubmit saves the
+Every script is a thin shim that execs the Python hook (no jq, no cat). Removed in v8: the pre-tool domain-shift hook and the pre-compaction and permission-request hooks; S0 removed the Python PreToolUse(Agent) stash and PostToolUse(Read|Glob|Grep) domain shift, S1 the Python SubagentStart search, S1b the Python UserPromptSubmit search (the mod's `agent.spawn` / `tool.call` own them). Patterns survive compaction because UserPromptSubmit saves the
 rendered context in the session state and the SessionStart `compact` hook re-injects it.
 See `ADR-001-language.md` for why the implementation stays Python.
 

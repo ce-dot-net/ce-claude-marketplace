@@ -655,52 +655,7 @@ class TestValidationIsCalledInPipeline:
     These tests will FAIL until the fix adds validation calls.
     """
 
-    def test_before_task_imports_validation(self):
-        """
-        ace_before_task.py must import validation functions.
-        Currently it does NOT import from validation.py at all.
-        """
-        before_task_path = SHARED_HOOKS_PATH / "ace_before_task.py"
-        source = before_task_path.read_text(encoding='utf-8')
 
-        has_validation_import = (
-            "validate_pattern_id" in source
-            or "is_valid_pattern_id" in source
-        )
-        assert has_validation_import, (
-            "ace_before_task.py does NOT import validate_pattern_id or "
-            "is_valid_pattern_id. Pattern IDs from server responses flow "
-            "to the state file WITHOUT any validation. This is the root "
-            "cause of 1525 pattern_ prefix IDs reaching the server."
-        )
-
-    def test_before_task_calls_validation_before_save(self):
-        """
-        ace_before_task.py must call validation on pattern IDs before
-        writing them to the state file (around lines 219-226).
-
-        Currently the code does:
-            pattern_ids = [p.get('id') for p in pattern_list if p.get('id')]
-            state_file.write_text(json.dumps(pattern_ids))
-
-        It should filter with is_valid_pattern_id() before saving.
-        """
-        before_task_path = SHARED_HOOKS_PATH / "ace_before_task.py"
-        source = before_task_path.read_text(encoding='utf-8')
-
-        # Check that validation is called in the pattern ID save section
-        # Look for is_valid_pattern_id being used in a list comprehension
-        # or validate_pattern_id being called near the state file write
-        has_validation_call = (
-            "is_valid_pattern_id" in source
-            or "validate_pattern_id" in source
-        )
-        assert has_validation_call, (
-            "ace_before_task.py saves pattern IDs to state file WITHOUT "
-            "calling is_valid_pattern_id() or validate_pattern_id(). "
-            "Server-returned 'pattern_' prefix IDs pass through unchecked. "
-            "Fix: filter pattern_ids with is_valid_pattern_id() before save."
-        )
 
     def test_after_task_imports_validation(self):
         """
@@ -745,58 +700,6 @@ class TestValidationIsCalledInPipeline:
             "unfiltered. Fix: filter playbook_used with is_valid_pattern_id()."
         )
 
-    def test_validation_used_near_pattern_id_extraction(self):
-        """
-        Specifically verify that validation is applied at the point where
-        pattern IDs are extracted from the server response in before_task.
-
-        The line:
-            pattern_ids = [p.get('id') for p in pattern_list if p.get('id')]
-
-        Should become something like:
-            pattern_ids = [
-                p.get('id') for p in pattern_list
-                if p.get('id') and is_valid_pattern_id(p.get('id'))
-            ]
-        """
-        before_task_path = SHARED_HOOKS_PATH / "ace_before_task.py"
-        source = before_task_path.read_text(encoding='utf-8')
-
-        # Find the pattern_ids extraction line and check for validation
-        lines = source.splitlines()
-        found_extraction = False
-        has_validation_at_extraction = False
-
-        for i, line in enumerate(lines):
-            if "pattern_ids" in line and "p.get('id')" in line:
-                found_extraction = True
-                # Check this line and surrounding lines for validation
-                context = "\n".join(lines[max(0, i-2):min(len(lines), i+3)])
-                if "is_valid_pattern_id" in context or "validate_pattern_id" in context:
-                    has_validation_at_extraction = True
-                break
-
-        if found_extraction:
-            # Old inline path: validate is_valid_pattern_id used nearby
-            assert has_validation_at_extraction, (
-                "Pattern ID extraction in before_task does NOT include validation. "
-                "IDs are extracted with only `if p.get('id')` check, which does not "
-                "verify the ctx- prefix. Add is_valid_pattern_id() to the filter."
-            )
-        else:
-            # New render_patterns delegation path: validation is done inside
-            # ace_pattern_render.render_patterns (which calls is_valid_pattern_id).
-            # Verify the delegation is present.
-            assert 'render_patterns(' in source, (
-                "Could not find pattern ID extraction line OR render_patterns call in before_task. "
-                "Either inline pattern_ids extraction with is_valid_pattern_id, or delegate to "
-                "render_patterns (which handles validation internally)."
-            )
-            # Also verify is_valid_pattern_id is imported (for other uses)
-            assert 'is_valid_pattern_id' in source, (
-                "is_valid_pattern_id must still be imported in before_task even when "
-                "render_patterns handles pattern id validation."
-            )
 
 
 if __name__ == "__main__":

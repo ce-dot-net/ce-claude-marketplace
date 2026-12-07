@@ -115,7 +115,7 @@ if [ -z "$PLUGIN_ROOT" ]; then
 else
   # Check key hook wrappers exist
   HOOKS_FOUND=0
-  for WRAPPER in ace_before_task_wrapper.sh ace_stop_wrapper.sh ace_posttooluse_wrapper.sh; do
+  for WRAPPER in ace_stop_wrapper.sh ace_posttooluse_wrapper.sh ace_subagent_stop_wrapper.sh; do
     if [ -f "$PLUGIN_ROOT/scripts/$WRAPPER" ]; then
       HOOKS_FOUND=$((HOOKS_FOUND + 1))
     fi

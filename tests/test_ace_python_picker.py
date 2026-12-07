@@ -57,14 +57,6 @@ def test_only_a_system_3_9_exits_1_with_one_error_line(tmp_path):
     assert len(lines) == 1 and 'Python >= 3.10' in lines[0]
 
 
-def test_a_shim_exits_0_silently_without_a_new_enough_python(tmp_path):
-    b = tmp_path / 'bin'
-    b.mkdir()
-    fake_py(b, 'python3', 9)
-    env = {'PATH': str(b), 'HOME': str(tmp_path), 'CLAUDE_PLUGIN_DATA': str(tmp_path / 'd'),
-           'CLAUDE_PLUGIN_ROOT': str(PLUGIN)}
-    p = subprocess.run(['/bin/bash', str(PLUGIN / 'scripts/ace_before_task_wrapper.sh')], input='{}', capture_output=True, text=True, env=env)
-    assert (p.returncode, p.stdout) == (0, '')
 
 
 def test_the_real_interpreter_is_accepted():

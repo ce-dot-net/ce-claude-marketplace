@@ -65,22 +65,8 @@ def _state_files(env):
                   if p.is_file() and p.name != "disabled.flag")
 
 
-def test_enabled_baseline_spawns(env):
-    """Sanity: without a flag the UPS hook does search (so the cases below are meaningful)."""
-    ev = _events(env)["ace_before_task_wrapper.sh"]
-    env.run("ace_before_task_wrapper.sh", ev)
-    assert [c for c in env.cli_calls() if c["argv"][:1] == ["search"]]
 
 
-@pytest.mark.parametrize("scope", ["session", "project"])
-@pytest.mark.parametrize("hook", HOOKS)
-def test_hook_early_exits_when_disabled(env, hook, scope):
-    _disable(env, scope)
-    proc = env.run(hook, _events(env)[hook])
-    assert proc.returncode == 0, proc.stderr
-    assert env.cli_calls() == [], "%s spawned ace-cli while %s-disabled" % (hook, scope)
-    assert proc.stdout.strip() == "", "%s printed output while disabled" % hook
-    assert _state_files(env) == [], "%s wrote state while disabled: %s" % (hook, _state_files(env))
 
 
 # ── WP-H side (round 2 final fix): Stop/SubagentStop/accumulator/PermissionDenied/compact ──

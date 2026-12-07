@@ -118,7 +118,7 @@ Each row was taken from the code (the Where column). All are read from the envir
 
 ```json
 {
-  "UserPromptSubmit": [{
+  "SessionStart": [{
     "hooks": [{
       "timeout": 30
     }]
@@ -129,7 +129,6 @@ Each row was taken from the code (the Where column). All are read from the envir
 **Defaults (seconds):**
 
 - SessionStart: 30
-- UserPromptSubmit: 30 (pattern retrieval)
 - Stop / SubagentStop: async, detached learning
 
 ---

@@ -295,11 +295,6 @@ def test_cc_below_floor_pauses_ace_with_one_message(tmp_path, version):
     assert (b.session_dir("s-old-cc") / "disabled.flag").is_file()
 
 
-def test_cc_below_floor_silences_the_other_hooks(tmp_path):
-    b = Box3d(tmp_path, global_version="4.4.6")
-    b.session_start(sid="s-old-cc", CLAUDE_CODE_VERSION="2.1.250")
-    p = b.ups(sid="s-old-cc", CLAUDE_CODE_VERSION="2.1.250")
-    assert p.returncode == 0 and p.stdout == "" and b.cli_calls("search") == []
 
 
 @pytest.mark.parametrize("version", ["2.1.311", "2.1.316", "2.1.1000", "2.2.0", "3.0.0"])

@@ -145,10 +145,6 @@ def test_check_auth_status_spawns_plugin_local(tmp_path):
     assert [c["source"] for c in b.cli_calls("whoami")] == ["plugin-local"]
 
 
-def test_ups_hook_runs_the_plugin_local_cli(tmp_path):
-    b = Box3d(tmp_path, local=True, global_version="4.4.6")
-    assert b.ups().returncode == 0
-    assert [c["source"] for c in b.cli_calls("search")] == ["plugin-local"]
 
 
 def test_one_helper_only_no_other_module_locates_the_cli():
@@ -194,13 +190,6 @@ def test_sessionstart_no_cli_one_message_naming_repair_command_no_flag(tmp_path)
     assert b.flags() == [], "a missing CLI must never write disabled.flag (§23)"
 
 
-def test_sessionstart_global_below_pin_message_no_flag_and_not_used(tmp_path):
-    b = Box3d(tmp_path, global_version="4.0.0")
-    msg = system_message(b.session_start())
-    assert "/ace:ace-install-cli" in msg and "npm install -g" not in msg, msg
-    assert b.flags() == []
-    assert b.ups().returncode == 0
-    assert b.cli_calls("search") == [], "a global below the pin floor is resolution step 3 (none)"
 
 
 def test_floor_is_read_from_package_json(tmp_path):
@@ -209,19 +198,8 @@ def test_floor_is_read_from_package_json(tmp_path):
     assert "/ace:ace-install-cli" in system_message(b.session_start())
 
 
-def test_ace_activates_by_itself_once_the_cli_appears(tmp_path):
-    b = Box3d(tmp_path)
-    b.session_start()
-    assert b.ups().returncode == 0 and b.cli_calls("search") == []
-    b.install_local()
-    assert b.ups().returncode == 0
-    assert len(b.cli_calls("search")) == 1, "no restart, no flag to clear"
 
 
-def test_ups_with_no_cli_exits_zero_without_install_hint(tmp_path):
-    b = Box3d(tmp_path)
-    p = b.ups()
-    assert p.returncode == 0 and "npm install -g" not in p.stdout + p.stderr
 
 
 def test_cli_not_found_error_names_the_repair_command(tmp_path):
@@ -384,11 +362,6 @@ def test_rebuild_without_npm_on_path_is_silent(tmp_path):
 
 # ── §23 / §20.2: ace-cli's own stderr notifier ──────────────────────────────────────────
 
-def test_hook_never_surfaces_the_notifier(tmp_path):
-    b = Box3d(tmp_path, local=True)
-    p = b.ups(FAKE_CLI_NOTIFY=1)
-    assert p.returncode == 0
-    assert "npm install -g" not in p.stdout + p.stderr and "Update available" not in p.stdout + p.stderr
 
 
 def test_error_rows_filter_the_notifier_and_keep_the_real_error(tmp_path):

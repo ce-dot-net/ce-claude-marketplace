@@ -185,7 +185,7 @@ def test_architecture_failure_hook_matcher_is_star():
 
 
 def test_configuration_timeouts_in_seconds():
-    """P-25/P-27: hooks.json timeouts are SECONDS (UPS 30); no ms values, no ACE_ASYNC_LEARNING."""
+    """P-25/P-27: hooks.json timeouts are SECONDS (SessionStart 30); no ms values, no ACE_ASYNC_LEARNING."""
     text = _read(CONFIG)
     assert '"timeout": 30' in text
     assert re.search(r"(?i)seconds", text)

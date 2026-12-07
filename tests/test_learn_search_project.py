@@ -267,33 +267,8 @@ def test_main_stop_without_its_own_anchor_keeps_cwd_project(tmp_path, fake_cli_c
     assert _target(fake_cli_calls) == ("org_X", "prj_B")
 
 
-@pytest.mark.parametrize("prompt", ["fix it", "/ace-status", "<task-notification>x</task-notification>"])
-def test_main_stop_after_an_unanchored_ups_keeps_cwd_project(tmp_path, fake_cli_calls, prompt):
-    """Task 1 searched in A and was interrupted; task 2 in cwd B is a short / ACE-command / machine prompt, so the
-    real UPS exits before its anchor write and the main state still holds task 1's binding. 8.2.5 behaviour: B."""
-    a, b = _two_projects(tmp_path)
-    _seed_state("prj_A", {**BIND_A, "task_session_id": "tsid-OLD", "hook_event_name": "UserPromptSubmit",
-                          "user_prompt": "OLD task about billing in A"}, rid="ret-OLD", agent=None)
-    _ups(b, a, prompt, "pid-2")
-    assert pus.load_state(SID, None, "Stop", project_id="prj_A").get("task_session_id") == "tsid-OLD"
-    _stop(b, a, tmp_path, hook="Stop", prompt_id="pid-2")
-    assert _target(fake_cli_calls) == ("org_X", "prj_B")
 
 
-def test_main_stop_rebinds_after_its_ups_searched_in_the_session_project(tmp_path, fake_cli_calls):
-    """Positive path with the real hooks: the UPS of this task searched in A (anchor = prompt_id), the Stop runs in
-    cwd B -> learned into A; the rejection-downvote side files stay with the UPS's (cwd) project."""
-    a, b = _two_projects(tmp_path)
-    fake = _trace_cli(tmp_path)
-    _ups(a, a, PROMPT, "pid-1", fake_bin=fake)
-    st = pus.load_state(SID, None, "Stop", project_id="prj_A")
-    assert (st.get("task_session_id"), st.get("search_project")) == ("pid-1", "prj_A"), st
-    _stop(b, a, tmp_path, hook="Stop", prompt_id="pid-1", fake_bin=fake)
-    learns = _learns(fake_cli_calls)
-    assert len(learns) == 1 and (_flag(learns[0], "--org"), _flag(learns[0], "--project")) == ("org_X", "prj_A")
-    # ace_feedback: the next UPS in B reads last-main-applied.json under the cwd project (ace_before_task on_human_prompt)
-    assert (_sdir("prj_B") / "last-main-applied.json").exists()
-    assert not (_sdir("prj_A") / "last-main-applied.json").exists()
 
 
 def test_ups_search_then_domain_shift_keep_the_ups_credit(tmp_path, monkeypatch):

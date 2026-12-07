@@ -296,7 +296,7 @@ Patterns accumulate **helpful/harmful scores** based on usage feedback.
 ## 🏗️ Architecture
 
 ```
-prompt -> mod prompt.submit (or ace_before_task.py) -> engine / ace-cli search --pin-session <task pin>
+prompt -> mod prompt.submit -> engine / ace-cli search --pin-session <task pin>
        -> <ace-patterns> context (the budget block; control: none)
 task end -> mod turn.complete (or ace_after_task.py) -> detached ace-cli/engine learn --no-stream
        (render_variant, conversation_id, applied_log_ids of the used patterns)
@@ -414,10 +414,6 @@ Claude → Commands → ace-cli → ACE Server
 ### Testing Hooks
 
 ```bash
-# Test before-task hook
-echo '{"prompt":"implement auth"}' | \
-  ./scripts/ace_before_task_wrapper.sh
-
 # Test after-task hook
 echo '{"hook_event_name":"Stop"}' | \
   ./scripts/ace_stop_wrapper.sh

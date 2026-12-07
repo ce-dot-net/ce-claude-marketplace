@@ -92,8 +92,8 @@ Create shell script to test full workflow:
 #!/usr/bin/env bash
 # Test hooks with real ace-cli
 
-echo '{"prompt":"implement auth"}' | \
-  ../scripts/ace_before_task_wrapper.sh
+echo '{"hook_event_name":"Stop"}' | \
+  ../scripts/ace_stop_wrapper.sh
 
 # Verify output contains patterns
 ```

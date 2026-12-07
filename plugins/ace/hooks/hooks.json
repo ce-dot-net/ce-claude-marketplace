@@ -38,19 +38,6 @@
         ]
       }
     ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/ace_before_task_wrapper.sh",
-            "args": [],
-            "timeout": 30,
-            "statusMessage": "ACE: searching patterns\u2026"
-          }
-        ]
-      }
-    ],
     "PostToolBatch": [
       {
         "hooks": [

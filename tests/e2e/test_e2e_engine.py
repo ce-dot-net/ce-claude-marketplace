@@ -50,31 +50,10 @@ def _engine_rows(r):
             if "engine" in x]
 
 
-def test_ups_searches_via_lib_engine(prefix_env):
-    tmp, made = prefix_env
-    r = _run("UserPromptSubmit_human", made)
-    out = "".join(run["stdout"] for run in r["runs"])
-    assert "engine pattern" in out, out[:500]  # CORE_RESPONSE content (ids may be stripped by render)
-    assert not [c for c in r["cli_calls"] if c["argv"][:1] == ["search"]]
-    assert [x for x in E.read_jsonl(tmp / "core.log") if x.get("op") == "search"]
-    assert any(x["engine"] == "lib" for x in _engine_rows(r)), _engine_rows(r)
 
 
-def test_ups_engine_crash_falls_back_to_cli(prefix_env, monkeypatch):
-    tmp, made = prefix_env
-    monkeypatch.setenv("ACE_FAKE_CORE_MODE", "crash")
-    r = _run("UserPromptSubmit_human", made)
-    out = "".join(run["stdout"] for run in r["runs"])
-    assert "cli pattern" in out and "engine pattern" not in out, out[:500]
-    assert any(x["engine"] == "cli" and x.get("reason") for x in _engine_rows(r)), _engine_rows(r)
 
 
-def test_ups_env_cli_never_runs_engine(prefix_env, monkeypatch):
-    tmp, made = prefix_env
-    monkeypatch.setenv("ACE_ENGINE", "cli")
-    r = _run("UserPromptSubmit_human", made)
-    assert [c for c in r["cli_calls"] if c["argv"][:1] == ["search"]]
-    assert not E.read_jsonl(tmp / "core.log")
 
 
 def test_stop_learns_via_lib_engine(prefix_env):
@@ -112,12 +91,3 @@ def test_engine_search_cpu_vs_cli(tmp_path):
         srv.stop()
 
 
-@pytest.mark.parametrize("mode", ["noisy", "empty"])
-def test_engine_noisy_core_or_empty_result_never_falls_back_to_the_cli(prefix_env, monkeypatch, mode):
-    """8.1.0 audit: 'lib failed: no similar_patterns list' came from core log lines on stdout; an empty result is a
-    valid empty search. Neither may fall back to an ace-cli search."""
-    tmp, made = prefix_env
-    monkeypatch.setenv("ACE_FAKE_CORE_MODE", mode)
-    r = _run("UserPromptSubmit_human", made)
-    assert not [c for c in r["cli_calls"] if c["argv"][:1] == ["search"]], r["cli_calls"]
-    assert any(x["engine"] == "lib" and x.get("reason") == "ok" for x in _engine_rows(r)), _engine_rows(r)

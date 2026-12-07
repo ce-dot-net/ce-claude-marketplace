@@ -97,12 +97,10 @@ test('classic.* hooks filtered: turn.complete does not learn; the first classic.
   expect(h.learns().length).toBe(1)
 })
 
-test('prompt.submit leaves its title in mod-title (the Python UPS sets it where the guard filters classic.*)', async ($, on) => {
+test('prompt.submit writes no mod-title file (no Python UserPromptSubmit reads it any more; the guarded-seat title is gone)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), noClassic: true })
   await submit($)
-  expect(/^ACE( low| ready)? · /.test(h.files.get(`${SDIR}/mod-title`) ?? '')).toBe(true)
-  await submit($, HUMAN, 'composer')
-  expect(h.files.has(`${SDIR}/mod-title`)).toBe(true)
+  expect(h.files.has(`${SDIR}/mod-title`)).toBe(false)
 })
 
 test('§31 a subagent credits ids named in its SubagentHandback report and in its closing message', async ($, on) => {

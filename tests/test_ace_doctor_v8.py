@@ -54,7 +54,6 @@ def test_doctor_checks_plugin_data_layout():
 V8_HOOK_SCRIPTS = [
     "ace_install_cli.sh",
     "ace_sessionstart_compact.sh",
-    "ace_before_task_wrapper.sh",
     "ace_posttooluse_wrapper.sh",
     "ace_posttoolusefailure_wrapper.sh",
     "ace_stop_wrapper.sh",

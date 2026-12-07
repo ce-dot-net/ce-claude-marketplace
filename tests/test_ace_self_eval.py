@@ -39,54 +39,8 @@ class TestStopHookNoBlock:
             "Eval request must include injection data"
 
 
-class TestBeforeTaskInjectsEval:
-    """UserPromptSubmit reads eval request and injects via additionalContext."""
-
-    def test_before_task_reads_eval_request(self):
-        """Must read ace-eval-request.json from previous task."""
-        content = BEFORE_TASK.read_text()
-        assert 'ace-eval-request.json' in content, \
-            "Before task must read ace-eval-request.json"
-
-    def test_before_task_uses_additional_context(self):
-        """Must inject eval via additionalContext (silent, not systemMessage)."""
-        content = BEFORE_TASK.read_text()
-        assert 'additionalContext' in content or 'additional_context' in content, \
-            "Before task must use additionalContext for eval injection"
-
-    def test_before_task_asks_for_ace_review(self):
-        """Injected context must ask for ACE_REVIEW marker."""
-        content = BEFORE_TASK.read_text()
-        assert 'ACE_REVIEW' in content, \
-            "Before task must ask for ACE_REVIEW in additionalContext"
-
-    def test_before_task_human_developer_framing(self):
-        """Eval must be framed for human developer perspective."""
-        content = BEFORE_TASK.read_text()
-        assert any(p in content for p in ['human', 'developer', 'HUMAN']), \
-            "Eval must reference human developer perspective"
 
 
-class TestBeforeTaskParsesReview:
-    """UserPromptSubmit parses ACE_REVIEW from previous response."""
-
-    def test_before_task_reads_last_assistant_message(self):
-        """Must check last response for ACE_REVIEW from previous eval request."""
-        content = BEFORE_TASK.read_text()
-        # The hook event has no last_assistant_message, but we can check
-        # if the transcript or state file has the previous response
-        assert 'ACE_REVIEW' in content
-
-    def test_before_task_writes_review_file(self):
-        """Must write parsed review to ace-review-result.json."""
-        content = BEFORE_TASK.read_text()
-        assert 'ace-review-result.json' in content
-
-    def test_before_task_cleans_eval_request(self):
-        """Must delete eval request after processing."""
-        content = BEFORE_TASK.read_text()
-        assert any(p in content for p in ['unlink', 'remove', 'rm ', 'delete', 'os.remove']), \
-            "Must clean up eval request file after processing"
 
 
 class TestStatuslineReadsReview:

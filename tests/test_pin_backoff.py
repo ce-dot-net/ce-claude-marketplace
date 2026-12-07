@@ -201,19 +201,6 @@ def test_unpinned_search_never_creates_backoff(fake, monkeypatch):
 
 # ── end to end through the UPS shim (fake ace-cli on PATH, hermetic tmp dirs) ──
 
-def test_ups_injects_patterns_when_pin_store_is_locked(tmp_path):
-    """A1 + §9: 'Patterns must never be lost to the pin store' — a locked sessions.db
-    still yields additionalContext on the human prompt, and the run logs pin_failed."""
-    env = HookEnv(tmp_path, project_id="prj_pin_e2e")
-    (env.bin / "ace-cli").write_text(_FAKE % {"py": sys.executable, "resp": json.dumps(RESPONSE)})
-    ev = {"session_id": "cc-pin-1", "prompt_id": "pid-pin-1", "cwd": str(env.proj),
-          "transcript_path": str(env.tmp / "t.jsonl"), "hook_event_name": "UserPromptSubmit",
-          "prompt": "refactor the authentication middleware to use JSON web tokens"}
-    proc = env.run("ace_before_task_wrapper.sh", ev, extra_env={"ACE_FAKE_PIN_MODE": "locked"})
-    assert proc.returncode == 0, proc.stderr
-    out = json.loads(proc.stdout)
-    assert PATTERN["id"] in out["hookSpecificOutput"]["additionalContext"]
-    assert any(r.get("pin_failed") is True for r in env.relevance_rows()), env.relevance_rows()
 
 
 def test_empty_stdout_retries_but_does_not_touch_backoff(fake, monkeypatch):
@@ -240,20 +227,6 @@ def test_pinned_timeout_touches_backoff(fake, monkeypatch):
     assert fake.pdd.pin_backoff_file().exists()
 
 
-def test_ups_disabled_writes_nothing_before_check(tmp_path):
-    """UPS disabled flag is checked before any relevance row / review state is written."""
-    env = HookEnv(tmp_path, project_id="prj_dis_ups")
-    (env.bin / "ace-cli").write_text(_FAKE % {"py": sys.executable, "resp": json.dumps(RESPONSE)})
-    import plugin_data_dir  # noqa
-    sd = env.session_dir("cc-dis-1")
-    sd.mkdir(parents=True, exist_ok=True)
-    (sd / "disabled.flag").write_text("1")
-    ev = {"session_id": "cc-dis-1", "prompt_id": "p", "cwd": str(env.proj),
-          "transcript_path": str(env.tmp / "t.jsonl"), "hook_event_name": "UserPromptSubmit",
-          "prompt": "ok"}  # too-short prompt would normally log a skipped row
-    proc = env.run("ace_before_task_wrapper.sh", ev)
-    assert proc.returncode == 0 and proc.stdout == ""
-    assert env.relevance_rows() == []
 
 
 def test_unpinned_search_with_session_id_stamps_without_pin_or_backoff(fake, monkeypatch):

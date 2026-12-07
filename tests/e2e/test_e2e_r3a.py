@@ -319,8 +319,6 @@ def test_sessionstart_hanging_version_probe_does_not_disable(w):
 def _covered_case(w, name):
     """(event, prepare) for each Python hook the mod covers. `prepare` makes the hook have real
     work to do (so a no-op proves the marker check, not a missing input)."""
-    if name == "UserPromptSubmit":
-        return w.event("UserPromptSubmit_human", prompt_id=w.prompt_id), lambda: None
     if name == "PostToolBatch":
         return w.event("PostToolBatch"), lambda: None
     if name == "PostToolUseFailure":
@@ -334,7 +332,7 @@ def _covered_case(w, name):
     raise KeyError(name)
 
 
-COVERED = ["UserPromptSubmit", "PostToolBatch",
+COVERED = ["PostToolBatch",
            "PostToolUseFailure", "Stop", "SubagentStop"]
 
 

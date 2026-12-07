@@ -59,70 +59,6 @@ FIELDS_TO_KEEP = {
 # A1: Skip empty injection when count == 0
 # ===========================================================================
 
-class TestSkipEmptyInjection:
-    """When the server returns 0 patterns, the hook should NOT inject
-    additionalContext at all — only a systemMessage informing the user."""
-
-    def test_no_additional_context_when_zero_patterns(self):
-        """Output JSON must NOT contain hookSpecificOutput.additionalContext
-        when pattern_count == 0."""
-        source = _read_source(BEFORE_TASK)
-
-        # The current code always builds hookSpecificOutput with additionalContext
-        # (lines 351-357) regardless of pattern_count.
-        # After the fix, the code should gate additionalContext on pattern_count > 0.
-
-        # Strategy: look for an explicit guard that skips additionalContext when
-        # pattern_count == 0 or when there are no patterns.
-        # We search for a conditional that prevents additionalContext when empty.
-        has_skip_guard = bool(
-            re.search(
-                r'if\s+pattern_count\s*(==\s*0|<=\s*0|<\s*1)',
-                source,
-            )
-            or re.search(
-                r'if\s+not\s+pattern_list',
-                source,
-            )
-        )
-
-        # The guard must result in output WITHOUT additionalContext.
-        # Check that there's a code path producing output without additionalContext
-        # when no patterns are found.
-        has_output_without_context = bool(
-            re.search(
-                r'output\s*=\s*\{[^}]*"systemMessage"[^}]*\}',
-                source,
-            )
-            and re.search(
-                r'(?:pattern_count\s*==\s*0|not\s+pattern_list).*?output\s*=',
-                source,
-                re.DOTALL,
-            )
-        )
-
-        assert has_skip_guard and has_output_without_context, (
-            "ace_before_task.py should skip additionalContext when pattern_count == 0. "
-            "Currently it always includes hookSpecificOutput.additionalContext."
-        )
-
-    def test_zero_pattern_output_has_system_message_only(self):
-        """When pattern_count == 0, the output should contain only systemMessage,
-        without hookSpecificOutput."""
-        source = _read_source(BEFORE_TASK)
-
-        # After the fix, when pattern_count == 0 we expect the output block to
-        # be: {"systemMessage": "..."} (no hookSpecificOutput key).
-        # Look for the zero-pattern branch building a minimal output dict.
-        pattern = re.compile(
-            r'pattern_count\s*==\s*0.*?output\s*=\s*\{\s*"systemMessage"',
-            re.DOTALL,
-        )
-        match = pattern.search(source)
-        assert match is not None, (
-            "Expected a code path that builds output = {\"systemMessage\": ...} "
-            "when pattern_count == 0, but none found."
-        )
 
 
 # ===========================================================================
@@ -133,43 +69,7 @@ class TestStripMetadata:
     """Patterns sent to Claude should NOT contain server-internal metadata.
     Only essential fields should survive."""
 
-    def test_stripping_logic_exists(self):
-        """ace_before_task.py must contain logic to strip metadata fields
-        from each pattern before building ace_context.
 
-        Updated for render_patterns delegation: stripping is now done by the
-        central ace_pattern_render.render_patterns helper, so we verify that
-        ace_before_task imports and calls render_patterns rather than inline strip.
-        """
-        source = _read_source(BEFORE_TASK)
-
-        # After the render_patterns migration, stripping is delegated.
-        # Verify delegation: import of render_patterns AND a call to it.
-        has_import = 'from ace_pattern_render import render_patterns' in source
-        has_call = 'render_patterns(' in source
-
-        assert has_import and has_call, (
-            "ace_before_task.py must delegate pattern stripping to render_patterns "
-            "(from ace_pattern_render import render_patterns + call). "
-            f"has_import={has_import}, has_call={has_call}"
-        )
-
-    def test_kept_fields_are_preserved(self):
-        """The stripping logic should explicitly keep essential fields:
-        id, domain, content, confidence, helpful, harmful, section, evidence."""
-        source = _read_source(BEFORE_TASK)
-
-        # Look for the kept-fields set or the strip logic referencing them
-        kept_fields_mentioned = sum(
-            1 for f in FIELDS_TO_KEEP if f"'{f}'" in source or f'"{f}"' in source
-        )
-
-        # At minimum, the kept fields should appear in a whitelist or the
-        # strip logic should reference most of the stripped fields
-        assert kept_fields_mentioned >= 6, (
-            f"Expected at least 6 of the 8 essential fields to be referenced "
-            f"in the stripping/whitelist logic, found {kept_fields_mentioned}."
-        )
 
     def test_all_metadata_fields_are_stripped(self):
         """Every field in FIELDS_TO_STRIP must be handled by the stripping logic.
@@ -208,99 +108,12 @@ class TestStripMetadata:
 # A3: Compact JSON (no indent)
 # ===========================================================================
 
-class TestCompactJSON:
-    """The ace-patterns XML block should use compact JSON (no indent=2)
-    to reduce token usage."""
-
-    def test_no_indent_in_json_dumps(self):
-        """json.dumps of the patterns response must NOT use indent=2."""
-        source = _read_source(BEFORE_TASK)
-
-        # Find the line that builds ace_context with json.dumps
-        # Current code (line ~307): json.dumps(patterns_response, indent=2)
-        # After fix: json.dumps(patterns_response) — no indent keyword
-        ace_context_match = re.search(
-            r'json\.dumps\(patterns_response\s*,\s*indent\s*=\s*2\)',
-            source,
-        )
-        assert ace_context_match is None, (
-            "ace_before_task.py still uses json.dumps(patterns_response, indent=2). "
-            "Should use compact JSON: json.dumps(patterns_response) without indent."
-        )
-
-    def test_compact_json_used_for_ace_context(self):
-        """The ace-patterns block should use compact JSON (no indent).
-
-        Updated for render_patterns delegation: ace_context is now built by
-        render_patterns (which uses json.dumps without indent internally).
-        Verify that render_patterns is called to build ace_context rather than
-        an inline json.dumps(patterns_response, indent=2).
-        """
-        source = _read_source(BEFORE_TASK)
-
-        # render_patterns is called to build ace_context — this is the compact path
-        uses_render = (
-            'render_patterns(' in source
-            and 'ace_context' in source
-        )
-        assert uses_render, (
-            "ace_before_task.py must build ace_context via render_patterns "
-            "(which produces compact JSON internally, no indent=2). "
-            "Expected 'render_patterns(' and 'ace_context' both present."
-        )
 
 
 # ===========================================================================
 # B1: sessionTitle in UserPromptSubmit output
 # ===========================================================================
 
-class TestSessionTitle:
-    """hookSpecificOutput should include a sessionTitle when patterns are found,
-    summarizing the pattern count and domains."""
-
-    def test_session_title_in_output(self):
-        """hookSpecificOutput must include 'sessionTitle' key."""
-        source = _read_source(BEFORE_TASK)
-
-        has_session_title = bool(
-            re.search(r'["\']sessionTitle["\']', source)
-        )
-        assert has_session_title, (
-            "ace_before_task.py should include 'sessionTitle' in "
-            "hookSpecificOutput when patterns are found."
-        )
-
-    def test_session_title_mentions_pattern_count(self):
-        """sessionTitle should reference the number of patterns found."""
-        source = _read_source(BEFORE_TASK)
-
-        # The sessionTitle should be built from pattern_count
-        has_count_in_title = bool(
-            re.search(
-                r'sessionTitle.*pattern_count|pattern_count.*sessionTitle',
-                source,
-                re.DOTALL,
-            )
-        )
-        assert has_count_in_title, (
-            "sessionTitle should mention pattern_count (e.g. '5 ACE patterns')."
-        )
-
-    def test_session_title_mentions_domains(self):
-        """sessionTitle should reference the domains of matched patterns."""
-        source = _read_source(BEFORE_TASK)
-
-        # sessionTitle should include domain info
-        has_domains_in_title = bool(
-            re.search(
-                r'sessionTitle.*domain|domain.*sessionTitle',
-                source,
-                re.DOTALL,
-            )
-        )
-        assert has_domains_in_title, (
-            "sessionTitle should mention the domains of matched patterns."
-        )
 
 
 # ===========================================================================

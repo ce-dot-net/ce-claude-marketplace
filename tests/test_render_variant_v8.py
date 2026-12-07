@@ -85,15 +85,6 @@ def _ups(env, sid, prompt_id, **extra_env):
     return p
 
 
-@pytest.mark.parametrize("want", ["control", "budget"])
-def test_ups_cohort_buckets_on_cc_session_id_not_the_prompt_id(henv, want):
-    sid = _sid_with(lambda b: b < 50) if want == "control" else _sid_with(lambda b: b >= 50)
-    for pid in ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222",
-                "33333333-3333-4333-8333-333333333333"):
-        _ups(henv, sid, pid, ACE_AB_CONTROL_PCT="50")
-        st = henv.read_state(sid)
-        assert st["render_variant"] == want, (pid, st)
-        assert st["task_session_id"] == pid, "the pin stays per task (§12)"
 
 
 
@@ -155,16 +146,6 @@ def test_trace_render_control_pct_env_beats_server_and_label_falls_back_to_the_a
     assert (learn["trace"]["render_variant"], learn["trace"]["render_control_pct"]) == ("control", 100)
 
 
-def test_ups_control_share_from_the_server_file_injects_no_patterns(henv):
-    """Search + retrieval log + F-080 anchor keep running; nothing is injected when the share comes from the server file."""
-    sid = _sid_with(lambda b: b < 50)
-    (henv.pd / "render-control-pct.json").write_text(json.dumps({"pct": 50, "at": int(time.time())}))
-    p = _ups(henv, sid, "55555555-5555-4555-8555-555555555555")
-    assert "ace-patterns" not in p.stdout and "a pattern" not in p.stdout
-    st = henv.read_state(sid)
-    assert st["render_variant"] == "control" and st["task_session_id"] == "55555555-5555-4555-8555-555555555555"
-    assert st.get("retrieval_id") == "ret-rv", "the search ran and its retrieval is logged"
-    assert not st.get("pattern_ids"), "control injects nothing"
 
 
 def test_trace_without_pin_or_label_omits_both(box):

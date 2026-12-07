@@ -37,12 +37,6 @@ def _hook_timeout(event, script):
     return None
 
 
-@pytest.mark.parametrize("event,script,expected", [
-    ("UserPromptSubmit", "ace_before_task_wrapper.sh", 30),
-    ("SessionStart", "ace_install_cli.sh", 30),
-])
-def test_hooks_json_timeouts(event, script, expected):
-    assert _hook_timeout(event, script) == expected
 
 
 def test_sessionend_has_no_timeout():
@@ -106,13 +100,6 @@ def _check(spawns, event, script, expected):
         assert t < hook_t - 2, "python timeout %r must be < hook timeout %r - 2" % (t, hook_t)
 
 
-def test_ups_search_timeout(proj, spawns, monkeypatch, capsys):
-    mod = _load("ace_before_task")
-    _run_main(mod, monkeypatch, {"session_id": "s-to", "prompt_id": "p-to", "cwd": str(proj),
-                                 "hook_event_name": "UserPromptSubmit",
-                                 "transcript_path": str(proj / "t.jsonl"),
-                                 "prompt": "refactor the authentication middleware to use JWT"})
-    _check(spawns, "UserPromptSubmit", "ace_before_task_wrapper.sh", 25)
 
 
 

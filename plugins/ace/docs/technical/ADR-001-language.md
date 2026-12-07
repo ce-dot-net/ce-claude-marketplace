@@ -68,7 +68,7 @@ Floor 2.1.287 (the v8 floor 2.1.311 already clears it). Mod hooks replace the ma
 - `agent.spawn` replaces `SubagentStart` (94 ms settle): `e.prompt` is first-class.
 - `tool.call` (Read/Glob/Grep) replaces domain-shift; the Python hook is removed (S0).
 - PermissionDenied, SessionStart(compact) and SessionEnd stay command hooks.
-- Per-duty coexistence: `mod-active` (prompt/tool/agent events) silences the Python search/inject hooks; `mod-classic` (written by the mod's `classic.*` hooks) silences the Python accumulator and Stop/SubagentStop. The built-in `sec-default@builtin` guard filters a user mod's `classic.*` hooks (it does not skip the mod), so on those seats only `mod-active` is fresh and the Python chain learns, defers and sets the title.
+- Per-duty coexistence: `mod-active` (prompt/tool/agent events) silences the Python Stop/SubagentStop duties it covers (the Python search/inject hooks are gone, S0/S1/S1b); `mod-classic` (written by the mod's `classic.*` hooks) silences the Python accumulator and Stop/SubagentStop. The built-in `sec-default@builtin` guard filters a user mod's `classic.*` hooks (it does not skip the mod), so on those seats only `mod-active` is fresh and the Python chain learns and defers. The session title is lost there (S1b): the mod API has no title setter, `sessionTitle` exists only on `classic.UserPromptSubmit` / `classic.SessionStart` results.
 
 Round 2 of 8.0.0 already ships `prompt_id` as the task anchor (PostToolBatch accumulator; the PreToolUse `Agent` prompt stash was removed in S0).
 

@@ -134,6 +134,7 @@ block at all).
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.
+- Python UserPromptSubmit hook (`ace_before_task.py`, its shim) removed; the mod's prompt.submit replaces it and the Python hook already stood down whenever the mod had run. Known loss: on guarded Team/Enterprise seats the managed-settings guard filters the mod's `classic.*` hooks, and the mod API has no session-title setter (`sessionTitle` exists only on `classic.UserPromptSubmit` / `classic.SessionStart` results), so the ACE session title is no longer set there. The self-eval ask file the Python Stop writes has no reader left on those seats.
 - Python SubagentStart hook (`ace_subagent_start.py`, its shim, the search cache `ace_search_cache.py`) removed; the mod's agent.spawn replaces it and the Python hook already stood down whenever the mod had run. A mod-less run no longer gets a subagent search from Python.
 
 ### Maintenance

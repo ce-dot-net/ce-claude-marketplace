@@ -199,35 +199,6 @@ class TestSessionIdMismatch:
             assert not lookup_file.exists(), "State file should be cleaned up"
 
 
-class TestBeforeTaskSessionIdSource:
-    """
-    Tests that verify the actual source code of ace_before_task.py
-    uses event.get('session_id') instead of uuid.uuid4().
-    """
-
-    def test_source_code_uses_event_session_id(self):
-        """
-        Read the actual source code and verify line 112 uses event session_id.
-        This is the ultimate regression test.
-        """
-        source_file = Path(__file__).parent.parent / 'plugins' / 'ace' / 'shared-hooks' / 'ace_before_task.py'
-        source = source_file.read_text()
-
-        # The fix: session_id should come from event, not uuid4
-        assert "event.get('session_id'" in source or 'event.get("session_id"' in source, (
-            "ace_before_task.py must use event.get('session_id') for session_id. "
-            "Found uuid.uuid4() instead — this causes Issue #16."
-        )
-
-        # Should NOT have bare uuid4 as the sole session_id source
-        lines = source.split('\n')
-        for i, line in enumerate(lines, 1):
-            stripped = line.strip()
-            if stripped == 'session_id = str(uuid.uuid4())':
-                raise AssertionError(
-                    f"Line {i}: 'session_id = str(uuid.uuid4())' — "
-                    f"This is the bug! Must use event.get('session_id', str(uuid.uuid4())) instead."
-                )
 
 
 def run_tests():
