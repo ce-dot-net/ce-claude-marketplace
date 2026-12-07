@@ -56,6 +56,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   git?: (argv: string[]) => string | undefined  // 8.2.0: git answers (full argv); undefined = the default stub
   realpaths?: Record<string, string>  // REALPATH_SH answers (a symlinked path); default: the path as given
   backfill?: (cmd: string, argv: string[], stdin?: string) => { exit?: number, status?: number, body?: any } | undefined  // 8.2.0: engine/backfill.js answers
+  refuseAliases?: boolean  // 8.4.5: $.command.register throws for a spec with aliases (an alias another command holds refuses the whole registration)
   mockClock?: boolean  // 8.2.0: $.clock timers held on mock.clock (h.clock.advance moves them); clock.now follows it
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
   update?: (argv: string[]) => { exitCode?: number; killed?: boolean } | undefined | Promise<{ exitCode?: number; killed?: boolean } | undefined>  // round 4: `<claude> plugin update ...` answers (never really run); round 5: may resolve later
@@ -78,7 +79,7 @@ export function host(on: any, o: Opts = {}) {
   if (!o.noClassic) put(`${SDIR}/mod-classic`, String(now))  // classic.* hooks fire (no managed-settings guard)
   const enqueued: { argv: string[], body?: string }[] = []
   const reads: string[] = []   // every fs.read / fs.list path (tests assert what was never touched)
-  const debug: string[] = [], registered: string[] = [], runs: Run[] = [], logs: string[] = [], statuses: (string | undefined)[] = [], toasts: string[] = [], envAsked: string[] = [], envSet: [string, string | undefined][] = []
+  const debug: string[] = [], registered: string[] = [], regSpecs: any[] = [], runs: Run[] = [], logs: string[] = [], statuses: (string | undefined)[] = [], toasts: string[] = [], envAsked: string[] = [], envSet: [string, string | undefined][] = []
   // §31 default is ACE_RENDER_FULL_PCT=50 (50/50 split); this suite pins the full arm unless defaultArm (its own tests below)
   // item D: the Haiku self-eval is off in this suite unless selfEval (its own tests below): learns stay synchronous
   const env: Record<string, string> = { HOME, ...(o.selfEval ? {} : { ACE_SELF_EVAL: '0' }), ...(o.env ?? {}) }  // 8.4.5: no full arm to pin
@@ -201,7 +202,7 @@ export function host(on: any, o: Opts = {}) {
   on('model.complete', async (_$: any, e: any) => { modelCalls.push(e); return { value: o.model ? await o.model(e) : { isAnswered: false, reason: 'api-error', status: 500, error: 'x' } } })
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
   on('session.end', (_$: any, e: any) => ({ sessionId: e.sessionId }))
-  on('command.register', (_$: any, e: any) => { registered.push(e.name); return { value: { command: e.name } } })
+  on('command.register', (_$: any, e: any) => { if (o.refuseAliases && e.aliases) throw new Error('alias taken'); registered.push(e.name); regSpecs.push(e); return { value: { command: e.name } } })
   on('command.run', () => ({ text: 'core ran' }))
   on('classic.UserPromptSubmit', () => ({}))
   on('classic.Stop', () => ({}))
@@ -220,7 +221,7 @@ export function host(on: any, o: Opts = {}) {
   const learnArgv = (r: Run) => r.argv.slice(r.argv.indexOf('ace-cli'))
   const flag = (argv: string[], f: string) => { const i = argv.indexOf(f); return i < 0 ? undefined : argv[i + 1] }
   const trace = (r: Run) => JSON.parse(files.get(flag(learnArgv(r), '--transcript')!)!)
-  return { files, mtime, reads, runs, spawns, logs, statuses, toasts, clock: clk!, marker: () => marker, setMarker: (v: any) => { marker = v; markerV++ }, envAsked, envSet, env, registered, debug,
+  return { files, mtime, reads, runs, spawns, logs, statuses, toasts, clock: clk!, marker: () => marker, setMarker: (v: any) => { marker = v; markerV++ }, envAsked, envSet, env, registered, regSpecs, debug,
     band: () => { const l = [...debug].reverse().find(x => x.startsWith('ace band ')); return l ? JSON.parse(l.slice(9)) : null },
     pending: () => { const l = [...debug].reverse().find(x => x.startsWith('ace pending ')); return l ? JSON.parse(l.slice(12)) : null }, searches, learns, rows, state, pin, learnArgv, flag, trace, modelCalls,
     advance: (ms: number) => { now += ms }, now: () => now, put, enqueued }

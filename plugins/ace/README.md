@@ -261,6 +261,7 @@ confirm button. Elsewhere the markdown fallback runs.
 | Command | What it does |
 |---|---|
 | `/ace` | Overview: the binding, its state, every command |
+| `/ace-up`, `/ace-down` | Rate the last answer that used patterns (helpful / not helpful; same as the band's vote row, hotkeys u / d; mod only, runs while Claude works) |
 | `/ace:ace-search <query>` | Semantic search (query on stdin, never argv) |
 | `/ace:ace-patterns [section] [min-reward]` | The playbook by section |
 | `/ace:ace-top [limit] [section]` | Top-rated patterns |
