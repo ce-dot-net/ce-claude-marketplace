@@ -85,8 +85,6 @@ ace/
 │   ├── ace_install_cli.sh
 │   ├── ace_before_task_wrapper.sh
 │   ├── ace_posttooluse_wrapper.sh
-│   ├── ace_posttooluse_domain_inject.sh
-│   ├── ace_pretooluse_agent_stash.sh
 │   ├── ace_posttoolusefailure_wrapper.sh
 │   ├── ace_sessionstart_compact.sh
 │   ├── ace_permission_denied_wrapper.sh
@@ -335,7 +333,6 @@ PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT}"
 test -f "$PLUGIN_ROOT/scripts/ace_install_cli.sh" && echo "install_cli: EXISTS" || echo "install_cli: MISSING"
 test -f "$PLUGIN_ROOT/scripts/ace_before_task_wrapper.sh" && echo "before_task: EXISTS" || echo "before_task: MISSING"
 test -f "$PLUGIN_ROOT/scripts/ace_posttooluse_wrapper.sh" && echo "posttooluse: EXISTS" || echo "posttooluse: MISSING"
-test -f "$PLUGIN_ROOT/scripts/ace_posttooluse_domain_inject.sh" && echo "posttooluse_domain_inject: EXISTS" || echo "posttooluse_domain_inject: MISSING"
 test -f "$PLUGIN_ROOT/scripts/ace_posttoolusefailure_wrapper.sh" && echo "posttoolusefailure: EXISTS" || echo "posttoolusefailure: MISSING"
 test -f "$PLUGIN_ROOT/scripts/ace_sessionstart_compact.sh" && echo "sessionstart_compact: EXISTS" || echo "sessionstart_compact: MISSING"
 test -f "$PLUGIN_ROOT/scripts/ace_permission_denied_wrapper.sh" && echo "permission_denied: EXISTS" || echo "permission_denied: MISSING"
@@ -348,24 +345,22 @@ test -f "$PLUGIN_ROOT/scripts/ace_subagent_stop_wrapper.sh" && echo "subagent_st
 test -f "$PLUGIN_ROOT/hooks/hooks.json" && echo "hooks.json: EXISTS"
 ```
 
-**Expected Hooks** (v8 round 2: PostToolBatch + PreToolUse(Agent) included incl. the async row: orphan sweep + the installer's sqlite repair, `npm rebuild better-sqlite3` only when the binding does not load, at most one failed attempt per hour):
+**Expected Hooks** (v8: PostToolBatch included incl. the async row: orphan sweep + the installer's sqlite repair, `npm rebuild better-sqlite3` only when the binding does not load, at most one failed attempt per hour):
 1. `SessionStart` → `ace_install_cli.sh` (startup|clear|resume; plus the async row, flag `--update-check`)
 2. `SessionStart` (compact) → `ace_sessionstart_compact.sh`
 3. `UserPromptSubmit` (sync) → `ace_before_task_wrapper.sh`
 4. `PostToolBatch` (async, one event per parallel tool batch) → accumulator script (`ace_posttooluse_wrapper.sh --batch`)
-4b. `PreToolUse` (matcher `Agent` only, sync) → `ace_pretooluse_agent_stash.sh`: prompt stash into `agent-prompts/` for SubagentStart (the only PreToolUse hook in v8)
-5. `PostToolUse` (Read|Glob|Grep) → `ace_posttooluse_domain_inject.sh`
-6. `PostToolUseFailure` (async, matcher `*`) → `ace_posttoolusefailure_wrapper.sh`
-7. `SubagentStart` → `ace_subagent_start_wrapper.sh`
-8. `Stop` (sync, timeout 15; only dispatches a detached learn) → `ace_stop_wrapper.sh`
-9. `SubagentStop` (sync, timeout 15; only dispatches a detached learn) → `ace_subagent_stop_wrapper.sh`
-10. `PermissionDenied` (async) → `ace_permission_denied_wrapper.sh`
-11. `SessionEnd` → `ace_sessionend_wrapper.sh`
+5. `PostToolUseFailure` (async, matcher `*`) → `ace_posttoolusefailure_wrapper.sh`
+6. `SubagentStart` → `ace_subagent_start_wrapper.sh`
+7. `Stop` (sync, timeout 15; only dispatches a detached learn) → `ace_stop_wrapper.sh`
+8. `SubagentStop` (sync, timeout 15; only dispatches a detached learn) → `ace_subagent_stop_wrapper.sh`
+9. `PermissionDenied` (async) → `ace_permission_denied_wrapper.sh`
+10. `SessionEnd` → `ace_sessionend_wrapper.sh`
 
 **Report**:
-- ✅ All hooks registered (11/11)
+- ✅ All hooks registered (10/10)
 - ⚠️ Some hooks missing (e.g., 7/10)
-- ❌ No hooks registered (0/11)
+- ❌ No hooks registered (0/10)
 
 **If Failed**:
 ```
@@ -375,8 +370,6 @@ Expected Hook Scripts:
 - ace_install_cli.sh (checks the Claude Code version and that a CLI is present)
 - ace_before_task_wrapper.sh (retrieves patterns before tasks)
 - ace_posttooluse_wrapper.sh (captures tool use after each tool call)
-- ace_posttooluse_domain_inject.sh (domain injection on Read/Glob/Grep)
-- ace_pretooluse_agent_stash.sh (PreToolUse Agent prompt stash)
 - ace_posttoolusefailure_wrapper.sh (failed Bash calls into the learn trajectory)
 - ace_sessionstart_compact.sh (re-inject patterns after compaction)
 - ace_permission_denied_wrapper.sh (permission denied redaction)
@@ -648,7 +641,7 @@ After running all checks, present results in this format:
 [3] Project Configuration................ ✅ PASS
 [4] CLI Availability..................... ✅ PASS (v4.4.6)
 [5] ACE Server Connectivity.............. ✅ PASS (ace-cli status)
-[6] Hooks Registered..................... ✅ PASS (11/11)
+[6] Hooks Registered..................... ✅ PASS (10/10)
 [7] CLI Configuration.................... ✅ PASS (device-code)
 [8] Version Status....................... ✅ PASS
 [9] Cache Diagnostics.................... ✅ PASS
@@ -674,9 +667,7 @@ Organization: org_xxxxxxxxxxxxxxxxxxxxxxxxxxx
 Registered Hooks:
 • SessionStart → ace_install_cli.sh
 • UserPromptSubmit → ace_before_task_wrapper.sh
-• PreToolUse (Agent) → ace_pretooluse_agent_stash.sh
 • PostToolBatch → ace_posttooluse_wrapper.sh --batch
-• PostToolUse (Read|Glob|Grep) → ace_posttooluse_domain_inject.sh
 • PostToolUseFailure → ace_posttoolusefailure_wrapper.sh
 • SessionStart (compact) → ace_sessionstart_compact.sh
 • PermissionDenied → ace_permission_denied_wrapper.sh
@@ -705,7 +696,7 @@ Report issues: https://github.com/ce-dot-net/ce-claude-marketplace/issues
 [3] Project Configuration................ ⚠️  WARN
 [4] CLI Availability..................... ✅ PASS (v4.4.6)
 [5] ACE Server Connectivity.............. ✅ PASS (ace-cli status)
-[6] Hooks Registered..................... ⚠️  WARN (8/11)
+[6] Hooks Registered..................... ⚠️  WARN (8/10)
 [7] CLI Configuration.................... ✅ PASS
 [8] Version Status....................... ⚠️  WARN
 [9] Cache Diagnostics.................... ✅ PASS
@@ -722,7 +713,7 @@ Overall Health: 🟡 NEEDS ATTENTION (3 warnings)
     Fix: Run /ace:ace-configure
 
 [6] Hooks Registered
-    Issue: Some hook scripts missing (8/11 found)
+    Issue: Some hook scripts missing (8/10 found)
     Impact: Learning capture and subagent learning won't work
     Fix: Reinstall plugin or check scripts/ directory
 

@@ -34,7 +34,7 @@ export async function lateInject($: any, L: Load, s: Sess, key: string): Promise
     contents: injectedContents(r.patterns, r.ids) })
   return r.context
 }
-// ace_domain_shift.main
+// the domain shift (S0: the Python PostToolUse hook is gone; this is the only path)
 export async function domainShift($: any, L: Load, e: any, key: string): Promise<string | null> {
   const s = await ensure($, L)
   if (!s || await disabled($, s)) return null

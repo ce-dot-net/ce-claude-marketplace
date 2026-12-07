@@ -312,7 +312,7 @@ def test_ups_search_then_domain_shift_keep_the_ups_credit(tmp_path, monkeypatch)
                              hook_event_name="UserPromptSubmit", reset=True)
     pus.append_patterns_used(SID, None, [PID], retrieval_id="ret-NEW", task_session_id="tsid-NEW", user_prompt="NEW",
                              hook_event_name="UserPromptSubmit", binding={"org": "org_X", "project": "prj_A"})
-    sf = pus.state_file_path(SID, None, None, "prj_A")  # ace_domain_shift: explicit project, rid kept when present
+    sf = pus.state_file_path(SID, None, None, "prj_A")  # the mod's domain shift: explicit project, rid kept when present
     has_rid = sf.exists() and bool(pus._read_state_file(sf)[1])
     pus.append_patterns_used(SID, None, ["ctx-1234567890-ffff"], retrieval_id=None if has_rid else "ret-DS",
                              task_session_id="tsid-NEW", project_id="prj_A",

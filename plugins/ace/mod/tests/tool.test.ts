@@ -44,6 +44,23 @@ test('domain shift: Read in a known domain → one --top-k 8 search, NO pin (§1
   expect(h.rows().some((x: any) => x.event === 'domain_shift' && x.to_domain === 'ace-cli')).toBe(true)
 })
 
+// S0 (Python retirement): the mod is the only domain-shift path, so it covers every input the Python hook took.
+for (const [name, input] of [
+  ['Grep path', { tool: 'Grep', pattern: 'TODO', path: '/proj/ace-cli/src' }],
+  ['Glob path', { tool: 'Glob', pattern: '*.ts', path: '/proj/ace-cli/src' }],
+  ['Glob literal pattern', { tool: 'Glob', pattern: '/proj/ace-cli/notes.md' }],
+] as const) {
+  test(`domain shift covers ${name}: one search, one block, once per domain`, async ($, on) => {
+    const h = host(on)
+    await submit($)
+    const r1: any = await $.tool.call(input as any)
+    const r2: any = await $.tool.call(input as any)
+    expect(h.searches().filter(s => s.argv.includes('--top-k')).length).toBe(1)
+    expect((r1.context ?? []).filter((c: string) => c.includes('<ace-patterns-domain-shift')).length).toBe(1)
+    expect((r2.context ?? []).filter((c: string) => c.includes('<ace-patterns-domain-shift')).length).toBe(0)
+  })
+}
+
 test('domain-shift claim: two parallel Reads in the same new domain → exactly one search', async ($, on) => {
   const h = host(on)
   await submit($)

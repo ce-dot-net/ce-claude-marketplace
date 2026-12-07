@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """WP-G RED — DESIGN §11 A2: Python-level subprocess timeouts sit under the hook timeouts.
 
-hooks.json (seconds, cc_hooks_reference.md:414): UPS 30, domain-shift 20, SubagentStart 30,
-SessionStart 30, PreToolUse(Agent) 5; SessionEnd has no timeout (hard 1.5 s plugin budget,
-doc :3578-3586). Python: run_search default 25, domain-shift 17, SubagentStart 25.
+hooks.json (seconds, cc_hooks_reference.md:414): UPS 30, SubagentStart 30,
+SessionStart 30; SessionEnd has no timeout (hard 1.5 s plugin budget,
+doc :3578-3586). Python: run_search default 25, SubagentStart 25.
 Guard: every ace-cli spawn timeout < its hook timeout - 2 s (p7: a 15 s Python cap killed
 healthy searches under load; a Python cap >= the hook cap means CC kills the hook first
 and the relevance row / state are lost). SessionEnd Python < 0.5 s cold.
@@ -39,10 +39,8 @@ def _hook_timeout(event, script):
 
 @pytest.mark.parametrize("event,script,expected", [
     ("UserPromptSubmit", "ace_before_task_wrapper.sh", 30),
-    ("PostToolUse", "ace_posttooluse_domain_inject.sh", 20),
     ("SubagentStart", "ace_subagent_start_wrapper.sh", 30),
     ("SessionStart", "ace_install_cli.sh", 30),
-    ("PreToolUse", "ace_pretooluse_agent_stash.sh", 5),
 ])
 def test_hooks_json_timeouts(event, script, expected):
     assert _hook_timeout(event, script) == expected
@@ -116,18 +114,6 @@ def test_ups_search_timeout(proj, spawns, monkeypatch, capsys):
                                  "transcript_path": str(proj / "t.jsonl"),
                                  "prompt": "refactor the authentication middleware to use JWT"})
     _check(spawns, "UserPromptSubmit", "ace_before_task_wrapper.sh", 25)
-
-
-def test_domain_shift_search_timeout(proj, spawns, monkeypatch, tmp_path, capsys):
-    d = tmp_path / "ace-pd" / "projects" / "prj_to"
-    d.mkdir(parents=True)
-    (d / "domains.json").write_text(json.dumps({"auth:local": {"count": 2}}))
-    mod = _load("ace_domain_shift")
-    _run_main(mod, monkeypatch, {"session_id": "s-to", "prompt_id": "p-to", "cwd": str(proj),
-                                 "hook_event_name": "PostToolUse", "tool_name": "Read",
-                                 "tool_input": {"file_path": str(proj / "src/auth/x.py")},
-                                 "tool_response": {"type": "text"}, "tool_use_id": "t"})
-    _check(spawns, "PostToolUse", "ace_posttooluse_domain_inject.sh", 17)
 
 
 def test_subagent_start_search_timeout(proj, spawns, monkeypatch, capsys):

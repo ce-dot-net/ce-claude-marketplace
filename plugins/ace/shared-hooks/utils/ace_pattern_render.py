@@ -804,7 +804,7 @@ def render_layout_a_full(patterns_response, *, tag, attrs="", cap=95000, hint=No
 
 
 def render_layout_a_domain_shift(stripped: Dict[str, Any], domain: str, cap: int = 10000, hint=None) -> Optional[str]:
-    """Layout (a) for the domain-shift tag. `stripped` = render_patterns_dict's dict; like ace_domain_shift._context it is
+    """Layout (a) for the domain-shift tag. `stripped` = render_patterns_dict's dict; like the mod domain-shift context it is
     trimmed to the injected set (count follows); None when not even zero patterns fit."""
     import html
     hint = layout_a_hint_on() if hint is None else hint

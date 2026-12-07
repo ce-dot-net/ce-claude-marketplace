@@ -35,7 +35,7 @@ HUMAN_PROMPT = "please fix the domain shift hook so it injects patterns when rea
 TSID_PLACEHOLDER = "__TSID__"
 FULL_CAP = 95000          # §13.1 100K guard: drop tail patterns until <= 95,000 chars
 STATE_RENDER_CAP = 10000  # C1 rendered_context cap (patterns_used_state.RENDERED_CONTEXT_MAX)
-DOMAIN_CAP = 10000        # ace_domain_shift._CAP
+DOMAIN_CAP = 10000        # the mod domain-shift cap
 
 DOMAINS = ["ace-cli", "claude-plugins", "ace-plugin-release-management", "system-validation-and-testing"]
 SECTIONS = ["strategies_and_hard_rules", "troubleshooting_and_pitfalls", "apis_to_use", "useful_code_snippets"]
@@ -135,7 +135,7 @@ def render_full(resp, tag, attrs, cap=FULL_CAP):
 
 
 def render_domain_shift(resp, domain):
-    """ace_domain_shift._context with sorted per-pattern keys (m1 renderDomainShift)."""
+    """The mod domain-shift context with sorted per-pattern keys (m1 renderDomainShift)."""
     d, ids, rlog = render_patterns_dict(resp)
     pats = list(d["similar_patterns"])
     attr = html.escape(domain, quote=True)

@@ -30,12 +30,6 @@ def _compact_event(env):
             "hook_event_name": "SessionStart", "source": "compact"}
 
 
-def _read_event(env, file_path):
-    return {"session_id": SID, "transcript_path": str(env.tmp / "t.jsonl"), "cwd": str(env.proj),
-            "hook_event_name": "PostToolUse", "tool_name": "Read",
-            "tool_input": {"file_path": file_path}, "tool_response": {}, "tool_use_id": "t1"}
-
-
 # ── must_fix: compact re-inject survives Stop's reap ─────────────────────────
 
 @pytest.mark.parametrize("reaper", ["load_playbook_used", "reap_patterns_used"])
@@ -90,60 +84,6 @@ def test_subagent_no_project_context_writes_no_default_dir(env):
     proc = env.run("ace_subagent_start_wrapper.sh", _sa_event(env))
     assert proc.returncode == 0
     assert not (env.pd / "projects" / "default" / "sessions" / SID).exists()
-
-
-# ── domain-shift ─────────────────────────────────────────────────────────────
-
-def _ds_env(env, patterns, domains=None):
-    env.write_domains(domains or {"auth:local": {"count": 3}})
-    env.set_search_response({"count": len(patterns), "retrieval_id": "ret-1",
-                             "similar_patterns": patterns})
-
-
-def test_domain_shift_cap_trim_credits_only_injected_ids(env):
-    pats = [_pattern("ctx-%010d-aaaa" % i, "x" * 2500, i) for i in range(1, 9)]
-    _ds_env(env, pats)
-    proc = env.run("ace_posttooluse_domain_inject.sh", _read_event(env, str(env.proj / "src/auth/login.py")))
-    ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-    assert len(ctx) <= 10000
-    inner = ctx.split('">', 1)[1].rsplit("</ace-patterns-domain-shift>", 1)[0]
-    injected = {p["id"] for p in json.loads(inner)["similar_patterns"]}
-    assert 0 < len(injected) < 8
-    st = env.read_state(SID)
-    assert set(st["pattern_ids"]) == injected
-    assert set(st["retrieval_log_ids"]) == injected
-
-
-def test_domain_shift_row_hook_is_posttooluse(env):
-    _ds_env(env, [_pattern("ctx-1111111111-aaaa", "hello", 1)])
-    env.run("ace_posttooluse_domain_inject.sh", _read_event(env, str(env.proj / "src/auth/login.py")))
-    rows = [r for r in env.relevance_rows() if r.get("event") == "domain_shift"]
-    assert rows and all(r["hook"] == "PostToolUse" for r in rows)
-    assert rows[0]["search_succeeded"] is True
-
-
-def test_domain_shift_search_ok_zero_patterns_still_succeeded(env):
-    _ds_env(env, [])
-    env.run("ace_posttooluse_domain_inject.sh", _read_event(env, str(env.proj / "src/auth/login.py")))
-    rows = [r for r in env.relevance_rows() if r.get("event") == "domain_shift"]
-    assert rows and rows[0]["search_succeeded"] is True and rows[0]["patterns_found"] == 0
-
-
-def test_domain_shift_exception_is_logged_not_swallowed(env):
-    _ds_env(env, ["not-a-dict"])
-    proc = env.run("ace_posttooluse_domain_inject.sh", _read_event(env, str(env.proj / "src/auth/login.py")))
-    assert proc.returncode == 0 and proc.stdout.strip() == ""
-    errs = [r for r in env.relevance_rows() if r.get("event") == "error"]
-    assert errs and errs[0]["hook"] == "PostToolUse"
-
-
-def test_domain_shift_domain_name_is_attribute_escaped(env):
-    _ds_env(env, [_pattern("ctx-1111111111-aaaa", "hello", 1)], domains={'au"th>x:local': {}})
-    proc = env.run("ace_posttooluse_domain_inject.sh", _read_event(env, str(env.proj / "src/au_thx/login.py")))
-    if proc.stdout.strip():
-        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        head = ctx.split(">", 1)[0]
-        assert head.count('"') == 2, head
 
 
 def test_compact_exception_is_logged(env):

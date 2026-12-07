@@ -9,11 +9,9 @@ Scope:
   2. LRU cache key includes task_intent so different intents never share a cache entry
   3. UserPromptSubmit call site (ace_before_task.py) does NOT hardcode task_intent;
      it omits the kwarg (or passes None) so the server classifies intent itself.
-  4. Domain-shift call site (v8: ace_domain_shift.py) does NOT pass
-     --task-intent; the server classifies intent from the search payload.
 
 The run_search() plumbing still supports task_intent when explicitly passed (used by
-callers that have a real intent); the change is only at the two hardcoded call-sites.
+callers that have a real intent); the change is only at the hardcoded call-site.
 """
 
 import importlib
@@ -190,24 +188,4 @@ class TestBeforeTaskCallSiteTaskIntent:
         assert bad_pattern is None, (
             "ace_before_task.py must NOT pass task_intent to any learn call "
             "(task_intent is search-only per 4.0.1)"
-        )
-
-
-# ---------------------------------------------------------------------------
-# 4. Domain-shift call site (v8: Python port ace_domain_shift.py, WP-D) must
-#    NOT pass --task-intent. The PreToolUse bash wrapper this used to pin is
-#    deleted in v8 (DESIGN §3 REMOVED / §6 WP-D).
-# ---------------------------------------------------------------------------
-
-class TestDomainShiftCallSiteTaskIntent:
-    """ace_domain_shift.py must not send task_intent / --task-intent: hardcoding
-    it masks the server's own intent classifier (v7.0.1 principle)."""
-
-    def test_domain_shift_py_omits_task_intent(self):
-        mod = REPO / "plugins" / "ace" / "shared-hooks" / "ace_domain_shift.py"
-        assert mod.exists(), f"ace_domain_shift.py not found at {mod} (DESIGN §6 WP-D)"
-        source = mod.read_text()
-        assert "--task-intent" not in source and "task_intent" not in source, (
-            "ace_domain_shift.py must NOT pass task_intent; it masks the server "
-            "intent classifier"
         )

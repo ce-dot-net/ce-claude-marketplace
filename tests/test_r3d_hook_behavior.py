@@ -2,7 +2,7 @@
 """Round 3d RED: DESIGN §15 + §16 P1-P10 at hook level (fake ace-cli, tmp plugin data).
 
 Evidence: research2/critic-pass2.md §1, cc_hooks_reference.md:2597 (SubagentHandback), :2750-2757
-(background_tasks). P8 lives in test_prompt_id_anchor.py + test_domain_shift_py.py, the full Stop
+(background_tasks). P8 lives in test_prompt_id_anchor.py, the full Stop
 deferral chain in tests/e2e/test_e2e_r3d.py.
 """
 import importlib
