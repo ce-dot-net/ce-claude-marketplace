@@ -8,6 +8,9 @@ import { parseDiffStat } from '../lib/trace'
 import { serverReachable } from '../handlers/context'
 
 export const SEARCH_MS = 25000, DOMAIN_MS = 17000 // §11 A2: blocking budget per search, retry included
+// size class of the last server answer in this load (the pattern count the server returned), for a timeout row; 'unknown' before one
+export const sizeClass = (L?: Load) => L?.lastCount === undefined ? 'unknown' : L.lastCount < 10 ? 'small' : L.lastCount < 50 ? 'medium' : 'large'
+export const TRANSIENT_5XX = /\b50[234]\b|bad gateway|service unavailable|gateway time-?out/i
 export const PIN_SHARE = 0.6                      // of a search budget, for the pinned attempt
 export const LAUNCHER_MS = 15_000                 // a loaded machine must not get a live learn's lock and trace removed
 export function aceEnv(s: Sess): Record<string, string> {
@@ -59,9 +62,12 @@ export async function search($: any, s: Sess, query: string, pin: string | undef
   let engineWhy: string | undefined = 'no engine'
   const eng = await engineScript($, 'search.js')
   if (eng) {
-    const e = await engineSearch($, s, eng, query, sid, topK, budgetMs, origin)  // engine never pins: session_id is the task stamp
+    let e: any = await engineSearch($, s, eng, query, sid, topK, budgetMs, origin)  // engine never pins: session_id is the task stamp
+    // ONE immediate retry on a 502/503/504, only within what is left of the blocking budget (a failed attempt answers fast)
+    const left = budgetMs - (await $.clock.now() - t0)
+    if ('why' in e && TRANSIENT_5XX.test(e.why) && left >= 2000) e = await engineSearch($, s, eng, query, sid, topK, left, origin)
     const ms = await $.clock.now() - t0
-    if ('resp' in e) { await releaseAuth($, s); await storeFullPct($, s, e.resp, true); if (L) await serverReachable($, L).catch(() => undefined) }
+    if ('resp' in e) { if (L) L.lastCount = e.resp.similar_patterns?.length; await releaseAuth($, s); await storeFullPct($, s, e.resp, true); if (L) await serverReachable($, L).catch(() => undefined) }
     if ('resp' in e) return { resp: e.resp, error: undefined, ms, pinFailed: false, pinSkipped: undefined, pinMs: undefined, stderr: '', engine: 'lib', engineWhy: 'ok' }
     if ('timeout' in e) return { resp: null, error: 'timeout', ms, pinFailed: false, pinSkipped: undefined, pinMs: undefined, stderr: '', engine: 'lib', engineWhy: 'timeout' }
     engineWhy = 'lib failed: ' + e.why
@@ -102,7 +108,7 @@ export async function search($: any, s: Sess, query: string, pin: string | undef
   else { try { resp = sanitize(pyLoads(r.stdout)) } catch { error = 'json_parse_failed' } }
   if (error === 'not_authenticated') await holdAuth($, s)
   if (resp && resp.error) { error = String(resp.error); resp = null }
-  if (resp) { await releaseAuth($, s); await storeFullPct($, s, resp); if (L) await serverReachable($, L).catch(() => undefined) }
+  if (resp) { if (L) L.lastCount = resp.similar_patterns?.length; await releaseAuth($, s); await storeFullPct($, s, resp); if (L) await serverReachable($, L).catch(() => undefined) }
   // A kill alone may be a slow server. Only a re-run that then answers in less time than the pin was given points
   // at the pin. ponytail: server latency varies, so a false 30-min backoff is possible; a lock probe would need the sqlite path.
   if (killedPin && !r.threw && r.exitCode === 0) await $.fs.write(backoffPath, '')

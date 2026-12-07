@@ -110,3 +110,19 @@ async function staleScan($: any, L: Load, s: Sess) {
     } catch { /* one removed or unreadable sibling does not stop the scan */ }
   }
 }
+
+// /ace:doctor: dead-letter counts by last_error (counts only, never trace content); the 200 newest entries, the head of each file
+export async function deadLines($: any, root: string): Promise<string> {
+  try {
+    const dir = `${root}/trace-queue/dead`
+    const list: any[] = (await $.fs.list(dir).catch(() => [])).filter((f: any) => String(f.name).endsWith('.json') && !f.isLink)
+      .sort((a: any, b: any) => (b.mtimeMs ?? 0) - (a.mtimeMs ?? 0)).slice(0, 200)
+    const c: Record<string, number> = {}
+    for (const f of list) {
+      const r = await run($, ['head', '-c', '1024', `${dir}/${f.name}`], { timeoutMs: 2000 })
+      const k = /"last_error"\s*:\s*"(\w{1,24})"/.exec(String(r?.stdout ?? ''))?.[1] ?? 'unknown'
+      c[k] = (c[k] ?? 0) + 1
+    }
+    return list.length ? `dead     ${list.length} (${Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', ')})` : 'dead     0'
+  } catch { return 'dead     ? unreadable' }
+}

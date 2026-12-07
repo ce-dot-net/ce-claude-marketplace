@@ -74,6 +74,7 @@ export async function resolveSession($: any, cwd: string, L?: Load): Promise<Ses
 // Per-load state, created in register (a reload starts over). What a learn needs is on disk: the F-080 state, the tool
 // records, a mid-turn prompt. Lost on a reload: the Stop effort, title, in-flight claims, pending late searches.
 export type Load = {
+  lastCount?: number                            // patterns the newest server answer returned (size_class of a timeout row)
   health: Health                                // io/health.ts: mod_health counters of this load
   sess: Sess | null
   env0: Env | undefined                         // the env as the session started (the core's input; never our own export)
