@@ -9,9 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [8.4.5] - 2026-12-05
 
-Mod chain only. No new env knobs; the ace-cli pin (4.4.6, core 3.12.0) is unchanged. The remaining Python chain is unchanged apart from the two hooks under Removed.
-Known limitation: the framing sentence and the "Patterns used" line are mod-only; the Python fallback chain is being retired
-and gets no new features (guarded Team/Enterprise seats that fall back to it get neither line).
+The entries below are mod changes unless they say otherwise; no new env knobs; the ace-cli pin (4.4.6, core 3.12.0) is
+unchanged. Known limitation: the framing sentence and the "Patterns used" line are mod-only; the Python fallback chain is
+being retired and gets no new features (it carries neither line and, with its domain-shift hook removed, no domain-shift
+block at all).
 
 ### Fixed
 - Server switches were shared by every project and org on a machine: render share, control share, layout share, the vote
@@ -36,9 +37,9 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
 - `search_skipped` rows now name more skip reasons and whether the run was headless (`headless`; text-free). The existing
   `reason` values are unchanged; newly logged: `ace_command` (/ace text and ACE commands), `no_task_command` (other commands
   without a task), and a resumed or woken run whose prompt is skipped (its reason, with `late: true`).
-- The injected block ends with one factual sentence that names the optional final line "Patterns used: <ids>"; ids written
-  there are credited through the existing applied_log_ids evidence (no new field). Main prompt, SubagentStart and the
-  post-compaction re-inject copy carry it; domain shift blocks and the control arm do not.
+- The main, SubagentStart and post-compaction re-inject blocks end with one factual sentence that names the optional final
+  line "Patterns used: <ids>"; ids written there are credited through the existing applied_log_ids evidence (no new field).
+  Domain shift blocks and the control arm do not carry this hint line (the framing sentence below is separate).
 - Measurement contract: the FULL render arm is removed (client default had been 50 % FULL when the server advertised none;
   prod saw 9.7 % full rows); the only non-control render is the budget block; full/budget comparisons across this version
   are not valid. `ACE_RENDER_FULL_PCT` and the server's `render_full_pct` are ignored; a legacy `full` arm file renders
@@ -47,22 +48,26 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
   budget blocks <= 9,500 plus the lines, domain shift blocks <= 10,000 with the framing line.
 - Measurement contract (block size): within a compaction segment only the first main block renders at the 9,500 budget;
   every later main block (visible ids exist) renders fresh ids at 3,000 chars (SEGMENT_BUDGET; layout (a), subagent,
-  domain shift and the re-inject copy unchanged). Design estimate at 20 prompts per segment: -61 % cumulative block reads.
-- The visible set also starts over when the context shrinks by >= 25 % between main prompts (`$.session.usage`): a
-  compaction the mod's `session.compact` did not see (guarded seats) or cleared tool results no longer suppress patterns
-  that are gone from the context.
+  domain shift and the re-inject copy unchanged). Design estimate: at T = 20 prompts per segment and r = 5 reads per prompt,
+  9,975,000 vs 3,800,000 character-reads (-61.9 %), assuming constant chars per token, full budgets in every block, enough
+  fresh candidates for each later block and no extra resets.
+- The visible set also starts over when the context shrinks by >= 25 % between main prompts (`$.session.usage`; the
+  baseline is per session id and dropped after a session.compact reset): a compaction the mod's `session.compact` did not
+  see (guarded seats) or cleared tool results no longer suppress patterns that are gone from the context. Known limits of
+  this size heuristic: clearing large tool results can reset while the blocks remain (a repeat), growth followed by a
+  compaction that lands above the last prompt's size shows no drop (missed reset), and a drop is seen only at the next prompt.
 - Measurement contract: the COMPACT render arm is removed too (`ACE_AB_COMPACT_PCT`, the one-liner render); the mod's arms are
-  control and budget, the control share alone decides. A legacy compact arm file or state renders budget; a compact
-  label was never sent and still is not.
+  control and budget, the control share alone decides. A legacy compact arm file or state renders budget; a task whose
+  state says compact sends no render_variant (it is never counted as budget), later renders of that conversation are budget.
 - Measurement contract: the control cohort receives no patterns at all in the mod chain (8.4.4 control still received
   domain-shift blocks); control data before and after are not comparable; search and trace behaviour unchanged (every
   search still runs; the trace keeps playbook_used [], applied_log_ids [], render_variant control, evidence_source
-  control_arm, retrieval_id). Known limitation: the retiring Python fallback chain still delivers domain-shift patterns to
-  control (no change there). Ships only after the server's C76 fix is live.
+  control_arm, retrieval_id). Ships only after the server's C76 fix is live.
 - Framing sentence on every injected block of the mod (evidence, not instructions; the code and the user's request take
-  precedence): main, SubagentStart and the re-inject copy before the "Patterns used" line, domain shift blocks alone; the
-  control arm and a render that shows no row carry no line. The budget block is <= 9,500 chars plus the lines and domain
-  shift blocks are <= 10,000 with the line (no full arm in this release).
+  precedence): main, SubagentStart and the re-inject copy before the "Patterns used" line, and domain shift blocks (alone);
+  the control arm and a render that shows no row carry no line. Budget blocks stay at <= 9,500 plus the lines, domain shift
+  blocks within the 10,000-char cap with it (the mod counts code points; the hook docs say "characters" without defining the
+  unit, and JSON escapes astral characters to ASCII, so the fixtures cannot settle Claude Code's own counting).
   Motivation: the stored-run conflict count is within noise (B minus matched control +4.7 pp, 95% CI -4.2..+13.6, Fisher
   p 0.34); the cited paper tests an analogous instruction-vs-code case, not patterns. The effect is to be judged by the
   server's before/after per plugin version.

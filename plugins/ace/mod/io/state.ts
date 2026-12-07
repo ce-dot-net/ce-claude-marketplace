@@ -108,7 +108,7 @@ export type Load = {
   mainSeen: number                              // item 4: main tool.call events of the current task (diagnostic: tools_mismatch)
   deadSeen?: number                             // 8.4.1: newest trace-queue/dead entry mtime io/auth.ts noteDeadAuth already read
   compacted: boolean                             // item A: a main compaction ran; prompt.compose re-adds the patterns
-  ctxTokens?: number                             // 8.4.5: the context size ($.session.usage) at the last main prompt
+  ctxTokens?: { sid: string; t: number }        // 8.4.5: the context size ($.session.usage) at the last main prompt, per session id
   stopDefer: string[] | null                    // classic.Stop: background task types while delegated work runs (§16 P2)
   deferred: string | undefined                  // tsid of the main task whose learn waits for its delegated work
   handback: Map<string, string>                 // agentId -> last SubagentHandback message (§16 P1)
@@ -352,15 +352,20 @@ export async function visibleIds($: any, s: Sess, key: string): Promise<Set<stri
   return new Set(Array.isArray(raw) ? raw.filter((x: unknown) => typeof x === 'string') : [])
 }
 // 8.4.5: session.compact does not run on guarded seats and the engine may clear old tool results, so the visible set would
-// outlive what the context still holds. A drop of the context by >= 25 % since the last main prompt starts it over.
-// ponytail: a size heuristic (reload or no usage figure: no reset); a structured compaction signal for user mods replaces it
+// outlive what the context still holds. A drop of the context by >= 25 % since the last main prompt starts it over. The baseline
+// is per session id (a /clear or /resume starts without one), dropped by a successful session.compact (that already reset the
+// set) and lost on a reload. ponytail: a size heuristic with known limits until a structured compaction signal exists for user
+// mods: `tokens` is the last response's whole input (cache reads and writes included), so clearing large tool results can reset
+// the set while the main-prompt blocks remain (a repeat, false positive); growth during the work followed by a compaction that
+// lands above the last prompt's size shows no drop (missed reset); a drop between two prompts is seen only at the next one
+// (delayed). Where session.compact runs it resets the set itself.
 export async function contextDropReset($: any, L: Load, s: Sess) {
   let t: unknown
   try { t = (await $.session.usage())?.context?.tokens } catch { return }
   if (typeof t !== 'number' || !Number.isFinite(t)) return
-  const prev = L.ctxTokens
-  L.ctxTokens = t
-  if (prev !== undefined && t < prev * 0.75) await enqueue(L, seenFile(s), async () => { await rm($, seenFile(s)).catch(() => undefined) })
+  const prev = L.ctxTokens?.sid === s.sessionId ? L.ctxTokens.t : undefined
+  L.ctxTokens = { sid: s.sessionId, t }
+  if (prev !== undefined && prev > 0 && t <= prev * 0.75) await enqueue(L, seenFile(s), async () => { await rm($, seenFile(s)).catch(() => undefined) })
 }
 export function noteVisible($: any, L: Load, s: Sess, key: string, ids: string[]) {
   if (key !== 'main' || !ids.length) return Promise.resolve()  // a subagent's state already merges them

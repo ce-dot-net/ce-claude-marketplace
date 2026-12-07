@@ -21,6 +21,7 @@ export async function sessionCompact($: HookArgs<'session.compact'>[0], L: Load,
   try {
     if (r && !r.skip) {
       L.compacted = true
+      L.ctxTokens = undefined  // 8.4.5: the reset happened here; the next usage reading starts a new baseline (no second reset)
       const fi = mark.replace(/mod-compact$/, 'full-injected.json')
       if (await $.fs.exists(fi)) await rm($, fi)  // §31 dedupe starts over
     } else await rm($, mark)  // no compaction: a later real one must not be silenced

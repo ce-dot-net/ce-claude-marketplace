@@ -49,3 +49,42 @@ test('stale dedupe: a growing context or no usage figure never resets', async ($
   const r3: any = await submit($, HUMAN + ' third')
   expect([ids(r2).some(id => ids(r1).includes(id)), ids(r3).some(id => ids(r1).includes(id))]).toEqual([false, false])
 })
+
+// ---------- final review ----------
+test('no double reset: compaction -> missing reading -> recovery reading keeps the new segment (baseline invalidated)', async ($, on) => {
+  let tokens: number | undefined = 100000
+  host(on, { search: () => ({ stdout: S100 }), tokens: () => tokens })
+  await submit($)
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
+  tokens = undefined
+  const r2: any = await submit($, HUMAN + ' after compact')   // first block of the new segment, full budget
+  tokens = 20000                                                // the first reading after the compaction: no stale 100k baseline
+  const r3: any = await submit($, HUMAN + ' next')
+  expect([len(r2) > SEGMENT_BUDGET + LINES, ids(r3).some(id => ids(r2).includes(id))]).toEqual([true, false])
+})
+test('no double reset: a new session id (/clear, /resume) starts without a baseline', async ($, on) => {
+  let tokens = 100000, sid = 'sess-1'
+  host(on, { search: () => ({ stdout: S100 }), tokens: () => tokens, sid: () => sid })
+  await submit($)
+  sid = 'sess-2'; tokens = 10000
+  const r2: any = await submit($, HUMAN + ' fresh conversation')
+  tokens = 9000
+  const r3: any = await submit($, HUMAN + ' next')
+  expect(ids(r3).some(id => ids(r2).includes(id))).toBe(false)
+})
+test('reset boundary: exactly 25 % (40,000 -> 30,000) resets; a zero baseline never does', async ($, on) => {
+  let tokens = 40000
+  host(on, { search: () => ({ stdout: S100 }), tokens: () => tokens })
+  const r1: any = await submit($)
+  tokens = 30000
+  const r2: any = await submit($, HUMAN + ' second')
+  expect(ids(r2)).toEqual(ids(r1))
+})
+test('reset: a zero baseline never resets', async ($, on) => {
+  let tokens = 0
+  host(on, { search: () => ({ stdout: S100 }), tokens: () => tokens })
+  const r1: any = await submit($)
+  tokens = 0
+  const r2: any = await submit($, HUMAN + ' second')
+  expect(ids(r2).some(id => ids(r1).includes(id))).toBe(false)
+})

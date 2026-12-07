@@ -4,7 +4,7 @@ Run before every release. Automated part first, then one live session with `clau
 
 ## Rollout blocker (server)
 - [ ] The server team confirms on prod, with date and version: AOP-1333 (trace_render_log, `conversation_id`), AOP-1334 (full -> WARM only for evidenced ids, cap 20), `session_id` on every search, Idempotency-Key dedupe. (8.0.0: confirmed 2026-11-03 on 5.15.14.)
-- [ ] The render arm per conversation (8.4.5): control + compact + budget in the mod (`renderCohort`, no full arm); the retiring Python chain still reads `ACE_RENDER_FULL_PCT` / `render_full_pct` but renders budget.
+- [ ] The render arm per conversation (8.4.5): control + budget in the mod (`renderCohort`; no full, no compact arm); the retiring Python chain still reads `ACE_RENDER_FULL_PCT` / `render_full_pct` but renders budget.
 - [ ] `applied_log_ids` = only evidenced ids (Haiku `ACE_USED` in interactive mod sessions + tool-input token/id evidence), at most 20, verified with a fake-CLI trace: under `full` and `budget`, an answer that names no pattern sends no `--applied-log-ids` (tests/test_s31_contract.py, test_render_variant_v8.py::test_full_sends_no_applied_log_ids).
 
 ## Automated
