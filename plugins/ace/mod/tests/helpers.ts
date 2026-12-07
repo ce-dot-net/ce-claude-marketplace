@@ -107,10 +107,16 @@ export function host(on: any, o: Opts = {}) {
   on('fs.exists', (_$: any, e: any) => ({ value: files.has(e.path) || [...files.keys()].some(k => k.startsWith(e.path + '/')) }))
   on('fs.read', (_$: any, e: any) => { reads.push(e.path); if (!files.has(e.path)) throw new Error('ENOENT: ' + e.path); const v = files.get(e.path); o.afterRead?.(e.path, files); return { value: v } })
   on('fs.write', (_$: any, e: any) => { put(e.path, e.text); return { value: undefined } })
-  on('fs.list', (_$: any, e: any) => (reads.push(e.path), { value: [...files.keys()].filter(k => k.startsWith(e.path + '/') && !k.slice(e.path.length + 1).includes('/'))
-    .map(k => ({ name: k.slice(e.path.length + 1), kind: 'file', size: files.get(k)!.length, mtimeMs: mtime.get(k), isLink: false }))
-    .concat([...new Set([...files.keys()].filter(k => k.startsWith(e.path + '/') && k.slice(e.path.length + 1).includes('/')).map(k => k.slice(e.path.length + 1).split('/')[0]!))].map(n => ({ name: n, kind: 'dir', size: 0, mtimeMs: now, isLink: false })))
-    .concat((o.links ?? []).filter(l => l.slice(0, l.lastIndexOf('/')) === e.path).map(l => ({ name: l.slice(l.lastIndexOf('/') + 1), kind: 'file', size: 0, mtimeMs: now, isLink: true }))) }))
+  on('fs.list', (_$: any, e: any) => {
+    reads.push(e.path)
+    const by = new Map<string, any>()  // one entry per name; a symlink wins over a file, a file over a synthesised dir
+    const base = e.path + '/'
+    for (const k of files.keys()) if (k.startsWith(base)) { const rest = k.slice(base.length); const n = rest.split('/')[0]!
+      if (!rest.includes('/')) by.set(n, { name: n, kind: 'file', size: files.get(k)!.length, mtimeMs: mtime.get(k), isLink: false })
+      else if (!by.has(n)) by.set(n, { name: n, kind: 'dir', size: 0, mtimeMs: now, isLink: false }) }
+    for (const l of (o.links ?? [])) if (l.slice(0, l.lastIndexOf('/')) === e.path) { const n = l.slice(l.lastIndexOf('/') + 1); by.set(n, { name: n, kind: 'file', size: 0, mtimeMs: now, isLink: true }) }
+    return { value: [...by.values()] }
+  })
   on('fs.stat', (_$: any, e: any) => {
     if (!files.has(e.path)) throw new Error('ENOENT: ' + e.path)
     return { value: { kind: 'file', size: files.get(e.path)!.length, mtimeMs: mtime.get(e.path), isLink: false } }

@@ -1,15 +1,18 @@
 // Mod health (counts only, never text): hook failures caught by `.catch` (register.ts), silent hot-path swallows, a previous
 // session that ended without session.end. Shipped as trace.metadata.mod_health, printed by /ace:doctor. Never throws.
+import { rm, run } from './fs'
 import { nowIso, relLog } from './log'
+import { UPDATE_LOCK_SH } from '../lib/sh'
 import type { Load, Sess } from './state'
 
-export type Health = { failed: Map<string, number>; swallowed: Map<string, number>; unclean: number; rows: Set<string> }
-export const newHealth = (): Health => ({ failed: new Map(), swallowed: new Map(), unclean: 0, rows: new Set() })
-export const REGISTERED = 'mod-registered', ENDED = 'mod-ended', UNCLEAN_NOTED = 'mod-unclean-noted'
-export const STALE_MS = 600_000                 // a registered session whose mod-active is older than this (and no clean end) is dead
-const KEYS_MAX = 20, COUNT_MAX = 9999
+export type Health = { failed: Map<string, number>; swallowed: Map<string, number>; stale: number; rows: Set<string>; beat: number }
+export const newHealth = (): Health => ({ failed: new Map(), swallowed: new Map(), stale: 0, rows: new Set(), beat: 0 })
+export const REGISTERED = 'mod-registered', ENDED = 'mod-ended', STALE_NOTED = 'mod-stale-noted', ALIVE = 'mod-alive'
+export const BEAT_MS = 120_000                  // the heartbeat of an idle session: its mod rewrites mod-alive
+export const STALE_MS = 600_000                 // no heartbeat/activity this long and no mod-ended: suspected stale (never "crashed")
+const FAILED_KEYS_MAX = 40, SWALLOW_KEYS_MAX = 20, SCAN_MAX = 50, COUNT_MAX = 9999  // 14 hooks x 2 kinds = 28 fixed keys fit in 40
 
-const bump = (m: Map<string, number>, k: string) => { if (m.has(k) || m.size < KEYS_MAX) m.set(k, Math.min((m.get(k) ?? 0) + 1, COUNT_MAX)) }
+const bump = (m: Map<string, number>, k: string, max: number) => { if (m.has(k) || m.size < max) m.set(k, Math.min((m.get(k) ?? 0) + 1, COUNT_MAX)) }
 
 // one row per distinct key per session load; the counter always moves
 async function once($: any, L: Load, key: string, row: Record<string, unknown>) {
@@ -20,10 +23,10 @@ async function once($: any, L: Load, key: string, row: Record<string, unknown>) 
   await relLog($, s, { timestamp: await nowIso($), event: row.event, ...row, session_id: s.sessionId, source: 'mod' }).catch(() => undefined)
 }
 export async function noteHookFailed($: any, L: Load, hook: string, kind: string) {
-  try { bump(L.health.failed, `${hook}:${kind}`); await once($, L, `f:${hook}:${kind}`, { event: 'mod_hook_failed', hook, kind }) } catch { /* the handler stays neutral */ }
+  try { bump(L.health.failed, `${hook}:${kind}`, FAILED_KEYS_MAX); await once($, L, `f:${hook}:${kind}`, { event: 'mod_hook_failed', hook, kind }) } catch { /* the handler stays neutral */ }
 }
 export async function noteSwallowed($: any, L: Load, location: string) {
-  try { bump(L.health.swallowed, location); await once($, L, `s:${location}`, { event: 'mod_swallowed', location }) } catch { /* counting never breaks the hook */ }
+  try { bump(L.health.swallowed, location, SWALLOW_KEYS_MAX); await once($, L, `s:${location}`, { event: 'mod_swallowed', location }) } catch { /* counting never breaks the hook */ }
 }
 // `.catch` handler of one hook: record, then stay neutral: the result the hook had if it called next, else the hook is absent
 export async function caught($: any, L: Load, hook: string, e: any, next: any) {
@@ -32,45 +35,78 @@ export async function caught($: any, L: Load, hook: string, e: any, next: any) {
 }
 export function healthMeta(L: Load) {
   const h = L.health
-  if (!h.failed.size && !h.swallowed.size && !h.unclean) return undefined
-  return { v: 1, hook_failed: Object.fromEntries(h.failed), swallowed: Object.fromEntries(h.swallowed), unclean_end: h.unclean }
+  if (!h.failed.size && !h.swallowed.size && !h.stale) return undefined
+  return { v: 1, hook_failed: Object.fromEntries(h.failed), swallowed: Object.fromEntries(h.swallowed), stale_suspected: h.stale }
 }
+// counts by a stream (grep), not a whole-file read: $.fs.read stops at 4 MiB, the log rotates at 50 MiB. Unreadable is not zero.
 export async function healthLines($: any, dir: string): Promise<string> {
   const c: Record<string, number> = {}
+  let bad = false
   for (const f of ['ace-relevance.jsonl', 'ace-relevance.1.jsonl']) {
-    let t = ''
-    try { t = await $.fs.read(`${dir}/${f}`) as string } catch { continue }
-    for (const line of t.split('\n')) {
-      const m = /"event": ?"(mod_hook_failed|mod_swallowed|mod_unclean_end)"/.exec(line)
-      if (m) c[m[1]!] = (c[m[1]!] ?? 0) + 1
-    }
+    const path = `${dir}/${f}`
+    try {
+      if (!await $.fs.exists(path)) continue
+      const r = await $.process.run(['grep', '-h', '-o', '-E', '"event": ?"mod_(hook_failed|swallowed|stale_suspected)"', path], { timeoutMs: 10_000 })
+      if (r.exitCode === 1) continue
+      if (r.exitCode !== 0) { bad = true; continue }
+      for (const m of String(r.stdout).matchAll(/"mod_(\w+)"/g)) c[m[1]!] = (c[m[1]!] ?? 0) + 1
+    } catch { bad = true }
   }
   const n = Object.values(c).reduce((a, b) => a + b, 0)
-  return n ? `mod      ✗ ${Object.entries(c).map(([k, v]) => `${k.slice(4)} ${v}`).join(', ')} (rows in the relevance log; run claude --debug-file for the engine lines)` : 'mod      ✓ no hook failures, swallows or unclean ends logged'
+  const counts = Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', ')
+  if (bad) return `mod      ? relevance log unreadable${counts ? `; so far ${counts}` : ''}`
+  return n ? `mod      ✗ ${counts} (rows in the relevance log; run claude --debug-file for the engine lines)` : 'mod      ✓ no hook failures, swallows or stale sessions logged'
 }
 
-// registration marker: written once per session at session.start; session.end marks it clean
+// registration marker: once per session identity; a resumed dir that kept mod-ended is reset (fresh run). Evidence, never a dependency.
 export async function register($: any, s: Sess, version: string) {
   try {
-    if (await $.fs.exists(`${s.sdir}/${REGISTERED}`)) return
+    const ended = await $.fs.exists(`${s.sdir}/${ENDED}`)
+    if (!ended && await $.fs.exists(`${s.sdir}/${REGISTERED}`)) return  // a reload of the same run
+    if (ended) await rm($, `${s.sdir}/${ENDED}`, `${s.sdir}/${STALE_NOTED}`)
     await $.fs.write(`${s.sdir}/${REGISTERED}`, JSON.stringify({ plugin_version: version, started: await $.clock.now() }))
-  } catch { /* the marker is evidence, never a dependency */ }
+  } catch { /* never blocks the hook */ }
 }
-export async function markEnded($: any, s: Sess) { try { await $.fs.write(`${s.sdir}/${ENDED}`, String(await $.clock.now())) } catch { /* the exit goes on */ } }
-// the next session.start of the same project: a sibling session dir registered, never cleanly ended, mod-active stale -> once
-export async function uncleanEnds($: any, L: Load, s: Sess) {
+export async function markEnded($: any, L: Load, s: Sess) {
+  L.health.beat++  // stops the heartbeat timer
+  try { await $.fs.write(`${s.sdir}/${ENDED}`, String(await $.clock.now())) } catch { /* the exit goes on */ }
+}
+async function beat($: any, s: Sess) { try { await $.fs.write(`${s.sdir}/${ALIVE}`, String(await $.clock.now())) } catch { /* heartbeat only */ } }
+function startBeat($: any, L: Load, s: Sess) {
+  const gen = ++L.health.beat
+  const tick = () => $.clock.after(BEAT_MS, async () => {
+    if (L.health.beat !== gen || L.sess?.sdir !== s.sdir) return
+    await beat($, s); tick()
+  })
+  try { tick() } catch { /* no timer: the marker's own mtimes still age */ }
+}
+// a session identity became this load's session (session.start, or ensure() after /clear, /resume, a reload without session.start)
+export async function enter($: any, L: Load, s: Sess) {
   try {
-    const now = await $.clock.now(), base = `${s.pdir}/sessions`
-    for (const d of await $.fs.list(base)) {
-      if (d.kind !== 'dir' || `${base}/${d.name}` === s.sdir) continue
-      const dir = `${base}/${d.name}`
-      const names = new Set((await $.fs.list(dir)).map((f: any) => f.name))
-      if (!names.has(REGISTERED) || names.has(ENDED) || names.has(UNCLEAN_NOTED)) continue
-      const st = await $.fs.stat(`${dir}/${names.has('mod-active') ? 'mod-active' : REGISTERED}`).catch(() => null)
-      if (!st || now - st.mtimeMs < STALE_MS) continue
-      await $.fs.write(`${dir}/${UNCLEAN_NOTED}`, '1')
-      L.health.unclean++
-      await relLog($, s, { timestamp: await nowIso($), event: 'mod_unclean_end', hook: 'session.start', session_id: s.sessionId, source: 'mod' }).catch(() => undefined)
-    }
+    await register($, s, s.clientId.slice(s.clientId.lastIndexOf('/') + 1))
+    await beat($, s); startBeat($, L, s)
+    await staleScan($, L, s)
   } catch { /* detection only */ }
+}
+// a sibling session dir of this project: registered, not ended, no heartbeat or activity for STALE_MS -> `mod_stale_suspected`, once
+// (an atomic mkdir claims it). Honest wording: an idle session whose mod is gone looks the same as a crashed one.
+// TODO(S1, with the Python retirement): retention of old session dirs (7 days / 200 deletions) had the ace_install_cli.py orphan sweep; port it.
+async function staleScan($: any, L: Load, s: Sess) {
+  let dirs: any[] = []
+  try { dirs = (await $.fs.list(`${s.pdir}/sessions`)).filter((d: any) => d.kind === 'dir').slice(0, SCAN_MAX) } catch { return }
+  const now = await $.clock.now()
+  for (const d of dirs) {
+    const dir = `${s.pdir}/sessions/${d.name}`
+    if (dir === s.sdir) continue
+    try {
+      const ents = new Map((await $.fs.list(dir)).map((f: any) => [f.name, f]))
+      if (!ents.has(REGISTERED) || ents.has(ENDED) || ents.has(STALE_NOTED)) continue
+      const live = Math.max(...[REGISTERED, 'mod-active', ALIVE].map(n => Number((ents.get(n) as any)?.mtimeMs) || 0))
+      if (now - live < STALE_MS) continue
+      const claim = await run($, ['/bin/sh', '-c', UPDATE_LOCK_SH, 'sh', `${dir}/${STALE_NOTED}`])
+      if (!claim || claim.exitCode !== 0) continue  // another session got it
+      L.health.stale = Math.min(L.health.stale + 1, COUNT_MAX)
+      await relLog($, s, { timestamp: await nowIso($), event: 'mod_stale_suspected', hook: 'session.start', session_id: s.sessionId, source: 'mod' }).catch(() => undefined)
+    } catch { /* one removed or unreadable sibling does not stop the scan */ }
+  }
 }

@@ -1,7 +1,7 @@
 // Session state through `$`: Sess resolution, per-load state (Load), the mod-active/mod-classic markers, the
 // patterns-used / mod-tools / pending / deferral files (queued read-merge-write), cohort env and server switches.
 import type { EventName, Hook } from 'claude-code'
-import { type Health, newHealth } from './health'
+import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
 import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { relLog } from './log'
@@ -119,6 +119,7 @@ export type Load = {
 export async function ensure($: any, L: Load): Promise<Sess | null> {
   if (L.sess && L.sess.sessionId === await $.session.id()) return L.sess
   L.sess = await resolveSession($, await $.session.root(), L)  // the session cwd can move to a subdir; the project cannot
+  if (L.sess) await enter($, L, L.sess)  // /clear, /resume, a reload without session.start: a new identity is registered here
   return L.sess
 }
 // 8.2.2: the conversation's origin fields, on disk under the CC session dir (never the task pin): a reload or resume
