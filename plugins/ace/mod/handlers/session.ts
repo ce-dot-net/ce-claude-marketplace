@@ -7,6 +7,7 @@ import { registerCommands } from '../commands/index'
 import { resumeBackfill } from '../io/backfill_io'
 import { autoUpdate } from '../io/update'
 import { enter, markEnded, noteSwallowed } from '../io/health'
+import { flushVote } from '../io/vote'
 
 export const LEARN_LOCK_MS = 600_000              // ace_session_end.py: learn timeout 300 s + margin
 
@@ -33,6 +34,7 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
   for (const p of [...L.pendingLearns]) { p.ctl.abort(); await p.flush().catch(() => false) }
   try {
     if (s) {
+      await flushVote($, L, s).catch(() => false)  // 8.4.5: a pending vote leaves with the session (queued feedback trace), before the dir goes
       await markEnded($, L, s)  // a clean end: the next session.start of this project reads it
       // A detached learn may still run (it owns its lock): keep the dir until the lock is stale, as ace_session_end.py.
       const now = await $.clock.now()

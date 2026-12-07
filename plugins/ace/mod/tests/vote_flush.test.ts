@@ -1,0 +1,87 @@
+// 8.4.5 vote surface, R3: a pending vote must not die with the session dir. session.end turns it into a QUEUED feedback trace through the
+// existing trace queue (ace_trace_queue.py --enqueue, the park path of the learn), which the next good learn replays. No new channel.
+import { expect } from 'claude-code/testing'
+import { test } from './t.ts'
+import S8 from './fixtures/search_8.ts'
+import { CWD, SDIR, SID, done, host, mainTask, st8a } from './helpers.ts'
+
+const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
+const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+const end = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
+const REC = `${SDIR}/last-main-applied.json`, UP = `${SDIR}/pending-upvote.json`, DOWN = `${SDIR}/pending-downvote.json`
+const TSID = 'task-1', RID = '11111111-2222-4333-8444-555555555555'
+const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o })
+const rec = (hh: any, o: any = {}) => hh.put(REC, JSON.stringify({ task_session_id: TSID, applied_log_ids: [11, 12], at: hh.now() / 1000 - 60, answer_tail: 'SECRET-ANSWER', retrieval_id: RID, ...o }))
+const vote = (hh: any, kind: 'up' | 'down', o: any = {}) => hh.put(kind === 'up' ? UP : DOWN, JSON.stringify({ applied_log_ids: [11, 12], at: hh.now() / 1000 - 30, task_session_id: TSID, detect_source: 'ui', ...o }))
+const traces = (hh: any) => hh.enqueued.map((q: any) => JSON.parse(q.body))
+
+test('a pending upvote at session.end -> ONE queued feedback trace {kind, ids, detect_source}, the pending file consumed', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(hh.enqueued.length).toBe(1)
+  const t = traces(hh)[0]
+  expect(t.feedback).toEqual({ kind: 'upvote', applied_log_ids: [11, 12], detect_source: 'ui' })
+  expect(t.session_id).toBe(TSID)
+  expect(t.retrieval_id).toBe(RID)
+  expect(hh.files.has(UP)).toBe(false)
+  const job = JSON.parse(hh.enqueued[0].argv[hh.enqueued[0].argv.length - 1])
+  expect([job.meta.retrieval_id, job.meta.session_id]).toEqual([RID, SID])
+})
+
+test('a phrase vote is flushed too (any detect_source), with its own source kept', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'down', { detect_source: 'phrase' })
+  await end($)
+  expect(traces(hh)[0].feedback).toEqual({ kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'phrase' })
+})
+
+test('downvote beats a waiting upvote: one feedback per trace', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up'); vote(hh, 'down')
+  await end($)
+  expect(hh.enqueued.length).toBe(1)
+  expect(traces(hh)[0].feedback.kind).toBe('downvote')
+  expect(hh.files.has(UP) || hh.files.has(DOWN)).toBe(false)
+})
+
+test('the 6 h limit holds: a stale vote is dropped, nothing queued', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up'); await hh.clock.advance(6 * 3600_000 + 1000)
+  await end($)
+  expect(hh.enqueued.length).toBe(0)
+})
+
+test('empty ids: nothing queued', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up', { applied_log_ids: [] })
+  await end($)
+  expect(hh.enqueued.length).toBe(0)
+})
+
+test('no pending vote: nothing queued (a plain session.end is unchanged)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh)
+  await end($)
+  expect(hh.enqueued.length).toBe(0)
+})
+
+test('no double delivery: a vote the next main learn already took is not flushed again', async ($, on) => {
+  const hh = host(on, base()); const { a, log } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  hh.put(UP, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: null, detect_source: 'ui' }))
+  await mainTask($, hh); await done($, 'next')
+  expect(hh.trace(hh.learns()[1]!).feedback.kind).toBe('upvote')
+  await end($)
+  expect(hh.enqueued.length).toBe(0)
+})
+
+test('text-free: the flushed trace carries no answer text and no prompt', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  const body = hh.enqueued[0].body as string
+  expect(body).not.toContain('SECRET')
+  expect(JSON.parse(body).trajectory).toEqual([])
+})
+
+test('a held token parks as it does for a learn: still queued, never sent directly', async ($, on) => {
+  const hh = host(on, base({ authHeld: () => 'ACE: login needed' })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(hh.enqueued.length).toBe(1)
+  expect(hh.learns().length).toBe(0)
+})

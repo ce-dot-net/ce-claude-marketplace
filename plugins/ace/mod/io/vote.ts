@@ -3,11 +3,14 @@
 // 'ui', and locks the task (last-downvoted-task: one feedback per task, up or down). No new channel: takeVote hands it to the next main
 // trace. Text-free by construction: ids, a task id and a time, never the answer or the prompt.
 import { REJECTION_PREV_MAX_AGE_S } from '../lib/evidence'
-import { num } from '../lib/pyjson'
+import { num, pyDumps } from '../lib/pyjson'
+import { buildTrace } from '../lib/trace'
+import { healthMeta } from './health'
+import { nowIso, relLog } from './log'
 import { UPDATE_LOCK_SH } from '../lib/sh'
 import { safeComponent } from '../lib/state'
-import { readJson, readText, run, writePrivate } from './fs'
-import { type Load, type Sess, ensure, pendingVoteFile, readArm, voteScopeEnabled } from './state'
+import { readJson, readText, rm, run, writePrivate } from './fs'
+import { type Load, type Sess, ensure, pendingVoteFile, readArm, takeDownvote, takeUpvote, uuid, voteScopeEnabled } from './state'
 
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts, handlers/turn.ts)
 export const lastRecord = (s: Sess) => `${s.sdir}/last-main-applied.json`
@@ -49,4 +52,36 @@ export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: str
   await writePrivate($, voteLock(b.s), b.tsid)  // not swallowed: the phrase path reads this file
   await $.state.set(VOTE_STATE, `voted:${b.tsid}`).catch(() => {})  // the row draws again and finds its lock
   return 'ok'
+}
+
+// session.end: a pending vote must not die with the session dir. It becomes a QUEUED feedback trace through the trace queue the learn
+// already uses (the park path: ace_trace_queue.py --enqueue, replayed by the next good learn of any session): no new channel. The trace
+// is the feedback only: no tools, no answer, no prompt. takeVote keeps every rule (6 h, ids, the file consumed once, so the next main
+// learn cannot send it again); one feedback per trace: a downvote wins and a waiting upvote is dropped with the session.
+// ACE_TRACE_SINK set: nothing is sent anywhere, so nothing is flushed (the vote stays for a main trace, which the sink writes).
+export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
+  if ((await $.env.get('ACE_TRACE_SINK'))?.trim()) return false
+  const dv = await takeDownvote($, s)
+  const uv = dv ? undefined : await takeUpvote($, s)
+  if (dv) await rm($, pendingVoteFile(s, 'upvote'))
+  const v = dv ?? uv
+  if (!v || !(v.ids.length || v.unresolved)) return false
+  const rec = await readJson($, lastRecord(s))
+  const tsid = v.task_session_id ?? (typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : undefined)
+  const rid = rec?.task_session_id === tsid && typeof rec?.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id : undefined  // the record of THAT task only
+  const { trace } = buildTrace({ userPrompt: '', tools: [], answer: '', playbookUsed: [], agentType: 'main', tsid, retrievalId: rid, appliedLogIds: [],
+    ...(dv ? { downvote: dv.ids, downvoteDetect: dv } : { upvote: uv!.ids, upvoteDetect: uv }), nowIso: await nowIso($), effort: await $.env.get('CLAUDE_EFFORT') || 'normal',
+    conversationId: s.sessionId, pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), interactive: L.interactive, modHealth: healthMeta(L), evidenceSource: 'none' })
+  const qid = uuid(), traceFile = `${s.root}/tmp/ace-trace-${qid}.json`
+  await writePrivate($, traceFile, pyDumps(trace))
+  const python = (await readText($, `${s.root}/python_path`))?.trim()
+  const utils = `${$.plugin.root}/shared-hooks/utils`
+  const queue = pyDumps({ id: qid, root: s.root, utils, log: `${s.logs}/ace-relevance.jsonl`, cwd: s.logRoot, on: (await $.env.get('ACE_TRACE_QUEUE')) !== '0',
+    meta: { org: s.org ?? null, project: s.project, retrieval_id: rid ?? null, applied_log_ids: [], hook: 'SessionEnd', agent_type: 'main', session_id: s.sessionId } })
+  const q = await run($, [python || 'python3', '-I', `${utils}/ace_trace_queue.py`, '--enqueue', traceFile, queue], { timeoutMs: 5000 })
+  const queued = !!q && q.exitCode === 0
+  await rm($, traceFile)
+  await relLog($, s, { timestamp: await nowIso($), event: 'vote_flushed', kind: dv ? 'downvote' : 'upvote', ids: v.ids.length, detect_source: trace.feedback?.detect_source ?? null,
+    queued, trace_id: qid, session_id: s.sessionId, source: 'mod' })
+  return queued
 }

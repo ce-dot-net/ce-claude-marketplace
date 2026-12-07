@@ -99,6 +99,9 @@ block at all).
   knob): without it nothing changes (no shown-set vote, no marker on any payload, "Nothing to vote on" as before). With it the explicit votes
   (`/ace-up`, `/ace-down`, band `u` / `d`; the band row then reads "ACE: patterns shown." for a shown-only set, never "used") AND the automatic
   phrase / model rejection and upvote-phrase paths fall back to the shown set.
+- A vote still waiting when the session ends (band row, `/ace-up`, `/ace-down`, or a phrase) is no longer lost with the session directory: `session.end`
+  queues it as a feedback-only trace through the existing trace queue (the next learn sends it). The 6 h limit, one feedback per trace and
+  downvote-beats-upvote hold; nothing is queued without injected ids; a vote the next main trace already took is not sent twice.
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.
