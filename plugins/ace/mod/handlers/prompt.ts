@@ -7,7 +7,7 @@ import { SEARCH_MS, search } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
 import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/cohort'
-import { HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
+import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type ModelVerdict, classifyRejection, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
 import { domainsSummary, renderBudget, renderCompact, renderFull, renderLayoutBudget, renderLayoutFull, renderPatternsDict } from '../lib/render'
@@ -186,8 +186,8 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   // item 3 / stage c: the re-inject copy (after a compaction) renders the WHOLE response, never the deduped subset
   // (full: its budget render; budget / compact: their own render)
   const all: any[] = resp.similar_patterns || []
-  // 8.4.5: every injected block ends with the hint line (budget <= 9,500 + the line stays under the 10,000 hook cap)
-  const withHint = (c: string | null | undefined) => c ? c + '\n' + HINT_LINE : c
+  // 8.4.5: every injected block ends with the framing line, then the hint line (budget <= 9,500 + both lines stay under the 10,000 hook cap)
+  const withHint = (c: string | null | undefined) => c ? c + '\n' + FRAMING_LINE + '\n' + HINT_LINE : c
   const rendered: string = all.length ? withHint((cohort === 'compact' ? renderCompact(resp, tag, attrs) : budgetRender(resp)).context) ?? '' : ''
   const fresh = seen?.size ? all.filter((p: any) => !seen.has(p?.id)) : all
   if (!fresh.length) return nothing(rendered, undefined)

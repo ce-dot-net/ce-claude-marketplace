@@ -14,7 +14,7 @@ import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct } from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct, framed } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
 // ---------- tool.call Read: domain shift ----------
@@ -35,7 +35,7 @@ test('domain shift: Read in a known domain → one --top-k 8 search, NO pin (§1
   expect(h.state()!.task_session_id).toBe(main)
   expect(ds[0]!.stdin).toBe('notes')
   expect(ds[0]!.timeoutMs! <= 17000).toBe(true)
-  expect(r1.context[r1.context.length - 1]).toBe(G.domain_shift_8)
+  expect(r1.context[r1.context.length - 1]).toBe(framed(G.domain_shift_8))
   expect(r2.context === undefined || r2.context.length === 0).toBe(true)
   expect(h.files.get(`${SDIR}/domain-last-main.txt`)!.trim()).toBe('ace-cli')
   const st = h.state()!

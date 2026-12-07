@@ -14,9 +14,8 @@ import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct, hinted, unhint } from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct, hinted, unhint, TAIL } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
-import { HINT_LINE } from '../lib/evidence.ts'
 
 // ---------- prompt.submit: search, pin, render, state ----------
 
@@ -71,9 +70,9 @@ test('state: patterns-used-main.json is byte-identical to the Python writer (sha
   const text = h.files.get(`${SDIR}/patterns-used-main.json`)!
   // 8.4.3: plus ONE mod-only key, render_control_pct (the share frozen at render; the Python chain does not write it)
   expect(JSON.parse(text).render_control_pct).toBe(0)
-  // 8.4.5: and the hint line at the end of rendered_context (mod only; the Python chain does not write it)
-  expect(text.includes(JSON.stringify('\n' + HINT_LINE).slice(1, -1) + '"')).toBe(true)
-  expect(text.replace(/, "render_control_pct": \d+/, '').replace(JSON.stringify('\n' + HINT_LINE).slice(1, -1), '').split(tsid).join('__TSID__')).toBe(G.state_main_8)
+  // 8.4.5: and the framing + hint lines at the end of rendered_context (mod only; the Python chain does not write it)
+  expect(text.includes(JSON.stringify(TAIL).slice(1, -1) + '"')).toBe(true)
+  expect(text.replace(/, "render_control_pct": \d+/, '').replace(JSON.stringify(TAIL).slice(1, -1), '').split(tsid).join('__TSID__')).toBe(G.state_main_8)
 })
 
 test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 10000 and a complete envelope, F-080 ids of the injected set', async ($, on) => {

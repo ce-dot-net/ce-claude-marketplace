@@ -162,7 +162,8 @@ export function renderCompact(resp: any, tag: string, attrs: string, budget = BU
 }
 
 // ace_domain_shift._context, trailing patterns dropped until <= 10,000 chars (count follows).
-export function renderDomainShift(resp: any, domain: string) {
+// 8.4.5: `tail` (the mod's framing line) is appended inside the cap; without it the render is byte-identical to Python
+export function renderDomainShift(resp: any, domain: string, tail = '') {
   const { dict, rlog } = renderPatternsDict(resp)
   const attr = domain.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
   const pats: any[] = dict.similar_patterns
@@ -171,7 +172,7 @@ export function renderDomainShift(resp: any, domain: string) {
   for (;;) {
     const body = '{' + Object.keys(dict).map(k => pyDumps(k) + ': ' + (k === 'similar_patterns' ? '[' + items.slice(0, n).join(', ') + ']'
       : k === 'count' ? String(n) : pyDumps(dict[k]))).join(', ') + '}'
-    context = `<ace-patterns-domain-shift domain="${attr}">${body}</ace-patterns-domain-shift>`
+    context = `<ace-patterns-domain-shift domain="${attr}">${body}</ace-patterns-domain-shift>${tail}`
     if (context.length <= DOMAIN_CAP || n === 0) break
     n--
   }
@@ -233,13 +234,13 @@ export function renderLayoutFull(resp: any, tag: string, attrs: string, hint = f
   return { context, ...credit(pats.slice(0, n), rlog), patterns: pats.slice(0, n), shown: n, total }
 }
 
-export function renderLayoutDomainShift(resp: any, domain: string, hint = false) {
+export function renderLayoutDomainShift(resp: any, domain: string, hint = false, tail = '') {
   const { dict, rlog } = renderPatternsDict(resp)
   const attr = domain.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
   const pats: any[] = dict.similar_patterns, rows = pats.map(laRow)
   let n = pats.length, context = ''
   for (;;) {
-    context = laAssemble(`<ace-patterns-domain-shift domain="${attr}">`, laHead(dict, n), rows.slice(0, n), '</ace-patterns-domain-shift>', hint)
+    context = laAssemble(`<ace-patterns-domain-shift domain="${attr}">`, laHead(dict, n), rows.slice(0, n), '</ace-patterns-domain-shift>', hint) + tail
     if (context.length <= DOMAIN_CAP || n === 0) break
     n--
   }

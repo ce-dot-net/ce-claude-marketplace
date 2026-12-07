@@ -6,12 +6,13 @@ import { readJson, readText } from '../io/fs'
 import { nowIso, relLog } from '../io/log'
 import { DOMAIN_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
 import { type Load, type Sess, cohortEnv, conversationArm, enqueue, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, uuid, type HookArgs, recordTool, refreshMarker } from '../io/state'
-import { injectedContents } from '../lib/evidence'
+import { FRAMING_LINE, injectedContents } from '../lib/evidence'
 import { layoutAMember, layoutValue } from '../lib/cohort'
 import { renderDomainShift, renderLayoutDomainShift } from '../lib/render'
 import { safeComponent as safe } from '../lib/state'
 import { basenameQuery, domainNames, matchDomainToPath } from '../lib/text'
 import { fullStepsOn, toolRec } from '../lib/trace'
+const FRAMED = '\n' + FRAMING_LINE  // 8.4.5: the framing line after every domain shift block, counted inside its 10,000-char cap
 
 // The subagent report tool. CC 2.1.316's typed tool table (claude-code-tools) has no entry for it (only the Agent
 // result's internal `handback` fields mention it), but it exists at runtime as `SubagentHandback({ message })`
@@ -77,7 +78,7 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
       const fresh = pats.filter(p => !seen.has(p?.id))
       const resp = fresh.length === pats.length ? sr.resp : { ...sr.resp, similar_patterns: fresh }
       const rd = injects(arm) && fresh.length
-        ? la ? renderLayoutDomainShift(resp, matched, env.ACE_RENDER_LAYOUT_A_HINT === '1') : renderDomainShift(resp, matched) : null
+        ? la ? renderLayoutDomainShift(resp, matched, env.ACE_RENDER_LAYOUT_A_HINT === '1', FRAMED) : renderDomainShift(resp, matched, FRAMED) : null
       if (rd?.shown) {
         await noteVisible($, L, s, key, rd.ids)
         // F-080: merge the injected ids + log ids; keep the task's FIRST retrieval_id.

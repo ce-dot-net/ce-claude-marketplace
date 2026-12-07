@@ -8,7 +8,7 @@ import { pyLoads } from '../lib/pyjson.ts'
 import { LAYOUT_A_DEFAULT_PCT, layoutAPct, RENDER_LAYOUT_A_PCT_FILE, layoutA, layoutAMember, renderCohort, serverLayoutAPct, sha256Hex, storedLayoutAPct } from '../lib/cohort.ts'
 import { LAYOUT_A_FIELDS, renderLayoutBudget } from '../lib/render.ts'
 import { mergeState } from '../lib/state.ts'
-import { FULL_PCT, HUMAN, PDIR, ROOT, SDIR, SW, bound, done, execRow, host, mainTask, spawn, submit, hinted } from './helpers.ts'
+import { FULL_PCT, HUMAN, PDIR, ROOT, SDIR, SW, bound, done, execRow, host, mainTask, spawn, submit, hinted, framed } from './helpers.ts'
 
 const LAYOUT_PCT = SW(RENDER_LAYOUT_A_PCT_FILE)
 const NOW = 1_800_000_000_000  // the host clock
@@ -71,13 +71,13 @@ test('env 100: main (full arm), subagent and domain shift render layout (a); sta
   const h = host(on, { env: { ACE_RENDER_LAYOUT_A_PCT: '100' }, search: () => ({ stdout: S8 }) })
   const r: any = await submit($)
   expect(r.context[0]).toBe(hinted(G.layout_a_full_8))
-  expect(r.context[0].split('\n').length).toBe(2 + 1 + 8 + 1)  // 8.4.5: + the hint line
+  expect(r.context[0].split('\n').length).toBe(2 + 1 + 8 + 2)  // 8.4.5: + the framing and hint lines
   const st = h.state()!
   expect([st.render_variant, st.render_layout]).toEqual(['full', 'a'])
   expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('full+layout_a')
   h.files.delete(`${SDIR}/full-injected.json`)  // stage c: the same 8 are still visible -> the domain shift would skip them; this golden is the whole top-8
   const ds: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  expect(ds.context[ds.context.length - 1]).toBe(G.layout_a_domain_shift_8)
+  expect(ds.context[ds.context.length - 1]).toBe(framed(G.layout_a_domain_shift_8))
   const p1 = 'review the domain shift python port for parity bugs'
   const sp: any = await spawn($, p1)
   expect(sp.seenPrompt).toBe(p1 + '\n\n' + hinted(G.layout_a_sub_8))
