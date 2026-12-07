@@ -52,7 +52,8 @@ test('200-id parity vectors (tests-fixtures/control-pct, same file the Python ch
     const env = { ACE_AB_CONTROL_PCT: String(raw.ctrl), ACE_AB_COMPACT_PCT: String(raw.comp), ACE_RENDER_FULL_PCT: String(raw.full) }
     const got = v.ids.map((i: string) => renderCohort(i, env))
     // 8.4.5: the mod has no full and no compact arm; where the shared vectors use a compact share, only 'no compact' is asserted
-    if (Number(raw.comp)) { expect(got.includes('compact')).toBe(false); continue }
+    // with a compact share the Python vectors differ by design: each mod arm is control below the control share, else budget
+    if (Number(raw.comp)) { expect(got).toEqual(v.ids.map((i: string) => bucket(i) < appliedControlPct(env) ? 'control' : 'budget')); continue }
     expect(got).toEqual(c.arms.map((a: string) => a === 'full' ? 'budget' : a))
   }
 })

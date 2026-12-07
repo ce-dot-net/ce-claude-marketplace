@@ -68,8 +68,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const arm = stored ? null : await conversationArm($, L, s)
   // 8.4.5: a task rendered by the removed full arm before the upgrade keeps its historical label (known provenance for the
   // server's online eval; the queue replay keeps it too). New tasks can never be 'full': renderCohort draws none.
-  const legacyFull = typeof state.render_variant === 'string' && state.render_variant.trim().toLowerCase() === 'full'
-  const variant = legacyFull ? 'full' : stored ?? normalizeVariant(arm?.arm)
+  // A task rendered compact before the upgrade sends no label (it was never measured as budget); later renders are budget.
+  const legacy = typeof state.render_variant === 'string' ? state.render_variant.trim().toLowerCase() : ''
+  const variant = legacy === 'full' ? 'full' : legacy === 'compact' ? undefined : stored ?? normalizeVariant(arm?.arm)
   const controlPct = typeof state.render_control_pct === 'number' ? state.render_control_pct : arm ? arm.controlPct : appliedControlPct(await cohortEnv($, s))
   const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, usedText, recs.map(r => r.hay).filter(Boolean).join('\n'))
   const tsid: string | undefined = state.task_session_id ?? undefined

@@ -113,7 +113,7 @@ export function renderBudget(resp: any, tag: string, attrs: string, budget = BUD
   let context = ''
   for (;;) {
     context = `${openTag(tag, picked.length, total, attrs)}\n${envelope(dict, dumpSorted(picked), total)}\n${close}`
-    if (cpLen(context) <= budget || !picked.length) break  // 8.4.5: caps count code points (as compact, as Python)
+    if (cpLen(context) <= budget || !picked.length) break  // 8.4.5: caps count code points (as Python); the hook docs say "characters" without a unit
     picked.pop()
   }
   return { context, ...credit(picked, rlog), patterns: picked, shown: picked.length, total }
@@ -174,7 +174,7 @@ export function renderLayoutBudget(resp: any, tag: string, attrs: string, hint =
   let context = ''
   for (;;) {
     context = laAssemble(laOpen(tag, picked.length, total, attrs), laHead(dict, total), picked.map(laRow), close, hint)
-    if (cpLen(context) <= budget || !picked.length) break  // 8.4.5: caps count code points (as compact, as Python)
+    if (cpLen(context) <= budget || !picked.length) break  // 8.4.5: caps count code points (as Python); the hook docs say "characters" without a unit
     picked.pop()
   }
   return { context, ...credit(picked, rlog), patterns: picked, shown: picked.length, total }

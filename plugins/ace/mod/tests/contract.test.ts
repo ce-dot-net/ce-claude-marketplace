@@ -61,14 +61,15 @@ test('§31 a 39-char fragment or an unrelated answer credits nothing', async ($,
   expect(h.trace(L).applied_log_ids).toEqual([])  // server contract: [] when nothing was used
 })
 
-test('§31 compact/control are no server label: the trace falls back to the conversation arm (8.4.5: budget; the full arm is gone)', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }) })
-  await mainTask($, h)
-  const path = `${SDIR}/patterns-used-main.json`
-  h.put(path, h.files.get(path)!.replace('"render_variant": "budget"', '"render_variant": " COMPACT "'))
-  await done($)
-  expect(h.trace(h.learns()[0]!).render_variant).toBe('budget')
-})
+for (const [label, want] of [[' WHATEVER ', 'budget'], [' COMPACT ', undefined]] as const)
+  test(`§31 stored label ${JSON.stringify(label)}: an unknown one falls back to the conversation arm (budget); 8.4.5: a legacy compact one is omitted`, async ($, on) => {
+    const h = host(on, { search: () => ({ stdout: S8 }) })
+    await mainTask($, h)
+    const path = `${SDIR}/patterns-used-main.json`
+    h.put(path, h.files.get(path)!.replace('"render_variant": "budget"', `"render_variant": "${label}"`))
+    await done($)
+    expect(h.trace(h.learns()[0]!).render_variant).toBe(want)
+  })
 
 test('§31 nothing rendered (search failed): no label in state, the trace carries the conversation arm (server request)', async ($, on) => {
   const h = host(on, { search: () => ({ exitCode: 1, stderr: 'boom' }) })

@@ -81,3 +81,17 @@ test('compact removed: the control share alone decides control (a compact share 
   const ids = Array.from({ length: 300 }, (_, i) => 'cc-' + i)
   expect(new Set(ids.map(i => renderCohort(i, { ACE_AB_CONTROL_PCT: '70', ACE_AB_COMPACT_PCT: '40' })))).toEqual(new Set(['control', 'budget']))
 })
+
+// final review: a task rendered compact before the upgrade omits the label (never measured as budget); later renders are budget
+for (const sink of [false, true])
+  test(`a legacy task state labelled compact: the ${sink ? 'sink' : 'sent'} trace has no render_variant; the next render is budget`, async ($, on) => {
+    const h = host(on, { defaultArm: true, search: () => ({ stdout: S100 }), env: sink ? { ACE_TRACE_SINK: 'file:/tmp/ace-sink' } : {} })
+    await mainTask($, h)
+    h.files.set(`${SDIR}/patterns-used-main.json`, JSON.stringify({ ...h.state()!, render_variant: 'compact' }))
+    await done($)
+    await settle(h)
+    const t = sink ? JSON.parse([...h.files.entries()].find(([k]) => k.startsWith('/tmp/ace-sink/ace-trace-'))![1]) : h.trace(h.learns()[0]!)
+    expect(['render_variant' in t, 'render_control_pct' in t]).toEqual([false, false])
+    await submit($, HUMAN + ' fresh')
+    expect(h.state()!.render_variant).toBe('budget')
+  })
