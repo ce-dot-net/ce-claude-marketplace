@@ -477,6 +477,14 @@ def render_control_pct() -> int:
     return _read_ab_pcts()[0]
 
 
+def trace_control_pct(stored=None) -> int:
+    """render_control_pct for a trace: the share the mod stored in the task state next to render_variant (the share that
+    decided the arm; valid = int 0..100, not bool), else the learn-time value. Same rule as mod/handlers/turn.ts."""
+    if isinstance(stored, int) and not isinstance(stored, bool) and 0 <= stored <= 100:
+        return stored
+    return render_control_pct()
+
+
 def full_pct_source() -> Tuple[int, str]:
     """The §31 full share and its source: env ACE_RENDER_FULL_PCT if set (invalid -> 0) > the server's
     `render_full_pct` (render-full-pct.json, < 7 days) > default 50."""

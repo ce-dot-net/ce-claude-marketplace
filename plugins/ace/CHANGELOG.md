@@ -25,6 +25,7 @@ block at all).
 - `mod.search` error rows carry `budget_ms` and `size_class` (small/medium/large from the last server answer, else unknown).
 - A search that fails with 502/503/504 is retried once at once, within the remaining budget (an ambiguous gateway failure can create duplicate server retrieval work).
 - `/ace:doctor` prints dead-letter counts by cause (one bounded call, sampled over 50 files) and mod health (hook failures, swallowed errors, stale sessions); the mod records a registration marker, a heartbeat and `.catch` per hook, and ships counts as `metadata.mod_health` in the trace.
+- Python chain (guarded seats): the Stop and PermissionDenied traces sent `render_control_pct` from the global switch file (0 there), not the share the mod stored next to `render_variant` that decided the arm; they now send the stored share (a state without a valid one falls back to the learn-time value, as in the mod).
 
 ### Changed
 - ace-cli pin 4.4.6 -> 4.4.7 (`@ace-sdk/core` >= 3.12.1): stale-token fix.
