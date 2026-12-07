@@ -61,11 +61,11 @@ and gets no new features (guarded Team/Enterprise seats that fall back to it get
   control (no change there). Ships only after the server's C76 fix is live.
 - Framing sentence on every injected block of the mod (evidence, not instructions; the code and the user's request take
   precedence): main, SubagentStart and the re-inject copy before the "Patterns used" line, domain shift blocks alone; the
-  control arm and a render that shows no row carry no line. Budget/compact and domain shift blocks stay within the
-  10,000-char cap with it; the full arm renders up to 95,000 chars plus the lines (its limit is 100,000 per entry).
+  control arm and a render that shows no row carry no line. The budget block is <= 9,500 chars plus the lines and domain
+  shift blocks are <= 10,000 with the line (no full arm in this release).
   Motivation: the stored-run conflict count is within noise (B minus matched control +4.7 pp, 95% CI -4.2..+13.6, Fisher
-  p 0.34); the cited paper tests an analogous instruction-vs-code case, not patterns. The effect is to be judged by the prod
-  funnel before/after; release only with the pilot numbers.
+  p 0.34); the cited paper tests an analogous instruction-vs-code case, not patterns. The effect is to be judged by the
+  server's before/after per plugin version.
 - The trace no longer carries used_ids_model, used_ids_tokens and the two used_ids_*_list fields (the server never read them;
   applied_log_ids is unchanged). The local execution / learn_dispatched rows drop the two per-source counts too (`used_source`
   still names the source; `used_ids_count` stays).
