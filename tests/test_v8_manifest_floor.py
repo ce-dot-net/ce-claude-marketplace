@@ -1,6 +1,6 @@
 """WP-E (v8.0.0) — manifest `Requires:` floor text.
 
-§16 P6 + §23: floor is Claude Code >= 2.1.311; the ace-cli floor is the pin in plugins/ace/package.json; @ace-sdk/core >= the core the pinned cli locks (3.12.0 since cli 4.4.6).
+§16 P6 + §23: floor is Claude Code >= 2.1.311; the ace-cli floor is the pin in plugins/ace/package.json; @ace-sdk/core >= the core the pinned cli locks (3.12.1 since cli 4.4.7).
 WP-E updates ONLY the floor text/description, NOT the version number (release-manager does).
 Supersedes tests/test_v712_features.py::TestFloorBump::test_plugin_json_description_cc_floor_2_1_163
 (merge agent: that 2.1.163 pin must be rewritten/removed).
@@ -73,11 +73,11 @@ def test_pin_is_at_least_4_3_4():
     assert tuple(map(int, pin.split("."))) >= (4, 3, 4)
 
 
-def test_pin_is_exactly_4_4_6_with_core_3_12_0():
-    """SDK 4.4.6 / core 3.12.0 (confidence optional in the pattern type and graph cache; the 4.4.5 negative refresh cache and
+def test_pin_is_exactly_4_4_7_with_core_3_12_1():
+    """SDK 4.4.7 / core 3.12.1 (stale-token fix; confidence optional in the pattern type, the 4.4.5 negative refresh cache and
     4.4.4 learn exit codes persist). Exact pin, lock to npmjs."""
     pin = json.loads((REPO / "plugins" / "ace" / "package.json").read_text())["dependencies"]["@ace-sdk/cli"]
-    assert pin == "4.4.6"
+    assert pin == "4.4.7"
     lock = json.loads((REPO / "plugins" / "ace" / "package-lock.json").read_text())["packages"]
-    assert lock["node_modules/@ace-sdk/cli"]["version"] == "4.4.6" and lock["node_modules/@ace-sdk/core"]["version"] == "3.12.0"
+    assert lock["node_modules/@ace-sdk/cli"]["version"] == "4.4.7" and lock["node_modules/@ace-sdk/core"]["version"] == "3.12.1"
     assert all(v.get("resolved", "https://registry.npmjs.org/").startswith("https://registry.npmjs.org/") for v in lock.values() if v.get("resolved"))

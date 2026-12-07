@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [8.4.5] - 2026-12-05
 
-The entries below are mod changes unless they say otherwise; no new env knobs; the ace-cli pin (4.4.6, core 3.12.0) is
-unchanged. Known limitation: the framing sentence and the "Patterns used" line are mod-only; the Python fallback chain is
+The entries below are mod changes unless they say otherwise; no new env knobs; the ace-cli pin is 4.4.7 (core >= 3.12.1; see Changed).
+Known limitation: the framing sentence and the "Patterns used" line are mod-only; the Python fallback chain is
 being retired and gets no new features (it carries neither line and, with its domain-shift hook removed, no domain-shift
 block at all).
 
@@ -27,6 +27,7 @@ block at all).
 - `/ace:doctor` prints dead-letter counts by cause (one bounded call, sampled over 50 files) and mod health (hook failures, swallowed errors, stale sessions); the mod records a registration marker, a heartbeat and `.catch` per hook, and ships counts as `metadata.mod_health` in the trace.
 
 ### Changed
+- ace-cli pin 4.4.6 -> 4.4.7 (`@ace-sdk/core` >= 3.12.1): stale-token fix.
 - One fail-closed per-conversation arm flag is obeyed by the prompt injection, SubagentStart, domain shift and the
   post-compaction re-inject. In the control arm nothing is injected any more, domain shift included.
 - Patterns already visible since the last compaction are not injected again; the slot is refilled from the next candidate
