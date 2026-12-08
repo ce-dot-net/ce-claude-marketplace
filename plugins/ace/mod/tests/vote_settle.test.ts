@@ -57,3 +57,13 @@ test('launcher failed, enqueue timed out (non-zero exit) after the entry was wri
   const hh = host(on, base({ learnExit: 1, queueExit: 124, queueEntryAfterFail: true })); await reclaimed($, hh)
   expect([hh.files.has(UP), rowsOf(hh, 'vote_consumed').length]).toEqual([false, 1])
 })
+
+// a vote put back by a failed send has its claim lock released: a re-vote of the OTHER kind on that task replaces it (never both kinds for one task)
+test('opposite-kind re-vote on a task whose vote is back pending replaces it: one feedback per task', async ($, on) => {
+  const { log } = st8a()
+  const hh = host(on, base()); await start($); await tick()
+  hh.put(`${SDIR}/last-main-applied.json`, JSON.stringify({ task_session_id: 'task-1', applied_log_ids: [log], at: hh.now() / 1000 - 60, answer_tail: 'x', retrieval_id: null }))
+  pending(hh)  // the restored upvote of task-1, no lock
+  expect((await $.command.run({ command: 'ace-down', args: '' })).text).toMatch(/Vote noted/)
+  expect([hh.files.has(UP), hh.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([false, true])
+})

@@ -5,7 +5,7 @@ import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { nowIso, relLog, searchRow, skipLog } from '../io/log'
 import { SEARCH_MS, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { claimVote } from '../io/vote'
+import { claimVote, dropOpposite } from '../io/vote'
 import { type Load, type Sess, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
 import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/cohort'
 import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
@@ -100,6 +100,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     if (noTarget) { await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason: 'no_target', detect_source: meta.detect_source, session_id: s.sessionId, source: 'mod' }); return 'no_target' }
     if (lockKey && (await readText($, doneFile))?.trim() === lockKey) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'
     if (lockKey && !(await claimVote($, s, lockKey))) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'  // 8.4.5: atomic across producers (band, /ace-up /ace-down, phrases)
+    await dropOpposite($, s, kind, tsid)
     await writePrivate($, pendingVoteFile(s, kind), JSON.stringify({ applied_log_ids: ids, ...(useShown ? { vote_scope: 'shown' } : {}), at: await $.clock.now() / 1000, task_session_id: tsid, ...meta,
       ...(unresolved ? { unresolved: true, ...(target ? { target_retrieval_id: target } : {}) } : {}) }))
     if (lockKey) await writePrivate($, doneFile, lockKey)

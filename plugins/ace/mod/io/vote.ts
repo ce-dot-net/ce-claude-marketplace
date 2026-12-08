@@ -41,6 +41,11 @@ export async function claimVote($: any, s: Sess, key: string): Promise<boolean> 
   const r = await run($, ['/bin/sh', '-c', UPDATE_LOCK_SH, 'sh', `${s.sdir}/vote-claim-${safeComponent(key)}`])
   return !!r && r.exitCode === 0
 }
+// A new vote of one kind replaces a pending vote of the OTHER kind for the same task (one feedback per task: a vote put back by a failed send released its lock).
+export async function dropOpposite($: any, s: Sess, kind: VoteKind, tsid: string | null | undefined): Promise<void> {
+  const f = pendingVoteFile(s, kind === 'upvote' ? 'downvote' : 'upvote')
+  if (tsid && (await readJson($, f))?.task_session_id === tsid) await rm($, f)
+}
 // expectTsid: the task the caller RENDERED (the band row); a record that moved on since (the next task's Stop) is 'stale', never voted on.
 export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: string): Promise<'ok' | 'voted' | 'none' | 'stale' | 'control'> {
   const b = await ballot($, L)
@@ -49,6 +54,7 @@ export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: str
   if (!b) return 'none'
   if (expectTsid !== undefined && b.tsid !== expectTsid) return 'stale'
   if (!(await claimVote($, b.s, b.tsid))) return 'voted'
+  await dropOpposite($, b.s, kind, b.tsid)
   await writePrivate($, pendingVoteFile(b.s, kind), JSON.stringify({ applied_log_ids: b.ids, at: await $.clock.now() / 1000, task_session_id: b.tsid, ...(b.scope === 'shown' ? { vote_scope: 'shown' } : {}), detect_source: 'ui' }))
   await writePrivate($, voteLock(b.s), b.tsid)  // not swallowed: the phrase path reads this file
   await relLog($, b.s, { timestamp: await nowIso($), event: 'vote_cast', kind, detect_source: 'ui', scope: b.scope, ids: b.ids.length, session_id: b.s.sessionId, source: 'mod' }).catch(() => {})
