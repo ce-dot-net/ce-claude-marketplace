@@ -27,6 +27,7 @@ test('a pending upvote at session.end -> ONE queued feedback trace {kind, ids, d
     expect(k in t).toBe(false)
   expect([t.applied_log_ids, t.playbook_used, t.trajectory]).toEqual([[], [], []])
   expect('timestamp' in t).toBe(false)  // 8.4.6: no client-set trace timestamp
+  expect('git' in t).toBe(false)  // a vote-only trace carries no git (with git the server counts it as a task trace)
   expect(JSON.stringify(t).split(RID).length - 1).toBe(1)  // the retrieval id appears once: inside feedback
   expect(hh.files.has(UP)).toBe(false)
   const job = JSON.parse(hh.enqueued[0].argv[hh.enqueued[0].argv.length - 1])
@@ -323,6 +324,7 @@ test('a vote flushed on its own (session end, then parked and restored) carries 
   for (const t of bodies) {
     expect([t.feedback.kind, t.feedback.retrieval_id]).toEqual(['downvote', judged.retrieval_id])
     expect('retrieval_id' in t).toBe(false)  // feedback only (server ruling: no top-level link)
+    expect('git' in t).toBe(false)  // first flush and restored flush alike: no git key at all
   }
   expect(hh.files.has(parked)).toBe(false)
 })

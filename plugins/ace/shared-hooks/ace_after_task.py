@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).parent / 'utils'))
 
 from ace_project_context import get_context
-from utils.git_utils import get_git_context, session_commits
+from utils.git_utils import get_git_context, session_commits, valid_git_context
 from ace_relevance_logger import log_event, log_execution_metrics, log_hook_error, log_stop_telemetry
 from patterns_used_state import (load_playbook_used, reap_patterns_used,
                                  load_retrieval_ids, load_task_session_id, load_state, load_search_binding)
@@ -1771,6 +1771,7 @@ def main():
         except Exception:
             pass  # git context is optional
 
+        git_context = valid_git_context(git_context)  # the one guard: no non-empty commit_hash = no git key (422)
         if git_context:
             trace["git"] = git_context
 

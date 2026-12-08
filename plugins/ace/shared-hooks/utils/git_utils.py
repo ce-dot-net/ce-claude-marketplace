@@ -53,6 +53,12 @@ def commit_is_fix(subject) -> bool:
     return bool(FIX_RE.search(subject or ''))
 
 
+def valid_git_context(ctx):
+    """The trace's `git` only with a non-empty string commit_hash (server "144": GitContext.commit_hash is REQUIRED; git {},
+    {session_commits: []} or a null hash = 422 and the whole trace is lost). Else None: no git key. Mod twin: lib/trace.ts buildTrace."""
+    return ctx if isinstance(ctx, dict) and isinstance(ctx.get('commit_hash'), str) and ctx['commit_hash'] else None
+
+
 def get_git_context(repo_path: str) -> Optional[Dict]:
     """
     Extract comprehensive git context from repository.

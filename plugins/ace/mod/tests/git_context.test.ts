@@ -7,6 +7,7 @@ import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { SDIR, SID, done, host, mainTask, submit } from './helpers.ts'
 import { commitIsFix, gitContext } from '../io/spawn.ts'
+import { buildTrace } from '../lib/trace.ts'
 
 // a $ whose process.run answers git by argv; null = the spawn failed
 const fake = (ans: (a: string[]) => { exitCode: number; stdout: string } | null) =>
@@ -26,6 +27,14 @@ test('gitContext: repo without a commit (rev-parse HEAD exit 128), empty HEAD, f
 test('gitContext: with a HEAD hash the object carries commit_hash', async () => {
   const g = await gitContext(repo({ exitCode: 0, stdout: 'deadbeef1234\n' }), '/p')
   expect(g.commit_hash).toBe('deadbeef1234')
+})
+
+// the ONE assembly point (lib/trace.ts buildTrace): `git` only with a non-empty string commit_hash, whatever a caller hands in
+const asm = (git: any) => buildTrace({ userPrompt: 'p', tools: [], answer: '', playbookUsed: [], agentType: 'main', appliedLogIds: [], effort: 'normal', git }).trace
+test('buildTrace: git without a non-empty string commit_hash is dropped whole (no {}, no {session_commits: []})', () => {
+  for (const g of [{}, { session_commits: [] }, { session_commits: ['c1'] }, { commit_hash: '' }, { commit_hash: null, session_commits: [] }, { commit_hash: 42 }, null, undefined])
+    expect([g, 'git' in asm(g)]).toEqual([g, false])
+  expect(asm({ commit_hash: 'c1', session_commits: [] }).git).toEqual({ commit_hash: 'c1', session_commits: [] })
 })
 
 const noHead = (a: string[]) => a[1] === 'rev-parse' && a[2] === '--is-inside-work-tree' ? 'true' : a[1] === 'rev-parse' && a[2] === 'HEAD' ? (() => { throw new Error('no HEAD') })() : undefined

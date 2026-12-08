@@ -608,7 +608,8 @@ export function buildTrace(a: {
   if (fu) trace[FOLLOWUP_KEY] = fu
   trace.effort_level = a.effort
   trace.effort_weight = effortWeight(a.effort)
-  if (a.git) trace.git = a.git
+  // server "144": GitContext.commit_hash is REQUIRED (git {} / {session_commits: []} / null hash = 422, the whole trace lost): no hash, no git key
+  if (typeof a.git?.commit_hash === 'string' && a.git.commit_hash) trace.git = a.git
   if (a.answer) trace.result.summary = a.fullSteps === false ? cpSlice(redact(a.answer), a.legacySummaryCap ?? 2000)
     : capText('summary', redact(a.answer), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)  // the WHOLE answer / report
   // round 5 C4: off = the complete 8.3.0 behaviour (summaries, 2000 / 4000 text caps, trace_truncate's 50-step rule and 2 MiB fallback)

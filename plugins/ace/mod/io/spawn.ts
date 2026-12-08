@@ -163,6 +163,16 @@ export async function gitContext($: any, cwd: string) {
   ctx.files_changed = (out(names) ?? '').split('\n').filter(Boolean)
   return ctx
 }
+// The trace's git at Stop: gitContext + session_commits from the task's start_head (state, '' = no HEAD at task start; absent = no list).
+// undefined without a HEAD; never throws (git context is optional). buildTrace drops a git without a commit_hash anyway.
+export async function traceGit($: any, cwd: string, startHead: unknown): Promise<any> {
+  try {
+    const git = await gitContext($, cwd)
+    const commits = git && typeof startHead === 'string' ? await sessionCommits($, cwd, startHead || null, git.commit_hash) : undefined
+    if (commits) git.session_commits = commits
+    return git
+  } catch { return undefined }
+}
 // 8.4.6 git.session_commits: HEAD at task start (task state start_head, handlers/prompt.ts) .. HEAD at Stop. Python twin:
 // git_utils.head_sha / session_commits (real-repo parity: tests/test_session_commits.py).
 // HEAD's sha, or null (no repo, unborn HEAD, git failed)
