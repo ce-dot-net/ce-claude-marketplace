@@ -300,3 +300,29 @@ test('orphan sweep: a second sweep right after sends nothing more', async ($, on
   await start($); await tick(); await end($)
   expect(hh.enqueued.length).toBe(1)
 })
+
+// 8.4.6: the server links a feedback-only vote -> feedback.retrieval_id -> the judged task's stored trace (and its git.session_commits).
+// End to end, no seeded record: a real task (search, learn), a real phrase vote on it, a session.end flush that cannot queue (parked),
+// and the restore + flush of the next session: every flushed body names the judged task's own search, inside feedback only.
+test('a vote flushed on its own (session end, then parked and restored) carries the retrieval_id of the search it judges', async ($, on) => {
+  let code = 1
+  const hh = host(on, base({ queueExit: () => code })); const { a } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  const judged = hh.trace(hh.learns()[0]!)
+  expect(typeof judged.retrieval_id).toBe('string')
+  expect(judged.conversation_id).toBe(SID)
+  await $.prompt.submit({ text: 'das ist falsch', wait: false, origin: { kind: 'composer' } } as any); await tick()
+  await end($)  // the flush cannot queue: the vote is parked in the project dir
+  const parked = `${'/home/u/.claude/plugins/data/ace-inline/projects/prj_t'}/unsent-vote-downvote.json`
+  expect(JSON.parse(hh.files.get(parked)!).retrieval_id).toBe(judged.retrieval_id)
+  code = 0
+  await start($); await tick(); await end($)  // restored into the next session and flushed
+  const bodies = traces(hh).filter((t: any) => t.feedback)
+  expect(bodies.length).toBe(2)  // the failed attempt and the one that left
+  for (const t of bodies) {
+    expect([t.feedback.kind, t.feedback.retrieval_id]).toEqual(['downvote', judged.retrieval_id])
+    expect('retrieval_id' in t).toBe(false)  // feedback only (server ruling: no top-level link)
+  }
+  expect(hh.files.has(parked)).toBe(false)
+})
