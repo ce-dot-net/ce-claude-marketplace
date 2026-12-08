@@ -3,7 +3,7 @@
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -276,7 +276,7 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
   // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
   // followup / unresolved were per binding from their start (8.4.3): their pre-hash global files are never read
-  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE)) return undefined
+  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE)) return undefined
   if (text === undefined) {
     const old = await readText($, `${root}/${file}`)
     if (old === undefined) return undefined
@@ -393,6 +393,8 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   const fm = serverFollowup(resp), un = serverUnresolved(resp)
   try { if (fm !== undefined || engine) await writeSwitch($, s, FOLLOWUP_FILE, { mode: fm ?? 'off', at }) } catch { /* keep the old value */ }
   try { if (un !== undefined || engine) await writeSwitch($, s, UNRESOLVED_FILE, { on: un ?? false, at }) } catch { /* keep the old value */ }
+  const vs = serverVoteScope(resp)  // 8.4.6: same rule as feedback_unresolved
+  try { if (vs !== undefined || engine) await writeSwitch($, s, VOTE_SCOPE_FILE, { on: vs ?? false, at }) } catch { /* keep the old value */ }
   const bf = serverBackfill(resp)
   try { if (bf !== undefined) await writeSwitch($, s, BACKFILL_FLAG_FILE, { on: bf, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
@@ -420,6 +422,8 @@ export async function upvoteEnabled($: any, s: Sess): Promise<boolean> {
 }
 // 8.4.3: the stored follow-up judging mode (server-only, no env knob)
 export async function followupMode($: any, s: Sess): Promise<FollowupMode> { return storedFollowup(await sw($, s, FOLLOWUP_FILE), await $.clock.now()) }
+// 8.4.6: the stored vote_scope capability (server `supports`, no env knob): shown-scope AUTOMATIC votes and the vote_scope marker on evidenced votes need it
+export async function voteScopeEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, VOTE_SCOPE_FILE), await $.clock.now()) }
 // 8.4.3: the stored feedback_unresolved capability (server-only, no env knob)
 export async function unresolvedEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, UNRESOLVED_FILE), await $.clock.now()) }
 export const pendingFollowupFile = (s: Sess) => `${s.sdir}/pending-followup.json`
@@ -448,7 +452,7 @@ export function takeUpvote($: any, s: Sess, carryingTsid?: string | null) { retu
 // 8.4.3 unresolved (feedback_unresolved): a pending vote with [] ids counts only with unresolved exactly true while the capability is
 // still on; its target_retrieval_id is passed on only when it is a UUID. An unresolved vote on the carrying task itself (same
 // task_session_id: written in the self-eval window) stays pending for the next main learn.
-export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', carryingTsid?: string | null): Promise<{ ids: number[]; detect_source?: unknown; model_conf?: unknown; unresolved?: true; target_retrieval_id?: string } | undefined> {
+export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', carryingTsid?: string | null): Promise<{ ids: number[]; vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: true; target_retrieval_id?: string } | undefined> {
   const f = pendingVoteFile(s, kind), d = await readJson($, f)
   if (d === undefined) return undefined
   const unres = Array.isArray(d?.applied_log_ids) && !d.applied_log_ids.length && d.unresolved === true
@@ -456,7 +460,7 @@ export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', car
   await rm($, f)
   const dAt = num(d?.at)
   if (!(Array.isArray(d?.applied_log_ids) && (d.applied_log_ids.length || unres) && dAt !== undefined && await $.clock.now() / 1000 - dAt < REJECTION_PREV_MAX_AGE_S)) return undefined
-  if (!unres) return { ids: d.applied_log_ids, detect_source: d.detect_source, model_conf: num(d.model_conf) }
+  if (!unres) return { ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf) }
   if (!(await unresolvedEnabled($, s))) return undefined
   return { ids: [], detect_source: d.detect_source, model_conf: num(d.model_conf), unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) }
 }

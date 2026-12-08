@@ -5,7 +5,7 @@ import { SINK_WRITE_SH } from '../lib/sh'
 import { logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, gitContext, ids } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
+import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
 import { appliedControlPct, layoutLabel, normalizeVariant } from '../lib/cohort'
 import { type ToolRec, appliedLogIds, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
 import { pyDumps, pyLoads } from '../lib/pyjson'
@@ -23,6 +23,12 @@ export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
   await clearTools($, L, s, key)
   L.late.delete(key)
 }
+// 8.4.6: the ids INJECTED into the task (state pattern_ids through retrieval_log_ids), recorded as `shown_ids` ONLY when nothing was evidenced:
+// the fallback of the EXPLICIT vote commands (io/vote.ts). With evidenced ids the record is byte-identical to 8.4.5.
+const shownField = (state: any, applied: number[]) => {
+  const ids = applied.length ? [] : appliedLogIds(state?.pattern_ids ?? [], state?.retrieval_log_ids ?? {}).ids
+  return ids.length ? { shown_ids: ids } : {}
+}
 // true = a learn was dispatched (the detached launcher started); 'later' = it goes out after the self-eval, which logs the line
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop', effortEvent: string | undefined,
   legacySummaryCap = 2000, usedText = answer): Promise<boolean | 'later'> {
@@ -37,7 +43,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // record further down overwrites it once the evidenced ids are known (after the self-eval).
   const noteMain = async () => {
     if (key === 'main' && hook === 'Stop')
-      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: state?.task_session_id ?? null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state?.retrieval_id ?? null })).catch(() => {})  // 8.4.3: the target of an unresolved vote (the follow-up target has its own file)
+      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: state?.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state?.retrieval_id ?? null })).catch(() => {})  // 8.4.3: the target of an unresolved vote (the follow-up target has its own file)
   }
   if (!state) {
     await clearTools($, L, s, key)
@@ -97,9 +103,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     // the record a later rejection downvotes ([] too: rejecting a task without evidenced ids sends nothing); 8.4.3: its retrieval_id is
     // the target of a later follow-up (server-side judging)
     if (key === 'main' && !park) {
-      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: tsid ?? null, applied_log_ids: applied, at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null })).catch(() => {})
+      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: tsid ?? null, applied_log_ids: applied, ...shownField(state, applied), at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null })).catch(() => {})
       // 8.4.5: the band's vote row draws again: with ids it finds this record; without, an empty write clears the previous task's row
-      await $.state.set(VOTE_STATE, applied.length ? `rec:${tsid ?? ''}` : '').catch(() => {})
+      await $.state.set(VOTE_STATE, applied.length || 'shown_ids' in shownField(state, applied) ? `rec:${tsid ?? ''}` : '').catch(() => {})
     }
     if (key === 'main' && !park && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: applied, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
@@ -110,7 +116,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       if (git && commits.length) git.session_commits = commits
     } catch { /* git context is optional */ }
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
-      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, followup,
+      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup,
       nowIso: await nowIso($), renderVariant: variant, renderControlPct: controlPct, renderLayout: state.render_layout, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L),
       interactive: L.interactive, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })

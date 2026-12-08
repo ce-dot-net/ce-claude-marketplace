@@ -6,7 +6,7 @@ import { nowIso, relLog, searchRow, skipLog } from '../io/log'
 import { SEARCH_MS, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
 import { claimVote } from '../io/vote'
-import { type Load, type Sess, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
+import { type Load, type Sess, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
 import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/cohort'
 import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -49,7 +49,13 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
   const prevAt = num(prev?.at)  // a seconds float reads back as a PyFloat: compare its value
   const ageS = prevAt !== undefined ? await $.clock.now() / 1000 - prevAt : undefined
   const fresh = ageS !== undefined && ageS < REJECTION_PREV_MAX_AGE_S
-  const ids: number[] = fresh && Array.isArray(prev.applied_log_ids) ? prev.applied_log_ids.filter((x: unknown) => Number.isInteger(x)) : []
+  const ints = (v: unknown): number[] => Array.isArray(v) ? v.filter((x: unknown) => Number.isInteger(x)) : []
+  const evidenced = fresh ? ints(prev.applied_log_ids) : []
+  // 8.4.6: no evidenced ids but a fresh shown set (the injected patterns of that answer): the vote goes to the shown set with vote_scope 'shown',
+  // only while the server advertises vote_scope (voteScopeEnabled; no env knob). Evidenced ids stay primary.
+  const shown = fresh && !evidenced.length ? ints(prev.shown_ids) : []
+  const useShown = shown.length > 0 && await voteScopeEnabled($, s)
+  const ids: number[] = useShown ? shown : evidenced
   const on = tooLong ? undefined : await downvoteEnabled($, s)
   // 8.4.3 unresolved (server capability feedback_unresolved, read only when 8.4.2 would stop at prev_stale / empty_ids): the vote is
   // still detected and goes out without ids, aimed at the record's retrieval_id when it is a UUID (also a stale record's), else no target.
@@ -88,7 +94,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
     if (!(await $.fs.exists(s.sdir))) return 'session_gone'
     if (lockKey && (await readText($, doneFile))?.trim() === lockKey) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'
     if (lockKey && !(await claimVote($, s, lockKey))) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'  // 8.4.5: atomic across producers (band, /ace-up /ace-down, phrases)
-    await writePrivate($, pendingVoteFile(s, kind), JSON.stringify({ applied_log_ids: ids, at: await $.clock.now() / 1000, task_session_id: tsid, ...meta,
+    await writePrivate($, pendingVoteFile(s, kind), JSON.stringify({ applied_log_ids: ids, ...(useShown ? { vote_scope: 'shown' } : {}), at: await $.clock.now() / 1000, task_session_id: tsid, ...meta,
       ...(unresolved ? { unresolved: true, ...(target ? { target_retrieval_id: target } : {}) } : {}) }))
     if (lockKey) await writePrivate($, doneFile, lockKey)
     return null

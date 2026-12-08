@@ -553,9 +553,10 @@ export function buildTrace(a: {
   userPrompt: string; tools: ToolRec[]; answer: string; playbookUsed: string[]; agentType: string; tsid?: string; agentId?: string
   parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; nowIso: string; renderVariant?: string; renderControlPct?: number; renderLayout?: string; effort: string; git?: any
   conversationId?: string
+  voteScopeOn?: boolean  // 8.4.6: the server advertised vote_scope: evidenced votes carry the marker too
   downvote?: number[]  // the previous main task's evidenced ids after a user rejection
-  downvoteDetect?: { detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // 8.3.0: how the rejection was found (read from the pending file; validated here)
-  upvote?: number[]; upvoteDetect?: { detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // the previous main task's evidenced ids after a user approval
+  downvoteDetect?: { vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // 8.3.0: how the rejection was found (read from the pending file; validated here)
+  upvote?: number[]; upvoteDetect?: { vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // the previous main task's evidenced ids after a user approval
   textCap?: number  // task + summary hard cap in chars (textCapChars(env ACE_TEXT_HARD_CAP_CHARS)), default TEXT_HARD_CAP_CHARS
   pluginVersion?: string  // 8.1.4: the manifest x.y.z (the version in X-ACE-Client)
   interactive?: boolean; promptOrigin?: string; humanPromptCount?: number  // 8.2.2: conversation origin, each only when known
@@ -598,10 +599,10 @@ export function buildTrace(a: {
   trace.evidence_source = a.renderVariant === 'control' ? 'control_arm' : EVIDENCE_SOURCE[a.evidenceSource ?? 'none']
   const upSrc = feedbackDetect(a.upvoteDetect).detect_source
   const upDetect = upSrc && upSrc !== 'model' ? { detect_source: upSrc } : {}  // phrase or ui, never model, never model_conf
-  if (a.downvote?.length) trace.feedback = { kind: 'downvote', applied_log_ids: a.downvote, ...feedbackDetect(a.downvoteDetect) }  // never retrieval_id, never text
+  if (a.downvote?.length) trace.feedback = idsFeedback('downvote', a.downvote, a.downvoteDetect, feedbackDetect(a.downvoteDetect), a.voteScopeOn)  // never retrieval_id, never text
   // 8.4.3 unresolved (feedback_unresolved): no applied_log_ids and no retrieval_id in the feedback; the target only as a UUID
   else if (a.downvote && a.downvoteDetect?.unresolved === true) trace.feedback = { kind: 'downvote', ...unresolvedPart(a.downvoteDetect), detect_label: 'reject', ...feedbackDetect(a.downvoteDetect) }
-  else if (a.upvote?.length) trace.feedback = { kind: 'upvote', applied_log_ids: a.upvote, ...upDetect }  // up and down exclude each other
+  else if (a.upvote?.length) trace.feedback = idsFeedback('upvote', a.upvote, a.upvoteDetect, upDetect, a.voteScopeOn)  // up and down exclude each other
   else if (a.upvote && a.upvoteDetect?.unresolved === true) trace.feedback = { kind: 'upvote', ...unresolvedPart(a.upvoteDetect), ...upDetect }
   const fu = followupField(a.followup)  // 8.4.3: only a contract-valid follow-up (server-side judging)
   if (fu) trace[FOLLOWUP_KEY] = fu
@@ -628,6 +629,12 @@ export function followupField(d: any): Followup | undefined {
   if (typeof text !== 'string' || !text.trim() || [...text].length > FOLLOWUP_TEXT_MAX) return undefined
   if (!isUuid(d.target_retrieval_id) || !Array.isArray(ids) || !ids.every(Number.isInteger) || typeof d.ts !== 'string' || !ISO_Z.test(d.ts)) return undefined
   return { text, target_retrieval_id: d.target_retrieval_id, applied_log_ids: ids, ts: d.ts }
+}
+// 8.4.6 the ONE place a feedback WITH ids is built. `vote_scope` ('shown' = the injected set of an explicit vote, 'evidenced') travels in the
+// pending vote file to here: 'shown' always goes, 'evidenced' only when the server advertised vote_scope (scopeOn; else the wire is the 8.4.5 one).
+function idsFeedback(kind: 'downvote' | 'upvote', ids: number[], d: { vote_scope?: unknown } | undefined, detect: object, scopeOn?: boolean) {
+  const scope = d?.vote_scope === 'shown' ? 'shown' : 'evidenced'  // a pending file without a scope (8.4.5, the Python chain) is evidenced
+  return { kind, applied_log_ids: ids, ...(scope === 'shown' || scopeOn ? { vote_scope: scope } : {}), ...detect }
 }
 // The detect_source values a feedback may carry: ONE constant. 8.4.5 'ui' = a vote cast from the band row or /ace-up /ace-down.
 // If the server does not take 'ui', drop it HERE and a ui vote is sent as {kind, applied_log_ids} without detect_source.

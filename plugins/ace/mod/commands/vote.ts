@@ -18,5 +18,5 @@ export async function voteCmd($: any, L: Load, kind: VoteKind): Promise<string> 
   const r = await castVote($, L, kind)
   // the rule: a command acts on the last COMPLETED answer (the record changes at Stop); while a newer turn runs, that is still the previous one
   return r === 'ok' ? `ACE: Vote noted (${kind === 'upvote' ? 'helpful' : 'not helpful'}) for the last answer.`
-    : r === 'voted' || r === 'stale' ? 'ACE: Already voted on this task.' : 'ACE: Nothing to vote on (no recent answer that used patterns).'
+    : r === 'voted' || r === 'stale' ? 'ACE: Already voted on this task.' : 'ACE: Nothing to vote on (no recent answer with patterns).'
 }

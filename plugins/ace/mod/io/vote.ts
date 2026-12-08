@@ -7,27 +7,29 @@ import { num } from '../lib/pyjson'
 import { UPDATE_LOCK_SH } from '../lib/sh'
 import { safeComponent } from '../lib/state'
 import { readJson, readText, run, writePrivate } from './fs'
-import { type Load, type Sess, ensure, pendingVoteFile, readArm } from './state'
+import { type Load, type Sess, ensure, pendingVoteFile, readArm, voteScopeEnabled } from './state'
 
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts, handlers/turn.ts)
 export const lastRecord = (s: Sess) => `${s.sdir}/last-main-applied.json`
 export const voteLock = (s: Sess) => `${s.sdir}/last-downvoted-task`
-export type Ballot = { s: Sess; ids: number[]; tsid: string; tail: string }
+export type Ballot = { s: Sess; ids: number[]; scope: 'evidenced' | 'shown'; tsid: string; tail: string }
 export type VoteKind = 'upvote' | 'downvote'
 
-// What can be voted on: the previous main task, younger than 6 h, with injected ids and a task id (a task with nothing injected is never
-// voted on), not in the control arm. 'voted' = the task already has its one feedback; null = nothing to vote on.
+// What can be voted on: the previous main task, younger than 6 h, with a task id, not in the control arm, and ids: the EVIDENCED ones
+// (applied_log_ids, primary), else (8.4.6, only while the server advertises vote_scope (io/state.ts voteScopeEnabled: today's server books every id in
+// feedback.applied_log_ids as applied) the INJECTED set (shown_ids). A task with nothing injected is never voted on. 'voted' = the task already has its one feedback; null = nothing to vote on.
 export async function ballot($: any, L: Load): Promise<Ballot | 'voted' | null> {
   const s = await ensure($, L).catch(() => null)
   if (!s) return null
   const rec = await readJson($, lastRecord(s))
   const at = num(rec?.at), tsid = rec?.task_session_id
   if (at === undefined || await $.clock.now() / 1000 - at >= REJECTION_PREV_MAX_AGE_S) return null
-  const ids: number[] = Array.isArray(rec.applied_log_ids) ? rec.applied_log_ids.filter((x: unknown) => Number.isInteger(x)) : []
+  const ints = (v: unknown): number[] => Array.isArray(v) ? v.filter((x: unknown) => Number.isInteger(x)) : []
+  const evidenced = ints(rec.applied_log_ids), ids = evidenced.length ? evidenced : await voteScopeEnabled($, s) ? ints(rec.shown_ids) : []
   if (!ids.length || typeof tsid !== 'string' || !tsid) return null
   if ((await readArm($, s))?.arm === 'control') return null
   if ((await readText($, voteLock(s)))?.trim() === tsid) return 'voted'
-  return { s, ids, tsid, tail: typeof rec.answer_tail === 'string' ? rec.answer_tail : '' }
+  return { s, ids, scope: evidenced.length ? 'evidenced' : 'shown', tsid, tail: typeof rec.answer_tail === 'string' ? rec.answer_tail : '' }
 }
 // ONE feedback per task across EVERY producer (this, and the phrase writers of handlers/prompt.ts): an atomic exclusive claim (mkdir, the
 // repo's UPDATE_LOCK_SH) taken BEFORE the pending file is written. Exit 0 = this producer holds the task; anything else (held by another,
@@ -43,7 +45,7 @@ export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: str
   if (!b) return 'none'
   if (expectTsid !== undefined && b.tsid !== expectTsid) return 'stale'
   if (!(await claimVote($, b.s, b.tsid))) return 'voted'
-  await writePrivate($, pendingVoteFile(b.s, kind), JSON.stringify({ applied_log_ids: b.ids, at: await $.clock.now() / 1000, task_session_id: b.tsid, detect_source: 'ui' }))
+  await writePrivate($, pendingVoteFile(b.s, kind), JSON.stringify({ applied_log_ids: b.ids, at: await $.clock.now() / 1000, task_session_id: b.tsid, ...(b.scope === 'shown' ? { vote_scope: 'shown' } : {}), detect_source: 'ui' }))
   await writePrivate($, voteLock(b.s), b.tsid)  // not swallowed: the phrase path reads this file
   await $.state.set(VOTE_STATE, `voted:${b.tsid}`).catch(() => {})  // the row draws again and finds its lock
   return 'ok'

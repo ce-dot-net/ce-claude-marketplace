@@ -94,7 +94,7 @@ export const SCENARIOS: Record<string, Sc> = {
 }
 const VOTE_FILES = ['pending-downvote.json', 'pending-upvote.json', 'last-downvoted-task']
 const norm = (r: any) => { const { timestamp, model_ms, ...x } = r; return { ...x, model_ms: model_ms === undefined ? undefined : typeof model_ms } }
-export const lma = (h: any) => { const t = h.files.get(`${SDIR}/last-main-applied.json`); if (t === undefined) return null; const { retrieval_id, ...x } = JSON.parse(t); return x }
+export const lma = (h: any) => { const t = h.files.get(`${SDIR}/last-main-applied.json`); if (t === undefined) return null; const { retrieval_id, shown_ids, ...x } = JSON.parse(t); return x }
 // task ids are random: each distinct uuid becomes U<n> in order of first appearance (its 8-char prefix U<n>.8)
 const canon = (o: any) => {
   // tool step times are wall-clock (not the mock clock): their numbers are masked, also inside JSON strings in argv

@@ -169,7 +169,7 @@ async function voteRow($: any, L: Load, e: any, { Box, Text, Button }: any) {
   const b = await ballot($, L)
   if (!b || b === 'voted' || QUESTION.test(b.tail.trim())) return undefined
   const press = (kind: VoteKind) => async () => { if (await castVote($, L, kind, b.tsid) === 'ok') $.ui.toast('ACE: Vote noted') }  // the task this row was drawn for
-  return h(Box, null, h(Text, null, 'ACE: patterns used. '),
+  return h(Box, null, h(Text, null, b.scope === 'shown' ? 'ACE: patterns shown. ' : 'ACE: patterns used. '),
     h(Button, { key: 'vote-up', plain: true, hotkey: 'u', label: 'helpful', onPress: press('upvote') }), h(Text, null, '  '),
     h(Button, { key: 'vote-down', plain: true, hotkey: 'd', label: 'not helpful', onPress: press('downvote') }))
 }

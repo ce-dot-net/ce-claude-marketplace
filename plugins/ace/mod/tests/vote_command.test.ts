@@ -3,7 +3,9 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, SDIR, cmd, host as baseHost } from './helpers.ts'
+import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
+import { CWD, PRJ, ROOT, SDIR, cmd, done, host as baseHost, mainTask, st8a, submit } from './helpers.ts'
+import { flushRejections } from '../handlers/prompt.ts'
 import { isNoTaskCommand } from '../lib/text.ts'
 
 declare const h: any
@@ -14,6 +16,9 @@ const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteracti
 const REC = `${SDIR}/last-main-applied.json`, LOCK = `${SDIR}/last-downvoted-task`, UP = `${SDIR}/pending-upvote.json`, DOWN = `${SDIR}/pending-downvote.json`
 const TSID = 'task-1'
 const seed = (hh: any, o: any = {}) => hh.put(REC, JSON.stringify({ task_session_id: TSID, applied_log_ids: [11, 12], at: hh.now() / 1000 - 60, answer_tail: 'SECRET-ANSWER', retrieval_id: null, ...o }))
+const CAPF = `${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`  // the server advertised vote_scope (8.4.6)
+const CAP = { [CAPF]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }
+const capSearch = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['vote_scope'] }) })  // a real answer decides the stored capability
 const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o })
 const run = async ($: any, name: string) => (await $.command.run({ command: name, args: '' })).text as string
 
@@ -103,4 +108,52 @@ test('the overview lists both commands', async ($, on) => {
   const t = (await $.command.run({ command: 'ace', args: '' })).text as string
   expect(t).toContain('/ace-up')
   expect(t).toContain('/ace-down')
+})
+
+// 8.4.6: an EXPLICIT vote falls back to the injected set of the last answer when nothing was evidenced; evidenced ids stay primary
+test('capability on, no evidenced ids, a fresh shown set -> /ace-down votes on the shown ids', async ($, on) => {
+  const hh = host(on, base({ files: CAP, search: capSearch })); await start($); await tick(); seed(hh, { applied_log_ids: [], shown_ids: [21, 22] })
+  expect(await run($, 'ace-down')).toMatch(/Vote noted/)
+  const f = JSON.parse(hh.files.get(DOWN)!)
+  expect([f.applied_log_ids, f.task_session_id, f.detect_source]).toEqual([[21, 22], TSID, 'ui'])
+  expect(hh.files.get(LOCK)?.trim()).toBe(TSID)
+})
+
+test('explicit fallback: evidenced ids stay primary (the shown set is ignored)', async ($, on) => {
+  const hh = host(on, base({ files: CAP, search: capSearch })); await start($); await tick(); seed(hh, { shown_ids: [21, 22] })
+  await run($, 'ace-up')
+  expect(JSON.parse(hh.files.get(UP)!).applied_log_ids).toEqual([11, 12])
+})
+
+test('explicit fallback: a stale shown set (> 6 h) or one without a task id -> nothing to vote on', async ($, on) => {
+  const hh = host(on, base({ files: CAP, search: capSearch })); await start($); await tick(); seed(hh, { applied_log_ids: [], shown_ids: [21] }); await hh.clock.advance(6 * 3600_000 + 1000)
+  expect(await run($, 'ace-up')).toMatch(/nothing to vote on/i)
+  seed(hh, { applied_log_ids: [], shown_ids: [21], task_session_id: null })
+  expect(await run($, 'ace-up')).toMatch(/nothing to vote on/i)
+  expect(hh.files.has(UP) || hh.files.has(LOCK)).toBe(false)
+})
+
+test('no capability: a shown set alone is never voted on (today\'s server would book every id as applied)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh, { applied_log_ids: [], shown_ids: [21, 22] })
+  expect(await run($, 'ace-down')).toMatch(/nothing to vote on/i)
+  expect(hh.files.has(DOWN) || hh.files.has(LOCK)).toBe(false)
+})
+
+test('real flow: a task that evidenced nothing records the injected ids as shown_ids, applied_log_ids stays []', async ($, on) => {
+  const hh = host(on, base({ files: CAP, search: capSearch })); const { log } = st8a(); await start($); await tick()
+  await mainTask($, hh); await done($, 'did something else'); await tick()
+  const rec = JSON.parse(hh.files.get(REC)!)
+  expect(rec.applied_log_ids).toEqual([])
+  expect(rec.shown_ids).toContain(log)
+  expect(await run($, 'ace-up')).toMatch(/Vote noted/)
+  expect(JSON.parse(hh.files.get(UP)!).applied_log_ids).toEqual(rec.shown_ids)
+  await mainTask($, hh); await done($, 'next'); await tick()
+  expect(hh.trace(hh.learns()[1]!).feedback.applied_log_ids).toEqual(rec.shown_ids)
+  expect(hh.trace(hh.learns()[0]!).applied_log_ids ?? []).toEqual([])  // the top-level trace ids are never filled from the shown set
+})
+
+test('real flow: a task that evidenced ids writes no shown_ids (record byte-identical to 8.4.5)', async ($, on) => {
+  const hh = host(on, base({ files: CAP, search: capSearch })); const { a } = st8a(); await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a); await tick()
+  expect(JSON.parse(hh.files.get(REC)!).shown_ids).toBe(undefined)
 })

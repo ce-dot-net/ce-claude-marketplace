@@ -4,7 +4,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, SDIR, done, host as baseHost, mainTask, st8a, submit } from './helpers.ts'
+import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
+import { CWD, PRJ, ROOT, SDIR, done, host as baseHost, mainTask, st8a, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 
 declare const h: any
@@ -18,6 +19,8 @@ const seed = (hh: any, o: any = {}) => hh.put(REC, JSON.stringify({ task_session
 const rowText = async (ui: any) => ((await ui.findAll({ type: 'Text' })) as any[]).map(t => t.text).join(' ')
 const shown = async (ui: any) => /patterns used/.test(await rowText(ui))
 const json = (hh: any, p: string) => JSON.parse(hh.files.get(p)!)
+const CAP = { [`${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }  // the server advertised vote_scope (8.4.6)
+const capSearch = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['vote_scope'] }) })  // a real answer decides the stored capability
 const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, ...o })
 
 test('shown for a fresh record with ids, unvoted, interactive: the row and its two buttons with LETTER hotkeys u / d (never a bare digit: it would answer a menu typed into the composer)', async ($, on) => {
@@ -91,16 +94,28 @@ test('press 2: pending-downvote.json; a second press is a no-op (one feedback pe
   await ui.unmount()
 })
 
-test('task A with ids -> row; task B without ids -> the same mount redraws the row away; /ace-up after B votes on nothing (never on A)', async ($, on) => {
-  const hh = host(on, base()); const { a } = st8a()
+test('task A with ids -> row; task B without evidenced ids but injected patterns -> the row says "shown", never "used"; /ace-up votes on B (never on A)', async ($, on) => {
+  const hh = host(on, base({ files: CAP, search: capSearch, noDedupe: true })); const { a } = st8a()
   await start($); await tick()
   await mainTask($, hh); await done($, 'applied ' + a)
   const ui = await $.ui.mount(BAND())
   expect(await shown(ui)).toBe(true)
-  await mainTask($, hh); await done($, 'did something else'); await tick()   // B: no evidenced ids
-  expect(await shown(ui)).toBe(false)
+  await mainTask($, hh); await done($, 'did something else'); await tick()   // B: no evidenced ids, patterns were injected
+  const t = await rowText(ui)
+  expect([/patterns shown/.test(t), /patterns used/.test(t)]).toEqual([true, false])
+  expect(String((await $.command.run({ command: 'ace-up', args: '' })).text)).toMatch(/Vote noted/)
+  expect(JSON.parse(hh.files.get(UP)!).task_session_id).toBe(JSON.parse(hh.files.get(REC)!).task_session_id)  // the record is B's
+  await ui.unmount()
+})
+
+test('without the vote_scope capability: task B (injected, nothing evidenced) has no row and /ace-up votes on nothing (8.4.5 behaviour)', async ($, on) => {
+  const hh = host(on, base()); const { a } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  const ui = await $.ui.mount(BAND())
+  await mainTask($, hh); await done($, 'did something else'); await tick()
+  expect(await rowText(ui)).not.toMatch(/patterns (shown|used)/)
   expect(String((await $.command.run({ command: 'ace-up', args: '' })).text)).toMatch(/nothing to vote on/i)
-  expect([hh.files.has(UP), hh.files.has(LOCK)]).toEqual([false, false])
   await ui.unmount()
 })
 

@@ -92,6 +92,13 @@ block at all).
   the previous task's row. No text of the answer or the prompt is stored.
 - `/ace-up` and `/ace-down` (aliases `aup` / `adown` where the engine accepts them): the same vote from the keyboard, also while Claude works
   (`immediate`); one line back, no model call, no task. Nothing to vote on (no record, older than 6 h, no injected patterns, control arm, already voted) says so.
+- Votes on the injected set (shown scope): when the last answer evidenced no pattern ids but patterns were injected into it (recorded as `shown_ids`
+  next to `applied_log_ids` in `last-main-applied.json`, same 6 h rule), a vote may use the injected set (at most 20 ids, display order), sent as
+  `feedback.vote_scope: "shown"`. Evidenced ids stay primary (then `vote_scope: "evidenced"`); the trace's top-level `applied_log_ids` is never filled
+  from the shown set. Only while the server's search answer lists `vote_scope` in `supports` (kept per org/project like `feedback_unresolved`; no env
+  knob): without it nothing changes (no shown-set vote, no marker on any payload, "Nothing to vote on" as before). With it the explicit votes
+  (`/ace-up`, `/ace-down`, band `u` / `d`; the band row then reads "ACE: patterns shown." for a shown-only set, never "used") AND the automatic
+  phrase / model rejection and upvote-phrase paths fall back to the shown set.
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.

@@ -124,6 +124,10 @@ const bindingHash = (org: string | null | undefined, project: string) => sha256H
 // (io/state.ts readSwitch / writeSwitch), so B's search never changes A's render shares, vote gates or kill switches.
 export const switchFileFor = (file: string, org: string | null | undefined, project: string) => file.replace(/\.json$/, `-${bindingHash(org, project)}.json`)
 export const FOLLOWUP_FILE = 'followup-judging.json', UNRESOLVED_FILE = 'feedback-unresolved.json'
+// 8.4.6 vote_scope: the search response's `supports` array lists "vote_scope" when the server reads feedback.vote_scope. Same rules as
+// feedback_unresolved (stored {on, at, org, project} per binding; storedUnresolved reads it). No env knob. An automatic vote on the shown set needs it.
+export const VOTE_SCOPE_FILE = 'vote-scope.json'
+export const serverVoteScope = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('vote_scope')
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
   : resp.followup_judging === 'shadow' ? 'shadow' : resp.followup_judging === true ? 'live' : 'off'
