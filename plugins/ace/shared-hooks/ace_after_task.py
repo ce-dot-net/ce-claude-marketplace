@@ -1698,7 +1698,6 @@ def main():
                            or (redact(last_assistant_message)[:2000] if last_assistant_message else None),  # off: the 8.3.0 caps
             },
             "playbook_used": playbook_used,
-            "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "agent_type": agent_type,  # v5.4.11: Attribute learning to agent type
             "chain": "python",  # round 4: which chain built the trace ('mod' | 'python'), never omitted (server: one top-level field)
         }

@@ -25,7 +25,6 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "utils"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "utils"))
@@ -354,7 +353,6 @@ def _build_trace(event: dict) -> dict:
             "output": "denied",
         },
         "playbook_used": [],
-        "timestamp": datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ'),
         "agent_type": "permission_gate",
         "chain": "python",  # round 5 C5: as ace_after_task, never omitted
         # no session_id: the CC conversation id must never be sent as one (see ace_after_task); conversation_id below

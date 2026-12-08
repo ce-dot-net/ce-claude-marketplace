@@ -555,7 +555,7 @@ export function trimPayloads(recs: ToolRec[], budget: number, bytes: number): Bu
 const EVIDENCE_SOURCE = { none: 'none', model: 'self_eval', tokens: 'token', both: 'both' } as const
 export function buildTrace(a: {
   userPrompt: string; tools: ToolRec[]; answer: string; playbookUsed: string[]; agentType: string; tsid?: string; agentId?: string
-  parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; nowIso: string; renderVariant?: string; renderControlPct?: number; renderLayout?: string; effort: string; git?: any
+  parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; renderVariant?: string; renderControlPct?: number; renderLayout?: string; effort: string; git?: any
   conversationId?: string
   voteScopeOn?: boolean  // 8.4.5: the server advertised vote_scope: evidenced votes carry the marker too
   downvote?: number[]  // the previous main task's evidenced ids after a user rejection
@@ -584,7 +584,6 @@ export function buildTrace(a: {
     result: { success, failed_steps, ...(denied_steps ? { denied_steps } : {}), output: `Executed ${a.tools.length} tool calls`, summary: null as string | null,
       plugin_version: a.pluginVersion ?? '0.0.0', outcome_rule: rule },  // 8.1.4: inside result (the server keeps result)
     playbook_used: a.playbookUsed,
-    timestamp: a.nowIso,
     agent_type: a.agentType,
     chain: 'mod',  // round 4: which chain built the trace ('mod' | 'python', ace_after_task.py), never omitted
   }

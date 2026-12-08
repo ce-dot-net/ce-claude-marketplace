@@ -261,7 +261,7 @@ test('trace parity with ace_after_task.py: fields, effort from classic.Stop, git
   expect(t.result.output).toBe('Executed 2 tool calls')
   expect(t.result.summary).toBe('all done')
   expect(t.playbook_used).toEqual(JSON.parse(G.state_main_8).pattern_ids)
-  expect(/^\d{4}-\d\d-\d\dT.*Z$/.test(t.timestamp)).toBe(true)
+  expect('timestamp' in t).toBe(false)  // 8.4.6: no client-set trace timestamp (the server stamps the receive time)
   expect(t.agent_type).toBe('main')
   expect(t.session_id).toBe(tsid)
   expect(t.render_variant).toBe('budget')

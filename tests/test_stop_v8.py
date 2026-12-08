@@ -817,12 +817,11 @@ def test_after_task_relevance_rows_go_through_logger(box, monkeypatch, capsys):
         assert ev in routed, "%s row bypassed the relevance logger" % ev
 
 
-def test_learn_trace_timestamp_is_utc(box):
-    """DESIGN §10 accepted loss: 'trace timestamps now UTC' (was naive local isoformat)."""
+def test_learn_trace_has_no_timestamp(box):
+    """8.4.6: the trace carries no client-set timestamp (the server stamps the receive time; the field was dead)."""
     sid = "sess-utc"
     box.seed_tools(sid, WORK)
     box.write_state(sid, user_prompt="implement the utc trace timestamp")
     p = box.run_after_task(box.stop_event(sid), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID)
     assert p.returncode == 0, p.stderr
-    ts = box.cli_calls("learn")[0]["trace"]["timestamp"]
-    assert ts.endswith("Z") or ts.endswith("+00:00"), ts
+    assert "timestamp" not in box.cli_calls("learn")[0]["trace"]

@@ -143,12 +143,12 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   if (!(v.ids.length || v.unresolved)) { await rm($, claimed); return false }
   // server ruling: a feedback-only trace must not link to the voted task's search or trace (its search would be booked COLD, the task's
   // WARM credit lost): no top-level retrieval_id / session_id / task_session_id / conversation_id / agent ids / render_* here, the retrieval id
-  // only inside feedback (HOT booking). Envelope that remains: task, trajectory [], result, playbook_used [], applied_log_ids [], timestamp,
+  // only inside feedback (HOT booking). Envelope that remains: task, trajectory [], result, playbook_used [], applied_log_ids [],
   // agent_type, chain, evidence_source, effort_*, metadata.mod_health (counts), feedback.
   const { trace } = buildTrace({ userPrompt: '', tools: [], answer: '', playbookUsed: [], agentType: 'main', appliedLogIds: [],
     ...(dv ? { downvote: dv.ids, downvoteDetect: dv } : { upvote: uv!.ids, upvoteDetect: uv }), voteScopeOn: await voteScopeEnabled($, s),
     // the server's headless gate runs on the feedback-only path too: the session's real flag and human prompt count, as buildTrace gets them in handlers/turn.ts
-    interactive: L.interactive, ...await readOrigin($, s).catch(() => ({})), nowIso: await nowIso($), effort: await $.env.get('CLAUDE_EFFORT') || 'normal',
+    interactive: L.interactive, ...await readOrigin($, s).catch(() => ({})), effort: await $.env.get('CLAUDE_EFFORT') || 'normal',
     pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), evidenceSource: 'none' })
   if (rid && trace.feedback && !trace.feedback.unresolved) trace.feedback.retrieval_id = rid
   const qid = uuid(), traceFile = `${s.root}/tmp/ace-trace-${qid}.json`

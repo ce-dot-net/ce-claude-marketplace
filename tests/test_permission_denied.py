@@ -409,6 +409,7 @@ class TestMainInfraAbortSkip:
         assert trace["result"]["success"] is False
         # 8.4.6: the denial is its own count, never a failed step (failed_steps stays present: 8.1.3 contract)
         assert (trace["result"]["failed_steps"], trace["result"]["denied_steps"]) == (0, 1)
+        assert "timestamp" not in trace  # 8.4.6: no client-set trace timestamp
 
     def test_genuine_deny_no_transcript_path_still_learns(self, monkeypatch):
         """No transcript_path → _is_classifier_infra_denial returns False → learns."""
@@ -488,7 +489,7 @@ class TestGenuineDenyTraceShape:
         assert t["agent_type"] == "permission_gate"
         assert "domains" not in t
         assert t["result"]["success"] is False
-        assert "timestamp" in t
+        assert "timestamp" not in t  # 8.4.6: the server stamps the receive time
         assert "trajectory" in t
         assert len(t["trajectory"]) == 1
         assert t["trajectory"][0]["tool"] == "Bash"

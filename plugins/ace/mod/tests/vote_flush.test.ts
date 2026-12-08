@@ -26,6 +26,7 @@ test('a pending upvote at session.end -> ONE queued feedback trace {kind, ids, d
   for (const k of ['retrieval_id', 'session_id', 'task_session_id', 'conversation_id', 'agent_id', 'parent_agent_id', 'fork_of', 'render_variant', 'render_path', 'render_control_pct', 'render_layout'])
     expect(k in t).toBe(false)
   expect([t.applied_log_ids, t.playbook_used, t.trajectory]).toEqual([[], [], []])
+  expect('timestamp' in t).toBe(false)  // 8.4.6: no client-set trace timestamp
   expect(JSON.stringify(t).split(RID).length - 1).toBe(1)  // the retrieval id appears once: inside feedback
   expect(hh.files.has(UP)).toBe(false)
   const job = JSON.parse(hh.enqueued[0].argv[hh.enqueued[0].argv.length - 1])
