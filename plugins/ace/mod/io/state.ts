@@ -4,7 +4,7 @@ import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, run, writePrivate } from './fs'
 import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
-import { relLog } from './log'
+import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type Followup, followupField, fullStepsOn, isUuid, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
@@ -460,15 +460,19 @@ export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', car
   // 8.4.5: the consumer CLAIMS the file by an atomic rename (a second consumer, a learn and a session.end flush, finds nothing): one delivery.
   // keep: the claimed file stays (its path is returned) until the caller has verified the delivery; else it goes at once.
   const claimed = `${f}.claim-${uuid()}`
+  // the funnel is countable: every vote that is taken but not sent says why (vote_dropped), one that a learn attaches says so (vote_consumed)
+  const row = async (event: string, x: Record<string, unknown>) => { await relLog($, s, { timestamp: await nowIso($), event, kind, ...x, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
   const mv = await run($, ['mv', '-n', f, claimed])
-  if (!mv || mv.exitCode !== 0) return undefined
+  if (!mv || mv.exitCode !== 0) { await row('vote_dropped', { reason: 'claimed_by_other' }); return undefined }
   const dAt = num(d?.at)
   const done = () => keep ? claimed : undefined
-  if (!(Array.isArray(d?.applied_log_ids) && (d.applied_log_ids.length || unres) && dAt !== undefined && await $.clock.now() / 1000 - dAt < REJECTION_PREV_MAX_AGE_S)) { await rm($, claimed); return undefined }
+  const idsOk = Array.isArray(d?.applied_log_ids) && (d.applied_log_ids.length || unres)
+  if (!(idsOk && dAt !== undefined && await $.clock.now() / 1000 - dAt < REJECTION_PREV_MAX_AGE_S)) { await rm($, claimed); await row('vote_dropped', { reason: idsOk ? 'expired' : 'no_ids' }); return undefined }
   if (!keep) await rm($, claimed)
   const task_session_id = typeof d.task_session_id === 'string' && d.task_session_id ? d.task_session_id : undefined  // 8.4.5: which task the vote is for (session.end flush)
-  if (!unres) return { claimed: done(), ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id }
-  if (!(await unresolvedEnabled($, s))) { if (keep) await rm($, claimed); return undefined }
+  if (!unres) { if (!keep) await row('vote_consumed', { ids: d.applied_log_ids.length }); return { claimed: done(), ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id } }
+  if (!(await unresolvedEnabled($, s))) { if (keep) await rm($, claimed); await row('vote_dropped', { reason: 'unresolved_off' }); return undefined }
+  if (!keep) await row('vote_consumed', { ids: 0, unresolved: true })
   return { claimed: done(), ids: [], detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) }
 }
 // §16 P2: the deferral survives a mod reload on disk (tsid only).

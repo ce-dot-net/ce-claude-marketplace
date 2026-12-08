@@ -3,7 +3,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, SDIR, SID, done, host, mainTask, st8a } from './helpers.ts'
+import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
+import { CWD, PRJ, ROOT, SDIR, SID, done, host, mainTask, st8a } from './helpers.ts'
 
 const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
@@ -96,8 +97,8 @@ test('enqueue fails (Python missing / timeout): the vote is NOT destroyed, it is
   await end($)
   expect(hh.files.has(unsent)).toBe(true)
   expect(JSON.parse(hh.files.get(unsent)!).applied_log_ids).toEqual([11, 12])
-  const r = hh.rows().find((x: any) => x.event === 'vote_flushed')
-  expect([r.queued, r.why]).toEqual([false, 'enqueue_failed'])
+  const r = hh.rows().find((x: any) => x.event === 'vote_dropped')
+  expect([r.reason, r.parked, r.why]).toEqual(['flush_failed', true, 'enqueue_failed'])
   expect(JSON.stringify(r)).not.toContain('SECRET')
 })
 
@@ -105,7 +106,7 @@ test('exit 0 but no queue entry (ACE_TRACE_QUEUE=0 style): not counted as queued
   const hh = host(on, base({ queueDrop: true })); await start($); await tick(); rec(hh); vote(hh, 'up')
   await end($)
   expect(hh.files.has(unsent)).toBe(true)
-  expect(hh.rows().find((x: any) => x.event === 'vote_flushed').why).toBe('no_queue_entry')
+  expect(hh.rows().find((x: any) => x.event === 'vote_dropped').why).toBe('no_queue_entry')
 })
 
 test('a kept vote is retried at the next session end and then leaves once', async ($, on) => {
@@ -162,4 +163,77 @@ test('a vote parked in one session and restored in a later one still sends feedb
   expect(t.feedback.retrieval_id).toBe(RID)
   expect('retrieval_id' in t).toBe(false)
   expect(JSON.stringify(t).split(RID).length - 1).toBe(1)
+})
+
+// ---- 8.4.5 flush carries the session's real headless-gate fields; the shared idsFeedback builder; the funnel is countable from the log
+const ORIGIN = `${SDIR}/prompt-origin.json`
+const CAP = { [`${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }
+const rowsOf = (hh: any, ev: string) => hh.rows().filter((x: any) => x.event === ev)
+
+test('the flush trace carries the session\'s REAL interactive flag and human_prompt_count (the server headless gate also runs on the feedback-only path)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up')
+  hh.put(ORIGIN, JSON.stringify({ origin: 'composer', humanPrompts: 3 }))
+  await end($)
+  const t = traces(hh)[0]
+  expect([t.interactive, t.human_prompt_count]).toEqual([true, 3])
+  console.log('FLUSH PAYLOAD ' + JSON.stringify(t))
+})
+
+test('headless session (isInteractive false, no human prompt): interactive false, no human_prompt_count (never defaulted)', async ($, on) => {
+  const hh = host(on, base()); await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  const t = traces(hh)[0]
+  expect(t.interactive).toBe(false)
+  expect('human_prompt_count' in t).toBe(false)
+})
+
+test('vote_scope goes through the one idsFeedback builder: shown always, evidenced only with the capability', async ($, on) => {
+  const a = host(on, base()); await start($); await tick(); rec(a); vote(a, 'up', { vote_scope: 'shown' })
+  await end($)
+  expect(traces(a)[0].feedback.vote_scope).toBe('shown')
+})
+test('evidenced vote_scope: marker only while the server advertised the capability', async ($, on) => {
+  const a = host(on, base({ files: CAP })); await start($); await tick(); rec(a); vote(a, 'up', { vote_scope: 'evidenced' })
+  await end($)
+  expect(traces(a)[0].feedback.vote_scope).toBe('evidenced')
+})
+test('evidenced vote without the capability: no vote_scope on the wire', async ($, on) => {
+  const a = host(on, base()); await start($); await tick(); rec(a); vote(a, 'up', { vote_scope: 'evidenced' })
+  await end($)
+  expect('vote_scope' in traces(a)[0].feedback).toBe(false)
+})
+
+test('log: vote_flushed on a queued flush', async ($, on) => {
+  const q = host(on, base()); await start($); await tick(); rec(q); vote(q, 'up')
+  await end($)
+  expect(rowsOf(q, 'vote_flushed').filter((x: any) => x.queued).length).toBe(1)
+})
+test('log: vote_dropped no_ids', async ($, on) => {
+  const n = host(on, base()); await start($); await tick(); rec(n); vote(n, 'up', { applied_log_ids: [] })
+  await end($)
+  expect(rowsOf(n, 'vote_dropped').map((x: any) => [x.kind, x.reason])).toEqual([['upvote', 'no_ids']])
+})
+test('log: vote_dropped expired', async ($, on) => {
+  const x = host(on, base()); await start($); await tick(); rec(x); vote(x, 'down'); await x.clock.advance(6 * 3600_000 + 1000)
+  await end($)
+  expect(rowsOf(x, 'vote_dropped').map((r: any) => [r.kind, r.reason])).toEqual([['downvote', 'expired']])
+})
+test('log: vote_dropped flush_failed (parked)', async ($, on) => {
+  const f = host(on, base({ queueExit: 1 })); await start($); await tick(); rec(f); vote(f, 'up')
+  await end($)
+  expect(rowsOf(f, 'vote_dropped').map((r: any) => [r.reason, r.why])).toEqual([['flush_failed', 'enqueue_failed']])
+})
+test('log: a waiting upvote beaten by a downvote is logged superseded_by_downvote', async ($, on) => {
+  const f = host(on, base()); await start($); await tick(); rec(f); vote(f, 'up'); vote(f, 'down')
+  await end($)
+  expect(rowsOf(f, 'vote_dropped').map((r: any) => [r.kind, r.reason])).toEqual([['upvote', 'superseded_by_downvote']])
+})
+
+test('log: vote_consumed when a normal learn attaches the vote', async ($, on) => {
+  const hh = host(on, base()); const { a, log } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  hh.put(UP, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: null, detect_source: 'ui' }))
+  await mainTask($, hh); await done($, 'next')
+  expect(rowsOf(hh, 'vote_consumed').map((r: any) => [r.kind, r.ids])).toEqual([['upvote', 1]])
 })

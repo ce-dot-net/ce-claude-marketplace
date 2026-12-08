@@ -10,7 +10,7 @@ import { nowIso, relLog } from './log'
 import { UPDATE_LOCK_SH } from '../lib/sh'
 import { safeComponent } from '../lib/state'
 import { readJson, readText, rm, run, writePrivate } from './fs'
-import { type Load, type Sess, ensure, pendingVoteFile, readArm, takeDownvote, takeUpvote, uuid, voteScopeEnabled } from './state'
+import { type Load, type Sess, ensure, readOrigin, pendingVoteFile, readArm, takeDownvote, takeUpvote, uuid, voteScopeEnabled } from './state'
 
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts, handlers/turn.ts)
 export const lastRecord = (s: Sess) => `${s.sdir}/last-main-applied.json`
@@ -72,7 +72,7 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
     }
   const dv = await takeDownvote($, s, undefined, true)
   const uv = dv ? undefined : await takeUpvote($, s, undefined, true)
-  if (dv) await rm($, pendingVoteFile(s, 'upvote'))
+  if (dv && await $.fs.exists(pendingVoteFile(s, 'upvote')).catch(() => false)) { await rm($, pendingVoteFile(s, 'upvote')); await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: 'upvote', reason: 'superseded_by_downvote', session_id: s.sessionId, source: 'mod' }) }
   const v = dv ?? uv
   if (!v) return false
   const kind: VoteKind = dv ? 'downvote' : 'upvote'
@@ -87,7 +87,7 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
     if (rid && kept && !kept.retrieval_id) await writePrivate($, claimed, JSON.stringify({ ...kept, retrieval_id: rid })).catch(() => {})
     const slot = await $.fs.exists(unsentVote(s, kind)).catch(() => false) ? `${s.pdir}/unsent-vote-${kind}-${uuid()}.json` : unsentVote(s, kind)
     await run($, ['mv', '-n', claimed, slot])
-    await relLog($, s, { timestamp: await nowIso($), event: 'vote_flushed', kind, queued: false, why, trace_id: qid ?? null, session_id: s.sessionId, source: 'mod' })
+    await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason: 'flush_failed', parked: true, why, trace_id: qid ?? null, session_id: s.sessionId, source: 'mod' })
     return false
   }
   if (!(v.ids.length || v.unresolved)) { await rm($, claimed); return false }
@@ -96,7 +96,9 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   // only inside feedback (HOT booking). Envelope that remains: task, trajectory [], result, playbook_used [], applied_log_ids [], timestamp,
   // agent_type, chain, evidence_source, effort_*, metadata.mod_health (counts), feedback.
   const { trace } = buildTrace({ userPrompt: '', tools: [], answer: '', playbookUsed: [], agentType: 'main', appliedLogIds: [],
-    ...(dv ? { downvote: dv.ids, downvoteDetect: dv } : { upvote: uv!.ids, upvoteDetect: uv }), nowIso: await nowIso($), effort: await $.env.get('CLAUDE_EFFORT') || 'normal',
+    ...(dv ? { downvote: dv.ids, downvoteDetect: dv } : { upvote: uv!.ids, upvoteDetect: uv }), voteScopeOn: await voteScopeEnabled($, s),
+    // the server's headless gate runs on the feedback-only path too: the session's real flag and human prompt count, as buildTrace gets them in handlers/turn.ts
+    interactive: L.interactive, ...await readOrigin($, s).catch(() => ({})), nowIso: await nowIso($), effort: await $.env.get('CLAUDE_EFFORT') || 'normal',
     pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), evidenceSource: 'none' })
   if (rid && trace.feedback && !trace.feedback.unresolved) trace.feedback.retrieval_id = rid
   const qid = uuid(), traceFile = `${s.root}/tmp/ace-trace-${qid}.json`

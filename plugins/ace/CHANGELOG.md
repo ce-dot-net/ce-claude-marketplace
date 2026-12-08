@@ -99,11 +99,14 @@ block at all).
   knob): without it nothing changes (no shown-set vote, no marker on any payload, "Nothing to vote on" as before). With it the explicit votes
   (`/ace-up`, `/ace-down`, band `u` / `d`; the band row then reads "ACE: patterns shown." for a shown-only set, never "used") AND the automatic
   phrase / model rejection and upvote-phrase paths fall back to the shown set.
-- A vote still waiting when the session ends (band row, `/ace-up`, `/ace-down`, or a phrase) is no longer lost with the session directory: `session.end`
-  queues it as a feedback-only trace through the existing trace queue (the next learn sends it). The 6 h limit, one feedback per trace and
-  downvote-beats-upvote hold; nothing is queued without injected ids; a vote the next main trace already took is not sent twice.
-  A vote that cannot be queued is kept in the project directory (a second one gets its own slot, none is overwritten) with its retrieval id, so a later
-  session still sends `feedback.retrieval_id`.
+- Votes leave with the session: a vote still waiting when the session ends (band row, `/ace-up`, `/ace-down`, or a phrase) is queued by `session.end` as a
+  feedback-only trace through the existing trace queue (the next learn sends it; the server's feedback-only early exit books it as a HOT vote and stores no trace).
+  The flush carries the session's real `interactive` and `human_prompt_count` (the server's headless gate also runs on that path) and builds the feedback through
+  the same builder as a normal trace (`vote_scope` as for any vote); the retrieval id travels only inside `feedback`. The 6 h limit, one feedback per trace and
+  downvote-beats-upvote hold; nothing is queued without ids; a vote a learn already took is not sent twice (atomic claim). A vote that cannot be queued is kept
+  in the project directory (a second one gets its own slot) and retried. Every vote taken but not sent is logged to `ace-relevance.jsonl` as `vote_dropped` with
+  a `reason` (`no_ids`, `expired`, `claimed_by_other`, `unresolved_off`, `superseded_by_downvote`, `flush_failed`, `session_end_unflushed`); `vote_flushed` marks a
+  queued flush and `vote_consumed` a vote a normal learn attached, so the funnel can be counted from the log.
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.
