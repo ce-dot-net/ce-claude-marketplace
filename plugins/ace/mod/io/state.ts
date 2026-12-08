@@ -393,7 +393,7 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   const fm = serverFollowup(resp), un = serverUnresolved(resp)
   try { if (fm !== undefined || engine) await writeSwitch($, s, FOLLOWUP_FILE, { mode: fm ?? 'off', at }) } catch { /* keep the old value */ }
   try { if (un !== undefined || engine) await writeSwitch($, s, UNRESOLVED_FILE, { on: un ?? false, at }) } catch { /* keep the old value */ }
-  const vs = serverVoteScope(resp)  // 8.4.6: same rule as feedback_unresolved
+  const vs = serverVoteScope(resp)  // 8.4.5: same rule as feedback_unresolved
   try { if (vs !== undefined || engine) await writeSwitch($, s, VOTE_SCOPE_FILE, { on: vs ?? false, at }) } catch { /* keep the old value */ }
   const bf = serverBackfill(resp)
   try { if (bf !== undefined) await writeSwitch($, s, BACKFILL_FLAG_FILE, { on: bf, at }) } catch { /* keep the old value */ }
@@ -422,7 +422,7 @@ export async function upvoteEnabled($: any, s: Sess): Promise<boolean> {
 }
 // 8.4.3: the stored follow-up judging mode (server-only, no env knob)
 export async function followupMode($: any, s: Sess): Promise<FollowupMode> { return storedFollowup(await sw($, s, FOLLOWUP_FILE), await $.clock.now()) }
-// 8.4.6: the stored vote_scope capability (server `supports`, no env knob): shown-scope AUTOMATIC votes and the vote_scope marker on evidenced votes need it
+// 8.4.5: the stored vote_scope capability (server `supports`, no env knob): shown-scope AUTOMATIC votes and the vote_scope marker on evidenced votes need it
 export async function voteScopeEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, VOTE_SCOPE_FILE), await $.clock.now()) }
 // 8.4.3: the stored feedback_unresolved capability (server-only, no env knob)
 export async function unresolvedEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, UNRESOLVED_FILE), await $.clock.now()) }

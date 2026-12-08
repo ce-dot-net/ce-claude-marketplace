@@ -1,4 +1,4 @@
-// 8.4.6 vote_scope: a vote on the INJECTED set of the last answer ("shown") when nothing was evidenced; evidenced ids stay primary.
+// 8.4.5 vote_scope: a vote on the INJECTED set of the last answer ("shown") when nothing was evidenced; evidenced ids stay primary.
 // ONLY while the search answer advertises `supports: [.., "vote_scope"]` (stored per org/project like feedback_unresolved; no env knob),
 // for manual (/ace-up /ace-down, band u/d) and automatic (phrase, upvote phrase, model) votes alike: today's server books EVERY id in
 // feedback.applied_log_ids as applied. Without it: 8.4.5 exactly (evidenced ids only, no marker). With it: shown votes carry

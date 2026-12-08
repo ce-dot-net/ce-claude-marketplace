@@ -19,7 +19,7 @@ const seed = (hh: any, o: any = {}) => hh.put(REC, JSON.stringify({ task_session
 const rowText = async (ui: any) => ((await ui.findAll({ type: 'Text' })) as any[]).map(t => t.text).join(' ')
 const shown = async (ui: any) => /patterns used/.test(await rowText(ui))
 const json = (hh: any, p: string) => JSON.parse(hh.files.get(p)!)
-const CAP = { [`${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }  // the server advertised vote_scope (8.4.6)
+const CAP = { [`${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }  // the server advertised vote_scope (8.4.5)
 const capSearch = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['vote_scope'] }) })  // a real answer decides the stored capability
 const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, ...o })
 

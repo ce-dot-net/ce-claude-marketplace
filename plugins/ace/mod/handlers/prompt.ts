@@ -51,7 +51,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
   const fresh = ageS !== undefined && ageS < REJECTION_PREV_MAX_AGE_S
   const ints = (v: unknown): number[] => Array.isArray(v) ? v.filter((x: unknown) => Number.isInteger(x)) : []
   const evidenced = fresh ? ints(prev.applied_log_ids) : []
-  // 8.4.6: no evidenced ids but a fresh shown set (the injected patterns of that answer): the vote goes to the shown set with vote_scope 'shown',
+  // 8.4.5: no evidenced ids but a fresh shown set (the injected patterns of that answer): the vote goes to the shown set with vote_scope 'shown',
   // only while the server advertises vote_scope (voteScopeEnabled; no env knob). Evidenced ids stay primary.
   const shown = fresh && !evidenced.length ? ints(prev.shown_ids) : []
   const useShown = shown.length > 0 && await voteScopeEnabled($, s)

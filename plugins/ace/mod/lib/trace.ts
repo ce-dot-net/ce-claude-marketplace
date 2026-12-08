@@ -553,7 +553,7 @@ export function buildTrace(a: {
   userPrompt: string; tools: ToolRec[]; answer: string; playbookUsed: string[]; agentType: string; tsid?: string; agentId?: string
   parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; nowIso: string; renderVariant?: string; renderControlPct?: number; renderLayout?: string; effort: string; git?: any
   conversationId?: string
-  voteScopeOn?: boolean  // 8.4.6: the server advertised vote_scope: evidenced votes carry the marker too
+  voteScopeOn?: boolean  // 8.4.5: the server advertised vote_scope: evidenced votes carry the marker too
   downvote?: number[]  // the previous main task's evidenced ids after a user rejection
   downvoteDetect?: { vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // 8.3.0: how the rejection was found (read from the pending file; validated here)
   upvote?: number[]; upvoteDetect?: { vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // the previous main task's evidenced ids after a user approval
@@ -630,7 +630,7 @@ export function followupField(d: any): Followup | undefined {
   if (!isUuid(d.target_retrieval_id) || !Array.isArray(ids) || !ids.every(Number.isInteger) || typeof d.ts !== 'string' || !ISO_Z.test(d.ts)) return undefined
   return { text, target_retrieval_id: d.target_retrieval_id, applied_log_ids: ids, ts: d.ts }
 }
-// 8.4.6 the ONE place a feedback WITH ids is built. `vote_scope` ('shown' = the injected set of an explicit vote, 'evidenced') travels in the
+// 8.4.5 the ONE place a feedback WITH ids is built. `vote_scope` ('shown' = the injected set of an explicit vote, 'evidenced') travels in the
 // pending vote file to here: 'shown' always goes, 'evidenced' only when the server advertised vote_scope (scopeOn; else the wire is the 8.4.5 one).
 function idsFeedback(kind: 'downvote' | 'upvote', ids: number[], d: { vote_scope?: unknown } | undefined, detect: object, scopeOn?: boolean) {
   const scope = d?.vote_scope === 'shown' ? 'shown' : 'evidenced'  // a pending file without a scope (8.4.5, the Python chain) is evidenced

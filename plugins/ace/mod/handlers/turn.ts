@@ -23,7 +23,7 @@ export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
   await clearTools($, L, s, key)
   L.late.delete(key)
 }
-// 8.4.6: the ids INJECTED into the task (state pattern_ids through retrieval_log_ids), recorded as `shown_ids` ONLY when nothing was evidenced:
+// 8.4.5: the ids INJECTED into the task (state pattern_ids through retrieval_log_ids), recorded as `shown_ids` ONLY when nothing was evidenced:
 // the fallback of the EXPLICIT vote commands (io/vote.ts). With evidenced ids the record is byte-identical to 8.4.5.
 const shownField = (state: any, applied: number[]) => {
   const ids = applied.length ? [] : appliedLogIds(state?.pattern_ids ?? [], state?.retrieval_log_ids ?? {}).ids

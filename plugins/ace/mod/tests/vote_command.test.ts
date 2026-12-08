@@ -16,7 +16,7 @@ const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteracti
 const REC = `${SDIR}/last-main-applied.json`, LOCK = `${SDIR}/last-downvoted-task`, UP = `${SDIR}/pending-upvote.json`, DOWN = `${SDIR}/pending-downvote.json`
 const TSID = 'task-1'
 const seed = (hh: any, o: any = {}) => hh.put(REC, JSON.stringify({ task_session_id: TSID, applied_log_ids: [11, 12], at: hh.now() / 1000 - 60, answer_tail: 'SECRET-ANSWER', retrieval_id: null, ...o }))
-const CAPF = `${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`  // the server advertised vote_scope (8.4.6)
+const CAPF = `${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`  // the server advertised vote_scope (8.4.5)
 const CAP = { [CAPF]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }
 const capSearch = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['vote_scope'] }) })  // a real answer decides the stored capability
 const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o })
@@ -110,7 +110,7 @@ test('the overview lists both commands', async ($, on) => {
   expect(t).toContain('/ace-down')
 })
 
-// 8.4.6: an EXPLICIT vote falls back to the injected set of the last answer when nothing was evidenced; evidenced ids stay primary
+// 8.4.5: an EXPLICIT vote falls back to the injected set of the last answer when nothing was evidenced; evidenced ids stay primary
 test('capability on, no evidenced ids, a fresh shown set -> /ace-down votes on the shown ids', async ($, on) => {
   const hh = host(on, base({ files: CAP, search: capSearch })); await start($); await tick(); seed(hh, { applied_log_ids: [], shown_ids: [21, 22] })
   expect(await run($, 'ace-down')).toMatch(/Vote noted/)
