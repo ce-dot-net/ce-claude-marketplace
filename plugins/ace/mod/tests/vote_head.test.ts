@@ -112,3 +112,18 @@ test('vote_cast: an automatic phrase vote is logged with its detect_source and s
   await flow($, a, 'das ist falsch')
   expect(a.rows().filter((x: any) => x.event === 'vote_cast').map((x: any) => [x.kind, x.detect_source, x.scope])).toEqual([['downvote', 'phrase', 'evidenced']])
 })
+
+// the model judges see at most REJECTION_PROMPT_MAX code points of the head: a longer first line is not judged at all (they would read a cut as the whole message)
+const LONG_LINE = 'the second file and the third one and the helper module are all fine to me ' .repeat(8)  // one line, no phrase, > 300 code points
+test('a first line longer than the judge input: no model call (down or up), rejection_check too_long_for_judge', async ($, on) => {
+  const h = host(on, base({ model: judge(() => ({ label: 'approve', confidence: 1 })) }))
+  await mainTask($, h); await done($, 'applied ' + st8a().a)
+  await submit($, LONG_LINE); await settle(h)
+  expect(h.modelCalls.filter((c: any) => String(c.prompt).includes(LONG_LINE.slice(0, 40))).length).toBe(0)
+  expect(h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...LONG_LINE].length).map((x: any) => x.failed)).toEqual(['too_long_for_judge'])
+})
+test('the phrase path is unchanged for that long first line', async ($, on) => {
+  const h = host(on, base())
+  const t = await flow($, h, LONG_LINE + ' das ist falsch')
+  expect(t.feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'phrase' })
+})

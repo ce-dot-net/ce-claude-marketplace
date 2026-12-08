@@ -10,10 +10,10 @@ import { type Load, type Sess, contextDropReset, conversationArm, injects, noteV
 import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/cohort'
 import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
-import { type ModelVerdict, classifyApproval, classifyRejection, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
+import { type ModelVerdict, classifyApproval, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
 import { BUDGET, SEGMENT_BUDGET, domainsSummary, renderBudget, renderLayoutBudget, renderPatternsDict } from '../lib/render'
 import { type StateUpdate, mergeState } from '../lib/state'
-import { MACHINE_ORIGINS, domainNames, expandAbbreviations, isNoTaskCommand, skipReason } from '../lib/text'
+import { MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { isUuid } from '../lib/trace'
@@ -76,7 +76,10 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
   // 8.4.3 (prod finding: an untargeted vote books nothing): unresolved rows say whether the vote carries a target and why not. The target
   // is fixed here (the pending file); takeVote only re-checks the UUID, so this is what is sent. 'other' is not reachable from here.
   const targetLog: Record<string, unknown> = !unresolved ? {} : target ? { target: true } : { target: false, no_target_reason: prev === undefined ? 'no_prev_record' : 'no_prev_retrieval' }
-  const modelCandidate = gate === null && !matched && !upPhrase && await modelOk()
+  const modelWanted = gate === null && !matched && !upPhrase && await modelOk()
+  // the judges (down and up) read at most REJECTION_PROMPT_MAX code points of the head: a longer first line would be judged as if the cut were the whole message, so it is not judged
+  const headTooLong = cps(messageHead(text)).length > REJECTION_PROMPT_MAX
+  const modelCandidate = modelWanted && !headTooLong
   const useModel = modelCandidate && !noTarget
   const row = (failed: string | null, extra: Record<string, unknown>, nowIsoStr: string) => ({ timestamp: nowIsoStr, event: 'rejection_check', matched, blocked,
     chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS), prev_ids: ids.length, session_id: s.sessionId,
@@ -104,7 +107,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
     return null
   }
   if (!useModel) {
-    const failed = gate ?? (matched ? null : upPhrase ? 'upvote_phrase' : noTarget && modelCandidate ? (prev === undefined ? 'no_prev_record' : 'no_target_record') : 'no_phrase')  // only when the model would have run
+    const failed = gate ?? (matched ? null : upPhrase ? 'upvote_phrase' : noTarget && modelCandidate ? (prev === undefined ? 'no_prev_record' : 'no_target_record') : modelWanted && headTooLong ? 'too_long_for_judge' : 'no_phrase')  // only when the model would have run
     const skipped = failed === null ? await write('downvote', { detect_source: 'phrase' }) : failed
     await relLog($, s, row(skipped, {}, await nowIso($)))
     if (matched) await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', matched, downvote_sent: skipped === null,
