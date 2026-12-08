@@ -162,7 +162,7 @@ export function appliedLogIds(used: string[], rlog: Record<string, number>): { i
   return { ids: all.slice(0, APPLIED_LOG_IDS_CAP), capped: all.length > APPLIED_LOG_IDS_CAP }
 }
 
-// prompt <= 300 chars with a phrase as a whole word. A hit is blocked when the word before it is a negation
+// the HEAD of the prompt (messageHead) with a phrase as a whole word. A hit is blocked when the word before it is a negation
 // ("nicht falsch", "nichts falsch", "kein ... falsch", "never wrong") or "oder"/"or" ("richtig oder falsch"), or when it
 // closes a rhetorical question about the user ("sehe ich das falsch", "liege ich falsch"). The longest hit wins (ties: list order).
 export const REJECTION_PHRASES = ["falsch", "stimmt nicht", "geht nicht", "funktioniert nicht", "klappt nicht", "rückgängig",
@@ -170,14 +170,20 @@ export const REJECTION_PHRASES = ["falsch", "stimmt nicht", "geht nicht", "funkt
   "das ist falsch", "kaputt gemacht", "arbeit umsonst", "alles umsonst", "war umsonst", "das war mist", "scheisse aus", "scheiße aus",
   "wrong", "that's wrong", "doesn't work", "does not work", "not working", "still broken", "still not", "not what i asked",
   "that broke", "you broke"]
-export const REJECTION_MAX_CHARS = 300
 export const REJECTION_PREV_MAX_AGE_S = 6 * 3600
 const REJECTION_BLOCKERS = ['nicht', 'not', 'nichts', 'kein', 'keine', 'keinen', 'keiner', 'nie', 'never', 'oder', 'or']
 const isWordChar = (c: string) => /[\p{L}\p{N}_]/u.test(c)
-// {matched: the longest unblocked phrase, blocked: the longest phrase a guard dropped, tooLong: > 300 chars}
+// 8.4.5: the HEAD of a message, structurally: its first line, cut at the first sentence end (. ! ? or an ellipsis followed by white space or the end;
+// "3.5" is not an end). No length is involved: a vote phrase in the head of a long message counts, a long message that only holds one later does not.
+export function messageHead(text: string | undefined): string {
+  const line = String(text ?? '').trim().split(/\r?\n/, 1)[0]!.trim()
+  const m = /[.!?…]+(?=\s|$)/u.exec(line)
+  return (m ? line.slice(0, m.index + m[0].length) : line).trim()
+}
+// {matched: the longest unblocked phrase, blocked: the longest phrase a guard dropped, tooLong: the message goes on past its head and the head holds no phrase hit}
 export function rejectionProbe(text: string | undefined): { matched: string | null; blocked: string | null; tooLong: boolean } {
-  const low = String(text ?? '').trim().toLowerCase().replace(/[\u2018\u2019]/g, "'")
-  if ([...low].length > REJECTION_MAX_CHARS) return { matched: null, blocked: null, tooLong: true }
+  const whole = String(text ?? '').trim(), low = messageHead(whole).toLowerCase().replace(/[\u2018\u2019]/g, "'")
+  const beyond = whole.length > messageHead(whole).length
   let best: string | null = null, blocked: string | null = null
   for (const phrase of REJECTION_PHRASES) {
     for (let i = low.indexOf(phrase); i >= 0; i = low.indexOf(phrase, i + 1)) {
@@ -192,7 +198,7 @@ export function rejectionProbe(text: string | undefined): { matched: string | nu
       break
     }
   }
-  return { matched: best, blocked: best === null ? blocked : null, tooLong: false }
+  return { matched: best, blocked: best === null ? blocked : null, tooLong: beyond && best === null && blocked === null }
 }
 
 // Upvote phrase fast-path (mod-only), PRECISION first: a phrase as a whole word (any of UPVOTE_PHRASES), every phrase hit cut out,
@@ -215,8 +221,8 @@ const UPVOTE_SORTED = [...UPVOTE_PHRASES].sort((a, b) => b.length - a.length)
 const words = (t: string) => t.match(/[\p{L}\p{N}_']+/gu) ?? []
 // {matched: the longest phrase when the message is only an approval, blocked: a phrase hit with other content, tooLong, bareAck}
 export function upvoteProbe(text: string | undefined): { matched: string | null; blocked: string | null; tooLong: boolean; bareAck: boolean } {
-  const low = String(text ?? '').trim().toLowerCase().replace(/[‘’]/g, "'")
-  if ([...low].length > REJECTION_MAX_CHARS) return { matched: null, blocked: null, tooLong: true, bareAck: false }
+  const whole = String(text ?? '').trim(), head = messageHead(whole), low = head.toLowerCase().replace(/[‘’]/g, "'")
+  const beyond = whole.length > head.length
   const w = words(low)
   // 3b: emoji / symbol-only replies (no word at all, e.g. a thumbs-up) count as a bare acknowledgement too
   const bareAck = w.length > 0 ? w.every(x => UPVOTE_ACK.has(x)) : low !== ''
@@ -229,7 +235,7 @@ export function upvoteProbe(text: string | undefined): { matched: string | null;
       rest = rest.slice(0, i) + ' ' + rest.slice(j)
     }
   }
-  if (best === null) return { matched: null, blocked: null, tooLong: false, bareAck }
+  if (best === null) return { matched: null, blocked: null, tooLong: beyond, bareAck }
   const clean = !low.includes('?') && words(rest).every(x => UPVOTE_FILLER.has(x))
   return { matched: clean ? best : null, blocked: clean ? null : best, tooLong: false, bareAck }
 }

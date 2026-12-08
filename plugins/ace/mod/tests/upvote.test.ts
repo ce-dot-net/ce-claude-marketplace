@@ -12,7 +12,7 @@ import { REJECTION_LABELS, REJECTION_SYSTEM, parseRejection } from '../lib/rejec
 import { buildTrace } from '../lib/trace.ts'
 
 const ans = (label: string, confidence: number) => ({ isAnswered: true, text: JSON.stringify({ label, confidence }) })
-const APPROVE = () => ans('approve', 1)   // an 8.3.0 parser reads this as model_error: never an upvote
+const APPROVE = () => ans('neutral', 1)   // 8.4.5: the model judge may approve now (vote_head.test.ts); these precision tests keep it neutral so only the PHRASE path is exercised
 const NEUTRAL = 'could you look at the second file again please'
 const ups = (h: any) => h.rows().filter((x: any) => x.event === 'upvote_check')
 const upOf = (h: any, text: string) => ups(h).filter((x: any) => x.chars === [...text].length).pop()
@@ -44,11 +44,11 @@ test('phrase: "Perfekt, danke!" -> upvote on the next main trace, exactly {kind,
   expect([d.failed, d.detect_source]).toEqual(['upvote_phrase', null])   // the phrase hit skips the downvote model too
 })
 
-test('no model upvote: a model "approve" answer to a phrase-less prompt never upvotes (8.3.0 parser: approve is no label)', async ($, on) => {
+test('a neutral model answer to a phrase-less prompt never upvotes', async ($, on) => {
   const h = host(on, base({ model: APPROVE }))
   expect((await flow($, h, NEUTRAL)).feedback).toBe(undefined)
   expect(ups(h).length).toBe(0)                                                    // no upvote decision was even possible
-  expect(h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === NEUTRAL.length).pop().failed).toBe('model_error')
+  expect(h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === NEUTRAL.length).pop().failed).toBe('model_no')
 })
 test('no model call for the upvote: downvote off but upvote on (server feedback_upvote) -> the model is never asked', async ($, on) => {
   const resp = JSON.parse(S8); resp.feedback_upvote = true
@@ -62,12 +62,12 @@ test('ACE_UPVOTE_MODEL / ACE_UPVOTE_MIN_CONF are gone: never read', async ($, on
   expect(h.envAsked.filter((k: string) => k.startsWith('ACE_UPVOTE'))).toEqual([])
 })
 
-test('classifier is the 8.3.0 one: 3 labels, no approve in prompt or parser', () => {
-  expect([...REJECTION_LABELS]).toEqual(['reject', 'new_request', 'neutral'])
-  expect(parseRejection('{"label": "approve", "confidence": 0.9}')).toBe(null)
+test('classifier: the 8.3.0 labels plus approve (8.4.5, an upvote candidate, never a downvote); the downvote wording is otherwise unchanged', () => {
+  expect([...REJECTION_LABELS]).toEqual(['reject', 'new_request', 'neutral', 'approve'])
+  expect(parseRejection('{"label": "approve", "confidence": 0.9}')).toEqual({ label: 'approve', reject: false, confidence: 0.9 })
   const p = REJECTION_SYSTEM.toLowerCase()
-  for (const w of ['approve', 'sarcasm', 'irony', 'accepting its offer']) expect([w, p.includes(w)]).toEqual([w, false])
-  expect(REJECTION_SYSTEM.endsWith('Reply with strict JSON only, nothing else: {"label": "reject" | "new_request" | "neutral", "confidence": <number from 0 to 1>}')).toBe(true)
+  for (const w of ['sarcasm', 'irony', 'accepting its offer']) expect([w, p.includes(w)]).toEqual([w, false])
+  expect(REJECTION_SYSTEM.endsWith('Reply with strict JSON only, nothing else: {"label": "reject" | "new_request" | "neutral" | "approve", "confidence": <number from 0 to 1>}')).toBe(true)
 })
 
 test('a rejection phrase beside an upvote phrase -> downvote only', async ($, on) => {
@@ -177,7 +177,7 @@ test('precision fixture (unit): every POS is a phrase upvote, NO NEG is; NEG out
   for (const t of POS) expect([t, upvoteProbe(t).matched !== null]).toEqual([t, true])
   for (const t of NEG) expect([t, upvoteProbe(t).matched]).toEqual([t, null])
   expect(upvoteProbe('perfekt, jetzt noch die doku').blocked).toBe('perfekt')
-  expect(upvoteProbe('x'.repeat(301)).tooLong).toBe(true)
+  expect(upvoteProbe('x. ' + 'x'.repeat(301)).tooLong).toBe(true)  // 8.4.5: the message goes on past its head, which holds no phrase (no length rule)
 })
 // The whole pipeline (gates, switch, probe, pending file, trace) per fixture case, with a model that answers 'approve' at 1.0:
 // POS -> exactly the phrase upvote, NEG -> never an upvote (a NEG with a rejection phrase may downvote). Target 100 / 100 / 0.
@@ -191,10 +191,10 @@ for (const [label, set] of [['POS', POS], ['NEG', NEG]] as const)
       if (label === 'NEG' && REJECTION_PHRASES.some(p => text.toLowerCase().includes(p))) expect(fb === undefined || fb.kind === 'downvote').toBe(true)
     })
 
-test('buildTrace: upvote shape is {kind, applied_log_ids, detect_source: phrase} only (no model_conf); a downvote wins', () => {
+test('buildTrace: upvote shape is {kind, applied_log_ids, detect_source (+ model_conf for the model)}; a downvote wins', () => {
   const t = (o: any) => buildTrace({ userPrompt: 'p', answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: [], nowIso: 'x', effort: 'normal', tools: [], ...o }).trace.feedback
   expect(t({ upvote: [7], upvoteDetect: { detect_source: 'phrase' } })).toEqual({ kind: 'upvote', applied_log_ids: [7], detect_source: 'phrase' })
-  expect(t({ upvote: [7], upvoteDetect: { detect_source: 'model', model_conf: 0.95 } })).toEqual({ kind: 'upvote', applied_log_ids: [7] })  // a stale model pending file
+  expect(t({ upvote: [7], upvoteDetect: { detect_source: 'model', model_conf: 0.95 } })).toEqual({ kind: 'upvote', applied_log_ids: [7], detect_source: 'model', model_conf: 0.95 })  // 8.4.5: the model judge may approve
   expect(t({ upvote: [], upvoteDetect: { detect_source: 'phrase' } })).toBe(undefined)
   expect(t({ downvote: [1], upvote: [7] })).toEqual({ kind: 'downvote', applied_log_ids: [1] })
 })

@@ -125,6 +125,12 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
     const ms = hit ? 0 : Math.round(await $.clock.now() - t0)
     let failed: string | null = v.failed
     if (failed === null) failed = await write('downvote', { detect_source: 'model', model_conf: Math.round(v.conf! * 100) / 100 })
+    // 8.4.5: the same verdict may be an approval: a clear one (>= the threshold) on open upvote gates (switch, fresh task with ids, no reject phrase,
+    // not a bare acknowledgement) is an upvote with detect_source model and its model_conf; one text-free upvote_check row
+    if (v.label === 'approve' && v.conf !== null && upGate === null) {
+      const upFailed = v.conf >= minConf ? await write('upvote', { detect_source: 'model', model_conf: Math.round(v.conf * 100) / 100 }) : 'model_no'
+      await upRow(upFailed, { detect_source: 'model', model_conf: v.conf, model_ms: ms, model_label: v.label })
+    }
     await relLog($, s, row(failed, { model_reject: v.reject, model_conf: v.conf, model_ms: ms, model_label: v.label ?? null }, await nowIso($)))
     if (v.reject === true && v.conf !== null && v.conf >= minConf)
       await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', matched: null, downvote_sent: failed === null, detect_source: 'model',
