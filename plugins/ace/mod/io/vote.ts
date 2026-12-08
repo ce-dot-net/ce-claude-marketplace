@@ -82,7 +82,13 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
     }
   const dv = await takeDownvote($, s, undefined, true)
   const uv = dv ? undefined : await takeUpvote($, s, undefined, true)
-  if (dv && await $.fs.exists(pendingVoteFile(s, 'upvote')).catch(() => false)) { await rm($, pendingVoteFile(s, 'upvote')); await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: 'upvote', reason: 'superseded_by_downvote', session_id: s.sessionId, source: 'mod' }) }
+  // one feedback per TASK: a downvote beats a waiting upvote of the same task. An upvote of ANOTHER task (a restored older downvote) is not its to delete: it is parked for the next flush.
+  if (dv && await $.fs.exists(pendingVoteFile(s, 'upvote')).catch(() => false)) {
+    const w = await readJson($, pendingVoteFile(s, 'upvote'))
+    const same = (typeof w?.task_session_id === 'string' && w.task_session_id ? w.task_session_id : undefined) === dv.task_session_id
+    if (same) { await rm($, pendingVoteFile(s, 'upvote')); await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: 'upvote', reason: 'superseded_by_downvote', session_id: s.sessionId, source: 'mod' }) }
+    else await run($, ['mv', '-n', pendingVoteFile(s, 'upvote'), `${s.pdir}/unsent-vote-upvote-${uuid()}.json`])
+  }
   const v = dv ?? uv
   if (!v) return false
   const kind: VoteKind = dv ? 'downvote' : 'upvote'

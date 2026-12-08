@@ -257,3 +257,18 @@ test('mv to the project dir fails: parked false is logged (the vote goes back to
   expect(rowsOf(hh, 'vote_dropped').map((x: any) => [x.reason, x.parked])).toEqual([['flush_failed', false]])
   expect(hh.files.has(unsent)).toBe(false)
 })
+
+test('a restored older downvote does not delete the session\'s upvote of ANOTHER task: it is parked for the next flush', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  hh.put(`${PDIR}/unsent-vote-downvote.json`, JSON.stringify({ applied_log_ids: [1, 2], at: hh.now() / 1000 - 90, task_session_id: 'task-0', detect_source: 'ui' }))
+  rec(hh); vote(hh, 'up')  // task-1
+  await end($)
+  expect(traces(hh).map((t: any) => t.feedback.kind)).toEqual(['downvote'])
+  expect(rowsOf(hh, 'vote_dropped').length).toBe(0)
+  expect(unsentFiles(hh, 'upvote').length).toBe(1)
+})
+test('the downvote of the SAME task still beats the upvote (dropped, logged)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up'); vote(hh, 'down')
+  await end($)
+  expect(rowsOf(hh, 'vote_dropped').map((x: any) => x.reason)).toEqual(['superseded_by_downvote'])
+})
