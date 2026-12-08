@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [8.4.5] - 2026-12-05
+## [8.4.5] - 2026-12-08
 
 The entries below are mod changes unless they say otherwise; no new env knobs; the ace-cli pin is 4.4.7 (core >= 3.12.1; see Changed).
 Known limitation: the framing sentence and the "Patterns used" line are mod-only; the Python fallback chain is
