@@ -26,7 +26,8 @@ export type StateUpdate = { ids?: string[]; retrievalId?: string | null; rlog?: 
   renderControlPct?: number  // 8.4.3: the control share that applied when render_variant was rendered (frozen for the trace)
   contents?: Record<string, string>; evalStats?: { avg_relevance: number; domains: number }
   searchOrg?: string; searchProject?: string
-  forkOf?: string }  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
+  forkOf?: string
+  startHead?: string }  // 8.4.6: HEAD at task start ('' = none): the base of git.session_commits  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
 export function mergeState(prior: any, u: StateUpdate): any {
   const p = prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : {}
   const ids: string[] = Array.isArray(p.pattern_ids) ? [...p.pattern_ids] : Array.isArray(prior) ? [...prior] : []
@@ -55,6 +56,8 @@ export function mergeState(prior: any, u: StateUpdate): any {
   const pc: Record<string, string> = { ...(p.pattern_contents && typeof p.pattern_contents === 'object' ? p.pattern_contents : {}) }
   for (const [id, t] of Object.entries(u.contents ?? {})) if (isValidPatternId(id) && typeof t === 'string' && t) pc[id] = cpSlice(t, CONTENT_CAP)
   if (Object.keys(pc).length) state.pattern_contents = pc  // §31 (Python writes it after its optional keys too)
+  const sh = u.startHead ?? p.start_head  // 8.4.6 (Python key order: after pattern_contents)
+  if (typeof sh === 'string') state.start_head = sh
   const es = u.evalStats ?? p.eval_stats  // self-eval numbers of the task's search, read by Stop (Python key order)
   if (es && typeof es === 'object' && !Array.isArray(es)) state.eval_stats = es
   if (state.retrieval_id) {  // 8.2.6 (Python key order): only a search that produced a retrieval_id binds the learn

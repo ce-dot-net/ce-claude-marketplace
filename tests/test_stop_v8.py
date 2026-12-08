@@ -449,16 +449,6 @@ def test_array_tool_response_is_summarized():
     assert isinstance(out, str) and len(out) <= 103
 
 
-def test_detect_commits_handles_accumulator_rows():
-    """critic T16 / code-stop F5: detect_commits_in_session unpacked 4-tuples
-    but accumulator rows are 8-tuples since v6.5.0 -> ValueError on every call,
-    session_commits never reached the server (git_utils.py:278)."""
-    from utils.git_utils import detect_commits_in_session
-    row = ("Bash", json.dumps({"command": "git commit -m 'fix'"}),
-           json.dumps({"stdout": "[main abc1234] fix"}), "toolu_1", None, 1, 2, 1)
-    assert detect_commits_in_session([row]) == ["abc1234"]
-
-
 # ---------------------------------------------------------------------------
 # 5. Errors + telemetry + lock
 # ---------------------------------------------------------------------------

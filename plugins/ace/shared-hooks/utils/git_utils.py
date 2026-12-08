@@ -243,44 +243,27 @@ def get_changed_file_paths(repo_path: str, commit: str = "HEAD") -> List[str]:
         return []
 
 
-def detect_commits_in_session(tools: List) -> List[str]:
-    """
-    Find git commits made during session by scanning Bash tool calls.
+def _git_out(repo_path: str, *args: str) -> Optional[str]:
+    try:
+        r = subprocess.run(['git', *args], cwd=repo_path, capture_output=True, text=True, timeout=5)
+    except Exception:
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
 
-    Per Issue #6: Track commits made during the coding session for
-    correlating patterns with specific changes.
 
-    Args:
-        tools: List of tuples (tool_name, tool_input, tool_response, tool_use_id)
+def head_sha(repo_path: str) -> Optional[str]:
+    """HEAD's sha, or None (no repo, unborn HEAD, git failed). Mod twin: io/spawn.ts headSha."""
+    return (_git_out(repo_path, 'rev-parse', 'HEAD') or None) if repo_path and os.path.isdir(repo_path) else None
 
-    Returns:
-        List of commit SHAs detected from git commit commands
-    """
-    commits = []
 
-    for tool_name, tool_input_json, tool_response_json, *_ in tools:  # accumulator rows are 8-tuples
-        if tool_name != 'Bash':
-            continue
-
-        try:
-            tool_input = json.loads(tool_input_json) if tool_input_json else {}
-            command = tool_input.get('command', '')
-
-            # Check for git commit command
-            if 'git commit' not in command:
-                continue
-
-            # Parse response for commit SHA
-            tool_response = json.loads(tool_response_json) if tool_response_json else {}
-            stdout = tool_response.get('stdout', '')
-
-            # Git commit output contains: "[branch SHA] message"
-            # Example: "[main abc1234] Fix bug"
-            sha_match = re.search(r'\[[\w\-/]+\s+([a-f0-9]{7,40})\]', stdout)
-            if sha_match:
-                commits.append(sha_match.group(1))
-
-        except (json.JSONDecodeError, TypeError):
-            continue
-
-    return commits
+def session_commits(repo_path: str, start: Optional[str], end: Optional[str]) -> Optional[List[str]]:
+    """The commits HEAD gained in the task (start = the task state's start_head), oldest first: start..end when start is an ancestor of end; start None
+    (no repo / unborn HEAD at start) = [end]; None (send no list) when there is no end or start is no ancestor."""
+    if not end:
+        return None
+    if not start:
+        return [end]
+    if _git_out(repo_path, 'merge-base', start, end) != start:
+        return None
+    out = _git_out(repo_path, 'rev-list', '--reverse', '%s..%s' % (start, end))
+    return None if out is None else [c for c in out.split('\n') if c]

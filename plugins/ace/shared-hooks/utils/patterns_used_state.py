@@ -359,7 +359,8 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
                          task_session_id=None, project_id=None,
                          user_prompt=None, rendered_context=None,
                          hook_event_name=None, reset=False, parent_task_id=None, query_source=None,
-                         render_variant=None, pattern_contents=None, eval_stats=None, binding=None, render_layout=None):
+                         render_variant=None, pattern_contents=None, eval_stats=None, binding=None, render_layout=None,
+                         start_head=None):
     """Append+dedupe valid pattern IDs to the per-agent file; return the full list.
 
     F-080: optional params retrieval_id (str|None) and retrieval_log_ids (dict|None).
@@ -385,6 +386,7 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
     has_task_session = task_session_id is not None
     has_extra = bool(user_prompt or rendered_context or hook_event_name or parent_task_id or query_source
                      or render_variant or render_layout or pattern_contents or eval_stats or binding)
+    has_extra = has_extra or start_head is not None
     if not ids and not has_retrieval and not has_task_session and not has_extra:
         return []
     sf = state_file_path(session_id, agent_id, state_dir, project_id)
@@ -436,6 +438,10 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
                 pc[pid] = text[:CONTENT_CAP]
         if pc:
             state['pattern_contents'] = pc
+        # 8.4.6: HEAD at task start ('' = none), the base of the Stop trace's git.session_commits (mod: lib/state.ts mergeState)
+        sh = start_head if start_head is not None else prior.get('start_head')
+        if isinstance(sh, str):
+            state['start_head'] = sh
         es = eval_stats if isinstance(eval_stats, dict) else prior.get('eval_stats')
         if isinstance(es, dict):
             state['eval_stats'] = es  # self-eval numbers of the task's search, read by Stop

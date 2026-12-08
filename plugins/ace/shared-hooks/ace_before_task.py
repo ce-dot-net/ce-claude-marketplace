@@ -466,8 +466,14 @@ def main():
         except Exception:
             pass
         try:
+            try:  # 8.4.6: HEAD at task start ('' = none), the base of the Stop trace's git.session_commits
+                from git_utils import head_sha
+                _start_head = head_sha(os.getcwd()) or ''
+            except Exception:
+                _start_head = None
             append_patterns_used(session_id, agent_id, [], task_session_id=task_session_id,
-                                 user_prompt=user_prompt, hook_event_name='UserPromptSubmit', reset=True)
+                                 user_prompt=user_prompt, hook_event_name='UserPromptSubmit', reset=True,
+                                 start_head=_start_head)
         except Exception:
             pass  # non-fatal
 

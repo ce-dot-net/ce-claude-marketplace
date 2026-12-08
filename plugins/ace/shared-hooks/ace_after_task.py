@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).parent / 'utils'))
 
 from ace_project_context import get_context
-from utils.git_utils import get_git_context, detect_commits_in_session
+from utils.git_utils import get_git_context, session_commits
 from ace_relevance_logger import log_event, log_execution_metrics, log_hook_error, log_stop_telemetry
 from patterns_used_state import (load_playbook_used, reap_patterns_used,
                                  load_retrieval_ids, load_task_session_id, load_state, load_search_binding)
@@ -1548,12 +1548,14 @@ def main():
         _stored_control_pct = None  # the share the mod stored next to render_variant
         _stored_variant = None  # §28: the variant rendered at search time (read before the state is reaped)
         _contents = {}          # §31: injected pattern contents, for the "actually used" check
+        _start_head = None      # 8.4.6: HEAD at task start ('' = none); absent = no session_commits
         if not no_agent_state:
             try:
                 _st = load_state(session_id, agent_id, hook_event_name)
                 _stored_variant = _st.get('render_variant')
                 _stored_control_pct = _st.get('render_control_pct')
                 _stored_layout = _st.get('render_layout')
+                _start_head = _st.get('start_head')
                 _contents = _st.get('pattern_contents') if isinstance(_st.get('pattern_contents'), dict) else {}
             except Exception:
                 pass
@@ -1762,9 +1764,10 @@ def main():
         git_context = None
         try:
             git_context = get_git_context(working_dir)
-            session_commits = detect_commits_in_session(tools)
-            if session_commits and git_context:
-                git_context['session_commits'] = session_commits
+            # 8.4.6: HEAD at task start (state start_head, ace_before_task) .. HEAD now; no start record or a rewritten history = no list
+            commits = session_commits(working_dir, _start_head or None, git_context.get('commit_hash')) if isinstance(_start_head, str) and git_context else None
+            if commits is not None:
+                git_context['session_commits'] = commits
         except Exception:
             pass  # git context is optional
 

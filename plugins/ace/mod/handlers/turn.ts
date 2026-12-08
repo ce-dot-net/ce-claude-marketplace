@@ -3,7 +3,7 @@ import { readText, rm, run, writePrivate, readJson } from '../io/fs'
 import { healthMeta } from '../io/health'
 import { SINK_WRITE_SH } from '../lib/sh'
 import { logsSafe, nowIso, relLog } from '../io/log'
-import { LAUNCHER_MS, aceEnv, cliHead, engineScript, gitContext, ids } from '../io/spawn'
+import { LAUNCHER_MS, aceEnv, cliHead, engineScript, gitContext, ids, sessionCommits } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
 import { appliedControlPct, layoutLabel, normalizeVariant } from '../lib/cohort'
@@ -116,8 +116,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     let git: any
     try {
       git = await gitContext($, s.cwd)
-      const commits = recs.filter(r => r.commit).map(r => r.commit)
-      if (git && commits.length) git.session_commits = commits
+      // 8.4.6: HEAD at task start (state start_head, the prompt) .. HEAD now; no start record or a rewritten history = no list
+      const commits = git && typeof state.start_head === 'string' ? await sessionCommits($, s.cwd, state.start_head || null, git.commit_hash) : undefined
+      if (commits) git.session_commits = commits
     } catch { /* git context is optional */ }
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
       tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup,

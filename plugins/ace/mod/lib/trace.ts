@@ -413,10 +413,6 @@ export function toolRec(tool: string, input: any, res: any, isError: boolean, de
   if (status === 'interrupted') rec.intr = true
   const hay = cpSlice(toolHaystack([input]), 2000)
   if (hay) rec.hay = hay
-  if (tool === 'Bash' && String(input?.command ?? '').includes('git commit')) { // git_utils.detect_commits_in_session
-    const m = /\[[\w\-/]+\s+([a-f0-9]{7,40})\]/.exec(String(res?.stdout ?? ''))
-    if (m) rec.commit = m[1]
-  }
   return rec
 }
 
