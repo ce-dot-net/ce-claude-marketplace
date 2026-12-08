@@ -90,8 +90,10 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
   const lockKey: string | null = tsid ?? (unresolved ? `none:${prevAt ?? 'none'}` : null)
   // S7: one feedback per task, and never into a session dir that is gone (session.end removed it while the model was answering).
   // null = written, else why it was skipped.
-  const write = async (kind: 'downvote' | 'upvote', meta: { detect_source: 'phrase' | 'model'; model_conf?: number }): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | null> => {
+  const write = async (kind: 'downvote' | 'upvote', meta: { detect_source: 'phrase' | 'model'; model_conf?: number }): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | 'no_target' | null> => {
     if (!(await $.fs.exists(s.sdir))) return 'session_gone'
+    // 8.4.5: an unresolved vote without a UUID retrieval target books nothing on the server: never written, the drop is logged
+    if (noTarget) { await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason: 'no_target', detect_source: meta.detect_source, session_id: s.sessionId, source: 'mod' }); return 'no_target' }
     if (lockKey && (await readText($, doneFile))?.trim() === lockKey) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'
     if (lockKey && !(await claimVote($, s, lockKey))) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'  // 8.4.5: atomic across producers (band, /ace-up /ace-down, phrases)
     await writePrivate($, pendingVoteFile(s, kind), JSON.stringify({ applied_log_ids: ids, ...(useShown ? { vote_scope: 'shown' } : {}), at: await $.clock.now() / 1000, task_session_id: tsid, ...meta,

@@ -112,15 +112,15 @@ test('prev_stale (record >= 6 h old) -> unresolved with the OLD search as target
   await mainTask($, h); await done($, 'x'); await settle(h)
   expect(h.trace(h.learns()[0]!).feedback).toEqual(DOWN())
 })
-test('prev_stale (no record at all) -> unresolved WITHOUT target_retrieval_id', async ($, on) => {
+test('prev_stale (no record at all) -> no target, no vote (8.4.5)', async ($, on) => {
   const h = host(on, base({ files: CAP_ON }))   // the capability from an earlier answer (this prompt is checked before its own search)
   await submit($, 'das ist falsch'); await settle(h)
   await mainTask($, h); await done($, 'x'); await settle(h)
-  expect(h.trace(h.learns()[0]!).feedback).toEqual({ kind: 'downvote', unresolved: true, detect_label: 'reject', detect_source: 'phrase' })
+  expect(h.trace(h.learns()[0]!).feedback).toBeUndefined()
 })
-test('a record whose retrieval_id is not a UUID -> unresolved WITHOUT target_retrieval_id', async ($, on) => {
+test('a record whose retrieval_id is not a UUID -> no target, no vote (8.4.5)', async ($, on) => {
   const h = host(on, base({ resp: { retrieval_id: 'not-a-uuid' } }))
-  expect((await flow($, h, 'das ist falsch')).trace.feedback).toEqual({ kind: 'downvote', unresolved: true, detect_label: 'reject', detect_source: 'phrase' })
+  expect((await flow($, h, 'das ist falsch')).trace.feedback).toBeUndefined()
 })
 
 // review 1 (save Haiku): with the capability, the model only runs when there is a previous record; the phrase path stays
@@ -129,11 +129,11 @@ test('no record + capability: no model call; failed no_prev_record; nothing queu
   await submit($, NEUTRAL); await settle(h)
   expect([h.modelCalls.length, checks(h, NEUTRAL).shift().failed, checks(h, NEUTRAL).shift().unresolved, h.files.has(PD)]).toEqual([0, 'no_prev_record', true, false])
 })
-test('no record + capability: an upvote phrase still queues an unresolved upvote without target', async ($, on) => {
+test('no record + capability: an upvote phrase queues nothing (no target, 8.4.5)', async ($, on) => {
   const h = host(on, base({ files: CAP_ON }))
   await submit($, 'Perfekt, danke!'); await settle(h)
   await mainTask($, h); await done($, 'x'); await settle(h)
-  expect(h.trace(h.learns()[0]!).feedback).toEqual({ kind: 'upvote', unresolved: true, detect_source: 'phrase' })
+  expect(h.trace(h.learns()[0]!).feedback).toBeUndefined()
 })
 test('a STALE record (>= 6 h) still lets the model run (a record exists)', async ($, on) => {
   const old = JSON.stringify({ task_session_id: 'old-task', applied_log_ids: [1003], at: T0S - 7 * 3600, answer_tail: 'x', retrieval_id: RID })
@@ -162,25 +162,21 @@ test('a fresh record WITH evidenced ids but no UUID (Python format) stays a RESO
   expect(h.trace(h.learns()[0]!).feedback).toEqual({ kind: 'downvote', applied_log_ids: [1003], detect_source: 'phrase' })
 })
 // review S2: at most one vote per previous answer also without a task id (no record / a task-less record)
-test('no record: a phrase downvote, then an upvote phrase -> the upvote is locked (task_voted); the next trace carries the downvote only', async ($, on) => {
+test('no record: a phrase downvote, then an upvote phrase -> both are dropped (no_target, 8.4.5); the next trace carries no feedback', async ($, on) => {
   const h = host(on, base({ files: CAP_ON }))
   await submit($, 'das ist falsch'); await settle(h)
   await submit($, 'Perfekt, danke!'); await settle(h)
-  expect(h.rows().filter((x: any) => x.event === 'upvote_check').pop().failed).toBe('task_voted')
+  expect(h.rows().filter((x: any) => x.event === 'upvote_check').pop().failed).toBe('no_target')
   expect(h.files.has(PU)).toBe(false)
   await mainTask($, h); await done($, 'x'); await settle(h)
-  expect(h.trace(h.learns()[0]!).feedback).toEqual({ kind: 'downvote', unresolved: true, detect_label: 'reject', detect_source: 'phrase' })
+  expect(h.trace(h.learns()[0]!).feedback).toBeUndefined()
 })
-test('a task-less record: one vote; a NEW record (new at) opens the next one', async ($, on) => {
+test('a task-less record: no target, no vote, no lock (8.4.5)', async ($, on) => {
   const rec = (at: number) => JSON.stringify({ task_session_id: null, applied_log_ids: [], at, answer_tail: 'x', retrieval_id: null })
   const h = host(on, base({ files: { ...CAP_ON, [LMA]: rec(T0S) } }))
   await submit($, 'das ist falsch'); await settle(h)
   await submit($, 'das ist immer noch falsch'); await settle(h)
-  expect(checks(h, 'das ist immer noch falsch').shift().failed).toBe('task_downvoted')
-  h.put(LMA, rec(T0S + 1))
-  h.files.delete(PD)
-  await submit($, 'wirklich falsch hier'); await settle(h)
-  expect([checks(h, 'wirklich falsch hier').shift().failed, h.files.has(PD)]).toEqual([null, true])
+  expect([checks(h, 'das ist falsch').shift().failed, checks(h, 'das ist immer noch falsch').shift().failed, h.files.has(PD)]).toEqual(['no_target', 'no_target', false])
 })
 
 // review (round 6): no_prev_record / no_target_record only when the model would otherwise have run; else the 8.4.2 value no_phrase
@@ -285,7 +281,7 @@ const pend = (o: any) => JSON.stringify({ at: T0S, task_session_id: null, applie
 async function nextTrace($: any, h: any) { await mainTask($, h); await done($, 'x'); await settle(h); return h.trace(h.learns()[0]!) }
 for (const [name, file, cap, fb] of [
   ['ids [] without unresolved (8.4.2 shape)', {}, true, undefined],
-  ['unresolved, a non-UUID target -> sent without it', { unresolved: true, target_retrieval_id: 'nope', detect_source: 'phrase' }, true, { kind: 'downvote', unresolved: true, detect_label: 'reject', detect_source: 'phrase' }],
+  ['unresolved, a non-UUID target -> never sent (no target, no vote)', { unresolved: true, target_retrieval_id: 'nope', detect_source: 'phrase' }, true, undefined],
   ['unresolved "true" string', { unresolved: 'true', target_retrieval_id: RID }, true, undefined],
   ['unresolved, the capability withdrawn since', { unresolved: true, target_retrieval_id: RID, detect_source: 'phrase' }, false, undefined],
   ['unresolved, older than 6 h', { unresolved: true, target_retrieval_id: RID, at: T0S - 6 * 3600 }, true, undefined],
@@ -337,7 +333,7 @@ test('buildTrace: unresolved feedback shape; resolved feedback byte-identical (n
   const b = (o: any) => buildTrace({ userPrompt: 'p', tools: [], answer: '', playbookUsed: [], agentType: 'main', appliedLogIds: [5], nowIso: 'x', effort: 'normal', ...o }).trace
   expect(b({ downvote: [], downvoteDetect: { unresolved: true, target_retrieval_id: RID, detect_source: 'model', model_conf: 0.912 } }).feedback)
     .toEqual({ kind: 'downvote', unresolved: true, target_retrieval_id: RID, detect_label: 'reject', detect_source: 'model', model_conf: 0.91 })
-  expect(b({ downvote: [], downvoteDetect: { unresolved: true, target_retrieval_id: 'x' } }).feedback).toEqual({ kind: 'downvote', unresolved: true, detect_label: 'reject' })
+  expect(b({ downvote: [], downvoteDetect: { unresolved: true, target_retrieval_id: 'x' } }).feedback).toBeUndefined()
   expect(b({ downvote: [3], downvoteDetect: { unresolved: true, target_retrieval_id: RID, detect_source: 'phrase' } }).feedback).toEqual({ kind: 'downvote', applied_log_ids: [3], detect_source: 'phrase' })
   expect(b({ upvote: [], upvoteDetect: { unresolved: true, target_retrieval_id: RID, detect_source: 'model', model_conf: 0.9 } }).feedback).toEqual({ kind: 'upvote', unresolved: true, target_retrieval_id: RID })
   expect(b({ downvote: [], downvoteDetect: { detect_source: 'phrase' } }).feedback).toBe(undefined)
@@ -353,3 +349,27 @@ for (const name of ['phrase_down', 'phrase_up', 'switch_off', 'too_long', 'revot
     const { snap } = await snapshot($, on, SCENARIOS[name]!, {}, {}, (o: any) => { o.feedback_unresolved = true })
     expect(strip(snap)).toEqual(strip((GOLDEN as any)[name]))
   })
+
+// 8.4.5 (no_target): an unresolved vote without a UUID retrieval target books nothing on the server: it is never written, the drop is logged
+const dropped = (h: any) => h.rows().filter((x: any) => x.event === 'vote_dropped')
+test('no_target: a phrase downvote with no record is not written; vote_dropped no_target', async ($, on) => {
+  const h = host(on, base({ files: CAP_ON }))
+  await submit($, 'das ist falsch'); await settle(h)
+  expect(h.files.has(PD)).toBe(false)
+  expect(dropped(h).map((r: any) => [r.kind, r.reason])).toEqual([['downvote', 'no_target']])
+})
+test('no_target: a phrase upvote on a task-less record is not written; vote_dropped no_target', async ($, on) => {
+  const h = host(on, base({ files: { ...CAP_ON, [LMA]: JSON.stringify({ task_session_id: null, applied_log_ids: [], at: T0S, answer_tail: 'x', retrieval_id: null }) } }))
+  await submit($, 'Perfekt, danke!'); await settle(h)
+  expect(h.files.has(PU)).toBe(false)
+  expect(dropped(h).map((r: any) => [r.kind, r.reason])).toEqual([['upvote', 'no_target']])
+})
+test('no_target: a pending unresolved file without a UUID target is dropped at take time (vote_dropped no_target), the trace carries no feedback', async ($, on) => {
+  const h = host(on, base({ files: { [PD]: pend({ unresolved: true, target_retrieval_id: 'nope', detect_source: 'phrase' }) } }))
+  expect((await nextTrace($, h)).feedback).toBeUndefined()
+  expect(dropped(h).map((r: any) => r.reason)).toEqual(['no_target'])
+})
+test('no_target: a vote WITH ids is unchanged (needs no target)', async ($, on) => {
+  const h = host(on, base({ files: { [PD]: pend({ applied_log_ids: [1003], detect_source: 'phrase' }) } }))
+  expect((await nextTrace($, h)).feedback).toEqual(expect.objectContaining({ kind: 'downvote', applied_log_ids: [1003] }))
+})

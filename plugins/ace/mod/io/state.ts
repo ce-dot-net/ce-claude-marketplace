@@ -471,6 +471,7 @@ export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', car
   if (!keep) await rm($, claimed)
   const task_session_id = typeof d.task_session_id === 'string' && d.task_session_id ? d.task_session_id : undefined  // 8.4.5: which task the vote is for (session.end flush)
   if (!unres) { return { claimed: done(), ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id } }
+  if (!isUuid(d.target_retrieval_id)) { await rm($, claimed); await row('vote_dropped', { reason: 'no_target' }); return undefined }  // 8.4.5: a target-less vote books nothing
   if (!(await unresolvedEnabled($, s))) { if (keep) await rm($, claimed); await row('vote_dropped', { reason: 'unresolved_off' }); return undefined }
   return { claimed: done(), ids: [], detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) }
 }

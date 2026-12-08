@@ -110,6 +110,8 @@ block at all).
 - A pending vote is validated first (6 h, unresolved capability; a stale one is dropped with `vote_dropped` reason `expired` and its file removed) and is deleted only
   after the trace carrying it was written, launched or verified in the queue (`vote_consumed`). A failed send keeps it pending for the next send (`vote_kept`) and
   releases the claim lock of its task, so a re-vote on that task is possible.
+- No vote without a target: an unresolved vote (no ids) whose previous record has no UUID `retrieval_id` books nothing on the server, so it is no longer written
+  (phrase / model paths), no longer taken at a learn and never built into a trace; `vote_dropped` reason `no_target` says so. Votes that carry ids are unchanged.
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.

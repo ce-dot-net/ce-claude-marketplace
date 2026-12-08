@@ -601,9 +601,9 @@ export function buildTrace(a: {
   const upDetect = upSrc && upSrc !== 'model' ? { detect_source: upSrc } : {}  // phrase or ui, never model, never model_conf
   if (a.downvote?.length) trace.feedback = idsFeedback('downvote', a.downvote, a.downvoteDetect, feedbackDetect(a.downvoteDetect), a.voteScopeOn)  // never retrieval_id, never text
   // 8.4.3 unresolved (feedback_unresolved): no applied_log_ids and no retrieval_id in the feedback; the target only as a UUID
-  else if (a.downvote && a.downvoteDetect?.unresolved === true) trace.feedback = { kind: 'downvote', ...unresolvedPart(a.downvoteDetect), detect_label: 'reject', ...feedbackDetect(a.downvoteDetect) }
+  else if (a.downvote && a.downvoteDetect?.unresolved === true && isUuid(a.downvoteDetect.target_retrieval_id)) trace.feedback = { kind: 'downvote', ...unresolvedPart(a.downvoteDetect), detect_label: 'reject', ...feedbackDetect(a.downvoteDetect) }
   else if (a.upvote?.length) trace.feedback = idsFeedback('upvote', a.upvote, a.upvoteDetect, upDetect, a.voteScopeOn)  // up and down exclude each other
-  else if (a.upvote && a.upvoteDetect?.unresolved === true) trace.feedback = { kind: 'upvote', ...unresolvedPart(a.upvoteDetect), ...upDetect }
+  else if (a.upvote && a.upvoteDetect?.unresolved === true && isUuid(a.upvoteDetect.target_retrieval_id)) trace.feedback = { kind: 'upvote', ...unresolvedPart(a.upvoteDetect), ...upDetect }
   const fu = followupField(a.followup)  // 8.4.3: only a contract-valid follow-up (server-side judging)
   if (fu) trace[FOLLOWUP_KEY] = fu
   trace.effort_level = a.effort
