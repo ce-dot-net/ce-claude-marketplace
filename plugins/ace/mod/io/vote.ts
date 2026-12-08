@@ -21,16 +21,16 @@ export type VoteKind = 'upvote' | 'downvote'
 // What can be voted on: the previous main task, younger than 6 h, with a task id, not in the control arm, and ids: the EVIDENCED ones
 // (applied_log_ids, primary), else (8.4.5, only while the server advertises vote_scope (io/state.ts voteScopeEnabled: today's server books every id in
 // feedback.applied_log_ids as applied) the INJECTED set (shown_ids). A task with nothing injected is never voted on. 'voted' = the task already has its one feedback; null = nothing to vote on.
-export async function ballot($: any, L: Load): Promise<Ballot | 'voted' | null> {
+export async function ballot($: any, L: Load): Promise<Ballot | 'voted' | 'control' | null> {
   const s = await ensure($, L).catch(() => null)
   if (!s) return null
+  if ((await readArm($, s))?.arm === 'control') return 'control'  // 8.4.5: nothing was injected in this conversation: the commands say so, the band shows no row
   const rec = await readJson($, lastRecord(s))
   const at = num(rec?.at), tsid = rec?.task_session_id
   if (at === undefined || await $.clock.now() / 1000 - at >= REJECTION_PREV_MAX_AGE_S) return null
   const ints = (v: unknown): number[] => Array.isArray(v) ? v.filter((x: unknown) => Number.isInteger(x)) : []
   const evidenced = ints(rec.applied_log_ids), ids = evidenced.length ? evidenced : await voteScopeEnabled($, s) ? ints(rec.shown_ids) : []
   if (!ids.length || typeof tsid !== 'string' || !tsid) return null
-  if ((await readArm($, s))?.arm === 'control') return null
   if ((await readText($, voteLock(s)))?.trim() === tsid) return 'voted'
   return { s, ids, scope: evidenced.length ? 'evidenced' : 'shown', tsid, tail: typeof rec.answer_tail === 'string' ? rec.answer_tail : '' }
 }
@@ -42,8 +42,9 @@ export async function claimVote($: any, s: Sess, key: string): Promise<boolean> 
   return !!r && r.exitCode === 0
 }
 // expectTsid: the task the caller RENDERED (the band row); a record that moved on since (the next task's Stop) is 'stale', never voted on.
-export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: string): Promise<'ok' | 'voted' | 'none' | 'stale'> {
+export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: string): Promise<'ok' | 'voted' | 'none' | 'stale' | 'control'> {
   const b = await ballot($, L)
+  if (b === 'control') return 'control'
   if (b === 'voted') return 'voted'
   if (!b) return 'none'
   if (expectTsid !== undefined && b.tsid !== expectTsid) return 'stale'

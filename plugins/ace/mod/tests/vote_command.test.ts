@@ -80,10 +80,16 @@ for (const [name, mutate] of NOTHING) test(`nothing to vote on: ${name} -> a neu
   expect(t).not.toContain('SECRET')
 })
 
-test('control arm: nothing to vote on', async ($, on) => {
+test('control arm: a one-line answer says why there is no vote (also when nothing was injected, so the record has no ids)', async ($, on) => {
+  const hh = host(on, base({ defaultArm: false })); await start($); await tick(); seed(hh, { applied_log_ids: [] })
+  hh.put(`${SDIR}/render-arm.json`, JSON.stringify({ arm: 'control', controlPct: 100 }))
+  for (const c of ['ace-up', 'ace-down']) expect(await run($, c)).toBe('ACE: no vote in this session (control group)')
+  expect([hh.files.has(UP), hh.files.has(DOWN)]).toEqual([false, false])
+})
+test('control arm with ids in the record: same answer, no vote', async ($, on) => {
   const hh = host(on, base({ defaultArm: false })); await start($); await tick(); seed(hh)
   hh.put(`${SDIR}/render-arm.json`, JSON.stringify({ arm: 'control', controlPct: 100 }))
-  expect(await run($, 'ace-up')).toMatch(/nothing to vote on/i)
+  expect(await run($, 'ace-up')).toBe('ACE: no vote in this session (control group)')
   expect(hh.files.has(UP)).toBe(false)
 })
 

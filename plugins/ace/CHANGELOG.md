@@ -112,6 +112,7 @@ block at all).
   releases the claim lock of its task, so a re-vote on that task is possible.
 - No vote without a target: an unresolved vote (no ids) whose previous record has no UUID `retrieval_id` books nothing on the server, so it is no longer written
   (phrase / model paths), no longer taken at a learn and never built into a trace; `vote_dropped` reason `no_target` says so. Votes that carry ids are unchanged.
+- Control group: `/ace-up`, `/ace-down` (and `aup` / `adown`) answer "ACE: no vote in this session (control group)" instead of "Nothing to vote on"; the band offers no vote row there.
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.

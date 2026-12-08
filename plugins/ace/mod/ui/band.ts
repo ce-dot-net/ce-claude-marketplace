@@ -167,7 +167,7 @@ async function voteRow($: any, L: Load, e: any, { Box, Text, Button }: any) {
   if (L.interactive === false || p?.hasSurvey || p?.isCollapsed || p?.isWorking) return undefined  // working: the record still names the PREVIOUS task until this one's Stop
   await $.state.get(VOTE_STATE)  // read while drawn: a write of it (a vote, a new record) draws the row again
   const b = await ballot($, L)
-  if (!b || b === 'voted' || QUESTION.test(b.tail.trim())) return undefined
+  if (!b || b === 'voted' || b === 'control' || QUESTION.test(b.tail.trim())) return undefined
   const press = (kind: VoteKind) => async () => { if (await castVote($, L, kind, b.tsid) === 'ok') $.ui.toast('ACE: Vote noted') }  // the task this row was drawn for
   return h(Box, null, h(Text, null, b.scope === 'shown' ? 'ACE: patterns shown. ' : 'ACE: patterns used. '),
     h(Button, { key: 'vote-up', plain: true, hotkey: 'u', label: 'helpful', onPress: press('upvote') }), h(Text, null, '  '),
