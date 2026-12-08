@@ -176,7 +176,7 @@ def test_a_good_learn_starts_a_replay_when_the_queue_is_not_empty(box):
 
 def test_outcome_rules_list_and_parity_with_the_mod():
     from ace_trace_meta import OUTCOME_RULES
-    assert OUTCOME_RULES == ("end-outcome-1", "permission-gate-1")
+    assert OUTCOME_RULES == ("end-outcome-1", "end-outcome-2", "permission-gate-1")
     ts = (PLUGIN / "mod" / "lib" / "trace.ts").read_text()
     m = re.search(r"export const OUTCOME_RULES = \[([^\]]*)\]", ts)
     assert m, "mod lib/trace.ts exports OUTCOME_RULES"

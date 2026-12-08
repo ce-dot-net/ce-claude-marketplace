@@ -12,7 +12,7 @@ const MANIFEST = { [`${PROOT}/.claude-plugin/plugin.json`]: '{"name": "ace", "ve
 const job = (argv: string[]) => argv.flatMap(a => { try { const o = JSON.parse(a); return o && o.meta && o.id ? [o] : [] } catch { return [] } })[0]
 
 test('OUTCOME_RULES: the fixed list (same as ace_trace_meta.OUTCOME_RULES)', async () => {
-  expect(OUTCOME_RULES).toEqual(['end-outcome-1', 'permission-gate-1'])
+  expect(OUTCOME_RULES).toEqual(['end-outcome-1', 'end-outcome-2', 'permission-gate-1'])
 })
 
 test('the trace carries result.plugin_version (manifest x.y.z) and result.outcome_rule, nothing top level', async ($, on) => {
@@ -21,7 +21,7 @@ test('the trace carries result.plugin_version (manifest x.y.z) and result.outcom
   await done($)
   const t = h.trace(h.learns()[0]!)
   expect(t.result.plugin_version).toBe('8.1.4')
-  expect(t.result.outcome_rule).toBe('end-outcome-1')
+  expect(t.result.outcome_rule).toBe('end-outcome-2')
   expect(OUTCOME_RULES.includes(t.result.outcome_rule)).toBe(true)
   expect('plugin_version' in t || 'outcome_rule' in t).toBe(false)
 })

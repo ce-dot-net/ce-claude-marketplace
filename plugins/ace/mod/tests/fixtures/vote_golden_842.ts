@@ -147,7 +147,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -233,7 +233,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -288,8 +288,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -321,8 +321,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -508,7 +508,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -594,7 +594,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -650,8 +650,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -683,8 +683,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -845,7 +845,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -931,7 +931,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -979,8 +979,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -1012,8 +1012,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -1174,7 +1174,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -1260,7 +1260,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -1308,8 +1308,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -1341,8 +1341,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -1503,7 +1503,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -1589,7 +1589,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -1637,8 +1637,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -1670,8 +1670,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -1849,7 +1849,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -1935,7 +1935,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -1990,8 +1990,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -2023,8 +2023,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -2188,7 +2188,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "done",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U2",
@@ -2270,7 +2270,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U2",
@@ -2318,8 +2318,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -2349,8 +2349,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U1\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -2518,7 +2518,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "done",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U2",
@@ -2600,7 +2600,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U2",
@@ -2648,8 +2648,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -2679,8 +2679,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U1\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -2836,7 +2836,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "done",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U2",
@@ -2918,7 +2918,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U2",
@@ -2966,8 +2966,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -2997,8 +2997,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U1\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -3164,7 +3164,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -3250,7 +3250,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -3298,8 +3298,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -3331,8 +3331,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -3492,7 +3492,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -3578,7 +3578,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -3626,8 +3626,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -3659,8 +3659,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -3802,7 +3802,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -3850,8 +3850,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U7.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -4009,7 +4009,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -4095,7 +4095,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -4143,8 +4143,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -4176,8 +4176,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -4348,7 +4348,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -4440,7 +4440,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -4494,8 +4494,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -4527,8 +4527,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -4703,7 +4703,7 @@ export default {
        "output": "Executed 2 tool calls",
        "summary": "applied U1",
        "plugin_version": "0.0.0",
-       "outcome_rule": "end-outcome-1"
+       "outcome_rule": "end-outcome-2"
       },
       "playbook_used": [],
       "timestamp": "2027-01-15T08:00:00.000Z",
@@ -4787,7 +4787,7 @@ export default {
        "output": "Executed 2 tool calls",
        "summary": "did something else",
        "plugin_version": "0.0.0",
-       "outcome_rule": "end-outcome-1"
+       "outcome_rule": "end-outcome-2"
       },
       "playbook_used": [],
       "timestamp": "2027-01-15T08:00:00.001Z",
@@ -4967,7 +4967,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U2",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U2",
@@ -5053,7 +5053,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U2",
@@ -5109,8 +5109,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -5142,8 +5142,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U1\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -5341,7 +5341,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -5427,7 +5427,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -5482,8 +5482,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -5515,8 +5515,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.002Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.002Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.002Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.002Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -5693,7 +5693,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -5779,7 +5779,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -5827,8 +5827,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -5860,8 +5860,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.002Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.002Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.002Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.002Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -6022,7 +6022,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -6108,7 +6108,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -6156,8 +6156,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -6189,8 +6189,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -6376,7 +6376,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -6462,7 +6462,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -6517,8 +6517,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -6550,8 +6550,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -6724,7 +6724,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -6810,7 +6810,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -6858,8 +6858,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -6891,8 +6891,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -7081,7 +7081,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U2",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U2",
@@ -7167,7 +7167,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U2",
@@ -7249,7 +7249,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "a third thing",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U2",
@@ -7305,8 +7305,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -7338,8 +7338,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U10.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U8\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U8\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U8\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U8\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U8\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -7369,8 +7369,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U11.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U2\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U1\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U1\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -7500,7 +7500,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -7586,7 +7586,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -7634,8 +7634,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U6\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U6\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U6\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U6\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U6\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -7667,8 +7667,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -7824,7 +7824,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -7879,8 +7879,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U7.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -8026,7 +8026,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -8074,8 +8074,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U7.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -8236,7 +8236,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -8322,7 +8322,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -8370,8 +8370,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.000Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -8403,8 +8403,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U3\", \"U4\", \"U5\", \"ctx-3000000000-ab00\", \"U6\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U2\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U2\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -8560,7 +8560,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -8646,7 +8646,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -8694,8 +8694,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U8.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U6\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U6\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U6\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.001Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 1, \"used_source\": \"tokens\", \"used_ids_model\": 0, \"used_ids_tokens\": 1, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U6\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U6\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -8727,8 +8727,8 @@ export default {
      "/home/u/.claude/plugins/data/ace-inline/tmp/ace-trace-U9.json",
      "/home/u/.claude/plugins/data/ace-inline/projects/prj_t/sessions/sess-1/learn-inflight-main.lock",
      "/proj/.claude/data/logs/ace-relevance.jsonl",
-     "{\"timestamp\": \"2027-01-15T08:00:00.002Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
-     "{\"timestamp\": \"2027-01-15T08:00:00.002Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-1\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.002Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": true, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
+     "{\"timestamp\": \"2027-01-15T08:00:00.002Z\", \"event\": \"execution\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"project_id\": \"prj_t\", \"agent_type\": \"main\", \"patterns_used_count\": 6, \"pattern_ids\": [\"U1\", \"U2\", \"U3\", \"U4\", \"ctx-3000000000-ab00\", \"U5\"], \"tools_executed\": 2, \"state_changing_tools\": 2, \"success\": true, \"failed_steps\": 0, \"outcome_rule\": \"end-outcome-2\", \"execution_time_seconds\": 0, \"learning_sent\": false, \"used_ids_count\": 0, \"used_source\": \"none\", \"used_ids_model\": 0, \"used_ids_tokens\": 0, \"source\": \"mod\", \"agent_id\": null, \"task_session_id\": \"U0\", \"render_cohort\": \"budget\"}",
      "/home/u/.claude/plugins/data/ace-inline/logs/ace-hook-errors.log",
      "{\"event\": \"learn_retry\", \"hook\": \"Stop\", \"session_id\": \"sess-1\", \"conversation_id\": \"sess-1\", \"task_session_id\": \"U0\", \"agent_id\": null, \"source\": \"mod\"}",
      "/proj",
@@ -8896,7 +8896,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "applied U1",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",
@@ -8982,7 +8982,7 @@ export default {
       "output": "Executed 2 tool calls",
       "summary": "did something else",
       "plugin_version": "0.0.0",
-      "outcome_rule": "end-outcome-1"
+      "outcome_rule": "end-outcome-2"
      },
      "playbook_used": [
       "U1",

@@ -75,9 +75,12 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
 // Exit 1 of these families means "no match / differs / false", never a failure (not even a failed step); exit >= 2 is.
 // 8.1.4: result.outcome_rule is one value of this fixed list (ace_trace_meta.OUTCOME_RULES, parity test): end-outcome-1 =
 // the 8.1.3 end-outcome rule (Stop, SubagentStop, turn.complete), permission-gate-1 = a PermissionDenied trace (Python).
+// 8.4.5 end-outcome-2 = end-outcome-1, except that a step that was only DENIED by a permission rule (the tool.call `deny`: ask / deny rules,
+// blockReadsOutsideWorkingDirectories, a sandbox refusal) is no failure: it neither fails the task nor counts in failed_steps. A real tool error
+// still does. The Python chain keeps stamping end-outcome-1.
 // A future rule change bumps the number and adds a value in both lists. The execution row names the same value.
-export const OUTCOME_RULES = ['end-outcome-1', 'permission-gate-1'] as const
-export const OUTCOME_RULE = OUTCOME_RULES[0]
+export const OUTCOME_RULES = ['end-outcome-1', 'end-outcome-2', 'permission-gate-1'] as const
+export const OUTCOME_RULE: typeof OUTCOME_RULES[number] = 'end-outcome-2'
 export const BENIGN_EXIT1 = ['grep', 'egrep', 'fgrep', 'rg', 'diff', 'cmp', 'test', '[', '[[', 'git diff', 'git grep', 'command -v', 'which', 'type', 'pgrep', 'pidof', 'jq']
 // ponytail: a fixed read-only family list (a failed read-only step never fails the task); grow it from probe data.
 // Membership is by prefix: 'git diff HEAD~1' is in 'git diff'.
@@ -357,14 +360,14 @@ function stepKey(tool: string, input: any): { key: string; dec: boolean } {
 // run whose last step was interrupted. No tool data -> success, 0. Records from before 8.1.3 (no key) count by tool name.
 // aborted (internal, not in the trace): the run's LAST step was interrupted, so success is false. The mod sees aborts
 // through turn.complete (isAborted / reason) and on purpose sends no trace for them (turn.ts); the classic chain sees none.
-export function taskOutcome(tools: ToolRec[]): { success: boolean; failed_steps: number; aborted: boolean } {
-  const st = tools.map(t => ({ s: t.intr ? 'interrupted' : t.failed ? 'failed' : 'ok', key: t.key ?? t.tool, dec: t.dec ?? DECISIVE_TOOLS.includes(t.tool) }))
+export function taskOutcome(tools: ToolRec[], rule: typeof OUTCOME_RULES[number] = OUTCOME_RULE): { success: boolean; failed_steps: number; aborted: boolean } {
+  const st = tools.map(t => ({ s: t.intr ? 'interrupted' : t.denied && rule !== 'end-outcome-1' ? 'denied' : t.failed ? 'failed' : 'ok', key: t.key ?? t.tool, dec: t.dec ?? DECISIVE_TOOLS.includes(t.tool) }))
   const aborted = st.length > 0 && st[st.length - 1]!.s === 'interrupted'
   let success = !aborted
   st.forEach((x, i) => {
     if (x.s === 'failed' && x.dec && !st.slice(i + 1).some(y => y.s === 'ok' && y.key === x.key)) success = false
   })
-  return { success, failed_steps: st.filter(x => x.s !== 'ok').length, aborted }
+  return { success, failed_steps: st.filter(x => x.s !== 'ok' && x.s !== 'denied').length, aborted }
 }
 
 // Round 5 F13: tool_input is an ALLOWLIST of the tool's own input keys (Claude Code's documented tool inputs); the tool.call
@@ -403,7 +406,7 @@ export function toolRec(tool: string, input: any, res: any, isError: boolean, de
   const status = stepStatus(tool, input, res, isError, denied, text)
   // round 5 C1: a DENIED call (the user or a policy refused it) sends nothing of its input: no tool_input / tool_response, the
   // action names the tool only, no local haystack (ace_permission_denied.py: never ship the payload of a denied call)
-  if (denied) return { tool, action: `Denied ${tool}`, result: summarizeResult(tool, res, isError, denied, text), failed: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input) }
+  if (denied) return { tool, action: `Denied ${tool}`, result: summarizeResult(tool, res, isError, denied, text), failed: true, denied: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input) }
   const rec: ToolRec = { tool, action: summarizeAction(tool, input), result: summarizeResult(tool, res, isError, denied, text), failed: status !== 'ok',
     start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(full ? { input: stepInput(tool, input), output: stepOutput(res, text) } : {}) }  // round 8 I4: off = no payload work
   if (status === 'interrupted') rec.intr = true

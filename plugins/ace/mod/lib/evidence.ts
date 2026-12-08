@@ -5,7 +5,7 @@ import { cps, cpSlice, normWs } from './text'
 
 export type ToolRec = { tool: string; action: string; result: string; failed: boolean; start_ms: number; end_ms: number; commit?: string
   hay?: string  // hay: the call's toolHaystack (item H2 used check), never sent in the trace
-  key?: string; dec?: boolean; intr?: true  // 8.1.3 outcome: recovery key, decisive step, interrupted (lib/trace.ts taskOutcome)
+  key?: string; dec?: boolean; intr?: true; denied?: true  // denied: refused by a permission rule (end-outcome-2: not a failure); 8.1.3 outcome: recovery key, decisive step, interrupted (lib/trace.ts taskOutcome)
   input?: unknown; output?: unknown }  // full steps: the redacted tool input / output, sent as the step's tool_input / tool_response
 
 // ace_after_task.parse_ace_review

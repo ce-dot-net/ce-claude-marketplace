@@ -121,6 +121,9 @@ block at all).
   (skipped headless, `ACE_REJECTION_MODEL=0`, sink, empty text). The downvote classifier prompt is unchanged.
 - Funnel log: one text-free `vote_cast` row per written vote (`kind`, `detect_source` phrase | model | ui, `scope` evidenced | shown, `ids` count) beside `vote_consumed` / `vote_flushed` / `vote_dropped`,
   so cast -> consumed | flushed | dropped is countable per `detect_source`.
+- Permission denials are not failures (`result.outcome_rule` `end-outcome-2`): a step that was only denied by a permission rule (ask / deny rules, `blockReadsOutsideWorkingDirectories`, a sandbox refusal)
+  no longer makes the task `success: false` and is not counted in `failed_steps`; a real tool error (non-zero exit, tool error) still does, and an aborted run is still false. The step stays in the trajectory
+  as "Denied <tool>". The Python chain still stamps `end-outcome-1`; both values are in the fixed list.
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.
