@@ -55,7 +55,7 @@ test('flow: a long message whose phrase comes later -> no vote, too_long, no mod
 
 // the model upvote judge is its OWN call: it sees the user's message alone (never the assistant's answer tail or tool output), the text is declared untrusted
 // data, and it needs a confidence strictly above the downvote threshold (REJECTION_UPVOTE_MARGIN)
-import { REJECTION_SYSTEM, REJECTION_MIN_CONF, REJECTION_UPVOTE_MARGIN } from '../lib/rejection.ts'
+import { REJECTION_SYSTEM, REJECTION_MIN_CONF, REJECTION_UPVOTE_MARGIN, REJECTION_UPVOTE_FLOOR } from '../lib/rejection.ts'
 const judge = (approve: (req: any) => { label: string; confidence: number }) => (req: any) => req.system === REJECTION_SYSTEM
   ? { isAnswered: true, text: JSON.stringify({ label: 'neutral', confidence: 0.9 }) } : { isAnswered: true, text: JSON.stringify(approve(req)) }
 const approvalCalls = (h: any, text?: string) => h.modelCalls.filter((c: any) => c.system !== REJECTION_SYSTEM && (text === undefined || String(c.prompt).includes('<user_message>\n' + text)))
@@ -146,4 +146,11 @@ test('a phrase upvote from a channel origin still works (phrase paths unchanged)
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   await submit($, 'Perfekt, danke!', 'channel'); await settle(h)
   expect(h.files.has(`${SDIR}/pending-upvote.json`)).toBe(true)
+})
+
+test('an env-lowered ACE_REJECTION_MIN_CONF cannot open the upvote: threshold = max(floor, min_conf + margin)', async ($, on) => {
+  expect(REJECTION_UPVOTE_FLOOR).toBeGreaterThanOrEqual(REJECTION_MIN_CONF + REJECTION_UPVOTE_MARGIN - 1e-9)
+  const h = host(on, base({ model: judge(() => ({ label: 'approve', confidence: 0.5 })), env: { ACE_REJECTION_MIN_CONF: '0.1' } }))
+  expect((await flow($, h, POSITIVE)).feedback).toBeUndefined()
+  expect(upChecks(h, POSITIVE).map((x: any) => x.failed)).toEqual(['model_no'])
 })

@@ -10,6 +10,7 @@ export const REJECTION_MODEL_MS = 8000
 export const REJECTION_MIN_CONF = 0.8          // overridable by env ACE_REJECTION_MIN_CONF (0..1)
 // 8.4.5 model upvote: strictly above the downvote threshold (an upvote is a reward signal: precision first). Defined once, here; no env knob.
 export const REJECTION_UPVOTE_MARGIN = 0.1
+export const REJECTION_UPVOTE_FLOOR = 0.9  // and never below this, so a lowered ACE_REJECTION_MIN_CONF cannot open the upvote
 export const REJECTION_ANSWER_TAIL = 600       // chars of the previous answer shown to the classifier
 export const REJECTION_PROMPT_MAX = 300        // chars of the user prompt (same cap as the phrase path)
 
@@ -105,6 +106,6 @@ export async function classifyApproval($: any, userText: string, minConf: number
       try { const o = JSON.parse(m[0]); if ((o?.label === 'approve' || o?.label === 'not_approval') && typeof o.confidence === 'number' && Number.isFinite(o.confidence) && o.confidence >= 0 && o.confidence <= 1) best = { approve: o.label === 'approve', conf: o.confidence } } catch { /* next */ }
     }
     if (!best) return { failed: 'model_error', approve: null, conf: null }
-    return { failed: best.approve && best.conf >= minConf + REJECTION_UPVOTE_MARGIN - 1e-9 ? null : 'model_no', approve: best.approve, conf: best.conf }
+    return { failed: best.approve && best.conf >= Math.max(REJECTION_UPVOTE_FLOOR, minConf + REJECTION_UPVOTE_MARGIN) - 1e-9 ? null : 'model_no', approve: best.approve, conf: best.conf }
   } catch { return { failed: 'model_error', approve: null, conf: null } }
 }

@@ -119,7 +119,7 @@ block at all).
   The model upvote runs only for text a human typed (origin composer); a channel / bridge / sdk message is never model-upvoted (phrase paths unchanged).
   A first line longer than the judge input slice is not model-judged (down or up; logged `too_long_for_judge`); the phrase path is unchanged.
   A model upvote judge (a separate call after a `neutral` rejection verdict, only on open upvote gates, never for a bare ok / ja) sees the user's message alone, never the assistant's answer or tool output,
-  with the text declared untrusted data, and needs a confidence of at least the downvote threshold plus a fixed margin (0.1): an upvote with `detect_source: "model"` and its `model_conf`
+  with the text declared untrusted data, and needs a confidence of at least the downvote threshold plus a fixed margin (0.1), and never below 0.9 (a lowered `ACE_REJECTION_MIN_CONF` cannot open it): an upvote with `detect_source: "model"` and its `model_conf`
   (skipped headless, `ACE_REJECTION_MODEL=0`, sink, empty text). The downvote classifier prompt is unchanged.
 - Funnel log: one text-free `vote_cast` row per written vote (`kind`, `detect_source` phrase | model | ui, `scope` evidenced | shown, `ids` count) beside `vote_consumed` / `vote_flushed` / `vote_dropped`,
   so cast -> consumed | flushed | dropped is countable per `detect_source`.
