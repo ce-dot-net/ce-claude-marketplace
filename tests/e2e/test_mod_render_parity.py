@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 import mod_reference as R
-from ace_pattern_render import (normalize_render_variant, render_arm, render_cohort, render_compact_all, render_patterns,
+from ace_pattern_render import (normalize_render_variant, render_cohort, render_patterns,
                                 render_patterns_dict)
 from patterns_used_state import used_pattern_ids
 
@@ -81,24 +81,6 @@ def test_per_pattern_bytes_match_python_sorted_dump(node_out, path):
 
 
 @pytest.mark.parametrize("path", FIXTURES, ids=lambda p: Path(p).name)
-def test_full_render_and_100k_guard_match_reference(node_out, path):
-    resp = _resp(path)
-    got = node_out["fixtures"][path]
-    ctx, ids, _rl, _n, _t = R.render_full(resp, "ace-patterns", 'agent-type="main"')
-    assert len(got["full"]) <= R.FULL_CAP
-    assert got["full"] == ctx
-    assert got["full_ids"] == ids
-    assert got["state_render"] == R.render_full(resp, "ace-patterns", 'agent-type="main"', cap=R.STATE_RENDER_CAP)[0]
-
-
-def test_oversized_fixture_exercises_the_guard(node_out):
-    path = str(R.FIX_JSON / "search_120_big.json")
-    ctx = node_out["fixtures"][path]["full"]
-    assert 'of="120"' in ctx.split("\n", 1)[0] and 'shown="120"' not in ctx.split("\n", 1)[0]
-    assert len(ctx) <= R.FULL_CAP
-
-
-@pytest.mark.parametrize("path", FIXTURES, ids=lambda p: Path(p).name)
 def test_budget_arm_matches_render_patterns(node_out, path):
     ctx, ids, _r, rlog = render_patterns(_resp(path), tag="ace-patterns", attrs='agent-type="main"')
     got = node_out["fixtures"][path]["budget"]
@@ -111,39 +93,23 @@ def test_budget_arm_matches_render_patterns(node_out, path):
 
 
 @pytest.mark.parametrize("path", FIXTURES, ids=lambda p: Path(p).name)
-def test_compact_arm_matches_render_compact_all(node_out, path):
-    ctx, ids, _r, rlog = render_compact_all(_resp(path), tag="ace-patterns", attrs='agent-type="main"')
-    got = node_out["fixtures"][path]["compact"]
-    assert got["context"] == ctx
-    assert got["ids"] == ids
-    assert got["rlog"] == rlog
-
-
-@pytest.mark.parametrize("path", FIXTURES, ids=lambda p: Path(p).name)
 def test_domain_shift_render_matches_reference(node_out, path):
     assert node_out["fixtures"][path]["domain_shift"] == R.render_domain_shift(_resp(path), "ace-cli")
 
 
-def test_render_cohort_salted_bucket_and_knobs(node_out, monkeypatch):
-    for env, got in zip(ENVS, node_out["cohorts"]):
-        assert got == [R.mod_render_cohort(s, env) for s in SIDS], env
-        if env.get("ACE_RENDER_FULL_PCT") == "0":  # full arm off -> exactly the Python chain's cohorts
-            for k in ("ACE_AB_CONTROL_PCT", "ACE_AB_COMPACT_PCT"):
-                monkeypatch.setenv(k, env.get(k, "0"))
-            assert got[1:] == [render_cohort(s) for s in SIDS[1:]]
-    assert set(node_out["cohorts"][0]) <= {"budget", "full"}  # §31 default (8.0.0): 50/50 budget/full, no control/compact
-
-
 def test_render_arm_python_ts_parity(node_out, monkeypatch):
-    """§28: the production Python render_arm and the mod's renderCohort are ONE function (same salt, knobs, order).
-    render_cohort is the Python chain's rendered variant: the full arm renders as budget."""
+    """§28: the mod's renderCohort equals the Python chain's RENDERED variant (render_cohort: same salt, control / compact
+    knobs and order; a full bucket renders budget). 8.4.5: the mod has no full arm, so ACE_RENDER_FULL_PCT never matters there."""
+    assert set(node_out["cohorts"][0]) <= {"budget"}  # no knobs: every conversation renders budget
     for env, got in zip(ENVS, node_out["cohorts"]):
         for k in ("ACE_AB_CONTROL_PCT", "ACE_AB_COMPACT_PCT", "ACE_RENDER_FULL_PCT"):
             monkeypatch.delenv(k, raising=False)
             if k in env:
                 monkeypatch.setenv(k, env[k])
-        assert got == [render_arm(s or None) for s in SIDS], env
-        assert [render_cohort(s or None) for s in SIDS] == ["budget" if a == "full" else a for a in got], env
+        if "ACE_AB_COMPACT_PCT" in env:  # 8.4.5: the mod has no compact arm (the retiring Python chain still reads the share)
+            assert "compact" not in got, env
+            continue
+        assert got == [render_cohort(s or None) for s in SIDS], env
 
 
 def test_used_pattern_ids_python_ts_parity(node_out):
@@ -153,8 +119,9 @@ def test_used_pattern_ids_python_ts_parity(node_out):
 
 
 def test_normalize_variant_python_ts_parity(node_out):
-    assert node_out["normalized"] == [normalize_render_variant(v) for v in VARIANTS] == \
-        ["full", "budget", "full", "control", None, None, None]
+    # 8.4.5 known difference: the mod omits a legacy 'full' label (no full arm); the retiring Python chain still accepts it
+    assert [normalize_render_variant(v) for v in VARIANTS] == ["full", "budget", "full", "control", None, None, None]
+    assert node_out["normalized"] == [None, "budget", None, "control", None, None, None]
 
 
 def test_data_root_derives_from_plugin_root(node_out):

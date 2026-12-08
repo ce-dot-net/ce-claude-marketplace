@@ -49,47 +49,39 @@ const pyInt = (v: string | undefined, dflt: number): number | null => {
   if (v === undefined) return dflt
   return /^\s*[+-]?\d+\s*$/.test(v) ? parseInt(v, 10) : null
 }
-export type Cohort = 'control' | 'compact' | 'full' | 'budget'
-// §31: the trace label is 'budget' | 'full' | 'control' (stripped, lowercase); anything else is unknown -> undefined (OMIT).
-export const normalizeVariant = (v: unknown): 'budget' | 'full' | 'control' | undefined => {
+export type Cohort = 'control' | 'budget'
+// §31: the trace label is 'budget' | 'control' (stripped, lowercase); anything else is unknown -> undefined (OMIT). 8.4.5: the full
+// arm is gone; a task whose state still says 'full' keeps that historical label (handlers/turn.ts learn), nothing new draws it.
+export const normalizeVariant = (v: unknown): 'budget' | 'control' | undefined => {
   const t = typeof v === 'string' ? v.trim().toLowerCase() : ''
-  return t === 'budget' || t === 'full' || t === 'control' ? t : undefined
+  return t === 'budget' || t === 'control' ? t : undefined
 }
 // §31: the variant stored at render time, normalized; never recomputed, never defaulted (a missing label = unknown).
-// a stored label wins; without one (no search before this trace) the conversation's arm (server request 2026-11-02)
-export const traceVariant = (stored: unknown, conversationId?: string, env: Record<string, string | undefined> = {}): string | undefined =>
-  normalizeVariant(stored) ?? (conversationId ? normalizeVariant(renderCohort(conversationId, env)) : undefined)
-// ace_pattern_render.render_arm (§31): arms in bucket order control, compact, full (ACE_RENDER_FULL_PCT, default 50,
-// invalid -> 0; register.cohortEnv fills it from the server file when the env is unset), rest budget. No conversation id -> budget.
-// control + compact over 100 (or either invalid/negative) -> both 0; the control share applied, 0 = off (trace render_control_pct)
-function abPcts(env: Record<string, string | undefined>): [number, number] {
-  const ctrl = pyInt(env.ACE_AB_CONTROL_PCT, 0), comp = pyInt(env.ACE_AB_COMPACT_PCT, 0)
-  if (ctrl === null || comp === null || ctrl < 0 || comp < 0 || Math.min(ctrl, 100) + Math.min(comp, 100) > 100) return [0, 0]
-  return [Math.min(ctrl, 100), Math.min(comp, 100)]
+// without a stored label the conversation's arm (server request 2026-11-02) comes from io/state.ts conversationArm (handlers/turn.ts learn)
+// ace_pattern_render.render_arm (§31): control below the control share, else budget. 8.4.5: no full arm (ACE_RENDER_FULL_PCT)
+// and no compact arm (ACE_AB_COMPACT_PCT) any more; the retiring Python chain still reads both. No conversation id -> budget.
+// The control share applied (trace render_control_pct): invalid or negative -> 0 = off, clamped to 100.
+export const appliedControlPct = (env: Record<string, string | undefined>): number => {
+  const ctrl = pyInt(env.ACE_AB_CONTROL_PCT, 0)
+  return ctrl === null || ctrl < 0 ? 0 : Math.min(ctrl, 100)
 }
-export const appliedControlPct = (env: Record<string, string | undefined>): number => abPcts(env)[0]
 export function renderCohort(sid: string | undefined, env: Record<string, string | undefined>): Cohort {
-  const [ctrl, comp] = abPcts(env)
-  let full = pyInt(env.ACE_RENDER_FULL_PCT, 50)
-  if (full === null || full < 0) full = 0
-  full = Math.min(full, 100 - ctrl - comp)
   if (!sid) return 'budget'
-  const b = parseInt(sha256Hex('render:' + sid).slice(0, 8), 16) % 100
-  return b < ctrl ? 'control' : b < ctrl + comp ? 'compact' : b < ctrl + comp + full ? 'full' : 'budget'
+  return parseInt(sha256Hex('render:' + sid).slice(0, 8), 16) % 100 < appliedControlPct(env) ? 'control' : 'budget'
 }
 
-// Server control share (search response render_control_pct, int 0-100), persisted like render_full_pct but in its OWN file; < 7 days.
+// Server control share (search response render_control_pct, int 0-100), persisted per binding {pct, at, org, project}; < 7 days.
 export const RENDER_CONTROL_PCT_FILE = 'render-control-pct.json'
 export const serverControlPct = (resp: any): number | undefined => validPct(resp?.render_control_pct) ? resp.render_control_pct : undefined
-export const storedControlPct = (text: string | undefined, nowMs: number): number | undefined => storedFullPct(text, nowMs)
+export const storedControlPct = (text: string | undefined, nowMs: number): number | undefined => storedPct(text, nowMs)
 
 // Layout (a) arm (ace_pattern_render.layout_a_*): own salt "layout:" (orthogonal to "render:"), env ACE_RENDER_LAYOUT_A_PCT
 // (not an integer / negative -> 0, clamped to 100), unset -> LAYOUT_A_DEFAULT_PCT, the ONE default (0 = off). No id -> not a member.
 export const LAYOUT_A_DEFAULT_PCT = 0  // THE one default (0 = off until the server sends render_layout_a_pct > 0); mirror of ace_pattern_render.LAYOUT_A_DEFAULT_PCT
-// Server share (search response render_layout_a_pct, int 0-100), persisted like render_full_pct but in its OWN file; < 7 days.
+// Server share (search response render_layout_a_pct, int 0-100), persisted per binding like the control share; < 7 days.
 export const RENDER_LAYOUT_A_PCT_FILE = 'render-layout-a-pct.json'
 export const serverLayoutAPct = (resp: any): number | undefined => validPct(resp?.render_layout_a_pct) ? resp.render_layout_a_pct : undefined
-export const storedLayoutAPct = (text: string | undefined, nowMs: number): number | undefined => storedFullPct(text, nowMs)
+export const storedLayoutAPct = (text: string | undefined, nowMs: number): number | undefined => storedPct(text, nowMs)
 // Strict like ace_pattern_render.layout_a_pct: ASCII digits, optional sign, outer blanks only ('5_0', '50.0', '1e1', fullwidth digits -> 0).
 export function layoutAPct(env: Record<string, string | undefined>): number {
   const raw = env.ACE_RENDER_LAYOUT_A_PCT
@@ -104,16 +96,13 @@ export const LAYOUT_A_VALUES = ['a', 'a+hint']
 export const layoutValue = (env: Record<string, string | undefined>): 'a' | 'a+hint' => env.ACE_RENDER_LAYOUT_A_HINT === '1' ? 'a+hint' : 'a'
 export const layoutLabel = (v: unknown): string => typeof v === 'string' && LAYOUT_A_VALUES.includes(v) ? '+layout_' + v : ''
 
-// Server kill switch (plugin_data_dir.store_render_full_pct): a search response MAY carry a top-level integer
-// render_full_pct 0-100, persisted to <root>/render-full-pct.json {pct, at (epoch s)}; used while < 7 days old.
-export const RENDER_FULL_PCT_FILE = 'render-full-pct.json'
-const RENDER_FULL_PCT_MAX_AGE_S = 7 * 86400
+// A stored server switch is used while < 7 days old. A stored share {pct, at (epoch s), org, project}: an int 0-100.
+const SWITCH_MAX_AGE_S = 7 * 86400
 const validPct = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100
-export const serverFullPct = (resp: any): number | undefined => validPct(resp?.render_full_pct) ? resp.render_full_pct : undefined
-export function storedFullPct(text: string | undefined, nowMs: number): number | undefined {
+function storedPct(text: string | undefined, nowMs: number): number | undefined {
   try {
     const d = JSON.parse(text as string)
-    return validPct(d?.pct) && typeof d.at === 'number' && nowMs / 1000 - d.at < RENDER_FULL_PCT_MAX_AGE_S ? d.pct : undefined
+    return validPct(d?.pct) && typeof d.at === 'number' && nowMs / 1000 - d.at < SWITCH_MAX_AGE_S ? d.pct : undefined
   } catch { return undefined }
 }
 
@@ -122,7 +111,7 @@ export function storedFullPct(text: string | undefined, nowMs: number): number |
 export const FEEDBACK_DOWNVOTE_FILE = 'feedback-downvote.json'
 export const serverDownvote = (resp: any): boolean | undefined => typeof resp?.feedback_downvote === 'boolean' ? resp.feedback_downvote : undefined
 export function storedDownvote(text: string | undefined, nowMs: number): boolean {
-  try { const d = JSON.parse(text as string); return d?.on === true && typeof d.at === 'number' && nowMs / 1000 - d.at < RENDER_FULL_PCT_MAX_AGE_S } catch { return false }
+  try { const d = JSON.parse(text as string); return d?.on === true && typeof d.at === 'number' && nowMs / 1000 - d.at < SWITCH_MAX_AGE_S } catch { return false }
 }
 // 8.4.3 server-side follow-up judging. Search response followup_judging: exactly "shadow" -> 'shadow' (send trace.followup AND keep
 // the client vote), exactly true -> 'live' (trace.followup, no client vote), any other present value -> 'off', absent -> undefined
@@ -131,8 +120,14 @@ export function storedDownvote(text: string | undefined, nowMs: number): boolean
 // 8.4.3 (review 2): ONE file per org/project (a short hash of org + NUL + project, no plain names), so a search of project B can never
 // switch project A. The pre-hash global files (followup-judging.json, feedback-unresolved.json) are never read: they count as off.
 const bindingHash = (org: string | null | undefined, project: string) => sha256Hex(`${org ?? ''}\0${project}`).slice(0, 16)
-export const followupFileFor = (org: string | null | undefined, project: string) => `followup-judging-${bindingHash(org, project)}.json`
-export const unresolvedFileFor = (org: string | null | undefined, project: string) => `feedback-unresolved-${bindingHash(org, project)}.json`
+// 8.4.5: EVERY server switch file is per org/project the same way: <name>-<binding hash>.json, the body carries {org, project}
+// (io/state.ts readSwitch / writeSwitch), so B's search never changes A's render shares, vote gates or kill switches.
+export const switchFileFor = (file: string, org: string | null | undefined, project: string) => file.replace(/\.json$/, `-${bindingHash(org, project)}.json`)
+export const FOLLOWUP_FILE = 'followup-judging.json', UNRESOLVED_FILE = 'feedback-unresolved.json'
+// 8.4.5 vote_scope: the search response's `supports` array lists "vote_scope" when the server reads feedback.vote_scope. Same rules as
+// feedback_unresolved (stored {on, at, org, project} per binding; storedUnresolved reads it). No env knob. An automatic vote on the shown set needs it.
+export const VOTE_SCOPE_FILE = 'vote-scope.json'
+export const serverVoteScope = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('vote_scope')
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
   : resp.followup_judging === 'shadow' ? 'shadow' : resp.followup_judging === true ? 'live' : 'off'
@@ -140,16 +135,17 @@ const FOLLOWUP_SKEW_S = 300
 // 8.4.3 unresolved votes: search response feedback_unresolved, exactly true = on; any other present value = false; absent = undefined
 // (io/state.ts then stores false: a real answer without the key is off). Stored {on, at, org, project}, same rules as followup_judging.
 export const serverUnresolved = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('feedback_unresolved' in resp) ? undefined : resp.feedback_unresolved === true
-export function storedUnresolved(text: string | undefined, nowMs: number, org: string | null, project: string): boolean {
+// the text comes from io/state.ts readSwitch (the bind check is there)
+export function storedUnresolved(text: string | undefined, nowMs: number): boolean {
   try {
     const d = JSON.parse(text as string), age = typeof d?.at === 'number' ? nowMs / 1000 - d.at : NaN
-    return d?.on === true && age < RENDER_FULL_PCT_MAX_AGE_S && age > -FOLLOWUP_SKEW_S && d.org === org && d.project === project
+    return d?.on === true && age < SWITCH_MAX_AGE_S && age > -FOLLOWUP_SKEW_S
   } catch { return false }
 }
-export function storedFollowup(text: string | undefined, nowMs: number, org: string | null, project: string): FollowupMode {
+export function storedFollowup(text: string | undefined, nowMs: number): FollowupMode {
   try {
     const d = JSON.parse(text as string), age = typeof d?.at === 'number' ? nowMs / 1000 - d.at : NaN
-    return (d?.mode === 'shadow' || d?.mode === 'live') && age < RENDER_FULL_PCT_MAX_AGE_S && age > -FOLLOWUP_SKEW_S && d.org === org && d.project === project ? d.mode : 'off'
+    return (d?.mode === 'shadow' || d?.mode === 'live') && age < SWITCH_MAX_AGE_S && age > -FOLLOWUP_SKEW_S ? d.mode : 'off'
   } catch { return 'off' }
 }
 // Round 5 kill switch: search response full_steps (bool), persisted {on, at}, < 7 days. The server can only switch full steps
@@ -158,14 +154,14 @@ export const FULL_STEPS_FILE = 'full-steps.json'
 export const serverFullSteps = (resp: any): boolean | 'invalid' | undefined =>
   !resp || typeof resp !== 'object' || !('full_steps' in resp) ? undefined : typeof resp.full_steps === 'boolean' ? resp.full_steps : 'invalid'
 export function storedFullSteps(text: string | undefined, nowMs: number): boolean {
-  try { const d = JSON.parse(text as string); return !(d?.on === false && typeof d.at === 'number' && nowMs / 1000 - d.at < RENDER_FULL_PCT_MAX_AGE_S) } catch { return true }
+  try { const d = JSON.parse(text as string); return !(d?.on === false && typeof d.at === 'number' && nowMs / 1000 - d.at < SWITCH_MAX_AGE_S) } catch { return true }
 }
 // Upvote gate: search response feedback_upvote (bool) when the server sends one, persisted {on, at}, < 7 days. undefined = the
 // server never sent it (or it is stale): no switch of its own, the upvote then follows the downvote gate (io/state.ts upvoteEnabled).
 export const FEEDBACK_UPVOTE_FILE = 'feedback-upvote.json'
 export const serverUpvote = (resp: any): boolean | undefined => typeof resp?.feedback_upvote === 'boolean' ? resp.feedback_upvote : undefined
 export function storedUpvote(text: string | undefined, nowMs: number): boolean | undefined {
-  try { const d = JSON.parse(text as string); return typeof d?.on === 'boolean' && typeof d.at === 'number' && nowMs / 1000 - d.at < RENDER_FULL_PCT_MAX_AGE_S ? d.on : undefined } catch { return undefined }
+  try { const d = JSON.parse(text as string); return typeof d?.on === 'boolean' && typeof d.at === 'number' && nowMs / 1000 - d.at < SWITCH_MAX_AGE_S ? d.on : undefined } catch { return undefined }
 }
 
 // 8.1.4 client_policy (DORMANT until the server sends it): plugin_data_dir.valid_client_policy / client_policy_state,
@@ -195,7 +191,7 @@ const below = (a: number[], b: number[]) => { for (let i = 0; i < 3; i++) if (a[
 export function storedClientPolicy(text: string | undefined, nowMs: number): Record<string, string> | undefined {
   try {
     const d = JSON.parse(text as string), v = validClientPolicy(d?.policy)
-    return 'policy' in v && typeof d.at === 'number' && nowMs / 1000 - d.at < RENDER_FULL_PCT_MAX_AGE_S ? v.policy : undefined
+    return 'policy' in v && typeof d.at === 'number' && nowMs / 1000 - d.at < SWITCH_MAX_AGE_S ? v.policy : undefined
   } catch { return undefined }
 }
 export function clientPolicyState(text: string | undefined, version: string, nowMs: number): 'min' | 'recommended' | undefined {
@@ -216,15 +212,12 @@ export function clientPolicyLine(text: string | undefined, version: string, nowM
 }
 
 // 8.2.0 bootstrap backfill capability (DORMANT until the server sends it): a search response with top-level boolean
-// `bootstrap_backfill: true` switches the backfill on for the installation (global, the last search wins); stored {on, at (epoch s)}, < 7 days, else off.
+// `bootstrap_backfill: true` switches the backfill on for that org/project (switchFileFor); stored {on, at (epoch s), org, project}, < 7 days, else off.
 export const BACKFILL_FLAG_FILE = 'bootstrap-backfill.json'
 export const serverBackfill = (resp: any): boolean | undefined => typeof resp?.bootstrap_backfill === 'boolean' ? resp.bootstrap_backfill : undefined
 export function storedBackfill(text: string | undefined, nowMs: number): boolean {
-  try { const d = JSON.parse(text as string); return d?.on === true && typeof d.at === 'number' && nowMs / 1000 - d.at < RENDER_FULL_PCT_MAX_AGE_S } catch { return false }
+  try { const d = JSON.parse(text as string); return d?.on === true && typeof d.at === 'number' && nowMs / 1000 - d.at < SWITCH_MAX_AGE_S } catch { return false }
 }
 
-// Layout (a) applies only on arms that render patterns verbatim (budget, full); control and compact never get it.
-export const layoutA = (sid: string | undefined, env: Record<string, string | undefined>): boolean => {
-  const arm = renderCohort(sid, env)
-  return (arm === 'budget' || arm === 'full') && layoutAMember(sid, env)
-}
+// Layout (a) applies only on the arm that renders patterns verbatim (budget); control and compact never get it.
+export const layoutA = (sid: string | undefined, env: Record<string, string | undefined>): boolean => renderCohort(sid, env) === 'budget' && layoutAMember(sid, env)

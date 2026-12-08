@@ -25,6 +25,7 @@ import { tune, tuneCmd } from './tune'
 import { configure, configureCmd } from './configure'
 import { login, loginCmd } from './login'
 import { installCli, installCliCmd } from './install_cli'
+import { registerVoteCommands } from './vote'
 import { bandAction } from '../ui/band'
 import { authHeld } from '../io/auth'
 import { AUTH_GUARDED, noAuthLine } from '../io/pending'
@@ -33,7 +34,8 @@ export const ace: Cmd = { name: 'ace', description: 'ACE overview: binding, stat
 export async function aceCmd($: any, { c }: Kit): Promise<string> {
     const cc: any = c
     const head = cc.bound ? `ACE · ${cc.projectId} (org ${cc.orgId}) via ${cc.source}` : problemLine(localState(c), c)!
-    return [head, '', ...COMMANDS.filter(x => x.name !== 'ace').map(x => `/ace:${x.md}${x.argumentHint ? ` ${x.argumentHint}` : ''}  ${x.description}`)].join('\n')
+    return [head, '', ...COMMANDS.filter(x => x.name !== 'ace').map(x => `/ace:${x.md}${x.argumentHint ? ` ${x.argumentHint}` : ''}  ${x.description}`),
+      '/ace-up  Rate the last answer that used patterns: helpful', '/ace-down  Rate the last answer that used patterns: not helpful'].join('\n')
 }
 
 export const COMMANDS: Cmd[] = [ace, search, patterns, top, status, domains, exportPatterns, insights, graph, doctor, test, cleanup,
@@ -47,6 +49,7 @@ export function findCommand(command: string): Cmd | undefined {
 }
 export async function registerCommands($: any) {
   await $.command.register({ name: 'ace', description: ace.description })
+  await registerVoteCommands($)  // 8.4.5: /ace-up /ace-down
 }
 export async function runCommand($: any, L: Load, cmd: Cmd, args: string): Promise<string> {
   let c = await resolveContextOnce($, L, await $.session.root())

@@ -1,9 +1,10 @@
 import { type Cmd, type Kit, json } from './kit'
+import { deadLines, healthLines } from '../io/health'
 import { classify, globalConfigPath, problemLine, readEnv } from '../context/index'
 import { cliRun } from '../io/cli'
 import { run } from '../io/fs'
 import { installer } from '../io/installer'
-import { dataRoot } from '../io/state'
+import { dataRoot, readSwitch } from '../io/state'
 import { CLIENT_POLICY_FILE, clientPolicyLine } from '../lib/cohort'
 // Local checks plus one status call: binding (source, path, tried, warnings), CLI, auth/server, global projectId warning.
 export const doctor: Cmd = { name: 'doctor', md: 'ace-doctor', description: 'Diagnose binding, CLI, login and server' }
@@ -19,13 +20,17 @@ export async function doctorCmd($: any, { c, cli }: Kit): Promise<string> {
       ? `global projectId in ${gpath} is ignored: bind each repo with .ace/config.json` : w}`)
     out.push(`log root ${c.root}`)
     out.push(await logCounts($, `${c.root}/.claude/data/logs`))
+    out.push(await healthLines($, `${c.root}/.claude/data/logs`))
+    out.push(await deadLines($, await dataRoot($)))
     const root = await dataRoot($), now = await $.clock.now()
     out.push(await deliveryLine($, root, `${c.root}/.claude/data/logs`, now))
     const manifest = await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`).then((t: string) => JSON.parse(t), () => null)
-    const pol = clientPolicyLine(await $.fs.read(`${root}/${CLIENT_POLICY_FILE}`).catch(() => undefined), String(manifest?.version ?? ''), now)
+    const pol = cc.bound ? clientPolicyLine(await readSwitch($, root, cc.orgId, cc.projectId, CLIENT_POLICY_FILE), String(manifest?.version ?? ''), now) : undefined
     if (pol) out.push(pol)
     const py = await run($, [`${$.plugin.root}/scripts/ace-python`])  // the fallback hooks' interpreter (>= 3.10)
     out.push(py && py.exitCode === 0 ? `python   ✓ ${String(py.stdout).trim()}` : 'python   ✗ Python >= 3.10 needed for the fallback hooks; the mod chain is unaffected')
+    // ponytail: the guard state is not known here (mod-classic needs a classic.* event first), so the line names the condition
+    if (!py || py.exitCode !== 0) out.push('warning  on a seat with a managed guard (Team/Enterprise) the patterns are not re-injected after a compaction: session.compact does not run for the mod there and the Python fallback needs Python >= 3.10')
     const v = await cliRun($, null, ['--version'], { timeoutMs: 10_000 })
     const ai = await installer($, ['--status'], 15_000)  // 8.1.1: the background install of the pinned CLI
     const tool = ai.state === 'unavailable' && /Node >= \d+/.test(ai.detail) ? ai.detail : ''  // 8.2.5: no node/npm

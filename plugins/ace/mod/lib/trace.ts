@@ -75,9 +75,12 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
 // Exit 1 of these families means "no match / differs / false", never a failure (not even a failed step); exit >= 2 is.
 // 8.1.4: result.outcome_rule is one value of this fixed list (ace_trace_meta.OUTCOME_RULES, parity test): end-outcome-1 =
 // the 8.1.3 end-outcome rule (Stop, SubagentStop, turn.complete), permission-gate-1 = a PermissionDenied trace (Python).
+// 8.4.5 end-outcome-2 = end-outcome-1, except that a step that was only DENIED by a permission rule (the tool.call `deny`: ask / deny rules,
+// blockReadsOutsideWorkingDirectories, a sandbox refusal) is no failure: it neither fails the task nor counts in failed_steps. A real tool error
+// still does. The Python chain keeps stamping end-outcome-1.
 // A future rule change bumps the number and adds a value in both lists. The execution row names the same value.
-export const OUTCOME_RULES = ['end-outcome-1', 'permission-gate-1'] as const
-export const OUTCOME_RULE = OUTCOME_RULES[0]
+export const OUTCOME_RULES = ['end-outcome-1', 'end-outcome-2', 'permission-gate-1'] as const
+export const OUTCOME_RULE: typeof OUTCOME_RULES[number] = 'end-outcome-2'
 export const BENIGN_EXIT1 = ['grep', 'egrep', 'fgrep', 'rg', 'diff', 'cmp', 'test', '[', '[[', 'git diff', 'git grep', 'command -v', 'which', 'type', 'pgrep', 'pidof', 'jq']
 // ponytail: a fixed read-only family list (a failed read-only step never fails the task); grow it from probe data.
 // Membership is by prefix: 'git diff HEAD~1' is in 'git diff'.
@@ -357,14 +360,14 @@ function stepKey(tool: string, input: any): { key: string; dec: boolean } {
 // run whose last step was interrupted. No tool data -> success, 0. Records from before 8.1.3 (no key) count by tool name.
 // aborted (internal, not in the trace): the run's LAST step was interrupted, so success is false. The mod sees aborts
 // through turn.complete (isAborted / reason) and on purpose sends no trace for them (turn.ts); the classic chain sees none.
-export function taskOutcome(tools: ToolRec[]): { success: boolean; failed_steps: number; aborted: boolean } {
-  const st = tools.map(t => ({ s: t.intr ? 'interrupted' : t.failed ? 'failed' : 'ok', key: t.key ?? t.tool, dec: t.dec ?? DECISIVE_TOOLS.includes(t.tool) }))
+export function taskOutcome(tools: ToolRec[], rule: typeof OUTCOME_RULES[number] = OUTCOME_RULE): { success: boolean; failed_steps: number; aborted: boolean } {
+  const st = tools.map(t => ({ s: t.intr ? 'interrupted' : t.denied && rule !== 'end-outcome-1' ? 'denied' : t.failed ? 'failed' : 'ok', key: t.key ?? t.tool, dec: t.dec ?? DECISIVE_TOOLS.includes(t.tool) }))
   const aborted = st.length > 0 && st[st.length - 1]!.s === 'interrupted'
   let success = !aborted
   st.forEach((x, i) => {
     if (x.s === 'failed' && x.dec && !st.slice(i + 1).some(y => y.s === 'ok' && y.key === x.key)) success = false
   })
-  return { success, failed_steps: st.filter(x => x.s !== 'ok').length, aborted }
+  return { success, failed_steps: st.filter(x => x.s !== 'ok' && x.s !== 'denied').length, aborted }
 }
 
 // Round 5 F13: tool_input is an ALLOWLIST of the tool's own input keys (Claude Code's documented tool inputs); the tool.call
@@ -403,7 +406,7 @@ export function toolRec(tool: string, input: any, res: any, isError: boolean, de
   const status = stepStatus(tool, input, res, isError, denied, text)
   // round 5 C1: a DENIED call (the user or a policy refused it) sends nothing of its input: no tool_input / tool_response, the
   // action names the tool only, no local haystack (ace_permission_denied.py: never ship the payload of a denied call)
-  if (denied) return { tool, action: `Denied ${tool}`, result: summarizeResult(tool, res, isError, denied, text), failed: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input) }
+  if (denied) return { tool, action: `Denied ${tool}`, result: summarizeResult(tool, res, isError, denied, text), failed: true, denied: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input) }
   const rec: ToolRec = { tool, action: summarizeAction(tool, input), result: summarizeResult(tool, res, isError, denied, text), failed: status !== 'ok',
     start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(full ? { input: stepInput(tool, input), output: stepOutput(res, text) } : {}) }  // round 8 I4: off = no payload work
   if (status === 'interrupted') rec.intr = true
@@ -548,17 +551,15 @@ export function trimPayloads(recs: ToolRec[], budget: number, bytes: number): Bu
   return { bytes_before: before, bytes_after: bytes, records: recs.length, outputs_truncated: outputs, hay_dropped: hay }
 }
 
-export const USED_IDS_LIST_CAP = 50
 const EVIDENCE_SOURCE = { none: 'none', model: 'self_eval', tokens: 'token', both: 'both' } as const
 export function buildTrace(a: {
   userPrompt: string; tools: ToolRec[]; answer: string; playbookUsed: string[]; agentType: string; tsid?: string; agentId?: string
   parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; nowIso: string; renderVariant?: string; renderControlPct?: number; renderLayout?: string; effort: string; git?: any
   conversationId?: string
-  // per-source counters (Haiku, H2), 0 when none; 8.2.7: the ids themselves per source (ids only, injected order, <= 50)
-  usedIds?: { used_ids_model: number; used_ids_tokens: number; used_ids_model_list?: string[]; used_ids_tokens_list?: string[] }
+  voteScopeOn?: boolean  // 8.4.5: the server advertised vote_scope: evidenced votes carry the marker too
   downvote?: number[]  // the previous main task's evidenced ids after a user rejection
-  downvoteDetect?: { detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // 8.3.0: how the rejection was found (read from the pending file; validated here)
-  upvote?: number[]; upvoteDetect?: { detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // the previous main task's evidenced ids after a user approval
+  downvoteDetect?: { vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // 8.3.0: how the rejection was found (read from the pending file; validated here)
+  upvote?: number[]; upvoteDetect?: { vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // the previous main task's evidenced ids after a user approval
   textCap?: number  // task + summary hard cap in chars (textCapChars(env ACE_TEXT_HARD_CAP_CHARS)), default TEXT_HARD_CAP_CHARS
   pluginVersion?: string  // 8.1.4: the manifest x.y.z (the version in X-ACE-Client)
   interactive?: boolean; promptOrigin?: string; humanPromptCount?: number  // 8.2.2: conversation origin, each only when known
@@ -567,9 +568,12 @@ export function buildTrace(a: {
   fullSteps?: boolean  // false = ACE_TRACE_FULL_STEPS=0: 8.3.0 steps (action/result summaries only, no tool_input / tool_response)
   hardCap?: number  // full steps: the hard byte cap (hardCapBytes(env ACE_TRACE_HARD_CAP_BYTES)), default TRACE_HARD_CAP_BYTES
   followup?: unknown  // 8.4.3: the pending follow-up taken at this main learn (io/state.ts takeFollowup)
+  outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one); a backfill reads a finished transcript, cannot see denials, and stamps end-outcome-1
+  modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
   evidenceSource?: 'both' | 'model' | 'tokens' | 'none'  // turn.ts dispatch: where the used ids came from (H1 Haiku / H2 tokens)
 }) {
-  const { success, failed_steps } = taskOutcome(a.tools)  // 8.1.3: end outcome + informational count
+  const rule = a.outcomeRule ?? OUTCOME_RULE
+  const { success, failed_steps } = taskOutcome(a.tools, rule)  // 8.1.3: end outcome + informational count
   const textCaps: TextCapHit[] = []
   const trace: any = {
     task: `User request: ${a.fullSteps === false ? cpSlice(redact(a.userPrompt), 2000) : capText('task', redact(a.userPrompt), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)}`,
@@ -577,7 +581,7 @@ export function buildTrace(a: {
       result: t.result, start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
       ...(a.fullSteps !== false && t.input !== undefined ? { tool_input: t.input } : {}), ...(a.fullSteps !== false && t.output !== undefined ? { tool_response: t.output } : {}) })),
     result: { success, failed_steps, output: `Executed ${a.tools.length} tool calls`, summary: null as string | null,
-      plugin_version: a.pluginVersion ?? '0.0.0', outcome_rule: OUTCOME_RULE },  // 8.1.4: inside result (the server keeps result)
+      plugin_version: a.pluginVersion ?? '0.0.0', outcome_rule: rule },  // 8.1.4: inside result (the server keeps result)
     playbook_used: a.playbookUsed,
     timestamp: a.nowIso,
     agent_type: a.agentType,
@@ -590,6 +594,7 @@ export function buildTrace(a: {
   if (a.interactive !== undefined) trace.interactive = a.interactive  // 8.2.2: session.start isInteractive, never defaulted
   if (a.promptOrigin !== undefined) trace.prompt_origin = a.promptOrigin.slice(0, 64)  // the first prompt's origin.kind
   if (a.humanPromptCount !== undefined) trace.human_prompt_count = a.humanPromptCount  // composer + bridge; a lower bound
+  if (a.modHealth) trace.metadata = { ...(trace.metadata ?? {}), mod_health: a.modHealth }
   if (a.agentId) trace.agent_id = a.agentId
   if (a.parentTaskId) trace.parent_agent_id = a.parentTaskId // §16 P3: server field name (local state keeps parent_task_id)
   if (a.retrievalId) trace.retrieval_id = a.retrievalId
@@ -597,16 +602,12 @@ export function buildTrace(a: {
   trace.applied_log_ids = a.appliedLogIds // server contract: [] when nothing was used, never omitted
   // 8.4.1: why applied_log_ids is what it is, never omitted; the control arm (0 injected) wins over the evidence
   trace.evidence_source = a.renderVariant === 'control' ? 'control_arm' : EVIDENCE_SOURCE[a.evidenceSource ?? 'none']
-  trace.used_ids_model = a.usedIds?.used_ids_model ?? 0  // used_ids_* and effort_*: the server stores them, does not evaluate them yet
-  trace.used_ids_tokens = a.usedIds?.used_ids_tokens ?? 0
-  trace.used_ids_model_list = (a.usedIds?.used_ids_model_list ?? []).slice(0, USED_IDS_LIST_CAP)  // 8.2.7: [] when none, never omitted
-  trace.used_ids_tokens_list = (a.usedIds?.used_ids_tokens_list ?? []).slice(0, USED_IDS_LIST_CAP)
-  const upDetect = a.upvoteDetect?.detect_source === 'phrase' ? { detect_source: 'phrase' } : {}  // phrase only, never model_conf
-  if (a.downvote?.length) trace.feedback = { kind: 'downvote', applied_log_ids: a.downvote, ...feedbackDetect(a.downvoteDetect) }  // never retrieval_id, never text
+  const upDetect = feedbackDetect(a.upvoteDetect)  // 8.4.5: phrase, ui or model (+ its model_conf: the model judge may approve)
+  if (a.downvote?.length) trace.feedback = idsFeedback('downvote', a.downvote, a.downvoteDetect, feedbackDetect(a.downvoteDetect), a.voteScopeOn)  // never retrieval_id, never text
   // 8.4.3 unresolved (feedback_unresolved): no applied_log_ids and no retrieval_id in the feedback; the target only as a UUID
-  else if (a.downvote && a.downvoteDetect?.unresolved === true) trace.feedback = { kind: 'downvote', ...unresolvedPart(a.downvoteDetect), detect_label: 'reject', ...feedbackDetect(a.downvoteDetect) }
-  else if (a.upvote?.length) trace.feedback = { kind: 'upvote', applied_log_ids: a.upvote, ...upDetect }  // up and down exclude each other
-  else if (a.upvote && a.upvoteDetect?.unresolved === true) trace.feedback = { kind: 'upvote', ...unresolvedPart(a.upvoteDetect), ...upDetect }
+  else if (a.downvote && a.downvoteDetect?.unresolved === true && isUuid(a.downvoteDetect.target_retrieval_id)) trace.feedback = { kind: 'downvote', ...unresolvedPart(a.downvoteDetect), detect_label: 'reject', ...feedbackDetect(a.downvoteDetect) }
+  else if (a.upvote?.length) trace.feedback = idsFeedback('upvote', a.upvote, a.upvoteDetect, upDetect, a.voteScopeOn)  // up and down exclude each other
+  else if (a.upvote && a.upvoteDetect?.unresolved === true && isUuid(a.upvoteDetect.target_retrieval_id)) trace.feedback = { kind: 'upvote', ...unresolvedPart(a.upvoteDetect), ...upDetect }
   const fu = followupField(a.followup)  // 8.4.3: only a contract-valid follow-up (server-side judging)
   if (fu) trace[FOLLOWUP_KEY] = fu
   trace.effort_level = a.effort
@@ -633,11 +634,22 @@ export function followupField(d: any): Followup | undefined {
   if (!isUuid(d.target_retrieval_id) || !Array.isArray(ids) || !ids.every(Number.isInteger) || typeof d.ts !== 'string' || !ISO_Z.test(d.ts)) return undefined
   return { text, target_retrieval_id: d.target_retrieval_id, applied_log_ids: ids, ts: d.ts }
 }
-// feedback.detect_source 'phrase'|'model'; feedback.model_conf (only with 'model') finite 0..1, 2 decimals; anything else is left out
+// 8.4.5 the ONE place a feedback WITH ids is built. `vote_scope` ('shown' = the injected set of an explicit vote, 'evidenced') travels in the
+// pending vote file to here: 'shown' always goes, 'evidenced' only when the server advertised vote_scope (scopeOn; else the wire is the 8.4.5 one).
+function idsFeedback(kind: 'downvote' | 'upvote', ids: number[], d: { vote_scope?: unknown } | undefined, detect: object, scopeOn?: boolean) {
+  const scope = d?.vote_scope === 'shown' ? 'shown' : 'evidenced'  // a pending file without a scope (8.4.5, the Python chain) is evidenced
+  return { kind, applied_log_ids: ids, ...(scope === 'shown' || scopeOn ? { vote_scope: scope } : {}), ...detect }
+}
+// The detect_source values a feedback may carry: ONE constant. 8.4.5 'ui' = a vote cast from the band row or /ace-up /ace-down.
+// If the server does not take 'ui', drop it HERE and a ui vote is sent as {kind, applied_log_ids} without detect_source.
+export const FEEDBACK_DETECT_SOURCES = ['phrase', 'model', 'ui'] as const
+export type FeedbackDetectSource = typeof FEEDBACK_DETECT_SOURCES[number]
+// feedback.detect_source (FEEDBACK_DETECT_SOURCES); feedback.model_conf (only with 'model') finite 0..1, 2 decimals; anything else is left out
 // (a legacy pending file from the Python path carries neither: the feedback stays {kind, applied_log_ids}).
-export function feedbackDetect(d: { detect_source?: unknown; model_conf?: unknown } | undefined): { detect_source?: 'phrase' | 'model'; model_conf?: number } {
-  const src = d?.detect_source
-  if (src !== 'phrase' && src !== 'model') return {}
+export function feedbackDetect(d: { detect_source?: unknown; model_conf?: unknown } | undefined): { detect_source?: FeedbackDetectSource; model_conf?: number } {
+  const raw = d?.detect_source
+  if (!FEEDBACK_DETECT_SOURCES.includes(raw as FeedbackDetectSource)) return {}
+  const src = raw as FeedbackDetectSource
   const c = d?.model_conf
   return src === 'model' && typeof c === 'number' && Number.isFinite(c) && c >= 0 && c <= 1 ? { detect_source: src, model_conf: Math.round(c * 100) / 100 } : { detect_source: src }
 }

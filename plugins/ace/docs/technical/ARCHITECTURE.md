@@ -43,8 +43,8 @@ All plugin state lives under `$CLAUDE_PLUGIN_DATA` (default `~/.claude/plugins/d
 
 - **prompt_id** (hook input) is the task anchor: it seeds `task_session_id` and the `--pin-session` value; a uuid is the
   fallback for headless/old CC. Subagents spawned by a prompt carry the same `prompt_id`.
-- **agent-prompts**: the PreToolUse `Agent` hook writes `<root>/projects/<prj>/sessions/<sid>/agent-prompts/<prompt_id>-<subagent_type>.json`
-  (bounded 8 KB); SubagentStart reads it for its search query and only falls back to a transcript scan if absent.
+- **agent-prompts**: the Python PreToolUse `Agent` stash is gone (S0; the mod's `agent.spawn` has the prompt in-process); SubagentStart's
+  Python fallback reads `<root>/projects/<prj>/sessions/<sid>/agent-prompts/` only if a file exists and otherwise scans the transcript.
 - **Learning is detached**: Stop/SubagentStop hand the learn call to a detached process (survives `claude -p` teardown);
   `ACE_LEARN_INLINE=1` runs it inline for tests. All async hooks print nothing.
 - **pin-backoff**: a failed session pin is dropped and not retried for `ACE_PIN_BACKOFF_MIN` minutes.
@@ -243,7 +243,7 @@ send is logged (`child_killed`), not replayed. A DB error in the server's dedup 
 **`result.plugin_version` and `result.outcome_rule`.** Last confirmed with the server: it keeps task, trajectory, result,
 playbook_used, timestamp, git of a trace. The plugin sends more top-level fields (`mod/lib/trace.ts` `buildTrace`:
 agent_type, session_id, render_variant, render_path, conversation_id, interactive, prompt_origin, human_prompt_count,
-agent_id, parent_agent_id, retrieval_id, applied_log_ids, used_ids_*, feedback, effort_level, effort_weight); for several
+agent_id, parent_agent_id, retrieval_id, applied_log_ids, used_ids_* (Python chain only since 8.4.5), feedback, effort_level, effort_weight); for several
 of them the server's use is unconfirmed, so do not rely on them being stored. Both fields therefore live inside `result`, in every automatic trace (Stop, SubagentStop, mod
 turn.complete, PermissionDenied). `plugin_version` = the manifest version (x.y.z, the same as in
 `X-ACE-Client: claude-code-plugin/<version>`). `outcome_rule` is one value of a fixed list
@@ -252,9 +252,10 @@ turn.complete, PermissionDenied). `plugin_version` = the manifest version (x.y.z
 | value | meaning | since |
 |---|---|---|
 | `end-outcome-1` | `result.success` = the end outcome of the task (Task outcome 8.1.3); Stop, SubagentStop, mod turn.complete | 8.1.3 (named in 8.1.4) |
+| `end-outcome-2` | `end-outcome-1`, except that a step only denied by a permission rule is no failure (not in `success`, not in `failed_steps`); mod turn.complete only (Python and the backfill stay on `end-outcome-1`) | 8.4.5 |
 | `permission-gate-1` | a PermissionDenied trace: success false, one failed step | 7.1.14 (named in 8.1.4) |
 
-A future rule change bumps the number (`end-outcome-2`) and adds a row here and in both lists. The local execution row
+A future rule change bumps the number (`end-outcome-3`) and adds a row here and in both lists. The local execution row
 carries the same value (`/ace:ace-doctor` shows it).
 
 **`client_policy` (dormant: no effect until the server sends the field).** A search response MAY carry a top-level
@@ -262,7 +263,7 @@ object `client_policy` with `min_plugin_version`, `recommended_plugin_version` (
 points in both chains), `url` (https only, <= 200), all optional strings; any character of the Unicode categories Cc,
 Cf, Zl, Zp (controls, bidi and zero-width marks, BOM, line/paragraph separators) rejects the policy (never stripped). The engine passes it through
 (engine/search.js raw capture, like `render_full_pct`); the ace-cli fallback may drop it, then nothing changes. A valid
-one is stored in `<data>/client-policy.json` `{policy, at}` (atomic, 0600, 7 days); an invalid one is dropped and
+one is stored per org/project in `<data>/client-policy-<binding hash>.json` `{policy, at, org, project}` (atomic, 0600, 7 days; the Python chain keeps its global file); an invalid one is dropped and
 logged as `client_policy_invalid` with the reason only. Below recommended: one `/ace:ace-doctor` line. Below min: one
 line "ACE <version> ist zu alt, bitte /plugin update ausführen" (mod: the band, with a dismiss; Python chain: the
 SessionStart message). Versions compare numerically, unknown forms are ignored. ACE never turns itself off, never
@@ -275,16 +276,13 @@ updates itself and never fetches code because of it; it keeps learning. Shared c
 | SessionStart (startup/clear, async update check, compact) | sync/async | `ace_install_cli.sh`, `ace_sessionstart_compact.sh` |
 | UserPromptSubmit | sync | `ace_before_task_wrapper.sh` (one `ace-cli search`) |
 | PostToolBatch | async accumulator, one event per parallel tool batch | `ace_posttooluse_wrapper.sh --batch` |
-| PostToolUse (Read/Glob/Grep) | sync domain shift | `ace_posttooluse_domain_inject.sh` |
 | PostToolUseFailure (`*`) | async, deduped with PostToolBatch by `tool_use_id` | `ace_posttoolusefailure_wrapper.sh` |
-| PreToolUse (matcher `Agent` only) | sync, 5 s | stashes the subagent prompt in `agent-prompts/` |
 | SubagentStart | sync | `ace_subagent_start_wrapper.sh` |
 | Stop / SubagentStop | async | `ace_stop_wrapper.sh`, `ace_subagent_stop_wrapper.sh` |
 | PermissionDenied | async | `ace_permission_denied_wrapper.sh` |
 | SessionEnd | sync | `ace_sessionend_wrapper.sh` |
 
-Every script is a thin shim that execs the Python hook (no jq, no cat). Removed in v8: the domain-shift
-pre-tool hook and the pre-compaction and permission-request hooks. Patterns survive compaction because UserPromptSubmit saves the
+Every script is a thin shim that execs the Python hook (no jq, no cat). Removed in v8: the pre-tool domain-shift hook and the pre-compaction and permission-request hooks; S0 removed the Python PreToolUse(Agent) stash and PostToolUse(Read|Glob|Grep) domain shift (the mod's `agent.spawn` / `tool.call` own them). Patterns survive compaction because UserPromptSubmit saves the
 rendered context in the session state and the SessionStart `compact` hook re-injects it.
 See `ADR-001-language.md` for why the implementation stays Python.
 

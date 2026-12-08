@@ -1,9 +1,10 @@
 // Session state through `$`: Sess resolution, per-load state (Load), the mod-active/mod-classic markers, the
 // patterns-used / mod-tools / pending / deferral files (queued read-merge-write), cohort env and server switches.
 import type { EventName, Hook } from 'claude-code'
-import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
-import { BACKFILL_FLAG_FILE, sha256Hex, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, followupFileFor, type FollowupMode, serverFollowup, storedFollowup, unresolvedFileFor, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_FULL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverFullPct, serverUpvote, storedDownvote, storedFullPct, storedUpvote, validClientPolicy } from '../lib/cohort'
-import { relLog } from './log'
+import { type Health, enter, newHealth } from './health'
+import { appendPrivate, readJson, readText, rm, run, writePrivate } from './fs'
+import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type Followup, followupField, fullStepsOn, isUuid, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
@@ -73,6 +74,8 @@ export async function resolveSession($: any, cwd: string, L?: Load): Promise<Ses
 // Per-load state, created in register (a reload starts over). What a learn needs is on disk: the F-080 state, the tool
 // records, a mid-turn prompt. Lost on a reload: the Stop effort, title, in-flight claims, pending late searches.
 export type Load = {
+  lastCount?: number                            // patterns the newest server answer returned (size_class of a timeout row)
+  health: Health                                // io/health.ts: mod_health counters of this load
   sess: Sess | null
   env0: Env | undefined                         // the env as the session started (the core's input; never our own export)
   ctx: Ctx | undefined                          // the core's binding for ctxCwd
@@ -105,6 +108,7 @@ export type Load = {
   mainSeen: number                              // item 4: main tool.call events of the current task (diagnostic: tools_mismatch)
   deadSeen?: number                             // 8.4.1: newest trace-queue/dead entry mtime io/auth.ts noteDeadAuth already read
   compacted: boolean                             // item A: a main compaction ran; prompt.compose re-adds the patterns
+  ctxTokens?: { sid: string; t: number }        // 8.4.5: the context size ($.session.usage) at the last main prompt, per session id
   stopDefer: string[] | null                    // classic.Stop: background task types while delegated work runs (§16 P2)
   deferred: string | undefined                  // tsid of the main task whose learn waits for its delegated work
   handback: Map<string, string>                 // agentId -> last SubagentHandback message (§16 P1)
@@ -117,6 +121,7 @@ export type Load = {
 export async function ensure($: any, L: Load): Promise<Sess | null> {
   if (L.sess && L.sess.sessionId === await $.session.id()) return L.sess
   L.sess = await resolveSession($, await $.session.root(), L)  // the session cwd can move to a subdir; the project cannot
+  if (L.sess) await enter($, L, L.sess)  // /clear, /resume, a reload without session.start: a new identity is registered here
   return L.sess
 }
 // 8.2.2: the conversation's origin fields, on disk under the CC session dir (never the task pin): a reload or resume
@@ -263,79 +268,164 @@ export function clearTools($: any, L: Load, s: Sess, key: string) {
     for (const f of [toolsFile(s, key), toolsFile830(s, key)]) if (await $.fs.exists(f)) await rm($, f)
   })
 }
-// Full share precedence (ace_pattern_render.full_pct_source): env if set > the server's render_full_pct (< 7 days) > 50.
-export async function cohortEnv($: any, s: Sess) {
-  let full: string | undefined = await $.env.get('ACE_RENDER_FULL_PCT')
-  if (full === undefined) {
-    const server = storedFullPct(await readText($, `${s.root}/${RENDER_FULL_PCT_FILE}`), await $.clock.now())
-    if (server !== undefined) full = String(server)
+// 8.4.5: a server switch of THIS binding (lib/cohort.ts switchFileFor): the text, or undefined when there is none or its stored
+// {org, project} is another binding's (a hash collision, a copied file). Writers write only these keyed files.
+export async function readSwitch($: any, root: string, org: string | null | undefined, project: string, file: string): Promise<string | undefined> {
+  const p = `${root}/${switchFileFor(file, org, project)}`, b = { org: org ?? null, project }
+  let text = await readText($, p)
+  // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
+  // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
+  // followup / unresolved were per binding from their start (8.4.3): their pre-hash global files are never read
+  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE)) return undefined
+  if (text === undefined) {
+    const old = await readText($, `${root}/${file}`)
+    if (old === undefined) return undefined
+    let d: any
+    try { d = JSON.parse(old) } catch { /* unusable: dropped below */ }
+    if (d && typeof d === 'object' && !Array.isArray(d)) {
+      const t = JSON.stringify({ ...d, ...b })
+      try { await writePrivate($, p, t) } catch { return undefined }  // keep the old file: the next read retries
+      text = t
+    }
+    await rm($, `${root}/${file}`)
+    if (text === undefined) return undefined
   }
+  try { const d = JSON.parse(text); return d?.org === b.org && d?.project === b.project ? text : undefined } catch { return undefined }
+}
+export function sw($: any, s: Sess, file: string) { return readSwitch($, s.root, s.org, s.project, file) }
+function writeSwitch($: any, s: Sess, file: string, body: object) {
+  return writePrivate($, `${s.root}/${switchFileFor(file, s.org, s.project)}`, JSON.stringify({ ...body, org: s.org ?? null, project: s.project }))
+}
+// The render shares of this binding (8.4.5: no full share any more; ACE_RENDER_FULL_PCT / render_full_pct are ignored).
+export async function cohortEnv($: any, s: Sess) {
   let layout: string | undefined = await $.env.get('ACE_RENDER_LAYOUT_A_PCT')  // env > the server's render_layout_a_pct (< 7 days) > LAYOUT_A_DEFAULT_PCT
   if (layout === undefined) {
-    const sl = storedLayoutAPct(await readText($, `${s.root}/${RENDER_LAYOUT_A_PCT_FILE}`), await $.clock.now())
+    const sl = storedLayoutAPct(await sw($, s, RENDER_LAYOUT_A_PCT_FILE), await $.clock.now())
     if (sl !== undefined) layout = String(sl)
   }
   let control: string | undefined = await $.env.get('ACE_AB_CONTROL_PCT')  // env > the server's render_control_pct (< 7 days) > 0
   if (control === undefined) {
-    const sc = storedControlPct(await readText($, `${s.root}/${RENDER_CONTROL_PCT_FILE}`), await $.clock.now())
+    const sc = storedControlPct(await sw($, s, RENDER_CONTROL_PCT_FILE), await $.clock.now())
     if (sc !== undefined) control = String(sc)
   }
-  return { ACE_AB_CONTROL_PCT: control, ACE_AB_COMPACT_PCT: await $.env.get('ACE_AB_COMPACT_PCT'), ACE_RENDER_FULL_PCT: full,
+  return { ACE_AB_CONTROL_PCT: control,
     ACE_RENDER_LAYOUT_A_PCT: layout, ACE_RENDER_LAYOUT_A_HINT: await $.env.get('ACE_RENDER_LAYOUT_A_HINT') }
 }
-// Every real search persists the valid server switches (latest wins; missing/invalid keeps the stored value):
-// render_full_pct and feedback_downvote. A reuse-cache hit is older and never does.
+// Stage c: the conversation's render arm, decided ONCE (the first injection path that asks, from cohortEnv) and kept as
+// <sdir>/render-arm.json {arm, control_pct}: the share that decided it travels with it. Every injection path reads it
+// back; unreadable, not an arm, or the write failed -> null = inject nothing (fail closed). Never overwritten, so a
+// broken file keeps the conversation closed; the session dir (and the arm) goes with session.end.
+export const armFile = (s: Sess) => `${s.sdir}/render-arm.json`
+export type Arm = { arm: Cohort; controlPct: number }
+export async function readArm($: any, s: Sess): Promise<Arm | null> {
+  const d = await readJson($, armFile(s))
+  if (!d || typeof d !== 'object' || !['control', 'compact', 'full', 'budget'].includes(d.arm)) return null
+  const pct = d.control_pct
+  return { arm: d.arm === 'control' ? 'control' : 'budget', controlPct: Number.isInteger(pct) && pct >= 0 && pct <= 100 ? pct : 0 }
+}
+export function conversationArm($: any, L: Load, s: Sess): Promise<Arm | null> {
+  const f = armFile(s)
+  return enqueue(L, f, async () => {
+    try {
+      if (!(await $.fs.exists(f))) {
+        // a conversation that already rendered (a lost file, or started before stage c) keeps the arm it rendered with;
+        // one with injections on record but no label is not new: closed. Only a fresh conversation draws from the share.
+        const main = await readState($, s, 'main'), prior = main?.render_variant
+        let rec: { arm: string; control_pct: number } | null
+        if (['control', 'compact', 'full', 'budget'].includes(prior)) rec = { arm: prior === 'control' ? 'control' : 'budget',  // 8.4.5: a legacy full / compact arm renders budget
+          control_pct: Number.isInteger(main.render_control_pct) ? main.render_control_pct : 0 }
+        else if (await $.fs.exists(seenFile(s))) rec = null
+        else { const env = await cohortEnv($, s); rec = { arm: renderCohort(s.sessionId, env), control_pct: appliedControlPct(env) } }
+        if (!rec) return null
+        await writePrivate($, f, JSON.stringify(rec))
+      }
+    } catch { return null }
+    return readArm($, s)
+  })
+}
+export const injects = (a: Arm | null): a is Arm => !!a && a.arm !== 'control'
+// §31 / stage c: the ids still visible in a context. main: everything injected since the last compaction
+// (<sdir>/full-injected.json, the session.compact hook removes it). A subagent: its own run's injected ids (its state).
+export const seenFile = (s: Sess) => `${s.sdir}/full-injected.json`
+export async function visibleIds($: any, s: Sess, key: string): Promise<Set<string>> {
+  const raw = key === 'main' ? await readJson($, seenFile(s)) : (await readState($, s, key))?.pattern_ids
+  return new Set(Array.isArray(raw) ? raw.filter((x: unknown) => typeof x === 'string') : [])
+}
+// 8.4.5: session.compact does not run on guarded seats and the engine may clear old tool results, so the visible set would
+// outlive what the context still holds. A drop of the context by >= 25 % since the last main prompt starts it over. The baseline
+// is per session id (a /clear or /resume starts without one), dropped by a successful session.compact (that already reset the
+// set) and lost on a reload. ponytail: a size heuristic with known limits until a structured compaction signal exists for user
+// mods: `tokens` is the last response's whole input (cache reads and writes included), so clearing large tool results can reset
+// the set while the main-prompt blocks remain (a repeat, false positive); growth during the work followed by a compaction that
+// lands above the last prompt's size shows no drop (missed reset); a drop between two prompts is seen only at the next one
+// (delayed). Where session.compact runs it resets the set itself.
+export async function contextDropReset($: any, L: Load, s: Sess) {
+  let t: unknown
+  try { t = (await $.session.usage())?.context?.tokens } catch { return }
+  if (typeof t !== 'number' || !Number.isFinite(t)) return
+  const prev = L.ctxTokens?.sid === s.sessionId ? L.ctxTokens.t : undefined
+  L.ctxTokens = { sid: s.sessionId, t }
+  if (prev !== undefined && prev > 0 && t <= prev * 0.75) await enqueue(L, seenFile(s), async () => { await rm($, seenFile(s)).catch(() => undefined) })
+}
+export function noteVisible($: any, L: Load, s: Sess, key: string, ids: string[]) {
+  if (key !== 'main' || !ids.length) return Promise.resolve()  // a subagent's state already merges them
+  const f = seenFile(s)
+  return enqueue(L, f, async () => { await writePrivate($, f, JSON.stringify([...new Set([...await visibleIds($, s, 'main'), ...ids])])) })
+}
+// Every real search persists the valid server switches of THIS binding (latest wins; missing/invalid keeps the stored value). A reuse-cache hit is older and never does.
 export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
-  const pct = serverFullPct(resp), down = serverDownvote(resp), at = Math.floor(await $.clock.now() / 1000)
-  try { if (pct !== undefined) await writePrivate($, `${s.root}/${RENDER_FULL_PCT_FILE}`, JSON.stringify({ pct, at })) } catch { /* keep the old value */ }
-  try { if (down !== undefined) await writePrivate($, `${s.root}/${FEEDBACK_DOWNVOTE_FILE}`, JSON.stringify({ on: down, at })) } catch { /* keep the old value */ }
+  const down = serverDownvote(resp), at = Math.floor(await $.clock.now() / 1000)  // 8.4.5: render_full_pct is ignored (no full arm)
+  try { if (down !== undefined) await writeSwitch($, s, FEEDBACK_DOWNVOTE_FILE, { on: down, at }) } catch { /* keep the old value */ }
   const lp = serverLayoutAPct(resp)
-  try { if (lp !== undefined) await writePrivate($, `${s.root}/${RENDER_LAYOUT_A_PCT_FILE}`, JSON.stringify({ pct: lp, at })) } catch { /* keep the old value */ }
+  try { if (lp !== undefined) await writeSwitch($, s, RENDER_LAYOUT_A_PCT_FILE, { pct: lp, at }) } catch { /* keep the old value */ }
   const cp = serverControlPct(resp)
-  try { if (cp !== undefined) await writePrivate($, `${s.root}/${RENDER_CONTROL_PCT_FILE}`, JSON.stringify({ pct: cp, at })) } catch { /* keep the old value */ }
+  try { if (cp !== undefined) await writeSwitch($, s, RENDER_CONTROL_PCT_FILE, { pct: cp, at }) } catch { /* keep the old value */ }
   const up = serverUpvote(resp)
-  try { if (up !== undefined) await writePrivate($, `${s.root}/${FEEDBACK_UPVOTE_FILE}`, JSON.stringify({ on: up, at })) } catch { /* keep the old value */ }
+  try { if (up !== undefined) await writeSwitch($, s, FEEDBACK_UPVOTE_FILE, { on: up, at }) } catch { /* keep the old value */ }
   const fs = serverFullSteps(resp)  // round 5 kill switch: a bool is stored; a non-bool keeps the stored value, logged without it
   try {
-    if (typeof fs === 'boolean') await writePrivate($, `${s.root}/${FULL_STEPS_FILE}`, JSON.stringify({ on: fs, at }))
+    if (typeof fs === 'boolean') await writeSwitch($, s, FULL_STEPS_FILE, { on: fs, at })
     else if (fs === 'invalid') await relLog($, s, { timestamp: new Date(at * 1000).toISOString(), event: 'full_steps_invalid', source: 'mod' })
   } catch { /* keep the old value */ }
-  // 8.4.3: every real answer decides: an absent or invalid followup_judging is off at once; scoped to this org/project
-  // 8.4.3: followup_judging / feedback_unresolved, per org/project (the search ran with this session's binding). A present key always
+  // 8.4.3: followup_judging / feedback_unresolved: every real answer decides, per org/project (the search ran with this session's binding). A present key always
   // counts; an ABSENT key means off only on an ENGINE answer (engine/search.js captures the raw body, so absent = the server did not send
   // it). An ace-cli fallback answer without the key keeps the stored value: an ace-cli on an old core may drop unknown keys.
-  const fm = serverFollowup(resp), un = serverUnresolved(resp), bind = { org: s.org ?? null, project: s.project }
-  try { if (fm !== undefined || engine) await writePrivate($, `${s.root}/${followupFileFor(s.org, s.project)}`, JSON.stringify({ mode: fm ?? 'off', at, ...bind })) } catch { /* keep the old value */ }
-  try { if (un !== undefined || engine) await writePrivate($, `${s.root}/${unresolvedFileFor(s.org, s.project)}`, JSON.stringify({ on: un ?? false, at, ...bind })) } catch { /* keep the old value */ }
+  const fm = serverFollowup(resp), un = serverUnresolved(resp)
+  try { if (fm !== undefined || engine) await writeSwitch($, s, FOLLOWUP_FILE, { mode: fm ?? 'off', at }) } catch { /* keep the old value */ }
+  try { if (un !== undefined || engine) await writeSwitch($, s, UNRESOLVED_FILE, { on: un ?? false, at }) } catch { /* keep the old value */ }
+  const vs = serverVoteScope(resp)  // 8.4.5: same rule as feedback_unresolved
+  try { if (vs !== undefined || engine) await writeSwitch($, s, VOTE_SCOPE_FILE, { on: vs ?? false, at }) } catch { /* keep the old value */ }
   const bf = serverBackfill(resp)
-  try { if (bf !== undefined) await writePrivate($, `${s.root}/${BACKFILL_FLAG_FILE}`, JSON.stringify({ on: bf, at })) } catch { /* keep the old value */ }
+  try { if (bf !== undefined) await writeSwitch($, s, BACKFILL_FLAG_FILE, { on: bf, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
     const v = validClientPolicy(resp.client_policy)
     try {
-      if ('policy' in v) await writePrivate($, `${s.root}/${CLIENT_POLICY_FILE}`, JSON.stringify({ policy: v.policy, at }))
+      if ('policy' in v) await writeSwitch($, s, CLIENT_POLICY_FILE, { policy: v.policy, at })
       else await relLog($, s, { timestamp: new Date(at * 1000).toISOString(), event: 'client_policy_invalid', reason: v.why, source: 'mod' })
     } catch { /* keep the old value */ }
   }
 }
 // Round 5: full steps unless env ACE_TRACE_FULL_STEPS is 0/false/off/no (always wins) or the server's stored full_steps:false.
 export async function fullStepsEnabled($: any, s: Sess): Promise<boolean> {
-  return fullStepsOn(await $.env.get('ACE_TRACE_FULL_STEPS')) && storedFullSteps(await readText($, `${s.root}/${FULL_STEPS_FILE}`), await $.clock.now())
+  return fullStepsOn(await $.env.get('ACE_TRACE_FULL_STEPS')) && storedFullSteps(await sw($, s, FULL_STEPS_FILE), await $.clock.now())
 }
 export async function downvoteEnabled($: any, s: Sess): Promise<boolean> {
   const env = await $.env.get('ACE_FEEDBACK_DOWNVOTE')
   if (env === '1' || env === '0') return env === '1'
-  return storedDownvote(await readText($, `${s.root}/${FEEDBACK_DOWNVOTE_FILE}`), await $.clock.now())
+  return storedDownvote(await sw($, s, FEEDBACK_DOWNVOTE_FILE), await $.clock.now())
 }
 // env ACE_FEEDBACK_UPVOTE 1/0 > the server's feedback_upvote (when it ever sent one, < 7 days) > the downvote gate.
 export async function upvoteEnabled($: any, s: Sess): Promise<boolean> {
   const env = await $.env.get('ACE_FEEDBACK_UPVOTE')
   if (env === '1' || env === '0') return env === '1'
-  return storedUpvote(await readText($, `${s.root}/${FEEDBACK_UPVOTE_FILE}`), await $.clock.now()) ?? await downvoteEnabled($, s)
+  return storedUpvote(await sw($, s, FEEDBACK_UPVOTE_FILE), await $.clock.now()) ?? await downvoteEnabled($, s)
 }
 // 8.4.3: the stored follow-up judging mode (server-only, no env knob)
-export async function followupMode($: any, s: Sess): Promise<FollowupMode> { return storedFollowup(await readText($, `${s.root}/${followupFileFor(s.org, s.project)}`), await $.clock.now(), s.org ?? null, s.project) }
+export async function followupMode($: any, s: Sess): Promise<FollowupMode> { return storedFollowup(await sw($, s, FOLLOWUP_FILE), await $.clock.now()) }
+// 8.4.5: the stored vote_scope capability (server `supports`, no env knob): shown-scope AUTOMATIC votes and the vote_scope marker on evidenced votes need it
+export async function voteScopeEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, VOTE_SCOPE_FILE), await $.clock.now()) }
 // 8.4.3: the stored feedback_unresolved capability (server-only, no env knob)
-export async function unresolvedEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await readText($, `${s.root}/${unresolvedFileFor(s.org, s.project)}`), await $.clock.now(), s.org ?? null, s.project) }
+export async function unresolvedEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, UNRESOLVED_FILE), await $.clock.now()) }
 export const pendingFollowupFile = (s: Sess) => `${s.sdir}/pending-followup.json`
 // the task a follow-up may target: written only with a main task's FINAL record (handlers/turn.ts), removed at every human main
 // turn.complete before it branches (abort, deferral, a task-less answer leave none); the vote record last-main-applied.json is separate
@@ -357,22 +447,33 @@ export async function takeFollowup($: any, s: Sess, carryingRid: string | null |
 }
 export const pendingVoteFile = (s: Sess, kind: 'downvote' | 'upvote') => `${s.sdir}/pending-${kind}.json`
 // At the next main trace: the pending downvote's ids (and how the rejection was found), consumed once.
-export function takeDownvote($: any, s: Sess, carryingTsid?: string | null) { return takeVote($, s, 'downvote', carryingTsid) }
-export function takeUpvote($: any, s: Sess, carryingTsid?: string | null) { return takeVote($, s, 'upvote', carryingTsid) }
+export function takeDownvote($: any, s: Sess, carryingTsid?: string | null, keep = false) { return takeVote($, s, 'downvote', carryingTsid, keep) }
+export function takeUpvote($: any, s: Sess, carryingTsid?: string | null, keep = false) { return takeVote($, s, 'upvote', carryingTsid, keep) }
 // 8.4.3 unresolved (feedback_unresolved): a pending vote with [] ids counts only with unresolved exactly true while the capability is
 // still on; its target_retrieval_id is passed on only when it is a UUID. An unresolved vote on the carrying task itself (same
 // task_session_id: written in the self-eval window) stays pending for the next main learn.
-export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', carryingTsid?: string | null): Promise<{ ids: number[]; detect_source?: unknown; model_conf?: unknown; unresolved?: true; target_retrieval_id?: string } | undefined> {
+export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', carryingTsid?: string | null, keep = false): Promise<{ claimed?: string; ids: number[]; vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: true; target_retrieval_id?: string; task_session_id?: string } | undefined> {
   const f = pendingVoteFile(s, kind), d = await readJson($, f)
   if (d === undefined) return undefined
   const unres = Array.isArray(d?.applied_log_ids) && !d.applied_log_ids.length && d.unresolved === true
   if (unres && carryingTsid && d.task_session_id === carryingTsid) return undefined
-  await rm($, f)
+  // 8.4.5: the consumer CLAIMS the file by an atomic rename (a second consumer, a learn and a session.end flush, finds nothing): one delivery.
+  // keep: the claimed file stays (its path is returned) until the caller has verified the delivery; else it goes at once.
+  const claimed = `${f}.claim-${uuid()}`
+  // the funnel is countable: every vote that is taken but not sent says why (vote_dropped), one that a learn attaches says so (vote_consumed)
+  const row = async (event: string, x: Record<string, unknown>) => { await relLog($, s, { timestamp: await nowIso($), event, kind, ...x, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
+  const mv = await run($, ['mv', '-n', f, claimed])
+  if (!mv || mv.exitCode !== 0) { await row('vote_dropped', { reason: 'claimed_by_other' }); return undefined }
   const dAt = num(d?.at)
-  if (!(Array.isArray(d?.applied_log_ids) && (d.applied_log_ids.length || unres) && dAt !== undefined && await $.clock.now() / 1000 - dAt < REJECTION_PREV_MAX_AGE_S)) return undefined
-  if (!unres) return { ids: d.applied_log_ids, detect_source: d.detect_source, model_conf: num(d.model_conf) }
-  if (!(await unresolvedEnabled($, s))) return undefined
-  return { ids: [], detect_source: d.detect_source, model_conf: num(d.model_conf), unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) }
+  const done = () => keep ? claimed : undefined
+  const idsOk = Array.isArray(d?.applied_log_ids) && (d.applied_log_ids.length || unres)
+  if (!(idsOk && dAt !== undefined && await $.clock.now() / 1000 - dAt < REJECTION_PREV_MAX_AGE_S)) { await rm($, claimed); await row('vote_dropped', { reason: idsOk ? 'expired' : 'no_ids' }); return undefined }
+  if (!keep) await rm($, claimed)
+  const task_session_id = typeof d.task_session_id === 'string' && d.task_session_id ? d.task_session_id : undefined  // 8.4.5: which task the vote is for (session.end flush)
+  if (!unres) { return { claimed: done(), ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id } }
+  if (!isUuid(d.target_retrieval_id)) { await rm($, claimed); await row('vote_dropped', { reason: 'no_target' }); return undefined }  // 8.4.5: a target-less vote books nothing
+  if (!(await unresolvedEnabled($, s))) { if (keep) await rm($, claimed); await row('vote_dropped', { reason: 'unresolved_off' }); return undefined }
+  return { claimed: done(), ids: [], detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) }
 }
 // §16 P2: the deferral survives a mod reload on disk (tsid only).
 export const deferFile = (s: Sess) => `${s.sdir}/learn-deferred`
@@ -388,7 +489,7 @@ export async function clearDeferred($: any, L: Load, s: Sess) {
 export type HookArgs<E extends EventName> = Parameters<Hook<E>>
 // Per-load state, fresh in each register (a reload starts over).
 export function newLoad(): Load {
-  return { sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, domains: null,
+  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, domains: null,
     turnAnchor: new Map(), tools: new Map(), spawnPrompts: new Map(), placeholders: new Set(), late: new Map(), agentTypes: new Map(),
     earlyStart: new Map(), agentEffort: new Map(), lastClaim: new Map(), markerAt: 0, claims: new Set(), queues: new Map(),
     stopDefer: null, deferred: undefined, handback: new Map(), reuseUsed: new Set(), compacted: false, mainSeen: 0,

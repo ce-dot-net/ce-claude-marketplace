@@ -9,17 +9,16 @@ const out = { lists: [], members: [], fields: R.LAYOUT_A_FIELDS, hint: R.LAYOUT_
 const pack = r => ({ ctx: r.context, ids: r.ids, rlog: r.rlog })
 for (const text of job.lists) {
   const resp = J.sanitize(J.pyLoads(text))
-  const row = { budget: [], full: [], sub: [], ds: [], hint: [] }
+  const row = { budget: [], sub: [], ds: [], hint: [] }
   for (const b of job.budgets) row.budget.push(pack(R.renderLayoutBudget(resp, 'ace-patterns', 'agent-type="main"', false, b)))
   row.sub.push(pack(R.renderLayoutBudget(resp, 'ace-patterns-subagent', 'agent-type="general-purpose"')))
-  for (const c of job.caps) row.full.push(pack(R.renderLayoutFull(resp, 'ace-patterns', 'agent-type="main"', false, c)))
   row.ds.push(pack(R.renderLayoutDomainShift(resp, 'ace-"cli"&<x>')))
-  row.hint.push(pack(R.renderLayoutBudget(resp, 'ace-patterns', 'agent-type="main"', true)), pack(R.renderLayoutFull(resp, 'ace-patterns', 'agent-type="main"', true)),
+  row.hint.push(pack(R.renderLayoutBudget(resp, 'ace-patterns', 'agent-type="main"', true)),  // 8.4.5: no full arm in the mod
     pack(R.renderLayoutDomainShift(resp, 'ace-cli', true)))
   out.lists.push(row)
 }
 for (const env of job.envs) out.members.push(job.sids.map(s => C.layoutAMember(s || undefined, env)))
-const cfg = c => ({ ACE_AB_CONTROL_PCT: String(c.C), ACE_AB_COMPACT_PCT: String(c.K), ACE_RENDER_FULL_PCT: String(c.F) })
+const cfg = c => ({ ACE_AB_CONTROL_PCT: String(c.C), ACE_AB_COMPACT_PCT: String(c.K) })  // 8.4.5: the mod reads neither a full nor a compact share
 out.vectors = (job.vectors?.cases ?? []).map(c => {
   const sid = c.id || undefined
   return { arm_c0: C.renderCohort(sid, cfg(job.vectors.configs.c0)), arm_c10: C.renderCohort(sid, cfg(job.vectors.configs.c10)),

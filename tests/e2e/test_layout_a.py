@@ -347,17 +347,13 @@ def test_ts_python_parity_every_path_byte_identical(node_out):
         ctx, ids, _, rl = A.render_layout_a(resp, tag="ace-patterns-subagent", attrs='agent-type="general-purpose"', hint=False)
         ts = row["sub"][0]
         assert (ts["ctx"], ts["ids"], ts["rlog"]) == (ctx, ids, rl); checked += 1
-        for c, ts in zip(CAPS, row["full"]):
-            ctx, ids, _, rl = A.render_layout_a_full(resp, tag=TAG, attrs=ATTRS, cap=c, hint=False)
-            assert (ts["ctx"], ts["ids"], ts["rlog"]) == (ctx, ids, rl); checked += 1
         d = render_patterns_dict(resp)[0]
         ctx = A.render_layout_a_domain_shift(d, 'ace-"cli"&<x>', hint=False)
         assert row["ds"][0]["ctx"] == ctx and row["ds"][0]["ids"] == [p["id"] for p in d["similar_patterns"] if p.get("id") and A.is_valid_pattern_id(p["id"])]; checked += 1
-        hb, hf, hd = row["hint"]
+        hb, hd = row["hint"]  # 8.4.5: the mod has no full arm (the Python layout-a full render stays, retiring chain)
         assert hb["ctx"] == A.render_layout_a(resp, tag=TAG, attrs=ATTRS, hint=True)[0]
-        assert hf["ctx"] == A.render_layout_a_full(resp, tag=TAG, attrs=ATTRS, hint=True)[0]
-        assert hd["ctx"] == A.render_layout_a_domain_shift(render_patterns_dict(resp)[0], "ace-cli", hint=True); checked += 3
-    assert checked >= 30 * 8
+        assert hd["ctx"] == A.render_layout_a_domain_shift(render_patterns_dict(resp)[0], "ace-cli", hint=True); checked += 2
+    assert checked >= 30 * 6
 
 
 @needs_node
@@ -415,7 +411,8 @@ def test_vectors_python_chain(monkeypatch):
 def test_vectors_ts_chain_equals_the_table(node_out):
     out, _, _ = node_out
     for c, ts in zip(VECTORS["cases"], out["vectors"]):
-        assert (ts["arm_c0"], ts["arm_c10"], ts["layout_a"]) == (c["arm_c0"], c["arm_c10"], c["layout_a"]), c
+        mod = lambda a: "budget" if a in ("full", "compact") else a  # 8.4.5: the mod has neither a full nor a compact arm  # noqa: E731
+        assert (ts["arm_c0"], ts["arm_c10"], ts["layout_a"]) == (mod(c["arm_c0"]), mod(c["arm_c10"]), c["layout_a"]), c
 
 
 # ---------- source order env > server file (< 7 days) > constant, files, expiry ----------

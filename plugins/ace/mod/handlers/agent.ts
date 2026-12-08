@@ -1,7 +1,8 @@
 // agent.spawn: the subagent search + inject (fork, resume and workflow-placeholder rules), and the anchors a run
 // gets when no hook can rewrite its prompt.
-import { cohortLabel, renderArm } from './prompt'
-import { nowIso, relLog, searchRow } from '../io/log'
+import { armState, cohortLabel, renderArm } from './prompt'
+import { noteSwallowed } from '../io/health'
+import { nowIso, relLog, searchRow, skipLog } from '../io/log'
 import { SEARCH_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
 import { type Load, type Sess, readState, searchOrigin, updateState, uuid, type HookArgs, disabled, ensure, refreshMarker } from '../io/state'
 import { injectedContents } from '../lib/evidence'
@@ -10,12 +11,13 @@ import { skipReason, subagentQuery } from '../lib/text'
 import { switchOn } from '../lib/switches'
 
 export async function logSubagentError($: any, s: Sess, sr: any) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, source: 'mod' }) }
-export async function subagentRender($: any, s: Sess, sr: any, query: string, agentType: string, tsid: string, t0: number, parent: string | undefined, extra: any) {
+export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: string, agentType: string, tsid: string, t0: number, parent: string | undefined, extra: any) {
   const attr = `agent-type="${String(agentType).replace(/"/g, '&quot;')}"`
-  const r = await renderArm($, sr.resp, 'ace-patterns-subagent', attr, s)
+  // stage c: no dedupe here: a subagent starts with its own, empty context (the main conversation's injections are not in it)
+  const r = await renderArm($, L, sr.resp, 'ace-patterns-subagent', attr, s)
   await relLog($, s, searchRow({ hook: 'SubagentStart', sessionId: s.sessionId, userPrompt: query, query, returned: sr.resp.similar_patterns || [], injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType, cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
-    extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, truncated_for_cap: r.truncated || undefined, context_chars: r.context?.length ?? 0,
+    extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, context_chars: r.context?.length ?? 0,
       task_session_id: tsid, parent_task_id: parent ?? null, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod', ...extra } }))
   return r
 }
@@ -25,7 +27,9 @@ export async function subagentRender($: any, s: Sess, sr: any, query: string, ag
 export async function anchorRun($: any, L: Load, s: Sess, key: string, text: string, fallback: string | undefined, agentType: string | undefined, parent: string | undefined) {
   const query = subagentQuery(text)
   await updateState($, L, s, key, { tsid: uuid(), userPrompt: query || fallback, hook: 'SubagentStart', parentTaskId: parent, agentType }, true)
-  if (query && !skipReason(query, s.minChars, s.extraPrefixes)) L.late.set(key, query)
+  const skip = query ? skipReason(query, s.minChars, s.extraPrefixes) : null
+  if (query && !skip) L.late.set(key, query)
+  else if (skip) await skipLog($, s, L.interactive, 'SubagentStart', skip, { late: true })
 }
 // Workflow placeholder (§13.1): the prompt agent.spawn searched for is not what the agent runs, so its patterns never
 // reached it: no credit, and a fresh pin so the search stays out of the learn's session. "" says nothing (docs: a run no hook sees).
@@ -47,7 +51,7 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
   const state: StateUpdate = { tsid, userPrompt: query, hook: 'SubagentStart', parentTaskId: parent?.task_session_id ?? undefined, agentType: e.subagentType }
   const skip = L.placeholders.has(e.prompt) ? 'workflow_placeholder' : skipReason(query, s.minChars, s.extraPrefixes)
   if (skip) {
-    await relLog($, s, { timestamp: await nowIso($), event: 'search_skipped', hook: 'SubagentStart', reason: skip, session_id: s.sessionId, project_id: s.project, source: 'mod' })
+    await skipLog($, s, L.interactive, 'SubagentStart', skip)
     return { out: e, state }
   }
   const cached = await reuseGet($, L, s, 'subagent', query, 'spawn:' + tsid)  // a spawn is a new agent: it has used nothing yet
@@ -57,9 +61,9 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
     await logSubagentError($, s, sr)
     return { out: e, state }
   }
-  const r = await subagentRender($, s, sr, query, e.subagentType, tsid, t0, state.parentTaskId, { workflow: e.workflow?.runId, cache_hit: !!cached })
+  const r = await subagentRender($, L, s, sr, query, e.subagentType, tsid, t0, state.parentTaskId, { workflow: e.workflow?.runId, cache_hit: !!cached })
   return { out: r.context ? { ...e, prompt: `${e.prompt}\n\n${r.context}` } : e,
-    state: { ...state, ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, rendered: r.rendered, renderVariant: r.cohort, renderControlPct: r.controlPct, renderLayout: r.layout,
+    state: { ...state, ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, rendered: r.rendered, ...armState(r), renderLayout: r.layout,
       contents: injectedContents(r.patterns, r.ids) } }
 }
 
@@ -79,7 +83,7 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
           parentTaskId: parent?.task_session_id ?? undefined, agentType: e.subagentType || 'fork',
           ...(forkRid && typeof parent?.retrieval_id === 'string' && parent.retrieval_id ? { retrievalId: parent.retrieval_id, forkOf: parent.retrieval_id,
             ...(parent.search_org && parent.search_project ? { searchOrg: parent.search_org, searchProject: parent.search_project } : {}) } : {}) } }  // 8.2.6: and its binding
-        await relLog($, s, { timestamp: await nowIso($), event: 'search_skipped', hook: 'SubagentStart', reason: 'fork_inherits_context', session_id: s.sessionId, project_id: s.project, source: 'mod' })
+        await skipLog($, s, L.interactive, 'SubagentStart', 'fork_inherits_context')
       } else if (e.resume) {  // a rewrite of a resume is not applied. Same run with state: same task (§12). Reaped: a new one.
         const key = e.resume.agentId
         L.agentTypes.set(key, e.subagentType)
@@ -92,7 +96,7 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
         out = pending.out
       }
     }
-  } catch { pending = null; out = e }
+  } catch { pending = null; out = e; void noteSwallowed($, L, 'agent.before') }
   const res: any = await next(out)
   try {
     const s = L.sess
@@ -110,6 +114,6 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
         else await checkPlaceholder($, L, s, key, (e as any).prompt, early)
       }
     }
-  } catch { /* state failure: this subagent simply is not learned */ }
+  } catch { /* state failure: this subagent simply is not learned */ void noteSwallowed($, L, 'agent.state') }
   return res
 }

@@ -2,17 +2,18 @@
 // the status line and session title.
 import { python } from '../commands/py'
 import { readJson, readText, rm, writePrivate } from '../io/fs'
-import { nowIso, relLog, searchRow } from '../io/log'
-import { SEARCH_MS, search } from '../io/spawn'
+import { nowIso, relLog, searchRow, skipLog } from '../io/log'
+import { SEARCH_MS, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
-import { type Cohort, appliedControlPct, layoutA, layoutLabel, layoutValue, renderCohort } from '../lib/cohort'
-import { REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
+import { claimVote, dropOpposite } from '../io/vote'
+import { type Load, type Sess, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
+import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/cohort'
+import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
-import { type ModelVerdict, classifyRejection, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
-import { domainsSummary, renderBudget, renderCompact, renderFull, renderLayoutBudget, renderLayoutFull, renderPatternsDict } from '../lib/render'
+import { type ModelVerdict, classifyApproval, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
+import { BUDGET, SEGMENT_BUDGET, domainsSummary, renderBudget, renderLayoutBudget, renderPatternsDict } from '../lib/render'
 import { type StateUpdate, mergeState } from '../lib/state'
-import { MACHINE_ORIGINS, domainNames, expandAbbreviations, isNoTaskCommand, skipReason } from '../lib/text'
+import { MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { isUuid } from '../lib/trace'
@@ -29,6 +30,7 @@ import type { FollowupMode } from '../lib/cohort'
 // `source` stays 'mod' (the log origin on every row); the detector is `detect_source`.
 const inflight = new Set<Promise<void>>()  // ponytail: module-level (a reload drops them); the tests wait on it
 export const flushRejections = () => Promise.all([...inflight]).then(() => undefined)
+const approved = new Map<string, Awaited<ReturnType<typeof classifyApproval>>>()  // 8.4.5: the same prompt twice in a session: one upvote judgment
 const classified = new Map<string, { reject: boolean; confidence: number; label: string | null }>()  // same prompt twice in a session: one call
 // Upvote (mod-only), PHRASE ONLY: the same gates (<= 300 chars, previous task < 6 h with ids), its own switch (upvoteEnabled) and
 // evidence.upvoteProbe (the message is nothing but an approval). No model upvote: real haiku found no real approval the phrase missed,
@@ -36,7 +38,7 @@ const classified = new Map<string, { reject: boolean; confidence: number; label:
 // (also emoji-only) or a phrase hit blocked by other words never upvotes; an upvote phrase hit skips the downvote model
 // (rejection_check failed 'upvote_phrase'). last-downvoted-task locks BOTH directions: one feedback per task. One text-free
 // `upvote_check` row whenever an upvote phrase was seen.
-export async function onRejection($: any, s: Sess, text: string, L?: Load) {
+export async function onRejection($: any, s: Sess, text: string, L?: Load, originKind?: string) {
   // 8.4.3 server-side follow-up judging: 'shadow' queues the follow-up and keeps the client vote below unchanged; 'live' queues it and,
   // when its gates held, skips the client vote (no phrase probe, no Haiku); 'off' (the default) changes nothing (golden test).
   // live always returns here (no client vote, also when a follow-up gate failed: headless / ACE_REJECTION_MODEL=0 get no signal).
@@ -48,7 +50,13 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
   const prevAt = num(prev?.at)  // a seconds float reads back as a PyFloat: compare its value
   const ageS = prevAt !== undefined ? await $.clock.now() / 1000 - prevAt : undefined
   const fresh = ageS !== undefined && ageS < REJECTION_PREV_MAX_AGE_S
-  const ids: number[] = fresh && Array.isArray(prev.applied_log_ids) ? prev.applied_log_ids.filter((x: unknown) => Number.isInteger(x)) : []
+  const ints = (v: unknown): number[] => Array.isArray(v) ? v.filter((x: unknown) => Number.isInteger(x)) : []
+  const evidenced = fresh ? ints(prev.applied_log_ids) : []
+  // 8.4.5: no evidenced ids but a fresh shown set (the injected patterns of that answer): the vote goes to the shown set with vote_scope 'shown',
+  // only while the server advertises vote_scope (voteScopeEnabled; no env knob). Evidenced ids stay primary.
+  const shown = fresh && !evidenced.length ? ints(prev.shown_ids) : []
+  const useShown = shown.length > 0 && await voteScopeEnabled($, s)
+  const ids: number[] = useShown ? shown : evidenced
   const on = tooLong ? undefined : await downvoteEnabled($, s)
   // 8.4.3 unresolved (server capability feedback_unresolved, read only when 8.4.2 would stop at prev_stale / empty_ids): the vote is
   // still detected and goes out without ids, aimed at the record's retrieval_id when it is a UUID (also a stale record's), else no target.
@@ -60,6 +68,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
   const upGate = tooLong ? 'too_long' : !fresh && !unresolved ? 'prev_stale' : !ids.length && !unresolved ? 'empty_ids' : !upOn ? 'switch_off' : matched ? 'reject_phrase' : up.bareAck ? 'bare_ack' : null
   const upPhrase = upGate === null && up.matched !== null
   const modelOk = async () => String(text ?? '').trim() !== '' && L?.interactive !== false && (await $.env.get('ACE_REJECTION_MODEL')) !== '0'
+    && !(await $.env.get('ACE_TRACE_SINK'))?.trim()  // 8.4.5: a sink session sends nothing learn-related: the phrase path judges locally
   // S4: headless (-p / SDK, interactive === false) skips the model like the self-eval does; the phrase path is unchanged. Empty text: nothing to classify.
   // 8.4.3 (save Haiku): with the capability the model runs only on a record with a valid retrieval_id (so a model vote always
   // has a target); no record / a record without one: the phrase path only (its unresolved vote then has no target)
@@ -67,7 +76,10 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
   // 8.4.3 (prod finding: an untargeted vote books nothing): unresolved rows say whether the vote carries a target and why not. The target
   // is fixed here (the pending file); takeVote only re-checks the UUID, so this is what is sent. 'other' is not reachable from here.
   const targetLog: Record<string, unknown> = !unresolved ? {} : target ? { target: true } : { target: false, no_target_reason: prev === undefined ? 'no_prev_record' : 'no_prev_retrieval' }
-  const modelCandidate = gate === null && !matched && !upPhrase && await modelOk()
+  const modelWanted = gate === null && !matched && !upPhrase && await modelOk()
+  // the judges (down and up) read at most REJECTION_PROMPT_MAX code points of the head: a longer first line would be judged as if the cut were the whole message, so it is not judged
+  const headTooLong = cps(messageHead(text)).length > REJECTION_PROMPT_MAX
+  const modelCandidate = modelWanted && !headTooLong
   const useModel = modelCandidate && !noTarget
   const row = (failed: string | null, extra: Record<string, unknown>, nowIsoStr: string) => ({ timestamp: nowIsoStr, event: 'rejection_check', matched, blocked,
     chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS), prev_ids: ids.length, session_id: s.sessionId,
@@ -82,16 +94,21 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
   const lockKey: string | null = tsid ?? (unresolved ? `none:${prevAt ?? 'none'}` : null)
   // S7: one feedback per task, and never into a session dir that is gone (session.end removed it while the model was answering).
   // null = written, else why it was skipped.
-  const write = async (kind: 'downvote' | 'upvote', meta: { detect_source: 'phrase' | 'model'; model_conf?: number }): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | null> => {
+  const write = async (kind: 'downvote' | 'upvote', meta: { detect_source: 'phrase' | 'model'; model_conf?: number }): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | 'no_target' | null> => {
     if (!(await $.fs.exists(s.sdir))) return 'session_gone'
+    // 8.4.5: an unresolved vote without a UUID retrieval target books nothing on the server: never written, the drop is logged
+    if (noTarget) { await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason: 'no_target', detect_source: meta.detect_source, session_id: s.sessionId, source: 'mod' }); return 'no_target' }
     if (lockKey && (await readText($, doneFile))?.trim() === lockKey) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'
-    await writePrivate($, pendingVoteFile(s, kind), JSON.stringify({ applied_log_ids: ids, at: await $.clock.now() / 1000, task_session_id: tsid, ...meta,
+    if (lockKey && !(await claimVote($, s, lockKey))) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'  // 8.4.5: atomic across producers (band, /ace-up /ace-down, phrases)
+    await dropOpposite($, s, kind, tsid)
+    await writePrivate($, pendingVoteFile(s, kind), JSON.stringify({ applied_log_ids: ids, ...(useShown ? { vote_scope: 'shown' } : {}), at: await $.clock.now() / 1000, task_session_id: tsid, ...meta,
       ...(unresolved ? { unresolved: true, ...(target ? { target_retrieval_id: target } : {}) } : {}) }))
-    if (lockKey) await writePrivate($, doneFile, lockKey).catch(() => {})
+    if (lockKey) await writePrivate($, doneFile, lockKey)
+    await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind, detect_source: meta.detect_source, scope: useShown ? 'shown' : 'evidenced', ids: ids.length, ...(unresolved ? { unresolved: true } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})
     return null
   }
   if (!useModel) {
-    const failed = gate ?? (matched ? null : upPhrase ? 'upvote_phrase' : noTarget && modelCandidate ? (prev === undefined ? 'no_prev_record' : 'no_target_record') : 'no_phrase')  // only when the model would have run
+    const failed = gate ?? (matched ? null : upPhrase ? 'upvote_phrase' : noTarget && modelCandidate ? (prev === undefined ? 'no_prev_record' : 'no_target_record') : modelWanted && headTooLong ? 'too_long_for_judge' : 'no_phrase')  // only when the model would have run
     const skipped = failed === null ? await write('downvote', { detect_source: 'phrase' }) : failed
     await relLog($, s, row(skipped, {}, await nowIso($)))
     if (matched) await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', matched, downvote_sent: skipped === null,
@@ -114,10 +131,24 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
     const ms = hit ? 0 : Math.round(await $.clock.now() - t0)
     let failed: string | null = v.failed
     if (failed === null) failed = await write('downvote', { detect_source: 'model', model_conf: Math.round(v.conf! * 100) / 100 })
+    // 8.4.5 model upvote: only after a NEUTRAL verdict, on open upvote gates (switch, fresh task with ids, no reject phrase, not a bare acknowledgement). A separate
+    // call that sees the user's message HEAD alone (never the answer tail or tool output: lib/rejection.ts APPROVAL_SYSTEM) and needs conf >= threshold + margin.
+    // One text-free upvote_check row when the judge gave a parsed verdict (a vote or model_no).
+    let approval: Awaited<ReturnType<typeof classifyApproval>> | null = null, approvalMs = 0
+    if (v.label === 'neutral' && upGate === null && originKind === 'composer') {  // only text a human typed: a channel / bridge / sdk message can come from a third party
+      const t1 = await $.clock.now()
+      approval = approved.get(key) ?? await classifyApproval($, messageHead(text), minConf)
+      if (approval.approve !== null) { approved.set(key, approval); if (approved.size > 50) approved.delete(approved.keys().next().value!) }
+      approvalMs = Math.round(await $.clock.now() - t1)
+    }
     await relLog($, s, row(failed, { model_reject: v.reject, model_conf: v.conf, model_ms: ms, model_label: v.label ?? null }, await nowIso($)))
     if (v.reject === true && v.conf !== null && v.conf >= minConf)
       await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', matched: null, downvote_sent: failed === null, detect_source: 'model',
         prev_task: String(prev?.task_session_id ?? '').slice(0, 8) || null, session_id: s.sessionId, ...targetLog, source: 'mod' })
+    if (approval && approval.approve !== null) {  // a parsed verdict (model_error / timeout leave no row)
+      const upFailed = approval.failed === null ? await write('upvote', { detect_source: 'model', model_conf: Math.round(approval.conf! * 100) / 100 }) : approval.failed
+      await upRow(upFailed, { detect_source: 'model', model_conf: approval.conf, model_ms: approvalMs, model_label: approval.approve ? 'approve' : 'not_approval' })
+    }
   }
   try { $.clock.after(1, () => { const p: Promise<void> = work().catch(() => {}).finally(() => { inflight.delete(p) }); inflight.add(p) }) }
   catch { await relLog($, s, row('model_error', {}, await nowIso($))) }
@@ -156,6 +187,7 @@ async function queueFollowup($: any, s: Sess, text: string, L: Load | undefined,
 }
 // 8.4.3: shown once per conversation while the follow-up is on and allowed to leave the machine (marker followup_notified).
 export const FOLLOWUP_LINE_LIVE = 'ACE: Follow-up-Text (geschwärzt, rund 600 Zeichen) geht zur Bewertung an den Server; aus mit ACE_REJECTION_MODEL=0.'
+export const FOLLOWUP_LINE_SINK = 'ACE: Follow-up-Text bleibt in der lokalen Senke (ACE_TRACE_SINK); es geht nichts an den ACE-Server.'
 export const FOLLOWUP_LINE_SHADOW = 'ACE: Follow-up-Text (geschwärzt, rund 600 Zeichen) geht zur Bewertung an den Server (Vergleichsphase, eigene Bewertung läuft weiter); aus mit ACE_REJECTION_MODEL=0.'
 export async function followupNotice($: any, s: Sess, L: Load): Promise<string | null> {
   try {
@@ -164,33 +196,43 @@ export async function followupNotice($: any, s: Sess, L: Load): Promise<string |
     const marker = `${s.sdir}/followup_notified`
     if (await $.fs.exists(marker)) return null
     await writePrivate($, marker, '1')
+    if ((await $.env.get('ACE_TRACE_SINK'))?.trim()) return FOLLOWUP_LINE_SINK  // 8.4.5: the follow-up only rides in the sinked trace (a file)
     return mode === 'live' ? FOLLOWUP_LINE_LIVE : FOLLOWUP_LINE_SHADOW
   } catch { return null }
 }
 // §13.1 cohort arms; `rendered` = the ≤ 10K re-inject copy (C1). control: search + anchor, nothing injected.
 // §28: bucket on the STABLE CC session id (one arm per conversation; subagents share it), never the per-task pin.
-// §31 dedupe (main prompts only): under full, ids already injected in this conversation since the last compaction
-// (`seen`) are left out; nothing new -> nothing injected.
-export async function renderArm($: any, resp: any, tag: string, attrs: string, s: Sess, seen?: Set<string>) {
+// Stage c: the arm is the conversation's stored one (io/state.ts conversationArm); unreadable -> nothing injected (label
+// 'unset', no render_variant stored). Dedupe with refill (every arm, main prompts only: `seen` = ids still visible since the
+// last compaction): seen ids leave the candidate list BEFORE the render, so the arm packs the next fresh ones in bandit_rank
+// order; nothing fresh -> nothing injected (no empty block).
+export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: string, s: Sess, seen?: Set<string>) {
+  const a = await conversationArm($, L, s)
+  const cohort: Cohort | 'unset' = a?.arm ?? 'unset'
+  const controlPct = a?.controlPct ?? 0  // 8.4.3: frozen into the task state with the variant (stage c: the share that decided the arm)
+  const nothing = (rendered: string, layout: string | null | undefined) => ({ cohort, controlPct, layout, context: null as string | null, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered })
+  if (!injects(a)) return nothing('', null)
   const env = await cohortEnv($, s)
-  const cohort: Cohort = renderCohort(s.sessionId, env)
-  const controlPct = appliedControlPct(env)  // 8.4.3: frozen into the task state with the variant
   // layout (a): a second, orthogonal arm (own salt) on the budget and full renders; control/compact stay as they are
-  const inLayout = layoutA(s.sessionId, env), hint = env.ACE_RENDER_LAYOUT_A_HINT === '1'
-  const budgetRender = (r: any) => inLayout ? renderLayoutBudget(r, tag, attrs, hint) : renderBudget(r, tag, attrs)
-  // item 3: the full arm's re-inject copy is the budget render (<= 9,500) of the WHOLE response, never the deduped subset
-  const reinject = cohort === 'full' ? budgetRender(resp).context as string : ''
-  if (cohort === 'full' && seen?.size) {
-    resp = { ...resp, similar_patterns: (resp.similar_patterns || []).filter((p: any) => !seen.has(p?.id)) }
-    if (!resp.similar_patterns.length) return { cohort, controlPct, layout: undefined as string | null | undefined, context: null as string | null, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered: reinject, truncated: false }
-  }
-  if (cohort === 'control') return { cohort, controlPct, layout: null as string | null | undefined, context: null as string | null, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered: '', truncated: false }
-  const r = cohort === 'compact' ? renderCompact(resp, tag, attrs) : cohort === 'budget' ? budgetRender(resp)
-    : inLayout ? renderLayoutFull(resp, tag, attrs, hint) : renderFull(resp, tag, attrs)
-  const rendered = cohort === 'full' ? reinject : r.context
+  const inLayout = cohort === 'budget' && layoutAMember(s.sessionId, env), hint = env.ACE_RENDER_LAYOUT_A_HINT === '1'
+  const budgetRender = (r: any, budget = BUDGET) => inLayout ? renderLayoutBudget(r, tag, attrs, hint) : renderBudget(r, tag, attrs, budget)
+  // item 3 / stage c: the re-inject copy (after a compaction) renders the WHOLE response, never the deduped subset
+  const all: any[] = resp.similar_patterns || []
+  // 8.4.5: every injected block ends with the framing line, then the hint line (budget <= 9,500 + both lines stay under the 10,000
+  // hook cap). A render that shows zero rows yields nothing: no block, no lines, no stored re-inject copy (each render on its own).
+  const withHint = (x: { context: string | null; shown: number }) => x.shown > 0 && x.context ? x.context + '\n' + FRAMING_LINE + '\n' + HINT_LINE : null
+  const rendered: string = all.length ? withHint(budgetRender(resp)) ?? '' : ''
+  const fresh = seen?.size ? all.filter((p: any) => !seen.has(p?.id)) : all
+  if (!fresh.length) return nothing(rendered, undefined)
+  if (fresh !== all) resp = { ...resp, similar_patterns: fresh }
+  // 8.4.5: budget is the only rendering arm (no full, no compact). G: a later block of a compaction segment (visible ids exist)
+  // gets the small budget; the first one the full 9,500 (layout (a) keeps its own budget)
+  const r = budgetRender(resp, seen?.size ? SEGMENT_BUDGET : BUDGET)
   // layout: the render_layout to store; null = rendered without layout (clears an earlier value), undefined = nothing rendered (keeps it)
-  return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: r.context as string | null, ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, truncated: cohort === 'full' && r.shown < r.total }
+  return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: withHint(r), ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered }
 }
+// the state keys of a render's arm: none when the arm flag was unreadable (the trace then omits render_variant)
+export const armState = (r: { cohort: string; controlPct: number }) => r.cohort === 'unset' ? {} : { renderVariant: r.cohort, renderControlPct: r.controlPct }
 // relevance-log label of a render: the arm, '+layout_a' when the layout arm rendered it (render_variant itself stays budget|full)
 export const cohortLabel = (r: { cohort: string; layout?: string | null }) => r.cohort + layoutLabel(r.layout)
 // 8.4.0: a rejected token (dead/ entries with last_error 'auth' < 30 min old) is shown ONCE per conversation, from the queue state
@@ -240,15 +282,15 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // Typed over, or delivered into, a running turn: that turn's next turn.start must not be bound to anything here.
   const midTurn = e.turnId !== undefined
   const reason = e.origin && MACHINE_ORIGINS.has(e.origin.kind) ? 'machine_prompt'
-    : e.isMeta ? 'machine_prompt' : e.command && isNoTaskCommand(e.command.name) ? 'ace_command'
+    : e.isMeta ? 'machine_prompt' : e.command && isNoTaskCommand(e.command.name) ? (/^ace([:-]|$)/i.test(e.command.name) ? 'ace_command' : 'no_task_command')
     : skipReason(text, s.minChars, s.extraPrefixes)
   if (!midTurn && !e.command) L.humanPrompt = reason === null || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
   if (!midTurn && !e.command && (reason === null || reason === 'prompt_too_short') && !(await disabled($, s)))
-    try { await onRejection($, s, text, L) } catch { /* never break the prompt */ }
+    try { await onRejection($, s, text, L, e.origin?.kind) } catch { /* never break the prompt */ }
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
     if (!midTurn) L.pendingMain = reason === 'machine_prompt' ? await deferredAnchor($, L, s) : null
-    if (reason !== 'ace_command') await relLog($, s, { timestamp: await nowIso($), event: 'search_skipped', hook: 'UserPromptSubmit', reason, session_id: s.sessionId, project_id: s.project, origin: e.origin?.kind ?? null, source: 'mod' })
+    await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, { origin: e.origin?.kind ?? null })
     return e
   }
   if (await disabled($, s)) { if (!midTurn) L.pendingMain = null; return e }
@@ -290,17 +332,15 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const sr = await search($, s, query, tsid, undefined, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {
     await save({ tsid, userPrompt: e.text, hook: 'UserPromptSubmit' })  // nothing rendered: no label (§31 omit)
-    await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, project_id: s.project, hook_ms: await $.clock.now() - t0, source: 'mod' })
+    await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.search', budget_ms: SEARCH_MS, size_class: sizeClass(L), error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, project_id: s.project, hook_ms: await $.clock.now() - t0, source: 'mod' })
     $.ui.log(searchErrorLine(sr.error))
     return withEval([])
   }
-  const seenFile = `${s.sdir}/full-injected.json`  // §31; the SessionStart compact hook removes it
-  const seenRaw = await readJson($, seenFile)
-  const seen: string[] = Array.isArray(seenRaw) ? seenRaw.filter((x: unknown) => typeof x === 'string') : []
-  const r = await renderArm($, sr.resp, 'ace-patterns', 'agent-type="main"', s, new Set(seen))
-  if (r.cohort === 'full' && r.ids.length) await writePrivate($, seenFile, JSON.stringify([...new Set([...seen, ...r.ids])]))
+  await contextDropReset($, L, s)  // 8.4.5: a context drop (a compaction session.compact did not report) starts a new segment
+  const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'))
+  await noteVisible($, L, s, 'main', r.ids)
   await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, tsid, userPrompt: e.text, rendered: r.rendered, hook: 'UserPromptSubmit',
-    renderVariant: r.cohort, renderControlPct: r.controlPct, renderLayout: r.layout, contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
+    ...armState(r), renderLayout: r.layout, contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
   const ds = domainsSummary(sr.resp)
   if (Object.keys(ds).length) {
     L.domains = domainNames(ds)
@@ -309,7 +349,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const returned = sr.resp.similar_patterns || []
   await relLog($, s, searchRow({ hook: 'UserPromptSubmit', sessionId: s.sessionId, userPrompt: e.text, query, returned, injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType: 'main', cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
-    extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, truncated_for_cap: r.truncated || undefined,
+    extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped,
       context_chars: r.context?.length ?? 0, task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
   const processed = renderPatternsDict(sr.resp).dict.similar_patterns
   $.ui.log(statusLine({ injected: r.patterns.length, returned: returned.length, cohort: r.cohort, domains: topDomains(r.patterns) }))

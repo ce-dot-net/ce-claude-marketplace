@@ -7,6 +7,141 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.4.5] - 2026-12-08
+
+The entries below are mod changes unless they say otherwise; no new env knobs; the ace-cli pin is 4.4.7 (core >= 3.12.1; see Changed).
+Known limitation: the framing sentence and the "Patterns used" line are mod-only; the Python fallback chain is
+being retired and gets no new features (it carries neither line and, with its domain-shift hook removed, no domain-shift
+block at all).
+
+### Fixed
+- Server switches were shared by every project and org on a machine: render share, control share, layout share, the vote
+  switches, full steps, the client policy and the backfill flag lived in one global file each, so the last search of any project
+  decided for all. They are now kept per org/project binding (`<name>-<binding hash>.json`, with the binding stored inside and
+  checked on read). The old global file is taken once by the first binding that reads it and then deleted; a later binding
+  starts from its default until its own search. The backfill capability is read on the bound binding, also for
+  `/ace:ace-bootstrap --target-project`.
+- A search held after a login failure is released when the token file changes (a rewrite after the hold), not only when its text changes.
+- `mod.search` error rows carry `budget_ms` and `size_class` (small/medium/large from the last server answer, else unknown).
+- A search that fails with 502/503/504 is retried once at once, within the remaining budget (an ambiguous gateway failure can create duplicate server retrieval work).
+- `/ace:doctor` prints dead-letter counts by cause (one bounded call, sampled over 50 files) and mod health (hook failures, swallowed errors, stale sessions); the mod records a registration marker, a heartbeat and `.catch` per hook, and ships counts as `metadata.mod_health` in the trace.
+- Python chain (guarded seats): the Stop and PermissionDenied traces sent `render_control_pct` from the global switch file (0 there), not the share the mod stored next to `render_variant` that decided the arm; they now send the stored share (a state without a valid one falls back to the learn-time value, as in the mod).
+- A vote (a feedback-only trace) answered `202` with `stored:false` (or `feedback_only:true`) is delivered: the server books it and stores no trace by design.
+  The trace queue removes the entry and logs one `vote_delivered` row instead of retrying it as `not_stored` (exit 6). A normal trace with `stored:false`,
+  and a vote that gets 5xx or 429, behave as before.
+
+### Changed
+- ace-cli pin 4.4.6 -> 4.4.7 (`@ace-sdk/core` >= 3.12.1): stale-token fix.
+- One fail-closed per-conversation arm flag is obeyed by the prompt injection, SubagentStart, domain shift and the
+  post-compaction re-inject. In the control arm nothing is injected any more, domain shift included.
+- Patterns already visible since the last compaction are not injected again; the slot is refilled from the next candidate
+  (all arms).
+- Prompts from a plugin (`origin.kind` plugin, also `asUser`), programmatic follow-ups (`auto-continuation`) and unstamped
+  entries (`unclassified`: 7 rows in 30 days, all isMeta system entries) are machine prompts in the mod: no search, no
+  block, one `search_skipped` row (`machine_prompt`).
+- `search_skipped` rows now name more skip reasons and whether the run was headless (`headless`; text-free). The existing
+  `reason` values are unchanged; newly logged: `ace_command` (/ace text and ACE commands), `no_task_command` (other commands
+  without a task), and a resumed or woken run whose prompt is skipped (its reason, with `late: true`).
+- The main, SubagentStart and post-compaction re-inject blocks end with one factual sentence that names the optional final
+  line "Patterns used: <ids>"; ids written there are credited through the existing applied_log_ids evidence (no new field).
+  Domain shift blocks and the control arm do not carry this hint line (the framing sentence below is separate).
+- Measurement contract: the FULL render arm is removed (client default had been 50 % FULL when the server advertised none;
+  prod saw 9.7 % full rows); the only non-control render is the budget block; full/budget comparisons across this version
+  are not valid. `ACE_RENDER_FULL_PCT` and the server's `render_full_pct` are ignored; a legacy `full` arm file renders
+  budget. A task rendered full before the upgrade keeps its historical label (`render_variant` full, `render_path` mod);
+  no new task gets it (this reverses the first cut, which omitted the label). Caps count code points (as Python):
+  budget blocks <= 9,500 plus the lines, domain shift blocks <= 10,000 with the framing line.
+- Measurement contract (block size): within a compaction segment only the first main block renders at the 9,500 budget;
+  every later main block (visible ids exist) renders fresh ids at 3,000 chars (SEGMENT_BUDGET; layout (a), subagent,
+  domain shift and the re-inject copy unchanged). Design estimate: at T = 20 prompts per segment and r = 5 reads per prompt,
+  9,975,000 vs 3,800,000 character-reads (-61.9 %), assuming constant chars per token, full budgets in every block, enough
+  fresh candidates for each later block and no extra resets.
+- The visible set also starts over when the context shrinks by >= 25 % between main prompts (`$.session.usage`; the
+  baseline is per session id and dropped after a session.compact reset): a compaction the mod's `session.compact` did not
+  see (guarded seats) or cleared tool results no longer suppress patterns that are gone from the context. Known limits of
+  this size heuristic: clearing large tool results can reset while the blocks remain (a repeat), growth followed by a
+  compaction that lands above the last prompt's size shows no drop (missed reset), and a drop is seen only at the next prompt.
+- Measurement contract: the COMPACT render arm is removed too (`ACE_AB_COMPACT_PCT`, the one-liner render); the mod's arms are
+  control and budget, the control share alone decides. A legacy compact arm file or state renders budget; a task whose
+  state says compact sends no render_variant (it is never counted as budget), later renders of that conversation are budget.
+- Measurement contract: the control cohort receives no patterns at all in the mod chain (8.4.4 control still received
+  domain-shift blocks); control data before and after are not comparable; search and trace behaviour unchanged (every
+  search still runs; the trace keeps playbook_used [], applied_log_ids [], render_variant control, evidence_source
+  control_arm, retrieval_id). Ships only after the server's C76 fix is live.
+- Framing sentence on every injected block of the mod (evidence, not instructions; the code and the user's request take
+  precedence): main, SubagentStart and the re-inject copy before the "Patterns used" line, and domain shift blocks (alone);
+  the control arm and a render that shows no row carry no line. Budget blocks stay at <= 9,500 plus the lines, domain shift
+  blocks within the 10,000-char cap with it (the mod counts code points; the hook docs say "characters" without defining the
+  unit, and JSON escapes astral characters to ASCII, so the fixtures cannot settle Claude Code's own counting).
+  Motivation: the stored-run conflict count is within noise (B minus matched control +4.7 pp, 95% CI -4.2..+13.6, Fisher
+  p 0.34); the cited paper tests an analogous instruction-vs-code case, not patterns. The effect is to be judged by the
+  server's before/after per plugin version.
+- The trace no longer carries used_ids_model, used_ids_tokens and the two used_ids_*_list fields (the server never read them;
+  applied_log_ids is unchanged). The local execution / learn_dispatched rows drop the two per-source counts too (`used_source`
+  still names the source; `used_ids_count` stays).
+
+- With `ACE_TRACE_SINK` set nothing learn-related leaves the machine on the follow-up / rejection path: the follow-up rides
+  only in the sinked trace file and the notice says so ("bleibt in der lokalen Senke"), and the rejection model is not
+  asked (the phrase path judges locally). The prompt search itself is unchanged. Sink off: unchanged.
+
+### Added
+- `declared_use` (dormant until the server sends the key, default off): an `applied_patterns` tool is offered per conversation, the model may end its answer with a
+  `Patterns used:` trailer, and the trace carries `used_ids_declared` and `declared_via` as their own fields.
+- `moment_of_need` (dormant until the server sends the key, default off): fewer rows at prompt time; the rest is re-surfaced at the first edit and at the first failure.
+- `/ace:ace-doctor` warns in one line when no Python >= 3.10 is found: on a seat with a managed guard (Team/Enterprise) the
+  patterns are then not re-injected after a compaction (session.compact does not run for the mod there; the Python fallback
+  does that job).
+- Vote row above the prompt after an answer that used patterns: "ACE: patterns used. [u] helpful [d] not helpful" (letter hotkeys u / d while the band has the focus, or a click; never a bare digit).
+  It is another way to write the same pending vote the phrase path writes (feedback `detect_source: "ui"`), delivered by the next main trace.
+  Shown only for a fresh (< 6 h) previous task with injected patterns, not yet voted, interactive, no survey, not while a turn runs, an answer that does not end with a
+  question; never in the control arm; never in place of the login / bind / update / confirm rows; a later task without evidenced ids clears
+  the previous task's row. No text of the answer or the prompt is stored.
+- `/ace-up` and `/ace-down` (aliases `aup` / `adown` where the engine accepts them): the same vote from the keyboard, also while Claude works
+  (`immediate`); one line back, no model call, no task. Nothing to vote on (no record, older than 6 h, no injected patterns, control arm, already voted) says so.
+- Votes on the injected set (shown scope): when the last answer evidenced no pattern ids but patterns were injected into it (recorded as `shown_ids`
+  next to `applied_log_ids` in `last-main-applied.json`, same 6 h rule), a vote may use the injected set (at most 20 ids, display order), sent as
+  `feedback.vote_scope: "shown"`. Evidenced ids stay primary (then `vote_scope: "evidenced"`); the trace's top-level `applied_log_ids` is never filled
+  from the shown set. Only while the server's search answer lists `vote_scope` in `supports` (kept per org/project like `feedback_unresolved`; no env
+  knob): without it nothing changes (no shown-set vote, no marker on any payload, "Nothing to vote on" as before). With it the explicit votes
+  (`/ace-up`, `/ace-down`, band `u` / `d`; the band row then reads "ACE: patterns shown." for a shown-only set, never "used") AND the automatic
+  phrase / model rejection and upvote-phrase paths fall back to the shown set.
+- Votes leave with the session: a vote still waiting when the session ends (band row, `/ace-up`, `/ace-down`, or a phrase) is queued by `session.end` as a
+  feedback-only trace through the existing trace queue (the next learn sends it; the server's feedback-only early exit books it as a HOT vote and stores no trace).
+  The flush carries the session's real `interactive` and `human_prompt_count` (the server's headless gate also runs on that path) and builds the feedback through
+  the same builder as a normal trace (`vote_scope` as for any vote); the retrieval id travels only inside `feedback`. The 6 h limit, one feedback per trace and
+  downvote-beats-upvote hold; nothing is queued without ids; a vote a learn already took is not sent twice (atomic claim). A vote that cannot be queued is kept
+  in the project directory (a second one gets its own slot) and retried. Every vote taken but not sent is logged to `ace-relevance.jsonl` as `vote_dropped` with
+  a `reason` (`no_ids`, `expired`, `claimed_by_other`, `unresolved_off`, `superseded_by_downvote`, `flush_failed`, `session_end_unflushed`); `vote_flushed` marks a
+  queued flush and `vote_consumed` a vote a normal learn attached, so the funnel can be counted from the log.
+- A pending vote is validated first (6 h, unresolved capability; a stale one is dropped with `vote_dropped` reason `expired` and its file removed) and is deleted only
+  after the trace carrying it was written, launched or verified in the queue (`vote_consumed`). A failed send keeps it pending for the next send (`vote_kept`) and
+  releases the claim lock of its task, so a re-vote on that task is possible.
+- No vote without a target: an unresolved vote (no ids) whose previous record has no UUID `retrieval_id` books nothing on the server, so it is no longer written
+  (phrase / model paths), no longer taken at a learn and never built into a trace; `vote_dropped` reason `no_target` says so. Votes that carry ids are unchanged.
+- Control group: `/ace-up`, `/ace-down` (and `aup` / `adown`) answer "ACE: no vote in this session (control group)" instead of "Nothing to vote on"; the band offers no vote row there.
+- Follow-up judging in `live` mode stops only the automatic phrase / model vote; an explicit vote (`/ace-up`, `/ace-down`, band `u` / `d`) is booked as before (pinned by test).
+- Vote phrases are read in the head of a message, not under a fixed length: its whole first line (up to the first newline, no sentence cut: "Nein. Das stimmt nicht.", "1. falsch", "z.B. falsch"
+  stay whole). A phrase on the first line of a long message counts; a long message that only holds the phrase on a later line is still `too_long`. The rule has no length constant.
+  The model upvote runs only for text a human typed (origin composer); a channel / bridge / sdk message is never model-upvoted (phrase paths unchanged).
+  A first line longer than the judge input slice is not model-judged (down or up; logged `too_long_for_judge`); the phrase path is unchanged.
+  A model upvote judge (a separate call after a `neutral` rejection verdict, only on open upvote gates, never for a bare ok / ja) sees the user's message alone, never the assistant's answer or tool output,
+  with the text declared untrusted data, and needs a confidence of at least the downvote threshold plus a fixed margin (0.1), and never below 0.9 (a lowered `ACE_REJECTION_MIN_CONF` cannot open it): an upvote with `detect_source: "model"` and its `model_conf`
+  (skipped headless, `ACE_REJECTION_MODEL=0`, sink, empty text). The downvote classifier prompt is unchanged.
+- Funnel log: one text-free `vote_cast` row per written vote (`kind`, `detect_source` phrase | model | ui, `scope` evidenced | shown, `ids` count) beside `vote_consumed` / `vote_flushed` / `vote_dropped`,
+  so cast -> consumed | flushed | dropped is countable per `detect_source`.
+- Permission denials are not failures (`result.outcome_rule` `end-outcome-2`): a step that was only denied by a permission rule (ask / deny rules, `blockReadsOutsideWorkingDirectories`, a sandbox refusal)
+  no longer makes the task `success: false` and is not counted in `failed_steps`; a real tool error (non-zero exit, tool error) still does, and an aborted run is still false. The step stays in the trajectory
+  as "Denied <tool>". The Python chain and the backfill (a finished transcript shows no denials) still stamp `end-outcome-1`; both values are in the fixed list.
+- One verified hand-over to the trace queue: the learn's launcher-reclaim path and the `session.end` flush share one helper that checks the queue entry exists after `--enqueue`
+  (exit 0 without an entry, e.g. queue off or invalid meta, is no delivery; an entry after a timeout is). A vote riding such a trace stays pending (`vote_kept`) until it is verified.
+
+### Removed
+- Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.
+
+### Maintenance
+- Type fix in `mod/commands/bootstrap.ts` so `claude plugin validate plugins/ace --strict` passes.
+- The migration block in `mod/io/state.ts` (`readSwitch`) can be deleted 7 days after the minimum supported version passes 8.4.5.
+
 ## [8.4.4] - 2026-12-02
 
 No behaviour change in the Mod. Mod chain, hooks and wire format are as in 8.4.3.

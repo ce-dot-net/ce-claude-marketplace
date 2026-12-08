@@ -59,11 +59,12 @@ import time
 # Guarded so a missing/broken import never prevents the hook from running.
 try:
     from ace_pattern_render import trace_render_variant as _trace_render_variant
-    from ace_pattern_render import LAYOUT_A_VALUES, layout_a_label, render_control_pct
+    from ace_pattern_render import LAYOUT_A_VALUES, layout_a_label, render_control_pct, trace_control_pct
 except Exception:
     _trace_render_variant = None  # type: ignore
     LAYOUT_A_VALUES, layout_a_label = (), (lambda v: "")  # type: ignore
     render_control_pct = lambda: 0  # type: ignore
+    trace_control_pct = lambda stored=None: 0  # type: ignore
 
 from utils.machine_prompts import is_machine_prompt  # shared with WP-B UPS guard
 
@@ -1537,12 +1538,14 @@ def main():
         # the state file is still present when load_playbook_used later unlinks it.
         retrieval_log_map = {} if no_agent_state else load_retrieval_ids(session_id, agent_id, hook_event_name)
         _stored_layout = None   # layout-a arm: 'a' when the layout rendered (state key render_layout)
+        _stored_control_pct = None  # the share the mod stored next to render_variant
         _stored_variant = None  # §28: the variant rendered at search time (read before the state is reaped)
         _contents = {}          # §31: injected pattern contents, for the "actually used" check
         if not no_agent_state:
             try:
                 _st = load_state(session_id, agent_id, hook_event_name)
                 _stored_variant = _st.get('render_variant')
+                _stored_control_pct = _st.get('render_control_pct')
                 _stored_layout = _st.get('render_layout')
                 _contents = _st.get('pattern_contents') if isinstance(_st.get('pattern_contents'), dict) else {}
             except Exception:
@@ -1703,7 +1706,7 @@ def main():
         if _render_variant:
             trace["render_variant"] = _render_variant
             trace["render_path"] = _render_path
-            trace["render_control_pct"] = render_control_pct()  # the control share applied (0 = off); the server derives propensity
+            trace["render_control_pct"] = trace_control_pct(_stored_control_pct)  # the share that decided the arm (0 = off); the server derives propensity
         if _stored_layout in LAYOUT_A_VALUES:
             trace["render_layout"] = _stored_layout  # layout-a arm: own optional field; render_variant stays budget|full
         if session_id:

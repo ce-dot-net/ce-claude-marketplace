@@ -1,9 +1,10 @@
 // 8.4.3: the vote scenarios of the golden test (vote_golden.test.ts), shared with followup.test.ts (the shadow mode keeps every one of them). Not a *.test.ts file.
 import S8 from './fixtures/search_8.ts'
 import { HOME, PROOT, ROOT, SDIR, SID, done, host, mainTask, st8a, submit } from './helpers.ts'
-import { followupFileFor, sha256Hex, unresolvedFileFor } from '../lib/cohort.ts'
+import { FOLLOWUP_FILE as FJ, UNRESOLVED_FILE as UJ, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { flushRejections } from '../handlers/prompt.ts'
-import { REJECTION_SYSTEM } from '../lib/rejection.ts'
+import { APPROVAL_SYSTEM, REJECTION_SYSTEM } from '../lib/rejection.ts'
+import GOLDEN_842 from './fixtures/vote_golden_842.ts'
 
 export const ans = (label: string, confidence: number) => () => ({ isAnswered: true, text: JSON.stringify({ label, confidence }) })
 export const NEUTRAL = 'could you look at the second file again please'
@@ -11,10 +12,10 @@ const CFG = `${HOME}/.config/ace/config.json`
 export const T0S = 1_800_000_000
 // the stored follow-up switch (followup-judging.json) in states that must all be OFF: byte-identical to 8.4.2
 // the stored switch of THIS session's org/project (review 2: one file per org/project; the legacy global file is ignored)
-export const FOLLOWUP_FILE = `${ROOT}/${followupFileFor('org_t', 'prj_t')}`
+export const FOLLOWUP_FILE = `${ROOT}/${switchFileFor(FJ, 'org_t', 'prj_t')}`
 export const LEGACY_FOLLOWUP_FILE = `${ROOT}/followup-judging.json`
 const fj = (o: any) => ({ [FOLLOWUP_FILE]: typeof o === 'string' ? o : JSON.stringify(o) })
-export const UNRESOLVED_FILE = `${ROOT}/${unresolvedFileFor('org_t', 'prj_t')}`
+export const UNRESOLVED_FILE = `${ROOT}/${switchFileFor(UJ, 'org_t', 'prj_t')}`
 const fu = (o: any) => ({ [UNRESOLVED_FILE]: typeof o === 'string' ? o : JSON.stringify(o) })
 export const SWITCHES: Record<string, Record<string, string>> = {
   none: {},
@@ -52,7 +53,7 @@ export const SCENARIOS: Record<string, Sc> = {
   empty_ids_up: { prev: 'done', reply: 'perfekt' },
   empty_ids_model: { prev: 'done', reply: NEUTRAL, model: ans('reject', 1) },
   switch_off: { reply: 'das ist falsch', env: { ACE_FEEDBACK_DOWNVOTE: '0' } },
-  too_long: { reply: 'das ist falsch ' + 'x '.repeat(200) },
+  too_long: { reply: 'x.\n' + 'x '.repeat(199) + 'das ist falsch' },  // 415 chars as before; 8.4.5: the phrase sits on a later line (the head holds none)
   prev_stale: { reply: 'das ist falsch', noPrev: true },
   model_off: { reply: NEUTRAL, model: ans('reject', 1), env: { ACE_REJECTION_MODEL: '0' } },
   both_pending: { reply: NEUTRAL, files: { [`${SDIR}/pending-downvote.json`]: '{"applied_log_ids": [7], "at": 1800000000}', [`${SDIR}/pending-upvote.json`]: '{"applied_log_ids": [8], "at": 1800000000}' } },
@@ -93,7 +94,7 @@ export const SCENARIOS: Record<string, Sc> = {
 }
 const VOTE_FILES = ['pending-downvote.json', 'pending-upvote.json', 'last-downvoted-task']
 const norm = (r: any) => { const { timestamp, model_ms, ...x } = r; return { ...x, model_ms: model_ms === undefined ? undefined : typeof model_ms } }
-export const lma = (h: any) => { const t = h.files.get(`${SDIR}/last-main-applied.json`); if (t === undefined) return null; const { retrieval_id, ...x } = JSON.parse(t); return x }
+export const lma = (h: any) => { const t = h.files.get(`${SDIR}/last-main-applied.json`); if (t === undefined) return null; const { retrieval_id, shown_ids, ...x } = JSON.parse(t); return x }
 // task ids are random: each distinct uuid becomes U<n> in order of first appearance (its 8-char prefix U<n>.8)
 const canon = (o: any) => {
   // tool step times are wall-clock (not the mock clock): their numbers are masked, also inside JSON strings in argv
@@ -112,7 +113,8 @@ export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<strin
   const gate = new Promise<void>(r => { release = r })
   const live = (req: any) => sc.model ? sc.model(req) : { isAnswered: false, reason: 'api-error', status: 500, error: 'x' }
   const model = sc.selfEval ? (req: any) => req.system ? live(req) : gate.then(() => ({ isAnswered: true, text: '{"used": []}' })) : sc.model
-  const h = host(on, { defaultArm: true, mockClock: true, search: () => { if (!respExtra) return { stdout: S8 }; const o = JSON.parse(S8); respExtra(o); return { stdout: JSON.stringify(o) } }, env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(sc.env ?? {}), ...extraEnv },
+  const h = host(on, { defaultArm: true, noDedupe: true, mockClock: true,  // stage c: votes, not dedupe: each task injects its 8 as on 8.4.2
+    search: () => { if (!respExtra) return { stdout: S8 }; const o = JSON.parse(S8); respExtra(o); return { stdout: JSON.stringify(o) } }, env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(sc.env ?? {}), ...extraEnv },
     files: { ...(sc.files ?? {}), ...extraFiles }, ...(model ? { model } : {}), ...(sc.selfEval ? { selfEval: true } : {}) })
   const settle = async () => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
   let afterReply: any = null
@@ -130,10 +132,24 @@ export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<strin
   const rows = h.rows().filter((x: any) => ['rejection_check', 'rejection_detected', 'upvote_check'].includes(x.event)).map(norm)
   return { h, snap: canon({ afterReply, rows, end: { files: voteFiles(h), lma: lma(h) },
     feedback: h.learns().map((r: any) => h.trace(r).feedback ?? null), enqueued: h.enqueued.map((q: any) => JSON.parse(q.body ?? '{}').feedback ?? null),
-    model: h.modelCalls.map((c: any) => c.system === REJECTION_SYSTEM ? 'rejection' : 'other'),
+    model: h.modelCalls.filter((c: any) => c.system !== APPROVAL_SYSTEM).map((c: any) => c.system === REJECTION_SYSTEM ? 'rejection' : 'other'),
     // review S3: the whole sent traces, the learn argv (incl. the launcher meta) and the sink files
     full: { traces: h.learns().map((r: any) => h.trace(r)), argv: h.learns().map((r: any) => r.argv), parked: h.enqueued.map((q: any) => ({ argv: q.argv, body: JSON.parse(q.body ?? 'null') })),
       sink: [...h.files.keys()].filter((k: string) => k.startsWith('/home/u/sink/')).map((k: string) => JSON.parse(h.files.get(k)!))
         .sort((a: any, b: any) => String(a.result?.summary).localeCompare(String(b.result?.summary))) } }) }
 }
 
+// 8.4.5: the trace no longer carries the four used_ids_* fields and the execution / learn_dispatched rows no longer the two
+// per-source counts; the captured golden is compared without exactly those (everything else stays byte-identical).
+const GONE = ['used_ids_model', 'used_ids_tokens', 'used_ids_model_list', 'used_ids_tokens_list']
+const drop845 = (v: any): any => typeof v === 'string' ? v.replace(/, "used_ids_model": \d+, "used_ids_tokens": \d+/g, '')
+  : Array.isArray(v) ? v.map(drop845) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !GONE.includes(k)).map(([k, x]) => [k, drop845(x)])) : v
+// 8.4.5: with ACE_TRACE_SINK set the rejection model is not asked (nothing learn-related leaves the machine): in the sink
+// scenario a prompt without a phrase is a local no_phrase check instead of a model call; everything else stays as captured.
+const sink845 = (v: any): any => Array.isArray(v) ? v.map(sink845) : v && typeof v === 'object'
+  ? (v.event === 'rejection_check' && v.detect_source === 'model'
+      ? { ...v, failed: 'no_phrase', detect_source: null, model_ms: 'object' }
+      : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'model' && Array.isArray(x) ? x.filter((c: unknown) => c !== 'rejection') : sink845(x)])))
+  : v
+const G845: any = drop845(GOLDEN_842)
+export const GOLDEN: any = { ...G845, sink_phrase_down: sink845(G845.sink_phrase_down) }

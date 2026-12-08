@@ -1,84 +1,9 @@
 #!/usr/bin/env python3
-"""DESIGN §32: hybrid local reuse of ace_search_cache for domain-shift + SubagentStart (Python chain).
+"""DESIGN §32: hybrid local reuse of ace_search_cache for SubagentStart (Python chain; the domain-shift half went with the Python hook in S0).
 
 Hit = same project + exact normalized query + < 15 min + >= 1 pattern; each agent uses an entry at most once;
 otherwise the server, and a server result refreshes the cache. Main UPS search stays server-only.
 """
-import os
-import time
-import uuid
-
-import pytest
-
-from test_domain_shift_py import RESPONSE, SHIM, SID, _read_event, _search_calls  # noqa: F401
-from wpd_harness import HookEnv
-
-
-@pytest.fixture
-def env(tmp_path):
-    e = HookEnv(tmp_path, project_id="prj_s32-%s" % uuid.uuid4().hex[:8])
-    e.write_domains({"auth:local": {"count": 3}, "database:local": {"count": 1}})
-    e.set_search_response(RESPONSE)
-    return e
-
-
-def _read(env, rel, agent=None):
-    return env.run(SHIM, _read_event(env, str(env.proj / rel), agent_id=agent))
-
-
-def test_miss_goes_to_the_server_and_refreshes_the_cache(env):
-    _read(env, "src/auth/login_handler.py")
-    assert len(_search_calls(env)) == 1
-    assert list((env.pd / "cache" / "search").glob("*.json"))
-
-
-def test_hit_for_a_different_agent_spawns_nothing_and_still_injects(env):
-    _read(env, "src/auth/login_handler.py")
-    p = _read(env, "src/auth/login_handler.py", agent="a1")
-    assert len(_search_calls(env)) == 1
-    assert "additionalContext" in p.stdout
-    rows = [r for r in env.relevance_rows() if r.get("event") == "domain_shift"]
-    assert [r.get("cache_hit") for r in rows] == [False, True]
-
-
-def test_the_same_agent_never_gets_the_same_entry_twice(env):
-    _read(env, "src/auth/login_handler.py")
-    _read(env, "src/database/other_thing.py")
-    _read(env, "src/auth/login_handler.py")  # same agent, same query, entry already used by it -> server
-    assert len(_search_calls(env)) == 3
-
-
-def test_stale_entry_goes_to_the_server(env):
-    _read(env, "src/auth/login_handler.py")
-    for f in (env.pd / "cache" / "search").glob("*.json"):
-        old = time.time() - 16 * 60
-        os.utime(f, (old, old))
-    _read(env, "src/auth/login_handler.py", agent="a1")
-    assert len(_search_calls(env)) == 2
-
-
-def test_empty_result_is_never_cached_or_served(env):
-    env.set_search_response({"count": 0, "similar_patterns": [], "retrieval_id": "r0"})
-    _read(env, "src/auth/login_handler.py")
-    _read(env, "src/auth/login_handler.py", agent="a1")
-    assert len(_search_calls(env)) == 2
-
-
-def test_different_query_goes_to_the_server(env):
-    _read(env, "src/auth/login_handler.py")
-    _read(env, "src/auth/session_store.py", agent="a1")
-    assert len(_search_calls(env)) == 2
-
-
-def test_env_switch_turns_domain_reuse_off(env):
-    _read(env, "src/auth/login_handler.py")
-    env.run(SHIM, _read_event(env, str(env.proj / "src/auth/login_handler.py"), agent_id="a1"),
-            extra_env={"ACE_LOCAL_REUSE": "subagent"})
-    assert len(_search_calls(env)) == 2
-
-
-# ── SubagentStart ───────────────────────────────────────────────────────────
-
 def _subagent(monkeypatch, tmp_path, agent_id, calls):
     from test_subagent_start_search import (GOOD_CONTEXT, SAMPLE_PATTERNS_RESPONSE, _load_subagent_start,
                                             _make_event, _make_transcript)

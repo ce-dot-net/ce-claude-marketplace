@@ -5,11 +5,11 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import GOLDEN from './fixtures/vote_golden_842.ts'
 import { CWD, HOME, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, st8a, submit } from './helpers.ts'
-import { FOLLOWUP_FILE, NEUTRAL, SCENARIOS, T0S, ans, snapshot } from './vote_scenarios.ts'
-import { FOLLOWUP_LINE_LIVE, FOLLOWUP_LINE_SHADOW, flushRejections } from '../handlers/prompt.ts'
-import { followupFileFor, serverFollowup, storedFollowup, sha256Hex } from '../lib/cohort.ts'
+import { FOLLOWUP_FILE, GOLDEN, NEUTRAL, SCENARIOS, T0S, ans, snapshot } from './vote_scenarios.ts'
+import { FOLLOWUP_LINE_LIVE, FOLLOWUP_LINE_SHADOW, FOLLOWUP_LINE_SINK, flushRejections } from '../handlers/prompt.ts'
+import { APPEND_SH, PRIVATE_WRITE_SH, SINK_WRITE_SH } from '../lib/sh.ts'
+import { FOLLOWUP_FILE as FJ, serverFollowup, storedFollowup, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { FOLLOWUP_TEXT_MAX, buildTrace, followupField } from '../lib/trace.ts'
 import { HUMAN_MARK, humanPart } from '../lib/humanpart.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
@@ -21,7 +21,7 @@ const KEY: Record<string, unknown> = { live: true, shadow: 'shadow' }
 const ridN = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 // every search answers with its own retrieval_id: the rejected task and the carrying task differ (as in production)
 const rotating = (extra: (o: any) => void = () => {}) => { let n = 0; return () => { const o = JSON.parse(S8); o.retrieval_id = ridN(++n); extra(o); return { stdout: JSON.stringify(o) } } }
-const base = (o: any = {}) => ({ defaultArm: true, mockClock: true,
+const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true,
   search: o.search ?? rotating(r => { if (o.mode in KEY) r.followup_judging = KEY[o.mode]; o.extra?.(r) }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) },
   files: { ...(o.mode ? ON(o.mode) : {}), ...(o.files ?? {}) }, ...(o.model ? { model: o.model } : {}), ...(o.selfEval ? { selfEval: true } : {}) })
 const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
@@ -49,15 +49,15 @@ test('serverFollowup: exactly "shadow" -> shadow, exactly true -> live, absent -
   expect(serverFollowup(null)).toBe(undefined)
   for (const v of [false, 'true', 'Shadow', 'live', 1, 0, null, {}, ['shadow'], ' shadow']) expect(serverFollowup({ followup_judging: v })).toBe('off')
 })
-test('storedFollowup: {mode shadow|live, at, org, project} < 7 days for THIS org/project; anything else off', () => {
+test('storedFollowup: {mode shadow|live, at} < 7 days; anything else off (the bind check is the shared reader\'s: switches_binding.test.ts)', () => {
   const now = T0, f = (o: any) => JSON.stringify({ org: 'o', project: 'p', ...o })
-  expect(storedFollowup(f({ mode: 'shadow', at: T0S - 6 * 86400 }), now, 'o', 'p')).toBe('shadow')
-  expect(storedFollowup(f({ mode: 'live', at: T0S }), now, 'o', 'p')).toBe('live')
-  expect(storedFollowup(f({ mode: 'live', at: T0S + 60 }), now, 'o', 'p')).toBe('live')            // small clock skew
+  expect(storedFollowup(f({ mode: 'shadow', at: T0S - 6 * 86400 }), now)).toBe('shadow')
+  expect(storedFollowup(f({ mode: 'live', at: T0S }), now)).toBe('live')
+  expect(storedFollowup(f({ mode: 'live', at: T0S + 60 }), now)).toBe('live')            // small clock skew
   for (const t of [f({ mode: 'live', at: T0S - 8 * 86400 }), f({ mode: 'off', at: T0S }), f({ mode: true, at: T0S }), f({ mode: 'LIVE', at: T0S }),
     f({ mode: 'shadow' }), f({ mode: 'shadow', at: String(T0S) }), f({ mode: 'live', at: T0S + 3600 }),               // a future at
-    f({ mode: 'live', at: T0S, project: 'other' }), f({ mode: 'live', at: T0S, org: 'other' }), JSON.stringify({ mode: 'live', at: T0S }), 'x', undefined, '[]'])
-    expect(storedFollowup(t, now, 'o', 'p')).toBe('off')
+    'x', undefined, '[]'])
+    expect(storedFollowup(t, now)).toBe('off')
 })
 test('another project\'s stored switch is off here (no followup, vote path as 8.4.2)', async ($, on) => {
   const h = host(on, base({ extra: (r: any) => { r.followup_judging = true } }))
@@ -78,7 +78,7 @@ test('capture (engine answer): stores {mode, at, org, project}; an invalid or AB
   v = 'true'; await submit($, 'fifth prompt please'); expect(mode()).toBe('off')
 })
 test('ace-cli fallback answer without the key keeps the stored mode; another project\'s file is never touched', async ($, on) => {
-  const other = `${ROOT}/${followupFileFor('org_t', 'prj_other')}`, otherText = JSON.stringify({ mode: 'live', at: T0S, org: 'org_t', project: 'prj_other' })
+  const other = `${ROOT}/${switchFileFor(FJ, 'org_t', 'prj_other')}`, otherText = JSON.stringify({ mode: 'live', at: T0S, org: 'org_t', project: 'prj_other' })
   const h = host(on, base({ files: { ...ON('shadow'), [other]: otherText }, search: rotating() }))
   await submit($)
   expect([JSON.parse(h.files.get(FOLLOWUP_FILE)!).mode, h.files.get(other)]).toEqual(['shadow', otherText])
@@ -393,6 +393,30 @@ for (const [mode, line] of [['live', () => FOLLOWUP_LINE_LIVE], ['shadow', () =>
     expect(h.logs.filter((l: string) => l === line()).length).toBe(1)
     expect(line().startsWith('ACE: Follow-up-Text (geschwärzt, rund 600 Zeichen) geht zur Bewertung an den Server')).toBe(true)
   })
+// 8.4.5: ACE_TRACE_SINK on = nothing learn-related leaves the machine. The follow-up rides only in the sinked trace (a file), the
+// notice says so, and the rejection model ($.model.complete) is not asked: the phrase path judges locally. Sink off: unchanged.
+const SINKD = { ACE_TRACE_SINK: 'file:/home/u/sink' }
+test('sink on: the follow-up notice says it stays in the local sink (never the server line)', async ($, on) => {
+  const h = host(on, base({ mode: 'live', env: SINKD }))
+  await submit($)
+  expect([h.logs.includes(FOLLOWUP_LINE_SINK), h.logs.some((l: string) => l.includes('an den Server'))]).toEqual([true, false])
+})
+test('sink on: no rejection model call, no learn spawn, no spawn but the search carries the follow-up text', async ($, on) => {
+  const h = host(on, base({ mode: 'shadow', env: SINKD, model: ans('reject', 0.93) }))  // shadow: the client model vote runs too
+  await flow($, h, NEUTRAL)
+  expect(rejCalls(h, NEUTRAL).length).toBe(0)
+  expect(h.learns().length).toBe(0)
+  const local = (r: any) => r.argv[0] === '/bin/sh' && [PRIVATE_WRITE_SH, SINK_WRITE_SH, APPEND_SH].includes(r.argv[2])  // file writes on this machine (state, sink, the local relevance log)
+  const carrying = h.runs.filter((r: any) => !local(r) && (r.argv.join(' ') + (r.stdin ?? '')).includes(NEUTRAL))
+  expect(carrying.map((r: any) => r.argv.slice(0, 2))).toEqual([['ace-cli', 'search']])  // only the prompt search itself: not learn
+  const fu = [...h.files.keys()].filter(k => k.startsWith('/home/u/sink/')).map(k => JSON.parse(h.files.get(k)!).followup).filter(Boolean)
+  expect(fu.map((f: any) => f.text)).toEqual([NEUTRAL])
+})
+test('sink off: the rejection model is asked and the server notice shows (unchanged)', async ($, on) => {
+  const h = host(on, base({ mode: 'shadow', model: ans('reject', 0.93) }))
+  await flow($, h, NEUTRAL)
+  expect([rejCalls(h, NEUTRAL).length, h.logs.includes(FOLLOWUP_LINE_SHADOW)]).toEqual([1, true])
+})
 test('notice: none when off or with ACE_REJECTION_MODEL=0', async ($, on) => {
   const h = host(on, base({ mode: 'live', env: { ACE_REJECTION_MODEL: '0' } }))
   await submit($)
@@ -417,3 +441,14 @@ test('session_gone: the session dir vanishes after the target read -> followup_c
   expect(h.files.has(PF)).toBe(false)
   expect(JSON.stringify(fuRows(h)).includes('falsch')).toBe(false)   // text-free row
 })
+
+// 8.4.5: live follow-up judging stops only the AUTOMATIC phrase / model vote (onRejection). An EXPLICIT vote (/ace-up, /ace-down, the band) never goes
+// through onRejection: it is booked as usual, also in live mode.
+for (const [cmd, kind] of [['ace-up', 'upvote'], ['ace-down', 'downvote']] as const)
+  test(`live: an explicit /${cmd} is booked (detect_source ui), not swallowed by the follow-up mode`, async ($, on) => {
+    const h = host(on, base({ mode: 'live' }))
+    await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
+    expect((await $.command.run({ command: cmd, args: '' })).text).toMatch(/Vote noted/)
+    await mainTask($, h); await done($, 'x'); await settle(h)
+    expect(h.trace(h.learns()[h.learns().length - 1]!).feedback).toEqual({ kind, applied_log_ids: [st8a().log], detect_source: 'ui' })
+  })

@@ -66,11 +66,11 @@ the engine adds nothing to it, because it reads the core the CLI installed.
 Floor 2.1.287 (the v8 floor 2.1.311 already clears it). Mod hooks replace the matching command hooks while the mod is active:
 - `prompt.submit` replaces `UserPromptSubmit` and can render the server-curated set inline: 41,579 chars measured in one context entry. The docs give no limit for mod `context`; the client keeps its own 95,000-char guard (not a documented Claude Code limit). The default render stays budget (§31); full is reached only through `ACE_RENDER_FULL_PCT`.
 - `agent.spawn` replaces `SubagentStart` (94 ms settle): `e.prompt` is first-class.
-- `tool.call` (tool=Read) replaces domain-shift.
+- `tool.call` (Read/Glob/Grep) replaces domain-shift; the Python hook is removed (S0).
 - PermissionDenied, SessionStart(compact) and SessionEnd stay command hooks.
 - Per-duty coexistence: `mod-active` (prompt/tool/agent events) silences the Python search/inject hooks; `mod-classic` (written by the mod's `classic.*` hooks) silences the Python accumulator and Stop/SubagentStop. The built-in `sec-default@builtin` guard filters a user mod's `classic.*` hooks (it does not skip the mod), so on those seats only `mod-active` is fresh and the Python chain learns, defers and sets the title.
 
-Round 2 of 8.0.0 already ships `prompt_id` as the task anchor (PreToolUse `Agent` prompt stash, PostToolBatch accumulator).
+Round 2 of 8.0.0 already ships `prompt_id` as the task anchor (PostToolBatch accumulator; the PreToolUse `Agent` prompt stash was removed in S0).
 
 ## Evaluated and rejected in 8.0.0 (research pass 2)
 - `UserPromptExpansion` for slash-command names: evaluated, not useful (the expansion carries nothing the commands need; no hook added).
@@ -92,4 +92,4 @@ Round 2 of 8.0.0 already ships `prompt_id` as the task anchor (PreToolUse `Agent
   bool / non-negative integer) to the core's plain-object request body, so no SDK change. The ace-cli fallback has no
   flag for them and sends neither (absent = unknown); the Python chain never sends them.
 - `parent_agent_id` is the server-declared name for the parent prompt id (the local state keeps `parent_task_id`).
-- `effort_level` / `effort_weight` and the `used_ids_*` counters/lists stay in the trace: the server stores them (trace schema) but does not evaluate them yet.
+- `effort_level` / `effort_weight` stay in the trace: the server stores them (trace schema) but does not evaluate them yet. The `used_ids_*` counters/lists left the mod trace in 8.4.5 (never read by the server); only the Python fallback chain still sends them.

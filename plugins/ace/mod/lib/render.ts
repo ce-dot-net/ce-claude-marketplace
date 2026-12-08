@@ -1,6 +1,6 @@
 // Pattern rendering (ace_pattern_render): allow-list strip, bandit_rank sort, full/budget/compact/domain-shift renders.
 // Pure: no `$`, no I/O.
-import { PyFloat, num, pyDumps, pyFloatRepr } from './pyjson'
+import { PyFloat, num, pyDumps } from './pyjson'
 import { cps, cpLen, cpSlice } from './text'
 
 // ---------- utils/validation.is_valid_pattern_id ----------
@@ -66,7 +66,9 @@ export function domainsSummary(resp: any): Record<string, any> {
 
 // ---------- renderers (ace_pattern_render; per-pattern keys SORTED: Python's own order comes from a
 // frozenset and changes with PYTHONHASHSEED, so it has no stable byte form to copy) ----------
-export const FULL_CAP = 95000, BUDGET = 9500, STATE_CAP = 10000, DOMAIN_CAP = 10000
+// 8.4.5 G: a later block of a compaction segment (visible ids exist) renders with this smaller budget
+export const SEGMENT_BUDGET = 3000
+export const BUDGET = 9500, STATE_CAP = 10000, DOMAIN_CAP = 10000
 
 const dumpSorted = (pats: any[]) => pats.map(p => pyDumps(p, true))
 const baseOf = (dict: any) => Object.keys(dict).filter(k => k !== 'similar_patterns' && k !== 'count')
@@ -83,21 +85,6 @@ function credit(pats: any[], rlog: Record<string, number>) {
   return { ids, rlog: out }
 }
 
-// The mod's default arm: ALL patterns (user ruling 1), whole tail patterns dropped until <= cap (§13.1 100K guard).
-export function renderFull(resp: any, tag: string, attrs: string, cap = FULL_CAP) {
-  const { dict, rlog } = renderPatternsDict(resp)
-  const total: number = dict.count
-  let pats: any[] = dict.similar_patterns
-  const items = dumpSorted(pats)
-  let n = pats.length, context = ''
-  for (;;) {
-    context = `${openTag(tag, n, total, attrs)}\n${envelope(dict, items.slice(0, n), n)}\n</${tag}>`
-    if (context.length <= cap || n === 0) break
-    n--
-  }
-  pats = pats.slice(0, n)
-  return { context, ...credit(pats, rlog), patterns: pats, shown: n, total }
-}
 
 // render_patterns: top-N verbatim until the whole string fits the budget; count stays the total.
 export function renderBudget(resp: any, tag: string, attrs: string, budget = BUDGET) {
@@ -126,43 +113,15 @@ export function renderBudget(resp: any, tag: string, attrs: string, budget = BUD
   let context = ''
   for (;;) {
     context = `${openTag(tag, picked.length, total, attrs)}\n${envelope(dict, dumpSorted(picked), total)}\n${close}`
-    if (context.length <= budget || !picked.length) break
+    if (cpLen(context) <= budget || !picked.length) break  // 8.4.5: caps count code points (as Python); the hook docs say "characters" without a unit
     picked.pop()
   }
   return { context, ...credit(picked, rlog), patterns: picked, shown: picked.length, total }
 }
 
-// f"{x:.1f}": toFixed picks the larger digit on an exact tie (x*4 odd), Python the even one.
-function fmt1(v: any): string {
-  const x = num(v) ?? 0
-  if (Object.is(x, -0)) return '-0.0'
-  if (Number.isInteger(x * 4) && (x * 4) % 2 !== 0) {
-    let n = Math.floor(Math.abs(x) * 10); n += n % 2
-    return (x < 0 ? '-' : '') + (n / 10).toFixed(1)
-  }
-  return x.toFixed(1)
-}
-
-// render_compact_all: every pattern a one-liner, snippet length sized to the budget.
-export function renderCompact(resp: any, tag: string, attrs: string, budget = BUDGET) {
-  const { dict, rlog } = renderPatternsDict(resp)
-  const all: any[] = dict.similar_patterns, total: number = dict.count, close = `</${tag}>`
-  const open = (n: number) => openTag(tag, n, total, attrs, ' mode="compact"')
-  if (!all.length) return { context: `${open(0)}\n${close}`, ids: [] as string[], rlog: {} as Record<string, number>, patterns: all, shown: 0, total }
-  const head = (p: any) => {
-    const r = p.bandit_rank
-    return `#${r === undefined ? '?' : r instanceof PyFloat ? pyFloatRepr(r.v) : r} [${p.domain ?? ''}] r=${fmt1(p.cumulative_v15_reward)} `
-  }
-  const fixed = open(total).length + 1 + close.length + all.reduce((a, p) => a + cpLen(head(p)), 0) + all.length
-  const snip = Math.max(0, Math.floor((budget - fixed) / all.length))
-  const build = (ps: any[]) => `${open(ps.length)}\n${ps.map(p => head(p) + cpSlice(String(p.content ?? ''), snip)).join('\n')}\n${close}`
-  let pats = all, context = build(pats)
-  while (pats.length && cpLen(context) > budget) { pats = pats.slice(0, -1); context = build(pats) }
-  return { context, ...credit(pats, rlog), patterns: pats, shown: pats.length, total }
-}
-
 // ace_domain_shift._context, trailing patterns dropped until <= 10,000 chars (count follows).
-export function renderDomainShift(resp: any, domain: string) {
+// 8.4.5: `tail` (the mod's framing line) is appended inside the cap; without it the render is byte-identical to Python
+export function renderDomainShift(resp: any, domain: string, tail = '') {
   const { dict, rlog } = renderPatternsDict(resp)
   const attr = domain.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
   const pats: any[] = dict.similar_patterns
@@ -171,8 +130,8 @@ export function renderDomainShift(resp: any, domain: string) {
   for (;;) {
     const body = '{' + Object.keys(dict).map(k => pyDumps(k) + ': ' + (k === 'similar_patterns' ? '[' + items.slice(0, n).join(', ') + ']'
       : k === 'count' ? String(n) : pyDumps(dict[k]))).join(', ') + '}'
-    context = `<ace-patterns-domain-shift domain="${attr}">${body}</ace-patterns-domain-shift>`
-    if (context.length <= DOMAIN_CAP || n === 0) break
+    context = `<ace-patterns-domain-shift domain="${attr}">${body}</ace-patterns-domain-shift>${tail}`
+    if (cpLen(context) <= DOMAIN_CAP || n === 0) break
     n--
   }
   return { context, ...credit(pats.slice(0, n), rlog), shown: n, patterns: pats.slice(0, n) }
@@ -215,32 +174,21 @@ export function renderLayoutBudget(resp: any, tag: string, attrs: string, hint =
   let context = ''
   for (;;) {
     context = laAssemble(laOpen(tag, picked.length, total, attrs), laHead(dict, total), picked.map(laRow), close, hint)
-    if (context.length <= budget || !picked.length) break
+    if (cpLen(context) <= budget || !picked.length) break  // 8.4.5: caps count code points (as Python); the hook docs say "characters" without a unit
     picked.pop()
   }
   return { context, ...credit(picked, rlog), patterns: picked, shown: picked.length, total }
 }
 
-export function renderLayoutFull(resp: any, tag: string, attrs: string, hint = false, cap = FULL_CAP) {
-  const { dict, rlog } = renderPatternsDict(resp)
-  const total: number = dict.count, pats: any[] = dict.similar_patterns, rows = pats.map(laRow)
-  let n = pats.length, context = ''
-  for (;;) {
-    context = laAssemble(laOpen(tag, n, total, attrs), laHead(dict, n), rows.slice(0, n), `</${tag}>`, hint)
-    if (context.length <= cap || n === 0) break
-    n--
-  }
-  return { context, ...credit(pats.slice(0, n), rlog), patterns: pats.slice(0, n), shown: n, total }
-}
 
-export function renderLayoutDomainShift(resp: any, domain: string, hint = false) {
+export function renderLayoutDomainShift(resp: any, domain: string, hint = false, tail = '') {
   const { dict, rlog } = renderPatternsDict(resp)
   const attr = domain.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
   const pats: any[] = dict.similar_patterns, rows = pats.map(laRow)
   let n = pats.length, context = ''
   for (;;) {
-    context = laAssemble(`<ace-patterns-domain-shift domain="${attr}">`, laHead(dict, n), rows.slice(0, n), '</ace-patterns-domain-shift>', hint)
-    if (context.length <= DOMAIN_CAP || n === 0) break
+    context = laAssemble(`<ace-patterns-domain-shift domain="${attr}">`, laHead(dict, n), rows.slice(0, n), '</ace-patterns-domain-shift>', hint) + tail
+    if (cpLen(context) <= DOMAIN_CAP || n === 0) break
     n--
   }
   return { context, ...credit(pats.slice(0, n), rlog), shown: n, patterns: pats.slice(0, n) }

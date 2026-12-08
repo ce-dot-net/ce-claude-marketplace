@@ -1,0 +1,274 @@
+// 8.4.5 vote surface, R3: a pending vote must not die with the session dir. session.end turns it into a QUEUED feedback trace through the
+// existing trace queue (ace_trace_queue.py --enqueue, the park path of the learn), which the next good learn replays. No new channel.
+import { expect } from 'claude-code/testing'
+import { test } from './t.ts'
+import S8 from './fixtures/search_8.ts'
+import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
+import { CWD, PRJ, ROOT, SDIR, SID, done, host, mainTask, st8a } from './helpers.ts'
+
+const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
+const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+const end = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
+const REC = `${SDIR}/last-main-applied.json`, UP = `${SDIR}/pending-upvote.json`, DOWN = `${SDIR}/pending-downvote.json`
+const TSID = 'task-1', RID = '11111111-2222-4333-8444-555555555555'
+const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o })
+const rec = (hh: any, o: any = {}) => hh.put(REC, JSON.stringify({ task_session_id: TSID, applied_log_ids: [11, 12], at: hh.now() / 1000 - 60, answer_tail: 'SECRET-ANSWER', retrieval_id: RID, ...o }))
+const vote = (hh: any, kind: 'up' | 'down', o: any = {}) => hh.put(kind === 'up' ? UP : DOWN, JSON.stringify({ applied_log_ids: [11, 12], at: hh.now() / 1000 - 30, task_session_id: TSID, detect_source: 'ui', ...o }))
+const traces = (hh: any) => hh.enqueued.map((q: any) => JSON.parse(q.body))
+
+test('a pending upvote at session.end -> ONE queued feedback trace {kind, ids, detect_source}, the pending file consumed', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(hh.enqueued.length).toBe(1)
+  const t = traces(hh)[0]
+  expect(t.feedback).toEqual({ kind: 'upvote', applied_log_ids: [11, 12], retrieval_id: RID, detect_source: 'ui' })
+  // server ruling (feedback-only early exit): nothing that could link the trace to the voted task's search or trace
+  for (const k of ['retrieval_id', 'session_id', 'task_session_id', 'conversation_id', 'agent_id', 'parent_agent_id', 'fork_of', 'render_variant', 'render_path', 'render_control_pct', 'render_layout'])
+    expect(k in t).toBe(false)
+  expect([t.applied_log_ids, t.playbook_used, t.trajectory]).toEqual([[], [], []])
+  expect(JSON.stringify(t).split(RID).length - 1).toBe(1)  // the retrieval id appears once: inside feedback
+  expect(hh.files.has(UP)).toBe(false)
+  const job = JSON.parse(hh.enqueued[0].argv[hh.enqueued[0].argv.length - 1])
+  expect([job.meta.retrieval_id, job.meta.applied_log_ids, job.meta.session_id]).toEqual([null, [], SID])  // the replay passes meta.retrieval_id as a flag: never set
+})
+
+test('a phrase vote is flushed too (any detect_source), with its own source kept', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'down', { detect_source: 'phrase' })
+  await end($)
+  expect(traces(hh)[0].feedback).toEqual({ kind: 'downvote', applied_log_ids: [11, 12], retrieval_id: RID, detect_source: 'phrase' })
+})
+
+test('downvote beats a waiting upvote: one feedback per trace', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up'); vote(hh, 'down')
+  await end($)
+  expect(hh.enqueued.length).toBe(1)
+  expect(traces(hh)[0].feedback.kind).toBe('downvote')
+  expect(hh.files.has(UP) || hh.files.has(DOWN)).toBe(false)
+})
+
+test('the 6 h limit holds: a stale vote is dropped, nothing queued', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up'); await hh.clock.advance(6 * 3600_000 + 1000)
+  await end($)
+  expect(hh.enqueued.length).toBe(0)
+})
+
+test('empty ids: nothing queued', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up', { applied_log_ids: [] })
+  await end($)
+  expect(hh.enqueued.length).toBe(0)
+})
+
+test('no pending vote: nothing queued (a plain session.end is unchanged)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh)
+  await end($)
+  expect(hh.enqueued.length).toBe(0)
+})
+
+test('no double delivery: a vote the next main learn already took is not flushed again', async ($, on) => {
+  const hh = host(on, base()); const { a, log } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  hh.put(UP, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: null, detect_source: 'ui' }))
+  await mainTask($, hh); await done($, 'next')
+  expect(hh.trace(hh.learns()[1]!).feedback.kind).toBe('upvote')
+  await end($)
+  expect(hh.enqueued.length).toBe(0)
+})
+
+test('text-free: the flushed trace carries no answer text and no prompt', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  const body = hh.enqueued[0].body as string
+  expect(body).not.toContain('SECRET')
+  expect(JSON.parse(body).trajectory).toEqual([])
+})
+
+test('a held token parks as it does for a learn: still queued, never sent directly', async ($, on) => {
+  const hh = host(on, base({ authHeld: () => 'ACE: login needed' })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(hh.enqueued.length).toBe(1)
+  expect(hh.learns().length).toBe(0)
+})
+
+const unsent = `${'/home/u/.claude/plugins/data/ace-inline/projects/prj_t'}/unsent-vote-upvote.json`
+
+test('enqueue fails (Python missing / timeout): the vote is NOT destroyed, it is kept durably in the project dir, the reason logged (class only)', async ($, on) => {
+  const hh = host(on, base({ queueExit: 1 })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(hh.files.has(unsent)).toBe(true)
+  expect(JSON.parse(hh.files.get(unsent)!).applied_log_ids).toEqual([11, 12])
+  const r = hh.rows().find((x: any) => x.event === 'vote_dropped')
+  expect([r.reason, r.parked, r.why]).toEqual(['flush_failed', true, 'enqueue_failed'])
+  expect(JSON.stringify(r)).not.toContain('SECRET')
+})
+
+test('exit 0 but no queue entry (ACE_TRACE_QUEUE=0 style): not counted as queued, the vote is kept', async ($, on) => {
+  const hh = host(on, base({ queueDrop: true })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(hh.files.has(unsent)).toBe(true)
+  expect(hh.rows().find((x: any) => x.event === 'vote_dropped').why).toBe('no_queue_entry')
+})
+
+test('a kept vote is retried at the next session end and then leaves once', async ($, on) => {
+  let code = 1
+  const hh = host(on, base({ queueExit: () => code })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(hh.files.has(unsent)).toBe(true)
+  code = 0
+  await start($); await tick(); await end($)
+  expect(hh.files.has(unsent)).toBe(false)
+  expect(traces(hh).filter((t: any) => t.feedback).length).toBe(2)  // the failed attempt's body was recorded too; the retry is the one that left
+  expect(hh.rows().filter((x: any) => x.event === 'vote_flushed' && x.queued).length).toBe(1)
+})
+
+test('learn in flight + session.end: the vote leaves exactly once (atomic claim, not a read-then-remove)', async ($, on) => {
+  const hh = host(on, base()); const { a, log } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  hh.put(UP, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: null, detect_source: 'ui' }))
+  await mainTask($, hh)
+  await Promise.all([done($, 'next'), end($)])
+  const viaLearn = hh.learns().length > 1 && hh.trace(hh.learns()[1]!).feedback?.kind === 'upvote' ? 1 : 0
+  expect(viaLearn + hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback).length).toBe(1)
+})
+
+const PDIR = '/home/u/.claude/plugins/data/ace-inline/projects/prj_t'
+const unsentFiles = (hh: any, kind = 'upvote') => [...hh.files.keys()].filter((k: string) => k.startsWith(`${PDIR}/unsent-vote-${kind}`))
+
+test('a second vote of the same kind that also fails to queue is not lost: it gets its own slot, and both are delivered over later flushes', async ($, on) => {
+  let code = 1
+  const hh = host(on, base({ queueExit: () => code })); await start($); await tick()
+  hh.put(unsent, JSON.stringify({ applied_log_ids: [1, 2], at: hh.now() / 1000 - 90, task_session_id: 'task-0', detect_source: 'ui' }))
+  rec(hh); vote(hh, 'up')  // the restore finds the slot taken by the pending vote of this session? no: pending exists, so unsent stays
+  await end($)
+  expect(unsentFiles(hh).length).toBe(2)
+  const kept = unsentFiles(hh).map((k: string) => JSON.parse(hh.files.get(k)!).applied_log_ids.join()).sort()
+  expect(kept).toEqual(['1,2', '11,12'])
+  code = 0
+  await start($); await tick(); await end($)
+  await start($); await tick(); await end($)
+  expect(unsentFiles(hh).length).toBe(0)
+  expect(hh.rows().filter((x: any) => x.event === 'vote_flushed' && x.queued).length).toBe(2)
+})
+
+test('a vote parked in one session and restored in a later one still sends feedback.retrieval_id (inside feedback only)', async ($, on) => {
+  let code = 1
+  const hh = host(on, base({ queueExit: () => code })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(JSON.parse(hh.files.get(unsent)!).retrieval_id).toBe(RID)
+  code = 0
+  hh.files.delete(REC)  // the later session has no (matching) last record
+  await start($); await tick(); await end($)
+  const t = traces(hh).filter((x: any) => x.feedback).pop()
+  expect(t.feedback.retrieval_id).toBe(RID)
+  expect('retrieval_id' in t).toBe(false)
+  expect(JSON.stringify(t).split(RID).length - 1).toBe(1)
+})
+
+// ---- 8.4.5 flush carries the session's real headless-gate fields; the shared idsFeedback builder; the funnel is countable from the log
+const ORIGIN = `${SDIR}/prompt-origin.json`
+const CAP = { [`${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }
+const rowsOf = (hh: any, ev: string) => hh.rows().filter((x: any) => x.event === ev)
+
+test('the flush trace carries the session\'s REAL interactive flag and human_prompt_count (the server headless gate also runs on the feedback-only path)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up')
+  hh.put(ORIGIN, JSON.stringify({ origin: 'composer', humanPrompts: 3 }))
+  await end($)
+  const t = traces(hh)[0]
+  expect([t.interactive, t.human_prompt_count]).toEqual([true, 3])
+})
+
+test('headless session (isInteractive false, no human prompt): interactive false, no human_prompt_count (never defaulted)', async ($, on) => {
+  const hh = host(on, base()); await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  const t = traces(hh)[0]
+  expect(t.interactive).toBe(false)
+  expect('human_prompt_count' in t).toBe(false)
+})
+
+test('vote_scope goes through the one idsFeedback builder: shown always, evidenced only with the capability', async ($, on) => {
+  const a = host(on, base()); await start($); await tick(); rec(a); vote(a, 'up', { vote_scope: 'shown' })
+  await end($)
+  expect(traces(a)[0].feedback.vote_scope).toBe('shown')
+})
+test('evidenced vote_scope: marker only while the server advertised the capability', async ($, on) => {
+  const a = host(on, base({ files: CAP })); await start($); await tick(); rec(a); vote(a, 'up', { vote_scope: 'evidenced' })
+  await end($)
+  expect(traces(a)[0].feedback.vote_scope).toBe('evidenced')
+})
+test('evidenced vote without the capability: no vote_scope on the wire', async ($, on) => {
+  const a = host(on, base()); await start($); await tick(); rec(a); vote(a, 'up', { vote_scope: 'evidenced' })
+  await end($)
+  expect('vote_scope' in traces(a)[0].feedback).toBe(false)
+})
+
+test('log: vote_flushed on a queued flush', async ($, on) => {
+  const q = host(on, base()); await start($); await tick(); rec(q); vote(q, 'up')
+  await end($)
+  expect(rowsOf(q, 'vote_flushed').filter((x: any) => x.queued).length).toBe(1)
+})
+test('log: vote_dropped no_ids', async ($, on) => {
+  const n = host(on, base()); await start($); await tick(); rec(n); vote(n, 'up', { applied_log_ids: [] })
+  await end($)
+  expect(rowsOf(n, 'vote_dropped').map((x: any) => [x.kind, x.reason])).toEqual([['upvote', 'no_ids']])
+})
+test('log: vote_dropped expired', async ($, on) => {
+  const x = host(on, base()); await start($); await tick(); rec(x); vote(x, 'down'); await x.clock.advance(6 * 3600_000 + 1000)
+  await end($)
+  expect(rowsOf(x, 'vote_dropped').map((r: any) => [r.kind, r.reason])).toEqual([['downvote', 'expired']])
+})
+test('log: vote_dropped flush_failed (parked)', async ($, on) => {
+  const f = host(on, base({ queueExit: 1 })); await start($); await tick(); rec(f); vote(f, 'up')
+  await end($)
+  expect(rowsOf(f, 'vote_dropped').map((r: any) => [r.reason, r.why])).toEqual([['flush_failed', 'enqueue_failed']])
+})
+test('log: a waiting upvote beaten by a downvote is logged superseded_by_downvote', async ($, on) => {
+  const f = host(on, base()); await start($); await tick(); rec(f); vote(f, 'up'); vote(f, 'down')
+  await end($)
+  expect(rowsOf(f, 'vote_dropped').map((r: any) => [r.kind, r.reason])).toEqual([['upvote', 'superseded_by_downvote']])
+})
+
+test('log: vote_consumed when a normal learn attaches the vote', async ($, on) => {
+  const hh = host(on, base()); const { a, log } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  hh.put(UP, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: null, detect_source: 'ui' }))
+  await mainTask($, hh); await done($, 'next')
+  expect(rowsOf(hh, 'vote_consumed').map((r: any) => [r.kind, r.ids])).toEqual([['upvote', 1]])
+})
+
+test('flush: enqueue timed out after the entry was written -> sent (the entry exists), not parked', async ($, on) => {
+  const hh = host(on, base({ queueExit: 124, queueEntryAfterFail: true })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect([rowsOf(hh, 'vote_flushed').filter((x: any) => x.queued).length, rowsOf(hh, 'vote_dropped').length, hh.files.has(UP)]).toEqual([1, 0, false])
+})
+
+// an exception after the claim (trace build) never loses the vote; a refused mv to the project dir is logged parked:false and the vote falls back to the session slot
+test('exception after the claim (the trace build throws): the vote is parked, not lost, flush_failed exception', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up')
+  Object.defineProperty(hh.env, 'CLAUDE_EFFORT', { get() { throw new Error('boom') }, configurable: true })
+  await end($)
+  expect(hh.files.has(unsent)).toBe(true)
+  expect(rowsOf(hh, 'vote_dropped').map((x: any) => [x.reason, x.why, x.parked])).toEqual([['flush_failed', 'exception', true]])
+})
+test('mv to the project dir fails: parked false is logged (the vote goes back to the session slot as a last resort)', async ($, on) => {
+  const hh = host(on, base({ queueExit: 1, mvFail: (argv: string[]) => String(argv[3]).includes('/unsent-vote-') })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(rowsOf(hh, 'vote_dropped').map((x: any) => [x.reason, x.parked])).toEqual([['flush_failed', false]])
+  expect(hh.files.has(unsent)).toBe(false)
+})
+
+test('a restored older downvote does not delete the session\'s upvote of ANOTHER task: it is parked for the next flush', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  hh.put(`${PDIR}/unsent-vote-downvote.json`, JSON.stringify({ applied_log_ids: [1, 2], at: hh.now() / 1000 - 90, task_session_id: 'task-0', detect_source: 'ui' }))
+  rec(hh); vote(hh, 'up')  // task-1
+  await end($)
+  expect(traces(hh).map((t: any) => t.feedback.kind)).toEqual(['downvote'])
+  expect(rowsOf(hh, 'vote_dropped').length).toBe(0)
+  expect(unsentFiles(hh, 'upvote').length).toBe(1)
+})
+test('the downvote of the SAME task still beats the upvote (dropped, logged)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up'); vote(hh, 'down')
+  await end($)
+  expect(rowsOf(hh, 'vote_dropped').map((x: any) => x.reason)).toEqual(['superseded_by_downvote'])
+})

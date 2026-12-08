@@ -2,14 +2,14 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, SDIR, done, host, mainTask, submit } from './helpers.ts'
+import { HUMAN, SDIR, SW, bound, done, host, mainTask, submit } from './helpers.ts'
 import { PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, SINK_WRITE_SH } from '../lib/sh.ts'
 import { TOOLS_FILE_MAX, parseToolRecs } from '../io/state.ts'
 import { switchOff, switchOn } from '../lib/switches.ts'
 import { updateGate } from '../lib/update.ts'
 import { pyDumps } from '../lib/pyjson.ts'
 import { mergeState } from '../lib/state.ts'
-import { serverFullSteps, storedFullSteps, storedUpvote } from '../lib/cohort.ts'
+import { FULL_STEPS_FILE, serverFullSteps, storedFullSteps, storedUpvote } from '../lib/cohort.ts'
 import { TEXT_HARD_CAP_CHARS, TRACE_HARD_CAP_BYTES, TRACE_HARD_CAP_MAX, buildTrace, hardCapBytes, textCapChars, toolRec, trimPayloads, utf8Len, summarizeResult } from '../lib/trace.ts'
 import { redact } from '../lib/redact.ts'
 
@@ -354,7 +354,7 @@ test('C4: ACE_AUTO_UPDATE=off / false / no also turn the update off (shared help
 // false -> the next trace takes the opt-out path (8.3.0 steps + text caps); missing keeps the stored value; non-bool keeps it
 // on + full_steps_invalid (no value); env 0/false/off/no always wins; a server true never re-enables an env opt-out.
 const withFs = (v: unknown) => { const o = JSON.parse(S8); if (v !== undefined) o.full_steps = v; return JSON.stringify(o) }
-const FS_FILE = `${SDIR.slice(0, SDIR.indexOf('/projects/'))}/full-steps.json`
+const FS_FILE = SW(FULL_STEPS_FILE)
 async function ksTrace($: any, h: any) {
   await mainTask($, h)
   await done($, 's'.repeat(5000))
@@ -383,7 +383,7 @@ for (const env of ['0', 'OFF', 'no'])
     const h = host(on, { search: () => ({ stdout: withFs(true) }), env: { ACE_TRACE_FULL_STEPS: env } })
     expect(await ksTrace($, h)).toEqual({ full: false, summary: 2000 })  // the text cap shows the trace path, not only the record drop
   })
-for (const text of ['{broken', '{"on":false}', JSON.stringify({ on: false, at: 1 }), '{"on":"no","at":9999999999}'])
+for (const text of ['{broken', bound({ on: false }), bound({ on: false, at: 1 }), bound({ on: 'no', at: 9999999999 })])
   test('kill switch: a broken / stale / non-bool stored file keeps full steps on: ' + text, async ($, on) => {
     const h = host(on, { search: () => ({ stdout: S8 }) })
     h.files.set(FS_FILE, text)

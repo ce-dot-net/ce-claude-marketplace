@@ -2,6 +2,7 @@
 // prompt -> the SAME ToolRec / buildTrace / taskOutcome the live learn path uses. Hermetic synthetic transcripts only.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
+import { expectLinear } from './timing.ts'
 import { readSession, readSessionLines, selectBalanced, selectTasks, taskKey } from '../lib/backfill.ts'
 
 let n = 0
@@ -130,12 +131,18 @@ test('readSessionLines takes any line iterator (streaming) and equals readSessio
   expect(readSession(nosid, { sessionId: 'from-file' }).tasks.map(x => x.sessionId)).toEqual(['from-file', 'from-file'])
 })
 
-test('big transcripts: a 200 000 line session reads in one pass without trouble', { timeoutMs: 60_000 }, () => {
+// Load-proof (timing.ts): no wall-clock budget. The exponent of readSession is fitted over 4 session sizes (1/8..1 of 1 000 prompts);
+// a single pass is linear ~1, a per-task rescan of the session is 2. A busy host slows all sizes alike, so load cannot fake a slope.
+const bigSession = (prompts: number) => {
   const parts: string[] = []
-  for (let i = 0; i < 20_000; i++) parts.push(prompt(`${FIX} number ${i}`), ...edit(`e${i}`, `/repo/src/f${i % 50}.ts`), ...bash(`b${i}`, 'pytest -q'), asst(text(`done ${i}`)), J({ type: 'attachment' }), J({ type: 'ai-title' }))
-  const r = readSession(parts.join('\n') + '\n')
+  for (let i = 0; i < prompts; i++) parts.push(prompt(`${FIX} number ${i}`), ...edit(`e${i}`, `/repo/src/f${i % 50}.ts`), ...bash(`b${i}`, 'pytest -q'), asst(text(`done ${i}`)), J({ type: 'attachment' }), J({ type: 'ai-title' }))
+  return parts.join('\n') + '\n'
+}
+test('big transcripts: a 200 000 line session reads in one pass without trouble', { timeoutMs: 600_000 }, () => {
+  const r = readSession(bigSession(20_000))
   expect(r.tasks.length).toBe(20_000)
   expect(r.stats.prompts).toBe(20_000)
+  expectLinear(f => bigSession(Math.max(8, Math.round(1_000 * f))), x => readSession(x), 'readSession')  // the full-size read above proves it finishes; this proves the growth
 })
 
 test('taskKey: bootstrap:<32 hex>, stable, distinct by project, session and prompt index', () => {
@@ -219,4 +226,10 @@ test('a clean task (no noise) is untouched; a trivial or no-work task keeps its 
 test('redaction still applies to what is kept (the filter runs before buildTrace)', () => {
   const r = rsn(doc(prompt(FIX), readMissing('e1'), edit('e2'), bash('e3', 'echo password=hunter2abc'), asst(text('ok'))))
   expect(JSON.stringify(r.tasks[0].trace)).not.toContain('hunter2abc')
+})
+
+// a backfill reads a finished transcript: it cannot see permission denials, so its traces keep the 8.1.3 rule name end-outcome-1 (end-outcome-2 = denials are no failure)
+test('a backfill trace is stamped end-outcome-1, not the live rule', () => {
+  const r = readSession(doc(prompt(FIX), edit('t1'), bash('t2', 'pytest -q'), asst(text('Fixed.'))))
+  expect(r.tasks[0].trace.result.outcome_rule).toBe('end-outcome-1')
 })

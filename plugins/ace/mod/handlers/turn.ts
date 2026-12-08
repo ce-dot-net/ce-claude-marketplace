@@ -1,16 +1,18 @@
 // turn.start / turn.complete: task anchors, the learn (Haiku self-eval, F-080 credit, detached launcher), abstain/reap.
 import { readText, rm, run, writePrivate, readJson } from '../io/fs'
+import { healthMeta } from '../io/health'
 import { SINK_WRITE_SH } from '../lib/sh'
 import { logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, gitContext, ids } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
-import { appliedControlPct, layoutLabel, traceVariant } from '../lib/cohort'
+import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
+import { appliedControlPct, layoutLabel, normalizeVariant } from '../lib/cohort'
 import { type ToolRec, appliedLogIds, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
 import { pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { safeComponent as safe } from '../lib/state'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasSubstantialWork, textCapChars, isTrivialTask, learnArgv, reclaimTrace } from '../lib/trace'
+import { enqueueVerified, settleVote } from '../io/vote'
 import { learnLine } from '../ui/status'
 import { anchorRun, checkPlaceholder } from './agent'
 
@@ -21,6 +23,12 @@ export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
   await rm($, stateFile(s, key))
   await clearTools($, L, s, key)
   L.late.delete(key)
+}
+// 8.4.5: the ids INJECTED into the task (state pattern_ids through retrieval_log_ids), recorded as `shown_ids` ONLY when nothing was evidenced:
+// the fallback of the EXPLICIT vote commands (io/vote.ts). With evidenced ids the record is byte-identical to 8.4.5.
+const shownField = (state: any, applied: number[]) => {
+  const ids = applied.length ? [] : appliedLogIds(state?.pattern_ids ?? [], state?.retrieval_log_ids ?? {}).ids
+  return ids.length ? { shown_ids: ids } : {}
 }
 // true = a learn was dispatched (the detached launcher started); 'later' = it goes out after the self-eval, which logs the line
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop', effortEvent: string | undefined,
@@ -36,7 +44,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // record further down overwrites it once the evidenced ids are known (after the self-eval).
   const noteMain = async () => {
     if (key === 'main' && hook === 'Stop')
-      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: state?.task_session_id ?? null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state?.retrieval_id ?? null })).catch(() => {})  // 8.4.3: the target of an unresolved vote (the follow-up target has its own file)
+      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: state?.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state?.retrieval_id ?? null })).catch(() => {})  // 8.4.3: the target of an unresolved vote (the follow-up target has its own file)
   }
   if (!state) {
     await clearTools($, L, s, key)
@@ -61,8 +69,17 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const park = !sinkSet && await authHeld($, s)
   const playbook: string[] = state.pattern_ids ?? []
   const rlog: Record<string, number> = state.retrieval_log_ids ?? {}
-  const cenv = await cohortEnv($, s)
-  const variant = traceVariant(state.render_variant, s.sessionId, cenv), controlPct = typeof state.render_control_pct === 'number' ? state.render_control_pct : appliedControlPct(cenv)  // §31: stored label, else the conversation arm; 8.4.3: the share frozen at render
+  // §31: the label stored at render wins; without one (no search before this trace: a skipped prompt / spawn, a fork, a failed search)
+  // the conversation's arm (server request 2026-11-02) through the ONE stage c path (conversationArm: the stored arm, or drawn once and
+  // kept; unreadable or closed = no label, nothing recomputed). 8.4.3: the share frozen at render
+  const stored = normalizeVariant(state.render_variant)
+  const arm = stored ? null : await conversationArm($, L, s)
+  // 8.4.5: a task rendered by the removed full arm before the upgrade keeps its historical label (known provenance for the
+  // server's online eval; the queue replay keeps it too). New tasks can never be 'full': renderCohort draws none.
+  // A task rendered compact before the upgrade sends no label (it was never measured as budget); later renders are budget.
+  const legacy = typeof state.render_variant === 'string' ? state.render_variant.trim().toLowerCase() : ''
+  const variant = legacy === 'full' ? 'full' : legacy === 'compact' ? undefined : stored ?? normalizeVariant(arm?.arm)
+  const controlPct = typeof state.render_control_pct === 'number' ? state.render_control_pct : arm ? arm.controlPct : appliedControlPct(await cohortEnv($, s))
   const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, usedText, recs.map(r => r.hay).filter(Boolean).join('\n'))
   const tsid: string | undefined = state.task_session_id ?? undefined
   const effort = effortEvent || await $.env.get('CLAUDE_EFFORT') || 'normal'
@@ -76,20 +93,24 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const m = new Set(modelUsed ?? []), tk = new Set(tokenUsed)
     const used = playbook.filter(id => m.has(id) || tk.has(id))  // item H: H1 ∪ H2, injected set, injected order
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
-    // item 2: per-source counts (Haiku ids past the whitelist, H2 ids), for the server team
-    const modelList = playbook.filter(id => m.has(id)), tokenList = playbook.filter(id => tk.has(id))
-    const bySource = { used_ids_model: modelList.length, used_ids_tokens: tokenList.length }
     // §31: used only (this agent's own tools, report, self-eval); for the 20-cap Haiku ids first, then H2 ids, injected order
-    const dv = key === 'main' && !park ? await takeDownvote($, s, tsid) : undefined
+    const dv = key === 'main' && !park ? await takeDownvote($, s, tsid, true) : undefined
     const downvote = dv?.ids
     // one feedback per trace: a pending downvote wins; a pending upvote then waits for the next main trace (within 6 h)
-    const uv = key === 'main' && !park && !dv ? await takeUpvote($, s, tsid) : undefined  // dv: an unresolved downvote has [] ids
+    const uv = key === 'main' && !park && !dv ? await takeUpvote($, s, tsid, true) : undefined  // dv: an unresolved downvote has [] ids
+    // 8.4.5: the vote taken above stays on disk (claimed) until the send is known: settleVote consumes it on success, puts it back (and releases its claim lock) otherwise
+    const taken = dv ?? uv, settle = async (ok: boolean) => { if (taken) await settleVote($, s, dv ? 'downvote' : 'upvote', taken, ok) }
+    try { return await (async (): Promise<boolean> => {
     // 8.4.3: the pending follow-up (server-side judging), main only, never while parked
     const followup = key === 'main' && !park ? await takeFollowup($, s, state.retrieval_id, L) : undefined
     const { ids: applied, capped } = appliedLogIds([...used.filter(id => m.has(id)), ...used.filter(id => !m.has(id))], rlog)
     // the record a later rejection downvotes ([] too: rejecting a task without evidenced ids sends nothing); 8.4.3: its retrieval_id is
     // the target of a later follow-up (server-side judging)
-    if (key === 'main' && !park) await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: tsid ?? null, applied_log_ids: applied, at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null })).catch(() => {})
+    if (key === 'main' && !park) {
+      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: tsid ?? null, applied_log_ids: applied, ...shownField(state, applied), at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null })).catch(() => {})
+      // 8.4.5: the band's vote row draws again: with ids it finds this record; without, an empty write clears the previous task's row
+      await $.state.set(VOTE_STATE, applied.length || 'shown_ids' in shownField(state, applied) ? `rec:${tsid ?? ''}` : '').catch(() => {})
+    }
     if (key === 'main' && !park && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: applied, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
     let git: any
@@ -99,9 +120,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       if (git && commits.length) git.session_commits = commits
     } catch { /* git context is optional */ }
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
-      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, usedIds: { ...bySource, used_ids_model_list: modelList, used_ids_tokens_list: tokenList }, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, followup,
+      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup,
       nowIso: await nowIso($), renderVariant: variant, renderControlPct: controlPct, renderLayout: state.render_layout, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
-      pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1),
+      pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L),
       interactive: L.interactive, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
     // full steps: how often the hard cap bites (sizes only, never content)
     for (const c of textCaps) await relLog($, s, { timestamp: await nowIso($), event: 'text_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...c, source: 'mod' })
@@ -120,6 +141,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
         if (!r || r.exitCode !== 0) error = 'write_failed'
       }
       await rm($, lock).catch(() => {})
+      await settle(!error)
       await relLog($, s, { timestamp: await nowIso($), event: 'trace_sinked', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null,
         trace_id: qid, path, bytes: body.length, steps: trace.trajectory.length, error, source: 'mod' })
       return false
@@ -130,7 +152,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       project_id: s.project, agent_type: agentType, patterns_used_count: playbook.length, pattern_ids: playbook.slice(0, 20),
       tools_executed: recs.length, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
       success, failed_steps, outcome_rule: OUTCOME_RULE, execution_time_seconds: Math.round((await $.clock.now() - t0) / 10) / 100, learning_sent: sent,
-      used_ids_count: used.length, used_source: source, ...bySource, ...(capped ? { used_ids_capped: true } : {}),
+      used_ids_count: used.length, used_source: source, ...(capped ? { used_ids_capped: true } : {}),
       source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant + layoutLabel(state.render_layout) : null })  // 8.1.0 audit
     const log = `${s.logs}/ace-relevance.jsonl`
     const python = (await readText($, `${s.root}/python_path`))?.trim()
@@ -145,9 +167,10 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       meta: { org: s.org ?? null, project: s.project, retrieval_id: state.retrieval_id ?? null, applied_log_ids: applied, hook,
         agent_type: agentType, session_id: s.sessionId } })
     if (park) {  // the launcher's reclaim path entry point: error class not_sent (requeue), never dead/ auth, so it renews no hold
-      const q = await run($, [python || 'python3', '-I', `${utils}/ace_trace_queue.py`, '--enqueue', traceFile, queue], { timeoutMs: 5000 })
-      const enqueued = !!q && q.exitCode === 0
+      const q = await enqueueVerified($, s, python, utils, traceFile, queue, qid)
+      const enqueued = q.exit0
       await rm($, lock, traceFile)
+      await settle(enqueued)
       await relLog($, s, { timestamp: await nowIso($), event: 'learn_parked', reason: 'auth_held', hook, session_id: s.sessionId, agent_id: agentId ?? null,
         agent_type: agentType, task_session_id: tsid ?? null, trace_id: qid, enqueued, used_source: source, source: 'mod' })
       if (!enqueued) await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'enqueue_failed',
@@ -159,24 +182,29 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       retryRow: pyDumps({ event: 'learn_retry', hook, session_id: s.sessionId, conversation_id: s.sessionId, task_session_id: tsid ?? null,
         agent_id: agentId ?? null, source: 'mod' }), cwd: s.logRoot, queue })
     const spawned = await run($, argv, { env: aceEnv(s), timeoutMs: LAUNCHER_MS })
+    let sent = !!spawned && spawned.exitCode === 0
     if (!spawned || spawned.exitCode !== 0) {
       // 8.1.4: the launcher may have started the child before it failed or was killed at LAUNCHER_MS; removing the
       // trace here was the ENOENT race. Claim it by rename first: success = no child has it (nothing was sent), so it
       // is queued; failure = the child owns it, and writes the rows and releases the lock itself.
       const parked = await reclaimTrace((argv: string[]) => run($, argv), traceFile)
+      sent = !parked  // no parked trace: the child owns it
       if (parked) {
-        const q = await run($, [python || 'python3', '-I', `${utils}/ace_trace_queue.py`, '--enqueue', parked, queue], { timeoutMs: 5000 })
+        const q = await enqueueVerified($, s, python, utils, parked, queue, qid)
+        sent = q.entry  // exit 0 without an entry (queue off, invalid meta) is no delivery; an entry after a timeout is
         await rm($, lock, parked)
         await relLog($, s, await row(false))
-        if (!q || q.exitCode !== 0) await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'enqueue_failed',
+        if (!q.exit0 && !q.entry) await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'enqueue_failed',
           error_class: 'not_sent', attempts: 1, trace_id: qid, agent_type: agentType, hook, project_id: s.project, session_id: s.sessionId, source: 'mod' })
       }
     }
+    await settle(sent)
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_dispatched', hook, session_id: s.sessionId, agent_id: agentId ?? null,
       agent_type: agentType, task_session_id: tsid ?? null, parent_task_id: state.parent_task_id ?? null, retrieval_id: state.retrieval_id ?? null,
       applied_log_ids_count: applied.length, patterns_used: playbook.length, tools_executed: recs.length, success, spawn_exit: spawned?.exitCode ?? null,
-      used_source: source, ...bySource, source: 'mod' })
+      used_source: source, source: 'mod' })
     return !!spawned && spawned.exitCode === 0
+    })() } catch (e) { await settle(false); throw e }
   }
 
   // item D / H1: main agent, patterns injected -> a Haiku self-eval (review + evidenced ids) before the learn goes out.
@@ -205,6 +233,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   }
   return dispatch(null)
 }
+const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // 8.4.5: the band's vote row redraws on a write
 export const SELF_EVAL_MS = 15_000
 export async function selfEval($: any, s: Sess, task: string, answer: string, ids: string[], contents: Record<string, string>, recs: ToolRec[],
   signal?: AbortSignal): Promise<{ ids: string[]; review: any } | null> {

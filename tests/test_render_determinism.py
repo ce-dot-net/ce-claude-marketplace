@@ -17,7 +17,6 @@ CHILD = r"""
 import json, sys
 sys.path[:0] = [%(utils)r, %(shared)r, %(pu)r]
 from ace_pattern_render import render_patterns, render_compact_all, render_patterns_dict
-import ace_domain_shift as ds
 pats = []
 for i in range(8):
     pats.append({
@@ -33,8 +32,6 @@ for tag, attrs in (("ace-patterns", 'agent-type="main"'), ("ace-patterns-subagen
 out.append(render_compact_all(resp, tag="ace-patterns", attrs='agent-type="main"'))
 d, ids, rlog = render_patterns_dict(resp)
 out.append([json.dumps(d), ids, rlog])
-d2 = render_patterns_dict(resp)[0]
-out.append(ds._context("ace-cli", d2))
 print(json.dumps(out))
 """ % {"utils": str(SHARED / "utils"), "shared": str(SHARED), "pu": str(REPO / "plugins" / "ace" / "utils")}
 

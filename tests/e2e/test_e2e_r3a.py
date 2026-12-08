@@ -142,11 +142,6 @@ class World:
         (d / ("%s-%s.json" % (self.prompt_id, subagent_type))).write_text(json.dumps(
             {"prompt": prompt, "subagent_type": subagent_type, "description": "audit"}))
 
-    def write_domains(self):
-        f = self.data / "projects" / self.project_id / "domains.json"
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({"auth": 5}))
-
     def tool_rows(self):
         import sqlite3
         db = self.session_dir / "tools.db"
@@ -178,12 +173,6 @@ class World:
         ev = json.loads(text)
         ev.update(over)
         return ev
-
-    def agent_pretooluse(self, prompt=STORED_QUERY, subagent_type="general-purpose"):
-        return {"session_id": self.session_id, "transcript_path": str(self.transcript), "cwd": str(self.proj),
-                "permission_mode": "default", "hook_event_name": "PreToolUse", "prompt_id": self.prompt_id,
-                "tool_name": "Agent", "tool_use_id": "toolu_r3a_agent",
-                "tool_input": {"prompt": prompt, "description": "audit", "subagent_type": subagent_type}}
 
     def argv_of(self, hook):
         root = str(H.plugin_root())
@@ -297,10 +286,10 @@ def test_stop_learn_argv_has_no_stream(w):
 
 def test_subagent_stop_learns_with_stored_subagentstart_query(w):
     """m2 F-V3 (0/3 subagent learns): the subagent transcript's user entry is the injected
-    <system-reminder> CLAUDE.md block -> trivial skip. Real chain: PreToolUse Agent stash ->
+    <system-reminder> CLAUDE.md block -> trivial skip. Real chain: stashed prompt ->
     SubagentStart (stores the query) -> SubagentStop learns with THAT query."""
-    for ev in (w.agent_pretooluse(),
-               w.event("SubagentStart", prompt_id=w.prompt_id, agent_type="general-purpose")):
+    w.stash_agent_prompt()  # ponytail: no Python writer is left (S0); the SubagentStart reader of the stash goes in S1
+    for ev in (w.event("SubagentStart", prompt_id=w.prompt_id, agent_type="general-purpose"),):
         for _h, rc, _o, se, _t in w.run(ev):
             assert rc == 0, se
     stop = w.event("SubagentStop", prompt_id=w.prompt_id, agent_type="general-purpose")
@@ -357,13 +346,9 @@ def _covered_case(w, name):
     work to do (so a no-op proves the marker check, not a missing input)."""
     if name == "UserPromptSubmit":
         return w.event("UserPromptSubmit_human", prompt_id=w.prompt_id), lambda: None
-    if name == "PreToolUse_Agent":
-        return w.agent_pretooluse(), lambda: None
     if name == "SubagentStart":
         return (w.event("SubagentStart", prompt_id=w.prompt_id, agent_type="general-purpose"),
                 w.stash_agent_prompt)
-    if name == "DomainShift":
-        return w.event("PostToolUse_Read"), w.write_domains
     if name == "PostToolBatch":
         return w.event("PostToolBatch"), lambda: None
     if name == "PostToolUseFailure":
@@ -377,7 +362,7 @@ def _covered_case(w, name):
     raise KeyError(name)
 
 
-COVERED = ["UserPromptSubmit", "PreToolUse_Agent", "SubagentStart", "DomainShift", "PostToolBatch",
+COVERED = ["UserPromptSubmit", "SubagentStart", "PostToolBatch",
            "PostToolUseFailure", "Stop", "SubagentStop"]
 
 
@@ -414,28 +399,6 @@ def test_stale_mod_marker_covered_hook_runs_normally(w, name):
     assert after != before, "%s did nothing with a stale (> 10 min) marker: %s" % (name, after)
 
 
-# ── §13.2 domain-shift parallel double-inject (fixed in 1eb0d7e; m2 S3 scenario) ──────────
-
-def test_parallel_reads_same_domain_inject_once(w):
-    """m2 S3: two Reads in one API message -> two concurrent PostToolUse hooks; exactly one may
-    search + inject for the domain."""
-    w.write_domains()
-    evs = [w.event("PostToolUse_Read", tool_use_id="toolu_par_%d" % i,
-                   tool_input={"file_path": str(w.proj / "src" / "auth" / ("f%d.py" % i))}) for i in (1, 2)]
-    results = [None, None]
-
-    def go(i):
-        results[i] = w.run(evs[i])
-    ts = [threading.Thread(target=go, args=(i,)) for i in (0, 1)]
-    for t in ts:
-        t.start()
-    for t in ts:
-        t.join(60)
-    outs = [so for r in results for (_h, rc, so, _se, _t) in r if so.strip()]
-    assert len(w.cli_calls("search")) == 1, w.cli_calls()
-    assert len(outs) == 1, outs
-
-
 # ── review fix: parallel same-type siblings must not learn with a sibling's guessed query ──
 
 def test_sibling_fanout_uses_own_transcript_not_parent_scan_guess(w):
@@ -450,9 +413,6 @@ def test_sibling_fanout_uses_own_transcript_not_parent_scan_guess(w):
     ents[0]["message"]["content"] = b
     ents[1]["message"]["content"][1]["text"] = b
     w._write(w.agent_transcript, ents)
-    for p in (a, b):  # same prompt_id + type -> stash tombstoned ambiguous
-        for _h, rc, _o, se, _t in w.run(w.agent_pretooluse(prompt=p)):
-            assert rc == 0, se
     for ev in ("SubagentStart", "SubagentStop"):
         for _h, rc, _o, se, _t in w.run(w.event(ev, prompt_id=w.prompt_id, agent_type="general-purpose")):
             assert rc == 0, se

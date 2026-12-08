@@ -9,12 +9,12 @@ import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
-import { traceVariant, renderCohort, serverFullPct, storedFullPct } from '../lib/cohort.ts'
+import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct } from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct, hinted } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
 // ---------- §31 final client contract (render_variant, conversation_id, used-only applied ids, dedupe) ----------
@@ -31,7 +31,7 @@ test('item H2: used = id in the answer, or >= 2 distinctive tokens in THIS task\
   for (const c of USED_CASES as any[]) expect([c.name, usedPatternIds(c.ids, c.contents, c.message, toolHaystack(c.tool_inputs))]).toEqual([c.name, c.expected])
 })
 
-test('item H2: applied_log_ids = the evidenced ids (tool tokens or id literal), for full too; the answer text alone is no evidence', async ($, on) => {
+test('item H2: applied_log_ids = the evidenced ids (tool tokens or id literal), for budget too; the answer text alone is no evidence', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const st8 = JSON.parse(G.state_main_8)
   const [a, b] = Object.keys(st8.retrieval_log_ids)
@@ -42,7 +42,7 @@ test('item H2: applied_log_ids = the evidenced ids (tool tokens or id literal), 
   h.put(path, JSON.stringify(st))
   await done($, `Following ${a}; and ${unique.slice(10, 55)} was applied.`)
   const L = h.learns()[0]!, t = h.trace(L)
-  expect(t.render_variant).toBe('full')
+  expect(t.render_variant).toBe('budget')
   expect(t.applied_log_ids).toEqual([st8.retrieval_log_ids[a], st8.retrieval_log_ids[b]])
   expect(h.flag(h.learnArgv(L), '--applied-log-ids')).toBe(`${st8.retrieval_log_ids[a]},${st8.retrieval_log_ids[b]}`)
   expect(t.playbook_used).toEqual(st8.pattern_ids)
@@ -61,14 +61,15 @@ test('§31 a 39-char fragment or an unrelated answer credits nothing', async ($,
   expect(h.trace(L).applied_log_ids).toEqual([])  // server contract: [] when nothing was used
 })
 
-test('§31 compact/control are no server label: the trace falls back to the conversation arm (this host pins full)', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }) })
-  await mainTask($, h)
-  const path = `${SDIR}/patterns-used-main.json`
-  h.put(path, h.files.get(path)!.replace('"render_variant": "full"', '"render_variant": " COMPACT "'))
-  await done($)
-  expect(h.trace(h.learns()[0]!).render_variant).toBe('full')
-})
+for (const [label, want] of [[' WHATEVER ', 'budget'], [' COMPACT ', undefined]] as const)
+  test(`§31 stored label ${JSON.stringify(label)}: an unknown one falls back to the conversation arm (budget); 8.4.5: a legacy compact one is omitted`, async ($, on) => {
+    const h = host(on, { search: () => ({ stdout: S8 }) })
+    await mainTask($, h)
+    const path = `${SDIR}/patterns-used-main.json`
+    h.put(path, h.files.get(path)!.replace('"render_variant": "budget"', `"render_variant": "${label}"`))
+    await done($)
+    expect(h.trace(h.learns()[0]!).render_variant).toBe(want)
+  })
 
 test('§31 nothing rendered (search failed): no label in state, the trace carries the conversation arm (server request)', async ($, on) => {
   const h = host(on, { search: () => ({ exitCode: 1, stderr: 'boom' }) })
@@ -76,18 +77,18 @@ test('§31 nothing rendered (search failed): no label in state, the trace carrie
   expect(h.state()!.render_variant).toBeUndefined()
   await done($)
   const t = h.trace(h.learns()[0]!)
-  expect(t.render_variant).toBe('full')
+  expect(t.render_variant).toBe('budget')
   expect(t.conversation_id).toBe(SID)
 })
 
-test('§31 dedupe under full: later prompts inject only new ids; a compaction (record removed) injects all again', async ($, on) => {
+test('§31 dedupe under budget: later prompts inject only new ids; a compaction (record removed) injects all again', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const r1: any = await submit($)
   expect(shownOf(r1.context[0])).toBe(8)
   const r2: any = await submit($, HUMAN + ' again')
   expect(shownOf(r2.context[0])).toBe(2)  // only the two the fixture gives no valid id (never tracked, never credited)
   expect(h.state()!.pattern_ids).toEqual([])
-  expect(h.state()!.render_variant).toBe('full')
+  expect(h.state()!.render_variant).toBe('budget')
   h.files.delete(`${SDIR}/full-injected.json`)  // what the SessionStart compact hook does
   const r3: any = await submit($, HUMAN + ' after compact')
   expect(shownOf(r3.context[0])).toBe(8)
@@ -96,10 +97,10 @@ test('§31 dedupe under full: later prompts inject only new ids; a compaction (r
 test('item 3: full arm re-inject copy = budget render of the FULL response, independent of the dedupe', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await submit($)
-  expect(h.state()!.rendered_context).toBe(G.budget_main_8)
+  expect(h.state()!.rendered_context).toBe(hinted(G.budget_main_8))
   const r2: any = await submit($, HUMAN + ' again')  // all tracked ids already seen: almost nothing injected
   expect(shownOf(r2.context[0])).toBe(2)
-  expect(h.state()!.rendered_context).toBe(G.budget_main_8)
+  expect(h.state()!.rendered_context).toBe(hinted(G.budget_main_8))
   expect(G.budget_main_8.length <= 9500).toBe(true)
   expect(shownOf(G.budget_main_8)).toBe(8)
 })
@@ -115,7 +116,7 @@ test('item A: after a main compaction prompt.compose carries the task patterns a
   const after: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
   const sec = after.sections.find((x: any) => x.id === 'ace:patterns')
   expect(sec.scope).toBe('session')
-  expect(sec.text).toBe(G.budget_main_8)
+  expect(sec.text).toBe(hinted(G.budget_main_8))
   await submit($, HUMAN + ' next')
   const later: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
   expect((later.sections ?? []).some((x: any) => x.id === 'ace:patterns')).toBe(false)
@@ -154,15 +155,15 @@ test('item A: a finished task still survives compaction (rendered-main.txt); sub
   expect(h.files.has(`${SDIR}/mod-compact`)).toBe(false)
   await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
   const after: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
-  expect(after.sections.find((x: any) => x.id === 'ace:patterns').text).toBe(G.budget_main_8)
+  expect(after.sections.find((x: any) => x.id === 'ace:patterns').text).toBe(hinted(G.budget_main_8))
 })
 
-test('§31 budget never dedupes (it re-ranks the top-N every prompt)', async ($, on) => {
+test('§31 / stage c: budget dedupes too (was: never): a later prompt injects only the ids not injected since the last compaction', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), defaultArm: true })
   await submit($)
   const r2: any = await submit($, HUMAN + ' again')
-  expect(shownOf(r2.context[0])).toBe(8)
-  expect(h.files.has(`${SDIR}/full-injected.json`)).toBe(false)
+  expect(shownOf(r2.context[0])).toBe(2)  // only the two the fixture gives no valid id (never tracked, never credited)
+  expect(h.files.has(`${SDIR}/full-injected.json`)).toBe(true)
 })
 
 test('§31 a subagent trace carries the conversation id (inherited), its own pin', async ($, on) => {
@@ -186,11 +187,11 @@ test('§28 the arm buckets on the CC session id (bucket 66 here), CONTROL=70: ev
   expect(new Set(h.searches().map(h.pin)).size).toBe(8)  // the pin stays per task (§12)
 })
 
-test('§28 the arm buckets on the CC session id (bucket 66 here), CONTROL=60: every task gets full', async ($, on) => {
+test('§28 the arm buckets on the CC session id (bucket 66 here), CONTROL=60: every task gets budget (8.4.5: no full arm)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_AB_CONTROL_PCT: '60' } })
   for (let i = 0; i < 8; i++) {
     await submit($, HUMAN + ' round ' + i)
-    expect(h.state()!.render_variant).toBe('full')
+    expect(h.state()!.render_variant).toBe('budget')
   }
   expect(new Set(h.searches().map(h.pin)).size).toBe(8)  // the pin stays per task (§12)
 })

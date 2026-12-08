@@ -9,18 +9,18 @@ import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
-import { traceVariant, renderCohort, serverFullPct, storedFullPct } from '../lib/cohort.ts'
+import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct } from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct, hinted, unhint, TAIL } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
 // ---------- prompt.submit: search, pin, render, state ----------
 
 
-test('prompt.submit: one pinned search with a fresh uuid4 task pin per human prompt, full render golden', async ($, on) => {
+test('prompt.submit: one pinned search with a fresh uuid4 task pin per human prompt, budget render golden', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const r: any = await submit($)
   expect(h.searches().length).toBe(1)
@@ -34,7 +34,7 @@ test('prompt.submit: one pinned search with a fresh uuid4 task pin per human pro
   expect(s.env!.ACE_ORG_ID).toBe('org_t')
   expect(s.timeoutMs! <= 25000).toBe(true)
   expect(r.context.length).toBe(1)
-  expect(r.context[0]).toBe(G.full_main_8)
+  expect(r.context[0]).toBe(hinted(G.full_main_8))
   expect(S8).toContain('zz_extra')  // the fixture's unknown top-level field ...
   expect(r.context[0]).not.toContain('zz_extra')  // ... never reaches the model (allow-list)
   await submit($, HUMAN + ' again please')
@@ -44,22 +44,23 @@ test('prompt.submit: one pinned search with a fresh uuid4 task pin per human pro
   expect(row.session_id).toBe(SID)
   expect(row.patterns_returned).toBe(8)
   expect(row.patterns_injected).toBe(8)
-  expect(row.render_cohort).toBe('full')
+  expect(row.render_cohort).toBe('budget')
   expect(row.task_session_id).toBe(h.pin(s))
   expect(row.source).toBe('mod')
   expect(/Z$/.test(row.timestamp)).toBe(true)
 })
 
-test('prompt.submit renders ALL 100 patterns, and the edge-case fixture byte-exactly', async ($, on) => {
+test('prompt.submit renders the budget block of a 100-pattern answer (8.4.5: no full arm), and the edge-case fixture byte-exactly', async ($, on) => {
   let out = S100
   const h = host(on, { search: () => ({ stdout: out }) })
   const r: any = await submit($)
-  expect(r.context[0].startsWith('<ace-patterns shown="100" of="100" agent-type="main">\n{')).toBe(true)
-  expect(bodyOf(r.context[0]).similar_patterns.length).toBe(100)
+  const k = shownOf(r.context[0])
+  expect(k > 0 && k < 100 && r.context[0].startsWith(`<ace-patterns shown="${k}" of="100" agent-type="main">\n{`)).toBe(true)
+  expect(bodyOf(r.context[0]).similar_patterns.length).toBe(k)
   out = SEDGE
   h.files.delete(`${SDIR}/full-injected.json`)  // a new conversation for the dedupe (§31): the edge render byte-exactly
   const r2: any = await submit($, HUMAN + ' edge')
-  expect(r2.context[0]).toBe(G.full_main_edge)
+  expect(r2.context[0]).toBe(hinted(G.full_main_edge))
   expect(h.searches().length).toBe(2)
 })
 
@@ -70,7 +71,11 @@ test('state: patterns-used-main.json is byte-identical to the Python writer (sha
   const text = h.files.get(`${SDIR}/patterns-used-main.json`)!
   // 8.4.3: plus ONE mod-only key, render_control_pct (the share frozen at render; the Python chain does not write it)
   expect(JSON.parse(text).render_control_pct).toBe(0)
-  expect(text.replace(/, "render_control_pct": \d+/, '').split(tsid).join('__TSID__')).toBe(G.state_main_8)
+  // 8.4.5: and the framing + hint lines at the end of rendered_context (mod only; the Python chain does not write it)
+  expect(text.includes(JSON.stringify(TAIL).slice(1, -1) + '"')).toBe(true)
+  expect(text.replace(/, "render_control_pct": \d+/, '').replace(JSON.stringify(TAIL).slice(1, -1), '')
+    .replace('"render_variant": "budget"', '"render_variant": "full"')  // the shared fixture predates 8.4.5 (it was the full arm)
+    .split(tsid).join('__TSID__')).toBe(G.state_main_8)
 })
 
 test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 10000 and a complete envelope, F-080 ids of the injected set', async ($, on) => {
@@ -82,13 +87,14 @@ test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 10
   expect(st.hook_event_name).toBe('UserPromptSubmit')
   expect(st.retrieval_id).toBe(JSON.parse(S100).retrieval_id)
   expect(st.task_session_id).toBe(h.pin(h.searches()[0]!))
-  expect(st.pattern_ids.length).toBe(98)
-  expect(Object.keys(st.retrieval_log_ids).length).toBe(84)
+  expect(st.pattern_ids.length > 0 && st.pattern_ids.length < 98).toBe(true)  // 8.4.5: the budget block, not all 98 tracked ids
+  const logged = Object.keys(st.retrieval_log_ids)
+  expect(logged.length > 0 && logged.every((id: string) => st.pattern_ids.includes(id))).toBe(true)  // non-empty: the mapping exists
   expect(Object.values(st.retrieval_log_ids).every((v: any) => Number.isInteger(v))).toBe(true)
   const rc: string = st.rendered_context
   expect(rc.length <= 10000).toBe(true)
   expect(rc.startsWith('<ace-patterns shown="')).toBe(true)
-  expect(rc.endsWith('\n</ace-patterns>')).toBe(true)
+  expect(unhint(rc).endsWith('\n</ace-patterns>')).toBe(true)
   expect(bodyOf(rc).similar_patterns.length).toBe(shownOf(rc))
 })
 
@@ -122,24 +128,7 @@ test('disabled.flag (session or project) → no search, no context', async ($, o
 // ---------- §13.1 gaps: 100K guard, pin-drop budget, cohorts ----------
 
 
-test('100K guard: an oversized render is cut to <= 95,000 chars by dropping tail patterns, logged truncated_for_cap', async ($, on) => {
-  const big = JSON.parse(S100)
-  big.similar_patterns.forEach((p: any, i: number) => { p.content = 'x'.repeat(1500) + ' #' + i })
-  const BIG = JSON.stringify(big)
-  const h = host(on, { search: () => ({ stdout: BIG }) })
-  const r: any = await submit($)
-  const ctx: string = r.context[0]
-  expect(ctx.length <= 95000).toBe(true)
-  expect(ctx.length > 85000).toBe(true)
-  const k = shownOf(ctx)
-  expect(k < 100).toBe(true)
-  expect(ctx.startsWith(`<ace-patterns shown="${k}" of="100" agent-type="main">\n`)).toBe(true)
-  expect(bodyOf(ctx).similar_patterns.map((p: any) => p.content)).toEqual(ranked(BIG).slice(0, k).map((p: any) => p.content))
-  const row = h.rows().find((x: any) => x.event === 'search')!
-  expect(row.truncated_for_cap).toBe(true)
-  expect(row.patterns_injected).toBe(k)
-  expect(h.state()!.pattern_ids.every((id: string) => bodyOf(ctx).similar_patterns.some((p: any) => p.id === id))).toBe(true)
-})
+// 8.4.5: the 100K guard went with the full arm (tests/full_removed.test.ts: no path renders more than the budget block)
 
 test('pin-drop: "database is locked" → ONE unpinned re-run, pin_failed logged, pin-backoff touched', async ($, on) => {
   const h = host(on, { search: (argv) => argv.includes('--pin-session') ? LOCKED : { stdout: S8 } })
@@ -147,7 +136,7 @@ test('pin-drop: "database is locked" → ONE unpinned re-run, pin_failed logged,
   expect(h.searches().length).toBe(2)
   expect(h.searches()[1]!.argv.includes('--pin-session')).toBe(false)
   expect(h.flag(h.searches()[1]!.argv, '--session-id')).toBe(h.pin(h.searches()[0]!))  // cli 4.3.1: the retry still stamps the task session
-  expect(r.context[0]).toBe(G.full_main_8)
+  expect(r.context[0]).toBe(hinted(G.full_main_8))
   expect(h.rows().find((x: any) => x.event === 'search')!.pin_failed).toBe(true)
   expect(h.files.has(`${ROOT}/pin-backoff`)).toBe(true)
 })
@@ -185,7 +174,7 @@ test('a pinned search stuck on the lock is killed at its share of the budget; th
   expect(pinned!.timeoutMs! < 25000).toBe(true)
   expect(retry!.argv.includes('--pin-session')).toBe(false)
   expect(pinned!.timeoutMs! + retry!.timeoutMs! <= 25000).toBe(true)
-  expect(r.context[0]).toBe(G.full_main_8)
+  expect(r.context[0]).toBe(hinted(G.full_main_8))
   expect(h.files.has(`${ROOT}/pin-backoff`)).toBe(true)
   expect(h.rows().find((x: any) => x.event === 'search')!.pin_failed).toBe(true)
 })
@@ -208,14 +197,6 @@ test('render_cohort ACE_AB_CONTROL_PCT=100 → control: search + state, NO injec
   expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('control')
 })
 
-test('render_cohort ACE_AB_COMPACT_PCT=100 → compact one-liners <= 9,500 chars', async ($, on) => {
-  const h = host(on, { env: { ACE_AB_COMPACT_PCT: '100' } })
-  const r: any = await submit($)
-  expect(r.context[0].length <= 9500).toBe(true)
-  expect(r.context[0].startsWith('<ace-patterns shown="100" of="100" mode="compact" agent-type="main">\n#')).toBe(true)
-  expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('compact')
-})
-
 test('render_cohort ACE_RENDER_FULL_PCT=0 → budget-verbatim (render_patterns, <= 9,500 chars)', async ($, on) => {
   const h = host(on, { env: { ACE_RENDER_FULL_PCT: '0' } })
   const r: any = await submit($)
@@ -230,7 +211,7 @@ test('item D: a self-eval request file is removed, the prompt carries only the p
   const h = host(on, { search: () => ({ stdout: S8 }),
     files: { [EVAL_REQ]: JSON.stringify({ patterns_injected: 100, avg_relevance: 0, domains: 0, tools_executed: 2, success: true }) } })
   const r: any = await submit($)
-  expect(r.context).toEqual([G.full_main_8])
+  expect(r.context).toEqual([hinted(G.full_main_8)])
   expect(h.files.has(EVAL_REQ)).toBe(false)
 })
 
@@ -241,7 +222,7 @@ test('notice: ONE transcript line after the prompt on success, an [ACE] error li
   let fail = false
   const h = host(on, { search: () => fail ? { exitCode: 1, stdout: '', stderr: 'boom' } : { stdout: S8 } })
   await submit($)
-  expect(h.logs.some(l => /^ACE · 8 patterns · full/.test(l))).toBe(true)
+  expect(h.logs.some(l => /^ACE · 8 patterns · budget/.test(l))).toBe(true)
   expect(h.logs.every(l => !l.includes('\n'))).toBe(true)  // $.ui.log is one line
   fail = true
   await submit($, HUMAN + ' fail')
@@ -336,7 +317,7 @@ test('a slash command with arguments gets search, context and learn; the argumen
   const r: any = await cmd($, 'feature-dev', args)
   expect(h.searches().length).toBe(1)
   expect(h.searches()[0]!.stdin).toBe(args)
-  expect(r.context[0]).toBe(G.full_main_8)
+  expect(r.context[0]).toBe(hinted(G.full_main_8))
   await $.turn.start({ text: 'skill body', turnId: 't1' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
   await done($)

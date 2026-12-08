@@ -9,9 +9,9 @@ import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
-import { traceVariant, renderCohort, serverFullPct, storedFullPct } from '../lib/cohort.ts'
+import { renderCohort, switchFileFor } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
-import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
+import { FRAMING_LINE, HINT_LINE, rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
 
@@ -47,14 +47,20 @@ export const MIN = 60_000
 export type SearchAnswer = { exitCode?: number; stdout?: string; stderr?: string; advanceMs?: number; killed?: boolean }
 export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; env?: Record<string, string>; files?: Record<string, string>
   engine?: (stdin?: string) => SearchAnswer; links?: string[]; noClassic?: boolean; defaultArm?: boolean
+  noDedupe?: boolean  // stage c: the visible set (full-injected.json) is never stored, so every task injects its patterns afresh (suites about votes, not dedupe)
   learnExit?: number; early?: (agentId: string) => Promise<unknown>; beforeWrite?: (path: string) => Promise<unknown>; sid?: () => string
   afterRead?: (path: string, files: Map<string, string>) => void;  selfEval?: boolean; model?: (req: any) => any; compact?: (files: Map<string, string>) => any
-  cli?: (args: string[], stdin?: string) => SearchAnswer | undefined; noSettings?: boolean; ignored?: boolean; root?: string; cwd?: string; noPython?: boolean
+  cli?: (args: string[], stdin?: string) => SearchAnswer | undefined; noSettings?: boolean; ignored?: boolean; root?: string; cwd?: string; noPython?: boolean; tokens?: () => number | undefined
   authHeld?: (args: string[]) => string  // 8.4.0: `ace_trace_queue.py --auth-held` answers (the notice line, or '' = nothing); default ''
   installer?: (args: string[]) => { state: string, detail?: string }  // ace_cli_installer.py answers (8.1.1)
   git?: (argv: string[]) => string | undefined  // 8.2.0: git answers (full argv); undefined = the default stub
   realpaths?: Record<string, string>  // REALPATH_SH answers (a symlinked path); default: the path as given
   backfill?: (cmd: string, argv: string[], stdin?: string) => { exit?: number, status?: number, body?: any } | undefined  // 8.2.0: engine/backfill.js answers
+  refuseAliases?: boolean  // 8.4.5: $.command.register throws for a spec with aliases (an alias another command holds refuses the whole registration)
+  queueExit?: number | (() => number)  // 8.4.5: ace_trace_queue.py --enqueue exits with this
+  queueEntryAfterFail?: boolean  // 8.4.5: a failing --enqueue (timeout) that had already written the queue entry
+  mvFail?: (argv: string[]) => boolean  // 8.4.5: a `mv -n` that exits 1
+  queueDrop?: boolean  // 8.4.5: --enqueue exits 0 but writes no queue entry (queue off, rejected meta)
   mockClock?: boolean  // 8.2.0: $.clock timers held on mock.clock (h.clock.advance moves them); clock.now follows it
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
   update?: (argv: string[]) => { exitCode?: number; killed?: boolean } | undefined | Promise<{ exitCode?: number; killed?: boolean } | undefined>  // round 4: `<claude> plugin update ...` answers (never really run); round 5: may resolve later
@@ -77,10 +83,10 @@ export function host(on: any, o: Opts = {}) {
   if (!o.noClassic) put(`${SDIR}/mod-classic`, String(now))  // classic.* hooks fire (no managed-settings guard)
   const enqueued: { argv: string[], body?: string }[] = []
   const reads: string[] = []   // every fs.read / fs.list path (tests assert what was never touched)
-  const debug: string[] = [], registered: string[] = [], runs: Run[] = [], logs: string[] = [], statuses: (string | undefined)[] = [], toasts: string[] = [], envAsked: string[] = [], envSet: [string, string | undefined][] = []
+  const debug: string[] = [], registered: string[] = [], regSpecs: any[] = [], runs: Run[] = [], logs: string[] = [], statuses: (string | undefined)[] = [], toasts: string[] = [], envAsked: string[] = [], envSet: [string, string | undefined][] = []
   // §31 default is ACE_RENDER_FULL_PCT=50 (50/50 split); this suite pins the full arm unless defaultArm (its own tests below)
   // item D: the Haiku self-eval is off in this suite unless selfEval (its own tests below): learns stay synchronous
-  const env: Record<string, string> = { HOME, ...(o.defaultArm ? {} : { ACE_RENDER_FULL_PCT: '100' }), ...(o.selfEval ? {} : { ACE_SELF_EVAL: '0' }), ...(o.env ?? {}) }
+  const env: Record<string, string> = { HOME, ...(o.selfEval ? {} : { ACE_SELF_EVAL: '0' }), ...(o.env ?? {}) }  // 8.4.5: no full arm to pin
   const modelCalls: any[] = []
   let spawnN = 0
   const res = (exitCode: number, stdout: string, stderr = '') =>
@@ -91,6 +97,7 @@ export function host(on: any, o: Opts = {}) {
     : argv.includes('--git-dir') ? '.git\n' : argv.includes('--is-inside-work-tree') ? 'true\n' : ''
 
   on('session.id', () => ({ value: o.sid?.() ?? SID }))  // 8.2.2: sid lets a test switch conversations (/clear)
+  if (o.tokens) on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: o.tokens!(), window: 200000 } } }) as any)  // 8.4.5: the context size
   on('session.cwd', () => ({ value: o.cwd ?? o.root ?? CWD }))
   on('session.root', () => ({ value: o.root ?? CWD }))
   on('env.get', (_$: any, e: any) => { envAsked.push(e.name); return { value: env[e.name] } })
@@ -106,9 +113,16 @@ export function host(on: any, o: Opts = {}) {
   on('fs.exists', (_$: any, e: any) => ({ value: files.has(e.path) || [...files.keys()].some(k => k.startsWith(e.path + '/')) }))
   on('fs.read', (_$: any, e: any) => { reads.push(e.path); if (!files.has(e.path)) throw new Error('ENOENT: ' + e.path); const v = files.get(e.path); o.afterRead?.(e.path, files); return { value: v } })
   on('fs.write', (_$: any, e: any) => { put(e.path, e.text); return { value: undefined } })
-  on('fs.list', (_$: any, e: any) => (reads.push(e.path), { value: [...files.keys()].filter(k => k.startsWith(e.path + '/') && !k.slice(e.path.length + 1).includes('/'))
-    .map(k => ({ name: k.slice(e.path.length + 1), kind: 'file', size: files.get(k)!.length, mtimeMs: mtime.get(k), isLink: false }))
-    .concat((o.links ?? []).filter(l => l.slice(0, l.lastIndexOf('/')) === e.path).map(l => ({ name: l.slice(l.lastIndexOf('/') + 1), kind: 'file', size: 0, mtimeMs: now, isLink: true }))) }))
+  on('fs.list', (_$: any, e: any) => {
+    reads.push(e.path)
+    const by = new Map<string, any>()  // one entry per name; a symlink wins over a file, a file over a synthesised dir
+    const base = e.path + '/'
+    for (const k of files.keys()) if (k.startsWith(base)) { const rest = k.slice(base.length); const n = rest.split('/')[0]!
+      if (!rest.includes('/')) by.set(n, { name: n, kind: 'file', size: files.get(k)!.length, mtimeMs: mtime.get(k), isLink: false })
+      else if (!by.has(n)) by.set(n, { name: n, kind: 'dir', size: 0, mtimeMs: now, isLink: false }) }
+    for (const l of (o.links ?? [])) if (l.slice(0, l.lastIndexOf('/')) === e.path) { const n = l.slice(l.lastIndexOf('/') + 1); by.set(n, { name: n, kind: 'file', size: 0, mtimeMs: now, isLink: true }) }
+    return { value: [...by.values()] }
+  })
   on('fs.stat', (_$: any, e: any) => {
     if (!files.has(e.path)) throw new Error('ENOENT: ' + e.path)
     return { value: { kind: 'file', size: files.get(e.path)!.length, mtimeMs: mtime.get(e.path), isLink: false } }
@@ -138,7 +152,13 @@ export function host(on: any, o: Opts = {}) {
     if (argv[0] === 'sleep') { now += Number(argv[1]) * 1000; return res(0, '') }
     if (o.cli && cliOf(argv)) { const a = o.cli(cliOf(argv)!, init.stdin); if (a) { now += a.advanceMs ?? 0; if (a.killed) throw new Error('ace: $.process.run aborted: still running after timeoutMs'); return res(a.exitCode ?? 0, a.stdout ?? '', a.stderr ?? '') } }
     if (argv.some(a => a.endsWith('/ace_trace_queue.py')) && argv.includes('--auth-held')) return res(0, o.authHeld?.(argv) ?? '')
-    if (argv.some(a => a.endsWith('/ace_trace_queue.py')) && argv.includes('--enqueue')) enqueued.push({ argv, body: files.get(argv[argv.indexOf('--enqueue') + 1]!) })  // 8.4.1: what was parked
+    if (argv.some(a => a.endsWith('/ace_trace_queue.py')) && argv.includes('--enqueue')) {  // 8.4.1: what was parked; 8.4.5: the queue entry exists afterwards (the real script writes it) unless queueDrop; queueExit = a failing run
+      enqueued.push({ argv, body: files.get(argv[argv.indexOf('--enqueue') + 1]!) })
+      const job = JSON.parse(argv[argv.length - 1]!)
+      const qx = typeof o.queueExit === 'function' ? o.queueExit() : o.queueExit
+      if (qx) { if (o.queueEntryAfterFail) put(`${job.root}/trace-queue/${job.id}.json`, ''); return res(qx, '', 'x') }
+      if (!o.queueDrop) put(`${job.root}/trace-queue/${job.id}.json`, '')
+    }
     if (argv[0] === 'head' && argv[1] === '-c') return files.has(argv[3]!) ? res(0, files.get(argv[3]!)!.slice(0, Number(argv[2]))) : res(1, '')  // 8.4.1: the dead/ entry head
     if (o.installer && argv.some(a => a.endsWith('/ace_cli_installer.py'))) return res(0, JSON.stringify(o.installer(argv.slice(argv.findIndex(a => a.endsWith('/ace_cli_installer.py')) + 1))) + '\n')
     if (argv[0].endsWith('/scripts/ace-python')) return o.noPython ? res(1, '') : res(0, '/usr/bin/python3.13\n')
@@ -151,15 +171,18 @@ export function host(on: any, o: Opts = {}) {
     if (argv.length === 2 && argv[1] === '--version') { const v = o.version ? o.version(argv) : '2.1.319 (Claude Code)'; return v === null ? res(1, '') : res(0, v + '\n') }  // round 5 F12
     if (argv[0] === '/bin/sh' && argv[2] === SINK_WRITE_SH) { if (o.sinkFail) return res(1, ''); put(argv[4], init.stdin ?? ''); return res(0, '') }  // F9 (real sh: tests/test_python_sink_round5.py)
     if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_APPEND_SH) { put(argv[4], (files.get(argv[4]) ?? '') + (init.stdin ?? '')); return res(0, '') }  // umask 077 + O_APPEND (real sh: scratchpad check)
+    if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_WRITE_SH && o.noDedupe && argv[4].endsWith('/full-injected.json')) return res(0, '')
     if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_WRITE_SH) { if (o.beforeWrite) return Promise.resolve(o.beforeWrite(argv[4])).then(() => { put(argv[4], init.stdin ?? ''); return res(0, '') }); put(argv[4], init.stdin ?? ''); return res(0, '') }  // umask 077 + rename
     if (o.git && (argv[0] === 'git' || argv[0].endsWith('/git'))) { const a = o.git(argv); if (a !== undefined) return res(0, a) }  // 8.2.0: answers for the bootstrap facts (throws = a spawn failure)
     if ((argv[0] === 'git' || argv[0].endsWith('/git')) && argv.includes('check-ignore')) return res(o.ignored && !files.has(`${argv[2]}/.gitignore-fixed`) ? 0 : 1, '')
     if ((argv[0] === 'git' || argv[0].endsWith('/git')) && argv.includes('--error-unmatch')) return res(1, '')
     if (argv[0] === 'git' || argv[0].endsWith('/git')) return res(0, git(argv))
     if (o.learnExit !== undefined && argv.includes('ace-cli') && argv.includes('learn')) return res(o.learnExit, '')
+    if (argv[0] === 'mv' && argv[1] === '-n' && o.mvFail?.(argv)) return res(1, '')
     if (argv[0] === 'mv' && argv[1] === '-n') {  // rename(2): the trace hand-over between launcher and child (8.1.4)
       if (o.claimed) files.delete(argv[2])
       if (!files.has(argv[2])) return res(1, '')
+      if (files.has(argv[3])) return res(0, '')  // -n: an existing target is never overwritten, and mv still exits 0
       put(argv[3], files.get(argv[2])!); files.delete(argv[2]); return res(0, '')
     }
     if (argv.some(a => /(^|[\s;&|(])rm($|\s)/.test(a) || a === 'rm'))
@@ -191,7 +214,7 @@ export function host(on: any, o: Opts = {}) {
   on('model.complete', async (_$: any, e: any) => { modelCalls.push(e); return { value: o.model ? await o.model(e) : { isAnswered: false, reason: 'api-error', status: 500, error: 'x' } } })
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
   on('session.end', (_$: any, e: any) => ({ sessionId: e.sessionId }))
-  on('command.register', (_$: any, e: any) => { registered.push(e.name); return { value: { command: e.name } } })
+  on('command.register', (_$: any, e: any) => { if (o.refuseAliases && e.aliases) throw new Error('alias taken'); registered.push(e.name); regSpecs.push(e); return { value: { command: e.name } } })
   on('command.run', () => ({ text: 'core ran' }))
   on('classic.UserPromptSubmit', () => ({}))
   on('classic.Stop', () => ({}))
@@ -210,7 +233,7 @@ export function host(on: any, o: Opts = {}) {
   const learnArgv = (r: Run) => r.argv.slice(r.argv.indexOf('ace-cli'))
   const flag = (argv: string[], f: string) => { const i = argv.indexOf(f); return i < 0 ? undefined : argv[i + 1] }
   const trace = (r: Run) => JSON.parse(files.get(flag(learnArgv(r), '--transcript')!)!)
-  return { files, mtime, reads, runs, spawns, logs, statuses, toasts, clock: clk!, marker: () => marker, setMarker: (v: any) => { marker = v; markerV++ }, envAsked, envSet, env, registered, debug,
+  return { files, mtime, reads, runs, spawns, logs, statuses, toasts, clock: clk!, marker: () => marker, setMarker: (v: any) => { marker = v; markerV++ }, envAsked, envSet, env, registered, regSpecs, debug,
     band: () => { const l = [...debug].reverse().find(x => x.startsWith('ace band ')); return l ? JSON.parse(l.slice(9)) : null },
     pending: () => { const l = [...debug].reverse().find(x => x.startsWith('ace pending ')); return l ? JSON.parse(l.slice(12)) : null }, searches, learns, rows, state, pin, learnArgv, flag, trace, modelCalls,
     advance: (ms: number) => { now += ms }, now: () => now, put, enqueued }
@@ -226,7 +249,13 @@ export const ranked = (text: string) => JSON.parse(text).similar_patterns.map((p
     return ra - rb || a.i - b.i
   }).map((x: any) => x.p)
 export const shownOf = (ctx: string) => Number(/shown="(\d+)"/.exec(ctx)![1])
-export const bodyOf = (ctx: string) => JSON.parse(ctx.slice(ctx.indexOf('\n') + 1, ctx.lastIndexOf('\n')))
+// 8.4.5: an injected block = the render + '\n' + FRAMING_LINE + '\n' + HINT_LINE; unhint gives the render (goldens, envelopes)
+export const TAIL = '\n' + FRAMING_LINE + '\n' + HINT_LINE
+export const unhint = (ctx: string) => { expect(ctx.endsWith(TAIL)).toBe(true); return ctx.slice(0, -TAIL.length) }
+export const hinted = (render: string) => render + TAIL
+// a domain shift block = the render + '\n' + FRAMING_LINE
+export const framed = (render: string) => render + '\n' + FRAMING_LINE
+export const bodyOf = (ctx: string) => { const c = ctx.endsWith(TAIL) ? ctx.slice(0, -TAIL.length) : ctx; return JSON.parse(c.slice(c.indexOf('\n') + 1, c.lastIndexOf('\n'))) }
 
 
 export const PLACEHOLDER = 'workflow agent prompt placeholder text'
@@ -266,7 +295,10 @@ export const cmd = ($: any, name: string, args: string) =>
   $.prompt.submit({ text: `/${name} ${args}`.trim(), wait: false, origin: { kind: 'composer' }, command: { name, args } } as any)
 
 
-export const FULL_PCT = `${ROOT}/render-full-pct.json`
+// 8.4.5: a server switch file of the suite's binding (org_t, PRJ), and a body bound to it (lib/cohort.ts switchFileFor, io/state.ts readSwitch)
+export const SW = (file: string) => `${ROOT}/${switchFileFor(file, 'org_t', PRJ)}`
+export const bound = (o: object) => JSON.stringify({ ...o, org: 'org_t', project: PRJ })
+export const FULL_PCT = SW('render-full-pct.json')
 
 export const withPct = (pct: unknown) => { const o = JSON.parse(S8); o.render_full_pct = pct; return JSON.stringify(o) }
 
@@ -281,3 +313,7 @@ export async function rejectFlow($: any, h: any, prevAnswer: string, reply: () =
 }
 
 export const st8a = () => { const st8 = JSON.parse(G.state_main_8), a = Object.keys(st8.retrieval_log_ids)[0]; return { a, log: st8.retrieval_log_ids[a] } }
+
+// 8.4.5: the budget block holds ~10 patterns of the shared fixtures; tests that need many injected ids use n tiny ones
+export const TINY = (n: number) => JSON.stringify({ retrieval_id: 'ret-tiny', count: n, similar_patterns: Array.from({ length: n }, (_, k) => ({
+  id: `ctx-${1000000000 + k}-aaaa`, content: `p${k}`, section: 's', confidence: 0.5, match_factors: { bandit_rank: k + 1, semantic_score: 0.5, retrieval_log_id: 100 + k } })) })

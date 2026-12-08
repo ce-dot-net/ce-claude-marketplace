@@ -242,11 +242,11 @@ def test_ci_runs_e2e_job():
 
 
 def test_readme_discloses_the_v8_render_contract_and_drops_the_stale_flow():
-    """final review: public README states the mod/Python chains, the budget default, the full split and its cost,
-    the trace labels and the X-ACE-Client values; the removed keyword flow is gone."""
+    """final review: public README states the mod/Python chains, the budget block (8.4.5: the full arm and its knob are
+    removed and say so), the trace labels and the X-ACE-Client values; the removed keyword flow is gone."""
     text = _read(README)
-    for must in ("ACE_RENDER_FULL_PCT", "budget", "2.1-2.3x", "conversation_id", "applied_log_ids", "render_variant",
-                 "X-ACE-Client", "claude-code-plugin/", "mod", "AOP-1333", "untested"):
+    for must in ("ACE_RENDER_FULL_PCT", "budget", "removes the mod's `full` arm", "conversation_id", "applied_log_ids", "render_variant",
+                 "X-ACE-Client", "claude-code-plugin/", "mod", "untested"):
         assert must in text, must
     for stale in ("Found 3 relevant patterns", "Bash(ace-cli *)", "~/.ace-logs", "Hook detects keywords", "v5.1.17"):
         assert stale not in text, stale

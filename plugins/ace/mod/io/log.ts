@@ -30,6 +30,12 @@ export async function nowIso($: any) { return new Date(await $.clock.now()).toIS
 export function relLog($: any, s: Sess, obj: any) {
   return run($, ['/bin/sh', '-c', APPEND_SH, 'sh', `${s.logs}/ace-relevance.jsonl`, s.logRoot], { stdin: pyDumps(obj) + '\n' })
 }
+// P6: one text-free `search_skipped` row per prompt / spawn the mod did not search for: `reason` names why, `headless` =
+// session.start isInteractive false (null = not heard).
+export async function skipLog($: any, s: Sess, interactive: boolean | undefined, hook: string, reason: string, extra: Record<string, unknown> = {}) {
+  return relLog($, s, { timestamp: await nowIso($), event: 'search_skipped', hook, reason,
+    headless: typeof interactive === 'boolean' ? !interactive : null, session_id: s.sessionId, project_id: s.project, ...extra, source: 'mod' })
+}
 // §24: never write through a symlinked .claude, .claude/data, .claude/data/logs or target (repo-controlled).
 export async function logsSafe($: any, s: Sess, name: string): Promise<boolean> {
   for (const [dir, entry] of [[s.logRoot, '.claude'], [`${s.logRoot}/.claude`, 'data'], [`${s.logRoot}/.claude/data`, 'logs'], [s.logs, name]]) {

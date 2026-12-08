@@ -61,10 +61,6 @@ def test_deferred_task_learns_once_with_the_human_prompt_after_the_notification(
     note = str(os.urandom(4).hex())
     _run_ok(w, w.event("UserPromptSubmit_task_notification", prompt_id="note-" + note))
     assert json.loads(_state(w).read_text())["task_session_id"] == w.prompt_id, "the guard must not touch the main state"
-    # a tool call in the notification turn (domain shift) must keep the human anchor, not adopt note-<id>
-    w.write_domains()
-    _run_ok(w, w.event("PostToolUse_Read", prompt_id="note-" + note))
-    assert json.loads(_state(w).read_text())["task_session_id"] == w.prompt_id, "domain shift overwrote the anchor"
     _run_ok(w, w.event("Stop", prompt_id="note-" + note, last_assistant_message=FINAL))
     (learn,) = w.cli_calls("learn")
     t = learn["trace"]

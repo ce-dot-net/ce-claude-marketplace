@@ -6,7 +6,7 @@ import { APPEND_SH } from '../lib/sh'
 import { pyDumps } from '../lib/pyjson'
 import { engineScript, ids } from './spawn'
 import { authHeld, holdAuth } from './auth'
-import { dataRoot, uuid } from './state'
+import { dataRoot, readSwitch, uuid } from './state'
 import { DEFAULT_SOURCES, NO_AUTH, POLL_MS, buildItems, finalLines, newRun, progress, runActive, startLine, stepBackfill, type Built, type Deps, type EngineAnswer, type RunState, type Source } from '../lib/backfill_run'
 import type { Item } from '../lib/backfill_send'
 import { GIT_LOG_ARGV, GIT_MERGES_ARGV } from '../lib/backfill_git'
@@ -21,8 +21,8 @@ const RUN = { plugin: 'ace', key: 'backfill-run' } as const   // the run marker:
 type C = { root: string, orgId?: string, projectId: string }
 export const encodeProjectDir = (root: string) => root.replace(/[^A-Za-z0-9]/g, '-')  // Claude Code's ~/.claude/projects/<encoded cwd>
 
-export async function flagOn($: any, root: string): Promise<boolean> {
-  return storedBackfill(await readText($, `${await dataRoot($)}/${BACKFILL_FLAG_FILE}`), await $.clock.now())
+export async function flagOn($: any, c: C): Promise<boolean> {
+  return storedBackfill(await readSwitch($, await dataRoot($), c.orgId, c.projectId, BACKFILL_FLAG_FILE), await $.clock.now())
 }
 async function ledgerPath($: any, c: C): Promise<string> { return `${await dataRoot($)}/projects/${safeComponent(c.projectId)}/backfill-ledger.tsv` }
 // Per-install random key, created on first use (0600). Not secrecy against the user: an integrity guard against a hand-edited ledger.
@@ -148,7 +148,7 @@ export async function resumeBackfill($: any): Promise<void> {
 // (marker + first tick) and the command returns at once; the result arrives as a toast and a log line. Returns the lines to show.
 export async function backfillPhase($: any, bound: C, o: { days: number, limit: number, project?: string, org?: string, sources?: Source[] }): Promise<string[]> {
   const c: C = { ...bound, projectId: o.project ?? bound.projectId, orgId: o.org ?? bound.orgId }  // --target-project: only the destination changes (ledger, keys, engine args, marker)
-  if (!await flagOn($, c.root)) return ['Backfill: Server unterstützt es noch nicht']
+  if (!await flagOn($, bound)) return ['Backfill: Server unterstützt es noch nicht']  // the capability came with the BOUND project's search
   const script = await engineScript($, 'backfill.js')
   if (!script) return ['Backfill: Engine nicht verfügbar (engine/backfill.js fehlt oder ACE_ENGINE=cli), nichts gesendet']
   if (await authHeld($, { root: await dataRoot($) })) return [NO_AUTH]  // 8.4.1: a rejected token: no run, no request

@@ -2,7 +2,7 @@
 """WP-G RED — DESIGN §10 P-26: every hook early-exits on <session>/disabled.flag AND
 <project>/disabled.flag (plugin_data_dir.is_disabled).
 
-Scope here = the WP-G hooks (UPS, SubagentStart, domain-shift, PreToolUse Agent stash).
+Scope here = the WP-G hooks (UPS, SubagentStart).
 Early exit = no ace-cli spawn, no stdout, and no new state written.
 The Stop/SubagentStop/accumulator/PermissionDenied/SessionStart side is WP-H.
 """
@@ -54,18 +54,10 @@ def _events(env):
         "ace_subagent_start_wrapper.sh": dict(base, hook_event_name="SubagentStart",
                                               transcript_path=_transcript(env),
                                               agent_id="agent-d1", agent_type="Explore"),
-        "ace_posttooluse_domain_inject.sh": dict(base, hook_event_name="PostToolUse", tool_name="Read",
-                                                 tool_input={"file_path": str(env.proj / "src/auth/x.py")},
-                                                 tool_response={"type": "text"}, tool_use_id="t1"),
-        "ace_pretooluse_agent_stash.sh": dict(base, hook_event_name="PreToolUse", tool_name="Agent",
-                                              tool_use_id="t2",
-                                              tool_input={"prompt": "map the auth module",
-                                                          "subagent_type": "Explore"}),
     }
 
 
-HOOKS = ["ace_before_task_wrapper.sh", "ace_subagent_start_wrapper.sh",
-         "ace_posttooluse_domain_inject.sh", "ace_pretooluse_agent_stash.sh"]
+HOOKS = ["ace_before_task_wrapper.sh", "ace_subagent_start_wrapper.sh"]
 
 
 def _state_files(env):

@@ -9,7 +9,7 @@ import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
-import { traceVariant, renderCohort, serverFullPct, storedFullPct } from '../lib/cohort.ts'
+import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
@@ -119,8 +119,9 @@ test('§31 a subagent credits ids named in its SubagentHandback report and in it
 
 test('status line: what the model got, arm, top domains; one line', async () => {
   expect(statusLine({ injected: 11, returned: 100, cohort: 'budget', domains: ['a-b', 'c', 'd', 'e'] })).toBe('ACE · 11 of 100 patterns · budget · a-b, c +2')
-  expect(statusLine({ injected: 8, returned: 8, cohort: 'full', domains: ['x'] })).toBe('ACE · 8 patterns · full · x')
+  expect(statusLine({ injected: 8, returned: 8, cohort: 'budget', domains: ['x'] })).toBe('ACE · 8 patterns · budget · x')
   expect(statusLine({ injected: 1, returned: 1, cohort: 'budget', domains: [] })).toBe('ACE · 1 pattern · budget')
+  expect(statusLine({ injected: 0, returned: 8, cohort: 'control', domains: ['x'] })).toBe('ACE · 0 of 8 patterns · control · x')  // the arm as it is
   expect(statusLine({ injected: 0, returned: 0, cohort: 'budget', domains: [] })).toBe('ACE · no patterns for this prompt')
 })
 

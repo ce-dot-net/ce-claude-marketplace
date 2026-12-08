@@ -173,13 +173,12 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   Team/Enterprise or managed-settings seats Claude Code's built-in guard filters the mod's `classic.*` hooks: the mod
   still searches and injects, and the Python hooks take over tool accumulation, the Stop/SubagentStop learn and the
   session title.
-- **Render: a 50/50 split of `budget` and `full`.** Both chains inject the server-ranked top patterns verbatim up to 9,500 chars
-  (Claude Code caps hook context at 10,000). The mod can also render `full` (all server patterns, cut by whole
-  patterns at 95,000 chars), but only for the share of conversations set by `ACE_RENDER_FULL_PCT` (default 50 =
-  half of all conversations; 0 turns full off). `full` costs about 2.1-2.3x input tokens and 2.5x USD per task against budget; within one conversation the
-  mod re-injects only patterns not yet injected since the last compaction. 8.0.0 ships the 50/50 split (the ACE server
-  has AOP-1333 and AOP-1334 on prod); set `ACE_RENDER_FULL_PCT=0` to stay on budget only.
-- **What each learn trace carries:** `render_variant` (`budget` or `full`, omitted when unknown; the Python chain
+- **Render: the `budget` block.** Both chains inject the server-ranked top patterns verbatim up to 9,500 chars
+  (Claude Code caps hook context at 10,000); within one conversation the mod re-injects only patterns not yet injected
+  since the last compaction. 8.4.5 removes the mod's `full` arm (all server patterns up to 95,000 chars, client default
+  50 % of conversations, `ACE_RENDER_FULL_PCT` / `render_full_pct`); the retiring Python chain still reads that knob but
+  has always rendered budget.
+- **What each learn trace carries:** `render_variant` (`budget` or `control`, omitted when unknown; 8.4.5: no `full` from the mod; the Python chain
   always renders budget), `render_path` (`mod` or `python`, the chain that rendered; only next to `render_variant`),
   `conversation_id` (the Claude Code session id; subagents share it), the per-task pin as `session_id`; mod chain only,
   each omitted when unknown: `interactive` (session.start `isInteractive`), `prompt_origin` (the conversation's first
@@ -194,7 +193,7 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   kept); the main search counts the current prompt. The ace-cli fallback and the Python chain send neither.
 - **CLI pin.** Claude Code installs the `@ace-sdk/cli` version pinned in `package.json` into the plugin directory. A
   global `ace-cli` at or above the pin is used only as a fallback and `/ace:ace-doctor` marks it untested. Requests
-  through the in-process engine (`@ace-sdk/core`) and through the pinned `ace-cli` (4.4.6, via `ACE_CLIENT_ID`) both say
+  through the in-process engine (`@ace-sdk/core`) and through the pinned `ace-cli` (4.4.7, via `ACE_CLIENT_ID`) both say
   `X-ACE-Client: claude-code-plugin/<version>`.
 
 ## 🚀 Quick Start
@@ -262,6 +261,7 @@ confirm button. Elsewhere the markdown fallback runs.
 | Command | What it does |
 |---|---|
 | `/ace` | Overview: the binding, its state, every command |
+| `/ace-up`, `/ace-down` | Rate the last answer that used patterns (helpful / not helpful; same as the band's vote row, hotkeys u / d; mod only, runs while Claude works) |
 | `/ace:ace-search <query>` | Semantic search (query on stdin, never argv) |
 | `/ace:ace-patterns [section] [min-reward]` | The playbook by section |
 | `/ace:ace-top [limit] [section]` | Top-rated patterns |
@@ -297,7 +297,7 @@ Patterns accumulate **helpful/harmful scores** based on usage feedback.
 
 ```
 prompt -> mod prompt.submit (or ace_before_task.py) -> engine / ace-cli search --pin-session <task pin>
-       -> <ace-patterns> context (budget, or full in the split)
+       -> <ace-patterns> context (the budget block; control: none)
 task end -> mod turn.complete (or ace_after_task.py) -> detached ace-cli/engine learn --no-stream
        (render_variant, conversation_id, applied_log_ids of the used patterns)
 ```
@@ -318,10 +318,9 @@ After completing work, run `/ace-learn`:
 
 ### Render knobs (environment)
 
-- `ACE_RENDER_FULL_PCT` (default 50, 0 = off): share of conversations the mod renders `full`; see the cost note above.
 - `ACE_AB_CONTROL_PCT` (0-100, default: the server's `render_control_pct`, else 0 = off): share of conversations in the control arm (search runs, nothing is injected); the env value overrides the server's.
-- `ACE_RENDER_LAYOUT_A_PCT` (default 0 = off, 0-100): share of conversations whose budget/full/subagent/domain-shift render uses the compact "layout (a)" (one JSON header + one array line per pattern); a search answer's `render_layout_a_pct` is used when the env is unset. `ACE_RENDER_LAYOUT_A_HINT=1` adds a one-line format hint.
-  The ACE server can switch the share for everyone without a plugin release: a search response field `render_full_pct` (0-100, kept for 7 days in `render-full-pct.json`) applies when the env is unset.
+- `ACE_RENDER_LAYOUT_A_PCT` (default 0 = off, 0-100): share of conversations whose budget/subagent/domain-shift render uses the compact "layout (a)" (one JSON header + one array line per pattern); a search answer's `render_layout_a_pct` is used when the env is unset. `ACE_RENDER_LAYOUT_A_HINT=1` adds a one-line format hint.
+  Two server keys, both default off and kept per org/project for 7 days (`declared-use-<binding hash>.json`, `moment-of-need-<binding hash>.json`): `declared_use` (an `applied_patterns` tool and a `Patterns used:` trailer; own trace fields) and `moment_of_need` (fewer rows at prompt time, re-surfaced at the first edit / first failure).
 - `ACE_ENGINE=cli`: never use the in-process engine.
 - `ACE_AUTO_INSTALL=0`: never install the pinned ace-cli in the background at SessionStart (default on).
 - `ACE_TRACE_QUEUE=0`: never keep a failed trace for a later replay; the loss is still logged (`learn_lost`).
@@ -448,5 +447,5 @@ MIT License - See [LICENSE](../../LICENSE)
 
 **Version**: v8.2.8
 **Maintainer**: CE.NET Team
-**Requires**: Claude Code >= 2.1.311, ace-cli 4.4.6 pinned in package.json (@ace-sdk/core >= 3.12.0; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the fallback hooks (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough, the mod chain is unaffected). Windows not supported (WSL2 works).
+**Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the fallback hooks (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough, the mod chain is unaffected). Windows not supported (WSL2 works).
 **Architecture**: mod + Python hooks + CLI/engine (no MCP)

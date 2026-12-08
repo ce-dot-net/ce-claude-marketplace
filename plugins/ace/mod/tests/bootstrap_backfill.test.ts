@@ -1,15 +1,15 @@
 // 8.2.0 /ace:ace-bootstrap backfill phase, wired through the host: dormant without the flag, honest preview, send after confirm.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { CWD, HOME, PROOT, ROOT, cliOf, host } from './helpers.ts'
-import { sha256Hex } from '../lib/cohort.ts'
+import { CWD, HOME, PROOT, ROOT, SW, bound, cliOf, host } from './helpers.ts'
+import { BACKFILL_FLAG_FILE, sha256Hex } from '../lib/cohort.ts'
 import { BOOT_NO_AUTH, execPending } from '../io/pending.ts'
 import { dataRoot } from '../io/state.ts'
 
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
 const run = async ($: any, args = '') => (await $.command.run({ command: 'ace:ace-bootstrap', args })).text as string
-const FLAG = `${ROOT}/bootstrap-backfill.json`, ENGINE = `${PROOT}/engine/backfill.js`
-const flagOn = (at = 1_800_000_000) => JSON.stringify({ on: true, at })
+const FLAG = SW(BACKFILL_FLAG_FILE), ENGINE = `${PROOT}/engine/backfill.js`
+const flagOn = (at = 1_800_000_000) => bound({ on: true, at })
 const JSONL = [
   { type: 'user', sessionId: 'sess-a', timestamp: '2026-10-01T10:00:00Z', message: { role: 'user', content: 'please fix the crash in the parser module when the input is empty' } },
   { type: 'assistant', sessionId: 'sess-a', timestamp: '2026-10-01T10:00:05Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: '/proj/src/a.ts', old_string: 'a', new_string: 'b' } }] } },
@@ -46,7 +46,7 @@ test('flag stale (8 days): off', async ($, on) => {
 })
 
 test('flag false: off', async ($, on) => {
-  const h = host(on, { mockClock: true, cli, git, files: base({ [FLAG]: JSON.stringify({ on: false, at: 1_800_000_000 }) }) })
+  const h = host(on, { mockClock: true, cli, git, files: base({ [FLAG]: bound({ on: false, at: 1_800_000_000 }) }) })
   await start($)
   expect(await run($)).toContain('Server unterstützt es noch nicht')
   expect(h.pending().backfill).toBe(undefined)

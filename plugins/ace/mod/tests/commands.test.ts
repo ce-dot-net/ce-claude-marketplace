@@ -21,7 +21,7 @@ test('the table holds every command; each markdown name maps to one entry; /ace 
   expect(findCommand('ace:ace-recap')).toBe(undefined)  // model-driven markdown stays the model's
   const h = host(on)
   await start($)
-  expect(h.registered).toEqual(['ace'])
+  expect(h.registered).toEqual(['ace', 'ace-up', 'ace-down'])  // 8.4.5: the two vote commands (tests/vote_command.test.ts)
 })
 
 test('search: model-free, the query on stdin (never argv), --org/--project, patterns listed', async ($, on) => {
@@ -220,6 +220,18 @@ test('doctor: the fallback hooks need Python >= 3.10 (named only when missing; t
   host(on, { noPython: true })
   await start($)
   expect(await run($, 'doctor')).toContain('Python >= 3.10 needed for the fallback hooks; the mod chain is unaffected')
+})
+const NO_REINJECT = 'warning  on a seat with a managed guard (Team/Enterprise) the patterns are not re-injected after a compaction: session.compact does not run for the mod there and the Python fallback needs Python >= 3.10'
+test('doctor: no Python >= 3.10 (missing or older; the ace-python shim decides) -> one compaction warning line', async ($, on) => {
+  host(on, { noPython: true })
+  await start($)
+  const out = await run($, 'doctor')
+  expect(out.split('\n').filter((l: string) => l === NO_REINJECT).length).toBe(1)
+})
+test('doctor: Python >= 3.10 found -> no compaction warning', async ($, on) => {
+  host(on)
+  await start($)
+  expect(await run($, 'doctor')).not.toContain('not re-injected after a compaction')
 })
 
 test('doctor counts retries, failed learns and the binding source/state from the repo root log (+ .1)', async ($, on) => {

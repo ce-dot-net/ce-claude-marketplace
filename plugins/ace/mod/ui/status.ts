@@ -48,7 +48,7 @@ export function searchSummary(patterns: any[]): string {
 // MODEL got, not what the server found. Same text as the Python chain's systemMessage (status_line).
 export function statusLine(o: { injected: number, returned: number, cohort: string, domains: string[] }): string {
   if (!o.returned) return 'ACE · no patterns for this prompt'
-  const arm = o.cohort === 'full' ? 'full' : 'budget'
+  const arm = o.cohort === 'control' ? 'control' : 'budget'  // the arm as it is (8.4.5: no full, no compact)
   const noun = o.returned === 1 ? 'pattern' : 'patterns'
   const what = o.injected === o.returned ? `${o.injected} ${noun}` : `${o.injected} of ${o.returned} ${noun}`
   const d = o.domains.slice(0, 2).join(', ') + (o.domains.length > 2 ? ` +${o.domains.length - 2}` : '')

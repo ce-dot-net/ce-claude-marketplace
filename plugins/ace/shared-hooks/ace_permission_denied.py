@@ -303,6 +303,15 @@ def _render_variant(session_id, with_path=False):
     return (variant, path) if with_path else variant
 
 
+def _stored_control_pct(session_id):
+    """The control share the mod stored in the task state next to render_variant, else None."""
+    try:
+        from patterns_used_state import load_state
+        return load_state(session_id, None, 'Stop', project_id=_PROJECT_ID).get('render_control_pct')
+    except Exception:
+        return None
+
+
 def _render_layout(session_id):
     """The layout-a value ('a' | 'a+hint') the task's state carries, else None."""
     try:
@@ -358,8 +367,8 @@ def _build_trace(event: dict) -> dict:
         trace["render_variant"] = variant
         trace["render_path"] = path
         try:
-            from ace_pattern_render import render_control_pct
-            trace["render_control_pct"] = render_control_pct()
+            from ace_pattern_render import trace_control_pct
+            trace["render_control_pct"] = trace_control_pct(_stored_control_pct(session_id))
         except Exception:
             trace["render_control_pct"] = 0
     layout = _render_layout(session_id)

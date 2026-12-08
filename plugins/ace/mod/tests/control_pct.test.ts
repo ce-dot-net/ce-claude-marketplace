@@ -4,13 +4,13 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import V from './fixtures/control_pct_vectors.ts'
-import { RENDER_CONTROL_PCT_FILE, appliedControlPct, normalizeVariant, renderCohort, serverControlPct, sha256Hex, storedControlPct, traceVariant } from '../lib/cohort.ts'
+import { RENDER_CONTROL_PCT_FILE, appliedControlPct, normalizeVariant, renderCohort, serverControlPct, sha256Hex, storedControlPct } from '../lib/cohort.ts'
 import { buildTrace } from '../lib/trace.ts'
-import { FULL_PCT, HUMAN, ROOT, SID, done, host, mainTask, submit } from './helpers.ts'
+import { FULL_PCT, HUMAN, ROOT, SID, SW, bound, done, host, mainTask, submit } from './helpers.ts'
 
-const CTRL = `${ROOT}/${RENDER_CONTROL_PCT_FILE}`
+const CTRL = SW(RENDER_CONTROL_PCT_FILE)
 const NOW = 1_800_000_000_000  // the host clock
-const fresh = (pct: number, ageDays = 0) => JSON.stringify({ pct, at: Math.floor(NOW / 1000) - ageDays * 86400 })
+const fresh = (pct: number, ageDays = 0) => bound({ pct, at: Math.floor(NOW / 1000) - ageDays * 86400 })
 const bucket = (id: string) => parseInt(sha256Hex('render:' + id).slice(0, 8), 16) % 100
 const withCtrl = (pct: unknown) => { const o = JSON.parse(S8); o.render_control_pct = pct; return JSON.stringify(o) }
 const sidWith = (pred: (b: number) => boolean) => { for (let i = 0; i < 10000; i++) if (pred(bucket('cc-' + i))) return 'cc-' + i; throw new Error('no sid') }
@@ -32,14 +32,14 @@ test('bucket boundary: bucket < pct is control, bucket == pct is not; no id is n
   expect(renderCohort('', { ACE_AB_CONTROL_PCT: '100' })).toBe('budget')
 })
 
-test('control + compact > 100: both 0 (rule unchanged); the full share is capped to the rest', async () => {
+test('8.4.5: the control share alone decides (no compact, no full share); the rest is budget', async () => {
   const ids = Array.from({ length: 300 }, (_, i) => 'cc-' + i)
   const over = { ACE_AB_CONTROL_PCT: '60', ACE_AB_COMPACT_PCT: '50', ACE_RENDER_FULL_PCT: '0' }
-  expect(ids.every(i => renderCohort(i, over) === 'budget')).toBe(true)
-  expect(appliedControlPct(over)).toBe(0)
-  expect(appliedControlPct({ ACE_AB_CONTROL_PCT: '60', ACE_AB_COMPACT_PCT: '40' })).toBe(60)
+  expect(new Set(ids.map(i => renderCohort(i, over)))).toEqual(new Set(['control', 'budget']))
+  expect(appliedControlPct(over)).toBe(60)
+  expect(appliedControlPct({ ACE_AB_CONTROL_PCT: '160' })).toBe(100)
   const capped = { ACE_AB_CONTROL_PCT: '80', ACE_RENDER_FULL_PCT: '100' }
-  expect(new Set(ids.map(i => renderCohort(i, capped)))).toEqual(new Set(['control', 'full']))
+  expect(new Set(ids.map(i => renderCohort(i, capped)))).toEqual(new Set(['control', 'budget']))
   expect(appliedControlPct({})).toBe(0)
   expect(appliedControlPct({ ACE_AB_CONTROL_PCT: 'abc' })).toBe(0)
 })
@@ -50,14 +50,18 @@ test('200-id parity vectors (tests-fixtures/control-pct, same file the Python ch
   for (const c of v.configs) {
     const raw = c.raw ?? c
     const env = { ACE_AB_CONTROL_PCT: String(raw.ctrl), ACE_AB_COMPACT_PCT: String(raw.comp), ACE_RENDER_FULL_PCT: String(raw.full) }
-    expect(v.ids.map((i: string) => renderCohort(i, env))).toEqual(c.arms)
+    const got = v.ids.map((i: string) => renderCohort(i, env))
+    // 8.4.5: the mod has no full and no compact arm; where the shared vectors use a compact share, only 'no compact' is asserted
+    // with a compact share the Python vectors differ by design: each mod arm is control below the control share, else budget
+    if (Number(raw.comp)) { expect(got).toEqual(v.ids.map((i: string) => bucket(i) < appliedControlPct(env) ? 'control' : 'budget')); continue }
+    expect(got).toEqual(c.arms.map((a: string) => a === 'full' ? 'budget' : a))
   }
 })
 
 test('trace label: control is a label now (compact is not); a missing stored label falls back to the control arm', async () => {
   expect(normalizeVariant(' Control ')).toBe('control')
-  expect([normalizeVariant('compact'), normalizeVariant('full'), normalizeVariant('budget')]).toEqual([undefined, 'full', 'budget'])
-  expect(traceVariant(undefined, 'conv-1', { ACE_AB_CONTROL_PCT: '100', ACE_RENDER_FULL_PCT: '0' })).toBe('control')
+  expect([normalizeVariant('compact'), normalizeVariant('full'), normalizeVariant('budget')]).toEqual([undefined, undefined, 'budget'])  // 8.4.5
+  expect(renderCohort('conv-1', { ACE_AB_CONTROL_PCT: '100', ACE_RENDER_FULL_PCT: '0' })).toBe('control')  // the arm a fresh conversation draws (conversationArm)
 })
 
 test('buildTrace: render_control_pct travels with render_variant (0 when off), omitted without it', async () => {
@@ -85,17 +89,17 @@ test('server file: sess-1 is bucket 66; pct 67 -> control, pct 66 -> not (bounda
   expect(bucket(SID)).toBe(66)
   expect(await arm($, on, { files: { [CTRL]: fresh(67) } })).toBe('control')
 })
-test('server file: pct == bucket is not control', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(66) } })).toBe('full') })
-test('server file: env 0 beats a file of 100', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(100) }, env: { ACE_AB_CONTROL_PCT: '0' } })).toBe('full') })
+test('server file: pct == bucket is not control', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(66) } })).toBe('budget') })
+test('server file: env 0 beats a file of 100', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(100) }, env: { ACE_AB_CONTROL_PCT: '0' } })).toBe('budget') })
 test('server file: env 100 beats a file of 0', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(0) }, env: { ACE_AB_CONTROL_PCT: '100' } })).toBe('control') })
-test('server file: a stale (> 7 days) file is off', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(100, 8) } })).toBe('full') })
-test('server file: an invalid file is off', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: '{"pct": 500, "at": 1800000000}' } })).toBe('full') })
+test('server file: a stale (> 7 days) file is off', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: fresh(100, 8) } })).toBe('budget') })
+test('server file: an invalid file is off', async ($, on) => { expect(await arm($, on, { files: { [CTRL]: bound({ pct: 500, at: 1800000000 }) } })).toBe('budget') })
 
 test('server share: a response render_control_pct is persisted in its own file; invalid values and a missing field keep it', async ($, on) => {
   let pct: unknown = 40
   const h = host(on, { search: () => ({ stdout: withCtrl(pct) }) })
   await submit($)
-  expect(JSON.parse(h.files.get(CTRL)!)).toEqual({ pct: 40, at: Math.floor(h.now() / 1000) })
+  expect(JSON.parse(h.files.get(CTRL)!)).toEqual({ pct: 40, at: Math.floor(h.now() / 1000), org: 'org_t', project: 'prj_t' })
   expect(h.files.has(FULL_PCT)).toBe(false)
   for (const bad of ['off', -1, 101, true, 12.5]) { pct = bad; await submit($, HUMAN + ' again'); expect(JSON.parse(h.files.get(CTRL)!).pct).toBe(40) }
   pct = undefined; await submit($, HUMAN + ' once more'); expect(JSON.parse(h.files.get(CTRL)!).pct).toBe(40)
@@ -112,9 +116,9 @@ test('trace: control arm from the server file carries render_variant control + r
   const t = await traceOf($, on, { [CTRL]: fresh(100) })
   expect([t.render_variant, t.render_control_pct, t.conversation_id]).toEqual(['control', 100, SID])
 })
-test('trace: a full-arm conversation carries the share applied (10)', async ($, on) => {
+test('trace: a budget-arm conversation carries the share applied (10)', async ($, on) => {
   const t = await traceOf($, on, { [CTRL]: fresh(10) })
-  expect([t.render_variant, t.render_control_pct]).toEqual(['full', 10])
+  expect([t.render_variant, t.render_control_pct]).toEqual(['budget', 10])
 })
 test('trace: render_control_pct is 0 when off', async ($, on) => { expect((await traceOf($, on, {})).render_control_pct).toBe(0) })
 
@@ -125,6 +129,6 @@ test('control trace: render_variant control unchanged, applied_log_ids [], playb
   const L = h.learns()[0]!, t = h.trace(L)
   expect(t.render_variant).toBe('control')
   expect([t.applied_log_ids, t.playbook_used]).toEqual([[], []])
-  expect([t.used_ids_model_list, t.used_ids_tokens_list, t.used_ids_model, t.used_ids_tokens]).toEqual([[], [], 0, 0])
+  expect(['used_ids_model', 'used_ids_tokens', 'used_ids_model_list', 'used_ids_tokens_list'].filter(k => k in t)).toEqual([])
   expect(h.learnArgv(L).includes('--applied-log-ids')).toBe(false)
 })

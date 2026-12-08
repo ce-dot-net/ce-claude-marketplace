@@ -1,15 +1,19 @@
 // tool.call: tool records for the learn, the late subagent inject at a run's first tool call, the domain shift.
+import { noteSwallowed } from '../io/health'
 import { logSubagentError, subagentRender } from './agent'
+import { armState } from './prompt'
+import { reinjectIds } from './compose'
 import { readJson, readText } from '../io/fs'
 import { nowIso, relLog } from '../io/log'
 import { DOMAIN_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
-import { type Load, type Sess, cohortEnv, disabled, ensure, readState, searchOrigin, updateState, uuid, type HookArgs, recordTool, refreshMarker } from '../io/state'
-import { injectedContents } from '../lib/evidence'
-import { layoutA, layoutValue } from '../lib/cohort'
+import { type Load, type Sess, cohortEnv, conversationArm, enqueue, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, uuid, type HookArgs, recordTool, refreshMarker } from '../io/state'
+import { FRAMING_LINE, injectedContents } from '../lib/evidence'
+import { layoutAMember, layoutValue } from '../lib/cohort'
 import { renderDomainShift, renderLayoutDomainShift } from '../lib/render'
 import { safeComponent as safe } from '../lib/state'
 import { basenameQuery, domainNames, matchDomainToPath } from '../lib/text'
 import { fullStepsOn, toolRec } from '../lib/trace'
+const FRAMED = '\n' + FRAMING_LINE  // 8.4.5: the framing line after every domain shift block, counted inside its 10,000-char cap
 
 // The subagent report tool. CC 2.1.316's typed tool table (claude-code-tools) has no entry for it (only the Agent
 // result's internal `handback` fields mention it), but it exists at runtime as `SubagentHandback({ message })`
@@ -25,12 +29,12 @@ export async function lateInject($: any, L: Load, s: Sess, key: string): Promise
   const tsid: string = st.task_session_id
   const sr = await search($, s, query, tsid, undefined, DOMAIN_MS, tsid, await searchOrigin($, L, s), L)
   if (!sr.resp) { await logSubagentError($, s, sr); return null }
-  const r = await subagentRender($, s, sr, query, st.agent_type ?? 'unknown', tsid, t0, st.parent_task_id, { late: true })
-  await updateState($, L, s, key, { ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, rendered: r.rendered, renderVariant: r.cohort, renderControlPct: r.controlPct, renderLayout: r.layout,
+  const r = await subagentRender($, L, s, sr, query, st.agent_type ?? 'unknown', tsid, t0, st.parent_task_id, { late: true })
+  await updateState($, L, s, key, { ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, rendered: r.rendered, ...armState(r), renderLayout: r.layout,
     contents: injectedContents(r.patterns, r.ids) })
   return r.context
 }
-// ace_domain_shift.main
+// the domain shift (S0: the Python PostToolUse hook is gone; this is the only path)
 export async function domainShift($: any, L: Load, e: any, key: string): Promise<string | null> {
   const s = await ensure($, L)
   if (!s || await disabled($, s)) return null
@@ -62,18 +66,33 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
     if (!cached) await reuseStore($, L, s, 'domain', query, key, sr.resp)
     // A failed search stays retryable. Parallel domains: the newest claim writes, so the finishing order cannot flip it.
     if (sr.resp && L.lastClaim.get(key) === matched) await $.fs.write(lastFile, matched)
+    // stage c: the conversation's arm gates this path too (control or an unreadable flag: the search ran, nothing is injected);
+    // ids still visible in THIS context (main: since the last compaction; a subagent: its own run) are skipped, the rest of the
+    // server's top-8 fill in (no extra search: the server decides how many)
+    const arm = await conversationArm($, L, s)
     const env = await cohortEnv($, s)  // layout (a): the conversation's layout cohort (own salt), arms budget/full only
-    const la = layoutA(s.sessionId, env)
-    const rd = sr.resp && (sr.resp.similar_patterns || []).length
-      ? la ? renderLayoutDomainShift(sr.resp, matched, env.ACE_RENDER_LAYOUT_A_HINT === '1') : renderDomainShift(sr.resp, matched) : null
+    const la = injects(arm) && arm.arm === 'budget' && layoutAMember(s.sessionId, env)
+    // select + render + record in ONE critical section per context: parallel shifts (other domains) never pick the same id
+    const pats: any[] = sr.resp?.similar_patterns || []
+    const { rd, fresh } = await enqueue(L, `visible:${s.sdir}:${key}`, async () => {
+      const seen = !injects(arm) ? new Set<string>() : new Set([...await visibleIds($, s, key), ...(key === 'main' ? await reinjectIds($, L, s) : [])])
+      const fresh = pats.filter(p => !seen.has(p?.id))
+      const resp = fresh.length === pats.length ? sr.resp : { ...sr.resp, similar_patterns: fresh }
+      const rd = injects(arm) && fresh.length
+        ? la ? renderLayoutDomainShift(resp, matched, env.ACE_RENDER_LAYOUT_A_HINT === '1', FRAMED) : renderDomainShift(resp, matched, FRAMED) : null
+      if (rd?.shown) {
+        await noteVisible($, L, s, key, rd.ids)
+        // F-080: merge the injected ids + log ids; keep the task's FIRST retrieval_id.
+        await updateState($, L, s, key, { ids: rd.ids, rlog: rd.rlog, tsid, retrievalId: state?.retrieval_id ? undefined : sr.resp.retrieval_id || undefined,
+          contents: injectedContents(rd.patterns, rd.ids), renderLayout: la ? layoutValue(env) : undefined })  // undefined keeps what the main render set
+      }
+      return { rd, fresh }
+    })
     await relLog($, s, { timestamp: await nowIso($), event: 'domain_shift', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project,
       from_domain: last, to_domain: matched, file_path: file.slice(0, 200), patterns_found: rd?.shown ?? 0, search_succeeded: !!sr.resp,
-      patterns_injected: rd?.ids.length ?? 0, hook_ms: await $.clock.now() - t1, agent_id: e.agentId ?? null, cache_hit: !!cached, search_ms: sr.ms, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, source: 'mod' })
-    if (!rd || !rd.shown) return null
-    // F-080: merge the injected ids + log ids; keep the task's FIRST retrieval_id.
-    await updateState($, L, s, key, { ids: rd.ids, rlog: rd.rlog, tsid, retrievalId: state?.retrieval_id ? undefined : sr.resp.retrieval_id || undefined,
-      contents: injectedContents(rd.patterns, rd.ids), renderLayout: la ? layoutValue(env) : undefined })  // undefined keeps what the main render set
-    return rd.context
+      patterns_injected: rd?.ids.length ?? 0, render_cohort: arm?.arm ?? 'unset', patterns_deduped: pats.length - fresh.length,
+      hook_ms: await $.clock.now() - t1, agent_id: e.agentId ?? null, cache_hit: !!cached, search_ms: sr.ms, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, source: 'mod' })
+    return rd?.shown ? rd.context : null
   } finally { L.claims.delete(claim) }
 }
 
@@ -94,7 +113,7 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
       await recordTool($, L, s, key, rec)
     }
     if ((e.tool as string) === HANDBACK_TOOL && key !== 'main' && typeof (e as any).message === 'string') L.handback.set(key, (e as any).message)
-  } catch { /* accumulation never breaks a tool call */ }
+  } catch { /* accumulation never breaks a tool call */ void noteSwallowed($, L, 'tool.accumulate') }
   const contexts: string[] = []
   try {
     const late = s && !r.deny ? await lateInject($, L, s, key) : null
@@ -103,6 +122,6 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
       const shift = await domainShift($, L, e, key)
       if (shift) contexts.push(shift)
     }
-  } catch { /* injection never breaks a tool call */ }
+  } catch { /* injection never breaks a tool call */ void noteSwallowed($, L, 'tool.inject') }
   return contexts.length ? { ...r, context: [...(r.context ?? []), ...contexts] } : r
 }

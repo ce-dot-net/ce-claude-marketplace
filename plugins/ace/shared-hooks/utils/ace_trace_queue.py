@@ -125,9 +125,17 @@ def response_of(output):
     return _lines(str(output or ""))[0]
 
 
-def classify(code, output, keyed=True, answered=False):
+def is_feedback_only(trace):
+    """The vote trace (mod io/vote.ts): a feedback object, no tool steps, an empty task."""
+    return (isinstance(trace, dict) and isinstance(trace.get("feedback"), dict) and not trace.get("trajectory")
+            and str(trace.get("task") or "").removeprefix("User request: ").strip() == "")
+
+
+def classify(code, output, keyed=True, answered=False, feedback_only=False):
     """(action, error_class); action is ok | requeue | dead | lost. keyed = the send carried the queue's stable
-    Idempotency-Key (the engine); answered = an earlier attempt with this key got a real 200/202."""
+    Idempotency-Key (the engine); answered = an earlier attempt with this key got a real 200/202.
+    feedback_only = the trace is a vote: the server books it and answers stored:false by design ("feedback-only early
+    exit"), so that answer is ("ok", "vote_delivered"), never not_stored."""
     text = str(output or "")
     resp, dl, err = _lines(text)
     if resp is not None:  # the engine saw the answer itself: decide on status and `stored`/`duplicate`, never `message`
@@ -135,6 +143,8 @@ def classify(code, output, keyed=True, answered=False):
         if st is None:
             return "requeue", "network"
         if st in (200, 202):
+            if feedback_only and (resp.get("stored") is False or resp.get("feedback_only") is True):
+                return "ok", "vote_delivered"
             if resp.get("stored") is False:
                 return "requeue", "not_stored"
             if "stored" in resp and resp["stored"] is not True:  # null (server fix: the first send still runs) or junk
@@ -165,7 +175,9 @@ def classify(code, output, keyed=True, answered=False):
         return "ok", None
     cli = _cli_not_stored(text)  # ace-cli >= 4.4.4: exit 1, the server answered but did not store (or quota)
     if cli is not None:
-        return ("requeue", "quota") if cli.get("quota_exceeded") is True else ("requeue", "not_stored")
+        if cli.get("quota_exceeded") is True:
+            return "requeue", "quota"
+        return ("ok", "vote_delivered") if feedback_only else ("requeue", "not_stored")
     ecode = err.get("code") if err else None
     if ecode == "no_access":
         return "requeue", "forbidden"
@@ -488,9 +500,9 @@ def _put(qdir, entry_id, entry):
 def settle(qdir, entry_id, trace, meta, code, output, now=None, on=None, keyed=True):
     """After the ORIGINAL send of a built trace: rows to log (the trace is queued, sent to dead/, or lost)."""
     now = time.time() if now is None else now
-    action, cls = classify(code, output, keyed=keyed)
+    action, cls = classify(code, output, keyed=keyed, feedback_only=is_feedback_only(trace))
     if action == "ok":
-        return []
+        return [_row(cls, entry_id, meta, 1)] if cls else []
     if not valid_id(entry_id):
         return [_row("learn_lost", None, meta, 1, cls, "bad_id")]
     if not (enabled() if on is None else on):
@@ -563,14 +575,14 @@ def _settle_replay(qdir, name, claimed, e, res, now):
     code, out = res[0], res[1]
     keyed = res[2] if len(res) > 2 else True
     att = e["attempts"]
-    action, cls = classify(code, out, keyed=keyed, answered=e["answered"])
+    action, cls = classify(code, out, keyed=keyed, answered=e["answered"], feedback_only=is_feedback_only(e["trace"]))
     e["last_error"] = cls
     resp = response_of(out) or {}
     if _int(resp.get("status")) in (200, 202):
         e["answered"] = True
     if action == "ok":
         os.unlink(claimed)
-        return _row("learn_replayed", e["id"], e["meta"], att)
+        return _row(cls or "learn_replayed", e["id"], e["meta"], att)
     if action == "requeue" and cls == "forbidden" and att >= FORBIDDEN_MAX_ATTEMPTS:
         e["last_error"] = "no_access"
         _to_dead(qdir, claimed, e["id"], now, entry=e)
