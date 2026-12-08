@@ -703,3 +703,63 @@ def test_replay_does_nothing_while_the_token_is_held(qdir, monkeypatch, tmp_path
 
 def test_replay_runs_when_the_token_is_not_held(qdir, monkeypatch, tmp_path):
     assert len(_replay_main(monkeypatch, tmp_path, False)) == 1
+
+
+# ---------- 8.4.5: a feedback-only trace (the vote) answered 202 stored:false is DELIVERED ----------
+# Server 5.15.144 "feedback-only early exit": the vote is booked, no trace is stored, the answer is 202 stored:false
+# (newer builds add feedback_only:true). The queue must not retry it as not_stored.
+
+VOTE_META = {"org": "org_t", "project": "prj_t", "retrieval_id": None, "applied_log_ids": [], "hook": "SessionEnd",
+             "agent_type": "main"}
+LIVE_202 = R(202, path="/traces", retry_after=None, error_code=None, duplicate=False, message=None, stored=False)
+
+
+def vote_trace():
+    return {"task": "User request: ", "trajectory": [], "result": {"success": True}, "playbook_used": [],
+            "applied_log_ids": [], "timestamp": "x", "feedback": {"kind": "downvote", "applied_log_ids": [7]}}
+
+
+def queued_vote(qdir, n=1):
+    rows = Q.settle(qdir, qid(n), vote_trace(), VOTE_META, None, "nothing sent: launcher failed", now=T0)  # = --enqueue
+    assert rows[0]["event"] == "learn_requeued" and entries(qdir) == [qid(n) + ".json"], rows
+    return rows
+
+
+@pytest.mark.parametrize("out", [LIVE_202, R(202, stored=False, feedback_only=True), R(200, stored=False)])
+def test_feedback_only_202_stored_false_replay_is_delivered_and_removed(qdir, out):
+    queued_vote(qdir)
+    calls = []
+    rows = Q.replay(qdir, lambda e: (calls.append(e["id"]), (6, out, True))[1], now=T0 + HOUR)
+    assert calls == [qid(1)]
+    assert entries(qdir) == [] and dead(qdir) == [], (entries(qdir), dead(qdir))
+    assert [r["event"] for r in rows] == ["vote_delivered"], rows
+    assert rows[0]["trace_id"] == qid(1) and "error_class" not in rows[0]
+    assert Q.replay(qdir, lambda e: (calls.append(e["id"]), (6, out, True))[1], now=T0 + 9 * HOUR) == [] and calls == [qid(1)]
+
+
+def test_feedback_only_original_send_202_stored_false_is_delivered_not_queued(qdir):
+    rows = Q.settle(qdir, qid(1), vote_trace(), VOTE_META, 6, LIVE_202, now=T0)
+    assert [r["event"] for r in rows] == ["vote_delivered"] and entries(qdir) == [], rows
+
+
+def test_feedback_only_cli_stored_false_is_delivered(qdir):
+    rows = Q.settle(qdir, qid(1), vote_trace(), VOTE_META, 1, CLI_NOT_STORED, now=T0, keyed=False)
+    assert [r["event"] for r in rows] == ["vote_delivered"] and entries(qdir) == [], rows
+
+
+def test_normal_trace_202_stored_false_still_requeues_not_stored(qdir):
+    rows = Q.settle(qdir, qid(1), trace(), META, 6, LIVE_202, now=T0)
+    assert rows[0]["event"] == "learn_requeued" and rows[0]["error_class"] == "not_stored", rows
+    t = dict(trace(), feedback={"kind": "upvote", "applied_log_ids": [1]}, trajectory=[{"step": 1, "tool": "Read"}])
+    rows = Q.settle(qdir, qid(2), t, META, 6, LIVE_202, now=T0)  # a vote riding on a real task is a normal trace
+    assert rows[0]["error_class"] == "not_stored", rows
+    rows = Q.settle(qdir, qid(3), dict(trace(), feedback_only=True), META, 6, R(202, stored=False, feedback_only=True), now=T0)
+    assert rows[0]["error_class"] == "not_stored", rows  # the server's flag alone never delivers a normal trace
+
+
+@pytest.mark.parametrize("out,cls", [(R(500), "server_5xx"), (R(503), "gateway_5xx"), (R(429), "quota")])
+def test_feedback_only_with_a_real_failure_still_requeues(qdir, out, cls):
+    queued_vote(qdir)
+    rows = Q.replay(qdir, lambda e: (6, out, True), now=T0 + HOUR)
+    assert rows[0]["event"] == "learn_requeued" and rows[0]["error_class"] == cls, rows
+    assert entries(qdir) == [qid(1) + ".json"]
