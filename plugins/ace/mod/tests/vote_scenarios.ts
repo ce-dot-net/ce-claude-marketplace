@@ -53,7 +53,7 @@ export const SCENARIOS: Record<string, Sc> = {
   empty_ids_up: { prev: 'done', reply: 'perfekt' },
   empty_ids_model: { prev: 'done', reply: NEUTRAL, model: ans('reject', 1) },
   switch_off: { reply: 'das ist falsch', env: { ACE_FEEDBACK_DOWNVOTE: '0' } },
-  too_long: { reply: 'x. ' + 'x '.repeat(199) + 'das ist falsch' },  // 415 chars as before; 8.4.5: the phrase sits after the first sentence (the head holds none)
+  too_long: { reply: 'x.\n' + 'x '.repeat(199) + 'das ist falsch' },  // 415 chars as before; 8.4.5: the phrase sits on a later line (the head holds none)
   prev_stale: { reply: 'das ist falsch', noPrev: true },
   model_off: { reply: NEUTRAL, model: ans('reject', 1), env: { ACE_REJECTION_MODEL: '0' } },
   both_pending: { reply: NEUTRAL, files: { [`${SDIR}/pending-downvote.json`]: '{"applied_log_ids": [7], "at": 1800000000}', [`${SDIR}/pending-upvote.json`]: '{"applied_log_ids": [8], "at": 1800000000}' } },

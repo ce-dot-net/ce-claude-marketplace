@@ -177,7 +177,7 @@ test('precision fixture (unit): every POS is a phrase upvote, NO NEG is; NEG out
   for (const t of POS) expect([t, upvoteProbe(t).matched !== null]).toEqual([t, true])
   for (const t of NEG) expect([t, upvoteProbe(t).matched]).toEqual([t, null])
   expect(upvoteProbe('perfekt, jetzt noch die doku').blocked).toBe('perfekt')
-  expect(upvoteProbe('x. ' + 'x'.repeat(301)).tooLong).toBe(true)  // 8.4.5: the message goes on past its head, which holds no phrase (no length rule)
+  expect(upvoteProbe('x.\n' + 'x'.repeat(301)).tooLong).toBe(true)  // 8.4.5: the message goes on past its first line, which holds no phrase (no length rule)
 })
 // The whole pipeline (gates, switch, probe, pending file, trace) per fixture case, with a model that answers 'approve' at 1.0:
 // POS -> exactly the phrase upvote, NEG -> never an upvote (a NEG with a rejection phrase may downvote). Target 100 / 100 / 0.

@@ -239,7 +239,7 @@ test('target log: capability off -> no target fields on any row (8.4.2)', async 
 // ---------- stays off ----------
 test('too_long -> no unresolved vote (nothing was classified)', async ($, on) => {
   const h = host(on, base())
-  const reply = 'x. ' + 'x '.repeat(199) + 'das ist falsch'  // 8.4.5: the phrase sits after the first sentence
+  const reply = 'x.\n' + 'x '.repeat(199) + 'das ist falsch'  // 8.4.5: the phrase sits on a later line
   const { trace } = await flow($, h, reply)
   expect([trace.feedback, checks(h, reply).shift().failed]).toEqual([undefined, 'too_long'])
 })

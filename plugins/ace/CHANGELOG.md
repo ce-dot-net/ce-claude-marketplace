@@ -114,8 +114,8 @@ block at all).
   (phrase / model paths), no longer taken at a learn and never built into a trace; `vote_dropped` reason `no_target` says so. Votes that carry ids are unchanged.
 - Control group: `/ace-up`, `/ace-down` (and `aup` / `adown`) answer "ACE: no vote in this session (control group)" instead of "Nothing to vote on"; the band offers no vote row there.
 - Follow-up judging in `live` mode stops only the automatic phrase / model vote; an explicit vote (`/ace-up`, `/ace-down`, band `u` / `d`) is booked as before (pinned by test).
-- Vote phrases are read in the head of a message, not under a fixed length: the first line, cut at the first sentence end ("nein, das ist falsch." followed by a long text
-  counts; a long message that only holds the phrase later is still `too_long`). A single unterminated line is its own head. The rule has no length constant.
+- Vote phrases are read in the head of a message, not under a fixed length: its whole first line (up to the first newline, no sentence cut: "Nein. Das stimmt nicht.", "1. falsch", "z.B. falsch"
+  stay whole). A phrase on the first line of a long message counts; a long message that only holds the phrase on a later line is still `too_long`. The rule has no length constant.
   A model upvote judge (a separate call after a `neutral` rejection verdict, only on open upvote gates, never for a bare ok / ja) sees the user's message alone, never the assistant's answer or tool output,
   with the text declared untrusted data, and needs a confidence of at least the downvote threshold plus a fixed margin (0.1): an upvote with `detect_source: "model"` and its `model_conf`
   (skipped headless, `ACE_REJECTION_MODEL=0`, sink, empty text). The downvote classifier prompt is unchanged.

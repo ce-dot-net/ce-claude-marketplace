@@ -19,24 +19,25 @@ async function flow($: any, h: any, reply: string) {
   return h.trace(h.learns()[1]!)
 }
 
-test('messageHead: first line, cut at the first sentence end; decimals and a bare text are not cut', () => {
-  expect(messageHead('nein, das ist falsch. Und weiter\nzweite Zeile')).toBe('nein, das ist falsch.')
+test('messageHead: the whole first line, no sentence cut', () => {
+  expect(messageHead('nein, das ist falsch. Und weiter\nzweite Zeile')).toBe('nein, das ist falsch. Und weiter')
   expect(messageHead('  Perfekt, danke!\nmehr  ')).toBe('Perfekt, danke!')
-  expect(messageHead('version 3.5 geht nicht')).toBe('version 3.5 geht nicht')
   expect(messageHead('das ist falsch')).toBe('das ist falsch')
   expect(messageHead('')).toBe('')
 })
-test('rejectionProbe: a phrase in the head of a long message counts; a phrase only later does not (too_long)', () => {
-  expect(rejectionProbe('nein, das ist falsch. ' + LONG)).toEqual({ matched: 'das ist falsch', blocked: null, tooLong: false })
+test('rejectionProbe: a phrase on the first line counts, short multi-sentence shapes included; a phrase only on a later line does not (too_long)', () => {
+  for (const t of ['Nein. Das stimmt nicht.', '1. falsch', 'z.B. falsch', 'Nr. 5 ist falsch', 'nein, das ist falsch. ' + LONG])
+    expect([t, rejectionProbe(t).matched !== null, rejectionProbe(t).tooLong]).toEqual([t, true, false])
   expect(rejectionProbe('nein, das ist falsch\n' + LONG).matched).toBe('das ist falsch')
-  expect(rejectionProbe(LONG + 'das ist falsch')).toEqual({ matched: null, blocked: null, tooLong: true })
-  expect(rejectionProbe('Bitte schau dir das an.\n' + LONG + ' falsch')).toEqual({ matched: null, blocked: null, tooLong: true })
-  expect(rejectionProbe('das ist falsch').matched).toBe('das ist falsch')     // short messages: as before
-  expect(rejectionProbe('nicht falsch. ' + LONG).blocked).toBe('falsch')      // the guards run on the head
+  expect(rejectionProbe('Hmm.\nDas ist falsch')).toEqual({ matched: null, blocked: null, tooLong: true })   // a later line: the head is the first line only
+  expect(rejectionProbe('Bitte schau dir das an\n' + LONG + ' falsch')).toEqual({ matched: null, blocked: null, tooLong: true })
+  expect(rejectionProbe('das ist falsch').matched).toBe('das ist falsch')
+  expect(rejectionProbe('nicht falsch. ' + LONG).blocked).toBe('falsch')
 })
-test('upvoteProbe: the same head rule; an approval head of a long message counts, a later one does not', () => {
+test('upvoteProbe: the same first-line rule', () => {
   expect(upvoteProbe('Perfekt, danke!\n' + LONG).matched).toBe('perfekt')
-  expect(upvoteProbe(LONG + 'perfekt')).toEqual({ matched: null, blocked: null, tooLong: true, bareAck: false })
+  expect(upvoteProbe('Perfekt. Danke.').matched).toBe('perfekt')
+  expect(upvoteProbe('Super.\nperfekt').tooLong).toBe(true)
 })
 
 test('flow: "nein, das ist falsch." + a long text -> phrase downvote (was too_long)', async ($, on) => {
@@ -47,7 +48,7 @@ test('flow: "nein, das ist falsch." + a long text -> phrase downvote (was too_lo
 test('flow: a long message whose phrase comes later -> no vote, too_long, no model call', async ($, on) => {
   const h = host(on, base({ model: ans('reject', 1) }))
   await mainTask($, h); await done($, 'applied ' + st8a().a)
-  const reply = LONG + 'das ist falsch'
+  const reply = 'Bitte schau dir das an\n' + LONG + 'das ist falsch'
   await submit($, reply); await settle(h)
   expect([h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...reply].length).map((x: any) => x.failed), h.modelCalls.length, h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([['too_long'], 0, false])
 })

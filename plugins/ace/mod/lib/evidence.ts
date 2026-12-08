@@ -173,14 +173,12 @@ export const REJECTION_PHRASES = ["falsch", "stimmt nicht", "geht nicht", "funkt
 export const REJECTION_PREV_MAX_AGE_S = 6 * 3600
 const REJECTION_BLOCKERS = ['nicht', 'not', 'nichts', 'kein', 'keine', 'keinen', 'keiner', 'nie', 'never', 'oder', 'or']
 const isWordChar = (c: string) => /[\p{L}\p{N}_]/u.test(c)
-// 8.4.5: the HEAD of a message, structurally: its first line, cut at the first sentence end (. ! ? or an ellipsis followed by white space or the end;
-// "3.5" is not an end). No length is involved: a vote phrase in the head of a long message counts, a long message that only holds one later does not.
+// 8.4.5: the HEAD of a message, structurally: its whole FIRST LINE (up to the first newline). No sentence cut ("Nein. Das stimmt nicht.", "1. falsch", "z.B. falsch"
+// stay whole) and no length is involved: a vote phrase on the first line of a long message counts, a long message that only holds one on a later line does not.
 export function messageHead(text: string | undefined): string {
-  const line = String(text ?? '').trim().split(/\r?\n/, 1)[0]!.trim()
-  const m = /[.!?…]+(?=\s|$)/u.exec(line)
-  return (m ? line.slice(0, m.index + m[0].length) : line).trim()
+  return String(text ?? '').trim().split(/\r?\n/, 1)[0]!.trim()
 }
-// {matched: the longest unblocked phrase, blocked: the longest phrase a guard dropped, tooLong: the message goes on past its head and the head holds no phrase hit}
+// {matched: the longest unblocked phrase, blocked: the longest phrase a guard dropped, tooLong: the message goes on past its first line and that line holds no phrase hit}
 export function rejectionProbe(text: string | undefined): { matched: string | null; blocked: string | null; tooLong: boolean } {
   const whole = String(text ?? '').trim(), low = messageHead(whole).toLowerCase().replace(/[\u2018\u2019]/g, "'")
   const beyond = whole.length > messageHead(whole).length

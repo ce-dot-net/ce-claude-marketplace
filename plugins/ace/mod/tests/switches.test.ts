@@ -150,7 +150,7 @@ test('8.2.9 rejection_check failed conditions: prev_stale, too_long, switch_off'
   const { a } = st8a()
   const h = host(on, { defaultArm: true, noDedupe: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '0' } })
   await submit($, 'falsch')                                 // no previous record
-  await submit($, 'x. ' + 'x '.repeat(199) + 'falsch')         // a long message, the phrase only after its first sentence (8.4.5: a structural head, no length)
+  await submit($, 'x.\n' + 'x '.repeat(199) + 'falsch')         // a long message, the phrase only on a later line (8.4.5: the head is the first line, no length)
   await mainTask($, h)
   await done($, 'applied ' + a)
   await submit($, 'falsch')                                 // switch off
