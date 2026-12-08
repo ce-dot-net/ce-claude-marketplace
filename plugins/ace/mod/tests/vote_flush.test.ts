@@ -272,3 +272,30 @@ test('the downvote of the SAME task still beats the upvote (dropped, logged)', a
   await end($)
   expect(rowsOf(hh, 'vote_dropped').map((x: any) => x.reason)).toEqual(['superseded_by_downvote'])
 })
+
+// 8.4.6 orphan sweep: a claimed vote (pending-<kind>.json.claim-<ms>-<uuid>) whose holder crashed before settling it is re-sent once it is
+// older than the learn lock (a live learn settles well within it); a fresh claim belongs to a learn in flight and is left alone.
+const DEAD = `${PDIR}/sessions/dead-session`
+const claimFile = (hh: any, ageMs: number) => `${DEAD}/pending-upvote.json.claim-${hh.now() - ageMs}-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee`
+const orphan = (hh: any, ageMs: number) => { const f = claimFile(hh, ageMs); hh.put(f, JSON.stringify({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60 * 30, task_session_id: 'task-dead', detect_source: 'ui', retrieval_id: RID })); return f }
+test('orphan sweep: a stale claim of a crashed session is re-sent exactly once', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  const f = orphan(hh, 20 * 60_000)
+  await end($)
+  expect(traces(hh).map((t: any) => [t.feedback.kind, t.feedback.applied_log_ids])).toEqual([['upvote', [7, 8]]])
+  expect(hh.files.has(f)).toBe(false)
+})
+test('orphan sweep: a fresh claim (a learn in flight) is untouched', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  const f = orphan(hh, 60_000)
+  await end($)
+  expect(hh.enqueued.length).toBe(0)
+  expect(hh.files.has(f)).toBe(true)
+})
+test('orphan sweep: a second sweep right after sends nothing more', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  orphan(hh, 20 * 60_000)
+  await end($)
+  await start($); await tick(); await end($)
+  expect(hh.enqueued.length).toBe(1)
+})

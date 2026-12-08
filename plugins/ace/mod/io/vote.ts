@@ -78,8 +78,27 @@ export async function enqueueVerified($: any, s: Sess, python: string | undefine
   return { exit0: !!q && q.exitCode === 0, entry }
 }
 export const unsentVote = (s: Sess, kind: VoteKind) => `${s.pdir}/unsent-vote-${kind}.json`
+// 8.4.6 orphan sweep: a claimed vote (takeVote keep: pending-<kind>.json.claim-<ms>-<uuid>) whose holder died before settling it (crash,
+// kill, reload mid-learn) would sit in its session dir forever. Older than the learn lock (handlers/session.ts LEARN_LOCK_MS: a live learn
+// has settled by then) it is parked in the project dir like a failed flush, and the restore below re-sends it. The atomic `mv -n` to an own
+// slot name is the claim: a second sweeper (or a second flush) finds nothing. A pre-8.4.6 claim name has no time: its mtime decides.
+// ponytail: a holder that sent the trace but died before settle is re-sent once; that window is a few ms after the launch.
+const CLAIM_STALE_MS = 600_000
+async function sweepClaims($: any, s: Sess): Promise<void> {
+  const now = await $.clock.now(), root = `${s.pdir}/sessions`
+  for (const d of await $.fs.list(root).catch(() => []) as any[])
+    for (const e of await $.fs.list(`${root}/${d.name}`).catch(() => []) as any[]) {
+      const m = /^pending-(downvote|upvote)\.json\.claim-(?:(\d+)-)?/.exec(e.name)
+      if (!m || !(now - (m[2] ? Number(m[2]) : e.mtimeMs ?? now) >= CLAIM_STALE_MS)) continue
+      const src = `${root}/${d.name}/${e.name}`
+      const mv = await run($, ['mv', '-n', src, `${s.pdir}/unsent-vote-${m[1]}-${uuid()}.json`])
+      if (mv?.exitCode === 0 && !(await $.fs.exists(src).catch(() => true)))
+        await relLog($, s, { timestamp: await nowIso($), event: 'vote_reclaimed', kind: m[1], session_id: s.sessionId, source: 'mod' }).catch(() => {})
+    }
+}
 export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   if ((await $.env.get('ACE_TRACE_SINK'))?.trim()) return false
+  await sweepClaims($, s)
   const parked: any[] = await $.fs.list(s.pdir).catch(() => [])
   for (const k of ['downvote', 'upvote'] as const)  // a vote an earlier session could not queue: back into this session's pending slot (one per flush; the rest wait for the next)
     if (!(await $.fs.exists(pendingVoteFile(s, k)).catch(() => false))) {
