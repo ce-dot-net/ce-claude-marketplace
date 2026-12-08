@@ -252,9 +252,10 @@ turn.complete, PermissionDenied). `plugin_version` = the manifest version (x.y.z
 | value | meaning | since |
 |---|---|---|
 | `end-outcome-1` | `result.success` = the end outcome of the task (Task outcome 8.1.3); Stop, SubagentStop, mod turn.complete | 8.1.3 (named in 8.1.4) |
+| `end-outcome-2` | `end-outcome-1`, except that a step only denied by a permission rule is no failure (not in `success`, not in `failed_steps`); mod turn.complete only (Python and the backfill stay on `end-outcome-1`) | 8.4.5 |
 | `permission-gate-1` | a PermissionDenied trace: success false, one failed step | 7.1.14 (named in 8.1.4) |
 
-A future rule change bumps the number (`end-outcome-2`) and adds a row here and in both lists. The local execution row
+A future rule change bumps the number (`end-outcome-3`) and adds a row here and in both lists. The local execution row
 carries the same value (`/ace:ace-doctor` shows it).
 
 **`client_policy` (dormant: no effect until the server sends the field).** A search response MAY carry a top-level
