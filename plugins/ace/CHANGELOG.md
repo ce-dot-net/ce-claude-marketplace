@@ -126,6 +126,8 @@ block at all).
 - Permission denials are not failures (`result.outcome_rule` `end-outcome-2`): a step that was only denied by a permission rule (ask / deny rules, `blockReadsOutsideWorkingDirectories`, a sandbox refusal)
   no longer makes the task `success: false` and is not counted in `failed_steps`; a real tool error (non-zero exit, tool error) still does, and an aborted run is still false. The step stays in the trajectory
   as "Denied <tool>". The Python chain still stamps `end-outcome-1`; both values are in the fixed list.
+- One verified hand-over to the trace queue: the learn's launcher-reclaim path and the `session.end` flush share one helper that checks the queue entry exists after `--enqueue`
+  (exit 0 without an entry, e.g. queue off or invalid meta, is no delivery; an entry after a timeout is). A vote riding such a trace stays pending (`vote_kept`) until it is verified.
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.

@@ -237,3 +237,9 @@ test('log: vote_consumed when a normal learn attaches the vote', async ($, on) =
   await mainTask($, hh); await done($, 'next')
   expect(rowsOf(hh, 'vote_consumed').map((r: any) => [r.kind, r.ids])).toEqual([['upvote', 1]])
 })
+
+test('flush: enqueue timed out after the entry was written -> sent (the entry exists), not parked', async ($, on) => {
+  const hh = host(on, base({ queueExit: 124, queueEntryAfterFail: true })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect([rowsOf(hh, 'vote_flushed').filter((x: any) => x.queued).length, rowsOf(hh, 'vote_dropped').length, hh.files.has(UP)]).toEqual([1, 0, false])
+})

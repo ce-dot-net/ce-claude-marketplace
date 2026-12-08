@@ -12,7 +12,7 @@ import { pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { safeComponent as safe } from '../lib/state'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasSubstantialWork, textCapChars, isTrivialTask, learnArgv, reclaimTrace } from '../lib/trace'
-import { settleVote } from '../io/vote'
+import { enqueueVerified, settleVote } from '../io/vote'
 import { learnLine } from '../ui/status'
 import { anchorRun, checkPlaceholder } from './agent'
 
@@ -167,8 +167,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       meta: { org: s.org ?? null, project: s.project, retrieval_id: state.retrieval_id ?? null, applied_log_ids: applied, hook,
         agent_type: agentType, session_id: s.sessionId } })
     if (park) {  // the launcher's reclaim path entry point: error class not_sent (requeue), never dead/ auth, so it renews no hold
-      const q = await run($, [python || 'python3', '-I', `${utils}/ace_trace_queue.py`, '--enqueue', traceFile, queue], { timeoutMs: 5000 })
-      const enqueued = !!q && q.exitCode === 0
+      const q = await enqueueVerified($, s, python, utils, traceFile, queue, qid)
+      const enqueued = q.exit0
       await rm($, lock, traceFile)
       await settle(enqueued)
       await relLog($, s, { timestamp: await nowIso($), event: 'learn_parked', reason: 'auth_held', hook, session_id: s.sessionId, agent_id: agentId ?? null,
@@ -190,11 +190,11 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       const parked = await reclaimTrace((argv: string[]) => run($, argv), traceFile)
       sent = !parked  // no parked trace: the child owns it
       if (parked) {
-        const q = await run($, [python || 'python3', '-I', `${utils}/ace_trace_queue.py`, '--enqueue', parked, queue], { timeoutMs: 5000 })
-        sent = !!q && q.exitCode === 0
+        const q = await enqueueVerified($, s, python, utils, parked, queue, qid)
+        sent = q.entry  // exit 0 without an entry (queue off, invalid meta) is no delivery; an entry after a timeout is
         await rm($, lock, parked)
         await relLog($, s, await row(false))
-        if (!q || q.exitCode !== 0) await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'enqueue_failed',
+        if (!q.exit0 && !q.entry) await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'enqueue_failed',
           error_class: 'not_sent', attempts: 1, trace_id: qid, agent_type: agentType, hook, project_id: s.project, session_id: s.sessionId, source: 'mod' })
       }
     }

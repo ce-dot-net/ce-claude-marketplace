@@ -41,3 +41,19 @@ test('stale (>= 6 h) vote at the next send: dropped with vote_dropped(expired), 
   expect(rowsOf(hh, 'vote_dropped').map((r: any) => r.reason)).toEqual(['expired'])
   expect(hh.trace(hh.learns()[1]!).feedback).toBeUndefined()
 })
+
+// the learn's queue hand-over (launcher failed -> the parent queues the trace) is verified like the session.end flush: the entry file must exist
+const reclaimed = async ($: any, hh: any) => twoTasks($, hh)
+test('launcher failed, enqueue exits 0 but wrote no entry (queue off / invalid meta): the vote is kept, vote_kept logged', async ($, on) => {
+  const hh = host(on, base({ learnExit: 1, queueDrop: true })); await reclaimed($, hh)
+  expect(hh.files.has(UP)).toBe(true)
+  expect([rowsOf(hh, 'vote_kept').length, rowsOf(hh, 'vote_consumed').length]).toEqual([1, 0])
+})
+test('launcher failed, the entry exists: the vote is consumed', async ($, on) => {
+  const hh = host(on, base({ learnExit: 1 })); await reclaimed($, hh)
+  expect([hh.files.has(UP), rowsOf(hh, 'vote_consumed').length]).toEqual([false, 1])
+})
+test('launcher failed, enqueue timed out (non-zero exit) after the entry was written: the entry counts as sent (no double send)', async ($, on) => {
+  const hh = host(on, base({ learnExit: 1, queueExit: 124, queueEntryAfterFail: true })); await reclaimed($, hh)
+  expect([hh.files.has(UP), rowsOf(hh, 'vote_consumed').length]).toEqual([false, 1])
+})

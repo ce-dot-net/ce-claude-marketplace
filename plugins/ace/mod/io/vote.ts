@@ -63,6 +63,14 @@ export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: str
 // The claimed file is the durable artifact: it is deleted only after the queue entry is seen to exist (the script exits 0 also when it only
 // logged learn_lost, e.g. ACE_TRACE_QUEUE=0). On any failure it is moved to the project dir (outlives the session dir) and the next flush
 // retries it while it is still < 6 h; the log row names the failure class only. ACE_TRACE_SINK set: nothing is sent anywhere, no flush.
+// ONE hand-over to the trace queue for every producer (the learn's park and launcher-reclaim paths, the session.end flush): run `--enqueue` and VERIFY that
+// the entry file exists. The script exits 0 also when it queued nothing (queue off, invalid meta, maybe_sent); it can time out after the entry was written
+// (then the entry counts: no double send). exit0 = the script's own verdict (callers keep their learn_lost rows on it), entry = what counts as sent.
+export async function enqueueVerified($: any, s: Sess, python: string | undefined, utils: string, file: string, queue: string, qid: string): Promise<{ exit0: boolean; entry: boolean }> {
+  const q = await run($, [python || 'python3', '-I', `${utils}/ace_trace_queue.py`, '--enqueue', file, queue], { timeoutMs: 5000 })
+  const entry = await $.fs.exists(`${s.root}/trace-queue/${qid}.json`).catch(() => false)
+  return { exit0: !!q && q.exitCode === 0, entry }
+}
 export const unsentVote = (s: Sess, kind: VoteKind) => `${s.pdir}/unsent-vote-${kind}.json`
 export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   if ((await $.env.get('ACE_TRACE_SINK'))?.trim()) return false
@@ -110,10 +118,9 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   const queue = pyDumps({ id: qid, root: s.root, utils, log: `${s.logs}/ace-relevance.jsonl`, cwd: s.logRoot, on: (await $.env.get('ACE_TRACE_QUEUE')) !== '0',
     meta: { org: s.org ?? null, project: s.project, retrieval_id: null,  // the replay passes meta.retrieval_id as a flag: never set
       applied_log_ids: [], hook: 'SessionEnd', agent_type: 'main', session_id: s.sessionId } })
-  const q = await run($, [python || 'python3', '-I', `${utils}/ace_trace_queue.py`, '--enqueue', traceFile, queue], { timeoutMs: 5000 })
+  const q = await enqueueVerified($, s, python, utils, traceFile, queue, qid)
   await rm($, traceFile)
-  if (!q || q.exitCode !== 0) return fail('enqueue_failed', qid)
-  if (!(await $.fs.exists(`${s.root}/trace-queue/${qid}.json`).catch(() => false))) return fail('no_queue_entry', qid)  // exit 0 without an entry (queue off, rejected meta)
+  if (!q.entry) return fail(q.exit0 ? 'no_queue_entry' : 'enqueue_failed', qid)  // exit 0 without an entry (queue off, rejected meta) is no delivery
   await rm($, claimed)
   await relLog($, s, { timestamp: await nowIso($), event: 'vote_flushed', kind, ids: v.ids.length, detect_source: trace.feedback?.detect_source ?? null,
     queued: true, trace_id: qid, session_id: s.sessionId, source: 'mod' })

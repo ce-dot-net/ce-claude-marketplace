@@ -58,6 +58,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   backfill?: (cmd: string, argv: string[], stdin?: string) => { exit?: number, status?: number, body?: any } | undefined  // 8.2.0: engine/backfill.js answers
   refuseAliases?: boolean  // 8.4.5: $.command.register throws for a spec with aliases (an alias another command holds refuses the whole registration)
   queueExit?: number | (() => number)  // 8.4.5: ace_trace_queue.py --enqueue exits with this
+  queueEntryAfterFail?: boolean  // 8.4.5: a failing --enqueue (timeout) that had already written the queue entry
   queueDrop?: boolean  // 8.4.5: --enqueue exits 0 but writes no queue entry (queue off, rejected meta)
   mockClock?: boolean  // 8.2.0: $.clock timers held on mock.clock (h.clock.advance moves them); clock.now follows it
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
@@ -154,7 +155,7 @@ export function host(on: any, o: Opts = {}) {
       enqueued.push({ argv, body: files.get(argv[argv.indexOf('--enqueue') + 1]!) })
       const job = JSON.parse(argv[argv.length - 1]!)
       const qx = typeof o.queueExit === 'function' ? o.queueExit() : o.queueExit
-      if (qx) return res(qx, '', 'x')
+      if (qx) { if (o.queueEntryAfterFail) put(`${job.root}/trace-queue/${job.id}.json`, ''); return res(qx, '', 'x') }
       if (!o.queueDrop) put(`${job.root}/trace-queue/${job.id}.json`, '')
     }
     if (argv[0] === 'head' && argv[1] === '-c') return files.has(argv[3]!) ? res(0, files.get(argv[3]!)!.slice(0, Number(argv[2]))) : res(1, '')  // 8.4.1: the dead/ entry head
