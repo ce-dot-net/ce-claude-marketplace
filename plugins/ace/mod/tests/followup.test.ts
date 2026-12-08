@@ -441,3 +441,14 @@ test('session_gone: the session dir vanishes after the target read -> followup_c
   expect(h.files.has(PF)).toBe(false)
   expect(JSON.stringify(fuRows(h)).includes('falsch')).toBe(false)   // text-free row
 })
+
+// 8.4.5: live follow-up judging stops only the AUTOMATIC phrase / model vote (onRejection). An EXPLICIT vote (/ace-up, /ace-down, the band) never goes
+// through onRejection: it is booked as usual, also in live mode.
+for (const [cmd, kind] of [['ace-up', 'upvote'], ['ace-down', 'downvote']] as const)
+  test(`live: an explicit /${cmd} is booked (detect_source ui), not swallowed by the follow-up mode`, async ($, on) => {
+    const h = host(on, base({ mode: 'live' }))
+    await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
+    expect((await $.command.run({ command: cmd, args: '' })).text).toMatch(/Vote noted/)
+    await mainTask($, h); await done($, 'x'); await settle(h)
+    expect(h.trace(h.learns()[h.learns().length - 1]!).feedback).toEqual({ kind, applied_log_ids: [st8a().log], detect_source: 'ui' })
+  })
