@@ -176,7 +176,6 @@ test('the flush trace carries the session\'s REAL interactive flag and human_pro
   await end($)
   const t = traces(hh)[0]
   expect([t.interactive, t.human_prompt_count]).toEqual([true, 3])
-  console.log('FLUSH PAYLOAD ' + JSON.stringify(t))
 })
 
 test('headless session (isInteractive false, no human prompt): interactive false, no human_prompt_count (never defaulted)', async ($, on) => {
