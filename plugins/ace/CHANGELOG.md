@@ -85,9 +85,6 @@ block at all).
   asked (the phrase path judges locally). The prompt search itself is unchanged. Sink off: unchanged.
 
 ### Added
-- `declared_use` (dormant until the server sends the key, default off): an `applied_patterns` tool is offered per conversation, the model may end its answer with a
-  `Patterns used:` trailer, and the trace carries `used_ids_declared` and `declared_via` as their own fields.
-- `moment_of_need` (dormant until the server sends the key, default off): fewer rows at prompt time; the rest is re-surfaced at the first edit and at the first failure.
 - `/ace:ace-doctor` warns in one line when no Python >= 3.10 is found: on a seat with a managed guard (Team/Enterprise) the
   patterns are then not re-injected after a compaction (session.compact does not run for the mod there; the Python fallback
   does that job).
