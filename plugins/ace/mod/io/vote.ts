@@ -87,19 +87,28 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   if (!v) return false
   const kind: VoteKind = dv ? 'downvote' : 'upvote'
   const claimed = v.claimed!
-  const rec = await readJson($, lastRecord(s)), kept = await readJson($, claimed)
-  const tsid = v.task_session_id ?? (typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : undefined)
-  // the record of THAT task only; a vote parked earlier carries its own retrieval id inside the file (a later session has another record)
-  const rid = rec?.task_session_id === tsid && typeof rec?.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id
-    : typeof kept?.retrieval_id === 'string' && kept.retrieval_id ? kept.retrieval_id : undefined
+  let rid: string | undefined, kept: any
   const fail = async (why: string, qid?: string): Promise<false> => {
     // durable: the next flush retries. The retrieval id travels inside the file; a taken slot never loses the vote (own slot name)
-    if (rid && kept && !kept.retrieval_id) await writePrivate($, claimed, JSON.stringify({ ...kept, retrieval_id: rid })).catch(() => {})
-    const slot = await $.fs.exists(unsentVote(s, kind)).catch(() => false) ? `${s.pdir}/unsent-vote-${kind}-${uuid()}.json` : unsentVote(s, kind)
-    await run($, ['mv', '-n', claimed, slot])
-    await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason: 'flush_failed', parked: true, why, trace_id: qid ?? null, session_id: s.sessionId, source: 'mod' })
+    let moved = false
+    try {
+      if (rid && kept && !kept.retrieval_id) await writePrivate($, claimed, JSON.stringify({ ...kept, retrieval_id: rid })).catch(() => {})
+      const slot = await $.fs.exists(unsentVote(s, kind)).catch(() => false) ? `${s.pdir}/unsent-vote-${kind}-${uuid()}.json` : unsentVote(s, kind)
+      const mv = await run($, ['mv', '-n', claimed, slot])
+      moved = !!mv && mv.exitCode === 0 && !(await $.fs.exists(claimed).catch(() => false))
+      // last resort when the project dir refused it: the session's own pending slot (the claimed file stays if even that fails)
+      if (!moved) await run($, ['mv', '-n', claimed, pendingVoteFile(s, kind)])
+    } catch { /* logged below */ }
+    await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason: 'flush_failed', parked: moved, why, trace_id: qid ?? null, session_id: s.sessionId, source: 'mod' }).catch(() => {})
     return false
   }
+  try {
+  const rec = await readJson($, lastRecord(s))
+  kept = await readJson($, claimed)
+  const tsid = v.task_session_id ?? (typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : undefined)
+  // the record of THAT task only; a vote parked earlier carries its own retrieval id inside the file (a later session has another record)
+  rid = rec?.task_session_id === tsid && typeof rec?.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id
+    : typeof kept?.retrieval_id === 'string' && kept.retrieval_id ? kept.retrieval_id : undefined
   if (!(v.ids.length || v.unresolved)) { await rm($, claimed); return false }
   // server ruling: a feedback-only trace must not link to the voted task's search or trace (its search would be booked COLD, the task's
   // WARM credit lost): no top-level retrieval_id / session_id / task_session_id / conversation_id / agent ids / render_* here, the retrieval id
@@ -125,6 +134,7 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   await relLog($, s, { timestamp: await nowIso($), event: 'vote_flushed', kind, ids: v.ids.length, detect_source: trace.feedback?.detect_source ?? null,
     queued: true, trace_id: qid, session_id: s.sessionId, source: 'mod' })
   return true
+  } catch { return fail('exception') }
 }
 
 // A pending vote taken by a learn (keep = true: its claimed file stays) is settled after the send. ok (the trace was written, launched or is in

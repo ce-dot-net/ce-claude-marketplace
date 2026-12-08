@@ -59,6 +59,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   refuseAliases?: boolean  // 8.4.5: $.command.register throws for a spec with aliases (an alias another command holds refuses the whole registration)
   queueExit?: number | (() => number)  // 8.4.5: ace_trace_queue.py --enqueue exits with this
   queueEntryAfterFail?: boolean  // 8.4.5: a failing --enqueue (timeout) that had already written the queue entry
+  mvFail?: (argv: string[]) => boolean  // 8.4.5: a `mv -n` that exits 1
   queueDrop?: boolean  // 8.4.5: --enqueue exits 0 but writes no queue entry (queue off, rejected meta)
   mockClock?: boolean  // 8.2.0: $.clock timers held on mock.clock (h.clock.advance moves them); clock.now follows it
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
@@ -177,6 +178,7 @@ export function host(on: any, o: Opts = {}) {
     if ((argv[0] === 'git' || argv[0].endsWith('/git')) && argv.includes('--error-unmatch')) return res(1, '')
     if (argv[0] === 'git' || argv[0].endsWith('/git')) return res(0, git(argv))
     if (o.learnExit !== undefined && argv.includes('ace-cli') && argv.includes('learn')) return res(o.learnExit, '')
+    if (argv[0] === 'mv' && argv[1] === '-n' && o.mvFail?.(argv)) return res(1, '')
     if (argv[0] === 'mv' && argv[1] === '-n') {  // rename(2): the trace hand-over between launcher and child (8.1.4)
       if (o.claimed) files.delete(argv[2])
       if (!files.has(argv[2])) return res(1, '')

@@ -243,3 +243,18 @@ test('flush: enqueue timed out after the entry was written -> sent (the entry ex
   await end($)
   expect([rowsOf(hh, 'vote_flushed').filter((x: any) => x.queued).length, rowsOf(hh, 'vote_dropped').length, hh.files.has(UP)]).toEqual([1, 0, false])
 })
+
+// an exception after the claim (trace build) never loses the vote; a refused mv to the project dir is logged parked:false and the vote falls back to the session slot
+test('exception after the claim (the trace build throws): the vote is parked, not lost, flush_failed exception', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up')
+  Object.defineProperty(hh.env, 'CLAUDE_EFFORT', { get() { throw new Error('boom') }, configurable: true })
+  await end($)
+  expect(hh.files.has(unsent)).toBe(true)
+  expect(rowsOf(hh, 'vote_dropped').map((x: any) => [x.reason, x.why, x.parked])).toEqual([['flush_failed', 'exception', true]])
+})
+test('mv to the project dir fails: parked false is logged (the vote goes back to the session slot as a last resort)', async ($, on) => {
+  const hh = host(on, base({ queueExit: 1, mvFail: (argv: string[]) => String(argv[3]).includes('/unsent-vote-') })); await start($); await tick(); rec(hh); vote(hh, 'up')
+  await end($)
+  expect(rowsOf(hh, 'vote_dropped').map((x: any) => [x.reason, x.parked])).toEqual([['flush_failed', false]])
+  expect(hh.files.has(unsent)).toBe(false)
+})
