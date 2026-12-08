@@ -35,14 +35,27 @@ test('a denied step then an ok step -> success true', () => {
 })
 test('aborted (the last step interrupted) is still false, with or without a denial', () => {
   expect(taskOutcome([intr()]).success).toBe(false)
-  expect(taskOutcome([denied('Bash', { command: 'a' }, 0), intr(1)])).toEqual({ success: false, failed_steps: 1, aborted: true })
+  expect(taskOutcome([denied('Bash', { command: 'a' }, 0), intr(1)])).toEqual({ success: false, failed_steps: 1, denied_steps: 1, aborted: true })
 })
-test('end-outcome-1 (the 8.1.3 rule, the shared fixture) still counts a denial as a failed decisive step', () => {
+test('end-outcome-1 (the 8.1.3 rule, the shared fixture) still lets an unrecovered denied decisive step fail the task', () => {
   const o = taskOutcome([denied('Bash', { command: 'rm -rf build' })], 'end-outcome-1')
-  expect([o.success, o.failed_steps]).toEqual([false, 1])
+  expect([o.success, o.failed_steps, o.denied_steps]).toEqual([false, 0, 1])  // 8.4.6: success as before, the denial counted apart
 })
 test('buildTrace: result.outcome_rule end-outcome-2, success true for a denied-only task', () => {
   const { trace, success, failed_steps } = buildTrace({ userPrompt: 'p', tools: [denied('Bash', { command: 'rm -rf build' })], answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: [], nowIso: 'x', effort: 'normal' })
   expect([success, failed_steps, trace.result.success, trace.result.failed_steps, trace.result.outcome_rule]).toEqual([true, 0, true, 0, 'end-outcome-2'])
   expect(trace.trajectory[0]).toEqual(expect.objectContaining({ action: 'Denied Bash', result: 'Error: denied' }))  // the step itself stays visible as a denial
+})
+
+// 8.4.6 denied_steps: a permission denial travels as its own count and is never a failed step (also the step record: failed false)
+test('denied_steps: a denied step is counted on its own, never in failed_steps, under both rules; success unaffected', () => {
+  const steps = [denied('Bash', { command: 'rm -rf build' }, 0), denied('Edit', { file_path: '/etc/x' }, 1), editErr(2)]
+  expect(taskOutcome(steps)).toEqual({ success: false, failed_steps: 1, denied_steps: 2, aborted: false })
+  expect(taskOutcome([denied('Write', { file_path: '/p/b.py' })], 'end-outcome-1')).toEqual({ success: false, failed_steps: 0, denied_steps: 1, aborted: false })
+  expect(denied('Bash', { command: 'x' }).failed).toBe(false)
+})
+test('buildTrace: result.denied_steps travels next to failed_steps (only when > 0: a trace without a denial keeps its 8.4.5 shape)', () => {
+  const t = (tools: any[]) => buildTrace({ userPrompt: 'p', tools, answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: [], nowIso: 'x', effort: 'normal' }).trace.result
+  expect([t([denied('Bash', { command: 'a' }, 0), bashOk('b', 1)]).denied_steps, t([denied('Bash', { command: 'a' }, 0), bashOk('b', 1)]).failed_steps]).toEqual([1, 0])
+  expect('denied_steps' in t([bashOk('b')])).toBe(false)
 })

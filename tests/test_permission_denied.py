@@ -407,7 +407,8 @@ class TestMainInfraAbortSkip:
         assert trace["agent_type"] == "permission_gate"
         assert "domains" not in trace  # round 6: no request field of the trace schema
         assert trace["result"]["success"] is False
-        assert trace["result"]["failed_steps"] >= 1  # 8.1.3 contract
+        # 8.4.6: the denial is its own count, never a failed step (failed_steps stays present: 8.1.3 contract)
+        assert (trace["result"]["failed_steps"], trace["result"]["denied_steps"]) == (0, 1)
 
     def test_genuine_deny_no_transcript_path_still_learns(self, monkeypatch):
         """No transcript_path → _is_classifier_infra_denial returns False → learns."""

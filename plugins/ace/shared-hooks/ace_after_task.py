@@ -525,11 +525,16 @@ def _exit_code(resp):
     return None
 
 
+_PERMISSION_DENIED = regex_module.compile(r'\s*Permission to use .{0,200}?has been denied', regex_module.S)  # the deny row text (ace_tool_accumulator._DENIED)
+
+
 def _step_status(tool, tin, resp):
-    """'ok' | 'failed' | 'interrupted'. stderr alone never fails a step; a known Bash exit code decides
-    (benign exit-1 families are ok); otherwise error / is_error (incl. permission denials) does."""
+    """'ok' | 'failed' | 'denied' | 'interrupted'. stderr alone never fails a step; a known Bash exit code decides
+    (benign exit-1 families are ok); otherwise error / is_error does. 8.4.6: a permission denial is 'denied', never a failed step."""
     if isinstance(resp, dict) and resp.get('interrupted') is True:
         return 'interrupted'
+    if isinstance(resp, dict) and isinstance(resp.get('error'), str) and _PERMISSION_DENIED.match(resp['error']):
+        return 'denied'
     if tool == 'Bash':
         code = _exit_code(resp)
         if code is not None:
@@ -543,8 +548,9 @@ def task_outcome(tools):
     """(success, failed_steps, aborted) from the 8-tuples (name, input_json, response_json, ...). docs/technical/ARCHITECTURE.md "Task outcome":
     a failed step is recovered by a LATER ok step with the same key (Bash: command family; file tools: the path;
     else the tool name). success is False only for an unrecovered failed DECISIVE step (non-read-only Bash, DECISIVE_TOOLS
-    or a state-changing MCP tool, see mcp_writes) or an aborted run (last step interrupted). Returns (success, failed_steps, aborted);
-    no tool data -> (True, 0, False)."""
+    or a state-changing MCP tool, see mcp_writes) or an aborted run (last step interrupted). Returns (success, failed_steps, aborted,
+    denied_steps); no tool data -> (True, 0, False, 0). 8.4.6: a denied step counts in denied_steps only, never in failed_steps; for
+    success it still weighs as end-outcome-1 says (an unrecovered denied decisive step fails the task)."""
     steps = []
     for name, tin_json, tresp_json, *_ in tools:
         try:
@@ -570,9 +576,10 @@ def task_outcome(tools):
     aborted = bool(steps) and steps[-1][0] == 'interrupted'
     success = not aborted
     for i, (st, key, decisive) in enumerate(steps):
-        if st == 'failed' and decisive and not any(s == 'ok' and k == key for s, k, _ in steps[i + 1:]):
+        if st in ('failed', 'denied') and decisive and not any(s == 'ok' and k == key for s, k, _ in steps[i + 1:]):
             success = False
-    return success, sum(1 for s, _, _ in steps if s != 'ok'), aborted
+    return (success, sum(1 for s, _, _ in steps if s not in ('ok', 'denied')), aborted,
+            sum(1 for s, _, _ in steps if s == 'denied'))
 
 
 def summarize_tool_action(tool_name: str, tool_input: dict) -> str:
@@ -1507,9 +1514,9 @@ def main():
         # STEP 5: Build ExecutionTrace (ACE Paper compliant format)
         # 8.1.3: success = the END outcome (docs/technical/ARCHITECTURE.md "Task outcome"), failed_steps = failed steps (informational)
         try:
-            task_success, failed_steps, aborted = task_outcome(tools)
+            task_success, failed_steps, aborted, denied_steps = task_outcome(tools)
         except Exception:
-            task_success, failed_steps, aborted = True, 0, False
+            task_success, failed_steps, aborted, denied_steps = True, 0, False, 0
         has_errors = not task_success
 
         # v7.1.3 R1 — SubagentStop read_key==transcript_uuid invariant monitor.
@@ -1696,6 +1703,8 @@ def main():
             "chain": "python",  # round 4: which chain built the trace ('mod' | 'python'), never omitted (server: one top-level field)
         }
         _stamp_trace(trace, OUTCOME_RULE)  # 8.1.4: result.plugin_version + result.outcome_rule
+        if denied_steps:  # 8.4.6: permission denials, their own count, never in failed_steps (only when > 0, as the mod)
+            trace["result"]["denied_steps"] = denied_steps
         # per-task session_id: use task_session_id if stored; else OMIT session_id entirely.
         # Do NOT fall back to CC conversation session_id — that creates false correlation
         # across tasks (the exact bug this fixes). NULL on the server is better than wrong.

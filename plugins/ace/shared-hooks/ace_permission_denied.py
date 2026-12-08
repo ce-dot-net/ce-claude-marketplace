@@ -349,7 +349,8 @@ def _build_trace(event: dict) -> dict:
         "trajectory": trajectory,
         "result": {
             "success": False,
-            "failed_steps": 1,  # 8.1.3 contract: always present; the denied call is the one failed step
+            "failed_steps": 0,  # 8.1.3 contract: always present; 8.4.6: a denial is never a failed step
+            "denied_steps": 1,  # the denied call
             "output": "denied",
         },
         "playbook_used": [],

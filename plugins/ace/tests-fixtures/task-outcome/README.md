@@ -2,7 +2,8 @@ Task outcome (8.1.3). `result.success` = the end outcome of the task, `result.fa
 (informational). `expect.aborted` (only when true) is the internal flag of `task_outcome`; it is not sent. docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)" states the contract and the rule.
 
 cases.json: step sequences and the expected `{success, failed_steps}` plus `aborted: true` when the run was aborted
-(internal flag, not sent). A step is neutral: `tool`, and optionally
+(internal flag, not sent) and `denied_steps: N` when N > 0 steps were permission denials (8.4.6: sent as `result.denied_steps`,
+never counted in `failed_steps`). A step is neutral: `tool`, and optionally
 `command` (Bash), `file_path`, `exit` (known exit code), `stdout`, `stderr`, `is_error`, `denied`, `interrupted`.
 Each runner turns a step into its chain's native shape and runs the real code: tests/test_task_outcome.py (the
 accumulator / transcript response dict -> ace_after_task.task_outcome) and plugins/ace/mod/tests/outcome.test.ts

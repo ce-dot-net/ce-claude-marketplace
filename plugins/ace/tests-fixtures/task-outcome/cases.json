@@ -638,7 +638,8 @@
    ],
    "expect": {
     "success": true,
-    "failed_steps": 1
+    "failed_steps": 0,
+    "denied_steps": 1
    }
   },
   {
@@ -656,7 +657,8 @@
    ],
    "expect": {
     "success": false,
-    "failed_steps": 1
+    "failed_steps": 0,
+    "denied_steps": 1
    }
   },
   {
@@ -674,7 +676,8 @@
    ],
    "expect": {
     "success": true,
-    "failed_steps": 1
+    "failed_steps": 0,
+    "denied_steps": 1
    }
   },
   {
@@ -827,7 +830,8 @@
    ],
    "expect": {
     "success": false,
-    "failed_steps": 1
+    "failed_steps": 0,
+    "denied_steps": 1
    }
   },
   {
@@ -844,7 +848,8 @@
    ],
    "expect": {
     "success": true,
-    "failed_steps": 1
+    "failed_steps": 0,
+    "denied_steps": 1
    }
   },
   {

@@ -308,7 +308,7 @@ test('C1: a denied call never sends its input: canary nowhere in the trace, no t
   for (const st of t.trajectory) expect(['tool_input' in st, 'tool_response' in st]).toEqual([false, false])
   expect(t.trajectory.map((s: any) => s.action)).toEqual(['Denied Bash', 'Denied Write', 'Denied mcp__srv__send_message'])
   expect(t.trajectory.map((s: any) => s.result)).toEqual(['Error: denied', 'Error: denied', 'Error: denied'])
-  expect(recs.every(r => r.failed && r.hay === undefined)).toBe(true)   // nothing of the input kept locally either
+  expect(recs.every(r => r.denied && !r.failed && r.hay === undefined)).toBe(true)   // nothing of the input kept locally either; 8.4.6: a denial is no failed step
 })
 
 test('C3: a secret .env line in a Read output (line-numbered text) is redacted in the trace', async ($, on) => {

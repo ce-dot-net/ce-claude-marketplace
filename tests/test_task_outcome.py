@@ -59,10 +59,12 @@ def native(step, i):
 @pytest.mark.parametrize('case', CASES, ids=[c['name'] for c in CASES])
 def test_fixture_case(case):
     from ace_after_task import task_outcome
-    success, failed, aborted = task_outcome([native(s, i) for i, s in enumerate(case['steps'])])
+    success, failed, aborted, denied = task_outcome([native(s, i) for i, s in enumerate(case['steps'])])
     got = {'success': success, 'failed_steps': failed}
     if aborted:
         got['aborted'] = True
+    if denied:  # 8.4.6: a permission denial is its own count, never a failed step
+        got['denied_steps'] = denied
     assert got == case['expect']
 
 
@@ -152,10 +154,12 @@ def random_cases(n=400, seed=813):
                 elif r < 0.35:
                     st['denied'] = True
             steps.append(st)
-        success, failed, aborted = task_outcome([native(s, i) for i, s in enumerate(steps)])
+        success, failed, aborted, denied = task_outcome([native(s, i) for i, s in enumerate(steps)])
         exp = {'success': success, 'failed_steps': failed}
         if aborted:
             exp['aborted'] = True
+        if denied:
+            exp['denied_steps'] = denied
         out.append({'name': 'random %d' % k, 'steps': steps, 'expect': exp})
     return out
 
@@ -200,15 +204,15 @@ def test_transcript_exit_code_text_and_return_code_interpretation():
     grep = ('Bash', json.dumps({'command': 'grep x f'}), json.dumps({'content': 'Exit code 1', 'error': 'Exit code 1'}), 't1', None, None, None, None)
     make = ('Bash', json.dumps({'command': 'make'}), json.dumps({'content': 'Exit code 2\nboom'}), 't2', None, None, None, None)
     interp = ('Bash', json.dumps({'command': 'make'}), json.dumps({'exitCode': 1, 'returnCodeInterpretation': 'x'}), 't3', None, None, None, None)
-    assert task_outcome([grep]) == (True, 0, False)
-    assert task_outcome([make]) == (False, 1, False)
-    assert task_outcome([interp]) == (True, 0, False)
+    assert task_outcome([grep]) == (True, 0, False, 0)
+    assert task_outcome([make]) == (False, 1, False, 0)
+    assert task_outcome([interp]) == (True, 0, False, 0)
 
 
 def test_batch_string_response_is_a_success():
     from ace_after_task import task_outcome
     row = ('Bash', json.dumps({'command': 'rstest'}), json.dumps('3 passed'), 't1', None, None, None, None)
-    assert task_outcome([row]) == (True, 0, False)
+    assert task_outcome([row]) == (True, 0, False, 0)
 
 
 def test_tool_failed_stderr_alone_is_not_a_failure():
