@@ -320,6 +320,7 @@ After completing work, run `/ace-learn`:
 
 - `ACE_AB_CONTROL_PCT` (0-100, default: the server's `render_control_pct`, else 0 = off): share of conversations in the control arm (search runs, nothing is injected); the env value overrides the server's.
 - `ACE_RENDER_LAYOUT_A_PCT` (default 0 = off, 0-100): share of conversations whose budget/subagent/domain-shift render uses the compact "layout (a)" (one JSON header + one array line per pattern); a search answer's `render_layout_a_pct` is used when the env is unset. `ACE_RENDER_LAYOUT_A_HINT=1` adds a one-line format hint.
+  Two server keys, both default off and kept per org/project for 7 days (`declared-use-<binding hash>.json`, `moment-of-need-<binding hash>.json`): `declared_use` (an `applied_patterns` tool and a `Patterns used:` trailer; own trace fields) and `moment_of_need` (fewer rows at prompt time, re-surfaced at the first edit / first failure).
 - `ACE_ENGINE=cli`: never use the in-process engine.
 - `ACE_AUTO_INSTALL=0`: never install the pinned ace-cli in the background at SessionStart (default on).
 - `ACE_TRACE_QUEUE=0`: never keep a failed trace for a later replay; the loss is still logged (`learn_lost`).

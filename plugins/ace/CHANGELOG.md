@@ -26,6 +26,9 @@ block at all).
 - A search that fails with 502/503/504 is retried once at once, within the remaining budget (an ambiguous gateway failure can create duplicate server retrieval work).
 - `/ace:doctor` prints dead-letter counts by cause (one bounded call, sampled over 50 files) and mod health (hook failures, swallowed errors, stale sessions); the mod records a registration marker, a heartbeat and `.catch` per hook, and ships counts as `metadata.mod_health` in the trace.
 - Python chain (guarded seats): the Stop and PermissionDenied traces sent `render_control_pct` from the global switch file (0 there), not the share the mod stored next to `render_variant` that decided the arm; they now send the stored share (a state without a valid one falls back to the learn-time value, as in the mod).
+- A vote (a feedback-only trace) answered `202` with `stored:false` (or `feedback_only:true`) is delivered: the server books it and stores no trace by design.
+  The trace queue removes the entry and logs one `vote_delivered` row instead of retrying it as `not_stored` (exit 6). A normal trace with `stored:false`,
+  and a vote that gets 5xx or 429, behave as before.
 
 ### Changed
 - ace-cli pin 4.4.6 -> 4.4.7 (`@ace-sdk/core` >= 3.12.1): stale-token fix.
@@ -82,6 +85,9 @@ block at all).
   asked (the phrase path judges locally). The prompt search itself is unchanged. Sink off: unchanged.
 
 ### Added
+- `declared_use` (dormant until the server sends the key, default off): an `applied_patterns` tool is offered per conversation, the model may end its answer with a
+  `Patterns used:` trailer, and the trace carries `used_ids_declared` and `declared_via` as their own fields.
+- `moment_of_need` (dormant until the server sends the key, default off): fewer rows at prompt time; the rest is re-surfaced at the first edit and at the first failure.
 - `/ace:ace-doctor` warns in one line when no Python >= 3.10 is found: on a seat with a managed guard (Team/Enterprise) the
   patterns are then not re-injected after a compaction (session.compact does not run for the mod there; the Python fallback
   does that job).
