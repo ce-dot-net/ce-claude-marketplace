@@ -568,10 +568,12 @@ export function buildTrace(a: {
   fullSteps?: boolean  // false = ACE_TRACE_FULL_STEPS=0: 8.3.0 steps (action/result summaries only, no tool_input / tool_response)
   hardCap?: number  // full steps: the hard byte cap (hardCapBytes(env ACE_TRACE_HARD_CAP_BYTES)), default TRACE_HARD_CAP_BYTES
   followup?: unknown  // 8.4.3: the pending follow-up taken at this main learn (io/state.ts takeFollowup)
+  outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one); a backfill reads a finished transcript, cannot see denials, and stamps end-outcome-1
   modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
   evidenceSource?: 'both' | 'model' | 'tokens' | 'none'  // turn.ts dispatch: where the used ids came from (H1 Haiku / H2 tokens)
 }) {
-  const { success, failed_steps } = taskOutcome(a.tools)  // 8.1.3: end outcome + informational count
+  const rule = a.outcomeRule ?? OUTCOME_RULE
+  const { success, failed_steps } = taskOutcome(a.tools, rule)  // 8.1.3: end outcome + informational count
   const textCaps: TextCapHit[] = []
   const trace: any = {
     task: `User request: ${a.fullSteps === false ? cpSlice(redact(a.userPrompt), 2000) : capText('task', redact(a.userPrompt), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)}`,
@@ -579,7 +581,7 @@ export function buildTrace(a: {
       result: t.result, start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
       ...(a.fullSteps !== false && t.input !== undefined ? { tool_input: t.input } : {}), ...(a.fullSteps !== false && t.output !== undefined ? { tool_response: t.output } : {}) })),
     result: { success, failed_steps, output: `Executed ${a.tools.length} tool calls`, summary: null as string | null,
-      plugin_version: a.pluginVersion ?? '0.0.0', outcome_rule: OUTCOME_RULE },  // 8.1.4: inside result (the server keeps result)
+      plugin_version: a.pluginVersion ?? '0.0.0', outcome_rule: rule },  // 8.1.4: inside result (the server keeps result)
     playbook_used: a.playbookUsed,
     timestamp: a.nowIso,
     agent_type: a.agentType,

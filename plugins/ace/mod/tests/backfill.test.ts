@@ -227,3 +227,9 @@ test('redaction still applies to what is kept (the filter runs before buildTrace
   const r = rsn(doc(prompt(FIX), readMissing('e1'), edit('e2'), bash('e3', 'echo password=hunter2abc'), asst(text('ok'))))
   expect(JSON.stringify(r.tasks[0].trace)).not.toContain('hunter2abc')
 })
+
+// a backfill reads a finished transcript: it cannot see permission denials, so its traces keep the 8.1.3 rule name end-outcome-1 (end-outcome-2 = denials are no failure)
+test('a backfill trace is stamped end-outcome-1, not the live rule', () => {
+  const r = readSession(doc(prompt(FIX), edit('t1'), bash('t2', 'pytest -q'), asst(text('Fixed.'))))
+  expect(r.tasks[0].trace.result.outcome_rule).toBe('end-outcome-1')
+})
