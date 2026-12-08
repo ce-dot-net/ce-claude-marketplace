@@ -470,9 +470,8 @@ export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', car
   if (!(idsOk && dAt !== undefined && await $.clock.now() / 1000 - dAt < REJECTION_PREV_MAX_AGE_S)) { await rm($, claimed); await row('vote_dropped', { reason: idsOk ? 'expired' : 'no_ids' }); return undefined }
   if (!keep) await rm($, claimed)
   const task_session_id = typeof d.task_session_id === 'string' && d.task_session_id ? d.task_session_id : undefined  // 8.4.5: which task the vote is for (session.end flush)
-  if (!unres) { if (!keep) await row('vote_consumed', { ids: d.applied_log_ids.length }); return { claimed: done(), ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id } }
+  if (!unres) { return { claimed: done(), ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id } }
   if (!(await unresolvedEnabled($, s))) { if (keep) await rm($, claimed); await row('vote_dropped', { reason: 'unresolved_off' }); return undefined }
-  if (!keep) await row('vote_consumed', { ids: 0, unresolved: true })
   return { claimed: done(), ids: [], detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) }
 }
 // §16 P2: the deferral survives a mod reload on disk (tsid only).

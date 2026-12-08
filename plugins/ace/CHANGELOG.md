@@ -107,6 +107,9 @@ block at all).
   in the project directory (a second one gets its own slot) and retried. Every vote taken but not sent is logged to `ace-relevance.jsonl` as `vote_dropped` with
   a `reason` (`no_ids`, `expired`, `claimed_by_other`, `unresolved_off`, `superseded_by_downvote`, `flush_failed`, `session_end_unflushed`); `vote_flushed` marks a
   queued flush and `vote_consumed` a vote a normal learn attached, so the funnel can be counted from the log.
+- A pending vote is validated first (6 h, unresolved capability; a stale one is dropped with `vote_dropped` reason `expired` and its file removed) and is deleted only
+  after the trace carrying it was written, launched or verified in the queue (`vote_consumed`). A failed send keeps it pending for the next send (`vote_kept`) and
+  releases the claim lock of its task, so a re-vote on that task is possible.
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.

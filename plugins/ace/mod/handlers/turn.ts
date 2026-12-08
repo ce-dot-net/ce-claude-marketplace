@@ -12,6 +12,7 @@ import { pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { safeComponent as safe } from '../lib/state'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasSubstantialWork, textCapChars, isTrivialTask, learnArgv, reclaimTrace } from '../lib/trace'
+import { settleVote } from '../io/vote'
 import { learnLine } from '../ui/status'
 import { anchorRun, checkPlaceholder } from './agent'
 
@@ -93,10 +94,13 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const used = playbook.filter(id => m.has(id) || tk.has(id))  // item H: H1 ∪ H2, injected set, injected order
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
     // §31: used only (this agent's own tools, report, self-eval); for the 20-cap Haiku ids first, then H2 ids, injected order
-    const dv = key === 'main' && !park ? await takeDownvote($, s, tsid) : undefined
+    const dv = key === 'main' && !park ? await takeDownvote($, s, tsid, true) : undefined
     const downvote = dv?.ids
     // one feedback per trace: a pending downvote wins; a pending upvote then waits for the next main trace (within 6 h)
-    const uv = key === 'main' && !park && !dv ? await takeUpvote($, s, tsid) : undefined  // dv: an unresolved downvote has [] ids
+    const uv = key === 'main' && !park && !dv ? await takeUpvote($, s, tsid, true) : undefined  // dv: an unresolved downvote has [] ids
+    // 8.4.5: the vote taken above stays on disk (claimed) until the send is known: settleVote consumes it on success, puts it back (and releases its claim lock) otherwise
+    const taken = dv ?? uv, settle = async (ok: boolean) => { if (taken) await settleVote($, s, dv ? 'downvote' : 'upvote', taken, ok) }
+    try { return await (async (): Promise<boolean> => {
     // 8.4.3: the pending follow-up (server-side judging), main only, never while parked
     const followup = key === 'main' && !park ? await takeFollowup($, s, state.retrieval_id, L) : undefined
     const { ids: applied, capped } = appliedLogIds([...used.filter(id => m.has(id)), ...used.filter(id => !m.has(id))], rlog)
@@ -137,6 +141,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
         if (!r || r.exitCode !== 0) error = 'write_failed'
       }
       await rm($, lock).catch(() => {})
+      await settle(!error)
       await relLog($, s, { timestamp: await nowIso($), event: 'trace_sinked', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null,
         trace_id: qid, path, bytes: body.length, steps: trace.trajectory.length, error, source: 'mod' })
       return false
@@ -165,6 +170,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       const q = await run($, [python || 'python3', '-I', `${utils}/ace_trace_queue.py`, '--enqueue', traceFile, queue], { timeoutMs: 5000 })
       const enqueued = !!q && q.exitCode === 0
       await rm($, lock, traceFile)
+      await settle(enqueued)
       await relLog($, s, { timestamp: await nowIso($), event: 'learn_parked', reason: 'auth_held', hook, session_id: s.sessionId, agent_id: agentId ?? null,
         agent_type: agentType, task_session_id: tsid ?? null, trace_id: qid, enqueued, used_source: source, source: 'mod' })
       if (!enqueued) await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'enqueue_failed',
@@ -176,24 +182,29 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       retryRow: pyDumps({ event: 'learn_retry', hook, session_id: s.sessionId, conversation_id: s.sessionId, task_session_id: tsid ?? null,
         agent_id: agentId ?? null, source: 'mod' }), cwd: s.logRoot, queue })
     const spawned = await run($, argv, { env: aceEnv(s), timeoutMs: LAUNCHER_MS })
+    let sent = !!spawned && spawned.exitCode === 0
     if (!spawned || spawned.exitCode !== 0) {
       // 8.1.4: the launcher may have started the child before it failed or was killed at LAUNCHER_MS; removing the
       // trace here was the ENOENT race. Claim it by rename first: success = no child has it (nothing was sent), so it
       // is queued; failure = the child owns it, and writes the rows and releases the lock itself.
       const parked = await reclaimTrace((argv: string[]) => run($, argv), traceFile)
+      sent = !parked  // no parked trace: the child owns it
       if (parked) {
         const q = await run($, [python || 'python3', '-I', `${utils}/ace_trace_queue.py`, '--enqueue', parked, queue], { timeoutMs: 5000 })
+        sent = !!q && q.exitCode === 0
         await rm($, lock, parked)
         await relLog($, s, await row(false))
         if (!q || q.exitCode !== 0) await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'enqueue_failed',
           error_class: 'not_sent', attempts: 1, trace_id: qid, agent_type: agentType, hook, project_id: s.project, session_id: s.sessionId, source: 'mod' })
       }
     }
+    await settle(sent)
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_dispatched', hook, session_id: s.sessionId, agent_id: agentId ?? null,
       agent_type: agentType, task_session_id: tsid ?? null, parent_task_id: state.parent_task_id ?? null, retrieval_id: state.retrieval_id ?? null,
       applied_log_ids_count: applied.length, patterns_used: playbook.length, tools_executed: recs.length, success, spawn_exit: spawned?.exitCode ?? null,
       used_source: source, source: 'mod' })
     return !!spawned && spawned.exitCode === 0
+    })() } catch (e) { await settle(false); throw e }
   }
 
   // item D / H1: main agent, patterns injected -> a Haiku self-eval (review + evidenced ids) before the learn goes out.
