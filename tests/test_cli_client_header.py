@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """ace-cli >= 4.3.0 sends X-ACE-Client from ACE_CLIENT_ID (default 'cli'). The plugin's CLI path
-(ace_cli._env, ACE_ENGINE=cli) must export it so the server reads the plugin, not the bare CLI.
+(ace_cli._env, ACE_ENGINE=cli; run_learn, the Python search is retired) must export it so the server reads the plugin, not the bare CLI.
 Real pinned CLI (plugins/ace/node_modules) against the hermetic engine_fake_server.py (logs headers)."""
 import json
 import os
@@ -22,8 +22,6 @@ DRIVER = r"""
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import ace_cli
-res, _ = ace_cli.run_search("hook json", org="org_fake", project="prj_fake", top_k=5)
-print(json.dumps({"retrieval_id": (res or {}).get("retrieval_id")}))
 ace_cli.run_learn({"task": "t", "trajectory": [], "result": {"success": True, "output": "ok"}, "playbook_used": []},
                   retrieval_id="ret-fake-1", applied_log_ids=[7], org="org_fake", project="prj_fake", timeout=60)
 """
@@ -42,12 +40,11 @@ def test_cli_path_sends_the_plugin_client_header(tmp_path):
         r = subprocess.run([sys.executable, "-c", DRIVER, str(REPO_PLUGIN / "shared-hooks" / "utils")],
                            capture_output=True, text=True, env=env, timeout=120, cwd=str(tmp_path))
         assert r.returncode == 0, r.stderr
-        assert json.loads(r.stdout.splitlines()[-1])["retrieval_id"] == "ret-fake-1", r.stdout
         reqs = srv.requests()
     finally:
         srv.stop()
     want = "claude-code-plugin/" + E.plugin_version()
-    hits = [q for q in reqs if q["path"].startswith(("/patterns/search", "/traces"))]
-    assert {q["path"].split("?")[0].split("/")[1] for q in hits} >= {"patterns", "traces"}, [q["path"] for q in reqs]
+    hits = [q for q in reqs if q["path"].startswith("/traces")]  # the Python search is retired (s1/s2): only learn runs through the CLI here
+    assert hits, [q["path"] for q in reqs]
     for q in hits:
         assert q["headers"].get("X-ACE-Client") == want, q
