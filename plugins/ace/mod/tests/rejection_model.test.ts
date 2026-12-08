@@ -29,7 +29,7 @@ async function flow($: any, h: any, reply: string, prevAnswer?: string) {
 }
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, ...(o.model ? { model: o.model } : {}) })
 // the classifier calls for ONE reply text (mainTask's own HUMAN prompt is classified too once a previous task exists)
-const rejModelCalls = (h: any, text = NEUTRAL) => h.modelCalls.filter((c: any) => String(c.prompt).includes('<user_message>\n' + text + '\n'))
+const rejModelCalls = (h: any, text = NEUTRAL) => h.modelCalls.filter((c: any) => c.system === REJECTION_SYSTEM && String(c.prompt).includes('<user_message>\n' + text + '\n'))
 
 test('model says reject with confidence >= 0.8 -> downvote on the next main trace, text-free rows', async ($, on) => {
   const h = host(on, base({ model: () => ans(true, 0.93) }))

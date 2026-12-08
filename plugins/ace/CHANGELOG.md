@@ -116,8 +116,9 @@ block at all).
 - Follow-up judging in `live` mode stops only the automatic phrase / model vote; an explicit vote (`/ace-up`, `/ace-down`, band `u` / `d`) is booked as before (pinned by test).
 - Vote phrases are read in the head of a message, not under a fixed length: the first line, cut at the first sentence end ("nein, das ist falsch." followed by a long text
   counts; a long message that only holds the phrase later is still `too_long`). A single unterminated line is its own head. The rule has no length constant.
-  The model judge also answers `approve` (a clear approval of the previous result, threshold as for `reject`, never for a bare ok / ja): an upvote with `detect_source: "model"` and
-  its `model_conf`, through the same call and guards as the rejection model (no extra call; skipped headless, `ACE_REJECTION_MODEL=0`, sink, empty text).
+  A model upvote judge (a separate call after a `neutral` rejection verdict, only on open upvote gates, never for a bare ok / ja) sees the user's message alone, never the assistant's answer or tool output,
+  with the text declared untrusted data, and needs a confidence of at least the downvote threshold plus a fixed margin (0.1): an upvote with `detect_source: "model"` and its `model_conf`
+  (skipped headless, `ACE_REJECTION_MODEL=0`, sink, empty text). The downvote classifier prompt is unchanged.
 - Funnel log: one text-free `vote_cast` row per written vote (`kind`, `detect_source` phrase | model | ui, `scope` evidenced | shown, `ids` count) beside `vote_consumed` / `vote_flushed` / `vote_dropped`,
   so cast -> consumed | flushed | dropped is countable per `detect_source`.
 

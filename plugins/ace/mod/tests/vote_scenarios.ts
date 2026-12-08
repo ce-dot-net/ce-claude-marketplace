@@ -3,7 +3,7 @@ import S8 from './fixtures/search_8.ts'
 import { HOME, PROOT, ROOT, SDIR, SID, done, host, mainTask, st8a, submit } from './helpers.ts'
 import { FOLLOWUP_FILE as FJ, UNRESOLVED_FILE as UJ, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { flushRejections } from '../handlers/prompt.ts'
-import { REJECTION_SYSTEM } from '../lib/rejection.ts'
+import { APPROVAL_SYSTEM, REJECTION_SYSTEM } from '../lib/rejection.ts'
 import GOLDEN_842 from './fixtures/vote_golden_842.ts'
 
 export const ans = (label: string, confidence: number) => () => ({ isAnswered: true, text: JSON.stringify({ label, confidence }) })
@@ -132,7 +132,7 @@ export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<strin
   const rows = h.rows().filter((x: any) => ['rejection_check', 'rejection_detected', 'upvote_check'].includes(x.event)).map(norm)
   return { h, snap: canon({ afterReply, rows, end: { files: voteFiles(h), lma: lma(h) },
     feedback: h.learns().map((r: any) => h.trace(r).feedback ?? null), enqueued: h.enqueued.map((q: any) => JSON.parse(q.body ?? '{}').feedback ?? null),
-    model: h.modelCalls.map((c: any) => c.system === REJECTION_SYSTEM ? 'rejection' : 'other'),
+    model: h.modelCalls.filter((c: any) => c.system !== APPROVAL_SYSTEM).map((c: any) => c.system === REJECTION_SYSTEM ? 'rejection' : 'other'),
     // review S3: the whole sent traces, the learn argv (incl. the launcher meta) and the sink files
     full: { traces: h.learns().map((r: any) => h.trace(r)), argv: h.learns().map((r: any) => r.argv), parked: h.enqueued.map((q: any) => ({ argv: q.argv, body: JSON.parse(q.body ?? 'null') })),
       sink: [...h.files.keys()].filter((k: string) => k.startsWith('/home/u/sink/')).map((k: string) => JSON.parse(h.files.get(k)!))

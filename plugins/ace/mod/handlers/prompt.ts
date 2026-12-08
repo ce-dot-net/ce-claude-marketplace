@@ -8,9 +8,9 @@ import { heldSince, noteDeadAuth } from '../io/auth'
 import { claimVote } from '../io/vote'
 import { type Load, type Sess, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
 import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/cohort'
-import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, rejectionProbe, upvoteProbe } from '../lib/evidence'
+import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
-import { type ModelVerdict, classifyRejection, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
+import { type ModelVerdict, classifyApproval, classifyRejection, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
 import { BUDGET, SEGMENT_BUDGET, domainsSummary, renderBudget, renderLayoutBudget, renderPatternsDict } from '../lib/render'
 import { type StateUpdate, mergeState } from '../lib/state'
 import { MACHINE_ORIGINS, domainNames, expandAbbreviations, isNoTaskCommand, skipReason } from '../lib/text'
@@ -30,6 +30,7 @@ import type { FollowupMode } from '../lib/cohort'
 // `source` stays 'mod' (the log origin on every row); the detector is `detect_source`.
 const inflight = new Set<Promise<void>>()  // ponytail: module-level (a reload drops them); the tests wait on it
 export const flushRejections = () => Promise.all([...inflight]).then(() => undefined)
+const approved = new Map<string, Awaited<ReturnType<typeof classifyApproval>>>()  // 8.4.5: the same prompt twice in a session: one upvote judgment
 const classified = new Map<string, { reject: boolean; confidence: number; label: string | null }>()  // same prompt twice in a session: one call
 // Upvote (mod-only), PHRASE ONLY: the same gates (<= 300 chars, previous task < 6 h with ids), its own switch (upvoteEnabled) and
 // evidence.upvoteProbe (the message is nothing but an approval). No model upvote: real haiku found no real approval the phrase missed,
@@ -126,16 +127,24 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
     const ms = hit ? 0 : Math.round(await $.clock.now() - t0)
     let failed: string | null = v.failed
     if (failed === null) failed = await write('downvote', { detect_source: 'model', model_conf: Math.round(v.conf! * 100) / 100 })
-    // 8.4.5: the same verdict may be an approval: a clear one (>= the threshold) on open upvote gates (switch, fresh task with ids, no reject phrase,
-    // not a bare acknowledgement) is an upvote with detect_source model and its model_conf; one text-free upvote_check row
-    if (v.label === 'approve' && v.conf !== null && upGate === null) {
-      const upFailed = v.conf >= minConf ? await write('upvote', { detect_source: 'model', model_conf: Math.round(v.conf * 100) / 100 }) : 'model_no'
-      await upRow(upFailed, { detect_source: 'model', model_conf: v.conf, model_ms: ms, model_label: v.label })
+    // 8.4.5 model upvote: only after a NEUTRAL verdict, on open upvote gates (switch, fresh task with ids, no reject phrase, not a bare acknowledgement). A separate
+    // call that sees the user's message HEAD alone (never the answer tail or tool output: lib/rejection.ts APPROVAL_SYSTEM) and needs conf >= threshold + margin.
+    // One text-free upvote_check row when the judge gave a parsed verdict (a vote or model_no).
+    let approval: Awaited<ReturnType<typeof classifyApproval>> | null = null, approvalMs = 0
+    if (v.label === 'neutral' && upGate === null) {
+      const t1 = await $.clock.now()
+      approval = approved.get(key) ?? await classifyApproval($, messageHead(text), minConf)
+      if (approval.approve !== null) { approved.set(key, approval); if (approved.size > 50) approved.delete(approved.keys().next().value!) }
+      approvalMs = Math.round(await $.clock.now() - t1)
     }
     await relLog($, s, row(failed, { model_reject: v.reject, model_conf: v.conf, model_ms: ms, model_label: v.label ?? null }, await nowIso($)))
     if (v.reject === true && v.conf !== null && v.conf >= minConf)
       await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', matched: null, downvote_sent: failed === null, detect_source: 'model',
         prev_task: String(prev?.task_session_id ?? '').slice(0, 8) || null, session_id: s.sessionId, ...targetLog, source: 'mod' })
+    if (approval && approval.approve !== null) {  // a parsed verdict (model_error / timeout leave no row)
+      const upFailed = approval.failed === null ? await write('upvote', { detect_source: 'model', model_conf: Math.round(approval.conf! * 100) / 100 }) : approval.failed
+      await upRow(upFailed, { detect_source: 'model', model_conf: approval.conf, model_ms: approvalMs, model_label: approval.approve ? 'approve' : 'not_approval' })
+    }
   }
   try { $.clock.after(1, () => { const p: Promise<void> = work().catch(() => {}).finally(() => { inflight.delete(p) }); inflight.add(p) }) }
   catch { await relLog($, s, row('model_error', {}, await nowIso($))) }

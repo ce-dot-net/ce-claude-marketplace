@@ -239,7 +239,7 @@ test('target log: capability off -> no target fields on any row (8.4.2)', async 
 // ---------- stays off ----------
 test('too_long -> no unresolved vote (nothing was classified)', async ($, on) => {
   const h = host(on, base())
-  const reply = 'das ist falsch ' + 'x '.repeat(200)
+  const reply = 'x. ' + 'x '.repeat(199) + 'das ist falsch'  // 8.4.5: the phrase sits after the first sentence
   const { trace } = await flow($, h, reply)
   expect([trace.feedback, checks(h, reply).shift().failed]).toEqual([undefined, 'too_long'])
 })
@@ -335,7 +335,7 @@ test('buildTrace: unresolved feedback shape; resolved feedback byte-identical (n
     .toEqual({ kind: 'downvote', unresolved: true, target_retrieval_id: RID, detect_label: 'reject', detect_source: 'model', model_conf: 0.91 })
   expect(b({ downvote: [], downvoteDetect: { unresolved: true, target_retrieval_id: 'x' } }).feedback).toBeUndefined()
   expect(b({ downvote: [3], downvoteDetect: { unresolved: true, target_retrieval_id: RID, detect_source: 'phrase' } }).feedback).toEqual({ kind: 'downvote', applied_log_ids: [3], detect_source: 'phrase' })
-  expect(b({ upvote: [], upvoteDetect: { unresolved: true, target_retrieval_id: RID, detect_source: 'model', model_conf: 0.9 } }).feedback).toEqual({ kind: 'upvote', unresolved: true, target_retrieval_id: RID })
+  expect(b({ upvote: [], upvoteDetect: { unresolved: true, target_retrieval_id: RID, detect_source: 'model', model_conf: 0.9 } }).feedback).toEqual({ kind: 'upvote', unresolved: true, target_retrieval_id: RID, detect_source: 'model', model_conf: 0.9 })
   expect(b({ downvote: [], downvoteDetect: { detect_source: 'phrase' } }).feedback).toBe(undefined)
   expect(b({ downvote: [], downvoteDetect: { unresolved: true } }).applied_log_ids).toEqual([5])
 })
