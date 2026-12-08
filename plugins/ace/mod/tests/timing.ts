@@ -39,6 +39,9 @@ function jitter(run: () => unknown): number {
   return Math.max(ts[3] - ts[0], 0.01)
 }
 
+/** cost per size relative to the benign one; the denominator never drops below the measured jitter */
+export const blowup = (hostile: number, benign: number, noise: number) => hostile / Math.max(benign, noise)
+
 export function fitSlope(xs: number[], ts: number[]): number {
   const lx = xs.map(Math.log), ly = ts.map(t => Math.log(Math.max(t, 0.01)))
   const mx = lx.reduce((a, b) => a + b) / lx.length, my = ly.reduce((a, b) => a + b) / ly.length
@@ -73,7 +76,7 @@ export function expectLinear<T>(make: (frac: number) => T, run: (x: T) => unknow
       }
     })
     const last = FRACS.length - 1
-    if (refs) factor = best[last] / Math.max(refBest[last], noiseFull)
+    if (refs) factor = blowup(best[last], refBest[last], noiseFull)
     slope = fitSlope(FRACS, best)
     // pass: linear exponent and no constant-factor blow-up, or too cheap to matter (a regression on these inputs costs seconds)
     if ((slope <= limit && factor <= maxFactor) || best[last] < floorMs) return
