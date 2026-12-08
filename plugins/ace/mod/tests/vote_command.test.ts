@@ -163,3 +163,12 @@ test('real flow: a task that evidenced ids writes no shown_ids (record byte-iden
   await mainTask($, hh); await done($, 'applied ' + a); await tick()
   expect(JSON.parse(hh.files.get(REC)!).shown_ids).toBe(undefined)
 })
+
+// 8.4.5: the funnel is countable per detect_source: one text-free vote_cast row per written vote (cast -> consumed | flushed | dropped)
+test('vote_cast: /ace-up logs kind, detect_source ui, scope evidenced, id count (text-free)', async ($, on) => {
+  const hh = host(on, base({ files: CAP, search: capSearch })); await start($); await tick(); seed(hh)
+  await run($, 'ace-up')
+  const r = hh.rows().filter((x: any) => x.event === 'vote_cast')
+  expect(r.map((x: any) => [x.kind, x.detect_source, x.scope, x.ids, x.source])).toEqual([['upvote', 'ui', 'evidenced', 2, 'mod']])
+  expect(JSON.stringify(r)).not.toContain('SECRET')
+})

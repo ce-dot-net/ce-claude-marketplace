@@ -99,6 +99,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
     await writePrivate($, pendingVoteFile(s, kind), JSON.stringify({ applied_log_ids: ids, ...(useShown ? { vote_scope: 'shown' } : {}), at: await $.clock.now() / 1000, task_session_id: tsid, ...meta,
       ...(unresolved ? { unresolved: true, ...(target ? { target_retrieval_id: target } : {}) } : {}) }))
     if (lockKey) await writePrivate($, doneFile, lockKey)
+    await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind, detect_source: meta.detect_source, scope: useShown ? 'shown' : 'evidenced', ids: ids.length, ...(unresolved ? { unresolved: true } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})
     return null
   }
   if (!useModel) {

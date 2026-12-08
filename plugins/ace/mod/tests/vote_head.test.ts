@@ -75,3 +75,9 @@ test('a reject verdict is unchanged (still a model downvote)', async ($, on) => 
   const h = host(on, base({ model: ans('reject', 0.9) }))
   expect((await flow($, h, NEUTRAL)).feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'model', model_conf: 0.9 })
 })
+
+test('vote_cast: an automatic phrase vote is logged with its detect_source and scope', async ($, on) => {
+  const a = host(on, base())
+  await flow($, a, 'das ist falsch')
+  expect(a.rows().filter((x: any) => x.event === 'vote_cast').map((x: any) => [x.kind, x.detect_source, x.scope])).toEqual([['downvote', 'phrase', 'evidenced']])
+})

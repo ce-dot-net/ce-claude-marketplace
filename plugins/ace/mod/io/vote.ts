@@ -51,6 +51,7 @@ export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: str
   if (!(await claimVote($, b.s, b.tsid))) return 'voted'
   await writePrivate($, pendingVoteFile(b.s, kind), JSON.stringify({ applied_log_ids: b.ids, at: await $.clock.now() / 1000, task_session_id: b.tsid, ...(b.scope === 'shown' ? { vote_scope: 'shown' } : {}), detect_source: 'ui' }))
   await writePrivate($, voteLock(b.s), b.tsid)  // not swallowed: the phrase path reads this file
+  await relLog($, b.s, { timestamp: await nowIso($), event: 'vote_cast', kind, detect_source: 'ui', scope: b.scope, ids: b.ids.length, session_id: b.s.sessionId, source: 'mod' }).catch(() => {})
   await $.state.set(VOTE_STATE, `voted:${b.tsid}`).catch(() => {})  // the row draws again and finds its lock
   return 'ok'
 }

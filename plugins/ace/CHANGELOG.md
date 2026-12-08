@@ -118,6 +118,8 @@ block at all).
   counts; a long message that only holds the phrase later is still `too_long`). A single unterminated line is its own head. The rule has no length constant.
   The model judge also answers `approve` (a clear approval of the previous result, threshold as for `reject`, never for a bare ok / ja): an upvote with `detect_source: "model"` and
   its `model_conf`, through the same call and guards as the rejection model (no extra call; skipped headless, `ACE_REJECTION_MODEL=0`, sink, empty text).
+- Funnel log: one text-free `vote_cast` row per written vote (`kind`, `detect_source` phrase | model | ui, `scope` evidenced | shown, `ids` count) beside `vote_consumed` / `vote_flushed` / `vote_dropped`,
+  so cast -> consumed | flushed | dropped is countable per `detect_source`.
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.
