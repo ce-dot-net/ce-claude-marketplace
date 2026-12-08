@@ -127,3 +127,23 @@ test('the phrase path is unchanged for that long first line', async ($, on) => {
   const t = await flow($, h, LONG_LINE + ' das ist falsch')
   expect(t.feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'phrase' })
 })
+
+// the MODEL upvote only for text a human typed (origin composer); a channel / bridge / sdk message can come from a third party. Phrase paths are unchanged.
+test('model upvote: origin channel is not judged for an upvote', async ($, on) => {
+  const h = host(on, base({ model: judge(() => ({ label: 'approve', confidence: 0.95 })) }))
+  await mainTask($, h); await done($, 'applied ' + st8a().a)
+  await submit($, POSITIVE, 'channel'); await settle(h)
+  expect([approvalCalls(h, POSITIVE).length, h.files.has(`${SDIR}/pending-upvote.json`)]).toEqual([0, false])
+})
+test('model upvote: origin composer still judged and booked', async ($, on) => {
+  const h = host(on, base({ model: judge(() => ({ label: 'approve', confidence: 0.95 })) }))
+  await mainTask($, h); await done($, 'applied ' + st8a().a)
+  await submit($, POSITIVE, 'composer'); await settle(h)
+  expect([approvalCalls(h, POSITIVE).length, h.files.has(`${SDIR}/pending-upvote.json`)]).toEqual([1, true])
+})
+test('a phrase upvote from a channel origin still works (phrase paths unchanged)', async ($, on) => {
+  const h = host(on, base())
+  await mainTask($, h); await done($, 'applied ' + st8a().a)
+  await submit($, 'Perfekt, danke!', 'channel'); await settle(h)
+  expect(h.files.has(`${SDIR}/pending-upvote.json`)).toBe(true)
+})

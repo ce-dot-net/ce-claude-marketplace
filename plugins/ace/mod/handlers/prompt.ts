@@ -38,7 +38,7 @@ const classified = new Map<string, { reject: boolean; confidence: number; label:
 // (also emoji-only) or a phrase hit blocked by other words never upvotes; an upvote phrase hit skips the downvote model
 // (rejection_check failed 'upvote_phrase'). last-downvoted-task locks BOTH directions: one feedback per task. One text-free
 // `upvote_check` row whenever an upvote phrase was seen.
-export async function onRejection($: any, s: Sess, text: string, L?: Load) {
+export async function onRejection($: any, s: Sess, text: string, L?: Load, originKind?: string) {
   // 8.4.3 server-side follow-up judging: 'shadow' queues the follow-up and keeps the client vote below unchanged; 'live' queues it and,
   // when its gates held, skips the client vote (no phrase probe, no Haiku); 'off' (the default) changes nothing (golden test).
   // live always returns here (no client vote, also when a follow-up gate failed: headless / ACE_REJECTION_MODEL=0 get no signal).
@@ -134,7 +134,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load) {
     // call that sees the user's message HEAD alone (never the answer tail or tool output: lib/rejection.ts APPROVAL_SYSTEM) and needs conf >= threshold + margin.
     // One text-free upvote_check row when the judge gave a parsed verdict (a vote or model_no).
     let approval: Awaited<ReturnType<typeof classifyApproval>> | null = null, approvalMs = 0
-    if (v.label === 'neutral' && upGate === null) {
+    if (v.label === 'neutral' && upGate === null && originKind === 'composer') {  // only text a human typed: a channel / bridge / sdk message can come from a third party
       const t1 = await $.clock.now()
       approval = approved.get(key) ?? await classifyApproval($, messageHead(text), minConf)
       if (approval.approve !== null) { approved.set(key, approval); if (approved.size > 50) approved.delete(approved.keys().next().value!) }
@@ -285,7 +285,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     : skipReason(text, s.minChars, s.extraPrefixes)
   if (!midTurn && !e.command) L.humanPrompt = reason === null || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
   if (!midTurn && !e.command && (reason === null || reason === 'prompt_too_short') && !(await disabled($, s)))
-    try { await onRejection($, s, text, L) } catch { /* never break the prompt */ }
+    try { await onRejection($, s, text, L, e.origin?.kind) } catch { /* never break the prompt */ }
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
     if (!midTurn) L.pendingMain = reason === 'machine_prompt' ? await deferredAnchor($, L, s) : null

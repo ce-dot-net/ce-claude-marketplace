@@ -116,6 +116,7 @@ block at all).
 - Follow-up judging in `live` mode stops only the automatic phrase / model vote; an explicit vote (`/ace-up`, `/ace-down`, band `u` / `d`) is booked as before (pinned by test).
 - Vote phrases are read in the head of a message, not under a fixed length: its whole first line (up to the first newline, no sentence cut: "Nein. Das stimmt nicht.", "1. falsch", "z.B. falsch"
   stay whole). A phrase on the first line of a long message counts; a long message that only holds the phrase on a later line is still `too_long`. The rule has no length constant.
+  The model upvote runs only for text a human typed (origin composer); a channel / bridge / sdk message is never model-upvoted (phrase paths unchanged).
   A first line longer than the judge input slice is not model-judged (down or up; logged `too_long_for_judge`); the phrase path is unchanged.
   A model upvote judge (a separate call after a `neutral` rejection verdict, only on open upvote gates, never for a bare ok / ja) sees the user's message alone, never the assistant's answer or tool output,
   with the text declared untrusted data, and needs a confidence of at least the downvote threshold plus a fixed margin (0.1): an upvote with `detect_source: "model"` and its `model_conf`
