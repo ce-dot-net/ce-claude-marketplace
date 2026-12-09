@@ -21,15 +21,12 @@ Client changes in both chains unless an entry says otherwise; no new env knobs; 
   object, which the server rejects with 422 and loses the whole trace), and never on a vote-only flush.
 - The mod's Stop reads HEAD (and `session_commits`) before the self-eval: a commit landing meanwhile (the next task)
   is not counted as this task's.
-- Votes (mod): an orphan vote claim of a crashed session is re-sent once, after the learn lock (older than 10 min, found
-  by the `session.end` sweep over the project's session dirs); the claim's name carries its time and the vote id. A recovered vote goes only through the feedback-only flush (never
-  onto a later task's trace) and keeps `feedback.retrieval_id` of the task it judged: every pending vote now stores that
-  task's `retrieval_id` (a UUID) when it is written, so the next task overwriting `last-main-applied.json` before it claims
-  the vote no longer loses the link (a vote written before 8.4.6 takes it from its originating session's record of that
-  task). The re-send uses the vote id as its Idempotency-Key, the key the first send used on the engine path; when both
-  sends went through the engine, the server de-duplicates it (the ace-cli fallback cannot carry the key: see Known limits).
-  A parked vote without `vote_id` takes the key from its file name on restore. The same sweeper also removes stale stop
-  claims (below).
+- Votes (mod): an orphan vote claim of a crashed session is re-sent once after the learn lock (older than 10 min, found
+  by the `session.end` sweep over the project's session dirs); the claim's name carries its time. Recovered votes keep
+  `feedback.retrieval_id` of the task they judged: every pending vote now stores that task's `retrieval_id` (a UUID) when
+  it is written, so the next task overwriting `last-main-applied.json` before it claims the vote no longer loses the link
+  (a vote written before 8.4.6 takes it from its originating session's record of that task). The same sweeper also
+  removes stale stop claims (below).
 - One learning chain per Stop / SubagentStop: a per-stop claim file `stop-claim-<key>-<id>.<generation>.json` (exclusive create, never replaced)
   decides which chain learns, in either hook order. This fixes a double learn when the Python Stop ran more than 15 s
   after the mod; the 15 s hand-over window is gone.
@@ -62,11 +59,8 @@ Client changes in both chains unless an entry says otherwise; no new env knobs; 
 - Two Python hooks for one stop (two ACE installs) both learn.
 - A task that starts in a repo without any commit and makes several commits lists only the last one (`session_commits` is `[HEAD]` when no HEAD existed at task start).
 - A mod reload between the mod's Stop claim and its turn.complete can lose that one trace.
-- A vote's Idempotency-Key reaches the server only on the engine path (`--idempotency-key`, mod and trace-queue replay alike).
-  The ace-cli fallback (engine exit 3: nothing sent, or no engine) cannot take a key (the pinned ace-cli 4.4.7 `learn`
-  has no such option; core then draws a random key). So when the first send or the re-send of a recovered orphan vote
-  goes through the ace-cli fallback, a crash after that send was launched but before the vote was settled can book the
-  vote a second time.
+- A crash after the original send of a vote started but before the vote was settled can book that vote twice (the
+  server may or may not dedupe it; the key cannot be reused, on the engine path as on the CLI fallback).
 
 ### Not in 8.4.6
 - `feedback.target_commit` / `target_files`: the server links a vote to the judged work through `retrieval_id` -> that
