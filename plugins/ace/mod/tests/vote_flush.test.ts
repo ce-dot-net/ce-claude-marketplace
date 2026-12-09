@@ -376,9 +376,9 @@ test('orphan sweep: an originating record of ANOTHER task lends no retrieval_id'
   expect('retrieval_id' in traces(hh)[0].feedback).toBe(false)
 })
 
-// F1: a holder that launched the task trace carrying the vote, then died before settling: the sweep re-sends the vote, under the SAME
-// Idempotency-Key (= the queue id = the claim's uuid), so the server de-duplicates it instead of booking the vote twice.
-test('orphan sweep: a vote already sent with its task trace is re-sent under the same Idempotency-Key (queue id)', async ($, on) => {
+// F1: a holder that launched the task trace carrying the vote, then died before settling: the sweep re-sends the vote once, as its own
+// feedback-only trace under a FRESH queue id (Idempotency-Key): the key is never reused, so that vote can be booked twice (CHANGELOG 8.4.6 Known limits).
+test('orphan sweep: a vote already sent with its task trace is re-sent once, under a fresh key', async ($, on) => {
   let snap: [string, string] | undefined
   const hh: any = host(on, base({ beforeWrite: async (p: string) => {
     if (snap || !p.includes('/tmp/ace-trace-')) return
@@ -398,34 +398,11 @@ test('orphan sweep: a vote already sent with its task trace is re-sent under the
   await end($)
   const fb = hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback)
   expect(fb.length).toBe(1)
-  expect(JSON.parse(fb[0].argv[fb[0].argv.length - 1]).id).toBe(key)
+  expect(JSON.parse(fb[0].argv[fb[0].argv.length - 1]).id).not.toBe(key)
 })
 
 const K = '12345678-9abc-4def-8123-456789abcdef'
 const jobOf = (q: any) => JSON.parse(q.argv[q.argv.length - 1])
-// G2: a sweep that crashed between its move and the enrichment leaves unsent-vote-<kind>-<K>.json without vote_id: K is in the
-// name, and the restore takes it from there, so the re-send still carries K.
-test('a parked vote without vote_id is sent under the key in its file name', async ($, on) => {
-  const hh = host(on, base()); await start($); await tick()
-  hh.put(`${PDIR}/unsent-vote-upvote-${K}.json`, JSON.stringify({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60, task_session_id: 'task-dead', detect_source: 'ui' }))
-  await end($)
-  expect(hh.enqueued.map((q: any) => jobOf(q).id)).toEqual([K])
-})
-
-// G1: a recovered vote (it carries a vote_id K, possibly already accepted with its first carrying trace) goes ONLY through the
-// feedback-only flush: a later task trace never takes it (its whole trace would be de-duplicated away under K).
-test('a recovered vote is never attached to a later task trace; the flush sends it once under its key', async ($, on) => {
-  const hh = host(on, base()); await start($); await tick()
-  // a recovered vote restored into the pending slot (an earlier flush restored it but took another one): it carries its vote_id K
-  hh.put(UP, JSON.stringify({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60, task_session_id: 'task-dead', detect_source: 'ui', vote_id: K }))
-  await mainTask($, hh); await done($, 'task B')
-  const b = hh.learns()[0]!
-  expect('feedback' in hh.trace(b)).toBe(false)
-  expect(hh.flag(hh.learnArgv(b), '--transcript')).not.toContain(K)
-  await end($)
-  const fb = hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback?.kind === 'upvote')
-  expect(fb.map((q: any) => jobOf(q).id)).toEqual([K])
-})
 
 // F-P2: the producer stores the judged task's retrieval_id in the pending vote. The carrying task Y overwrites last-main-applied.json
 // BEFORE it claims the vote; after a crash past the claim the originating session's record is Y's, so only the stored value keeps the link.
