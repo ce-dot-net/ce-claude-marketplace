@@ -344,7 +344,7 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
                          retrieval_id=None, retrieval_log_ids=None,
                          task_session_id=None, project_id=None,
                          user_prompt=None, rendered_context=None,
-                         hook_event_name=None, reset=False, parent_task_id=None, query_source=None,
+                         hook_event_name=None, reset=False, parent_task_id=None,
                          render_variant=None, pattern_contents=None, eval_stats=None, binding=None, render_layout=None,
                          start_head=None):
     """Append+dedupe valid pattern IDs to the per-agent file; return the full list.
@@ -370,7 +370,7 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
     ids = [p for p in (pattern_ids or []) if isinstance(p, str) and is_valid_pattern_id(p)]
     has_retrieval = retrieval_id is not None or bool(retrieval_log_ids)
     has_task_session = task_session_id is not None
-    has_extra = bool(user_prompt or rendered_context or hook_event_name or parent_task_id or query_source
+    has_extra = bool(user_prompt or rendered_context or hook_event_name or parent_task_id
                      or render_variant or render_layout or pattern_contents or eval_stats or binding)
     has_extra = has_extra or start_head is not None
     if not ids and not has_retrieval and not has_task_session and not has_extra:
@@ -408,8 +408,7 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
                               ('hook_event_name', hook_event_name, None),
                               ('parent_task_id', parent_task_id, None),
                               ('render_variant', render_variant, None),  # §28: what was actually rendered
-                              ('render_layout', render_layout, None),  # layout-a arm: 'a' only when it rendered
-                              ('query_source', query_source, None)):
+                              ('render_layout', render_layout, None)):  # layout-a arm: 'a' only when it rendered
             # None = not supplied (keep prior); '' is an explicit "set" (control arm clears
             # a stale rendered_context so WP-D never re-injects it).
             if key == 'user_prompt' and val:  # round 5 F14: a NEW prompt is redacted on write (the stored one already is)

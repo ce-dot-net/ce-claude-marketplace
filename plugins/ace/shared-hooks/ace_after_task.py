@@ -1447,14 +1447,10 @@ def main():
                 pass
 
         # STEP 1: task description — state `user_prompt` (C1), else bounded transcript tail
-        # SubagentStop: SubagentStart's stored query first (§13.2); transcript is only the fallback.
-        stored, src, st = '', '', {}
-        if not no_agent_state:
-            st = load_state(session_id, agent_id, hook_event_name)
-            stored, src = (st.get('user_prompt') or '').strip(), st.get('query_source')
+        # SubagentStop: the subagent's own transcript prompt first, the stored query (the mod's agent.spawn) is the fallback.
+        stored = '' if no_agent_state else (load_state(session_id, agent_id, hook_event_name).get('user_prompt') or '').strip()
         own = ''
-        if hook_event_name == 'SubagentStop' and transcript_path and src not in ('stash', 'own_transcript'):
-            # stored query may be a guessed sibling prompt (parent_scan / unknown): own transcript wins
+        if hook_event_name == 'SubagentStop' and transcript_path:
             own = get_first_user_prompt_from_transcript(transcript_path)
             if own == "No user prompt found":
                 own = ''

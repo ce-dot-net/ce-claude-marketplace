@@ -24,16 +24,17 @@ def test_stop_prints_only_the_learn_line_on_learn_and_nothing_on_skip(box):
     assert p.stdout == ""
 
 
-def test_subagent_stop_prefers_stored_query_over_transcript(box):
+def test_subagent_stop_own_transcript_wins_even_over_a_legacy_query_source(box):
+    """S3: query_source was written only by the retired Python SubagentStart; the Python SubagentStop ignores it: the
+    subagent's own transcript prompt wins, the stored query is only the fallback (as with the mod's state)."""
     sid = "s-sib"
     agent = "aaa111"
     box.seed_tools(sid, WORK, agent_id=agent)
-    # §13.2 (r3a) flipped the r2 order: SubagentStart's stored query wins, transcript is the fallback
     box.write_state(sid, agent=agent, user_prompt="Audit the CSS theme tokens for dark mode", query_source="stash")
     p = box.run_after_task(box.subagent_event(sid, agent), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID)
     assert p.stdout == ""
     task = box.cli_calls("learn")[0]["trace"]["task"]
-    assert "CSS theme tokens" in task and "refactor the parser module" not in task
+    assert "refactor the parser module" in task and "CSS theme tokens" not in task
 
 
 def test_learn_is_detached_by_default(box):
