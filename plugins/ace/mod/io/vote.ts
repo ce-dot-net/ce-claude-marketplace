@@ -4,7 +4,7 @@
 // trace. Text-free by construction: ids, a task id and a time, never the answer or the prompt.
 import { REJECTION_PREV_MAX_AGE_S } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
-import { buildTrace } from '../lib/trace'
+import { buildTrace, isUuid } from '../lib/trace'
 import { healthMeta } from './health'
 import { nowIso, relLog } from './log'
 import { UPDATE_LOCK_SH } from '../lib/sh'
@@ -82,24 +82,26 @@ export const unsentVote = (s: Sess, kind: VoteKind) => `${s.pdir}/unsent-vote-${
 // kill, reload mid-learn) would sit in its session dir forever. Older than the learn lock (handlers/session.ts LEARN_LOCK_MS: a live learn
 // has settled by then) it is parked in the project dir like a failed flush, and the restore below re-sends it. The atomic `mv -n` to an own
 // slot name is the claim: a second sweeper (or a second flush) finds nothing. A pre-8.4.6 claim name has no time: its mtime decides.
-// ponytail: a holder that sent the trace but died before settle is re-sent once; that window is a few ms after the launch.
+// A holder that sent the trace but died before settle: the re-send carries the same Idempotency-Key (the claim's uuid, vote_id), the server de-duplicates it.
 const CLAIM_STALE_MS = 600_000
 async function sweepClaims($: any, s: Sess): Promise<void> {
   const now = await $.clock.now(), root = `${s.pdir}/sessions`
   for (const d of await $.fs.list(root).catch(() => []) as any[])
     for (const e of await $.fs.list(`${root}/${d.name}`).catch(() => []) as any[]) {
-      const m = /^pending-(downvote|upvote)\.json\.claim-(?:(\d+)-)?/.exec(e.name)
+      const m = /^pending-(downvote|upvote)\.json\.claim-(?:(\d+)-)?(.*)$/.exec(e.name)
       if (!m || !(now - (m[2] ? Number(m[2]) : e.mtimeMs ?? now) >= CLAIM_STALE_MS)) continue
-      const src = `${root}/${d.name}/${e.name}`, dst = `${s.pdir}/unsent-vote-${m[1]}-${uuid()}.json`
+      const vid = isUuid(m[3]) ? m[3] : uuid()  // the claim's uuid = the key its holder may already have sent the vote under
+      const src = `${root}/${d.name}/${e.name}`, dst = `${s.pdir}/unsent-vote-${m[1]}-${vid}.json`
       const mv = await run($, ['mv', '-n', src, dst])
       if (mv?.exitCode !== 0 || await $.fs.exists(src).catch(() => true)) continue
       // the producers store ids + task_session_id only: the retrieval id comes from the ORIGINATING session's record of THAT task (the
       // normal path's rule); the restoring session's own record is another task. Written after the move: only the claim owner writes.
       try {
         const v = await readJson($, dst), rec = await readJson($, `${root}/${d.name}/last-main-applied.json`)
-        if (v && !v.retrieval_id && typeof v.task_session_id === 'string' && v.task_session_id && rec?.task_session_id === v.task_session_id
-          && typeof rec.retrieval_id === 'string' && rec.retrieval_id) await writePrivate($, dst, JSON.stringify({ ...v, retrieval_id: rec.retrieval_id }))
-      } catch { /* the vote still goes, without the link */ }
+        const rid = v && !v.retrieval_id && typeof v.task_session_id === 'string' && v.task_session_id && rec?.task_session_id === v.task_session_id
+          && typeof rec.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id : undefined
+        if (v) await writePrivate($, dst, JSON.stringify({ ...v, vote_id: isUuid(v.vote_id) ? v.vote_id : vid, ...(rid ? { retrieval_id: rid } : {}) }))
+      } catch { /* the vote still goes, without the link (and under a new key) */ }
       await relLog($, s, { timestamp: await nowIso($), event: 'vote_reclaimed', kind: m[1], session_id: s.sessionId, source: 'mod' }).catch(() => {})
     }
 }
@@ -130,7 +132,8 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
     // durable: the next flush retries. The retrieval id travels inside the file; a taken slot never loses the vote (own slot name)
     let moved = false
     try {
-      if (rid && kept && !kept.retrieval_id) await writePrivate($, claimed, JSON.stringify({ ...kept, retrieval_id: rid })).catch(() => {})
+      if (kept && ((rid && !kept.retrieval_id) || (v.vote_id && kept.vote_id !== v.vote_id)))  // and its id: a re-send keeps the key
+        await writePrivate($, claimed, JSON.stringify({ ...kept, ...(rid ? { retrieval_id: kept.retrieval_id || rid } : {}), ...(v.vote_id ? { vote_id: v.vote_id } : {}) })).catch(() => {})
       const slot = await $.fs.exists(unsentVote(s, kind)).catch(() => false) ? `${s.pdir}/unsent-vote-${kind}-${uuid()}.json` : unsentVote(s, kind)
       const mv = await run($, ['mv', '-n', claimed, slot])
       moved = !!mv && mv.exitCode === 0 && !(await $.fs.exists(claimed).catch(() => false))
@@ -158,7 +161,7 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
     interactive: L.interactive, ...await readOrigin($, s).catch(() => ({})), effort: await $.env.get('CLAUDE_EFFORT') || 'normal',
     pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), evidenceSource: 'none' })
   if (rid && trace.feedback && !trace.feedback.unresolved) trace.feedback.retrieval_id = rid
-  const qid = uuid(), traceFile = `${s.root}/tmp/ace-trace-${qid}.json`
+  const qid = v.vote_id ?? uuid(), traceFile = `${s.root}/tmp/ace-trace-${qid}.json`  // the vote's id: a re-send after a crash carries the same key
   try { await writePrivate($, traceFile, pyDumps(trace)) } catch { return fail('trace_write', qid) }
   const python = (await readText($, `${s.root}/python_path`))?.trim()
   const utils = `${$.plugin.root}/shared-hooks/utils`

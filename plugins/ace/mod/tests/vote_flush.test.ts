@@ -348,3 +348,28 @@ test('orphan sweep: an originating record of ANOTHER task lends no retrieval_id'
   await end($)
   expect('retrieval_id' in traces(hh)[0].feedback).toBe(false)
 })
+
+// F1: a holder that launched the task trace carrying the vote, then died before settling: the sweep re-sends the vote, under the SAME
+// Idempotency-Key (= the queue id = the claim's uuid), so the server de-duplicates it instead of booking the vote twice.
+test('orphan sweep: a vote already sent with its task trace is re-sent under the same Idempotency-Key (queue id)', async ($, on) => {
+  let snap: [string, string] | undefined
+  const hh: any = host(on, base({ beforeWrite: async (p: string) => {
+    if (snap || !p.includes('/tmp/ace-trace-')) return
+    const k = [...hh.files.keys()].find((x: string) => x.startsWith(`${UP}.claim-`))
+    if (k) snap = [k, hh.files.get(k)!]
+  } })); const { a, log } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  hh.put(UP, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: 'task-v', detect_source: 'ui' }))
+  await mainTask($, hh); await done($, 'next')
+  const sent = hh.learns()[1]!
+  expect(hh.trace(sent).feedback.kind).toBe('upvote')
+  const key = /ace-trace-([0-9a-f-]+)\.json$/.exec(hh.flag(hh.learnArgv(sent), '--transcript'))![1]
+  expect(snap).toBeDefined()
+  hh.put(snap![0], snap![1])  // the crash: settle never ran, the claim stays behind
+  await hh.clock.advance(20 * 60_000)
+  await end($)
+  const fb = hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback)
+  expect(fb.length).toBe(1)
+  expect(JSON.parse(fb[0].argv[fb[0].argv.length - 1]).id).toBe(key)
+})

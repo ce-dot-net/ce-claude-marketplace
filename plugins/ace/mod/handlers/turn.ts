@@ -124,7 +124,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     // full steps: how often the hard cap bites (sizes only, never content)
     for (const c of textCaps) await relLog($, s, { timestamp: await nowIso($), event: 'text_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...c, source: 'mod' })
     if (cap) await relLog($, s, { timestamp: await nowIso($), event: 'trace_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...cap, source: 'mod' })
-    const qid = uuid()  // 8.1.4: the trace queue id = the engine's Idempotency-Key = the temp file name
+    const qid = taken?.vote_id ?? uuid()  // 8.1.4: the trace queue id = the engine's Idempotency-Key = the temp file name; 8.4.6: a carried vote's id (a re-send after a crash keeps the key)
     // ACE_TRACE_SINK=file:<absolute dir>: the finished trace (what engine/learn.js POSTs to /traces: retrieval_id and applied_log_ids
     // are already in it) goes to <dir>/ace-trace-<Idempotency-Key>.json and NOTHING is sent: no launcher, no engine, no ace-cli
     // fallback, no queue. A set but invalid value fails closed (nothing sent, logged). Search is untouched.
