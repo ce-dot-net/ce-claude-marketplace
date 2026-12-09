@@ -89,6 +89,20 @@ test('8.4.6 state: the prompt handler stores Claude Code\'s prompt id (prompt_id
   expect(text.split(tsid).join('__TSID__')).toBe(G.state_main_8_prompt)
 })
 
+test('8.4.6 R4: a lagging prompt id (the same id on two consecutive prompts) is never stored for the second task', async ($, on) => {
+  let pid = 'pid-1'
+  const h = host(on, { search: () => ({ stdout: S8 }), promptId: () => pid })
+  await submit($)
+  expect(h.state()!.prompt_id).toBe('pid-1')
+  await done($, 'first answer')
+  await submit($, HUMAN + ' again')  // session.info still names the first prompt
+  expect('prompt_id' in h.state()!).toBe(false)
+  pid = 'pid-3'
+  await done($, 'second answer')
+  await submit($, HUMAN + ' third')
+  expect(h.state()!.prompt_id).toBe('pid-3')
+})
+
 test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 10000 and a complete envelope, F-080 ids of the injected set', async ($, on) => {
   const h = host(on)
   const long = HUMAN + ' ' + 'x'.repeat(5000)

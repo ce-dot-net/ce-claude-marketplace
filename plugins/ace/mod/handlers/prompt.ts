@@ -301,7 +301,13 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const fuLine = await followupNotice($, s, L)
   if (fuLine) $.ui.log(fuLine)
   const tsid = uuid()
-  const promptId: string | undefined = await $.session.info().then((i: any) => typeof i?.promptId === 'string' && i.promptId ? i.promptId : undefined).catch(() => undefined)  // 8.4.6: Claude Code's prompt_id, the Python Stop's rebind anchor
+  // 8.4.6: Claude Code's prompt_id, the Python Stop's rebind anchor. Whether session.info() already names THIS prompt at
+  // prompt.submit is unverified, so an id equal to the previous prompt's (a lagging one) is never stored (R4): a missed
+  // rebind, never a wrong one. The last id seen lives in the session dir (the task state is reaped at each learn).
+  const seenPid: string | undefined = await $.session.info().then((i: any) => typeof i?.promptId === 'string' && i.promptId ? i.promptId : undefined).catch(() => undefined)
+  const lastPid = await readText($, `${s.sdir}/prompt-id-last`)
+  const promptId = seenPid && seenPid !== lastPid ? seenPid : undefined
+  if (seenPid && seenPid !== lastPid) await $.fs.write(`${s.sdir}/prompt-id-last`, seenPid).catch(() => {})
   // A running task keeps its anchor, tools and state. The new prompt waits on disk: if a turn starts with its text it
   // is its own task (turn.start). If it was delivered into the running turn its work lands in that task's learn, its
   // search goes uncredited (no way to tell the two apart here, and a false credit is worse than none).

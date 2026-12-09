@@ -487,3 +487,18 @@ def test_python_state_writer_puts_prompt_id_where_the_mod_does(tmp_path, monkeyp
     pus.append_patterns_used("sid-po", None, [], task_session_id="t1", project_id="prj_po", hook_event_name="UserPromptSubmit")
     st = json.loads(pus.state_file_path("sid-po", None, project_id="prj_po").read_text())
     assert list(st)[-3:] == ["search_org", "search_project", "prompt_id"] and st["prompt_id"] == "pid-1"
+
+
+@pytest.mark.parametrize("stored", [None, "pid-second"])
+def test_a_stop_of_the_first_prompt_never_takes_the_next_tasks_binding(tmp_path, fake_cli_calls, stored):
+    """R4: with a lagging prompt id the mod stores none for the second task (prompt.test.ts); with a correct one it stores
+    the second prompt's. Either way the first prompt's Stop (prompt_id pid-first) keeps the cwd project."""
+    a, b = _two_projects(tmp_path)
+    extra = {"task_session_id": "0b7c3a4e-1f0a-4b5c-9d6e-7f8a9b0c1d2e", "hook_event_name": "UserPromptSubmit", **BIND_A}
+    if stored:
+        extra["prompt_id"] = stored
+    _seed_state("prj_A", extra, agent=None)
+    _sdir("prj_B").mkdir(parents=True, exist_ok=True)
+    (_sdir("prj_B") / "mod-active").write_text("0")
+    _stop(b, a, tmp_path, hook="Stop", prompt_id="pid-first")
+    assert _target(fake_cli_calls) == ("org_X", "prj_B")
