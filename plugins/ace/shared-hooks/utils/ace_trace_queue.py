@@ -580,9 +580,6 @@ def token_mtime():
         return None
 
 
-REVIVE_MARGIN = 300  # a revived entry must still have this much of the replay window left (same as ace_requeue_dead --margin-seconds)
-
-
 def revive_dead_auth(qdir, key, now, tok_mtime, limit=PER_RUN):
     """8.4.7: dead/ entries with last_error "auth" (a 401'd trace) go back into the queue once the token file was written AFTER
     the entry died (its dead/ mtime = the death): the same signal that ends the auth hold. Bounded by the entry's age (the
@@ -616,7 +613,7 @@ def revive_dead_auth(qdir, key, now, tok_mtime, limit=PER_RUN):
         except OSError:
             continue
         e, _ = _load(p, n, key)
-        if e and e.get("last_error") == "auth" and now - e["created_at"] <= REPLAY_WINDOW - REVIVE_MARGIN:
+        if e and e.get("last_error") == "auth" and now - e["created_at"] <= REPLAY_WINDOW - 300:
             cand.append(e)
     for e in sorted(cand, key=lambda x: x["created_at"])[:limit]:
         src = os.path.join(d, e["id"] + ".json")
