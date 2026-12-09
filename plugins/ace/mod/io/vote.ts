@@ -8,7 +8,7 @@ import { buildTrace, isUuid } from '../lib/trace'
 import { healthMeta } from './health'
 import { nowIso, relLog } from './log'
 import { UPDATE_LOCK_SH } from '../lib/sh'
-import { safeComponent } from '../lib/state'
+import { STOP_CLAIM_MAX_S, safeComponent } from '../lib/state'
 import { readJson, readText, rm, run, writePrivate } from './fs'
 import { type Load, type Sess, ensure, readOrigin, pendingVoteFile, readArm, takeDownvote, takeUpvote, uuid, voteScopeEnabled } from './state'
 
@@ -78,7 +78,7 @@ export async function enqueueVerified($: any, s: Sess, python: string | undefine
   return { exit0: !!q && q.exitCode === 0, entry }
 }
 export const unsentVote = (s: Sess, kind: VoteKind) => `${s.pdir}/unsent-vote-${kind}.json`
-// 8.4.6 orphan sweep: a claimed vote (takeVote keep: pending-<kind>.json.claim-<ms>-<uuid>) whose holder died before settling it (crash,
+// 8.4.6 orphan sweep (also the S3 stop claims, below): a claimed vote (takeVote keep: pending-<kind>.json.claim-<ms>-<uuid>) whose holder died before settling it (crash,
 // kill, reload mid-learn) would sit in its session dir forever. Older than the learn lock (handlers/session.ts LEARN_LOCK_MS: a live learn
 // has settled by then) it is parked in the project dir like a failed flush, and the restore below re-sends it. The atomic `mv -n` to an own
 // slot name is the claim: a second sweeper (or a second flush) finds nothing. A pre-8.4.6 claim name has no time: its mtime decides.
@@ -88,6 +88,11 @@ async function sweepClaims($: any, s: Sess): Promise<void> {
   const now = await $.clock.now(), root = `${s.pdir}/sessions`
   for (const d of await $.fs.list(root).catch(() => []) as any[])
     for (const e of await $.fs.list(`${root}/${d.name}`).catch(() => []) as any[]) {
+      // S3: a stop claim (and its temp / tomb leftovers) past the claim bound: its stop is over, both chains have read it
+      if (/^stop-claim-.+\.json(\.(tmp|tomb)-.+)?$/.test(e.name)) {
+        if (now - (e.mtimeMs ?? now) >= STOP_CLAIM_MAX_S * 1000) await rm($, `${root}/${d.name}/${e.name}`).catch(() => {})
+        continue
+      }
       const m = /^pending-(downvote|upvote)\.json\.claim-(?:(\d+)-)?(.*)$/.exec(e.name)
       if (!m || !(now - (m[2] ? Number(m[2]) : e.mtimeMs ?? now) >= CLAIM_STALE_MS)) continue
       const vid = isUuid(m[3]) ? m[3] : uuid()  // the claim's uuid = the key its holder may already have sent the vote under

@@ -302,6 +302,21 @@ test('orphan sweep: a second sweep right after sends nothing more', async ($, on
   expect(hh.enqueued.length).toBe(1)
 })
 
+// S3: the same sweeper removes stop claims (and a claim's temp / tomb leftovers) older than the claim bound (600 s, lib/state.ts
+// STOP_CLAIM_MAX_S); a fresh claim may still be read by the other chain of its stop and stays.
+const stopClaim = (hh: any, name: string, ageMs: number) => { const f = `${DEAD}/${name}`; hh.put(f, '{"id":"x","chain":"mod","at":0}'); hh.mtime.set(f, hh.now() - ageMs); return f }
+test('stop-claim sweep: stale claims and leftovers go, a fresh claim stays, a second sweep is harmless', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  const stale = [stopClaim(hh, 'stop-claim-main.json', 11 * 60_000), stopClaim(hh, 'stop-claim-agent-a1.json', 11 * 60_000),
+    stopClaim(hh, 'stop-claim-main.json.tmp-1234', 11 * 60_000), stopClaim(hh, 'stop-claim-main.json.tomb-abcd', 11 * 60_000)]
+  const fresh = stopClaim(hh, 'stop-claim-agent-a2.json', 60_000)
+  const other = stopClaim(hh, 'stop-claim-notes.txt', 11 * 60_000)  // not a claim name: never touched
+  await end($)
+  expect([stale.map(f => hh.files.has(f)), hh.files.has(fresh), hh.files.has(other)]).toEqual([[false, false, false, false], true, true])
+  await start($); await tick(); await end($)
+  expect([hh.files.has(fresh), hh.files.has(other)]).toEqual([true, true])
+})
+
 // 8.4.6: the server links a feedback-only vote -> feedback.retrieval_id -> the judged task's stored trace (and its git.session_commits).
 // End to end, no seeded record: a real task (search, learn), a real phrase vote on it, a session.end flush that cannot queue (parked),
 // and the restore + flush of the next session: every flushed body names the judged task's own search, inside feedback only.
