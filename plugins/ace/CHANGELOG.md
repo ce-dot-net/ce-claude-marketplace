@@ -65,6 +65,7 @@ Client changes in both chains unless an entry says otherwise; no new env knobs; 
 - A mod reload between the mod's Stop claim and its turn.complete can lose that one trace.
 - A crash after the original send of a vote started but before the vote was settled can book that vote twice (the
   server may or may not dedupe it; the key cannot be reused, on the engine path as on the CLI fallback).
+- Already so in 8.4.5, unchanged: the Python chain unlinks a pending rejection downvote before it is delivered, so a crash before the delivery is durable loses that vote; and when the session.end flush can neither park nor restore a vote (file system error), the session cleanup can delete the remaining claim file.
 
 ### Not in 8.4.6
 - `feedback.target_commit` / `target_files`: the server links a vote to the judged work through `retrieval_id` -> that
