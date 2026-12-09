@@ -3,7 +3,7 @@
 Real order (Claude Code hook chain, types/claude-code index.d.ts ClassicEventOf: "The chain is [managed settings hooks,
 ...hooks modules, the other settings hooks as core]"): the mod's classic.Stop runs first and reaches the plugin's
 hooks.json Stop (a settings hook) through next(e). The claim makes it order-independent anyway: whichever chain sees
-the Stop first claims it (stop-claim-<key>.json, keyed by the Stop's own fields); the other steps aside.
+the Stop first claims it (stop-claim-<key>-<id>.json, the id hashed from the Stop's own fields); the other steps aside.
 
 The Python side is the real hook as hooks.json routes it; the mod side is lib/state.ts acquireStop (the function the mod's
 classic.Stop calls) run under node. A mod claim means the mod's turn.complete learns this Stop.

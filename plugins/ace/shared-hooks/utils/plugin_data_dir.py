@@ -480,10 +480,11 @@ def mod_owns_learn(project_id: Optional[str], session_id: Optional[str], max_age
         return False
 
 
-# S3 handover: exactly one chain learns a Stop / SubagentStop. Whichever sees it first claims it in stop-claim-<key>.json
-# (the mod's classic.* hook runs first in Claude Code's chain [managed hooks, hooks modules, settings hooks as core]);
-# the other steps aside, whatever the gap between them. The id names THIS stop by fields both read from the same stdin;
-# STOP_CLAIM_MAX_S only bounds a claim's life. Mod twin: mod/lib/state.ts stopClaim (same key, id and rule).
+# S3 handover: exactly one chain learns a Stop / SubagentStop. Whichever sees it first claims it in
+# stop-claim-<key>-<id>.json (the mod's classic.* hook runs first in Claude Code's chain [managed hooks, hooks modules,
+# settings hooks as core]); the other steps aside, whatever the gap between them. The id names THIS stop by fields both
+# read from the same stdin; STOP_CLAIM_MAX_S bounds a claim's life (the mod's sweepClaims removes older ones).
+# Mod twin: mod/lib/state.ts acquireStop (same key, id, name and rules).
 STOP_CLAIM_MAX_S = 600
 
 
@@ -501,11 +502,8 @@ def stop_claim_id(event) -> str:
     return hashlib.sha256(raw.encode("utf-8", "surrogatepass")).hexdigest()  # a lone surrogate as the mod's sha256Hex encodes it
 
 
-STOP_OVERLAP_S = 10  # a matching claim of this chain younger than this is a concurrent duplicate's, not a later stop's
-
-
-def _claim_verdict(raw, sid, now):
-    """The claim's chain when it is THIS stop's and live, else None (no file, unreadable, another stop, stale)."""
+def _live_claim(raw, sid, now):
+    """The claim when it is THIS stop's and younger than STOP_CLAIM_MAX_S, else None (no file, unreadable, stale)."""
     import json
     try:
         c = json.loads(raw)
@@ -522,6 +520,13 @@ def _read_text(path):
         return path.read_text()
     except OSError:
         return None
+
+
+def _unlink(path):
+    try:
+        path.unlink()
+    except OSError:
+        pass
 
 
 def _link_claim(text, path) -> str:
@@ -541,63 +546,54 @@ def _link_claim(text, path) -> str:
     except OSError as e:
         return "exists" if e.errno == errno.EEXIST else "error"
     finally:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        _unlink(Path(tmp))
 
 
 def stop_claim(project_ids, session_id, event, now=None) -> bool:
-    """True = the Python chain learns this stop; False = the mod (or a concurrent duplicate) has it.
-    project_ids: where the mod's session dir can be (the learn's project, the cwd's); the claim is taken in the first.
-    Exclusive in both chains (link(2) of a complete temp file; mod twin: lib/state.ts acquireStop, same rules):
-    - no claim: link ours; the loser of a race re-reads the winner's;
-    - the other chain's live claim on this stop: step aside and consume it (an identical later stop is new);
-    - our chain's: ours when older than STOP_OVERLAP_S (a later identical stop), else a concurrent duplicate's: step
-      aside (known limit: two identical stops of a Python-only seat inside 10 s learn once);
-    - another stop's or a stale claim: moved to a tomb by one racer (rename), then claimed;
-    - unwritable: the Python chain learns (the mod steps aside on the same failure): one chain, never none."""
+    """True = the Python chain learns this stop; False = the mod claimed it.
+    The file stop-claim-<key>-<id>.json names the stop (a claim of another stop is another file). Same rules in the mod
+    (lib/state.ts acquireStop): (a) the mod's live claim of this stop -> step aside and consume it; (b) our own -> ours
+    (a chain never blocks itself: refresh it); (c) none -> create ours exclusively (link(2) of a complete temp file);
+    losing that create -> (a)/(b) on the winner's claim. A claim older than STOP_CLAIM_MAX_S counts as absent: unlinked
+    (after a re-read finds it unchanged) and replaced by ONE exclusive create. Unwritable: the Python chain learns (the mod
+    steps aside on the same failure). project_ids: where the mod's session dir can be; ours is taken in the first."""
     import json
     import time
-    import uuid
     now = time.time() if now is None else now
-    name, sid, nonce = "stop-claim-%s.json" % stop_claim_key(event), stop_claim_id(event), uuid.uuid4().hex
+    sid = stop_claim_id(event)
+    name = "stop-claim-%s-%s.json" % (stop_claim_key(event), sid)
     paths = [session_dir(p, session_id, create=False) / name for p in dict.fromkeys(project_ids)]
     for path in paths[1:]:
-        c = _claim_verdict(_read_text(path), sid, now)
+        c = _live_claim(_read_text(path), sid, now)
         if c and c["chain"] != "python":
-            try:
-                path.unlink()
-            except OSError:
-                pass
+            _unlink(path)
             return False
-    path, mine = paths[0], json.dumps({"id": sid, "chain": "python", "at": now, "by": nonce})
-    for _ in range(3):
-        raw = _read_text(path)
-        if raw is None:
-            r = _link_claim(mine, path)
-            if r == "ok" or r == "error":
-                return True
-            continue
-        c = _claim_verdict(raw, sid, now)
-        if c:
-            if c["chain"] != "python":
-                try:
-                    path.unlink()
-                except OSError:
-                    pass
-                return False
-            return now - c["at"] >= STOP_OVERLAP_S  # a process never sees its own nonce: only age tells a later stop
-        tomb = path.with_name(name + ".tomb-" + nonce)
+    path, mine = paths[0], json.dumps({"id": sid, "chain": "python", "at": now})
+
+    def apply(c):
+        if c["chain"] != "python":
+            _unlink(path)
+            return False
         try:
-            os.rename(str(path), str(tomb))
-            moved = _read_text(tomb)
-            if moved is not None and moved != raw:  # a fresh claim landed between the read and the move: put it back
-                _link_claim(moved, path)
-            tomb.unlink()
-        except OSError:
+            private_write(path, mine)  # (b) ours: refreshed
+        except Exception:
             pass
-    return True
+        return True
+
+    raw = _read_text(path)
+    c = _live_claim(raw, sid, now)
+    if raw is not None and not c:  # stale or unreadable: absent, replaced once
+        again = _read_text(path)
+        if again == raw:
+            _unlink(path)
+        else:
+            c = _live_claim(again, sid, now)
+    if c:
+        return apply(c)
+    if _link_claim(mine, path) != "exists":
+        return True  # ours, or unwritable (the Python chain learns)
+    w = _live_claim(_read_text(path), sid, now)
+    return apply(w) if w else True
 
 
 MOD_COMPACT_S = 300  # item A: mod-compact is written as the compaction starts; SessionStart(compact) follows its summary

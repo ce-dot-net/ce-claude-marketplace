@@ -8,7 +8,7 @@ import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type Followup, followupField, fullStepsOn, isUuid, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
-import { type ClaimFs, type StateUpdate, acquireStop, dataRootFromPluginRoot, mergeState, safeComponent as safe, stopClaimKey } from '../lib/state'
+import { type ClaimFs, type StateUpdate, acquireStop, dataRootFromPluginRoot, mergeState, safeComponent as safe, stopClaimFile } from '../lib/state'
 import { type Ctx, type Env, type State, exportEnv, globalConfigPath, machineMapPath, readEnv, resolveContext } from '../context/index'
 import { cliRun } from './cli'
 
@@ -92,7 +92,6 @@ export type Load = {
   stopEffort: string | undefined                // classic.Stop's effort for the turn.complete learn
   stopOwned: boolean | undefined                // S3: classic.Stop's claim; false = the Python Stop learns this stop
   agentOwned: Map<string, boolean>              // S3: classic.SubagentStop's claim per agent
-  claimNonce: string                            // S3: this load's identity in its stop claims (lib/state.ts acquireStop)
   domains: string[] | null
   turnAnchor: Map<string, string | null>        // main turnId -> tsid (null = machine turn)
   tools: Map<string, ToolRec[]>                 // write-through cache of mod-tools-<key>.json; key: 'main' or agentId
@@ -179,7 +178,7 @@ function claimFs($: any): ClaimFs {
     await rm($, tmp).catch(() => {})
     return r?.exitCode === 0 ? 'ok' : await $.fs.exists(p).catch(() => false) ? 'exists' : 'error'
   },
-  move: async (a, b) => (await run($, ['mv', '-n', a, b]))?.exitCode === 0 && await $.fs.exists(b).catch(() => false),
+  write: async (text, p) => { await $.fs.write(p, text) },
   remove: async p => { await rm($, p).catch(() => {}) },
   }
 }
@@ -187,7 +186,7 @@ export async function claimStop($: any, L: Load, e: any): Promise<boolean> {
   try {
     const s = await ensure($, L)
     if (!s) return true
-    return await acquireStop(claimFs($), `${s.sdir}/stop-claim-${stopClaimKey(e)}.json`, e, (await $.clock.now()) / 1000, 'mod', L.claimNonce)
+    return await acquireStop(claimFs($), `${s.sdir}/${stopClaimFile(e)}`, e, (await $.clock.now()) / 1000, 'mod')
   } catch { return false }
 }
 export async function classicFresh($: any, s: Sess): Promise<boolean> {
@@ -521,7 +520,7 @@ export async function clearDeferred($: any, L: Load, s: Sess) {
 export type HookArgs<E extends EventName> = Parameters<Hook<E>>
 // Per-load state, fresh in each register (a reload starts over).
 export function newLoad(): Load {
-  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, stopOwned: undefined, agentOwned: new Map(), claimNonce: uuid(), domains: null,
+  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, stopOwned: undefined, agentOwned: new Map(), domains: null,
     turnAnchor: new Map(), tools: new Map(), spawnPrompts: new Map(), placeholders: new Set(), late: new Map(), agentTypes: new Map(),
     earlyStart: new Map(), agentEffort: new Map(), lastClaim: new Map(), markerAt: 0, claims: new Set(), queues: new Map(),
     stopDefer: null, deferred: undefined, handback: new Map(), reuseUsed: new Set(), compacted: false, mainSeen: 0,
