@@ -87,3 +87,13 @@ test('8.4.7: task-notification, unclassified, a short ACK and an empty wrapper s
   await submit($, '<cross-session-message from="x"></cross-session-message>', 'peer')
   expect(h.searches().length).toBe(0)
 })
+
+for (const kind of ['projects-relay', 'observer', 'observer-activity']) {
+  test(`8.4.7: a ${kind} turn with Bash work stays skipped: no search, no state, no trace`, async ($, on) => {
+    const h = host(on, { search: () => ({ stdout: S8 }) })
+    await machineTurn($, [BASH], WRAPPED, kind)
+    expect(h.searches().length).toBe(0)
+    expect(h.files.has(`${SDIR}/patterns-used-main.json`)).toBe(false)
+    expect(h.learns().length).toBe(0)
+  })
+}
