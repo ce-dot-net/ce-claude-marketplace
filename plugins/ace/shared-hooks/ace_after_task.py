@@ -185,7 +185,7 @@ READ_ONLY_BASH = ("ls", "cat", "head", "tail", "wc", "find", "grep", "egrep", "f
                   "tr", "diff", "cmp", "test", "[", "[[", "date", "printenv", "ps", "pgrep", "pidof", "git status",
                   "git log", "git show", "git diff", "git grep", "git rev-parse", "git ls-files", "git blame", "cd",
                   "pushd", "popd", "true", "sleep", "export", "set", "sed", "awk", "read")
-from ace_trace_meta import RULE_END as OUTCOME_RULE, stamp as _stamp_trace  # noqa: E402  8.1.4: one fixed list (ace_trace_meta.OUTCOME_RULES)
+from ace_trace_meta import RULE_END2 as OUTCOME_RULE, stamp as _stamp_trace  # noqa: E402  8.1.4: one fixed list (ace_trace_meta.OUTCOME_RULES)
 # State-changing or verifying tools besides non-read-only Bash and state-changing MCP tools (MCP_WRITE_VERBS).
 DECISIVE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Agent", "Task", "Workflow")
 # Interpreters / multi-tool CLIs: the family adds this many non-flag tokens (subcommand, script basename, -c/-e).
@@ -549,8 +549,8 @@ def task_outcome(tools):
     a failed step is recovered by a LATER ok step with the same key (Bash: command family; file tools: the path;
     else the tool name). success is False only for an unrecovered failed DECISIVE step (non-read-only Bash, DECISIVE_TOOLS
     or a state-changing MCP tool, see mcp_writes) or an aborted run (last step interrupted). Returns (success, failed_steps, aborted,
-    denied_steps); no tool data -> (True, 0, False, 0). 8.4.6: a denied step counts in denied_steps only, never in failed_steps; for
-    success it still weighs as end-outcome-1 says (an unrecovered denied decisive step fails the task)."""
+    denied_steps); no tool data -> (True, 0, False, 0). end-outcome-2 (both chains, mod lib/trace.ts taskOutcome): a denied step
+    counts in denied_steps only, never in failed_steps, and never fails the task."""
     steps = []
     for name, tin_json, tresp_json, *_ in tools:
         try:
@@ -576,7 +576,7 @@ def task_outcome(tools):
     aborted = bool(steps) and steps[-1][0] == 'interrupted'
     success = not aborted
     for i, (st, key, decisive) in enumerate(steps):
-        if st in ('failed', 'denied') and decisive and not any(s == 'ok' and k == key for s, k, _ in steps[i + 1:]):
+        if st == 'failed' and decisive and not any(s == 'ok' and k == key for s, k, _ in steps[i + 1:]):
             success = False
     return (success, sum(1 for s, _, _ in steps if s not in ('ok', 'denied')), aborted,
             sum(1 for s, _, _ in steps if s == 'denied'))

@@ -77,7 +77,7 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
 // the 8.1.3 end-outcome rule (Stop, SubagentStop, turn.complete), permission-gate-1 = a PermissionDenied trace (Python).
 // 8.4.5 end-outcome-2 = end-outcome-1, except that a step that was only DENIED by a permission rule (the tool.call `deny`: ask / deny rules,
 // blockReadsOutsideWorkingDirectories, a sandbox refusal) is no failure: it neither fails the task nor counts in failed_steps. A real tool error
-// still does. The Python chain keeps stamping end-outcome-1.
+// still does. The Python Stop/SubagentStop stamp it too (8.4.6, one shared fixture); the backfill stamps end-outcome-1.
 // A future rule change bumps the number and adds a value in both lists. The execution row names the same value.
 export const OUTCOME_RULES = ['end-outcome-1', 'end-outcome-2', 'permission-gate-1'] as const
 export const OUTCOME_RULE: typeof OUTCOME_RULES[number] = 'end-outcome-2'

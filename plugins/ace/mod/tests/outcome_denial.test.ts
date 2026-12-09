@@ -1,6 +1,6 @@
 // 8.4.5 end-outcome-2: a permission denial is not a failure. A decisive step that was only DENIED (blockReadsOutsideWorkingDirectories, ask/deny
 // rules, a sandbox refusal: the tool.call `deny`) no longer makes the task failed; a real tool error still does. The 8.1.3 rule stays available
-// as end-outcome-1 (the shared fixture tests/task-outcome pins it for the Python chain).
+// as end-outcome-1 for the backfill (a finished transcript shows no denials); the shared fixture pins end-outcome-2 for both chains.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { OUTCOME_RULE, OUTCOME_RULES, buildTrace, taskOutcome, toolRec } from '../lib/trace.ts'
@@ -37,7 +37,7 @@ test('aborted (the last step interrupted) is still false, with or without a deni
   expect(taskOutcome([intr()]).success).toBe(false)
   expect(taskOutcome([denied('Bash', { command: 'a' }, 0), intr(1)])).toEqual({ success: false, failed_steps: 1, denied_steps: 1, aborted: true })
 })
-test('end-outcome-1 (the 8.1.3 rule, the shared fixture) still lets an unrecovered denied decisive step fail the task', () => {
+test('end-outcome-1 (the 8.1.3 rule, the backfill) still lets an unrecovered denied decisive step fail the task', () => {
   const o = taskOutcome([denied('Bash', { command: 'rm -rf build' })], 'end-outcome-1')
   expect([o.success, o.failed_steps, o.denied_steps]).toEqual([false, 0, 1])  // 8.4.6: success as before, the denial counted apart
 })

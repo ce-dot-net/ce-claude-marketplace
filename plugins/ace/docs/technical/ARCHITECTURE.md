@@ -89,7 +89,8 @@ sequences, run by both suites; tables in ONE place per chain, a test keeps them 
    `sed`, `awk` are in it. A stage with an output redirection to a file (`>`, `>>`, `>|` with no fd, fd 1 or `&`; not
    `2>&1`, not `> /dev/null`, not `2> file`) is never read-only (`awk ... > out`, `echo x >> log`); `tee` is not in the
    list.
-4. A step fails on: a denial, an interrupt, a known non-zero Bash exit code (structured, or the first line `Exit code
+4. A permission denial is no failed step: it counts in `denied_steps` and never fails the task (`end-outcome-2`, both
+   chains). A step fails on: an interrupt, a known non-zero Bash exit code (structured, or the first line `Exit code
    N` of the error text: PostToolUseFailure `error`, the mod's `tool.call` `text`), or, without a known exit code,
    `error` / `is_error`. stderr alone never fails a step and no exit code is guessed from stderr. A code the tool
    interpreted itself (`returnCodeInterpretation`) is 0.
@@ -251,7 +252,7 @@ turn.complete, PermissionDenied). `plugin_version` = the manifest version (x.y.z
 | value | meaning | since |
 |---|---|---|
 | `end-outcome-1` | `result.success` = the end outcome of the task (Task outcome 8.1.3); Stop, SubagentStop, mod turn.complete | 8.1.3 (named in 8.1.4) |
-| `end-outcome-2` | `end-outcome-1`, except that a step only denied by a permission rule is no failure (not in `success`, not in `failed_steps`); mod turn.complete only (Python and the backfill stay on `end-outcome-1`) | 8.4.5 |
+| `end-outcome-2` | `end-outcome-1`, except that a step only denied by a permission rule is no failure (not in `success`, not in `failed_steps`); mod turn.complete and the Python Stop/SubagentStop (the mod backfill stays on `end-outcome-1`) | 8.4.5 (Python 8.4.6) |
 | `permission-gate-1` | a PermissionDenied trace: success false, one failed step | 7.1.14 (named in 8.1.4) |
 
 A future rule change bumps the number (`end-outcome-3`) and adds a row here and in both lists. The local execution row
