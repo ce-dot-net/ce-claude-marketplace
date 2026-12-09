@@ -80,6 +80,15 @@ test('state: patterns-used-main.json is byte-identical to the Python writer (sha
     .split(tsid).join('__TSID__')).toBe(G.state_main_8)
 })
 
+test('8.4.6 state: the prompt handler stores Claude Code\'s prompt id (prompt_id, after search_project) for the Python Stop\'s rebind anchor (shared fixture state_main_8_prompt)', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), promptId: () => 'pid-guarded-1' })
+  await submit($)
+  const tsid = h.pin(h.searches()[0]!)!
+  const text = h.files.get(`${SDIR}/patterns-used-main.json`)!
+  expect(Object.keys(JSON.parse(text)).slice(-2)).toEqual(['search_project', 'prompt_id'])  // the last Python key
+  expect(text.split(tsid).join('__TSID__')).toBe(G.state_main_8_prompt)
+})
+
 test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 10000 and a complete envelope, F-080 ids of the injected set', async ($, on) => {
   const h = host(on)
   const long = HUMAN + ' ' + 'x'.repeat(5000)

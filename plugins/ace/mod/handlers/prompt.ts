@@ -301,6 +301,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const fuLine = await followupNotice($, s, L)
   if (fuLine) $.ui.log(fuLine)
   const tsid = uuid()
+  const promptId: string | undefined = await $.session.info().then((i: any) => typeof i?.promptId === 'string' && i.promptId ? i.promptId : undefined).catch(() => undefined)  // 8.4.6: Claude Code's prompt_id, the Python Stop's rebind anchor
   // A running task keeps its anchor, tools and state. The new prompt waits on disk: if a turn starts with its text it
   // is its own task (turn.start). If it was delivered into the running turn its work lands in that task's learn, its
   // search goes uncredited (no way to tell the two apart here, and a false credit is worse than none).
@@ -332,7 +333,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const head = headSha($, s.cwd).catch(() => null)  // 8.4.6: HEAD at task start, read while the search runs ('' = none)
   const sr = await search($, s, query, tsid, undefined, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {
-    await save({ tsid, userPrompt: e.text, hook: 'UserPromptSubmit', startHead: (await head) ?? '' })  // nothing rendered: no label (§31 omit)
+    await save({ tsid, userPrompt: e.text, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId })  // nothing rendered: no label (§31 omit)
     await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.search', budget_ms: SEARCH_MS, size_class: sizeClass(L), error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, project_id: s.project, hook_ms: await $.clock.now() - t0, source: 'mod' })
     $.ui.log(searchErrorLine(sr.error))
     return withEval([])
@@ -340,7 +341,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await contextDropReset($, L, s)  // 8.4.5: a context drop (a compaction session.compact did not report) starts a new segment
   const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'))
   await noteVisible($, L, s, 'main', r.ids)
-  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, tsid, userPrompt: e.text, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '',
+  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, tsid, userPrompt: e.text, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId,
     ...armState(r), renderLayout: r.layout, contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
   const ds = domainsSummary(sr.resp)
   if (Object.keys(ds).length) {

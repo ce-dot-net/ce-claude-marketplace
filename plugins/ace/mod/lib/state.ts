@@ -78,7 +78,7 @@ export type StateUpdate = { ids?: string[]; retrievalId?: string | null; rlog?: 
   contents?: Record<string, string>; evalStats?: { avg_relevance: number; domains: number }
   searchOrg?: string; searchProject?: string
   forkOf?: string
-  startHead?: string }  // 8.4.6: HEAD at task start ('' = none): the base of git.session_commits  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
+  startHead?: string; promptId?: string }  // 8.4.6 promptId: Claude Code's prompt_id of the task (the Python Stop's rebind anchor)  // 8.4.6: HEAD at task start ('' = none): the base of git.session_commits  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
 export function mergeState(prior: any, u: StateUpdate): any {
   const p = prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : {}
   const ids: string[] = Array.isArray(p.pattern_ids) ? [...p.pattern_ids] : Array.isArray(prior) ? [...prior] : []
@@ -115,6 +115,8 @@ export function mergeState(prior: any, u: StateUpdate): any {
     const [so, sp] = u.searchOrg && u.searchProject ? [u.searchOrg, u.searchProject] : [p.search_org, p.search_project]
     if (so && sp) { state.search_org = so; state.search_project = sp }  // a pair or none
   }
+  const pi = u.promptId ?? p.prompt_id  // 8.4.6 (Python key order: after search_project): patterns_used_state.load_search_binding's anchor
+  if (typeof pi === 'string' && pi) state.prompt_id = pi
   const fo = u.forkOf ?? p.fork_of_retrieval_id  // mod-only (after the Python keys): the fork marker's parent retrieval
   if (fo) state.fork_of_retrieval_id = fo
   const at = u.agentType ?? p.agent_type // mod-only: its turn.complete carries no agent type; Python ignores the key

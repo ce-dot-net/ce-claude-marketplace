@@ -274,6 +274,22 @@ def test_main_stop_on_a_guarded_seat_rebinds_like_any_python_stop(tmp_path, fake
     assert _target(fake_cli_calls) == ("org_X", "prj_A")
 
 
+def test_guarded_seat_main_stop_rebinds_with_the_state_the_real_mod_prompt_handler_wrote(tmp_path, fake_cli_calls):
+    """8.4.6: the mod's task id is its own uuid, never Claude Code's prompt_id, so the anchor never matched a real mod
+    state. The mod now stores prompt_id; golden state_main_8_prompt is the exact text its prompt handler writes
+    (plugins/ace/mod/tests/prompt.test.ts asserts it), search in org_t/prj_t. Guarded seat (mod-active, no mod-classic,
+    no claim), cwd project prj_B of the same org: the Python Stop rebinds to prj_t."""
+    golden = json.loads((REPO / "tests" / "e2e" / "fixtures" / "mod" / "golden.json").read_text())["state_main_8_prompt"]
+    a, b = _bound(tmp_path / "T", "org_t", "prj_t"), _bound(tmp_path / "B", "org_t", "prj_B")
+    sf = pus.state_file_path(SID, None, project_id="prj_t")
+    sf.parent.mkdir(parents=True, exist_ok=True)
+    sf.write_text(golden.replace("__TSID__", "0b7c3a4e-1f0a-4b5c-9d6e-7f8a9b0c1d2e"))
+    _sdir("prj_B").mkdir(parents=True, exist_ok=True)
+    (_sdir("prj_B") / "mod-active").write_text("0")
+    _stop(b, a, tmp_path, hook="Stop", prompt_id=json.loads(golden)["prompt_id"])
+    assert _target(fake_cli_calls) == ("org_t", "prj_t")
+
+
 @pytest.mark.parametrize("prompt_id", [None, "pid-other"])
 def test_main_stop_without_its_own_anchor_keeps_cwd_project(tmp_path, fake_cli_calls, prompt_id):
     a, b = _two_projects(tmp_path)
@@ -460,3 +476,14 @@ def test_main_stop_in_other_project_learns_into_the_search_project_and_keeps_the
     assert len(learns) == 1 and (_flag(learns[0], "--org"), _flag(learns[0], "--project")) == ("org_X", "prj_A")
     assert (_sdir("prj_B") / "last-main-applied.json").exists()
     assert not (_sdir("prj_A") / "last-main-applied.json").exists()
+
+
+def test_python_state_writer_puts_prompt_id_where_the_mod_does(tmp_path, monkeypatch):
+    """8.4.6 key-order parity with mod/lib/state.ts mergeState: prompt_id is the last Python key, after search_project,
+    and a later merge without one keeps it."""
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
+    pus.append_patterns_used("sid-po", None, [PID], retrieval_id="ret-1", task_session_id="t1", project_id="prj_po",
+                             binding={"org": "org_t", "project": "prj_t"}, prompt_id="pid-1", reset=True)
+    pus.append_patterns_used("sid-po", None, [], task_session_id="t1", project_id="prj_po", hook_event_name="UserPromptSubmit")
+    st = json.loads(pus.state_file_path("sid-po", None, project_id="prj_po").read_text())
+    assert list(st)[-3:] == ["search_org", "search_project", "prompt_id"] and st["prompt_id"] == "pid-1"

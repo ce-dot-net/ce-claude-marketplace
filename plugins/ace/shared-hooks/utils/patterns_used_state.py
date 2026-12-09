@@ -346,7 +346,7 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
                          user_prompt=None, rendered_context=None,
                          hook_event_name=None, reset=False, parent_task_id=None,
                          render_variant=None, pattern_contents=None, eval_stats=None, binding=None, render_layout=None,
-                         start_head=None):
+                         start_head=None, prompt_id=None):
     """Append+dedupe valid pattern IDs to the per-agent file; return the full list.
 
     F-080: optional params retrieval_id (str|None) and retrieval_log_ids (dict|None).
@@ -372,7 +372,7 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
     has_task_session = task_session_id is not None
     has_extra = bool(user_prompt or rendered_context or hook_event_name or parent_task_id
                      or render_variant or render_layout or pattern_contents or eval_stats or binding)
-    has_extra = has_extra or start_head is not None
+    has_extra = has_extra or start_head is not None or bool(prompt_id)
     if not ids and not has_retrieval and not has_task_session and not has_extra:
         return []
     sf = state_file_path(session_id, agent_id, state_dir, project_id)
@@ -437,6 +437,9 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
                 pair = (prior.get('search_org'), prior.get('search_project'))
             if all(isinstance(x, str) and x for x in pair):
                 state['search_org'], state['search_project'] = pair
+        pi = prompt_id if isinstance(prompt_id, str) and prompt_id else prior.get('prompt_id')  # 8.4.6 (mod: mergeState)
+        if isinstance(pi, str) and pi:
+            state['prompt_id'] = pi  # Claude Code's prompt_id of the task: load_search_binding's anchor
         _atomic_write(sf, json.dumps(state))
     return existing_ids
 
@@ -581,11 +584,12 @@ def load_task_session_id(session_id, agent_id, hook_event_name='Stop', state_dir
 def load_search_binding(session_id, agent_id, hook_event_name='Stop', anchor=None):
     """8.2.6: (search_org, search_project) the task's search ran with, else None (no search, no retrieval_id, a state
     of an older version). Read before the learn lock: it only decides which project the learn (and its lock) go to.
-    anchor: the main Stop's prompt_id; the main state counts only when it is THIS task's (task_session_id == anchor),
-    since a UserPromptSubmit that exits before its anchor write leaves an earlier task's state behind."""
+    anchor: the main Stop's prompt_id; the main state counts only when it is THIS task's (task_session_id == anchor, or
+    8.4.6 the prompt_id the mod's prompt handler stored == anchor), since a prompt hook that exits before its write leaves
+    an earlier task's state behind."""
     st = load_state(session_id, agent_id, hook_event_name)
     so, sp = st.get('search_org'), st.get('search_project')
-    if hook_event_name != 'SubagentStop' and not (anchor and st.get('task_session_id') == anchor):
+    if hook_event_name != 'SubagentStop' and not (anchor and anchor in (st.get('task_session_id'), st.get('prompt_id'))):
         return None
     if st.get('retrieval_id') and isinstance(so, str) and so and isinstance(sp, str) and sp:
         return so, sp
