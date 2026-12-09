@@ -529,7 +529,7 @@ def _unlink(path):
         pass
 
 
-def _link_claim(text, path) -> str:
+def create_exclusive(text, path) -> str:
     """Exclusive create with the whole content (write a temp file, link(2) it to the name): 'ok' | 'exists' | 'error'."""
     import errno
     import tempfile
@@ -590,7 +590,7 @@ def stop_claim(project_ids, session_id, event, now=None) -> bool:
             c = _live_claim(again, sid, now)
     if c:
         return apply(c)
-    if _link_claim(mine, path) != "exists":
+    if create_exclusive(mine, path) != "exists":
         return True  # ours, or unwritable (the Python chain learns)
     w = _live_claim(_read_text(path), sid, now)
     return apply(w) if w else True

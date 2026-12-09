@@ -258,3 +258,34 @@ def test_fallback_draw_is_frozen_for_the_next_trace(box):
     sid = "s-draw"
     _no_label_learn(box, sid, ACE_AB_CONTROL_PCT="100")  # no arm file: drawn once (control at 100 %) and kept, as the mod does
     assert json.loads((box.session_dir(sid) / "render-arm.json").read_text()) == {"arm": "control", "control_pct": 100}
+
+
+# ── Codex review 4, R3: Python never replaces an existing render-arm.json; it creates one only exclusively ──────────
+
+def test_malformed_arm_file_gives_no_label_and_is_never_replaced(box):
+    sid = "s-bad-arm"
+    box.session_dir(sid).mkdir(parents=True, exist_ok=True)
+    f = box.session_dir(sid) / "render-arm.json"
+    f.write_text("{not json")
+    t = _no_label_learn(box, sid, ACE_AB_CONTROL_PCT="100")
+    assert "render_variant" not in t  # the mod fails closed on a broken arm: no label
+    assert f.read_text() == "{not json"
+
+
+def test_an_arm_the_mod_froze_meanwhile_is_never_overwritten(tmp_path, monkeypatch):
+    """The arm file appears between Python's read and its write (the mod froze it): Python's exclusive create loses and
+    the mod's arm stands, Python's trace reads it."""
+    import ace_pattern_render as R
+    import patterns_used_state as pus
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
+    monkeypatch.setenv("ACE_AB_CONTROL_PCT", "0")
+    sdir = tmp_path / "ace-pd" / "projects" / "prj_arm" / "sessions" / "s-arm"
+    real = pus.load_state
+
+    def mod_freezes_now(*a, **k):
+        sdir.mkdir(parents=True, exist_ok=True)
+        (sdir / "render-arm.json").write_text('{"arm":"control","control_pct":40}')
+        return real(*a, **k)
+    monkeypatch.setattr(pus, "load_state", mod_freezes_now)
+    assert R.frozen_arm(["prj_arm"], "s-arm") == ("control", 40)
+    assert (sdir / "render-arm.json").read_text() == '{"arm":"control","control_pct":40}'

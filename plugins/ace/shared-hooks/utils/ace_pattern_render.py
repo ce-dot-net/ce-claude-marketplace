@@ -141,10 +141,31 @@ def applied_control_pct() -> int:
     return 0 if ctrl < 0 else min(ctrl, 100)
 
 
+_ABSENT = object()
+
+
+def _read_arm(path):
+    """readArm (mod/io/state.ts): (label, control_pct); None for an existing but broken file (fails closed, never replaced);
+    _ABSENT when there is no file."""
+    import json
+    try:
+        a = json.loads(path.read_text())
+    except FileNotFoundError:
+        return _ABSENT
+    except (OSError, ValueError):
+        return None
+    if not isinstance(a, dict) or a.get("arm") not in ("control", "compact", "full", "budget"):
+        return None
+    pct = a.get("control_pct")
+    return ("control" if a["arm"] == "control" else "budget",
+            pct if isinstance(pct, int) and not isinstance(pct, bool) and 0 <= pct <= 100 else 0)
+
+
 def frozen_arm(project_ids, session_id):
     """(label, control_pct) of the conversation's render arm as the mod keeps it: <sdir>/render-arm.json {arm, control_pct},
-    decided once and never recomputed (mod/io/state.ts conversationArm / readArm). No file: the main state's legacy label;
-    none when the conversation already injected (full-injected.json); else drawn once from the control share and kept.
+    decided once and never recomputed (mod/io/state.ts conversationArm / readArm); an existing file is never replaced (a
+    broken one = no label). No file: the main state's legacy label; none when the conversation already injected
+    (full-injected.json); else drawn once from the control share and created exclusively (the loser reads the winner's).
     None = no label. project_ids: where the session dir can be (the first one gets a new file)."""
     import json
     import plugin_data_dir
@@ -153,15 +174,9 @@ def frozen_arm(project_ids, session_id):
         return None
     dirs = [plugin_data_dir.session_dir(p, session_id, create=False) for p in dict.fromkeys(project_ids)]
     for d in dirs:
-        try:
-            a = json.loads((d / "render-arm.json").read_text())
-        except (OSError, ValueError):
-            continue
-        if not isinstance(a, dict) or a.get("arm") not in ("control", "compact", "full", "budget"):
-            return None  # a broken file keeps the conversation closed, as in the mod
-        pct = a.get("control_pct")
-        return ("control" if a["arm"] == "control" else "budget",
-                pct if isinstance(pct, int) and not isinstance(pct, bool) and 0 <= pct <= 100 else 0)
+        a = _read_arm(d / "render-arm.json")
+        if a is not _ABSENT:
+            return a  # never replaced, a broken one included (no label, as the mod)
     main = load_state(session_id, None, "Stop")
     prior = main.get("render_variant")
     if prior in ("control", "compact", "full", "budget"):
@@ -174,11 +189,12 @@ def frozen_arm(project_ids, session_id):
         ctrl = applied_control_pct()
         bucket = int(hashlib.sha256(("render:" + session_id).encode()).hexdigest()[:8], 16) % 100
         rec = {"arm": "control" if bucket < ctrl else "budget", "control_pct": ctrl}
-    try:
-        plugin_data_dir.private_write(dirs[0] / "render-arm.json", json.dumps(rec, separators=(",", ":")))
-    except Exception:
-        return None  # the mod fails closed when the arm cannot be kept
-    return rec["arm"], rec["control_pct"]
+    path = dirs[0] / "render-arm.json"
+    r = plugin_data_dir.create_exclusive(json.dumps(rec, separators=(",", ":")), path)
+    if r == "exists":  # the mod froze it meanwhile: its arm stands
+        a = _read_arm(path)
+        return None if a is _ABSENT else a
+    return (rec["arm"], rec["control_pct"]) if r == "ok" else None  # unwritable: the mod fails closed too
 
 
 def trace_render_label(stored, stored_pct, project_ids, session_id):
