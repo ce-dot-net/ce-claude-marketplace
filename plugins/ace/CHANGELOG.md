@@ -27,6 +27,9 @@ Client changes in both chains unless an entry says otherwise; no new env knobs; 
   it is written, so the next task overwriting `last-main-applied.json` before it claims the vote no longer loses the link
   (a vote written before 8.4.6 takes it from its originating session's record of that task). The same sweeper also
   removes stale stop claims (below).
+- Votes (mod, since 8.4.5): a vote whose carrying send failed is no longer deleted when a newer vote of the same kind
+  already holds the pending slot; it is parked in the project dir (`unsent-vote-<kind>-<uuid>.json`, `vote_kept` with
+  `parked: true`) and the next `session.end` flush sends it.
 - One learning chain per Stop / SubagentStop: a per-stop claim file `stop-claim-<key>-<id>.<generation>.json` (exclusive create, never replaced)
   decides which chain learns, in either hook order. This fixes a double learn when the Python Stop ran more than 15 s
   after the mod; the 15 s hand-over window is gone.

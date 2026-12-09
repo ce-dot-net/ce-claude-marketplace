@@ -186,15 +186,19 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
 
 // A pending vote taken by a learn (keep = true: its claimed file stays) is settled after the send. ok (the trace was written, launched or is in
 // the queue): the file goes and vote_consumed is logged. Not ok: it goes back to the pending slot (the next send carries it) and the claim lock of
-// its task is released, so a re-vote on that task is possible; a newer pending vote that took the slot meanwhile wins and this one is dropped.
+// its task is released, so a re-vote on that task is possible. A newer pending vote that took the slot meanwhile keeps it, and this one is
+// parked in the project dir under its own name (the session.end flush restores it); it is never deleted (a failed park leaves the claim for the sweep).
 export async function settleVote($: any, s: Sess, kind: VoteKind, v: { claimed?: string; ids: number[]; task_session_id?: string; detect_source?: unknown }, ok: boolean): Promise<void> {
   const row = async (event: string, x: Record<string, unknown>) => { await relLog($, s, { timestamp: await nowIso($), event, kind, ...x, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
   if (!v.claimed) return
   if (ok) { await rm($, v.claimed); await row('vote_consumed', { ids: v.ids.length, detect_source: v.detect_source ?? null }); return }
   const slot = pendingVoteFile(s, kind)
-  if (await $.fs.exists(slot).catch(() => false)) await rm($, v.claimed)
-  else await run($, ['mv', '-n', v.claimed, slot])
+  let parked = false
+  if (await $.fs.exists(slot).catch(() => false)) {
+    const mv = await run($, ['mv', '-n', v.claimed, `${s.pdir}/unsent-vote-${kind}-${uuid()}.json`])
+    parked = !!mv && mv.exitCode === 0 && !(await $.fs.exists(v.claimed).catch(() => true))
+  } else await run($, ['mv', '-n', v.claimed, slot])
   if (v.task_session_id && (await readText($, voteLock(s)))?.trim() === v.task_session_id) await rm($, voteLock(s))
   if (v.task_session_id) await rm($, `${s.sdir}/vote-claim-${safeComponent(v.task_session_id)}`)
-  await row('vote_kept', { reason: 'send_failed' })
+  await row('vote_kept', { reason: 'send_failed', parked })
 }
