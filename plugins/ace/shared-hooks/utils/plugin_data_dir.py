@@ -498,7 +498,7 @@ def stop_claim_key(event) -> str:
 def stop_claim_id(event) -> str:
     import hashlib
     raw = "\x1f".join(_field(event.get(k)) for k in ("session_id", "hook_event_name", "agent_id", "prompt_id", "last_assistant_message"))
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return hashlib.sha256(raw.encode("utf-8", "surrogatepass")).hexdigest()  # a lone surrogate as the mod's sha256Hex encodes it
 
 
 STOP_OVERLAP_S = 10  # a matching claim of this chain younger than this is a concurrent duplicate's, not a later stop's
