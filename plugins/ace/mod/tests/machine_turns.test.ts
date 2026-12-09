@@ -57,12 +57,16 @@ test('8.4.7: a human prompt is unchanged (no task_origin)', async ($, on) => {
 
 test('8.4.7: the wrapper never reaches the query, the state or the trace task', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
-  await machineTurn($, [EDIT])
+  await submit($, WRAPPED, 'peer')
+  const st = JSON.parse(h.files.get(`${SDIR}/patterns-used-main.json`) ?? '{}')  // read while the task runs (the Stop reaps it)
+  expect([st.user_prompt, st.task_origin]).toEqual([INNER, 'peer'])
+  await $.turn.start({ text: WRAPPED, turnId: 't1' } as any)
+  await $.tool.call(EDIT as any)
+  await done($, 'finished')
   await settle(h)
   const q = h.searches()[0]!.stdin as string
-  const st = JSON.parse(h.files.get(`${SDIR}/patterns-used-main.json`) ?? '{}')
   const t = h.trace(h.learns()[0]!)
-  for (const s of [q, t.task, st.user_prompt ?? '']) expect(/<\/?cross-session-message|from-name/.test(String(s))).toBe(false)
+  for (const x of [q, t.task, st.user_prompt]) expect(/<\/?cross-session-message|from-name/.test(String(x))).toBe(false)
   expect(q).toBe(INNER)
   expect(t.task).toBe('User request: ' + INNER)
 })
