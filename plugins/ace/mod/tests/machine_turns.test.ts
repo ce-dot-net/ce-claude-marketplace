@@ -118,3 +118,30 @@ test('8.4.7: a machine task leaves the human task\'s last-main-applied record ex
   await $.turn.complete({ answer: 'x', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)  // no tools: skipped
   expect(h.files.get(rec)).toBe(before)
 })
+
+// ---- pending votes and follow-up: a machine task neither takes, claims nor consumes them ----
+const PD = `${SDIR}/pending-downvote.json`, PU = `${SDIR}/pending-upvote.json`, PF = `${SDIR}/pending-followup.json`
+const SEEDS = { [PD]: '{"applied_log_ids": [7], "at": 1800000000}', [PU]: '{"applied_log_ids": [8], "at": 1800000000}',
+  [PF]: '{"ts": "2026-12-09T00:00:00Z", "target_at": 1800000000, "target_retrieval_id": "00000000-0000-4000-8000-000000000001"}' }
+const pendingKeys = (h: any) => [...h.files.keys()].filter((k: string) => /pending-|claim/.test(k.slice(SDIR.length))).sort()
+
+test('8.4.7: a machine task leaves a pending downvote, upvote and follow-up exactly as they were (not claimed, not consumed, not in the trace)', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), selfEval: true, files: { ...SEEDS } })
+  await machineTurn($, [EDIT])
+  await settle(h)
+  expect(pendingKeys(h)).toEqual([PD, PF, PU].sort())
+  for (const [k, v] of Object.entries(SEEDS)) expect(h.files.get(k)).toBe(v)
+  const t = h.trace(h.learns()[0]!)
+  expect(['feedback' in t, 'followup' in t]).toEqual([false, false])
+})
+
+test('8.4.7 control: the same seeds ARE consumed by a human task (so the machine test above proves something)', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), selfEval: true, files: { ...SEEDS } })
+  await submit($)
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await $.tool.call(EDIT as any)
+  await done($, 'human done')
+  await settle(h)
+  expect(h.files.has(PF)).toBe(false)  // the human Stop consumes the follow-up
+  expect(h.files.has(PD) && h.files.has(PU)).toBe(false)  // and the vote it takes (one of them goes into the trace, the other waits or is gone)
+})
