@@ -305,8 +305,9 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   if (fuLine) $.ui.log(fuLine)
   const tsid = uuid()
   // 8.4.6: Claude Code's prompt_id, the Python Stop's rebind anchor. Whether session.info() already names THIS prompt at
-  // prompt.submit is unverified, so an id equal to the previous prompt's (a lagging one) is never stored (R4): a missed
-  // rebind, never a wrong one. The last id seen lives in the session dir (the task state is reaped at each learn).
+  // prompt.submit is unverified, so an id equal to the last one seen (merely repeated, not yet updated) is never stored (R4);
+  // an id that trails by one prompt every time still changes each prompt and IS stored (CHANGELOG 8.4.6 Known limits).
+  // The last id seen lives in the session dir (the task state is reaped at each learn).
   const seenPid: string | undefined = await $.session.info().then((i: any) => typeof i?.promptId === 'string' && i.promptId ? i.promptId : undefined).catch(() => undefined)
   const lastPid = await readText($, `${s.sdir}/prompt-id-last`)
   const promptId = seenPid && seenPid !== lastPid ? seenPid : undefined

@@ -34,7 +34,8 @@ Client changes in both chains unless an entry says otherwise; no new env knobs; 
   decides which chain learns, in either hook order. This fixes a double learn when the Python Stop ran more than 15 s
   after the mod; the 15 s hand-over window is gone.
 - A guarded seat's main Stop rebinds to the search project like any Python Stop. The mod stores Claude Code's
-  `prompt_id` in its task state (only when it differs from the last one seen), so the rebind anchor matches real mod state.
+  `promptId` (as `prompt_id` in its task state) only when it differs from the last one it saw; an id that is merely
+  repeated (not yet updated) stores nothing. So the rebind anchor matches real mod state.
 
 ### Changed
 - `trace.timestamp` is no longer sent by either chain (the server stamps the receive time); `git.timestamp` is unchanged.
@@ -57,8 +58,8 @@ Client changes in both chains unless an entry says otherwise; no new env knobs; 
 - `session_commits` has no length cap: a fast-forward pull inside a task lists every pulled commit.
 - Tasks started before the update send no list.
 - One extra git call per prompt (run in parallel to the search).
-- The real timing of `session.info().promptId` at prompt.submit is unverified; a lagging id stores nothing (a missed
-  rebind, never a wrong one).
+- The real timing of `session.info().promptId` at prompt.submit is unverified: an id that is merely repeated stores
+  nothing, but an id that consistently trails by one prompt (it changes every prompt) would be stored.
 - Two Python hooks for one stop (two ACE installs) both learn.
 - A task that starts in a repo without any commit and makes several commits lists only the last one (`session_commits` is `[HEAD]` when no HEAD existed at task start).
 - A mod reload between the mod's Stop claim and its turn.complete can lose that one trace.
