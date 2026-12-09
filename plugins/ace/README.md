@@ -127,7 +127,7 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
   keeps `success: false` and rule `permission-gate-1`.
 - **One learning chain per Stop.** The Python SubagentStart and UserPromptSubmit hooks are retired (the mod's agent.spawn
   and prompt.submit replace them). The Python Stop / SubagentStop learn only on guarded seats and after a mod crash or
-  unload; a per-stop claim file (`stop-claim-<key>-<id>.json`, exclusive create) decides which chain learns a stop.
+  unload; a per-stop claim file (`stop-claim-<key>-<id>.<generation>.json`, exclusive create, never replaced) decides which chain learns a stop.
 
 ## 8.1.4: no silent trace loss
 
