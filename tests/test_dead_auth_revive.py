@@ -104,8 +104,23 @@ def test_an_entry_in_flight_or_already_queued_is_never_replaced(qdir):
     assert (d / (QID + ".json")).is_file() and (qdir / (QID + ".json")).read_text() == "{}"
     (qdir / (QID + ".json")).unlink()
     (qdir / "inflight").mkdir()
-    (qdir / "inflight" / (QID + ".json")).write_text("{}")
+    (qdir / "inflight" / ("%s.%d.json" % (QID, int(T0 + 500)))).write_text("{}")  # the real claim name: <id>.<epoch>.json
     assert Q.revive_dead_auth(str(qdir), Q.load_key(str(qdir)), T0 + 600, T0 + 300) == []
+    assert (d / (QID + ".json")).is_file()
+
+
+def test_an_entry_that_died_again_after_the_scan_is_put_back(qdir, monkeypatch):
+    died(qdir)
+    key = Q.load_key(str(qdir))
+    real = os.rename
+
+    def swap(src, dst):  # another run replayed it, got a 401 and re-created dead/<id>.json with a newer mtime, between scan and rename
+        os.utime(src, (T0 + 400, T0 + 400))
+        return real(src, dst)
+    monkeypatch.setattr(Q.os, "rename", swap)
+    assert Q.revive_dead_auth(str(qdir), key, T0 + 600, T0 + 300) == []
+    monkeypatch.undo()
+    assert (qdir / "dead" / (QID + ".json")).is_file() and not (qdir / (QID + ".json")).exists()
 
 
 def test_replayed_once_then_gone_is_never_resurrected(qdir):

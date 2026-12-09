@@ -603,12 +603,17 @@ def revive_dead_auth(qdir, key, now, tok_mtime, limit=PER_RUN):
         if e and e.get("last_error") == "auth" and now - e["created_at"] <= REPLAY_WINDOW - 300:
             cand.append(e)
     have = len(_queued(qdir))
+    infl = {n.split(".")[0] for n in _names(os.path.join(qdir, "inflight"))}  # claims are named <id>.<epoch>.json
     for e in sorted(cand, key=lambda x: x["created_at"])[:limit]:
         dst = os.path.join(qdir, e["id"] + ".json")
-        if have >= MAX_FILES or os.path.lexists(dst) or os.path.lexists(os.path.join(qdir, "inflight", e["id"] + ".json")):
+        src = os.path.join(d, e["id"] + ".json")
+        if have >= MAX_FILES or os.path.lexists(dst) or e["id"] in infl:
             continue
         try:
-            os.rename(os.path.join(d, e["id"] + ".json"), dst)  # the one atomic step: whoever renames it owns it
+            os.rename(src, dst)  # the one atomic step: whoever renames it owns it
+            if os.lstat(dst).st_mtime >= tok_mtime:  # replaced since the scan (died again): not ours to revive, put it back
+                os.rename(dst, src)
+                continue
         except OSError:
             continue
         have += 1  # no rewrite: a rewrite could recreate the file a concurrent replayer has just claimed; the entry keeps its attempts
