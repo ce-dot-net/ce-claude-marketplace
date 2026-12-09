@@ -376,6 +376,15 @@ test('orphan sweep: a vote already sent with its task trace is re-sent under the
 
 const K = '12345678-9abc-4def-8123-456789abcdef'
 const jobOf = (q: any) => JSON.parse(q.argv[q.argv.length - 1])
+// G2: a sweep that crashed between its move and the enrichment leaves unsent-vote-<kind>-<K>.json without vote_id: K is in the
+// name, and the restore takes it from there, so the re-send still carries K.
+test('a parked vote without vote_id is sent under the key in its file name', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  hh.put(`${PDIR}/unsent-vote-upvote-${K}.json`, JSON.stringify({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60, task_session_id: 'task-dead', detect_source: 'ui' }))
+  await end($)
+  expect(hh.enqueued.map((q: any) => jobOf(q).id)).toEqual([K])
+})
+
 // G1: a recovered vote (it carries a vote_id K, possibly already accepted with its first carrying trace) goes ONLY through the
 // feedback-only flush: a later task trace never takes it (its whole trace would be de-duplicated away under K).
 test('a recovered vote is never attached to a later task trace; the flush sends it once under its key', async ($, on) => {

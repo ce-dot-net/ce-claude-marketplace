@@ -112,7 +112,14 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   for (const k of ['downvote', 'upvote'] as const)  // a vote an earlier session could not queue: back into this session's pending slot (one per flush; the rest wait for the next)
     if (!(await $.fs.exists(pendingVoteFile(s, k)).catch(() => false))) {
       const f = parked.map(e => e.name as string).filter(n => n === `unsent-vote-${k}.json` || (n.startsWith(`unsent-vote-${k}-`) && n.endsWith('.json'))).sort()[0]
-      if (f) await run($, ['mv', '-n', `${s.pdir}/${f}`, pendingVoteFile(s, k)])
+      if (!f) continue
+      const mv = await run($, ['mv', '-n', `${s.pdir}/${f}`, pendingVoteFile(s, k)])
+      // the key a parked vote may already have gone out under: its vote_id, else its file name's uuid (a sweep that died before writing it)
+      const nameId = f.slice(`unsent-vote-${k}-`.length, -'.json'.length)
+      if (mv?.exitCode === 0 && isUuid(nameId)) try {
+        const w = await readJson($, pendingVoteFile(s, k))
+        if (w && !isUuid(w.vote_id)) await writePrivate($, pendingVoteFile(s, k), JSON.stringify({ ...w, vote_id: nameId }))
+      } catch { /* sent without the key */ }
     }
   const dv = await takeDownvote($, s, undefined, true, true)
   const uv = dv ? undefined : await takeUpvote($, s, undefined, true, true)
@@ -134,7 +141,7 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
     try {
       if (kept && ((rid && !kept.retrieval_id) || (v.vote_id && kept.vote_id !== v.vote_id)))  // and its id: a re-send keeps the key
         await writePrivate($, claimed, JSON.stringify({ ...kept, ...(rid ? { retrieval_id: kept.retrieval_id || rid } : {}), ...(v.vote_id ? { vote_id: v.vote_id } : {}) })).catch(() => {})
-      const slot = await $.fs.exists(unsentVote(s, kind)).catch(() => false) ? `${s.pdir}/unsent-vote-${kind}-${uuid()}.json` : unsentVote(s, kind)
+      const slot = await $.fs.exists(unsentVote(s, kind)).catch(() => false) ? `${s.pdir}/unsent-vote-${kind}-${v.vote_id ?? uuid()}.json` : unsentVote(s, kind)
       const mv = await run($, ['mv', '-n', claimed, slot])
       moved = !!mv && mv.exitCode === 0 && !(await $.fs.exists(claimed).catch(() => false))
       // last resort when the project dir refused it: the session's own pending slot (the claimed file stays if even that fails)
