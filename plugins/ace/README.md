@@ -46,7 +46,8 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
 
 - **Git context (both chains).** The trace's `git` object carries only `commit_hash`, `timestamp`, `files_changed`,
   `insertions`, `deletions`, `commit_is_fix` (true when the HEAD commit's subject matches revert/fix/fixes/fixed/hotfix/bugfix as a
-  whole word; the subject itself is not sent) and `session_commits` (commit hashes of this session). No author, author e-mail,
+  whole word; the subject itself is not sent) and `session_commits` (8.4.6: the commits HEAD gained in this task, oldest first; see below). The object is sent
+  only with a non-empty `commit_hash`. No author, author e-mail,
   branch or commit message. (The bootstrap backfill is a separate flow: there the redacted commit subjects are the content.)
 
 **Known limits of the redaction.** It cannot recognize a secret without a key name, a known prefix or a known file
@@ -112,6 +113,21 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
 - Automatic update: only when the server says this plugin is below its minimum version, only in non-interactive
   sessions, at most once per target and per day, with the fixed command `claude plugin update ace@ce-dot-net-marketplace`.
   `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Aktualisieren" button instead.
+
+## 8.4.6: per-task commits, one learning chain
+
+- **`git.session_commits` per task.** The mod records HEAD when a task starts (task state `start_head`); the Stop sends
+  `git rev-list --reverse <start>..HEAD`. A task without a commit sends an empty list; no list when the start is no longer
+  an ancestor of HEAD (rebase, reset) or the task began before 8.4.6. Commits are no longer read from Bash output, so
+  commits made by skills, subagents, on dotted branch names, root commits and on a detached HEAD count. Subagent traces
+  carry no list (their commits count in the main task's list); the list has no length cap.
+- **No client `trace.timestamp`** (the server stamps the receive time); `git.timestamp` is unchanged.
+- **Permission denials** count in `result.denied_steps` (only when > 0), never as failed steps, in both chains. Both
+  chains follow `end-outcome-2` for task traces (a denial does not fail a task); the standalone PermissionDenied trace
+  keeps `success: false` and rule `permission-gate-1`.
+- **One learning chain per Stop.** The Python SubagentStart and UserPromptSubmit hooks are retired (the mod's agent.spawn
+  and prompt.submit replace them). The Python Stop / SubagentStop learn only on guarded seats and after a mod crash or
+  unload; a per-stop claim file (`stop-claim-<key>-<id>.json`, exclusive create) decides which chain learns a stop.
 
 ## 8.1.4: no silent trace loss
 
@@ -440,7 +456,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.2.8
+**Version**: v8.4.6
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the fallback hooks (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough, the mod chain is unaffected). Windows not supported (WSL2 works).
 **Architecture**: mod + Python hooks + CLI/engine (no MCP)

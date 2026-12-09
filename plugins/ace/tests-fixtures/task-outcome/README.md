@@ -1,6 +1,10 @@
 Task outcome (8.1.3). `result.success` = the end outcome of the task, `result.failed_steps` = how many steps failed
 (informational). `expect.aborted` (only when true) is the internal flag of `task_outcome`; it is not sent. docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)" states the contract and the rule.
 
+Rule: `end-outcome-2` (8.4.6, both chains: Python Stop / SubagentStop and the mod's turn.complete) covers TASK traces only;
+a permission denial never fails a task. The standalone PermissionDenied trace (`agent_type` `permission_gate`) is no task:
+it keeps `success: false`, rule `permission-gate-1`, `failed_steps` 0, `denied_steps` 1, and is not a case here.
+
 cases.json: step sequences and the expected `{success, failed_steps}` plus `aborted: true` when the run was aborted
 (internal flag, not sent) and `denied_steps: N` when N > 0 steps were permission denials (8.4.6: sent as `result.denied_steps`,
 never counted in `failed_steps`). A step is neutral: `tool`, and optionally

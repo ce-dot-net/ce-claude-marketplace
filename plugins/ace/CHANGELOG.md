@@ -7,6 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.4.6] - 2026-12-09
+
+Client changes in both chains unless an entry says otherwise; no new env knobs; the ace-cli pin stays 4.4.7 (core >= 3.12.1).
+
+### Fixed
+- `git.session_commits` is per TASK: the mod's prompt handler records HEAD at task start in the task state (`start_head`),
+  and the Stop sends `git rev-list --reverse <start>..HEAD` (oldest first). A task that made no commit sends an empty list;
+  no list is sent when the start is not an ancestor of HEAD (rebase, reset: never a guess) or when the task state predates 8.4.6.
+  The Bash-stdout regex is gone in both chains, so commits made by skills or subagents, on dotted branch names
+  (`release/8.4.6`), root commits and commits on a detached HEAD are now seen.
+- The trace carries the `git` object only with a non-empty `commit_hash` (never `git: {}` or a `session_commits`-only
+  object, which the server rejects with 422 and loses the whole trace), and never on a vote-only flush.
+- The mod's Stop reads HEAD (and `session_commits`) before the self-eval: a commit landing meanwhile (the next task)
+  is not counted as this task's.
+- Votes (mod): an orphan vote claim of a crashed session is re-sent once, after the learn lock (older than 10 min, found
+  by the `session.end` sweep over the project's session dirs); the claim's name carries its time and the vote id. A recovered vote goes only through the feedback-only flush (never
+  onto a later task's trace), keeps `feedback.retrieval_id` from its originating session and keeps the Idempotency-Key of
+  its first send. A parked vote without `vote_id` takes the key from its file name on restore. The same sweeper also
+  removes stale stop claims (below).
+- One learning chain per Stop / SubagentStop: a per-stop claim file `stop-claim-<key>-<id>.json` (exclusive create)
+  decides which chain learns, in either hook order. This fixes a double learn when the Python Stop ran more than 15 s
+  after the mod; the 15 s hand-over window is gone.
+- A guarded seat's main Stop rebinds to the search project like any Python Stop. The mod stores Claude Code's
+  `prompt_id` in its task state (only when it differs from the last one seen), so the rebind anchor matches real mod state.
+
+### Changed
+- `trace.timestamp` is no longer sent by either chain (the server stamps the receive time); `git.timestamp` is unchanged.
+- Permission denials are counted in `result.denied_steps` (sent only when > 0) and never as failed steps, in both chains.
+- The Python Stop / SubagentStop follow `end-outcome-2` exactly like the mod: one rule, defined once by the shared
+  fixture `plugins/ace/tests-fixtures/task-outcome/cases.json`. A denial no longer fails a task in the Python chain;
+  14 of the 400 random fixture cases flip `success` false -> true. `end-outcome-2` covers TASK traces only: the standalone
+  PermissionDenied trace (`agent_type` `permission_gate`) keeps `success: false`, rule `permission-gate-1`, `denied_steps` 1.
+- Python traces say `render_path` `mod` (the only renderer) and read the conversation's frozen `render-arm.json` for the
+  fallback label (an existing file is only read, a new one is created exclusively).
+- The Python Stop / SubagentStop stay only as the learning chain on guarded seats and after a mod crash or unload.
+
+### Removed
+- Python SubagentStart hook (`ace_subagent_start.py`, its shim, the search cache `ace_search_cache.py`) removed; the mod's agent.spawn replaces it and the Python hook already stood down whenever the mod had run. A mod-less run no longer gets a subagent search from Python.
+- Python UserPromptSubmit hook (`ace_before_task.py`, its shim) removed; the mod's prompt.submit replaces it and the Python hook already stood down whenever the mod had run. Known loss: on guarded Team/Enterprise seats the managed-settings guard filters the mod's `classic.*` hooks, and the mod API has no session-title setter (`sessionTitle` exists only on `classic.UserPromptSubmit` / `classic.SessionStart` results), so the ACE session title is no longer set there.
+- Python code whose only callers were the retired Python UserPromptSubmit / SubagentStart hooks (S2): `ace_cli.run_search` (with the pin-drop/backoff and engine-search wiring), `check_auth_status`, `ace_feedback.on_human_prompt` / `rejection_probe` / `downvote_enabled`, `ace_trace_queue.sink_line`, `ace_project_context.session_notice` / `verify_session` (and the `--verify-session` flag), the `ace_pattern_render` renderers (budget, compact, layout (a)) and `patterns_used_state.strip_and_gate` (and its `--strip-and-gate` mode), `injected_contents`, `task_session_id_for`; and the self-eval ask file `ace-eval-request.json`, which the Python Stop no longer writes (nothing reads it). Kept because the mod or a command still runs them: `ace_trace_queue.py --auth-held`, `full_pct_source`, `trace_render_variant`, `render_control_pct`, `layout_a_label`, `LAYOUT_A_VALUES`.
+
+### Known limits
+- Subagent traces carry no `session_commits`; their commits count in the main task's list.
+- `session_commits` has no length cap: a fast-forward pull inside a task lists every pulled commit.
+- Tasks started before the update send no list.
+- One extra git call per prompt (run in parallel to the search).
+- The real timing of `session.info().promptId` at prompt.submit is unverified; a lagging id stores nothing (a missed
+  rebind, never a wrong one).
+- Two Python hooks for one stop (two ACE installs) both learn.
+- A microsecond window when replacing a stop claim older than 600 s.
+- A mod reload between the mod's Stop claim and its turn.complete can lose that one trace.
+
+### Not in 8.4.6
+- `feedback.target_commit` / `target_files`: the server links a vote to the judged work through `retrieval_id` -> that
+  task's stored trace -> `git.session_commits`.
+
 ## [8.4.5] - 2026-12-08
 
 The entries below are mod changes unless they say otherwise; no new env knobs; the ace-cli pin is 4.4.7 (core >= 3.12.1; see Changed).
@@ -134,9 +190,6 @@ block at all).
 
 ### Removed
 - Python PreToolUse(Agent) and PostToolUse(Read|Glob|Grep) hooks removed; the mod's agent.spawn and tool.call paths replace them; a session that has no mod (guarded seats where the mod is filtered) no longer gets domain-shift blocks / agent-prompt stash from Python.
-- Python code whose only callers were the retired Python UserPromptSubmit / SubagentStart hooks (S2): `ace_cli.run_search` (with the pin-drop/backoff and engine-search wiring), `check_auth_status`, `ace_feedback.on_human_prompt` / `rejection_probe` / `downvote_enabled`, `ace_trace_queue.sink_line`, `ace_project_context.session_notice` / `verify_session` (and the `--verify-session` flag), the `ace_pattern_render` renderers (budget, compact, layout (a)) and `patterns_used_state.strip_and_gate` (and its `--strip-and-gate` mode), `injected_contents`, `task_session_id_for`; and the self-eval ask file `ace-eval-request.json`, which the Python Stop no longer writes (nothing reads it). Kept because the mod or a command still runs them: `ace_trace_queue.py --auth-held`, `full_pct_source`, `trace_render_variant`, `render_control_pct`, `layout_a_label`, `LAYOUT_A_VALUES`.
-- Python UserPromptSubmit hook (`ace_before_task.py`, its shim) removed; the mod's prompt.submit replaces it and the Python hook already stood down whenever the mod had run. Known loss: on guarded Team/Enterprise seats the managed-settings guard filters the mod's `classic.*` hooks, and the mod API has no session-title setter (`sessionTitle` exists only on `classic.UserPromptSubmit` / `classic.SessionStart` results), so the ACE session title is no longer set there. The self-eval ask file the Python Stop writes has no reader left on those seats.
-- Python SubagentStart hook (`ace_subagent_start.py`, its shim, the search cache `ace_search_cache.py`) removed; the mod's agent.spawn replaces it and the Python hook already stood down whenever the mod had run. A mod-less run no longer gets a subagent search from Python.
 
 ### Maintenance
 - Type fix in `mod/commands/bootstrap.ts` so `claude plugin validate plugins/ace --strict` passes.
