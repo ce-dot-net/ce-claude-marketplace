@@ -11,6 +11,23 @@ export const safeComponent = (c: string | undefined | null): string => {
   const s = String(c ?? '').replace(/[^A-Za-z0-9_.-]/g, '_')
   return s === '' ? 'default' : s === '.' || s === '..' ? '_' : s
 }
+// S3 handover: exactly one chain learns a Stop / SubagentStop. Whichever sees it first claims it in stop-claim-<key>.json
+// (the mod's classic.* hook in Claude Code's chain [managed hooks, hooks modules, settings hooks as core], else the
+// Python Stop); the other steps aside, whatever the gap between them. The id names THIS stop by the fields both read
+// from the same stdin; STOP_CLAIM_MAX_S only bounds a claim's life. Python twin: plugin_data_dir.stop_claim.
+export const STOP_CLAIM_MAX_S = 600
+const field = (v: unknown) => typeof v === 'string' ? v : ''
+export const stopClaimKey = (e: any): string => e?.hook_event_name === 'SubagentStop' ? `agent-${safeComponent(field(e.agent_id))}` : 'main'
+export const stopClaimId = (e: any): string =>
+  sha256Hex(['session_id', 'hook_event_name', 'agent_id', 'prompt_id', 'last_assistant_message'].map(k => field(e?.[k])).join('\x1f'))
+// {own, write}: own = this chain learns the stop; write = the claim text to store (null = keep the file as it is).
+export function stopClaim(raw: string | null | undefined, e: any, nowS: number, chain = 'mod'): { own: boolean; write: string | null } {
+  const id = stopClaimId(e)
+  let c: any
+  try { c = raw ? JSON.parse(raw) : null } catch { c = null }
+  if (c && c.id === id && typeof c.chain === 'string' && typeof c.at === 'number' && nowS - c.at < STOP_CLAIM_MAX_S) return { own: c.chain === chain, write: null }
+  return { own: true, write: JSON.stringify({ id, chain, at: nowS }) }
+}
 // F1: a mod reads the HOST env, so the plugin-data variable there may name another plugin. Derive CC's own dir name:
 // <config>/plugins/cache/<marketplace>/<name>/<ver> -> <config>/plugins/data/<name>-<marketplace>; else <name>-inline.
 export function dataRootFromPluginRoot(home: string, root: string, name: string, configDir?: string): string {

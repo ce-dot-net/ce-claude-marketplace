@@ -1,6 +1,6 @@
 """S3: one learning chain per seat, for a whole session (PostToolBatch, SubagentStop, Stop) run as hooks.json routes them.
 
-- normal seat (the mod runs and its classic.* hooks fire: mod-active + mod-classic fresh): the Python chain sends NO trace;
+- normal seat (the mod runs and its classic.* hooks fire and claim each stop first): the Python chain sends NO trace;
   the mod's turn.complete sends the one trace, chain "mod" (plugins/ace/mod/tests/turn.test.ts, "S3: ...").
 - guarded seat (managed-settings guard filters the mod's classic.* hooks: mod-active fresh, no mod-classic): the Python
   Stop / SubagentStop learn, one trace each, chain "python"; the mod's turn.complete sends none (turn.test.ts).
@@ -23,9 +23,13 @@ def w():
     shutil.rmtree(str(world.root), ignore_errors=True)
 
 
-def _session(w):
-    """One task with a subagent: tool batch, the subagent's stop, the main stop. Returns the learn calls."""
+def _session(w, mod_claims=False):
+    """One task with a subagent: tool batch, the subagent's stop, the main stop. Returns the learn calls.
+    mod_claims: the mod's classic.SubagentStop / classic.Stop claim each stop before the Python hook (S3)."""
+    import ace_e2e_harness as H
     for ev in (w.event("PostToolBatch"), w.event("SubagentStop", agent_type="general-purpose"), w.event("Stop")):
+        if mod_claims and ev["hook_event_name"] != "PostToolBatch":
+            H.mod_claim(w.session_dir, ev)
         for _h, rc, _o, se, _t in w.run(ev):
             assert rc == 0, se
     return w.cli_calls("learn")
@@ -33,7 +37,7 @@ def _session(w):
 
 def test_normal_seat_session_sends_no_python_trace(w):
     w.marker(1)  # as the mod leaves them: classic.Stop / classic.SubagentStop rewrite both right before the Python hook
-    assert _session(w) == [], "normal seat: only the mod learns"
+    assert _session(w, mod_claims=True) == [], "normal seat: only the mod learns"
 
 
 def test_guarded_seat_session_learns_through_python_once_per_stop(w):

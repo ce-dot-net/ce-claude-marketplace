@@ -8,11 +8,11 @@ import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type Followup, followupField, fullStepsOn, isUuid, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
-import { type StateUpdate, dataRootFromPluginRoot, mergeState, safeComponent as safe } from '../lib/state'
+import { type StateUpdate, dataRootFromPluginRoot, mergeState, safeComponent as safe, stopClaim, stopClaimKey } from '../lib/state'
 import { type Ctx, type Env, type State, exportEnv, globalConfigPath, machineMapPath, readEnv, resolveContext } from '../context/index'
 import { cliRun } from './cli'
 
-export const MARKER_REFRESH_MS = 60_000           // between handoffs; plugin_data_dir.MOD_AFTER_TOOL_S is 120 s, MOD_HANDOFF_S 15 s
+export const MARKER_REFRESH_MS = 60_000           // between handoffs; plugin_data_dir.MOD_AFTER_TOOL_S is 120 s
 export const UNBOUND_RECHECK_MS = 15_000
 export type Sess = { sessionId: string; cwd: string; project: string; org?: string; root: string; pdir: string; sdir: string;
   logs: string; logRoot: string; minChars: number; extraPrefixes: string[]; clientId: string }
@@ -90,6 +90,8 @@ export type Load = {
   pendingMain: string | null | undefined        // set by prompt.submit, bound to the next main turn.start
   pendingTitle: string | undefined              // classic.UserPromptSubmit answers it
   stopEffort: string | undefined                // classic.Stop's effort for the turn.complete learn
+  stopOwned: boolean | undefined                // S3: classic.Stop's claim; false = the Python Stop learns this stop
+  agentOwned: Map<string, boolean>              // S3: classic.SubagentStop's claim per agent
   domains: string[] | null
   turnAnchor: Map<string, string | null>        // main turnId -> tsid (null = machine turn)
   tools: Map<string, ToolRec[]>                 // write-through cache of mod-tools-<key>.json; key: 'main' or agentId
@@ -163,6 +165,18 @@ export async function touchClassic($: any, L: Load) {
     const s = await ensure($, L)
     if (s) await $.fs.write(`${s.sdir}/mod-classic`, String(await $.clock.now()))
   } catch { /* the Python Stop then learns itself */ }
+}
+// S3: classic.Stop / classic.SubagentStop claim the stop (lib/state.ts stopClaim); false = the Python Stop already did.
+// Never throws: no session -> true (turn.complete has nothing to learn either); a failed write -> false.
+export async function claimStop($: any, L: Load, e: any): Promise<boolean> {
+  try {
+    const s = await ensure($, L)
+    if (!s) return true
+    const path = `${s.sdir}/stop-claim-${stopClaimKey(e)}.json`
+    const r = stopClaim(await readText($, path), e, (await $.clock.now()) / 1000)
+    if (r.write !== null) await $.fs.write(path, r.write)
+    return r.own
+  } catch { return false }  // no claim on disk: the Python Stop claims and learns it, so the mod must not
 }
 export async function classicFresh($: any, s: Sess): Promise<boolean> {
   try {
@@ -495,7 +509,7 @@ export async function clearDeferred($: any, L: Load, s: Sess) {
 export type HookArgs<E extends EventName> = Parameters<Hook<E>>
 // Per-load state, fresh in each register (a reload starts over).
 export function newLoad(): Load {
-  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, domains: null,
+  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, stopOwned: undefined, agentOwned: new Map(), domains: null,
     turnAnchor: new Map(), tools: new Map(), spawnPrompts: new Map(), placeholders: new Set(), late: new Map(), agentTypes: new Map(),
     earlyStart: new Map(), agentEffort: new Map(), lastClaim: new Map(), markerAt: 0, claims: new Set(), queues: new Map(),
     stopDefer: null, deferred: undefined, handback: new Map(), reuseUsed: new Set(), compacted: false, mainSeen: 0,

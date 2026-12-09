@@ -454,10 +454,9 @@ def mod_active_marker(project_id: Optional[str], session_id: Optional[str]) -> P
     return session_dir(project_id, session_id, create=False) / "mod-active"
 
 
-# The mod rewrites mod-active right before every event whose Python hook must step aside (prompt.submit before the
-# UPS, agent.spawn, tool.call, classic.Stop/SubagentStop). A crashed or unloaded mod (Claude Code unloads user mods
-# after 3 worker crashes) stops writing, so the Python chain takes over within seconds instead of 10 minutes.
-MOD_HANDOFF_S = 15      # hooks that run right after a mod write: UPS, PreToolUse(Agent), SubagentStart, Stop, SubagentStop
+# The mod rewrites mod-active right before every event whose Python hook must step aside (tool.call, classic.Stop/
+# SubagentStop). A crashed or unloaded mod (Claude Code unloads user mods after 3 worker crashes) stops writing, so the
+# Python tool accumulation takes over. The Stop / SubagentStop learn goes by the stop claim instead (stop_claim below).
 MOD_AFTER_TOOL_S = 120  # hooks after a tool ran (domain shift, tool accumulation): the tool's own time sits in between
 
 
@@ -479,6 +478,51 @@ def mod_owns_learn(project_id: Optional[str], session_id: Optional[str], max_age
             session_dir(project_id, session_id, create=False) / "mod-classic").stat().st_mtime < max_age
     except OSError:
         return False
+
+
+# S3 handover: exactly one chain learns a Stop / SubagentStop. Whichever sees it first claims it in stop-claim-<key>.json
+# (the mod's classic.* hook runs first in Claude Code's chain [managed hooks, hooks modules, settings hooks as core]);
+# the other steps aside, whatever the gap between them. The id names THIS stop by fields both read from the same stdin;
+# STOP_CLAIM_MAX_S only bounds a claim's life. Mod twin: mod/lib/state.ts stopClaim (same key, id and rule).
+STOP_CLAIM_MAX_S = 600
+
+
+def _field(v) -> str:
+    return v if isinstance(v, str) else ""
+
+
+def stop_claim_key(event) -> str:
+    return "agent-" + _safe(_field(event.get("agent_id"))) if event.get("hook_event_name") == "SubagentStop" else "main"
+
+
+def stop_claim_id(event) -> str:
+    import hashlib
+    raw = "\x1f".join(_field(event.get(k)) for k in ("session_id", "hook_event_name", "agent_id", "prompt_id", "last_assistant_message"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def stop_claim(project_ids, session_id, event, now=None) -> bool:
+    """True = the Python chain learns this stop (it claimed it, or already had); False = the mod claimed it first.
+    project_ids: where the mod's session dir can be (the learn's project, the cwd's); the claim is written to the first.
+    An unwritable claim still learns (True): the mod then claims after us or never ran."""
+    import json
+    import time
+    now = time.time() if now is None else now
+    name, sid = "stop-claim-%s.json" % stop_claim_key(event), stop_claim_id(event)
+    paths = [session_dir(p, session_id, create=False) / name for p in dict.fromkeys(project_ids)]
+    for path in paths:
+        try:
+            c = json.loads(path.read_text())
+            if isinstance(c, dict) and c.get("id") == sid and isinstance(c.get("chain"), str) \
+                    and isinstance(c.get("at"), (int, float)) and now - c["at"] < STOP_CLAIM_MAX_S:
+                return c["chain"] == "python"
+        except (OSError, ValueError):
+            pass
+    try:
+        private_write(paths[0], json.dumps({"id": sid, "chain": "python", "at": now}))
+    except Exception:
+        pass
+    return True
 
 
 MOD_COMPACT_S = 300  # item A: mod-compact is written as the compaction starts; SessionStart(compact) follows its summary

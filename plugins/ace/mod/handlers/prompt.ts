@@ -371,6 +371,6 @@ export async function promptSubmit($: HookArgs<'prompt.submit'>[0], L: Load, e: 
   try { out = await onPrompt($, L, e) } catch (err) {
     if (L.sess) await relLog($, L.sess, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.prompt.submit', error: String(err).slice(0, 300), source: 'mod' })
   }
-  await refreshMarker($, L, true)  // handoff: the Python UPS runs inside next(); a crashed mod never writes this (MOD_HANDOFF_S)
+  await refreshMarker($, L, true)  // handoff: the Python UPS runs inside next(); a crashed mod never writes this
   return next(out)
 }

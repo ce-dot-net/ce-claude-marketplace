@@ -380,7 +380,9 @@ def _side_effects(w):
 def test_fresh_mod_marker_covered_hook_is_silent_noop(w, name):
     ev, prepare = _covered_case(w, name)
     prepare()
-    w.marker(age_s=5)  # a live mod rewrites it right before the hook (MOD_HANDOFF_S 15 s)
+    w.marker(age_s=5)  # a live mod rewrites it right before the hook
+    if name in ("Stop", "SubagentStop"):  # S3: and its classic.Stop / classic.SubagentStop claimed this stop first
+        H.mod_claim(w.session_dir, ev)
     before = _side_effects(w)
     for h, rc, so, se, _t in w.run(ev):
         assert rc == 0, se

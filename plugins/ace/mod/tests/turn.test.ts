@@ -11,6 +11,7 @@ import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
 import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
+import { stopClaimId } from '../lib/state.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
@@ -228,16 +229,51 @@ test('item 2: classic hooks filtered (the Python Stop learns): the mod shows no 
   expect(h.learns().length).toBe(0)
 })
 
-test('S3: normal seat, a long turn: classic.Stop hands both markers fresh to the Python Stop (steps aside) and the mod sends the one trace, chain mod', async ($, on) => {
+test('S3: normal seat, a long turn: classic.Stop claims the stop before the Python Stop runs (it steps aside) and the mod sends the one trace, chain mod', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await mainTask($, h)
-  const t0 = h.mtime.get(`${SDIR}/mod-active`)!
-  h.advance(5 * MIN)  // the turn outlived every Python handoff window (MOD_HANDOFF_S 15 s, MOD_AFTER_TOOL_S 120 s)
-  await ($ as any).classic.Stop({ session_id: SID, stop_hook_active: false, last_assistant_message: 'all done' })
-  for (const m of ['mod-active', 'mod-classic']) expect(h.mtime.get(`${SDIR}/${m}`)! >= t0 + 5 * MIN).toBe(true)  // plugin_data_dir.mod_owns_learn: true
+  h.advance(5 * MIN)
+  const ev = { hook_event_name: 'Stop', session_id: SID, stop_hook_active: false, last_assistant_message: 'all done' }
+  await ($ as any).classic.Stop(ev)
+  expect(JSON.parse(h.files.get(`${SDIR}/stop-claim-main.json`)!)).toEqual({ id: stopClaimId(ev), chain: 'mod', at: h.mtime.get(`${SDIR}/stop-claim-main.json`)! / 1000 })
   await done($, 'all done')
   await settle(h)
   expect(h.learns().map(l => h.trace(l).chain)).toEqual(['mod'])
+})
+
+test('S3: the Python Stop claimed this stop first (any order, any gap): turn.complete sends no trace; a later stop is the mod\'s again', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await mainTask($, h)
+  const ev = { hook_event_name: 'Stop', session_id: SID, last_assistant_message: 'all done' }
+  h.put(`${SDIR}/stop-claim-main.json`, JSON.stringify({ id: stopClaimId(ev), chain: 'python', at: h.mtime.get(`${SDIR}/mod-active`)! / 1000 }))
+  h.advance(20_000)
+  await ($ as any).classic.Stop(ev)
+  expect(JSON.parse(h.files.get(`${SDIR}/stop-claim-main.json`)!).chain).toBe('python')  // never overwritten
+  await done($, 'all done')
+  await settle(h)
+  expect(h.learns().length).toBe(0)
+  await mainTask($, h)
+  await ($ as any).classic.Stop({ ...ev, last_assistant_message: 'second answer' })
+  await done($, 'second answer')
+  await settle(h)
+  expect(h.learns().length).toBe(1)
+})
+
+test('S3: classic.SubagentStop claims per agent; a Python claim on that agent\'s stop silences its turn.complete only', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await mainTask($, h)
+  await spawn($, 'review the domain shift python port for parity bugs')
+  await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
+  const ev = { hook_event_name: 'SubagentStop', session_id: SID, agent_id: 'agent-1', last_assistant_message: 'sub done' }
+  h.put(`${SDIR}/stop-claim-agent-agent-1.json`, JSON.stringify({ id: stopClaimId(ev), chain: 'python', at: h.mtime.get(`${SDIR}/mod-active`)! / 1000 }))
+  await ($ as any).classic.SubagentStop(ev)
+  await done($, 'sub done', 'agent-1')
+  await settle(h)
+  expect(h.learns().length).toBe(0)
+  await ($ as any).classic.Stop({ hook_event_name: 'Stop', session_id: SID, last_assistant_message: 'all done' })
+  await done($, 'all done')
+  await settle(h)
+  expect(h.learns().map(l => h.trace(l).agent_type)).toEqual(['main'])
 })
 
 test('turn.complete main: detached learn (--no-stream, F-080 flags, --timeout 300000), lock taken before the spawn', async ($, on) => {

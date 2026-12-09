@@ -233,7 +233,6 @@ def test_is_mod_active_fresh_stale_absent(tmp_path, monkeypatch):
     young = time.time() - 90
     os.utime(str(p), (young, young))
     assert pdd.is_mod_active("prj_m", "sid_m") is True
-    assert pdd.is_mod_active("prj_m", "sid_m", pdd.MOD_HANDOFF_S) is False, "handoff window: the mod wrote right before"
 
 
 def test_a_crashed_mod_releases_the_python_chain_within_seconds(tmp_path, monkeypatch):
@@ -247,8 +246,8 @@ def test_a_crashed_mod_releases_the_python_chain_within_seconds(tmp_path, monkey
         (sdir / n).write_text("")
         t = time.time() - 30
         os.utime(str(sdir / n), (t, t))
-    assert pdd.is_mod_active("prj_m", "sid_m", pdd.MOD_HANDOFF_S) is False   # UPS / SubagentStart / Agent stash search
-    assert pdd.mod_owns_learn("prj_m", "sid_m", pdd.MOD_HANDOFF_S) is False  # Stop / SubagentStop learn
+    # S3: a dead mod writes no claim on the stop, so the Python Stop / SubagentStop learn it at once
+    assert pdd.stop_claim(["prj_m"], "sid_m", {"hook_event_name": "Stop", "session_id": "sid_m"}) is True
 
 
 def test_is_mod_active_sanitizes_ids(tmp_path, monkeypatch):

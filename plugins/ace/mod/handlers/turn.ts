@@ -293,6 +293,9 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
     if (!s) return res
     if (!(await classicFresh($, s))) return res  // classic.* hooks are filtered on this seat: the Python Stop/SubagentStop learns
     const agentId = (e as any).agentId as string | undefined
+    const owned = agentId === undefined ? L.stopOwned : L.agentOwned.get(agentId)
+    if (agentId === undefined) L.stopOwned = undefined; else L.agentOwned.delete(agentId)
+    if (owned === false) return res  // S3: the Python Stop claimed this stop first (stop-claim-<key>.json): it learns it
     if (agentId === undefined) {
       const review = parseAceReview(e.answer)
       if (review && await logsSafe($, s, 'ace-review-result.json')) await $.fs.write(`${s.logs}/ace-review-result.json`, pyDumps(review))

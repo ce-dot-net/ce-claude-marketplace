@@ -1400,8 +1400,10 @@ def main():
         if not context:
             skip_learning("No project context found", event)
             sys.exit(0)
-        if plugin_data_dir.is_disabled(context['project'], session_id) or plugin_data_dir.mod_owns_learn(context['project'], session_id, plugin_data_dir.MOD_HANDOFF_S):
-            sys.exit(0)  # session flag (CLI unusable), project flag (P-26), or the mod learns (its classic.* hooks run)
+        if plugin_data_dir.is_disabled(context['project'], session_id):
+            sys.exit(0)  # session flag (CLI unusable), project flag (P-26)
+        if not plugin_data_dir.stop_claim([context['project'], ups_project], session_id, event):
+            sys.exit(0)  # S3: the mod's classic.Stop claimed this stop first (its session dir: the learn's or the cwd's project)
 
         # Self-eval answer in the last message -> review file for the statusline (after the gates)
         if hook_event_name == 'Stop':

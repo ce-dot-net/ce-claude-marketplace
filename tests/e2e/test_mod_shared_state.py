@@ -214,8 +214,9 @@ COVERED = ["PostToolBatch",
            "PostToolUseFailure_Bash", "Stop", "SubagentStop"]
 
 
-def _marker(age_s, classic=True):
-    """mod-active (the mod runs) and, unless classic=False, mod-classic (its classic.* hooks run: no managed guard)."""
+def _marker(age_s, classic=True, fixture=None):
+    """mod-active (the mod runs) and, unless classic=False, mod-classic (its classic.* hooks run: no managed guard).
+    With classic and a Stop/SubagentStop fixture: also the mod's claim on that stop (S3, classic.Stop writes it first)."""
     def prepare(data, project_id, session_id):
         sdir = data / "projects" / project_id / "sessions" / session_id
         sdir.mkdir(parents=True, exist_ok=True)
@@ -223,6 +224,11 @@ def _marker(age_s, classic=True):
             (sdir / name).write_text("")
             t = time.time() - age_s
             os.utime(str(sdir / name), (t, t))
+        if classic and fixture in ("Stop", "SubagentStop"):
+            import ace_e2e_harness as H
+            ev = json.loads((HERE / "fixtures" / (fixture + ".json")).read_text().replace("__SESSION__", session_id)
+                            .replace("__AGENT__", "agent-" + session_id[:-len("-session")]))
+            H.mod_claim(sdir, ev)
     return prepare
 
 
@@ -232,7 +238,8 @@ MARKERS = ("mod-active", "mod-classic", "python_path")
 def _artifacts(r):
     """State/log files a hook wrote (the marker and the harness's own python_path excluded)."""
     sb = r["sandbox"]
-    found = [p for p in (sb / "ace-plugin-data").rglob("*") if p.is_file() and p.name not in MARKERS]
+    found = [p for p in (sb / "ace-plugin-data").rglob("*") if p.is_file() and p.name not in MARKERS
+             and not p.name.startswith("stop-claim-")]  # S3: the mod's claim (prepare) or the Python Stop's own
     found += [p for p in (sb / "proj" / ".claude" / "data").rglob("*") if p.is_file()] \
         if (sb / "proj" / ".claude" / "data").exists() else []
     return sorted(str(p.relative_to(sb)) for p in found)
@@ -242,7 +249,7 @@ def _artifacts(r):
 @pytest.mark.parametrize("name", COVERED)
 def test_fresh_mod_marker_silences_covered_python_hooks(name):
     import ace_e2e_harness as H
-    r = H.run_fixture(name, prepare=_marker(5))
+    r = H.run_fixture(name, prepare=_marker(5, fixture=name))
     try:
         assert r["cli_calls"] == [], "mod active: the Python hook must not spawn ace-cli"
         assert all(run["stdout"].strip() == "" for run in r["runs"]), "mod active: no output"
