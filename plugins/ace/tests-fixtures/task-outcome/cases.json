@@ -2260,6 +2260,21 @@
     "success": true,
     "failed_steps": 0
    }
+  },
+  {
+   "name": "PermissionDenied trace: one denied call",
+   "steps": [
+    {
+     "tool": "Bash",
+     "command": "rm -rf /tmp/build",
+     "denied": true
+    }
+   ],
+   "expect": {
+    "success": true,
+    "failed_steps": 0,
+    "denied_steps": 1
+   }
   }
  ]
 }

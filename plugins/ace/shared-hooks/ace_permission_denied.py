@@ -4,7 +4,7 @@
 Per ACE-SDK-team guidance (Q2 answers):
 - agent_type: "permission_gate" (filterable in searchPatterns + listTraces, requires ace-cli >= 2.16)
 - no `domains` field (round 6: not a field of the trace request schema)
-- result.success: false (boundary signal, no explicit harmful_delta — Curator decides)
+- result: end-outcome-2 as the Stop (success true, failed_steps 0, denied_steps 1; no harmful_delta — Curator decides)
 - Client-side debounce: max 1 trace per (tool_name) per 60s
 
 Why this exists:
@@ -26,6 +26,7 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # ace_after_task: the Stop's outcome rule
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "utils"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "utils"))
 
@@ -343,13 +344,19 @@ def _build_trace(event: dict) -> dict:
         "result": "denied",
     }]
 
+    # end-outcome-2, the Stop's rule (ace_after_task.task_outcome, shared fixture case "PermissionDenied trace: one denied
+    # call"): the lone denied call counts in denied_steps and fails nothing. The input stays local (only its keys matter).
+    from ace_after_task import OUTCOME_RULE, task_outcome
+    denial = json.dumps({"error": "Permission to use %s has been denied." % tool_name})
+    success, failed_steps, _aborted, denied_steps = task_outcome(
+        [(tool_name, json.dumps(tool_input if isinstance(tool_input, dict) else {}), denial)])
     trace = {
         "task": task,
         "trajectory": trajectory,
         "result": {
-            "success": False,
-            "failed_steps": 0,  # 8.1.3 contract: always present; 8.4.6: a denial is never a failed step
-            "denied_steps": 1,  # the denied call
+            "success": success,
+            "failed_steps": failed_steps,  # 8.1.3 contract: always present
+            "denied_steps": denied_steps,
             "output": "denied",
         },
         "playbook_used": [],
@@ -357,8 +364,8 @@ def _build_trace(event: dict) -> dict:
         "chain": "python",  # round 5 C5: as ace_after_task, never omitted
         # no session_id: the CC conversation id must never be sent as one (see ace_after_task); conversation_id below
     }
-    from ace_trace_meta import RULE_PERMISSION, stamp
-    stamp(trace, RULE_PERMISSION)  # 8.1.4: result.plugin_version + result.outcome_rule
+    from ace_trace_meta import stamp
+    stamp(trace, OUTCOME_RULE)  # 8.1.4: result.plugin_version + result.outcome_rule (end-outcome-2, as the Stop)
     if session_id:  # §31: the stable CC session id; never send ''
         trace["conversation_id"] = str(session_id)[:512]
     variant, path = _render_variant(session_id, with_path=True)

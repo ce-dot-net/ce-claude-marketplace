@@ -198,12 +198,18 @@ def test_stop_and_subagent_traces_carry_version_and_rule(box):
         assert "plugin_version" not in t and "outcome_rule" not in t, "only inside result (the server keeps result)"
 
 
-def test_permission_denied_trace_carries_the_permission_gate_rule(monkeypatch):
+def test_permission_denied_trace_follows_end_outcome_2_from_the_shared_fixture(monkeypatch):
+    """The PermissionDenied trace's result is the shared fixture's lone-denial case under end-outcome-2 (one rule, defined
+    once in tests-fixtures/task-outcome/cases.json); agent_type permission_gate stays its own channel."""
     sys.path.insert(0, str(PLUGIN / "shared-hooks"))
     import ace_permission_denied as P
     importlib.reload(P)
-    t = P._build_trace({"tool_name": "Bash", "tool_input": {"command": "rm -rf /"}, "session_id": "s"})
-    assert t["result"]["outcome_rule"] == "permission-gate-1" and t["result"]["plugin_version"] == VERSION
+    case = next(c for c in json.loads((PLUGIN / "tests-fixtures/task-outcome/cases.json").read_text())["cases"]
+                if c["name"] == "PermissionDenied trace: one denied call")
+    t = P._build_trace({"tool_name": "Bash", "tool_input": {"command": case["steps"][0]["command"]}, "session_id": "s"})
+    assert {k: t["result"][k] for k in case["expect"]} == case["expect"]
+    assert t["result"]["outcome_rule"] == "end-outcome-2" and t["result"]["plugin_version"] == VERSION
+    assert t["agent_type"] == "permission_gate"
 
 
 def test_every_rule_used_by_the_code_is_in_the_list():
