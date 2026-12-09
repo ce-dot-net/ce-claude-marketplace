@@ -656,7 +656,7 @@
     }
    ],
    "expect": {
-    "success": false,
+    "success": true,
     "failed_steps": 0,
     "denied_steps": 1
    }
@@ -829,7 +829,7 @@
     }
    ],
    "expect": {
-    "success": false,
+    "success": true,
     "failed_steps": 0,
     "denied_steps": 1
    }

@@ -205,7 +205,7 @@ def test_failure_row_keeps_duration_ms(box):
 
 def test_denied_step_is_denied_steps_not_failed(box):
     """8.4.6: a permission denial (PostToolBatch deny row) travels as result.denied_steps, never in failed_steps;
-    success follows the chain's rule as before (end-outcome-1: an unretried denied state-changing Bash fails the task)."""
+    end-outcome-2 (both chains): the denial does not fail the task."""
     sid = "s-denied"
     box.run_shim(SHIM, _batch(box, sid, [
         {"tool_name": "Bash", "tool_input": {"command": "rm -rf build"}, "tool_use_id": "toolu_d1",
@@ -216,4 +216,4 @@ def test_denied_step_is_denied_steps_not_failed(box):
     p = box.run_after_task(box.stop_event(sid), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID)
     assert p.returncode == 0, p.stderr
     result = box.cli_calls("learn")[0]["trace"]["result"]
-    assert (result["success"], result["failed_steps"], result["denied_steps"]) == (False, 0, 1)
+    assert (result["success"], result["failed_steps"], result["denied_steps"]) == (True, 0, 1)

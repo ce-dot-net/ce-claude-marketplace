@@ -355,7 +355,7 @@ def test_stop_trace_at_the_server_has_version_and_rule_and_no_canary(world):
     res = t[0]["body"]["result"]
     version = json.loads((SRC / ".claude-plugin" / "plugin.json").read_text())["version"]
     assert res["plugin_version"] == version and re.fullmatch(r"\d+\.\d+\.\d+", version)
-    assert res["outcome_rule"] == "end-outcome-1"
+    assert res["outcome_rule"] == "end-outcome-2"
     assert "CANARY" not in json.dumps(t[0]["body"])
 
 

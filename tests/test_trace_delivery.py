@@ -194,7 +194,7 @@ def test_stop_and_subagent_traces_carry_version_and_rule(box):
     assert len(traces) == 2
     for t in traces:
         assert t["result"]["plugin_version"] == VERSION and re.fullmatch(r"\d+\.\d+\.\d+", VERSION)
-        assert t["result"]["outcome_rule"] == "end-outcome-1" and t["result"]["outcome_rule"] in OUTCOME_RULES
+        assert t["result"]["outcome_rule"] == "end-outcome-2" and t["result"]["outcome_rule"] in OUTCOME_RULES
         assert "plugin_version" not in t and "outcome_rule" not in t, "only inside result (the server keeps result)"
 
 
