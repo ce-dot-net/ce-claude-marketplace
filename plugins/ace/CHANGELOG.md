@@ -56,6 +56,7 @@ Client changes in both chains unless an entry says otherwise; no new env knobs; 
 - The real timing of `session.info().promptId` at prompt.submit is unverified; a lagging id stores nothing (a missed
   rebind, never a wrong one).
 - Two Python hooks for one stop (two ACE installs) both learn.
+- A task that starts in a repo without any commit and makes several commits lists only the last one (`session_commits` is `[HEAD]` when no HEAD existed at task start).
 - A microsecond window when replacing a stop claim older than 600 s.
 - A mod reload between the mod's Stop claim and its turn.complete can lose that one trace.
 
