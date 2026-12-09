@@ -302,6 +302,18 @@ test('orphan sweep: a second sweep right after sends nothing more', async ($, on
   expect(hh.enqueued.length).toBe(1)
 })
 
+test('every feedback-only trace of the session.end flush (first, restored, recovered orphan) has task EXACTLY "User request: "', async ($, on) => {
+  let code = 0
+  const hh = host(on, base({ queueExit: () => code })); await start($); await tick()
+  rec(hh); vote(hh, 'up'); await end($)                       // the first flush
+  orphan(hh, 20 * 60_000); await start($); await tick(); await end($)  // a recovered orphan vote
+  code = 1; await start($); await tick(); rec(hh); vote(hh, 'down'); await end($)  // parked
+  code = 0; await start($); await tick(); await end($)        // the restored flush
+  const fb = traces(hh).filter((t: any) => t.feedback)
+  expect(fb.map((t: any) => t.feedback.kind)).toEqual(['upvote', 'upvote', 'downvote', 'downvote'])  // the parked attempt's body is recorded too
+  for (const t of fb) expect([typeof t.task, t.task]).toEqual(['string', 'User request: '])  // ace_trace_queue.is_feedback_only takes this exact body
+})
+
 // S3: the same sweeper removes stop claims (and a claim's temp / tomb leftovers) older than the claim bound (600 s, lib/state.ts
 // STOP_CLAIM_MAX_S); a fresh claim may still be read by the other chain of its stop and stays.
 const stopClaim = (hh: any, name: string, ageMs: number) => { const f = `${DEAD}/${name}`; hh.put(f, '{"id":"x","chain":"mod","at":0}'); hh.mtime.set(f, hh.now() - ageMs); return f }
