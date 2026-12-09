@@ -128,6 +128,10 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
 - **One learning chain per Stop.** The Python SubagentStart and UserPromptSubmit hooks are retired (the mod's agent.spawn
   and prompt.submit replace them). The Python Stop / SubagentStop learn only on guarded seats and after a mod crash or
   unload; a per-stop claim file (`stop-claim-<key>-<id>.<generation>.json`, exclusive create, never replaced) decides which chain learns a stop.
+- **Orphan votes are recovered** (mod). A vote whose learn crashed after claiming it is re-sent once by the next
+  `session.end`, as a feedback-only trace with the judged task's `retrieval_id` (stored in the vote when it is written).
+  It goes out under the vote's Idempotency-Key, so the server de-duplicates it when the engine made both sends; the
+  ace-cli fallback cannot carry the key, so on that rare path the vote can be booked twice.
 
 ## 8.1.4: no silent trace loss
 

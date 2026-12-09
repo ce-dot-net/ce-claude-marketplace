@@ -82,7 +82,8 @@ export const unsentVote = (s: Sess, kind: VoteKind) => `${s.pdir}/unsent-vote-${
 // kill, reload mid-learn) would sit in its session dir forever. Older than the learn lock (handlers/session.ts LEARN_LOCK_MS: a live learn
 // has settled by then) it is parked in the project dir like a failed flush, and the restore below re-sends it. The atomic `mv -n` to an own
 // slot name is the claim: a second sweeper (or a second flush) finds nothing. A pre-8.4.6 claim name has no time: its mtime decides.
-// A holder that sent the trace but died before settle: the re-send carries the same Idempotency-Key (the claim's uuid, vote_id), the server de-duplicates it.
+// A holder that sent the trace but died before settle: the re-send carries the same Idempotency-Key (the claim's uuid, vote_id), the server de-duplicates it
+// when the engine made both sends; the ace-cli fallback (engine exit 3) cannot take a key, so that path can book the vote twice (CHANGELOG 8.4.6 Known limits).
 const CLAIM_STALE_MS = 600_000
 async function sweepClaims($: any, s: Sess): Promise<void> {
   const now = await $.clock.now(), root = `${s.pdir}/sessions`

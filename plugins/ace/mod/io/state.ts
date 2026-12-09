@@ -489,7 +489,8 @@ export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', car
   // 8.4.5: the consumer CLAIMS the file by an atomic rename (a second consumer, a learn and a session.end flush, finds nothing): one delivery.
   // keep: the claimed file stays (its path is returned) until the caller has verified the delivery; else it goes at once.
   // 8.4.6: the claim time in the name (mv keeps the vote's mtime): io/vote.ts sweepClaims. The uuid is the vote's id = the Idempotency-Key of
-  // the trace that carries it: kept across a crash (the sweep stores it as vote_id), so a re-send is de-duplicated by the server
+  // the trace that carries it: kept across a crash (the sweep stores it as vote_id), so a re-send is de-duplicated by the server (engine path only:
+  // the ace-cli fallback cannot take a key)
   const vote_id = isUuid(d?.vote_id) ? d.vote_id : uuid()
   const claimed = `${f}.claim-${Math.floor(await $.clock.now())}-${vote_id}`
   // the funnel is countable: every vote that is taken but not sent says why (vote_dropped), one that a learn attaches says so (vote_consumed)
