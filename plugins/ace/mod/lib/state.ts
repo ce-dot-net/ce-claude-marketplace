@@ -20,13 +20,16 @@ const field = (v: unknown) => typeof v === 'string' ? v : ''
 export const stopClaimKey = (e: any): string => e?.hook_event_name === 'SubagentStop' ? `agent-${safeComponent(field(e.agent_id))}` : 'main'
 export const stopClaimId = (e: any): string =>
   sha256Hex(['session_id', 'hook_event_name', 'agent_id', 'prompt_id', 'last_assistant_message'].map(k => field(e?.[k])).join('\x1f'))
-// {own, write}: own = this chain learns the stop; write = the claim text to store (null = keep the file as it is).
-export function stopClaim(raw: string | null | undefined, e: any, nowS: number, chain = 'mod'): { own: boolean; write: string | null } {
+// {own, write, remove}: own = this chain learns the stop; write = the claim text to store (null = none); remove = the
+// other chain's claim on this stop is consumed (the second chain of a stop removes it), so a later stop with the same
+// fields is never taken for an already handled one (the stdin carries no per-stop id).
+export function stopClaim(raw: string | null | undefined, e: any, nowS: number, chain = 'mod'): { own: boolean; write: string | null; remove: boolean } {
   const id = stopClaimId(e)
   let c: any
   try { c = raw ? JSON.parse(raw) : null } catch { c = null }
-  if (c && c.id === id && typeof c.chain === 'string' && typeof c.at === 'number' && nowS - c.at < STOP_CLAIM_MAX_S) return { own: c.chain === chain, write: null }
-  return { own: true, write: JSON.stringify({ id, chain, at: nowS }) }
+  if (c && c.id === id && typeof c.chain === 'string' && typeof c.at === 'number' && nowS - c.at < STOP_CLAIM_MAX_S)
+    return c.chain === chain ? { own: true, write: null, remove: false } : { own: false, write: null, remove: true }
+  return { own: true, write: JSON.stringify({ id, chain, at: nowS }), remove: false }
 }
 // F1: a mod reads the HOST env, so the plugin-data variable there may name another plugin. Derive CC's own dir name:
 // <config>/plugins/cache/<marketplace>/<name>/<ver> -> <config>/plugins/data/<name>-<marketplace>; else <name>-inline.

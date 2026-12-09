@@ -42,6 +42,8 @@ def _mod_classic_stop(w, ev, now):
     if r["write"] is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(r["write"])
+    if r["remove"]:
+        path.unlink()
     w.marker(time.time() - now)
     return r["own"]
 
@@ -111,3 +113,17 @@ def test_a_new_stop_is_not_covered_by_the_previous_claim(w):
     _mod_classic_stop(w, w.event("Stop", prompt_id="prompt-before-the-crash"), time.time() - 5)
     w.marker(300)  # the mod stopped writing
     assert _python_stop(w, _stop_event(w, False)) == 1
+
+
+@pytest.mark.parametrize("sub", [False, True], ids=["Stop", "SubagentStop"])
+def test_two_identical_stops_mod_handles_the_first_then_is_gone_python_learns_the_second(w, sub):
+    """Codex P1: the same session/hook/agent/prompt/answer twice inside 600 s. The mod claims the first and the Python hook
+    steps aside (consuming the claim); the mod is gone; the second, identical stop is the Python chain's: one trace."""
+    w.marker(1)
+    _seed_work(w)
+    _main_transcript_with_work(w)
+    ev = _stop_event(w, sub)
+    assert _mod_classic_stop(w, ev, time.time() - 2) is True
+    assert _python_stop(w, ev) == 0
+    w.marker(300)  # the mod stopped writing
+    assert _python_stop(w, ev) == 1, "the second identical stop must not be taken for the mod's"

@@ -248,7 +248,7 @@ test('S3: the Python Stop claimed this stop first (any order, any gap): turn.com
   h.put(`${SDIR}/stop-claim-main.json`, JSON.stringify({ id: stopClaimId(ev), chain: 'python', at: h.mtime.get(`${SDIR}/mod-active`)! / 1000 }))
   h.advance(20_000)
   await ($ as any).classic.Stop(ev)
-  expect(JSON.parse(h.files.get(`${SDIR}/stop-claim-main.json`)!).chain).toBe('python')  // never overwritten
+  expect(h.files.has(`${SDIR}/stop-claim-main.json`)).toBe(false)  // consumed: the second chain of a stop removes the claim
   await done($, 'all done')
   await settle(h)
   expect(h.learns().length).toBe(0)

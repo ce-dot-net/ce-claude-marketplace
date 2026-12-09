@@ -175,6 +175,7 @@ export async function claimStop($: any, L: Load, e: any): Promise<boolean> {
     const path = `${s.sdir}/stop-claim-${stopClaimKey(e)}.json`
     const r = stopClaim(await readText($, path), e, (await $.clock.now()) / 1000)
     if (r.write !== null) await $.fs.write(path, r.write)
+    if (r.remove) await rm($, path).catch(() => {})
     return r.own
   } catch { return false }  // no claim on disk: the Python Stop claims and learns it, so the mod must not
 }

@@ -515,7 +515,13 @@ def stop_claim(project_ids, session_id, event, now=None) -> bool:
             c = json.loads(path.read_text())
             if isinstance(c, dict) and c.get("id") == sid and isinstance(c.get("chain"), str) \
                     and isinstance(c.get("at"), (int, float)) and now - c["at"] < STOP_CLAIM_MAX_S:
-                return c["chain"] == "python"
+                if c["chain"] == "python":
+                    return True
+                try:  # the second chain of a stop consumes the first one's claim: an identical later stop is new
+                    path.unlink()
+                except OSError:
+                    pass
+                return False
         except (OSError, ValueError):
             pass
     try:
