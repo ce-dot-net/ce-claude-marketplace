@@ -88,6 +88,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const lock = `${s.sdir}/learn-inflight-${safe(key)}.lock`
   await $.fs.write(lock, '')
   await reap($, L, s, key, state)
+  // 8.4.6: HEAD at task start (state start_head, the prompt) .. HEAD at THIS Stop, read now, before the (async, up to 15 s) self-eval:
+  // a commit landing meanwhile (the next task) is never this task's, neither in session_commits nor as commit_hash
+  const git = await traceGit($, s.cwd, state.start_head)
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
     const m = new Set(modelUsed ?? []), tk = new Set(tokenUsed)
@@ -113,8 +116,6 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     }
     if (key === 'main' && !park && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: applied, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
-    // 8.4.6: HEAD at task start (state start_head, the prompt) .. HEAD now; no start record or a rewritten history = no list
-    const git = await traceGit($, s.cwd, state.start_head)
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
       tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup,
       renderVariant: variant, renderControlPct: controlPct, renderLayout: state.render_layout, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),

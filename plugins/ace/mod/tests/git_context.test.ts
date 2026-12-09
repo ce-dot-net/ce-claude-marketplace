@@ -5,7 +5,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { SDIR, SID, done, host, mainTask, submit } from './helpers.ts'
+import { SDIR, SID, done, host, mainTask, settle, submit } from './helpers.ts'
 import { commitIsFix, gitContext } from '../io/spawn.ts'
 import { buildTrace } from '../lib/trace.ts'
 
@@ -108,6 +108,18 @@ test('trace: a task state without start_head (written before 8.4.6) -> no list',
   const h = host(on, { search: () => ({ stdout: S8 }), git: fakeRepo({ c0: null, c1: 'c0' }, head) })
   const t = await task($, h, () => { const { start_head, ...st } = h.state(); h.put(`${SDIR}/patterns-used-main.json`, JSON.stringify(st)); head.v = 'c1' })
   expect([t.git.commit_hash, 'session_commits' in t.git]).toEqual(['c1', false])
+})
+// F4: the ending HEAD is read at the Stop, BEFORE the (async, up to 15 s) self-eval: a commit that lands meanwhile (the next task)
+// is not task A's, neither in session_commits nor as commit_hash
+test('trace: a commit landing during the self-eval is not listed in the stopped task', async ($, on) => {
+  const head = { v: 'c0' as string | null }
+  const h = host(on, { selfEval: true, search: () => ({ stdout: S8 }), git: fakeRepo({ c0: null, c1: 'c0', c2: 'c1' }, head),
+    model: async () => { head.v = 'c2'; return { isAnswered: false, reason: 'api-error', status: 500, error: 'x' } } })
+  await mainTask($, h, EDIT); head.v = 'c1'; await done($)
+  await settle(h)
+  expect(h.modelCalls.length).toBe(1)
+  const t = h.trace(h.learns()[0]!)
+  expect([t.git.commit_hash, t.git.session_commits]).toEqual(['c1', ['c1']])
 })
 // backfill (no git object ever) is pinned in tests/test_git_commit_hash_guard.py: the mod test kit has no file reads
 
