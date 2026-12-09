@@ -461,3 +461,28 @@ test('a recovered orphan vote keeps the retrieval_id of the task it judged, not 
   expect(fb.length).toBe(1)
   expect(fb[0].feedback.retrieval_id).toBe(ridX)
 })
+
+// The restore race: a fresh vote B lands in the pending slot between the restore's empty-slot check and its `mv -n` (which then leaves the
+// parked vote A in place and still exits 0). The restore owns nothing then: A stays parked, B is not touched. Both survive, neither is
+// mixed with the other, and each leaves once, under its own fresh queue id (Idempotency-Key), never under a key taken from A's file name.
+test('restore race: a fresh vote written into the pending slot before the restore move -> both survive, each sent once under its own fresh key', async ($, on) => {
+  const A = `${PDIR}/unsent-vote-upvote-${K}.json`
+  let raced = false
+  const hh: any = host(on, base({ mvFail: (argv: string[]) => {
+    if (!raced && argv[2] === A && argv[3] === UP) { raced = true; vote(hh, 'up') }  // B: this session's fresh upvote of task-1
+    return false
+  } })); await start($); await tick()
+  hh.put(A, JSON.stringify({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60, task_session_id: 'task-dead', detect_source: 'ui' }))
+  rec(hh)
+  await end($)
+  expect(raced).toBe(true)
+  expect(hh.files.has(A)).toBe(true)  // A was not restored: still parked, unchanged
+  expect(JSON.parse(hh.files.get(A)!)).toEqual({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60, task_session_id: 'task-dead', detect_source: 'ui' })
+  await start($); await tick(); await end($)  // the next flush restores and sends A
+  const fb = hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback?.kind === 'upvote')
+  expect(fb.map((q: any) => JSON.parse(q.body).feedback.applied_log_ids.join())).toEqual(['11,12', '7,8'])
+  const keys = fb.map((q: any) => jobOf(q).id)
+  expect(new Set(keys).size).toBe(2)
+  expect(keys.includes(K)).toBe(false)
+  expect(hh.files.has(A) || hh.files.has(UP)).toBe(false)
+})
