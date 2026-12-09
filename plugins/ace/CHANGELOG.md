@@ -5,9 +5,9 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [8.4.7] - 2026-12-09
 
-Draft for 8.4.7 (not released, manifests unchanged).
+Client changes in both chains unless an entry says otherwise; the ace-cli pin stays 4.4.7 (core >= 3.12.1), Requires unchanged.
 
 ### Added
 - Machine-origin turns with real work are learned. A prompt whose origin is `scheduled-trigger`, `coordinator`, `peer` or `peer-send-message` (a fixed list in code, no setting or env switch) is searched and, with substantial work (>= 3 tool calls, a delegating tool, or Edit/Write/Bash/mcp__/NotebookEdit), learned like any task. The wrapper (`<cross-session-message>`, `<agent-message>`, `<task-notification>`, a leading `[SYSTEM NOTIFICATION ...]`) is stripped first: the query, the task state and the trace task hold the inner text only. The trace carries a new top-level `task_origin` (the kind); `interactive` stays the conversation's. Marked non-human: it never counts as a human prompt, runs no rejection check, takes and writes no votes or follow-ups, runs no self-eval model call and leaves the previous human task's rejection record alone. Applied ids count as for headless runs on the server. Unchanged and still skipped: `projects-relay`, `observer` and `observer-activity` (they can originate outside the user's own sessions), `task-notification` (continues its own task), `unclassified`, isMeta, command prompts, text-prefix-only machine prompts, an empty or short inner text, mid-turn deliveries.
@@ -18,6 +18,7 @@ Draft for 8.4.7 (not released, manifests unchanged).
 - On a guarded seat (classic.* hooks filtered) a machine task is still skipped: the Python Stop skips a task state that carries `task_origin`; only the mod chain learns machine tasks.
 - A 401 that kills a trace within 60 s after a new login (an old-token learn child) is not revived by the same token write; a later token change revives it.
 - A revived entry keeps its attempts: one that already used all its attempts ends in dead/ "gave_up" at its first replay.
+- The 7 prerelease e2e checks of the machine-turn path prove parity against ace-cli 4.4.7 only.
 
 ## [8.4.6] - 2026-12-09
 
