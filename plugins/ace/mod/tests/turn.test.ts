@@ -228,6 +228,18 @@ test('item 2: classic hooks filtered (the Python Stop learns): the mod shows no 
   expect(h.learns().length).toBe(0)
 })
 
+test('S3: normal seat, a long turn: classic.Stop hands both markers fresh to the Python Stop (steps aside) and the mod sends the one trace, chain mod', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await mainTask($, h)
+  const t0 = h.mtime.get(`${SDIR}/mod-active`)!
+  h.advance(5 * MIN)  // the turn outlived every Python handoff window (MOD_HANDOFF_S 15 s, MOD_AFTER_TOOL_S 120 s)
+  await ($ as any).classic.Stop({ session_id: SID, stop_hook_active: false, last_assistant_message: 'all done' })
+  for (const m of ['mod-active', 'mod-classic']) expect(h.mtime.get(`${SDIR}/${m}`)! >= t0 + 5 * MIN).toBe(true)  // plugin_data_dir.mod_owns_learn: true
+  await done($, 'all done')
+  await settle(h)
+  expect(h.learns().map(l => h.trace(l).chain)).toEqual(['mod'])
+})
+
 test('turn.complete main: detached learn (--no-stream, F-080 flags, --timeout 300000), lock taken before the spawn', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_RENDER_FULL_PCT: '0' } })
   const st8 = JSON.parse(G.state_main_8), used = Object.keys(st8.retrieval_log_ids)[1]
