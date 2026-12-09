@@ -145,26 +145,7 @@ def test_the_stdout_regex_is_gone_from_both_chains():
     assert "commit?:" not in (REPO / "plugins/ace/mod/lib/evidence.ts").read_text()  # ToolRec.commit (the stdout scrape) is gone
 
 
-# ---- Python chain wiring: the prompt records the task's start HEAD, the Stop trace carries that task's list ----
-
-def test_the_prompt_records_start_head_in_the_task_state(tmp_path):
-    from test_stop_v8 import Box
-    from test_rejection_downvote import _prompt
-    box = Box(tmp_path)
-    head = _repo(box.project)
-    _prompt(box, "s-ups", "please refactor the parser module so it handles nested quotes")
-    st = json.loads((box.session_dir("s-ups") / "patterns-used-main.json").read_text())
-    assert st["start_head"] == head
-
-
-def test_the_prompt_outside_a_repo_records_an_empty_start_head(tmp_path):
-    from test_stop_v8 import Box
-    from test_rejection_downvote import _prompt
-    box = Box(tmp_path)
-    _prompt(box, "s-ups2", "please refactor the parser module so it handles nested quotes")
-    st = json.loads((box.session_dir("s-ups2") / "patterns-used-main.json").read_text())
-    assert st["start_head"] == ""
-
+# ---- Python chain wiring: the Stop trace carries the task's list; start_head is written by the mod prompt handler (the Python UserPromptSubmit hook is retired) ----
 
 def _stop(box, sid, start_head, work, bash_stdout="[main abc1234f] x\n 1 file changed"):
     from test_stop_v8 import ORG_ID, PROJECT_ID

@@ -73,7 +73,7 @@ test('state: patterns-used-main.json is byte-identical to the Python writer (sha
   expect(JSON.parse(text).render_control_pct).toBe(0)
   // 8.4.5: and the framing + hint lines at the end of rendered_context (mod only; the Python chain does not write it)
   expect(text.includes(JSON.stringify(TAIL).slice(1, -1) + '"')).toBe(true)
-  // 8.4.6: and start_head (HEAD at task start; both chains write it, the shared fixture predates it)
+  // 8.4.6: and start_head (HEAD at task start; the mod prompt handler is the only writer since the Python UserPromptSubmit hook is retired; the shared fixture predates it)
   expect(JSON.parse(text).start_head).toBe('abc123')
   expect(text.replace(/, "render_control_pct": \d+/, '').replace(JSON.stringify(TAIL).slice(1, -1), '').replace(', "start_head": "abc123"', '')
     .replace('"render_variant": "budget"', '"render_variant": "full"')  // the shared fixture predates 8.4.5 (it was the full arm)
