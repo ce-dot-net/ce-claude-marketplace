@@ -30,7 +30,7 @@ Client changes in both chains unless an entry says otherwise; no new env knobs; 
   sends went through the engine, the server de-duplicates it (the ace-cli fallback cannot carry the key: see Known limits).
   A parked vote without `vote_id` takes the key from its file name on restore. The same sweeper also removes stale stop
   claims (below).
-- One learning chain per Stop / SubagentStop: a per-stop claim file `stop-claim-<key>-<id>.json` (exclusive create)
+- One learning chain per Stop / SubagentStop: a per-stop claim file `stop-claim-<key>-<id>.<generation>.json` (exclusive create, never replaced)
   decides which chain learns, in either hook order. This fixes a double learn when the Python Stop ran more than 15 s
   after the mod; the 15 s hand-over window is gone.
 - A guarded seat's main Stop rebinds to the search project like any Python Stop. The mod stores Claude Code's
