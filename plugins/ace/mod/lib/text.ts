@@ -11,6 +11,14 @@ export const MACHINE_PROMPT_PREFIXES = ['<task-notification', '<agent-message', 
   '[system notification', '<local-command', '<command-name>', '<bash-input>', '<bash-stdout>', '<bash-stderr>',
   '<system-reminder>']
 export const LEADING_REMINDER = /^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>)+\s*/i
+// 8.4.7: machine origins whose turns with real work ARE searched and learned (marked non-human: task_origin). task-notification
+// continues its own task already; unclassified waits for measurements.
+// A fixed list (no setting, no env switch): projects-relay, observer and observer-activity can originate outside the user's own sessions and stay skipped.
+export const LEARNED_MACHINE_ORIGINS = new Set(['scheduled-trigger', 'coordinator', 'peer', 'peer-send-message'])
+// the inner text of a machine message: the wrapper tags and a leading [SYSTEM NOTIFICATION ...] marker never reach the query, state or trace
+export const stripMachineWrapper = (t: string) => String(t ?? '')
+  .replace(/<\/?(?:cross-session-message|agent-message|task-notification)\b[^>]*>/gi, ' ')
+  .replace(/^\s*\[system notification[^\]]*\]/i, ' ').trim()
 export const isMachinePrompt = (t: string, extra: string[] = []) =>
   [...MACHINE_PROMPT_PREFIXES, ...extra].some(p => (t || '').toLowerCase().trimStart().startsWith(p))
 

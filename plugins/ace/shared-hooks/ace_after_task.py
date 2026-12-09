@@ -71,6 +71,8 @@ def _note_main_skipped(project, session_id, agent_id, hook_event_name):
         return
     try:
         import ace_feedback
+        if load_state(session_id, agent_id, hook_event_name).get('task_origin'):  # 8.4.7: a machine task never replaces the human task's record
+            return
         tsid = load_task_session_id(session_id, agent_id, hook_event_name)
         if tsid:  # no state (e.g. a task-notification turn): the previous record stays, as in the mod
             ace_feedback.record_main_applied(project, session_id, tsid, [])
@@ -1459,7 +1461,10 @@ def main():
                 if transcript_path else "No user prompt found"
 
         # STEP 2: QUALITY GATE - trivial / machine-generated prompts (before any db work)
-        if is_trivial_task(user_prompt):
+        # 8.4.7: a machine-origin task (the mod's state carries task_origin) is learned by the mod only; a guarded seat's Python Stop
+        # keeps the old rule for machine turns (skipped), never learns it as a human task
+        machine_state = (not no_agent_state) and bool(load_state(session_id, agent_id, hook_event_name).get('task_origin'))
+        if machine_state or is_trivial_task(user_prompt):
             _note_main_skipped(ups_project, session_id, agent_id, hook_event_name)  # before skip_learning reaps the state
             skip_learning("Trivial task (ACE command or simple query)", event, agent_id,
                           session_id=session_id, working_dir=working_dir)

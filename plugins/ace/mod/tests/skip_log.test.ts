@@ -15,7 +15,8 @@ for (const [reason, send] of [
   ['prompt_too_short', ($: any) => submit($, 'zebra')],
   ['machine_prompt', ($: any) => submit($, `<task-notification>${SECRET} done</task-notification>`)],
   ['machine_prompt', ($: any) => submit($, `<system-reminder>${SECRET}</system-reminder>`)],
-  ['machine_prompt', ($: any) => submit($, `a long enough ${SECRET} text from a peer`, 'peer')],
+  ['machine_prompt', ($: any) => submit($, `a long enough ${SECRET} text from an unclassified entry`, 'unclassified')],  // 8.4.7: a peer with real text is searched now (machine_turns.test.ts)
+  ['machine_prompt', ($: any) => submit($, `<cross-session-message from="x">ok</cross-session-message>`, 'peer')],  // a short inner text stays skipped
   ['machine_prompt', ($: any) => $.prompt.submit({ text: `a long enough ${SECRET} meta text`, wait: false, origin: { kind: 'composer' }, isMeta: true } as any)],
   ['ace_command', ($: any) => submit($, `/ace-status ${SECRET} please`)],             // logged nothing before P6
   ['ace_command', ($: any) => cmd($, 'ace:ace-status', `${SECRET} please`)],         // logged nothing before P6
