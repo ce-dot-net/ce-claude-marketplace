@@ -228,3 +228,33 @@ def test_permission_denied_render_path(clean_env, tmp_path):
     m = _stored(tmp_path / "b", clean_env, False)
     t = m._build_trace({"session_id": "pd-rv", "tool_name": "Bash", "tool_input": {}})
     assert (t["render_variant"], t["render_path"], t["render_control_pct"]) == ("control", "mod", 100)
+
+
+# ── Codex P2: the fallback label is the conversation's FROZEN arm (<sdir>/render-arm.json), as the mod reads it ─────
+
+def _no_label_learn(box, sid, **env):
+    box.write_state(sid, "main", user_prompt="refactor the parser module")  # no render_variant: a fork / failed search
+    box.seed_tools(sid, WORK)
+    p = box.run_after_task(box.stop_event(sid), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID, **env)
+    assert p.returncode == 0, p.stderr
+    (learn,) = box.cli_calls("learn")
+    return learn["trace"]
+
+
+def test_fallback_label_is_the_frozen_arm_not_the_current_share(box):
+    sid = "s-frozen"
+    box.session_dir(sid).mkdir(parents=True, exist_ok=True)
+    (box.session_dir(sid) / "render-arm.json").write_text('{"arm":"control","control_pct":30}')
+    t = _no_label_learn(box, sid, ACE_AB_CONTROL_PCT="0")  # the control share changed after the arm was frozen
+    assert (t["render_variant"], t["render_path"], t["render_control_pct"]) == ("control", "mod", 30)
+
+
+def test_fallback_label_ignores_the_retired_compact_share(box):
+    t = _no_label_learn(box, "s-compact", ACE_AB_COMPACT_PCT="100", ACE_AB_CONTROL_PCT="0")
+    assert (t["render_variant"], t["render_control_pct"]) == ("budget", 0)  # compact is gone (8.4.5): no arm, no label change
+
+
+def test_fallback_draw_is_frozen_for_the_next_trace(box):
+    sid = "s-draw"
+    _no_label_learn(box, sid, ACE_AB_CONTROL_PCT="100")  # no arm file: drawn once (control at 100 %) and kept, as the mod does
+    assert json.loads((box.session_dir(sid) / "render-arm.json").read_text()) == {"arm": "control", "control_pct": 100}

@@ -285,18 +285,21 @@ def _structural_fingerprint(tool_name: str, tool_input) -> str:
     return f"input_keys={keys}"
 
 
-def _render_variant(session_id, with_path=False):
-    """§31: the variant stored at render time ('budget'|'full'); without one, the conversation's arm (server request).
-    with_path: (variant, render_path), render_path = the chain that rendered: the mod, the only renderer since S1b."""
-    variant, path = None, 'mod'
+def _render_label(session_id):
+    """(render_variant or None, render_control_pct): the task state's label, else the conversation's frozen arm
+    (ace_pattern_render.trace_render_label, the mod's rule). render_path is 'mod' next to it: the only renderer since S1b."""
     try:
         from patterns_used_state import load_state
-        from ace_pattern_render import trace_render_variant
-        stored = load_state(session_id, None, 'Stop', project_id=_PROJECT_ID).get('render_variant')
-        variant = trace_render_variant(stored, session_id)  # no stored label: render_cohort, the mod's arms (no full)
+        from ace_pattern_render import trace_render_label
+        st = load_state(session_id, None, 'Stop', project_id=_PROJECT_ID)
+        return trace_render_label(st.get('render_variant'), st.get('render_control_pct'), [_PROJECT_ID], session_id)
     except Exception:
-        pass
-    return (variant, path) if with_path else variant
+        return None, 0
+
+
+def _render_variant(session_id, with_path=False):
+    variant = _render_label(session_id)[0]
+    return (variant, 'mod') if with_path else variant
 
 
 def _stored_control_pct(session_id):
@@ -358,15 +361,11 @@ def _build_trace(event: dict) -> dict:
     stamp(trace, RULE_PERMISSION)  # 8.1.4: result.plugin_version + result.outcome_rule
     if session_id:  # §31: the stable CC session id; never send ''
         trace["conversation_id"] = str(session_id)[:512]
-    variant, path = _render_variant(session_id, with_path=True)
+    variant, control = _render_label(session_id)
     if variant:  # §31: omitted when unknown; 8.2.1: render_path only next to it
         trace["render_variant"] = variant
-        trace["render_path"] = path
-        try:
-            from ace_pattern_render import trace_control_pct
-            trace["render_control_pct"] = trace_control_pct(_stored_control_pct(session_id))
-        except Exception:
-            trace["render_control_pct"] = 0
+        trace["render_path"] = "mod"
+        trace["render_control_pct"] = control
     layout = _render_layout(session_id)
     if layout:  # layout-a arm: only when the stored state carries it
         trace["render_layout"] = layout

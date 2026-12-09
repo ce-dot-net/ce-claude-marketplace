@@ -55,16 +55,12 @@ import re as regex_module
 import hashlib
 import time
 
-# render_cohort: imported here for render_variant trace stamping (MUST-FIX 2).
+# The layout-a labels (the render label itself: ace_pattern_render.trace_render_label, imported where it is used).
 # Guarded so a missing/broken import never prevents the hook from running.
 try:
-    from ace_pattern_render import trace_render_variant as _trace_render_variant
-    from ace_pattern_render import LAYOUT_A_VALUES, layout_a_label, render_control_pct, trace_control_pct
+    from ace_pattern_render import LAYOUT_A_VALUES, layout_a_label
 except Exception:
-    _trace_render_variant = None  # type: ignore
     LAYOUT_A_VALUES, layout_a_label = (), (lambda v: "")  # type: ignore
-    render_control_pct = lambda: 0  # type: ignore
-    trace_control_pct = lambda stored=None: 0  # type: ignore
 
 from utils.machine_prompts import is_machine_prompt  # shared with WP-B UPS guard
 
@@ -1576,12 +1572,14 @@ def main():
 
         # §31: render_variant = what was rendered ('budget'|'full'), OMITTED when unknown (never defaulted).
         # 8.2.1: render_path = the chain that rendered: the mod, the only renderer since S1b (guarded seat, crashed mod);
-        # without a stored variant the conversation's arm (render_cohort: control | compact | budget, as the mod draws it).
+        # without a stored variant the conversation's frozen arm (render-arm.json), as the mod's trace reads it.
         _render_path = 'mod'
         try:
-            _render_variant = _trace_render_variant(_stored_variant, session_id)
+            from ace_pattern_render import trace_render_label
+            _render_variant, _render_control = trace_render_label(_stored_variant, _stored_control_pct,
+                                                                  [context['project'], ups_project], session_id)
         except Exception:
-            _render_variant = None
+            _render_variant, _render_control = None, 0
         # §31 / item H2: applied_log_ids = only the injected patterns ACTUALLY USED, for every variant: its id in the
         # final message / handback report, or >= 2 of its distinctive tokens in THIS agent's tool-call inputs.
         # Order follows playbook_used.
@@ -1689,7 +1687,7 @@ def main():
         if _render_variant:
             trace["render_variant"] = _render_variant
             trace["render_path"] = _render_path
-            trace["render_control_pct"] = trace_control_pct(_stored_control_pct)  # the share that decided the arm (0 = off); the server derives propensity
+            trace["render_control_pct"] = _render_control  # the share that decided the arm (0 = off); the server derives propensity
         if _stored_layout in LAYOUT_A_VALUES:
             trace["render_layout"] = _stored_layout  # layout-a arm: own optional field; render_variant stays budget|full
         if session_id:

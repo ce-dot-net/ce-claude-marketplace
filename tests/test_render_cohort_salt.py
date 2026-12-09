@@ -286,9 +286,9 @@ class TestRenderVariantAceAfterTaskSource:
         """DESIGN §28: the variant lookup is guarded so a failure never breaks the learn trace, and a failure
         still stamps a value (never omitted)."""
         lines = self._source.splitlines()
-        idx = next(i for i, l in enumerate(lines) if "_trace_render_variant(" in l and "=" in l)
+        idx = next(i for i, l in enumerate(lines) if "trace_render_label(" in l and "=" in l)
         window = "\n".join(lines[max(0, idx - 3): idx + 4])
-        assert "try:" in window and "except" in window and "_render_variant = " in window, window
+        assert "try:" in window and "except" in window and "_render_variant, _render_control = " in window, window
 
     def test_render_variant_not_gated_on_task_session_id(self):
         """DESIGN §28 supersedes MUST-FIX 2's guard: render_variant goes on EVERY trace, pin or not."""

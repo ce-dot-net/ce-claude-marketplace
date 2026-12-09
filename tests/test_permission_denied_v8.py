@@ -172,9 +172,10 @@ def test_render_variant_without_state_is_the_conversation_arm(tmp_path, monkeypa
     m = _stored(tmp_path, monkeypatch, False)
     assert m._render_variant("pd-rv") == "budget"
     assert m._build_trace({"session_id": "pd-rv", "tool_name": "Bash", "tool_input": {}})["render_variant"] == "budget"
-    monkeypatch.setenv("ACE_AB_CONTROL_PCT", "100")  # control is a server label (render_control_pct)
-    assert m._render_variant("pd-rv") == "control"
+    monkeypatch.setenv("ACE_AB_CONTROL_PCT", "100")  # a later share change: the arm is frozen (render-arm.json, as the mod)
     t = m._build_trace({"session_id": "pd-rv", "tool_name": "Bash", "tool_input": {}})
+    assert (t["render_variant"], t["render_control_pct"]) == ("budget", 0)
+    t = m._build_trace({"session_id": "pd-rv-2", "tool_name": "Bash", "tool_input": {}})  # a new conversation draws at 100 %
     assert (t["render_variant"], t["render_control_pct"]) == ("control", 100)
 
 

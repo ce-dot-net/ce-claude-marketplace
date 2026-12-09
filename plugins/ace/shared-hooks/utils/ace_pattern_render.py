@@ -131,6 +131,70 @@ def trace_render_variant(stored: Optional[str], session_id: Optional[str] = None
     return normalize_render_variant(render_arm(session_id) if mod else render_cohort(session_id))
 
 
+def applied_control_pct() -> int:
+    """The control share as the mod applies it (lib/cohort.ts appliedControlPct): an int, < 0 -> 0, capped at 100; the
+    retired compact share (8.4.5) plays no part."""
+    try:
+        ctrl = int(_control_raw())
+    except (TypeError, ValueError):
+        return 0
+    return 0 if ctrl < 0 else min(ctrl, 100)
+
+
+def frozen_arm(project_ids, session_id):
+    """(label, control_pct) of the conversation's render arm as the mod keeps it: <sdir>/render-arm.json {arm, control_pct},
+    decided once and never recomputed (mod/io/state.ts conversationArm / readArm). No file: the main state's legacy label;
+    none when the conversation already injected (full-injected.json); else drawn once from the control share and kept.
+    None = no label. project_ids: where the session dir can be (the first one gets a new file)."""
+    import json
+    import plugin_data_dir
+    from patterns_used_state import load_state
+    if not session_id:
+        return None
+    dirs = [plugin_data_dir.session_dir(p, session_id, create=False) for p in dict.fromkeys(project_ids)]
+    for d in dirs:
+        try:
+            a = json.loads((d / "render-arm.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(a, dict) or a.get("arm") not in ("control", "compact", "full", "budget"):
+            return None  # a broken file keeps the conversation closed, as in the mod
+        pct = a.get("control_pct")
+        return ("control" if a["arm"] == "control" else "budget",
+                pct if isinstance(pct, int) and not isinstance(pct, bool) and 0 <= pct <= 100 else 0)
+    main = load_state(session_id, None, "Stop")
+    prior = main.get("render_variant")
+    if prior in ("control", "compact", "full", "budget"):
+        pct = main.get("render_control_pct")
+        rec = {"arm": "control" if prior == "control" else "budget",
+               "control_pct": pct if isinstance(pct, int) and not isinstance(pct, bool) else 0}
+    elif any((d / "full-injected.json").exists() for d in dirs):
+        return None
+    else:
+        ctrl = applied_control_pct()
+        bucket = int(hashlib.sha256(("render:" + session_id).encode()).hexdigest()[:8], 16) % 100
+        rec = {"arm": "control" if bucket < ctrl else "budget", "control_pct": ctrl}
+    try:
+        plugin_data_dir.private_write(dirs[0] / "render-arm.json", json.dumps(rec, separators=(",", ":")))
+    except Exception:
+        return None  # the mod fails closed when the arm cannot be kept
+    return rec["arm"], rec["control_pct"]
+
+
+def trace_render_label(stored, stored_pct, project_ids, session_id):
+    """(render_variant or None, render_control_pct) of a Python trace, the mod's rule (handlers/turn.ts learn): the label
+    stored at render wins (a legacy 'compact' sends none); else the conversation's frozen arm and the share frozen with it."""
+    legacy = stored.strip().lower() if isinstance(stored, str) else ""
+    v = normalize_render_variant(stored)
+    if v or legacy == "compact":
+        return v, trace_control_pct(stored_pct)
+    arm = frozen_arm(project_ids, session_id)
+    if not arm:
+        return None, trace_control_pct(stored_pct)
+    valid = isinstance(stored_pct, int) and not isinstance(stored_pct, bool) and 0 <= stored_pct <= 100
+    return arm[0], stored_pct if valid else arm[1]
+
+
 LAYOUT_A_VALUES = ("a", "a+hint")  # the render_layout values (state, trace, log label): without / with the format hint
 
 
