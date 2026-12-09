@@ -1575,12 +1575,11 @@ def main():
         )
 
         # §31: render_variant = what was rendered ('budget'|'full'), OMITTED when unknown (never defaulted).
-        # 8.2.1: render_path = the chain that rendered (a guarded seat: the mod rendered, this hook learns).
-        _render_path = 'python'
+        # 8.2.1: render_path = the chain that rendered: the mod, the only renderer since S1b (guarded seat, crashed mod);
+        # without a stored variant the conversation's arm (render_cohort: control | compact | budget, as the mod draws it).
+        _render_path = 'mod'
         try:
-            if plugin_data_dir.is_mod_active(context['project'], session_id):
-                _render_path = 'mod'
-            _render_variant = _trace_render_variant(_stored_variant, session_id, mod=_render_path == 'mod')
+            _render_variant = _trace_render_variant(_stored_variant, session_id)
         except Exception:
             _render_variant = None
         # §31 / item H2: applied_log_ids = only the injected patterns ACTUALLY USED, for every variant: its id in the

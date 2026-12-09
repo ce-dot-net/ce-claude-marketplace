@@ -69,7 +69,7 @@ def _learn(box, **state):
 
 def test_trace_carries_render_layout_only_when_the_arm_rendered(box):
     t = _learn(box, pattern_ids=IDS, retrieval_log_ids={IDS[0]: 7}, render_variant="budget", render_layout="a")
-    assert (t["render_variant"], t["render_path"], t["render_layout"]) == ("budget", "python", "a")
+    assert (t["render_variant"], t["render_path"], t["render_layout"]) == ("budget", "mod", "a")
     rows = box.relevance_rows("execution")
     assert rows[-1]["render_cohort"] == "budget+layout_a"
 

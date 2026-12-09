@@ -177,9 +177,10 @@ def test_permission_denied_trace_carries_render_variant(clean_env, tmp_path):
 
 # ── 8.2.1: render_path = which chain rendered, only next to a render_variant ─────────────
 
-def test_render_path_python_when_the_python_chain_rendered(box):
+def test_render_path_mod_without_a_mod_marker_the_python_chain_renders_nothing(box):
+    """S3: since S1b only the mod renders; a stored variant is the mod's even when its marker went stale (crashed mod)."""
     t = _main_learn(box, pattern_ids=IDS, retrieval_log_ids={IDS[0]: 7}, render_variant="budget")["trace"]
-    assert (t["render_variant"], t["render_path"]) == ("budget", "python")
+    assert (t["render_variant"], t["render_path"]) == ("budget", "mod")
 
 
 def test_render_path_mod_when_the_mod_rendered_and_python_learns(box):
@@ -198,7 +199,7 @@ def test_render_path_travels_with_the_control_label(box):
     assert p.returncode == 0, p.stderr
     (learn,) = box.cli_calls("learn")
     t = learn["trace"]
-    assert (t["render_variant"], t["render_path"], t["render_control_pct"]) == ("control", "python", 100)
+    assert (t["render_variant"], t["render_path"], t["render_control_pct"]) == ("control", "mod", 100)
 
 
 # ── 8.2.2: interactive / prompt_origin / human_prompt_count are MOD-chain only ─────────────
@@ -222,8 +223,8 @@ def test_permission_denied_render_path(clean_env, tmp_path):
     from test_permission_denied_v8 import _stored
     m = _stored(tmp_path, clean_env, "budget")
     t = m._build_trace({"session_id": "pd-rv", "tool_name": "Bash", "tool_input": {"command": "ls"}})
-    assert (t["render_variant"], t["render_path"]) == ("budget", "python")
+    assert (t["render_variant"], t["render_path"]) == ("budget", "mod")
     clean_env.setenv("ACE_AB_CONTROL_PCT", "100")
     m = _stored(tmp_path / "b", clean_env, False)
     t = m._build_trace({"session_id": "pd-rv", "tool_name": "Bash", "tool_input": {}})
-    assert (t["render_variant"], t["render_path"], t["render_control_pct"]) == ("control", "python", 100)
+    assert (t["render_variant"], t["render_path"], t["render_control_pct"]) == ("control", "mod", 100)

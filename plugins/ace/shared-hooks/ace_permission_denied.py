@@ -288,16 +288,13 @@ def _structural_fingerprint(tool_name: str, tool_input) -> str:
 
 def _render_variant(session_id, with_path=False):
     """§31: the variant stored at render time ('budget'|'full'); without one, the conversation's arm (server request).
-    with_path: (variant, render_path), render_path = the chain that rendered ('mod' while the mod is active)."""
-    variant, path = None, 'python'
+    with_path: (variant, render_path), render_path = the chain that rendered: the mod, the only renderer since S1b."""
+    variant, path = None, 'mod'
     try:
         from patterns_used_state import load_state
         from ace_pattern_render import trace_render_variant
-        import plugin_data_dir
-        if plugin_data_dir.is_mod_active(_PROJECT_ID, session_id):
-            path = 'mod'
         stored = load_state(session_id, None, 'Stop', project_id=_PROJECT_ID).get('render_variant')
-        variant = trace_render_variant(stored, session_id, mod=path == 'mod')
+        variant = trace_render_variant(stored, session_id)  # no stored label: render_cohort, the mod's arms (no full)
     except Exception:
         pass
     return (variant, path) if with_path else variant
