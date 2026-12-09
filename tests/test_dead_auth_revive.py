@@ -86,28 +86,42 @@ def test_replay_is_spawned_for_a_dead_only_queue(qdir, monkeypatch, tmp_path):
     assert not Q.has_entries(qdir) and Q.has_dead(qdir)
 
 
-def test_a_fresh_claim_by_another_reviver_is_not_revived_again(qdir):
-    died(qdir)
-    d = qdir / "dead"
-    os.rename(d / (QID + ".json"), d / (QID + ".claim"))  # another reviver holds it
-    sent, _ = run(qdir, T0 + 600, T0 + 300, [])
-    assert sent == [] and not (qdir / (QID + ".json")).exists()
+def test_old_entry_overlapping_revivers_promote_it_once(qdir):
+    died(qdir, at=T0 - 2 * Q.CLAIM_STALE)  # died long ago: older than any claim window
+    key = Q.load_key(str(qdir))
+    now, tok = T0 + 600, T0 + 300
+    r1 = Q.revive_dead_auth(str(qdir), key, now, tok)
+    r2 = Q.revive_dead_auth(str(qdir), key, now, tok)  # an overlapping run: the dead file is gone, nothing to promote
+    assert len(r1) == 1 and r2 == []
+    assert [p.name for p in (qdir).glob("*.json")] == [QID + ".json"] and not (qdir / "dead" / (QID + ".json")).exists()
 
 
-def test_a_stale_claim_without_a_queued_copy_is_restored_and_revived(qdir):
+def test_an_entry_in_flight_or_already_queued_is_never_replaced(qdir):
     died(qdir)
     d = qdir / "dead"
-    os.rename(d / (QID + ".json"), d / (QID + ".claim"))
-    os.utime(d / (QID + ".claim"), (T0, T0))
-    sent, _ = run(qdir, T0 + Q.CLAIM_STALE + 600, T0 + 300, [(0, RESP202)])
+    (qdir / (QID + ".json")).write_text("{}")  # a queued file with this id exists: no overwrite
+    assert Q.revive_dead_auth(str(qdir), Q.load_key(str(qdir)), T0 + 600, T0 + 300) == []
+    assert (d / (QID + ".json")).is_file() and (qdir / (QID + ".json")).read_text() == "{}"
+    (qdir / (QID + ".json")).unlink()
+    (qdir / "inflight").mkdir()
+    (qdir / "inflight" / (QID + ".json")).write_text("{}")
+    assert Q.revive_dead_auth(str(qdir), Q.load_key(str(qdir)), T0 + 600, T0 + 300) == []
+
+
+def test_replayed_once_then_gone_is_never_resurrected(qdir):
+    died(qdir, at=T0 - 2 * Q.CLAIM_STALE)
+    sent, _ = run(qdir, T0 + 600, T0 + 300, [(0, RESP202)])
     assert len(sent) == 1
+    for later in (T0 + 2000, T0 + 9000):
+        sent, _ = run(qdir, later, T0 + 300, [])
+        assert sent == []  # the token file did not change again: nothing comes back, however often it runs
+    assert not list((qdir / "dead").glob("*"))
 
 
-def test_a_stale_claim_with_a_queued_copy_is_never_revived_twice(qdir):
+def test_a_crash_after_the_rename_leaves_a_due_queue_entry(qdir):
     died(qdir)
-    d = qdir / "dead"
-    os.rename(d / (QID + ".json"), d / (QID + ".claim"))
-    os.utime(d / (QID + ".claim"), (T0, T0))
-    (qdir / (QID + ".json")).write_text((d / (QID + ".claim")).read_text())  # the first reviver's queue copy is there
-    Q.revive_dead_auth(str(qdir), Q.load_key(str(qdir)), T0 + Q.CLAIM_STALE + 600, T0 + 300)
-    assert not (d / (QID + ".json")).exists()
+    key = Q.load_key(str(qdir))
+    Q.revive_dead_auth(str(qdir), key, T0 + 600, T0 + 300)
+    # the run dies here: the entry sits in the queue, due, with its attempts; the next replay sends it
+    sent, _ = run(qdir, T0 + 700, T0 + 300, [(0, RESP202)])
+    assert len(sent) == 1

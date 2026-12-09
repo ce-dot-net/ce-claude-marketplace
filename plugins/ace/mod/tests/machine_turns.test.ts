@@ -97,3 +97,20 @@ for (const kind of ['projects-relay', 'observer', 'observer-activity']) {
     expect(h.learns().length).toBe(0)
   })
 }
+
+test('8.4.7: a machine task leaves the human task\'s last-main-applied record exactly as it was (also when it is skipped for no work)', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  const rec = `${SDIR}/last-main-applied.json`
+  await submit($)
+  await $.turn.start({ text: HUMAN, turnId: 't0' } as any)
+  await $.tool.call(EDIT as any)
+  await done($, 'human done')
+  await settle(h)
+  const before = h.files.get(rec)
+  expect(before).toBeTruthy()
+  await machineTurn($, [EDIT])  // learned machine task
+  await submit($, WRAPPED, 'peer')
+  await $.turn.start({ text: WRAPPED, turnId: 't2' } as any)
+  await $.turn.complete({ answer: 'x', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)  // no tools: skipped
+  expect(h.files.get(rec)).toBe(before)
+})
