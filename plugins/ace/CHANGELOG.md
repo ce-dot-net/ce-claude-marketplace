@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Draft for 8.4.7 (not released, manifests unchanged).
+
+### Added
+- Machine-origin turns with real work are learned. A prompt whose origin is `peer`, `peer-send-message`, `projects-relay`, `coordinator`, `scheduled-trigger`, `observer` or `observer-activity` is searched and, with substantial work (>= 3 tool calls, a delegating tool, or Edit/Write/Bash/mcp__/NotebookEdit), learned like any task. The wrapper (`<cross-session-message>`, `<agent-message>`, `<task-notification>`, a leading `[SYSTEM NOTIFICATION ...]`) is stripped first: the query, the task state and the trace task hold the inner text only. The trace carries a new top-level `task_origin` (the kind); `interactive` stays the conversation's. Marked non-human: it never counts as a human prompt, runs no rejection check, takes and writes no votes or follow-ups, runs no self-eval model call and leaves the previous human task's rejection record alone. Applied ids count as for headless runs on the server. Unchanged and still skipped: `task-notification` (continues its own task), `unclassified`, isMeta, command prompts, text-prefix-only machine prompts, an empty or short inner text, mid-turn deliveries.
+- A dead/ trace-queue entry with `last_error` "auth" (a 401'd trace) is revived and replayed once when the token file was written after the entry died (the signal that ends the auth hold), at most 5 per replay run, oldest first, and only while the entry is younger than the replay window (23 h) minus 5 minutes. A second 401 puts it back in dead/ with a newer mtime, so it is not revived again until the token changes once more. A queue holding only dead/ files now spawns the replay run too.
+
+### Known limits
+- `task_origin` is dropped by the server until it stores the field (server 145.1); sending it earlier is harmless.
+- On a guarded seat (classic.* hooks filtered) a machine task is still skipped: the Python Stop skips a task state that carries `task_origin`; only the mod chain learns machine tasks.
+- A 401 that kills a trace within 60 s after a new login (an old-token learn child) is not revived by the same token write; a later token change revives it.
+
 ## [8.4.6] - 2026-12-09
 
 Client changes in both chains unless an entry says otherwise; no new env knobs; the ace-cli pin stays 4.4.7 (core >= 3.12.1).

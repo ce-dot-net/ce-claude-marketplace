@@ -570,6 +570,52 @@ def _prune(qdir, now, key):
     return rows
 
 
+def token_mtime():
+    """mtime of the global token file (the file ace_cli._auth_fp hashes), None without one."""
+    try:
+        p = (os.environ.get("ACE_CONFIG_PATH")
+             or os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"), "ace", "config.json"))
+        return os.stat(p).st_mtime
+    except OSError:
+        return None
+
+
+REVIVE_MARGIN = 300  # a revived entry must still have this much of the replay window left (same as ace_requeue_dead --margin-seconds)
+
+
+def revive_dead_auth(qdir, key, now, tok_mtime, limit=PER_RUN):
+    """8.4.7: dead/ entries with last_error "auth" (a 401'd trace) go back into the queue once the token file was written AFTER
+    the entry died (its dead/ mtime = the death): the same signal that ends the auth hold. Bounded by the entry's age (the
+    Idempotency-Key window), PER_RUN per run, oldest first. A second 401 on the replay makes it dead again with a newer mtime,
+    so it is not revived again until the token changes once more (no loop). Returns the rows."""
+    rows = []
+    d = os.path.join(qdir, "dead")
+    if tok_mtime is None or not key or not os.path.isdir(d) or os.path.islink(d):
+        return rows
+    cand = []
+    for n in _names(d):
+        p = os.path.join(d, n)
+        try:
+            if os.path.islink(p) or not os.path.isfile(p) or os.lstat(p).st_mtime >= tok_mtime:
+                continue
+        except OSError:
+            continue
+        e, _ = _load(p, n, key)
+        if e and e.get("last_error") == "auth" and now - e["created_at"] <= REPLAY_WINDOW - REVIVE_MARGIN:
+            cand.append(e)
+    for e in sorted(cand, key=lambda x: x["created_at"])[:limit]:
+        new = {k: v for k, v in e.items() if k not in ("id", "key")}
+        new.update(attempts=1, next_at=now, last_error="requeued_auth")  # the HMAC does not cover these; the key is the unchanged file id
+        if _put(qdir, e["id"], new):
+            continue
+        try:
+            os.unlink(os.path.join(d, e["id"] + ".json"))
+        except OSError:
+            pass
+        rows.append(_row("learn_requeued", e["id"], e["meta"], 1, "requeued_auth", "token_changed"))
+    return rows
+
+
 def _settle_replay(qdir, name, claimed, e, res, now):
     """The decision after one replay send; returns the row. The claim is resolved by the caller's finally."""
     code, out = res[0], res[1]
@@ -610,7 +656,7 @@ def _settle_replay(qdir, name, claimed, e, res, now):
     return _row("learn_lost", e["id"], e["meta"], att, cls, "rejected" if action == "dead" else "gave_up")
 
 
-def replay(qdir, send, now=None, limit=PER_RUN):
+def replay(qdir, send, now=None, limit=PER_RUN, token_mtime=token_mtime):
     """Send due entries oldest first, at most `limit`; send(entry) -> (exit_code_or_None, output[, keyed]).
     A broken or unsigned file goes to dead/ and never blocks the others. attempts rises BEFORE the send, so a replayer
     that dies mid-send cannot loop: its claim comes back after CLAIM_STALE and ends in dead/ after MAX_ATTEMPTS."""
@@ -622,6 +668,7 @@ def replay(qdir, send, now=None, limit=PER_RUN):
     now = time.time() if now is None else now
     key = load_key(qdir)
     rows = _prune(qdir, now, key)
+    rows += revive_dead_auth(qdir, key, now, token_mtime() if callable(token_mtime) else token_mtime)
     due = []
     for n in _names(qdir):
         e, _ = _load(os.path.join(qdir, n), n, key)
@@ -809,6 +856,11 @@ def has_entries(qdir):
     return bool(_names(str(qdir)))
 
 
+def has_dead(qdir):
+    """A dead/ entry may be revived by a replay run (8.4.7), so a queue with only dead/ files still spawns one."""
+    return bool(_names(os.path.join(str(qdir), "dead")))
+
+
 def spawn_replay(cwd=None, data_root=None):
     """Start one detached replay run (never waits). No-op when the queue is empty or disabled."""
     try:
@@ -817,7 +869,8 @@ def spawn_replay(cwd=None, data_root=None):
         if data_root is None:
             import plugin_data_dir
             data_root = str(plugin_data_dir.data_root())
-        if not has_entries(os.path.join(str(data_root), "trace-queue")):
+        q = os.path.join(str(data_root), "trace-queue")
+        if not (has_entries(q) or has_dead(q)):
             return
         import subprocess
         env = dict(os.environ, CLAUDE_PLUGIN_DATA=str(data_root))

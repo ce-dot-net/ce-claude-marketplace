@@ -43,7 +43,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // task-notification, keeps the previous record): a rejection must hit the task it rejected, never an older one. The real
   // record further down overwrites it once the evidenced ids are known (after the self-eval).
   const noteMain = async () => {
-    if (key === 'main' && hook === 'Stop')
+    if (key === 'main' && hook === 'Stop' && !state?.task_origin)  // 8.4.7: a machine task never replaces the human task's record
       await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: state?.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state?.retrieval_id ?? null })).catch(() => {})  // 8.4.3: the target of an unresolved vote (the follow-up target has its own file)
   }
   if (!state) {
@@ -53,8 +53,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   }
   await noteMain()  // before the self-eval window: a quick rejection then finds [] (empty_ids), never an older task's ids
   const prompt: string = state.user_prompt ?? ''
+  const machine: string | undefined = key === 'main' && typeof state.task_origin === 'string' && state.task_origin ? state.task_origin : undefined  // 8.4.7: a machine-origin task: no votes, no rejection record, no self-eval
   const agentType: string = agentId ? state.agent_type ?? 'unknown' : 'main'
-  const skip = !prompt || isTrivialTask(prompt, s.extraPrefixes) ? 'trivial_task' : !hasSubstantialWork(recs) ? 'no_substantial_work' : null
+  const skip = !prompt || (!machine && isTrivialTask(prompt, s.extraPrefixes)) ? 'trivial_task' : !hasSubstantialWork(recs) ? 'no_substantial_work' : null
   if (skip) {
     await reap($, L, s, key, state)
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: recs.length, agent_id: agentId ?? null, source: 'mod' })
@@ -97,30 +98,30 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const used = playbook.filter(id => m.has(id) || tk.has(id))  // item H: H1 ∪ H2, injected set, injected order
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
     // §31: used only (this agent's own tools, report, self-eval); for the 20-cap Haiku ids first, then H2 ids, injected order
-    const dv = key === 'main' && !park ? await takeDownvote($, s, tsid, true) : undefined
+    const dv = key === 'main' && !park && !machine ? await takeDownvote($, s, tsid, true) : undefined
     const downvote = dv?.ids
     // one feedback per trace: a pending downvote wins; a pending upvote then waits for the next main trace (within 6 h)
-    const uv = key === 'main' && !park && !dv ? await takeUpvote($, s, tsid, true) : undefined  // dv: an unresolved downvote has [] ids
+    const uv = key === 'main' && !park && !machine && !dv ? await takeUpvote($, s, tsid, true) : undefined  // dv: an unresolved downvote has [] ids
     // 8.4.5: the vote taken above stays on disk (claimed) until the send is known: settleVote consumes it on success, puts it back (and releases its claim lock) otherwise
     const taken = dv ?? uv, settle = async (ok: boolean) => { if (taken) await settleVote($, s, dv ? 'downvote' : 'upvote', taken, ok) }
     try { return await (async (): Promise<boolean> => {
     // 8.4.3: the pending follow-up (server-side judging), main only, never while parked
-    const followup = key === 'main' && !park ? await takeFollowup($, s, state.retrieval_id, L) : undefined
+    const followup = key === 'main' && !park && !machine ? await takeFollowup($, s, state.retrieval_id, L) : undefined
     const { ids: applied, capped } = appliedLogIds([...used.filter(id => m.has(id)), ...used.filter(id => !m.has(id))], rlog)
     // the record a later rejection downvotes ([] too: rejecting a task without evidenced ids sends nothing); 8.4.3: its retrieval_id is
     // the target of a later follow-up (server-side judging)
-    if (key === 'main' && !park) {
+    if (key === 'main' && !park && !machine) {
       await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: tsid ?? null, applied_log_ids: applied, ...shownField(state, applied), at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null })).catch(() => {})
       // 8.4.5: the band's vote row draws again: with ids it finds this record; without, an empty write clears the previous task's row
       await $.state.set(VOTE_STATE, applied.length || 'shown_ids' in shownField(state, applied) ? `rec:${tsid ?? ''}` : '').catch(() => {})
     }
-    if (key === 'main' && !park && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
+    if (key === 'main' && !park && !machine && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: applied, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
       tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup,
       renderVariant: variant, renderControlPct: controlPct, renderLayout: state.render_layout, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L),
-      interactive: L.interactive, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
+      interactive: L.interactive, taskOrigin: machine, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
     // full steps: how often the hard cap bites (sizes only, never content)
     for (const c of textCaps) await relLog($, s, { timestamp: await nowIso($), event: 'text_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...c, source: 'mod' })
     if (cap) await relLog($, s, { timestamp: await nowIso($), event: 'trace_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...cap, source: 'mod' })
@@ -208,7 +209,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // Not awaited: the turn ends now; a failed or timed-out call falls back to the token evidence (H2). item 3: the
   // "learning sent" line goes out once the learn really did, with the review's parts (none at 0% or without one).
   // item 1a: non-interactive (-p, SDK): the process may exit right after this turn, so no wait; H2 only.
-  if (!park && hook === 'Stop' && playbook.length && L.interactive !== false && (await $.env.get('ACE_SELF_EVAL')) !== '0') {  // a rejecting call falls back too
+  if (!park && !machine && hook === 'Stop' && playbook.length && L.interactive !== false && (await $.env.get('ACE_SELF_EVAL')) !== '0') {  // a rejecting call falls back too
     // item 1b: session.end flushes a still-pending chain with H2 ids; whichever comes first dispatches, once.
     let fired = false
     const p = { ctl: new AbortController(), flush: () => once(null) }

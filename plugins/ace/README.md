@@ -114,6 +114,10 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
   sessions, at most once per target and per day, with the fixed command `claude plugin update ace@ce-dot-net-marketplace`.
   `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Aktualisieren" button instead.
 
+## 8.4.7 (unreleased draft): machine turns and dead-auth revive
+
+Peer, coordinator, scheduled-trigger, observer and projects-relay turns with real work are searched and learned, marked non-human (`task_origin` on the trace, wrapper tags stripped, no votes, no rejection check, no self-eval). A 401'd trace in `trace-queue/dead/` is replayed once after the token file changes, within the replay window.
+
 ## 8.4.6: per-task commits, one learning chain
 
 - **`git.session_commits` per task.** The mod records HEAD when a task starts (task state `start_head`); the Stop sends
