@@ -105,7 +105,10 @@ const canon = (o: any) => {
   for (const [u, k] of m) t = t.split(u).join(k).split(`"${u.slice(0, 8)}"`).join(`"${k}.8"`)
   return JSON.parse(t)
 }
-const voteFiles = (h: any) => Object.fromEntries(VOTE_FILES.map(f => [f, h.files.get(`${SDIR}/${f}`) ?? null]))
+// 8.4.6 (F-P2): a pending vote also stores the judged task's retrieval_id (a UUID, right after task_session_id); the 8.4.2 capture has no such
+// key, so it is cut out textually (every other byte is still compared). Only the feedback-only flush reads it (vote_flush.test.ts pins it).
+const noRid = (t: string | undefined) => t?.replace(/,"retrieval_id":"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/, '')
+const voteFiles = (h: any) => Object.fromEntries(VOTE_FILES.map(f => [f, noRid(h.files.get(`${SDIR}/${f}`)) ?? null]))
 
 // respExtra: changes every search answer (e.g. adds followup_judging); none = the plain fixture, as captured on 8.4.2
 export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<string, string> = {}, extraEnv: Record<string, string> = {}, respExtra?: (o: any) => void) {

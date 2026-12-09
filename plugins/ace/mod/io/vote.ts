@@ -1,5 +1,5 @@
 // 8.4.5 vote surface: the ONE castVote of the band row ([1] helpful / [2] not helpful) and /ace-up /ace-down. It writes the pending vote
-// file exactly as the phrase path does (handlers/prompt.ts write: applied_log_ids, at, task_session_id, detect_source), with detect_source
+// file exactly as the phrase path does (handlers/prompt.ts write: applied_log_ids, at, task_session_id, the judged retrieval_id when a UUID, detect_source), with detect_source
 // 'ui', and locks the task (last-downvoted-task: one feedback per task, up or down). No new channel: takeVote hands it to the next main
 // trace. Text-free by construction: ids, a task id and a time, never the answer or the prompt.
 import { REJECTION_PREV_MAX_AGE_S } from '../lib/evidence'
@@ -15,7 +15,7 @@ import { type Load, type Sess, ensure, readOrigin, pendingVoteFile, readArm, tak
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts, handlers/turn.ts)
 export const lastRecord = (s: Sess) => `${s.sdir}/last-main-applied.json`
 export const voteLock = (s: Sess) => `${s.sdir}/last-downvoted-task`
-export type Ballot = { s: Sess; ids: number[]; scope: 'evidenced' | 'shown'; tsid: string; tail: string }
+export type Ballot = { s: Sess; ids: number[]; scope: 'evidenced' | 'shown'; tsid: string; tail: string; rid?: string }
 export type VoteKind = 'upvote' | 'downvote'
 
 // What can be voted on: the previous main task, younger than 6 h, with a task id, not in the control arm, and ids: the EVIDENCED ones
@@ -32,7 +32,7 @@ export async function ballot($: any, L: Load): Promise<Ballot | 'voted' | 'contr
   const evidenced = ints(rec.applied_log_ids), ids = evidenced.length ? evidenced : await voteScopeEnabled($, s) ? ints(rec.shown_ids) : []
   if (!ids.length || typeof tsid !== 'string' || !tsid) return null
   if ((await readText($, voteLock(s)))?.trim() === tsid) return 'voted'
-  return { s, ids, scope: evidenced.length ? 'evidenced' : 'shown', tsid, tail: typeof rec.answer_tail === 'string' ? rec.answer_tail : '' }
+  return { s, ids, scope: evidenced.length ? 'evidenced' : 'shown', tsid, tail: typeof rec.answer_tail === 'string' ? rec.answer_tail : '', ...(isUuid(rec.retrieval_id) ? { rid: rec.retrieval_id } : {}) }
 }
 // ONE feedback per task across EVERY producer (this, and the phrase writers of handlers/prompt.ts): an atomic exclusive claim (mkdir, the
 // repo's UPDATE_LOCK_SH) taken BEFORE the pending file is written. Exit 0 = this producer holds the task; anything else (held by another,
@@ -55,7 +55,7 @@ export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: str
   if (expectTsid !== undefined && b.tsid !== expectTsid) return 'stale'
   if (!(await claimVote($, b.s, b.tsid))) return 'voted'
   await dropOpposite($, b.s, kind, b.tsid)
-  await writePrivate($, pendingVoteFile(b.s, kind), JSON.stringify({ applied_log_ids: b.ids, at: await $.clock.now() / 1000, task_session_id: b.tsid, ...(b.scope === 'shown' ? { vote_scope: 'shown' } : {}), detect_source: 'ui' }))
+  await writePrivate($, pendingVoteFile(b.s, kind), JSON.stringify({ applied_log_ids: b.ids, at: await $.clock.now() / 1000, task_session_id: b.tsid, ...(b.rid ? { retrieval_id: b.rid } : {}), ...(b.scope === 'shown' ? { vote_scope: 'shown' } : {}), detect_source: 'ui' }))
   await writePrivate($, voteLock(b.s), b.tsid)  // not swallowed: the phrase path reads this file
   await relLog($, b.s, { timestamp: await nowIso($), event: 'vote_cast', kind, detect_source: 'ui', scope: b.scope, ids: b.ids.length, session_id: b.s.sessionId, source: 'mod' }).catch(() => {})
   await $.state.set(VOTE_STATE, `voted:${b.tsid}`).catch(() => {})  // the row draws again and finds its lock
@@ -99,11 +99,11 @@ async function sweepClaims($: any, s: Sess): Promise<void> {
       const src = `${root}/${d.name}/${e.name}`, dst = `${s.pdir}/unsent-vote-${m[1]}-${vid}.json`
       const mv = await run($, ['mv', '-n', src, dst])
       if (mv?.exitCode !== 0 || await $.fs.exists(src).catch(() => true)) continue
-      // the producers store ids + task_session_id only: the retrieval id comes from the ORIGINATING session's record of THAT task (the
-      // normal path's rule); the restoring session's own record is another task. Written after the move: only the claim owner writes.
+      // 8.4.6: the producers store the judged task's retrieval id in the vote; a vote without one (written before 8.4.6) takes it from the
+      // ORIGINATING session's record of THAT task (the restoring session's own record is another task). Written after the move: only the claim owner writes.
       try {
         const v = await readJson($, dst), rec = await readJson($, `${root}/${d.name}/last-main-applied.json`)
-        const rid = v && !v.retrieval_id && typeof v.task_session_id === 'string' && v.task_session_id && rec?.task_session_id === v.task_session_id
+        const rid = v && !isUuid(v.retrieval_id) && typeof v.task_session_id === 'string' && v.task_session_id && rec?.task_session_id === v.task_session_id
           && typeof rec.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id : undefined
         if (v) await writePrivate($, dst, JSON.stringify({ ...v, vote_id: isUuid(v.vote_id) ? v.vote_id : vid, ...(rid ? { retrieval_id: rid } : {}) }))
       } catch { /* the vote still goes, without the link (and under a new key) */ }
@@ -159,9 +159,9 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   const rec = await readJson($, lastRecord(s))
   kept = await readJson($, claimed)
   const tsid = v.task_session_id ?? (typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : undefined)
-  // the record of THAT task only; a vote parked earlier carries its own retrieval id inside the file (a later session has another record)
-  rid = rec?.task_session_id === tsid && typeof rec?.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id
-    : typeof kept?.retrieval_id === 'string' && kept.retrieval_id ? kept.retrieval_id : undefined
+  // 8.4.6: the retrieval id stored in the vote (by its producer, from the judged record) wins; else the record of THAT task only
+  rid = isUuid(kept?.retrieval_id) ? kept.retrieval_id
+    : rec?.task_session_id === tsid && typeof rec?.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id : undefined
   if (!(v.ids.length || v.unresolved)) { await rm($, claimed); return false }
   // server ruling: a feedback-only trace must not link to the voted task's search or trace (its search would be booked COLD, the task's
   // WARM credit lost): no top-level retrieval_id / session_id / task_session_id / conversation_id / agent ids / render_* here, the retrieval id

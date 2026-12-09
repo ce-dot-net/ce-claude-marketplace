@@ -426,3 +426,38 @@ test('a recovered vote is never attached to a later task trace; the flush sends 
   const fb = hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback?.kind === 'upvote')
   expect(fb.map((q: any) => jobOf(q).id)).toEqual([K])
 })
+
+// F-P2: the producer stores the judged task's retrieval_id in the pending vote. The carrying task Y overwrites last-main-applied.json
+// BEFORE it claims the vote; after a crash past the claim the originating session's record is Y's, so only the stored value keeps the link.
+// No seeding: a real task X (search X), a real phrase downvote on it, a real task Y (search Y) whose learn claims the vote, the crash
+// (the claim stays, the session dir is left behind as a dead session), and the sweep + flush of a later session.
+test('a recovered orphan vote keeps the retrieval_id of the task it judged, not the carrying task\'s', async ($, on) => {
+  const RID_Y = '99999999-8888-4777-8666-555555555555'
+  let stdout = S8, snap: [string, string] | undefined
+  const hh: any = host(on, base({ search: () => ({ stdout }), beforeWrite: async (p: string) => {
+    if (snap || !p.includes('/tmp/ace-trace-')) return
+    const k = [...hh.files.keys()].find((x: string) => x.startsWith(`${DOWN}.claim-`))
+    if (k) snap = [k, hh.files.get(k)!]
+  } })); const { a } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  const ridX = hh.trace(hh.learns()[0]!).retrieval_id
+  expect(ridX).toBe('bc01bfce-6a27-40df-8bf8-754472154e76')
+  await $.prompt.submit({ text: 'das ist falsch', wait: false, origin: { kind: 'composer' } } as any); await tick()
+  expect(hh.files.has(DOWN)).toBe(true)
+  stdout = S8.split(ridX).join(RID_Y)  // task Y has its own search
+  await mainTask($, hh); await done($, 'task Y')
+  const y = hh.trace(hh.learns()[1]!)
+  expect([y.retrieval_id, y.feedback?.kind]).toEqual([RID_Y, 'downvote'])
+  expect(snap).toBeDefined()
+  hh.put(snap![0], snap![1])  // the crash: settle never ran, the claim stays behind
+  for (const k of [...hh.files.keys()].filter((x: string) => x.startsWith(`${SDIR}/`))) {  // the crashed session's dir, as a later session finds it
+    hh.put(k.replace(SDIR, DEAD), hh.files.get(k)!); hh.files.delete(k)
+  }
+  expect(JSON.parse(hh.files.get(`${DEAD}/last-main-applied.json`)!).retrieval_id).toBe(RID_Y)  // the record moved on to task Y
+  await hh.clock.advance(20 * 60_000)
+  await start($); await tick(); await end($)
+  const fb = traces(hh).filter((t: any) => t.feedback?.kind === 'downvote' && !t.retrieval_id)
+  expect(fb.length).toBe(1)
+  expect(fb[0].feedback.retrieval_id).toBe(ridX)
+})

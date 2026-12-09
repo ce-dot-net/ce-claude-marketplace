@@ -88,6 +88,9 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     matched: up.matched, blocked: up.blocked, chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS),
     prev_ids: ids.length, session_id: s.sessionId, detect_source: upPhrase ? 'phrase' : null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...extra, source: 'mod' })
   const tsid: string | null = typeof prev?.task_session_id === 'string' && prev.task_session_id ? prev.task_session_id : null
+  // 8.4.6 F-P2: the judged task's retrieval id, stored in the pending vote at write time: the carrying task overwrites last-main-applied.json
+  // before it claims the vote, so a crash-recovered vote could no longer find it there (io/vote.ts: the stored value wins)
+  const judgedRid: string | undefined = tsid && isUuid(prev?.retrieval_id) ? prev.retrieval_id : undefined
   const doneFile = `${s.sdir}/last-downvoted-task`  // name kept (8.3.0); it now locks up- and downvote alike
   // 8.4.3: an unresolved vote without a task id locks the previous answer by its record time ('none:<at>', 'none:none' without a
   // record), so one untargeted downvote is never followed by an untargeted upvote; a new record opens the next vote. 8.4.2 votes: tsid only.
@@ -101,7 +104,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     if (lockKey && (await readText($, doneFile))?.trim() === lockKey) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'
     if (lockKey && !(await claimVote($, s, lockKey))) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'  // 8.4.5: atomic across producers (band, /ace-up /ace-down, phrases)
     await dropOpposite($, s, kind, tsid)
-    await writePrivate($, pendingVoteFile(s, kind), JSON.stringify({ applied_log_ids: ids, ...(useShown ? { vote_scope: 'shown' } : {}), at: await $.clock.now() / 1000, task_session_id: tsid, ...meta,
+    await writePrivate($, pendingVoteFile(s, kind), JSON.stringify({ applied_log_ids: ids, ...(useShown ? { vote_scope: 'shown' } : {}), at: await $.clock.now() / 1000, task_session_id: tsid, ...(judgedRid ? { retrieval_id: judgedRid } : {}), ...meta,
       ...(unresolved ? { unresolved: true, ...(target ? { target_retrieval_id: target } : {}) } : {}) }))
     if (lockKey) await writePrivate($, doneFile, lockKey)
     await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind, detect_source: meta.detect_source, scope: useShown ? 'shown' : 'evidenced', ids: ids.length, ...(unresolved ? { unresolved: true } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})

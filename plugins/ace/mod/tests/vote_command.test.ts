@@ -172,3 +172,17 @@ test('vote_cast: /ace-up logs kind, detect_source ui, scope evidenced, id count 
   expect(r.map((x: any) => [x.kind, x.detect_source, x.scope, x.ids, x.source])).toEqual([['upvote', 'ui', 'evidenced', 2, 'mod']])
   expect(JSON.stringify(r)).not.toContain('SECRET')
 })
+
+// 8.4.6 F-P2: the command / band producer stores the judged record's retrieval_id (a UUID only) in the pending vote, so a crash-recovered
+// vote keeps its link after the next task overwrote the record (io/vote.ts flushVote: the stored value wins)
+test('/ace-down stores the judged record\'s retrieval_id in the pending vote (a UUID only)', async ($, on) => {
+  const RID = '11111111-2222-4333-8444-555555555555'
+  const hh = host(on, base()); await start($); await tick(); seed(hh, { retrieval_id: RID })
+  await run($, 'ace-down')
+  expect(JSON.parse(hh.files.get(DOWN)!).retrieval_id).toBe(RID)
+})
+test('/ace-up with a non-UUID record retrieval_id stores none (the vote file shape is unchanged)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh, { retrieval_id: 'not-a-uuid' })
+  await run($, 'ace-up')
+  expect(Object.keys(JSON.parse(hh.files.get(UP)!))).toEqual(['applied_log_ids', 'at', 'task_session_id', 'detect_source'])
+})
