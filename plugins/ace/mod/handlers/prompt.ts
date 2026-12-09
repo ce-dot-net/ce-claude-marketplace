@@ -308,7 +308,9 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // prompt.submit is unverified, so an id equal to the last one seen (merely repeated, not yet updated) is never stored (R4);
   // an id that trails by one prompt every time still changes each prompt and IS stored (CHANGELOG 8.4.6 Known limits).
   // The last id seen lives in the session dir (the task state is reaped at each learn).
-  const seenPid: string | undefined = await $.session.info().then((i: any) => typeof i?.promptId === 'string' && i.promptId ? i.promptId : undefined).catch(() => undefined)
+  // try/await, not .catch: on the manifest floor (Claude Code 2.1.311) $.session.info throws synchronously, which aborted the prompt (no search)
+  let seenPid: string | undefined
+  try { const i: any = await $.session.info(); seenPid = typeof i?.promptId === 'string' && i.promptId ? i.promptId : undefined } catch { /* no prompt id */ }
   const lastPid = await readText($, `${s.sdir}/prompt-id-last`)
   const promptId = seenPid && seenPid !== lastPid ? seenPid : undefined
   if (seenPid && seenPid !== lastPid) await $.fs.write(`${s.sdir}/prompt-id-last`, seenPid).catch(() => {})
