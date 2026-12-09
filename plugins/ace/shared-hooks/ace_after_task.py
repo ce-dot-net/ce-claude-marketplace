@@ -1281,7 +1281,7 @@ def _learn_context(cwd_ctx, session_id, agent_id, hook, no_agent_state, prompt_i
     - a main Stop: only with the binding of THIS task (state task_session_id == the Stop's prompt_id, the G2 anchor);
       no prompt_id, or another task's state: the cwd's context, as before;
     - the cwd project has a project disabled.flag: never rebound away from it;
-    - unbound or gated cwd: only a SubagentStop rebinds (its agent file is written by its own SubagentStart). A main
+    - unbound or gated (session disabled.flag) cwd: only a SubagentStop rebinds (its agent file is written by its own SubagentStart). A main
       Stop keeps the old skip: the UPS in such a cwd exits before its anchor write, so a main binding there belongs to
       an earlier task;
     - another org than the cwd's: the cwd project, cross_org=True (the caller drops the other org's F-080 ids)."""
@@ -1296,8 +1296,9 @@ def _learn_context(cwd_ctx, session_id, agent_id, hook, no_agent_state, prompt_i
         return cwd_ctx, False
     if cwd_ctx and (plugin_data_dir.project_dir(cur['project'], create=False) / 'disabled.flag').exists():
         return cwd_ctx, False
-    gated = not cwd_ctx or plugin_data_dir.is_disabled(cur['project'], session_id) \
-        or plugin_data_dir.is_mod_active(cur['project'], session_id)
+    # S3: the mod's presence gates nothing here: when the mod learns this stop, the stop claim (main) exits right after;
+    # on a guarded seat (mod-active fresh, classic.* filtered) this hook IS the learn and rebinds like any Python Stop.
+    gated = not cwd_ctx or plugin_data_dir.is_disabled(cur['project'], session_id)
     if gated and hook != 'SubagentStop':
         return cwd_ctx, False
     so, sp = b

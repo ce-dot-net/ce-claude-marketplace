@@ -263,6 +263,17 @@ def test_main_stop_in_bound_cwd_with_the_current_binding_rebinds(tmp_path, fake_
     assert _target(fake_cli_calls) == ("org_X", "prj_A")
 
 
+def test_main_stop_on_a_guarded_seat_rebinds_like_any_python_stop(tmp_path, fake_cli_calls):
+    """Guarded seat (managed-settings guard: the mod runs, mod-active fresh, its classic.* hooks never fire): the Python
+    Stop is the one that learns, so the mod's presence must not block the rebind a Python Stop does elsewhere."""
+    a, b = _two_projects(tmp_path)
+    _seed_state("prj_A", BIND_A, agent=None)  # task_session_id tsid-A = this task's anchor
+    _sdir("prj_B").mkdir(parents=True, exist_ok=True)
+    (_sdir("prj_B") / "mod-active").write_text("0")  # no mod-classic, no claim
+    _stop(b, a, tmp_path, hook="Stop", prompt_id="tsid-A")
+    assert _target(fake_cli_calls) == ("org_X", "prj_A")
+
+
 @pytest.mark.parametrize("prompt_id", [None, "pid-other"])
 def test_main_stop_without_its_own_anchor_keeps_cwd_project(tmp_path, fake_cli_calls, prompt_id):
     a, b = _two_projects(tmp_path)
