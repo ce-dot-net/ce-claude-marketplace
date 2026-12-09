@@ -447,16 +447,19 @@ export async function takeFollowup($: any, s: Sess, carryingRid: string | null |
 }
 export const pendingVoteFile = (s: Sess, kind: 'downvote' | 'upvote') => `${s.sdir}/pending-${kind}.json`
 // At the next main trace: the pending downvote's ids (and how the rejection was found), consumed once.
-export function takeDownvote($: any, s: Sess, carryingTsid?: string | null, keep = false) { return takeVote($, s, 'downvote', carryingTsid, keep) }
-export function takeUpvote($: any, s: Sess, carryingTsid?: string | null, keep = false) { return takeVote($, s, 'upvote', carryingTsid, keep) }
+export function takeDownvote($: any, s: Sess, carryingTsid?: string | null, keep = false, flush = false) { return takeVote($, s, 'downvote', carryingTsid, keep, flush) }
+export function takeUpvote($: any, s: Sess, carryingTsid?: string | null, keep = false, flush = false) { return takeVote($, s, 'upvote', carryingTsid, keep, flush) }
 // 8.4.3 unresolved (feedback_unresolved): a pending vote with [] ids counts only with unresolved exactly true while the capability is
 // still on; its target_retrieval_id is passed on only when it is a UUID. An unresolved vote on the carrying task itself (same
 // task_session_id: written in the self-eval window) stays pending for the next main learn.
-export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', carryingTsid?: string | null, keep = false): Promise<{ claimed?: string; ids: number[]; vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: true; target_retrieval_id?: string; task_session_id?: string; vote_id?: string } | undefined> {
+export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', carryingTsid?: string | null, keep = false, flush = false): Promise<{ claimed?: string; ids: number[]; vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: true; target_retrieval_id?: string; task_session_id?: string; vote_id?: string } | undefined> {
   const f = pendingVoteFile(s, kind), d = await readJson($, f)
   if (d === undefined) return undefined
   const unres = Array.isArray(d?.applied_log_ids) && !d.applied_log_ids.length && d.unresolved === true
   if (unres && carryingTsid && d.task_session_id === carryingTsid) return undefined
+  // 8.4.6: a recovered vote (it carries a stored vote_id K: its first carrying trace may already be accepted under K) goes ONLY through the
+  // feedback-only flush (session.end), never onto a task trace: that whole trace would be sent under K and de-duplicated away
+  if (!flush && isUuid(d?.vote_id)) return undefined
   // 8.4.5: the consumer CLAIMS the file by an atomic rename (a second consumer, a learn and a session.end flush, finds nothing): one delivery.
   // keep: the claimed file stays (its path is returned) until the caller has verified the delivery; else it goes at once.
   // 8.4.6: the claim time in the name (mv keeps the vote's mtime): io/vote.ts sweepClaims. The uuid is the vote's id = the Idempotency-Key of

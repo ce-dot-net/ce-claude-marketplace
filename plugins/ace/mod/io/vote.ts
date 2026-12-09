@@ -114,8 +114,8 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
       const f = parked.map(e => e.name as string).filter(n => n === `unsent-vote-${k}.json` || (n.startsWith(`unsent-vote-${k}-`) && n.endsWith('.json'))).sort()[0]
       if (f) await run($, ['mv', '-n', `${s.pdir}/${f}`, pendingVoteFile(s, k)])
     }
-  const dv = await takeDownvote($, s, undefined, true)
-  const uv = dv ? undefined : await takeUpvote($, s, undefined, true)
+  const dv = await takeDownvote($, s, undefined, true, true)
+  const uv = dv ? undefined : await takeUpvote($, s, undefined, true, true)
   // one feedback per TASK: a downvote beats a waiting upvote of the same task. An upvote of ANOTHER task (a restored older downvote) is not its to delete: it is parked for the next flush.
   if (dv && await $.fs.exists(pendingVoteFile(s, 'upvote')).catch(() => false)) {
     const w = await readJson($, pendingVoteFile(s, 'upvote'))

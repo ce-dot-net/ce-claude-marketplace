@@ -373,3 +373,20 @@ test('orphan sweep: a vote already sent with its task trace is re-sent under the
   expect(fb.length).toBe(1)
   expect(JSON.parse(fb[0].argv[fb[0].argv.length - 1]).id).toBe(key)
 })
+
+const K = '12345678-9abc-4def-8123-456789abcdef'
+const jobOf = (q: any) => JSON.parse(q.argv[q.argv.length - 1])
+// G1: a recovered vote (it carries a vote_id K, possibly already accepted with its first carrying trace) goes ONLY through the
+// feedback-only flush: a later task trace never takes it (its whole trace would be de-duplicated away under K).
+test('a recovered vote is never attached to a later task trace; the flush sends it once under its key', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  // a recovered vote restored into the pending slot (an earlier flush restored it but took another one): it carries its vote_id K
+  hh.put(UP, JSON.stringify({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60, task_session_id: 'task-dead', detect_source: 'ui', vote_id: K }))
+  await mainTask($, hh); await done($, 'task B')
+  const b = hh.learns()[0]!
+  expect('feedback' in hh.trace(b)).toBe(false)
+  expect(hh.flag(hh.learnArgv(b), '--transcript')).not.toContain(K)
+  await end($)
+  const fb = hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback?.kind === 'upvote')
+  expect(fb.map((q: any) => jobOf(q).id)).toEqual([K])
+})
