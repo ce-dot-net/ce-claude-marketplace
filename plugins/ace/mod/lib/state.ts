@@ -20,16 +20,47 @@ const field = (v: unknown) => typeof v === 'string' ? v : ''
 export const stopClaimKey = (e: any): string => e?.hook_event_name === 'SubagentStop' ? `agent-${safeComponent(field(e.agent_id))}` : 'main'
 export const stopClaimId = (e: any): string =>
   sha256Hex(['session_id', 'hook_event_name', 'agent_id', 'prompt_id', 'last_assistant_message'].map(k => field(e?.[k])).join('\x1f'))
-// {own, write, remove}: own = this chain learns the stop; write = the claim text to store (null = none); remove = the
-// other chain's claim on this stop is consumed (the second chain of a stop removes it), so a later stop with the same
-// fields is never taken for an already handled one (the stdin carries no per-stop id).
-export function stopClaim(raw: string | null | undefined, e: any, nowS: number, chain = 'mod'): { own: boolean; write: string | null; remove: boolean } {
-  const id = stopClaimId(e)
+export const STOP_OVERLAP_S = 10  // a matching claim of this chain younger than this is a concurrent duplicate's, not a later stop's
+// The file operations the claim needs (the mod: $.fs + ln / mv / rm; the race test: node:fs).
+export type ClaimFs = {
+  read(path: string): Promise<string | undefined>
+  link(text: string, path: string): Promise<'ok' | 'exists' | 'error'>  // exclusive create with the whole content (temp file + link(2))
+  move(from: string, to: string): Promise<boolean>                     // rename(2) to a fresh name; true = moved
+  remove(path: string): Promise<void>
+}
+const liveClaim = (raw: string | undefined, id: string, nowS: number): any => {
   let c: any
-  try { c = raw ? JSON.parse(raw) : null } catch { c = null }
-  if (c && c.id === id && typeof c.chain === 'string' && typeof c.at === 'number' && nowS - c.at < STOP_CLAIM_MAX_S)
-    return c.chain === chain ? { own: true, write: null, remove: false } : { own: false, write: null, remove: true }
-  return { own: true, write: JSON.stringify({ id, chain, at: nowS }), remove: false }
+  try { c = raw === undefined ? null : JSON.parse(raw) } catch { c = null }
+  return c && c.id === id && typeof c.chain === 'string' && typeof c.at === 'number' && nowS - c.at < STOP_CLAIM_MAX_S ? c : null
+}
+// true = this chain learns the stop. Exclusive in both chains, same rules (Python twin: plugin_data_dir.stop_claim):
+// no claim: link ours (a race's loser re-reads the winner's); the other chain's live claim on this stop: step aside and
+// consume it (the stdin has no per-stop id, so an identical later stop must start from none); our chain's: ours when
+// taken with our nonce or older than STOP_OVERLAP_S (a later identical stop), else a concurrent duplicate's; another stop's or a stale claim:
+// one racer moves it to a tomb, then claims. Unwritable: the mod steps aside (the Python chain learns on the same failure).
+// nonce: the claimant's identity (the mod: one per load, so its own earlier claim is recognised; Python: one per process).
+export async function acquireStop(fs: ClaimFs, path: string, e: any, nowS: number, chain: string, nonce: string): Promise<boolean> {
+  const id = stopClaimId(e), mine = JSON.stringify({ id, chain, at: nowS, by: nonce })
+  for (let i = 0; i < 3; i++) {
+    const raw = await fs.read(path)
+    if (raw === undefined) {
+      const r = await fs.link(mine, path)
+      if (r !== 'exists') return r === 'ok' || chain !== 'mod'
+      continue
+    }
+    const c = liveClaim(raw, id, nowS)
+    if (c) {
+      if (c.chain !== chain) { await fs.remove(path); return false }
+      return c.by === nonce || nowS - c.at >= STOP_OVERLAP_S  // our own earlier claim (same nonce) or old enough: a later stop
+    }
+    const tomb = `${path}.tomb-${nonce}`
+    if (await fs.move(path, tomb)) {
+      const moved = await fs.read(tomb)
+      if (moved !== undefined && moved !== raw) await fs.link(moved, path)  // a fresh claim landed between the read and the move: put it back
+      await fs.remove(tomb)
+    }
+  }
+  return chain !== 'mod'
 }
 // F1: a mod reads the HOST env, so the plugin-data variable there may name another plugin. Derive CC's own dir name:
 // <config>/plugins/cache/<marketplace>/<name>/<ver> -> <config>/plugins/data/<name>-<marketplace>; else <name>-inline.

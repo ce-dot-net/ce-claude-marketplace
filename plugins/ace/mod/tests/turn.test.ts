@@ -235,7 +235,8 @@ test('S3: normal seat, a long turn: classic.Stop claims the stop before the Pyth
   h.advance(5 * MIN)
   const ev = { hook_event_name: 'Stop', session_id: SID, stop_hook_active: false, last_assistant_message: 'all done' }
   await ($ as any).classic.Stop(ev)
-  expect(JSON.parse(h.files.get(`${SDIR}/stop-claim-main.json`)!)).toEqual({ id: stopClaimId(ev), chain: 'mod', at: h.mtime.get(`${SDIR}/stop-claim-main.json`)! / 1000 })
+  const c = JSON.parse(h.files.get(`${SDIR}/stop-claim-main.json`)!)
+  expect([c.id, c.chain, typeof c.by]).toEqual([stopClaimId(ev), 'mod', 'string'])
   await done($, 'all done')
   await settle(h)
   expect(h.learns().map(l => h.trace(l).chain)).toEqual(['mod'])

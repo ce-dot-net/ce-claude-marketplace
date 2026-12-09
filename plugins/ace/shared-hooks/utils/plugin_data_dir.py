@@ -501,33 +501,102 @@ def stop_claim_id(event) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+STOP_OVERLAP_S = 10  # a matching claim of this chain younger than this is a concurrent duplicate's, not a later stop's
+
+
+def _claim_verdict(raw, sid, now):
+    """The claim's chain when it is THIS stop's and live, else None (no file, unreadable, another stop, stale)."""
+    import json
+    try:
+        c = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(c, dict) and c.get("id") == sid and isinstance(c.get("chain"), str) \
+            and isinstance(c.get("at"), (int, float)) and now - c["at"] < STOP_CLAIM_MAX_S:
+        return c
+    return None
+
+
+def _read_text(path):
+    try:
+        return path.read_text()
+    except OSError:
+        return None
+
+
+def _link_claim(text, path) -> str:
+    """Exclusive create with the whole content (write a temp file, link(2) it to the name): 'ok' | 'exists' | 'error'."""
+    import errno
+    import tempfile
+    try:
+        private_dir(path.parent)
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".tmp-")
+    except OSError:
+        return "error"
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.link(tmp, str(path))
+        return "ok"
+    except OSError as e:
+        return "exists" if e.errno == errno.EEXIST else "error"
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
 def stop_claim(project_ids, session_id, event, now=None) -> bool:
-    """True = the Python chain learns this stop (it claimed it, or already had); False = the mod claimed it first.
-    project_ids: where the mod's session dir can be (the learn's project, the cwd's); the claim is written to the first.
-    An unwritable claim still learns (True): the mod then claims after us or never ran."""
+    """True = the Python chain learns this stop; False = the mod (or a concurrent duplicate) has it.
+    project_ids: where the mod's session dir can be (the learn's project, the cwd's); the claim is taken in the first.
+    Exclusive in both chains (link(2) of a complete temp file; mod twin: lib/state.ts acquireStop, same rules):
+    - no claim: link ours; the loser of a race re-reads the winner's;
+    - the other chain's live claim on this stop: step aside and consume it (an identical later stop is new);
+    - our chain's: ours when older than STOP_OVERLAP_S (a later identical stop), else a concurrent duplicate's: step
+      aside (known limit: two identical stops of a Python-only seat inside 10 s learn once);
+    - another stop's or a stale claim: moved to a tomb by one racer (rename), then claimed;
+    - unwritable: the Python chain learns (the mod steps aside on the same failure): one chain, never none."""
     import json
     import time
+    import uuid
     now = time.time() if now is None else now
-    name, sid = "stop-claim-%s.json" % stop_claim_key(event), stop_claim_id(event)
+    name, sid, nonce = "stop-claim-%s.json" % stop_claim_key(event), stop_claim_id(event), uuid.uuid4().hex
     paths = [session_dir(p, session_id, create=False) / name for p in dict.fromkeys(project_ids)]
-    for path in paths:
-        try:
-            c = json.loads(path.read_text())
-            if isinstance(c, dict) and c.get("id") == sid and isinstance(c.get("chain"), str) \
-                    and isinstance(c.get("at"), (int, float)) and now - c["at"] < STOP_CLAIM_MAX_S:
-                if c["chain"] == "python":
-                    return True
-                try:  # the second chain of a stop consumes the first one's claim: an identical later stop is new
+    for path in paths[1:]:
+        c = _claim_verdict(_read_text(path), sid, now)
+        if c and c["chain"] != "python":
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            return False
+    path, mine = paths[0], json.dumps({"id": sid, "chain": "python", "at": now, "by": nonce})
+    for _ in range(3):
+        raw = _read_text(path)
+        if raw is None:
+            r = _link_claim(mine, path)
+            if r == "ok" or r == "error":
+                return True
+            continue
+        c = _claim_verdict(raw, sid, now)
+        if c:
+            if c["chain"] != "python":
+                try:
                     path.unlink()
                 except OSError:
                     pass
                 return False
-        except (OSError, ValueError):
+            return now - c["at"] >= STOP_OVERLAP_S  # a process never sees its own nonce: only age tells a later stop
+        tomb = path.with_name(name + ".tomb-" + nonce)
+        try:
+            os.rename(str(path), str(tomb))
+            moved = _read_text(tomb)
+            if moved is not None and moved != raw:  # a fresh claim landed between the read and the move: put it back
+                _link_claim(moved, path)
+            tomb.unlink()
+        except OSError:
             pass
-    try:
-        private_write(paths[0], json.dumps({"id": sid, "chain": "python", "at": now}))
-    except Exception:
-        pass
     return True
 
 

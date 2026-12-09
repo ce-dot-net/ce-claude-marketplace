@@ -185,6 +185,10 @@ export function host(on: any, o: Opts = {}) {
       if (files.has(argv[3])) return res(0, '')  // -n: an existing target is never overwritten, and mv still exits 0
       put(argv[3], files.get(argv[2])!); files.delete(argv[2]); return res(0, '')
     }
+    if (argv[0] === 'ln' && argv.length === 3) {  // link(2): never replaces an existing name
+      if (!files.has(argv[1]) || files.has(argv[2])) return res(1, '')
+      put(argv[2], files.get(argv[1])!); return res(0, '')
+    }
     if (argv.some(a => /(^|[\s;&|(])rm($|\s)/.test(a) || a === 'rm'))
       for (const a of argv) for (const k of [...files.keys()]) if (k === a || k.startsWith(a + '/')) files.delete(k)
     return res(0, '')

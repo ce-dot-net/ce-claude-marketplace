@@ -5,7 +5,7 @@ Real order (Claude Code hook chain, types/claude-code index.d.ts ClassicEventOf:
 hooks.json Stop (a settings hook) through next(e). The claim makes it order-independent anyway: whichever chain sees
 the Stop first claims it (stop-claim-<key>.json, keyed by the Stop's own fields); the other steps aside.
 
-The Python side is the real hook as hooks.json routes it; the mod side is lib/state.ts stopClaim (the function the mod's
+The Python side is the real hook as hooks.json routes it; the mod side is lib/state.ts acquireStop (the function the mod's
 classic.Stop calls) run under node. A mod claim means the mod's turn.complete learns this Stop.
 """
 import json
@@ -35,23 +35,15 @@ def w():
 
 
 def _mod_classic_stop(w, ev, now):
-    """What the mod's classic.Stop does at `now`: claim (unless the Python Stop already did) and touch its markers."""
-    key_probe = _node(ev, None, now)
-    path = w.session_dir / ("stop-claim-%s.json" % key_probe["key"])
-    r = _node(ev, path.read_text() if path.exists() else None, now)
-    if r["write"] is not None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(r["write"])
-    if r["remove"]:
-        path.unlink()
+    """What the mod's classic.Stop does at `now`: acquireStop on the session dir, then touch its markers."""
+    r = _node({"dir": str(w.session_dir), "event": ev, "now": now})
     w.marker(time.time() - now)
     return r["own"]
 
 
-def _node(ev, raw, now):
+def _node(job):
     p = subprocess.run([NODE, "--experimental-strip-types", "--no-warnings", "--import", str(HERE / "ts_resolve.mjs"),
-                        str(HERE / "stop_claim_node.mjs")], input=json.dumps({"event": ev, "raw": raw, "now": now}),
-                       capture_output=True, text=True, timeout=60)
+                        str(HERE / "stop_claim_node.mjs")], input=json.dumps(job), capture_output=True, text=True, timeout=60)
     assert p.returncode == 0, p.stderr[-800:]
     return json.loads(p.stdout)
 

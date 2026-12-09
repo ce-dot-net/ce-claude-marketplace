@@ -173,7 +173,7 @@ def _remove(path):
 
 def mod_claim(session_dir, event, age_s=0.0):
     """S3: what the mod's classic.Stop / classic.SubagentStop write before the Python hook runs: its claim on this stop
-    (mod/lib/state.ts stopClaim; tests/e2e/test_s3_stop_handover.py checks the two chains' key and id are equal)."""
+    (mod/lib/state.ts acquireStop; tests/e2e/test_s3_stop_handover.py checks the two chains' key and id are equal)."""
     import plugin_data_dir as pdd
     p = Path(session_dir) / ("stop-claim-%s.json" % pdd.stop_claim_key(event))
     p.parent.mkdir(parents=True, exist_ok=True)
