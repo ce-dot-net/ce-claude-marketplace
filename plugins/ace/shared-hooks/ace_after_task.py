@@ -71,6 +71,8 @@ def _note_main_skipped(project, session_id, agent_id, hook_event_name):
         return
     try:
         import ace_feedback
+        if load_state(session_id, agent_id, hook_event_name).get('task_origin'):  # 8.4.7: a machine task never replaces the human task's record
+            return
         tsid = load_task_session_id(session_id, agent_id, hook_event_name)
         if tsid:  # no state (e.g. a task-notification turn): the previous record stays, as in the mod
             ace_feedback.record_main_applied(project, session_id, tsid, [])

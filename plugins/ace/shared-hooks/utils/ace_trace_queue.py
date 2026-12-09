@@ -586,12 +586,27 @@ REVIVE_MARGIN = 300  # a revived entry must still have this much of the replay w
 def revive_dead_auth(qdir, key, now, tok_mtime, limit=PER_RUN):
     """8.4.7: dead/ entries with last_error "auth" (a 401'd trace) go back into the queue once the token file was written AFTER
     the entry died (its dead/ mtime = the death): the same signal that ends the auth hold. Bounded by the entry's age (the
-    Idempotency-Key window), PER_RUN per run, oldest first. A second 401 on the replay makes it dead again with a newer mtime,
-    so it is not revived again until the token changes once more (no loop). Returns the rows."""
+    Idempotency-Key window), PER_RUN per run, oldest first. Each entry is CLAIMED first (an atomic rename of dead/<id>.json to
+    dead/<id>.claim, which _names never lists), so two overlapping runs cannot both promote it; a claim older than CLAIM_STALE
+    is a crashed run's and returns to .json only when no queued copy exists. A second 401 on the replay makes it dead again
+    with a newer mtime, so it is not revived again until the token changes once more (no loop). Returns the rows."""
     rows = []
     d = os.path.join(qdir, "dead")
     if tok_mtime is None or not key or not os.path.isdir(d) or os.path.islink(d):
         return rows
+    queued = {os.path.basename(p)[:-5] for p in _queued(qdir)}
+    try:
+        for n in os.listdir(d):
+            p = os.path.join(d, n)
+            if not n.endswith(".claim") or os.path.islink(p):
+                continue
+            stem = n[:-6]
+            if now - os.lstat(p).st_mtime > DEAD_KEEP:
+                os.unlink(p)
+            elif now - os.lstat(p).st_mtime > CLAIM_STALE and valid_id(stem) and stem not in queued:
+                os.rename(p, os.path.join(d, stem + ".json"))  # a crashed reviver's claim: nothing was queued
+    except OSError:
+        pass
     cand = []
     for n in _names(d):
         p = os.path.join(d, n)
@@ -604,14 +619,24 @@ def revive_dead_auth(qdir, key, now, tok_mtime, limit=PER_RUN):
         if e and e.get("last_error") == "auth" and now - e["created_at"] <= REPLAY_WINDOW - REVIVE_MARGIN:
             cand.append(e)
     for e in sorted(cand, key=lambda x: x["created_at"])[:limit]:
+        src = os.path.join(d, e["id"] + ".json")
+        claim = os.path.join(d, e["id"] + ".claim")
+        try:
+            os.rename(src, claim)  # the claim: whoever renames it owns it
+        except OSError:
+            continue
         new = {k: v for k, v in e.items() if k not in ("id", "key")}
         new.update(attempts=1, next_at=now, last_error="requeued_auth")  # the HMAC does not cover these; the key is the unchanged file id
         if _put(qdir, e["id"], new):
+            try:
+                os.rename(claim, src)
+            except OSError:
+                pass
             continue
         try:
-            os.unlink(os.path.join(d, e["id"] + ".json"))
+            os.unlink(claim)
         except OSError:
-            pass
+            pass  # stays a .claim: never listed, restored only when no queued copy exists
         rows.append(_row("learn_requeued", e["id"], e["meta"], 1, "requeued_auth", "token_changed"))
     return rows
 

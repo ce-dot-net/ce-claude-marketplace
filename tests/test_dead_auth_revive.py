@@ -84,3 +84,30 @@ def test_other_dead_reasons_are_not_revived(qdir):
 def test_replay_is_spawned_for_a_dead_only_queue(qdir, monkeypatch, tmp_path):
     died(qdir)
     assert not Q.has_entries(qdir) and Q.has_dead(qdir)
+
+
+def test_a_fresh_claim_by_another_reviver_is_not_revived_again(qdir):
+    died(qdir)
+    d = qdir / "dead"
+    os.rename(d / (QID + ".json"), d / (QID + ".claim"))  # another reviver holds it
+    sent, _ = run(qdir, T0 + 600, T0 + 300, [])
+    assert sent == [] and not (qdir / (QID + ".json")).exists()
+
+
+def test_a_stale_claim_without_a_queued_copy_is_restored_and_revived(qdir):
+    died(qdir)
+    d = qdir / "dead"
+    os.rename(d / (QID + ".json"), d / (QID + ".claim"))
+    os.utime(d / (QID + ".claim"), (T0, T0))
+    sent, _ = run(qdir, T0 + Q.CLAIM_STALE + 600, T0 + 300, [(0, RESP202)])
+    assert len(sent) == 1
+
+
+def test_a_stale_claim_with_a_queued_copy_is_never_revived_twice(qdir):
+    died(qdir)
+    d = qdir / "dead"
+    os.rename(d / (QID + ".json"), d / (QID + ".claim"))
+    os.utime(d / (QID + ".claim"), (T0, T0))
+    (qdir / (QID + ".json")).write_text((d / (QID + ".claim")).read_text())  # the first reviver's queue copy is there
+    Q.revive_dead_auth(str(qdir), Q.load_key(str(qdir)), T0 + Q.CLAIM_STALE + 600, T0 + 300)
+    assert not (d / (QID + ".json")).exists()
