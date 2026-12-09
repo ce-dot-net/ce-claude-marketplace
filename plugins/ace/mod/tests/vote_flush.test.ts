@@ -328,3 +328,23 @@ test('a vote flushed on its own (session end, then parked and restored) carries 
   }
   expect(hh.files.has(parked)).toBe(false)
 })
+
+// F2: a recovered orphan carries feedback.retrieval_id from its ORIGINATING session's record (matched by task_session_id, the normal
+// rule); the claim itself holds ids + task_session_id only, and the restoring session has no record of that task.
+const orphanBare = (hh: any) => { const f = claimFile(hh, 20 * 60_000); hh.put(f, JSON.stringify({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60 * 30, task_session_id: 'task-dead', detect_source: 'ui' })); return f }
+test('orphan sweep: the recovered vote takes retrieval_id from the originating session record (task_session_id match)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  hh.put(`${DEAD}/last-main-applied.json`, JSON.stringify({ task_session_id: 'task-dead', applied_log_ids: [7, 8], at: hh.now() / 1000 - 60 * 30, retrieval_id: RID }))
+  orphanBare(hh)
+  await end($)
+  const t = traces(hh)[0]
+  expect([t.feedback.applied_log_ids, t.feedback.retrieval_id]).toEqual([[7, 8], RID])
+  expect('retrieval_id' in t).toBe(false)
+})
+test('orphan sweep: an originating record of ANOTHER task lends no retrieval_id', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  hh.put(`${DEAD}/last-main-applied.json`, JSON.stringify({ task_session_id: 'task-later', applied_log_ids: [9], at: hh.now() / 1000 - 60, retrieval_id: RID }))
+  orphanBare(hh)
+  await end($)
+  expect('retrieval_id' in traces(hh)[0].feedback).toBe(false)
+})

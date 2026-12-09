@@ -90,10 +90,17 @@ async function sweepClaims($: any, s: Sess): Promise<void> {
     for (const e of await $.fs.list(`${root}/${d.name}`).catch(() => []) as any[]) {
       const m = /^pending-(downvote|upvote)\.json\.claim-(?:(\d+)-)?/.exec(e.name)
       if (!m || !(now - (m[2] ? Number(m[2]) : e.mtimeMs ?? now) >= CLAIM_STALE_MS)) continue
-      const src = `${root}/${d.name}/${e.name}`
-      const mv = await run($, ['mv', '-n', src, `${s.pdir}/unsent-vote-${m[1]}-${uuid()}.json`])
-      if (mv?.exitCode === 0 && !(await $.fs.exists(src).catch(() => true)))
-        await relLog($, s, { timestamp: await nowIso($), event: 'vote_reclaimed', kind: m[1], session_id: s.sessionId, source: 'mod' }).catch(() => {})
+      const src = `${root}/${d.name}/${e.name}`, dst = `${s.pdir}/unsent-vote-${m[1]}-${uuid()}.json`
+      const mv = await run($, ['mv', '-n', src, dst])
+      if (mv?.exitCode !== 0 || await $.fs.exists(src).catch(() => true)) continue
+      // the producers store ids + task_session_id only: the retrieval id comes from the ORIGINATING session's record of THAT task (the
+      // normal path's rule); the restoring session's own record is another task. Written after the move: only the claim owner writes.
+      try {
+        const v = await readJson($, dst), rec = await readJson($, `${root}/${d.name}/last-main-applied.json`)
+        if (v && !v.retrieval_id && typeof v.task_session_id === 'string' && v.task_session_id && rec?.task_session_id === v.task_session_id
+          && typeof rec.retrieval_id === 'string' && rec.retrieval_id) await writePrivate($, dst, JSON.stringify({ ...v, retrieval_id: rec.retrieval_id }))
+      } catch { /* the vote still goes, without the link */ }
+      await relLog($, s, { timestamp: await nowIso($), event: 'vote_reclaimed', kind: m[1], session_id: s.sessionId, source: 'mod' }).catch(() => {})
     }
 }
 export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
