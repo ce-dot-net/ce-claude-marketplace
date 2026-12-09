@@ -7,7 +7,6 @@ This directory contains unit and integration tests for the ACE Orchestration plu
 ```
 tests/
 ├── test_ace_context.py    # Context resolution tests
-├── test_ace_cli.py         # CLI wrapper tests (mocked)
 └── README.md               # This file
 ```
 
@@ -18,7 +17,6 @@ tests/
 ```bash
 # Run all tests
 python tests/test_ace_context.py
-python tests/test_ace_cli.py
 
 # Or use pytest
 pytest tests/
@@ -49,17 +47,6 @@ Tests context resolution from `.claude/settings.json`:
 - ✅ Missing settings file
 - ✅ Missing required fields
 - ✅ Invalid JSON handling
-
-### test_ace_cli.py
-
-Tests CLI subprocess wrapper (mocked):
-- ✅ Successful search call
-- ✅ Search failure (non-zero exit)
-- ✅ Search timeout
-- ✅ Invalid JSON response
-- ✅ Successful learn call
-- ✅ Learn failure
-- ✅ Successful status call
 
 ## Adding Tests
 
