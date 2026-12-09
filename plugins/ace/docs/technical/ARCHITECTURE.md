@@ -55,7 +55,7 @@ turn.complete), carries `result.success` (bool) = the END outcome of the task an
 the number of failed steps, informational only, never deciding success. There is no `result.aborted` key: no aborted
 run sends a trace (the mod sees aborts through `turn.complete` `isAborted` / `reason` and on purpose sends no trace for
 them, turn.ts; the classic chain sees no abort, Stop does not fire on one). PermissionDenied traces (`agent_type`
-`permission_gate`) follow `end-outcome-2` since 8.4.6: `success: true`, `failed_steps: 0`, `denied_steps: 1`. The server stores `result` unchanged, and the trace
+`permission_gate`) stay `success: false` (`permission-gate-1`, `failed_steps: 0`, `denied_steps: 1`, `playbook_used: []`): a standalone denial is no task, `end-outcome-2` covers task traces only. The server stores `result` unchanged, and the trace
 reaches it unchanged via `ace-cli learn --transcript` / the engine, so the new key needs no SDK change.
 v8.0.0 to 8.1.2 sent `success = no step failed`: one grep without a match, one red test run in a TDD loop or one
 retried call failed the whole task (main-task success fell from about 90 % to about 60 %).
@@ -253,7 +253,7 @@ turn.complete, PermissionDenied). `plugin_version` = the manifest version (x.y.z
 |---|---|---|
 | `end-outcome-1` | `result.success` = the end outcome of the task (Task outcome 8.1.3); Stop, SubagentStop, mod turn.complete | 8.1.3 (named in 8.1.4) |
 | `end-outcome-2` | `end-outcome-1`, except that a step only denied by a permission rule is no failure (not in `success`, not in `failed_steps`); mod turn.complete and the Python Stop/SubagentStop (the mod backfill stays on `end-outcome-1`) | 8.4.5 (Python 8.4.6) |
-| `permission-gate-1` | a PermissionDenied trace: success false, one failed step (8.4.6: `end-outcome-2`, success true, `denied_steps` 1) | 7.1.14 (named in 8.1.4) |
+| `permission-gate-1` | a PermissionDenied trace: success false, `failed_steps` 0 (8.4.6: `denied_steps` 1), never `end-outcome-2` | 7.1.14 (named in 8.1.4) |
 
 A future rule change bumps the number (`end-outcome-3`) and adds a row here and in both lists. The local execution row
 carries the same value (`/ace:ace-doctor` shows it).

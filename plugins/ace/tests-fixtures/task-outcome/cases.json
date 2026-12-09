@@ -1,5 +1,5 @@
 {
- "_doc": "Shared task-outcome fixture (8.1.3): Python tests/test_task_outcome.py and mod plugins/ace/mod/tests/outcome.test.ts run every case; see README.md.",
+ "_doc": "Shared task-outcome fixture (8.1.3): Python tests/test_task_outcome.py and mod plugins/ace/mod/tests/outcome.test.ts run every case; see README.md. Rule end-outcome-2 (8.4.6, both chains) covers TASK traces only (Stop, SubagentStop, mod turn.complete); the PermissionDenied boundary trace is no task and keeps permission-gate-1 (success false).",
  "cases": [
   {
    "name": "empty run",
@@ -2259,21 +2259,6 @@
    "expect": {
     "success": true,
     "failed_steps": 0
-   }
-  },
-  {
-   "name": "PermissionDenied trace: one denied call",
-   "steps": [
-    {
-     "tool": "Bash",
-     "command": "rm -rf /tmp/build",
-     "denied": true
-    }
-   ],
-   "expect": {
-    "success": true,
-    "failed_steps": 0,
-    "denied_steps": 1
    }
   }
  ]
