@@ -65,6 +65,7 @@ Client changes in both chains unless an entry says otherwise; no new env knobs; 
 - A mod reload between the mod's Stop claim and its turn.complete can lose that one trace.
 - A crash after the original send of a vote started but before the vote was settled can book that vote twice (the
   server may or may not dedupe it; the key cannot be reused, on the engine path as on the CLI fallback).
+- On Claude Code 2.1.311 (the manifest floor) `session.info` is not available: the mod stores no prompt id there, so the guarded-seat rebind anchor does not match on that version (the prompt itself is unaffected). Two mod tests of the 8.4.6 prompt id need `session.info` and fail on the floor job, next to the one 8.4.2 alias test that fails there on 8.4.5 as well.
 - Already so in 8.4.5, unchanged: the Python chain unlinks a pending rejection downvote before it is delivered, so a crash before the delivery is durable loses that vote; and when the session.end flush can neither park nor restore a vote (file system error), the session cleanup can delete the remaining claim file.
 
 ### Not in 8.4.6
