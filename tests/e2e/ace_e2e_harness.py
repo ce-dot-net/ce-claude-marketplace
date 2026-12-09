@@ -175,7 +175,7 @@ def mod_claim(session_dir, event, age_s=0.0):
     """S3: what the mod's classic.Stop / classic.SubagentStop write before the Python hook runs: its claim on this stop
     (mod/lib/state.ts acquireStop; tests/e2e/test_s3_stop_handover.py checks the two chains' key and id are equal)."""
     import plugin_data_dir as pdd
-    p = Path(session_dir) / ("stop-claim-%s-%s.json" % (pdd.stop_claim_key(event), pdd.stop_claim_id(event)))
+    p = Path(session_dir) / ("%s0.json" % pdd.stop_claim_prefix(event))
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps({"id": pdd.stop_claim_id(event), "chain": "mod", "at": time.time() - age_s}))
 

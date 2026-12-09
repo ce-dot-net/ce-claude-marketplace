@@ -8,7 +8,7 @@ import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type Followup, followupField, fullStepsOn, isUuid, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
-import { type ClaimFs, type StateUpdate, acquireStop, dataRootFromPluginRoot, mergeState, safeComponent as safe, stopClaimFile } from '../lib/state'
+import { type ClaimFs, type StateUpdate, acquireStop, dataRootFromPluginRoot, mergeState, safeComponent as safe } from '../lib/state'
 import { type Ctx, type Env, type State, exportEnv, globalConfigPath, machineMapPath, readEnv, resolveContext } from '../context/index'
 import { cliRun } from './cli'
 
@@ -171,6 +171,7 @@ export async function touchClassic($: any, L: Load) {
 function claimFs($: any): ClaimFs {
   return {
   read: p => readText($, p),
+  list: async d => ((await $.fs.list(d).catch(() => [])) as any[]).map(x => String(x?.name ?? '')),
   link: async (text, p) => {
     const tmp = `${p}.tmp-${uuid()}`
     try { await $.fs.write(tmp, text) } catch { return 'error' }
@@ -186,7 +187,7 @@ export async function claimStop($: any, L: Load, e: any): Promise<boolean> {
   try {
     const s = await ensure($, L)
     if (!s) return true
-    return await acquireStop(claimFs($), `${s.sdir}/${stopClaimFile(e)}`, e, (await $.clock.now()) / 1000, 'mod')
+    return await acquireStop(claimFs($), s.sdir, e, (await $.clock.now()) / 1000, 'mod')
   } catch { return false }
 }
 export async function classicFresh($: any, s: Sess): Promise<boolean> {

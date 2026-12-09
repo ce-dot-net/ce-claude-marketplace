@@ -46,7 +46,7 @@ def test_key_and_id_are_byte_identical_in_both_chains(ev):
     import plugin_data_dir as pdd
     r = _node({"event": ev, "id_only": True})
     assert (r["key"], r["id"]) == (pdd.stop_claim_key(ev), pdd.stop_claim_id(ev))
-    assert r["file"] == "stop-claim-%s-%s.json" % (pdd.stop_claim_key(ev), pdd.stop_claim_id(ev))
+    assert r["prefix"] == pdd.stop_claim_prefix(ev) == "stop-claim-%s-%s." % (pdd.stop_claim_key(ev), pdd.stop_claim_id(ev))
 
 
 def test_order_and_missing_fields_change_nothing_but_content_does():
@@ -107,10 +107,10 @@ def test_two_subagents_of_one_session_claim_apart(tmp_path, monkeypatch):
     a = {"session_id": "s-sub", "hook_event_name": "SubagentStop", "agent_id": "agent-a", "last_assistant_message": "same"}
     b = dict(a, agent_id="agent-b")
     assert _node({"dir": str(sdir), "event": a})["own"] is True  # the mod claims a's stop only
-    assert sorted(p.name for p in sdir.iterdir()) == ["stop-claim-agent-agent-a-%s.json" % pdd.stop_claim_id(a)]
+    assert sorted(p.name for p in sdir.iterdir()) == ["%s0.json" % pdd.stop_claim_prefix(a)]
     assert pdd.stop_claim(["prj_sub"], "s-sub", b) is True  # b's stop is not covered by a's claim: Python learns it
     assert pdd.stop_claim(["prj_sub"], "s-sub", a) is False  # a's: the mod's, consumed
-    assert sorted(p.name for p in sdir.iterdir()) == ["stop-claim-agent-agent-b-%s.json" % pdd.stop_claim_id(b)]
+    assert sorted(p.name for p in sdir.iterdir()) == ["%s0.json" % pdd.stop_claim_prefix(b)]
 
 
 # ── fourth review (R1, R2): the smaller protocol, no tomb, no same-chain overlap window ─────────────────────────
@@ -132,7 +132,7 @@ def test_the_claim_file_name_carries_the_stop_id(tmp_path, monkeypatch):
     ev = {"session_id": "s-n", "hook_event_name": "Stop", "prompt_id": "p", "last_assistant_message": "x"}
     pdd.stop_claim(["prj_n"], "s-n", ev)
     sdir = tmp_path / "ace-plugin-data" / "projects" / "prj_n" / "sessions" / "s-n"
-    assert [p.name for p in sdir.iterdir()] == ["stop-claim-main-%s.json" % pdd.stop_claim_id(ev)]
+    assert [p.name for p in sdir.iterdir()] == ["stop-claim-main-%s.0.json" % pdd.stop_claim_id(ev)]
     assert _node({"dir": str(sdir), "event": ev})["own"] is False  # the mod finds it under the same name
 
 

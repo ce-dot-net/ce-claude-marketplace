@@ -481,7 +481,7 @@ def mod_owns_learn(project_id: Optional[str], session_id: Optional[str], max_age
 
 
 # S3 handover: exactly one chain learns a Stop / SubagentStop. Whichever sees it first claims it in
-# stop-claim-<key>-<id>.json (the mod's classic.* hook runs first in Claude Code's chain [managed hooks, hooks modules,
+# stop-claim-<key>-<id>.<generation>.json (the mod's classic.* hook runs first in Claude Code's chain [managed hooks, hooks modules,
 # settings hooks as core]); the other steps aside, whatever the gap between them. The id names THIS stop by fields both
 # read from the same stdin; STOP_CLAIM_MAX_S bounds a claim's life (the mod's sweepClaims removes older ones).
 # Mod twin: mod/lib/state.ts acquireStop (same key, id, name and rules).
@@ -549,30 +549,44 @@ def create_exclusive(text, path) -> str:
         _unlink(Path(tmp))
 
 
+def stop_claim_prefix(event) -> str:
+    """stop-claim-<key>-<id>. ; a claim file is <prefix><generation>.json (mod twin: lib/state.ts stopClaimPrefix)."""
+    return "stop-claim-%s-%s." % (stop_claim_key(event), stop_claim_id(event))
+
+
+_GEN = _re.compile(r"[0-9]+")
+
+
+def _top_generation(d, prefix):
+    """The highest generation of this stop's claim files in d, else None."""
+    try:
+        names = os.listdir(str(d))
+    except OSError:
+        return None
+    gens = [int(n[len(prefix):-5]) for n in names
+            if n.startswith(prefix) and n.endswith(".json") and _GEN.fullmatch(n[len(prefix):-5])]
+    return max(gens) if gens else None
+
+
 def stop_claim(project_ids, session_id, event, now=None) -> bool:
     """True = the Python chain learns this stop; False = the mod claimed it.
-    The file stop-claim-<key>-<id>.json names the stop (a claim of another stop is another file). Same rules in the mod
-    (lib/state.ts acquireStop): (a) the mod's live claim of this stop -> step aside and consume it; (b) our own -> ours
-    (a chain never blocks itself: refresh it); (c) none -> create ours exclusively (link(2) of a complete temp file);
-    losing that create -> (a)/(b) on the winner's claim. A claim older than STOP_CLAIM_MAX_S counts as absent: unlinked
-    (after a re-read finds it unchanged) and replaced by ONE exclusive create. Unwritable: the Python chain learns (the mod
-    steps aside on the same failure). project_ids: where the mod's session dir can be; ours is taken in the first."""
+    A claim is stop-claim-<key>-<id>.<g>.json: the stop id is in the name, g its generation. Same rules in the mod
+    (lib/state.ts acquireStop): read the highest generation; a live one (younger than STOP_CLAIM_MAX_S) decides:
+    (a) the mod's -> step aside and consume it (delete exactly that file); (b) ours -> ours (a chain never blocks itself:
+    refresh it). None live -> create generation top+1 (or 0) exclusively (link(2) of a complete temp file); losing that
+    create (EEXIST) -> (a)/(b) on the winner's file. A stale claim is never deleted or replaced here (the mod's
+    session.end sweeper removes it). Unwritable: the Python chain learns (the mod steps aside on the same failure).
+    project_ids: where the mod's session dir can be; ours is taken in the first."""
     import json
     import time
     now = time.time() if now is None else now
-    sid = stop_claim_id(event)
-    name = "stop-claim-%s-%s.json" % (stop_claim_key(event), sid)
-    paths = [session_dir(p, session_id, create=False) / name for p in dict.fromkeys(project_ids)]
-    for path in paths[1:]:
-        c = _live_claim(_read_text(path), sid, now)
-        if c and c["chain"] != "python":
-            _unlink(path)
-            return False
-    path, mine = paths[0], json.dumps({"id": sid, "chain": "python", "at": now})
+    sid, prefix = stop_claim_id(event), stop_claim_prefix(event)
+    dirs = [session_dir(p, session_id, create=False) for p in dict.fromkeys(project_ids)]
+    mine = json.dumps({"id": sid, "chain": "python", "at": now})
 
-    def apply(c):
+    def apply(c, path):
         if c["chain"] != "python":
-            _unlink(path)
+            _unlink(path)  # (a) consumed: a claim of this very stop
             return False
         try:
             private_write(path, mine)  # (b) ours: refreshed
@@ -580,20 +594,22 @@ def stop_claim(project_ids, session_id, event, now=None) -> bool:
             pass
         return True
 
-    raw = _read_text(path)
-    c = _live_claim(raw, sid, now)
-    if raw is not None and not c:  # stale or unreadable: absent, replaced once
-        again = _read_text(path)
-        if again == raw:
-            _unlink(path)
-        else:
-            c = _live_claim(again, sid, now)
-    if c:
-        return apply(c)
+    for d in dirs[1:]:  # the mod's session dir may be the other project's: only its claim counts there
+        t = _top_generation(d, prefix)
+        c = None if t is None else _live_claim(_read_text(d / ("%s%d.json" % (prefix, t))), sid, now)
+        if c and c["chain"] != "python":
+            return apply(c, d / ("%s%d.json" % (prefix, t)))
+    top = _top_generation(dirs[0], prefix)  # ONE listing decides the generation (a second one could skip a racer's file)
+    if top is not None:
+        path = dirs[0] / ("%s%d.json" % (prefix, top))
+        c = _live_claim(_read_text(path), sid, now)
+        if c:
+            return apply(c, path)
+    path = dirs[0] / ("%s%d.json" % (prefix, 0 if top is None else top + 1))
     if create_exclusive(mine, path) != "exists":
         return True  # ours, or unwritable (the Python chain learns)
     w = _live_claim(_read_text(path), sid, now)
-    return apply(w) if w else True
+    return apply(w, path) if w else True
 
 
 MOD_COMPACT_S = 300  # item A: mod-compact is written as the compaction starts; SessionStart(compact) follows its summary

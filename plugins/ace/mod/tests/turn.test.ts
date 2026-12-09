@@ -11,7 +11,7 @@ import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
 import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
-import { stopClaimFile, stopClaimId } from '../lib/state.ts'
+import { stopClaimPrefix, stopClaimId } from '../lib/state.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
@@ -235,7 +235,7 @@ test('S3: normal seat, a long turn: classic.Stop claims the stop before the Pyth
   h.advance(5 * MIN)
   const ev = { hook_event_name: 'Stop', session_id: SID, stop_hook_active: false, last_assistant_message: 'all done' }
   await ($ as any).classic.Stop(ev)
-  const c = JSON.parse(h.files.get(`${SDIR}/${stopClaimFile(ev)}`)!)
+  const c = JSON.parse(h.files.get(`${SDIR}/${stopClaimPrefix(ev)}0.json`)!)
   expect([c.id, c.chain]).toEqual([stopClaimId(ev), 'mod'])
   await done($, 'all done')
   await settle(h)
@@ -246,10 +246,10 @@ test('S3: the Python Stop claimed this stop first (any order, any gap): turn.com
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await mainTask($, h)
   const ev = { hook_event_name: 'Stop', session_id: SID, last_assistant_message: 'all done' }
-  h.put(`${SDIR}/${stopClaimFile(ev)}`, JSON.stringify({ id: stopClaimId(ev), chain: 'python', at: h.mtime.get(`${SDIR}/mod-active`)! / 1000 }))
+  h.put(`${SDIR}/${stopClaimPrefix(ev)}0.json`, JSON.stringify({ id: stopClaimId(ev), chain: 'python', at: h.mtime.get(`${SDIR}/mod-active`)! / 1000 }))
   h.advance(20_000)
   await ($ as any).classic.Stop(ev)
-  expect(h.files.has(`${SDIR}/${stopClaimFile(ev)}`)).toBe(false)  // consumed: the second chain of a stop removes the claim
+  expect(h.files.has(`${SDIR}/${stopClaimPrefix(ev)}0.json`)).toBe(false)  // consumed: the second chain of a stop removes the claim
   await done($, 'all done')
   await settle(h)
   expect(h.learns().length).toBe(0)
@@ -266,7 +266,7 @@ test('S3: classic.SubagentStop claims per agent; a Python claim on that agent\'s
   await spawn($, 'review the domain shift python port for parity bugs')
   await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
   const ev = { hook_event_name: 'SubagentStop', session_id: SID, agent_id: 'agent-1', last_assistant_message: 'sub done' }
-  h.put(`${SDIR}/${stopClaimFile(ev)}`, JSON.stringify({ id: stopClaimId(ev), chain: 'python', at: h.mtime.get(`${SDIR}/mod-active`)! / 1000 }))
+  h.put(`${SDIR}/${stopClaimPrefix(ev)}0.json`, JSON.stringify({ id: stopClaimId(ev), chain: 'python', at: h.mtime.get(`${SDIR}/mod-active`)! / 1000 }))
   await ($ as any).classic.SubagentStop(ev)
   await done($, 'sub done', 'agent-1')
   await settle(h)

@@ -186,7 +186,7 @@ def test_fresh_mod_in_search_project_owns_the_learn_and_keeps_its_lock(tmp_path,
     sdir = _mod_markers("prj_A")
     import plugin_data_dir as pdd  # S3: and its classic.SubagentStop claimed the stop before the Python hook runs
     ev = {"session_id": SID, "hook_event_name": "SubagentStop", "agent_id": AGENT, "last_assistant_message": "Done."}
-    (sdir / ("stop-claim-%s-%s.json" % (pdd.stop_claim_key(ev), pdd.stop_claim_id(ev)))).write_text(
+    (sdir / ("%s0.json" % pdd.stop_claim_prefix(ev))).write_text(
         json.dumps({"id": pdd.stop_claim_id(ev), "chain": "mod", "at": time.time()}))
     lock = sdir / ("learn-inflight-%s.lock" % AGENT)
     lock.write_text("")

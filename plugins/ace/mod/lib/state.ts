@@ -20,10 +20,11 @@ const field = (v: unknown) => typeof v === 'string' ? v : ''
 export const stopClaimKey = (e: any): string => e?.hook_event_name === 'SubagentStop' ? `agent-${safeComponent(field(e.agent_id))}` : 'main'
 export const stopClaimId = (e: any): string =>
   sha256Hex(['session_id', 'hook_event_name', 'agent_id', 'prompt_id', 'last_assistant_message'].map(k => field(e?.[k])).join('\x1f'))
-export const stopClaimFile = (e: any): string => `stop-claim-${stopClaimKey(e)}-${stopClaimId(e)}.json`
+export const stopClaimPrefix = (e: any): string => `stop-claim-${stopClaimKey(e)}-${stopClaimId(e)}.`  // + <generation>.json
 // The file operations the claim needs (the mod: $.fs + ln / rm; the race test: node:fs).
 export type ClaimFs = {
   read(path: string): Promise<string | undefined>
+  list(dir: string): Promise<string[]>                                 // names in dir ([] when none / unreadable)
   link(text: string, path: string): Promise<'ok' | 'exists' | 'error'>  // exclusive create with the whole content (temp file + link(2))
   write(text: string, path: string): Promise<void>                     // refresh our own claim
   remove(path: string): Promise<void>
@@ -33,30 +34,34 @@ const liveClaim = (raw: string | undefined, id: string, nowS: number): any => {
   try { c = raw === undefined ? null : JSON.parse(raw) } catch { c = null }
   return c && c.id === id && typeof c.chain === 'string' && typeof c.at === 'number' && nowS - c.at < STOP_CLAIM_MAX_S ? c : null
 }
-// true = this chain learns the stop. path = <sdir>/stopClaimFile(e): a claim of another stop is another file. The same rules
-// as the Python twin (plugin_data_dir.stop_claim): (a) the other chain's live claim of this stop -> step aside and consume it;
-// (b) our own -> ours (a chain never blocks itself: refresh it); (c) none -> create ours exclusively; losing that create ->
-// (a)/(b) on the winner's claim. A claim older than STOP_CLAIM_MAX_S counts as absent: removed (after a re-read finds it
-// unchanged) and replaced by ONE exclusive create. Unwritable: the mod steps aside (the Python chain learns).
-export async function acquireStop(fs: ClaimFs, path: string, e: any, nowS: number, chain: string): Promise<boolean> {
-  const id = stopClaimId(e), mine = JSON.stringify({ id, chain, at: nowS })
-  const apply = async (c: any) => {
+async function topGeneration(fs: ClaimFs, dir: string, prefix: string): Promise<number | undefined> {
+  const gens = (await fs.list(dir)).filter(n => n.startsWith(prefix) && n.endsWith('.json') && /^[0-9]+$/.test(n.slice(prefix.length, -5)))
+    .map(n => parseInt(n.slice(prefix.length, -5), 10))
+  return gens.length ? Math.max(...gens) : undefined
+}
+// true = this chain learns the stop. A claim is <dir>/stop-claim-<key>-<id>.<g>.json: the stop id is in the name, g its
+// generation. The same rules as the Python twin (plugin_data_dir.stop_claim): read the highest generation; a live one
+// (younger than STOP_CLAIM_MAX_S) decides: (a) the other chain's -> step aside and consume it (delete exactly that file);
+// (b) ours -> ours (a chain never blocks itself: refresh it). None live -> create generation top+1 (or 0) exclusively;
+// losing that create -> (a)/(b) on the winner's file. A stale claim is never deleted or replaced here (sweepClaims removes
+// it at session.end). Unwritable: the mod steps aside (the Python chain learns).
+export async function acquireStop(fs: ClaimFs, dir: string, e: any, nowS: number, chain: string): Promise<boolean> {
+  const id = stopClaimId(e), prefix = stopClaimPrefix(e), mine = JSON.stringify({ id, chain, at: nowS })
+  const apply = async (c: any, path: string) => {
     if (c.chain !== chain) { await fs.remove(path); return false }
     await fs.write(mine, path).catch(() => {})
     return true
   }
-  const raw = await fs.read(path)
-  let c = liveClaim(raw, id, nowS)
-  if (raw !== undefined && !c) {  // stale or unreadable: absent, replaced once
-    const again = await fs.read(path)
-    if (again === raw) await fs.remove(path)
-    else c = liveClaim(again, id, nowS)
+  const top = await topGeneration(fs, dir, prefix)
+  if (top !== undefined) {
+    const path = `${dir}/${prefix}${top}.json`, c = liveClaim(await fs.read(path), id, nowS)
+    if (c) return apply(c, path)
   }
-  if (c) return apply(c)
+  const path = `${dir}/${prefix}${top === undefined ? 0 : top + 1}.json`
   const r = await fs.link(mine, path)
   if (r !== 'exists') return r === 'ok' || chain !== 'mod'
   const w = liveClaim(await fs.read(path), id, nowS)
-  return w ? apply(w) : chain !== 'mod'
+  return w ? apply(w, path) : chain !== 'mod'
 }
 // F1: a mod reads the HOST env, so the plugin-data variable there may name another plugin. Derive CC's own dir name:
 // <config>/plugins/cache/<marketplace>/<name>/<ver> -> <config>/plugins/data/<name>-<marketplace>; else <name>-inline.
