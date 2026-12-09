@@ -3,7 +3,7 @@
 import { python } from '../commands/py'
 import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { nowIso, relLog, searchRow, skipLog } from '../io/log'
-import { SEARCH_MS, search, sizeClass } from '../io/spawn'
+import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
 import { claimVote, dropOpposite } from '../io/vote'
 import { type Load, type Sess, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
@@ -88,6 +88,9 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     matched: up.matched, blocked: up.blocked, chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS),
     prev_ids: ids.length, session_id: s.sessionId, detect_source: upPhrase ? 'phrase' : null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...extra, source: 'mod' })
   const tsid: string | null = typeof prev?.task_session_id === 'string' && prev.task_session_id ? prev.task_session_id : null
+  // 8.4.6 F-P2: the judged task's retrieval id, stored in the pending vote at write time: the carrying task overwrites last-main-applied.json
+  // before it claims the vote, so a crash-recovered vote could no longer find it there (io/vote.ts: the stored value wins)
+  const judgedRid: string | undefined = tsid && isUuid(prev?.retrieval_id) ? prev.retrieval_id : undefined
   const doneFile = `${s.sdir}/last-downvoted-task`  // name kept (8.3.0); it now locks up- and downvote alike
   // 8.4.3: an unresolved vote without a task id locks the previous answer by its record time ('none:<at>', 'none:none' without a
   // record), so one untargeted downvote is never followed by an untargeted upvote; a new record opens the next vote. 8.4.2 votes: tsid only.
@@ -101,7 +104,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     if (lockKey && (await readText($, doneFile))?.trim() === lockKey) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'
     if (lockKey && !(await claimVote($, s, lockKey))) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'  // 8.4.5: atomic across producers (band, /ace-up /ace-down, phrases)
     await dropOpposite($, s, kind, tsid)
-    await writePrivate($, pendingVoteFile(s, kind), JSON.stringify({ applied_log_ids: ids, ...(useShown ? { vote_scope: 'shown' } : {}), at: await $.clock.now() / 1000, task_session_id: tsid, ...meta,
+    await writePrivate($, pendingVoteFile(s, kind), JSON.stringify({ applied_log_ids: ids, ...(useShown ? { vote_scope: 'shown' } : {}), at: await $.clock.now() / 1000, task_session_id: tsid, ...(judgedRid ? { retrieval_id: judgedRid } : {}), ...meta,
       ...(unresolved ? { unresolved: true, ...(target ? { target_retrieval_id: target } : {}) } : {}) }))
     if (lockKey) await writePrivate($, doneFile, lockKey)
     await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind, detect_source: meta.detect_source, scope: useShown ? 'shown' : 'evidenced', ids: ids.length, ...(unresolved ? { unresolved: true } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})
@@ -301,6 +304,16 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const fuLine = await followupNotice($, s, L)
   if (fuLine) $.ui.log(fuLine)
   const tsid = uuid()
+  // 8.4.6: Claude Code's prompt_id, the Python Stop's rebind anchor. Whether session.info() already names THIS prompt at
+  // prompt.submit is unverified, so an id equal to the last one seen (merely repeated, not yet updated) is never stored (R4);
+  // an id that trails by one prompt every time still changes each prompt and IS stored (CHANGELOG 8.4.6 Known limits).
+  // The last id seen lives in the session dir (the task state is reaped at each learn).
+  // try/await, not .catch: on the manifest floor (Claude Code 2.1.311) $.session.info throws synchronously, which aborted the prompt (no search)
+  let seenPid: string | undefined
+  try { const i: any = await $.session.info(); seenPid = typeof i?.promptId === 'string' && i.promptId ? i.promptId : undefined } catch { /* no prompt id */ }
+  const lastPid = await readText($, `${s.sdir}/prompt-id-last`)
+  const promptId = seenPid && seenPid !== lastPid ? seenPid : undefined
+  if (seenPid && seenPid !== lastPid) await $.fs.write(`${s.sdir}/prompt-id-last`, seenPid).catch(() => {})
   // A running task keeps its anchor, tools and state. The new prompt waits on disk: if a turn starts with its text it
   // is its own task (turn.start). If it was delivered into the running turn its work lands in that task's learn, its
   // search goes uncredited (no way to tell the two apart here, and a false credit is worse than none).
@@ -329,9 +342,10 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   }
 
   const query = expandAbbreviations(text)
+  const head = headSha($, s.cwd).catch(() => null)  // 8.4.6: HEAD at task start, read while the search runs ('' = none)
   const sr = await search($, s, query, tsid, undefined, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {
-    await save({ tsid, userPrompt: e.text, hook: 'UserPromptSubmit' })  // nothing rendered: no label (§31 omit)
+    await save({ tsid, userPrompt: e.text, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId })  // nothing rendered: no label (§31 omit)
     await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.search', budget_ms: SEARCH_MS, size_class: sizeClass(L), error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, project_id: s.project, hook_ms: await $.clock.now() - t0, source: 'mod' })
     $.ui.log(searchErrorLine(sr.error))
     return withEval([])
@@ -339,7 +353,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await contextDropReset($, L, s)  // 8.4.5: a context drop (a compaction session.compact did not report) starts a new segment
   const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'))
   await noteVisible($, L, s, 'main', r.ids)
-  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, tsid, userPrompt: e.text, rendered: r.rendered, hook: 'UserPromptSubmit',
+  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, tsid, userPrompt: e.text, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId,
     ...armState(r), renderLayout: r.layout, contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
   const ds = domainsSummary(sr.resp)
   if (Object.keys(ds).length) {
@@ -355,8 +369,6 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   $.ui.log(statusLine({ injected: r.patterns.length, returned: returned.length, cohort: r.cohort, domains: topDomains(r.patterns) }))
   $.ui.log(searchSummary(processed), { to: 'debug' })
   L.pendingTitle = sessionTitle(processed, await readJson($, `${s.logs}/ace-review-result.json`))
-  // a managed-settings guard filters classic.UserPromptSubmit: the Python UPS sets this title then (per-duty markers)
-  if (L.pendingTitle) await $.fs.write(`${s.sdir}/mod-title`, L.pendingTitle)
   return withEval(r.context ? [r.context] : [])
 }
 
@@ -372,6 +384,6 @@ export async function promptSubmit($: HookArgs<'prompt.submit'>[0], L: Load, e: 
   try { out = await onPrompt($, L, e) } catch (err) {
     if (L.sess) await relLog($, L.sess, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.prompt.submit', error: String(err).slice(0, 300), source: 'mod' })
   }
-  await refreshMarker($, L, true)  // handoff: the Python UPS runs inside next(); a crashed mod never writes this (MOD_HANDOFF_S)
+  await refreshMarker($, L, true)  // handoff: the Python UPS runs inside next(); a crashed mod never writes this
   return next(out)
 }

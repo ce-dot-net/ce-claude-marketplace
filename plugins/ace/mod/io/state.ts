@@ -8,11 +8,11 @@ import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type Followup, followupField, fullStepsOn, isUuid, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
-import { type StateUpdate, dataRootFromPluginRoot, mergeState, safeComponent as safe } from '../lib/state'
+import { type ClaimFs, type StateUpdate, acquireStop, dataRootFromPluginRoot, mergeState, safeComponent as safe } from '../lib/state'
 import { type Ctx, type Env, type State, exportEnv, globalConfigPath, machineMapPath, readEnv, resolveContext } from '../context/index'
 import { cliRun } from './cli'
 
-export const MARKER_REFRESH_MS = 60_000           // between handoffs; plugin_data_dir.MOD_AFTER_TOOL_S is 120 s, MOD_HANDOFF_S 15 s
+export const MARKER_REFRESH_MS = 60_000           // between handoffs; plugin_data_dir.MOD_AFTER_TOOL_S is 120 s
 export const UNBOUND_RECHECK_MS = 15_000
 export type Sess = { sessionId: string; cwd: string; project: string; org?: string; root: string; pdir: string; sdir: string;
   logs: string; logRoot: string; minChars: number; extraPrefixes: string[]; clientId: string }
@@ -90,6 +90,8 @@ export type Load = {
   pendingMain: string | null | undefined        // set by prompt.submit, bound to the next main turn.start
   pendingTitle: string | undefined              // classic.UserPromptSubmit answers it
   stopEffort: string | undefined                // classic.Stop's effort for the turn.complete learn
+  stopOwned: boolean | undefined                // S3: classic.Stop's claim; false = the Python Stop learns this stop
+  agentOwned: Map<string, boolean>              // S3: classic.SubagentStop's claim per agent
   domains: string[] | null
   turnAnchor: Map<string, string | null>        // main turnId -> tsid (null = machine turn)
   tools: Map<string, ToolRec[]>                 // write-through cache of mod-tools-<key>.json; key: 'main' or agentId
@@ -163,6 +165,30 @@ export async function touchClassic($: any, L: Load) {
     const s = await ensure($, L)
     if (s) await $.fs.write(`${s.sdir}/mod-classic`, String(await $.clock.now()))
   } catch { /* the Python Stop then learns itself */ }
+}
+// S3: classic.Stop / classic.SubagentStop claim the stop (lib/state.ts acquireStop); false = the Python Stop has it.
+// Never throws: no session -> true (turn.complete has nothing to learn either); any failure -> false (Python learns).
+function claimFs($: any): ClaimFs {
+  return {
+  read: p => readText($, p),
+  list: async d => ((await $.fs.list(d).catch(() => [])) as any[]).map(x => String(x?.name ?? '')),
+  link: async (text, p) => {
+    const tmp = `${p}.tmp-${uuid()}`
+    try { await $.fs.write(tmp, text) } catch { return 'error' }
+    const r = await run($, ['ln', tmp, p])
+    await rm($, tmp).catch(() => {})
+    return r?.exitCode === 0 ? 'ok' : await $.fs.exists(p).catch(() => false) ? 'exists' : 'error'
+  },
+  write: async (text, p) => { await $.fs.write(p, text) },
+  remove: async p => { await rm($, p).catch(() => {}) },
+  }
+}
+export async function claimStop($: any, L: Load, e: any): Promise<boolean> {
+  try {
+    const s = await ensure($, L)
+    if (!s) return true
+    return await acquireStop(claimFs($), s.sdir, e, (await $.clock.now()) / 1000, 'mod')
+  } catch { return false }
 }
 export async function classicFresh($: any, s: Sess): Promise<boolean> {
   try {
@@ -459,7 +485,8 @@ export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', car
   if (unres && carryingTsid && d.task_session_id === carryingTsid) return undefined
   // 8.4.5: the consumer CLAIMS the file by an atomic rename (a second consumer, a learn and a session.end flush, finds nothing): one delivery.
   // keep: the claimed file stays (its path is returned) until the caller has verified the delivery; else it goes at once.
-  const claimed = `${f}.claim-${uuid()}`
+  // 8.4.6: the claim time in the name (mv keeps the vote's mtime): io/vote.ts sweepClaims
+  const claimed = `${f}.claim-${Math.floor(await $.clock.now())}-${uuid()}`
   // the funnel is countable: every vote that is taken but not sent says why (vote_dropped), one that a learn attaches says so (vote_consumed)
   const row = async (event: string, x: Record<string, unknown>) => { await relLog($, s, { timestamp: await nowIso($), event, kind, ...x, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
   const mv = await run($, ['mv', '-n', f, claimed])
@@ -489,7 +516,7 @@ export async function clearDeferred($: any, L: Load, s: Sess) {
 export type HookArgs<E extends EventName> = Parameters<Hook<E>>
 // Per-load state, fresh in each register (a reload starts over).
 export function newLoad(): Load {
-  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, domains: null,
+  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, stopOwned: undefined, agentOwned: new Map(), domains: null,
     turnAnchor: new Map(), tools: new Map(), spawnPrompts: new Map(), placeholders: new Set(), late: new Map(), agentTypes: new Map(),
     earlyStart: new Map(), agentEffort: new Map(), lastClaim: new Map(), markerAt: 0, claims: new Set(), queues: new Map(),
     stopDefer: null, deferred: undefined, handback: new Map(), reuseUsed: new Set(), compacted: false, mainSeen: 0,

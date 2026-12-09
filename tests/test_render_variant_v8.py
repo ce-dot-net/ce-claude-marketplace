@@ -85,30 +85,8 @@ def _ups(env, sid, prompt_id, **extra_env):
     return p
 
 
-@pytest.mark.parametrize("want", ["control", "budget"])
-def test_ups_cohort_buckets_on_cc_session_id_not_the_prompt_id(henv, want):
-    sid = _sid_with(lambda b: b < 50) if want == "control" else _sid_with(lambda b: b >= 50)
-    for pid in ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222",
-                "33333333-3333-4333-8333-333333333333"):
-        _ups(henv, sid, pid, ACE_AB_CONTROL_PCT="50")
-        st = henv.read_state(sid)
-        assert st["render_variant"] == want, (pid, st)
-        assert st["task_session_id"] == pid, "the pin stays per task (§12)"
 
 
-def test_subagent_inherits_the_conversation_arm(henv):
-    sid = _sid_with(lambda b: b < 50)
-    ev = {"session_id": sid, "cwd": str(henv.proj), "hook_event_name": "SubagentStart",
-          "agent_id": "agent-rv-1", "agent_type": "workflow-subagent",
-          "prompt_id": "44444444-4444-4444-8444-444444444444", "transcript_path": str(henv.tmp / "t.jsonl"),
-          "prompt": "audit the session-end reaper for races between the learn lock and the GC"}
-    henv.write_state(sid, None, task_session_id="44444444-4444-4444-8444-444444444444",
-                     user_prompt="audit the session-end reaper for races between the learn lock and the GC")
-    p = henv.run("ace_subagent_start_wrapper.sh", ev, extra_env={"ACE_AB_CONTROL_PCT": "50"})
-    assert p.returncode == 0, p.stderr
-    st = henv.read_state(sid, "agent-rv-1")
-    assert st["render_variant"] == "control"
-    assert st["task_session_id"] not in (None, "44444444-4444-4444-8444-444444444444"), "own pin (§12)"
 
 
 # ── learn: §29 + render_variant on every trace ──────────────────────────────────────────
@@ -168,16 +146,6 @@ def test_trace_render_control_pct_env_beats_server_and_label_falls_back_to_the_a
     assert (learn["trace"]["render_variant"], learn["trace"]["render_control_pct"]) == ("control", 100)
 
 
-def test_ups_control_share_from_the_server_file_injects_no_patterns(henv):
-    """Search + retrieval log + F-080 anchor keep running; nothing is injected when the share comes from the server file."""
-    sid = _sid_with(lambda b: b < 50)
-    (henv.pd / "render-control-pct.json").write_text(json.dumps({"pct": 50, "at": int(time.time())}))
-    p = _ups(henv, sid, "55555555-5555-4555-8555-555555555555")
-    assert "ace-patterns" not in p.stdout and "a pattern" not in p.stdout
-    st = henv.read_state(sid)
-    assert st["render_variant"] == "control" and st["task_session_id"] == "55555555-5555-4555-8555-555555555555"
-    assert st.get("retrieval_id") == "ret-rv", "the search ran and its retrieval is logged"
-    assert not st.get("pattern_ids"), "control injects nothing"
 
 
 def test_trace_without_pin_or_label_omits_both(box):
@@ -209,9 +177,10 @@ def test_permission_denied_trace_carries_render_variant(clean_env, tmp_path):
 
 # ── 8.2.1: render_path = which chain rendered, only next to a render_variant ─────────────
 
-def test_render_path_python_when_the_python_chain_rendered(box):
+def test_render_path_mod_without_a_mod_marker_the_python_chain_renders_nothing(box):
+    """S3: since S1b only the mod renders; a stored variant is the mod's even when its marker went stale (crashed mod)."""
     t = _main_learn(box, pattern_ids=IDS, retrieval_log_ids={IDS[0]: 7}, render_variant="budget")["trace"]
-    assert (t["render_variant"], t["render_path"]) == ("budget", "python")
+    assert (t["render_variant"], t["render_path"]) == ("budget", "mod")
 
 
 def test_render_path_mod_when_the_mod_rendered_and_python_learns(box):
@@ -230,7 +199,7 @@ def test_render_path_travels_with_the_control_label(box):
     assert p.returncode == 0, p.stderr
     (learn,) = box.cli_calls("learn")
     t = learn["trace"]
-    assert (t["render_variant"], t["render_path"], t["render_control_pct"]) == ("control", "python", 100)
+    assert (t["render_variant"], t["render_path"], t["render_control_pct"]) == ("control", "mod", 100)
 
 
 # ── 8.2.2: interactive / prompt_origin / human_prompt_count are MOD-chain only ─────────────
@@ -254,8 +223,69 @@ def test_permission_denied_render_path(clean_env, tmp_path):
     from test_permission_denied_v8 import _stored
     m = _stored(tmp_path, clean_env, "budget")
     t = m._build_trace({"session_id": "pd-rv", "tool_name": "Bash", "tool_input": {"command": "ls"}})
-    assert (t["render_variant"], t["render_path"]) == ("budget", "python")
+    assert (t["render_variant"], t["render_path"]) == ("budget", "mod")
     clean_env.setenv("ACE_AB_CONTROL_PCT", "100")
     m = _stored(tmp_path / "b", clean_env, False)
     t = m._build_trace({"session_id": "pd-rv", "tool_name": "Bash", "tool_input": {}})
-    assert (t["render_variant"], t["render_path"], t["render_control_pct"]) == ("control", "python", 100)
+    assert (t["render_variant"], t["render_path"], t["render_control_pct"]) == ("control", "mod", 100)
+
+
+# ── Codex P2: the fallback label is the conversation's FROZEN arm (<sdir>/render-arm.json), as the mod reads it ─────
+
+def _no_label_learn(box, sid, **env):
+    box.write_state(sid, "main", user_prompt="refactor the parser module")  # no render_variant: a fork / failed search
+    box.seed_tools(sid, WORK)
+    p = box.run_after_task(box.stop_event(sid), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID, **env)
+    assert p.returncode == 0, p.stderr
+    (learn,) = box.cli_calls("learn")
+    return learn["trace"]
+
+
+def test_fallback_label_is_the_frozen_arm_not_the_current_share(box):
+    sid = "s-frozen"
+    box.session_dir(sid).mkdir(parents=True, exist_ok=True)
+    (box.session_dir(sid) / "render-arm.json").write_text('{"arm":"control","control_pct":30}')
+    t = _no_label_learn(box, sid, ACE_AB_CONTROL_PCT="0")  # the control share changed after the arm was frozen
+    assert (t["render_variant"], t["render_path"], t["render_control_pct"]) == ("control", "mod", 30)
+
+
+def test_fallback_label_ignores_the_retired_compact_share(box):
+    t = _no_label_learn(box, "s-compact", ACE_AB_COMPACT_PCT="100", ACE_AB_CONTROL_PCT="0")
+    assert (t["render_variant"], t["render_control_pct"]) == ("budget", 0)  # compact is gone (8.4.5): no arm, no label change
+
+
+def test_fallback_draw_is_frozen_for_the_next_trace(box):
+    sid = "s-draw"
+    _no_label_learn(box, sid, ACE_AB_CONTROL_PCT="100")  # no arm file: drawn once (control at 100 %) and kept, as the mod does
+    assert json.loads((box.session_dir(sid) / "render-arm.json").read_text()) == {"arm": "control", "control_pct": 100}
+
+
+# ── Codex review 4, R3: Python never replaces an existing render-arm.json; it creates one only exclusively ──────────
+
+def test_malformed_arm_file_gives_no_label_and_is_never_replaced(box):
+    sid = "s-bad-arm"
+    box.session_dir(sid).mkdir(parents=True, exist_ok=True)
+    f = box.session_dir(sid) / "render-arm.json"
+    f.write_text("{not json")
+    t = _no_label_learn(box, sid, ACE_AB_CONTROL_PCT="100")
+    assert "render_variant" not in t  # the mod fails closed on a broken arm: no label
+    assert f.read_text() == "{not json"
+
+
+def test_an_arm_the_mod_froze_meanwhile_is_never_overwritten(tmp_path, monkeypatch):
+    """The arm file appears between Python's read and its write (the mod froze it): Python's exclusive create loses and
+    the mod's arm stands, Python's trace reads it."""
+    import ace_pattern_render as R
+    import patterns_used_state as pus
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
+    monkeypatch.setenv("ACE_AB_CONTROL_PCT", "0")
+    sdir = tmp_path / "ace-pd" / "projects" / "prj_arm" / "sessions" / "s-arm"
+    real = pus.load_state
+
+    def mod_freezes_now(*a, **k):
+        sdir.mkdir(parents=True, exist_ok=True)
+        (sdir / "render-arm.json").write_text('{"arm":"control","control_pct":40}')
+        return real(*a, **k)
+    monkeypatch.setattr(pus, "load_state", mod_freezes_now)
+    assert R.frozen_arm(["prj_arm"], "s-arm") == ("control", 40)
+    assert (sdir / "render-arm.json").read_text() == '{"arm":"control","control_pct":40}'

@@ -47,65 +47,14 @@ def _search_row(env):
     return [r for r in env.relevance_rows() if r.get("event") == "search"][-1]
 
 
-def test_default_is_byte_identical_to_today(henv):
-    ctx = _ups(henv)  # no env, no file: the arm is off
-    assert '"similar_patterns": [' in ctx and '"fields"' not in ctx
-    st = henv.read_state(SID)
-    assert st["render_variant"] == "budget" and "render_layout" not in st
-    assert _search_row(henv)["render_cohort"] == "budget"
 
 
-def test_on_renders_layout_and_marks_state_and_log(henv):
-    ctx = _ups(henv, **ON)
-    lines = ctx.split("\n")
-    assert lines[0] == '<ace-patterns shown="2" of="2" agent-type="main">'
-    head = json.loads(lines[1])
-    assert head["fields"] == A.LAYOUT_A_FIELDS and head["count"] == 2 and head["retrieval_id"] == "ret-la"
-    assert json.loads(lines[2])[A.LAYOUT_A_FIELDS.index("id")] == IDS[1]  # bandit_rank 1 first
-    st = henv.read_state(SID)
-    assert (st["render_variant"], st["render_layout"]) == ("budget", "a")
-    assert st["pattern_ids"] == [IDS[1], IDS[0]]
-    assert _search_row(henv)["render_cohort"] == "budget+layout_a"
 
 
-def test_server_share_file_switches_it_on(henv):
-    henv.pd.mkdir(parents=True, exist_ok=True)
-    import time
-    (henv.pd / "render-layout-a-pct.json").write_text(json.dumps({"pct": 100, "at": int(time.time())}))
-    assert '"fields"' in _ups(henv)
 
 
-@pytest.mark.parametrize("arm_env,tag", [({"ACE_AB_CONTROL_PCT": "100"}, None), ({"ACE_AB_COMPACT_PCT": "100"}, "compact")])
-def test_control_and_compact_never_get_layout(henv, arm_env, tag):
-    ctx = _ups(henv, **ON, **arm_env)
-    if tag is None:
-        assert ctx is None
-    else:
-        assert 'mode="compact"' in ctx and '"fields"' not in ctx
-    assert "render_layout" not in henv.read_state(SID)
-    assert "+layout_a" not in _search_row(henv)["render_cohort"]
 
 
-def test_subagent_start_on_and_off(henv):
-    def run(aid, **extra):
-        ev = {"session_id": SID, "cwd": str(henv.proj), "hook_event_name": "SubagentStart", "agent_id": aid,
-              "agent_type": "general-purpose", "prompt_id": "44444444-4444-4444-8444-444444444444",
-              "transcript_path": str(henv.tmp / "t.jsonl"),
-              "prompt": "audit the session-end reaper for races between the learn lock and the GC"}
-        tr = henv.tmp / "sub-transcript.jsonl"  # CC 2.1.170+: the query comes from the parent's Task tool_use in the transcript
-        tr.write_text(json.dumps({"type": "assistantMessage", "uuid": "u0", "timestamp": "2026-06-10T10:00:00.000Z", "message": {
-            "role": "assistant", "content": [{"type": "tool_use", "id": "toolu_0000", "name": "Task",
-                                              "input": {"subagent_type": "general-purpose", "prompt": ev["prompt"]}}]}}) + "\n")
-        ev["transcript_path"] = str(tr)
-        henv.write_state(SID, None, task_session_id="44444444-4444-4444-8444-444444444444", user_prompt=ev["prompt"])
-        p = henv.run("ace_subagent_start_wrapper.sh", ev, extra_env=extra)
-        assert p.returncode == 0, (p.stdout, p.stderr)
-        return json.loads(p.stdout)["hookSpecificOutput"]["additionalContext"]
-    off = run("agent-la-off")
-    assert '"similar_patterns": [' in off and "render_layout" not in henv.read_state(SID, "agent-la-off")
-    on = run("agent-la-on", **ON)
-    assert on.startswith('<ace-patterns-subagent shown="2" of="2" agent-type="general-purpose" agent-id="agent-la-on">\n{"retrieval_id"')
-    assert henv.read_state(SID, "agent-la-on")["render_layout"] == "a"
 
 
 # ---------- learn: the trace field render_layout (own optional field, next to render_variant / render_path) ----------
@@ -120,7 +69,7 @@ def _learn(box, **state):
 
 def test_trace_carries_render_layout_only_when_the_arm_rendered(box):
     t = _learn(box, pattern_ids=IDS, retrieval_log_ids={IDS[0]: 7}, render_variant="budget", render_layout="a")
-    assert (t["render_variant"], t["render_path"], t["render_layout"]) == ("budget", "python", "a")
+    assert (t["render_variant"], t["render_path"], t["render_layout"]) == ("budget", "mod", "a")
     rows = box.relevance_rows("execution")
     assert rows[-1]["render_cohort"] == "budget+layout_a"
 
@@ -153,14 +102,12 @@ def test_queue_entries_with_the_new_trace_field_stay_valid(tmp_path, monkeypatch
 HINT = {"ACE_RENDER_LAYOUT_A_HINT": "1"}
 
 
-def test_w2_render_without_layout_clears_an_earlier_value(henv):
-    _ups(henv, **ON)
-    assert henv.read_state(SID)["render_layout"] == "a"
-    _ups(henv)  # the next task renders today's layout
-    assert "render_layout" not in henv.read_state(SID)
-    _ups(henv, **ON)
-    _ups(henv, **ON, ACE_AB_CONTROL_PCT="100")  # control renders nothing: no layout either
-    assert "render_layout" not in henv.read_state(SID)
+def test_i8_hint_value_in_trace_and_execution_row(box):
+    """Restored (S1b): the Stop half (state -> trace + local execution row); the UPS render half is mod-only now."""
+    t = _learn(box, pattern_ids=IDS, retrieval_log_ids={IDS[0]: 7}, render_variant="budget", render_layout="a+hint")
+    assert t["render_layout"] == "a+hint" and t["render_variant"] == "budget"
+    assert box.relevance_rows("execution")[-1]["render_cohort"] == "budget+layout_a+hint"
+    assert A.LAYOUT_A_VALUES == ("a", "a+hint")
 
 
 def test_w2_state_writer_clears_and_keeps(tmp_path):
@@ -177,14 +124,6 @@ def test_w2_state_writer_clears_and_keeps(tmp_path):
     assert "render_layout" not in st()
 
 
-def test_i8_hint_value_in_state_log_and_trace(henv, box):
-    _ups(henv, **ON, **HINT)
-    assert henv.read_state(SID)["render_layout"] == "a+hint"
-    assert _search_row(henv)["render_cohort"] == "budget+layout_a+hint"
-    t = _learn(box, pattern_ids=IDS, retrieval_log_ids={IDS[0]: 7}, render_variant="budget", render_layout="a+hint")
-    assert t["render_layout"] == "a+hint" and t["render_variant"] == "budget"
-    assert box.relevance_rows("execution")[-1]["render_cohort"] == "budget+layout_a+hint"
-    assert A.LAYOUT_A_VALUES == ("a", "a+hint")
 
 
 def test_i8_queue_accepts_the_hint_value(tmp_path, monkeypatch):

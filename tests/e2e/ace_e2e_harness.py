@@ -171,6 +171,15 @@ def _remove(path):
         pass
 
 
+def mod_claim(session_dir, event, age_s=0.0):
+    """S3: what the mod's classic.Stop / classic.SubagentStop write before the Python hook runs: its claim on this stop
+    (mod/lib/state.ts acquireStop; tests/e2e/test_s3_stop_handover.py checks the two chains' key and id are equal)."""
+    import plugin_data_dir as pdd
+    p = Path(session_dir) / ("%s0.json" % pdd.stop_claim_prefix(event))
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"id": pdd.stop_claim_id(event), "chain": "mod", "at": time.time() - age_s}))
+
+
 def run_fixture(name, prepare=None):
     """Run every hook hooks.json routes this fixture's event to; return a result dict.
     `prepare(plugin_data, project_id, session_id)` seeds plugin-data state first (e.g. the mod-active marker)."""

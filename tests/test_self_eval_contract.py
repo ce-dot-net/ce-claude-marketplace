@@ -59,14 +59,6 @@ def _stop(box, sid, msg="Done."):
     return p
 
 
-def test_stop_writes_eval_request_when_patterns_were_used(box):
-    sid = "s-c7-req"
-    box.seed_tools(sid, WORK)
-    box.write_state(sid, user_prompt="implement the uploader retry policy", pattern_ids=["ctx-c7-0"])
-    _stop(box, sid)
-    req = json.loads((_logs(box) / "ace-eval-request.json").read_text())
-    assert req["patterns_injected"] == 1 and req["tools_executed"] == 1
-    assert req["timestamp"].endswith("Z")
 
 
 def test_stop_without_patterns_writes_no_eval_request(box):
@@ -77,17 +69,6 @@ def test_stop_without_patterns_writes_no_eval_request(box):
     assert not (_logs(box) / "ace-eval-request.json").exists()
 
 
-def test_ups_injects_ace_review_request_and_consumes_it(box):
-    req = _logs(box) / "ace-eval-request.json"
-    req.parent.mkdir(parents=True, exist_ok=True)
-    req.write_text(json.dumps({"patterns_injected": 3, "avg_relevance": 0, "domains": 0,
-                               "tools_executed": 5, "success": True,
-                               "timestamp": "2026-11-02T00:00:00Z"}))
-    out = _ups(box, "s-c7-ups")
-    ctx = (out.get("hookSpecificOutput") or {}).get("additionalContext") or ""
-    assert "ACE_REVIEW" in ctx and "3 patterns" in ctx, out
-    assert len(ctx) <= 10000
-    assert not req.exists(), "UPS must consume the eval request"
 
 
 def test_stop_parses_ace_review_into_result_file(box):
@@ -109,16 +90,3 @@ def test_stop_without_ace_review_leaves_result_file_alone(box):
     assert json.loads(res.read_text())["quality_pct"] == 70
 
 
-def test_full_round_trip_request_review_result(box):
-    """Stop(1) -> request file -> UPS -> ACE_REVIEW ask -> Stop(2) with the answer -> result."""
-    sid = "s-c7-rt"
-    box.seed_tools(sid, WORK)
-    box.write_state(sid, user_prompt="implement the uploader retry policy", pattern_ids=["ctx-c7-0", "ctx-c7-1"])
-    _stop(box, sid)
-    assert (_logs(box) / "ace-eval-request.json").exists()
-    ctx = (_ups(box, sid).get("hookSpecificOutput") or {}).get("additionalContext") or ""
-    assert "ACE_REVIEW" in ctx
-    assert not (_logs(box) / "ace-eval-request.json").exists()
-    box.seed_tools(sid, WORK)
-    _stop(box, sid, msg="Implemented.\nACE_REVIEW: 60% | 4m saved | retry pattern helped")
-    assert json.loads((_logs(box) / "ace-review-result.json").read_text())["quality_pct"] == 60

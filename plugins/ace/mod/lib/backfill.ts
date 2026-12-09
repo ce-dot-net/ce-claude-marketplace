@@ -65,7 +65,7 @@ export function readSessionLines(lines: Iterable<string>, o: { sessionId?: strin
     const kept = dn.tools
     if (o.denoise && (kept.length < 2 || !kept.some(r => STATE_STEP.has(r.tool) || (r.tool === 'Bash' && !r.failed)) || !taskOutcome(kept, 'end-outcome-1').success)) { stats.noise++; return }
     const { trace, success } = buildTrace({ userPrompt: t.prompt, tools: kept, answer: t.answer, playbookUsed: [], agentType: 'main', appliedLogIds: [],
-      nowIso: new Date(t.endMs || 0).toISOString(), effort: 'normal', outcomeRule: 'end-outcome-1' })
+      effort: 'normal', outcomeRule: 'end-outcome-1' })
     tasks.push({ sessionId: '', index: t.index, prompt: t.prompt, trace, success, steps: kept.length, decisive: kept.filter(r => r.dec).length, startMs: t.startMs, endMs: t.endMs })
     stats.tasks++
   }

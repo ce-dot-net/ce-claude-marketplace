@@ -188,21 +188,6 @@ def test_transcript_fallback_reminder_only_entry_is_skipped(tmp_path):
     assert get_user_prompt_from_transcript(str(t)).strip() == REAL_PROMPT
 
 
-def test_subagent_stop_uses_stored_subagentstart_query_first(box):
-    """§13.2: task text for subagents = SubagentStart's stored query (state `user_prompt`) FIRST;
-    the transcript is only the fallback."""
-    sid, agent = "s-r3a-sub", "a1b2c3d4e5f6a7b8c"
-    stored = "audit the payment webhook retry logic for idempotency bugs"
-    box.write_state(sid, agent=agent, user_prompt=stored, query_source="stash", task_session_id="sub-tsid-1")
-    ev = box.subagent_event(sid, agent, agent_type="general-purpose")  # writes the default transcript
-    _write_transcript(Path(ev["agent_transcript_path"]), _subagent_entries())  # replace with the real shape
-    p = box.run_after_task(ev)
-    assert p.returncode == 0, p.stderr
-    learns = box.cli_calls("learn")
-    assert len(learns) == 1, "subagent learn skipped (trivial?) — stderr: %s" % p.stderr[-400:]
-    assert learns[0]["trace"]["task"] == "User request: " + stored
-
-
 # ── §13.2 SessionStart: a timed-out version probe never disables ACE (m2 F-V1) ────────────
 
 def test_version_probe_timeout_does_not_disable(tmp_path, monkeypatch):
@@ -248,7 +233,6 @@ def test_is_mod_active_fresh_stale_absent(tmp_path, monkeypatch):
     young = time.time() - 90
     os.utime(str(p), (young, young))
     assert pdd.is_mod_active("prj_m", "sid_m") is True
-    assert pdd.is_mod_active("prj_m", "sid_m", pdd.MOD_HANDOFF_S) is False, "handoff window: the mod wrote right before"
 
 
 def test_a_crashed_mod_releases_the_python_chain_within_seconds(tmp_path, monkeypatch):
@@ -262,8 +246,8 @@ def test_a_crashed_mod_releases_the_python_chain_within_seconds(tmp_path, monkey
         (sdir / n).write_text("")
         t = time.time() - 30
         os.utime(str(sdir / n), (t, t))
-    assert pdd.is_mod_active("prj_m", "sid_m", pdd.MOD_HANDOFF_S) is False   # UPS / SubagentStart / Agent stash search
-    assert pdd.mod_owns_learn("prj_m", "sid_m", pdd.MOD_HANDOFF_S) is False  # Stop / SubagentStop learn
+    # S3: a dead mod writes no claim on the stop, so the Python Stop / SubagentStop learn it at once
+    assert pdd.stop_claim(["prj_m"], "sid_m", {"hook_event_name": "Stop", "session_id": "sid_m"}) is True
 
 
 def test_is_mod_active_sanitizes_ids(tmp_path, monkeypatch):

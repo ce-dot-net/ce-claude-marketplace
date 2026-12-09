@@ -51,22 +51,6 @@ def forged(base):
     return a, victim
 
 
-def test_forged_commondir_binds_nothing_logs_nothing_in_the_victim(tmp_path):
-    base = Path(os.path.realpath(tmp_path))
-    a, victim = forged(base)
-    r = apc.context(str(a))
-    assert r['bound'] is False and r['reason'] == 'no_binding'
-    assert 'worktree_topology_untrusted' in r['warnings']
-    assert r['root'] == str(a)
-    assert apc.log_root(str(a)) == str(a)
-    assert apc.repo_roots(str(a)) == (str(a), None)
-    assert apc.init_target(str(a)) == (str(a), False, True)
-    apc.log_context(r, 'unbound')
-    assert not (victim / '.claude/data').exists()
-    adopted = apc.adopt({'bound': True, 'source': 'settings_file', 'orgId': 'org_v', 'projectId': 'prj_v'}, str(a),
-                        env={'ACE_AUTO_ADOPT': '1'})
-    assert adopted == {'path': None, 'warnings': ['worktree_topology_untrusted']}
-    assert not (victim / '.ace').exists()
 
 
 @pytest.mark.parametrize('rel', ['.ace/config.json', '.claude/settings.json'])

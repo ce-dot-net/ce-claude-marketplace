@@ -37,13 +37,9 @@ def _hook_timeout(event, script):
     return None
 
 
-@pytest.mark.parametrize("event,script,expected", [
-    ("UserPromptSubmit", "ace_before_task_wrapper.sh", 30),
-    ("SubagentStart", "ace_subagent_start_wrapper.sh", 30),
-    ("SessionStart", "ace_install_cli.sh", 30),
-])
-def test_hooks_json_timeouts(event, script, expected):
-    assert _hook_timeout(event, script) == expected
+def test_hooks_json_timeouts():
+    """Restored (S1b): UPS and SubagentStart left hooks.json; the SessionStart installer row keeps its 30 s."""
+    assert _hook_timeout("SessionStart", "ace_install_cli.sh") == 30
 
 
 def test_sessionend_has_no_timeout():
@@ -107,32 +103,10 @@ def _check(spawns, event, script, expected):
         assert t < hook_t - 2, "python timeout %r must be < hook timeout %r - 2" % (t, hook_t)
 
 
-def test_ups_search_timeout(proj, spawns, monkeypatch, capsys):
-    mod = _load("ace_before_task")
-    _run_main(mod, monkeypatch, {"session_id": "s-to", "prompt_id": "p-to", "cwd": str(proj),
-                                 "hook_event_name": "UserPromptSubmit",
-                                 "transcript_path": str(proj / "t.jsonl"),
-                                 "prompt": "refactor the authentication middleware to use JWT"})
-    _check(spawns, "UserPromptSubmit", "ace_before_task_wrapper.sh", 25)
 
 
-def test_subagent_start_search_timeout(proj, spawns, monkeypatch, capsys):
-    t = proj / "parent.jsonl"
-    t.write_text(json.dumps({"message": {"role": "assistant", "content": [
-        {"type": "tool_use", "name": "Agent",
-         "input": {"subagent_type": "Explore", "prompt": "map the auth module endpoints"}}]}}) + "\n")
-    mod = _load("ace_subagent_start")
-    _run_main(mod, monkeypatch, {"session_id": "s-to", "prompt_id": "p-to", "cwd": str(proj),
-                                 "hook_event_name": "SubagentStart", "transcript_path": str(t),
-                                 "agent_id": "agent-to", "agent_type": "Explore"}, pass_event=True)
-    _check(spawns, "SubagentStart", "ace_subagent_start_wrapper.sh", 25)
 
 
-def test_run_search_default_is_25():
-    sys.path.insert(0, str(SHARED / "utils"))
-    import inspect
-    import ace_cli
-    assert inspect.signature(ace_cli.run_search).parameters["timeout"].default == 25
 
 
 def test_sessionend_cold_under_half_second(tmp_path):

@@ -43,8 +43,7 @@ All plugin state lives under `$CLAUDE_PLUGIN_DATA` (default `~/.claude/plugins/d
 
 - **prompt_id** (hook input) is the task anchor: it seeds `task_session_id` and the `--pin-session` value; a uuid is the
   fallback for headless/old CC. Subagents spawned by a prompt carry the same `prompt_id`.
-- **agent-prompts**: the Python PreToolUse `Agent` stash is gone (S0; the mod's `agent.spawn` has the prompt in-process); SubagentStart's
-  Python fallback reads `<root>/projects/<prj>/sessions/<sid>/agent-prompts/` only if a file exists and otherwise scans the transcript.
+- **agent-prompts**: the Python PreToolUse `Agent` stash and the Python SubagentStart search are gone (S0, S1; the mod's `agent.spawn` has the prompt in-process and runs the subagent search).
 - **Learning is detached**: Stop/SubagentStop hand the learn call to a detached process (survives `claude -p` teardown);
   `ACE_LEARN_INLINE=1` runs it inline for tests. All async hooks print nothing.
 - **pin-backoff**: a failed session pin is dropped and not retried for `ACE_PIN_BACKOFF_MIN` minutes.
@@ -56,7 +55,7 @@ turn.complete), carries `result.success` (bool) = the END outcome of the task an
 the number of failed steps, informational only, never deciding success. There is no `result.aborted` key: no aborted
 run sends a trace (the mod sees aborts through `turn.complete` `isAborted` / `reason` and on purpose sends no trace for
 them, turn.ts; the classic chain sees no abort, Stop does not fire on one). PermissionDenied traces (`agent_type`
-`permission_gate`) stay `success: false` with `failed_steps: 1`. The server stores `result` unchanged, and the trace
+`permission_gate`) stay `success: false` (`permission-gate-1`, `failed_steps: 0`, `denied_steps: 1`, `playbook_used: []`): a standalone denial is no task, `end-outcome-2` covers task traces only. The server stores `result` unchanged, and the trace
 reaches it unchanged via `ace-cli learn --transcript` / the engine, so the new key needs no SDK change.
 v8.0.0 to 8.1.2 sent `success = no step failed`: one grep without a match, one red test run in a TDD loop or one
 retried call failed the whole task (main-task success fell from about 90 % to about 60 %).
@@ -90,7 +89,8 @@ sequences, run by both suites; tables in ONE place per chain, a test keeps them 
    `sed`, `awk` are in it. A stage with an output redirection to a file (`>`, `>>`, `>|` with no fd, fd 1 or `&`; not
    `2>&1`, not `> /dev/null`, not `2> file`) is never read-only (`awk ... > out`, `echo x >> log`); `tee` is not in the
    list.
-4. A step fails on: a denial, an interrupt, a known non-zero Bash exit code (structured, or the first line `Exit code
+4. A permission denial is no failed step: it counts in `denied_steps` and never fails the task (`end-outcome-2`, both
+   chains). A step fails on: an interrupt, a known non-zero Bash exit code (structured, or the first line `Exit code
    N` of the error text: PostToolUseFailure `error`, the mod's `tool.call` `text`), or, without a known exit code,
    `error` / `is_error`. stderr alone never fails a step and no exit code is guessed from stderr. A code the tool
    interpreted itself (`returnCodeInterpretation`) is 0.
@@ -252,8 +252,8 @@ turn.complete, PermissionDenied). `plugin_version` = the manifest version (x.y.z
 | value | meaning | since |
 |---|---|---|
 | `end-outcome-1` | `result.success` = the end outcome of the task (Task outcome 8.1.3); Stop, SubagentStop, mod turn.complete | 8.1.3 (named in 8.1.4) |
-| `end-outcome-2` | `end-outcome-1`, except that a step only denied by a permission rule is no failure (not in `success`, not in `failed_steps`); mod turn.complete only (Python and the backfill stay on `end-outcome-1`) | 8.4.5 |
-| `permission-gate-1` | a PermissionDenied trace: success false, one failed step | 7.1.14 (named in 8.1.4) |
+| `end-outcome-2` | `end-outcome-1`, except that a step only denied by a permission rule is no failure (not in `success`, not in `failed_steps`); mod turn.complete and the Python Stop/SubagentStop (the mod backfill stays on `end-outcome-1`) | 8.4.5 (Python 8.4.6) |
+| `permission-gate-1` | a PermissionDenied trace: success false, `failed_steps` 0 (8.4.6: `denied_steps` 1), never `end-outcome-2` | 7.1.14 (named in 8.1.4) |
 
 A future rule change bumps the number (`end-outcome-3`) and adds a row here and in both lists. The local execution row
 carries the same value (`/ace:ace-doctor` shows it).
@@ -274,15 +274,13 @@ updates itself and never fetches code because of it; it keeps learning. Shared c
 | Event | Mode | Script |
 |---|---|---|
 | SessionStart (startup/clear, async update check, compact) | sync/async | `ace_install_cli.sh`, `ace_sessionstart_compact.sh` |
-| UserPromptSubmit | sync | `ace_before_task_wrapper.sh` (one `ace-cli search`) |
 | PostToolBatch | async accumulator, one event per parallel tool batch | `ace_posttooluse_wrapper.sh --batch` |
 | PostToolUseFailure (`*`) | async, deduped with PostToolBatch by `tool_use_id` | `ace_posttoolusefailure_wrapper.sh` |
-| SubagentStart | sync | `ace_subagent_start_wrapper.sh` |
 | Stop / SubagentStop | async | `ace_stop_wrapper.sh`, `ace_subagent_stop_wrapper.sh` |
 | PermissionDenied | async | `ace_permission_denied_wrapper.sh` |
 | SessionEnd | sync | `ace_sessionend_wrapper.sh` |
 
-Every script is a thin shim that execs the Python hook (no jq, no cat). Removed in v8: the pre-tool domain-shift hook and the pre-compaction and permission-request hooks; S0 removed the Python PreToolUse(Agent) stash and PostToolUse(Read|Glob|Grep) domain shift (the mod's `agent.spawn` / `tool.call` own them). Patterns survive compaction because UserPromptSubmit saves the
+Every script is a thin shim that execs the Python hook (no jq, no cat). Removed in v8: the pre-tool domain-shift hook and the pre-compaction and permission-request hooks; S0 removed the Python PreToolUse(Agent) stash and PostToolUse(Read|Glob|Grep) domain shift, S1 the Python SubagentStart search, S1b the Python UserPromptSubmit search (the mod's `agent.spawn` / `tool.call` own them). Patterns survive compaction because UserPromptSubmit saves the
 rendered context in the session state and the SessionStart `compact` hook re-injects it.
 See `ADR-001-language.md` for why the implementation stays Python.
 

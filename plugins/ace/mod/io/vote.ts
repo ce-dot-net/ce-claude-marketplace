@@ -1,21 +1,21 @@
 // 8.4.5 vote surface: the ONE castVote of the band row ([1] helpful / [2] not helpful) and /ace-up /ace-down. It writes the pending vote
-// file exactly as the phrase path does (handlers/prompt.ts write: applied_log_ids, at, task_session_id, detect_source), with detect_source
+// file exactly as the phrase path does (handlers/prompt.ts write: applied_log_ids, at, task_session_id, the judged retrieval_id when a UUID, detect_source), with detect_source
 // 'ui', and locks the task (last-downvoted-task: one feedback per task, up or down). No new channel: takeVote hands it to the next main
 // trace. Text-free by construction: ids, a task id and a time, never the answer or the prompt.
 import { REJECTION_PREV_MAX_AGE_S } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
-import { buildTrace } from '../lib/trace'
+import { buildTrace, isUuid } from '../lib/trace'
 import { healthMeta } from './health'
 import { nowIso, relLog } from './log'
 import { UPDATE_LOCK_SH } from '../lib/sh'
-import { safeComponent } from '../lib/state'
+import { STOP_CLAIM_MAX_S, safeComponent } from '../lib/state'
 import { readJson, readText, rm, run, writePrivate } from './fs'
 import { type Load, type Sess, ensure, readOrigin, pendingVoteFile, readArm, takeDownvote, takeUpvote, uuid, voteScopeEnabled } from './state'
 
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts, handlers/turn.ts)
 export const lastRecord = (s: Sess) => `${s.sdir}/last-main-applied.json`
 export const voteLock = (s: Sess) => `${s.sdir}/last-downvoted-task`
-export type Ballot = { s: Sess; ids: number[]; scope: 'evidenced' | 'shown'; tsid: string; tail: string }
+export type Ballot = { s: Sess; ids: number[]; scope: 'evidenced' | 'shown'; tsid: string; tail: string; rid?: string }
 export type VoteKind = 'upvote' | 'downvote'
 
 // What can be voted on: the previous main task, younger than 6 h, with a task id, not in the control arm, and ids: the EVIDENCED ones
@@ -32,7 +32,7 @@ export async function ballot($: any, L: Load): Promise<Ballot | 'voted' | 'contr
   const evidenced = ints(rec.applied_log_ids), ids = evidenced.length ? evidenced : await voteScopeEnabled($, s) ? ints(rec.shown_ids) : []
   if (!ids.length || typeof tsid !== 'string' || !tsid) return null
   if ((await readText($, voteLock(s)))?.trim() === tsid) return 'voted'
-  return { s, ids, scope: evidenced.length ? 'evidenced' : 'shown', tsid, tail: typeof rec.answer_tail === 'string' ? rec.answer_tail : '' }
+  return { s, ids, scope: evidenced.length ? 'evidenced' : 'shown', tsid, tail: typeof rec.answer_tail === 'string' ? rec.answer_tail : '', ...(isUuid(rec.retrieval_id) ? { rid: rec.retrieval_id } : {}) }
 }
 // ONE feedback per task across EVERY producer (this, and the phrase writers of handlers/prompt.ts): an atomic exclusive claim (mkdir, the
 // repo's UPDATE_LOCK_SH) taken BEFORE the pending file is written. Exit 0 = this producer holds the task; anything else (held by another,
@@ -55,7 +55,7 @@ export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: str
   if (expectTsid !== undefined && b.tsid !== expectTsid) return 'stale'
   if (!(await claimVote($, b.s, b.tsid))) return 'voted'
   await dropOpposite($, b.s, kind, b.tsid)
-  await writePrivate($, pendingVoteFile(b.s, kind), JSON.stringify({ applied_log_ids: b.ids, at: await $.clock.now() / 1000, task_session_id: b.tsid, ...(b.scope === 'shown' ? { vote_scope: 'shown' } : {}), detect_source: 'ui' }))
+  await writePrivate($, pendingVoteFile(b.s, kind), JSON.stringify({ applied_log_ids: b.ids, at: await $.clock.now() / 1000, task_session_id: b.tsid, ...(b.rid ? { retrieval_id: b.rid } : {}), ...(b.scope === 'shown' ? { vote_scope: 'shown' } : {}), detect_source: 'ui' }))
   await writePrivate($, voteLock(b.s), b.tsid)  // not swallowed: the phrase path reads this file
   await relLog($, b.s, { timestamp: await nowIso($), event: 'vote_cast', kind, detect_source: 'ui', scope: b.scope, ids: b.ids.length, session_id: b.s.sessionId, source: 'mod' }).catch(() => {})
   await $.state.set(VOTE_STATE, `voted:${b.tsid}`).catch(() => {})  // the row draws again and finds its lock
@@ -78,13 +78,48 @@ export async function enqueueVerified($: any, s: Sess, python: string | undefine
   return { exit0: !!q && q.exitCode === 0, entry }
 }
 export const unsentVote = (s: Sess, kind: VoteKind) => `${s.pdir}/unsent-vote-${kind}.json`
+// 8.4.6 orphan sweep (also the S3 stop claims, below): a claimed vote (takeVote keep: pending-<kind>.json.claim-<ms>-<uuid>) whose holder died before settling it (crash,
+// kill, reload mid-learn) would sit in its session dir forever. Older than the learn lock (handlers/session.ts LEARN_LOCK_MS: a live learn
+// has settled by then) it is parked in the project dir like a failed flush, and the restore below re-sends it. The atomic `mv -n` to an own
+// slot name is the claim: a second sweeper (or a second flush) finds nothing. A pre-8.4.6 claim name has no time: its mtime decides.
+// A holder that sent the trace but died before settle: the re-send is a new trace under a fresh key, so that vote can be booked twice (CHANGELOG 8.4.6 Known limits).
+const CLAIM_STALE_MS = 600_000
+async function sweepClaims($: any, s: Sess): Promise<void> {
+  const now = await $.clock.now(), root = `${s.pdir}/sessions`
+  for (const d of await $.fs.list(root).catch(() => []) as any[])
+    for (const e of await $.fs.list(`${root}/${d.name}`).catch(() => []) as any[]) {
+      // S3: a stop claim (and its temp / tomb leftovers) past the claim bound: its stop is over, both chains have read it
+      if (/^stop-claim-.+\.json(\.(tmp|tomb)-.+)?$/.test(e.name)) {
+        if (now - (e.mtimeMs ?? now) >= STOP_CLAIM_MAX_S * 1000) await rm($, `${root}/${d.name}/${e.name}`).catch(() => {})
+        continue
+      }
+      const m = /^pending-(downvote|upvote)\.json\.claim-(?:(\d+)-)?(.*)$/.exec(e.name)
+      if (!m || !(now - (m[2] ? Number(m[2]) : e.mtimeMs ?? now) >= CLAIM_STALE_MS)) continue
+      const src = `${root}/${d.name}/${e.name}`, dst = `${s.pdir}/unsent-vote-${m[1]}-${uuid()}.json`
+      const mv = await run($, ['mv', '-n', src, dst])
+      if (mv?.exitCode !== 0 || await $.fs.exists(src).catch(() => true)) continue
+      // 8.4.6: the producers store the judged task's retrieval id in the vote; a vote without one (written before 8.4.6) takes it from the
+      // ORIGINATING session's record of THAT task (the restoring session's own record is another task). Written after the move: only the claim owner writes.
+      try {
+        const v = await readJson($, dst), rec = await readJson($, `${root}/${d.name}/last-main-applied.json`)
+        const rid = v && !isUuid(v.retrieval_id) && typeof v.task_session_id === 'string' && v.task_session_id && rec?.task_session_id === v.task_session_id
+          && typeof rec.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id : undefined
+        if (rid) await writePrivate($, dst, JSON.stringify({ ...v, retrieval_id: rid }))
+      } catch { /* the vote still goes, without the link */ }
+      await relLog($, s, { timestamp: await nowIso($), event: 'vote_reclaimed', kind: m[1], session_id: s.sessionId, source: 'mod' }).catch(() => {})
+    }
+}
 export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   if ((await $.env.get('ACE_TRACE_SINK'))?.trim()) return false
+  await sweepClaims($, s)
   const parked: any[] = await $.fs.list(s.pdir).catch(() => [])
   for (const k of ['downvote', 'upvote'] as const)  // a vote an earlier session could not queue: back into this session's pending slot (one per flush; the rest wait for the next)
     if (!(await $.fs.exists(pendingVoteFile(s, k)).catch(() => false))) {
       const f = parked.map(e => e.name as string).filter(n => n === `unsent-vote-${k}.json` || (n.startsWith(`unsent-vote-${k}-`) && n.endsWith('.json'))).sort()[0]
-      if (f) await run($, ['mv', '-n', `${s.pdir}/${f}`, pendingVoteFile(s, k)])
+      if (!f) continue
+      // `mv -n` exits 0 also when a fresh vote took the slot meanwhile: then the parked vote stays where it is (the next flush), and the
+      // restore writes nothing: the slot holds a vote it does not own
+      await run($, ['mv', '-n', `${s.pdir}/${f}`, pendingVoteFile(s, k)])
     }
   const dv = await takeDownvote($, s, undefined, true)
   const uv = dv ? undefined : await takeUpvote($, s, undefined, true)
@@ -118,18 +153,18 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   const rec = await readJson($, lastRecord(s))
   kept = await readJson($, claimed)
   const tsid = v.task_session_id ?? (typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : undefined)
-  // the record of THAT task only; a vote parked earlier carries its own retrieval id inside the file (a later session has another record)
-  rid = rec?.task_session_id === tsid && typeof rec?.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id
-    : typeof kept?.retrieval_id === 'string' && kept.retrieval_id ? kept.retrieval_id : undefined
+  // 8.4.6: the retrieval id stored in the vote (by its producer, from the judged record) wins; else the record of THAT task only
+  rid = isUuid(kept?.retrieval_id) ? kept.retrieval_id
+    : rec?.task_session_id === tsid && typeof rec?.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id : undefined
   if (!(v.ids.length || v.unresolved)) { await rm($, claimed); return false }
   // server ruling: a feedback-only trace must not link to the voted task's search or trace (its search would be booked COLD, the task's
   // WARM credit lost): no top-level retrieval_id / session_id / task_session_id / conversation_id / agent ids / render_* here, the retrieval id
-  // only inside feedback (HOT booking). Envelope that remains: task, trajectory [], result, playbook_used [], applied_log_ids [], timestamp,
+  // only inside feedback (HOT booking). Envelope that remains: task, trajectory [], result, playbook_used [], applied_log_ids [],
   // agent_type, chain, evidence_source, effort_*, metadata.mod_health (counts), feedback.
   const { trace } = buildTrace({ userPrompt: '', tools: [], answer: '', playbookUsed: [], agentType: 'main', appliedLogIds: [],
     ...(dv ? { downvote: dv.ids, downvoteDetect: dv } : { upvote: uv!.ids, upvoteDetect: uv }), voteScopeOn: await voteScopeEnabled($, s),
     // the server's headless gate runs on the feedback-only path too: the session's real flag and human prompt count, as buildTrace gets them in handlers/turn.ts
-    interactive: L.interactive, ...await readOrigin($, s).catch(() => ({})), nowIso: await nowIso($), effort: await $.env.get('CLAUDE_EFFORT') || 'normal',
+    interactive: L.interactive, ...await readOrigin($, s).catch(() => ({})), effort: await $.env.get('CLAUDE_EFFORT') || 'normal',
     pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), evidenceSource: 'none' })
   if (rid && trace.feedback && !trace.feedback.unresolved) trace.feedback.retrieval_id = rid
   const qid = uuid(), traceFile = `${s.root}/tmp/ace-trace-${qid}.json`
@@ -151,15 +186,19 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
 
 // A pending vote taken by a learn (keep = true: its claimed file stays) is settled after the send. ok (the trace was written, launched or is in
 // the queue): the file goes and vote_consumed is logged. Not ok: it goes back to the pending slot (the next send carries it) and the claim lock of
-// its task is released, so a re-vote on that task is possible; a newer pending vote that took the slot meanwhile wins and this one is dropped.
+// its task is released, so a re-vote on that task is possible. A newer pending vote that took the slot meanwhile keeps it, and this one is
+// parked in the project dir under its own name (the session.end flush restores it); it is never deleted (a failed park leaves the claim for the sweep).
 export async function settleVote($: any, s: Sess, kind: VoteKind, v: { claimed?: string; ids: number[]; task_session_id?: string; detect_source?: unknown }, ok: boolean): Promise<void> {
   const row = async (event: string, x: Record<string, unknown>) => { await relLog($, s, { timestamp: await nowIso($), event, kind, ...x, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
   if (!v.claimed) return
   if (ok) { await rm($, v.claimed); await row('vote_consumed', { ids: v.ids.length, detect_source: v.detect_source ?? null }); return }
   const slot = pendingVoteFile(s, kind)
-  if (await $.fs.exists(slot).catch(() => false)) await rm($, v.claimed)
-  else await run($, ['mv', '-n', v.claimed, slot])
+  let parked = false
+  if (await $.fs.exists(slot).catch(() => false)) {
+    const mv = await run($, ['mv', '-n', v.claimed, `${s.pdir}/unsent-vote-${kind}-${uuid()}.json`])
+    parked = !!mv && mv.exitCode === 0 && !(await $.fs.exists(v.claimed).catch(() => true))
+  } else await run($, ['mv', '-n', v.claimed, slot])
   if (v.task_session_id && (await readText($, voteLock(s)))?.trim() === v.task_session_id) await rm($, voteLock(s))
   if (v.task_session_id) await rm($, `${s.sdir}/vote-claim-${safeComponent(v.task_session_id)}`)
-  await row('vote_kept', { reason: 'send_failed' })
+  await row('vote_kept', { reason: 'send_failed', parked })
 }

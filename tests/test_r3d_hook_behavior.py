@@ -296,10 +296,15 @@ def test_cc_below_floor_pauses_ace_with_one_message(tmp_path, version):
 
 
 def test_cc_below_floor_silences_the_other_hooks(tmp_path):
+    """Restored (S1b): a hook that is left (PostToolBatch) exits silently on the floor's disabled flag."""
     b = Box3d(tmp_path, global_version="4.4.6")
     b.session_start(sid="s-old-cc", CLAUDE_CODE_VERSION="2.1.250")
-    p = b.ups(sid="s-old-cc", CLAUDE_CODE_VERSION="2.1.250")
-    assert p.returncode == 0 and p.stdout == "" and b.cli_calls("search") == []
+    p = b.run("ace_posttooluse_wrapper.sh", {"session_id": "s-old-cc", "hook_event_name": "PostToolBatch", "cwd": str(b.proj),
+                                             "transcript_path": "", "tool_calls": []}, args=["--batch"], CLAUDE_CODE_VERSION="2.1.250")
+    assert (b.session_dir("s-old-cc") / "disabled.flag").is_file()
+    assert p.returncode == 0 and p.stdout == "" and b.cli_calls() == []
+
+
 
 
 @pytest.mark.parametrize("version", ["2.1.311", "2.1.316", "2.1.1000", "2.2.0", "3.0.0"])
@@ -349,43 +354,16 @@ def _parent(env, prompt="sibling agent prompt that belongs to someone else"):
     return t
 
 
-def _sstart(env, agent_type, agent_id="agent-r3d", prompt_id=PROMPT_ID, **extra_env):
-    ev = {"session_id": SID, "cwd": str(env.proj), "hook_event_name": "SubagentStart", "transcript_path": str(_parent(env)),
-          "agent_id": agent_id, "agent_type": agent_type, "prompt_id": prompt_id}
-    p = env.run("ace_subagent_start_wrapper.sh", ev, extra_env=extra_env or None)
-    assert p.returncode == 0, p.stderr
-    return p
 
 
-def test_fork_skips_search_and_injection(env):
-    p = _sstart(env, "fork")
-    assert env.cli_calls() == [], "the fork's window already holds the parent's rendered block"
-    assert p.stdout == ""
 
 
-def test_fork_gets_own_session_state(env):
-    _sstart(env, "fork", agent_id="agent-fork")
-    st = env.read_state(SID, "agent-fork")
-    assert st, "SubagentStop needs the fork's own pin"
-    assert uuid.UUID(st["task_session_id"]).version == 4 and st["task_session_id"] != PROMPT_ID
-    assert st["parent_task_id"] == PROMPT_ID
 
 
-def test_fork_skip_is_logged(env):
-    _sstart(env, "fork")
-    rows = [r for r in env.relevance_rows() if r.get("reason") == "fork_inherits_context"]
-    assert rows, env.relevance_rows()
 
 
-def test_fork_env_override_restores_the_search(env):
-    p = _sstart(env, "fork", ACE_SUBAGENT_INJECT_FORKS="1")
-    assert len([c for c in env.cli_calls() if c["argv"][:1] == ["search"]]) == 1
-    assert "ace-patterns-subagent" in p.stdout
 
 
-def test_non_fork_subagent_still_searches(env):
-    _sstart(env, "Explore")
-    assert len([c for c in env.cli_calls() if c["argv"][:1] == ["search"]]) == 1
 
 
 # ── P9 correctness one-liners ───────────────────────────────────────────────────────────
@@ -404,48 +382,14 @@ def _res(rc, out=b"", err=b""):
     return r
 
 
-def test_token_expired_is_an_auth_failure(cli):
-    with patch("subprocess.run", return_value=_res(1, err=b'{"error":"token_expired"}')):
-        res, _ = cli.run_search("q")
-    assert res and res.get("error") == "not_authenticated", res
 
 
-def test_check_auth_status_unauthenticated_with_rc_zero_warns(cli):
-    r = MagicMock(returncode=0, stdout='{"authenticated":false,"message":"Not logged in"}', stderr="")
-    with patch("subprocess.run", return_value=r):
-        assert "Not authenticated" in (cli.check_auth_status() or "")
 
 
-def test_check_auth_status_authenticated_is_silent(cli):
-    r = MagicMock(returncode=0, stdout='{"authenticated":true}', stderr="")
-    with patch("subprocess.run", return_value=r):
-        assert cli.check_auth_status() is None
 
 
-def test_missing_sqlite_binary_suspends_pins_like_the_lock(cli):
-    """Measured on `npm ci --ignore-scripts` of 4.2.2 (what CC installs): before the rebuild, --pin-session
-    exits 1 with empty stdout. Search still works unpinned, but must not cost two spawns on every prompt."""
-    binding = _res(1, err=b'{"level":"warn","message":"SQLite cache disabled (Could not locate the bindings file."}')
-    good = _res(0, out=json.dumps(RESPONSE).encode())
-    with patch("subprocess.run", side_effect=[binding, good]) as run:
-        res, _ = cli.run_search("q", session_id="pin-1")
-        assert res["retrieval_id"] == "r" and run.call_count == 2
-    with patch("subprocess.run", return_value=good) as run:
-        cli.run_search("q", session_id="pin-2")
-    assert run.call_count == 1 and "--pin-session" not in run.call_args[0][0]
 
 
-@pytest.mark.parametrize("err", [
-    b"Error: The module '/x/better_sqlite3.node' was compiled against a different Node.js version using NODE_MODULE_VERSION 127.",
-    b"Could not locate the bindings file."])
-def test_node_abi_mismatch_suspends_pins_like_a_missing_binary(cli, err):
-    bad = _res(1, err=err)
-    good = _res(0, out=json.dumps(RESPONSE).encode())
-    with patch("subprocess.run", side_effect=[bad, good]):
-        cli.run_search("q", session_id="pin-1")
-    with patch("subprocess.run", return_value=good) as run:
-        cli.run_search("q", session_id="pin-2")
-    assert run.call_count == 1 and "--pin-session" not in run.call_args[0][0]
 
 
 def _denied_then_api_requests(tmp_path, n, size):
@@ -484,47 +428,16 @@ def _query_sent(env):
     return c["stdin"]
 
 
-def test_workflow_agent_falls_back_to_parent_task_prompt(env):
-    prompt = _main_state(env)
-    _sstart(env, "workflow-subagent", agent_id="agent-wf")
-    assert _query_sent(env) == prompt, "a sibling Agent prompt from the parent scan is the wrong query"
-    st = env.read_state(SID, "agent-wf")
-    assert st["user_prompt"] == prompt and st["query_source"] not in (None, "parent_scan", "stash", "own_transcript")
 
 
-def test_workflow_agent_own_transcript_wins_over_parent_state(env):
-    _main_state(env)
-    d = env.tmp / SID / "subagents" / "workflows" / "wf1"
-    d.mkdir(parents=True)
-    (d / "agent-agent-wf2.jsonl").write_text(json.dumps({"type": "user", "message": {
-        "role": "user", "content": "harness note\nThe computed task text follows:\nreview the invoice exporter"}}) + "\n")
-    _sstart(env, "workflow-subagent", agent_id="agent-wf2")
-    assert _query_sent(env) == "review the invoice exporter"
-    assert env.read_state(SID, "agent-wf2")["query_source"] == "own_transcript"
 
 
-def test_workflow_agent_ignores_main_state_of_another_prompt(env):
-    _main_state(env, tsid="an-earlier-prompt-id", prompt="the earlier prompt")
-    _sstart(env, "workflow-subagent", agent_id="agent-wf3")
-    assert "the earlier prompt" not in _query_sent(env)
 
 
-def test_workflow_agent_never_parses_the_workflow_script(env):
-    _sstart(env, "workflow-subagent", agent_id="agent-wf4")
-    assert "secret-script-text" not in json.dumps(env.cli_calls())
 
 
-def test_explore_agent_keeps_the_parent_scan(env):
-    _main_state(env)
-    _sstart(env, "Explore", agent_id="agent-ex")
-    assert _query_sent(env).startswith("sibling agent prompt"), "fallback order is for workflow agents only"
 
 
-def test_subagent_search_row_logs_query_source(env):
-    _main_state(env)
-    _sstart(env, "workflow-subagent", agent_id="agent-wf5")
-    rows = [r for r in env.relevance_rows() if r.get("hook") == "SubagentStart"]
-    assert rows and rows[-1].get("query_source"), rows
 
 
 @pytest.mark.parametrize("bad_input", ["oops", ["x"], 7])

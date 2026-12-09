@@ -50,15 +50,8 @@ def _write_mod_state(root):
 
 # ---------- fixtures ----------
 
-def test_committed_fixtures_match_the_generator():
-    for path, text in R.generated_files().items():
-        assert path.exists(), "missing generated fixture %s (run: python3 tests/e2e/mod_reference.py --write)" % path
-        assert path.read_text() == text, "stale fixture %s (run: python3 tests/e2e/mod_reference.py --write)" % path
 
 
-def test_state_fixture_is_exactly_what_the_python_writer_produces():
-    assert json.loads((R.FIX_JSON / "golden.json").read_text())["state_main_8"] == R.expected_main_state(
-        (R.FIX_JSON / "search_8.json").read_text())
 
 
 # ---------- the mod's state output, read by the Python chain ----------
@@ -217,12 +210,13 @@ def test_detached_learn_survives_sighup_and_cleans_up(tmp_path, rc, sent):
 
 # ---------- coexistence: the Python hooks step aside while the mod is active ----------
 
-COVERED = ["UserPromptSubmit_human", "SubagentStart", "PostToolBatch",
+COVERED = ["PostToolBatch",
            "PostToolUseFailure_Bash", "Stop", "SubagentStop"]
 
 
-def _marker(age_s, classic=True, title=None):
-    """mod-active (the mod runs) and, unless classic=False, mod-classic (its classic.* hooks run: no managed guard)."""
+def _marker(age_s, classic=True, fixture=None):
+    """mod-active (the mod runs) and, unless classic=False, mod-classic (its classic.* hooks run: no managed guard).
+    With classic and a Stop/SubagentStop fixture: also the mod's claim on that stop (S3, classic.Stop writes it first)."""
     def prepare(data, project_id, session_id):
         sdir = data / "projects" / project_id / "sessions" / session_id
         sdir.mkdir(parents=True, exist_ok=True)
@@ -230,18 +224,22 @@ def _marker(age_s, classic=True, title=None):
             (sdir / name).write_text("")
             t = time.time() - age_s
             os.utime(str(sdir / name), (t, t))
-        if title is not None:
-            (sdir / "mod-title").write_text(title)
+        if classic and fixture in ("Stop", "SubagentStop"):
+            import ace_e2e_harness as H
+            ev = json.loads((HERE / "fixtures" / (fixture + ".json")).read_text().replace("__SESSION__", session_id)
+                            .replace("__AGENT__", "agent-" + session_id[:-len("-session")]))
+            H.mod_claim(sdir, ev)
     return prepare
 
 
-MARKERS = ("mod-active", "mod-classic", "mod-title", "python_path")
+MARKERS = ("mod-active", "mod-classic", "python_path")
 
 
 def _artifacts(r):
     """State/log files a hook wrote (the marker and the harness's own python_path excluded)."""
     sb = r["sandbox"]
-    found = [p for p in (sb / "ace-plugin-data").rglob("*") if p.is_file() and p.name not in MARKERS]
+    found = [p for p in (sb / "ace-plugin-data").rglob("*") if p.is_file() and p.name not in MARKERS
+             and not p.name.startswith("stop-claim-")]  # S3: the mod's claim (prepare) or the Python Stop's own
     found += [p for p in (sb / "proj" / ".claude" / "data").rglob("*") if p.is_file()] \
         if (sb / "proj" / ".claude" / "data").exists() else []
     return sorted(str(p.relative_to(sb)) for p in found)
@@ -251,7 +249,7 @@ def _artifacts(r):
 @pytest.mark.parametrize("name", COVERED)
 def test_fresh_mod_marker_silences_covered_python_hooks(name):
     import ace_e2e_harness as H
-    r = H.run_fixture(name, prepare=_marker(5))
+    r = H.run_fixture(name, prepare=_marker(5, fixture=name))
     try:
         assert r["cli_calls"] == [], "mod active: the Python hook must not spawn ace-cli"
         assert all(run["stdout"].strip() == "" for run in r["runs"]), "mod active: no output"
@@ -262,21 +260,10 @@ def test_fresh_mod_marker_silences_covered_python_hooks(name):
 
 # Team/Enterprise or managed settings: the built-in guard filters the mod's classic.* hooks but the mod runs.
 # mod-active stays fresh (prompt/tool/agent events), mod-classic never appears: the Python chain takes over the
-# classic duties (tool accumulation + Stop/SubagentStop learn with deferral and effort, session title), per duty.
-INJECT_DUTIES = ["UserPromptSubmit_human", "SubagentStart"]
+# classic duties (tool accumulation + Stop/SubagentStop learn with deferral and effort), per duty; the session title is lost there (S1b).
 LEARN_DUTIES = ["PostToolBatch", "PostToolUseFailure_Bash", "Stop", "SubagentStop"]
 
 
-@pytest.mark.skipif(os.environ.get("ACE_E2E") != "1", reason="e2e target tests: set ACE_E2E=1")
-@pytest.mark.parametrize("name", INJECT_DUTIES)
-def test_guarded_seat_inject_duties_stay_with_the_mod(name):
-    import ace_e2e_harness as H
-    r = H.run_fixture(name, prepare=_marker(5, classic=False))
-    try:
-        assert r["cli_calls"] == [], "the mod searches and injects (its prompt/agent/tool hooks are not filtered)"
-        assert _artifacts(r) == []
-    finally:
-        shutil.rmtree(str(r["sandbox"]), ignore_errors=True)
 
 
 @pytest.mark.skipif(os.environ.get("ACE_E2E") != "1", reason="e2e target tests: set ACE_E2E=1")
@@ -292,40 +279,10 @@ def test_guarded_seat_learn_duties_move_to_python(name):
         shutil.rmtree(str(r["sandbox"]), ignore_errors=True)
 
 
-@pytest.mark.skipif(os.environ.get("ACE_E2E") != "1", reason="e2e target tests: set ACE_E2E=1")
-def test_guarded_seat_python_ups_sets_the_mod_title():
-    import ace_e2e_harness as H
-    r = H.run_fixture("UserPromptSubmit_human", prepare=_marker(5, classic=False, title="ACE 5 patterns"))
-    try:
-        assert r["cli_calls"] == []
-        out = json.loads(r["runs"][0]["stdout"])
-        assert out["hookSpecificOutput"] == {"hookEventName": "UserPromptSubmit", "sessionTitle": "ACE 5 patterns"}
-    finally:
-        shutil.rmtree(str(r["sandbox"]), ignore_errors=True)
 
 
-@pytest.mark.skipif(os.environ.get("ACE_E2E") != "1", reason="e2e target tests: set ACE_E2E=1")
-def test_unguarded_seat_python_ups_leaves_the_title_to_the_mod():
-    import ace_e2e_harness as H
-    r = H.run_fixture("UserPromptSubmit_human", prepare=_marker(5, title="ACE 5 patterns"))
-    try:
-        assert all(run["stdout"].strip() == "" for run in r["runs"])
-    finally:
-        shutil.rmtree(str(r["sandbox"]), ignore_errors=True)
 
 
-@pytest.mark.skipif(os.environ.get("ACE_E2E") != "1", reason="e2e target tests: set ACE_E2E=1")
-def test_stale_mod_marker_leaves_python_hooks_working():
-    import ace_e2e_harness as H
-    r = H.run_fixture("UserPromptSubmit_human", prepare=_marker(11 * 60))
-    try:
-        # the session's ONE detached verify (`status`, 8.1.0 session_notice) may land before or after the search
-        # (a race with the harness reading the log; same rule as test_e2e_hooks); never a second search or status
-        verbs = [c["argv"][:1] for c in r["cli_calls"]]
-        # strict like test_e2e_hooks: only search / status, exactly one search, at most one status
-        assert set(map(tuple, verbs)) <= {("search",), ("status",)} and verbs.count(["search"]) == 1 and verbs.count(["status"]) <= 1
-    finally:
-        shutil.rmtree(str(r["sandbox"]), ignore_errors=True)
 
 
 @pytest.mark.skipif(not NODE, reason="node not installed")

@@ -449,16 +449,6 @@ def test_array_tool_response_is_summarized():
     assert isinstance(out, str) and len(out) <= 103
 
 
-def test_detect_commits_handles_accumulator_rows():
-    """critic T16 / code-stop F5: detect_commits_in_session unpacked 4-tuples
-    but accumulator rows are 8-tuples since v6.5.0 -> ValueError on every call,
-    session_commits never reached the server (git_utils.py:278)."""
-    from utils.git_utils import detect_commits_in_session
-    row = ("Bash", json.dumps({"command": "git commit -m 'fix'"}),
-           json.dumps({"stdout": "[main abc1234] fix"}), "toolu_1", None, 1, 2, 1)
-    assert detect_commits_in_session([row]) == ["abc1234"]
-
-
 # ---------------------------------------------------------------------------
 # 5. Errors + telemetry + lock
 # ---------------------------------------------------------------------------
@@ -535,35 +525,8 @@ def test_learn_lock_is_per_agent_in_plugin_data(box, hook):
     assert not lock.exists(), "the learn lock must be removed after learning"
 
 
-def test_eval_request_written_by_python_when_patterns_were_injected(box):
-    """DESIGN §6 WP-C (all bash logic moves to Python): the Stop wrapper's
-    METRICS block (full re-parse of ace-relevance.jsonl, code-stop F15) is
-    replaced by Python writing .claude/data/logs/ace-eval-request.json (read by
-    UPS ace_before_task.py) from what it already knows (playbook_used)."""
-    sid = "sess-eval"
-    box.seed_tools(sid, WORK)
-    box.write_state(sid, user_prompt="implement the retry policy for the uploader",
-                    pattern_ids=["ctx-abc123", "ctx-def456"])
-    proc = box.run_after_task(box.stop_event(sid),
-                              ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID)
-    assert proc.returncode == 0, proc.stderr
-    req = box.project / ".claude" / "data" / "logs" / "ace-eval-request.json"
-    assert req.exists(), "after_task must write the eval request when patterns were used"
-    data = json.loads(req.read_text())
-    assert data["patterns_injected"] >= 1
-    assert data["timestamp"].endswith("Z")
 
 
-def test_eval_request_carries_the_task_eval_stats(box):
-    """Item 1: avg_relevance / domains come from the task's search (state eval_stats), not a hardcoded 0."""
-    sid = "sess-eval-stats"
-    box.seed_tools(sid, WORK)
-    box.write_state(sid, user_prompt="implement the retry policy for the uploader",
-                    pattern_ids=["ctx-abc123", "ctx-def456"], eval_stats={"avg_relevance": 80, "domains": 2})
-    proc = box.run_after_task(box.stop_event(sid), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID)
-    assert proc.returncode == 0, proc.stderr
-    data = json.loads((box.project / ".claude" / "data" / "logs" / "ace-eval-request.json").read_text())
-    assert (data["avg_relevance"], data["domains"]) == (80, 2)
 
 
 def _main_transcript(box, entries):
@@ -817,12 +780,11 @@ def test_after_task_relevance_rows_go_through_logger(box, monkeypatch, capsys):
         assert ev in routed, "%s row bypassed the relevance logger" % ev
 
 
-def test_learn_trace_timestamp_is_utc(box):
-    """DESIGN §10 accepted loss: 'trace timestamps now UTC' (was naive local isoformat)."""
+def test_learn_trace_has_no_timestamp(box):
+    """8.4.6: the trace carries no client-set timestamp (the server stamps the receive time; the field was dead)."""
     sid = "sess-utc"
     box.seed_tools(sid, WORK)
     box.write_state(sid, user_prompt="implement the utc trace timestamp")
     p = box.run_after_task(box.stop_event(sid), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID)
     assert p.returncode == 0, p.stderr
-    ts = box.cli_calls("learn")[0]["trace"]["timestamp"]
-    assert ts.endswith("Z") or ts.endswith("+00:00"), ts
+    assert "timestamp" not in box.cli_calls("learn")[0]["trace"]

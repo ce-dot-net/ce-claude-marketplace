@@ -861,126 +861,11 @@ def adopt(r, cwd, env=None):
         return None
 
 
-def context_row(r, state, hook, now_iso=None, sid=None):
-    from datetime import datetime, timezone
-    row = {'timestamp': now_iso or datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
-           'event': 'context', 'hook': hook, 'session_id': sid, 'state': state, 'source': r.get('source'), 'path': r.get('path'),
-           'reason': None if r.get('bound') else r.get('reason'), 'org_id': r.get('orgId'),
-           'project_id': r.get('projectId'), 'root': r.get('root'), 'via': r.get('via'), 'chain': 'python'}
-    if r.get('warnings'):
-        row['warnings'] = r['warnings']
-    return row
-
-
-def log_context(r, state, hook='UserPromptSubmit', sid=None):
-    """One `context` row in <log root>/.claude/data/logs. An unbound unrelated repo gets no new log dir."""
-    d = os.path.join(r.get('root') or log_root(), '.claude', 'data', 'logs')
-    if state == 'unbound' and not os.path.isdir(d):
-        return False
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from ace_relevance_logger import ACERelevanceLogger
-    ACERelevanceLogger(d)._write_log(context_row(r, state, hook, sid=sid))
-    return True
-
-
-def _state_path(sid, project):
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import plugin_data_dir
-    return plugin_data_dir.session_dir(project, sid) / 'context.json'
-
-
 def _load(p):
     try:
         return json.loads(p.read_text())
     except Exception:
         return None
-
-
-def _save(p, d):
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import plugin_data_dir
-    plugin_data_dir.private_write(p, json.dumps(d))
-
-
-def session_notice(sid, cwd=None, env=None, spawn_verify=True, bound=None):
-    """The Python chain's once-per-session context step (first UserPromptSubmit while the mod is not running):
-    resolve, remember, adopt, log once, verify in the background; returns at most one line to show, once.
-    bound: the hook's own get_context() result, when it has one (one lookup per hook)."""
-    cwd = os.path.abspath(cwd or os.getcwd())
-    e = _env_map(env)
-    m = _mod_export(e)
-    if m and m.get('bound') is False and m.get('root') == log_root(cwd) and isinstance(m.get('at'), (int, float)) \
-            and time.time() - m['at'] / 1000.0 < MOD_FRESH_S:
-        return None  # the mod resolved this root unbound: its band and its one context row, not ours
-    r = context(cwd, env)
-    if bound and not r.get('bound'):
-        r = {'bound': True, 'orgId': bound.get('org'), 'projectId': bound.get('project'), 'source': bound.get('source'),
-             'path': bound.get('path'), 'root': bound.get('root') or r.get('root'), 'via': 'hook'}
-    p = _state_path(sid, r.get('projectId'))
-    st = _load(p)
-    if st is None:
-        st = {'state': local_state(r), 'shown': False, 'adopted': None, 'adopt_shown': False}
-        remember(r, cwd)
-        a = adopt(r, cwd, env)
-        if a and a.get('path'):
-            st['adopted'] = a['path']
-        elif a:
-            st['note'] = WARN_LINES['worktree_topology_untrusted']
-        _save(p, st)
-        if st['state']:
-            log_context(r, st['state'], sid=sid)
-        elif spawn_verify:
-            try:
-                subprocess.Popen([sys.executable, os.path.abspath(__file__), '--verify-session', sid, '--cwd', cwd],
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 start_new_session=True)
-            except OSError:
-                pass
-    line = None
-    if st.get('state') == 'cli_missing' and not st.get('shown') and _cli_install_quiet(st, p, sid, cwd, spawn_verify):
-        pass  # 8.1.1: the pinned CLI is being installed in the background: no ▼ claim, no message on success
-    elif st.get('state') in PROBLEM_STATES and not st.get('shown'):
-        line, st['shown'] = LINES[st['state']], True
-    elif st.get('note') and not st.get('note_shown'):
-        line, st['note_shown'] = st['note'], True
-    elif st.get('adopted') and not st.get('adopt_shown') and untracked(os.path.dirname(os.path.dirname(st['adopted']))):
-        line, st['adopt_shown'] = ADOPT_LINE, True
-    if line:
-        _save(p, st)
-    return line
-
-
-def _cli_install_quiet(st, p, sid, cwd, spawn_verify):
-    """True while the background install of the pinned CLI runs (stay quiet). Once the CLI is there the stale
-    cli_missing is dropped and verified again, detached; the hooks resolve the CLI per call (no restart)."""
-    try:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import ace_cli
-        import ace_cli_installer
-        if ace_cli_installer.lock_held():
-            return True
-        if ace_cli.cli_source():
-            st['state'] = None
-            _save(p, st)
-            if spawn_verify:
-                subprocess.Popen([sys.executable, os.path.abspath(__file__), '--verify-session', sid, '--cwd', cwd],
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 start_new_session=True)
-            return True
-    except Exception:
-        pass
-    return False
-
-
-def verify_session(sid, cwd):
-    """The detached half of session_notice: status once, the state for the next prompt, the one log row."""
-    r = context(cwd)
-    p = _state_path(sid, r.get('projectId'))
-    st = _load(p) or {'shown': False, 'adopted': None, 'adopt_shown': False}
-    st['state'] = None if (s := verify(r)) == 'ok' else s
-    _save(p, st)
-    log_context(r, s, sid=sid)
-    return s
 
 
 def _shell(r):
@@ -1143,7 +1028,6 @@ def main(argv=None):
     g.add_argument('--line', action='store_true')
     g.add_argument('--logs', action='store_true')
     ap.add_argument('--verify', action='store_true')
-    ap.add_argument('--verify-session')
     ap.add_argument('--bind', nargs=2, metavar=('ORG', 'PRJ'))
     ap.add_argument('--write-export', metavar='FILE')
     ap.add_argument('--remove-shadow', metavar='PATH')
@@ -1159,9 +1043,6 @@ def main(argv=None):
         return _write_export(cwd, a.write_export, a.force)
     if a.logs:  # the repo root's log dir (worktrees and subfolders share it)
         print(logs_dir(cwd))
-        return 0
-    if a.verify_session:
-        verify_session(a.verify_session, cwd)
         return 0
     flags = {k: v for k, v in (('org', a.org), ('project', a.project)) if v} or None
     r = context(cwd, flags=flags)

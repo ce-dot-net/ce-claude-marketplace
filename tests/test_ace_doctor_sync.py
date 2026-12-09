@@ -137,10 +137,8 @@ class TestInstallPath:
 EXPECTED_EVENTS = [
     "PostToolBatch",  # DESIGN §9 G4 (round 2)
     "SessionStart",
-    "UserPromptSubmit",
     "PostToolUse",
     "PostToolUseFailure",
-    "SubagentStart",
     "PermissionDenied",
     "Stop",
     "SessionEnd",

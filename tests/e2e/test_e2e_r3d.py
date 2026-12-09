@@ -38,8 +38,10 @@ def _relevance(w, event):
 
 
 def _human(w):
-    _run_ok(w, w.event("UserPromptSubmit_human", prompt=HUMAN, prompt_id=w.prompt_id))
-    assert json.loads(_state(w).read_text())["task_session_id"] == w.prompt_id
+    # the mod writes this state at prompt.submit (no Python UserPromptSubmit hook is left)
+    w.session_dir.mkdir(parents=True, exist_ok=True)
+    _state(w).write_text(json.dumps({"pattern_ids": [], "retrieval_id": "ret-r3d-1", "retrieval_log_ids": {}, "task_session_id": w.prompt_id,
+                                      "user_prompt": HUMAN, "hook_event_name": "UserPromptSubmit"}))
     _seed_work(w)
 
 
@@ -59,7 +61,6 @@ def test_deferred_task_learns_once_with_the_human_prompt_after_the_notification(
     _human(w)
     _run_ok(w, w.event("Stop_background_running", prompt_id=w.prompt_id))
     note = str(os.urandom(4).hex())
-    _run_ok(w, w.event("UserPromptSubmit_task_notification", prompt_id="note-" + note))
     assert json.loads(_state(w).read_text())["task_session_id"] == w.prompt_id, "the guard must not touch the main state"
     _run_ok(w, w.event("Stop", prompt_id="note-" + note, last_assistant_message=FINAL))
     (learn,) = w.cli_calls("learn")
@@ -79,14 +80,14 @@ def test_stop_with_long_lived_task_learns(w, type_):
     assert len(w.cli_calls("learn")) == 1
 
 
-def test_fork_chain_no_search_no_inject_but_learns_with_own_pin(w):
-    _run_ok(w, w.event("UserPromptSubmit_human", prompt=HUMAN, prompt_id=w.prompt_id))
-    n = len(w.cli_calls("search"))
-    w.stash_agent_prompt(subagent_type="fork")  # a query IS available: the skip must be deliberate
-    out = _run_ok(w, w.event("SubagentStart_fork", prompt_id=w.prompt_id))
-    assert out == [""] and len(w.cli_calls("search")) == n, "forks inherit the parent's injected block"
-    tsid = json.loads(_state(w, w.agent_id).read_text())["task_session_id"]
-    assert tsid != w.prompt_id
+
+
+def test_fork_state_from_the_mod_learns_with_its_own_pin_and_the_parent_id(w):
+    """Restored (S1): the fork's state is seeded the way the mod's agent.spawn leaves it (own pin, parent = the prompt id)."""
+    tsid = "tsid-fork-own-1"
+    w.session_dir.mkdir(parents=True, exist_ok=True)
+    _state(w, w.agent_id).write_text(json.dumps({"pattern_ids": [], "retrieval_id": None, "retrieval_log_ids": {},
+        "task_session_id": tsid, "hook_event_name": "SubagentStart", "parent_task_id": w.prompt_id, "agent_type": "fork"}))
     seed = w.event("PostToolBatch", agent_id=w.agent_id, agent_type="fork", prompt_id=w.prompt_id)
     _run_ok(w, seed)
     _run_ok(w, w.event("SubagentStop", agent_type="fork", prompt_id=w.prompt_id, last_assistant_message="fork done"))
@@ -99,8 +100,6 @@ def test_subagent_handback_reaches_the_trace(w):
     with w.agent_transcript.open("a") as f:
         f.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
             {"type": "tool_use", "id": "toolu_hb", "name": "SubagentHandback", "input": {"message": report}}]}}) + "\n")
-    w.stash_agent_prompt()
-    _run_ok(w, w.event("SubagentStart", prompt_id=w.prompt_id, agent_type="general-purpose"))
     _run_ok(w, w.event("SubagentStop", agent_type="general-purpose", last_assistant_message="closing."))
     (learn,) = w.cli_calls("learn")
     assert learn["trace"]["result"]["summary"].startswith("## Report")
@@ -129,15 +128,6 @@ def test_startup_row_has_a_status_message(w):
     assert sync.get("statusMessage") == "ACE: checking ace-cli…"
 
 
-def test_deferred_stop_then_new_human_prompt_records_the_loss(w):
-    _human(w)
-    _run_ok(w, w.event("Stop_background_running", prompt_id=w.prompt_id))
-    assert (w.session_dir / "learn-deferred").exists()
-    assert not _relevance(w, "learn_deferred_lost")
-    _run_ok(w, w.event("UserPromptSubmit_human", prompt="Now fix the second bug in the importer", prompt_id="p-next"))
-    (row,) = _relevance(w, "learn_deferred_lost")
-    assert row["reason"] == "new_prompt"
-    assert not (w.session_dir / "learn-deferred").exists()
 
 
 def test_deferred_stop_then_session_end_records_the_loss(w):
@@ -151,15 +141,8 @@ def test_deferred_stop_then_session_end_records_the_loss(w):
 def test_deferred_task_that_learns_leaves_no_loss(w):
     _human(w)
     _run_ok(w, w.event("Stop_background_running", prompt_id=w.prompt_id))
-    _run_ok(w, w.event("UserPromptSubmit_task_notification", prompt_id="note-x"))
     _run_ok(w, w.event("Stop", prompt_id="note-x", last_assistant_message=FINAL))
     _run_ok(w, w.event("SessionEnd"))
     assert not _relevance(w, "learn_deferred_lost")
 
 
-def test_missing_cli_says_nothing_on_prompts(w):
-    """§23: SessionStart names /ace:ace-install-cli once; every human prompt after that stays silent."""
-    out = _run_ok(w, w.event("UserPromptSubmit_human", prompt=HUMAN, prompt_id=w.prompt_id), PATH="/usr/bin:/bin")
-    assert out == [""], out
-    assert not w.cli_calls()
-    assert not list(w.data.rglob("disabled.flag"))

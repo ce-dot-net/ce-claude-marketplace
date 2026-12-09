@@ -163,3 +163,32 @@ export async function gitContext($: any, cwd: string) {
   ctx.files_changed = (out(names) ?? '').split('\n').filter(Boolean)
   return ctx
 }
+// The trace's git at Stop: gitContext + session_commits from the task's start_head (state, '' = no HEAD at task start; absent = no list).
+// undefined without a HEAD; never throws (git context is optional). buildTrace drops a git without a commit_hash anyway.
+export async function traceGit($: any, cwd: string, startHead: unknown): Promise<any> {
+  try {
+    const git = await gitContext($, cwd)
+    const commits = git && typeof startHead === 'string' ? await sessionCommits($, cwd, startHead || null, git.commit_hash) : undefined
+    if (commits) git.session_commits = commits
+    return git
+  } catch { return undefined }
+}
+// 8.4.6 git.session_commits: HEAD at task start (task state start_head, handlers/prompt.ts) .. HEAD at Stop. Python twin:
+// git_utils.head_sha / session_commits (real-repo parity: tests/test_session_commits.py).
+// HEAD's sha, or null (no repo, unborn HEAD, git failed)
+export async function headSha($: any, cwd: string): Promise<string | null> {
+  const r = await run($, ['git', 'rev-parse', 'HEAD'], { cwd })
+  const v = r && r.exitCode === 0 ? String(r.stdout).trim() : ''
+  return v || null
+}
+// The commits HEAD gained in the task, oldest first: start..end when start is an ancestor of end; start null (no repo / unborn
+// HEAD at start) = [end]; undefined (send no list) without an end or when start is no ancestor (rebase, reset: never a guess).
+export async function sessionCommits($: any, cwd: string, start: string | null, end: string | null | undefined): Promise<string[] | undefined> {
+  if (!end) return undefined
+  if (!start) return [end]
+  const git = (...a: string[]) => run($, ['git', ...a], { cwd })
+  const base = await git('merge-base', start, end)
+  if (!base || base.exitCode !== 0 || String(base.stdout).trim() !== start) return undefined
+  const r = await git('rev-list', '--reverse', `${start}..${end}`)
+  return r && r.exitCode === 0 ? String(r.stdout).split('\n').map(x => x.trim()).filter(Boolean) : undefined
+}

@@ -24,16 +24,17 @@ def test_stop_prints_only_the_learn_line_on_learn_and_nothing_on_skip(box):
     assert p.stdout == ""
 
 
-def test_subagent_stop_prefers_stored_query_over_transcript(box):
+def test_subagent_stop_own_transcript_wins_even_over_a_legacy_query_source(box):
+    """S3: query_source was written only by the retired Python SubagentStart; the Python SubagentStop ignores it: the
+    subagent's own transcript prompt wins, the stored query is only the fallback (as with the mod's state)."""
     sid = "s-sib"
     agent = "aaa111"
     box.seed_tools(sid, WORK, agent_id=agent)
-    # §13.2 (r3a) flipped the r2 order: SubagentStart's stored query wins, transcript is the fallback
     box.write_state(sid, agent=agent, user_prompt="Audit the CSS theme tokens for dark mode", query_source="stash")
     p = box.run_after_task(box.subagent_event(sid, agent), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID)
     assert p.stdout == ""
     task = box.cli_calls("learn")[0]["trace"]["task"]
-    assert "CSS theme tokens" in task and "refactor the parser module" not in task
+    assert "refactor the parser module" in task and "CSS theme tokens" not in task
 
 
 def test_learn_is_detached_by_default(box):
@@ -57,6 +58,36 @@ def test_machine_prompt_env_prefixes(monkeypatch):
     assert not is_machine_prompt("ZUSTELLUNG abc")
     monkeypatch.setenv("ACE_MACHINE_PROMPT_PREFIXES", "zustellung, coachd:")
     assert is_machine_prompt("ZUSTELLUNG abc")
+
+
+MACHINE_PROMPTS = [
+    "<task-notification>\n<task-id>abc</task-id>\n<status>completed</status>\n</task-notification>",
+    "<agent-message from=\"coder\">done with the refactor of the hooks</agent-message>",
+    "<cross-session-message from=\"s2\">please review the diff now</cross-session-message>",
+    "[SYSTEM NOTIFICATION] background task finished with exit code 0",
+    "<local-command-stdout>Compacted conversation history</local-command-stdout>",
+    "<command-name>/model</command-name>\n<command-message>model</command-message>",
+    "<bash-input>git status --short</bash-input>",
+    "<bash-stdout>On branch main, nothing to commit</bash-stdout>",
+    "<bash-stderr>fatal: not a git repository at all</bash-stderr>",
+    "<system-reminder>\nTodo list changed; continue with the current task please.\n</system-reminder>\n",
+    "<system-reminder>x</system-reminder><system-reminder>y</system-reminder>",
+]
+
+
+@pytest.mark.parametrize("prompt", MACHINE_PROMPTS, ids=lambda p: p[:16])
+def test_machine_prompt_prefixes_are_machine(prompt):
+    """Restored (S1b) from the UPS guard tests: the shared prefix list the Python Stop still uses (a leading blank is ignored)."""
+    sys.path.insert(0, str(AFTER_TASK.parent / "utils"))
+    from machine_prompts import is_machine_prompt
+    assert is_machine_prompt("  \n" + prompt)
+
+
+def test_machine_marker_mid_prompt_is_not_machine():
+    """The guard is prefix-only: a human prompt that merely mentions <task-notification> later on is not machine."""
+    sys.path.insert(0, str(AFTER_TASK.parent / "utils"))
+    from machine_prompts import is_machine_prompt
+    assert not is_machine_prompt("explain why the <task-notification> prompts were searched")
 
 
 def test_ups_machine_prompt_in_unconfigured_dir_creates_no_logs(tmp_path):

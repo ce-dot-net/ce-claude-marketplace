@@ -38,19 +38,6 @@
         ]
       }
     ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/ace_before_task_wrapper.sh",
-            "args": [],
-            "timeout": 30,
-            "statusMessage": "ACE: searching patterns\u2026"
-          }
-        ]
-      }
-    ],
     "PostToolBatch": [
       {
         "hooks": [
@@ -74,20 +61,6 @@
             "command": "${CLAUDE_PLUGIN_ROOT}/scripts/ace_posttoolusefailure_wrapper.sh",
             "args": [],
             "async": true
-          }
-        ]
-      }
-    ],
-    "SubagentStart": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/ace_subagent_start_wrapper.sh",
-            "args": [],
-            "timeout": 30,
-            "statusMessage": "ACE: loading patterns for subagent\u2026"
           }
         ]
       }

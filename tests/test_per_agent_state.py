@@ -28,13 +28,6 @@ def test_util_owns_per_agent_naming():
         "agent_suffix must default to 'main' when no agent_id"
 
 
-def test_before_task_uses_agent_suffix():
-    """before_task must write the per-agent state via the util writer."""
-    src = BEFORE.read_text()
-    assert 'append_patterns_used' in src, \
-        "before_task must delegate writes to patterns_used_state.append_patterns_used"
-    assert "event.get('agent_id')" in src, \
-        "before_task must still key the state file by agent_id"
 
 
 def test_after_task_reads_agent_suffix():

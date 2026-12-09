@@ -25,7 +25,7 @@ function rec(s: any, i: number) {
 
 test('8.1.3: every shared fixture case gives the expected {success, failed_steps}', () => {
   expect(CASES.length >= 30).toBe(true)
-  const got = CASES.map((c: any) => { const o = taskOutcome(c.steps.map(rec), 'end-outcome-1'); return { name: c.name, success: o.success, failed_steps: o.failed_steps, ...(o.aborted ? { aborted: true } : {}) } })
+  const got = CASES.map((c: any) => { const o = taskOutcome(c.steps.map(rec)); return { name: c.name, success: o.success, failed_steps: o.failed_steps, ...(o.aborted ? { aborted: true } : {}), ...(o.denied_steps ? { denied_steps: o.denied_steps } : {}) } })
   expect(got).toEqual(CASES.map((c: any) => ({ name: c.name, ...c.expect })))
 })
 
@@ -37,7 +37,7 @@ test('8.1.3: command families and tables equal the shared fixture', () => {
 
 test('8.1.3 property: the 400 seeded random sequences give what the Python chain computed', () => {
   expect(RANDOM.length).toBe(400)
-  const got = RANDOM.map((c: any) => { const o = taskOutcome(c.steps.map(rec), 'end-outcome-1'); return { name: c.name, success: o.success, failed_steps: o.failed_steps, ...(o.aborted ? { aborted: true } : {}) } })
+  const got = RANDOM.map((c: any) => { const o = taskOutcome(c.steps.map(rec)); return { name: c.name, success: o.success, failed_steps: o.failed_steps, ...(o.aborted ? { aborted: true } : {}), ...(o.denied_steps ? { denied_steps: o.denied_steps } : {}) } })
   expect(got).toEqual(RANDOM.map((c: any) => ({ name: c.name, ...c.expect })))
 })
 

@@ -165,11 +165,13 @@ def test_stored_control_label_is_kept(box):
 
 
 def test_unknown_variant_falls_back_to_the_conversation_arm(box):
-    for i, stored in enumerate((None, "compact", "bogus")):
+    for i, stored in enumerate((None, "bogus")):
         b = Box(box.root / ("v%d" % i))
         st = {} if stored is None else {"render_variant": stored}
         learn = _learn(b, b.stop_event("s31-u"), **st)
-        assert learn["trace"]["render_variant"] == "budget", stored  # Python chain: the conversation arm as budget
+        assert learn["trace"]["render_variant"] == "budget", stored  # the conversation's arm (frozen, as the mod)
+    b = Box(box.root / "v-compact")  # a legacy compact label sends none (the mod's rule: never measured as budget)
+    assert "render_variant" not in _learn(b, b.stop_event("s31-u"), render_variant="compact")["trace"]
 
 
 def test_subagent_inherits_the_conversation_id_and_uses_its_report(box):

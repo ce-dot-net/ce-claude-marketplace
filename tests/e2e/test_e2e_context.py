@@ -78,6 +78,46 @@ def rows(main):
 
 # ---- the must-have: already-bound repos, worktrees and subfolders, zero manual steps ----
 
+def test_unbound_temp_dir_one_line_no_log_dir(box):
+    """Restored (S1b): the resolver CLI (scripts/ace-context) half; the Python UPS adoption notice is gone."""
+    d = box / 'plain'
+    d.mkdir()
+    p = ctx_cli(d, '--shell')
+    assert p.returncode == 5 and p.stdout == '' and p.stderr.strip() == apc.LINES['unbound']
+    assert not (d / '.claude').exists()
+
+
+@pytest.mark.parametrize('body,state', [('{"orgId":"org_a","projectId":"prj_a","apiToken":"ace_user_secret"}', 'config_refused'),
+                                        ('{"orgId": "org_a", ', 'config_invalid'),
+                                        ('{"orgId":"org_a","projectId":"prj_a/../../etc"}', 'config_invalid')])
+def test_bad_config_is_refused_by_the_resolver(box, body, state):
+    main = mkrepo(box / 'r')
+    (main / '.ace').mkdir()
+    (main / '.ace/config.json').write_text(body)
+    p = ctx_cli(main, '--shell')
+    assert p.returncode == 5 and p.stdout == '' and p.stderr.strip() == apc.LINES[state], (p.returncode, p.stderr)
+
+
+def test_forged_commondir_never_binds_both_chains(box):
+    """Restored (S1b): both resolver halves (the Python CLI and the mod's resolve.ts); the Python UPS hook is gone."""
+    import shutil
+    a, victim = forged_layout(box)
+    p = ctx_cli(a, '--json', env={'ACE_AUTO_ADOPT': '1'})
+    r = json.loads(p.stdout)
+    assert p.returncode == 5 and r['reason'] == 'no_binding' and 'worktree_topology_untrusted' in r['warnings'], p.stdout
+    assert not (victim / '.claude/data').exists() and not (victim / '.ace').exists()
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node not found')
+    out = subprocess.run([node, '--experimental-transform-types', '--no-warnings', '--import', str(REPO / 'tests/e2e/ts_resolve.mjs'), '--input-type=module', '-e',
+                          MOD_RESOLVE % (PLUGIN, PLUGIN), str(a)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    m = json.loads(out.stdout)
+    assert (m['r']['bound'], m['r']['reason'], m['r']['warnings']) == (False, 'no_binding', ['worktree_topology_untrusted'])
+    assert (m['g']['root'], m['g']['mainRoot'], m['g']['untrusted']) == (str(a), None, True)
+    assert m['t'] == {'root': str(a), 'mainCheckout': False, 'untrusted': True}
+
+
 def test_worktree_and_subfolder_of_a_legacy_bound_repo(box):
     main = mkrepo(box / 'ace-web')
     legacy(main)
@@ -91,62 +131,10 @@ def test_worktree_and_subfolder_of_a_legacy_bound_repo(box):
         assert os.path.realpath(r['path']) == os.path.realpath(main / '.claude/settings.json')
 
 
-def test_hooks_in_a_worktree_search_with_explicit_ids_log_at_the_main_root_and_adopt(box, monkeypatch):
-    main = mkrepo(box / 'web')
-    legacy(main)
-    (main / '.gitignore').write_text('.claude/\n.ace/\n')
-    git(main, 'add', '.gitignore')
-    git(main, 'commit', '-qm', 'ignore')
-    (main / '.claude/data/logs').mkdir(parents=True)
-    wt = box / 'wt'
-    git(main, 'worktree', 'add', '-q', str(wt))
-    log = box / 'cli.log'
-    monkeypatch.setenv('ACE_FAKE_CLI_LOG', str(log))
-    p = ups(wt / '', 'sess-e2e-1')
-    assert p.returncode == 0, p.stderr
-    calls = [json.loads(l) for l in log.read_text().splitlines()]
-    search = [c for c in calls if c['argv'][:1] == ['search']]
-    assert search and '--org' in search[0]['argv'] and search[0]['argv'][search[0]['argv'].index('--project') + 1] == PRJ
-    ctx = [x for x in rows(main) if x.get('event') == 'context']
-    assert not (wt / '.claude/data').exists()  # one log for the repo: the main checkout's
-    assert json.loads((main / '.ace/config.json').read_text()) == {'orgId': ORG, 'projectId': PRJ}
-    assert '!.ace/config.json' in (main / '.gitignore').read_text()
-    assert git(main, 'diff', '--cached', '--name-only') == ''  # never staged
-    assert '.ace/' in git(main, 'status', '--porcelain', '--untracked-files=all')
-    out = json.loads(p.stdout) if p.stdout.strip() else {}
-    assert apc.ADOPT_LINE in out.get('systemMessage', '')
-    # the detached verify writes the one context row
-    for _ in range(100):
-        ctx = [x for x in rows(main) if x.get('event') == 'context']
-        if ctx:
-            break
-        time.sleep(0.1)
-    # verify runs after the adoption: the binding is the adopted tracked file by then
-    assert len(ctx) == 1 and ctx[0]['source'] in ('settings_file', 'repo_file') and ctx[0]['root'] == str(main)
 
 
-def test_unbound_temp_dir_one_line_no_log_dir(box):
-    d = box / 'plain'
-    d.mkdir()
-    p = ctx_cli(d, '--shell')
-    assert p.returncode == 5 and p.stdout == '' and p.stderr.strip() == apc.LINES['unbound']
-    assert ups(d, 'sess-e2e-2').stdout.strip() == json.dumps({'systemMessage': apc.LINES['unbound']})
-    assert ups(d, 'sess-e2e-2').stdout.strip() == ''
-    assert not (d / '.claude').exists()
 
 
-@pytest.mark.parametrize('body,state', [('{"orgId":"org_a","projectId":"prj_a","apiToken":"ace_user_secret"}', 'config_refused'),
-                                        ('{"orgId": "org_a", ', 'config_invalid'),
-                                        ('{"orgId":"org_a","projectId":"prj_a/../../etc"}', 'config_invalid')])
-def test_bad_config_never_reaches_the_cli(box, monkeypatch, body, state):
-    main = mkrepo(box / 'r')
-    (main / '.ace').mkdir()
-    (main / '.ace/config.json').write_text(body)
-    log = box / 'cli.log'
-    monkeypatch.setenv('ACE_FAKE_CLI_LOG', str(log))
-    p = ups(main, 'sess-e2e-3', )
-    assert json.loads(p.stdout)['systemMessage'] == apc.LINES[state]
-    assert not log.exists() or not [l for l in log.read_text().splitlines() if '"search"' in l]
 
 
 MOD_RESOLVE = """
@@ -176,29 +164,6 @@ def forged_layout(box):
     return a, victim
 
 
-def test_forged_commondir_never_binds_or_logs_into_the_victim_both_chains(box, monkeypatch):
-    import shutil
-    a, victim = forged_layout(box)
-    log = box / 'cli.log'
-    monkeypatch.setenv('ACE_FAKE_CLI_LOG', str(log))
-    # Python chain: scripts/ace-context and the UserPromptSubmit hook
-    p = ctx_cli(a, '--json', env={'ACE_AUTO_ADOPT': '1'})
-    r = json.loads(p.stdout)
-    assert p.returncode == 5 and r['reason'] == 'no_binding' and 'worktree_topology_untrusted' in r['warnings'], p.stdout
-    assert ups(a, 'sess-e2e-forged').returncode == 0
-    assert not (victim / '.claude/data').exists() and not (victim / '.ace').exists()
-    assert not log.exists() or not [l for l in log.read_text().splitlines() if 'prj_e2e' in l]
-    # mod chain: the same resolve.ts / initTarget the mod runs, on the real filesystem
-    node = shutil.which('node')
-    if not node:
-        pytest.skip('node not found')
-    out = subprocess.run([node, '--experimental-transform-types', '--no-warnings', '--import', str(REPO / 'tests/e2e/ts_resolve.mjs'), '--input-type=module', '-e',
-                          MOD_RESOLVE % (PLUGIN, PLUGIN), str(a)], capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    m = json.loads(out.stdout)
-    assert (m['r']['bound'], m['r']['reason'], m['r']['warnings']) == (False, 'no_binding', ['worktree_topology_untrusted'])
-    assert (m['g']['root'], m['g']['mainRoot'], m['g']['untrusted']) == (str(a), None, True)
-    assert m['t'] == {'root': str(a), 'mainCheckout': False, 'untrusted': True}
 
 
 def test_a_real_linked_worktree_still_verifies_in_both_chains(box):

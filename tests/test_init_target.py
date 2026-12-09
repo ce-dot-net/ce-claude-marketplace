@@ -180,8 +180,3 @@ def test_adopt_never_runs_on_an_untrusted_topology(tmp_path):
     assert not (base / 'wt/.ace').exists() and not (base / '.ace').exists()
 
 
-def test_session_notice_shows_the_untrusted_line_once(tmp_path):
-    base = _forged(tmp_path)
-    (base / 'wt/.claude/data/logs').mkdir(parents=True)
-    assert apc.session_notice('s1', str(base / 'wt'), spawn_verify=False) == apc.WARN_LINES['worktree_topology_untrusted']
-    assert apc.session_notice('s1', str(base / 'wt'), spawn_verify=False) is None

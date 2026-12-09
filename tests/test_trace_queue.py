@@ -719,6 +719,13 @@ def vote_trace():
             "applied_log_ids": [], "timestamp": "x", "feedback": {"kind": "downvote", "applied_log_ids": [7]}}
 
 
+def test_the_exact_vote_flush_body_is_feedback_only():
+    """The mod's session.end flush sends task EXACTLY "User request: " (mod vote_flush.test.ts pins it for the first,
+    restored and recovered-orphan flush): that literal body is a feedback-only trace."""
+    t = vote_trace()
+    assert t["task"] == "User request: " and Q.is_feedback_only(t)
+
+
 def queued_vote(qdir, n=1):
     rows = Q.settle(qdir, qid(n), vote_trace(), VOTE_META, None, "nothing sent: launcher failed", now=T0)  # = --enqueue
     assert rows[0]["event"] == "learn_requeued" and entries(qdir) == [qid(n) + ".json"], rows

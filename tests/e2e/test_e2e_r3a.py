@@ -136,12 +136,6 @@ class World:
             os.utime(str(p), (t, t))
         return self.session_dir / "mod-active"
 
-    def stash_agent_prompt(self, prompt=STORED_QUERY, subagent_type="general-purpose"):
-        d = self.session_dir / "agent-prompts"
-        d.mkdir(parents=True, exist_ok=True)
-        (d / ("%s-%s.json" % (self.prompt_id, subagent_type))).write_text(json.dumps(
-            {"prompt": prompt, "subagent_type": subagent_type, "description": "audit"}))
-
     def tool_rows(self):
         import sqlite3
         db = self.session_dir / "tools.db"
@@ -282,23 +276,37 @@ def test_stop_learn_argv_has_no_stream(w):
     assert "--no-stream" in learns[0]["argv"], learns[0]["argv"]
 
 
-# ── §13.2 SubagentStop: <system-reminder> first user entry -> stored SubagentStart query ───
+# ── §13.2 SubagentStop: <system-reminder> first user entry -> the query the mod's agent.spawn stored ───
 
-def test_subagent_stop_learns_with_stored_subagentstart_query(w):
-    """m2 F-V3 (0/3 subagent learns): the subagent transcript's user entry is the injected
-    <system-reminder> CLAUDE.md block -> trivial skip. Real chain: stashed prompt ->
-    SubagentStart (stores the query) -> SubagentStop learns with THAT query."""
-    w.stash_agent_prompt()  # ponytail: no Python writer is left (S0); the SubagentStart reader of the stash goes in S1
-    for ev in (w.event("SubagentStart", prompt_id=w.prompt_id, agent_type="general-purpose"),):
-        for _h, rc, _o, se, _t in w.run(ev):
-            assert rc == 0, se
-    stop = w.event("SubagentStop", prompt_id=w.prompt_id, agent_type="general-purpose")
-    for _h, rc, so, se, _t in w.run(stop):
+def _seed_mod_agent_state(w):
+    """The state the mod's agent.spawn leaves for the subagent (no query_source key: only the Python SubagentStart wrote it)."""
+    w.session_dir.mkdir(parents=True, exist_ok=True)
+    (w.session_dir / ("patterns-used-%s.json" % w.agent_id)).write_text(json.dumps({
+        "pattern_ids": [], "retrieval_id": "ret-sub", "retrieval_log_ids": {}, "task_session_id": "tsid-sub-1",
+        "user_prompt": STORED_QUERY, "hook_event_name": "SubagentStart", "parent_task_id": w.prompt_id}))
+
+
+def _subagent_stop(w):
+    for _h, rc, so, se, _t in w.run(w.event("SubagentStop", prompt_id=w.prompt_id, agent_type="general-purpose")):
         assert rc == 0, se
         assert so == ""
     learns = w.cli_calls("learn")
     assert len(learns) == 1, "subagent learn skipped; calls=%s" % w.cli_calls()
-    assert learns[0]["trace"]["task"] == "User request: " + STORED_QUERY
+    return learns[0]["trace"]
+
+
+def test_subagent_stop_with_mod_state_learns_with_the_transcripts_own_prompt(w):
+    """Restored (S1): m2 F-V3 (0/3 subagent learns): the <system-reminder> blob entry is not the task. With the mod's state
+    (no query_source) the subagent's own transcript prompt wins; the stored query is the fallback."""
+    _seed_mod_agent_state(w)
+    t = _subagent_stop(w)
+    assert t["task"] == "User request: " + TRANSCRIPT_PROMPT and t["session_id"] == "tsid-sub-1", t["task"]
+
+
+def test_subagent_stop_with_mod_state_falls_back_to_the_stored_query(w):
+    _seed_mod_agent_state(w)
+    w._write(w.agent_transcript, w.subagent_entries()[2:])  # no user prompt entry left in the transcript
+    assert _subagent_stop(w)["task"] == "User request: " + STORED_QUERY
 
 
 # ── §13.2 PostToolBatch Write/Edit recorded as success ───────────────────────────────────
@@ -344,11 +352,6 @@ def test_sessionstart_hanging_version_probe_does_not_disable(w):
 def _covered_case(w, name):
     """(event, prepare) for each Python hook the mod covers. `prepare` makes the hook have real
     work to do (so a no-op proves the marker check, not a missing input)."""
-    if name == "UserPromptSubmit":
-        return w.event("UserPromptSubmit_human", prompt_id=w.prompt_id), lambda: None
-    if name == "SubagentStart":
-        return (w.event("SubagentStart", prompt_id=w.prompt_id, agent_type="general-purpose"),
-                w.stash_agent_prompt)
     if name == "PostToolBatch":
         return w.event("PostToolBatch"), lambda: None
     if name == "PostToolUseFailure":
@@ -362,7 +365,7 @@ def _covered_case(w, name):
     raise KeyError(name)
 
 
-COVERED = ["UserPromptSubmit", "SubagentStart", "PostToolBatch",
+COVERED = ["PostToolBatch",
            "PostToolUseFailure", "Stop", "SubagentStop"]
 
 
@@ -377,7 +380,9 @@ def _side_effects(w):
 def test_fresh_mod_marker_covered_hook_is_silent_noop(w, name):
     ev, prepare = _covered_case(w, name)
     prepare()
-    w.marker(age_s=5)  # a live mod rewrites it right before the hook (MOD_HANDOFF_S 15 s)
+    w.marker(age_s=5)  # a live mod rewrites it right before the hook
+    if name in ("Stop", "SubagentStop"):  # S3: and its classic.Stop / classic.SubagentStop claimed this stop first
+        H.mod_claim(w.session_dir, ev)
     before = _side_effects(w)
     for h, rc, so, se, _t in w.run(ev):
         assert rc == 0, se
@@ -413,7 +418,7 @@ def test_sibling_fanout_uses_own_transcript_not_parent_scan_guess(w):
     ents[0]["message"]["content"] = b
     ents[1]["message"]["content"][1]["text"] = b
     w._write(w.agent_transcript, ents)
-    for ev in ("SubagentStart", "SubagentStop"):
+    for ev in ("SubagentStop",):
         for _h, rc, _o, se, _t in w.run(w.event(ev, prompt_id=w.prompt_id, agent_type="general-purpose")):
             assert rc == 0, se
     assert w.cli_calls("learn")[0]["trace"]["task"] == "User request: " + b

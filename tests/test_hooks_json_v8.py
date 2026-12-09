@@ -28,12 +28,8 @@ EXPECTED = {
     ("SessionStart", "startup|clear|resume", "ace_install_cli.sh", (), False, 30, "ACE: checking ace-cli…"),  # §16 P9
     ("SessionStart", "startup", "ace_install_cli.sh", ("--update-check",), True, None, None),
     ("SessionStart", "compact", "ace_sessionstart_compact.sh", (), False, 10, None),
-    ("UserPromptSubmit", "", "ace_before_task_wrapper.sh", (), False, 30,
-     "ACE: searching patterns…"),
     ("PostToolBatch", "", "ace_posttooluse_wrapper.sh", ("--batch",), True, None, None),
     ("PostToolUseFailure", "*", "ace_posttoolusefailure_wrapper.sh", (), True, None, None),
-    ("SubagentStart", "", "ace_subagent_start_wrapper.sh", (), False, 30,
-     "ACE: loading patterns for subagent…"),
     # §13.2 (r3a): Stop/SubagentStop SYNC, timeout 15 — async hooks are killed at `claude -p`
     # teardown before the shim runs (cc_hooks_reference.md:4084-4087; m2 F-V2 0/9 learns).
     ("Stop", "", "ace_stop_wrapper.sh", (), False, 15, None),
@@ -71,7 +67,7 @@ def test_removed_events_absent():
     """DESIGN §3 REMOVED: PreCompact (never block compaction), PermissionRequest (no-op).
     PreToolUse and PostToolUse are gone too (S0: the mod's tool.call / agent.spawn replace them)."""
     hooks = json.loads(HOOKS_JSON.read_text())["hooks"]
-    for gone in ("PreCompact", "PermissionRequest", "PreToolUse", "PostToolUse"):
+    for gone in ("PreCompact", "PermissionRequest", "PreToolUse", "PostToolUse", "SubagentStart", "UserPromptSubmit"):
         assert gone not in hooks, "%s must be removed from hooks.json (DESIGN §3)" % gone
 
 
@@ -148,3 +144,11 @@ def test_batch_mode_is_silent_rc0_noop():
     p = subprocess.run([str(PLUGIN / "scripts" / "ace_posttooluse_wrapper.sh"), "--batch"],
                        input=json.dumps(ev), capture_output=True, text=True, timeout=30)
     assert p.returncode == 0 and p.stdout == "" and p.stderr == "", (p.returncode, p.stderr)
+
+
+def test_subagent_start_python_hook_retired():
+    """S1: the mod's agent.spawn replaces the Python SubagentStart hook (it already early-exits while mod-active)."""
+    plugin = HOOKS_JSON.parent.parent
+    for gone in ("scripts/ace_subagent_start_wrapper.sh", "shared-hooks/ace_subagent_start.py",
+                 "scripts/ace_before_task_wrapper.sh", "shared-hooks/ace_before_task.py"):
+        assert not (plugin / gone).exists(), gone + " must be deleted (S1)"

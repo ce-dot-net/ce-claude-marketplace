@@ -35,16 +35,6 @@ class TestInstallCliNoTempFile:
             "ace_install_cli.sh still references /tmp/ace-agent-type"
 
 
-class TestBeforeTaskNativeAgentType:
-    """ace_before_task.py should read agent_type from event, not temp file."""
-
-    def test_before_task_reads_from_event(self):
-        """Uses event.get('agent_type') and has no /tmp/ace-agent-type."""
-        content = _read(BEFORE_TASK)
-        assert "event.get('agent_type'" in content or 'event.get("agent_type"' in content, \
-            "ace_before_task.py does not read agent_type from event"
-        assert '/tmp/ace-agent-type' not in content, \
-            "ace_before_task.py still references /tmp/ace-agent-type temp file"
 
 
 class TestAfterTaskNativeAgentType:

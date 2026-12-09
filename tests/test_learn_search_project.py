@@ -184,6 +184,10 @@ def test_fresh_mod_in_search_project_owns_the_learn_and_keeps_its_lock(tmp_path,
     a, b = _two_projects(tmp_path)
     _seed_state("prj_A", BIND_A)
     sdir = _mod_markers("prj_A")
+    import plugin_data_dir as pdd  # S3: and its classic.SubagentStop claimed the stop before the Python hook runs
+    ev = {"session_id": SID, "hook_event_name": "SubagentStop", "agent_id": AGENT, "last_assistant_message": "Done."}
+    (sdir / ("%s0.json" % pdd.stop_claim_prefix(ev))).write_text(
+        json.dumps({"id": pdd.stop_claim_id(ev), "chain": "mod", "at": time.time()}))
     lock = sdir / ("learn-inflight-%s.lock" % AGENT)
     lock.write_text("")
     _stop(b, a, tmp_path)
@@ -259,6 +263,33 @@ def test_main_stop_in_bound_cwd_with_the_current_binding_rebinds(tmp_path, fake_
     assert _target(fake_cli_calls) == ("org_X", "prj_A")
 
 
+def test_main_stop_on_a_guarded_seat_rebinds_like_any_python_stop(tmp_path, fake_cli_calls):
+    """Guarded seat (managed-settings guard: the mod runs, mod-active fresh, its classic.* hooks never fire): the Python
+    Stop is the one that learns, so the mod's presence must not block the rebind a Python Stop does elsewhere."""
+    a, b = _two_projects(tmp_path)
+    _seed_state("prj_A", BIND_A, agent=None)  # task_session_id tsid-A = this task's anchor
+    _sdir("prj_B").mkdir(parents=True, exist_ok=True)
+    (_sdir("prj_B") / "mod-active").write_text("0")  # no mod-classic, no claim
+    _stop(b, a, tmp_path, hook="Stop", prompt_id="tsid-A")
+    assert _target(fake_cli_calls) == ("org_X", "prj_A")
+
+
+def test_guarded_seat_main_stop_rebinds_with_the_state_the_real_mod_prompt_handler_wrote(tmp_path, fake_cli_calls):
+    """8.4.6: the mod's task id is its own uuid, never Claude Code's prompt_id, so the anchor never matched a real mod
+    state. The mod now stores prompt_id; golden state_main_8_prompt is the exact text its prompt handler writes
+    (plugins/ace/mod/tests/prompt.test.ts asserts it), search in org_t/prj_t. Guarded seat (mod-active, no mod-classic,
+    no claim), cwd project prj_B of the same org: the Python Stop rebinds to prj_t."""
+    golden = json.loads((REPO / "tests" / "e2e" / "fixtures" / "mod" / "golden.json").read_text())["state_main_8_prompt"]
+    a, b = _bound(tmp_path / "T", "org_t", "prj_t"), _bound(tmp_path / "B", "org_t", "prj_B")
+    sf = pus.state_file_path(SID, None, project_id="prj_t")
+    sf.parent.mkdir(parents=True, exist_ok=True)
+    sf.write_text(golden.replace("__TSID__", "0b7c3a4e-1f0a-4b5c-9d6e-7f8a9b0c1d2e"))
+    _sdir("prj_B").mkdir(parents=True, exist_ok=True)
+    (_sdir("prj_B") / "mod-active").write_text("0")
+    _stop(b, a, tmp_path, hook="Stop", prompt_id=json.loads(golden)["prompt_id"])
+    assert _target(fake_cli_calls) == ("org_t", "prj_t")
+
+
 @pytest.mark.parametrize("prompt_id", [None, "pid-other"])
 def test_main_stop_without_its_own_anchor_keeps_cwd_project(tmp_path, fake_cli_calls, prompt_id):
     a, b = _two_projects(tmp_path)
@@ -267,33 +298,8 @@ def test_main_stop_without_its_own_anchor_keeps_cwd_project(tmp_path, fake_cli_c
     assert _target(fake_cli_calls) == ("org_X", "prj_B")
 
 
-@pytest.mark.parametrize("prompt", ["fix it", "/ace-status", "<task-notification>x</task-notification>"])
-def test_main_stop_after_an_unanchored_ups_keeps_cwd_project(tmp_path, fake_cli_calls, prompt):
-    """Task 1 searched in A and was interrupted; task 2 in cwd B is a short / ACE-command / machine prompt, so the
-    real UPS exits before its anchor write and the main state still holds task 1's binding. 8.2.5 behaviour: B."""
-    a, b = _two_projects(tmp_path)
-    _seed_state("prj_A", {**BIND_A, "task_session_id": "tsid-OLD", "hook_event_name": "UserPromptSubmit",
-                          "user_prompt": "OLD task about billing in A"}, rid="ret-OLD", agent=None)
-    _ups(b, a, prompt, "pid-2")
-    assert pus.load_state(SID, None, "Stop", project_id="prj_A").get("task_session_id") == "tsid-OLD"
-    _stop(b, a, tmp_path, hook="Stop", prompt_id="pid-2")
-    assert _target(fake_cli_calls) == ("org_X", "prj_B")
 
 
-def test_main_stop_rebinds_after_its_ups_searched_in_the_session_project(tmp_path, fake_cli_calls):
-    """Positive path with the real hooks: the UPS of this task searched in A (anchor = prompt_id), the Stop runs in
-    cwd B -> learned into A; the rejection-downvote side files stay with the UPS's (cwd) project."""
-    a, b = _two_projects(tmp_path)
-    fake = _trace_cli(tmp_path)
-    _ups(a, a, PROMPT, "pid-1", fake_bin=fake)
-    st = pus.load_state(SID, None, "Stop", project_id="prj_A")
-    assert (st.get("task_session_id"), st.get("search_project")) == ("pid-1", "prj_A"), st
-    _stop(b, a, tmp_path, hook="Stop", prompt_id="pid-1", fake_bin=fake)
-    learns = _learns(fake_cli_calls)
-    assert len(learns) == 1 and (_flag(learns[0], "--org"), _flag(learns[0], "--project")) == ("org_X", "prj_A")
-    # ace_feedback: the next UPS in B reads last-main-applied.json under the cwd project (ace_before_task on_human_prompt)
-    assert (_sdir("prj_B") / "last-main-applied.json").exists()
-    assert not (_sdir("prj_A") / "last-main-applied.json").exists()
 
 
 def test_ups_search_then_domain_shift_keep_the_ups_credit(tmp_path, monkeypatch):
@@ -457,3 +463,42 @@ def test_state_path_finds_the_session_file_in_another_project(tmp_path, monkeypa
     assert pus.state_file_path(SID, AGENT) != pus.state_file_path(SID, AGENT, project_id="prj_A"), "writers never follow"
     _seed_state("prj_A", agent=None)
     assert pus.state_file_path(SID, None, find=True) != pus.state_file_path(SID, None, project_id="prj_A"), "never main"
+
+
+def test_main_stop_in_other_project_learns_into_the_search_project_and_keeps_the_record_with_the_cwd_project(tmp_path, fake_cli_calls):
+    """Restored (S1b): the state is seeded the way the mod's prompt.submit leaves it (no Python UserPromptSubmit left); the
+    Stop in cwd B learns into the search project A, and the rejection record (last-main-applied.json) stays with the cwd project."""
+    a, b = _two_projects(tmp_path)
+    fake = _trace_cli(tmp_path)
+    _seed_state("prj_A", {**BIND_A, "task_session_id": "pid-1", "hook_event_name": "UserPromptSubmit"}, agent=None)
+    _stop(b, a, tmp_path, hook="Stop", prompt_id="pid-1", fake_bin=fake)
+    learns = _learns(fake_cli_calls)
+    assert len(learns) == 1 and (_flag(learns[0], "--org"), _flag(learns[0], "--project")) == ("org_X", "prj_A")
+    assert (_sdir("prj_B") / "last-main-applied.json").exists()
+    assert not (_sdir("prj_A") / "last-main-applied.json").exists()
+
+
+def test_python_state_writer_puts_prompt_id_where_the_mod_does(tmp_path, monkeypatch):
+    """8.4.6 key-order parity with mod/lib/state.ts mergeState: prompt_id is the last Python key, after search_project,
+    and a later merge without one keeps it."""
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
+    pus.append_patterns_used("sid-po", None, [PID], retrieval_id="ret-1", task_session_id="t1", project_id="prj_po",
+                             binding={"org": "org_t", "project": "prj_t"}, prompt_id="pid-1", reset=True)
+    pus.append_patterns_used("sid-po", None, [], task_session_id="t1", project_id="prj_po", hook_event_name="UserPromptSubmit")
+    st = json.loads(pus.state_file_path("sid-po", None, project_id="prj_po").read_text())
+    assert list(st)[-3:] == ["search_org", "search_project", "prompt_id"] and st["prompt_id"] == "pid-1"
+
+
+@pytest.mark.parametrize("stored", [None, "pid-second"])
+def test_a_stop_of_the_first_prompt_never_takes_the_next_tasks_binding(tmp_path, fake_cli_calls, stored):
+    """R4: with a lagging prompt id the mod stores none for the second task (prompt.test.ts); with a correct one it stores
+    the second prompt's. Either way the first prompt's Stop (prompt_id pid-first) keeps the cwd project."""
+    a, b = _two_projects(tmp_path)
+    extra = {"task_session_id": "0b7c3a4e-1f0a-4b5c-9d6e-7f8a9b0c1d2e", "hook_event_name": "UserPromptSubmit", **BIND_A}
+    if stored:
+        extra["prompt_id"] = stored
+    _seed_state("prj_A", extra, agent=None)
+    _sdir("prj_B").mkdir(parents=True, exist_ok=True)
+    (_sdir("prj_B") / "mod-active").write_text("0")
+    _stop(b, a, tmp_path, hook="Stop", prompt_id="pid-first")
+    assert _target(fake_cli_calls) == ("org_X", "prj_B")

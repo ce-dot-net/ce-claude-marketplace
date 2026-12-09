@@ -73,9 +73,34 @@ test('state: patterns-used-main.json is byte-identical to the Python writer (sha
   expect(JSON.parse(text).render_control_pct).toBe(0)
   // 8.4.5: and the framing + hint lines at the end of rendered_context (mod only; the Python chain does not write it)
   expect(text.includes(JSON.stringify(TAIL).slice(1, -1) + '"')).toBe(true)
-  expect(text.replace(/, "render_control_pct": \d+/, '').replace(JSON.stringify(TAIL).slice(1, -1), '')
+  // 8.4.6: and start_head (HEAD at task start; the mod prompt handler is the only writer since the Python UserPromptSubmit hook is retired; the shared fixture predates it)
+  expect(JSON.parse(text).start_head).toBe('abc123')
+  expect(text.replace(/, "render_control_pct": \d+/, '').replace(JSON.stringify(TAIL).slice(1, -1), '').replace(', "start_head": "abc123"', '')
     .replace('"render_variant": "budget"', '"render_variant": "full"')  // the shared fixture predates 8.4.5 (it was the full arm)
     .split(tsid).join('__TSID__')).toBe(G.state_main_8)
+})
+
+test('8.4.6 state: the prompt handler stores Claude Code\'s prompt id (prompt_id, after search_project) for the Python Stop\'s rebind anchor (shared fixture state_main_8_prompt)', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), promptId: () => 'pid-guarded-1' })
+  await submit($)
+  const tsid = h.pin(h.searches()[0]!)!
+  const text = h.files.get(`${SDIR}/patterns-used-main.json`)!
+  expect(Object.keys(JSON.parse(text)).slice(-2)).toEqual(['search_project', 'prompt_id'])  // the last Python key
+  expect(text.split(tsid).join('__TSID__')).toBe(G.state_main_8_prompt)
+})
+
+test('8.4.6 R4: a lagging prompt id (the same id on two consecutive prompts) is never stored for the second task', async ($, on) => {
+  let pid = 'pid-1'
+  const h = host(on, { search: () => ({ stdout: S8 }), promptId: () => pid })
+  await submit($)
+  expect(h.state()!.prompt_id).toBe('pid-1')
+  await done($, 'first answer')
+  await submit($, HUMAN + ' again')  // session.info still names the first prompt
+  expect('prompt_id' in h.state()!).toBe(false)
+  pid = 'pid-3'
+  await done($, 'second answer')
+  await submit($, HUMAN + ' third')
+  expect(h.state()!.prompt_id).toBe('pid-3')
 })
 
 test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 10000 and a complete envelope, F-080 ids of the injected set', async ($, on) => {

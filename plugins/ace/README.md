@@ -46,7 +46,8 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
 
 - **Git context (both chains).** The trace's `git` object carries only `commit_hash`, `timestamp`, `files_changed`,
   `insertions`, `deletions`, `commit_is_fix` (true when the HEAD commit's subject matches revert/fix/fixes/fixed/hotfix/bugfix as a
-  whole word; the subject itself is not sent) and `session_commits` (commit hashes of this session). No author, author e-mail,
+  whole word; the subject itself is not sent) and `session_commits` (8.4.6: the commits HEAD gained in this task, oldest first; see below). The object is sent
+  only with a non-empty `commit_hash`. No author, author e-mail,
   branch or commit message. (The bootstrap backfill is a separate flow: there the redacted commit subjects are the content.)
 
 **Known limits of the redaction.** It cannot recognize a secret without a key name, a known prefix or a known file
@@ -112,6 +113,25 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
 - Automatic update: only when the server says this plugin is below its minimum version, only in non-interactive
   sessions, at most once per target and per day, with the fixed command `claude plugin update ace@ce-dot-net-marketplace`.
   `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Aktualisieren" button instead.
+
+## 8.4.6: per-task commits, one learning chain
+
+- **`git.session_commits` per task.** The mod records HEAD when a task starts (task state `start_head`); the Stop sends
+  `git rev-list --reverse <start>..HEAD`. A task without a commit sends an empty list; no list when the start is no longer
+  an ancestor of HEAD (rebase, reset) or the task began before 8.4.6. Commits are no longer read from Bash output, so
+  commits made by skills, subagents, on dotted branch names, root commits and on a detached HEAD count. Subagent traces
+  carry no list (their commits count in the main task's list); the list has no length cap.
+- **No client `trace.timestamp`** (the server stamps the receive time); `git.timestamp` is unchanged.
+- **Permission denials** count in `result.denied_steps` (only when > 0), never as failed steps, in both chains. Both
+  chains follow `end-outcome-2` for task traces (a denial does not fail a task); the standalone PermissionDenied trace
+  keeps `success: false` and rule `permission-gate-1`.
+- **One learning chain per Stop.** The Python SubagentStart and UserPromptSubmit hooks are retired (the mod's agent.spawn
+  and prompt.submit replace them). The Python Stop / SubagentStop learn only on guarded seats and after a mod crash or
+  unload; a per-stop claim file (`stop-claim-<key>-<id>.<generation>.json`, exclusive create, never replaced) decides which chain learns a stop.
+- **Orphan votes are recovered** (mod). An orphan vote claim of a crashed session is re-sent once after the learn lock
+  (by the next `session.end`). Recovered votes keep `feedback.retrieval_id` (stored in the vote when it is written).
+  A crash after the original send of a vote started but before the vote was settled can book that vote twice (the
+  server may or may not dedupe it; the key cannot be reused, on the engine path as on the CLI fallback).
 
 ## 8.1.4: no silent trace loss
 
@@ -296,7 +316,7 @@ Patterns accumulate **helpful/harmful scores** based on usage feedback.
 ## 🏗️ Architecture
 
 ```
-prompt -> mod prompt.submit (or ace_before_task.py) -> engine / ace-cli search --pin-session <task pin>
+prompt -> mod prompt.submit -> engine / ace-cli search --pin-session <task pin>
        -> <ace-patterns> context (the budget block; control: none)
 task end -> mod turn.complete (or ace_after_task.py) -> detached ace-cli/engine learn --no-stream
        (render_variant, conversation_id, applied_log_ids of the used patterns)
@@ -414,10 +434,6 @@ Claude → Commands → ace-cli → ACE Server
 ### Testing Hooks
 
 ```bash
-# Test before-task hook
-echo '{"prompt":"implement auth"}' | \
-  ./scripts/ace_before_task_wrapper.sh
-
 # Test after-task hook
 echo '{"hook_event_name":"Stop"}' | \
   ./scripts/ace_stop_wrapper.sh
@@ -444,7 +460,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.2.8
+**Version**: v8.4.6
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the fallback hooks (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough, the mod chain is unaffected). Windows not supported (WSL2 works).
 **Architecture**: mod + Python hooks + CLI/engine (no MCP)

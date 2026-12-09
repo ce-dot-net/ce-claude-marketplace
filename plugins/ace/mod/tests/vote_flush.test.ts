@@ -26,6 +26,8 @@ test('a pending upvote at session.end -> ONE queued feedback trace {kind, ids, d
   for (const k of ['retrieval_id', 'session_id', 'task_session_id', 'conversation_id', 'agent_id', 'parent_agent_id', 'fork_of', 'render_variant', 'render_path', 'render_control_pct', 'render_layout'])
     expect(k in t).toBe(false)
   expect([t.applied_log_ids, t.playbook_used, t.trajectory]).toEqual([[], [], []])
+  expect('timestamp' in t).toBe(false)  // 8.4.6: no client-set trace timestamp
+  expect('git' in t).toBe(false)  // a vote-only trace carries no git (with git the server counts it as a task trace)
   expect(JSON.stringify(t).split(RID).length - 1).toBe(1)  // the retrieval id appears once: inside feedback
   expect(hh.files.has(UP)).toBe(false)
   const job = JSON.parse(hh.enqueued[0].argv[hh.enqueued[0].argv.length - 1])
@@ -271,4 +273,193 @@ test('the downvote of the SAME task still beats the upvote (dropped, logged)', a
   const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'up'); vote(hh, 'down')
   await end($)
   expect(rowsOf(hh, 'vote_dropped').map((x: any) => x.reason)).toEqual(['superseded_by_downvote'])
+})
+
+// 8.4.6 orphan sweep: a claimed vote (pending-<kind>.json.claim-<ms>-<uuid>) whose holder crashed before settling it is re-sent once it is
+// older than the learn lock (a live learn settles well within it); a fresh claim belongs to a learn in flight and is left alone.
+const DEAD = `${PDIR}/sessions/dead-session`
+const claimFile = (hh: any, ageMs: number) => `${DEAD}/pending-upvote.json.claim-${hh.now() - ageMs}-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee`
+const orphan = (hh: any, ageMs: number) => { const f = claimFile(hh, ageMs); hh.put(f, JSON.stringify({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60 * 30, task_session_id: 'task-dead', detect_source: 'ui', retrieval_id: RID })); return f }
+test('orphan sweep: a stale claim of a crashed session is re-sent exactly once', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  const f = orphan(hh, 20 * 60_000)
+  await end($)
+  expect(traces(hh).map((t: any) => [t.feedback.kind, t.feedback.applied_log_ids])).toEqual([['upvote', [7, 8]]])
+  expect(hh.files.has(f)).toBe(false)
+})
+test('orphan sweep: a fresh claim (a learn in flight) is untouched', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  const f = orphan(hh, 60_000)
+  await end($)
+  expect(hh.enqueued.length).toBe(0)
+  expect(hh.files.has(f)).toBe(true)
+})
+test('orphan sweep: a second sweep right after sends nothing more', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  orphan(hh, 20 * 60_000)
+  await end($)
+  await start($); await tick(); await end($)
+  expect(hh.enqueued.length).toBe(1)
+})
+
+test('every feedback-only trace of the session.end flush (first, restored, recovered orphan) has task EXACTLY "User request: "', async ($, on) => {
+  let code = 0
+  const hh = host(on, base({ queueExit: () => code })); await start($); await tick()
+  rec(hh); vote(hh, 'up'); await end($)                       // the first flush
+  orphan(hh, 20 * 60_000); await start($); await tick(); await end($)  // a recovered orphan vote
+  code = 1; await start($); await tick(); rec(hh); vote(hh, 'down'); await end($)  // parked
+  code = 0; await start($); await tick(); await end($)        // the restored flush
+  const fb = traces(hh).filter((t: any) => t.feedback)
+  expect(fb.map((t: any) => t.feedback.kind)).toEqual(['upvote', 'upvote', 'downvote', 'downvote'])  // the parked attempt's body is recorded too
+  for (const t of fb) expect([typeof t.task, t.task]).toEqual(['string', 'User request: '])  // ace_trace_queue.is_feedback_only takes this exact body
+})
+
+// S3: the same sweeper removes stop claims (and a claim's temp / tomb leftovers) older than the claim bound (600 s, lib/state.ts
+// STOP_CLAIM_MAX_S); a fresh claim may still be read by the other chain of its stop and stays.
+const stopClaim = (hh: any, name: string, ageMs: number) => { const f = `${DEAD}/${name}`; hh.put(f, '{"id":"x","chain":"mod","at":0}'); hh.mtime.set(f, hh.now() - ageMs); return f }
+test('stop-claim sweep: stale claims and leftovers go, a fresh claim stays, a second sweep is harmless', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  const stale = [stopClaim(hh, 'stop-claim-main.json', 11 * 60_000), stopClaim(hh, 'stop-claim-agent-a1.json', 11 * 60_000),
+    stopClaim(hh, 'stop-claim-main.json.tmp-1234', 11 * 60_000), stopClaim(hh, 'stop-claim-main.json.tomb-abcd', 11 * 60_000)]
+  const fresh = stopClaim(hh, 'stop-claim-agent-a2.json', 60_000)
+  const other = stopClaim(hh, 'stop-claim-notes.txt', 11 * 60_000)  // not a claim name: never touched
+  await end($)
+  expect([stale.map(f => hh.files.has(f)), hh.files.has(fresh), hh.files.has(other)]).toEqual([[false, false, false, false], true, true])
+  await start($); await tick(); await end($)
+  expect([hh.files.has(fresh), hh.files.has(other)]).toEqual([true, true])
+})
+
+// 8.4.6: the server links a feedback-only vote -> feedback.retrieval_id -> the judged task's stored trace (and its git.session_commits).
+// End to end, no seeded record: a real task (search, learn), a real phrase vote on it, a session.end flush that cannot queue (parked),
+// and the restore + flush of the next session: every flushed body names the judged task's own search, inside feedback only.
+test('a vote flushed on its own (session end, then parked and restored) carries the retrieval_id of the search it judges', async ($, on) => {
+  let code = 1
+  const hh = host(on, base({ queueExit: () => code })); const { a } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  const judged = hh.trace(hh.learns()[0]!)
+  expect(typeof judged.retrieval_id).toBe('string')
+  expect(judged.conversation_id).toBe(SID)
+  await $.prompt.submit({ text: 'das ist falsch', wait: false, origin: { kind: 'composer' } } as any); await tick()
+  await end($)  // the flush cannot queue: the vote is parked in the project dir
+  const parked = `${'/home/u/.claude/plugins/data/ace-inline/projects/prj_t'}/unsent-vote-downvote.json`
+  expect(JSON.parse(hh.files.get(parked)!).retrieval_id).toBe(judged.retrieval_id)
+  code = 0
+  await start($); await tick(); await end($)  // restored into the next session and flushed
+  const bodies = traces(hh).filter((t: any) => t.feedback)
+  expect(bodies.length).toBe(2)  // the failed attempt and the one that left
+  for (const t of bodies) {
+    expect([t.feedback.kind, t.feedback.retrieval_id]).toEqual(['downvote', judged.retrieval_id])
+    expect('retrieval_id' in t).toBe(false)  // feedback only (server ruling: no top-level link)
+    expect('git' in t).toBe(false)  // first flush and restored flush alike: no git key at all
+  }
+  expect(hh.files.has(parked)).toBe(false)
+})
+
+// F2: a recovered orphan carries feedback.retrieval_id from its ORIGINATING session's record (matched by task_session_id, the normal
+// rule); the claim itself holds ids + task_session_id only, and the restoring session has no record of that task.
+const orphanBare = (hh: any) => { const f = claimFile(hh, 20 * 60_000); hh.put(f, JSON.stringify({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60 * 30, task_session_id: 'task-dead', detect_source: 'ui' })); return f }
+test('orphan sweep: the recovered vote takes retrieval_id from the originating session record (task_session_id match)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  hh.put(`${DEAD}/last-main-applied.json`, JSON.stringify({ task_session_id: 'task-dead', applied_log_ids: [7, 8], at: hh.now() / 1000 - 60 * 30, retrieval_id: RID }))
+  orphanBare(hh)
+  await end($)
+  const t = traces(hh)[0]
+  expect([t.feedback.applied_log_ids, t.feedback.retrieval_id]).toEqual([[7, 8], RID])
+  expect('retrieval_id' in t).toBe(false)
+})
+test('orphan sweep: an originating record of ANOTHER task lends no retrieval_id', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  hh.put(`${DEAD}/last-main-applied.json`, JSON.stringify({ task_session_id: 'task-later', applied_log_ids: [9], at: hh.now() / 1000 - 60, retrieval_id: RID }))
+  orphanBare(hh)
+  await end($)
+  expect('retrieval_id' in traces(hh)[0].feedback).toBe(false)
+})
+
+// F1: a holder that launched the task trace carrying the vote, then died before settling: the sweep re-sends the vote once, as its own
+// feedback-only trace under a FRESH queue id (Idempotency-Key): the key is never reused, so that vote can be booked twice (CHANGELOG 8.4.6 Known limits).
+test('orphan sweep: a vote already sent with its task trace is re-sent once, under a fresh key', async ($, on) => {
+  let snap: [string, string] | undefined
+  const hh: any = host(on, base({ beforeWrite: async (p: string) => {
+    if (snap || !p.includes('/tmp/ace-trace-')) return
+    const k = [...hh.files.keys()].find((x: string) => x.startsWith(`${UP}.claim-`))
+    if (k) snap = [k, hh.files.get(k)!]
+  } })); const { a, log } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  hh.put(UP, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: 'task-v', detect_source: 'ui' }))
+  await mainTask($, hh); await done($, 'next')
+  const sent = hh.learns()[1]!
+  expect(hh.trace(sent).feedback.kind).toBe('upvote')
+  const key = /ace-trace-([0-9a-f-]+)\.json$/.exec(hh.flag(hh.learnArgv(sent), '--transcript'))![1]
+  expect(snap).toBeDefined()
+  hh.put(snap![0], snap![1])  // the crash: settle never ran, the claim stays behind
+  await hh.clock.advance(20 * 60_000)
+  await end($)
+  const fb = hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback)
+  expect(fb.length).toBe(1)
+  expect(JSON.parse(fb[0].argv[fb[0].argv.length - 1]).id).not.toBe(key)
+})
+
+const K = '12345678-9abc-4def-8123-456789abcdef'
+const jobOf = (q: any) => JSON.parse(q.argv[q.argv.length - 1])
+
+// F-P2: the producer stores the judged task's retrieval_id in the pending vote. The carrying task Y overwrites last-main-applied.json
+// BEFORE it claims the vote; after a crash past the claim the originating session's record is Y's, so only the stored value keeps the link.
+// No seeding: a real task X (search X), a real phrase downvote on it, a real task Y (search Y) whose learn claims the vote, the crash
+// (the claim stays, the session dir is left behind as a dead session), and the sweep + flush of a later session.
+test('a recovered orphan vote keeps the retrieval_id of the task it judged, not the carrying task\'s', async ($, on) => {
+  const RID_Y = '99999999-8888-4777-8666-555555555555'
+  let stdout = S8, snap: [string, string] | undefined
+  const hh: any = host(on, base({ search: () => ({ stdout }), beforeWrite: async (p: string) => {
+    if (snap || !p.includes('/tmp/ace-trace-')) return
+    const k = [...hh.files.keys()].find((x: string) => x.startsWith(`${DOWN}.claim-`))
+    if (k) snap = [k, hh.files.get(k)!]
+  } })); const { a } = st8a()
+  await start($); await tick()
+  await mainTask($, hh); await done($, 'applied ' + a)
+  const ridX = hh.trace(hh.learns()[0]!).retrieval_id
+  expect(ridX).toBe('bc01bfce-6a27-40df-8bf8-754472154e76')
+  await $.prompt.submit({ text: 'das ist falsch', wait: false, origin: { kind: 'composer' } } as any); await tick()
+  expect(hh.files.has(DOWN)).toBe(true)
+  stdout = S8.split(ridX).join(RID_Y)  // task Y has its own search
+  await mainTask($, hh); await done($, 'task Y')
+  const y = hh.trace(hh.learns()[1]!)
+  expect([y.retrieval_id, y.feedback?.kind]).toEqual([RID_Y, 'downvote'])
+  expect(snap).toBeDefined()
+  hh.put(snap![0], snap![1])  // the crash: settle never ran, the claim stays behind
+  for (const k of [...hh.files.keys()].filter((x: string) => x.startsWith(`${SDIR}/`))) {  // the crashed session's dir, as a later session finds it
+    hh.put(k.replace(SDIR, DEAD), hh.files.get(k)!); hh.files.delete(k)
+  }
+  expect(JSON.parse(hh.files.get(`${DEAD}/last-main-applied.json`)!).retrieval_id).toBe(RID_Y)  // the record moved on to task Y
+  await hh.clock.advance(20 * 60_000)
+  await start($); await tick(); await end($)
+  const fb = traces(hh).filter((t: any) => t.feedback?.kind === 'downvote' && !t.retrieval_id)
+  expect(fb.length).toBe(1)
+  expect(fb[0].feedback.retrieval_id).toBe(ridX)
+})
+
+// The restore race: a fresh vote B lands in the pending slot between the restore's empty-slot check and its `mv -n` (which then leaves the
+// parked vote A in place and still exits 0). The restore owns nothing then: A stays parked, B is not touched. Both survive, neither is
+// mixed with the other, and each leaves once, under its own fresh queue id (Idempotency-Key), never under a key taken from A's file name.
+test('restore race: a fresh vote written into the pending slot before the restore move -> both survive, each sent once under its own fresh key', async ($, on) => {
+  const A = `${PDIR}/unsent-vote-upvote-${K}.json`
+  let raced = false
+  const hh: any = host(on, base({ mvFail: (argv: string[]) => {
+    if (!raced && argv[2] === A && argv[3] === UP) { raced = true; vote(hh, 'up') }  // B: this session's fresh upvote of task-1
+    return false
+  } })); await start($); await tick()
+  hh.put(A, JSON.stringify({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60, task_session_id: 'task-dead', detect_source: 'ui' }))
+  rec(hh)
+  await end($)
+  expect(raced).toBe(true)
+  expect(hh.files.has(A)).toBe(true)  // A was not restored: still parked, unchanged
+  expect(JSON.parse(hh.files.get(A)!)).toEqual({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60, task_session_id: 'task-dead', detect_source: 'ui' })
+  await start($); await tick(); await end($)  // the next flush restores and sends A
+  const fb = hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback?.kind === 'upvote')
+  expect(fb.map((q: any) => JSON.parse(q.body).feedback.applied_log_ids.join())).toEqual(['11,12', '7,8'])
+  const keys = fb.map((q: any) => jobOf(q).id)
+  expect(new Set(keys).size).toBe(2)
+  expect(keys.includes(K)).toBe(false)
+  expect(hh.files.has(A) || hh.files.has(UP)).toBe(false)
 })

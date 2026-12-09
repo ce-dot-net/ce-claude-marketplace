@@ -21,21 +21,6 @@ def test_learn_does_not_retry_on_lock(monkeypatch):
     assert len(calls) == 1
 
 
-def test_search_lock_retry_policy(monkeypatch):
-    """DESIGN §11 A1: no same-command retry. Unpinned lock -> 1 spawn; pinned lock -> a
-    second spawn WITHOUT --pin-session (inside the deadline)."""
-    calls = []
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append((a[0], k.get("timeout"))) or _locked(*a))
-    monkeypatch.setattr(ace_cli, "_log_cli_error", lambda *a, **k: None)
-    monkeypatch.setattr(ace_cli, "_log_pin", lambda *a, **k: None)
-    monkeypatch.setattr(ace_cli, "_pin_backoff_active", lambda: False)
-    monkeypatch.setattr(ace_cli, "_plugin_dir", lambda: None)
-    ace_cli.run_search("q", timeout=15)
-    assert len(calls) == 1
-    calls.clear()
-    ace_cli.run_search("q", session_id="t1", timeout=15)
-    assert len(calls) == 2 and "--pin-session" in calls[0][0] and "--pin-session" not in calls[1][0]
-    assert calls[1][1] <= 15
 
 
 def test_fallback_root_from_plugin_root(monkeypatch, tmp_path):

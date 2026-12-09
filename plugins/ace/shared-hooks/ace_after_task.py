@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).parent / 'utils'))
 
 from ace_project_context import get_context
-from utils.git_utils import get_git_context, detect_commits_in_session
+from utils.git_utils import get_git_context, session_commits, valid_git_context
 from ace_relevance_logger import log_event, log_execution_metrics, log_hook_error, log_stop_telemetry
 from patterns_used_state import (load_playbook_used, reap_patterns_used,
                                  load_retrieval_ids, load_task_session_id, load_state, load_search_binding)
@@ -55,16 +55,12 @@ import re as regex_module
 import hashlib
 import time
 
-# render_cohort: imported here for render_variant trace stamping (MUST-FIX 2).
+# The layout-a labels (the render label itself: ace_pattern_render.trace_render_label, imported where it is used).
 # Guarded so a missing/broken import never prevents the hook from running.
 try:
-    from ace_pattern_render import trace_render_variant as _trace_render_variant
-    from ace_pattern_render import LAYOUT_A_VALUES, layout_a_label, render_control_pct, trace_control_pct
+    from ace_pattern_render import LAYOUT_A_VALUES, layout_a_label
 except Exception:
-    _trace_render_variant = None  # type: ignore
     LAYOUT_A_VALUES, layout_a_label = (), (lambda v: "")  # type: ignore
-    render_control_pct = lambda: 0  # type: ignore
-    trace_control_pct = lambda stored=None: 0  # type: ignore
 
 from utils.machine_prompts import is_machine_prompt  # shared with WP-B UPS guard
 
@@ -185,7 +181,7 @@ READ_ONLY_BASH = ("ls", "cat", "head", "tail", "wc", "find", "grep", "egrep", "f
                   "tr", "diff", "cmp", "test", "[", "[[", "date", "printenv", "ps", "pgrep", "pidof", "git status",
                   "git log", "git show", "git diff", "git grep", "git rev-parse", "git ls-files", "git blame", "cd",
                   "pushd", "popd", "true", "sleep", "export", "set", "sed", "awk", "read")
-from ace_trace_meta import RULE_END as OUTCOME_RULE, stamp as _stamp_trace  # noqa: E402  8.1.4: one fixed list (ace_trace_meta.OUTCOME_RULES)
+from ace_trace_meta import RULE_END2 as OUTCOME_RULE, stamp as _stamp_trace  # noqa: E402  8.1.4: one fixed list (ace_trace_meta.OUTCOME_RULES)
 # State-changing or verifying tools besides non-read-only Bash and state-changing MCP tools (MCP_WRITE_VERBS).
 DECISIVE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Agent", "Task", "Workflow")
 # Interpreters / multi-tool CLIs: the family adds this many non-flag tokens (subcommand, script basename, -c/-e).
@@ -525,11 +521,16 @@ def _exit_code(resp):
     return None
 
 
+_PERMISSION_DENIED = regex_module.compile(r'\s*Permission to use .{0,200}?has been denied', regex_module.S)  # the deny row text (ace_tool_accumulator._DENIED)
+
+
 def _step_status(tool, tin, resp):
-    """'ok' | 'failed' | 'interrupted'. stderr alone never fails a step; a known Bash exit code decides
-    (benign exit-1 families are ok); otherwise error / is_error (incl. permission denials) does."""
+    """'ok' | 'failed' | 'denied' | 'interrupted'. stderr alone never fails a step; a known Bash exit code decides
+    (benign exit-1 families are ok); otherwise error / is_error does. 8.4.6: a permission denial is 'denied', never a failed step."""
     if isinstance(resp, dict) and resp.get('interrupted') is True:
         return 'interrupted'
+    if isinstance(resp, dict) and isinstance(resp.get('error'), str) and _PERMISSION_DENIED.match(resp['error']):
+        return 'denied'
     if tool == 'Bash':
         code = _exit_code(resp)
         if code is not None:
@@ -543,8 +544,9 @@ def task_outcome(tools):
     """(success, failed_steps, aborted) from the 8-tuples (name, input_json, response_json, ...). docs/technical/ARCHITECTURE.md "Task outcome":
     a failed step is recovered by a LATER ok step with the same key (Bash: command family; file tools: the path;
     else the tool name). success is False only for an unrecovered failed DECISIVE step (non-read-only Bash, DECISIVE_TOOLS
-    or a state-changing MCP tool, see mcp_writes) or an aborted run (last step interrupted). Returns (success, failed_steps, aborted);
-    no tool data -> (True, 0, False)."""
+    or a state-changing MCP tool, see mcp_writes) or an aborted run (last step interrupted). Returns (success, failed_steps, aborted,
+    denied_steps); no tool data -> (True, 0, False, 0). end-outcome-2 (both chains, mod lib/trace.ts taskOutcome): a denied step
+    counts in denied_steps only, never in failed_steps, and never fails the task."""
     steps = []
     for name, tin_json, tresp_json, *_ in tools:
         try:
@@ -572,7 +574,8 @@ def task_outcome(tools):
     for i, (st, key, decisive) in enumerate(steps):
         if st == 'failed' and decisive and not any(s == 'ok' and k == key for s, k, _ in steps[i + 1:]):
             success = False
-    return success, sum(1 for s, _, _ in steps if s != 'ok'), aborted
+    return (success, sum(1 for s, _, _ in steps if s not in ('ok', 'denied')), aborted,
+            sum(1 for s, _, _ in steps if s == 'denied'))
 
 
 def summarize_tool_action(tool_name: str, tool_input: dict) -> str:
@@ -977,14 +980,6 @@ def skip_learning(reason, event=None, agent_id=None, session_id=None, working_di
         except Exception:
             pass
         aid = agent_id or event.get('agent_id') or None
-        try:
-            if hook == 'Stop':
-                st = load_state(sid, None, hook)
-                n = len(st.get('pattern_ids') or [])
-                if n:
-                    write_eval_request(n, 0, st.get('eval_stats'))
-        except Exception:
-            pass
         if hook != 'SubagentStop' or aid:
             try:
                 reap_patterns_used(sid, aid, hook)
@@ -1101,23 +1096,6 @@ def parse_ace_review(message, review_file=None):
         if f is not None:
             with f:
                 f.write(json.dumps(r))
-    except Exception:
-        pass
-
-
-def write_eval_request(patterns_injected, tools_executed, stats=None, path=None):
-    """Next UserPromptSubmit (ace_before_task.check_eval_request_and_review) turns this into a silent self-eval."""
-    try:
-        from ace_project_context import log_root, logs_dir
-        f = plugin_data_dir.open_project_log(path or os.path.join(logs_dir(), 'ace-eval-request.json'),
-                                             append=False, base=None if path else log_root())  # §24
-        if f is not None:
-            with f:
-                f.write(json.dumps({
-                    'patterns_injected': patterns_injected,
-                    'avg_relevance': (stats or {}).get('avg_relevance', 0), 'domains': (stats or {}).get('domains', 0),
-                    'tools_executed': tools_executed, 'success': True,
-                    'timestamp': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}))
     except Exception:
         pass
 
@@ -1299,7 +1277,7 @@ def _learn_context(cwd_ctx, session_id, agent_id, hook, no_agent_state, prompt_i
     - a main Stop: only with the binding of THIS task (state task_session_id == the Stop's prompt_id, the G2 anchor);
       no prompt_id, or another task's state: the cwd's context, as before;
     - the cwd project has a project disabled.flag: never rebound away from it;
-    - unbound or gated cwd: only a SubagentStop rebinds (its agent file is written by its own SubagentStart). A main
+    - unbound or gated (session disabled.flag) cwd: only a SubagentStop rebinds (its agent file is written by its own SubagentStart). A main
       Stop keeps the old skip: the UPS in such a cwd exits before its anchor write, so a main binding there belongs to
       an earlier task;
     - another org than the cwd's: the cwd project, cross_org=True (the caller drops the other org's F-080 ids)."""
@@ -1314,8 +1292,9 @@ def _learn_context(cwd_ctx, session_id, agent_id, hook, no_agent_state, prompt_i
         return cwd_ctx, False
     if cwd_ctx and (plugin_data_dir.project_dir(cur['project'], create=False) / 'disabled.flag').exists():
         return cwd_ctx, False
-    gated = not cwd_ctx or plugin_data_dir.is_disabled(cur['project'], session_id) \
-        or plugin_data_dir.is_mod_active(cur['project'], session_id)
+    # S3: the mod's presence gates nothing here: when the mod learns this stop, the stop claim (main) exits right after;
+    # on a guarded seat (mod-active fresh, classic.* filtered) this hook IS the learn and rebinds like any Python Stop.
+    gated = not cwd_ctx or plugin_data_dir.is_disabled(cur['project'], session_id)
     if gated and hook != 'SubagentStop':
         return cwd_ctx, False
     so, sp = b
@@ -1418,8 +1397,10 @@ def main():
         if not context:
             skip_learning("No project context found", event)
             sys.exit(0)
-        if plugin_data_dir.is_disabled(context['project'], session_id) or plugin_data_dir.mod_owns_learn(context['project'], session_id, plugin_data_dir.MOD_HANDOFF_S):
-            sys.exit(0)  # session flag (CLI unusable), project flag (P-26), or the mod learns (its classic.* hooks run)
+        if plugin_data_dir.is_disabled(context['project'], session_id):
+            sys.exit(0)  # session flag (CLI unusable), project flag (P-26)
+        if not plugin_data_dir.stop_claim([context['project'], ups_project], session_id, event):
+            sys.exit(0)  # S3: the mod's classic.Stop claimed this stop first (its session dir: the learn's or the cwd's project)
 
         # Self-eval answer in the last message -> review file for the statusline (after the gates)
         if hook_event_name == 'Stop':
@@ -1465,14 +1446,10 @@ def main():
                 pass
 
         # STEP 1: task description — state `user_prompt` (C1), else bounded transcript tail
-        # SubagentStop: SubagentStart's stored query first (§13.2); transcript is only the fallback.
-        stored, src, st = '', '', {}
-        if not no_agent_state:
-            st = load_state(session_id, agent_id, hook_event_name)
-            stored, src = (st.get('user_prompt') or '').strip(), st.get('query_source')
+        # SubagentStop: the subagent's own transcript prompt first, the stored query (the mod's agent.spawn) is the fallback.
+        stored = '' if no_agent_state else (load_state(session_id, agent_id, hook_event_name).get('user_prompt') or '').strip()
         own = ''
-        if hook_event_name == 'SubagentStop' and transcript_path and src not in ('stash', 'own_transcript'):
-            # stored query may be a guessed sibling prompt (parent_scan / unknown): own transcript wins
+        if hook_event_name == 'SubagentStop' and transcript_path:
             own = get_first_user_prompt_from_transcript(transcript_path)
             if own == "No user prompt found":
                 own = ''
@@ -1507,9 +1484,9 @@ def main():
         # STEP 5: Build ExecutionTrace (ACE Paper compliant format)
         # 8.1.3: success = the END outcome (docs/technical/ARCHITECTURE.md "Task outcome"), failed_steps = failed steps (informational)
         try:
-            task_success, failed_steps, aborted = task_outcome(tools)
+            task_success, failed_steps, aborted, denied_steps = task_outcome(tools)
         except Exception:
-            task_success, failed_steps, aborted = True, 0, False
+            task_success, failed_steps, aborted, denied_steps = True, 0, False, 0
         has_errors = not task_success
 
         # v7.1.3 R1 — SubagentStop read_key==transcript_uuid invariant monitor.
@@ -1541,12 +1518,14 @@ def main():
         _stored_control_pct = None  # the share the mod stored next to render_variant
         _stored_variant = None  # §28: the variant rendered at search time (read before the state is reaped)
         _contents = {}          # §31: injected pattern contents, for the "actually used" check
+        _start_head = None      # 8.4.6: HEAD at task start ('' = none); absent = no session_commits
         if not no_agent_state:
             try:
                 _st = load_state(session_id, agent_id, hook_event_name)
                 _stored_variant = _st.get('render_variant')
                 _stored_control_pct = _st.get('render_control_pct')
                 _stored_layout = _st.get('render_layout')
+                _start_head = _st.get('start_head')
                 _contents = _st.get('pattern_contents') if isinstance(_st.get('pattern_contents'), dict) else {}
             except Exception:
                 pass
@@ -1592,14 +1571,15 @@ def main():
         )
 
         # §31: render_variant = what was rendered ('budget'|'full'), OMITTED when unknown (never defaulted).
-        # 8.2.1: render_path = the chain that rendered (a guarded seat: the mod rendered, this hook learns).
-        _render_path = 'python'
+        # 8.2.1: render_path = the chain that rendered: the mod, the only renderer since S1b (guarded seat, crashed mod);
+        # without a stored variant the conversation's frozen arm (render-arm.json), as the mod's trace reads it.
+        _render_path = 'mod'
         try:
-            if plugin_data_dir.is_mod_active(context['project'], session_id):
-                _render_path = 'mod'
-            _render_variant = _trace_render_variant(_stored_variant, session_id, mod=_render_path == 'mod')
+            from ace_pattern_render import trace_render_label
+            _render_variant, _render_control = trace_render_label(_stored_variant, _stored_control_pct,
+                                                                  [context['project'], ups_project], session_id)
         except Exception:
-            _render_variant = None
+            _render_variant, _render_control = None, 0
         # §31 / item H2: applied_log_ids = only the injected patterns ACTUALLY USED, for every variant: its id in the
         # final message / handback report, or >= 2 of its distinctive tokens in THIS agent's tool-call inputs.
         # Order follows playbook_used.
@@ -1691,11 +1671,12 @@ def main():
                            or (redact(last_assistant_message)[:2000] if last_assistant_message else None),  # off: the 8.3.0 caps
             },
             "playbook_used": playbook_used,
-            "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "agent_type": agent_type,  # v5.4.11: Attribute learning to agent type
             "chain": "python",  # round 4: which chain built the trace ('mod' | 'python'), never omitted (server: one top-level field)
         }
         _stamp_trace(trace, OUTCOME_RULE)  # 8.1.4: result.plugin_version + result.outcome_rule
+        if denied_steps:  # 8.4.6: permission denials, their own count, never in failed_steps (only when > 0, as the mod)
+            trace["result"]["denied_steps"] = denied_steps
         # per-task session_id: use task_session_id if stored; else OMIT session_id entirely.
         # Do NOT fall back to CC conversation session_id — that creates false correlation
         # across tasks (the exact bug this fixes). NULL on the server is better than wrong.
@@ -1706,7 +1687,7 @@ def main():
         if _render_variant:
             trace["render_variant"] = _render_variant
             trace["render_path"] = _render_path
-            trace["render_control_pct"] = trace_control_pct(_stored_control_pct)  # the share that decided the arm (0 = off); the server derives propensity
+            trace["render_control_pct"] = _render_control  # the share that decided the arm (0 = off); the server derives propensity
         if _stored_layout in LAYOUT_A_VALUES:
             trace["render_layout"] = _stored_layout  # layout-a arm: own optional field; render_variant stays budget|full
         if session_id:
@@ -1754,12 +1735,14 @@ def main():
         git_context = None
         try:
             git_context = get_git_context(working_dir)
-            session_commits = detect_commits_in_session(tools)
-            if session_commits and git_context:
-                git_context['session_commits'] = session_commits
+            # 8.4.6: HEAD at task start (state start_head, ace_before_task) .. HEAD now; no start record or a rewritten history = no list
+            commits = session_commits(working_dir, _start_head or None, git_context.get('commit_hash')) if isinstance(_start_head, str) and git_context else None
+            if commits is not None:
+                git_context['session_commits'] = commits
         except Exception:
             pass  # git context is optional
 
+        git_context = valid_git_context(git_context)  # the one guard: no non-empty commit_hash = no git key (422)
         if git_context:
             trace["git"] = git_context
 
@@ -1807,10 +1790,6 @@ def main():
         except Exception as e:
             log_hook_exception(hook_name, e)
             job = None
-
-        # Self-eval request for the next UserPromptSubmit (Stop only)
-        if hook_event_name == 'Stop' and playbook_used:
-            write_eval_request(len(playbook_used), len(tools), st.get('eval_stats'))
 
         # STEP 9: Clear accumulated tools (cleanup)
         # Scope to this agent: a subagent stop must not wipe the main agent's rows; a

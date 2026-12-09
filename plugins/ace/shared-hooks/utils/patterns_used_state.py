@@ -16,7 +16,6 @@ import re
 import os
 import sys
 import tempfile
-import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -38,13 +37,6 @@ import plugin_data_dir  # noqa: E402
 USER_PROMPT_MAX = 200_000  # full steps: the whole request (= ace_after_task.TEXT_HARD_CAP_CHARS; mod lib/state.ts USER_PROMPT_MAX); was 4000
 RENDERED_CONTEXT_MAX = 10000
 RENDERED_SIDECAR = 'rendered-main.txt'
-
-
-def task_session_id_for(event):
-    """G2: the hook input prompt_id is the task anchor (identical on UPS -> subagent hooks
-    -> Stop); headless / old CC without one -> fresh uuid4."""
-    pid = event.get('prompt_id') if isinstance(event, dict) else None
-    return pid if isinstance(pid, str) and pid else str(uuid.uuid4())
 
 
 def _project_id(project_id=None):
@@ -323,12 +315,6 @@ def used_pattern_ids(ids, contents, message, haystack=""):
     return out
 
 
-def injected_contents(patterns, ids):
-    """{id: content[:CONTENT_CAP]} for the injected ids (state key pattern_contents)."""
-    by_id = {p.get("id"): p.get("content") for p in patterns or [] if isinstance(p, dict)}
-    return {pid: str(by_id[pid])[:CONTENT_CAP] for pid in ids or [] if by_id.get(pid)}  # injected order (mod parity)
-
-
 def eval_stats(injected, returned):
     """Self-eval numbers of a search (v7.1.14 ace_stop_wrapper.sh): mean confidence of the INJECTED
     patterns x 100 (truncated, 0..100; a non-number counts 0) and the distinct domains of the RETURNED ones."""
@@ -358,8 +344,9 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
                          retrieval_id=None, retrieval_log_ids=None,
                          task_session_id=None, project_id=None,
                          user_prompt=None, rendered_context=None,
-                         hook_event_name=None, reset=False, parent_task_id=None, query_source=None,
-                         render_variant=None, pattern_contents=None, eval_stats=None, binding=None, render_layout=None):
+                         hook_event_name=None, reset=False, parent_task_id=None,
+                         render_variant=None, pattern_contents=None, eval_stats=None, binding=None, render_layout=None,
+                         start_head=None, prompt_id=None):
     """Append+dedupe valid pattern IDs to the per-agent file; return the full list.
 
     F-080: optional params retrieval_id (str|None) and retrieval_log_ids (dict|None).
@@ -383,8 +370,9 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
     ids = [p for p in (pattern_ids or []) if isinstance(p, str) and is_valid_pattern_id(p)]
     has_retrieval = retrieval_id is not None or bool(retrieval_log_ids)
     has_task_session = task_session_id is not None
-    has_extra = bool(user_prompt or rendered_context or hook_event_name or parent_task_id or query_source
+    has_extra = bool(user_prompt or rendered_context or hook_event_name or parent_task_id
                      or render_variant or render_layout or pattern_contents or eval_stats or binding)
+    has_extra = has_extra or start_head is not None or bool(prompt_id)
     if not ids and not has_retrieval and not has_task_session and not has_extra:
         return []
     sf = state_file_path(session_id, agent_id, state_dir, project_id)
@@ -420,8 +408,7 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
                               ('hook_event_name', hook_event_name, None),
                               ('parent_task_id', parent_task_id, None),
                               ('render_variant', render_variant, None),  # §28: what was actually rendered
-                              ('render_layout', render_layout, None),  # layout-a arm: 'a' only when it rendered
-                              ('query_source', query_source, None)):
+                              ('render_layout', render_layout, None)):  # layout-a arm: 'a' only when it rendered
             # None = not supplied (keep prior); '' is an explicit "set" (control arm clears
             # a stale rendered_context so WP-D never re-injects it).
             if key == 'user_prompt' and val:  # round 5 F14: a NEW prompt is redacted on write (the stored one already is)
@@ -436,6 +423,10 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
                 pc[pid] = text[:CONTENT_CAP]
         if pc:
             state['pattern_contents'] = pc
+        # 8.4.6: HEAD at task start ('' = none), the base of the Stop trace's git.session_commits (mod: lib/state.ts mergeState)
+        sh = start_head if start_head is not None else prior.get('start_head')
+        if isinstance(sh, str):
+            state['start_head'] = sh
         es = eval_stats if isinstance(eval_stats, dict) else prior.get('eval_stats')
         if isinstance(es, dict):
             state['eval_stats'] = es  # self-eval numbers of the task's search, read by Stop
@@ -446,6 +437,9 @@ def append_patterns_used(session_id, agent_id, pattern_ids, state_dir=None,
                 pair = (prior.get('search_org'), prior.get('search_project'))
             if all(isinstance(x, str) and x for x in pair):
                 state['search_org'], state['search_project'] = pair
+        pi = prompt_id if isinstance(prompt_id, str) and prompt_id else prior.get('prompt_id')  # 8.4.6 (mod: mergeState)
+        if isinstance(pi, str) and pi:
+            state['prompt_id'] = pi  # Claude Code's prompt_id of the task: load_search_binding's anchor
         _atomic_write(sf, json.dumps(state))
     return existing_ids
 
@@ -590,11 +584,12 @@ def load_task_session_id(session_id, agent_id, hook_event_name='Stop', state_dir
 def load_search_binding(session_id, agent_id, hook_event_name='Stop', anchor=None):
     """8.2.6: (search_org, search_project) the task's search ran with, else None (no search, no retrieval_id, a state
     of an older version). Read before the learn lock: it only decides which project the learn (and its lock) go to.
-    anchor: the main Stop's prompt_id; the main state counts only when it is THIS task's (task_session_id == anchor),
-    since a UserPromptSubmit that exits before its anchor write leaves an earlier task's state behind."""
+    anchor: the main Stop's prompt_id; the main state counts only when it is THIS task's (task_session_id == anchor, or
+    8.4.6 the prompt_id the mod's prompt handler stored == anchor), since a prompt hook that exits before its write leaves
+    an earlier task's state behind."""
     st = load_state(session_id, agent_id, hook_event_name)
     so, sp = st.get('search_org'), st.get('search_project')
-    if hook_event_name != 'SubagentStop' and not (anchor and st.get('task_session_id') == anchor):
+    if hook_event_name != 'SubagentStop' and not (anchor and anchor in (st.get('task_session_id'), st.get('prompt_id'))):
         return None
     if st.get('retrieval_id') and isinstance(so, str) and so and isinstance(sp, str) and sp:
         return so, sp
@@ -618,21 +613,12 @@ def load_state(session_id, agent_id, hook_event_name='Stop', state_dir=None, pro
 
 
 # ---------------------------------------------------------------------------
-# Render + strip helper (shared by bash domain-shift inject paths).
-# Uses ace_pattern_render.render_patterns — NO quality gate, bandit_rank sort,
-# bandit_rank/semantic_score hoisted, expanded dropped.
 # ---------------------------------------------------------------------------
-
-# NOTE: The domain-shift count bound is server-side (v7.1.1+).
-# Both domain-shift scripts pass --top-k 8 to ace-cli search so the SERVER
-# selects the top-8 patterns.  strip_and_gate renders all returned patterns
-# (no client-side cap, no gate, no ucb_score sort).
 
 
 def _quality_gate(patterns):
     """Dual-format quality gate — RETAINED for backward compat with existing tests
-    and for any callers outside the injection path.  The INJECTION path now uses
-    render_patterns (no gate).  This function is no longer called from strip_and_gate.
+    and for any callers outside the injection path (the render is the mod's).
 
     v15 path  (cumulative_v15_reward present):
         keep if NOT isAtRisk AND reward >= 0
@@ -649,31 +635,6 @@ def _quality_gate(patterns):
             if p.get('confidence', 0) >= 0.5 or p.get('helpful', 0) >= 2:
                 result.append(p)
     return result
-
-
-def strip_and_gate(data):
-    """Render search-result dict via ace_pattern_render (NO quality gate).
-
-    Returns a new dict with:
-      - similar_patterns: sorted by bandit_rank ASC (None→tail), all patterns
-        retained (no gate), server-internal fields stripped, bandit_rank and
-        semantic_score hoisted from match_factors, evidence capped to 2.
-      - expanded dropped
-      - count updated to reflect the full rendered pattern count
-      - top-level fields (retrieval_id, etc.) preserved
-
-    Used by both domain-shift bash scripts via --strip-and-gate CLI mode.
-    Domain-shift sets are small (≤8 via --top-k 8 server-side), so all
-    patterns are rendered verbatim (tier_k parameter is a no-op in render_patterns_dict
-    — budget is not applied here; all patterns are returned).
-    The bash scripts wrap this JSON output in their own <ace-patterns-domain-shift> tag.
-
-    Delegates directly to render_patterns_dict (structured return) to avoid
-    the fragile string-split / parse-back / silent fallback approach.
-    """
-    from ace_pattern_render import render_patterns_dict
-    output_dict, _ids, _rl_map = render_patterns_dict(data, tier_k=100)
-    return output_dict
 
 
 # CLI entrypoint for the bash PreToolUse/PostToolUse wrappers.
@@ -701,18 +662,7 @@ if __name__ == '__main__':
     ap.add_argument('--task-session-id', default=None)
     # Change A: read-only mode — print stored task_session_id and exit
     ap.add_argument('--read-task-session-id', action='store_true', default=False)
-    # Change B: strip+gate mode — stateless quality-gate transform
-    ap.add_argument('--strip-and-gate', action='store_true', default=False)
     a = ap.parse_args()
-
-    # ── --strip-and-gate mode (stateless, no --session required) ─────────────
-    if a.strip_and_gate:
-        try:
-            data = json.load(sys.stdin)
-        except Exception:
-            sys.exit(0)
-        print(json.dumps(strip_and_gate(data)))
-        sys.exit(0)
 
     # ── --read-task-session-id mode (read-only, no write) ────────────────────
     if a.read_task_session_id:

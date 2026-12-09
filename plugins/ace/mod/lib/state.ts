@@ -11,6 +11,58 @@ export const safeComponent = (c: string | undefined | null): string => {
   const s = String(c ?? '').replace(/[^A-Za-z0-9_.-]/g, '_')
   return s === '' ? 'default' : s === '.' || s === '..' ? '_' : s
 }
+// S3 handover: exactly one chain learns a Stop / SubagentStop. Whichever sees it first claims it in stop-claim-<key>-<id>.<generation>.json
+// (the mod's classic.* hook in Claude Code's chain [managed hooks, hooks modules, settings hooks as core], else the
+// Python Stop); the other steps aside, whatever the gap between them. The id names THIS stop by the fields both read
+// from the same stdin; STOP_CLAIM_MAX_S only bounds a claim's life. Python twin: plugin_data_dir.stop_claim.
+export const STOP_CLAIM_MAX_S = 600
+const field = (v: unknown) => typeof v === 'string' ? v : ''
+export const stopClaimKey = (e: any): string => e?.hook_event_name === 'SubagentStop' ? `agent-${safeComponent(field(e.agent_id))}` : 'main'
+export const stopClaimId = (e: any): string =>
+  sha256Hex(['session_id', 'hook_event_name', 'agent_id', 'prompt_id', 'last_assistant_message'].map(k => field(e?.[k])).join('\x1f'))
+export const stopClaimPrefix = (e: any): string => `stop-claim-${stopClaimKey(e)}-${stopClaimId(e)}.`  // + <generation>.json
+// The file operations the claim needs (the mod: $.fs + ln / rm; the race test: node:fs).
+export type ClaimFs = {
+  read(path: string): Promise<string | undefined>
+  list(dir: string): Promise<string[]>                                 // names in dir ([] when none / unreadable)
+  link(text: string, path: string): Promise<'ok' | 'exists' | 'error'>  // exclusive create with the whole content (temp file + link(2))
+  write(text: string, path: string): Promise<void>                     // refresh our own claim
+  remove(path: string): Promise<void>
+}
+const liveClaim = (raw: string | undefined, id: string, nowS: number): any => {
+  let c: any
+  try { c = raw === undefined ? null : JSON.parse(raw) } catch { c = null }
+  return c && c.id === id && typeof c.chain === 'string' && typeof c.at === 'number' && nowS - c.at < STOP_CLAIM_MAX_S ? c : null
+}
+async function topGeneration(fs: ClaimFs, dir: string, prefix: string): Promise<number | undefined> {
+  const gens = (await fs.list(dir)).filter(n => n.startsWith(prefix) && n.endsWith('.json') && /^[0-9]+$/.test(n.slice(prefix.length, -5)))
+    .map(n => parseInt(n.slice(prefix.length, -5), 10))
+  return gens.length ? Math.max(...gens) : undefined
+}
+// true = this chain learns the stop. A claim is <dir>/stop-claim-<key>-<id>.<g>.json: the stop id is in the name, g its
+// generation. The same rules as the Python twin (plugin_data_dir.stop_claim): read the highest generation; a live one
+// (younger than STOP_CLAIM_MAX_S) decides: (a) the other chain's -> step aside and consume it (delete exactly that file);
+// (b) ours -> ours (a chain never blocks itself: refresh it). None live -> create generation top+1 (or 0) exclusively;
+// losing that create -> (a)/(b) on the winner's file. A stale claim is never deleted or replaced here (sweepClaims removes
+// it at session.end). Unwritable: the mod steps aside (the Python chain learns).
+export async function acquireStop(fs: ClaimFs, dir: string, e: any, nowS: number, chain: string): Promise<boolean> {
+  const id = stopClaimId(e), prefix = stopClaimPrefix(e), mine = JSON.stringify({ id, chain, at: nowS })
+  const apply = async (c: any, path: string) => {
+    if (c.chain !== chain) { await fs.remove(path); return false }
+    await fs.write(mine, path).catch(() => {})
+    return true
+  }
+  const top = await topGeneration(fs, dir, prefix)
+  if (top !== undefined) {
+    const path = `${dir}/${prefix}${top}.json`, c = liveClaim(await fs.read(path), id, nowS)
+    if (c) return apply(c, path)
+  }
+  const path = `${dir}/${prefix}${top === undefined ? 0 : top + 1}.json`
+  const r = await fs.link(mine, path)
+  if (r !== 'exists') return r === 'ok' || chain !== 'mod'
+  const w = liveClaim(await fs.read(path), id, nowS)
+  return w ? apply(w, path) : chain !== 'mod'
+}
 // F1: a mod reads the HOST env, so the plugin-data variable there may name another plugin. Derive CC's own dir name:
 // <config>/plugins/cache/<marketplace>/<name>/<ver> -> <config>/plugins/data/<name>-<marketplace>; else <name>-inline.
 export function dataRootFromPluginRoot(home: string, root: string, name: string, configDir?: string): string {
@@ -26,7 +78,8 @@ export type StateUpdate = { ids?: string[]; retrievalId?: string | null; rlog?: 
   renderControlPct?: number  // 8.4.3: the control share that applied when render_variant was rendered (frozen for the trace)
   contents?: Record<string, string>; evalStats?: { avg_relevance: number; domains: number }
   searchOrg?: string; searchProject?: string
-  forkOf?: string }  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
+  forkOf?: string
+  startHead?: string; promptId?: string }  // 8.4.6 promptId: Claude Code's prompt_id of the task (the Python Stop's rebind anchor)  // 8.4.6: HEAD at task start ('' = none): the base of git.session_commits  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
 export function mergeState(prior: any, u: StateUpdate): any {
   const p = prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : {}
   const ids: string[] = Array.isArray(p.pattern_ids) ? [...p.pattern_ids] : Array.isArray(prior) ? [...prior] : []
@@ -55,12 +108,16 @@ export function mergeState(prior: any, u: StateUpdate): any {
   const pc: Record<string, string> = { ...(p.pattern_contents && typeof p.pattern_contents === 'object' ? p.pattern_contents : {}) }
   for (const [id, t] of Object.entries(u.contents ?? {})) if (isValidPatternId(id) && typeof t === 'string' && t) pc[id] = cpSlice(t, CONTENT_CAP)
   if (Object.keys(pc).length) state.pattern_contents = pc  // §31 (Python writes it after its optional keys too)
+  const sh = u.startHead ?? p.start_head  // 8.4.6 (Python key order: after pattern_contents)
+  if (typeof sh === 'string') state.start_head = sh
   const es = u.evalStats ?? p.eval_stats  // self-eval numbers of the task's search, read by Stop (Python key order)
   if (es && typeof es === 'object' && !Array.isArray(es)) state.eval_stats = es
   if (state.retrieval_id) {  // 8.2.6 (Python key order): only a search that produced a retrieval_id binds the learn
     const [so, sp] = u.searchOrg && u.searchProject ? [u.searchOrg, u.searchProject] : [p.search_org, p.search_project]
     if (so && sp) { state.search_org = so; state.search_project = sp }  // a pair or none
   }
+  const pi = u.promptId ?? p.prompt_id  // 8.4.6 (Python key order: after search_project): patterns_used_state.load_search_binding's anchor
+  if (typeof pi === 'string' && pi) state.prompt_id = pi
   const fo = u.forkOf ?? p.fork_of_retrieval_id  // mod-only (after the Python keys): the fork marker's parent retrieval
   if (fo) state.fork_of_retrieval_id = fo
   const at = u.agentType ?? p.agent_type // mod-only: its turn.complete carries no agent type; Python ignores the key

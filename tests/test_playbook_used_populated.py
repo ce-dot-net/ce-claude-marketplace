@@ -481,47 +481,6 @@ class TestPlaybookUsedPopulated:
     # TEST 6: Source code verification -- the ACTUAL fix in ace_before_task.py
     # -----------------------------------------------------------------------
 
-    def test_source_code_uses_event_session_id_not_bare_uuid(self):
-        """
-        Read the actual ace_before_task.py source code and verify:
-        1. session_id assignment uses event.get('session_id', ...)
-        2. session_id is NOT assigned as bare str(uuid.uuid4())
-
-        This is the definitive regression test.
-        """
-        source_file = SHARED_HOOKS / 'ace_before_task.py'
-        source = source_file.read_text()
-        lines = source.split('\n')
-
-        # Find the session_id assignment line
-        session_id_line = None
-        session_id_lineno = None
-        for i, line in enumerate(lines, 1):
-            stripped = line.strip()
-            if stripped.startswith('session_id =') and 'session_id' in stripped:
-                # Skip lines inside comments or strings
-                if '#' in line and line.index('#') < line.index('session_id ='):
-                    continue
-                session_id_line = stripped
-                session_id_lineno = i
-                break
-
-        assert session_id_line is not None, (
-            "Could not find 'session_id = ...' assignment in ace_before_task.py"
-        )
-
-        # MUST contain event.get('session_id')
-        assert "event.get('session_id'" in session_id_line or 'event.get("session_id"' in session_id_line, (
-            f"Line {session_id_lineno}: session_id must be derived from event.\n"
-            f"Found: {session_id_line}\n"
-            f"Expected: event.get('session_id', str(uuid.uuid4()))"
-        )
-
-        # MUST NOT be bare uuid.uuid4()
-        assert session_id_line != "session_id = str(uuid.uuid4())", (
-            f"Line {session_id_lineno}: BARE uuid4 detected! This is the Issue #16 bug.\n"
-            f"Found: {session_id_line}"
-        )
 
     # -----------------------------------------------------------------------
     # TEST 7: Verify after_task state_file path matches before_task path

@@ -134,32 +134,12 @@ def held(box, n=2):
         put_dead(box.pd / "trace-queue", i, now=time.time())
 
 
-def test_ups_shows_the_notice_once_per_session(box):
-    held(box, 2)
-    assert (Q.AUTH_HELD_LINE % 2) in ups(box, "s-a")
-    assert "nicht angemeldet, Traces werden NICHT" not in ups(box, "s-a")
-    assert (box.session_dir("s-a") / "auth_held_notified").exists()
 
 
-def test_ups_new_session_shows_it_again(box):
-    held(box, 1)
-    assert "NICHT gesendet" in ups(box, "s-a")
-    assert "NICHT gesendet" in ups(box, "s-b")
 
 
-def test_ups_silent_without_auth_dead(box):
-    put_dead(box.pd / "trace-queue", 1, err="4xx", now=time.time())
-    put_dead(box.pd / "trace-queue", 2, age=2 * 3600, now=time.time())
-    assert "NICHT gesendet" not in ups(box, "s-a")
-    assert not (box.session_dir("s-a") / "auth_held_notified").exists()
 
 
-def test_ups_after_login_the_notice_is_gone(box):
-    held(box, 1)
-    for f in (box.pd / "trace-queue" / "dead").glob("*.json"):  # entries aged out (or pruned): nothing left in the window
-        os.utime(f, (time.time() - 3 * 3600,) * 2)
-        e = json.loads(f.read_text()); e["created_at"] = time.time() - 3 * 3600; f.write_text(json.dumps(e))
-    assert "NICHT gesendet" not in ups(box, "s-a")
 
 
 # ---------- 8.4.0: the local-sink notice (ACE_TRACE_SINK set: nothing is sent) ----------
@@ -173,33 +153,9 @@ def test_sink_line_text_and_mod_parity():
     assert "export const SINK_LINE = %r" % SINK_LINE in ts or 'export const SINK_LINE = "%s"' % SINK_LINE in ts
 
 
-def test_sink_line_function(monkeypatch):
-    monkeypatch.delenv("ACE_TRACE_SINK", raising=False)
-    assert Q.sink_line() is None
-    for v in ("", "   ", "\t"):
-        monkeypatch.setenv("ACE_TRACE_SINK", v)
-        assert Q.sink_line() is None
-    monkeypatch.setenv("ACE_TRACE_SINK", "file:/tmp/x")
-    assert Q.sink_line() == SINK_LINE
 
 
-def test_ups_sink_once_per_session_and_again_in_a_new_one(box):
-    assert SINK_LINE in ups_env(box, "s-a", ACE_TRACE_SINK="file:" + str(box.root / "sink"))
-    assert SINK_LINE not in ups_env(box, "s-a", ACE_TRACE_SINK="file:" + str(box.root / "sink"))
-    assert SINK_LINE in ups_env(box, "s-b", ACE_TRACE_SINK="file:" + str(box.root / "sink"))
 
 
-@pytest.mark.parametrize("v", [None, "", "   "])
-def test_ups_no_sink_never(box, v):
-    kw = {} if v is None else {"ACE_TRACE_SINK": v}
-    assert SINK_LINE not in ups_env(box, "s-a", **kw)
-    assert SINK_LINE not in ups_env(box, "s-a", **kw)
-    assert not (box.session_dir("s-a") / "sink_notified").exists()
 
 
-def test_ups_sink_and_auth_held_together(box):
-    held(box, 1)
-    msg = ups_env(box, "s-a", ACE_TRACE_SINK="file:" + str(box.root / "sink"))
-    assert SINK_LINE in msg and "nicht angemeldet, Traces werden NICHT gesendet" in msg
-    msg2 = ups_env(box, "s-a", ACE_TRACE_SINK="file:" + str(box.root / "sink"))
-    assert SINK_LINE not in msg2 and "nicht angemeldet" not in msg2

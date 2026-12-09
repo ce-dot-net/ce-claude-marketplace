@@ -443,7 +443,7 @@ def test_r8_w1_python_trace_replay_off_is_byte_identical_to_live_off(monkeypatch
         assert p.returncode == 0, p.stderr
         (learn,) = box.cli_calls("learn")
         t = learn["trace"]
-        t.pop("timestamp")  # the build time differs between the two runs, nothing else may
+        assert "timestamp" not in t  # 8.4.6: no client-set build time any more; nothing may differ
         return t
     full, off = build("on"), build("off", ACE_TRACE_FULL_STEPS="0")
     assert len(full["task"]) > 10000

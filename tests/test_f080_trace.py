@@ -76,7 +76,7 @@ def _load_after_task_module():
     # git_utils is imported as 'from utils.git_utils import ...'
     git_utils_mock = MagicMock()
     git_utils_mock.get_git_context = MagicMock(return_value=None)
-    git_utils_mock.detect_commits_in_session = MagicMock(return_value=[])
+    git_utils_mock.session_commits = MagicMock(return_value=None)
     mocks['utils.git_utils'] = git_utils_mock
 
     # trace_truncate.truncate_trace just returns the trace unchanged

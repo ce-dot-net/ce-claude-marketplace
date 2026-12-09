@@ -48,7 +48,7 @@ export type SearchAnswer = { exitCode?: number; stdout?: string; stderr?: string
 export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; env?: Record<string, string>; files?: Record<string, string>
   engine?: (stdin?: string) => SearchAnswer; links?: string[]; noClassic?: boolean; defaultArm?: boolean
   noDedupe?: boolean  // stage c: the visible set (full-injected.json) is never stored, so every task injects its patterns afresh (suites about votes, not dedupe)
-  learnExit?: number; early?: (agentId: string) => Promise<unknown>; beforeWrite?: (path: string) => Promise<unknown>; sid?: () => string
+  learnExit?: number; early?: (agentId: string) => Promise<unknown>; beforeWrite?: (path: string) => Promise<unknown>; sid?: () => string; promptId?: () => string
   afterRead?: (path: string, files: Map<string, string>) => void;  selfEval?: boolean; model?: (req: any) => any; compact?: (files: Map<string, string>) => any
   cli?: (args: string[], stdin?: string) => SearchAnswer | undefined; noSettings?: boolean; ignored?: boolean; root?: string; cwd?: string; noPython?: boolean; tokens?: () => number | undefined
   authHeld?: (args: string[]) => string  // 8.4.0: `ace_trace_queue.py --auth-held` answers (the notice line, or '' = nothing); default ''
@@ -98,6 +98,7 @@ export function host(on: any, o: Opts = {}) {
 
   on('session.id', () => ({ value: o.sid?.() ?? SID }))  // 8.2.2: sid lets a test switch conversations (/clear)
   if (o.tokens) on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: o.tokens!(), window: 200000 } } }) as any)  // 8.4.5: the context size
+  if (o.promptId) on('session.info', () => ({ value: { promptId: o.promptId!() } }) as any)  // 8.4.6: Claude Code's prompt id
   on('session.cwd', () => ({ value: o.cwd ?? o.root ?? CWD }))
   on('session.root', () => ({ value: o.root ?? CWD }))
   on('env.get', (_$: any, e: any) => { envAsked.push(e.name); return { value: env[e.name] } })
@@ -184,6 +185,10 @@ export function host(on: any, o: Opts = {}) {
       if (!files.has(argv[2])) return res(1, '')
       if (files.has(argv[3])) return res(0, '')  // -n: an existing target is never overwritten, and mv still exits 0
       put(argv[3], files.get(argv[2])!); files.delete(argv[2]); return res(0, '')
+    }
+    if (argv[0] === 'ln' && argv.length === 3) {  // link(2): never replaces an existing name
+      if (!files.has(argv[1]) || files.has(argv[2])) return res(1, '')
+      put(argv[2], files.get(argv[1])!); return res(0, '')
     }
     if (argv.some(a => /(^|[\s;&|(])rm($|\s)/.test(a) || a === 'rm'))
       for (const a of argv) for (const k of [...files.keys()]) if (k === a || k.startsWith(a + '/')) files.delete(k)
