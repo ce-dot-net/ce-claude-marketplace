@@ -294,7 +294,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     : e.isMeta ? 'machine_prompt' : e.command && isNoTaskCommand(e.command.name) ? (/^ace([:-]|$)/i.test(e.command.name) ? 'ace_command' : 'no_task_command')
     : skipReason(text, s.minChars, s.extraPrefixes)
   // the skip rules read the raw text; a text that redacts to markers only is not searched (it would send only markers)
-  const reason = reason0 ?? (redactedEmpty(redact(body)) ? 'redacted_empty' : null)
+  const reason = reason0 ?? (redactedEmpty(body, redact(body)) ? 'redacted_empty' : null)
   if (!midTurn && !e.command) L.humanPrompt = !machineKind && (reason === null || reason === 'redacted_empty') || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
   if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short' || reason === 'redacted_empty') && !(await disabled($, s)))
     try { await onRejection($, s, text, L, e.origin?.kind) } catch { /* never break the prompt */ }

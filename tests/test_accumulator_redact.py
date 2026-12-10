@@ -167,3 +167,48 @@ def test_ordinary_denied_command_row_is_byte_identical(box):
     row = _rows(box, sid)[0]
     assert row["error_first_line"] == text and row["success"] == 0
     assert _outcome(box, sid)[3] == 1
+
+
+def test_denial_with_has_been_denied_on_line_two_and_a_secret_on_line_one(box):
+    sid = "s-deny-2lines"
+    text = "Permission to use Bash with command curl -H 'Authorization: Bearer abc123def456ghi789' https://x.io\nhas been denied."
+    calls = [{"tool_name": "Bash", "tool_input": {"command": "curl x"}, "tool_use_id": "toolu_d3", "tool_response": text}]
+    box.run_shim(SHIM, _batch(box, sid, calls), args=["--batch"])
+    row = _rows(box, sid)[0]
+    assert "abc123def456ghi789" not in (row["error_first_line"] or "") and "abc123def456ghi789" not in row["tool_response"]
+    assert _outcome(box, sid)[1:4:2] == (0, 1)  # failed 0, denied 1
+
+
+# ---------- the Bash step decision (decisive flag + recovery key) comes from the RAW command ----------
+PUSH = "export API_KEY=abc && rm -rf build && " + "git" + " push"
+POST = "curl -H 'Authorization: Bearer xyz987' -X POST https://x.io/api"
+
+
+def _raw_outcome(cmd, err="Exit code 1"):
+    from ace_after_task import task_outcome
+    return task_outcome([("Bash", json.dumps({"command": cmd}), json.dumps({"error": err}), "t", None, None, None, None)])
+
+
+@pytest.mark.parametrize("cmd,secret", [(PUSH, "API_KEY=abc"), (POST, "xyz987")])
+def test_bash_step_decision_is_taken_on_the_raw_command(box, cmd, secret):
+    from ace_after_task import bash_step
+    sid = "s-bash-raw"
+    ev = {"session_id": sid, "transcript_path": str(box.root / "t.jsonl"), "cwd": str(box.project), "permission_mode": "default",
+          "hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": cmd},
+          "tool_use_id": "toolu_bs", "error": "Exit code 1", "is_interrupt": False}
+    box.run_shim(FAIL_SHIM, ev)
+    stored = _rows(box, sid)[0]["tool_input"]
+    assert secret not in stored
+    assert json.loads(stored)["_ace_bash"][1:] == [bash_step(cmd)[1], bash_step(cmd)[2]]  # decisive + key of the raw command
+    assert _outcome(box, sid) == _raw_outcome(cmd)
+
+
+def test_ordinary_bash_row_is_byte_identical_and_decides_the_same(box):
+    sid = "s-bash-plain"
+    cmd = "rm -rf build && make test"
+    ev = {"session_id": sid, "transcript_path": str(box.root / "t.jsonl"), "cwd": str(box.project), "permission_mode": "default",
+          "hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": cmd},
+          "tool_use_id": "toolu_bp", "error": "Exit code 1", "is_interrupt": False}
+    box.run_shim(FAIL_SHIM, ev)
+    assert _rows(box, sid)[0]["tool_input"] == json.dumps({"command": cmd})
+    assert _outcome(box, sid) == _raw_outcome(cmd)

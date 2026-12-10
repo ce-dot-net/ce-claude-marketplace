@@ -560,7 +560,11 @@ def task_outcome(tools):
         except (TypeError, ValueError):
             resp = {}
         tin = tin if isinstance(tin, dict) else {}
-        if name == 'Bash':
+        st = tin.get('_ace_bash') if name == 'Bash' else None  # the raw command's decision, stored by the accumulator (redacted input)
+        if isinstance(st, list) and len(st) == 3:
+            decisive, bkey = bool(st[1]), str(st[2])
+            key = 'Bash:' + bkey
+        elif name == 'Bash':
             _fam, decisive, bkey = bash_step(tin.get('command'))
             key = 'Bash:' + bkey
         else:

@@ -58,7 +58,7 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
     const last = await readLast()
     if (last === matched) return null
     const query = redact(basenameQuery(file))  // a secret-looking token in a file name never leaves in the query
-    if (!query || redactedEmpty(query)) return null  // a hashed / secret-only file name: nothing to search for
+    if (!query || redactedEmpty(basenameQuery(file), query)) return null  // a hashed / secret-only file name: nothing to search for
     const t1 = await $.clock.now()
     const state = await readState($, s, key)
     const tsid: string = state?.task_session_id ?? uuid()

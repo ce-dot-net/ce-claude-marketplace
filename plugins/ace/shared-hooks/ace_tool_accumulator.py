@@ -166,7 +166,7 @@ def append_tool(session_id, tool_name, tool_input, tool_response, tool_use_id, a
                 working_dir=None, start_ms=None, end_ms=None, duration_ms=None, db_path=None) -> bool:
     """Compatibility wrapper (pre-v8 signature, dict payloads, always success)."""
     dump = lambda v: json.dumps(v) if isinstance(v, (dict, list)) else str(v)  # noqa: E731
-    return record_tool(session_id, agent_id, tool_name, dump(deep_redact(tool_input)), dump(deep_redact(tool_response)), True, None,
+    return record_tool(session_id, agent_id, tool_name, dump(_stored_input(tool_name, tool_input)), dump(deep_redact(tool_response)), True, None,
                        tool_use_id=tool_use_id, start_ms=start_ms, end_ms=end_ms,
                        duration_ms=duration_ms, working_dir=working_dir, db_path=db_path)
 
@@ -281,7 +281,7 @@ def hook_main(failure: bool) -> None:
                 resp, success = json.dumps({'error': err[:2000]}), False
         else:
             first, resp, success = None, _dump(deep_redact(ev.get('tool_response'))), True
-        record_tool(sid, ev.get('agent_id'), tool, _dump(deep_redact(ev.get('tool_input'))), resp, success, first,
+        record_tool(sid, ev.get('agent_id'), tool, _dump(_stored_input(tool, ev.get('tool_input'))), resp, success, first,
                     tool_use_id=tuid, start_ms=ev.get('tool_start_ms') or ev.get('start_ms'),
                     end_ms=ev.get('tool_end_ms') or ev.get('end_ms'), duration_ms=ev.get('duration_ms'))
     except Exception as e:
@@ -304,15 +304,34 @@ def _batch_resp(resp):
     return json.dumps(resp[:MAX_FIELD_CHARS - 192]) if isinstance(resp, str) else _dump(resp)
 
 
+_PERMISSION = re.compile(r'\s*Permission to use .{0,200}?has been denied', re.S)  # = ace_after_task._PERMISSION_DENIED
+
+
 def _deny_line(tool, text):
-    """The stored first line of a denied call, redacted. A redaction rule can eat the rest of the line (`Authorization: ...`,
-    `API_KEY=...`) and with it the "has been denied" the Stop hook classifies on: then a fixed marker carries the decision
-    (taken on the raw text) in front of the redacted line. An ordinary line is stored unchanged."""
-    first = text.strip().splitlines()[0]
-    red = redact(first)
-    if _DENIED.match(first) and not _DENIED.match(red):
+    """The stored first line of a denied call, redacted. The Stop hook classifies a denial on this line; a redaction rule can
+    eat its "has been denied" (`Authorization: ...`, `API_KEY=...`), and the phrase can also sit on a later line of the raw text.
+    So the decision is taken on the WHOLE raw text (as the batch match m): when it is a permission denial and the stored line
+    no longer says so, a fixed marker carries it in front of the redacted line. An ordinary denial line is stored unchanged."""
+    red = redact(text.strip().splitlines()[0])
+    if _PERMISSION.match(text) and not _PERMISSION.match(red):
         red = 'Permission to use %s has been denied. %s' % (tool, red)
     return red[:200]
+
+
+def _stored_input(tool, tin):
+    """The tool input as stored: every string redacted (deep_redact). A Bash command the redaction changed also keeps the
+    step decision of its RAW command (ace_after_task.bash_step: family, decisive, recovery key) under `_ace_bash`, because a
+    key-span rule can eat the rest of the line and change the decision; task_outcome uses it. An ordinary input is unchanged."""
+    red = deep_redact(tin)
+    if tool == 'Bash' and isinstance(tin, dict) and isinstance(tin.get('command'), str) and isinstance(red, dict) \
+            and red.get('command') != tin['command']:
+        try:
+            from ace_after_task import bash_step  # lazy: only for a command the redaction changed
+            fam, dec, key = bash_step(tin['command'])
+            red = dict(red, _ace_bash=[redact(str(fam)), bool(dec), redact(str(key))])
+        except Exception as e:  # no decision stored: the Stop hook computes it from the redacted command (as before)
+            log_hook_exception('accumulator', e)
+    return red
 
 
 def batch_main() -> None:
@@ -336,7 +355,7 @@ def batch_main() -> None:
                 continue
             text = _resp_text(c.get('tool_response'))
             m = _DENIED.match(text) if isinstance(text, str) else None  # deny rules appear ONLY here
-            record_tool(sid, ev.get('agent_id'), c['tool_name'], _dump(deep_redact(c.get('tool_input'))),
+            record_tool(sid, ev.get('agent_id'), c['tool_name'], _dump(_stored_input(c['tool_name'], c.get('tool_input'))),
                         _batch_resp(deep_redact(c.get('tool_response'))), not m,  # m: the deny decision reads the raw text
                         _deny_line(c['tool_name'], text) if m else None,
                         tool_use_id=c['tool_use_id'], reposition=True)

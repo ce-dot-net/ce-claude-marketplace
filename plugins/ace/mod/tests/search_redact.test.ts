@@ -218,3 +218,30 @@ test('workflow placeholder check compares the RAW prompt: a secret-bearing promp
   expect(h.rows().some((x: any) => x.event === 'workflow_placeholder')).toBe(false)
   expect(h.state('agent-1')!.pattern_ids.length > 0).toBe(true)  // the spawn's credit is kept
 })
+
+// ---------- review 3: the marker-only skip applies only when a redaction happened ----------
+test('an emoji-only prompt (no redaction) is still searched as before', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  const emoji = '🚀✨🎉🔥👍💯🙏🚀✨🎉🔥👍🚀'
+  await submit($, emoji)
+  expect(h.searches().length).toBe(1)
+  expect(h.searches()[0]!.stdin).toBe(expandAbbreviations(emoji))
+})
+test('a file name that is only a token: no shift search is sent', async ($, on) => {
+  const h = host(on, { files: DOMAINS })
+  await $.tool.call({ tool: 'Read', file_path: `/proj/ace-cli/${TOKEN}.md` } as any)
+  expect(shiftQueries(h)).toEqual([])
+})
+
+// ---------- review 2: the haystack is cut (4000) before it is redacted; a PEM block across that cut stays out ----------
+test('tool records: a PEM block straddling the 4000-char haystack cut never reaches the stored hay', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await submit($)
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  const pem = '-----BEGIN RSA PRIVATE KEY-----\n' + 'MIIEowIBAAKCAQEA7yQ2' + 'Zm9vYmFyYmF6cXV4'.repeat(80) + '\n-----END RSA PRIVATE KEY-----'
+  await $.tool.call({ tool: 'Bash', command: 'echo ' + 'y'.repeat(3950) + ' ' + pem } as any)  // BEGIN at ~3956, END past 4000
+  const recs = [...h.files].filter(([k]) => k.startsWith(`${SDIR}/mod-tools-main`)).flatMap(([, v]) => v.split('\n').filter(Boolean).map(l => JSON.parse(l)))
+  const bash = recs.find((r: any) => r.tool === 'Bash')!
+  expect(typeof bash.hay).toBe('string')
+  expect([bash.hay.includes('miieow'), bash.hay.includes('zm9vymfy')]).toEqual([false, false])
+})
