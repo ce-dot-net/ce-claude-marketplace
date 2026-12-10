@@ -477,3 +477,7 @@ function kindValue(x: any, kind: string, depth: number): any {
   const nm = typeof x.name === 'string' ? x.name : typeof x.key === 'string' ? x.key : undefined
   return deepObject(x, depth, kind, nm !== undefined && 'value' in x && secretKey(nm))
 }
+
+// A text that holds nothing but redaction markers (and punctuation / whitespace): a search for it would send only markers.
+// The callers skip such a search (reason redacted_empty) instead of sending it.
+export const redactedEmpty = (q: unknown): boolean => !/[\p{L}\p{N}]/u.test(String(q ?? '').replace(/\[redacted(?::[^\]\s]*)?\]/g, ' '))

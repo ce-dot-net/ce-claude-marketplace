@@ -304,6 +304,17 @@ def _batch_resp(resp):
     return json.dumps(resp[:MAX_FIELD_CHARS - 192]) if isinstance(resp, str) else _dump(resp)
 
 
+def _deny_line(tool, text):
+    """The stored first line of a denied call, redacted. A redaction rule can eat the rest of the line (`Authorization: ...`,
+    `API_KEY=...`) and with it the "has been denied" the Stop hook classifies on: then a fixed marker carries the decision
+    (taken on the raw text) in front of the redacted line. An ordinary line is stored unchanged."""
+    first = text.strip().splitlines()[0]
+    red = redact(first)
+    if _DENIED.match(first) and not _DENIED.match(red):
+        red = 'Permission to use %s has been denied. %s' % (tool, red)
+    return red[:200]
+
+
 def batch_main() -> None:
     """PostToolBatch entry: tool_calls[] on stdin, silent, 0 CLI calls."""
     try:
@@ -327,7 +338,7 @@ def batch_main() -> None:
             m = _DENIED.match(text) if isinstance(text, str) else None  # deny rules appear ONLY here
             record_tool(sid, ev.get('agent_id'), c['tool_name'], _dump(deep_redact(c.get('tool_input'))),
                         _batch_resp(deep_redact(c.get('tool_response'))), not m,  # m: the deny decision reads the raw text
-                        redact(text.strip().splitlines()[0])[:200] if m else None,
+                        _deny_line(c['tool_name'], text) if m else None,
                         tool_use_id=c['tool_use_id'], reposition=True)
     except Exception as e:
         log_hook_exception('PostToolBatch', e)

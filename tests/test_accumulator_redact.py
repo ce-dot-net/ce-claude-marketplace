@@ -118,6 +118,7 @@ def _timed_write(resp):
     return (time.perf_counter() - t) * 1000, out
 
 
+@pytest.mark.perf  # wall-clock: out of the default gate (tests/conftest.py _OPT_IN); run with `rstest -m perf tests/test_accumulator_redact.py`
 def test_timing_200k_response_write_path():
     import random
     import string
@@ -135,3 +136,34 @@ def test_timing_200k_response_write_path():
     ms, out = _timed_write({"stdout": ("ls -la /proj/src\n" + "x" * 80 + "\n" + "1234567890" * 8 + "\n") * 20000})
     print(f"accumulator write 2 MB: {ms:.0f} ms")
     assert len(out) <= 8192  # the stored size cap is unchanged; 2 MB is reported, not bounded (the hooks are async)
+
+
+# ---------- a denial stays a denial when its text holds a secret (the deny decision is taken on the raw text) ----------
+def _outcome(box, sid):
+    from ace_after_task import task_outcome
+    from ace_tool_accumulator import get_session_tools
+    return task_outcome(get_session_tools(sid, db_path=box.session_dir(sid) / "tools.db"))
+
+
+@pytest.mark.parametrize("cmd", ["curl -H 'Authorization: Bearer abc123def456ghi789' https://x.io",
+                                 "export API_KEY=hello && make build"])
+def test_denied_command_with_a_secret_is_still_classified_denied(box, cmd):
+    sid = "s-deny-secret"
+    text = f"Permission to use Bash with command {cmd} has been denied."
+    calls = [{"tool_name": "Bash", "tool_input": {"command": cmd}, "tool_use_id": "toolu_d1", "tool_response": text}]
+    box.run_shim(SHIM, _batch(box, sid, calls), args=["--batch"])
+    row = _rows(box, sid)[0]
+    for secret in ("abc123def456ghi789", "API_KEY=hello"):
+        assert secret not in (row["error_first_line"] or "") and secret not in row["tool_response"]
+    success, failed, _aborted, denied = _outcome(box, sid)
+    assert (success, failed, denied) == (True, 0, 1)
+
+
+def test_ordinary_denied_command_row_is_byte_identical(box):
+    sid = "s-deny-plain"
+    text = "Permission to use Bash with command rm -rf build has been denied."
+    calls = [{"tool_name": "Bash", "tool_input": {"command": "rm -rf build"}, "tool_use_id": "toolu_d2", "tool_response": text}]
+    box.run_shim(SHIM, _batch(box, sid, calls), args=["--batch"])
+    row = _rows(box, sid)[0]
+    assert row["error_first_line"] == text and row["success"] == 0
+    assert _outcome(box, sid)[3] == 1
