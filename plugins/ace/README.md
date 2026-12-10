@@ -121,6 +121,10 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
   sessions, at most once per target and per day, with the fixed command `claude plugin update ace@ce-dot-net-marketplace`.
   `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Aktualisieren" button instead.
 
+## 8.4.8: privacy release
+
+Secrets, e-mail addresses and phone numbers in prompts and tool data no longer leave the machine in search queries and no longer sit in plain text in local files (details in the CHANGELOG). Behaviour otherwise as 8.4.7: no change to which lessons are served.
+
 ## 8.4.7: machine turns and dead-auth revive
 
 Peer, peer-send-message, coordinator and scheduled-trigger turns with real work are searched and learned, marked non-human (`task_origin` on the trace, wrapper tags stripped, no votes, no rejection check, no self-eval). A 401'd trace in `trace-queue/dead/` is replayed once after the token file changes, within the replay window.
@@ -471,7 +475,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.7
+**Version**: v8.4.8
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the fallback hooks (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough, the mod chain is unaffected). Windows not supported (WSL2 works).
 **Architecture**: mod + Python hooks + CLI/engine (no MCP)
