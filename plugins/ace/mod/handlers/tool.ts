@@ -90,7 +90,7 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
       return { rd, fresh }
     })
     await relLog($, s, { timestamp: await nowIso($), event: 'domain_shift', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project,
-      from_domain: last, to_domain: matched, file_path: file.slice(0, 200), patterns_found: rd?.shown ?? 0, search_succeeded: !!sr.resp,
+      from_domain: last, to_domain: matched, file_path: redact(file).slice(0, 200), patterns_found: rd?.shown ?? 0, search_succeeded: !!sr.resp,
       patterns_injected: rd?.ids.length ?? 0, render_cohort: arm?.arm ?? 'unset', patterns_deduped: pats.length - fresh.length,
       hook_ms: await $.clock.now() - t1, agent_id: e.agentId ?? null, cache_hit: !!cached, search_ms: sr.ms, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, source: 'mod' })
     return rd?.shown ? rd.context : null

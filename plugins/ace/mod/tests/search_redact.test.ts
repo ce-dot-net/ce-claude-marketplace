@@ -1,5 +1,6 @@
-// ACE mod suite: every text sent as a search query is redacted, at all four search sites (main prompt, domain shift, subagent
-// spawn, late inject of a resumed / placeholder run), and so is what the relevance log and the task state keep of the prompt.
+// ACE mod suite: every text sent as a search query is redacted, at all five search sites (main prompt, domain shift, subagent
+// spawn, late inject of a resumed / placeholder run, the typed /ace-search query), and so is what the relevance log and the
+// task state keep of the prompt (and the domain_shift row's file path).
 // A text without a secret or a personal datum is sent byte-identically to before. Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -7,7 +8,7 @@ import S8 from './fixtures/search_8.ts'
 import { basenameQuery, expandAbbreviations, subagentQuery } from '../lib/text.ts'
 import { redact } from '../lib/redact.ts'
 import { reuseKey } from '../lib/state.ts'
-import { PDIR, PRJ, PROOT, ROOT, host, spawn, submit } from './helpers.ts'
+import { CWD, PDIR, PRJ, PROOT, ROOT, host, spawn, submit } from './helpers.ts'
 
 const TOKEN = 'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'
 const MAIL = 'jane.doe@acme-corp.de'
@@ -124,4 +125,31 @@ test('relevance log: the domain_shift row carries no query text (only the domain
   await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
   const row = h.rows().find((x: any) => x.event === 'domain_shift')!
   expect(['search_query' in row, 'user_prompt' in row]).toEqual([false, false])
+})
+
+test('relevance log: the domain_shift row redacts a secret-looking path segment; a normal path is byte-identical', async ($, on) => {
+  const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3, 'system-validation-and-testing': 2 }) } })
+  await $.tool.call({ tool: 'Read', file_path: `/proj/ace-cli/${TOKEN}/notes.md` } as any)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/system-validation/b.md' } as any)
+  const rows = h.rows().filter((x: any) => x.event === 'domain_shift')
+  expect([rows[0].file_path.includes(TOKEN), rows[0].file_path.includes('[redacted')]).toEqual([false, true])
+  expect(rows.length).toBe(2)
+  expect(rows[1].file_path).toBe('/proj/system-validation/b.md')
+})
+
+// ---------- the typed /ace-search query ----------
+const cmdSearch = async ($: any, q: string) => {
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
+  return (await $.command.run({ command: 'ace:ace-search', args: q })).text as string
+}
+test('/ace-search: a token and an e-mail in the typed query are not in the string sent', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await cmdSearch($, `why does ${TOKEN} fail for ${MAIL}`)
+  const q = h.searches().at(-1).stdin as string
+  expect([clean(q), q.includes('[redacted')]).toEqual([true, true])
+})
+test('/ace-search: a normal query is sent byte-identically', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await cmdSearch($, 'jq quoting in the statusline script')
+  expect(h.searches().at(-1).stdin).toBe('jq quoting in the statusline script')
 })
