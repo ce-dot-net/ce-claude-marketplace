@@ -13,6 +13,7 @@ import { num, pyDumps } from '../lib/pyjson'
 import { type ModelVerdict, classifyApproval, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
 import { BUDGET, SEGMENT_BUDGET, domainsSummary, renderBudget, renderLayoutBudget, renderPatternsDict } from '../lib/render'
 import { type StateUpdate, mergeState } from '../lib/state'
+import { redact, redactedEmpty } from '../lib/redact'
 import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
@@ -288,12 +289,14 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // the wrapper tags are stripped, and it never counts as a human prompt (no rejection check, no votes, no self-eval; see handlers/turn.ts)
   const machineKind: string | undefined = !midTurn && !e.command && !e.isMeta && e.origin && LEARNED_MACHINE_ORIGINS.has(e.origin.kind) ? e.origin.kind : undefined
   const body = machineKind ? stripMachineWrapper(text) : text
-  const reason = machineKind ? (skipReason(body, s.minChars, s.extraPrefixes) ? 'machine_prompt' : null)
+  const reason0 = machineKind ? (skipReason(body, s.minChars, s.extraPrefixes) ? 'machine_prompt' : null)
     : e.origin && MACHINE_ORIGINS.has(e.origin.kind) ? 'machine_prompt'
     : e.isMeta ? 'machine_prompt' : e.command && isNoTaskCommand(e.command.name) ? (/^ace([:-]|$)/i.test(e.command.name) ? 'ace_command' : 'no_task_command')
     : skipReason(text, s.minChars, s.extraPrefixes)
-  if (!midTurn && !e.command) L.humanPrompt = !machineKind && reason === null || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
-  if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short') && !(await disabled($, s)))
+  // the skip rules read the raw text; a text that redacts to markers only is not searched (it would send only markers)
+  const reason = reason0 ?? (redactedEmpty(body, redact(body)) ? 'redacted_empty' : null)
+  if (!midTurn && !e.command) L.humanPrompt = !machineKind && (reason === null || reason === 'redacted_empty') || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
+  if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short' || reason === 'redacted_empty') && !(await disabled($, s)))
     try { await onRejection($, s, text, L, e.origin?.kind) } catch { /* never break the prompt */ }
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
@@ -347,7 +350,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   }
 
   const utext = machineKind ? body : e.text  // the task's own text: the inner text of a machine message
-  const query = expandAbbreviations(body)
+  const query = expandAbbreviations(redact(body))  // a secret or a personal datum in the prompt never leaves in the search query
   const head = headSha($, s.cwd).catch(() => null)  // 8.4.6: HEAD at task start, read while the search runs ('' = none)
   const sr = await search($, s, query, tsid, undefined, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {

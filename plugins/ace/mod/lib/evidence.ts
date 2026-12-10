@@ -1,5 +1,6 @@
 // F-080 evidence: self-eval prompt + review parse, used-pattern ids (H1/H2), applied log ids, eval stats/injection,
 // user-rejection match (ace_feedback). Pure: no `$`, no I/O.
+import { redact } from './redact'
 import { num } from './pyjson'
 import { cps, cpSlice, normWs } from './text'
 
@@ -89,7 +90,9 @@ const UNIVERSAL = new Set(('git status diff log add commit checkout push pull sh
 export function toolHaystack(inputs: any[]): string {
   const parts: string[] = []
   for (const ti of inputs ?? []) if (ti && typeof ti === 'object') for (const k of TOOL_INPUT_KEYS) if (typeof ti[k] === 'string' && ti[k]) parts.push(ti[k])
-  return parts.join('\n').toLowerCase()
+  // cut to 4000, redacted (before lowercasing: case-sensitive rules), lowercased; the caller keeps 2000 (trace.ts toolRec). The
+  // 4000 margin keeps a secret starting before 2000 whole for the rules; a PEM block across the cut is redacted fail-closed
+  return redact(parts.join('\n').slice(0, 4000)).toLowerCase()
 }
 const qualifies = (w: string) => {
   if (cps(w).length < 4 || TOKEN_STOP.has(w)) return false

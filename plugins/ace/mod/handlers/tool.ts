@@ -12,6 +12,7 @@ import { layoutAMember, layoutValue } from '../lib/cohort'
 import { renderDomainShift, renderLayoutDomainShift } from '../lib/render'
 import { safeComponent as safe } from '../lib/state'
 import { basenameQuery, domainNames, matchDomainToPath } from '../lib/text'
+import { redact, redactedEmpty } from '../lib/redact'
 import { fullStepsOn, toolRec } from '../lib/trace'
 const FRAMED = '\n' + FRAMING_LINE  // 8.4.5: the framing line after every domain shift block, counted inside its 10,000-char cap
 
@@ -56,8 +57,8 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
   try {
     const last = await readLast()
     if (last === matched) return null
-    const query = basenameQuery(file)
-    if (!query) return null
+    const query = redact(basenameQuery(file))  // a secret-looking token in a file name never leaves in the query
+    if (!query || redactedEmpty(basenameQuery(file), query)) return null  // a hashed / secret-only file name: nothing to search for
     const t1 = await $.clock.now()
     const state = await readState($, s, key)
     const tsid: string = state?.task_session_id ?? uuid()
@@ -89,7 +90,7 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
       return { rd, fresh }
     })
     await relLog($, s, { timestamp: await nowIso($), event: 'domain_shift', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project,
-      from_domain: last, to_domain: matched, file_path: file.slice(0, 200), patterns_found: rd?.shown ?? 0, search_succeeded: !!sr.resp,
+      from_domain: last, to_domain: matched, file_path: redact(file).slice(0, 200), patterns_found: rd?.shown ?? 0, search_succeeded: !!sr.resp,
       patterns_injected: rd?.ids.length ?? 0, render_cohort: arm?.arm ?? 'unset', patterns_deduped: pats.length - fresh.length,
       hook_ms: await $.clock.now() - t1, agent_id: e.agentId ?? null, cache_hit: !!cached, search_ms: sr.ms, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, source: 'mod' })
     return rd?.shown ? rd.context : null

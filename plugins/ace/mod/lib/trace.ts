@@ -28,7 +28,7 @@ export const hasSubstantialWork = (tools: ToolRec[]) =>
   tools.length >= MIN_RESEARCH_CALLS || tools.some(t => DELEGATING.has(t.tool) || STATE_CHANGING.some(s => t.tool.includes(s)))
 
 // One trajectory step, summarized when the call settles (results can be huge; Python keeps them in sqlite).
-const base = (p: any) => String(p ?? 'unknown file').replace(/\/+$/, '').split('/').pop()
+const base = (p: any) => redact(String(p ?? 'unknown file').replace(/\/+$/, '').split('/').pop() ?? '')
 const cut = (s: string, n: number) => s.length > n ? s.slice(0, n) + '...' : s
 
 export function summarizeAction(tool: string, i: any): string {
@@ -353,7 +353,7 @@ function stepStatus(tool: string, input: any, res: any, isError: boolean, denied
 function stepKey(tool: string, input: any): { key: string; dec: boolean } {
   if (tool === 'Bash') { const [, dec, k] = bashStep(input?.command); return { key: `Bash:${k}`, dec } }
   const path = input?.file_path || input?.notebook_path
-  return { key: FILE_TOOLS.includes(tool) && path ? `file:${path}` : tool, dec: DECISIVE_TOOLS.includes(tool) || mcpWrites(tool) }
+  return { key: FILE_TOOLS.includes(tool) && path ? `file:${redact(String(path))}` : tool, dec: DECISIVE_TOOLS.includes(tool) || mcpWrites(tool) }
 }
 
 // success is False only for an unrecovered failed decisive step (a LATER ok step with the same key recovers it) or a

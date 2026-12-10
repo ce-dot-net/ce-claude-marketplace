@@ -477,3 +477,9 @@ function kindValue(x: any, kind: string, depth: number): any {
   const nm = typeof x.name === 'string' ? x.name : typeof x.key === 'string' ? x.key : undefined
   return deepObject(x, depth, kind, nm !== undefined && 'value' in x && secretKey(nm))
 }
+
+// A redaction happened (red !== raw) and left nothing but markers (and punctuation / whitespace): a search for it would send
+// only markers, so the callers skip it (reason redacted_empty). An emoji- or punctuation-only text that redaction did not touch is
+// searched as before (the skip is a privacy rule, not a content filter).
+export const redactedEmpty = (raw: unknown, red: unknown): boolean => red !== raw
+  && !/[\p{L}\p{N}]/u.test(String(red ?? '').replace(/\[redacted(?::[^\]\s]*)?\]/g, ' '))

@@ -20,6 +20,13 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   keys, `.env`-style lines (also behind a `grep -n`, `cat -n` or YAML `- ` prefix), `user:password@host`, `.netrc`,
   `.pgpass`, docker `auth`, Netscape cookie-jar lines, PHP `define('..._KEY', ...)` and long high-entropy strings.
   Your prompt is also stored redacted in the local task state.
+- **Redaction of prompt-derived text** (unreleased): search queries on every automatic path (prompt, subagent spawn,
+  a resumed run's first tool call, domain shift) and the typed `/ace-search` query, the relevance log fields
+  `user_prompt` / `search_query` / `file_path`, the mod's tool records (haystack, file keys, action names) and the
+  Python accumulator rows (`tool_input` / `tool_response` / `error_first_line`) go through `redact()` / `deep_redact`
+  before they leave or are written. A query that is only redaction markers skips the search. Known edge case: two
+  paths that differ only inside a redacted token share one failure-recovery key, so a success on one can count as the
+  recovery of a failure on the other (rare, accepted).
 - **Personal data** (both chains, also inside structured tool input/output): e-mail addresses (`[redacted:email]`; addresses
   at the reserved example domains `example.com/.org/.net`, `.test`, `.example`, `.invalid`, `.localhost` stay; an `ssh user@host`
   target without a path counts as an address, the SCP form `git@github.com:org/repo.git` and URL userinfo do not), phone numbers
@@ -113,6 +120,10 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
 - Automatic update: only when the server says this plugin is below its minimum version, only in non-interactive
   sessions, at most once per target and per day, with the fixed command `claude plugin update ace@ce-dot-net-marketplace`.
   `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Aktualisieren" button instead.
+
+## 8.4.8: privacy release
+
+Secrets, e-mail addresses and phone numbers in prompts and tool data no longer leave the machine in search queries and no longer sit in plain text in local files (details in the CHANGELOG). Behaviour otherwise as 8.4.7: no change to which lessons are served.
 
 ## 8.4.7: machine turns and dead-auth revive
 
@@ -464,7 +475,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.7
+**Version**: v8.4.8
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the fallback hooks (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough, the mod chain is unaffected). Windows not supported (WSL2 works).
 **Architecture**: mod + Python hooks + CLI/engine (no MCP)

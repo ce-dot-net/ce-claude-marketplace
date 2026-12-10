@@ -5,6 +5,13 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.8] - 2026-12-10
+
+Privacy release. Secrets, e-mail addresses and phone numbers in prompts and tool data no longer leave the machine in search queries and no longer sit in plain text in local files. Redacted with the existing redactor before use: the prompt search query, the subagent-spawn and late-inject queries, the domain-shift query, the /ace-search query, the relevance log fields user_prompt/search_query/file_path, the mod's tool records (haystack, file keys, action names), and the Python tool accumulator rows (tool inputs and responses). A query that consists only of redaction markers sends no search. About 0.4 % of real prompts are altered by redaction (lower bound); for those the retrieved lessons change. The shift of a failed 'permission denied' step and the Bash step decision are computed from the raw text so task outcome decisions are unchanged. Otherwise behaviour as 8.4.7: no change to which lessons are served.
+
+### Known limits
+- Two paths that differ only inside a redacted token share one failure-recovery key.
+
 ## [8.4.7] - 2026-12-09
 
 Client changes in both chains unless an entry says otherwise; the ace-cli pin stays 4.4.7 (core >= 3.12.1), Requires unchanged.
