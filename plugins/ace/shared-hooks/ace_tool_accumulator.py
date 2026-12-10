@@ -34,6 +34,7 @@ for _p in (_HERE, os.path.join(_HERE, 'utils')):
 
 import plugin_data_dir  # noqa: E402
 from ace_project_context import get_context  # noqa: E402
+from redact import deep_redact  # noqa: E402  the Stop hook's redactor (utils/redact.py, twin of mod/lib/redact.ts)
 
 SCHEMA_VERSION = 1
 _COLUMNS = [("agent_id", "TEXT"), ("start_ms", "INTEGER"), ("end_ms", "INTEGER"),
@@ -165,7 +166,7 @@ def append_tool(session_id, tool_name, tool_input, tool_response, tool_use_id, a
                 working_dir=None, start_ms=None, end_ms=None, duration_ms=None, db_path=None) -> bool:
     """Compatibility wrapper (pre-v8 signature, dict payloads, always success)."""
     dump = lambda v: json.dumps(v) if isinstance(v, (dict, list)) else str(v)  # noqa: E731
-    return record_tool(session_id, agent_id, tool_name, dump(tool_input), dump(tool_response), True, None,
+    return record_tool(session_id, agent_id, tool_name, dump(deep_redact(tool_input)), dump(tool_response), True, None,
                        tool_use_id=tool_use_id, start_ms=start_ms, end_ms=end_ms,
                        duration_ms=duration_ms, working_dir=working_dir, db_path=db_path)
 
@@ -238,6 +239,8 @@ def get_session_stats(session_id: str, working_dir: str = None) -> dict:
 MAX_FIELD_CHARS = 8192
 
 
+# tool INPUTS go through deep_redact() before _dump (write time, 8.4.8): every string redacted, the structure kept; an
+# ordinary input stays byte-identical. The Stop hook redacts again when it builds the trace (idempotent).
 def _dump(value):
     """JSON-dump a tool payload, capped at MAX_FIELD_CHARS (Read/Write/MCP outputs can be huge).
     Dicts keep their shape: oversized string values are cut individually first."""
@@ -278,7 +281,7 @@ def hook_main(failure: bool) -> None:
                 resp, success = json.dumps({'error': err[:2000]}), False
         else:
             first, resp, success = None, _dump(ev.get('tool_response')), True
-        record_tool(sid, ev.get('agent_id'), tool, _dump(ev.get('tool_input')), resp, success, first,
+        record_tool(sid, ev.get('agent_id'), tool, _dump(deep_redact(ev.get('tool_input'))), resp, success, first,
                     tool_use_id=tuid, start_ms=ev.get('tool_start_ms') or ev.get('start_ms'),
                     end_ms=ev.get('tool_end_ms') or ev.get('end_ms'), duration_ms=ev.get('duration_ms'))
     except Exception as e:
@@ -322,7 +325,7 @@ def batch_main() -> None:
                 continue
             text = _resp_text(c.get('tool_response'))
             m = _DENIED.match(text) if isinstance(text, str) else None  # deny rules appear ONLY here
-            record_tool(sid, ev.get('agent_id'), c['tool_name'], _dump(c.get('tool_input')),
+            record_tool(sid, ev.get('agent_id'), c['tool_name'], _dump(deep_redact(c.get('tool_input'))),
                         _batch_resp(c.get('tool_response')), not m,
                         text.strip().splitlines()[0][:200] if m else None,
                         tool_use_id=c['tool_use_id'], reposition=True)
