@@ -561,7 +561,7 @@ def task_outcome(tools):
             resp = {}
         tin = tin if isinstance(tin, dict) else {}
         st = tin.get('_ace_bash') if name == 'Bash' else None  # the raw command's decision, stored by the accumulator (redacted input)
-        if isinstance(st, list) and len(st) == 3:
+        if isinstance(st, list) and len(st) == 3 and isinstance(st[0], str) and isinstance(st[1], bool) and isinstance(st[2], str):
             decisive, bkey = bool(st[1]), str(st[2])
             key = 'Bash:' + bkey
         elif name == 'Bash':

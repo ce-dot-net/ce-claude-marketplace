@@ -322,6 +322,8 @@ def _stored_input(tool, tin):
     """The tool input as stored: every string redacted (deep_redact). A Bash command the redaction changed also keeps the
     step decision of its RAW command (ace_after_task.bash_step: family, decisive, recovery key) under `_ace_bash`, because a
     key-span rule can eat the rest of the line and change the decision; task_outcome uses it. An ordinary input is unchanged."""
+    if isinstance(tin, dict) and '_ace_bash' in tin:  # our own key: never taken from the tool input (it could forge the decision)
+        tin = {k: v for k, v in tin.items() if k != '_ace_bash'}
     red = deep_redact(tin)
     if tool == 'Bash' and isinstance(tin, dict) and isinstance(tin.get('command'), str) and isinstance(red, dict) \
             and red.get('command') != tin['command']:
