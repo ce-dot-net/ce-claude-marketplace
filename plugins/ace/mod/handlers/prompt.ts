@@ -13,6 +13,7 @@ import { num, pyDumps } from '../lib/pyjson'
 import { type ModelVerdict, classifyApproval, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
 import { BUDGET, SEGMENT_BUDGET, domainsSummary, renderBudget, renderLayoutBudget, renderPatternsDict } from '../lib/render'
 import { type StateUpdate, mergeState } from '../lib/state'
+import { redact } from '../lib/redact'
 import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
@@ -347,7 +348,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   }
 
   const utext = machineKind ? body : e.text  // the task's own text: the inner text of a machine message
-  const query = expandAbbreviations(body)
+  const query = expandAbbreviations(redact(body))  // a secret or a personal datum in the prompt never leaves in the search query
   const head = headSha($, s.cwd).catch(() => null)  // 8.4.6: HEAD at task start, read while the search runs ('' = none)
   const sr = await search($, s, query, tsid, undefined, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {
