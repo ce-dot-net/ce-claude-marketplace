@@ -20,6 +20,13 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   keys, `.env`-style lines (also behind a `grep -n`, `cat -n` or YAML `- ` prefix), `user:password@host`, `.netrc`,
   `.pgpass`, docker `auth`, Netscape cookie-jar lines, PHP `define('..._KEY', ...)` and long high-entropy strings.
   Your prompt is also stored redacted in the local task state.
+- **Redaction of prompt-derived text** (unreleased): search queries on every automatic path (prompt, subagent spawn,
+  a resumed run's first tool call, domain shift) and the typed `/ace-search` query, the relevance log fields
+  `user_prompt` / `search_query` / `file_path`, the mod's tool records (haystack, file keys, action names) and the
+  Python accumulator rows (`tool_input` / `tool_response` / `error_first_line`) go through `redact()` / `deep_redact`
+  before they leave or are written. A query that is only redaction markers skips the search. Known edge case: two
+  paths that differ only inside a redacted token share one failure-recovery key, so a success on one can count as the
+  recovery of a failure on the other (rare, accepted).
 - **Personal data** (both chains, also inside structured tool input/output): e-mail addresses (`[redacted:email]`; addresses
   at the reserved example domains `example.com/.org/.net`, `.test`, `.example`, `.invalid`, `.localhost` stay; an `ssh user@host`
   target without a path counts as an address, the SCP form `git@github.com:org/repo.git` and URL userinfo do not), phone numbers
