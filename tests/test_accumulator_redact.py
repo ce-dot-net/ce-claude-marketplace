@@ -61,3 +61,77 @@ def test_redact_is_idempotent_so_the_stop_hook_redacting_again_changes_nothing()
         assert redact(once) == once
     v = {"prompt": f"x {TOKEN} {MAIL}", "n": [f"{MAIL}"]}
     assert deep_redact(deep_redact(v)) == deep_redact(v)
+
+
+# ---------- tool RESPONSES, the same rule (write time, deep_redact before the existing cuts) ----------
+SECRET_OUT = f"config loaded\napi token: {TOKEN}\nowner: {MAIL}\n"
+
+
+def test_batch_response_secret_and_email_are_not_stored(box):
+    sid = "s-resp-batch"
+    calls = [{"tool_name": "Read", "tool_input": {"file_path": "/p/.env.example"}, "tool_use_id": "toolu_x1", "tool_response": SECRET_OUT},
+             {"tool_name": "mcp__x__get", "tool_input": {"id": "1"}, "tool_use_id": "toolu_x2",
+              "tool_response": [{"type": "text", "text": SECRET_OUT}]}]
+    box.run_shim(SHIM, _batch(box, sid, calls), args=["--batch"])
+    rows = _rows(box, sid)
+    assert len(rows) == 2
+    for r in rows:
+        assert TOKEN not in r["tool_response"] and MAIL not in r["tool_response"]
+        assert "[redacted" in r["tool_response"]
+
+
+def test_failure_response_and_first_line_are_redacted(box):
+    sid = "s-resp-fail"
+    ev = {"session_id": sid, "transcript_path": str(box.root / "t.jsonl"), "cwd": str(box.project), "permission_mode": "default",
+          "hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": "make deploy"},
+          "tool_use_id": "toolu_xf", "error": f"Exit code 2 token {TOKEN} for {MAIL}\nmore", "is_interrupt": False}
+    box.run_shim(FAIL_SHIM, ev)
+    r = _rows(box, sid)[0]
+    for col in ("tool_response", "error_first_line"):
+        assert TOKEN not in (r[col] or "") and MAIL not in (r[col] or "")
+    assert r["error_first_line"].startswith("Exit code 2") and r["success"] == 0  # the failure decision is untouched
+
+
+ORDINARY_OUT = [
+    {"tool_name": "Bash", "tool_input": {"command": "ls -la"}, "tool_use_id": "toolu_p1",
+     "tool_response": "total 8\ndrwxr-xr-x  4 u  staff  128 Dec 10 12:00 .\n-rw-r--r--  1 u  staff  42 Dec 10 12:00 accounts.py\n"},
+    {"tool_name": "Bash", "tool_input": {"command": "pytest -q"}, "tool_use_id": "toolu_p2",
+     "tool_response": "....F.\nFAILED tests/test_ledger.py::test_transfer - AssertionError: 3 != 4\n1 failed, 5 passed in 0.31s"},
+    {"tool_name": "mcp__x__get", "tool_input": {"id": "2"}, "tool_use_id": "toolu_p3",
+     "tool_response": [{"type": "text", "text": "Überweisung geprüft: Betrag 120,50 EUR, Empfänger Müller GmbH."}]},
+]
+
+
+def test_ordinary_responses_are_stored_byte_identically(box):
+    import ace_tool_accumulator as acc
+    sid = "s-resp-ordinary"
+    box.run_shim(SHIM, _batch(box, sid, ORDINARY_OUT), args=["--batch"])
+    want = [acc._batch_resp(c["tool_response"]) for c in ORDINARY_OUT]  # the serialization as before, without redaction
+    assert [r["tool_response"] for r in _rows(box, sid)] == want
+
+
+def _timed_write(resp):
+    import time
+    import ace_tool_accumulator as acc
+    t = time.perf_counter()
+    out = acc._dump(deep_redact(resp))  # the PostToolUse write transform (hook_main)
+    return (time.perf_counter() - t) * 1000, out
+
+
+def test_timing_200k_response_write_path():
+    import random
+    import string
+    random.seed(7)
+    shapes = {
+        "prose": ("Die Buchung wurde geprüft und alle Tests liefen. " * 5000)[:200_000],
+        "digits": "".join(random.choice("0123456789") for _ in range(200_000)),
+        "base64ish": "".join(random.choice(string.ascii_letters + string.digits + "+/") for _ in range(200_000)),
+    }
+    for name, text in shapes.items():
+        ms, out = _timed_write({"stdout": text, "stderr": "", "interrupted": False})
+        print(f"accumulator write 200k {name}: {ms:.0f} ms")
+        assert ms < 2000, f"{name}: {ms:.0f} ms"  # generous bound (measured about 100-150 ms on a lightly loaded host)
+        assert len(out) <= 8192
+    ms, out = _timed_write({"stdout": ("ls -la /proj/src\n" + "x" * 80 + "\n" + "1234567890" * 8 + "\n") * 20000})
+    print(f"accumulator write 2 MB: {ms:.0f} ms")
+    assert len(out) <= 8192  # the stored size cap is unchanged; 2 MB is reported, not bounded (the hooks are async)
