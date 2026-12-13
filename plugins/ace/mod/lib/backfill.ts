@@ -55,7 +55,8 @@ export function readSessionLines(lines: Iterable<string>, o: { sessionId?: strin
     cur = null
     if (!t) return
     // a call whose result never came (the session ended mid-call) is an interrupted step: the task is then no success
-    for (const c of t.calls.values()) t.tools.push(toolRec(c.name, c.input, { interrupted: true }, false, undefined, c.t0, t.endMs))
+    // no result was seen for this call, so its step status is 'unknown' (the outcome still counts it interrupted)
+    for (const c of t.calls.values()) { const r = toolRec(c.name, c.input, { interrupted: true }, false, undefined, c.t0, t.endMs); delete r.seen; t.tools.push(r) }
     if (isTrivialTask(t.prompt) || skipReason(t.prompt) !== null) { stats.trivial++; return }
     if (!hasSubstantialWork(t.tools)) { stats.noWork++; return }
     // tool noise out (failed lookups, empty greps); the rest must still be a real task: >= 2 steps, one state-changing step, no failure left

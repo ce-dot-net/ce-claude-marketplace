@@ -341,6 +341,7 @@ def _build_trace(event: dict) -> dict:
         "tool": tool_name,
         "action": f"Attempt {tool_name} ({_structural_fingerprint(tool_name, tool_input)})",
         "result": "denied",
+        "status": "denied",  # every trajectory step carries a status; the hook reported this denial
     }]
 
     trace = {

@@ -121,6 +121,16 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
   sessions, at most once per target and per day, with the fixed command `claude plugin update ace@ce-dot-net-marketplace`.
   `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Aktualisieren" button instead.
 
+## 8.4.9: per-step status and the full sub-agent brief in the trace
+
+Every step of a task trace now carries a `status` (ok, failed, denied, interrupted, or unknown when no result was seen). The full brief of a sub-agent is now sent as its task (before: the first 500 characters), redacted like your own prompts, up to the same limit (200,000 characters).
+
+A brief can contain whatever the main agent put into it, including pasted code, logs or file contents. Redaction removes the secrets it recognises; something it doesn't recognise is sent.
+
+Locally, the state file now keeps the whole redacted brief (up to 200,000 characters) while the task runs; it is removed when the task ends.
+
+"Before: the first 500 characters" is the mod chain (the Python fallback chain already sent the whole first prompt). With full steps off the task is cut at 2,000 characters. A long brief uses part of the trace's 4 MiB budget; a trace that reaches it is cut to fit, never dropped. A brief near 200,000 characters can end with a `<truncated: N chars>` note, as your own prompts can since 8.4.8. Nothing else is added; redaction, task outcome and lesson behaviour are as in 8.4.8 (details in the CHANGELOG).
+
 ## 8.4.8: privacy release
 
 Secrets, e-mail addresses and phone numbers in prompts and tool data no longer leave the machine in search queries and no longer sit in plain text in local files (details in the CHANGELOG). Behaviour otherwise as 8.4.7: no change to which lessons are served.
@@ -475,7 +485,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.8
+**Version**: v8.4.9
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the fallback hooks (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough, the mod chain is unaffected). Windows not supported (WSL2 works).
 **Architecture**: mod + Python hooks + CLI/engine (no MCP)

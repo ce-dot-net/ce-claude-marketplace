@@ -7,7 +7,7 @@ import { SEARCH_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
 import { type Load, type Sess, readState, searchOrigin, updateState, uuid, type HookArgs, disabled, ensure, refreshMarker } from '../io/state'
 import { injectedContents } from '../lib/evidence'
 import { type StateUpdate } from '../lib/state'
-import { skipReason, subagentQuery } from '../lib/text'
+import { skipReason, subagentBrief, subagentQuery } from '../lib/text'
 import { redact, redactedEmpty } from '../lib/redact'
 import { switchOn } from '../lib/switches'
 
@@ -27,7 +27,7 @@ export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: s
 // resumed after stopping searches afresh.
 export async function anchorRun($: any, L: Load, s: Sess, key: string, text: string, fallback: string | undefined, agentType: string | undefined, parent: string | undefined) {
   const query = subagentQuery(text)
-  await updateState($, L, s, key, { tsid: uuid(), userPrompt: query || fallback, hook: 'SubagentStart', parentTaskId: parent, agentType }, true)
+  await updateState($, L, s, key, { tsid: uuid(), userPrompt: subagentBrief(text) || fallback, hook: 'SubagentStart', parentTaskId: parent, agentType }, true)
   const skip = query ? skipReason(query, s.minChars, s.extraPrefixes) ?? (redactedEmpty(query, redact(query)) ? 'redacted_empty' : null) : null
   if (query && !skip) L.late.set(key, redact(query))  // the stored late query is the text sent: redacted (the skip check reads the raw text)
   else if (skip) await skipLog($, s, L.interactive, 'SubagentStart', skip, { late: true })
@@ -48,8 +48,8 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
   const t0 = await $.clock.now()
   const tsid = uuid()     // §12: every subagent is its own ACE session; the parent's id is correlation only
   const parent = await readState($, s, e.parentAgentId ?? 'main')
-  const text = subagentQuery(e.prompt), query = redact(text)  // the query sent (and the reuse key) is redacted; the state redacts its own copy
-  const state: StateUpdate = { tsid, userPrompt: text, hook: 'SubagentStart', parentTaskId: parent?.task_session_id ?? undefined, agentType: e.subagentType }
+  const text = subagentQuery(e.prompt), query = redact(text)  // the query sent (and the reuse key) is redacted; the state redacts its own copy (the whole brief)
+  const state: StateUpdate = { tsid, userPrompt: subagentBrief(e.prompt), hook: 'SubagentStart', parentTaskId: parent?.task_session_id ?? undefined, agentType: e.subagentType }
   const skip = L.placeholders.has(e.prompt) ? 'workflow_placeholder' : (skipReason(text, s.minChars, s.extraPrefixes) ?? (redactedEmpty(text, query) ? 'redacted_empty' : null))  // raw text for the rules
   if (skip) {
     await skipLog($, s, L.interactive, 'SubagentStart', skip)
@@ -80,7 +80,7 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
         // Opt-in (ACE_FORK_RETRIEVAL_ID=1, default off: fork credit is unconfirmed server-side): its trace names the parent's retrieval
         // (correlation only, no own search). No ids: applied_log_ids and playbook_used stay [] -> nothing is credited a second time.
         const forkRid = switchOn(await $.env.get('ACE_FORK_RETRIEVAL_ID'))  // round 5 C4: 1 / true / on / yes
-        pending = { out: e, state: { tsid: uuid(), userPrompt: subagentQuery(e.prompt), hook: 'SubagentStart',
+        pending = { out: e, state: { tsid: uuid(), userPrompt: subagentBrief(e.prompt), hook: 'SubagentStart',
           parentTaskId: parent?.task_session_id ?? undefined, agentType: e.subagentType || 'fork',
           ...(forkRid && typeof parent?.retrieval_id === 'string' && parent.retrieval_id ? { retrievalId: parent.retrieval_id, forkOf: parent.retrieval_id,
             ...(parent.search_org && parent.search_project ? { searchOrg: parent.search_org, searchProject: parent.search_project } : {}) } : {}) } }  // 8.2.6: and its binding

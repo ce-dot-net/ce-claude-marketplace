@@ -1,0 +1,791 @@
+// Learn side (ace_after_task + trace_truncate): tool records, trivial/substantial gates, trace build + truncate,
+// learn argv and the detached learn launcher. Pure: no `$`, no I/O.
+import { pyDumps } from '../../lib/pyjson'
+import { cpSlice, isMachinePrompt } from '../../lib/text'
+import { toolHaystack, type ToolRec } from '../../lib/evidence'
+import { APPEND_SH } from '../../lib/sh'
+import { LAYOUT_A_VALUES, sha256Hex } from '../../lib/cohort'
+import { switchOff } from '../../lib/switches'
+import { deepRedact, redact } from '../../lib/redact'  // secret redaction: lib/redact.ts (rules: lib/redact_rules.ts)
+
+// ---------- ace_after_task ----------
+const TRIVIAL = [/<command-message>ace[:\-]/i, /ace:ace-/i, /(?:^|\s)\/ace-[\w:-]*(?:\s|$)/i, /ace-status/i, /ace-patterns/i, /ace-search/i,
+  /ace-learn/i, /ace-configure/i, /ace-bootstrap/i, /ace-clear/i, /ace-doctor/i, /ace-export/i, /ace-import/i, /ace-top/i,
+  /^(what|how|why|where|when|can you|could you|would you)\s.*\?$/i, /^(list|show|display|print|view|see)\s/i,
+  /^(check|status|version|help|info)\s*$/i, /git\s+(status|log|diff|branch|show)\s*$/i, /^ls\s/i, /^cat\s/i,
+  /^head\s/i, /^tail\s/i, /^(hi|hello|hey|thanks|thank you|ok|okay|yes|no|sure)\s*$/i,
+  /caveat:.*messages below were generated/i, /^plugin\s*$/i, /(?:^|\s)\/plugin(?:\s|$)/i]
+// Python re.search without MULTILINE/DOTALL: '.' stops at newlines, '^'/'$' anchor the whole string.
+export const isTrivialTask = (t: string, extra: string[] = []) =>
+  isMachinePrompt(t.toLowerCase(), extra) || TRIVIAL.some(r => r.test(t.toLowerCase()))
+
+const STATE_CHANGING = ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit']
+// v8: a state-changing tool, or a research task of >= MIN_RESEARCH_CALLS calls of any kind (Read/Grep/WebFetch/Agent...)
+export const MIN_RESEARCH_CALLS = 3
+// fix 3: an orchestrating task (delegates with 1-2 own calls) counts too; exact names (TaskList is not a delegation)
+const DELEGATING = new Set(['Agent', 'Workflow', 'Task', 'Skill'])
+export const hasSubstantialWork = (tools: ToolRec[]) =>
+  tools.length >= MIN_RESEARCH_CALLS || tools.some(t => DELEGATING.has(t.tool) || STATE_CHANGING.some(s => t.tool.includes(s)))
+
+// One trajectory step, summarized when the call settles (results can be huge; Python keeps them in sqlite).
+const base = (p: any) => redact(String(p ?? 'unknown file').replace(/\/+$/, '').split('/').pop() ?? '')
+const cut = (s: string, n: number) => s.length > n ? s.slice(0, n) + '...' : s
+
+export function summarizeAction(tool: string, i: any): string {
+  i = i || {}
+  if (tool === 'Edit') return `Edited ${base(i.file_path)}`
+  if (tool === 'Write') return `Wrote ${base(i.file_path)}`
+  if (tool === 'Read') return `Read ${base(i.file_path)}`
+  if (tool === 'Bash') return bashAction(i.command)  // 8.1.3: '<family> :: <redacted command <= 200>'
+  // Round 10 / M1: the pattern / description through redact() before the label is built and cut (ace_after_task.summarize_tool_action)
+  if (tool === 'Grep') return `Searched for: ${cut(redact(String(i.pattern ?? '')), 100)}`
+  if (tool === 'Glob') return `Found files matching: ${cut(redact(String(i.pattern ?? '')), 100)}`
+  if (tool === 'Task' || tool === 'Agent') return `Spawned task: ${cut(redact(String(i.description ?? i.prompt ?? '')), 60)}` // Python names only 'Task'
+  if (tool === 'TodoWrite') return 'Updated todo list'
+  if (tool.startsWith('mcp__')) return `Called MCP: ${tool}`
+  return tool
+}
+
+// Mirrors summarize_tool_response on the PostToolUse tool_response shape; the mod sees the tool's
+// structured result plus isError/deny, so failed and denied calls (which Python only sees via
+// PostToolUseFailure / not at all) are recorded too.
+export function summarizeResult(tool: string, res: any, isError = false, denied?: string, text?: string): string {
+  if (denied) return 'Error: denied'  // round 6: never the reason (hook / policy reasons echo the denied command)
+  // 8.1.3: secrets out before any cut
+  if (typeof res === 'string') res = redact(res)
+  // Round 10 / M2: recursive (nested error / stderr / data objects), before anything is stringified (was: top-level strings only)
+  else if (res && typeof res === 'object' && !Array.isArray(res)) res = deepRedact(res)
+  else if (Array.isArray(res)) res = redact(JSON.stringify(res))
+  if (isError) return `Error: ${String(typeof text === 'string' ? redact(text) : typeof res === 'string' ? res : JSON.stringify(res)).slice(0, 100)}`
+  if (res === null || res === undefined || typeof res !== 'object' || Array.isArray(res))
+    return cut(typeof res === 'string' ? res : JSON.stringify(res ?? ''), 100)
+  if (res.error) return `Error: ${String(res.error).slice(0, 100)}`
+  if (res.stderr) return `Stderr: ${String(res.stderr).slice(0, 100)}`
+  if (tool === 'Edit' || tool === 'Write') return 'Success'
+  if (tool === 'Read') { const c = res.file?.content ?? res.content ?? ''; return `Read ${c ? c.split('\n').length : 0} lines` }
+  if (tool === 'Bash' && exitCode(res)) return `Exit code ${exitCode(res)}`
+  if (tool === 'Bash') { const first = String(res.stdout || '').split('\n')[0]!; return res.stdout ? (cut(first, 60) || 'Success') : 'Success' }
+  if (tool === 'Grep' || tool === 'Glob') { const f = res.filenames ?? res.files; return Array.isArray(f) ? `Found ${f.length} files` : cut(JSON.stringify(res), 100) }
+  if (tool === 'Task' || tool === 'Agent') return 'Task completed'
+  return cut(JSON.stringify(res), 100)
+}
+
+// ---------- 8.1.3 task outcome (docs/technical/ARCHITECTURE.md "Task outcome"; parity: ace_after_task.py, fixture tests-fixtures/task-outcome) ----------
+// result.success = the END outcome of the task; result.failed_steps = how many steps failed (informational).
+// Exit 1 of these families means "no match / differs / false", never a failure (not even a failed step); exit >= 2 is.
+// 8.1.4: result.outcome_rule is one value of this fixed list (ace_trace_meta.OUTCOME_RULES, parity test): end-outcome-1 =
+// the 8.1.3 end-outcome rule (Stop, SubagentStop, turn.complete), permission-gate-1 = a PermissionDenied trace (Python).
+// 8.4.5 end-outcome-2 = end-outcome-1, except that a step that was only DENIED by a permission rule (the tool.call `deny`: ask / deny rules,
+// blockReadsOutsideWorkingDirectories, a sandbox refusal) is no failure: it neither fails the task nor counts in failed_steps. A real tool error
+// still does. The Python Stop/SubagentStop stamp it too (8.4.6, one shared fixture); the backfill stamps end-outcome-1.
+// A future rule change bumps the number and adds a value in both lists. The execution row names the same value.
+export const OUTCOME_RULES = ['end-outcome-1', 'end-outcome-2', 'permission-gate-1'] as const
+export const OUTCOME_RULE: typeof OUTCOME_RULES[number] = 'end-outcome-2'
+export const BENIGN_EXIT1 = ['grep', 'egrep', 'fgrep', 'rg', 'diff', 'cmp', 'test', '[', '[[', 'git diff', 'git grep', 'command -v', 'which', 'type', 'pgrep', 'pidof', 'jq']
+// ponytail: a fixed read-only family list (a failed read-only step never fails the task); grow it from probe data.
+// Membership is by prefix: 'git diff HEAD~1' is in 'git diff'.
+export const READ_ONLY_BASH = ['ls', 'cat', 'head', 'tail', 'wc', 'find', 'grep', 'egrep', 'fgrep', 'rg', 'pwd', 'echo', 'printf', 'which', 'type', 'command -v', 'file', 'stat', 'du', 'df', 'tree', 'jq', 'sort', 'uniq', 'cut', 'tr', 'diff', 'cmp', 'test', '[', '[[', 'date', 'printenv', 'ps', 'pgrep', 'pidof', 'git status', 'git log', 'git show', 'git diff', 'git grep', 'git rev-parse', 'git ls-files', 'git blame', 'cd', 'pushd', 'popd', 'true', 'sleep', 'export', 'set', 'sed', 'awk', 'read']
+// State-changing or verifying tools besides non-read-only Bash and state-changing MCP tools (MCP_WRITE_VERBS).
+export const DECISIVE_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task', 'Workflow']
+// Interpreters / multi-tool CLIs: the family adds this many non-flag tokens (subcommand, script basename, -c/-e).
+export const SUBCOMMAND_TOOLS: Record<string, number> = {'python': 1, 'python3': 1, 'bash': 1, 'sh': 1, 'node': 1, 'bun': 1, 'deno': 1, 'ruby': 1, 'perl': 1, 'npm': 1, 'npx': 1, 'pnpm': 1, 'yarn': 1, 'cargo': 1, 'go': 1, 'make': 1, 'terraform': 1, 'uv': 1, 'pip': 1, 'pip3': 1, 'gh': 2, 'git': 2, 'docker': 2, 'kubectl': 2, 'aws': 2, 'gcloud': 2, 'claude': 2}
+// An MCP tool whose action name (after the last '__') has one of these words is state-changing (decisive).
+// ponytail: a verb heuristic on the tool name; a per-server table is the upgrade path.
+export const MCP_WRITE_VERBS = ['save', 'create', 'update', 'delete', 'remove', 'send', 'post', 'publish', 'merge', 'push', 'comment', 'reply', 'upload', 'write', 'set', 'add', 'assign', 'close', 'transfer']
+const FILE_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
+const WRAPPERS = ['sudo', 'time', 'env', 'nice', 'nohup', 'exec', 'bunx']
+const KW_SKIP = ['do', 'then', 'else', 'elif', 'if', 'while', 'until']  // shell keywords before a command
+const KW_NONE = ['done', 'fi', 'esac', 'for', 'case', 'select', 'in', 'function']  // structure, no command
+const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/
+const REDIR = /^(\d*|&)(<<<|<<-?|<>|<&|<|>>|>&|>\||>)([\s\S]*)/
+const SHORT_I = /^-[A-Za-z]*i/  // sed -i, -Ei, -i.bak
+const PERL_I = /^-[A-Za-z0-9]*i/  // perl -i, -pi, -0pi, -i.bak
+const AWK_INPLACE = / (?:-i ?|--include[= ])inplace /
+const LONG_RUN = /^(?:[A-Fa-f0-9]{24,}|(?=[^a-z]*[a-z])(?=[^A-Z]*[A-Z])(?=[^0-9]*[0-9])[A-Za-z0-9+\/_-]{24,}={0,2})$/
+const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//
+const HASH_INTERP = ['python', 'python3', 'bash', 'sh', 'node', 'ruby', 'perl']  // -c/-e/heredoc script hashed into the key
+const CHAIN = ['&&', '||', ';', '\n']
+
+// Split s at seps outside quotes, backticks, $(...)/(...) and heredoc bodies (backslash escapes outside single quotes).
+// Same scan as ace_after_task._split_top.
+function splitTop(s: string, seps: string[]): string[] {
+  const out: string[] = [], pend: string[] = [], n = s.length
+  let cur = '', q = '', bt = false, depth = 0, i = 0
+  while (i < n) {
+    const ch = s[i]
+    if (q) {
+      if (ch === '\\' && q === '"' && i + 1 < n) { cur += s.slice(i, i + 2); i += 2; continue }
+      if (ch === q) q = ''
+      cur += ch; i++; continue
+    }
+    if (ch === '\\' && i + 1 < n) { cur += s.slice(i, i + 2); i += 2; continue }
+    if (ch === '`') { bt = !bt; cur += ch; i++; continue }
+    if (bt) { cur += ch; i++; continue }
+    if (ch === '"' || ch === "'") { q = ch; cur += ch; i++; continue }
+    if (s.startsWith('<<', i) && !s.startsWith('<<<', i)) {  // heredoc: remember the delimiter
+      let j = i + 2
+      if (j < n && s[j] === '-') j++
+      while (j < n && ' \t'.includes(s[j]!)) j++
+      let k = j
+      while (k < n && !' \t\n;|&<>()'.includes(s[k]!)) k++
+      const d = s.slice(j, k).replace(/['"\\]/g, '')
+      if (d) pend.push(d)
+      cur += s.slice(i, k); i = k; continue
+    }
+    if (ch === '\n' && pend.length) {  // the body runs to the delimiter line; nothing in it splits
+      let j = i + 1, e = n
+      while (pend.length && j <= n) {
+        e = s.indexOf('\n', j)
+        if (e < 0) e = n
+        if (pyStrip(s.slice(j, e), WS) === pend[0]) pend.shift()
+        j = e + 1
+      }
+      pend.length = 0
+      cur += s.slice(i, e); i = e; continue
+    }
+    if (ch === '(') depth++
+    else if (ch === ')') depth = Math.max(0, depth - 1)
+    const sep = depth === 0 ? seps.find(x => s.startsWith(x, i)) : undefined
+    if (sep) { out.push(cur); cur = ''; i += sep.length; continue }
+    cur += ch; i++
+  }
+  out.push(cur)
+  return out
+}
+
+// fam is in table, by family prefix ('git diff HEAD' is in 'git diff').
+const inTable = (fam: string, table: string[]) => table.some(e => fam === e || fam.startsWith(e + ' '))
+const pyStrip = (x: string, chars: string) => { let a = 0, b = x.length; while (a < b && chars.includes(x[a]!)) a++; while (b > a && chars.includes(x[b - 1]!)) b--; return x.slice(a, b) }
+const WS = ' \t\n\r\x0b\x0c'  // Python str.strip()/split() whitespace (ASCII)
+
+// 8 hex chars of sha256 over the whitespace-collapsed text (ace_after_task._norm_hash).
+const normHash = (text: string) => sha256Hex(text.split(/[ \t\n\r\x0b\x0c]+/).filter(Boolean).join(' ')).slice(0, 8)
+// A token that must never be in a family: a URL, anything with '@', a long hex/base64 run, a secret.
+const suspicious = (tok: string) => tok.includes('://') || tok.includes('@') || LONG_RUN.test(tok) || redact(tok) !== tok
+const count = (x: string, c: string) => x.split(c).length - 1
+// A word without quotes, braces and unbalanced outer parentheses ('make)' -> 'make', 'f()' stays).
+function clean(x: string): string {
+  x = pyStrip(x.replace(/["']/g, ''), '{}')
+  while (x.endsWith(')') && count(x, ')') > count(x, '(')) x = x.slice(0, -1)
+  while (x.startsWith('(') && count(x, '(') > count(x, ')')) x = x.slice(1)
+  return x
+}
+const writesTo = (t: string) => !!t && t !== '/dev/null' && !t.startsWith('&')
+
+// curl/wget recovery key: method + host (no userinfo, path or query).
+function httpKey(first: string, w: string[]): string {
+  let method: string | null = null, host = ''
+  for (let i = 1; i < w.length; i++) {
+    const x = w[i]!
+    if ((x === '-X' || x === '--request' || x === '--method') && i + 1 < w.length) { method = method || w[i + 1]!.toUpperCase(); i++ }
+    else if (x.startsWith('--request=') || x.startsWith('--method=')) method = method || x.slice(x.indexOf('=') + 1).toUpperCase()
+    else if (x.startsWith('-X') && x.length > 2 && !x.startsWith('--')) method = method || x.slice(2).toUpperCase()
+    else if (['-d', '-F', '--form', '--json'].includes(x) || x.startsWith('--data') || x.startsWith('--post-')) method = method || 'POST'
+    else if (!host && SCHEME.test(x)) {
+      let h = x.slice(x.indexOf('://') + 3)
+      for (const c of '/?#') h = h.split(c)[0]!
+      host = h.split('@').pop()!.toLowerCase()
+    }
+  }
+  return `${first}#${method || 'GET'}${host ? ' ' + host : ''}`
+}
+
+// [family, readOnly, key] of one pipeline stage. key = the recovery key: the family, plus a script hash for an
+// interpreter's -c/-e/heredoc script, or method+host for curl/wget.
+function stageFamily(text: string): [string, boolean, string] {
+  let body = ''
+  if (text.includes('<<')) {  // the heredoc body is data (hashed into the key)
+    const k = text.indexOf('\n')
+    if (k >= 0) { body = text.slice(k + 1); text = text.slice(0, k) }
+  }
+  const raw = splitTop(pyStrip(text, WS), [' ', '\t', '\n']).filter(x => x && x !== '!')
+  if (raw.length && raw[0]!.startsWith('(')) {  // subshell: its own chain decides
+    const inner = raw[0]!.slice(1)
+    const [fam, dec, key] = analyze(inner.endsWith(')') ? inner.slice(0, -1) : inner)
+    return [fam, !dec, key]
+  }
+  let w: string[] = [], skip = false, writes = false, outRedir = false
+  for (let x of raw) {
+    x = clean(x)
+    if (skip) { skip = false; writes = writes || (outRedir && writesTo(x)); continue }  // the target of a bare operator
+    if (!x) continue
+    const m = REDIR.exec(x)
+    if (m) {  // a redirection: '>'/'>>'/'1>'/'&>' to a file writes (not '2>&1', not '> /dev/null')
+      outRedir = ['>', '>>', '>|'].includes(m[2]!) && ['', '1', '&'].includes(m[1]!)
+      if (m[3]) writes = writes || (outRedir && writesTo(m[3]))
+      else skip = true
+      continue
+    }
+    w.push(x)
+  }
+  while (w.length && (WRAPPERS.includes(w[0]!) || KW_SKIP.includes(w[0]!) || ASSIGN.test(w[0]!) || w[0] === 'timeout' || ((w[0] === 'uv' || w[0] === 'poetry') && w[1] === 'run'))) {
+    if (w[0] === 'timeout') {
+      w = w.slice(1)
+      while (w.length && w[0]!.startsWith('-')) w = w.slice(1)
+      w = w.slice(1)
+    } else if ((w[0] === 'uv' || w[0] === 'poetry') && w[1] === 'run') w = w.slice(2)
+    else w = w.slice(1)
+  }
+  if (!w.length || KW_NONE.includes(w[0]!)) return ['', true, '']
+  const first = w[0]!.split('/').pop()!
+  let fam = first, script: string | null = null
+  if (first === 'sed' && w.slice(1).some(x => SHORT_I.test(x) || x === '--in-place' || x.startsWith('--in-place='))) fam = 'sed-i'  // edits in place: not read-only
+  else if ((first === 'awk' || first === 'gawk') && AWK_INPLACE.test(' ' + w.slice(1).join(' ') + ' ')) fam = 'awk-i'
+  else if (first === 'perl' && w.slice(1).some(x => PERL_I.test(x))) fam = 'perl-pi'
+  else if (first === 'curl' || first === 'wget') return [first, !writes && inTable(first, READ_ONLY_BASH), httpKey(first, w)]
+  else if ((first === 'python' || first === 'python3') && w.length > 2 && w[1] === '-m') fam = w[2]!
+  else if (first === 'command' && (w[1] === '-v' || w[1] === '-V')) fam = 'command -v'
+  else if (Object.prototype.hasOwnProperty.call(SUBCOMMAND_TOOLS, first)) {
+    const rest = w.slice(1)
+    let tok: string | null = null, sus = false
+    while (rest.length) {
+      const x = rest.shift()!
+      if (SUBCOMMAND_TOOLS[first] === 1 && (x === '-c' || x === '-e')) { tok = x; script = rest.length ? rest[0]! : ''; break }
+      if (x.startsWith('-')) { if (first === 'git' && (x === '-C' || x === '-c') && rest.length) rest.shift(); continue }
+      if (/[ \t\n]/.test(x)) continue  // a quoted string is no subcommand or script
+      sus = suspicious(x)
+      tok = x.replace(/\/+$/, '').split('/').pop() || x
+      break
+    }
+    if (tok && !sus) {
+      fam = `${first} ${tok}`
+      // ponytail: the second token is taken only right after the first (no flag-value parsing)
+      if (SUBCOMMAND_TOOLS[first] === 2 && rest.length && !rest[0]!.startsWith('-')) {
+        if (suspicious(rest[0]!)) fam = first  // never a URL, userinfo or token in a family: the first word only
+        else fam += ` ${rest[0]}`
+      }
+    }
+  }
+  let key = fam
+  if (HASH_INTERP.includes(first) && (script !== null || body)) key = `${fam}#${normHash(script !== null ? script : body)}`
+  return [fam, !writes && inTable(fam, READ_ONLY_BASH), key]
+}
+
+// [family, decisive, key] of a Bash command. Pipeline: the LAST stage (its exit code is the one the shell reports).
+// &&, ||, ;, newline chain: the LAST NON-READ-ONLY item (a trailing read-only item never decides), else the last item;
+// decisive if any item is not read-only.
+function analyze(cmd: string): [string, boolean, string] {
+  const items: [string, boolean, string][] = []
+  for (const it of splitTop(cmd, CHAIN)) {
+    const stages = splitTop(it, ['|']).filter(x => pyStrip(x, WS))
+    if (stages.length) {
+      const r = stageFamily(pyStrip(pyStrip(stages[stages.length - 1]!, WS), '&'))
+      if (r[0]) items.push(r)
+    }
+  }
+  if (!items.length) return ['', true, '']
+  const nonro = items.filter(x => !x[1])
+  const pick = (nonro.length ? nonro[nonro.length - 1] : items[items.length - 1])!
+  return [pick[0], nonro.length > 0, pick[2]]
+}
+
+// [family, decisive, key] of a Bash command (ace_after_task.bash_step); never throws.
+export function bashStep(cmd: unknown): [string, boolean, string] {
+  const c = typeof cmd === 'string' ? cmd : cmd === null || cmd === undefined ? '' : String(cmd)  // the RAW command: it never leaves the plugin
+  try { return analyze(c) } catch {  // ponytail: unparsable input falls back to the first word
+    const w = c.split(/[ \t\n\r\x0b\x0c]+/).filter(Boolean)
+    let fam = w.length ? w[0]!.split('/').pop()! : ''
+    if (suspicious(fam)) fam = ''
+    return [fam, !inTable(fam, READ_ONLY_BASH), fam]
+  }
+}
+
+// Bash command -> its family (ace_after_task.command_family). ponytail: a heuristic tokenizer, not a shell parser.
+export const commandFamily = (cmd: unknown) => bashStep(cmd)[0]
+
+// An MCP tool whose action name (after the last '__') has a MCP_WRITE_VERBS word (snake, kebab or camelCase).
+export function mcpWrites(tool: string): boolean {
+  if (!String(tool).startsWith('mcp__')) return false
+  const act = String(tool).split('__').pop()!.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase()
+  return act.split(/[^a-z0-9]+/).some(x => MCP_WRITE_VERBS.includes(x))
+}
+
+// The family to SEND (ace_after_task.visible_family): from the raw command, kept only if every word is still in the
+// redacted command and holds no secret; else its first word under the same test; else 'unknown'.
+export function visibleFamily(c: string): string {
+  const fam = commandFamily(c), red = redact(c)
+  const ok = (w: string) => red.includes(w) && redact(w) === w && !suspicious(w)
+  if (fam && fam.split(' ').every(ok)) return fam
+  const first = fam ? fam.split(' ')[0] : ''
+  return first && ok(first) ? first : 'unknown'
+}
+
+export const ACTION_MAX = 200, FAMILY_MAX = 60
+// The Bash trajectory action (ace_after_task.bash_action): '<family> :: <command>', the family first (cut to FAMILY_MAX),
+// the redacted command with whitespace collapsed after it, the whole cut to ACTION_MAX chars; 'unknown' when there is none.
+export function bashAction(cmd: unknown): string {
+  const c = typeof cmd === 'string' ? cmd : cmd === null || cmd === undefined ? '' : String(cmd)
+  let body = redact(c).split(/[ \t\n\r\x0b\x0c]+/).filter(Boolean).join(' ')
+  if (!body) return 'unknown'
+  let fam = visibleFamily(c)
+  if ([...fam].length > FAMILY_MAX) fam = cpSlice(fam, FAMILY_MAX - 3) + '...'
+  const room = ACTION_MAX - [...fam].length - 4
+  if ([...body].length > room) body = cpSlice(body, room - 3) + '...'
+  return `${fam} :: ${body}`
+}
+
+const EXIT_TEXT = /^Exit code (\d+)/
+// The known exit code (structured, or the "Exit code N" text), else null. A code the tool interpreted itself
+// (returnCodeInterpretation, e.g. grep's no-matches) counts as 0.
+function exitCode(res: any, text?: string): number | null {
+  if (typeof text === 'string') { const m = EXIT_TEXT.exec(text); if (m) return Number(m[1]) }  // tool.call: "Exit code N" lives in text
+  if (typeof res === 'string') { const m = EXIT_TEXT.exec(res); return m ? Number(m[1]) : null }
+  if (!res || typeof res !== 'object' || Array.isArray(res)) return null
+  if (res.returnCodeInterpretation) return 0
+  for (const k of ['exit_code', 'exitCode']) if (res[k] !== undefined && res[k] !== null) { const c = Number(res[k]); if (Number.isFinite(c)) return Math.trunc(c) }
+  for (const k of ['error', 'content']) if (typeof res[k] === 'string') { const m = EXIT_TEXT.exec(res[k]); if (m) return Number(m[1]) }
+  return null
+}
+
+// 'ok' | 'failed' | 'interrupted'. stderr alone never fails a step; a known Bash exit code decides (benign exit-1
+// families are ok); otherwise isError / error / a denial does.
+function stepStatus(tool: string, input: any, res: any, isError: boolean, denied: string | undefined, text?: string): 'ok' | 'failed' | 'interrupted' {
+  if (res && typeof res === 'object' && res.interrupted === true) return 'interrupted'
+  if (denied) return 'failed'
+  if (tool === 'Bash') {
+    const c = exitCode(res, isError ? text : undefined)
+    if (c !== null) return c === 0 || (c === 1 && inTable(commandFamily(input?.command), BENIGN_EXIT1)) ? 'ok' : 'failed'
+  }
+  return isError || (res && typeof res === 'object' && !Array.isArray(res) && res.error) ? 'failed' : 'ok'
+}
+
+// The step's recovery key and whether an unrecovered failure of it fails the task.
+function stepKey(tool: string, input: any): { key: string; dec: boolean } {
+  if (tool === 'Bash') { const [, dec, k] = bashStep(input?.command); return { key: `Bash:${k}`, dec } }
+  const path = input?.file_path || input?.notebook_path
+  return { key: FILE_TOOLS.includes(tool) && path ? `file:${redact(String(path))}` : tool, dec: DECISIVE_TOOLS.includes(tool) || mcpWrites(tool) }
+}
+
+// success is False only for an unrecovered failed decisive step (a LATER ok step with the same key recovers it) or a
+// run whose last step was interrupted. No tool data -> success, 0. Records from before 8.1.3 (no key) count by tool name.
+// aborted (internal, not in the trace): the run's LAST step was interrupted, so success is false. The mod sees aborts
+// through turn.complete (isAborted / reason) and on purpose sends no trace for them (turn.ts); the classic chain sees none.
+// 8.4.6 denied_steps: a permission denial is its own count, never a failed step (both rules); for success end-outcome-1 still weighs it as a failure.
+export function taskOutcome(tools: ToolRec[], rule: typeof OUTCOME_RULES[number] = OUTCOME_RULE): { success: boolean; failed_steps: number; denied_steps: number; aborted: boolean } {
+  const st = tools.map(t => ({ s: t.intr ? 'interrupted' : t.denied ? 'denied' : t.failed ? 'failed' : 'ok', key: t.key ?? t.tool, dec: t.dec ?? DECISIVE_TOOLS.includes(t.tool) }))
+  const aborted = st.length > 0 && st[st.length - 1]!.s === 'interrupted'
+  let success = !aborted
+  st.forEach((x, i) => {
+    if ((x.s === 'failed' || (x.s === 'denied' && rule === 'end-outcome-1')) && x.dec && !st.slice(i + 1).some(y => y.s === 'ok' && y.key === x.key)) success = false
+  })
+  return { success, failed_steps: st.filter(x => x.s !== 'ok' && x.s !== 'denied').length, denied_steps: st.filter(x => x.s === 'denied').length, aborted }
+}
+
+// Round 5 F13: tool_input is an ALLOWLIST of the tool's own input keys (Claude Code's documented tool inputs); the tool.call
+// event's own and request keys (tool, agentId, toolUseId, consent, requestMeta ...) never reach the trace.
+const TOOL_INPUT_KEYS: Record<string, string[]> = {
+  Bash: ['command', 'description', 'timeout', 'run_in_background'],
+  Read: ['file_path', 'offset', 'limit', 'pages'],
+  Write: ['file_path', 'content'],
+  Edit: ['file_path', 'old_string', 'new_string', 'replace_all'],
+  MultiEdit: ['file_path', 'edits'],
+  NotebookEdit: ['notebook_path', 'cell_id', 'new_source', 'cell_type', 'edit_mode'],
+  Glob: ['pattern', 'path'],
+  Grep: ['pattern', 'path', 'glob', 'type', 'output_mode', '-i', '-n', '-A', '-B', '-C', 'context', 'multiline', 'head_limit', 'offset'],
+  WebFetch: ['url', 'prompt'],
+  WebSearch: ['query', 'allowed_domains', 'blocked_domains'],
+  Agent: ['description', 'prompt', 'subagent_type', 'model', 'run_in_background', 'isolation', 'effort'],
+  Task: ['description', 'prompt', 'subagent_type', 'model', 'run_in_background'],
+  TodoWrite: ['todos'],
+  Skill: ['skill', 'args'],
+  SubagentHandback: ['message'],
+}
+// ponytail: MCP and unknown tools have no fixed schema, so their arguments pass minus the known event/request keys (a denylist
+// fallback); a new metadata key Claude Code adds to the event would pass for them until it is listed here.
+const EVENT_KEYS = new Set(['tool', 'agentId', 'agent_id', 'toolUseId', 'tool_use_id', 'consent', 'requestMeta', 'request_meta',
+  'sessionId', 'session_id', 'toolName', 'tool_name', 'hookEventName', 'hook_event_name', 'permissionMode', 'permission_mode'])
+const stepInput = (tool: string, input: any) => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return deepRedact(input ?? null)
+  const allow = TOOL_INPUT_KEYS[tool]
+  return deepRedact(Object.fromEntries(Object.entries(input).filter(([k]) => allow ? allow.includes(k) : !EVENT_KEYS.has(k))))
+}
+// What the model saw: the result's text when there is one, else the structured result; a denial is its message.
+const stepOutput = (res: any, text?: string) => typeof text === 'string' && text ? redact(text) : deepRedact(res ?? null)  // a denied call never gets here (toolRec)
+
+// text: the tool.call result's text (a failed Bash call's "Exit code N" first line lives only there).
+export function toolRec(tool: string, input: any, res: any, isError: boolean, denied: string | undefined, t0: number, t1: number, text?: string, full = true): ToolRec {
+  const status = stepStatus(tool, input, res, isError, denied, text)
+  // round 5 C1: a DENIED call (the user or a policy refused it) sends nothing of its input: no tool_input / tool_response, the
+  // action names the tool only, no local haystack (ace_permission_denied.py: never ship the payload of a denied call)
+  if (denied) return { tool, action: `Denied ${tool}`, result: summarizeResult(tool, res, isError, denied, text), failed: false, denied: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input) }
+  const rec: ToolRec = { tool, action: summarizeAction(tool, input), result: summarizeResult(tool, res, isError, denied, text), failed: status !== 'ok',
+    start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(full ? { input: stepInput(tool, input), output: stepOutput(res, text) } : {}) }  // round 8 I4: off = no payload work
+  if (status === 'interrupted') rec.intr = true
+  const hay = cpSlice(toolHaystack([input]), 2000)
+  if (hay) rec.hay = hay
+  return rec
+}
+
+// ---------- ace_after_task + trace_truncate ----------
+const EFFORT_WEIGHT: Record<string, number> = { auto: 1, low: 1, normal: 1, high: 1.5, xhigh: 2, max: 2 }
+export const effortWeight = (level: string) => EFFORT_WEIGHT[level] ?? 1
+
+// Full steps (no per-step cut, no step-count cap; the server sets its own budgets). ONE hard safety cap against MiB monsters,
+// in pyDumps bytes (ensure_ascii: chars = bytes): env ACE_TRACE_HARD_CAP_BYTES, default 4 MiB (under ace_trace_queue MAX_FILE 5 MiB).
+export const TRACE_HARD_CAP_BYTES = 4 * 1024 * 1024
+// opt-out: env ACE_TRACE_FULL_STEPS 0/false/off/no (any case, lib/switches.ts), or the server's full_steps:false (io/state.ts
+// fullStepsEnabled); default on. Off = the 8.3.0 trace (legacyTruncate: 50 steps + failed ones, task 2000, summary 2000/4000).
+export const fullStepsOn = (env: string | undefined): boolean => !switchOff(env)  // round 5 C4: 0 / false / off / no
+// round 8 I3: never above the trace queue's MAX_FILE (5 MiB, ace_trace_queue.py) minus room for the entry: a queued trace is never too_large
+export const TRACE_HARD_CAP_MAX = 5 * 1024 * 1024 - 256 * 1024
+export const hardCapBytes = (env: string | undefined): number => {
+  const n = env === undefined || env.trim() === '' ? NaN : Number(env)
+  return Math.min(Number.isInteger(n) && n > 0 ? n : TRACE_HARD_CAP_BYTES, TRACE_HARD_CAP_MAX)
+}
+// task (user request) and result.summary (closing answer or SubagentHandback report): complete, redacted first; ONE hard cap in
+// code points, env ACE_TEXT_HARD_CAP_CHARS: over it the head is kept and '<truncated: N chars>' appended (same in ace_after_task.py).
+export const TEXT_HARD_CAP_CHARS = 200_000
+export const textCapChars = (env: string | undefined): number => {
+  const n = env === undefined || env.trim() === '' ? NaN : Number(env)
+  return Number.isInteger(n) && n > 0 ? n : TEXT_HARD_CAP_CHARS
+}
+export type TextCapHit = { field: 'task' | 'summary'; chars_before: number; chars_after: number }
+export function capText(field: 'task' | 'summary', text: string, max: number, hits: TextCapHit[]): string {
+  const n = [...text].length
+  if (n <= max) return text
+  const out = cpSlice(text, max) + `<truncated: ${n} chars>`
+  hits.push({ field, chars_before: n, chars_after: [...out].length })
+  return out
+}
+const shrink = (s: string, max: number, what: string) => s.length > max ? `<truncated: ${s.length} bytes — ${what}>` : s
+// The 8.3.0 truncate_trace, word for word (ACE_TRACE_FULL_STEPS off only): last 50 steps + every failed one, then task / summary at 2 MiB.
+const legacyStepFailed = (st: any) => typeof st.result === 'string' && /error|failed/i.test(st.result)
+function legacyTruncate(trace: any): any {
+  let truncated = false
+  const tr: any[] = trace.trajectory
+  if (tr.length > 50) {
+    const keep = tr.map((_, i) => i).filter(i => i >= tr.length - 50 || legacyStepFailed(tr[i]))
+    trace.trajectory = [{ _truncation_marker: true, original_length: tr.length, kept: keep.length, kept_indices: keep }, ...keep.map(i => tr[i])]
+    truncated = true
+  }
+  if (pyDumps(trace).length > 2_097_152) {
+    trace.task = shrink(trace.task, 2048, 'task')
+    if (typeof trace.result.summary === 'string') trace.result.summary = shrink(trace.result.summary, 4096, 'summary')
+    truncated = true
+  }
+  if (truncated) trace.metadata = { ...(trace.metadata ?? {}), trace_truncated: true }
+  return trace
+}
+export type CapHit = { bytes_before: number; bytes_after: number; steps: number }
+
+// Over the cap: 1. the longest step payloads (tool_response / tool_input) become '<truncated: N bytes>', longest first;
+// 2. then the OLDEST steps that did not fail are dropped (failed steps always stay); 3. last resort task/summary.
+// A `_truncation_marker` (counters) leads the trajectory and metadata.trace_truncated is set. undefined = under the cap.
+export function capTrace(trace: any, failed: boolean[], cap: number): CapHit | undefined {
+  let size = pyDumps(trace).length
+  if (size <= cap) return undefined
+  const before = size, tr: any[] = trace.trajectory, n = tr.length
+  const pay: [number, string, number][] = []
+  tr.forEach((st, i) => { for (const f of ['tool_response', 'tool_input']) if (st[f] !== undefined) pay.push([i, f, pyDumps(st[f]).length]) })
+  pay.sort((a, b) => b[2] - a[2] || a[0] - b[0])
+  let outputs = 0
+  for (const [i, f, len] of pay) {
+    if (size <= cap) break
+    const m = `<truncated: ${len} bytes>`
+    if (pyDumps(m).length >= len) continue
+    tr[i][f] = m; size -= len - pyDumps(m).length; outputs++
+  }
+  const keep = tr.map(() => true)
+  const build = () => {
+    const k = tr.map((_, i) => i).filter(i => keep[i])
+    trace.trajectory = [{ _truncation_marker: true, original_length: n, kept: k.length, kept_indices: k, outputs_truncated: outputs, steps_dropped: n - k.length }, ...k.map(i => tr[i])]
+    trace.metadata = { ...(trace.metadata ?? {}), trace_truncated: true }
+    return pyDumps(trace).length
+  }
+  size = build()
+  // ponytail: one exact re-measure per dropped step only near the cap; the estimate (step bytes + ', ') does the bulk
+  for (let i = 0; i < n && size > cap; i++) {
+    if (failed[i]) continue
+    keep[i] = false
+    size -= pyDumps(tr[i]).length + 2
+    if (size <= cap + 64) size = build()
+  }
+  size = build()
+  if (size > cap) {
+    trace.task = shrink(trace.task, 2048, 'task')
+    if (typeof trace.result.summary === 'string') trace.result.summary = shrink(trace.result.summary, 4096, 'summary')
+    size = pyDumps(trace).length
+  }
+  return { bytes_before: before, bytes_after: size, steps: n }
+}
+
+// Round 5 F8: the running in-memory budget of the tool records (io/state.ts recordTool, 2 x the hard cap). Over it, the longest
+// record payloads (input / output) become '<truncated: N bytes>', longest first (capTrace's order); records are never dropped,
+// so the outcome and the step count stay. Mutates recs; bytes = the JSON size of all records. Pure.
+// ponytail: summaries alone are never trimmed (~200 B a step); a task needs > 40k steps to exceed 8 MiB that way.
+// Round 8 W3: UTF-8 byte length without allocating (the record file is read as bytes, 4 MiB max)
+export function utf8Len(s: string): number {
+  let n = 0
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c < 0x80) n += 1
+    else if (c < 0x800) n += 2
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) { n += 4; i++ }  // a surrogate pair = one 4-byte code point
+    else n += 3
+  }
+  return n
+}
+export type BudgetHit = { bytes_before: number; bytes_after: number; records: number; outputs_truncated: number; hay_dropped: number }
+export function trimPayloads(recs: ToolRec[], budget: number, bytes: number): BudgetHit {
+  const before = bytes, pay: [number, 'input' | 'output', number][] = []
+  recs.forEach((r: any, i) => { for (const f of ['input', 'output'] as const) if (r[f] !== undefined) pay.push([i, f, utf8Len(JSON.stringify(r[f]))]) })
+  pay.sort((a, b) => b[2] - a[2] || a[0] - b[0])
+  let outputs = 0
+  for (const [i, f, len] of pay) {
+    if (bytes <= budget) break
+    const m = `<truncated: ${len} bytes>`
+    if (m.length + 2 >= len) continue
+    ;(recs[i] as any)[f] = m; bytes -= len - (m.length + 2); outputs++
+  }
+  // round 9 N5: then the local hay (used check only) of the OLDEST records
+  let hay = 0
+  for (const r of recs as any[]) {
+    if (bytes <= budget) break
+    if (typeof r.hay !== 'string') continue
+    bytes -= utf8Len(JSON.stringify(r.hay)) + 7  // ,"hay":
+    delete r.hay; hay++
+  }
+  return { bytes_before: before, bytes_after: bytes, records: recs.length, outputs_truncated: outputs, hay_dropped: hay }
+}
+
+const EVIDENCE_SOURCE = { none: 'none', model: 'self_eval', tokens: 'token', both: 'both' } as const
+export function buildTrace(a: {
+  userPrompt: string; tools: ToolRec[]; answer: string; playbookUsed: string[]; agentType: string; tsid?: string; agentId?: string
+  parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; renderVariant?: string; renderControlPct?: number; renderLayout?: string; effort: string; git?: any
+  conversationId?: string
+  voteScopeOn?: boolean  // 8.4.5: the server advertised vote_scope: evidenced votes carry the marker too
+  downvote?: number[]  // the previous main task's evidenced ids after a user rejection
+  downvoteDetect?: { vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // 8.3.0: how the rejection was found (read from the pending file; validated here)
+  upvote?: number[]; upvoteDetect?: { vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: unknown; target_retrieval_id?: unknown }  // the previous main task's evidenced ids after a user approval
+  textCap?: number  // task + summary hard cap in chars (textCapChars(env ACE_TEXT_HARD_CAP_CHARS)), default TEXT_HARD_CAP_CHARS
+  pluginVersion?: string  // 8.1.4: the manifest x.y.z (the version in X-ACE-Client)
+  taskOrigin?: string  // 8.4.7: this task's own origin kind (peer, coordinator...) when a machine turn: a per-trace field, `interactive` stays the conversation's
+  interactive?: boolean; promptOrigin?: string; humanPromptCount?: number  // 8.2.2: conversation origin, each only when known
+  forkOf?: string  // a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1): top-level fork_of, so the server books it once
+  legacySummaryCap?: number  // fullSteps false: the 8.3.0 summary cap (2000; 4000 for a SubagentHandback report)
+  fullSteps?: boolean  // false = ACE_TRACE_FULL_STEPS=0: 8.3.0 steps (action/result summaries only, no tool_input / tool_response)
+  hardCap?: number  // full steps: the hard byte cap (hardCapBytes(env ACE_TRACE_HARD_CAP_BYTES)), default TRACE_HARD_CAP_BYTES
+  followup?: unknown  // 8.4.3: the pending follow-up taken at this main learn (io/state.ts takeFollowup)
+  outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one); a backfill reads a finished transcript, cannot see denials, and stamps end-outcome-1
+  modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
+  evidenceSource?: 'both' | 'model' | 'tokens' | 'none'  // turn.ts dispatch: where the used ids came from (H1 Haiku / H2 tokens)
+}) {
+  const rule = a.outcomeRule ?? OUTCOME_RULE
+  const { success, failed_steps, denied_steps } = taskOutcome(a.tools, rule)  // 8.1.3: end outcome + informational count; 8.4.6: denials apart
+  const textCaps: TextCapHit[] = []
+  const trace: any = {
+    task: `User request: ${a.fullSteps === false ? cpSlice(redact(a.userPrompt), 2000) : capText('task', redact(a.userPrompt), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)}`,
+    trajectory: a.tools.map((t, k) => ({ step: k + 1, tool: t.tool, action: t.action,
+      result: t.result, start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
+      ...(a.fullSteps !== false && t.input !== undefined ? { tool_input: t.input } : {}), ...(a.fullSteps !== false && t.output !== undefined ? { tool_response: t.output } : {}) })),
+    result: { success, failed_steps, ...(denied_steps ? { denied_steps } : {}), output: `Executed ${a.tools.length} tool calls`, summary: null as string | null,
+      plugin_version: a.pluginVersion ?? '0.0.0', outcome_rule: rule },  // 8.1.4: inside result (the server keeps result)
+    playbook_used: a.playbookUsed,
+    agent_type: a.agentType,
+    chain: 'mod',  // round 4: which chain built the trace ('mod' | 'python', ace_after_task.py), never omitted
+  }
+  if (a.tsid) trace.session_id = a.tsid
+  if (a.renderVariant) { trace.render_variant = a.renderVariant; trace.render_path = 'mod'; trace.render_control_pct = a.renderControlPct ?? 0 } // §31: only when known; 8.2.1: which chain rendered
+  if (a.renderLayout && LAYOUT_A_VALUES.includes(a.renderLayout)) trace.render_layout = a.renderLayout  // layout-a arm: own optional field, render_variant stays budget|full
+  if (a.conversationId) trace.conversation_id = a.conversationId.slice(0, 512) // §31: the stable CC session id
+  if (a.interactive !== undefined) trace.interactive = a.interactive  // 8.2.2: session.start isInteractive, never defaulted
+  if (a.promptOrigin !== undefined) trace.prompt_origin = a.promptOrigin.slice(0, 64)  // the first prompt's origin.kind
+  if (a.humanPromptCount !== undefined) trace.human_prompt_count = a.humanPromptCount  // composer + bridge; a lower bound
+  if (a.taskOrigin) trace.task_origin = a.taskOrigin
+  if (a.modHealth) trace.metadata = { ...(trace.metadata ?? {}), mod_health: a.modHealth }
+  if (a.agentId) trace.agent_id = a.agentId
+  if (a.parentTaskId) trace.parent_agent_id = a.parentTaskId // §16 P3: server field name (local state keeps parent_task_id)
+  if (a.retrievalId) trace.retrieval_id = a.retrievalId
+  if (a.forkOf) trace.fork_of = { parent_retrieval_id: a.forkOf }
+  trace.applied_log_ids = a.appliedLogIds // server contract: [] when nothing was used, never omitted
+  // 8.4.1: why applied_log_ids is what it is, never omitted; the control arm (0 injected) wins over the evidence
+  trace.evidence_source = a.renderVariant === 'control' ? 'control_arm' : EVIDENCE_SOURCE[a.evidenceSource ?? 'none']
+  const upDetect = feedbackDetect(a.upvoteDetect)  // 8.4.5: phrase, ui or model (+ its model_conf: the model judge may approve)
+  if (a.downvote?.length) trace.feedback = idsFeedback('downvote', a.downvote, a.downvoteDetect, feedbackDetect(a.downvoteDetect), a.voteScopeOn)  // never retrieval_id, never text
+  // 8.4.3 unresolved (feedback_unresolved): no applied_log_ids and no retrieval_id in the feedback; the target only as a UUID
+  else if (a.downvote && a.downvoteDetect?.unresolved === true && isUuid(a.downvoteDetect.target_retrieval_id)) trace.feedback = { kind: 'downvote', ...unresolvedPart(a.downvoteDetect), detect_label: 'reject', ...feedbackDetect(a.downvoteDetect) }
+  else if (a.upvote?.length) trace.feedback = idsFeedback('upvote', a.upvote, a.upvoteDetect, upDetect, a.voteScopeOn)  // up and down exclude each other
+  else if (a.upvote && a.upvoteDetect?.unresolved === true && isUuid(a.upvoteDetect.target_retrieval_id)) trace.feedback = { kind: 'upvote', ...unresolvedPart(a.upvoteDetect), ...upDetect }
+  const fu = followupField(a.followup)  // 8.4.3: only a contract-valid follow-up (server-side judging)
+  if (fu) trace[FOLLOWUP_KEY] = fu
+  trace.effort_level = a.effort
+  trace.effort_weight = effortWeight(a.effort)
+  // server "144": GitContext.commit_hash is REQUIRED (git {} / {session_commits: []} / null hash = 422, the whole trace lost): no hash, no git key
+  if (typeof a.git?.commit_hash === 'string' && a.git.commit_hash) trace.git = a.git
+  if (a.answer) trace.result.summary = a.fullSteps === false ? cpSlice(redact(a.answer), a.legacySummaryCap ?? 2000)
+    : capText('summary', redact(a.answer), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)  // the WHOLE answer / report
+  // round 5 C4: off = the complete 8.3.0 behaviour (summaries, 2000 / 4000 text caps, trace_truncate's 50-step rule and 2 MiB fallback)
+  if (a.fullSteps === false) return { trace: legacyTruncate(trace), success, failed_steps, cap: undefined, textCaps }
+  const cap = capTrace(trace, a.tools.map(t => t.failed), a.hardCap ?? TRACE_HARD_CAP_BYTES)
+  return { trace, success, failed_steps, cap, textCaps }
+}
+
+// 8.4.3 trace.followup, locked server contract v1 (followup_judging): THE one place for its names. The server drops a followup with an
+// empty or > 640 code point text, a non-UUID target; so do we (nothing is sent). ts is ISO-8601 UTC with a trailing Z.
+export const FOLLOWUP_KEY = 'followup', FOLLOWUP_TEXT_MAX = 640
+export type Followup = { text: string; target_retrieval_id: string; applied_log_ids: number[]; ts: string }
+const unresolvedPart = (d: { target_retrieval_id?: unknown }) => ({ unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) })
+export const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
+const ISO_Z = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/
+export function followupField(d: any): Followup | undefined {
+  const text = d?.text, ids = d?.applied_log_ids
+  if (typeof text !== 'string' || !text.trim() || [...text].length > FOLLOWUP_TEXT_MAX) return undefined
+  if (!isUuid(d.target_retrieval_id) || !Array.isArray(ids) || !ids.every(Number.isInteger) || typeof d.ts !== 'string' || !ISO_Z.test(d.ts)) return undefined
+  return { text, target_retrieval_id: d.target_retrieval_id, applied_log_ids: ids, ts: d.ts }
+}
+// 8.4.5 the ONE place a feedback WITH ids is built. `vote_scope` ('shown' = the injected set of an explicit vote, 'evidenced') travels in the
+// pending vote file to here: 'shown' always goes, 'evidenced' only when the server advertised vote_scope (scopeOn; else the wire is the 8.4.5 one).
+function idsFeedback(kind: 'downvote' | 'upvote', ids: number[], d: { vote_scope?: unknown } | undefined, detect: object, scopeOn?: boolean) {
+  const scope = d?.vote_scope === 'shown' ? 'shown' : 'evidenced'  // a pending file without a scope (8.4.5, the Python chain) is evidenced
+  return { kind, applied_log_ids: ids, ...(scope === 'shown' || scopeOn ? { vote_scope: scope } : {}), ...detect }
+}
+// The detect_source values a feedback may carry: ONE constant. 8.4.5 'ui' = a vote cast from the band row or /ace-up /ace-down.
+// If the server does not take 'ui', drop it HERE and a ui vote is sent as {kind, applied_log_ids} without detect_source.
+export const FEEDBACK_DETECT_SOURCES = ['phrase', 'model', 'ui'] as const
+export type FeedbackDetectSource = typeof FEEDBACK_DETECT_SOURCES[number]
+// feedback.detect_source (FEEDBACK_DETECT_SOURCES); feedback.model_conf (only with 'model') finite 0..1, 2 decimals; anything else is left out
+// (a legacy pending file from the Python path carries neither: the feedback stays {kind, applied_log_ids}).
+export function feedbackDetect(d: { detect_source?: unknown; model_conf?: unknown } | undefined): { detect_source?: FeedbackDetectSource; model_conf?: number } {
+  const raw = d?.detect_source
+  if (!FEEDBACK_DETECT_SOURCES.includes(raw as FeedbackDetectSource)) return {}
+  const src = raw as FeedbackDetectSource
+  const c = d?.model_conf
+  return src === 'model' && typeof c === 'number' && Number.isFinite(c) && c >= 0 && c <= 1 ? { detect_source: src, model_conf: Math.round(c * 100) / 100 } : { detect_source: src }
+}
+
+// git_utils.parse_diff_stat
+export function parseDiffStat(out: string) {
+  const last = out.trim().split('\n').pop() ?? ''
+  const g = (r: RegExp) => { const m = r.exec(last); return m ? Number(m[1]) : 0 }
+  return { insertions: g(/(\d+)\s+insertions?\(\+\)/), deletions: g(/(\d+)\s+deletions?\(-\)/) }
+}
+
+// ace_cli.run_learn / ace_engine.learn_command argv (never --pin-session; --no-stream so server 401/500 surface).
+// head: the resolved CLI (['ace-cli'] or [node, plugin-local cli.js]) + 'learn', or [node, engine/learn.js].
+export function learnArgv(traceFile: string, retrievalId?: string, appliedLogIds: number[] = [], verbosity = 'detailed',
+  head: string[] = ['ace-cli', 'learn']) {
+  const a = [...head, '--transcript', traceFile, '--json', '--timeout', '300000', '--verbosity', verbosity, '--no-stream']
+  if (retrievalId) a.push('--retrieval-id', retrievalId)
+  if (appliedLogIds.length) a.push('--applied-log-ids', appliedLogIds.join(','))
+  return a
+}
+
+// ace_cli._RETRY_LINE: the SDK's retry line, bare (engine logger) or inside ace-cli --json's {"message": ...}
+export const RETRY_RE = String.raw`\[ace\] trace retry attempt=(\d+)/(\d+) reason=(.*?) idempotency_key=([^\s"\\]+) at=([^\s"\\]+)`
+
+// The launcher starts the child in its own session (setsid) and returns at once, so neither the hook's return nor
+// the session group's SIGHUP/SIGKILL at `claude -p` teardown reaches the learn. The child owns the metrics row and
+// all cleanup, lock last (session.end keeps the dir while the lock is fresh). Python: already a hard plugin dependency.
+// Engine learn: exit 3 = nothing was sent, so ONLY then the CLI argv after the separator runs (ace_cli.run_learn).
+export const FALLBACK_ON_3 = '--ace-fallback-on-3--'
+// v8.0.1: every '[ace] trace retry ...' line the learn printed (core >= 3.7.0, engine and ace-cli alike) becomes a
+// learn_retry row (retry = the base row JSON), appended with the execution row through APPEND_SH when cwd is known.
+// 8.1.4: the child first CLAIMS the trace (rename to .owned); a launcher parent that gave up on the launcher claims it
+// with its own rename (.parent) instead, so exactly one side owns the file and the reader never loses it. After a
+// failed learn the child hands the trace to ace_trace_queue.settle (queue job = argv[9]); after a good one it starts
+// the detached replay.
+const LEARN_CHILD = `import json,os,re,subprocess,sys,time
+trace,lock,log,ok,fail,errlog,retry,cwd,queue=sys.argv[1:10]
+cmds=sys.argv[10:]
+own=trace+'.owned'
+try:
+    os.rename(trace,own)
+except OSError:
+    sys.exit(0)
+cmds=[own if a==trace else a for a in cmds]
+fb=[]
+if '${FALLBACK_ON_3}' in cmds:
+    k=cmds.index('${FALLBACK_ON_3}')
+    cmds,fb=cmds[:k],cmds[k+1:]
+res=trace+'.result'
+code=1
+cut=None
+try:
+    with open(res,'ab') as f:
+        code=subprocess.run(cmds,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,timeout=310).returncode
+        if code==3 and fb:
+            cut=f.tell()
+            code=subprocess.run(fb,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,timeout=310).returncode
+except Exception as e:
+    try:
+        with open(res,'a') as f:
+            f.write(str(e))
+    except OSError:
+        pass
+rows=[]
+if retry:
+    try:
+        with open(res,'rb') as f:
+            out=f.read()
+        parts=[('lib' if fb else 'cli',out)] if cut is None else [('lib',out[:cut]),('cli',out[cut:])]
+        at=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())
+        for eng,text in parts:
+            for m in re.finditer(${JSON.stringify(RETRY_RE)},text.decode('utf-8','replace')):
+                rows.append(json.dumps(dict(json.loads(retry),timestamp=at,attempt=int(m.group(1)),max_attempts=int(m.group(2)),
+                    reason=m.group(3),idempotency_key=m.group(4),at=m.group(5),engine=eng,learning_sent=code==0)))
+    except (OSError,ValueError):
+        pass
+Q=None
+if queue:
+    try:
+        q=json.loads(queue)
+        sys.path.insert(0,q['utils'])
+        import ace_trace_queue as Q
+        if code!=0:
+            with open(own) as f:
+                body=json.load(f)
+            with open(res,errors='replace') as f:
+                out=f.read()
+            at=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())
+            for r in Q.settle(os.path.join(q['root'],'trace-queue'),q['id'],body,q['meta'],code,out,on=q.get('on',True),keyed=bool(fb) and cut is None):
+                rows.append(json.dumps(dict(timestamp=at,**r,session_id=q['meta'].get('session_id'),source='mod')))
+    except Exception:
+        pass
+rows.append(ok if code==0 else fail)
+text=chr(10).join(rows)+chr(10)
+try:
+    if cwd:
+        subprocess.run(['/bin/sh','-c',${JSON.stringify(APPEND_SH)},'sh',log,cwd],input=text.encode(),timeout=10)
+    else:
+        os.makedirs(os.path.dirname(log),exist_ok=True)
+        with open(log,'a') as f:
+            f.write(text)
+except Exception:
+    pass
+if code!=0 and errlog:
+    try:
+        os.makedirs(os.path.dirname(errlog),exist_ok=True)
+        with open(res,errors='replace') as f, open(errlog,'a') as g:
+            g.write('ace-cli learn (mod) exit %d: %s'%(code,f.read()[-500:])+chr(10))
+    except OSError:
+        pass
+for p in (res,own,lock):
+    try:
+        os.unlink(p)
+    except OSError:
+        pass
+if Q is not None and code==0:
+    Q.spawn_replay(cwd=cwd or None,data_root=q['root'])
+`
+const LEARN_LAUNCHER = `import subprocess,sys
+subprocess.Popen([sys.executable,'-I','-c',${JSON.stringify(LEARN_CHILD)}]+sys.argv[1:],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
+`
+// 8.1.4: the launcher parent gave up on the launcher (LAUNCHER_MS or a non-zero exit) but the child may already own the
+// trace. Claim it by rename(2): the parked path when the parent won (no child read it: nothing was sent), null when the
+// child had it (it writes the rows and releases the lock). Never rm the trace here (the 8.1.3 ENOENT).
+export async function reclaimTrace(run: (argv: string[]) => Promise<{ exitCode: number | null } | null>, traceFile: string): Promise<string | null> {
+  const parked = `${traceFile}.parent`
+  const r = await run(['mv', '-n', traceFile, parked])
+  return r && r.exitCode === 0 ? parked : null
+}
+// ponytail: POSIX-shaped; on Windows the bare `ace-cli` (a .cmd shim) would need a shell. The Python chain covers
+// Windows until the mod is proven there (§13.1 m2: Windows untested).
+export function detachedLearnArgv(j: { learnArgv: string[]; trace: string; lock: string; log: string; rowOk: string; rowFail: string; errLog?: string; python?: string
+  retryRow?: string; cwd?: string; queue?: string }): string[] {
+  return [j.python || 'python3', '-I', '-c', LEARN_LAUNCHER, j.trace, j.lock, j.log, j.rowOk, j.rowFail, j.errLog ?? '', j.retryRow ?? '', j.cwd ?? '', j.queue ?? '', ...j.learnArgv]
+}
+
+// ace_after_task._delegated_running (§16 P2): a running subagent/workflow of this task defers the main learn.
+// Monitors, shells, teammates, crons are long-lived and never defer.
+export const delegatedRunning = (bg: unknown): boolean => Array.isArray(bg)
+  && bg.some((b: any) => b && typeof b === 'object' && (b.type === 'subagent' || b.type === 'workflow') && b.status === 'running')

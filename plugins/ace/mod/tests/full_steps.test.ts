@@ -255,7 +255,7 @@ for (const v of ['0'])
     expect([recs.length, recs.some((r: any) => 'input' in r || 'output' in r), (h.files.get(TOOLS) ?? '').includes('y'.repeat(100))]).toEqual([2, false, false])  // the 8.3.0 result summary keeps <= 60
     await done($)
     const t = h.trace(h.learns()[0]!)
-    expect(t.trajectory.map((s: any) => Object.keys(s).sort())).toEqual([0, 1].map(() => ['action', 'duration_ms', 'end_ms', 'result', 'start_ms', 'step', 'tool']))
+    expect(t.trajectory.map((s: any) => Object.keys(s).sort())).toEqual([0, 1].map(() => ['action', 'duration_ms', 'end_ms', 'result', 'start_ms', 'status', 'step', 'tool']))  // the step status on the legacy path too
     expect([t.trajectory[0].action, t.trajectory[1].result]).toEqual(['Edited x.py', 'y'.repeat(60) + '...'])
   })
 for (const env of [{}, { ACE_TRACE_FULL_STEPS: '1' }, { ACE_TRACE_FULL_STEPS: 'yes' }])
