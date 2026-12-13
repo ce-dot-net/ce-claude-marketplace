@@ -14,6 +14,7 @@ import { safeComponent as safe } from '../lib/state'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasSubstantialWork, textCapChars, isTrivialTask, learnArgv, reclaimTrace } from '../lib/trace'
 import { enqueueVerified, settleVote } from '../io/vote'
 import { learnLine } from '../ui/status'
+import { SUBAGENT_QUERY_MAX, cpSlice } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
@@ -55,7 +56,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const prompt: string = state.user_prompt ?? ''
   const machine: string | undefined = key === 'main' && typeof state.task_origin === 'string' && state.task_origin ? state.task_origin : undefined  // 8.4.7: a machine-origin task: no votes, no rejection record, no self-eval
   const agentType: string = agentId ? state.agent_type ?? 'unknown' : 'main'
-  const skip = !prompt || (!machine && isTrivialTask(prompt, s.extraPrefixes)) ? 'trivial_task' : !hasSubstantialWork(recs) ? 'no_substantial_work' : null
+  // a sub-agent's task is its whole brief; what counts as trivial is decided on its first 500 characters, as when only those were stored
+  const gateText = agentId ? cpSlice(prompt, SUBAGENT_QUERY_MAX) : prompt
+  const skip = !prompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !hasSubstantialWork(recs) ? 'no_substantial_work' : null
   if (skip) {
     await reap($, L, s, key, state)
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: recs.length, agent_id: agentId ?? null, source: 'mod' })
@@ -220,7 +223,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       return dispatch(ids)
     }
     L.pendingLearns.add(p)
-    void selfEval($, s, prompt, answer, playbook, state.pattern_contents ?? {}, recs, p.ctl.signal).catch(() => null)
+    void selfEval($, s, gateText, answer, playbook, state.pattern_contents ?? {}, recs, p.ctl.signal).catch(() => null)
       .then(async m => {
         if (!(await once(m?.ids ?? null))) return
         const rv = m?.review

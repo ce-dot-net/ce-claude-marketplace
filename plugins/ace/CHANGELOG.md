@@ -5,6 +5,41 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.9] - 2026-12-13
+
+Every step of a task trace now carries a `status`: `ok`, `failed`, `denied`, `interrupted`, or `unknown` when no result was seen for that call. A step without a `status` comes from a trace written by an older plugin. The task of a sub-agent is now its full brief.
+
+### What is sent in addition
+- The step `status`: one small field per step (about 14-25 bytes per step, about +0.3 % on a typical trace).
+- The full brief of a sub-agent is now sent as its task (before: the first 500 characters), redacted like your own prompts, up to the same limit (200,000 characters).
+
+A brief can contain whatever the main agent put into it, including pasted code, logs or file contents. Redaction removes the secrets it recognises; something it doesn't recognise is sent.
+
+Locally, the state file now keeps the whole redacted brief (up to 200,000 characters) while the task runs; it is removed when the task ends.
+
+Details:
+- "Before: the first 500 characters" is the mod chain. The Python fallback chain already sent the sub-agent's whole first prompt when it was not judged trivial.
+- With full steps turned off (`ACE_TRACE_FULL_STEPS=0`), the task is cut at 2,000 characters (before: 500).
+- A long brief uses part of the trace's 4 MiB budget. In a trace that reaches it, more tool output or steps are cut; the trace is always cut to fit, never dropped.
+- The 200,000-character cut happens before redaction, and some redactions make the text longer, so a brief near 200,000 characters can end with a `<truncated: N chars>` note. Your own prompts behave the same way since 8.4.8.
+
+Nothing else is sent: no other prompt text, no tool text, no extra data.
+
+### What did not change (client behaviour)
+The server may read the new field and the longer sub-agent task; beyond that, nothing on the client side changed:
+- Redaction is byte-for-byte the same as in 8.4.8.
+- What a task counts as success or failed.
+- The stored tool input and output.
+- Search, injection and which tasks are learned: a sub-agent's search still uses the first 500 characters of its brief, and whether its task is too trivial to learn is still decided on those 500 characters (in both chains when the task comes from the stored brief).
+
+### Known limits
+- The learn's check for a trivial task reads the first 500 characters of the brief after redaction (the search for a sub-agent still reads the first 500 characters before redaction, as in 8.4.8). When a secret in those 500 characters is redacted to a shorter text, the 500 characters reach a little further into the brief than in 8.4.8; when redaction makes the text longer they reach less far. This can change that check in rare cases.
+- The Python fallback chain reads a sub-agent's task from its transcript: there it keeps a workflow preamble, which the mod leaves out, and it redacts the text once where the mod redacts it when storing and again when sending (a redacted password line can then cover a little more text in the mod's copy).
+- The Python fallback chain skips a sub-agent that received lessons as trivial and never learns it: the lessons added to its first message match the trivial-task rule (unchanged since 8.4.8).
+- When the plugin cannot tell (no result was seen, for example a call that never returned, or a trace written by 8.4.8 across an upgrade in the middle of a session), the status is `unknown`.
+- The status of a call whose result is a plain text "Exit code N" without an error flag can differ between the mod chain and the Python chain (`ok` vs `failed`), as in 8.4.8's own classification.
+- Older Claude Code builds (floor 2.1.311) have 3 known failing tests, identical to 8.4.8. No user-visible change besides no prompt-id anchor and no /aup /adown aliases.
+
 ## [8.4.8] - 2026-12-10
 
 Privacy release. Secrets, e-mail addresses and phone numbers in prompts and tool data no longer leave the machine in search queries and no longer sit in plain text in local files. Redacted with the existing redactor before use: the prompt search query, the subagent-spawn and late-inject queries, the domain-shift query, the /ace-search query, the relevance log fields user_prompt/search_query/file_path, the mod's tool records (haystack, file keys, action names), and the Python tool accumulator rows (tool inputs and responses). A query that consists only of redaction markers sends no search. About 0.4 % of real prompts are altered by redaction (lower bound); for those the retrieved lessons change. The shift of a failed 'permission denied' step and the Bash step decision are computed from the raw text so task outcome decisions are unchanged. Otherwise behaviour as 8.4.7: no change to which lessons are served.

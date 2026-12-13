@@ -922,8 +922,10 @@ def build_trajectory_from_accumulated_tools(session_id: str, working_dir: str = 
                 pass
             tools = None
 
+    from_transcript = 0  # steps after this index came from a transcript (its parser stores '{}' for a tool_use without tool_result)
     if tools is None:
         tools = get_session_tools(session_id, working_dir, agent_id=scope_agent_id)
+        from_transcript = len(tools)
         if main_transcript_path:
             tools = list(tools) + _late_main_tools(main_transcript_path, {t[3] for t in tools if t[3]})
     trajectory = []
@@ -946,6 +948,16 @@ def build_trajectory_from_accumulated_tools(session_id: str, working_dir: str = 
             "action": summarize_tool_action(tool_name, tool_input),
             "result": summarize_tool_response(tool_name, tool_response),
         }
+        # every trajectory step carries a status: ok | failed | denied | interrupted, or unknown when no result was seen for that call; a
+        # missing status key means the trace was written by an older plugin (= mod lib/trace.ts recStatus). The value is the task_outcome
+        # class (_step_status), a stored denial checked before an interrupt. An accumulator row exists only after a result event
+        # (PostToolBatch / PostToolUseFailure), so an empty one is 'ok'; 'unknown' only for a transcript tool_use without tool_result.
+        if i > from_transcript and tool_response_json == '{}':
+            step["status"] = 'unknown'
+        elif isinstance(tool_response, dict) and isinstance(tool_response.get('error'), str) and _PERMISSION_DENIED.match(tool_response['error']):
+            step["status"] = 'denied'
+        else:
+            step["status"] = _step_status(tool_name, tool_input if isinstance(tool_input, dict) else {}, tool_response)
         # v6.5.0 Item #1: include timing fields when available (SDK confirmed all 3 additive)
         if start_ms is not None:
             step["start_ms"] = start_ms
@@ -1468,7 +1480,10 @@ def main():
         # 8.4.7: a machine-origin task (the mod's state carries task_origin) is learned by the mod only; a guarded seat's Python Stop
         # keeps the old rule for machine turns (skipped), never learns it as a human task
         machine_state = (not no_agent_state) and bool(load_state(session_id, agent_id, hook_event_name).get('task_origin'))
-        if machine_state or is_trivial_task(user_prompt):
+        # 8.4.9: the mod stores a sub-agent's whole brief (8.4.8: its first 500 characters); a task taken from that store is gated on
+        # those 500 characters, as before. The task sent stays the whole brief; the own-transcript prompt is gated whole, as before.
+        gate_text = stored[:500] if hook_event_name == 'SubagentStop' and not own and user_prompt == stored else user_prompt
+        if machine_state or is_trivial_task(gate_text):
             _note_main_skipped(ups_project, session_id, agent_id, hook_event_name)  # before skip_learning reaps the state
             skip_learning("Trivial task (ACE command or simple query)", event, agent_id,
                           session_id=session_id, working_dir=working_dir)

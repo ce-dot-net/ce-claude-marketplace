@@ -74,7 +74,11 @@ export const basenameQuery = (p: string) => (p.replace(/\/+$/, '').split('/').po
 // ---------- ace_subagent_start ----------
 // Workflow agents get a fixed harness preamble ending in this marker; it would make every query identical.
 const WORKFLOW_MARKER = 'The computed task text follows:'
-export function subagentQuery(prompt: string): string {
+// The brief: the text after the marker (if any), trimmed, whole. It is the sub-agent's task (stored, sent redacted, text cap 200,000).
+export function subagentBrief(prompt: string): string {
   const i = prompt.indexOf(WORKFLOW_MARKER)
-  return cpSlice((i >= 0 ? prompt.slice(i + WORKFLOW_MARKER.length) : prompt).trim(), 500)
+  return (i >= 0 ? prompt.slice(i + WORKFLOW_MARKER.length) : prompt).trim()
 }
+// Its first 500 code points: the search query, its reuse key, the skip rules and the learn's trivial gate.
+export const SUBAGENT_QUERY_MAX = 500
+export const subagentQuery = (prompt: string): string => cpSlice(subagentBrief(prompt), SUBAGENT_QUERY_MAX)
