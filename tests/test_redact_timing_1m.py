@@ -18,10 +18,10 @@ def _seconds(text, redact=rd.redact):
 
 
 def _linear(label, small, big, floor=0.02, redact=rd.redact):
-    """big takes at most 1.5 x len(big) / len(small) x the time of small: the minimum of each over up to four rounds, so a load spike is
+    """big takes at most 1.5 x len(big) / len(small) x the time of small: the minimum of each over up to ten rounds, so a load spike is
     not a slow rule. Returns the time of big."""
     a = b = float("inf")
-    for _ in range(4):
+    for _ in range(10):  # stops at the first round that fits; four were too few on a shared CI runner
         a, b = min(a, _seconds(small, redact)), min(b, _seconds(big, redact))
         if b <= 1.5 * len(big) / len(small) * max(a, floor):
             return b

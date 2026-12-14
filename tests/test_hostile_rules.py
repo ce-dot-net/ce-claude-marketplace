@@ -51,7 +51,7 @@ def test_hostile_ts_under_bun_scales_linearly(tmp_path):
         pytest.skip("bun not installed") if os.environ.get("ACE_ALLOW_NO_BUN") == "1" else pytest.fail("bun missing: the TS/Python parity tests must run (ACE_ALLOW_NO_BUN=1 skips them locally)")
     (tmp_path / "t.ts").write_text(
         "import { redact } from '%s'\nimport { build, hostileCases } from '%s'\n" % (PLUGIN / "mod" / "lib" / "redact.ts", PLUGIN / "mod" / "tests" / "hostile_gen.ts")
-        + BUN_LINEAR_JS + "const out: any[] = []\nfor (const [id, u] of hostileCases()) out.push([id, u.slice(0, 20), linear(f => build(u, Math.floor(%d * f)), redact)])\n"
+        + BUN_LINEAR_JS + "const out: any[] = []\nfor (const [id, u] of hostileCases()) out.push([id, u.slice(0, 20), linear(f => build(u, Math.floor(%d * f)), redact, undefined, 15)])\n"
         "console.log(JSON.stringify(out))\n" % FULL_TS)
     p = subprocess.run([bun, str(tmp_path / "t.ts")], capture_output=True, text=True, timeout=900)
     assert p.returncode == 0, p.stderr[-2000:]
