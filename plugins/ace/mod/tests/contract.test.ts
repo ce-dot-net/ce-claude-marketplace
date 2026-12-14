@@ -234,7 +234,7 @@ test('full steps: > 50 steps -> NO step-count truncation (the mod drops trace_tr
   const t = h.trace(h.learns()[0]!)
   expect(t.trajectory.length).toBe(60)
   expect(t.trajectory[0]._truncation_marker).toBe(undefined)
-  expect(t.metadata).toBe(undefined)
+  expect(Object.keys(t.metadata)).toEqual(['stale_check'])  // nothing cut: no truncation marker beside the stale check
 })
 
 test('learn launcher carries the execution metrics rows for both outcomes (learning_sent true/false)', async ($, on) => {

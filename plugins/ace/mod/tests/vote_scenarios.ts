@@ -133,19 +133,28 @@ export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<strin
     await settle()
   }
   const rows = h.rows().filter((x: any) => ['rejection_check', 'rejection_detected', 'upvote_check'].includes(x.event)).map(norm)
-  return { h, snap: canon(dropStatus({ afterReply, rows, end: { files: voteFiles(h), lma: lma(h) },
+  return { h, snap: canon(dropStale(dropStatus({ afterReply, rows, end: { files: voteFiles(h), lma: lma(h) },
     feedback: h.learns().map((r: any) => h.trace(r).feedback ?? null), enqueued: h.enqueued.map((q: any) => JSON.parse(q.body ?? '{}').feedback ?? null),
     model: h.modelCalls.filter((c: any) => c.system !== APPROVAL_SYSTEM).map((c: any) => c.system === REJECTION_SYSTEM ? 'rejection' : 'other'),
     // review S3: the whole sent traces, the learn argv (incl. the launcher meta) and the sink files
     full: { traces: h.learns().map((r: any) => h.trace(r)), argv: h.learns().map((r: any) => r.argv), parked: h.enqueued.map((q: any) => ({ argv: q.argv, body: JSON.parse(q.body ?? 'null') })),
       sink: [...h.files.keys()].filter((k: string) => k.startsWith('/home/u/sink/')).map((k: string) => JSON.parse(h.files.get(k)!))
-        .sort((a: any, b: any) => String(a.result?.summary).localeCompare(String(b.result?.summary))) } })) }
+        .sort((a: any, b: any) => String(a.result?.summary).localeCompare(String(b.result?.summary))) } }))) }
 }
 
 // every trajectory step of a sent trace now carries `status` (ok | failed | denied | interrupted | unknown); the 8.4.2 golden has none, so the
 // ACTUAL snapshot is compared without that key on trajectory steps (an object with both `step` and `tool`); everything else stays byte-identical.
 const dropStatus = (v: any): any => Array.isArray(v) ? v.map(dropStatus) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).filter(([k]) => !(k === 'status' && 'step' in v && 'tool' in v)).map(([k, x]) => [k, dropStatus(x)])) : v
+// stale_check (log only): a trace of a task with injected lessons gains metadata.stale_check, which the 8.4.2 golden cannot have. Exactly that
+// key is cut from the ACTUAL snapshot (and `metadata` only when nothing else is in it); its content is pinned in stale_check.test.ts.
+const dropStale = (v: any): any => {
+  if (Array.isArray(v)) return v.map(dropStale)
+  if (!v || typeof v !== 'object') return v
+  const o: any = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dropStale(x)]))
+  if (o.trajectory && o.metadata?.stale_check) { delete o.metadata.stale_check; if (!Object.keys(o.metadata).length) delete o.metadata }
+  return o
+}
 // 8.4.5: the trace no longer carries the four used_ids_* fields and the execution / learn_dispatched rows no longer the two
 // per-source counts; the captured golden is compared without exactly those (everything else stays byte-identical).
 const GONE = ['used_ids_model', 'used_ids_tokens', 'used_ids_model_list', 'used_ids_tokens_list']

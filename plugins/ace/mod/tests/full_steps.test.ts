@@ -28,7 +28,7 @@ test('full steps: the real tool input and output reach the step (Bash stdout 30k
   expect(e.tool_input.tool).toBe(undefined)                 // the event's own keys are no tool input
   expect(b.tool_response.stdout).toBe('y'.repeat(30000))   // not cut to 60/100 chars
   expect(r.tool_response).toBe('     1\ta\n     2\tb')   // Read: the line-numbered text the model saw
-  expect(t.metadata).toBe(undefined)
+  expect(Object.keys(t.metadata)).toEqual(['stale_check'])  // nothing cut: no truncation marker beside the stale check
 })
 
 test('no 50-step cap: 120 steps all reach the trace, no marker, not truncated', async ($, on) => {
@@ -40,7 +40,7 @@ test('no 50-step cap: 120 steps all reach the trace, no marker, not truncated', 
   const t = h.trace(h.learns()[0]!)
   expect(t.trajectory.length).toBe(120)
   expect(t.trajectory.some((s: any) => s._truncation_marker)).toBe(false)
-  expect(t.metadata).toBe(undefined)
+  expect(Object.keys(t.metadata)).toEqual(['stale_check'])  // nothing cut: no truncation marker beside the stale check
 })
 
 test('no record cap before the trace: 1100 tool calls are all kept (MAX_TOOL_RECS gone)', { timeoutMs: 60_000 }, async ($, on) => {
@@ -293,7 +293,7 @@ test('non-interactive session (session.start isInteractive false): full steps, w
   await done($, 'q'.repeat(10000))
   const t = h.trace(h.learns()[0]!)
   expect([t.interactive, t.chain, t.trajectory.length, t.trajectory[0].tool_response.stdout.length, t.result.summary.length, t.task]).toEqual([false, 'mod', 2, 30000, 10000, 'User request: ' + prompt])
-  expect(t.metadata).toBe(undefined)
+  expect(Object.keys(t.metadata)).toEqual(['stale_check'])  // nothing cut: no truncation marker beside the stale check
 })
 
 // ---- round 5 C1: a DENIED tool call sends no payload: no tool_input / tool_response, the action names the tool only ----

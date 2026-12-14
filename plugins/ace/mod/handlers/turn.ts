@@ -11,6 +11,7 @@ import { type ToolRec, appliedLogIds, parseAceReview, parseUsedIds, selfEvalProm
 import { pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { safeComponent as safe } from '../lib/state'
+import { staleCheck } from '../lib/stale'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasSubstantialWork, textCapChars, isTrivialTask, learnArgv, reclaimTrace } from '../lib/trace'
 import { enqueueVerified, settleVote } from '../io/vote'
 import { learnLine } from '../ui/status'
@@ -97,6 +98,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // 8.4.6: HEAD at task start (state start_head, the prompt) .. HEAD at THIS Stop, read now, before the (async, up to 15 s) self-eval:
   // a commit landing meanwhile (the next task) is never this task's, neither in session_commits nor as commit_hash
   const git = await traceGit($, s.cwd, state.start_head)
+  const stale = staleCheck($, L, s.cwd, state.start_head, playbook, state.pattern_contents ?? {})  // log only; never rejects, <= 3 s
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
     const m = new Set(modelUsed ?? []), tk = new Set(tokenUsed)
@@ -125,7 +127,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
       tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup,
       renderVariant: variant, renderControlPct: controlPct, renderLayout: state.render_layout, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
-      pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L),
+      pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await stale,
       interactive: L.interactive, taskOrigin: machine, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
     // full steps: how often the hard cap bites (sizes only, never content)
     for (const c of textCaps) await relLog($, s, { timestamp: await nowIso($), event: 'text_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...c, source: 'mod' })
