@@ -123,6 +123,27 @@ test('item A: after a main compaction prompt.compose carries the task patterns a
   expect(h.files.has(`${SDIR}/mod-compact`)).toBe(false)
 })
 
+for (const [what, second] of [
+  ['an empty', { stdout: '{"similar_patterns": [], "count": 0}' }],
+  ['a failed', { exitCode: 1, stderr: '502' }],
+] as const) test(`8.4.10: after ${what} search nothing is re-inserted after a compaction, neither before nor after the task ends`, async ($, on) => {
+  let n = 0
+  const h = host(on, { search: () => (n++ ? second : { stdout: S8 }) })
+  await mainTask($, h)
+  await done($)
+  expect(h.files.has(`${SDIR}/rendered-main.txt`)).toBe(true)
+  await submit($, HUMAN + ' next')
+  const sections = async () => {
+    await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
+    const r: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
+    return (r.sections ?? []).filter((x: any) => x.id === 'ace:patterns')
+  }
+  expect(await sections()).toEqual([])
+  await done($)
+  expect(await sections()).toEqual([])
+  expect(h.files.has(`${SDIR}/rendered-main.txt`)).toBe(false)
+})
+
 test('fix 1: mod-compact exists BEFORE next() (the Python SessionStart(compact) inside it stays silent); a skipped or failed compaction removes it', async ($, on) => {
   const MARK = `${SDIR}/mod-compact`, seen: boolean[] = []
   let answer: any = { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }

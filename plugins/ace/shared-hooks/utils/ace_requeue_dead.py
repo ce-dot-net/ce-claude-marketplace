@@ -155,7 +155,7 @@ def scan(qdir, key, now, reasons, margin):
 def requeue(qdir, e, now):
     """Queue write first, dead file removed only after it succeeded. Returns None or the failure reason."""
     new = {k: v for k, v in e.items() if k not in ("id", "key")}
-    new.update(attempts=1, next_at=now, last_error=REQUEUED)
+    new.update(attempts=1, next_at=now, last_error=REQUEUED, forbidden_n=0)
     why = Q._put(qdir, e["id"], new)
     if why:
         return why

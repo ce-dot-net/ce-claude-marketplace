@@ -109,6 +109,10 @@ def test_secret_rules_match():
         [(n, _py(rx), rep) for n, rx, rep in rd.SECRET_RULES]
 
 
+def test_add_rules_match():
+    assert [(n, r, rest) for n, r, rest in _table('ADD_RULES')] == [(n, _py(rx), 'false') for n, rx, _b in rd.ADD_RULES]  # incl. docker+
+
+
 def test_prefix_rules_match():
     assert [(n, r) for n, r, _ in _table('PREFIX_RULES')] == [(n, _py(rx)) for n, rx in rd.PREFIX_RULES]
 
@@ -143,6 +147,7 @@ def test_sets_and_constants_match():
     assert _set('ENV_SEGS') == rd.ENV_SEGS and _set('ENV_HARMLESS') == rd.ENV_HARMLESS
     assert _norm(RAW['JS_WS']) == rd.JS_WS
     assert 'export const REDACT_BLOCK = %d' % rd.REDACT_BLOCK in TS
+    assert 'export const ADD_MAX_SPANS = %d' % rd.ADD_MAX_SPANS in TS
     assert 'ENTROPY_MIN = %s, ENTROPY_LEN_FACTOR = %s' % (rd.ENTROPY_MIN, rd.ENTROPY_LEN_FACTOR) in TS
     assert 'SWITCH_MIN = %s' % rd.SWITCH_MIN in TS
 
@@ -202,7 +207,24 @@ def test_pii_round14_tables_match():
 def test_every_table_is_checked():
     """A new rule table or constant in redact_rules.ts needs a parity check here."""
     tables = set(re.findall(r"export const (\w+)", TS))
-    assert tables == {'REDACT_BLOCK', 'SPAN_RULES', 'SECRET_RULES', 'PREFIX_RULES', 'JS_WS', 'ENV_LINE', 'ENV_STRIP', 'ENV_SEGS', 'ENV_HARMLESS',
+    assert tables == {'REDACT_BLOCK', 'ADD_MAX_SPANS', 'ADD_RULES', 'SPAN_RULES', 'SECRET_RULES', 'PREFIX_RULES', 'JS_WS', 'ENV_LINE', 'ENV_STRIP', 'ENV_SEGS', 'ENV_HARMLESS',
                       'URL_CRED', 'FORMAT_RULES', 'NV_RULES', 'DOMAIN_MAX', 'EXAMPLE_DOMAINS', 'EXAMPLE_TLDS', 'PHONE_CC', 'IBAN_LEN',
                       'PII_KEY_KIND', 'PII_RULES', 'PII_KEY_SUFFIX', 'EMAIL_SCALE', 'EMAIL_FILE_TLDS', 'PHONE_REJECT', 'KW_VERSION', 'KW_VERSION_DIGITS_MAX', 'PII_KEY_PHONE', 'EMAIL_CALL_TLD_MAX', 'IBAN_SEP', 'KW_CALL_PHONE', 'ENTROPY_MIN',
-                      'SWITCH_MIN', 'ENTROPY_RUN', 'OBJECT_ID'}
+                      'SWITCH_MIN', 'ENTROPY_RUN', 'OBJECT_ID',
+                      'START_SEGS', 'START', 'START_LINE_HEAD', 'START_HEAD', 'START_NV', 'START_NV_JSON', 'START_BLOCK', 'START_ENV', 'START_PGPASS',
+                      'START_EMPTY', 'START_PLACEHOLDER', 'START_NAME_X',
+                      'START_LONE', 'START_OPEN_REF', 'START_TAIL_RE', 'START_NUM', 'START_KEY', 'START_AUTH_KEEP',
+                      'VALUE_CODE', 'VALUE_FORMAT', 'VALUE_PROSE', 'VALUE_TAIL', 'CLOSE_TAIL', 'PIPED', 'WEAK_SEGS', 'START_CLOSED', 'ESC_COOKIE', 'ESC_COOKIE_VALUE', 'ESC_DEFINE', 'QUOTE_OR_EOL'}
+
+
+def test_start_rules_match():
+    """8.4.10 START rules (pass 2): the same patterns and flags; JS's end-of-input '$' (no m flag) is Python's \\Z."""
+    for name in ('START', 'START_LINE_HEAD', 'START_HEAD', 'START_NV', 'START_NV_JSON', 'START_BLOCK', 'START_ENV', 'START_PGPASS', 'START_EMPTY',
+                 'START_PLACEHOLDER', 'START_NAME_X', 'START_LONE', 'START_OPEN_REF', 'START_TAIL_RE', 'START_NUM', 'START_KEY', 'START_AUTH_KEEP',
+                 'VALUE_CODE', 'VALUE_FORMAT', 'VALUE_PROSE', 'VALUE_TAIL', 'CLOSE_TAIL', 'PIPED',
+                 'START_CLOSED', 'ESC_COOKIE', 'ESC_COOKIE_VALUE', 'ESC_DEFINE', 'QUOTE_OR_EOL'):
+        src, fl = _py(getattr(rd, name))
+        ts_src, ts_fl = _single(name)
+        assert (ts_src.removeprefix('^'), ts_fl) == (src.replace('\\Z', '$'), fl), name  # '^' = Python's .match
+    m = re.search(r"export const START_SEGS = new Set\(\[\.\.\.ENV_SEGS, ([^\]]*)\]\)", TS)
+    assert rd.ENV_SEGS | set(re.findall(r"'([^']*)'", m.group(1))) == rd.START_SEGS

@@ -102,7 +102,7 @@ def world(tmp_path):
         def make_due(self):
             for f in self.qfiles():
                 e = json.loads(f.read_text())
-                e["next_at"] = 0
+                e["next_at"], e["unsent"] = 0, [e["attempts"], 0] if e.get("sent_at", 1) is None else None
                 f.write_text(json.dumps(e))
 
         def replay(self, wait=True):

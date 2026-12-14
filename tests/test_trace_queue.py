@@ -504,7 +504,7 @@ def test_doctor_line_matches_the_mod_format(tmp_path):
     (logs / "ace-relevance.jsonl").write_text("".join(json.dumps(r) + "\n" for r in (
         {"event": "learn_replayed", "timestamp": iso(100)}, {"event": "learn_replayed", "timestamp": iso(8 * 86400)},
         {"event": "learn_expired", "timestamp": iso(100)})))
-    assert Q.doctor_line(q, logs, now=T) == "delivery queue 2 · oldest 2h · 7d replayed 1 · dead 1 · expired 1"
+    assert Q.doctor_line(q, logs, now=T) == "delivery queue 2 · oldest 2h · 7d replayed 1 · dead 1 · expired 1 · lost 1 (unknown 1)"
 
 
 def test_ace_doctor_md_shows_the_delivery_and_policy_lines():
@@ -563,15 +563,16 @@ def test_classify_cli_444_not_stored_and_quota(code, out, action, cls):
     assert Q.classify(code, out, keyed=False) == (action, cls)
 
 
-def test_cli_stored_false_is_queued_then_replayed_with_new_keys_and_bounded(qdir):
-    """A CLI send the server answered stored:false is neither counted as sent nor dropped, and never loops."""
+def test_cli_stored_false_is_queued_then_replayed_with_new_keys(qdir):
+    """A CLI send the server answered stored:false is neither counted as sent nor dropped: a fresh key, backed off."""
     rows = Q.settle(qdir, qid(1), trace(), META, 1, CLI_NOT_STORED, now=T0, keyed=False)
     assert rows[0]["event"] == "learn_requeued" and rows[0]["error_class"] == "not_stored", rows
     keys, now = [], T0
     for _ in range(6):
         now += 3 * HOUR
         Q.replay(qdir, lambda e: (keys.append(e["key"]), (1, CLI_NOT_STORED, False))[1], now=now)
-    assert keys == [qid(1) + "-r1", qid(1) + "-r2", qid(1) + "-r3"] and dead(qdir) == [qid(1) + ".json"] and entries(qdir) == []
+    assert keys == [qid(1) + "-r%d" % n for n in (1, 2, 3, 4)]  # backoff 1 min, 5 min, 30 min, 2 h, then 12 h
+    assert dead(qdir) == [] and entries(qdir) == [qid(1) + ".json"]
 
 
 def test_cli_quota_is_queued_for_later(qdir):
@@ -592,18 +593,21 @@ def test_waits_quota_in_progress_retry_after(qdir):
 
 
 def test_a_wait_beyond_the_window_expires(qdir):
-    rows = Q.settle(qdir, qid(1), trace(), META, 5, R(429, retry_after=str(24 * HOUR)), now=T0)
-    assert rows[0]["event"] == "learn_expired" and entries(qdir) == []
+    rows = Q.settle(qdir, qid(1), trace(), META, 5, R(503, retry_after=str(24 * HOUR)), now=T0)
+    assert rows[0]["event"] == "learn_expired" and entries(qdir) == [] and dead(qdir) == [qid(1) + ".json"]
+    # a 429 stored nothing: the same wait is fine (7 days)
+    rows = Q.settle(qdir, qid(2), trace(), META, 5, R(429, retry_after=str(24 * HOUR)), now=T0)
+    assert rows[0]["event"] == "learn_requeued" and entries(qdir) == [qid(2) + ".json"]
 
 
-def test_stored_false_replays_with_a_new_key_at_most_3_times(qdir):
+def test_stored_false_replays_with_a_new_key_each_time(qdir):
     Q.settle(qdir, qid(1), trace(), META, 6, R(200, stored=False), now=T0)
     keys, now = [], T0
     for _ in range(4):
         now += 3 * HOUR
         Q.replay(qdir, lambda e: (keys.append(e["key"]), (6, R(200, stored=False)))[1], now=now)
-    assert keys == [qid(1) + "-r1", qid(1) + "-r2", qid(1) + "-r3"]
-    assert dead(qdir) == [qid(1) + ".json"]
+    assert keys == [qid(1) + "-r%d" % n for n in (1, 2, 3, 4)]
+    assert dead(qdir) == [] and entries(qdir) == [qid(1) + ".json"]
 
 
 def test_in_progress_then_duplicate_deletes_only_after_a_real_answer(qdir):

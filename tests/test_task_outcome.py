@@ -336,10 +336,18 @@ def _hostile_stdin_texts():
 def test_stdin_redaction_is_linear_on_hostile_input():
     import time
     from ace_after_task import redact
-    for t in _hostile_stdin_texts():
-        t0 = time.perf_counter()
+
+    def seconds(t):
+        t0 = time.process_time()
         redact(t)
-        assert time.perf_counter() - t0 < 2.0, t[:30]  # linear is ~15 ms; a quadratic regression takes tens of seconds, a shared CI runner needs headroom
+        return time.process_time() - t0
+    for t in _hostile_stdin_texts():
+        one = two = float('inf')
+        for _ in range(4):  # growth, not fixed seconds: twice the text takes at most 3 x as long (quadratic: 4 x); a load spike is not slow
+            one, two = min(one, seconds(t)), min(two, seconds(t + '\n' + t))
+            if two <= 3 * max(one, 0.05):
+                break
+        assert two <= 3 * max(one, 0.05), (t[:30], one, two)
 
 
 if __name__ == '__main__' and '--regen' in sys.argv:

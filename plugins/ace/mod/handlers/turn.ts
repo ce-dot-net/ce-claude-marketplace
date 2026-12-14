@@ -20,7 +20,9 @@ import { anchorRun, checkPlaceholder } from './agent'
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
 export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
   if (key === 'main') L.mainSeen = 0
+  // '' = this task's search rendered nothing: the previous task's copy goes too, so a compaction re-inserts nothing
   if (key === 'main' && state?.rendered_context) await writePrivate($, `${s.sdir}/rendered-main.txt`, state.rendered_context)
+  if (key === 'main' && state?.rendered_context === '') await rm($, `${s.sdir}/rendered-main.txt`)
   await rm($, stateFile(s, key))
   await clearTools($, L, s, key)
   L.late.delete(key)

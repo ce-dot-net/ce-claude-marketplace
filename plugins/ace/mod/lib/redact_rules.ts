@@ -8,10 +8,29 @@
 // REDACT_BLOCK code points). Inside a scheme:// token (a URL query) the value ends at '&', '#' or whitespace.
 // A rule [keyword, flag] (Round 10 / L3) is a keyword plus a flag on the same line, searched in two linear steps (lazySearch)
 // instead of `kw[^\n]*?flag`.
+// Additions (tests/redact_matrix.test.ts): the key may end in an escaped quote ({\"password\": ...} inside a JSON string); '-key' /
+// '.key' like '_key'; a whole-word 'auth' key (not AUTH_SALT / X_AUTH_TIMEOUT, which the .env layer decides, and not a plain docker
+// "auth": "…" value, which docker-auth labels); flags --pwd, --*-key, --auth.
+// Flags --*-pass / --pass (whole word: not --bypass / --compass) and --authorization. After a bare 'auth' or a '.key' key a value
+// starting with '=', '(', '{' or '[' is code (auth === x, cfg.key = (a, b), auth = {…}), not a secret (40 of 40 such hits on real data),
+// NARROWED: only while no string literal comes first: '=' while the rest of the line has no quote, a bracket while it
+// closes (also on a later line) before any quote; auth=('u', 'pw'), auth: {pw: 'x'}, auth=[u, "pw"], an unclosed bracket are redacted.
+// After a bare 'auth:' a rest of the line of >= 3 lowercase words is prose ('auth: refresh expiry off by one', a conventional commit
+// scope that backfill_git cleans out of 'fix(auth): …'), not a secret (engine AUTH_PROSE).
+// Construction: redact = character-level UNION of two passes, both on the ORIGINAL text.
+// PASS 1 = 8.4.8 exactly: SPAN_RULES below are 8.4.8's rows (the 500-code-point block windows, the URL query rule, every later layer,
+// the PEM rule: all 8.4.8's); 'key' and 'flag' are scanned linearly (lib/redact.ts keySearch / flag848Search) instead of 8.4.8's
+// O(n^2) regexes, with the same matches. A differential test proves pass-1 output == frozen 8.4.8 on the whole corpus.
+// PASS 2 = the ADDITIONS (ADD_RULES: the added words above, '_' in flag names, bare auth / .key with the narrowed code
+// exemption, the 'auth:' prose heuristic), LINE-ONLY spans: the value to the end of its line (inside a scheme:// token to '&', '#' or a blank, as 8.4.8's URL rule), never
+// a block; pass 2 never reads or moves
+// pass 1's windows. FINAL = the union: pass 1's output, plus the characters of its kept text that a pass-2 span covers, one
+// '[redacted]' per hidden run (a run touching a pass-1 label merges into it). No exemption of any kind: every character 8.4.8 hides
+// stays hidden (property test, no exception list).
 export const REDACT_BLOCK = 500
 export const SPAN_RULES: [string, RegExp | [RegExp, RegExp], boolean][] = [
-  ['key', /(?:password|passwd|passphrase|pwd|secret|token|credential|authorization|cookie|api[-_]?key|_key(?![a-z0-9])|pass(?![a-z]))[A-Za-z0-9_-]*["']?[ \t]*[:=][ \t]*/gi, true],
-  ['flag', /--[A-Za-z0-9-]*(?:token|password|passwd|secret|api[-_]?key|credential)[A-Za-z0-9-]*(?:=|[ \t]+)/gi, false],
+  ['key', [/(?:password|passwd|passphrase|pwd|secret|token|credential|authorization|cookie|api[-_]?key|_key(?![a-z0-9])|pass(?![a-z]))/gi, /["']?[ \t]*[:=][ \t]*/y], true],
+  ['flag', [/--([A-Za-z0-9-]*)/g, /token|password|passwd|secret|api[-_]?key|credential/gi], false],
   ['mysql-p', [/\b(?:mysql(?:dump|admin|sh)?|sshpass|7z[a-z]?)\b/g, /[ \t]-p[ \t]*/g], false],
   ['zip-P', [/\b(?:unzip|zip)\b/g, /[ \t]-P[ \t]*/g], false],
   ['ssh-keygen-N', [/\bssh-keygen\b/g, /[ \t]-N[ \t]*/g], false],
@@ -19,6 +38,28 @@ export const SPAN_RULES: [string, RegExp | [RegExp, RegExp], boolean][] = [
   ['htpasswd', /\bhtpasswd\b[ \t]*/g, false],
   ['curl-user', [/\b(?:curl|wget)\b/g, /[ \t](?:-u|--user)(?:=|[ \t]+)?(?=["']?[^ \t\n\r"']*:)/g], false],
   ['bearer', /\bBearer[ \t]+/gi, false],
+]
+// ---- pass 2: the additions, line-only ([name, [start, tail] | [name, word], block = always false]) ----
+// Documented bound: at ADD_MAX_SPANS (20,000) or more addition spans in one text the remainder of that text is hidden as one run (fail
+// closed, never below 8.4.8). A KEY addition covers the VALUE only where its end is clear (quotes, brackets, a ',' / ')' / ']' / '}'), else
+// the rest of the line, and never fires on a bare true / false / null / number that is the whole value; a FLAG addition still covers the
+// rest of its line (value-only flag spans made token-like secrets after a flag value readable). Every scan stays on the current line and
+// reads each character a bounded number of times (quote tokens with one forward pointer, the line end once per line).
+// Listed gaps (8.4.8 never hid these either; targeted cells in tests-fixtures/redact-matrix/targeted.json): gap-bare-number (a bare
+// number of any length or sign that is the whole value: 'my-key: 007', '{"auth": -1.5}'; 6 cells), gap-key-after-comma (a token-shaped
+// KEY after ', ' following a value: '{"auth": "x", "ZqTok": 1}'; 2 cells), gap-name-value-added-word (a name / value pair whose name only
+// the additions know: '- name: sort-key\n  value: X'; 3 cells), gap-next-line-new-key (an empty value after a NEW key word with the value
+// on the next line: auth:\nX; 150 of 156 such corpus forms readable), gap-bracket-next-line (a bracket / literal continued on later
+// lines; 5 of 5). Listed limits: text after a blank and a comment start after a value ('auth: "x" # ...'), values under keys outside the
+// vocabulary (token2, pass2, auth_v2, authKey), 8.4.8's own code-value exemption forms. Accepted false positives (8.4.8: 0 / 0):
+// 'auth: required', 'tls.key: /etc/ssl/server.key', 'sort-key: name', '"auth": {"type": "oauth"}', 'git commit -m "fix auth: off by one"'.
+export const ADD_MAX_SPANS = 20000
+export const ADD_RULES: [string, RegExp | [RegExp, RegExp], boolean][] = [
+  ['key+', [/(?:password|passwd|passphrase|pwd|secret|token|credential|authorization|cookie|api[-_]?key|[-_]key(?![a-z0-9])|pass(?![a-z]))|(\.key(?![a-z0-9])|(?<![a-z0-9])auth(?![a-z0-9_.-])(?!"[ \t]*:[ \t]*"[^"\\\n]{4,}"))/gi, /(?:\\{1,7})?["']?[ \t]*[:=][ \t]*/y], false],
+  // a docker config "auth" / "identitytoken" value in any case (8.4.8: lower case only, its FORMAT_RULES row): the span ends at the quote;
+  // a value with a backslash is left to 'key+' (to the line end), as 'key+' leaves a backslash-free docker value to this row
+  ['docker+', /"(?:auth|identitytoken)"[ \t]*:[ \t]*"(?=[^"\\\n]{4,}")/gi, false],
+  ['flag+', [/--([A-Za-z0-9_-]*)/g, /token|password|passwd|pwd|secret|api[-_]?key|-key(?![a-z0-9])|(?<![a-z])auth(?![a-z])|(?<![a-z])pass(?![a-z])|authorization|credential/gi], false],
 ]
 
 // ---- layer 3: substitutions (8.1.3, write '[redacted]') ----
@@ -53,6 +94,79 @@ export const ENV_LINE = new RegExp(String.raw`^(${ENV_HEAD}[ \t]*(?:export[ \t]+
 export const ENV_STRIP = new RegExp(String.raw`^${ENV_HEAD}[ \t]*(?:export[ \t]+)?`)
 export const ENV_SEGS = new Set(['SALT', 'SIGNING', 'DSN', 'PRIVATE', 'AUTH', 'CRED', 'CREDS', 'CERT', 'SEED', 'SIG', 'SIGNATURE', 'HMAC', 'ENCRYPTION', 'OTP', 'PASS', 'PWD', 'ACCESS', 'SESSION'])
 export const ENV_HARMLESS = new Set(['TIMEOUT', 'MINUTES', 'SECONDS', 'TTL', 'URL', 'HOST', 'PORT', 'NAME', 'USER', 'ID', 'ENABLED', 'MODE', 'LEVEL', 'PATH', 'DIR', 'FILE', 'COUNT', 'MAX', 'MIN', 'LIMIT'])
+
+// ---- pass 2, starts (8.4.10): the line-start shapes at every START, also line-only spans (lib/redact.ts startSpans / urlAtSpans) ----
+// A START is a line start, a '\r', the text behind echo / printf (and their -flags), behind '<<<', after any quote and after a literal
+// '\n' / '\r' (an escaped line break inside a JSON / shell string); after it blanks and a YAML '- ', or the line prefixes of ENV_LINE.
+// At a START:
+//   START_NV / START_NV_JSON  a YAML name / value pair (name: X, next line value: Y) or a {"name": X, "value": Y} object (also with
+//                 escaped quotes); X a secret name (8.4.8's vocabulary or START_SEGS)
+//   START_ENV     NAME=value or NAME: value (also a quoted NAME: '"AUTH_SALT": "x"', YAML 'DATABASE_DSN: x'). NAME secret by its '_'
+//                 segments (START_SEGS = ENV_SEGS + CONN / CONNSTR / CONNSTRING, or START_NAME_X), last one not ENV_HARMLESS
+//   START_PGPASS  host:port:db:user:password
+// The value goes to the end of its line whatever it looks like (several words, a long printf argument, '%s' then the value); a YAML block
+// scalar indicator (START_BLOCK: '|', '>-', ...) also takes the blank or more indented lines below (not when its body is one closed form).
+// No value: empty, one of the closed forms of START_PLACEHOLDER as the WHOLE value (a comment after it is no part of it), already '[redacted'.
+// URL_AT: in a scheme:// token the userinfo runs to the LAST '@' before a blank or '/', over a quote that sits between two alnum chars
+// (a password with a second '@' or a quote, also behind an earlier '[redacted]').
+// 'key+' tail: up to 7 backslashes before the key's closing quote (a key inside JSON inside JSON).
+// Linear: each START reads a bounded prefix and a run that ends at the next START char; a hit skips to its line end.
+// In doubt remove. Accepted false positives (code loss, measured on the restored traces): code that assigns or annotates a secret-named
+// name ('conn = connect(dsn)', 'dsn: str', {"X_DSN": DSN}, "session=" + id), 'AUTH: ok', DB_CONNECTION=mysql, a 5-field colon string
+// 'a:1:b:c:d' after a START, the rest of a one-line JSON text after a hit.
+export const START_SEGS = new Set([...ENV_SEGS, 'CONN', 'CONNSTR', 'CONNSTRING', 'CONNECTIONSTRING'])
+// CONNECTION only as a connection string (CONNECTION_STRING, ConnectionString; not 'Connection: keep-alive', REDIS_CONNECTION)
+export const START_NAME_X = /CONNECTION_?STR(?:ING)?(?![A-Z])/
+export const START = /[\n\r]|["']|\\[nr]|<<<[ \t]*|(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:echo|printf|tee)\b(?:[ \t]+-[A-Za-z]+)*[ \t]+/gi
+// the line prefixes of ENV_LINE at every START (Read / cat -n numbers, also a JSON-escaped '\t'; grep 'file:12:' / 'file-12-' / '12:'; diff '+' / '-';
+// a YAML '- '); the shapes are tried right after the blanks first, then after this prefix (a pgpass host:port: reads like a grep prefix)
+export const START_LINE_HEAD = /[ \t]*[+-]*[ \t]*(?:[0-9]+(?:[\t→]|\\t)|[^ \t\r\n:"'\\]{1,256}:[0-9]+:|[^ \t\r\n:"'\\]{1,256}-[0-9]+-|[0-9]+[:-])?[+-]*[ \t]*(?:-[ \t]+)?/y
+export const START_HEAD = /[ \t]*(?:-[ \t]+)?/y
+export const START_NV = /name:[ \t]*(?:\\?["'])?([A-Za-z_][A-Za-z0-9_.-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/y
+// a JSON name / value object inside a string ({\"name\": \"X\", \"value\": \"Y\"}: escaped quotes), read from the quote before 'name'
+export const START_NV_JSON = /(?:name|key)\\?"[ \t]*:[ \t]*\\?"([A-Za-z_][A-Za-z0-9_.-]{0,127})\\?"[ \t]*,[ \t]*\\?"value\\?"[ \t]*:[ \t]*(?=\\?")/y
+// a YAML block scalar indicator as the whole value ('|', '>-', '|+2', a comment after it): the value is the lines below that are more indented
+export const START_BLOCK = /[|>][-+0-9]{0,2}[ \t]*(?:#[^\n]*)?(?=\r?\n)/y
+export const START_ENV = /(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)(?:\\?["'])?[ \t]*([=:])(?![=:])[ \t]*/y
+export const START_PGPASS = /[^ \t\r\n:"'\\]{1,253}:(?:[0-9]{1,5}|\*):[^ \t\r\n:"'\\]{1,128}:[^ \t\r\n:"'\\]{1,128}:(?=[^ \t\r\n])/y
+// the closed forms of a value that is no value (a reference), WHOLE: os.environ["NAME"], os.getenv("NAME"), process.env.NAME, ${NAME}, $NAME,
+// $(command) without '=', quote or backtick inside and not echo / printf, <PLACEHOLDER>. A quoted reference needs the same quote right after
+// it; after it only structure, a blank-separated comment or the line end. Anything else next to a secret name goes. START_EMPTY: a matched
+// empty pair or nothing; START_LONE: one quote is empty only when it closes the string opened before the name. START_NUM: a line prefix of a
+// tool's output (Read / cat -n, grep), stripped from a block scalar's lines; START_KEY: a line that clearly ends a block.
+export const START_EMPTY = /(\\?["'])\1(?=[ \t\r\n,;)}\]|&>]|\\[nr]|$)|(?=\r?\n|$)/y
+export const START_LONE = /\\?["'](?=[ \t\r\n,;)}\]|&>]|\\[nr]|$)/y
+export const START_PLACEHOLDER = /(?:(\\?["'])(?:os\.environ\[\\?["'][A-Za-z_][A-Za-z0-9_]*\\?["']\]|os\.getenv\(\\?["'][A-Za-z_][A-Za-z0-9_]*\\?["']\)|process\.env\.[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$\((?![ \t]*(?:echo|printf)\b)[^()\n='"`]*\)|<[A-Za-z_][A-Za-z0-9_ .-]*>)\1|(?:os\.environ\[\\?["'][A-Za-z_][A-Za-z0-9_]*\\?["']\]|os\.getenv\(\\?["'][A-Za-z_][A-Za-z0-9_]*\\?["']\)|process\.env\.[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$\((?![ \t]*(?:echo|printf)\b)[^()\n='"`]*\)|<[A-Za-z_][A-Za-z0-9_ .-]*>))(?:[ \t]+#|[ \t]*(?:(?:[;>)},\]]|\|(?!\|)|&(?!&))(?=[ \t\r\n;>)},\]"'\\|&#]|$)|\\[nr]|(?=\r?\n|$)))/y
+export const START_OPEN_REF = /(?:os\.environ\[\\?["'][A-Za-z_][A-Za-z0-9_]*\\?["']\]|os\.getenv\(\\?["'][A-Za-z_][A-Za-z0-9_]*\\?["']\)|process\.env\.[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$\((?![ \t]*(?:echo|printf)\b)[^()\n='"`]*\)|<[A-Za-z_][A-Za-z0-9_ .-]*>)/y
+export const START_TAIL_RE = /(?:[ \t]+#|[ \t]*(?:(?:[;>)},\]]|\|(?!\|)|&(?!&))(?=[ \t\r\n;>)},\]"'\\|&#]|$)|\\[nr]|(?=\r?\n|$)))/y
+// the values of a bare 'auth:' that are prose, code or a closed quoted (docker) value: the 'key+' / docker rules judge those
+export const START_AUTH_KEEP = /(?:[A-Za-z]+[,:;]?[ \t]+[A-Za-z(]|(?:true|false|null)(?=[ \t]*(?:[,}\]#"']|\\[nr]|\r?\n|$))|\{[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*(?:,[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*)*\}|(?:\[[ \t]*)?\\?"[^"\\\n]*\\?"\]?(?=[ \t]*(?:[,}\]#"']|\/\/|\\[nr]|\r?\n|$)))/y
+// The exemptions of the rules added since 8.4.9, under a lowercase name that is secret only by an AUTH / CONN segment (and a bare
+// 'auth', '.key' or '-key' key of pass 2). Each must prove the WHOLE rest of the line (at most 200 chars) harmless; in doubt the value goes.
+// Nothing on the line may pipe it (PIPED: echo / printf / tee / '<<<').
+// The rest may end in the quote that closes a string opened before the key, with only CLOSE_TAIL behind it; no other quote. Then the rest
+// is one of: VALUE_CODE (a call or index over plain names, an open bracket at the line end, a CamelCase type before ';' / ')', a
+// keyword), VALUE_FORMAT (a format field inside that string), the key's own name, or VALUE_PROSE (words only, bare 'auth' / 'conn' only).
+// A name segment is letters / '_' plus at most two digits. No bare dotted name ('a.b'): a password reads like that.
+// ponytail: 'auth: correct horse' in a config file stays readable (as in 8.4.9).
+export const VALUE_CODE = /^(?:(?:(?:await|new)[ \t]+)?[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}(?:[(\[{](?=\r?$)|[(\[](?:[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}(?:,[ \t]*[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}){0,8})?[)\]](?:[ \t]*=[ \t]*(?:None|null))?)|(?:[A-Z][a-z]+){2,}(?=[;)])|(?:return[ \t]+)?(?:None|True|False|none|null|true|false|nil|undefined|required)(?:[ \t]+if[ \t]+[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])[ \t]+else[ \t]+(?:True|False|None))?(?![A-Za-z0-9_-]))[ \t]*[)\]}]*[ \t]*[;,:]?[ \t]*\r?$/
+export const VALUE_FORMAT = /^(?:%[sdr]|\{[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}\})(?:[ \t]+[a-z]+){0,8}$/
+export const VALUE_PROSE = /^[a-z]+[,:;]?[ \t]+[a-z]+(?![A-Za-z0-9_])(?:[ \t,.:;!?()-]+[A-Za-z]+(?![A-Za-z0-9_])){0,40}[ \t,.:;!?()\]}-]*\r?$/
+export const VALUE_TAIL = /^[ \t]*[)\]}]*[ \t]*[;,:]?[ \t]*\r?$/
+export const CLOSE_TAIL = /^(?:[ \t]*,[ \t]*[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}){0,8}[ \t]*[)\]}]*[;,:]?[ \t]*\r?$/
+export const PIPED = /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:echo|printf|tee)\b|<<</i
+export const WEAK_SEGS = new Set(['AUTH', 'CONN'])
+// a quote that closes the string opened before the name, with a redirect, a pipe or the line end behind it: the assignment is empty
+export const START_CLOSED = /\\?["'](?=[ \t]+(?:>|\||&&)|[ \t]*(?:\r?\n|$))/y
+// the cookie-jar and define() lines of layer 8 inside a JSON string (escaped tabs / quotes, any depth): the match ends where the value
+// starts. A cookie value runs to an unescaped quote, an escaped line break or the line end. A define() value (the two quotes are read
+// apart; group 1 = the backslashes of the opening value quote) ends at the same quote with as many backslashes, else at the line end.
+export const ESC_COOKIE = /\\{1,8}t(?:TRUE|FALSE)\\{1,8}t[^\\"\n\t]{0,512}\\{1,8}t(?:TRUE|FALSE)\\{1,8}t[0-9]{1,20}\\{1,8}t[^\\"\n\t]{0,256}\\{1,8}t/g
+export const ESC_COOKIE_VALUE = /[^"\\\n]*(?:\\+[^\\nr\n][^"\\\n]*)*/y
+export const ESC_DEFINE = /define\([ \t]*\\{0,16}["'][A-Za-z0-9_]{0,64}(?:KEY|SECRET|PASSWORD|PASS|TOKEN|SALT|AUTH)[A-Za-z0-9_]{0,64}\\{0,16}["'][ \t]*,[ \t]*(\\{0,16})(["'])/gi
+export const QUOTE_OR_EOL = /["'\n]/g
+export const START_NUM = /[ \t]*(?:[0-9]+(?:[\t→]|\\t)|[^ \t\r\n:"'\\]{1,256}:[0-9]+:|[^ \t\r\n:"'\\]{1,256}-[0-9]+-|[0-9]+[:-])/y
+export const START_KEY = /---|\.\.\.|(?:- )?["']?[A-Za-z_][A-Za-z0-9_.-]{0,127}["']?:(?=[ \t\r\n]|$)/y
 
 // ---- layer 7: user:password@host without a scheme (write '[redacted:url-cred]'; 'git@github.com' has no ':' before '@') ----
 export const URL_CRED = new RegExp(String.raw`(^|[${JS_WS}"'(=,;])([A-Za-z0-9._~%-]{1,64}):([^${JS_WS}@\/:"']{1,128})@([A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+)`, 'g')

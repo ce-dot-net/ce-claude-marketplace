@@ -69,31 +69,51 @@ export async function logCounts($: any, dir: string): Promise<string> {
 }
 
 // 8.1.4 trace delivery (ace_trace_queue.doctor_line): queue depth and oldest entry, dead/ (kept 7 days), and the
-// replayed/expired rows of the last 7 days from the repo root's log (+ .1).
+// replayed/expired rows of the last 7 days from the repo root's log (+ .1); when there are any, the oldest never-sent entry
+// (sent_at null), the possibly delivered ones within 3 h of the 23 h replay window, and the traces given up, by reason.
 export const ageText = (s: number) => s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`
 export async function deliveryLine($: any, root: string, logs: string, nowMs: number): Promise<string> {
   const q = `${root}/trace-queue`, now = nowMs / 1000
-  const ages: number[] = []
+  const ages: number[] = [], unsent: number[] = []
+  let near = 0
   for (const d of [q, `${q}/inflight`]) {
     for (const f of (await $.fs.list(d).catch(() => [])) as any[]) {
       if (f.isLink || !f.name.endsWith('.json')) continue
-      try { const e = JSON.parse(await $.fs.read(`${d}/${f.name}`)); if (typeof e.created_at === 'number') ages.push(now - e.created_at) } catch { /* skip */ }
+      try {
+        const e = JSON.parse(await $.fs.read(`${d}/${f.name}`))
+        if (typeof e.created_at !== 'number') continue
+        ages.push(now - e.created_at)
+        // null only with its proof (ace_trace_queue._sent_at): else possibly delivered since created_at
+        const proven = Array.isArray(e.unsent) && e.unsent[0] === e.attempts && e.unsent[1] === e.next_at
+        const sent = e.sent_at === undefined || (e.sent_at === null && !proven) ? e.created_at : e.sent_at
+        if (sent === null) unsent.push(now - e.created_at)
+        else if (now - sent >= 20 * 3600) near++
+      } catch { /* skip */ }
     }
   }
   const dead = ((await $.fs.list(`${q}/dead`).catch(() => [])) as any[]).filter(f => f.name.endsWith('.json')).length
   let replayed = 0, expired = 0
-  for (const f of ['ace-relevance.jsonl', 'ace-relevance.1.jsonl']) {
+  const lost = new Map<string, string>()  // one per trace: its last word in the log, oldest file first
+  let unnamed = 0
+  for (const f of ['ace-relevance.1.jsonl', 'ace-relevance.jsonl']) {
     let text = ''
     try { text = await $.fs.read(`${logs}/${f}`) as string } catch { continue }
     for (const line of text.split('\n')) {
-      if (!line.includes('learn_replayed') && !line.includes('learn_expired')) continue
+      if (!line.includes('learn_') && !line.includes('vote_delivered')) continue
       try {
         const r = JSON.parse(line), t = Date.parse(r.timestamp) / 1000
-        if (!(now - t < 7 * 86400)) continue
+        if (!(now - t >= 0 && now - t < 7 * 86400)) continue  // a future row is not ours
         if (r.event === 'learn_replayed') replayed++
         else if (r.event === 'learn_expired') expired++
+        if (r.event === 'learn_lost' || r.event === 'learn_expired') lost.set(r.trace_id || `?${unnamed++}`, typeof r.reason === 'string' && /^[a-z0-9_]{1,40}$/.test(r.reason) ? r.reason : 'unknown')  // the log sits in the project dir: nothing else is printed  // learn_removed: counted on entering dead/
+        else if (['learn_requeued', 'learn_replayed', 'vote_delivered'].includes(r.event)) lost.delete(r.trace_id)  // back, or delivered
       } catch { /* skip */ }
     }
   }
-  return `delivery queue ${ages.length} · oldest ${ages.length ? ageText(Math.max(...ages)) : '-'} · 7d replayed ${replayed} · dead ${dead} · expired ${expired}`
+  const why = new Map<string, number>()
+  for (const r of lost.values()) why.set(r, (why.get(r) ?? 0) + 1)
+  const reasons = [...why].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([k, v]) => `${k} ${v}`).join(', ')
+  return `delivery queue ${ages.length} · oldest ${ages.length ? ageText(Math.max(...ages)) : '-'} · 7d replayed ${replayed} · dead ${dead} · expired ${expired}` +
+    (unsent.length ? ` · unsent oldest ${ageText(Math.max(...unsent))}` : '') + (near ? ` · near 23h ${near}` : '') +
+    (lost.size ? ` · lost ${lost.size} (${reasons})` : '')
 }

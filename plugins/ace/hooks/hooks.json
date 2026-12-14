@@ -27,6 +27,19 @@
         ]
       },
       {
+        "matcher": "resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/ace_install_cli.sh",
+            "args": [
+              "--replay"
+            ],
+            "async": true
+          }
+        ]
+      },
+      {
         "matcher": "compact",
         "hooks": [
           {

@@ -225,6 +225,13 @@ def startup(ev, sid, pid, cli=None):
 
 
 def main():
+    if "--replay" in sys.argv[1:]:  # async row, resume | clear | compact: only the queue replay (startup: --update-check)
+        try:
+            import ace_trace_queue
+            ace_trace_queue.spawn_replay(cwd=os.getcwd())
+        except Exception:
+            pass
+        return 0
     from ace_env import read_event, resolve_ids
     ev = read_event()
     sid, pid = resolve_ids(ev)
@@ -234,7 +241,8 @@ def main():
             import ace_trace_queue  # 8.1.4: traces a past session could not send (detached, bounded, own process)
             from plugin_data_dir import data_root
             from ace_relevance_logger import log_event
-            for r in ace_trace_queue.sweep_orphans(data_root()):  # leftovers of a killed learn child
+            from ace_project_context import logs_dir
+            for r in ace_trace_queue.sweep_orphans(data_root(), logs=logs_dir()):  # leftovers of a killed learn child
                 log_event(r.pop("event"), **r)
             ace_trace_queue.spawn_replay(cwd=os.getcwd())
             rebuild_sqlite()

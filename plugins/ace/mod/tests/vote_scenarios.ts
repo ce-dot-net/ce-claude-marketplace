@@ -103,7 +103,7 @@ const canon = (o: any) => {
   const m = new Map<string, string>()
   for (const u of t.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) ?? []) if (!m.has(u)) m.set(u, `U${m.size}`)
   for (const [u, k] of m) t = t.split(u).join(k).split(`"${u.slice(0, 8)}"`).join(`"${k}.8"`)
-  return JSON.parse(t)
+  return maskChild(JSON.parse(t))
 }
 // 8.4.6 (F-P2): a pending vote also stores the judged task's retrieval_id (a UUID, right after task_session_id); the 8.4.2 capture has no such
 // key, so it is cut out textually (every other byte is still compared). Only the feedback-only flush reads it (vote_flush.test.ts pins it).
@@ -163,4 +163,11 @@ const sink845 = (v: any): any => Array.isArray(v) ? v.map(sink845) : v && typeof
 const drop846 = (v: any): any => Array.isArray(v) ? v.map(drop846) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).filter(([k]) => !(k === 'timestamp' && 'trajectory' in v)).map(([k, x]) => [k, drop846(x)])) : v
 const G845: any = drop846(drop845(GOLDEN_842))
-export const GOLDEN: any = { ...G845, sink_phrase_down: sink845(G845.sink_phrase_down) }
+// 8.4.10 (queue fix): the Python learn child (lib/trace.ts LEARN_CHILD) holds an engine send in the queue first. Its source travels in
+// the learn argv, plain or as a literal inside the launcher script: masked on both sides (the queue tests cover the child); every other
+// argument is still compared byte for byte.
+const CHILD_HEAD = 'import json,os,re,subprocess,sys,time\n'
+const maskChild = (v: any): any => typeof v === 'string'
+  ? (v.startsWith(CHILD_HEAD) ? '<LEARN_CHILD>' : v.replace(/"import json,os,re,subprocess,sys,time\\n(?:[^"\\]|\\.)*"/g, '"<LEARN_CHILD>"'))
+  : Array.isArray(v) ? v.map(maskChild) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskChild(x)])) : v
+export const GOLDEN: any = maskChild({ ...G845, sink_phrase_down: sink845(G845.sink_phrase_down) })

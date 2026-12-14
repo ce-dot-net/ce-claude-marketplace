@@ -272,22 +272,42 @@ def run_learn(trace: Dict[str, Any], *, retrieval_id: str = None, applied_log_id
     qid = uuid.uuid4().hex
     if _sink(trace, retrieval_id, applied_log_ids, hook_event_name, qid):  # round 5 C5: nothing sent, no queue, no replay
         return None, 0
+    queue = qdir = held = meta = None
+    try:
+        import ace_trace_queue as queue
+        import plugin_data_dir
+        qdir = plugin_data_dir.data_root() / "trace-queue"
+        meta = {"org": org, "project": project, "retrieval_id": retrieval_id,
+                "applied_log_ids": list(applied_log_ids or []), "hook": hook_event_name,
+                "agent_type": (trace.get("agent_type") if isinstance(trace, dict) else None) or "main"}
+        held = queue.hold(qdir, qid, trace, meta)  # write-ahead: this process may die during the send
+    except Exception:
+        pass
+
+    def unkeyed():  # the ace-cli fallback draws its own key: a resend could store the trace twice
+        """A reason not to send: the claim is gone, the queue owns the trace (a replay took it back)."""
+        nonlocal held
+        if held:
+            if not queue.drop(held):
+                return 'nothing sent: the queue owns the trace'
+            held = None
+
     parsed, ms, code, out, keyed = _learn(trace, retrieval_id=retrieval_id, applied_log_ids=applied_log_ids, org=org,
                                           project=project, verbosity=verbosity, timeout=timeout,
-                                          hook_event_name=hook_event_name, idempotency_key=qid)
+                                          hook_event_name=hook_event_name, idempotency_key=qid, on_unkeyed=unkeyed)
     try:
-        import ace_trace_queue
-        import plugin_data_dir
         if parsed is None:
-            meta = {"org": org, "project": project, "retrieval_id": retrieval_id,
-                    "applied_log_ids": list(applied_log_ids or []), "hook": hook_event_name,
-                    "agent_type": (trace.get("agent_type") if isinstance(trace, dict) else None) or "main"}
             from ace_relevance_logger import log_event
-            for r in ace_trace_queue.settle(plugin_data_dir.data_root() / "trace-queue", qid, trace, meta, code, out,
-                                            keyed=keyed):
+            try:
+                rows = queue.settle(qdir, qid, trace, meta, code, out, keyed=keyed, held=held)
+            except Exception:  # not queued and not held: still a counted loss
+                rows = [] if held else [{"event": "learn_lost", "reason": "enqueue_failed", "trace_id": qid,
+                                         "hook": hook_event_name, "project_id": project}]
+            for r in rows:
                 log_event(r.pop("event"), **r)
         else:
-            ace_trace_queue.spawn_replay(cwd=os.getcwd())
+            queue.release(qdir, qid, held)
+            queue.spawn_replay(cwd=os.getcwd())
     except Exception:
         pass
     return parsed, ms
@@ -339,17 +359,18 @@ def _sink(trace, retrieval_id, applied_log_ids, hook_event_name, qid) -> bool:
 
 
 def learn_once(trace, *, retrieval_id=None, applied_log_ids=None, org=None, project=None, verbosity='detailed',
-               timeout=60, hook_event_name="replay", idempotency_key=None):
+               timeout=60, hook_event_name="replay", idempotency_key=None, on_unkeyed=None):
     """One send for the queue replay, no queueing of its own: (exit_code_or_None, output, keyed)."""
     if (os.environ.get('ACE_TRACE_SINK') or '').strip():  # C5: a sink never sends (ace_trace_queue --replay skips anyway)
         return None, 'nothing sent: trace sink', False
     _p, _ms, code, out, keyed = _learn(trace, retrieval_id=retrieval_id, applied_log_ids=applied_log_ids, org=org,
                                 project=project, verbosity=verbosity, timeout=timeout,
-                                hook_event_name=hook_event_name, idempotency_key=idempotency_key)
+                                hook_event_name=hook_event_name, idempotency_key=idempotency_key, on_unkeyed=on_unkeyed)
     return code, out, keyed
 
 
-def _learn(trace, *, retrieval_id, applied_log_ids, org, project, verbosity, timeout, hook_event_name, idempotency_key):
+def _learn(trace, *, retrieval_id, applied_log_ids, org, project, verbosity, timeout, hook_event_name, idempotency_key,
+           on_unkeyed=None):
     """(parsed_or_None, ms, exit_code_or_None, output, keyed) of one send; keyed = the engine sent it with
     idempotency_key (the CLI draws its own random key).
 
@@ -363,7 +384,9 @@ def _learn(trace, *, retrieval_id, applied_log_ids, org, project, verbosity, tim
     except Exception as e:  # never the system tmp: the trace holds the prompt (hard rule, §24)
         _log_engine("lib", "learn skipped: no private tmp dir: %s" % str(e)[:200], hook_event_name, ok=False, ms=_ms(t0))
         return None, _ms(t0), None, 'nothing sent: no private tmp dir', False
-    fd, path = tempfile.mkstemp(prefix='ace-trace-', suffix='.json', dir=_tmp)
+    # named by the queue id: the orphan sweep can tell a held or queued trace from a lost one
+    # (".json." inside the name: <= 8.4.9 reads the id as what stands before the first ".json")
+    fd, path = tempfile.mkstemp(prefix='ace-trace-%s.json.' % (idempotency_key or '').split('-r')[0], suffix='.json', dir=_tmp)
     retries, sent = [], False
     keyed = False
     try:
@@ -398,6 +421,9 @@ def _learn(trace, *, retrieval_id, applied_log_ids, org, project, verbosity, tim
                     reason = "lib failed: " + _failure_reason(result)
                     result = None
         if result is None:
+            why = on_unkeyed() if on_unkeyed else None  # asked before ace-cli's random key: a reason stops the send
+            if why:
+                return None, _ms(t0), None, why, True
             keyed = False
             _log_engine("cli", reason, hook_event_name)
             result = spawn(None, timeout)

@@ -184,15 +184,15 @@ LAST `POST /traces` answer and writes ONE stderr line `ace_trace_response {statu
 retry_after, error_code, path}`. Exit 0 only for 2xx with `stored !== false` and `duplicate !== true`; 5 = quota;
 6 = answered but not proven stored; failures also print the ace-cli shaped `{"error":{"code","status","message"}}`.
 
-**Queue.** `<data>/trace-queue/<id>.json` = `{v, created_at, next_at, attempts, last_error, key_gen, answered, meta,
-trace, hmac}`. The id is ONLY the file name (32 hex or a uuid); content never decides a path or a key. `trace` is the
+**Queue.** `<data>/trace-queue/<id>.json` = `{v, created_at, next_at, attempts, last_error, key_gen, answered, sent_at,
+meta, trace, hmac}` (plus `unsent`, `forbidden_n`, `regen`). The id is ONLY the file name (32 hex or a uuid); content never decides a path or a key. `trace` is the
 exact, already redacted body that was sent; `meta` = org, project, retrieval_id, applied_log_ids, hook, agent_type,
 session_id (typed, bounded, nothing else). `hmac` = HMAC-SHA256 over {id, created_at, meta, trace} with a per-install
 random key `<data>/queue.key` (0600, created once by an atomic link, never in a trace or log; a broken or symlinked key
 is refused, never replaced). Every file is schema-checked and verified before a send; a file that fails goes to `dead/`
 under a safe name (`invalid` / `unsigned`, one row) and never blocks the others. Dir 0700, files 0600, atomic temp +
 rename (`O_EXCL|O_NOFOLLOW`), symlinks never used. Caps: 200 files, 5 MB per file, 50 MB in all (`queue_full` /
-`too_large`). The key sent is the id, or `<id>-r<key_gen>` after `stored: false` (at most 3 new keys).
+`too_large`). The key sent is the id, or `<id>-r<n>` after `stored: false` (a new key each time).
 
 **Status table (engine = stable key; the decision is `ace_trace_queue.classify`).**
 
@@ -201,7 +201,7 @@ rename (`O_EXCL|O_NOFOLLOW`), symlinks never used. Caps: 200 files, 5 MB per fil
 | 200/202 `stored: true`, no `duplicate` | stored, done | exit 0: done (ace-cli shows no `stored`) |
 | 200/202 `stored` present but `null` (server fix: the first send still runs) or not a boolean (`"true"`, `1`) | keep, retry after 75 min, never counted as stored, not a failed attempt | (not visible) |
 | 200/202 without `stored` (an older server), no `duplicate` | stored, done | exit 0: done |
-| 200 `stored: false` | requeue with a NEW key `<id>-r<n>` (max 3), then dead | (not visible) |
+| 200 `stored: false` | requeue with a NEW key `<id>-r<n>`, backoff to 12 h, 7 days | (not visible) |
 | 200 `duplicate: true` + "in progress" | keep, retry after >= 75 min | (not visible) |
 | 200 `duplicate: true`, not in progress, after an earlier real 200/202 for this key | stored, done | (not visible) |
 | 200 `duplicate: true`, not in progress, no earlier real answer (unclear first try) | keep, retry after >= 75 min | (not visible) |
@@ -212,33 +212,66 @@ rename (`O_EXCL|O_NOFOLLOW`), symlinks never used. Caps: 200 files, 5 MB per fil
 | 503 `error_code: PG_STATEMENT_TIMEOUT` | requeue, honour `Retry-After` | lost (`maybe_sent`) |
 | 502, 503 | requeue (backoff, `Retry-After`) | lost (`maybe_sent`) |
 | 504, 500, timeout without an answer | requeue (a finished write answers as a duplicate) | lost (`maybe_sent`) |
-| connection refused / no answer at all (dead letter without status) | requeue | requeue |
+| connection refused / no answer at all (dead letter without status) | requeue | requeue only if proven never sent, else dead (`maybe_sent`) |
 | trace never read, CLI missing, launcher never started a child | requeue | requeue |
 | anything else | lost (`unknown`) | lost (`unknown`) |
 
 Backoff after failed attempt 1..5: 1 min, 5 min, 30 min, 2 h, 12 h (a `Retry-After` or the waits above may be longer).
-An in-progress wait (75 min) is not a failed attempt: only the 23 h window bounds it. Cases: `tests-fixtures/trace-delivery/stored_cases.json`.
+An in-progress wait (75 min) is not a failed attempt: only the replay window bounds it. Cases: `tests-fixtures/trace-delivery/stored_cases.json`.
 `attempts` rises BEFORE each send, so a replayer killed mid-send cannot loop: its claim comes back after 15 min and the
-entry ends in `dead/` after 6 attempts. Replay window: 23 h from the first send (`REPLAY_WINDOW`, one constant: the
-server's 24 h key memory minus a margin); a wait that would end later, or an older entry, is `learn_expired`.
-Replay runs detached from the async SessionStart row and after every good learn: due entries oldest first, at most 5
-per run, 60 s per send. Two replayers claim by renaming into `inflight/`. `dead/` is kept 7 days.
+entry ends in `dead/` after 6 attempts.
+
+**Replay window (`sent_at`).** The server remembers a key for 24 h from the first attempt it saw, so only a trace it MAY
+have is bound to that. `sent_at` = the first send of the current key that may have arrived; null = provably none: nothing
+was sent, a pre-connect error (ECONNREFUSED, ENOTFOUND, EAI_AGAIN, EHOSTUNREACH, ENETUNREACH) on the last try AND on
+every `trace retry` line, HTTP 401/403/422/429, or `stored: false` (new key). Anything unproven counts as possibly
+delivered, as does an entry without the field (<= 8.4.9) and a `sent_at: null` whose proof `unsent` = [attempts, next_at]
+no longer matches (an older replayer running beside this one touched it). A retry line that cannot be parsed counts as
+possibly delivered. A `stored: false` answer (e.g. a server database deadline) never gives a trace up: new key, backoff to
+12 h, 7 days; a file's `key_gen` stays <= 3 (`regen` holds the rest) so 8.4.9 still accepts it. A 403 is given up after 3
+403 answers, however many attempts came before. It is written before each replay send, so a killed replayer
+leaves "possibly". `sent_at` set: no send after `sent_at` + 23 h (`REPLAY_WINDOW`), 6 attempts. null: 7 days from
+`created_at` (`UNSENT_KEEP`), no attempts cap (backoff stays at 12 h). An entry past its
+window moves to `dead/` with a `learn_expired` row (`maybe_delivered_expired`, or `max_age` / `window` if never sent).
+
+`dead/` entries leave after 7 days, or earlier, oldest first, beyond 200 files / 50 MB; each removal is a
+`learn_removed` row (`dead_age` / `dead_full`). Both bounds are applied by every replay run and by every send that
+writes to `dead/` (a held login runs no replay). The only way back into the queue: a rejected-token entry after a new
+login, or `ace_requeue_dead.py`.
+
+**Write-ahead.** Before an engine (keyed) send both chains put the entry claimed into `inflight/` (`hold`), and resolve it
+after the answer. A sender that dies leaves the claim: after 15 min (longer than any send) it goes back into the queue and is
+sent with the same key and body. A sender killed by a signal is queued at once. A sender whose claim
+was taken back while it still ran sends nothing through the fallback: the queue owns the trace. The ace-cli fallback (random key) holds
+nothing. A 2xx whose body cannot be read is not proof of storage (`stored: null`).
+
+**ace-cli takes no idempotency key** (the engine does). It gets only a trace that provably never arrived; an ace-cli send
+(first send after the engine's exit 3, or a replay without an engine) that does not prove "not stored" moves the entry to
+`dead/` (`maybe_sent`): no route sends it again. Without an engine a possibly delivered entry waits (75 min steps, no
+attempts used) and ends after 23 h as `engine_missing`.
+
+Replay runs detached from the async SessionStart rows (startup, resume, clear, compact) and after every good learn: due
+entries oldest first, at most 5 per run, 60 s per send. Two replayers claim by renaming into `inflight/`.
 
 **Orphans.** The async SessionStart row also sweeps leftovers of a killed learn child older than 30 min: a signed
 Python job file (`learn-job-*.json`, signed with the same key; the child never started, nothing was sent) is queued;
-`ace-trace-*` files in the plugin data `tmp` dir (`.owned`, `.parent`, a Python temp file: the child may have sent) and unsigned jobs are a
+`ace-trace-*` files in the plugin data `tmp` dir (`.owned`, `.parent`, a Python temp file: the child may have sent) whose id is not held, queued or dead, and unsigned jobs, are a
 `learn_lost` row with `reason: child_killed`.
 
 **Rows** (both chains, same fields, no trace content, no command text): `learn_requeued`, `learn_replayed`,
-`learn_lost`, `learn_expired` with `reason` (send_failed, replay_failed, rejected, maybe_sent, gave_up, queue_disabled,
-queue_full, too_large, unsafe_dir, write_failed, enqueue_failed, max_age, window, bad_id, invalid_meta, no_key,
-invalid, unsigned, replay_error, child_killed), `error_class`, `attempts`, `trace_id` (= queue id), `agent_type`,
-`hook`, `project_id`. `/ace:ace-doctor`: `delivery queue N · oldest X · 7d replayed A · dead B · expired C`.
+`learn_lost`, `learn_expired`, `learn_removed` with `reason` (send_failed, replay_failed, rejected, maybe_sent, gave_up, queue_disabled,
+queue_full, too_large, unsafe_dir, write_failed, enqueue_failed, max_age, window, maybe_delivered_expired, dead_age, dead_full, bad_id, invalid_meta, no_key,
+invalid, unsigned, replay_error, child_killed, engine_missing), `error_class`, `attempts`, `trace_id` (= queue id), `agent_type`,
+`hook`, `project_id`. `/ace:ace-doctor`: `delivery queue N · oldest X · 7d replayed A · dead B · expired C`, plus
+`· unsent oldest X`, `· near 23h N` and
+`· lost N (reason n, ...)` when there are any (`learn_lost` / `learn_expired` of 7 days, once per trace; a later requeue or
+delivery takes it back; `learn_removed` is not counted again; a reason that is not `[a-z0-9_]{1,40}` shows as `unknown`, future rows are
+ignored).
 `ACE_TRACE_QUEUE=0`: no queue, `learn_lost` rows only. The sync Stop path does no queue work.
 
 **Limits (honest).** A trace is lost when the machine is off or the plugin data dir is wiped before the replay, a cap
-is hit, it is older than 23 h, or the ace-cli fallback (no engine) got a 5xx or a timeout. A child killed during the
-send is logged (`child_killed`), not replayed. A DB error in the server's dedup can still store a rare duplicate.
+is hit, its window ends before the server is reachable (it stays 7 days in `dead/`), or the ace-cli fallback (no engine) got a 5xx or a timeout. A child killed during an
+ace-cli fallback send is logged (`child_killed`), not replayed. A DB error in the server's dedup can still store a rare duplicate.
 
 **`result.plugin_version` and `result.outcome_rule`.** Last confirmed with the server: it keeps task, trajectory, result,
 playbook_used, timestamp, git of a trace. The plugin sends more top-level fields (`mod/lib/trace.ts` `buildTrace`:
@@ -273,7 +306,7 @@ updates itself and never fetches code because of it; it keeps learning. Shared c
 
 | Event | Mode | Script |
 |---|---|---|
-| SessionStart (startup/clear, async update check, compact) | sync/async | `ace_install_cli.sh`, `ace_sessionstart_compact.sh` |
+| SessionStart (startup/clear, async update check, async queue replay on resume/clear/compact, compact) | sync/async | `ace_install_cli.sh`, `ace_sessionstart_compact.sh` |
 | PostToolBatch | async accumulator, one event per parallel tool batch | `ace_posttooluse_wrapper.sh --batch` |
 | PostToolUseFailure (`*`) | async, deduped with PostToolBatch by `tool_use_id` | `ace_posttoolusefailure_wrapper.sh` |
 | Stop / SubagentStop | async | `ace_stop_wrapper.sh`, `ace_subagent_stop_wrapper.sh` |
