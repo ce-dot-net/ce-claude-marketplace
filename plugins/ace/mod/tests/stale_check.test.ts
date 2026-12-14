@@ -1,0 +1,107 @@
+// stale_check (log only): names in the injected lessons vs the task's start HEAD. Real-repo git: tests/test_stale_check.py.
+import { expect } from 'claude-code/testing'
+import { test } from './t.ts'
+import { done, host, mainTask, submit } from './helpers.ts'
+import { lessonNames, staleCheck } from '../lib/stale.ts'
+
+const lesson = (id: string, content: string) => ({ id, content, section: 's', confidence: 0.5, match_factors: { bandit_rank: 1, semantic_score: 0.5, retrieval_log_id: 7 } })
+const LESSONS = [
+  lesson('ctx-1000000001-aaaa', 'Edit src/kept.py and call `keptFunc()` there.'),
+  lesson('ctx-1000000002-aaaa', 'The old helper lived in removed_mod.py and was `removed_helper`.'),
+  lesson('ctx-1000000003-aaaa', 'Use `never_existed_name` from SECRETWORD text.'),
+]
+const SEARCH = () => ({ stdout: JSON.stringify({ retrieval_id: 'ret-s', count: 3, similar_patterns: LESSONS }) })
+// a fake repo: HEAD abc123 holds src/kept.py with keptFunc; history knows removed_mod.py and removed_helper
+const answer = (a: string[]): string | undefined =>
+  a.includes('--is-shallow-repository') ? 'false\n'
+  : a.includes('ls-tree') ? 'src/kept.py\0README.md\0'
+  : a.includes('grep') ? 'keptFunc\n'
+  : a.includes('log') && a.some(x => x === '-Sremoved_helper' || x.endsWith('**/removed_mod.py')) ? 'c0\n'
+  : a.includes('log') && a.some(x => x.startsWith('-S') || x.startsWith(':(top,glob)')) ? ''
+  : undefined
+const WANT = { lessons_checked: 3, names_checked: 5, names_missing: 3, names_gone: 2, gone_ids: ['ctx-1000000002-aaaa'], missing_ids: ['ctx-1000000003-aaaa'], capped: false }
+
+test('lessonNames: file names with an extension, backticked identifiers with _ or camelCase; nothing else', () => {
+  const n = lessonNames('Run `git log -S foo_bar`, see plugins/ace/mod/handlers/turn.ts:12, turn.test.ts. and `L.earlyStart.set()`; not console.log, e.g. v8.4.10, plain_word, `word`, `--x`, /abs/path.py, https://x.io/a.js, `a/b_c/`')
+  expect(n.files).toEqual(['plugins/ace/mod/handlers/turn.ts', 'turn.test.ts'])
+  expect(n.idents).toEqual(['foo_bar', 'earlyStart'])
+})
+test('lessonNames: absurdly long and option-like names are dropped', () => {
+  const n = lessonNames(`\`${'a_'.repeat(100)}\` ${'b'.repeat(300)}.py -rf.py \`-e\``)
+  expect([n.files, n.idents]).toEqual([[], []])
+})
+
+test('trace: metadata.stale_check carries counts and lesson ids, never a name or lesson text (trace and logs)', async ($, on) => {
+  const h = host(on, { search: SEARCH, git: answer })
+  await mainTask($, h)
+  await done($)
+  const t = h.trace(h.learns()[0]!), { ms, ...rest } = t.metadata.stale_check
+  expect(rest).toEqual(WANT)
+  expect(typeof ms).toBe('number')
+  const said = JSON.stringify(t.metadata) + JSON.stringify(h.logs) + [...h.files].filter(([k]) => k.endsWith('.jsonl')).map(([, v]) => v).join('')
+  for (const word of ['keptFunc', 'removed_helper', 'removed_mod', 'never_existed_name', 'kept.py', 'SECRETWORD']) expect(said).not.toContain(word)
+})
+for (const [reason, git] of [
+  ['shallow', (a: string[]) => a.includes('--is-shallow-repository') ? 'true\n' : answer(a)],
+  ['git_failed', (a: string[]) => { if (a.includes('ls-tree')) throw new Error('boom'); return answer(a) }],
+  ['no_head', (a: string[]) => a.includes('rev-parse') && a.includes('HEAD') ? (() => { throw new Error('unborn') })() : answer(a)],
+] as const) test(`trace: ${reason} -> stale_check with that fixed reason, the learn still goes`, async ($, on) => {
+  const h = host(on, { search: SEARCH, git })
+  await mainTask($, h)
+  await done($)
+  const c = h.trace(h.learns()[0]!).metadata.stale_check
+  expect([c.reason, c.lessons_checked, c.names_checked, c.gone_ids, c.missing_ids]).toEqual([reason, 3, 0, [], []])
+})
+test('trace: no injected lessons -> no stale_check', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: JSON.stringify({ retrieval_id: 'r', count: 0, similar_patterns: [] }) }), git: answer })
+  await mainTask($, h)
+  await done($)
+  expect(h.trace(h.learns()[0]!).metadata?.stale_check).toBe(undefined)
+})
+test('prompt path runs no stale-check git command', async ($, on) => {
+  const h = host(on, { search: SEARCH, git: answer })
+  await submit($)
+  expect(h.runs.filter((r: any) => r.argv[0] === 'git' && ['ls-tree', 'grep', 'log'].includes(r.argv[1]))).toEqual([])
+})
+
+// direct: a $ with a clock and a scripted git
+const fake = (reply: (a: string[]) => { exitCode?: number; stdout?: string; isStdoutTruncated?: boolean } | null, cost = 0) => {
+  let now = 0
+  const calls: { a: string[]; timeoutMs: number }[] = []
+  const $ = { clock: { now: async () => now }, process: { run: async (argv: string[], init: any) => {
+    calls.push({ a: argv.slice(1), timeoutMs: init.timeoutMs }); now += Math.min(cost, init.timeoutMs)
+    const r = reply(argv.slice(1)); if (!r || cost > init.timeoutMs) throw new Error('killed')
+    return { exitCode: 0, stdout: '', stderr: '', ...r }
+  } } }
+  return { $, calls }
+}
+const gitAll = (a: string[]) => a[0] === 'rev-parse' ? { stdout: 'false\n' } : a[0] === 'grep' ? { exitCode: 1 } : a[0] === 'log' ? { stdout: 'c0\n' } : { stdout: '' }
+const MANY = { x: Array.from({ length: 14 }, (_, k) => `gone_${k}.py`).join(' ') }
+const lookups = (c: { a: string[] }[]) => c.filter(x => x.a[0] === 'log').length
+
+test('at most 10 history lookups per task (capped); results are cached per HEAD', async () => {
+  const f = fake(gitAll), L = {}
+  const one: any = await staleCheck(f.$, L, '/p', 'h1', ['x'], MANY)
+  expect([lookups(f.calls), one.names_checked, one.names_missing, one.names_gone, one.capped]).toEqual([10, 14, 14, 10, true])
+  const two: any = await staleCheck(f.$, L, '/p', 'h1', ['x'], MANY)
+  expect([lookups(f.calls), two.names_gone, two.capped, f.calls.filter(c => c.a[0] === 'ls-tree').length]).toEqual([14, 14, false, 1])
+  await staleCheck(f.$, L, '/p', 'h2', ['x'], MANY)
+  expect(f.calls.filter(c => c.a[0] === 'ls-tree').length).toBe(2)
+})
+test('3 s in total: every git call gets only what is left, and the check stops', async () => {
+  const f = fake(gitAll, 900)
+  const r: any = await staleCheck(f.$, {}, '/p', 'h1', ['x'], MANY)
+  expect([r.capped, r.ms <= 3000, f.calls.map(c => c.timeoutMs)]).toEqual([true, true, [3000, 2100, 1200, 300]])
+})
+test('never throws: truncated output, failing git, a $ that throws', async () => {
+  const t: any = await staleCheck(fake(a => a[0] === 'ls-tree' ? { stdout: 'a', isStdoutTruncated: true } : gitAll(a)).$, {}, '/p', 'h', ['x'], MANY)
+  expect([t.reason, t.names_checked, t.gone_ids]).toEqual(['git_failed', 0, []])
+  expect((await staleCheck(fake(() => null).$, {}, '/p', 'h', ['x'], MANY) as any).reason).toBe('git_failed')
+  expect((await staleCheck({}, {}, '/p', 'h', ['x'], MANY) as any).reason).toBe('git_failed')
+})
+test('a lesson cut at the stored cap: its last, partial word is not a name', async () => {
+  const content = `see real_file.py ${'z'.repeat(600 - 'see real_file.py  partial.p'.length)} partial.p`
+  const f = fake(a => a[0] === 'ls-tree' ? { stdout: 'real_file.py\0' } : gitAll(a))
+  const r: any = await staleCheck(f.$, {}, '/p', 'h', ['x'], { x: content })
+  expect([content.length, r.names_checked, r.names_missing]).toEqual([600, 1, 0])
+})
