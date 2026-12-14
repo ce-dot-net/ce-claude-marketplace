@@ -5,9 +5,20 @@ so a failed send is handled the same way whichever chain built the trace. Stdlib
 
 <data root>/queue.key                per-install random HMAC key (0600, created once, atomically; never in a trace/log)
 <data root>/trace-queue/<id>.json    {"v", "created_at", "next_at", "attempts", "last_error", "key_gen", "answered",
-                                      "meta", "trace", "hmac"}
-<data root>/trace-queue/inflight/    an entry being replayed (claimed by an atomic rename)
-<data root>/trace-queue/dead/        given up, rejected, or a broken/unsigned file; kept 7 days, never replayed
+                                      "sent_at", "meta", "trace", "hmac"}
+<data root>/trace-queue/inflight/    an entry being replayed (claimed by an atomic rename), or held during its first send
+                                     (hold(): written before the send, resolved by settle(); a dead sender's claim is sent again)
+<data root>/trace-queue/dead/        given up, expired, rejected, or a broken/unsigned file; kept 7 days (at most MAX_FILES /
+                                     MAX_TOTAL), then a learn_removed row; only a rejected-token entry is ever revived
+
+sent_at: the first send of the current key that may have reached the server, null = provably none. null counts only with
+its proof "unsent" = [attempts, next_at] as this code wrote them: an older replayer copies the fields through but rewrites
+one of the two. Anything else (absent, written by <= 8.4.9, or a stale proof) = created_at: possibly delivered.
+Set: no send after sent_at + 23 h. null: cannot be doubled, kept 7 days, no attempts cap.
+Only the engine sends the queue's Idempotency-Key; ace-cli draws a random one. So ace-cli gets only a trace that
+provably never arrived, and after it only a proof of "not stored" allows another send by any route ("unkeyed" marks a
+replay's ace-cli send while it runs). Without an engine a possibly delivered trace waits (engine_missing).
+Other fields: forbidden_n = 403 answers so far; regen = new keys beyond key_gen 3 (<= 8.4.9 rejects a larger key_gen).
 
 The queue id is ONLY the file name (`<id>.json`, 32 hex or a 36-char uuid); content never decides a path or the key.
 Every entry carries HMAC-SHA256(key, {id, created_at, meta, trace}); replay sends only entries that verify and pass
@@ -19,6 +30,8 @@ Rows (the caller adds timestamp/source) never carry trace content.
 `python3 -I ace_trace_queue.py --auth-held [--data-root DIR]`: prints the one "not logged in, traces NOT sent" line when
 dead/ holds a rejected-token (last_error "auth") entry from the last 30 min, else nothing (the mod's once-per-session notice).
 """
+import collections
+import glob
 import hashlib
 import hmac as _hmac
 import itertools
@@ -37,14 +50,18 @@ MAX_TOTAL = 50 * 1024 * 1024
 # The server de-duplicates an Idempotency-Key per (org, project, key) for 24 h from its FIRST attempt (not extended,
 # cleaned hourly): a replay after that could store a duplicate. ONE constant: the replay limit, from the first send.
 REPLAY_WINDOW = 23 * 3600
+UNSENT_KEEP = 7 * 86400    # a trace the server provably never got
+NEAR_WINDOW = 3 * 3600     # doctor: "near 23h" = this close to the end of the replay window
 DEAD_KEEP = 7 * 86400
 BACKOFF = (60, 300, 1800, 7200, 43200)  # after failed attempt 1..5
 MAX_ATTEMPTS = 6
 FORBIDDEN_MAX_ATTEMPTS = 3  # 403 / no_access: retried with BACKOFF, after this many failed attempts dead/ with last_error "no_access"
-MAX_KEY_GEN = 3            # stored:false -> a new key (the server remembers the old key's stored:false for 24 h)
+MAX_KEY_GEN = 3            # the largest key_gen in a file (<= 8.4.9 rejects more): further new keys are counted in "regen"
 IN_PROGRESS_WAIT = 75 * 60  # "duplicate in progress": the first request is still writing
 QUOTA_WAIT = 12 * 3600      # 429 without Retry-After
 PER_RUN = 5
+LOG_TAIL = 4 * 1024 * 1024  # the sweep's look into the project log: its last bytes, rows longer than LOG_LINE skipped
+LOG_LINE = 64 * 1024
 CLAIM_STALE = 900   # a replayer sends at most 5 x 60 s; an older claim is a crashed one
 HANDOVER_STALE = 1800  # a learn child runs at most 2 x 310 s; older job/trace files belong to a killed child
 REPLAY_TIMEOUT = 60
@@ -56,6 +73,10 @@ AUTH_HELD_LINE = "ACE: nicht angemeldet, Traces werden NICHT gesendet (%d Traces
 _ID = re.compile(r"^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
 _META = {"org": 128, "project": 128, "retrieval_id": 128, "hook": 64, "agent_type": 128, "session_id": 512}
 _PRECONNECT = re.compile(r"\b(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)\b")
+_RETRY = re.compile(r'\[ace\] trace retry attempt=\d+/\d+ reason=(.*?) idempotency_key=[^\s"\\]+')  # core >= 3.7.0
+_RETRY_MARK = "[ace] trace retry attempt="
+_REASON = re.compile(r"[a-z0-9_]{1,40}")  # doctor: the log sits in the project dir, nothing else from it is printed
+_NOT_STORED_STATUS = {"401", "403", "422", "429"}
 _AUTH_CODES = {"not_logged_in", "token_expired"}  # no_access (403) is NOT here: the server answers it for a transient project-check timeout
 _REJECT_CODES = {"unbound", "project_not_found", "device_limit_exceeded"}
 RESPONSE_TAG = "ace_trace_response "  # engine/learn.js: the last POST /traces answer, one stderr line
@@ -206,6 +227,8 @@ def classify(code, output, keyed=True, answered=False, feedback_only=False):
             return "requeue", "gateway_5xx"
         return ("requeue", "server_5xx") if keyed else ("lost", "server_5xx")
     low = text.lower()
+    if low.startswith("nothing sent: engine missing"):  # a replay that may only go out under its own key: it waits
+        return "requeue", "engine_missing"
     if "failed to read transcript" in low or low.strip() == "cli_not_found" or low.startswith("nothing sent"):
         return "requeue", "not_sent"
     if dl is not None or _PRECONNECT.search(text):  # the core's attempts all failed without any answer
@@ -215,6 +238,31 @@ def classify(code, output, keyed=True, answered=False, feedback_only=False):
     if "timed out" in low:
         return ("requeue", "timeout") if keyed else ("lost", "timeout")
     return "lost", "unknown"
+
+
+def _never_stored(cls, output):
+    """Proof that this send, every retry inside it included, stored nothing; anything unproven is False."""
+    if cls == "not_stored":
+        return True
+    text = str(output or "")
+    reasons = _RETRY.findall(text)
+    attempts = _int((_lines(text)[1] or {}).get("attempts")) or 1
+    if text.count(_RETRY_MARK) != len(reasons) or len(reasons) < attempts - 1 or not all(r in _NOT_STORED_STATUS or _PRECONNECT.search(r) for r in reasons):
+        return False
+    if cls == "network":  # the LAST error must be a pre-connect one too, not only a retry's
+        return bool(_PRECONNECT.search(_RETRY.sub("", text)))
+    return cls in ("not_sent", "engine_missing", "quota", "forbidden", "auth", "invalid")
+
+
+def _deadline(e):
+    """No send after this: 23 h from the first send the server may have got, else 7 days from creation."""
+    return e["created_at"] + UNSENT_KEEP if e["sent_at"] is None else e["sent_at"] + REPLAY_WINDOW
+
+
+def _expired(e, reason):
+    if e["sent_at"] is not None:
+        reason = "engine_missing" if e.get("last_error") == "engine_missing" else "maybe_delivered_expired"
+    return _row("learn_expired", e["id"], e["meta"], e["attempts"], e.get("last_error"), reason)
 
 
 def _retry_after(output):
@@ -231,7 +279,7 @@ def _next_at(cls, attempts, now, output):
     """When to try again after failed attempt `attempts` (1-based)."""
     base = BACKOFF[min(max(attempts, 1), len(BACKOFF)) - 1]
     ra = _retry_after(output)
-    if cls == "in_progress":
+    if cls in ("in_progress", "engine_missing"):
         return now + IN_PROGRESS_WAIT
     if cls == "quota":
         return now + (ra if ra is not None else QUOTA_WAIT)
@@ -393,9 +441,20 @@ def _valid_entry(e):
             and _int(e.get("attempts")) is not None and 1 <= e["attempts"] <= MAX_ATTEMPTS
             and _int(e.get("key_gen", 0)) is not None and 0 <= e.get("key_gen", 0) <= MAX_KEY_GEN
             and isinstance(e.get("answered", False), bool)
+            and (e.get("sent_at") is None or _num(e.get("sent_at")))
+            and _int(e.get("regen", 0)) is not None and 0 <= e.get("regen", 0) <= 1000
+            and _int(e.get("forbidden_n", 0)) is not None and e.get("forbidden_n", 0) >= 0
             and (e.get("last_error") is None or isinstance(e.get("last_error"), str))
             and _valid_meta(e.get("meta")) and isinstance(e.get("trace"), dict)
             and isinstance(e.get("hmac"), str) and len(e["hmac"]) == 64)
+
+
+def _sent_at(e):
+    """The entry's sent_at; null only while its proof matches, else created_at (possibly delivered)."""
+    s = e.get("sent_at", e.get("created_at"))
+    if s is None and e.get("unsent") != [e.get("attempts"), e.get("next_at")]:
+        return e.get("created_at")
+    return s
 
 
 def _load(path, name, key):
@@ -410,14 +469,20 @@ def _load(path, name, key):
         return None, "unsigned"
     e = dict(e)
     e["id"] = stem
-    e.setdefault("key_gen", 0)
+    e["key_gen"] = e.get("key_gen", 0) + e.pop("regen", 0)
     e.setdefault("answered", False)
+    e["sent_at"] = _sent_at(e)
     e["key"] = send_key(stem, e["key_gen"])
     return e, None
 
 
 def _dump(e):
-    return json.dumps({k: v for k, v in e.items() if k not in ("id", "key")}, default=str)
+    d = {k: v for k, v in e.items() if k not in ("id", "key", "unsent", "regen")}
+    if d.get("key_gen", 0) > MAX_KEY_GEN:
+        d["key_gen"], d["regen"] = MAX_KEY_GEN, d["key_gen"] - MAX_KEY_GEN
+    if "sent_at" in d and d["sent_at"] is None:
+        d["unsent"] = [d.get("attempts"), d.get("next_at")]
+    return json.dumps(d, default=str)
 
 
 def _names(d):
@@ -443,7 +508,8 @@ def _dead_name(stem):
 
 
 def _to_dead(qdir, src_path, stem, now, entry=None):
-    """Move a file (or write an entry) into dead/ under a safe base name; mtime = now (the 7-day clock)."""
+    """Move a file into dead/ under a safe base name (then rewrite it as `entry`); mtime = now (the 7-day clock).
+    False when the file was gone: another process has it, nothing was written."""
     d = os.path.join(str(qdir), "dead")
     if not (_safe_dir(str(qdir)) and _safe_dir(d)):
         if src_path:
@@ -451,33 +517,69 @@ def _to_dead(qdir, src_path, stem, now, entry=None):
                 os.unlink(src_path)
             except OSError:
                 pass
-        return
+        return True
     dst = os.path.join(d, _dead_name(stem))
     try:
+        if src_path:
+            os.rename(src_path, dst)  # first: only the process that moves it writes a copy and a row
         if entry is not None:
             _write(dst, _dump(entry))
-            if src_path:
-                os.unlink(src_path)
-        elif src_path:
-            os.rename(src_path, dst)
         os.utime(dst, (now, now))
+    except FileNotFoundError:
+        return False
     except OSError:
         if src_path:
             try:
                 os.unlink(src_path)
             except OSError:
                 pass
+    return True
 
 
-def _put(qdir, entry_id, entry):
-    """Write an entry under the caps; the reason it was not written, or None."""
+def _trim_dead(qdir, now):
+    """dead/ entries leave by age (DEAD_KEEP) and, oldest first, beyond MAX_FILES / MAX_TOTAL; a learn_removed row each."""
+    d = os.path.join(str(qdir), "dead")
+    if os.path.islink(d):
+        return []
+    found = []
+    for n in _names(d):
+        p = os.path.join(d, n)
+        try:
+            st = os.lstat(p)
+        except OSError:
+            continue
+        found.append((st.st_mtime, n, p, st.st_size))
+    rows, kept, total = [], 0, 0
+    for mtime, n, p, size in sorted(found, reverse=True):
+        if now - mtime > DEAD_KEEP:
+            why = "dead_age"
+        elif kept >= MAX_FILES or total + size > MAX_TOTAL:
+            why = "dead_full"
+        else:
+            kept, total = kept + 1, total + size
+            continue
+        e = _read_raw(p)
+        e = e if _valid_entry(e) else {}
+        try:
+            if os.lstat(p).st_mtime != mtime:  # rewritten since the listing (revived and dead again): a new entry
+                continue
+            os.unlink(p)
+        except OSError:
+            continue
+        rows.append(_row("learn_removed", n[:-5] if valid_id(n[:-5]) else None, e.get("meta"), e.get("attempts", 0),
+                         e.get("last_error"), why))
+    return rows
+
+
+def _put(qdir, entry_id, entry, name=None):
+    """Write an entry (queued, or `name` under the queue dir) under the caps; the reason it was not written, or None."""
     if not _safe_dir(str(qdir)):
         return "unsafe_dir"
     text = _dump(entry)
     size = len(text.encode("utf-8"))
     if size > MAX_FILE:
         return "too_large"
-    have = [p for p in _queued(qdir) if os.path.basename(p) != entry_id + ".json"]
+    have = [p for p in _queued(qdir) if not os.path.basename(p).startswith(entry_id + ".")]  # not this entry's own files
     if len(have) >= MAX_FILES:
         return "queue_full"
     total = 0
@@ -489,7 +591,7 @@ def _put(qdir, entry_id, entry):
     if total + size > MAX_TOTAL:
         return "queue_full"
     try:
-        _write(os.path.join(str(qdir), entry_id + ".json"), text)
+        _write(os.path.join(str(qdir), name or entry_id + ".json"), text)
     except OSError:
         return "write_failed"
     return None
@@ -497,9 +599,91 @@ def _put(qdir, entry_id, entry):
 
 # ---------- the original send ----------
 
-def settle(qdir, entry_id, trace, meta, code, output, now=None, on=None, keyed=True):
-    """After the ORIGINAL send of a built trace: rows to log (the trace is queued, sent to dead/, or lost)."""
+def _entry(key, entry_id, trace, meta, now, cls):
+    """A new signed entry after (or, for hold(), during) the first send: possibly delivered until proven otherwise."""
+    e = {"v": 1, "created_at": now, "next_at": now, "attempts": 1, "last_error": cls, "key_gen": 0, "answered": False,
+         "sent_at": now, "meta": meta, "trace": json.loads(json.dumps(trace, default=str))}
+    e["hmac"] = sign(key, _signed_part(entry_id, e))
+    return e
+
+
+def _after_send(e, cls, output, now):
+    """What the first send's answer decides about its entry."""
+    e.update(last_error=cls, next_at=_next_at(cls, 1, now, output), key_gen=1 if cls == "not_stored" else 0,
+             answered=cls != "not_stored" and _int((response_of(output) or {}).get("status")) in (200, 202))
+    if _never_stored(cls, output):
+        e["sent_at"] = None
+    if cls == "forbidden":
+        e["forbidden_n"] = 1
+
+
+def hold(qdir, entry_id, trace, meta, now=None, on=None):
+    """Write-ahead for a KEYED first send: the entry sits claimed in inflight/ until settle() / release(). A sender that
+    dies leaves a claim that replay() takes back after CLAIM_STALE (longer than any send) and sends with the same key.
+    Returns the claim path, or None (queue off or unusable: the send goes on unprotected)."""
+    if not (enabled() if on is None else on) or not valid_id(entry_id) or not _valid_meta(meta) or not isinstance(trace, dict):
+        return None
     now = time.time() if now is None else now
+    key = load_key(qdir)
+    if key is None or not _safe_dir(str(qdir)) or not _safe_dir(os.path.join(str(qdir), "inflight")):
+        return None
+    name = os.path.join("inflight", "%s.%d.json" % (entry_id, int(now)))
+    if _put(qdir, entry_id, _entry(key, entry_id, trace, meta, now, "child_killed"), name):
+        return None
+    return os.path.join(str(qdir), name)
+
+
+def drop(path):
+    """True when this call removed it. False for a claim: it was taken back (the queue owns the trace now) or stays."""
+    try:
+        os.unlink(path)
+    except OSError:
+        return False
+    return True
+
+
+def release(qdir, entry_id, held):
+    """The held send is done: nothing of it stays. A claim already taken back (a sender slower than CLAIM_STALE) sits in
+    the queue under its id."""
+    if held:
+        drop(held if os.path.lexists(held) else os.path.join(str(qdir), entry_id + ".json"))
+
+
+def settle(qdir, entry_id, trace, meta, code, output, now=None, on=None, keyed=True, held=None):
+    """After the ORIGINAL send of a built trace: rows to log (the trace is queued, sent to dead/, or lost). `held` = hold()'s
+    claim: it is resolved here."""
+    def keep(cls, reason):  # the claim becomes the queued entry; if even that fails it stays for replay() to take back
+        try:
+            os.rename(held, os.path.join(str(qdir), entry_id + ".json"))
+        except OSError:
+            return []
+        return [_row("learn_requeued", entry_id, meta, 1, cls, reason)]
+
+    if held:
+        if code is not None and code < 0:  # the sender was killed by a signal: the claim is the entry, send it again
+            return keep("child_killed", "child_killed")
+        if not os.path.lexists(held):  # taken back already: the replay owns it
+            if classify(code, output, keyed=keyed, feedback_only=is_feedback_only(trace))[0] == "ok":
+                release(qdir, entry_id, held)
+            return []
+    now = time.time() if now is None else now
+    rows = _settle(qdir, entry_id, trace, meta, code, output, now, on, keyed)
+    if held:
+        if (rows and rows[0].get("reason") in ("write_failed", "unsafe_dir", "no_key")
+                and classify(code, output, keyed=keyed)[0] == "requeue"):  # a local failure, and a resend is safe
+            e = _read_raw(held)
+            if isinstance(e, dict):  # its backoff and 403 count must survive, or it is sent again at once
+                _after_send(e, rows[0]["error_class"], output, now)
+                try:
+                    _write(held, _dump(e))
+                except OSError:
+                    return []  # stays claimed: replay() takes it back after CLAIM_STALE
+            return keep(rows[0]["error_class"], "send_failed")
+        drop(held)  # last: a crash before this leaves the claim, never nothing
+    return rows
+
+
+def _settle(qdir, entry_id, trace, meta, code, output, now, on, keyed):
     action, cls = classify(code, output, keyed=keyed, feedback_only=is_feedback_only(trace))
     if action == "ok":
         return [_row(cls, entry_id, meta, 1)] if cls else []
@@ -514,16 +698,15 @@ def settle(qdir, entry_id, trace, meta, code, output, now=None, on=None, keyed=T
     key = load_key(qdir)
     if key is None:
         return [_row("learn_lost", entry_id, meta, 1, cls, "no_key" if _safe_dir(str(qdir)) else "unsafe_dir")]
-    e = {"v": 1, "created_at": now, "next_at": _next_at(cls, 1, now, output), "attempts": 1, "last_error": cls,
-         "key_gen": 1 if cls == "not_stored" else 0,
-         "answered": cls != "not_stored" and _int((response_of(output) or {}).get("status")) in (200, 202), "meta": meta,
-         "trace": json.loads(json.dumps(trace, default=str))}
-    e["hmac"] = sign(key, _signed_part(entry_id, e))
-    if action == "dead":
+    e = _entry(key, entry_id, trace, meta, now, cls)
+    _after_send(e, cls, output, now)
+    maybe = action == "requeue" and not keyed and e["sent_at"] is not None  # ace-cli: never a second random key
+    if action == "dead" or maybe:
         _to_dead(qdir, None, entry_id, now, entry=e)
-        return [_row("learn_lost", entry_id, meta, 1, cls, "rejected")]
-    if e["next_at"] - now > REPLAY_WINDOW:
-        return [_row("learn_expired", entry_id, meta, 1, cls, "window")]
+        return [_row("learn_lost", entry_id, meta, 1, cls, "maybe_sent" if maybe else "rejected")] + _trim_dead(qdir, now)
+    if e["next_at"] > _deadline(e):
+        _to_dead(qdir, None, entry_id, now, entry=e)
+        return [_expired(dict(e, id=entry_id), "window")] + _trim_dead(qdir, now)
     why = _put(qdir, entry_id, e)
     if why:
         return [_row("learn_lost", entry_id, meta, 1, cls, why)]
@@ -540,17 +723,12 @@ def _prune(qdir, now, key):
         stem, _, at = n[:-5].rpartition(".")
         try:
             if os.path.islink(p) or not valid_id(stem) or not at.isdigit():
-                _to_dead(qdir, p, stem, now)
+                if _to_dead(qdir, p, stem, now):
+                    rows.append(_row("learn_lost", stem if valid_id(stem) else None, None, 0, "invalid", "invalid"))
             elif now - int(at) > CLAIM_STALE:
-                os.rename(p, os.path.join(qdir, stem + ".json"))  # a crashed replayer's claim (attempt already counted)
-        except OSError:
-            pass
-    dead = os.path.join(qdir, "dead")
-    for n in _names(dead):
-        p = os.path.join(dead, n)
-        try:
-            if now - os.lstat(p).st_mtime > DEAD_KEEP:
-                os.unlink(p)
+                os.rename(p, os.path.join(qdir, stem + ".json"))  # a dead sender's claim (attempt already counted)
+                for f in glob.glob(os.path.join(os.path.dirname(qdir), "tmp", "ace-trace-%s.*" % stem)):
+                    drop(f)  # its trace files: the entry carries the trace, the orphan sweep must not call it lost
         except OSError:
             pass
     for n in _names(qdir):
@@ -559,15 +737,11 @@ def _prune(qdir, now, key):
             continue
         e, why = _load(p, n, key)
         if e is None:
-            _to_dead(qdir, p, n[:-5], now)
-            rows.append(_row("learn_lost", n[:-5] if valid_id(n[:-5]) else None, None, 0, why, why))
-        elif now - e["created_at"] > REPLAY_WINDOW:
-            try:
-                os.unlink(p)
-                rows.append(_row("learn_expired", e["id"], e["meta"], e["attempts"], e.get("last_error"), "max_age"))
-            except OSError:
-                pass
-    return rows
+            if _to_dead(qdir, p, n[:-5], now):
+                rows.append(_row("learn_lost", n[:-5] if valid_id(n[:-5]) else None, None, 0, why, why))
+        elif now > _deadline(e) and _to_dead(qdir, p, e["id"], now, entry=e):
+            rows.append(_expired(e, "max_age"))
+    return rows + _trim_dead(qdir, now)
 
 
 def token_mtime():
@@ -582,8 +756,8 @@ def token_mtime():
 
 def revive_dead_auth(qdir, key, now, tok_mtime, limit=PER_RUN):
     """8.4.7: dead/ entries with last_error "auth" (a 401'd trace) go back into the queue once the token file was written AFTER
-    the entry died (its dead/ mtime = the death): the same signal that ends the auth hold. Bounded by the entry's age (the
-    replay window less 5 minutes), PER_RUN per run, oldest first. The promotion is ONE atomic rename of dead/<id>.json into the
+    the entry died (its dead/ mtime = the death): the same signal that ends the auth hold. Bounded by the entry's deadline
+    (_deadline less 5 minutes), PER_RUN per run, oldest first. The promotion is ONE atomic rename of dead/<id>.json into the
     queue (no copy, no claim file, no rewrite: overlapping runs cannot both win the rename, a crash leaves the entry in dead/ or
     in the queue, never in both; it keeps its attempts and next_at, so the replay handles it as any due entry). A second 401 on the replay makes it dead again with a
     newer mtime, so it is not revived again until the token changes once more (no loop). Returns the rows."""
@@ -597,10 +771,14 @@ def revive_dead_auth(qdir, key, now, tok_mtime, limit=PER_RUN):
         try:
             if os.path.islink(p) or not os.path.isfile(p) or os.lstat(p).st_mtime >= tok_mtime:
                 continue
+            with open(p, "rb") as f:
+                head = f.read(300)  # last_error sits before meta and trace: skip the others without reading them whole
         except OSError:
             continue
+        if b'"last_error": ' in head and b'"last_error": "auth"' not in head:
+            continue
         e, _ = _load(p, n, key)
-        if e and e.get("last_error") == "auth" and now - e["created_at"] <= REPLAY_WINDOW - 300:
+        if e and e.get("last_error") == "auth" and now <= _deadline(e) - 300:
             cand.append(e)
     have = len(_queued(qdir))
     infl = {n.split(".")[0] for n in _names(os.path.join(qdir, "inflight"))}  # claims are named <id>.<epoch>.json
@@ -621,48 +799,59 @@ def revive_dead_auth(qdir, key, now, tok_mtime, limit=PER_RUN):
     return rows
 
 
-def _settle_replay(qdir, name, claimed, e, res, now):
+def _settle_replay(qdir, name, claimed, e, res, now, sent_before):
     """The decision after one replay send; returns the row. The claim is resolved by the caller's finally."""
     code, out = res[0], res[1]
     keyed = res[2] if len(res) > 2 else True
     att = e["attempts"]
     action, cls = classify(code, out, keyed=keyed, answered=e["answered"], feedback_only=is_feedback_only(e["trace"]))
     e["last_error"] = cls
+    if _never_stored(cls, out):  # not_stored: the next key was never seen; else this send changed nothing
+        e["sent_at"] = None if cls == "not_stored" else sent_before
+        if action == "requeue" and e["sent_at"] is None:  # no attempts cap, the backoff stays at its 12 h end
+            e["attempts"] = att = min(att, MAX_ATTEMPTS - 1)
+    elif action == "requeue" and sent_before is None:
+        e["attempts"] = att = 1  # the first send the server may have got: the attempts cap starts here
+    if _never_stored(cls, out):
+        e.pop("unkeyed", None)  # proof: whatever comes next, a dead/ copy that may be revived included, is not marked
+    elif action == "requeue" and not keyed:
+        action = "lost"  # ace-cli's random key: nothing may send this trace again
     resp = response_of(out) or {}
     if _int(resp.get("status")) in (200, 202):
         e["answered"] = True
     if action == "ok":
         os.unlink(claimed)
         return _row(cls or "learn_replayed", e["id"], e["meta"], att)
-    if action == "requeue" and cls == "forbidden" and att >= FORBIDDEN_MAX_ATTEMPTS:
+    if cls == "forbidden":
+        e["forbidden_n"] = e.get("forbidden_n", 0) + 1
+    if action == "requeue" and cls == "forbidden" and e["forbidden_n"] >= FORBIDDEN_MAX_ATTEMPTS:
         e["last_error"] = "no_access"
         _to_dead(qdir, claimed, e["id"], now, entry=e)
         return _row("learn_lost", e["id"], e["meta"], att, "no_access", "rejected")
-    if action == "requeue" and cls == "not_stored":
-        if e["key_gen"] >= MAX_KEY_GEN:
-            _to_dead(qdir, claimed, e["id"], now, entry=e)
-            return _row("learn_lost", e["id"], e["meta"], att, cls, "gave_up")
+    if action == "requeue" and cls == "not_stored":  # nothing was stored: kept like a never-sent one, under a new key
         e["key_gen"] += 1
         e["answered"] = False  # a new key starts a new server-side record
-    if action == "requeue" and cls == "in_progress":
-        e["attempts"] = att = att - 1  # waiting for the first send is no failed attempt (the 23 h window bounds it)
-    if action == "requeue" and (att < MAX_ATTEMPTS or cls == "in_progress"):
+    waiting = cls in ("in_progress", "engine_missing")
+    if action == "requeue" and waiting:
+        e["attempts"] = att = max(att - 1, 1)  # waiting (for the first send, or for the engine) is no failed attempt
+    if action == "requeue" and (att < MAX_ATTEMPTS or waiting):
         e["next_at"] = _next_at(cls, att, now, out)
-        if e["next_at"] - e["created_at"] > REPLAY_WINDOW:
-            os.unlink(claimed)
-            return _row("learn_expired", e["id"], e["meta"], att, cls, "window")
+        if e["next_at"] > _deadline(e):
+            _to_dead(qdir, claimed, e["id"], now, entry=e)
+            return _expired(e, "window")
         _write(os.path.join(qdir, name), _dump(e))
         os.unlink(claimed)
         return _row("learn_requeued", e["id"], e["meta"], att, cls, "replay_failed")
     if action == "lost":
-        os.unlink(claimed)
+        _to_dead(qdir, claimed, e["id"], now, entry=e)
         return _row("learn_lost", e["id"], e["meta"], att, cls, "maybe_sent")
     _to_dead(qdir, claimed, e["id"], now, entry=e)
     return _row("learn_lost", e["id"], e["meta"], att, cls, "rejected" if action == "dead" else "gave_up")
 
 
 def replay(qdir, send, now=None, limit=PER_RUN, token_mtime=token_mtime):
-    """Send due entries oldest first, at most `limit`; send(entry) -> (exit_code_or_None, output[, keyed]).
+    """Send due entries oldest first, at most `limit`; send(entry) -> (exit_code_or_None, output[, keyed]). The entry carries
+    never_sent and going_unkeyed(), which a sender calls before it uses a key of its own.
     A broken or unsigned file goes to dead/ and never blocks the others. attempts rises BEFORE the send, so a replayer
     that dies mid-send cannot loop: its claim comes back after CLAIM_STALE and ends in dead/ after MAX_ATTEMPTS."""
     if not enabled():
@@ -697,18 +886,33 @@ def replay(qdir, send, now=None, limit=PER_RUN, token_mtime=token_mtime):
                 _to_dead(qdir, claimed, name[:-5], now)
                 rows.append(_row("learn_lost", name[:-5], None, 0, why, why))
                 continue
+            if e.get("unkeyed"):  # a replayer died during an ace-cli send: random key, never again
+                _to_dead(qdir, claimed, e["id"], now, entry=e)
+                rows.append(_row("learn_lost", e["id"], e["meta"], e["attempts"], e.get("last_error"), "maybe_sent"))
+                continue
             if e["attempts"] >= MAX_ATTEMPTS:
                 _to_dead(qdir, claimed, e["id"], now, entry=e)
                 rows.append(_row("learn_lost", e["id"], e["meta"], e["attempts"], e.get("last_error"), "gave_up"))
                 continue
             e["attempts"] += 1
+            sent_before = e["sent_at"]
+            e["sent_at"] = now if sent_before is None else sent_before  # a replayer killed mid-send leaves "possibly"
             _write(claimed, _dump(e))  # counted before the send
             sent += 1
+
+            def going_unkeyed(e=e, claimed=claimed):  # written before ace-cli runs, gone once its answer proves "not stored"
+                e["unkeyed"] = True
+                try:
+                    _write(claimed, _dump(e))
+                except OSError:  # no mark, no send: the entry stays never sent
+                    del e["unkeyed"]
+                    return "nothing sent: the claim is not writable"
+
             try:
-                res = send(e)
+                res = send(dict(e, never_sent=sent_before is None, going_unkeyed=going_unkeyed))
             except Exception as ex:  # a broken sender is a failed attempt, never a lost entry
                 res = (1, "cli_not_found" if isinstance(ex, FileNotFoundError) else "unknown")
-            rows.append(_settle_replay(qdir, name, claimed, e, tuple(res), now))
+            rows.append(_settle_replay(qdir, name, claimed, e, tuple(res), now, sent_before))
         except Exception:
             if os.path.lexists(claimed):
                 _to_dead(qdir, claimed, name[:-5], now, entry=e if e else None)
@@ -719,7 +923,36 @@ def replay(qdir, send, now=None, limit=PER_RUN, token_mtime=token_mtime):
 
 # ---------- orphans of a killed learn child ----------
 
-def sweep_orphans(data_root, now=None, stale=HANDOVER_STALE):
+def _delivered(logs_dir):
+    """The trace ids with a delivery row in the project log (+ .1): an older replayer leaves a dead sender's files.
+    The path is repo-controlled (§24): no symlink, only a regular file, never blocking, only its last LOG_TAIL bytes."""
+    from plugin_data_dir import project_log_unsafe
+    ids = set()
+    for name in ("ace-relevance.1.jsonl", "ace-relevance.jsonl"):
+        p = os.path.join(str(logs_dir), name)
+        base = os.path.dirname(os.path.dirname(os.path.dirname(str(logs_dir))))  # <root>/.claude/data/logs
+        try:
+            if project_log_unsafe(p, base):
+                continue
+            fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            with os.fdopen(fd, "rb") as f:
+                st = os.fstat(fd)
+                if not stat.S_ISREG(st.st_mode):
+                    continue
+                f.seek(max(0, st.st_size - LOG_TAIL))
+                data = f.read(LOG_TAIL)
+        except (OSError, ValueError):
+            continue
+        for line in data.split(b"\n"):
+            if len(line) <= LOG_LINE and (b"learn_replayed" in line or b"vote_delivered" in line):
+                try:
+                    ids.add(str(json.loads(line.decode("utf-8", "replace")).get("trace_id")))
+                except (ValueError, AttributeError, RecursionError):
+                    pass
+    return ids
+
+
+def sweep_orphans(data_root, now=None, stale=HANDOVER_STALE, logs=None):
     """Async SessionStart: leftovers of a learn child that was killed. A signed Python job file (the child never
     started: nothing was sent) is queued; mod trace files (`.owned`: the child may have sent) and anything unsigned are
     a learn_lost row (reason child_killed). Files younger than `stale` belong to a live child and stay."""
@@ -730,7 +963,8 @@ def sweep_orphans(data_root, now=None, stale=HANDOVER_STALE):
     qdir = os.path.join(root, "trace-queue")
     rows = []
     tmp = os.path.join(root, "tmp")
-    seen = set()
+    seen = {n.split(".")[0] for sub in ("", "inflight", "dead") for n in _names(os.path.join(qdir, sub))}  # accounted for
+    orphans = []
     try:
         names = os.listdir(tmp)
     except OSError:
@@ -745,11 +979,13 @@ def sweep_orphans(data_root, now=None, stale=HANDOVER_STALE):
             os.unlink(p)
         except OSError:
             continue
-        base = n.split(".json")[0][len("ace-trace-"):]
+        base = n.split(".")[0][len("ace-trace-"):]
         if base not in seen and not n.endswith(".result"):
             seen.add(base)
-            rows.append(_row("learn_lost", base if valid_id(base) else None, None, 1, "child_killed", "child_killed"))
-    import glob
+            orphans.append(base)
+    delivered = _delivered(logs) if orphans and logs else set()  # the log is read only when there is a loss to judge
+    rows += [_row("learn_lost", base if valid_id(base) else None, None, 1, "child_killed", "child_killed")
+             for base in orphans if base not in delivered]
     key = None
     for p in glob.glob(os.path.join(root, "projects", "*", "sessions", "*", "learn-job-*.json"))[:200]:
         try:
@@ -796,17 +1032,20 @@ def _age(s):
 
 
 def doctor_line(qdir, logs_dir, now=None):
-    """The /ace:ace-doctor line (mod doctor.ts deliveryLine): queue depth, oldest entry, dead/, and the replayed/expired
-    rows of the last 7 days in the repo root's log (+ .1)."""
+    """The /ace:ace-doctor line (mod doctor.ts deliveryLine): queue depth, oldest entry, dead/, the replayed/expired
+    rows of the last 7 days in the repo root's log (+ .1), and, only when there are any, the oldest never-sent entry
+    the possibly delivered ones near the end of the replay window, and the traces given up in those 7 days, by reason."""
     import datetime
     now = time.time() if now is None else now
     st = stats(qdir, now)
     replayed = expired = 0
-    for name in ("ace-relevance.jsonl", "ace-relevance.1.jsonl"):
+    lost = {}  # one per trace: its last word in the log, oldest file first
+    unnamed = itertools.count()
+    for name in ("ace-relevance.1.jsonl", "ace-relevance.jsonl"):
         try:
             with open(os.path.join(str(logs_dir), name), encoding="utf-8", errors="replace") as f:
                 for line in f:
-                    if "learn_replayed" not in line and "learn_expired" not in line:
+                    if "learn_" not in line and "vote_delivered" not in line:
                         continue
                     try:
                         r = json.loads(line)
@@ -814,13 +1053,31 @@ def doctor_line(qdir, logs_dir, now=None):
                             tzinfo=datetime.timezone.utc).timestamp()
                     except (ValueError, KeyError, TypeError):
                         continue
-                    if now - t < 7 * 86400:
+                    if 0 <= now - t < 7 * 86400:
                         replayed += r.get("event") == "learn_replayed"
                         expired += r.get("event") == "learn_expired"
+                        if r.get("event") in ("learn_lost", "learn_expired"):  # learn_removed: counted on entering dead/
+                            why = r.get("reason")
+                            lost[str(r.get("trace_id") or "?%d" % next(unnamed))] = (
+                                why if isinstance(why, str) and _REASON.fullmatch(why) else "unknown")
+                        elif r.get("event") in ("learn_requeued", "learn_replayed", "vote_delivered"):  # back, or delivered
+                            lost.pop(str(r.get("trace_id")), None)
         except OSError:
             pass
+    unsent, near = [], 0
+    for p in _queued(qdir):
+        e = _read_raw(p)
+        if isinstance(e, dict) and _num(e.get("created_at")):
+            sent = _sent_at(e)
+            if sent is None:
+                unsent.append(now - e["created_at"])
+            elif _num(sent) and now - sent >= REPLAY_WINDOW - NEAR_WINDOW:
+                near += 1
     return "delivery queue %d · oldest %s · 7d replayed %d · dead %d · expired %d" % (
-        st["depth"], _age(st["oldest_age_s"]) if st["depth"] else "-", replayed, st["dead"], expired)
+        st["depth"], _age(st["oldest_age_s"]) if st["depth"] else "-", replayed, st["dead"], expired) + (
+        " · unsent oldest %s" % _age(int(max(unsent))) if unsent else "") + (" · near 23h %d" % near if near else "") + (
+        " · lost %d (%s)" % (len(lost), ", ".join("%s %d" % (k, v) for k, v in sorted(
+            collections.Counter(lost.values()).items(), key=lambda kv: (-kv[1], kv[0])))) if lost else "")
 
 
 def auth_held_count(qdir, now=None):
@@ -858,7 +1115,7 @@ SINK_LINE = "ACE: Traces gehen in die lokale Senke (ACE_TRACE_SINK), es wird NIC
 
 
 def has_entries(qdir):
-    return bool(_names(str(qdir)))
+    return bool(_names(str(qdir)) or _names(os.path.join(str(qdir), "inflight")))  # a lone claim = a dead sender
 
 
 def has_dead(qdir):
@@ -963,9 +1220,15 @@ def _main(argv):
     def send(e):
         m = e["meta"]
         trace = e["trace"] if full else strip_full_steps(e["trace"])  # round 6: a queued trace obeys today's opt-out / kill switch
+
+        def unkeyed():  # the engine is missing: ace-cli (random key) only for a trace that provably never arrived
+            if not e.get("never_sent"):
+                return "nothing sent: engine missing"
+            return e["going_unkeyed"]()
+
         return ace_cli.learn_once(trace, retrieval_id=m.get("retrieval_id"), applied_log_ids=m.get("applied_log_ids"),
                                   org=m.get("org"), project=m.get("project"), timeout=REPLAY_TIMEOUT,
-                                  hook_event_name="replay", idempotency_key=e["key"])
+                                  hook_event_name="replay", idempotency_key=e["key"], on_unkeyed=unkeyed)
 
     for r in replay(plugin_data_dir.data_root() / "trace-queue", send):
         ev = r.pop("event")

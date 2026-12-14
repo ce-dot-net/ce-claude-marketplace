@@ -121,6 +121,10 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
   sessions, at most once per target and per day, with the fixed command `claude plugin update ace@ce-dot-net-marketplace`.
   `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Aktualisieren" button instead.
 
+## 8.4.10: redaction removes more, safer trace queue
+
+Redaction removes more secrets; some ordinary code or log text is removed along with them. A compaction re-inserts nothing of the previous task when the current search returned nothing or failed. A trace that could not be delivered is kept and sent again, and is not sent a second time by a route that could store it twice. Details and known limits are in the CHANGELOG.
+
 ## 8.4.9: per-step status and the full sub-agent brief in the trace
 
 Every step of a task trace now carries a `status` (ok, failed, denied, interrupted, or unknown when no result was seen). The full brief of a sub-agent is now sent as its task (before: the first 500 characters), redacted like your own prompts, up to the same limit (200,000 characters).
@@ -162,11 +166,13 @@ Peer, peer-send-message, coordinator and scheduled-trigger turns with real work 
 
 A learned trace that could not be sent is no longer lost without a trace of its own. When the server did not store
 it (or, with the engine's stable `Idempotency-Key`, might not have), it is kept in a private, signed queue under the
-plugin data dir and sent again at the next session start or after the next good learn, within 23 h. The decision reads
+plugin data dir and sent again at the next session start (also resume, clear, compact) or after the next good learn:
+for 7 days when the server provably never got it, else only within 23 h (the server's duplicate check). The decision reads
 the server's `stored`/`duplicate` answer, never its message. A rejected trace (401/403/422/4xx) is never sent again. Every outcome is a row in
 `ace-relevance.jsonl` (`learn_requeued`, `learn_replayed`, `learn_lost`, `learn_expired`), and `/ace:ace-doctor` shows
 the queue. `ACE_TRACE_QUEUE=0` turns the queue off. Limits: a trace is still lost when the machine is off before the
-learn finished, the plugin data dir is wiped, the queue is full (200 traces / 50 MB), the trace is older than 23 h, or
+learn finished, the plugin data dir is wiped, the queue is full (200 traces / 50 MB), its window ends before the server
+is reachable (it then stays 7 days in `dead/`), or
 the ace-cli fallback (no engine) got a 5xx or a timeout. Details: docs/technical/ARCHITECTURE.md "Trace delivery
 (8.1.4)".
 
@@ -485,7 +491,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.9
+**Version**: v8.4.10
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the fallback hooks (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough, the mod chain is unaffected). Windows not supported (WSL2 works).
 **Architecture**: mod + Python hooks + CLI/engine (no MCP)

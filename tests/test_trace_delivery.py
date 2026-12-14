@@ -27,8 +27,10 @@ sys.path.insert(0, str(UTILS))
 import ace_trace_queue as Q  # noqa: E402
 
 DEAD_502 = '{"event":"ace_trace_dead_letter","attempts":4,"status":502,"error":"Server error (502)","timestamp":"t"}'
-# ace-cli has no stable key: only a send that never reached the server is queued (connection refused)
-DEAD_NET = '{"event":"ace_trace_dead_letter","attempts":4,"error":"fetch failed","timestamp":"t"}\nError: connect ECONNREFUSED 127.0.0.1:1'
+# ace-cli has no stable key: only a send that provably never reached the server is queued (one refused attempt). After
+# retries whose reasons do not name a connect error, one of them may have arrived: DEAD_RETRIED is never sent again.
+DEAD_NET = "Error: connect ECONNREFUSED 127.0.0.1:1"
+DEAD_RETRIED = '{"event":"ace_trace_dead_letter","attempts":4,"error":"fetch failed","timestamp":"t"}\n' + DEAD_NET
 VERSION = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())["version"]
 needs_node = pytest.mark.skipif(E.node_bin() is None, reason="node not installed")
 
@@ -79,6 +81,13 @@ def test_cli_path_connection_error_queues_the_exact_body_with_a_requeued_row(box
     assert r[0]["agent_type"] == "main" and r[0]["attempts"] == 1
 
 
+def test_cli_path_unproven_retries_go_to_dead_and_are_not_resent(box):
+    _stop(box, "s-qr", ACE_FAKE_LEARN_RC="1", ACE_FAKE_LEARN_ERR=DEAD_RETRIED)
+    assert _qfiles(box) == [] and len(list((box.pd / "trace-queue" / "dead").glob("*.json"))) == 1
+    r = _rows(box, "learn_lost")
+    assert r and r[0]["reason"] == "maybe_sent" and r[0]["error_class"] == "network"
+
+
 def test_cli_path_502_is_lost_not_queued(box):
     """Behind the ace-cli fallback the first send had a random key: a replay could not be merged by the server."""
     _stop(box, "s-q502", ACE_FAKE_LEARN_RC="8", ACE_FAKE_LEARN_ERR=DEAD_502)
@@ -100,7 +109,8 @@ def test_400_goes_to_dead_and_is_never_replayed(box):
     assert _qfiles(box) == [] and len(list((box.pd / "trace-queue" / "dead").glob("*.json"))) == 1
     r = _rows(box, "learn_lost")
     assert r and r[0]["error_class"] == "4xx" and r[0]["reason"] == "rejected"
-    assert Q.replay(box.pd / "trace-queue", lambda e: pytest.fail("4xx replayed"), now=10 ** 12) == []
+    rows = Q.replay(box.pd / "trace-queue", lambda e: pytest.fail("4xx replayed"), now=10 ** 12)
+    assert [(x["event"], x["reason"]) for x in rows] == [("learn_removed", "dead_age")]  # years later: aged out, visibly
 
 
 def test_queue_off_logs_learn_lost_only(box):
@@ -147,7 +157,7 @@ def test_replay_entry_point_sends_the_queued_body_and_logs_replayed(box):
     _stop(box, "s-q5", ACE_FAKE_LEARN_RC="1", ACE_FAKE_LEARN_ERR=DEAD_NET)
     f = _qfiles(box)[0]
     e = json.loads(f.read_text())
-    e["next_at"] = 0
+    e["next_at"], e["unsent"] = 0, [e["attempts"], 0]  # due; the "never sent" proof names next_at
     f.write_text(json.dumps(e))
     p = subprocess.run([sys.executable, str(UTILS / "ace_trace_queue.py"), "--replay", "--cwd", str(box.project)],
                        capture_output=True, text=True, timeout=60, cwd=str(box.project), env=box.env())
@@ -164,7 +174,7 @@ def test_a_good_learn_starts_a_replay_when_the_queue_is_not_empty(box):
     _stop(box, "s-q6", ACE_FAKE_LEARN_RC="1", ACE_FAKE_LEARN_ERR=DEAD_NET)
     f = _qfiles(box)[0]
     e = json.loads(f.read_text())
-    e["next_at"] = 0
+    e["next_at"], e["unsent"] = 0, [e["attempts"], 0]  # due; the "never sent" proof names next_at
     f.write_text(json.dumps(e))
     _stop(box, "s-q7")  # this learn succeeds, then a detached replay runs
     _wait_replayed(box)
@@ -282,7 +292,7 @@ def test_async_session_start_replays_the_queue(box):
     _stop(box, "s-ss", ACE_FAKE_LEARN_RC="1", ACE_FAKE_LEARN_ERR=DEAD_NET)
     f = _qfiles(box)[0]
     e = json.loads(f.read_text())
-    e["next_at"] = 0
+    e["next_at"], e["unsent"] = 0, [e["attempts"], 0]  # due; the "never sent" proof names next_at
     f.write_text(json.dumps(e))
     ev = {"session_id": "s-next", "cwd": str(box.project), "hook_event_name": "SessionStart", "source": "startup"}
     p = subprocess.run([sys.executable, str(PLUGIN / "shared-hooks" / "ace_install_cli.py"), "--update-check"],

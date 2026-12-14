@@ -60,7 +60,7 @@ class TestConsolidatedSessionStart:
         """v8 (DESIGN §3): source routing moved into matchers: startup|clear, startup (async), compact."""
         data = json.loads(_read(HOOKS_JSON))
         matchers = [g['matcher'] for g in data['hooks']['SessionStart']]
-        assert matchers == ['startup|clear|resume', 'startup', 'compact']
+        assert matchers == ['startup|clear|resume', 'startup', 'resume|clear|compact', 'compact']  # C239: queue replay row
 
     def test_sessionstart_reads_source_field(self):
         """No source branching left in the CLI check: the source is the matcher."""

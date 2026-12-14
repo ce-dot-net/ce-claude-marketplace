@@ -33,10 +33,16 @@ import re
 # (name, rule, block): the value runs from the match end to the end of the line; block = on to the next blank line (at most
 # REDACT_BLOCK chars). Inside a scheme:// token (a URL query) the value ends at '&', '#' or whitespace. A rule (keyword, flag)
 # (Round 10 / L3) is a keyword plus a flag on the same line, searched in two linear steps (_lazy_search).
+# Additions (tests/test_redact_matrix.py): = mod redact_rules.ts (escaped-quote key end, -key / .key, whole-word auth, --pwd / --*-key / --auth)
+# + flags --*-pass / --authorization, code values ('=', '(', '{', '[') after a bare auth / .key key stay (= mod redact_rules.ts)
+# Construction (= mod redact_rules.ts, reasons there): redact = the character-level union of PASS 1 (8.4.8 exactly: SPAN_RULES are
+# 8.4.8's rows, 'key' / 'flag' scanned linearly with the same matches) and PASS 2 (ADD_RULES, the additions, line-only spans), both on
+# the original text; no exemption of any kind. The code exemption after a bare auth / .key key (pass 2) is NARROWED: only while no
+# string literal comes first ('=': none on the rest of the line; a bracket: it closes, also on a later line, before any quote).
 REDACT_BLOCK = 500
 SPAN_RULES = (
-    ('key', re.compile(r'''(?:password|passwd|passphrase|pwd|secret|token|credential|authorization|cookie|api[-_]?key|_key(?![a-z0-9])|pass(?![a-z]))[A-Za-z0-9_-]*["']?[ \t]*[:=][ \t]*''', re.I | re.A), True),
-    ('flag', re.compile(r'''--[A-Za-z0-9-]*(?:token|password|passwd|secret|api[-_]?key|credential)[A-Za-z0-9-]*(?:=|[ \t]+)''', re.I | re.A), False),
+    ('key', (re.compile(r'''(?:password|passwd|passphrase|pwd|secret|token|credential|authorization|cookie|api[-_]?key|_key(?![a-z0-9])|pass(?![a-z]))''', re.I | re.A), re.compile(r'''["']?[ \t]*[:=][ \t]*''', re.A)), True),
+    ('flag', (re.compile(r'''--([A-Za-z0-9-]*)''', re.A), re.compile(r'''token|password|passwd|secret|api[-_]?key|credential''', re.I | re.A)), False),
     ('mysql-p', (re.compile(r'''\b(?:mysql(?:dump|admin|sh)?|sshpass|7z[a-z]?)\b''', re.A), re.compile(r'''[ \t]-p[ \t]*''', re.A)), False),  # Round 10 / L3
     ('zip-P', (re.compile(r'''\b(?:unzip|zip)\b''', re.A), re.compile(r'''[ \t]-P[ \t]*''', re.A)), False),  # Round 10 / L3
     ('ssh-keygen-N', (re.compile(r'''\bssh-keygen\b''', re.A), re.compile(r'''[ \t]-N[ \t]*''', re.A)), False),  # Round 10 / L3
@@ -44,6 +50,13 @@ SPAN_RULES = (
     ('htpasswd', re.compile(r'''\bhtpasswd\b[ \t]*''', re.A), False),
     ('curl-user', (re.compile(r'''\b(?:curl|wget)\b''', re.A), re.compile(r'''[ \t](?:-u|--user)(?:=|[ \t]+)?(?=["']?[^ \t\n\r"']*:)''', re.A)), False),  # Round 10 / L3
     ('bearer', re.compile(r'''\bBearer[ \t]+''', re.I | re.A), False),
+)
+# pass 2: the additions, line-only (= mod ADD_RULES); at ADD_MAX_SPANS (20,000) or more addition spans in one text the rest is hidden (= mod)
+ADD_MAX_SPANS = 20000
+ADD_RULES = (
+    ('key+', (re.compile(r'''(?:password|passwd|passphrase|pwd|secret|token|credential|authorization|cookie|api[-_]?key|[-_]key(?![a-z0-9])|pass(?![a-z]))|(\.key(?![a-z0-9])|(?<![a-z0-9])auth(?![a-z0-9_.-])(?!"[ \t]*:[ \t]*"[^"\\\n]{4,}"))''', re.I | re.A), re.compile(r'''(?:\\{1,7})?["']?[ \t]*[:=][ \t]*''', re.A)), False),
+    ('docker+', re.compile(r'''"(?:auth|identitytoken)"[ \t]*:[ \t]*"(?=[^"\\\n]{4,}")''', re.I | re.A), False),  # = mod: any case, the span ends at the quote
+    ('flag+', (re.compile(r'''--([A-Za-z0-9_-]*)''', re.A), re.compile(r'''token|password|passwd|pwd|secret|api[-_]?key|-key(?![a-z0-9])|(?<![a-z])auth(?![a-z])|(?<![a-z])pass(?![a-z])|authorization|credential''', re.I | re.A)), False),
 )
 
 # ---- layer 3: substitutions (8.1.3, write '[redacted]') ----
@@ -85,6 +98,48 @@ ENV_SEGS = {'SALT', 'SIGNING', 'DSN', 'PRIVATE', 'AUTH', 'CRED', 'CREDS', 'CERT'
             'PASS', 'PWD', 'ACCESS', 'SESSION'}
 ENV_HARMLESS = {'TIMEOUT', 'MINUTES', 'SECONDS', 'TTL', 'URL', 'HOST', 'PORT', 'NAME', 'USER', 'ID', 'ENABLED', 'MODE', 'LEVEL', 'PATH',
                 'DIR', 'FILE', 'COUNT', 'MAX', 'MIN', 'LIMIT'}
+
+# ---- pass 2, starts (8.4.10, = mod START_*): the line-start shapes at every START (line start, behind echo / printf / '<<<', after a quote,
+# after a literal '\n' / '\r'), also line-only spans; the value goes to the end of its line whatever it looks like (not: empty, a
+# placeholder, already '[redacted'); a YAML block scalar indicator takes the more indented lines below. URL_AT: _url_at_spans.
+START_SEGS = ENV_SEGS | {'CONN', 'CONNSTR', 'CONNSTRING', 'CONNECTIONSTRING'}
+START_NAME_X = re.compile(r'''CONNECTION_?STR(?:ING)?(?![A-Z])''', re.A)  # CONNECTION only as a connection string (= mod)
+START = re.compile(r'''[\n\r]|["']|\\[nr]|<<<[ \t]*|(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:echo|printf|tee)\b(?:[ \t]+-[A-Za-z]+)*[ \t]+''', re.I | re.A)
+START_LINE_HEAD = re.compile(r'''[ \t]*[+-]*[ \t]*(?:[0-9]+(?:[\t→]|\\t)|[^ \t\r\n:"'\\]{1,256}:[0-9]+:|[^ \t\r\n:"'\\]{1,256}-[0-9]+-|[0-9]+[:-])?[+-]*[ \t]*(?:-[ \t]+)?''', re.A)
+START_HEAD = re.compile(r'''[ \t]*(?:-[ \t]+)?''', re.A)
+START_NV = re.compile(r'''name:[ \t]*(?:\\?["'])?([A-Za-z_][A-Za-z0-9_.-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])''', re.A)
+START_NV_JSON = re.compile(r'''(?:name|key)\\?"[ \t]*:[ \t]*\\?"([A-Za-z_][A-Za-z0-9_.-]{0,127})\\?"[ \t]*,[ \t]*\\?"value\\?"[ \t]*:[ \t]*(?=\\?")''', re.A)
+START_BLOCK = re.compile(r'''[|>][-+0-9]{0,2}[ \t]*(?:#[^\n]*)?(?=\r?\n)''', re.A)
+START_ENV = re.compile(r'''(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)(?:\\?["'])?[ \t]*([=:])(?![=:])[ \t]*''', re.A)
+START_PGPASS = re.compile(r'''[^ \t\r\n:"'\\]{1,253}:(?:[0-9]{1,5}|\*):[^ \t\r\n:"'\\]{1,128}:[^ \t\r\n:"'\\]{1,128}:(?=[^ \t\r\n])''', re.A)
+START_TERM = r'''(?=[ \t\r\n,;)}\]|&>]|\\[nr]|\Z)'''
+START_EMPTY = re.compile(r'''(\\?["'])\1''' + START_TERM + r'''|(?=\r?\n|\Z)''', re.A)  # a matched empty pair, or nothing
+START_LONE = re.compile(r'''\\?["']''' + START_TERM, re.A)  # one quote: empty only when it closes the string opened before the name
+# the closed forms (= mod): a quoted reference needs the same quote right after it; after it only structure, a blank-separated comment, line end
+START_REF = r'''(?:os\.environ\[\\?["'][A-Za-z_][A-Za-z0-9_]*\\?["']\]|os\.getenv\(\\?["'][A-Za-z_][A-Za-z0-9_]*\\?["']\)|process\.env\.[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$\((?![ \t]*(?:echo|printf)\b)[^()\n='"`]*\)|<[A-Za-z_][A-Za-z0-9_ .-]*>)'''
+START_TAIL = r'''(?:[ \t]+#|[ \t]*(?:(?:[;>)},\]]|\|(?!\|)|&(?!&))(?=[ \t\r\n;>)},\]"'\\|&#]|\Z)|\\[nr]|(?=\r?\n|\Z)))'''
+START_PLACEHOLDER = re.compile(r'''(?:(\\?["'])''' + START_REF + r'''\1|''' + START_REF + r''')''' + START_TAIL, re.A)
+START_OPEN_REF = re.compile(START_REF, re.A)
+START_TAIL_RE = re.compile(START_TAIL, re.A)
+# the values of a bare 'auth:' that are prose, code or a closed quoted (docker) value: the 'key+' / docker rules judge those (= mod)
+START_AUTH_KEEP = re.compile(r'''(?:[A-Za-z]+[,:;]?[ \t]+[A-Za-z(]|(?:true|false|null)(?=[ \t]*(?:[,}\]#"']|\\[nr]|\r?\n|\Z))|\{[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*(?:,[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*)*\}|(?:\[[ \t]*)?\\?"[^"\\\n]*\\?"\]?(?=[ \t]*(?:[,}\]#"']|//|\\[nr]|\r?\n|\Z)))''', re.A)
+# a line prefix of a tool's output (Read / cat -n, grep), stripped from a block scalar's lines; a line that clearly ends a block
+# the exemptions, each over the WHOLE rest of the line (reasons: mod redact_rules.ts VALUE_CODE); matched with .match = the TS '^'
+VALUE_CODE = re.compile(r'''(?:(?:(?:await|new)[ \t]+)?[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}(?:[(\[{](?=\r?\Z)|[(\[](?:[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}(?:,[ \t]*[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}){0,8})?[)\]](?:[ \t]*=[ \t]*(?:None|null))?)|(?:[A-Z][a-z]+){2,}(?=[;)])|(?:return[ \t]+)?(?:None|True|False|none|null|true|false|nil|undefined|required)(?:[ \t]+if[ \t]+[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])[ \t]+else[ \t]+(?:True|False|None))?(?![A-Za-z0-9_-]))[ \t]*[)\]}]*[ \t]*[;,:]?[ \t]*\r?\Z''', re.A)
+VALUE_FORMAT = re.compile(r'''(?:%[sdr]|\{[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}\})(?:[ \t]+[a-z]+){0,8}\Z''', re.A)
+VALUE_PROSE = re.compile(r'''[a-z]+[,:;]?[ \t]+[a-z]+(?![A-Za-z0-9_])(?:[ \t,.:;!?()-]+[A-Za-z]+(?![A-Za-z0-9_])){0,40}[ \t,.:;!?()\]}-]*\r?\Z''', re.A)
+VALUE_TAIL = re.compile(r'''[ \t]*[)\]}]*[ \t]*[;,:]?[ \t]*\r?\Z''', re.A)
+CLOSE_TAIL = re.compile(r'''(?:[ \t]*,[ \t]*[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}){0,8}[ \t]*[)\]}]*[;,:]?[ \t]*\r?\Z''', re.A)
+PIPED = re.compile(r'(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:echo|printf|tee)\b|<<<', re.I | re.A)
+WEAK_SEGS = {'AUTH', 'CONN'}
+# the empty assignment before a redirect, and layer 8's cookie-jar / define() inside a JSON string (= mod redact_rules.ts)
+START_CLOSED = re.compile(r'''\\?["'](?=[ \t]+(?:>|\||&&)|[ \t]*(?:\r?\n|\Z))''', re.A)
+ESC_COOKIE = re.compile(r'''\\{1,8}t(?:TRUE|FALSE)\\{1,8}t[^\\"\n\t]{0,512}\\{1,8}t(?:TRUE|FALSE)\\{1,8}t[0-9]{1,20}\\{1,8}t[^\\"\n\t]{0,256}\\{1,8}t''', re.A)
+ESC_COOKIE_VALUE = re.compile(r'''[^"\\\n]*(?:\\+[^\\nr\n][^"\\\n]*)*''', re.A)
+ESC_DEFINE = re.compile(r'''define\([ \t]*\\{0,16}["'][A-Za-z0-9_]{0,64}(?:KEY|SECRET|PASSWORD|PASS|TOKEN|SALT|AUTH)[A-Za-z0-9_]{0,64}\\{0,16}["'][ \t]*,[ \t]*(\\{0,16})(["'])''', re.A | re.I)
+QUOTE_OR_EOL = re.compile(r'''["'\n]''')
+START_NUM = re.compile(r'''[ \t]*(?:[0-9]+(?:[\t→]|\\t)|[^ \t\r\n:"'\\]{1,256}:[0-9]+:|[^ \t\r\n:"'\\]{1,256}-[0-9]+-|[0-9]+[:-])''', re.A)
+START_KEY = re.compile(r'''---|\.\.\.|(?:- )?["']?[A-Za-z_][A-Za-z0-9_.-]{0,127}["']?:(?=[ \t\r\n]|\Z)''', re.A)
 
 # ---- layer 7: user:password@host without a scheme (write '[redacted:url-cred]'; 'git@github.com' has no ':' before '@') ----
 URL_CRED = re.compile(r'(^|[' + JS_WS + r'"\'(=,;])([A-Za-z0-9._~%-]{1,64}):([^' + JS_WS + r'@/:"\']{1,128})@([A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+)')
@@ -342,6 +397,7 @@ def _redact_stdin(t):
 _BLANK_LINE = re.compile(r'\n[ \t\r]*\n')
 _URL_VALUE_END = re.compile(r'''[&# \t\n\r\x0b\x0c"']''')
 _TOKEN_SEP = ' \t\n\r\x0b\x0c"\''
+_SEP_RX = re.compile('[ \t\n\r\x0b\x0c"\']')
 
 
 class _LazyMatch:
@@ -374,6 +430,241 @@ def _lazy_search(rule, text, pos, cache):
         pos = eol
 
 
+# The 'key' / 'flag' scanners (= mod lib/redact.ts keySearch / flag848Search / flagAddSearch; reasons in mod redact_rules.ts).
+_NAME_RUN = re.compile(r'[A-Za-z0-9_-]*')
+_KEY_RUN = re.compile(r'key[A-Za-z0-9-]*', re.I | re.A)
+_QUOTE_CHAR = re.compile(r'["\'`]')
+_BRACKET = re.compile(r'[()\[\]{}]')
+# 'auth: refresh expiry off by one' (conventional commit scope): >= 3 lowercase words after a bare auth with ':' are prose (= mod AUTH_PROSE)
+_AUTH_PROSE = re.compile(r'[a-z]+(?: [a-z]+){2,}\.?(?: \(#[0-9]+\))?(?=\r?\n|\Z)')
+
+
+def _piped(s, p, c):
+    """The first echo / printf / tee / '<<<' of the line holding p, found once per line (c = [start, end, hit])."""
+    if p < c[0] or p > c[1]:
+        c[0] = s.rfind('\n', 0, p) + 1
+        e = s.find('\n', p)
+        c[1] = len(s) if e < 0 else e
+        m = PIPED.search(s, c[0], c[1])
+        c[2] = m.start() if m else len(s)
+    return c[2] < p
+
+
+_NAME_CH = set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_')
+
+
+def _open_quote(s, k):
+    """= mod openQuote."""
+    w = s[max(0, k - 201):k]
+    nl = w.rfind('\n')
+    if nl < 0 and k > 201:
+        return ''
+    q = ''
+    for c in w[nl + 1:]:
+        if not q and c in '"\'`':
+            q = c
+        elif c == q:
+            q = ''
+    return q
+
+
+def _harmless(s, v, name, k, c):
+    """= mod harmless: the whole rest of the line behind the key is no value."""
+    if name == name.upper() or _piped(s, v, c):
+        return False
+    w = s[v:v + 201]
+    nl = w.find('\n')
+    if nl < 0 and len(w) > 200:
+        return False
+    body = w if nl < 0 else w[:nl]
+    q = _open_quote(s, k)
+    i = body.find(q) if q else -1
+    if i >= 0:
+        if not CLOSE_TAIL.match(body, i + 1):
+            return False
+        body = body[:i]
+    if '"' in body or "'" in body or '`' in body:
+        return False
+    if VALUE_CODE.match(body) or (i >= 0 and VALUE_FORMAT.match(body)):
+        return True
+    own = name.lstrip('_')
+    if body.startswith(own) and VALUE_TAIL.match(body, len(own)):  # conn=conn
+        return True
+    return name in ('auth', 'conn') and not (k and s[k - 1] in '-.') and bool(VALUE_PROSE.match(body))
+
+
+def _key_search(rule, text, pos, c):
+    """8.4.8's key rule (pass 1) / the key addition (pass 2), linear: a secret word starts the key, its name run is read once per run (a
+    failing tail skips the run); in pass 2 group 1 (bare auth / .key) skips code and 'auth:' prose (= mod keySearch)."""
+    start, tail = rule
+    frm, run_end = c.get('from', -1), c.get('run_end', -1)
+    while True:
+        m = start.search(text, pos)
+        if not m:
+            c['from'], c['run_end'] = frm, run_end
+            return None
+        we = m.end()
+        if we < frm or we > run_end or frm < 0:
+            frm, run_end = we, _NAME_RUN.match(text, we).end()
+        t = tail.match(text, run_end)
+        if not t:
+            pos = run_end
+            continue
+        v = t.end()
+        if m.lastindex and m.group(1) is not None and (_code_value(text, v, c) or (':' in t.group() and m.group(1).lower() == 'auth' and _AUTH_PROSE.match(text, v) and not _piped(text, v, c.setdefault('line', [1, 0, 0])))):
+            pos = m.start() + 1
+            continue
+        # pass 2 only (pass 1's rows have no group 1 and no '-key'): a bare auth / .key / -key key whose line rest is harmless
+        base = m.group(1) if m.lastindex else None
+        if base is None and m.group()[0] == '-':
+            base = m.group()[1:]
+        if base is not None:
+            k = m.start()
+            while k > 0 and m.start() - k < 64 and text[k - 1] in _NAME_CH:  # verify_auth, not auth
+                k -= 1
+            if _harmless(text, v, text[k:m.start()] + base, k, c.setdefault('line', [1, 0, 0])):
+                pos = m.start() + 1
+                continue
+        c['from'], c['run_end'] = frm, run_end
+        return _LazyMatch(m.start(), v)
+
+
+_BARE_VALUE = re.compile(r'(?:true|false|null|-?[0-9]+(?:\.[0-9]+)?)(?=[ \t\r\n,}\])]|\Z)')
+
+def _bs_end(s, i, eol):
+    """= mod bsEnd: the end of the backslash run at i (one forward pointer; a quote-token regex retried from every position of a long
+    run is quadratic)."""
+    while i < eol and s[i] == '\\':
+        i += 1
+    return i
+
+
+def _value_span(s, v, eol, c):
+    """The value span of a KEY addition (= mod valueSpan; flag additions keep the rest of the line): None for a bare true / false / null / number; a quoted value inside its quotes;
+    a bracket value to its closing bracket; an unquoted value to the first ',' ')' ']' '}' at depth 0; each only before a clear rest of
+    the line (else to the end of the line). A bare literal skips the addition only when it is the whole value."""
+    b = _BARE_VALUE.match(s, v)
+    if b and _CLEAR_BARE.match(s, b.end()):
+        return None
+    qe = _bs_end(s, v, eol)
+    if qe < eol and s[qe] in '"\'':
+        run, qc, frm = qe - v, s[qe], qe + 1
+        i = frm
+        while i < eol:
+            j = _bs_end(s, i, eol)
+            if j < eol and s[j] == qc and j - i == run:
+                return (frm, i) if i > frm and _CLEAR_VALUE.match(s, j + 1) else (v, eol)
+            i = j + 1
+        return v, eol
+    ch = s[v:v + 1]
+    if ch in ('(', '{', '['):
+        e = _close_map(s, c).get(v)
+        return (v, e + 1) if e is not None and e < eol and _CLEAR_VALUE.match(s, e + 1) else (v, eol)
+    depth = 0
+    for i in range(v, eol):
+        x = s[i]
+        if x in '"\'`':
+            return v, eol
+        if x in '([{':
+            depth += 1
+        elif x in ')]}':
+            if depth == 0:
+                return (v, i) if i > v and _CLEAR_VALUE.match(s, i) else (v, eol)
+            depth -= 1
+        elif x == ',' and depth == 0:
+            return (v, i) if i > v and _NEXT_KEY.match(s, i) else (v, eol)
+    return v, eol
+
+
+# = mod CLEAR_BARE / CLEAR_VALUE: the rest of the line after a value is clear (blanks to the line end, or ',' ')' ']' '}' then blanks and a
+# key or the line end; after a value also a comment start after a blank ' #' ' //'); anything else: to the end of the line.
+_CLEAR_BARE = re.compile(r'[ \t\r]*(?:(?=\n|\Z)|[,}\])]+[ \t\r]*(?:(?=\n|\Z)|["\']?[A-Za-z_][A-Za-z0-9_.-]*["\']?[ \t]*[:=]))')
+_CLEAR_VALUE = re.compile(r'(?:[ \t\r]*(?=\n|\Z)|[ \t]+(?:#|//)|[ \t\r]*[,}\])]+(?:[ \t\r]*(?=\n|\Z)|[ \t]+(?:#|//)|[ \t\r]*["\']?[A-Za-z_][A-Za-z0-9_.-]*["\']?[ \t]*[:=]))')
+_NEXT_KEY = re.compile(r',[ \t]*["\']?[A-Za-z_][A-Za-z0-9_.-]*["\']?[ \t]*[:=]')
+
+
+def _close_map(s, c):
+    if 'close' not in c:
+        close, st = {}, []
+        for b in _BRACKET.finditer(s):
+            if b.group() in '([{':
+                st.append(b.start())
+            elif st:
+                close[st.pop()] = b.start()
+        c['close'] = close
+    return c['close']
+
+
+def _code_value(text, v, c):
+    """'=' while the rest of the line has no quote; '(', '{', '[' while the bracket closes before any quote (= mod codeValue)."""
+    ch = text[v:v + 1]
+    if ch not in ('=', '(', '{', '['):
+        return False
+    if c.get('q') is None or c['q'] < v:
+        m = _QUOTE_CHAR.search(text, v)
+        c['q'] = m.start() if m else len(text)
+    if ch == '=':
+        if c.get('eol') is None or c['eol'] < v:
+            e = text.find('\n', v)
+            c['eol'] = len(text) if e < 0 else e
+        return c['q'] >= c['eol']
+    e = _close_map(text, c).get(v)
+    return e is not None and c['q'] > e
+
+
+def _flag848_search(rule, text, pos, c):
+    """8.4.8's flag rule (pass 1), linear (= mod flag848Search): the name run (no '_') holds a word and ends at '=' or a blank; api_key may
+    join a second run."""
+    name, word = rule
+    n = len(text)
+    while True:
+        m = name.search(text, pos)
+        if not m:
+            return None
+        e = pos = m.end()
+        ok = word.search(m.group(1)) is not None
+        if text[e:e + 1] == '_' and m.group(1).lower().endswith('api'):
+            k = _KEY_RUN.match(text, e + 1)
+            if k:
+                e, ok = k.end(), True
+        if not ok:
+            continue
+        v = e
+        if text[e:e + 1] == '=':
+            v += 1
+        else:
+            while v < n and text[v] in ' \t':
+                v += 1
+            if v == e:
+                continue
+        return _LazyMatch(m.start(), v)
+
+
+def _flag_add_search(rule, text, pos, c):
+    """The flag addition (pass 2): '--NAME' with a secret word anywhere in it, then '=' or blanks (= mod flagAddSearch)."""
+    name, word = rule
+    n = len(text)
+    while True:
+        m = name.search(text, pos)
+        if not m:
+            return None
+        ne = pos = m.end()
+        if not word.search(m.group(1)):
+            continue
+        v = ne
+        if text[ne:ne + 1] == '=':
+            v += 1
+        else:
+            while v < n and text[v] in ' \t':
+                v += 1
+            if v == ne:
+                continue
+        return _LazyMatch(m.start(), v)
+
+
+_SCANNERS = {'key': _key_search, 'flag': _flag848_search, 'key+': _key_search, 'flag+': _flag_add_search}
+
+
 def _redact_spans(text):
     out, pos = [], 0
     # round 5 C2: each rule's next match is cached and searched again only once pos has passed it (the same matches as a fresh
@@ -383,10 +674,10 @@ def _redact_spans(text):
     caches = [{} for _ in SPAN_RULES]
     while True:
         best = None
-        for k, (_name, rx, block) in enumerate(SPAN_RULES):
+        for k, (name, rx, block) in enumerate(SPAN_RULES):
             m = nxt[k]
             if m is False or (m is not None and m.start() < pos):
-                m = nxt[k] = _lazy_search(rx, text, pos, caches[k]) if isinstance(rx, tuple) else rx.search(text, pos)
+                m = nxt[k] = _SCANNERS.get(name, _lazy_search)(rx, text, pos, caches[k]) if isinstance(rx, tuple) else rx.search(text, pos)
             if m and (best is None or m.start() < best[0].start()):
                 best = (m, block)
         if best is None:
@@ -506,7 +797,7 @@ def _redact_formats(s):
 # ---- layer 9: name / value pairs ----
 def _redact_name_value(s):
     for _kind, rx, tg in NV_RULES:
-        s = rx.sub(lambda m, tg=tg: m.group(0) if not m.group(4) or m.group(4).startswith('[redacted') or not secret_name(m.group(2))
+        s = rx.sub(lambda m, tg=tg: m.group(0) if not m.group(4) or m.group(4).startswith('[redacted') or not secret_name_848(m.group(2))
                    else m.group(1) + m.group(2) + m.group(3) + '[redacted:name-value]' + (m.group(tg) if tg else ''), s)
     return s
 
@@ -738,13 +1029,339 @@ def _redact_entropy(t):
 
 # ======================= PUBLIC API =======================
 
+# ---- pass 2: the additions (ADD_RULES), line-only spans on the original text (= mod addSpans) ----
+def _add_spans(text):
+    out, pos = [], 0
+    nxt = [False] * len(ADD_RULES)
+    caches = [{} for _ in ADD_RULES]
+    scanned, last_sep, scheme_at, eol = 0, -1, -1, -1  # = mod: inside a scheme:// token (a URL query) the value ends at '&', '#' or a blank
+    if '://' not in text:  # no scheme token anywhere: skip the token tracking (same result)
+        scanned = len(text)
+    rules = [(k, name, rx, _SCANNERS.get(name) if isinstance(rx, tuple) else None) for k, (name, rx, _b) in enumerate(ADD_RULES)]
+    while True:
+        best, bi = None, -1
+        for k, name, rx, scan in rules:
+            m = nxt[k]
+            if m is False or (m is not None and m.start() < pos):
+                m = nxt[k] = scan(rx, text, pos, caches[k]) if scan else rx.search(text, pos)
+            if m is not None:
+                s = m.start()
+                if best is None or s < bi:
+                    best, bi, bname = m, s, name
+        if best is None:
+            break
+        start = best.end()
+        while scanned < bi:  # = the char loop of _redact_spans, a token (no separator) at a time
+            sep = _SEP_RX.search(text, scanned, bi)
+            seg_end = sep.start() if sep else bi
+            if scheme_at <= last_sep:
+                k = text.find('://', scanned, seg_end + 2)
+                if 0 <= k < seg_end:
+                    scheme_at = k
+            if sep:
+                last_sep, scanned = seg_end, seg_end + 1
+            else:
+                scanned = bi
+        a = start
+        if bname != 'docker+' and scheme_at > last_sep and scheme_at + 3 <= bi:
+            e = _URL_VALUE_END.search(text, start)
+            end = e.start() if e else len(text)
+        elif bname == 'docker+':
+            end = text.find('"', start)
+            end = len(text) if end < 0 else end
+        else:
+            if eol < start:  # the line end, found once per line (= mod)
+                eol = text.find('\n', start)
+                eol = len(text) if eol < 0 else eol
+            vs = _value_span(text, start, eol, caches[0]) if bname == 'key+' else (start, eol)
+            if vs is None:  # a bare true / false / null / number: no addition (= mod)
+                pos = start
+                continue
+            a, end = vs
+        if end > a:
+            if out and out[-1][1] >= a:
+                out[-1][1] = max(out[-1][1], end)
+            else:
+                out.append([a, end])
+        pos = max(end, start)
+        if len(out) >= ADD_MAX_SPANS:  # the documented work bound: at 20,000 or more spans the remainder is hidden (fail closed, = mod)
+            if pos < len(text):
+                out.append([pos, len(text)])
+            break
+    return out
+
+
+# ---- pass 2, starts (8.4.10, = mod startSpans / urlAtSpans / mergeSpans) ----
+def _env_secret_x(n):
+    u = n.upper()
+    s = u.split('_')
+    return (any(x in START_SEGS for x in s) or bool(START_NAME_X.search(u))) and s[-1] not in ENV_HARMLESS and s[-1] != 'SOCK'
+
+
+def _no_value(t, s, v):
+    if START_EMPTY.match(t, v) or START_PLACEHOLDER.match(t, v) or t.startswith('[redacted', v):
+        return True
+    # the string opened right before the name (at s) and not closed by a quoted name: its closing quote is no part of the value
+    q = t[s - 2:s] if s > 1 and t[s - 2] == '\\' else t[max(s - 1, 0):s]
+    if not q or q[-1] not in '"\'' or '"' in t[s:v] or "'" in t[s:v] or _alnum(t, s - len(q) - 1) or (s > len(q) and t[s - len(q) - 1] == '_'):
+        return False  # after a word char the quote closes a string, it opens none
+    if t.startswith(q, v):  # a matching quote later on the line: a quoted value
+        if START_CLOSED.match(t, v):
+            return True
+        j = t.find(q, v + len(q))
+        return (j < 0 or t.find('\n', v, j) >= 0) and bool(START_LONE.match(t, v))
+    m = START_OPEN_REF.match(t, v)
+    return bool(m and t.startswith(q, m.end()) and START_TAIL_RE.match(t, m.end() + len(q)))
+
+
+def _block(t, v, e):
+    """The YAML block scalar whose indicator sits on the line holding v (that line ends at e): (end, first content position, content lines).
+    A tool's line prefix (number + tab, file:N:) and a diff mark are stripped from every line before the indentation is compared. When the
+    block looks empty, fail closed: lines at the same indentation belong to it up to a clear dedent (less indented, or a key). = mod block"""
+    n_t = len(t)
+    ls = t.rfind('\n', 0, v) + 1
+    num = START_NUM.match(t, ls)
+    a = num.end() if num else ls
+    d = t[a] if a < n_t and t[a] in ' +-' else ''  # a diff line: ' ', '+' or '-' on the header and on the lines
+
+    def blanks(i):
+        while i < n_t and t[i] in ' \t':
+            i += 1
+        return i
+
+    ind = blanks(a + len(d)) - a - len(d)
+
+    def scan(loose):
+        end, first, count = e, -1, 0
+        while end < n_t:
+            n = t.find('\n', end + 1)
+            ne = n_t if n < 0 else n
+            i0 = end + 1
+            if num:
+                m = START_NUM.match(t, i0, ne)
+                i0 = m.end() if m else i0
+            if d and i0 < n_t and t[i0] in ' +-':
+                i0 += 1
+            i = blanks(i0)
+            if i < ne and t[i] != '\r':
+                c = i - i0
+                if c < ind or (c == ind and (not loose or START_KEY.match(t, i))):
+                    break
+                count += 1
+                first = i if first < 0 else first
+            end = ne
+        return end, first, count
+
+    r = scan(False)
+    return r if r[1] >= 0 else scan(True)
+
+
+def _start_spans(t):
+    out, skip, line = [], [0], [1, 0, 0]
+
+    def weak(n, k, v):  # a name secret only by AUTH / CONN, followed by code or prose: no value
+        u = n.upper()
+        return (not SPAN_RULES[0][1][0].search(n) and not START_NAME_X.search(u) and all(x in WEAK_SEGS or x not in START_SEGS for x in u.split('_'))
+                and _harmless(t, v, n, k, line))
+
+    def shape(p):
+        m = START_NV.match(t, p)
+        if m and (secret_name_848(m.group(1)) or _env_secret_x(m.group(1))):
+            return m.end()
+        m = START_NV_JSON.match(t, p)
+        if m and (secret_name_848(m.group(1)) or _env_secret_x(m.group(1))):
+            return m.end()
+        m = START_ENV.match(t, p)
+        if m and _env_secret_x(m.group(1)) and not (m.group(1) == 'auth' and m.group(2) == ':' and not (t[m.end():m.end() + 1].isalpha() and _piped(t, p, line)) and START_AUTH_KEEP.match(t, m.end())):
+            return -1 if weak(m.group(1), p, m.end()) else m.end()
+        m = START_PGPASS.match(t, p)
+        return m.end() if m else -1
+
+    def at(s):
+        if s < skip[0]:
+            return
+        p0, p1 = START_HEAD.match(t, s).end(), START_LINE_HEAD.match(t, s).end()
+        v = shape(p0)
+        if v < 0 and p1 != p0:
+            v = shape(p1)
+        if v < 0 or _no_value(t, s, v):
+            return
+        e = t.find('\n', v)
+        e = len(t) if e < 0 else e
+        if START_BLOCK.match(t, v):  # a block scalar: its lines below; a body that is one closed form ('${API_TOKEN}') is no value (= mod)
+            e2, k, count = _block(t, v, e)
+            if k < 0:
+                return
+            ph = START_PLACEHOLDER.match(t, k) if count == 1 else None
+            if ph:
+                eol = t.find('\n', k)
+                if not t[ph.end():len(t) if eol < 0 else eol].strip():
+                    return
+            e = e2
+        out.append([v, e])
+        skip[0] = e
+
+    at(0)
+    for m in START.finditer(t):
+        at(m.end())
+    return out
+
+
+def _alnum(t, i):
+    return 0 <= i < len(t) and t[i].isascii() and t[i].isalnum()
+
+
+def _url_at_spans(t):
+    """In a scheme:// token the userinfo runs to the LAST '@' before a blank or '/', over a quote inside a word (= mod urlAtSpans)."""
+    out, n = [], len(t)
+    p = t.find('://')
+    while p >= 0:
+        i, last = p + 3, -1
+        if _alnum(t, p - 1):
+            while i < n:
+                c = t[i]
+                if c in ' \t\n\r/':
+                    break
+                if c == '@':
+                    last = i
+                elif c in '"\'' or (c == '\\' and i + 1 < n and t[i + 1] in '"\''):
+                    q = i + 1 if c == '\\' else i
+                    if not (_alnum(t, i - 1) and _alnum(t, q + 1)):
+                        break
+                    i = q
+                i += 1
+            if last > p + 3:
+                out.append([p + 3, last])
+        p = t.find('://', max(i, p + 1))
+    return out
+
+
+def _escaped_spans(t):
+    """= mod escapedSpans: each scan resumes behind the value it hid (linear)."""
+    out = []
+
+    def add(a, b):
+        if b > a and not t.startswith('[redacted', a):
+            out.append([a, b])
+        return max(a, b)
+
+    pos = 0
+    while True:
+        m = ESC_COOKIE.search(t, pos)
+        if not m:
+            break
+        a = m.end()
+        pos = add(a, ESC_COOKIE_VALUE.match(t, a).end())
+    pos = 0
+    while True:
+        m = ESC_DEFINE.search(t, pos)
+        if not m:
+            break
+        a, b = m.end(), len(t)
+        for q in QUOTE_OR_EOL.finditer(t, a):
+            if q.group() == '\n':
+                b = q.start()
+                break
+            if q.group() != m.group(2):
+                continue
+            i = q.start()
+            while i > a and t[i - 1] == '\\':
+                i -= 1
+            if q.start() - i == len(m.group(1)):
+                b = i
+                break
+        pos = add(a, b)
+    return out
+
+
+def _merge_spans(*lists):
+    """The sorted union of span lists (overlapping or touching spans joined). = mod mergeSpans"""
+    out = []
+    for a, b in sorted((s for l in lists for s in l), key=lambda x: x[0]):
+        if out and out[-1][1] >= a:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def _pass2(t):
+    return _merge_spans(_add_spans(t), _start_spans(t), _url_at_spans(t), _escaped_spans(t))
+
+
+# ---- final: the union of pass 1 (8.4.8's output) and pass 2 (= mod union: spans on the original placed through the literal pieces with a
+# forward-only anchor (linear; a piece not found at all drops them: fail closed); plus pass 2 over o1 itself; a row of adjacent
+# '[redacted]' markers becomes one) ----
+_LABEL = re.compile(r'\[redacted(?::[A-Za-z0-9_.:-]*)?\]| \[redacted\] \|')
+_RUN = re.compile(rb'\x01+')
+
+
+def _union(orig, o1, spans, spans1):
+    n = len(o1)
+    hide = bytearray(n)
+    pieces, labels, last = [], [], 0
+    for m in _LABEL.finditer(o1):
+        if m.start() > last:
+            pieces.append((last, m.start()))
+        labels.append((m.start(), m.end()))
+        last = m.end()
+    if last < n:
+        pieces.append((last, n))
+    if spans:
+        at, op, ok = [], 0, False  # ok: True only after every piece is placed
+        for a, b in pieces:
+            k = orig.find(o1[a:b], op)
+            if k < 0:
+                break
+            at.append(k)
+            op = k + b - a
+        ok = len(at) == len(pieces)
+        if ok:
+            si = 0
+            for (a, b), k in zip(pieces, at):
+                ln = b - a
+                while si < len(spans) and spans[si][1] <= k:
+                    si += 1
+                j = si
+                while j < len(spans) and spans[j][0] < k + ln:
+                    s, e = a + max(spans[j][0], k) - k, a + min(spans[j][1], k + ln) - k
+                    hide[s:e] = b'\x01' * (e - s)
+                    j += 1
+    for s, e in spans1:
+        hide[s:e] = b'\x01' * (e - s)
+    starts, ends = set(), set()
+    for s, e in labels:
+        hide[s:e] = bytes(e - s)
+        starts.add(s)
+        ends.add(e)
+    out, p = [], 0
+    for m in _RUN.finditer(hide):
+        i, j = m.start(), m.end()
+        out.append(o1[p:i])
+        if i not in ends and j not in starts:
+            out.append('[redacted]')
+        p = j
+    out.append(o1[p:])
+    return _MARKER_ROW.sub('[redacted]', ''.join(out))
+
+
+_MARKER_ROW = re.compile(r'(?:\[redacted\]){2,}')
+
+
 def redact(text):
-    """Fail-closed secret redaction, the layers of the module docstring in order. Parity: mod/lib/redact.ts redact."""
+    """Fail-closed secret redaction = the union of pass 1 (8.4.8) and pass 2 (the additions). Parity: mod/lib/redact.ts redact."""
     if not isinstance(text, str) or not text:
         return text
+    o1 = redact_pass1(text)
+    spans, spans1 = _pass2(text), _pass2(o1)
+    return _union(text, o1, spans, spans1) if spans or spans1 else o1
+
+
+def redact_pass1(text):
+    """Pass 1: 8.4.8's redaction, the layers of the module docstring in order (= mod redactPass1)."""
     text = _redact_spans(_redact_stdin(text))
     for name, rx, rep in SECRET_RULES:  # Round 10 / L3: the echo/printf rule only on lines holding the stdin flag (= mod)
-        text = '\n'.join(_echo_stdin(l) if _STDIN_FLAG.search(l) else l for l in text.split('\n')) if name == 'stdin-echo' else _url_userinfo(text) if name == 'url-userinfo' else rx.sub(rep, text)
+        text = ('\n'.join(_echo_stdin(l) if _STDIN_FLAG.search(l) else l for l in text.split('\n')) if _STDIN_FLAG.search(text) else text) if name == 'stdin-echo' else _url_userinfo(text) if name == 'url-userinfo' else rx.sub(rep, text)
     text = _redact_pem(text)
     for name, rx in PREFIX_RULES:
         text = rx.sub('[redacted:prefix:%s]' % name, text)
@@ -761,44 +1378,70 @@ def secret_name(n):
     return redact(n + '=x') != n + '=x'  # = mod secretKey
 
 
-def deep_redact(v, depth=0):
-    """Round 10 / M2+M3: = mod deepRedact. Every string at any depth through redact(); the whole value under a secret-named key
-    and the value of a {name|key: <secret name>, value: x} object become '[redacted]'. Linear; depth > 50 is dropped."""
-    if isinstance(v, str):
-        return redact(v)
-    if depth > 50:
-        return '[redacted]'  # ponytail: absurd nesting is dropped, never sent unchecked
-    if isinstance(v, list):
-        return [deep_redact(x, depth + 1) for x in v]
-    if isinstance(v, dict):
-        nm = v.get('name') if isinstance(v.get('name'), str) else v.get('key') if isinstance(v.get('key'), str) else None
-        nv = nm is not None and 'value' in v and secret_name(nm)
-        return _deep_object(v, depth, None, nv)
+_SECRET_848 = {}
+
+
+def secret_name_848(n):
+    """Pass 1 (8.4.8's behaviour): a secret name by 8.4.8's vocabulary only (= mod secretKey848)."""
+    v = _SECRET_848.get(n)
+    if v is None:
+        v = redact_pass1(n + '=x') != n + '=x'
+        if len(_SECRET_848) < 10_000:
+            _SECRET_848[n] = v
     return v
 
 
-def _deep_object(v, depth, inherited, nv):
+def _key_final(k):
+    return secret_name(k)  # the full redact covers secret_name_848 (pass 1 is inside redact); = mod DEEP_FINAL
+
+
+def deep_redact(v, depth=0):
+    """= mod deepRedact: every string at any depth through redact(); the whole value under a secret-named key (8.4.8's vocabulary) and
+    the value of a {name|key: <secret name>, value: x} object become '[redacted]'. Linear; depth > 50 is dropped."""
+    return _deep_walk(v, depth, redact, _key_final)
+
+
+def deep_redact_pass1(v, depth=0):
+    """= mod deepRedactPass1: 8.4.8's deep_redact (pass-1 strings, 8.4.8's key vocabulary)."""
+    return _deep_walk(v, depth, redact_pass1, secret_name_848)
+
+
+def _deep_walk(v, depth, red, key):
+    if isinstance(v, str):
+        return red(v)
+    if depth > 50:
+        return '[redacted]'  # ponytail: absurd nesting is dropped, never sent unchecked
+    if isinstance(v, list):
+        return [_deep_walk(x, depth + 1, red, key) for x in v]
+    if isinstance(v, dict):
+        nm = v.get('name') if isinstance(v.get('name'), str) else v.get('key') if isinstance(v.get('key'), str) else None
+        nv = nm is not None and 'value' in v and key(nm)
+        return _deep_object(v, depth, None, nv, red, key)
+    return v
+
+
+def _deep_object(v, depth, inherited, nv, red, key):
     """= mod deepObject: secret keys and name/value pairs drop their value; a PII key gives its value a kind (Round 13), which also
     holds for every element and nested value below it (Round 15: arrays, objects)."""
     out = {}
     for k, x in v.items():
-        if (isinstance(k, str) and secret_name(k)) or (nv and k == 'value'):
+        if (isinstance(k, str) and key(k)) or (nv and k == 'value'):
             out[k] = '[redacted]'
             continue
         kind = (_pii_kind(k) if isinstance(k, str) else None) or inherited
-        out[k] = _kind_value(x, kind, depth + 1) if kind else deep_redact(x, depth + 1)
+        out[k] = _kind_value(x, kind, depth + 1, red, key) if kind else _deep_walk(x, depth + 1, red, key)
     return out
 
 
-def _kind_value(x, kind, depth):
+def _kind_value(x, kind, depth, red, key):
     num = isinstance(x, (int, float)) and not isinstance(x, bool)
     if isinstance(x, str) or num:
-        return '[redacted:%s]' % kind if _pii_value(kind, _js_num(x) if num else x) else deep_redact(x, depth)
+        return '[redacted:%s]' % kind if _pii_value(kind, _js_num(x) if num else x) else _deep_walk(x, depth, red, key)
     if not isinstance(x, (list, dict)):
         return x
     if depth > 50:
         return '[redacted]'
     if isinstance(x, list):
-        return [_kind_value(e, kind, depth + 1) for e in x]
+        return [_kind_value(e, kind, depth + 1, red, key) for e in x]
     nm = x.get('name') if isinstance(x.get('name'), str) else x.get('key') if isinstance(x.get('key'), str) else None
-    return _deep_object(x, depth, kind, nm is not None and 'value' in x and secret_name(nm))
+    return _deep_object(x, depth, kind, nm is not None and 'value' in x and key(nm), red, key)

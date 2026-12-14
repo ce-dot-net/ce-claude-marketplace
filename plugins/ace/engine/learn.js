@@ -31,16 +31,23 @@ async function observe(url, init) {
   try { path = new URL(String(url)).pathname; } catch (_) { /* not a URL */ }
   const traces = /\/traces(\/stream)?$/.test(path) && (init?.method || 'GET') === 'POST';
   let r;
-  try { r = await globalThis.fetch(url, init); } catch (e) { if (traces) last = { status: null, network: true, path }; throw e; }
+  try { r = await globalThis.fetch(url, init); } catch (e) {
+    if (traces) last = { status: null, network: true, path };
+    // the core's retry line prints error.code || message; Node keeps the code on `cause` ("fetch failed" proves nothing)
+    if (e && !e.code && e.cause?.code) e.code = e.cause.code;
+    throw e;
+  }
   if (traces) {
-    let body = null;
-    try { body = await r.clone().json(); } catch (_) { /* not JSON */ }
+    let body = null, unread = false;
+    try { body = await r.clone().json(); } catch (_) { unread = true; /* cut off or not JSON */ }
     const b = body && typeof body === 'object' ? body : {};
     last = { status: r.status, path, retry_after: str(r.headers.get('Retry-After'), 40),
       error_code: str(b.error_code, 80), duplicate: b.duplicate === true, message: str(b.message, 200),
       // `stored` only when the server sent it: a boolean as is, anything else (null while the first send still runs,
       // "true", 1) as null = not proven stored. Absent = an older server without the field.
-      ...('stored' in b ? { stored: typeof b.stored === 'boolean' ? b.stored : null } : {}) };
+      ...('stored' in b ? { stored: typeof b.stored === 'boolean' ? b.stored : null } : {}),
+      // a 2xx whose body never arrived proves nothing: without this it would read as an older server's "stored"
+      ...(unread && r.ok ? { stored: null } : {}) };
   }
   return r;
 }

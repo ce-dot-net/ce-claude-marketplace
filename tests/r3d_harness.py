@@ -211,7 +211,7 @@ class Box3d:
     def async_row_args(self):
         """args of the async SessionStart row, as hooks.json routes them (the row keeps the sweep + sqlite rebuild)."""
         hooks = json.loads((self.root / "hooks" / "hooks.json").read_text())["hooks"]["SessionStart"]
-        rows = [h for g in hooks for h in g["hooks"] if h.get("async")]
+        rows = [h for g in hooks if "startup" in g.get("matcher", "") for h in g["hooks"] if h.get("async")]
         assert len(rows) == 1, rows
         return tuple(rows[0].get("args") or ())
 

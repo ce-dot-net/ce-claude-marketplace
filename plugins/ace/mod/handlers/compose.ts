@@ -4,7 +4,7 @@ import { noteSwallowed } from '../io/health'
 import { type HookArgs, type Load, type Sess, conversationArm, injects, readState } from '../io/state'
 import { isValidPatternId } from '../lib/render'
 
-async function reinjectText($: any, s: Sess): Promise<string | undefined> { return (await readState($, s, 'main'))?.rendered_context || await readText($, `${s.sdir}/rendered-main.txt`) }
+async function reinjectText($: any, s: Sess): Promise<string | undefined> { return (await readState($, s, 'main'))?.rendered_context ?? await readText($, `${s.sdir}/rendered-main.txt`) }
 // stage c: the ids of the re-inject copy, visible while the section is composed (from the compaction to the next prompt);
 // the domain shift of the main context skips them. ponytail: ids found by shape in the text (both layouts); a uuid inside
 // a pattern's content counts too (at worst one row fewer)

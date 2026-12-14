@@ -5,6 +5,26 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.10] - 2026-12-14
+
+### Changed: redaction removes more (both chains)
+- Secrets inside JSON strings (cookie jar, `define()`), a multi-word password after `auth:`, and values behind `echo` / `printf` / `tee` in the middle of a line, also behind escaped newlines and quotes.
+- Everything that 8.4.9 removed is still removed.
+- Side effects: some ordinary code or log text after names like `auth`, `key` or `conn` is removed too, and the rest of a line after a value cut at 500 characters is removed.
+
+### Fixed
+- After a compaction nothing of the previous task is re-inserted when the current task's search returned nothing or failed.
+- Trace queue:
+  - A first send is held in the queue before it goes out, so a sender that dies, is cut off or cannot start does not lose the trace. A cut-off success answer no longer counts as delivered, and `stored: false` keeps the trace.
+  - The `ace-cli` fallback takes no idempotency key, so it is used only for a trace that provably never arrived. A trace the server may have is sent again only by the engine with the same key, within the replay window.
+  - A trace that provably never arrived is kept for 7 days. The queue is also replayed on resume, clear and compact.
+  - The doctor line counts traces given up in the last 7 days by reason.
+
+### Known limits
+- `auth: correct horse` (two plain words, not piped), `echo "NAME=" value` and `auth: {name, value}` stay readable (as in 8.4.9).
+- A placeholder followed by `;` `,` `|` `&` leaves the rest of that line readable (as in 8.4.9).
+- Redaction is slower than 8.4.9 on unusual input (still linear).
+
 ## [8.4.9] - 2026-12-13
 
 Every step of a task trace now carries a `status`: `ok`, `failed`, `denied`, `interrupted`, or `unknown` when no result was seen for that call. A step without a `status` comes from a trace written by an older plugin. The task of a sub-agent is now its full brief.

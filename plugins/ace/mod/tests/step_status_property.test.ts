@@ -57,7 +57,8 @@ const noSeen = (r: any) => { const { seen, ...rest } = r; return rest }
 const noStatus = (t: any) => ({ ...t, trajectory: t.trajectory.map((s: any) => { const { status, ...rest } = s; return rest }) })
 const B = (fn: any, tools: any[], extra: any) => fn({ userPrompt: 'fix it', answer: 'done', playbookUsed: [], agentType: 'main', appliedLogIds: [], effort: 'normal', tools, ...extra }).trace
 
-test('current == frozen 8.4.8 on ToolRec, taskOutcome and the whole trace, except the added status key', () => {
+// about 60 s alone (every step is redacted twice); a loaded host needs more than the default 120 s
+test('current == frozen 8.4.8 on ToolRec, taskOutcome and the whole trace, except the added status key', { timeoutMs: 600_000 }, () => {
   const seqs = corpus()
   expect([CASES.length + RANDOM.length, seqs.length]).toEqual([522, 3522])
   let steps = 0, withStatus = 0, capDiff = 0, capSame = 0, bad: any[] = []

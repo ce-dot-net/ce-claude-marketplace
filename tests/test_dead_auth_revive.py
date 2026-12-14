@@ -58,9 +58,9 @@ def test_token_unchanged_keeps_it_dead(qdir):
 
 def test_too_old_entry_stays_dead(qdir):
     Q.settle(qdir, QID, {"task": "t"}, META, 1, RESP401, now=T0)
-    now = T0 + Q.REPLAY_WINDOW + 10
-    sent, _ = run(qdir, now, now - 5, [])
-    assert sent == [] and (qdir / "dead" / (QID + ".json")).is_file()
+    now = T0 + 7 * 86400 - 200  # a 401 stored nothing: revivable for 7 days less the margin
+    assert Q.revive_dead_auth(str(qdir), Q.load_key(str(qdir)), now, now - 5) == []
+    assert (qdir / "dead" / (QID + ".json")).is_file()
 
 
 def test_second_401_does_not_loop(qdir):

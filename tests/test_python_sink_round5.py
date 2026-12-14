@@ -109,11 +109,12 @@ def test_f9_existing_sink_dir_keeps_its_mode(cli, tmp_path, monkeypatch):
     assert stat.S_IMODE(f.stat().st_mode) == 0o600
 
 
-def test_c5_without_sink_the_send_runs(cli, tmp_path):
+def test_c5_without_sink_the_send_runs(cli, tmp_path, monkeypatch):
     called = []
-    cli._learn = lambda trace, **kw: called.append(kw) or ({"ok": 1}, 1, 0, "", True)
+    # monkeypatch, not assignment: a leaked fake _learn sends nothing for every later test of this worker
+    monkeypatch.setattr(cli, "_learn", lambda trace, **kw: called.append(kw) or ({"ok": 1}, 1, 0, "", True))
     import ace_trace_queue
-    ace_trace_queue.spawn_replay = lambda **k: None
+    monkeypatch.setattr(ace_trace_queue, "spawn_replay", lambda **k: None)
     res, _ = cli.run_learn(dict(TRACE))
     assert res == {"ok": 1} and len(called) == 1 and _rows(tmp_path, "trace_sinked") == []
 

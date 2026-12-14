@@ -23,7 +23,9 @@
 // Linear: no backtracking regex, indexOf scans, cached next matches.
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
-  PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED } from './redact_rules'
+  ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
+  START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 export { ENTROPY_LEN_FACTOR, ENTROPY_MIN, REDACT_BLOCK, SWITCH_MIN } from './redact_rules'
 
@@ -139,7 +141,7 @@ const TOKEN_SEP = ' \t\n\r\x0b\x0c"\''
 const searchFrom = (rx: RegExp, s: string, pos: number) => { rx.lastIndex = pos; return rx.exec(s) }
 // Round 10 / L3: the first keyword at or after pos whose own line (after it) holds the flag: the same match as kw[^\n]*?flag,
 // linear: when a keyword's line has no flag, no later keyword on that line can have one (its range is a subset): skip the line.
-function lazySearch([kw, flag]: [RegExp, RegExp], s: string, pos: number, cache: { f?: RegExpExecArray | null; eol?: number }): RegExpExecArray | null {
+function lazySearch([kw, flag]: [RegExp, RegExp], s: string, pos: number, cache: ScanCache): RegExpExecArray | null {
   for (;;) {
     const m = searchFrom(kw, s, pos)
     if (!m) return null
@@ -154,6 +156,174 @@ function lazySearch([kw, flag]: [RegExp, RegExp], s: string, pos: number, cache:
     pos = eol
   }
 }
+// The 'key' / 'flag' scanners (rules and reasons: redact_rules.ts). Twins: redact.py _key_search / _flag848_search / _flag_add_search.
+type ScanCache = { f?: RegExpExecArray | null; eol?: number; from?: number; runEnd?: number; q?: number; close?: Map<number, number>; line?: LineCache }
+const NAME_RUN = /[A-Za-z0-9_-]*/y
+const KEY_RUN = /key[A-Za-z0-9-]*/iy
+const API_END = /api$/i
+const QUOTE_CHAR = /["'`]/g
+const BRACKET = /[()[\]{}]/g
+// 'auth: refresh expiry off by one' (a conventional commit scope, backfill_git): after a bare auth with ':' a rest of the line of >= 3
+// lowercase words (and an optional PR ref ' (#42)') is prose, not a secret. ponytail: a lowercase multi-word passphrase after a bare 'auth:' stays (8.4.8 had no bare auth key).
+const AUTH_PROSE = /[a-z]+(?: [a-z]+){2,}\.?(?: \(#\d+\))?(?=\r?\n|$)/y
+// The first echo / printf / tee / '<<<' of the line holding p, found once per line.
+type LineCache = { ls: number, eol: number, at: number }
+function piped(s: string, p: number, c: LineCache): boolean {
+  if (p < c.ls || p > c.eol) {
+    c.ls = s.lastIndexOf('\n', p - 1) + 1
+    const e = s.indexOf('\n', p)
+    c.eol = e < 0 ? s.length : e
+    const m = PIPED.exec(s.slice(c.ls, c.eol))
+    c.at = m ? c.ls + m.index : s.length
+  }
+  return c.at < p
+}
+const newLine = (): LineCache => ({ ls: 1, eol: 0, at: 0 })
+// The quote of a string still open before position k on its line (looking back at most 200 chars; further: unknown, none).
+function openQuote(s: string, k: number): string {
+  const w = s.slice(Math.max(0, k - 201), k), nl = w.lastIndexOf('\n')
+  if (nl < 0 && k > 201) return ''
+  let q = ''
+  for (const c of w.slice(nl + 1)) if (!q && (c === '"' || c === "'" || c === '`')) q = c; else if (c === q) q = ''
+  return q
+}
+// The whole rest of the line behind the key `name` (at k) is no value (rules: redact_rules.ts VALUE_CODE).
+function harmless(s: string, v: number, name: string, k: number, c: LineCache): boolean {
+  if (name === name.toUpperCase() || piped(s, v, c)) return false
+  const w = s.slice(v, v + 201), nl = w.indexOf('\n')
+  if (nl < 0 && w.length > 200) return false
+  let body = nl < 0 ? w : w.slice(0, nl)
+  const open = openQuote(s, k), i = open ? body.indexOf(open) : -1
+  if (i >= 0) { if (!CLOSE_TAIL.test(body.slice(i + 1))) return false; body = body.slice(0, i) }
+  if (/["'`]/.test(body)) return false
+  if (VALUE_CODE.test(body) || (i >= 0 && VALUE_FORMAT.test(body))) return true
+  const own = name.replace(/^_+/, '')
+  if (body.startsWith(own) && VALUE_TAIL.test(body.slice(own.length))) return true  // conn=conn
+  return (name === 'auth' || name === 'conn') && s[k - 1] !== '-' && s[k - 1] !== '.' && VALUE_PROSE.test(body)
+}
+const fakeMatch = (s: string, a: number, b: number) => Object.assign([s.slice(a, b)], { index: a, input: s, groups: undefined }) as any as RegExpExecArray
+// 8.4.8's key rule (pass 1) and the key addition (pass 2): a secret word starts the key; the name run after it is read once per run (a
+// later word in the same run ends at the same place, so a failing tail skips the whole run: 8.4.8's leftmost match, linear); in pass 2 a
+// bare auth / .key key (group 1) skips a code value and 'auth:' prose.
+function keySearch([start, tail]: [RegExp, RegExp], s: string, pos: number, c: ScanCache): RegExpExecArray | null {
+  for (;;) {
+    const m = searchFrom(start, s, pos)
+    if (!m) return null
+    const we = m.index + m[0].length
+    if (c.from === undefined || we < c.from || we > c.runEnd!) { searchFrom(NAME_RUN, s, we); c.from = we; c.runEnd = NAME_RUN.lastIndex }
+    const t = searchFrom(tail, s, c.runEnd!)
+    if (!t) { pos = c.runEnd!; continue }
+    const v = c.runEnd! + t[0].length
+    if (m[1] !== undefined && (codeValue(s, v, c) || (t[0].includes(':') && m[1].toLowerCase() === 'auth' && searchFrom(AUTH_PROSE, s, v) && !piped(s, v, c.line ??= newLine())))) { pos = m.index + 1; continue }
+    // pass 2 only (pass 1's rows have no group 1 and no '-key'): code or prose behind a bare auth / .key / -key key
+    const base = m[1] ?? (m[0][0] === '-' ? m[0].slice(1) : undefined)
+    if (base !== undefined) {
+      let k = m.index
+      while (k > 0 && m.index - k < 64 && /[A-Za-z0-9_]/.test(s[k - 1]!)) k--  // verify_auth, not auth
+      if (harmless(s, v, s.slice(k, m.index) + base, k, c.line ??= newLine())) { pos = m.index + 1; continue }
+    }
+    return fakeMatch(s, m.index, v)
+  }
+}
+// The value span of a KEY addition (flag additions keep the rest of the line): none for a bare true / false / null / number (JSON stays valid; a numeric PIN is a documented gap);
+// a quoted value: inside its quotes, up to the same quote token (same backslash run) on the line (an empty quoted value: unclear); a bracket value: to its closing bracket
+// on the line; an unquoted value: to the first ',' / ')' / ']' / '}' at bracket depth 0; when the end is not clear (a quote inside an
+// unquoted value, an empty value, no closing token on the line, anything but a clear rest after it): to the end of the line. A bare
+// literal skips the addition only when it is the whole value (the rest of the line is clear), so 'auth: 12345 Zq9Xk7Wp' is hidden.
+const BARE_VALUE = /(?:true|false|null|-?\d+(?:\.\d+)?)(?=[ \t\r\n,}\])]|$)/y
+// A quote token is a backslash run (maybe empty) and the quote right after it. One forward pointer on the current line: a run is read
+// once, never re-entered (a regex '\\*["\']' retried from every position of a long run is quadratic).
+const bsEnd = (s: string, i: number, eol: number) => { while (i < eol && s[i] === '\\') i++; return i }
+const isQuote = (ch: string | undefined) => ch === '"' || ch === "'"
+function valueSpan(s: string, v: number, eol: number, c: ScanCache): [number, number] | null {
+  const b = searchFrom(BARE_VALUE, s, v)
+  if (b && searchFrom(CLEAR_BARE, s, v + b[0].length)) return null
+  const qe = bsEnd(s, v, eol)
+  if (qe < eol && isQuote(s[qe])) {
+    const run = qe - v, qc = s[qe], from = qe + 1
+    for (let i = from; i < eol; ) {
+      const j = bsEnd(s, i, eol)
+      if (j < eol && s[j] === qc && j - i === run) return i > from && searchFrom(CLEAR_VALUE, s, j + 1) ? [from, i] : [v, eol]
+      i = j + 1  // past the run and the character after it (a quote of another token, or no token start)
+    }
+    return [v, eol]
+  }
+  const ch = s[v]
+  if (ch === '(' || ch === '{' || ch === '[') { const e = closeMap(s, c).get(v); return e !== undefined && e < eol && searchFrom(CLEAR_VALUE, s, e + 1) ? [v, e + 1] : [v, eol] }
+  let depth = 0
+  for (let i = v; i < eol; i++) {
+    const x = s[i]!
+    if (x === '"' || x === "'" || x === '`') return [v, eol]
+    if (x === '(' || x === '[' || x === '{') depth++
+    else if (x === ')' || x === ']' || x === '}') { if (depth === 0) return i > v && searchFrom(CLEAR_VALUE, s, i) ? [v, i] : [v, eol]; depth-- }
+    else if (x === ',' && depth === 0) return i > v && searchFrom(NEXT_KEY, s, i) ? [v, i] : [v, eol]
+  }
+  return [v, eol]
+}
+// The rest of the line after a value is clear only when it is blanks to the line end, or ',' / ')' / ']' / '}' then blanks and a key
+// ('port:', '"port":', 'port=') or the line end; after a quoted / bracket / unquoted value also a comment start after a blank (' #', ' //'). Anything
+// else (a word, a quote, more value) keeps the end unclear: to the end of the line. An unquoted value ends at a ',' only when a key follows.
+const CLEAR_BARE = /[ \t\r]*(?:(?=\n|$)|[,}\])]+[ \t\r]*(?:(?=\n|$)|["']?[A-Za-z_][A-Za-z0-9_.-]*["']?[ \t]*[:=]))/y
+const CLEAR_VALUE = /(?:[ \t\r]*(?=\n|$)|[ \t]+(?:#|\/\/)|[ \t\r]*[,}\])]+(?:[ \t\r]*(?=\n|$)|[ \t]+(?:#|\/\/)|[ \t\r]*["']?[A-Za-z_][A-Za-z0-9_.-]*["']?[ \t]*[:=]))/y
+const NEXT_KEY = /,[ \t]*["']?[A-Za-z_][A-Za-z0-9_.-]*["']?[ \t]*[:=]/y
+// The bracket pairs of the text, found once (a stack over all brackets).
+function closeMap(s: string, c: ScanCache): Map<number, number> {
+  if (!c.close) {
+    const close = new Map<number, number>(), st: number[] = []
+    BRACKET.lastIndex = 0
+    for (let b; (b = BRACKET.exec(s)); ) { if ('([{'.includes(b[0])) st.push(b.index); else if (st.length) close.set(st.pop()!, b.index) }
+    c.close = close
+  }
+  return c.close
+}
+// Code after a bare auth / .key key: '=' while the rest of the line has no quote; '(', '{', '[' while the bracket closes before any quote.
+// The next quote and the line end are cached forward, the bracket pairs found once per text (a stack over all brackets).
+function codeValue(s: string, v: number, c: ScanCache): boolean {
+  const ch = s[v]
+  if (ch !== '=' && ch !== '(' && ch !== '{' && ch !== '[') return false
+  if (c.q === undefined || c.q < v) { const m = searchFrom(QUOTE_CHAR, s, v); c.q = m ? m.index : s.length }
+  if (ch === '=') {
+    if (c.eol === undefined || c.eol < v) { const e = s.indexOf('\n', v); c.eol = e < 0 ? s.length : e }
+    return c.q >= c.eol
+  }
+  const e = closeMap(s, c).get(v)
+  return e !== undefined && c.q > e
+}
+// 8.4.8's flag rule `--[A-Za-z0-9-]*WORD[A-Za-z0-9-]*(?:=|[ \t]+)` (pass 1), linear: from the first '--' the name run (no '_') must hold
+// a word and end at '=' or a blank; the one word with '_' (api_key) may join a second run. A later '--' inside the run ends at the same
+// place, so a failing start skips the run (8.4.8's leftmost match).
+function flag848Search([name, word]: [RegExp, RegExp], s: string, pos: number, _c: ScanCache): RegExpExecArray | null {
+  for (;;) {
+    const m = searchFrom(name, s, pos)
+    if (!m) return null
+    let e = m.index + m[0].length
+    pos = e
+    word.lastIndex = 0
+    let ok = word.test(m[1]!)
+    if (s[e] === '_' && API_END.test(m[1]!) && searchFrom(KEY_RUN, s, e + 1)) { e = KEY_RUN.lastIndex; ok = true }
+    if (!ok) continue
+    let v = e
+    if (s[e] === '=') v++
+    else { while (s[v] === ' ' || s[v] === '\t') v++; if (v === e) continue }
+    return fakeMatch(s, m.index, v)
+  }
+}
+// The flag addition (pass 2): '--NAME' (NAME = [A-Za-z0-9_-]*) with a secret word anywhere in it, then '=' or blanks.
+function flagAddSearch([name, word]: [RegExp, RegExp], s: string, pos: number, _c: ScanCache): RegExpExecArray | null {
+  for (;;) {
+    const m = searchFrom(name, s, pos)
+    if (!m) return null
+    const ne = m.index + m[0].length
+    pos = ne
+    word.lastIndex = 0
+    if (!word.test(m[1]!)) continue
+    let v = ne
+    if (s[ne] === '=') v++
+    else { while (s[v] === ' ' || s[v] === '\t') v++; if (v === ne) continue }
+    return fakeMatch(s, m.index, v)
+  }
+}
+const SCANNERS: Record<string, typeof lazySearch> = { key: keySearch, flag: flag848Search, 'key+': keySearch, 'flag+': flagAddSearch }
 // The index REDACT_BLOCK code points after start (Python counts code points).
 function cpAdvance(s: string, start: number, n: number): number {
   let k = start
@@ -166,12 +336,12 @@ function redactSpans(text: string): string {
   // the first match at or after an earlier pos that is still >= pos is the first one at or after pos). Linear on long outputs.
   const next: (RegExpExecArray | null | undefined)[] = SPAN_RULES.map(() => undefined)
   let scanned = 0, lastSep = -1, schemeAt = -1, blank: RegExpExecArray | null | undefined
-  const flagCache = SPAN_RULES.map(() => ({} as { f?: RegExpExecArray | null; eol?: number }))
+  const flagCache = SPAN_RULES.map(() => ({} as ScanCache))
   for (;;) {
     let best = null as RegExpExecArray | null, block = false  // `as`: assigned inside the forEach closure; plain `: T = null` narrows to never (TS2339 in `claude plugin validate`)
-    SPAN_RULES.forEach(([, rx, b], k) => {
+    SPAN_RULES.forEach(([name, rx, b], k) => {
       let m = next[k]
-      if (m === undefined || (m !== null && m.index < pos)) next[k] = m = Array.isArray(rx) ? lazySearch(rx, text, pos, flagCache[k]!) : searchFrom(rx, text, pos)
+      if (m === undefined || (m !== null && m.index < pos)) next[k] = m = Array.isArray(rx) ? (SCANNERS[name] ?? lazySearch)(rx, text, pos, flagCache[k]!) : searchFrom(rx, text, pos)
       if (m && (!best || m.index < best.index)) { best = m; block = b }
     })
     if (!best) break
@@ -288,7 +458,7 @@ function redactFormats(s: string): string {
 function redactNameValue(s: string): string {
   for (const [, rx, tg] of NV_RULES)
     s = s.replace(rx, (m: string, a: string, n: string, b: string, v: string, ...g: any[]) =>
-      !v || v.startsWith('[redacted') || !secretKey(n) ? m : `${a}${n}${b}[redacted:name-value]${tg ? g[tg - 5] : ''}`)
+      !v || v.startsWith('[redacted') || !secretKey848(n) ? m : `${a}${n}${b}[redacted:name-value]${tg ? g[tg - 5] : ''}`)
   return s
 }
 
@@ -422,13 +592,244 @@ function redactEntropy(t: string): string {
   })
 }
 
+// ---------- pass 2: the additions (ADD_RULES), line-only spans on the original text ----------
+function addSpans(text: string): [number, number][] {
+  const out: [number, number][] = []
+  const next: (RegExpExecArray | null | undefined)[] = ADD_RULES.map(() => undefined)
+  const caches = ADD_RULES.map(() => ({} as ScanCache))
+  let scanned = 0, lastSep = -1, schemeAt = -1, eol = -1  // as in redactSpans: inside a scheme:// token (a URL query) the value ends at '&', '#' or a blank
+  if (!text.includes('://')) scanned = text.length  // no scheme token anywhere: skip the token tracking (same result)
+  for (let pos = 0; ;) {
+    let best = null as RegExpExecArray | null, bname = ''  // `as`: assigned inside the forEach closure
+    ADD_RULES.forEach(([name, rx], k) => {
+      let m = next[k]
+      if (m === undefined || (m !== null && m.index < pos)) next[k] = m = Array.isArray(rx) ? SCANNERS[name]!(rx, text, pos, caches[k]!) : searchFrom(rx, text, pos)
+      if (m && (!best || m.index < best.index)) { best = m; bname = name }
+    })
+    if (!best) break
+    const bi = (best as RegExpExecArray).index, start = bi + (best as RegExpExecArray)[0].length
+    while (scanned < bi) {
+      if (TOKEN_SEP.includes(text[scanned]!)) lastSep = scanned
+      else if (schemeAt <= lastSep && text.startsWith('://', scanned)) schemeAt = scanned
+      scanned++
+    }
+    let a = start, end: number
+    if (bname !== 'docker+' && schemeAt > lastSep && schemeAt + 3 <= bi) { const e = searchFrom(URL_VALUE_END, text, start); end = e ? e.index : text.length }
+    else if (bname === 'docker+') { end = text.indexOf('"', start); if (end < 0) end = text.length }
+    else {
+      if (eol < start) { eol = text.indexOf('\n', start); if (eol < 0) eol = text.length }  // the line end, found once per line
+      const vs = bname === 'key+' ? valueSpan(text, start, eol, caches[0]!) : [start, eol] as [number, number]
+      if (!vs) { pos = start; continue }  // a bare true / false / null / number: no addition
+      [a, end] = vs
+    }
+    if (end > a) { const l = out[out.length - 1]; if (l && l[1] >= a) l[1] = Math.max(l[1], end); else out.push([a, end]) }
+    pos = Math.max(end, start)
+    // the documented work bound: at ADD_MAX_SPANS (20,000) or more addition spans in one text the remainder is hidden (fail closed)
+    if (out.length >= ADD_MAX_SPANS) { if (pos < text.length) out.push([pos, text.length]); break }
+  }
+  return out
+}
+
+// ---------- pass 2, starts (8.4.10): the line-start shapes at every START (rules: redact_rules.ts START_*) ----------
+// Twin: redact.py _start_spans / _url_at_spans.
+const envSecretX = (n: string) => { const u = n.toUpperCase(), s = u.split('_'); return (s.some(x => START_SEGS.has(x)) || START_NAME_X.test(u)) && !ENV_HARMLESS.has(s[s.length - 1]!) && s[s.length - 1] !== 'SOCK' }
+function noValue(t: string, s: number, v: number): boolean {
+  if (searchFrom(START_EMPTY, t, v) || searchFrom(START_PLACEHOLDER, t, v) || t.startsWith('[redacted', v)) return true
+  // the string opened right before the name (at s) and not closed by a quoted name: its closing quote is no part of the value
+  const q = t.slice(t[s - 2] === '\\' ? s - 2 : Math.max(s - 1, 0), s)
+  // after a word char the quote closes a string, it opens none
+  if (!isQuote(q[q.length - 1]) || /["']/.test(t.slice(s, v)) || /[A-Za-z0-9_]/.test(t[s - q.length - 1] ?? '')) return false
+  if (t.startsWith(q, v)) {  // a matching quote later on the line: a quoted value
+    if (searchFrom(START_CLOSED, t, v)) return true
+    const j = t.indexOf(q, v + q.length)
+    return (j < 0 || t.slice(v, j).includes('\n')) && !!searchFrom(START_LONE, t, v)
+  }
+  const m = searchFrom(START_OPEN_REF, t, v), e = m ? v + m[0].length : 0
+  return !!m && t.startsWith(q, e) && !!searchFrom(START_TAIL_RE, t, e + q.length)
+}
+// The YAML block scalar whose indicator sits on the line holding v (that line ends at e): [end, first content position, content lines]. A
+// tool's line prefix (number + tab, file:N:) and a diff mark are stripped from every line before the indentation is compared. When the block
+// looks empty, fail closed: lines at the same indentation belong to it up to a clear dedent (less indented, or a key). Twin: redact.py _block.
+function block(t: string, v: number, e: number): [number, number, number] {
+  const ls = t.lastIndexOf('\n', v - 1) + 1, num = searchFrom(START_NUM, t, ls), a = num ? ls + num[0].length : ls
+  const d = t[a] === ' ' || t[a] === '+' || t[a] === '-' ? t[a]! : ''  // a diff line: ' ', '+' or '-' on the header and the lines
+  const blanks = (i: number) => { while (t[i] === ' ' || t[i] === '\t') i++; return i }
+  const ind = blanks(a + d.length) - a - d.length
+  const scan = (loose: boolean): [number, number, number] => {
+    let end = e, first = -1, count = 0
+    while (end < t.length) {
+      const n = t.indexOf('\n', end + 1), ne = n < 0 ? t.length : n
+      let i0 = end + 1
+      if (num) { const m = searchFrom(START_NUM, t, i0); if (m && i0 + m[0].length <= ne) i0 += m[0].length }
+      if (d && (t[i0] === ' ' || t[i0] === '+' || t[i0] === '-')) i0++
+      const i = blanks(i0)
+      if (i < ne && t[i] !== '\r') {
+        const c = i - i0
+        if (c < ind || (c === ind && (!loose || searchFrom(START_KEY, t, i)))) break
+        count++; if (first < 0) first = i
+      }
+      end = ne
+    }
+    return [end, first, count]
+  }
+  const r = scan(false)
+  return r[1] >= 0 ? r : scan(true)
+}
+export function startSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  let skip = 0
+  const line = newLine()
+  // a name secret only by AUTH / CONN, followed by code or prose: no value
+  const weak = (n: string, k: number, v: number) => !searchFrom((SPAN_RULES[0]![1] as [RegExp, RegExp])[0], n, 0) && !START_NAME_X.test(n.toUpperCase())
+    && n.toUpperCase().split('_').every(x => WEAK_SEGS.has(x) || !START_SEGS.has(x)) && harmless(t, v, n, k, line)
+  const shape = (p: number): number => {
+    let m: RegExpExecArray | null
+    if ((m = searchFrom(START_NV, t, p)) && (secretKey848(m[1]!) || envSecretX(m[1]!))) return p + m[0].length
+    if ((m = searchFrom(START_NV_JSON, t, p)) && (secretKey848(m[1]!) || envSecretX(m[1]!))) return p + m[0].length
+    if ((m = searchFrom(START_ENV, t, p)) && envSecretX(m[1]!) && !(m[1] === 'auth' && m[2] === ':' && !(/[A-Za-z]/.test(t[p + m[0].length] ?? '') && piped(t, p, line)) && searchFrom(START_AUTH_KEEP, t, p + m[0].length))) return weak(m[1]!, p, p + m[0].length) ? -1 : p + m[0].length
+    if ((m = searchFrom(START_PGPASS, t, p))) return p + m[0].length
+    return -1
+  }
+  const at = (s: number) => {
+    if (s < skip) return
+    const p0 = s + searchFrom(START_HEAD, t, s)![0].length, p1 = s + searchFrom(START_LINE_HEAD, t, s)![0].length
+    let v = shape(p0)
+    if (v < 0 && p1 !== p0) v = shape(p1)
+    if (v < 0 || noValue(t, s, v)) return
+    let e = t.indexOf('\n', v); if (e < 0) e = t.length
+    if (searchFrom(START_BLOCK, t, v)) {  // a block scalar: its lines below; a body that is one placeholder ('${API_TOKEN}') is no value
+      const [e2, k, count] = block(t, v, e)
+      if (k < 0) return
+      const ph = count === 1 ? searchFrom(START_PLACEHOLDER, t, k) : null
+      if (ph) {
+        const eol = t.indexOf('\n', k)
+        if (!t.slice(k + ph[0].length, eol < 0 ? t.length : eol).trim()) return
+      }
+      e = e2
+    }
+    out.push([v, e]); skip = e
+  }
+  at(0)
+  START.lastIndex = 0
+  for (let m; (m = START.exec(t)); ) at(m.index + m[0].length)
+  return out
+}
+const isAlnumCh = (c: string | undefined) => c !== undefined && /[A-Za-z0-9]/.test(c)
+function urlAtSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  for (let p = t.indexOf('://'); p >= 0; ) {
+    let i = p + 3, last = -1
+    if (isAlnumCh(t[p - 1])) {
+      for (; i < t.length; i++) {
+        const c = t[i]!
+        if (c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '/') break
+        if (c === '@') last = i
+        else if (c === '"' || c === "'" || (c === '\\' && isQuote(t[i + 1]))) {
+          const q = c === '\\' ? i + 1 : i
+          if (!(isAlnumCh(t[i - 1]) && isAlnumCh(t[q + 1]))) break
+          i = q
+        }
+      }
+      if (last > p + 3) out.push([p + 3, last])
+    }
+    p = t.indexOf('://', Math.max(i, p + 1))
+  }
+  return out
+}
+function escapedSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  // each scan resumes behind the value it hid: a header inside a hidden value is not read again (linear)
+  const add = (rx: RegExp, a: number, b: number) => { if (b > a && !t.startsWith('[redacted', a)) out.push([a, b]); rx.lastIndex = Math.max(a, b) }
+  ESC_COOKIE.lastIndex = 0
+  for (let m; (m = ESC_COOKIE.exec(t)); ) {
+    const a = m.index + m[0].length
+    add(ESC_COOKIE, a, a + searchFrom(ESC_COOKIE_VALUE, t, a)![0].length)
+  }
+  ESC_DEFINE.lastIndex = 0
+  for (let m; (m = ESC_DEFINE.exec(t)); ) {
+    const a = m.index + m[0].length
+    let b = t.length
+    QUOTE_OR_EOL.lastIndex = a
+    for (let q; (q = QUOTE_OR_EOL.exec(t)); ) {
+      if (q[0] === '\n') { b = q.index; break }
+      if (q[0] !== m[2]) continue
+      let i = q.index
+      while (i > a && t[i - 1] === '\\') i--
+      if (q.index - i === m[1]!.length) { b = i; break }
+    }
+    add(ESC_DEFINE, a, b)
+  }
+  return out
+}
+// The sorted union of sorted span lists (overlapping or touching spans joined).
+function mergeSpans(...lists: [number, number][][]): [number, number][] {
+  const all = lists.flat().sort((a, b) => a[0] - b[0]), out: [number, number][] = []
+  for (const [a, b] of all) { const l = out[out.length - 1]; if (l && l[1] >= a) l[1] = Math.max(l[1], b); else out.push([a, b]) }
+  return out
+}
+const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t))
+
+// ---------- final: the character-level union of pass 1 (8.4.8's output) and pass 2 ----------
+// Pass 1's output o1 is the original text with stretches replaced by labels ('[redacted…]', and the echo rule's ' [redacted] |', whose
+// space and pipe a rule inserted). Two sets of pass-2 spans hide characters of o1's literal text: (a) spans on the ORIGINAL text, placed
+// through the literal pieces, found left to right in the original with a forward-only anchor (each search starts where the previous
+// piece ended, so the scans add up to the text length: linear; a piece that is not found at all drops set (a) for this text: fail closed
+// to (b)); (b) pass 2 run over o1 itself, so an addition on visible text is hidden whatever the placement. One '[redacted]' per hidden
+// run; a run touching a label merges into it, and a row of adjacent '[redacted]' markers becomes one (no visible character between).
+// Labels are never changed otherwise, so nothing 8.4.8 hides can come back. Twin: redact.py _union.
+const LABEL = /\[redacted(?::[A-Za-z0-9_.:-]*)?\]| \[redacted\] \|/g
+function union(orig: string, o1: string, spans: [number, number][], spans1: [number, number][]): string {
+  const hide = new Uint8Array(o1.length), isLabel = new Uint8Array(o1.length)
+  const pieces: [number, number][] = []
+  let last = 0
+  LABEL.lastIndex = 0
+  for (let m; (m = LABEL.exec(o1)); ) { if (m.index > last) pieces.push([last, m.index]); isLabel.fill(1, m.index, m.index + m[0].length); last = m.index + m[0].length }
+  if (last < o1.length) pieces.push([last, o1.length])
+  if (spans.length) {
+    const at: number[] = []
+    let op = 0, ok = false  // true only after every piece is placed
+    for (const [a, b] of pieces) {
+      const k = orig.indexOf(o1.slice(a, b), op)
+      if (k < 0) break
+      at.push(k); op = k + b - a
+    }
+    ok = at.length === pieces.length
+    if (ok) {
+      let si = 0
+      pieces.forEach(([a, b], i) => {
+        const k = at[i]!, len = b - a
+        while (si < spans.length && spans[si]![1] <= k) si++
+        for (let j = si; j < spans.length && spans[j]![0] < k + len; j++) hide.fill(1, a + Math.max(spans[j]![0], k) - k, a + Math.min(spans[j]![1], k + len) - k)
+      })
+    }
+  }
+  for (const [s, e] of spans1) hide.fill(1, s, e)
+  let out = '', p = 0
+  for (let i = 0; i < o1.length; ) {
+    if (!hide[i] || isLabel[i]) { i++; continue }
+    let j = i + 1
+    while (j < o1.length && hide[j] && !isLabel[j]) j++
+    out += o1.slice(p, i)
+    if (!(i > 0 && isLabel[i - 1]) && !(j < o1.length && isLabel[j])) out += '[redacted]'
+    p = i = j
+  }
+  return (out + o1.slice(p)).replace(MARKER_ROW, '[redacted]')
+}
+const MARKER_ROW = /(?:\[redacted\]){2,}/g
+
 // ---------- public API ----------
 export function redact<T>(text: T): T {
   if (typeof text !== 'string' || !text) return text
+  const o1 = redactPass1(text)
+  const spans = pass2(text), spans1 = pass2(o1)
+  return (spans.length || spans1.length ? union(text, o1, spans, spans1) : o1) as any
+}
+// Pass 1: 8.4.8's redaction (the layers of the header, in order).
+export function redactPass1(text: string): string {
   let s: string = redactSpans(redactStdin(text))
   // Round 10 / L3 + Round 11 / W2: the echo/printf rule only on lines that hold the stdin flag, and there linear (echoStdin)
   for (const [name, rx, rep] of SECRET_RULES)
-    s = name === 'stdin-echo' ? s.split('\n').map(l => STDIN_FLAG.test(l) ? echoStdin(l) : l).join('\n') : name === 'url-userinfo' ? urlUserinfo(s) : s.replace(rx, rep)
+    s = name === 'stdin-echo' ? (STDIN_FLAG.test(s) ? s.split('\n').map(l => STDIN_FLAG.test(l) ? echoStdin(l) : l).join('\n') : s) : name === 'url-userinfo' ? urlUserinfo(s) : s.replace(rx, rep)
   s = redactPem(s)
   for (const [name, rx] of PREFIX_RULES) s = s.replace(rx, `[redacted:prefix:${name}]`)
   s = s.replace(ENV_LINE, envLine)
@@ -437,7 +838,7 @@ export function redact<T>(text: T): T {
   s = redactFormats(s)
   s = redactNameValue(s)  // Round 10 / M3
   s = redactPii(s)  // Round 13
-  return redactEntropy(s) as any
+  return redactEntropy(s)
 }
 
 // A secret-named key ('password', 'API_KEY', 'token', ...): its whole value goes (the value alone has no key context).
@@ -448,34 +849,48 @@ export const secretKey = (k: string) => {
   if (v === undefined) { v = redact(`${k}=x`) !== `${k}=x`; if (secretKeyCache.size < 10_000) secretKeyCache.set(k, v) }
   return v
 }
-// The FULL tool input / output for the step, secrets out: every string at any depth goes through redact(), and the whole
-// value under a secret-named key is '[redacted]'. Twin: redact.py deep_redact.
-export function deepRedact(v: any, depth = 0): any {
-  if (typeof v === 'string') return redact(v)
+// Pass 1 (8.4.8's behaviour): a secret name by 8.4.8's vocabulary only (8.4.8's redact = pass 1); name / value pairs and deepRedactPass1 use it.
+const secretKey848Cache = new Map<string, boolean>()
+export const secretKey848 = (k: string) => {
+  let v = secretKey848Cache.get(k)
+  if (v === undefined) { v = redactPass1(`${k}=x`) !== `${k}=x`; if (secretKey848Cache.size < 10_000) secretKey848Cache.set(k, v) }
+  return v
+}
+// deepRedact: every string at any depth through redact(); the whole value under a secret-named key and the value of a
+// {name|key: <secret name>, value: x} object become '[redacted]'. deepRedactPass1 = 8.4.8's deepRedact (pass-1 strings, 8.4.8 key
+// vocabulary); deepRedact = its union with the additions inside strings and the added key words (a value under a key that is a secret only for the
+// additions, e.g. sort-key or tls.key, is dropped too: a false positive of the additions, never below 8.4.8).
+type Deep = { str: (s: string) => string, key: (k: string) => boolean }
+const DEEP_FINAL: Deep = { str: s => redact(s), key: k => secretKey(k) }  // secretKey (full redact) covers secretKey848 (pass 1 is inside redact)
+const DEEP_PASS1: Deep = { str: s => redactPass1(s), key: k => secretKey848(k) }
+export function deepRedact(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_FINAL) }
+export function deepRedactPass1(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_PASS1) }
+function deepWalk(v: any, depth: number, f: Deep): any {
+  if (typeof v === 'string') return f.str(v)
   if (v === null || typeof v !== 'object') return v
   if (depth > 50) return '[redacted]'  // ponytail: absurd nesting is dropped, never sent unchecked
-  if (Array.isArray(v)) return v.map(x => deepRedact(x, depth + 1))
+  if (Array.isArray(v)) return v.map(x => deepWalk(x, depth + 1, f))
   // Round 10 / M3: {name|key: <secret name>, value: x} (MCP HTTP headers, env arrays): the value goes
   const nm = typeof v.name === 'string' ? v.name : typeof v.key === 'string' ? v.key : undefined
-  const nv = nm !== undefined && 'value' in v && secretKey(nm)
-  return deepObject(v, depth, undefined, nv)
+  const nv = nm !== undefined && 'value' in v && f.key(nm)
+  return deepObject(v, depth, undefined, nv, f)
 }
 // The entries of an object: secret keys and name/value pairs drop their value; a PII key (email, mail, iban, phone, tel, telefon, ...)
 // gives its value a kind (Round 13), which also holds for every element and nested value below it (Round 15: arrays, objects).
-function deepObject(v: any, depth: number, inherited: string | undefined, nv: boolean): any {
+function deepObject(v: any, depth: number, inherited: string | undefined, nv: boolean, f: Deep): any {
   return Object.fromEntries(Object.entries(v).map(([k, x]) => {
-    if (secretKey(k) || (nv && k === 'value')) return [k, '[redacted]']
+    if (f.key(k) || (nv && k === 'value')) return [k, '[redacted]']
     const kind = piiKind(k) ?? inherited
-    return [k, kind ? kindValue(x, kind, depth + 1) : deepRedact(x, depth + 1)]
+    return [k, kind ? kindValue(x, kind, depth + 1, f) : deepWalk(x, depth + 1, f)]
   }))
 }
-function kindValue(x: any, kind: string, depth: number): any {
-  if (typeof x === 'string' || typeof x === 'number') return piiValue(kind, String(x)) ? `[redacted:${kind}]` : deepRedact(x, depth)
+function kindValue(x: any, kind: string, depth: number, f: Deep): any {
+  if (typeof x === 'string' || typeof x === 'number') return piiValue(kind, String(x)) ? `[redacted:${kind}]` : deepWalk(x, depth, f)
   if (x === null || typeof x !== 'object') return x
   if (depth > 50) return '[redacted]'
-  if (Array.isArray(x)) return x.map(e => kindValue(e, kind, depth + 1))
+  if (Array.isArray(x)) return x.map(e => kindValue(e, kind, depth + 1, f))
   const nm = typeof x.name === 'string' ? x.name : typeof x.key === 'string' ? x.key : undefined
-  return deepObject(x, depth, kind, nm !== undefined && 'value' in x && secretKey(nm))
+  return deepObject(x, depth, kind, nm !== undefined && 'value' in x && f.key(nm), f)
 }
 
 // A redaction happened (red !== raw) and left nothing but markers (and punctuation / whitespace): a search for it would send

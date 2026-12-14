@@ -28,6 +28,7 @@ EXPECTED = {
     ("SessionStart", "startup|clear|resume", "ace_install_cli.sh", (), False, 30, "ACE: checking ace-cli…"),  # §16 P9
     ("SessionStart", "startup", "ace_install_cli.sh", ("--update-check",), True, None, None),
     ("SessionStart", "compact", "ace_sessionstart_compact.sh", (), False, 10, None),
+    ("SessionStart", "resume|clear|compact", "ace_install_cli.sh", ("--replay",), True, None, None),
     ("PostToolBatch", "", "ace_posttooluse_wrapper.sh", ("--batch",), True, None, None),
     ("PostToolUseFailure", "*", "ace_posttoolusefailure_wrapper.sh", (), True, None, None),
     # §13.2 (r3a): Stop/SubagentStop SYNC, timeout 15 — async hooks are killed at `claude -p`

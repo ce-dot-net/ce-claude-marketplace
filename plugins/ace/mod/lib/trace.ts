@@ -689,7 +689,7 @@ export const FALLBACK_ON_3 = '--ace-fallback-on-3--'
 // 8.1.4: the child first CLAIMS the trace (rename to .owned); a launcher parent that gave up on the launcher claims it
 // with its own rename (.parent) instead, so exactly one side owns the file and the reader never loses it. After a
 // failed learn the child hands the trace to ace_trace_queue.settle (queue job = argv[9]); after a good one it starts
-// the detached replay.
+// the detached replay. An engine send (keyed) is held in the queue first (Q.hold): a child killed mid-send loses nothing.
 const LEARN_CHILD = `import json,os,re,subprocess,sys,time
 trace,lock,log,ok,fail,errlog,retry,cwd,queue=sys.argv[1:10]
 cmds=sys.argv[10:]
@@ -703,19 +703,33 @@ fb=[]
 if '${FALLBACK_ON_3}' in cmds:
     k=cmds.index('${FALLBACK_ON_3}')
     cmds,fb=cmds[:k],cmds[k+1:]
+Q=q=held=None
+if queue:
+    try:
+        q=json.loads(queue)
+        sys.path.insert(0,q['utils'])
+        import ace_trace_queue as Q
+        qdir=os.path.join(q['root'],'trace-queue')
+        if '--idempotency-key' in cmds:  # keyed: the sender's argv says so, not the fallback behind it
+            with open(own) as f:
+                held=Q.hold(qdir,q['id'],json.load(f),q['meta'],on=q.get('on',True))
+    except Exception:
+        pass
 res=trace+'.result'
 code=1
 cut=None
 try:
     with open(res,'ab') as f:
         code=subprocess.run(cmds,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,timeout=310).returncode
-        if code==3 and fb:
+        if code==3 and fb and (held is None or Q.drop(held)):  # claim gone: the queue owns the trace, no unkeyed send
+            held=None
             cut=f.tell()
+            code=1  # the fallback's own end counts: left at 3, its timeout would read as "not logged in, never stored"
             code=subprocess.run(fb,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,timeout=310).returncode
 except Exception as e:
     try:
-        with open(res,'a') as f:
-            f.write(str(e))
+        with open(res,'a') as f:  # a sender that could not be started sent nothing: it stays queued
+            f.write(('nothing sent: ' if isinstance(e,FileNotFoundError) else '')+str(e))
     except OSError:
         pass
 rows=[]
@@ -731,22 +745,23 @@ if retry:
                     reason=m.group(3),idempotency_key=m.group(4),at=m.group(5),engine=eng,learning_sent=code==0)))
     except (OSError,ValueError):
         pass
-Q=None
 if queue:
     try:
-        q=json.loads(queue)
-        sys.path.insert(0,q['utils'])
-        import ace_trace_queue as Q
         if code!=0:
             with open(own) as f:
                 body=json.load(f)
-            with open(res,errors='replace') as f:
-                out=f.read()
+            with open(res,'rb') as f:
+                f.seek(cut or 0)  # judge only the sender that made the last attempt (ace-cli after the engine's exit 3)
+                out=f.read().decode('utf-8','replace')
             at=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())
-            for r in Q.settle(os.path.join(q['root'],'trace-queue'),q['id'],body,q['meta'],code,out,on=q.get('on',True),keyed=bool(fb) and cut is None):
+            for r in Q.settle(qdir,q['id'],body,q['meta'],code,out,on=q.get('on',True),keyed='--idempotency-key' in (cmds if cut is None else fb),held=held):
                 rows.append(json.dumps(dict(timestamp=at,**r,session_id=q['meta'].get('session_id'),source='mod')))
+        else:
+            Q.release(qdir,q['id'],held)
     except Exception:
-        pass
+        if code!=0 and not held and q:
+            rows.append(json.dumps(dict(timestamp=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),event='learn_lost',
+                reason='enqueue_failed',trace_id=q.get('id'),session_id=(q.get('meta') or {}).get('session_id'),source='mod')))
 rows.append(ok if code==0 else fail)
 text=chr(10).join(rows)+chr(10)
 try:
