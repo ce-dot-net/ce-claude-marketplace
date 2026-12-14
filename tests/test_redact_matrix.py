@@ -142,12 +142,14 @@ def test_parity_ts_python_every_cell(tmp_path):
         f"import {{ redact, deepRedact }} from '{mod}/lib/redact.ts'\n"
         "const out = (c: any) => typeof c.input === 'string' ? redact(c.input) : JSON.stringify(deepRedact(c.input))\n"
         "const cs = cells()\n"
+        f"import {{ writeFileSync }} from 'node:fs'\n"
         f"import {{ TARGETED }} from '{mod}/tests/fixtures/redact_targeted.ts'\n"
-        "console.log(JSON.stringify({ ids: cs.map(c => c.id), leaks: cs.filter(c => c.parts.some((p: string) => out(c).includes(p))).map(c => c.id),"
+        # a file, not console.log: bun 1.2.2 (the CI version) writes broken UTF-8 for large strings there
+        f"writeFileSync('{tmp_path}/out.json', JSON.stringify({{ ids: cs.map(c => c.id), leaks: cs.filter(c => c.parts.some((p: string) => out(c).includes(p))).map(c => c.id),"
         " targeted: TARGETED.cells.map((c: any) => [c.id, redact(c.in)]) }))\n")
     p = subprocess.run([bun, str(tmp_path / "m.ts")], capture_output=True, text=True, timeout=300)
     assert p.returncode == 0, p.stderr
-    ts = json.loads(p.stdout)
+    ts = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
     assert ts['ids'] == [c[0] for c in ALL]  # the same cells, in the same order
     py_leaks = [c[0] for c in ALL if leaks(c)]
     assert sorted(set(ts['leaks']) ^ set(py_leaks)) == []
