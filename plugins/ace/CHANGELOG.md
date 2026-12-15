@@ -5,6 +5,14 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.11] - 2026-12-15
+
+### New, log only
+- The trace carries `metadata.stale_check`: how many file names and identifiers in the injected lessons are missing at the task's start commit, and how many of those git history knows (gone). Counts and lesson ids only, never names or text. Nothing is shown, hidden or marked. At most 3 s where nobody waits, 300 ms where the turn waits, not waited for at exit; skipped in shallow and partial clones.
+
+### Correction to 8.4.10
+- "A multi-word password after `auth:`" is redacted only behind `echo` / `printf` or a pipe. A bare line `auth: three plain words` (for example in command output) stays readable, as in 8.4.9.
+
 ## [8.4.10] - 2026-12-14
 
 ### Changed: redaction removes more (both chains)
