@@ -44,9 +44,14 @@ export async function staleCheck($: any, load: object, cwd: string, head: unknow
   const lessons = [...new Set(ids)].filter(id => contents?.[id])
   if (!lessons.length) return undefined
   const out = { lessons_checked: lessons.length, names_checked: 0, names_missing: 0, names_gone: 0, ms: 0,
-    gone_ids: [] as string[], missing_ids: [] as string[], capped: false, head_from: headFrom, reason: undefined as 'shallow' | 'partial' | 'git_failed' | 'no_head' | undefined,
+    gone_ids: [] as string[], missing_ids: [] as string[], capped: false, head_from: headFrom, reason: undefined as 'shallow' | 'partial' | 'git_failed' | 'no_head' | 'timeout' | undefined,
     names_missing_strict: 0, missing_strict_ids: [] as string[], unasked_ids: [] as string[] }
-  try {
+  // the budget holds whatever git does: the engine kills a child at its timeoutMs, this timer stops the waiting by itself
+  const stop = new AbortController()
+  const late = (async () => {
+    try { await $.clock.sleep(budgetMs, { signal: stop.signal }); return true } catch { return new Promise<never>(() => {}) }  // aborted (or no timer): the check wins
+  })()
+  const work = (async () => { try {
     const t0 = await $.clock.now()
     const done = async () => { out.ms = await $.clock.now() - t0; return out }
     if (typeof head !== 'string' || !head) { out.reason = 'no_head'; return await done() }
@@ -69,7 +74,7 @@ export async function staleCheck($: any, load: object, cwd: string, head: unknow
       const r = await call(args)
       return r && !r.isStdoutTruncated && r.exitCode === 0 ? String(r.stdout) : null
     }
-    const failed = async () => { if (await $.clock.now() - t0 >= budgetMs) out.capped = true; else out.reason = 'git_failed' }
+    const failed = async () => { if (await $.clock.now() - t0 >= budgetMs) { out.capped = true; out.reason = 'timeout' } else out.reason = 'git_failed' }
     const shallow = (await git(['rev-parse', '--is-shallow-repository']))?.trim()
     if (shallow === undefined) { await failed(); return await done() }
     if (shallow === 'true') { out.reason = 'shallow'; return await done() }
@@ -124,5 +129,8 @@ export async function staleCheck($: any, load: object, cwd: string, head: unknow
     out.missing_strict_ids = byLesson.filter(l => [...l.strict].some(k => all.has(k) && state(k) && state(k) !== 'present')).map(l => l.id)
     out.unasked_ids = byLesson.filter(l => l.keys.some(k => all.has(k) && state(k) === 'missing')).map(l => l.id)
     return await done()
-  } catch { out.reason = 'git_failed'; return out }
+  } catch { out.reason = 'git_failed'; return out } })()
+  if (await Promise.race([work.then(() => false), late])) return { ...out, ms: budgetMs, capped: true, reason: 'timeout' as const }  // a copy: the abandoned check may still write
+  stop.abort()
+  return work
 }

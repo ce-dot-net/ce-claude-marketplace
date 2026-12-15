@@ -120,7 +120,7 @@ test('identifiers: one git grep -q per name, never -o; exit 1 = missing', async 
 test('a git call that runs out of the budget is capped, not git_failed', async () => {
   const f = fake(gitAll, 3100)
   const r: any = await staleCheck(f.$, {}, '/p', 'h', ['x'], MANY)
-  expect([r.capped, r.reason]).toEqual([true, undefined])
+  expect([r.capped, r.reason]).toEqual([true, 'timeout'])
 })
 for (const [from, mainHead] of [['parent', true], ['learn', false]] as const)
   test(`trace: a sub-agent is checked against the ${from} head and says so`, async ($, on) => {
@@ -184,3 +184,15 @@ test('session end while the check still runs: the learn goes out, with reason ex
   expect(at).toBe(1)
   expect(h.trace(h.learns()[0]!).metadata.stale_check).toEqual({ reason: 'exit' })
 })
+
+// git that never answers and ignores its timeout: the bound is the check's own
+for (const hang of ['--is-shallow-repository', 'ls-tree', 'log'])
+  test(`hard bound: a ${hang} call that never returns -> reason timeout after the budget`, async () => {
+    const f = fake(gitAll)
+    const real = f.$.process.run
+    f.$.process.run = (argv: string[], init: any) => argv.includes(hang) ? new Promise<any>(() => {}) : real(argv, init)
+    let waited = 0
+    ;(f.$.clock as any).sleep = (ms: number) => { waited = ms; return new Promise<void>(r => setTimeout(r, 20)) }
+    const r: any = await staleCheck(f.$, {}, '/p', 'h', ['x'], MANY, 'task', 300)
+    expect([r.reason, r.capped, r.lessons_checked, r.gone_ids, r.head_from, waited]).toEqual(['timeout', true, 1, [], 'task', 300])
+  })
