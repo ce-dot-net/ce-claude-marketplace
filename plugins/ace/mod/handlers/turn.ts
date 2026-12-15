@@ -3,7 +3,7 @@ import { readText, rm, run, writePrivate, readJson } from '../io/fs'
 import { healthMeta } from '../io/health'
 import { SINK_WRITE_SH } from '../lib/sh'
 import { logsSafe, nowIso, relLog } from '../io/log'
-import { LAUNCHER_MS, aceEnv, cliHead, engineScript, headSha, ids, traceGit } from '../io/spawn'
+import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
 import { appliedControlPct, layoutLabel, normalizeVariant } from '../lib/cohort'
@@ -104,8 +104,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const headFrom = state.start_head ? 'task' : parentHead ? 'parent' : 'learn'
   // item D / H1: main agent, patterns injected -> the self-eval path, which nobody waits for (see below)
   const later = !park && !machine && hook === 'Stop' && !!playbook.length && L.interactive !== false && (await $.env.get('ACE_SELF_EVAL')) !== '0'  // a rejecting call falls back too
-  let staleDone: object | undefined, leaving = false
-  const stale = staleCheck($, L, s.cwd, state.start_head || parentHead || await headSha($, s.cwd), playbook, state.pattern_contents ?? {}, headFrom,
+  let staleDone: object | undefined, leave!: () => void
+  const left = new Promise<void>(r => { leave = r })  // session end: the learn stops waiting for the check
+  const stale = staleCheck($, L, s.cwd, state.start_head || parentHead || git?.commit_hash, playbook, state.pattern_contents ?? {}, headFrom,
     later ? BUDGET_MS : BUDGET_WAITED_MS).then(r => (staleDone = r))
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
@@ -135,7 +136,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
       tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup,
       renderVariant: variant, renderControlPct: controlPct, renderLayout: state.render_layout, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
-      pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: leaving ? staleDone ?? { reason: 'exit' } : await stale,  // at exit nobody waits for the check
+      pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (playbook.length ? { reason: 'exit' } : undefined)),
       interactive: L.interactive, taskOrigin: machine, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
     // full steps: how often the hard cap bites (sizes only, never content)
     for (const c of textCaps) await relLog($, s, { timestamp: await nowIso($), event: 'text_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...c, source: 'mod' })
@@ -226,13 +227,12 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // item 1a: non-interactive (-p, SDK): the process may exit right after this turn, so no wait; H2 only.
   if (later) {
     // item 1b: session.end flushes a still-pending chain with H2 ids; whichever comes first dispatches, once.
-    let fired = false
-    const p = { ctl: new AbortController(), flush: () => { leaving = true; return once(null) } }
+    // the entry stays until the learn is out: a session end after the self-eval answered waits for that send, not for the check
+    let sending: Promise<boolean> | undefined
+    const p = { ctl: new AbortController(), flush: () => { leave(); return sending ?? once(null) } }
     const once = (ids: string[] | null): Promise<boolean> => {
-      if (fired) return Promise.resolve(false)
-      fired = true
-      L.pendingLearns.delete(p)
-      return dispatch(ids)
+      if (sending) return Promise.resolve(false)
+      return sending = dispatch(ids).finally(() => L.pendingLearns.delete(p))
     }
     L.pendingLearns.add(p)
     void selfEval($, s, gateText, answer, playbook, state.pattern_contents ?? {}, recs, p.ctl.signal).catch(() => null)

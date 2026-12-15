@@ -1,7 +1,7 @@
 // stale_check (log only): names in the injected lessons vs the task's start HEAD. Real-repo git: tests/test_stale_check.py.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { done, host, mainTask, spawn, submit } from './helpers.ts'
+import { SID, done, host, mainTask, spawn, submit } from './helpers.ts'
 import { lessonNames, staleCheck } from '../lib/stale.ts'
 
 const lesson = (id: string, content: string) => ({ id, content, section: 's', confidence: 0.5, match_factors: { bandit_rank: 1, semantic_score: 0.5, retrieval_log_id: 7 } })
@@ -124,8 +124,7 @@ test('a git call that runs out of the budget is capped, not git_failed', async (
 })
 for (const [from, mainHead] of [['parent', true], ['learn', false]] as const)
   test(`trace: a sub-agent is checked against the ${from} head and says so`, async ($, on) => {
-    let n = 0
-    const h = host(on, { search: SEARCH, git: a => a.includes('rev-parse') && a.includes('HEAD') && !mainHead && !n++ ? '' : answer(a) })
+    const h = host(on, { search: SEARCH, git: answer })
     if (mainHead) await submit($)
     await spawn($, 'review the domain shift python port for parity bugs')
     await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
@@ -168,4 +167,20 @@ test('staleCheck: the budget is the caller\'s', async () => {
   const f = fake(gitAll, 90)
   await staleCheck(f.$, {}, '/p', 'h1', ['x'], MANY, 'task', 300)
   expect(f.calls.map(c => c.timeoutMs)).toEqual([300, 210, 120, 30])
+})
+
+test('session end while the check still runs: the learn goes out, with reason exit, and nobody waits for the check', async ($, on) => {
+  let free!: (v: string) => void
+  const held = new Promise<string>(r => { free = r })
+  const h = host(on, { search: SEARCH, selfEval: true, git: a => a.includes('ls-tree') ? held : answer(a) })
+  await mainTask($, h)
+  await done($)
+  for (let k = 0; k < 100 && !h.runs.some((r: any) => r.argv.includes('ls-tree')); k++) await new Promise(r => setTimeout(r, 5))
+  await new Promise(r => setTimeout(r, 50))  // the self-eval (failing model) has answered: the learn waits for the check
+  expect(h.learns().length).toBe(0)
+  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
+  const at = h.learns().length
+  free('src/kept.py\0')
+  expect(at).toBe(1)
+  expect(h.trace(h.learns()[0]!).metadata.stale_check).toEqual({ reason: 'exit' })
 })
