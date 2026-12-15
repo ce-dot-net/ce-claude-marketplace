@@ -11,7 +11,7 @@ import { type ToolRec, appliedLogIds, parseAceReview, parseUsedIds, selfEvalProm
 import { pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { safeComponent as safe } from '../lib/state'
-import { staleCheck } from '../lib/stale'
+import { BUDGET_MS, BUDGET_WAITED_MS, staleCheck } from '../lib/stale'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasSubstantialWork, textCapChars, isTrivialTask, learnArgv, reclaimTrace } from '../lib/trace'
 import { enqueueVerified, settleVote } from '../io/vote'
 import { learnLine } from '../ui/status'
@@ -98,11 +98,15 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // 8.4.6: HEAD at task start (state start_head, the prompt) .. HEAD at THIS Stop, read now, before the (async, up to 15 s) self-eval:
   // a commit landing meanwhile (the next task) is never this task's, neither in session_commits nor as commit_hash
   const git = await traceGit($, s.cwd, state.start_head)
-  // stale_check (log only; never rejects, <= 3 s). A sub-agent has no start HEAD of its own: its parent task's, else HEAD now
+  // stale_check (log only; never rejects). A sub-agent has no start HEAD of its own: its parent task's, else HEAD now
   const main = !state.start_head && agentId ? await readState($, s, 'main') : undefined
   const parentHead = main && state.parent_task_id && main.task_session_id === state.parent_task_id ? main.start_head : undefined
   const headFrom = state.start_head ? 'task' : parentHead ? 'parent' : 'learn'
-  const stale = staleCheck($, L, s.cwd, state.start_head || parentHead || await headSha($, s.cwd), playbook, state.pattern_contents ?? {}, headFrom)
+  // item D / H1: main agent, patterns injected -> the self-eval path, which nobody waits for (see below)
+  const later = !park && !machine && hook === 'Stop' && !!playbook.length && L.interactive !== false && (await $.env.get('ACE_SELF_EVAL')) !== '0'  // a rejecting call falls back too
+  let staleDone: object | undefined, leaving = false
+  const stale = staleCheck($, L, s.cwd, state.start_head || parentHead || await headSha($, s.cwd), playbook, state.pattern_contents ?? {}, headFrom,
+    later ? BUDGET_MS : BUDGET_WAITED_MS).then(r => (staleDone = r))
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
     const m = new Set(modelUsed ?? []), tk = new Set(tokenUsed)
@@ -131,7 +135,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
       tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup,
       renderVariant: variant, renderControlPct: controlPct, renderLayout: state.render_layout, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
-      pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await stale,
+      pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: leaving ? staleDone ?? { reason: 'exit' } : await stale,  // at exit nobody waits for the check
       interactive: L.interactive, taskOrigin: machine, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
     // full steps: how often the hard cap bites (sizes only, never content)
     for (const c of textCaps) await relLog($, s, { timestamp: await nowIso($), event: 'text_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...c, source: 'mod' })
@@ -220,10 +224,10 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // Not awaited: the turn ends now; a failed or timed-out call falls back to the token evidence (H2). item 3: the
   // "learning sent" line goes out once the learn really did, with the review's parts (none at 0% or without one).
   // item 1a: non-interactive (-p, SDK): the process may exit right after this turn, so no wait; H2 only.
-  if (!park && !machine && hook === 'Stop' && playbook.length && L.interactive !== false && (await $.env.get('ACE_SELF_EVAL')) !== '0') {  // a rejecting call falls back too
+  if (later) {
     // item 1b: session.end flushes a still-pending chain with H2 ids; whichever comes first dispatches, once.
     let fired = false
-    const p = { ctl: new AbortController(), flush: () => once(null) }
+    const p = { ctl: new AbortController(), flush: () => { leaving = true; return once(null) } }
     const once = (ids: string[] | null): Promise<boolean> => {
       if (fired) return Promise.resolve(false)
       fired = true

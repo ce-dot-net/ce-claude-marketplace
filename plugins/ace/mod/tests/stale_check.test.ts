@@ -154,3 +154,18 @@ test('an identifier that stands only in a binary file is present: grep must not 
   await staleCheck(f.$, {}, '/p', 'h', ['x'], { x: '`some_name`' })
   expect(f.calls.find(c => c.a[0] === 'grep')!.a.includes('-I')).toBe(false)
 })
+
+// the check may only take long where nobody waits for it: the self-eval path runs after the turn has ended
+for (const [where, opts, budget] of [['a learn the turn waits for', {}, 300], ['the learn behind the self-eval', { selfEval: true }, 3000]] as const)
+  test(`budget: ${where} -> ${budget} ms`, async ($, on) => {
+    const h = host(on, { search: SEARCH, git: answer, ...opts })
+    await mainTask($, h)
+    await done($)
+    for (let k = 0; k < 50 && !h.runs.some((r: any) => r.argv.includes('--is-shallow-repository')); k++) await new Promise(r => setTimeout(r, 5))
+    expect(h.runs.find((r: any) => r.argv.includes('--is-shallow-repository'))?.timeoutMs).toBe(budget)
+  })
+test('staleCheck: the budget is the caller\'s', async () => {
+  const f = fake(gitAll, 90)
+  await staleCheck(f.$, {}, '/p', 'h1', ['x'], MANY, 'task', 300)
+  expect(f.calls.map(c => c.timeoutMs)).toEqual([300, 210, 120, 30])
+})

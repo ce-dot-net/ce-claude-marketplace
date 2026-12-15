@@ -3,7 +3,9 @@
 import { run } from '../io/fs'
 import { CONTENT_CAP } from './evidence'
 
-const BUDGET_MS = 3000, LOOKUPS = 10, MAX_NAMES = 200, FILE_MAX = 200, IDENT_MAX = 80
+// 3 s where nobody waits (the learn behind the self-eval), else the caller passes BUDGET_WAITED_MS
+export const BUDGET_MS = 3000, BUDGET_WAITED_MS = 300
+const LOOKUPS = 10, MAX_NAMES = 200, FILE_MAX = 200, IDENT_MAX = 80
 const FILE = /^(?:[\w.-]+\/)*[\w.-]*\w\.(?:[cm]?[jt]sx?|py|sh|bash|zsh|jsonl?|mdx?|ya?ml|toml|ini|cfg|lock|txt|html|s?css|sql|go|rs|java|kt|swift|rb|php|[ch](?:pp)?|cc|cs|xml|vue|svelte|proto|tf|gradle)$/i
 // Node.js, Next.js, Vue.js: a capitalised bare *.js names a framework, not a file
 const FRAMEWORK = /^[A-Z][A-Za-z0-9]*\.js$/
@@ -38,7 +40,7 @@ const CACHE = new WeakMap<object, { head: string; names: Known }>()  // one HEAD
 
 // undefined = no injected lesson. Never throws.
 export async function staleCheck($: any, load: object, cwd: string, head: unknown, ids: string[], contents: Record<string, string>,
-  headFrom?: 'task' | 'parent' | 'learn') {
+  headFrom?: 'task' | 'parent' | 'learn', budgetMs = BUDGET_MS) {
   const lessons = [...new Set(ids)].filter(id => contents?.[id])
   if (!lessons.length) return undefined
   const out = { lessons_checked: lessons.length, names_checked: 0, names_missing: 0, names_gone: 0, ms: 0,
@@ -60,14 +62,14 @@ export async function staleCheck($: any, load: object, cwd: string, head: unknow
 
     // every git call gets only what is left of the budget; null = failed, timed out or no time left
     const call = async (args: string[]) => {
-      const left = BUDGET_MS - (await $.clock.now() - t0)
+      const left = budgetMs - (await $.clock.now() - t0)
       return left <= 0 ? null : await run($, ['git', ...args], { cwd, timeoutMs: left })
     }
     const git = async (args: string[]): Promise<string | null> => {
       const r = await call(args)
       return r && !r.isStdoutTruncated && r.exitCode === 0 ? String(r.stdout) : null
     }
-    const failed = async () => { if (await $.clock.now() - t0 >= BUDGET_MS) out.capped = true; else out.reason = 'git_failed' }
+    const failed = async () => { if (await $.clock.now() - t0 >= budgetMs) out.capped = true; else out.reason = 'git_failed' }
     const shallow = (await git(['rev-parse', '--is-shallow-repository']))?.trim()
     if (shallow === undefined) { await failed(); return await done() }
     if (shallow === 'true') { out.reason = 'shallow'; return await done() }
