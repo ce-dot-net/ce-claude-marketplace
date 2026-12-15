@@ -5,10 +5,12 @@ import { CONTENT_CAP } from './evidence'
 
 const BUDGET_MS = 3000, LOOKUPS = 10, MAX_NAMES = 200, FILE_MAX = 200, IDENT_MAX = 80
 const FILE = /^(?:[\w.-]+\/)*[\w.-]*\w\.(?:[cm]?[jt]sx?|py|sh|bash|zsh|jsonl?|mdx?|ya?ml|toml|ini|cfg|lock|txt|html|s?css|sql|go|rs|java|kt|swift|rb|php|[ch](?:pp)?|cc|cs|xml|vue|svelte|proto|tf|gradle)$/i
+// Node.js, Next.js, Vue.js: a capitalised bare *.js names a framework, not a file
+const FRAMEWORK = /^[A-Z][A-Za-z0-9]*\.js$/
 // `path.ts:12` / `file.py::test` -> the path; a URL, an absolute or a `..` path never matches
 const fileName = (chunk: string): string | null => {
   const c = chunk.split(':')[0]!.replace(/[.!?]+$/, '').replace(/^\.\//, '')
-  return c.length <= FILE_MAX && !c.startsWith('-') && !c.includes('..') && FILE.test(c) ? c : null
+  return c.length <= FILE_MAX && !FRAMEWORK.test(c) && !c.startsWith('-') && !c.includes('..') && FILE.test(c) ? c : null
 }
 
 export function lessonNames(text: string): { files: string[]; idents: string[] } {
@@ -28,11 +30,12 @@ type Known = Map<string, 'present' | 'missing' | 'gone' | 'unknown'>
 const CACHE = new WeakMap<object, { head: string; names: Known }>()  // one HEAD per load
 
 // undefined = no injected lesson. Never throws.
-export async function staleCheck($: any, load: object, cwd: string, head: unknown, ids: string[], contents: Record<string, string>) {
+export async function staleCheck($: any, load: object, cwd: string, head: unknown, ids: string[], contents: Record<string, string>,
+  headFrom?: 'task' | 'parent' | 'learn') {
   const lessons = [...new Set(ids)].filter(id => contents?.[id])
   if (!lessons.length) return undefined
   const out = { lessons_checked: lessons.length, names_checked: 0, names_missing: 0, names_gone: 0, ms: 0,
-    gone_ids: [] as string[], missing_ids: [] as string[], capped: false, reason: undefined as 'shallow' | 'git_failed' | 'no_head' | undefined }
+    gone_ids: [] as string[], missing_ids: [] as string[], capped: false, head_from: headFrom, reason: undefined as 'shallow' | 'git_failed' | 'no_head' | undefined }
   try {
     const t0 = await $.clock.now()
     const done = async () => { out.ms = await $.clock.now() - t0; return out }
@@ -47,16 +50,18 @@ export async function staleCheck($: any, load: object, cwd: string, head: unknow
     })
     if (!all.size) return await done()
 
-    // every git call gets only what is left of the budget; null = failed, timed out, truncated or no time left
-    const git = async (args: string[], noneIs1 = false): Promise<string | null> => {
+    // every git call gets only what is left of the budget; null = failed, timed out or no time left
+    const call = async (args: string[]) => {
       const left = BUDGET_MS - (await $.clock.now() - t0)
-      if (left <= 0) return null
-      const r = await run($, ['git', ...args], { cwd, timeoutMs: left })
-      return r && !r.isStdoutTruncated && (r.exitCode === 0 || (noneIs1 && r.exitCode === 1)) ? String(r.stdout) : null
+      return left <= 0 ? null : await run($, ['git', ...args], { cwd, timeoutMs: left })
+    }
+    const git = async (args: string[]): Promise<string | null> => {
+      const r = await call(args)
+      return r && !r.isStdoutTruncated && r.exitCode === 0 ? String(r.stdout) : null
     }
     const failed = async () => { if (await $.clock.now() - t0 >= BUDGET_MS) out.capped = true; else out.reason = 'git_failed' }
     const shallow = (await git(['rev-parse', '--is-shallow-repository']))?.trim()
-    if (shallow === undefined) { await failed(); out.reason = 'git_failed'; return await done() }
+    if (shallow === undefined) { await failed(); return await done() }
     if (shallow === 'true') { out.reason = 'shallow'; return await done() }
 
     const key = `${cwd}\0${head}`
@@ -67,18 +72,17 @@ export async function staleCheck($: any, load: object, cwd: string, head: unknow
     const files = fresh('f:'), idents = fresh('i:')
     if (files.length) {
       const tree = await git(['ls-tree', '-r', '--name-only', '--full-tree', '-z', head])
-      if (tree === null) { await failed(); out.reason = 'git_failed'; return await done() }
+      if (tree === null) { await failed(); return await done() }
       const wanted = new Set(files), there = new Set<string>()
       for (let p of tree.split('\0'))  // a bare or partial path names every file it is a suffix of
         for (;;) { if (wanted.has(p)) there.add(p); const i = p.indexOf('/'); if (i < 0) break; p = p.slice(i + 1) }
       for (const f of files) known.set('f:' + f, there.has(f) ? 'present' : 'missing')
     }
-    if (idents.length) {
-      const hits = await git(['grep', '-F', '-h', '-o', '-I', '--no-color', '--no-line-number', '--no-column',
-        ...idents.flatMap(n => ['-e', n]), head, '--', ':/'], true)
-      if (hits === null) { await failed(); out.reason = 'git_failed'; return await done() }
-      const found = [...new Set(hits.split('\n'))]  // substring, like -S below; a longer match contains the shorter name
-      for (const n of idents) known.set('i:' + n, found.some(h => h.includes(n)) ? 'present' : 'missing')
+    // one quiet grep per name: it stops at the first hit (`grep -o` over all names took 48 s on one lesson)
+    for (const n of idents) {
+      const code = (await call(['grep', '-q', '-F', '-I', '-e', n, head, '--', ':/']))?.exitCode
+      if (code !== 0 && code !== 1) { await failed(); break }
+      known.set('i:' + n, code === 0 ? 'present' : 'missing')  // substring, like -S below
     }
 
     let lookups = 0

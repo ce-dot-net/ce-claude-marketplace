@@ -3,7 +3,7 @@ import { readText, rm, run, writePrivate, readJson } from '../io/fs'
 import { healthMeta } from '../io/health'
 import { SINK_WRITE_SH } from '../lib/sh'
 import { logsSafe, nowIso, relLog } from '../io/log'
-import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
+import { LAUNCHER_MS, aceEnv, cliHead, engineScript, headSha, ids, traceGit } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
 import { appliedControlPct, layoutLabel, normalizeVariant } from '../lib/cohort'
@@ -98,7 +98,11 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // 8.4.6: HEAD at task start (state start_head, the prompt) .. HEAD at THIS Stop, read now, before the (async, up to 15 s) self-eval:
   // a commit landing meanwhile (the next task) is never this task's, neither in session_commits nor as commit_hash
   const git = await traceGit($, s.cwd, state.start_head)
-  const stale = staleCheck($, L, s.cwd, state.start_head, playbook, state.pattern_contents ?? {})  // log only; never rejects, <= 3 s
+  // stale_check (log only; never rejects, <= 3 s). A sub-agent has no start HEAD of its own: its parent task's, else HEAD now
+  const main = !state.start_head && agentId ? await readState($, s, 'main') : undefined
+  const parentHead = main && main.task_session_id === state.parent_task_id ? main.start_head : undefined
+  const headFrom = state.start_head ? 'task' : parentHead ? 'parent' : 'learn'
+  const stale = staleCheck($, L, s.cwd, state.start_head || parentHead || await headSha($, s.cwd), playbook, state.pattern_contents ?? {}, headFrom)
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
     const m = new Set(modelUsed ?? []), tk = new Set(tokenUsed)

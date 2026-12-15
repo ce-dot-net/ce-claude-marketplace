@@ -1,7 +1,7 @@
 // stale_check (log only): names in the injected lessons vs the task's start HEAD. Real-repo git: tests/test_stale_check.py.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { done, host, mainTask, submit } from './helpers.ts'
+import { done, host, mainTask, spawn, submit } from './helpers.ts'
 import { lessonNames, staleCheck } from '../lib/stale.ts'
 
 const lesson = (id: string, content: string) => ({ id, content, section: 's', confidence: 0.5, match_factors: { bandit_rank: 1, semantic_score: 0.5, retrieval_log_id: 7 } })
@@ -12,14 +12,14 @@ const LESSONS = [
 ]
 const SEARCH = () => ({ stdout: JSON.stringify({ retrieval_id: 'ret-s', count: 3, similar_patterns: LESSONS }) })
 // a fake repo: HEAD abc123 holds src/kept.py with keptFunc; history knows removed_mod.py and removed_helper
-const answer = (a: string[]): string | undefined =>
+const answer = (a: string[]): string | number | undefined =>
   a.includes('--is-shallow-repository') ? 'false\n'
   : a.includes('ls-tree') ? 'src/kept.py\0README.md\0'
-  : a.includes('grep') ? 'keptFunc\n'
+  : a.includes('grep') ? (a.includes('keptFunc') ? '' : 1)
   : a.includes('log') && a.some(x => x === '-Sremoved_helper' || x.endsWith('**/removed_mod.py')) ? 'c0\n'
   : a.includes('log') && a.some(x => x.startsWith('-S') || x.startsWith(':(top,glob)')) ? ''
   : undefined
-const WANT = { lessons_checked: 3, names_checked: 5, names_missing: 3, names_gone: 2, gone_ids: ['ctx-1000000002-aaaa'], missing_ids: ['ctx-1000000003-aaaa'], capped: false }
+const WANT = { lessons_checked: 3, names_checked: 5, names_missing: 3, names_gone: 2, gone_ids: ['ctx-1000000002-aaaa'], missing_ids: ['ctx-1000000003-aaaa'], capped: false, head_from: 'task' }
 
 test('lessonNames: file names with an extension, backticked identifiers with _ or camelCase; nothing else', () => {
   const n = lessonNames('Run `git log -S foo_bar`, see plugins/ace/mod/handlers/turn.ts:12, turn.test.ts. and `L.earlyStart.set()`; not console.log, e.g. v8.4.10, plain_word, `word`, `--x`, /abs/path.py, https://x.io/a.js, `a/b_c/`')
@@ -105,3 +105,30 @@ test('a lesson cut at the stored cap: its last, partial word is not a name', asy
   const r: any = await staleCheck(f.$, {}, '/p', 'h', ['x'], { x: content })
   expect([content.length, r.names_checked, r.names_missing]).toEqual([600, 1, 0])
 })
+
+test('lessonNames: a framework written like a file (Node.js, Next.js) is no file; server.js and Foo.ts are', () => {
+  expect(lessonNames('Node.js and Next.js run server.js, lib/Router.js and App.tsx').files).toEqual(['server.js', 'lib/Router.js', 'App.tsx'])
+})
+// `git grep -o` took 48 s on one real lesson; one quiet grep per name stops at the first hit
+test('identifiers: one git grep -q per name, never -o; exit 1 = missing', async () => {
+  const f = fake(a => a[0] === 'grep' ? { exitCode: a.includes('there_name') ? 0 : 1 } : a[0] === 'log' ? { stdout: '' } : gitAll(a))
+  const r: any = await staleCheck(f.$, {}, '/p', 'h', ['x'], { x: '`there_name` and `not_there`' })
+  const greps = f.calls.filter(c => c.a[0] === 'grep')
+  expect([r.names_checked, r.names_missing, greps.length, greps.some(c => c.a.includes('-o'))]).toEqual([2, 1, 2, false])
+})
+test('a git call that runs out of the budget is capped, not git_failed', async () => {
+  const f = fake(gitAll, 3100)
+  const r: any = await staleCheck(f.$, {}, '/p', 'h', ['x'], MANY)
+  expect([r.capped, r.reason]).toEqual([true, undefined])
+})
+for (const [from, mainHead] of [['parent', true], ['learn', false]] as const)
+  test(`trace: a sub-agent is checked against the ${from} head and says so`, async ($, on) => {
+    let n = 0
+    const h = host(on, { search: SEARCH, git: a => a.includes('rev-parse') && a.includes('HEAD') && !mainHead && !n++ ? '' : answer(a) })
+    if (mainHead) await submit($)
+    await spawn($, 'review the domain shift python port for parity bugs')
+    await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
+    await done($, 'x', 'agent-1')
+    const c = h.trace(h.learns().at(-1)!).metadata.stale_check
+    expect([c.head_from, c.reason]).toEqual([from, undefined])
+  })
