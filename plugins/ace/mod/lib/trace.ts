@@ -574,6 +574,7 @@ export function buildTrace(a: {
   followup?: unknown  // 8.4.3: the pending follow-up taken at this main learn (io/state.ts takeFollowup)
   outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one); a backfill reads a finished transcript, cannot see denials, and stamps end-outcome-1
   modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
+  staleCheck?: object  // lib/stale.ts: counts and lesson ids only, present only when lessons were injected
   evidenceSource?: 'both' | 'model' | 'tokens' | 'none'  // turn.ts dispatch: where the used ids came from (H1 Haiku / H2 tokens)
 }) {
   const rule = a.outcomeRule ?? OUTCOME_RULE
@@ -599,6 +600,7 @@ export function buildTrace(a: {
   if (a.humanPromptCount !== undefined) trace.human_prompt_count = a.humanPromptCount  // composer + bridge; a lower bound
   if (a.taskOrigin) trace.task_origin = a.taskOrigin
   if (a.modHealth) trace.metadata = { ...(trace.metadata ?? {}), mod_health: a.modHealth }
+  if (a.staleCheck) trace.metadata = { ...(trace.metadata ?? {}), stale_check: a.staleCheck }
   if (a.agentId) trace.agent_id = a.agentId
   if (a.parentTaskId) trace.parent_agent_id = a.parentTaskId // §16 P3: server field name (local state keeps parent_task_id)
   if (a.retrievalId) trace.retrieval_id = a.retrievalId

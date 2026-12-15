@@ -121,6 +121,10 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
   sessions, at most once per target and per day, with the fixed command `claude plugin update ace@ce-dot-net-marketplace`.
   `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Aktualisieren" button instead.
 
+## 8.4.11: stale-name check in the trace (log only)
+
+The trace carries `metadata.stale_check`: counts and lesson ids of names in the injected lessons that are missing at the task's start commit, never names or text. Nothing is shown, hidden or marked. Details in the CHANGELOG.
+
 ## 8.4.10: redaction removes more, safer trace queue
 
 Redaction removes more secrets; some ordinary code or log text is removed along with them. A compaction re-inserts nothing of the previous task when the current search returned nothing or failed. A trace that could not be delivered is kept and sent again, and is not sent a second time by a route that could store it twice. Details and known limits are in the CHANGELOG.
@@ -491,7 +495,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.10
+**Version**: v8.4.11
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the fallback hooks (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough, the mod chain is unaffected). Windows not supported (WSL2 works).
 **Architecture**: mod + Python hooks + CLI/engine (no MCP)
