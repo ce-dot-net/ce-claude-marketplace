@@ -13,13 +13,14 @@ const LESSONS = [
 const SEARCH = () => ({ stdout: JSON.stringify({ retrieval_id: 'ret-s', count: 3, similar_patterns: LESSONS }) })
 // a fake repo: HEAD abc123 holds src/kept.py with keptFunc; history knows removed_mod.py and removed_helper
 const answer = (a: string[]): string | number | undefined =>
-  a.includes('--is-shallow-repository') ? 'false\n'
+  a.includes('--get-regexp') ? 1
+  : a.includes('--is-shallow-repository') ? 'false\n'
   : a.includes('ls-tree') ? 'src/kept.py\0README.md\0'
   : a.includes('grep') ? (a.includes('keptFunc') ? '' : 1)
   : a.includes('log') && a.some(x => x === '-Sremoved_helper' || x.endsWith('**/removed_mod.py')) ? 'c0\n'
   : a.includes('log') && a.some(x => x.startsWith('-S') || x.startsWith(':(top,glob)')) ? ''
   : undefined
-const WANT = { lessons_checked: 3, names_checked: 5, names_missing: 3, names_gone: 2, gone_ids: ['ctx-1000000002-aaaa'], missing_ids: ['ctx-1000000003-aaaa'], capped: false, head_from: 'task' }
+const WANT = { lessons_checked: 3, names_checked: 5, names_missing: 3, names_gone: 2, gone_ids: ['ctx-1000000002-aaaa'], missing_ids: ['ctx-1000000003-aaaa'], capped: false, head_from: 'task', names_missing_strict: 3, missing_strict_ids: ['ctx-1000000002-aaaa', 'ctx-1000000003-aaaa'], unasked_ids: [] }
 
 test('lessonNames: file names with an extension, backticked identifiers with _ or camelCase; nothing else', () => {
   const n = lessonNames('Run `git log -S foo_bar`, see plugins/ace/mod/handlers/turn.ts:12, turn.test.ts. and `L.earlyStart.set()`; not console.log, e.g. v8.4.10, plain_word, `word`, `--x`, /abs/path.py, https://x.io/a.js, `a/b_c/`')
@@ -75,7 +76,7 @@ const fake = (reply: (a: string[]) => { exitCode?: number; stdout?: string; isSt
   } } }
   return { $, calls }
 }
-const gitAll = (a: string[]) => a[0] === 'rev-parse' ? { stdout: 'false\n' } : a[0] === 'grep' ? { exitCode: 1 } : a[0] === 'log' ? { stdout: 'c0\n' } : { stdout: '' }
+const gitAll = (a: string[]) => a[0] === 'config' ? { exitCode: 1 } : a[0] === 'rev-parse' ? { stdout: 'false\n' } : a[0] === 'grep' ? { exitCode: 1 } : a[0] === 'log' ? { stdout: 'c0\n' } : { stdout: '' }
 const MANY = { x: Array.from({ length: 14 }, (_, k) => `gone_${k}.py`).join(' ') }
 const lookups = (c: { a: string[] }[]) => c.filter(x => x.a[0] === 'log').length
 
@@ -132,3 +133,24 @@ for (const [from, mainHead] of [['parent', true], ['learn', false]] as const)
     const c = h.trace(h.learns().at(-1)!).metadata.stale_check
     expect([c.head_from, c.reason]).toEqual([from, undefined])
   })
+
+test('identifiers need 4 characters; strict = the whole backtick span is that identifier', () => {
+  const n = lessonNames('`a_b` `run_all --dry_run` `the_one()` `obj.someField`')
+  expect([n.idents, n.strict]).toEqual([['run_all', 'dry_run', 'the_one', 'someField'], ['the_one', 'someField']])
+})
+test('a partial clone is not searched (a search would fetch from the remote): reason partial, no grep, log or ls-tree', async () => {
+  const f = fake(a => a[0] === 'config' ? { stdout: 'remote.origin.promisor true\n' } : gitAll(a))
+  const r: any = await staleCheck(f.$, {}, '/p', 'h', ['x'], MANY)
+  expect([r.reason, f.calls.filter(c => ['ls-tree', 'grep', 'log'].includes(c.a[0]!)).length]).toEqual(['partial', 0])
+})
+test('past the lookup cap: the lessons whose names were not asked are named, not silently dropped', async () => {
+  const contents = Object.fromEntries(Array.from({ length: 12 }, (_, k) => [`l${k}`, `see nope_${k}.py`]))
+  const f = fake(a => a[0] === 'log' ? { stdout: '' } : gitAll(a))
+  const r: any = await staleCheck(f.$, {}, '/p', 'h', Object.keys(contents), contents)
+  expect([r.missing_ids.length, r.unasked_ids, r.capped]).toEqual([10, ['l10', 'l11'], true])
+})
+test('an identifier that stands only in a binary file is present: grep must not skip binaries', async () => {
+  const f = fake(gitAll)
+  await staleCheck(f.$, {}, '/p', 'h', ['x'], { x: '`some_name`' })
+  expect(f.calls.find(c => c.a[0] === 'grep')!.a.includes('-I')).toBe(false)
+})

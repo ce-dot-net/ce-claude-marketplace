@@ -51,7 +51,8 @@ def test_present_gone_and_never_existed_on_a_real_repo(tmp_path):
     for r in (got, sub):
         r.pop("ms")
         assert r == {"lessons_checked": 4, "names_checked": 9, "names_missing": 6, "names_gone": 3,
-                     "gone_ids": ["gone"], "missing_ids": ["never", "late"], "capped": False}
+                     "gone_ids": ["gone"], "missing_ids": ["never", "late"], "capped": False,
+                     "names_missing_strict": 6, "missing_strict_ids": ["gone", "never", "late"], "unasked_ids": []}
 
 
 def test_shallow_clone_and_not_a_repo(tmp_path):
@@ -66,3 +67,18 @@ def test_shallow_clone_and_not_a_repo(tmp_path):
     got = _run(tmp_path, [{"cwd": str(tmp_path / "shallow"), "head": _git(tmp_path / "shallow", "rev-parse", "HEAD"), "lessons": lessons},
                           {"cwd": str(plain), "head": "0" * 40, "lessons": lessons}])
     assert [g["reason"] for g in got] == ["shallow", "git_failed"]
+
+
+def test_a_name_in_a_binary_file_is_present_and_a_partial_clone_is_not_searched(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    _repo(src)
+    (src / "blob.bin").write_bytes(b"\x00\x01 bin_only_name \x00")
+    _git(src, "add", "blob.bin")
+    _git(src, "commit", "-qm", "bin")
+    _git(src, "config", "uploadpack.allowFilter", "true")
+    _git(tmp_path, "clone", "-q", "--filter=blob:none", "--no-checkout", "file://" + str(src), "partial")
+    lessons = {"x": "`bin_only_name`"}
+    got = _run(tmp_path, [{"cwd": str(src), "head": _git(src, "rev-parse", "HEAD"), "lessons": lessons},
+                          {"cwd": str(tmp_path / "partial"), "head": _git(src, "rev-parse", "HEAD"), "lessons": lessons}])
+    assert (got[0]["names_missing"], got[0]["gone_ids"], got[1].get("reason")) == (0, [], "partial")

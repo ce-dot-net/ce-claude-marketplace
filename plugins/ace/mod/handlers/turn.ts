@@ -100,7 +100,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const git = await traceGit($, s.cwd, state.start_head)
   // stale_check (log only; never rejects, <= 3 s). A sub-agent has no start HEAD of its own: its parent task's, else HEAD now
   const main = !state.start_head && agentId ? await readState($, s, 'main') : undefined
-  const parentHead = main && main.task_session_id === state.parent_task_id ? main.start_head : undefined
+  const parentHead = main && state.parent_task_id && main.task_session_id === state.parent_task_id ? main.start_head : undefined
   const headFrom = state.start_head ? 'task' : parentHead ? 'parent' : 'learn'
   const stale = staleCheck($, L, s.cwd, state.start_head || parentHead || await headSha($, s.cwd), playbook, state.pattern_contents ?? {}, headFrom)
 

@@ -13,16 +13,23 @@ const fileName = (chunk: string): string | null => {
   return c.length <= FILE_MAX && !FRAMEWORK.test(c) && !c.startsWith('-') && !c.includes('..') && FILE.test(c) ? c : null
 }
 
-export function lessonNames(text: string): { files: string[]; idents: string[] } {
-  const files = new Set<string>(), idents = new Set<string>()
+// identifiers: tokens of >= 4 characters with `_` or a camelCase change, from inside backtick spans.
+// strict = the subset that fills its whole span (`name`, `name()`, `obj.name`), logged beside the broad count.
+const isIdent = (w: string) => w.length >= 4 && w.length <= IDENT_MAX && /[A-Za-z]/.test(w) && (w.includes('_') || /[a-z][A-Z]/.test(w))
+export function lessonNames(text: string): { files: string[]; idents: string[]; strict: string[] } {
+  const files = new Set<string>(), idents = new Set<string>(), strict = new Set<string>()
   for (const chunk of text.split(/[\s`'"()[\]{}<>,;=|*]+/)) { const f = fileName(chunk); if (f) files.add(f) }
-  for (const [, span] of text.matchAll(/`([^`\n]+)`/g))
+  for (const [, span] of text.matchAll(/`([^`\n]+)`/g)) {
+    const whole = span!.trim().replace(/\([^()]*\)$/, '')
     for (const chunk of span!.split(/\s+/)) {
       if (chunk.includes('/') || fileName(chunk)) continue  // a path or a file name is no identifier
-      for (const w of chunk.match(/[A-Za-z_]\w*/g) ?? [])
-        if (w.length <= IDENT_MAX && /[A-Za-z]/.test(w) && (w.includes('_') || /[a-z][A-Z]/.test(w))) idents.add(w)
+      for (const w of chunk.match(/[A-Za-z_]\w*/g) ?? []) if (isIdent(w)) {
+        idents.add(w)
+        if (/^[A-Za-z_][\w.]*$/.test(whole) && whole.split('.').includes(w)) strict.add(w)
+      }
     }
-  return { files: [...files], idents: [...idents] }
+  }
+  return { files: [...files], idents: [...idents], strict: [...strict] }
 }
 
 // per HEAD: name ('f:' file, 'i:' identifier) -> present | missing (history not asked yet) | gone | unknown (history does not know it)
@@ -35,7 +42,8 @@ export async function staleCheck($: any, load: object, cwd: string, head: unknow
   const lessons = [...new Set(ids)].filter(id => contents?.[id])
   if (!lessons.length) return undefined
   const out = { lessons_checked: lessons.length, names_checked: 0, names_missing: 0, names_gone: 0, ms: 0,
-    gone_ids: [] as string[], missing_ids: [] as string[], capped: false, head_from: headFrom, reason: undefined as 'shallow' | 'git_failed' | 'no_head' | undefined }
+    gone_ids: [] as string[], missing_ids: [] as string[], capped: false, head_from: headFrom, reason: undefined as 'shallow' | 'partial' | 'git_failed' | 'no_head' | undefined,
+    names_missing_strict: 0, missing_strict_ids: [] as string[], unasked_ids: [] as string[] }
   try {
     const t0 = await $.clock.now()
     const done = async () => { out.ms = await $.clock.now() - t0; return out }
@@ -46,7 +54,7 @@ export async function staleCheck($: any, load: object, cwd: string, head: unknow
       const c = contents[id]!, n = lessonNames(c.length >= CONTENT_CAP ? c.replace(/\S+$/, '') : c)
       const keys = [...n.files.map(f => 'f:' + f), ...n.idents.map(i => 'i:' + i)]
       for (const k of keys) if (all.size < MAX_NAMES) all.add(k); else if (!all.has(k)) out.capped = true
-      return { id, keys }
+      return { id, keys, strict: new Set([...n.files.map(f => 'f:' + f), ...n.strict.map(i => 'i:' + i)]) }
     })
     if (!all.size) return await done()
 
@@ -64,6 +72,11 @@ export async function staleCheck($: any, load: object, cwd: string, head: unknow
     if (shallow === undefined) { await failed(); return await done() }
     if (shallow === 'true') { out.reason = 'shallow'; return await done() }
 
+    // a partial clone would fetch the missing objects from the remote during grep / log: not searched at all
+    const promisor = (await call(['config', '--get-regexp', '^(remote\\..*\\.promisor|extensions\\.partialclone)$']))?.exitCode
+    if (promisor === 0) { out.reason = 'partial'; return await done() }
+    if (promisor !== 1) { await failed(); return await done() }
+
     const key = `${cwd}\0${head}`
     let cache = CACHE.get(load)
     if (cache?.head !== key) CACHE.set(load, cache = { head: key, names: new Map() })
@@ -80,7 +93,7 @@ export async function staleCheck($: any, load: object, cwd: string, head: unknow
     }
     // one quiet grep per name: it stops at the first hit (`grep -o` over all names took 48 s on one lesson)
     for (const n of idents) {
-      const code = (await call(['grep', '-q', '-F', '-I', '-e', n, head, '--', ':/']))?.exitCode
+      const code = (await call(['grep', '-q', '-F', '-e', n, head, '--', ':/']))?.exitCode
       if (code !== 0 && code !== 1) { await failed(); break }
       known.set('i:' + n, code === 0 ? 'present' : 'missing')  // substring, like -S below
     }
@@ -104,6 +117,10 @@ export async function staleCheck($: any, load: object, cwd: string, head: unknow
     out.names_gone = checked.filter(k => state(k) === 'gone').length
     out.gone_ids = byLesson.filter(l => l.keys.some(k => all.has(k) && state(k) === 'gone')).map(l => l.id)
     out.missing_ids = byLesson.filter(l => l.keys.some(k => all.has(k) && state(k) === 'unknown')).map(l => l.id)
+    // strict: only names that fill their span; unasked: missing, but the lookup cap or the budget ended before history was asked
+    out.names_missing_strict = checked.filter(k => state(k) !== 'present' && byLesson.some(l => l.strict.has(k))).length
+    out.missing_strict_ids = byLesson.filter(l => [...l.strict].some(k => all.has(k) && state(k) && state(k) !== 'present')).map(l => l.id)
+    out.unasked_ids = byLesson.filter(l => l.keys.some(k => all.has(k) && state(k) === 'missing')).map(l => l.id)
     return await done()
   } catch { out.reason = 'git_failed'; return out }
 }
