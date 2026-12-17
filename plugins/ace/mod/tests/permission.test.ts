@@ -53,11 +53,10 @@ ptest('debounce: a second denial of the same tool within 60 s sends nothing; ano
   expect(h.learns().length).toBe(3)
 })
 
-ptest('parallel denials of the same tool: the stamp is claimed atomically (ifVersion), ONE trace is sent; after the debounce a parallel pair sends one again', async ($, on) => {
+ptest('parallel denials of the same tool: the stamp is claimed atomically (exclusive mkdir), ONE trace is sent; after the debounce a parallel pair sends one again', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   arm(on, () => deny())
   await Promise.all([judge($, 'Bash', { command: 'a' }), judge($, 'Bash', { command: 'b' }), judge($, 'Bash', { command: 'c' })])
-  if (!h.ifVersionSeen()) return  // Claude Code 2.1.332 hands no { ifVersion } to $.fs.write: the claim is a plain write there, so this test is vacuous
   await settle(h, 1)
   await new Promise(r => setTimeout(r, 60))
   expect(h.learns().length).toBe(1)
@@ -66,6 +65,113 @@ ptest('parallel denials of the same tool: the stamp is claimed atomically (ifVer
   await settle(h, 2)
   await new Promise(r => setTimeout(r, 60))
   expect(h.learns().length).toBe(2)
+})
+
+const claimsOf = (h: any, tool = 'Bash') => [...h.files.keys()].filter((k: string) => k.includes(`/permission-denied/${tool}.ts.c`))
+const bucket = (ms: number) => Math.floor(ms / 60_000)
+const stampOf = (claim: string) => claim.replace(/\.c\d+\.\d+$/, '')
+
+ptest('claim dirs: a leftover of an OLDER bucket never blocks the next window and is removed by its winner, with the earlier winners claims', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  arm(on, () => deny())
+  await judge($, 'Bash', { command: 'a' })
+  await settle(h, 1)
+  const m0 = Math.trunc(h.mtime.get(stampOf(claimsOf(h)[0]!))!)
+  h.advance(61_000)
+  h.put(`${stampOf(claimsOf(h)[0]!)}.c${m0}.${bucket(h.now()) - 1}`, '')  // a crash leftover of an older bucket, the very stamp state the next denial sees
+  await judge($, 'Bash', { command: 'b' })
+  await settle(h, 2)
+  await new Promise(r => setTimeout(r, 60))
+  expect(h.learns().length).toBe(2)
+  expect(claimsOf(h).length).toBe(1)
+})
+
+ptest('claim dir of the CURRENT bucket (a crash after mkdir, before the stamp write): that window skips, a later bucket sends', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  arm(on, () => deny())
+  await judge($, 'Bash', { command: 'a' })
+  await settle(h, 1)
+  const stamp = stampOf(claimsOf(h)[0]!), m0 = Math.trunc(h.mtime.get(stamp)!)
+  h.advance(61_000)
+  h.put(`${stamp}.c${m0}.${bucket(h.now())}`, '')
+  await judge($, 'Bash', { command: 'b' })
+  await new Promise(r => setTimeout(r, 60))
+  expect(h.learns().length).toBe(1)
+  h.advance(61_000)
+  await judge($, 'Bash', { command: 'c' })
+  await settle(h, 2)
+  await new Promise(r => setTimeout(r, 60))
+  expect(h.learns().length).toBe(2)
+})
+
+ptest('after winning, a stamp that already moved on (a racer across a bucket boundary wrote it) skips: nothing is sent twice', async ($, on) => {
+  let h: any, rewrite = false
+  h = host(on, { search: () => ({ stdout: S8 }), onClaim: (c: string) => { if (rewrite) h.put(stampOf(c), 'x') } })  // the stamp is rewritten between the mkdir and the re-stat
+  arm(on, () => deny())
+  await judge($, 'Bash', { command: 'a' })
+  await settle(h, 1)
+  h.advance(61_000)
+  rewrite = true
+  await judge($, 'Bash', { command: 'b' })
+  await new Promise(r => setTimeout(r, 60))
+  expect(h.learns().length).toBe(1)
+})
+
+ptest('claim cleanup is exact: tools Foo and Foo.ts.custom coexist, Foo\'s winner leaves the other tool\'s stamp and claims alone', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  arm(on, () => deny())
+  await judge($, 'Foo.ts.custom', { command: 'a' })
+  await settle(h, 1)
+  const before = [...h.files.keys()].filter(k => k.includes('/permission-denied/Foo.ts.custom.ts')).sort()
+  expect(before.length).toBe(2)
+  await judge($, 'Foo', { command: 'b' })
+  await settle(h, 2)
+  await new Promise(r => setTimeout(r, 60))
+  expect([...h.files.keys()].filter(k => k.includes('/permission-denied/Foo.ts.custom.ts')).sort()).toEqual(before)
+})
+
+ptest('claim cleanup removes only STRICTLY OLDER claims: a newer window\'s claim dir survives a delayed older winner', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  arm(on, () => deny())
+  await judge($, 'Bash', { command: 'a' })
+  await settle(h, 1)
+  const stamp = stampOf(claimsOf(h)[0]!), m0 = Math.trunc(h.mtime.get(stamp)!)
+  h.advance(61_000)
+  const newer = [`${stamp}.c${m0 + 5}.1`, `${stamp}.c${m0}.${bucket(h.now()) + 3}`]  // a later stamp state; the same state, a later bucket
+  for (const n of newer) h.put(n, '')
+  await judge($, 'Bash', { command: 'b' })
+  await settle(h, 2)
+  await new Promise(r => setTimeout(r, 60))
+  for (const n of newer) expect(h.files.has(n)).toBe(true)
+  expect(h.files.has(`${stamp}.c0.${bucket(1_800_000_000_000)}`)).toBe(false)  // the older winner's claim is gone
+})
+
+const STAMP = `${SDIR}/permission-denied/Bash.ts`
+const seeded = (h: any) => { h.put(STAMP, '1'); h.advance(61_000) }  // a stamp older than the debounce: a denial may send
+
+ptest('a stamp stat that fails with anything but not-found (EIO) sends nothing and claims nothing; once it answers, the denial sends', async ($, on) => {
+  let fail = true, h: any
+  h = host(on, { search: () => ({ stdout: S8 }), statFail: (p: string) => fail && p === STAMP ? 'EIO: i/o error, stat ' + p : undefined })
+  seeded(h)
+  arm(on, () => deny())
+  await judge($, 'Bash', { command: 'a' })
+  await new Promise(r => setTimeout(r, 60))
+  expect(h.learns().length).toBe(0)
+  expect(claimsOf(h).length).toBe(0)
+  fail = false
+  await judge($, 'Bash', { command: 'b' })
+  await settle(h, 1)
+  expect(h.learns().length).toBe(1)
+})
+
+ptest('the re-stat after the win fails with EIO: the denial skips, nothing is sent', async ($, on) => {
+  let fail = false, h: any
+  h = host(on, { search: () => ({ stdout: S8 }), statFail: (p: string) => fail && p === STAMP ? 'EIO: i/o error, stat ' + p : undefined, onClaim: () => { fail = true } })
+  seeded(h)
+  arm(on, () => deny())
+  await judge($, 'Bash', { command: 'a' })
+  await new Promise(r => setTimeout(r, 60))
+  expect(h.learns().length).toBe(0)
 })
 
 ptest('only the classifier counts: an allow, an ask, a hook\'s own deny (plugin set) and an infra-abort reason send nothing', async ($, on) => {

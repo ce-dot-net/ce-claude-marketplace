@@ -5,6 +5,11 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.14] - 2026-12-17
+
+### Fixed
+- The permission-denied debounce claim is atomic on every Claude Code version (mod chain): it is an exclusive `mkdir` through the shell of a claim dir named `<tool>.ts.c<stamp mtime>.<60 s bucket>`, not a `$.fs.write` with `ifVersion` (Claude Code 2.1.332 ignores it, so parallel denials of one tool each sent a trace). After winning, the denial re-reads the stamp and skips if it already moved on; the winner writes the stamp and removes only that tool's strictly older claim dirs (an exact name match). A crash leftover never blocks beyond its 60 s bucket; no shell result skips the denial.
+
 ## [8.4.13] - 2026-12-17
 
 ### Changed

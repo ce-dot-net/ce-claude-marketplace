@@ -3,7 +3,7 @@
 // runs on its own, after the hook returned. tool.judge is not a classic event: it also reaches guarded seats.
 import { rm, run, writePrivate, readJson } from '../io/fs'
 import { interpreter } from '../io/python'
-import { SINK_WRITE_SH } from '../lib/sh'
+import { CLAIM_SH, SINK_WRITE_SH } from '../lib/sh'
 import { nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids } from '../io/spawn'
 import { authHeld } from '../io/auth'
@@ -32,17 +32,34 @@ async function label($: any, L: Load, s: Sess): Promise<{ variant?: string; cont
   return { variant, controlPct }
 }
 
+// the stamp's stat: null only when the stamp does not exist ($.fs.exists answers false); a failing exists or stat is 'err' (never read as an absent stamp)
+async function statStamp($: any, path: string): Promise<any> {
+  try { return (await $.fs.exists(path)) ? await $.fs.stat(path) : null } catch { return 'err' }
+}
+
 async function gate($: any, L: Load, e: { tool: string; input: unknown }) {
   const s = await ensure($, L)
   if (!s || !e.tool || await disabled($, s)) return
   const stamp = `${s.sdir}/permission-denied/${safe(e.tool)}.ts`, now = await $.clock.now()
-  const st = await $.fs.stat(stamp).catch(() => null)
+  const st = await statStamp($, stamp)
+  if (st === 'err') return  // not a plain not-found: the debounce state is unknown, the safe side is no send
   if (st && now - st.mtimeMs < DEBOUNCE_S * 1000) return
-  // the debounce is recorded before the send, as the denial is a boundary signal not a retry target. Parallel denied calls race on it: the write lands only
-  // while the stamp still stands at the version just seen (0: absent), so one of them sends. A build without ifVersion writes plain (answers nothing).
-  const ifVersion = st ? st.version : 0
-  const claim: any = ifVersion === undefined ? await $.fs.write(stamp, String(now)) : await $.fs.write(stamp, String(now), { ifVersion } as any)
-  if (claim && claim.isSet === false) return
+  // the debounce is recorded before the send, as the denial is a boundary signal not a retry target. Parallel denied calls race on it: each makes the claim
+  // dir named after the stamp state it saw and the current 60 s bucket, an exclusive mkdir, so exactly one wins and sends. A crash leftover of an older
+  // bucket has another name and never blocks; one of this bucket blocks until the bucket ends. No shell result: skip (never a duplicate burst).
+  // ponytail: two racers straddling a bucket boundary inside the ms between a winner's mkdir and its stamp write may both send; a lock token would close it
+  const seen = st ? Math.trunc(st.mtimeMs) : 0, bucket = Math.floor(now / (DEBOUNCE_S * 1000))
+  const dir = stamp.slice(0, stamp.lastIndexOf('/')), tag = stamp.slice(stamp.lastIndexOf('/') + 1)
+  if ((await run($, ['/bin/sh', '-c', CLAIM_SH, 'sh', `${stamp}.c${seen}.${bucket}`]))?.exitCode !== 0) return
+  const again = await statStamp($, stamp)
+  if (again === 'err') return  // someone already wrote the stamp (a racer across a bucket boundary): this window is taken
+  if ((again ? Math.trunc(again.mtimeMs) : 0) !== seen) return
+  await $.fs.write(stamp, String(now))
+  const own = new RegExp(`^${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.c(\\d+)\\.(\\d+)$`)  // exactly this tool's claims: safe() keeps dots, a prefix match would reach another tool
+  for (const f of (await $.fs.list(dir).catch(() => [])) as any[]) {
+    const m = own.exec(f.name)
+    if (m && (Number(m[1]) < seen || (Number(m[1]) === seen && Number(m[2]) < bucket))) await rm($, `${dir}/${f.name}`)  // only strictly older ones: a newer window's claim stays
+  }
   const { variant, controlPct } = await label($, L, s)
   const trace = permissionTrace({ tool: e.tool, input: e.input, sessionId: s.sessionId, pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), variant, controlPct })
   const qid = uuid(), body = pyDumps(trace)

@@ -12,7 +12,7 @@ import { renderPatternsDict } from '../lib/render.ts'
 import { renderCohort, switchFileFor } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { FRAMING_LINE, HINT_LINE, rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
-import { IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH } from '../lib/sh.ts'
+import { IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH, CLAIM_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
 
 // ACE v8.0.0 production mod - `claude plugin test plugins/ace` suite (DESIGN §13.1, §12, §9 G9, §4/C1).
@@ -64,6 +64,8 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
   update?: (argv: string[]) => { exitCode?: number; killed?: boolean } | undefined | Promise<{ exitCode?: number; killed?: boolean } | undefined>  // round 4: `<claude> plugin update ...` answers (never really run); round 5: may resolve later
   sinkFail?: boolean  // Round 10 / T4: the ACE_TRACE_SINK write fails (SINK_WRITE_SH exit 1)
+  statFail?: (path: string) => string | undefined  // 8.4.14: a fs.stat that fails with this message (a non-ENOENT I/O error)
+  onClaim?: (claimPath: string) => void  // 8.4.14: runs right after this denial won the debounce claim (another racer acts before its stamp write)
   onLock?: (lockPath: string) => void  // round 8 L1: runs right after this session took the update lock
   version?: (argv: string[]) => string | null  // round 5 F12: `<path> --version` stdout (null = the call fails); default '2.1.319 (Claude Code)'
   readText?: (path: string) => string  // round 5: the Read tool's model-facing (line-numbered) text
@@ -112,14 +114,11 @@ export function host(on: any, o: Opts = {}) {
   }
   on('fs.exists', (_$: any, e: any) => ({ value: files.has(e.path) || [...files.keys()].some(k => k.startsWith(e.path + '/')) || (/^\/.*python3(\.\d+)?$/.test(e.path) && !(o.missingPythons ?? []).includes(e.path)) }))
   on('fs.read', (_$: any, e: any) => { reads.push(e.path); if (!files.has(e.path)) throw new Error('ENOENT: ' + e.path); const v = files.get(e.path); o.afterRead?.(e.path, files); return { value: v } })
-  let ifvSeen = false  // did a { ifVersion } option reach $.fs.write? (Claude Code 2.1.332 drops it: a plain write, nothing atomic)
-  const ver = new Map<string, number>()  // $.fs versions: a write bumps it; { ifVersion } writes only while the file stands at it (0: only while absent)
+  const ver = new Map<string, number>()  // $.fs versions: a write bumps it
   on('fs.write', (_$: any, e: any) => {
     const v = ver.get(e.path) ?? (files.has(e.path) ? 1 : 0)
-    if (e.ifVersion !== undefined) ifvSeen = true
-    if (e.ifVersion !== undefined && e.ifVersion !== v) return { value: { isSet: false, version: v } }
-    put(e.path, e.text); ver.set(e.path, v + 1)
-    return { value: e.ifVersion !== undefined ? { isSet: true, version: v + 1 } : undefined }
+    put(e.path, e.text); ver.set(e.path, v + 1)  // like Claude Code 2.1.332: { ifVersion } is ignored, a plain write that answers nothing
+    return { value: undefined }
   })
   on('fs.list', (_$: any, e: any) => {
     reads.push(e.path)
@@ -133,6 +132,7 @@ export function host(on: any, o: Opts = {}) {
     return { value: [...by.values()] }
   })
   on('fs.stat', (_$: any, e: any) => {
+    const bad = o.statFail?.(e.path); if (bad) throw new Error(bad)
     if (!files.has(e.path)) throw new Error('ENOENT: ' + e.path)
     return { value: { kind: 'file', size: files.get(e.path)!.length, mtimeMs: mtime.get(e.path), isLink: false, version: ver.get(e.path) ?? 1 } }
   })
@@ -172,6 +172,7 @@ export function host(on: any, o: Opts = {}) {
     if (argv[0] === '/bin/sh' && argv[2] === REPO_WRITE_SH) { const t = `${argv[4]}/${argv[5]}`; if ((o.links ?? []).some(l => t === l || t.startsWith(l + '/'))) return res(3, ''); put(t, init.stdin ?? ''); if (argv[5] === '.gitignore') put(`${argv[4]}/.gitignore-fixed`, ''); return res(0, '') }
     if (argv[0] === '/bin/sh' && argv[2] === REMOVE_SHADOW_SH) { if ((o.links ?? []).some(l => argv[4] === l || argv[4].startsWith(l + '/'))) return res(3, ''); if (!files.has(argv[4])) return res(5, ''); files.delete(argv[4]); return res(0, '') }  // real sh: tests/test_mod_repo_write_sh.py
     if (argv[0] === '/bin/sh' && argv[2] === UPDATE_LOCK_SH) { if (files.has(argv[4])) return res(1, ''); put(argv[4], ''); o.onLock?.(argv[4]); return res(0, '') }  // atomic mkdir lock; round 8: onLock = another session acts right after
+    if (argv[0] === '/bin/sh' && argv[2] === CLAIM_SH) { if (files.has(argv[4])) return res(1, ''); put(argv[4], ''); o.onClaim?.(argv[4]); return res(0, '') }  // exclusive mkdir (the shell: one racer wins)
     if (argv[0] === '/bin/sh' && argv[2] === IS_EXEC_SH) return res(files.has(argv[4]) && !(o.notExec ?? []).includes(argv[4]) ? 0 : 1, '')
     if (argv[1] === 'plugin' && argv[2] === 'update') return Promise.resolve(o.update?.(argv)).then((a: any = {}) => { if (a?.killed) throw new Error('ace: $.process.run aborted: still running after timeoutMs'); return res(a?.exitCode ?? 0, 'updated', '') })
     if (argv.length === 2 && argv[1] === '--version') { const v = o.version ? o.version(argv) : '2.1.319 (Claude Code)'; return v === null ? res(1, '') : res(0, v + '\n') }  // round 5 F12
@@ -245,7 +246,7 @@ export function host(on: any, o: Opts = {}) {
   const trace = (r: Run) => JSON.parse(files.get(flag(learnArgv(r), '--transcript')!)!)
   return { files, mtime, reads, runs, spawns, logs, statuses, toasts, clock: clk!, marker: () => marker, setMarker: (v: any) => { marker = v; markerV++ }, envAsked, envSet, env, registered, regSpecs, debug,
     band: () => { const l = [...debug].reverse().find(x => x.startsWith('ace band ')); return l ? JSON.parse(l.slice(9)) : null },
-    pending: () => { const l = [...debug].reverse().find(x => x.startsWith('ace pending ')); return l ? JSON.parse(l.slice(12)) : null }, searches, learns, rows, state, ifVersionSeen: () => ifvSeen, pin, learnArgv, flag, trace, modelCalls,
+    pending: () => { const l = [...debug].reverse().find(x => x.startsWith('ace pending ')); return l ? JSON.parse(l.slice(12)) : null }, searches, learns, rows, state, pin, learnArgv, flag, trace, modelCalls,
     advance: (ms: number) => { now += ms }, now: () => now, put, enqueued }
 }
 
