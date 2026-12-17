@@ -17,26 +17,27 @@ const render = (pats: any[]) => renderBudget({ retrieval_id: 'ret-1', count: pat
 
 test('profile: ratios to the first valid score, shown flags follow the filter, hidden rows inside the gaps are a COUNT, pool_n counts the valid rows', () => {
   const r = render([pat(0, 1.0), pat(1, 0.97), pat(2, 0.5), pat(3, 0.96)])
-  expect(r.profile).toEqual({ score_ref: 1, pool_n: 4, hidden_in_gaps_n: 1, score_profile: [[1, 1, 1, 0], [2, 0.97, 1, 0], [4, 0.96, 1, 0]] })
-  const tail = render([pat(0, 1.0), pat(1, 0.5), pat(2, 0.4)])
-  expect(tail.profile).toEqual({ score_ref: 1, pool_n: 3, hidden_in_gaps_n: 0, score_profile: [[1, 1, 1, 0], [2, 0.5, 0, 0], [3, 0.4, 0, 0]] })
+  expect(r.profile).toEqual({ score_ref: 1, pool_n: 4, hidden_in_gaps_n: 0, score_profile: [[1, 1, 1, 0], [2, 0.97, 1, 0], [3, 0.5, 1, 0], [4, 0.96, 1, 0]] })  // 8.4.13: no ratio, all shown
+  const tail = render([pat(0, 1.0), pat(1, 0.5, { rr: 0.4 }), pat(2, 0.4)])  // rerank mode: only the reranked row is shown, the others are the hidden / after rows
+  expect(tail.profile).toEqual({ score_ref: 1, pool_n: 3, hidden_in_gaps_n: 1, score_profile: [[2, 0.5, 1, 1], [3, 0.4, 0, 0]] })
 })
 test('profile: the 4th number per row is the rerank flag (0/1); gate_mode rerank logs the reranked rows as shown', () => {
   const r = render([pat(0, 0.1, { rr: 0.9 }), pat(1, 0.9), pat(2, 0.5, { rr: 0.7 })])
   expect(r.profile).toEqual({ score_ref: 0.1, pool_n: 3, hidden_in_gaps_n: 1, score_profile: [[1, 1, 1, 1], [3, 5, 1, 1]] })
 })
 test('profile: a missing score is a null ratio (and shown), rank 1 below a later row gives ratios above 1', () => {
-  expect(render([pat(0, 0.8), pat(1, undefined), pat(2, 0.4)]).profile).toEqual({ score_ref: 0.8, pool_n: 3, hidden_in_gaps_n: 0, score_profile: [[1, 1, 1, 0], [2, null, 1, 0], [3, 0.5, 0, 0]] })
+  expect(render([pat(0, 0.8), pat(1, undefined), pat(2, 0.4)]).profile).toEqual({ score_ref: 0.8, pool_n: 3, hidden_in_gaps_n: 0, score_profile: [[1, 1, 1, 0], [2, null, 1, 0], [3, 0.5, 1, 0]] })
   expect(render([pat(0, 0.7), pat(1, 0.9)]).profile).toEqual({ score_ref: 0.7, pool_n: 2, hidden_in_gaps_n: 0, score_profile: [[1, 1, 1, 0], [2, 1.2857, 1, 0]] })
 })
-test('profile: no valid reference (fallback): ratios null, only the top row shown', () => {
-  expect(render([pat(0, undefined), pat(1, 0)]).profile).toEqual({ score_ref: null, pool_n: 2, hidden_in_gaps_n: 0, score_profile: [[1, null, 1, 0], [2, null, 0, 0]] })
+test('profile: no valid reference (fallback): ratios null, every row shown (no top1 mode)', () => {
+  expect(render([pat(0, undefined), pat(1, 0)]).profile).toEqual({ score_ref: null, pool_n: 2, hidden_in_gaps_n: 0, score_profile: [[1, null, 1, 0], [2, null, 1, 0]] })
 })
 test('profile: a bounded window: the shown rows plus the next 40 (steep and flat pools of 100)', () => {
-  const steep = render(Array.from({ length: 100 }, (_, i) => pat(i, i < 3 ? 1.0 : 0.1)))
+  const steep = render(Array.from({ length: 100 }, (_, i) => pat(i, i < 3 ? 1.0 : 0.1, { rr: i < 3 ? 0.9 : undefined })))
   expect([steep.shown, steep.profile.pool_n, steep.profile.score_profile.length, steep.profile.score_profile.slice(0, 4).map((x: any) => x[2])]).toEqual([3, 100, 3 + PROFILE_AFTER, [1, 1, 1, 0]])
-  const flat = render(Array.from({ length: 100 }, (_, i) => pat(i, 0.8 - i * 0.001)))
-  expect([flat.shown, flat.profile.score_profile.length]).toEqual([41, 81])  // ratio 0.95 at row 41; the 40 rows after it are in the window
+  const flat = render(Array.from({ length: 100 }, (_, i) => pat(i, 0.8 - i * 0.001, { rr: i < 41 ? 0.9 : undefined })))
+  expect([flat.shown, flat.profile.score_profile.length]).toEqual([41, 81])  // the 40 rows after the last shown one are in the window
+  expect(render(Array.from({ length: 100 }, (_, i) => pat(i, 0.8 - i * 0.001))).profile.score_profile.length).toBe(100)  // fallback: every row shown, no rows after
 })
 test('profile: the rank is the pool order by bandit_rank, not the arrival order', () => {
   expect(render([pat(0, 0.5, { rank: 3 }), pat(1, 0.9, { rank: 1 }), pat(2, 0.8, { rank: 2 })]).profile.score_profile.map((x: any) => x[0])).toEqual([1, 2, 3])

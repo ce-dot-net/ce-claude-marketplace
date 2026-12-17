@@ -1,11 +1,12 @@
 // 8.4.12: the relevance gate is the SERVER'S RELEVANCE MODEL. PRIMARY: every row that carries a rerank_score (match_factors.rerank_score, a finite number) is shown
-// in server (bandit_rank) order, no ratio on top; rows without one are not shown in this mode. FALLBACK (no row carries one): a plain filter on semantic_score at
-// GATE_RATIO_FALLBACK 0.95 x the first valid score (rows without a valid score shown, rows below hidden one by one, no valid reference -> the top one).
+// in server (bandit_rank) order, no ratio on top; rows without one are not shown in this mode. FALLBACK (no row carries one), since 8.4.13:
+// NO ratio: every valid-id row in server order, up to the ceiling (no top1 mode either).
 // The 95,000-char ceiling is the only volume bound. Also: admission is per ROW (a duplicate id renders once, the first occurrence wins), a float tie at the
 // ratio is shown, the log profile is bounded. All data below is invented.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { CEILING, GATE_RATIO_FALLBACK, PROFILE_AFTER, renderBudget, renderDomainShift, reduceForCache, withoutIds, sortedRows } from '../lib/render.ts'
+import * as R from '../lib/render.ts'
+import { CEILING, PROFILE_AFTER, renderBudget, renderDomainShift, reduceForCache, withoutIds, sortedRows } from '../lib/render.ts'
 import { PyFloat, pyDumps, pyLoads, sanitizeResp } from '../lib/pyjson.ts'
 import { TAIL } from './helpers.ts'
 import { searchRow } from '../io/log.ts'
@@ -18,7 +19,7 @@ const resp = (pats: any[]) => ({ retrieval_id: 'ret-gr', count: pats.length, sim
 const render = (pats: any[]) => renderBudget(resp(pats), 'ace-patterns', 'agent-type="main"', TAIL)
 const shown = (r: any) => (r.ids as string[]).map(x => Number(x.slice(4, 14)) - 1000000000)
 
-test('constants: the fallback ratio is 0.95, the ceiling 95,000', () => { expect([GATE_RATIO_FALLBACK, CEILING]).toEqual([0.95, 95000]) })
+test('constants: the ceiling is 95,000 and there is no fallback ratio any more', () => { expect(CEILING).toBe(95000); expect('GATE_RATIO_FALLBACK' in R).toBe(false) })
 
 // ---- primary: rerank_score ----
 test('rerank_score on rows 1..20, none after: exactly those 20 rows, whatever their cosine ratios', () => {
@@ -39,7 +40,7 @@ test('rerank_score on a non-prefix only (rows 3..4): those rows, not rank 1', ()
 test('"carries" = a finite number: 0 counts, null / NaN / a string / a bool do not', () => {
   expect(shown(render([pat(0, 0.9, { rr: 0 }), pat(1, 0.9, { rr: 0.4 })]))).toEqual([0, 1])
   const none = render([pat(0, 1.0, { rr: null }), pat(1, 0.2, { rr: Number.NaN }), pat(2, 0.95, { rr: '0.9' }), pat(3, 0.95, { rr: true })])
-  expect([none.gate.mode, shown(none)]).toEqual(['cosine_fallback', [0, 2, 3]])  // the plain filter: 0.2 hidden
+  expect([none.gate.mode, shown(none)]).toEqual(['cosine_fallback', [0, 1, 2, 3]])  // no ratio: 0.2 shown too
 })
 test('a PyFloat rerank_score (read back from a file) carries too', () => {
   const r = render([pat(0, 0.9, { rr: new PyFloat(0.5) }), pat(1, 0.9)])
@@ -69,37 +70,36 @@ test('the cached prefix renders the SAME rows as the fresh search (rerank and fa
       const a = renderDomainShift(withoutIds(big, seen), 'd', '', undefined, big), b = renderDomainShift(withoutIds(cached, seen), 'd', '', undefined, cached)
       expect([b.ids, b.total, b.gate, b.context, b.profile, b.shownScores]).toEqual([a.ids, a.total, a.gate, a.context, a.profile, a.shownScores])
     }
-    expect(sortedRows(cached).length).toBeLessThan(8)  // the rows the gate does not admit are not stored, only counted
+    expect(sortedRows(cached).length).toBe(big === pools[0] ? 3 : 8)  // the rerank pool stores its 3 reranked rows; the fallback pool every row (well below the ceiling)
   }
 })
 
-// ---- fallback: plain filter at 0.95 ----
-test('no rerank anywhere: plain filter at 0.95: a dip at rank 3 does not hide rank 5 at 0.98', () => {
-  const r = render([pat(0, 1.0), pat(1, 0.99), pat(2, 0.85), pat(3, 0.97), pat(4, 0.98)])
-  expect([shown(r), r.gate.mode, r.gate.ratio]).toEqual([[0, 1, 3, 4], 'cosine_fallback', 0.95])
-  expect([r.gate.admitted, r.total]).toEqual([4, 5])
+// ---- fallback: no rerank_score anywhere -> every valid row, server order, no ratio ----
+test('no rerank anywhere: every row in server order, a 0.85 dip or a 0.1 score hides nothing', () => {
+  const r = render([pat(0, 1.0), pat(1, 0.99), pat(2, 0.85), pat(3, 0.97), pat(4, 0.1)])
+  expect([shown(r), r.gate.mode, r.gate.ratio]).toEqual([[0, 1, 2, 3, 4], 'cosine_fallback', null])
+  expect([r.gate.admitted, r.total, r.gate.fallback]).toEqual([5, 5, false])
 })
-test('fallback: rows without a valid score are shown, missing is counted', () => {
+test('fallback: rows without a valid score are shown too, missing is counted', () => {
   const r = render([pat(0, 0.8), pat(1, 0.1), pat(2, undefined), pat(3, 0.79), pat(4, null), pat(5, 0.2)])
-  expect(shown(r)).toEqual([0, 2, 3, 4])
-  expect([r.gate.admitted, r.gate.missing, r.gate.fallback]).toEqual([4, 2, false])
+  expect(shown(r)).toEqual([0, 1, 2, 3, 4, 5])
+  expect([r.gate.admitted, r.gate.missing, r.gate.fallback]).toEqual([6, 2, false])
 })
-test('fallback: the reference is the first row WITH a valid score', () => {
-  expect(shown(render([pat(0, undefined), pat(1, 0.8), pat(2, 0.75), pat(3, 0.77)]))).toEqual([0, 1, 3])  // 0.95 x 0.8 = 0.76
-})
-test('no valid reference (no scores / zero) and no rerank -> the top ONE row, mode top1', () => {
+test('fallback with no score at all or zero scores: still every row (no top1 mode)', () => {
   const a = render([pat(0, undefined), pat(1, undefined)]), b = render([pat(0, 0, { rank: 2 }), pat(1, 0, { rank: 1 })])
-  expect([shown(a), a.gate.admitted, a.gate.fallback, a.gate.mode]).toEqual([[0], 0, true, 'top1'])
-  expect([shown(b), b.gate.admitted, b.gate.fallback]).toEqual([[1], 0, true])
+  expect([shown(a), a.gate.admitted, a.gate.fallback, a.gate.mode]).toEqual([[0, 1], 2, false, 'cosine_fallback'])
+  expect([shown(b), b.gate.admitted, b.gate.fallback]).toEqual([[1, 0], 2, false])
 })
-test('a float tie at exactly 95 % is shown, for several non-unit references', () => {
-  for (const ref of [0.0187, 0.3, 0.9, 1e-4, 0.7, 0.123456, 0.55]) {
-    const tie = ref * 0.95
-    expect([ref, shown(render([pat(0, ref), pat(1, tie)]))]).toEqual([ref, [0, 1]])
-    expect([ref, shown(render([pat(0, ref), pat(1, tie * 0.999)]))]).toEqual([ref, [0]])
-  }
-  // the decimal that does not survive the product: 0.95 x 0.0187 is 0.017765 only up to rounding
-  expect(shown(render([pat(0, 0.0187), pat(1, 0.017765)]))).toEqual([0, 1])
+test('fallback: the ceiling still cuts a huge pool at a prefix', () => {
+  const big = 'x'.repeat(30000)
+  const r = render([0, 1, 2, 3, 4].map(i => pat(i, 0.5 - 0.1 * i, { content: big })))
+  expect(shown(r)).toEqual([0, 1, 2])
+  expect(r.context.length).toBeLessThanOrEqual(CEILING)
+  expect([r.gate.admitted, r.shown]).toEqual([5, 3])
+})
+test('an empty pool: nothing shown, nothing admitted', () => {
+  const r = render([])
+  expect([shown(r), r.gate.admitted, r.gate.fallback]).toEqual([[], 0, false])
 })
 
 // ---- row-keyed admission ----
@@ -107,18 +107,13 @@ test('duplicate ids: admission is per row, and a duplicate id renders ONCE (the 
   const dup = (i: number, s: number, o: any = {}) => pat(i, s, { ...o, id: id(7) })
   const r = render([dup(0, 1.0), dup(1, 0.1), pat(2, 0.95)])
   expect(shown(r)).toEqual([7, 2])
-  expect([r.gate.admitted, r.context.split(id(7)).length - 1]).toEqual([2, 1])
+  expect([r.gate.admitted, r.context.split(id(7)).length - 1]).toEqual([3, 1])
   const rr = render([dup(0, 0.1, { rr: 0.9 }), dup(1, 0.9, { rr: 0.85 }), pat(2, 0.8, { rr: 0.8 })])
   expect(shown(rr)).toEqual([7, 2])
 })
-test('a duplicate whose FIRST row is not admitted shows its later admitted row', () => {
-  const r = render([pat(0, 1.0), pat(1, 0.1, { id: id(9) }), pat(2, 0.99, { id: id(9) })])
-  expect(shown(r)).toEqual([0, 9])
-})
-
 // ---- bounded profile ----
 test('profile: a 10,000-row pool with 2 shown rows logs the shown rows plus 40, hidden rows in the gaps are a count', () => {
-  const pats = Array.from({ length: 10000 }, (_, i) => pat(i, i === 0 ? 1.0 : i === 5000 ? 0.95 : 0.1))
+  const pats = Array.from({ length: 10000 }, (_, i) => pat(i, i === 0 ? 1.0 : i === 5000 ? 0.95 : 0.1, { rr: i === 0 || i === 5000 ? 0.9 : undefined }))
   const r = render(pats)
   expect(shown(r)).toEqual([0, 5000])
   expect(r.profile.score_profile.length).toBe(2 + PROFILE_AFTER)

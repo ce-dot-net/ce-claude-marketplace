@@ -73,7 +73,7 @@ export function withoutIds(resp: any, seen: Set<string>): any {
 // on disk) plus what the rest of the rows contribute to the result: their number and ids (the count `of=` and the dedupe), the gate numbers, the log ids of
 // the prefix, and `more` (admitted rows exist beyond the prefix). A hit renders byte-identically to the fresh search, except that dedupe could walk past the
 // prefix: the render then says `short` and the caller searches afresh. `pref` / `tail` are the LOG-ONLY score profile of the pool (see profileOfPool).
-export const CACHE_SCHEMA = 2  // the stored meta layout; an entry of another version is a miss (reason `schema`), never read
+export const CACHE_SCHEMA = 3  // 8.4.13: 3 = the fallback stores every row (v2 entries were ratio-filtered, admitted < validN, and would render short); the stored meta layout; an entry of another version is a miss (reason `schema`), never read
 // prof = the LOG-ONLY profile material, one entry per stored pool row: [rank, ratio, rerank 0/1, inPrefix 0/1, pool rows skipped (not stored) right before it]. Stored are
 // the first PROFILE_AFTER pool rows, every row of the prefix and the PROFILE_AFTER pool rows after each prefix row: whatever a hit can show of the fresh window.
 export type CacheMeta = { v: number; n: number; ids: (string | null)[]; admitted: number; missing: number; fallback: boolean; mode: GateMode; more: boolean; rlog: Record<string, number>
@@ -87,7 +87,7 @@ export function validCacheMeta(resp: any): boolean {
     if (!m || typeof m !== 'object' || Array.isArray(m) || m.v !== CACHE_SCHEMA || !Array.isArray(resp.similar_patterns)) return false
     const cnt = (x: unknown) => isInt(x) && (num(x) as number) >= 0
     if (!cnt(m.n) || !cnt(m.validN) || !cnt(m.admitted) || !cnt(m.missing) || typeof m.fallback !== 'boolean' || typeof m.more !== 'boolean') return false
-    if (m.mode !== 'rerank' && m.mode !== 'cosine_fallback' && m.mode !== 'top1') return false
+    if (m.mode !== 'rerank' && m.mode !== 'cosine_fallback') return false
     if (!Array.isArray(m.ids) || m.ids.length !== m.n || m.validN > m.n || m.missing > m.validN) return false
     const idSet = new Set<string>(), validSet = new Set<string>()  // one pass over the id list: shapes, and the number of valid ids must equal validN
     let validIds = 0
@@ -99,9 +99,8 @@ export function validCacheMeta(resp: any): boolean {
     const stored = new Set<string>()  // the ids of the stored rows, built once (the rlog check below is a lookup per key, not a scan of the rows)
     for (const r of rows) { if (!r || typeof r.id !== 'string' || !validSet.has(r.id)) return false; stored.add(r.id) }  // validSet: no second regex per row
     if (!Object.keys(m.rlog).every(k => stored.has(k))) return false
-    // the gate numbers: rerank / cosine_fallback never carry the top-one flag; top1 carries it exactly when the pool has a valid row, admits 0 and stores at most that row
-    if (m.mode === 'top1') { if (m.fallback !== (m.validN > 0) || m.admitted !== 0 || P !== Math.min(1, m.validN) || m.more) return false }
-    else { if (m.fallback || m.admitted > m.validN || P > m.admitted || (!m.more && P !== m.admitted) || (m.more && P >= m.admitted)) return false }
+    // the gate numbers: neither mode carries the top-one flag (8.4.13: no top1 mode any more; an older entry with mode top1 is a miss)
+    if (m.fallback || m.admitted > m.validN || P > m.admitted || (!m.more && P !== m.admitted) || (m.more && P >= m.admitted)) return false
     if (!Array.isArray(m.prof) || m.prof.length > m.validN || m.prof.length < Math.min(PROFILE_AFTER, m.validN) || m.prof.length > PROFILE_AFTER + P * (PROFILE_AFTER + 1)) return false
     let inPrefix = 0, at = -1
     for (let q = 0; q < m.prof.length; q++) {
@@ -192,26 +191,21 @@ export function domainsSummary(resp: any): Record<string, any> {
 //      reranker, 0..1, set ONLY on the candidates the reranker scored; an unscored row has no key). A row CARRIES it when the value is a finite number (a
 //      JSON number / PyFloat; 0 is a legitimate score; null, NaN, a string or a missing key do not carry it). Measured (prod M39): every applied lesson
 //      came from the served rows (rank <= 9) = the reranked prefix; the FINAL score is NOT in match_factors, so the plugin cannot gate on it.
-//   2. FALLBACK (gate_mode 'cosine_fallback'), when NO valid-id row carries a rerank_score: a plain filter on semantic_score: the reference is the
-//      semantic_score of the first row with a valid score; a row is HIDDEN only when it HAS a valid score below GATE_RATIO_FALLBACK (0.95) x the reference
-//      (compared with a relative tolerance, so an exact tie shows); every other row is shown, also later rows after a dip and rows without a score.
-//   3. No valid reference (no score, or <= 0) in the fallback -> the top ONE lesson (gate_mode 'top1'), never an empty block when patterns exist.
+//   2. FALLBACK (gate_mode 'cosine_fallback', the label is kept: it is the trace contract the server reads), when NO valid-id row carries a rerank_score:
+//      EVERY valid-id row is shown in server order up to the ceiling; no ratio, no score filter (gate_ratio is null in both modes). Rows without a
+//      semantic_score are shown too. The server already bounds relevance; a fixed number here would be a second, client-side relevance rule.
+//      (8.4.12 had a 0.95 x first-score filter and a 'top1' mode for a pool without a usable reference; both are gone.)
 // Dedupe (the rows still visible) only selects which of the admitted rows are shown now. The ONLY volume bound is CEILING for the whole entry (tag, rows,
 // close, framing and hint lines); it keeps a prefix of the admitted rows. No count cap.
-// GATE_RATIO_FALLBACK 0.95: prod M39, 2026-12-15: on the fallback population (searches where the reranker did not run, ~8%) r0.95 admits a pool p50 of 11 rows
-// (2.9k chars, about the old 7-9 rows); r0.90 admits p50 51 / p90 221 rows and fills the ceiling in flat bands. Trade-off: r0.95 keeps only 67% of applied rows
-// in the replay (censored data). Used only when no row carries rerank_score.
-export const GATE_RATIO_FALLBACK = 0.95
-// a row at exactly the ratio is shown: 0.95 * ref is not exact in floating point (e.g. 0.7 * 0.0187 = 0.013090000000000001), so the compare has a relative slack
-const TOL = 1e-9
-const hiddenBy = (score: number | undefined, ref: number): boolean => score !== undefined && score < GATE_RATIO_FALLBACK * ref * (1 - TOL)
+// Why the ratio went: prod, 2026-12-16: in fallback searches (reranker did not run, ~8%) the 0.95 ratio kept only 47.5% (29 of 61) of the lessons that were
+// later applied. (The 8.4.12 replay had said 67% on censored data.) The earlier measurement stays: without a ratio the fallback pool fills the ceiling in flat bands.
 // ADR-001 (docs/technical/ADR-001-language.md, "Mods"): "the client keeps its own 95,000-char guard". The 100,000 chars of one prompt.submit
 // entry were measured on Claude Code 2.1.347 only (100,001 is persisted to a file with a preview); 95,000 leaves margin below that
 // threshold for every entry kind (prompt.submit, domain shift, agent.spawn, compose section).
 export const CEILING = 95000
 export const STATE_CAP = CEILING  // the stored re-inject copy has the same ceiling
 
-export type GateMode = 'rerank' | 'cosine_fallback' | 'top1'
+export type GateMode = 'rerank' | 'cosine_fallback'
 export type Gate = { ratio: number | null; admitted: number; fallback: boolean; missing: number; mode: GateMode }
 
 // the score of a row as hoistAndStrip hoists it (match_factors.semantic_score when neither undefined nor null), a finite number or undefined
@@ -234,9 +228,8 @@ export function gateRaw(sortedPool: any[]): Pool {
     const rows = new Set<any>(valid.filter((_, i) => rer[i]))
     return { rows, gate: { ratio: null, admitted: rows.size, fallback: false, missing, mode: 'rerank' }, valid, scores, rer, ref }
   }
-  if (ref === undefined || ref <= 0) return { rows: new Set(valid.slice(0, 1)), gate: { ratio: GATE_RATIO_FALLBACK, admitted: 0, fallback: valid.length > 0, missing, mode: 'top1' }, valid, scores, rer, ref }
-  const rows = new Set<any>(valid.filter((_, i) => !hiddenBy(scores[i], ref)))
-  return { rows, gate: { ratio: GATE_RATIO_FALLBACK, admitted: rows.size, fallback: false, missing, mode: 'cosine_fallback' }, valid, scores, rer, ref }
+  const rows = new Set<any>(valid)
+  return { rows, gate: { ratio: null, admitted: rows.size, fallback: false, missing, mode: 'cosine_fallback' }, valid, scores, rer, ref }
 }
 export type PoolView = { rows: Set<any>; gate: Gate; pool?: Pool; meta?: CacheMeta; prefixRows?: any[] }
 export function gateFor(pool: any): PoolView {
@@ -245,7 +238,7 @@ export function gateFor(pool: any): PoolView {
   if (!meta) { const g = gateRaw(sorted); return { rows: g.rows, gate: g.gate, pool: g } }
   const valid = sorted.filter(p => isValidPatternId(p.id))  // the gate numbers were computed over the WHOLE answer when it was stored
   // the stored rows are the candidates (rows the gate admitted) in rank order, or the one top-one row: every stored valid row is admitted
-  return { rows: new Set(meta.fallback ? valid.slice(0, 1) : valid), gate: { ratio: meta.mode === 'rerank' ? null : GATE_RATIO_FALLBACK, admitted: meta.admitted, fallback: meta.fallback, missing: meta.missing, mode: meta.mode }, meta, prefixRows: valid }
+  return { rows: new Set(valid), gate: { ratio: null, admitted: meta.admitted, fallback: meta.fallback, missing: meta.missing, mode: meta.mode }, meta, prefixRows: valid }
 }
 
 // ---------- score_profile (LOG ONLY: numbers, never text, never a rule) ----------

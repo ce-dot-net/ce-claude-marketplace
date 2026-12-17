@@ -5,6 +5,11 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.13] - 2026-12-17
+
+### Changed
+- The relevance gate's fallback has no ratio (mod chain): when no valid-id row carries a `rerank_score`, EVERY valid-id row is shown in server order up to the 95,000-char ceiling (8.4.12 hid rows below 0.95 x the first `semantic_score` and showed only the top one when there was no usable reference). The server already bounds relevance; on prod the 0.95 ratio kept only 47.5% (29 of 61) of the lessons later applied in fallback searches. Removed: `GATE_RATIO_FALLBACK`, the `top1` gate mode. The trace / log contract is stable: `gate_mode` is still `rerank` or `cosine_fallback`, `gate_ratio` is `null` in both, `fallback_top1` stays and is always `false`. A reuse-cache entry with mode `top1` is a miss (reason `schema`).
+
 ## [8.4.12] - 2026-12-15
 
 ### Removed

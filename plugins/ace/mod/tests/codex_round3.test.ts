@@ -34,6 +34,7 @@ const schemaCases: [string, (c: any) => void][] = [
   ['rlog is an array', c => { c._cache.rlog = [] }],
   ['validN is a string', c => { c._cache.validN = 'many' }],
   ['wrong schema version', c => { c._cache.v = 1 }],
+  ['the 8.4.12 layout (v 2: a fallback entry stored ratio-filtered, admitted < validN)', c => { c._cache.v = 2 }],
   ['_cache is a string', c => { c._cache = 'garbage' }],
 ]
 for (const [name, mut] of schemaCases) {
@@ -92,7 +93,7 @@ test('duplicate ids: same in the cached path', () => {
   expect([r.ids, r.rlog[id(7)]]).toEqual([[id(7), id(2)], 100])
 })
 test('duplicate ids: the first row is not admitted, the later one is: its own log id', () => {
-  const pats = [pat(0, 1.0), pat(1, 0.1, { id: id(9), log: 300 }), pat(2, 0.99, { id: id(9), log: 400 })]
+  const pats = [pat(0, 1.0, { rr: 0.9 }), pat(1, 0.1, { id: id(9), log: 300 }), pat(2, 0.99, { id: id(9), log: 400, rr: 0.8 })]  // rerank mode: the unreranked first row is not admitted
   expect(renderBudget(resp(pats), 'ace-patterns', 'agent-type="main"', TAIL).rlog[id(9)]).toBe(400)
 })
 
@@ -136,11 +137,7 @@ function oracle(rows: Row[]): { ids: string[]; log: Record<string, number> } {
   const carries = (r: Row) => typeof r.rr === 'number' && Number.isFinite(r.rr)
   let admitted: Row[]
   if (valid.some(carries)) admitted = valid.filter(carries)
-  else {
-    const ref = valid.map(r => r.score).find(s => s !== undefined)
-    if (ref === undefined || ref <= 0) admitted = valid.slice(0, 1)
-    else admitted = valid.filter(r => r.score === undefined || Math.round(r.score * 1e9) * 100 >= Math.round(ref * 1e9) * 95)  // integer compare: scores have <= 6 decimals
-  }
+  else admitted = valid  // 8.4.13: no rerank_score anywhere -> every valid row, server order, no ratio and no top1
   const ids: string[] = [], log: Record<string, number> = {}
   const seen = new Set<string>()
   for (const r of admitted) if (!seen.has(r.id)) { seen.add(r.id); ids.push(r.id); if (r.log !== undefined) log[r.id] = r.log }  // the FIRST admitted occurrence is the rendered row, with or without a log id
