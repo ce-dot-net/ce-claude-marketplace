@@ -1,12 +1,13 @@
 // agent.spawn: the subagent search + inject (fork, resume and workflow-placeholder rules), and the anchors a run
 // gets when no hook can rewrite its prompt.
+import { returnedOf } from '../lib/render'
 import { armState, cohortLabel, renderArm } from './prompt'
 import { noteSwallowed } from '../io/health'
-import { nowIso, relLog, searchRow, skipLog } from '../io/log'
+import { nowIso, relLog, renderStats, searchRow, skipLog } from '../io/log'
 import { SEARCH_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
-import { type Load, type Sess, readState, searchOrigin, updateState, uuid, type HookArgs, disabled, ensure, refreshMarker } from '../io/state'
+import { type Load, type Sess, readState, searchOrigin, updateState, uuid, type HookArgs, disabled, ensure } from '../io/state'
 import { injectedContents } from '../lib/evidence'
-import { type StateUpdate } from '../lib/state'
+import { type StateUpdate, shownScoresOf, shownUpdate } from '../lib/state'
 import { skipReason, subagentBrief, subagentQuery } from '../lib/text'
 import { redact, redactedEmpty } from '../lib/redact'
 import { switchOn } from '../lib/switches'
@@ -16,9 +17,9 @@ export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: s
   const attr = `agent-type="${String(agentType).replace(/"/g, '&quot;')}"`
   // stage c: no dedupe here: a subagent starts with its own, empty context (the main conversation's injections are not in it)
   const r = await renderArm($, L, sr.resp, 'ace-patterns-subagent', attr, s)
-  await relLog($, s, searchRow({ hook: 'SubagentStart', sessionId: s.sessionId, userPrompt: query, query, returned: sr.resp.similar_patterns || [], injected: r.patterns,
+  await relLog($, s, searchRow({ hook: 'SubagentStart', sessionId: s.sessionId, userPrompt: query, query, returned: returnedOf(sr.resp), injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType, cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
-    extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, context_chars: r.context?.length ?? 0,
+    extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile),
       task_session_id: tsid, parent_task_id: parent ?? null, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod', ...extra } }))
   return r
 }
@@ -56,7 +57,7 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
     return { out: e, state }
   }
   const cached = await reuseGet($, L, s, 'subagent', query, 'spawn:' + tsid)  // a spawn is a new agent: it has used nothing yet
-  const sr: any = cached ? hitResult(cached) : await search($, s, query, tsid, undefined, SEARCH_MS, tsid, await searchOrigin($, L, s), L)
+  const sr: any = cached ? hitResult(cached) : await search($, s, query, tsid, SEARCH_MS, tsid, await searchOrigin($, L, s), L)
   if (!cached) await reuseStore($, L, s, 'subagent', query, 'spawn:' + tsid, sr.resp)
   if (!sr.resp) {
     await logSubagentError($, s, sr)
@@ -64,12 +65,12 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
   }
   const r = await subagentRender($, L, s, sr, query, e.subagentType, tsid, t0, state.parentTaskId, { workflow: e.workflow?.runId, cache_hit: !!cached })
   return { out: r.context ? { ...e, prompt: `${e.prompt}\n\n${r.context}` } : e,
-    state: { ...state, ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, rendered: r.rendered, ...armState(r), renderLayout: r.layout,
+    state: { ...state, ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: shownScoresOf(r), renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', rendered: r.rendered, ...armState(r),
       contents: injectedContents(r.patterns, r.ids) } }
 }
 
 export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: HookArgs<'agent.spawn'>[1], next: HookArgs<'agent.spawn'>[2]) {
-  await refreshMarker($, L, true)  // handoff to the Python hook of this event
+  for (const k of L.learnedTurns) if (!k.startsWith('main:')) L.learnedTurns.delete(k)  // a (re)spawned agent runs a new turn: its turn.complete learns once
   let out: any = e, pending: any = null
   try {
     const s = await ensure($, L)

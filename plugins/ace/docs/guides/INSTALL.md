@@ -29,7 +29,7 @@ Claude Code → Hooks → ace-cli → ACE Server
 Claude Code installs the exact `@ace-sdk/cli` version pinned in the plugin's `package.json` when the plugin is installed or
 updated (Node.js is required). Nothing to install by hand. If the CLI is missing, run in Claude Code:
 ```
-/ace:ace-install-cli
+/ace-install-cli
 ```
 
 ### Step 2: Enable ACE Plugin
@@ -62,7 +62,7 @@ Run the interactive configuration wizard:
 
 ```bash
 # In Claude Code:
-/ace:ace-configure
+/ace-configure
 ```
 
 This will:
@@ -108,7 +108,7 @@ If you're upgrading from the old MCP-based architecture:
    # Remove "ace-pattern-learning" entry
    ```
 
-2. **ace-cli**: installed with the plugin; run `/ace:ace-install-cli` if it is missing.
+2. **ace-cli**: installed with the plugin; run `/ace-install-cli` if it is missing.
 
 3. **Update plugin**:
    ```bash
@@ -119,7 +119,7 @@ If you're upgrading from the old MCP-based architecture:
 4. **Reconfigure**:
    ```bash
    # In Claude Code:
-   /ace:ace-configure
+   /ace-configure
    ```
 
 5. **Restart Claude Code**
@@ -127,7 +127,7 @@ If you're upgrading from the old MCP-based architecture:
 6. **Verify**:
    ```bash
    # In Claude Code:
-   /ace:ace-status
+   /ace-status
    ```
 
 Your playbook data is preserved on the server - no data loss during migration!
@@ -140,7 +140,7 @@ Your playbook data is preserved on the server - no data loss during migration!
 
 **Problem**: the plugin-local ace-cli is missing and no global one is on PATH.
 
-**Solution**: run `/ace:ace-install-cli`. It reports the CLI source, runs `claude plugin update ace@ce-dot-net-marketplace`
+**Solution**: run `/ace-install-cli`. It reports the CLI source, runs `claude plugin update ace@ce-dot-net-marketplace`
 and, if needed, `npm ci --ignore-scripts` in the plugin directory.
 
 ### "ACE authentication failed"
@@ -150,7 +150,7 @@ and, if needed, `npm ci --ignore-scripts` in the plugin directory.
 **Solution**:
 ```bash
 # Reconfigure with new token
-/ace:ace-configure
+/ace-configure
 
 # Or manually update ~/.config/ace/config.json
 ```
@@ -162,7 +162,7 @@ and, if needed, `npm ci --ignore-scripts` in the plugin directory.
 **Solution**:
 ```bash
 # Run configuration wizard
-/ace:ace-configure
+/ace-configure
 
 # Wizard creates .claude/settings.json automatically
 ```
@@ -186,7 +186,7 @@ chmod +x ~/.config/claude-code/marketplaces/ce-dot-net-marketplace/plugins/ace/s
 
 **Problem**: ace-cli not installed.
 
-**Solution**: run `/ace:ace-install-cli`. ACE activates by itself once the CLI exists (no restart flag to clear).
+**Solution**: run `/ace-install-cli`. ACE activates by itself once the CLI exists (no restart flag to clear).
 
 ---
 
@@ -199,10 +199,10 @@ After installation, verify everything works:
 ace-cli --version
 
 # Check plugin status
-/ace:ace-status
+/ace-status
 
 # Test pattern search
-/ace:ace-search authentication
+/ace-search authentication
 
 # View configuration
 cat ~/.config/ace/config.json
@@ -211,8 +211,8 @@ cat .claude/settings.json
 
 **Expected behavior:**
 - ✅ ace-cli shows version >= v1.0.14
-- ✅ `/ace:ace-status` shows playbook stats
-- ✅ `/ace:ace-search` returns results
+- ✅ `/ace-status` shows playbook stats
+- ✅ `/ace-search` returns results
 - ✅ Config files exist with valid credentials
 
 ---
@@ -223,7 +223,7 @@ Once installed:
 
 1. **Bootstrap playbook** (optional):
    ```bash
-   /ace:ace-bootstrap
+   /ace-bootstrap
    ```
    Analyzes your codebase and creates initial patterns.
 
@@ -234,10 +234,10 @@ Once installed:
 
 3. **Explore commands**:
    ```bash
-   /ace:ace-patterns        # View all patterns
-   /ace:ace-search auth     # Search for patterns
-   /ace:ace-learn           # Manual learning capture
-   /ace:ace-doctor          # Run diagnostics
+   /ace-patterns        # View all patterns
+   /ace-search auth     # Search for patterns
+   /ace-learn           # Manual learning capture
+   /ace-doctor          # Run diagnostics
    ```
 
 ---

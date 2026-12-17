@@ -1,7 +1,8 @@
-// The one command table (8.1.0). Every /ace:ace-<name> markdown command is answered here, model-free, wherever
-// mods run (the markdown stays the fallback where they do not); `/ace` is the mod's own overview.
+// The one command table (8.1.0). Every /ace-<name> markdown command is answered here, model-free, wherever
+// mods run (one world: no second implementation behind it). `/ace` is the mod's own overview.
 import { type Cmd, type Kit, approveOrHint, kitCli, unboundLine, cap } from './kit'
 import { flagHint, stripApproved } from '../lib/approved'
+import { parseBootstrapArgs } from '../lib/bootstrap_args'
 import { refreshUnbound } from '../handlers/context'
 import { localState, problemLine } from '../context/index'
 import { type Load, dataRoot, resolveContextOnce } from '../io/state'
@@ -34,36 +35,41 @@ export const ace: Cmd = { name: 'ace', description: 'ACE overview: binding, stat
 export async function aceCmd($: any, { c }: Kit): Promise<string> {
     const cc: any = c
     const head = cc.bound ? `ACE · ${cc.projectId} (org ${cc.orgId}) via ${cc.source}` : problemLine(localState(c), c)!
-    return [head, '', ...COMMANDS.filter(x => x.name !== 'ace').map(x => `/ace:${x.md}${x.argumentHint ? ` ${x.argumentHint}` : ''}  ${x.description}`),
+    return [head, '', ...COMMANDS.filter(x => x.name !== 'ace').map(x => `/${x.md}${x.argumentHint ? ` ${x.argumentHint}` : ''}  ${x.description}`),
       '/ace-up  Rate the last answer that used patterns: helpful', '/ace-down  Rate the last answer that used patterns: not helpful'].join('\n')
 }
 
 export const COMMANDS: Cmd[] = [ace, search, patterns, top, status, domains, exportPatterns, insights, graph, doctor, test, cleanup,
   clear, delta, importPatterns, learn, bootstrap, tune, configure, login, installCli]
 
-// `ace` (no markdown twin) is registered; the rest answer their plugin markdown name `ace:ace-<name>`.
+// Every command is registered as `ace` / `ace-<name>` (a registered name has no plugin prefix: typed `/ace-search`). `ace:ace-<name>` is NOT answered:
+// the engine never routes it here (typed, it goes to the model as a prompt).
 export function findCommand(command: string): Cmd | undefined {
-  if (command === 'ace' || command === 'ace:ace') return ace
-  const m = /^ace:(ace-[a-z-]+)$/.exec(command)
+  if (command === 'ace') return ace
+  const m = /^(ace-[a-z-]+)$/.exec(command)
   return m ? COMMANDS.find(c => c.md === m[1]) : undefined
 }
 export async function registerCommands($: any) {
   await $.command.register({ name: 'ace', description: ace.description })
+  for (const c of COMMANDS) if (c.md)
+    await $.command.register({ name: c.md, description: c.description, ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}) }).catch(() => undefined)
   await registerVoteCommands($)  // 8.4.5: /ace-up /ace-down
 }
-export async function runCommand($: any, L: Load, cmd: Cmd, args: string): Promise<string> {
+export async function runCommand($: any, L: Load, cmd: Cmd, args: string, mayApprove = false): Promise<string> {
   let c = await resolveContextOnce($, L, await $.session.root())
   if (!c.bound) { await refreshUnbound($, L, true); c = L.ctx ?? c }  // 8.2.7: a binding file written since: no restart needed
   const hint = flagHint(args ?? '')  // 8.2.7: a near miss of --approved is told, never acted on (after the cap: never cut)
   const withHint = (t: string) => hint ? `${t}\n${hint}` : t
+  const a = stripApproved(args ?? '')  // 8.2.0: the standalone token never reaches a command
+  // 8.4.12: an invalid /ace-bootstrap line answers its usage FIRST (also unbound and with the auth held): a flag a retired feature had is simply invalid
+  if (cmd.name === 'bootstrap') { const pa = parseBootstrapArgs(a.args); if (!pa.ok) return withHint(pa.usage) }
   if (cmd.bound && !c.bound) return withHint(unboundLine(c))
   if (cmd.bound && localState(c)) return withHint(unboundLine(c))
-  const a = stripApproved(args ?? '')  // 8.2.0: the standalone token never reaches a command
   // 8.4.2: a held token (io/auth.ts): the confirm-type writes answer one login line (no preview, no call, nothing pending);
   // the read-only tune (no args / show) stays allowed
   const readOnly = cmd.name === 'tune' && /^(show)?$/.test(a.args.trim())
   if (AUTH_GUARDED[cmd.name] && !readOnly && await authHeld($, { root: await dataRoot($) })) return withHint(noAuthLine(AUTH_GUARDED[cmd.name]!))
-  const k: Kit = { c, args: a.args, cli: kitCli($, c), approved: a.approved }
+  const k: Kit = { c, args: a.args, cli: kitCli($, c), approved: a.approved && mayApprove }
   const before = ((await $.state.get({ plugin: 'ace', key: 'pending' })) as any).value
   try { return withHint(cap(await approveOrHint($, k, cmd, before, await dispatch($, cmd.name, k), p => bandAction($, L, p)))) } catch (err) { return `ACE ▼ ${cmd.name} failed: ${String(err).slice(0, 300)}` }
 }

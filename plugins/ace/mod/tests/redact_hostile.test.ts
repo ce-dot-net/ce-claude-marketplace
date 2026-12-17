@@ -7,7 +7,8 @@ import { HOSTILE } from './fixtures/hostile_rules.ts'
 import { build, hostileCases, tableRules } from './hostile_gen.ts'
 import { expectLinear } from './timing.ts'
 
-const FULL = 256 * 1024
+// 64k chars (was 256k): the fitted exponent (timing.ts, sizes 1/8..1 of FULL) is what proves linearity, a quadratic rule still costs seconds here
+const FULL = 64 * 1024
 
 test('every rule in the tables has a hostile-registry entry (derived, extra units, or linear with a reason), and no entry is stale', () => {
   const ids = tableRules().map(r => r.id), reg = Object.keys(HOSTILE.rules)

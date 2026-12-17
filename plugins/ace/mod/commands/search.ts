@@ -3,7 +3,7 @@ import { redact } from '../lib/redact'
 export const search: Cmd = { name: 'search', md: 'ace-search', description: 'Semantic search in the ACE playbook', argumentHint: '<query>', bound: true }
 export async function searchCmd($: any, { args, cli }: Kit): Promise<string> {
     const q = redact(args.trim())  // the typed query is redacted like every other search query (a normal one is unchanged)
-    if (!q) return 'Usage: /ace:ace-search <query>'
+    if (!q) return 'Usage: /ace-search <query>'
     const r = await cli(['search', '--stdin', '--json'], { stdin: q })  // the query on stdin: never an argv the CLI could parse
     if (r.exitCode !== 0) return failLine(r)
     const ps = json(r)?.similar_patterns

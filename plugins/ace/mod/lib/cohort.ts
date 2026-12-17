@@ -75,27 +75,6 @@ export const RENDER_CONTROL_PCT_FILE = 'render-control-pct.json'
 export const serverControlPct = (resp: any): number | undefined => validPct(resp?.render_control_pct) ? resp.render_control_pct : undefined
 export const storedControlPct = (text: string | undefined, nowMs: number): number | undefined => storedPct(text, nowMs)
 
-// Layout (a) arm (ace_pattern_render.layout_a_*): own salt "layout:" (orthogonal to "render:"), env ACE_RENDER_LAYOUT_A_PCT
-// (not an integer / negative -> 0, clamped to 100), unset -> LAYOUT_A_DEFAULT_PCT, the ONE default (0 = off). No id -> not a member.
-export const LAYOUT_A_DEFAULT_PCT = 0  // THE one default (0 = off until the server sends render_layout_a_pct > 0); mirror of ace_pattern_render.LAYOUT_A_DEFAULT_PCT
-// Server share (search response render_layout_a_pct, int 0-100), persisted per binding like the control share; < 7 days.
-export const RENDER_LAYOUT_A_PCT_FILE = 'render-layout-a-pct.json'
-export const serverLayoutAPct = (resp: any): number | undefined => validPct(resp?.render_layout_a_pct) ? resp.render_layout_a_pct : undefined
-export const storedLayoutAPct = (text: string | undefined, nowMs: number): number | undefined => storedPct(text, nowMs)
-// Strict like ace_pattern_render.layout_a_pct: ASCII digits, optional sign, outer blanks only ('5_0', '50.0', '1e1', fullwidth digits -> 0).
-export function layoutAPct(env: Record<string, string | undefined>): number {
-  const raw = env.ACE_RENDER_LAYOUT_A_PCT
-  if (raw === undefined) return LAYOUT_A_DEFAULT_PCT
-  return /^[ \t\n\r]*[+-]?[0-9]+[ \t\n\r]*$/.test(raw) ? Math.min(Math.max(parseInt(raw, 10), 0), 100) : 0
-}
-export function layoutAMember(sid: string | undefined, env: Record<string, string | undefined>): boolean {
-  return !!sid && parseInt(sha256Hex('layout:' + sid).slice(0, 8), 16) % 100 < layoutAPct(env)
-}
-// render_layout values (state, trace, log label): 'a' without, 'a+hint' with the format hint; '' = none
-export const LAYOUT_A_VALUES = ['a', 'a+hint']
-export const layoutValue = (env: Record<string, string | undefined>): 'a' | 'a+hint' => env.ACE_RENDER_LAYOUT_A_HINT === '1' ? 'a+hint' : 'a'
-export const layoutLabel = (v: unknown): string => typeof v === 'string' && LAYOUT_A_VALUES.includes(v) ? '+layout_' + v : ''
-
 // A stored server switch is used while < 7 days old. A stored share {pct, at (epoch s), org, project}: an int 0-100.
 const SWITCH_MAX_AGE_S = 7 * 86400
 const validPct = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100
@@ -210,14 +189,3 @@ export function clientPolicyLine(text: string | undefined, version: string, nowM
   if (st === 'min') return `update   ACE ${version} ist zu alt (min ${pol.min_plugin_version}), bitte /plugin update ausführen`
   return `update   ACE ${version} · empfohlen ${pol.recommended_plugin_version}${pol.message ? `: ${pol.message}` : ''}${pol.url ? ` · ${pol.url}` : ''}`
 }
-
-// 8.2.0 bootstrap backfill capability (DORMANT until the server sends it): a search response with top-level boolean
-// `bootstrap_backfill: true` switches the backfill on for that org/project (switchFileFor); stored {on, at (epoch s), org, project}, < 7 days, else off.
-export const BACKFILL_FLAG_FILE = 'bootstrap-backfill.json'
-export const serverBackfill = (resp: any): boolean | undefined => typeof resp?.bootstrap_backfill === 'boolean' ? resp.bootstrap_backfill : undefined
-export function storedBackfill(text: string | undefined, nowMs: number): boolean {
-  try { const d = JSON.parse(text as string); return d?.on === true && typeof d.at === 'number' && nowMs / 1000 - d.at < SWITCH_MAX_AGE_S } catch { return false }
-}
-
-// Layout (a) applies only on the arm that renders patterns verbatim (budget); control and compact never get it.
-export const layoutA = (sid: string | undefined, env: Record<string, string | undefined>): boolean => renderCohort(sid, env) === 'budget' && layoutAMember(sid, env)

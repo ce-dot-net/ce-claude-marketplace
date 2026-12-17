@@ -2,8 +2,9 @@
 import { pyLoads } from '../lib/pyjson'
 import { PRIVATE_APPEND_SH, PRIVATE_WRITE_SH } from '../lib/sh'
 
+import { noteProcFailure } from './life'
 export async function run($: any, argv: string[], init: any = {}) {
-  try { return await $.process.run(argv, { timeoutMs: 5000, ...init }) } catch { return null }
+  try { return await $.process.run(argv, { timeoutMs: 5000, ...init }) } catch (err) { noteProcFailure($, err); return null }
 }
 export function rm($: any, ...paths: string[]) { return run($, ['rm', '-rf', ...paths]) }
 export async function readJson($: any, path: string): Promise<any> {

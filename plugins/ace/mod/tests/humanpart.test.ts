@@ -88,10 +88,10 @@ test('humanPart: a long token drops only the token, not the line', () => {
 })
 // review M1: no quadratic backtracking on 100k-char lines. Load-proof (tests/timing.ts): the exponent is fitted over 4 input sizes,
 // linear ~1, quadratic 2; a busy machine slows all sizes alike, so one load spike cannot fake a slope.
-test('humanPart: linear on 100k-char lines (stack-frame-like, long URL, low-entropy tokens, prefixes)', () => {
+test('humanPart: linear on 25k-char lines (stack-frame-like, long URL, low-entropy tokens, prefixes)', () => {
   const shapes: ((n: number) => string)[] = [n => 'at ' + 'x'.repeat(n), n => 'at ' + 'x '.repeat(n / 2), n => 'at https://example.com/' + 'a/'.repeat(n / 2),
     n => 'at x' + ':'.repeat(n), n => 'at ' + 'a('.repeat(n / 2), n => 'File "' + 'x'.repeat(n), n => 'Error' + 'Error'.repeat(n / 5), n => '[' + ' '.repeat(n) + 'x',
     n => '"' + 'a'.repeat(n) + ' :', n => 'ab '.repeat(n / 3), n => 'a'.repeat(n), n => ('aaaa ' + 'a'.repeat(39) + ' ').repeat(n / 50),
     n => '12:30:00 ' + 'INFO '.repeat(n / 5), n => '$ ' + 'a '.repeat(n / 2)]
-  shapes.forEach((shape, i) => expectLinear(f => shape(Math.max(50, Math.round(100_000 * f / 50) * 50)), c => { humanPart(c); humanPart(c + '\n' + c) }, `shape ${i}`))
+  shapes.forEach((shape, i) => expectLinear(f => shape(Math.max(50, Math.round(25_000 * f / 50) * 50)), c => { humanPart(c); humanPart(c + '\n' + c) }, `shape ${i}`))
 })

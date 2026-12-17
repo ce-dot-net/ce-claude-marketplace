@@ -1,6 +1,6 @@
 // Pure state shapes: data-root derivation (plugin_data_dir), patterns-used merge (append_patterns_used),
 // reuse-cache keys (ace_search_cache). No `$`, no I/O.
-import { LAYOUT_A_VALUES, sha256Hex } from './cohort'
+import { sha256Hex } from './cohort'
 import { cpSlice } from './text'
 import { redact } from './redact'
 import { isValidPatternId, STATE_CAP } from './render'
@@ -10,58 +10,6 @@ import { CONTENT_CAP } from './evidence'
 export const safeComponent = (c: string | undefined | null): string => {
   const s = String(c ?? '').replace(/[^A-Za-z0-9_.-]/g, '_')
   return s === '' ? 'default' : s === '.' || s === '..' ? '_' : s
-}
-// S3 handover: exactly one chain learns a Stop / SubagentStop. Whichever sees it first claims it in stop-claim-<key>-<id>.<generation>.json
-// (the mod's classic.* hook in Claude Code's chain [managed hooks, hooks modules, settings hooks as core], else the
-// Python Stop); the other steps aside, whatever the gap between them. The id names THIS stop by the fields both read
-// from the same stdin; STOP_CLAIM_MAX_S only bounds a claim's life. Python twin: plugin_data_dir.stop_claim.
-export const STOP_CLAIM_MAX_S = 600
-const field = (v: unknown) => typeof v === 'string' ? v : ''
-export const stopClaimKey = (e: any): string => e?.hook_event_name === 'SubagentStop' ? `agent-${safeComponent(field(e.agent_id))}` : 'main'
-export const stopClaimId = (e: any): string =>
-  sha256Hex(['session_id', 'hook_event_name', 'agent_id', 'prompt_id', 'last_assistant_message'].map(k => field(e?.[k])).join('\x1f'))
-export const stopClaimPrefix = (e: any): string => `stop-claim-${stopClaimKey(e)}-${stopClaimId(e)}.`  // + <generation>.json
-// The file operations the claim needs (the mod: $.fs + ln / rm; the race test: node:fs).
-export type ClaimFs = {
-  read(path: string): Promise<string | undefined>
-  list(dir: string): Promise<string[]>                                 // names in dir ([] when none / unreadable)
-  link(text: string, path: string): Promise<'ok' | 'exists' | 'error'>  // exclusive create with the whole content (temp file + link(2))
-  write(text: string, path: string): Promise<void>                     // refresh our own claim
-  remove(path: string): Promise<void>
-}
-const liveClaim = (raw: string | undefined, id: string, nowS: number): any => {
-  let c: any
-  try { c = raw === undefined ? null : JSON.parse(raw) } catch { c = null }
-  return c && c.id === id && typeof c.chain === 'string' && typeof c.at === 'number' && nowS - c.at < STOP_CLAIM_MAX_S ? c : null
-}
-async function topGeneration(fs: ClaimFs, dir: string, prefix: string): Promise<number | undefined> {
-  const gens = (await fs.list(dir)).filter(n => n.startsWith(prefix) && n.endsWith('.json') && /^[0-9]+$/.test(n.slice(prefix.length, -5)))
-    .map(n => parseInt(n.slice(prefix.length, -5), 10))
-  return gens.length ? Math.max(...gens) : undefined
-}
-// true = this chain learns the stop. A claim is <dir>/stop-claim-<key>-<id>.<g>.json: the stop id is in the name, g its
-// generation. The same rules as the Python twin (plugin_data_dir.stop_claim): read the highest generation; a live one
-// (younger than STOP_CLAIM_MAX_S) decides: (a) the other chain's -> step aside and consume it (delete exactly that file);
-// (b) ours -> ours (a chain never blocks itself: refresh it). None live -> create generation top+1 (or 0) exclusively;
-// losing that create -> (a)/(b) on the winner's file. A stale claim is never deleted or replaced here (sweepClaims removes
-// it at session.end). Unwritable: the mod steps aside (the Python chain learns).
-export async function acquireStop(fs: ClaimFs, dir: string, e: any, nowS: number, chain: string): Promise<boolean> {
-  const id = stopClaimId(e), prefix = stopClaimPrefix(e), mine = JSON.stringify({ id, chain, at: nowS })
-  const apply = async (c: any, path: string) => {
-    if (c.chain !== chain) { await fs.remove(path); return false }
-    await fs.write(mine, path).catch(() => {})
-    return true
-  }
-  const top = await topGeneration(fs, dir, prefix)
-  if (top !== undefined) {
-    const path = `${dir}/${prefix}${top}.json`, c = liveClaim(await fs.read(path), id, nowS)
-    if (c) return apply(c, path)
-  }
-  const path = `${dir}/${prefix}${top === undefined ? 0 : top + 1}.json`
-  const r = await fs.link(mine, path)
-  if (r !== 'exists') return r === 'ok' || chain !== 'mod'
-  const w = liveClaim(await fs.read(path), id, nowS)
-  return w ? apply(w, path) : chain !== 'mod'
 }
 // F1: a mod reads the HOST env, so the plugin-data variable there may name another plugin. Derive CC's own dir name:
 // <config>/plugins/cache/<marketplace>/<name>/<ver> -> <config>/plugins/data/<name>-<marketplace>; else <name>-inline.
@@ -73,8 +21,51 @@ export function dataRootFromPluginRoot(home: string, root: string, name: string,
 
 // ---------- patterns_used_state.append_patterns_used: same merge, same key order, same bytes ----------
 export const USER_PROMPT_MAX = 200_000  // = TEXT_HARD_CAP_CHARS: the trace's task cap decides, never this store (was 4000)
-export type StateUpdate = { ids?: string[]; retrievalId?: string | null; rlog?: Record<string, number>; tsid?: string | null
-  userPrompt?: string; rendered?: string; hook?: string; parentTaskId?: string; agentType?: string; renderVariant?: string; renderLayout?: string | null
+// 8.4.12: what ONE search showed (its own retrieval_id + the retrieval_log_ids of the rows it rendered, in shown order); undefined when it showed nothing
+export type ShownSearch = { retrieval_id: string; log_ids: number[]; cached?: true }  // cached: answered from the local reuse cache (the id is the cached search's)
+export const shownUpdate = (retrievalId: unknown, r: { ids: string[]; rlog: Record<string, number> }, cached = false): ShownSearch | undefined => {
+  const log_ids = logIdsOf(r.ids, r.rlog)
+  return typeof retrievalId === 'string' && retrievalId && log_ids.length ? { retrieval_id: retrievalId, log_ids, ...(cached ? { cached: true as const } : {}) } : undefined
+}
+// 8.4.12 (log only): the [log id, rank, score ratio] of every row a search showed, from the render's shownScores; stored per retrieval_id in the state
+// (mod-only key shown_scores, last) so the learn row can say where each APPLIED lesson ranked. Numbers only; the id is the integer retrieval_log_id.
+export type ShownScore = [number, number | null, number | null]
+export const shownScoresOf = (r: { ids: string[]; rlog: Record<string, number>; shownScores?: Record<string, [number | null, number | null]> }): ShownScore[] =>
+  r.shownScores ? r.ids.filter(id => id in r.rlog && id in r.shownScores!).map(id => [r.rlog[id]!, r.shownScores![id]![0], r.shownScores![id]![1]] as ShownScore) : []
+// applied_profile: per applied log id [rank in the pool of the search that showed it, ratio to that search's reference, the first 8 chars of its retrieval_id]
+export function appliedProfile(shownScores: unknown, applied: number[]): [number | null, number | null, string][] {
+  if (!shownScores || typeof shownScores !== 'object') return []
+  const out: [number | null, number | null, string][] = []
+  for (const l of applied) for (const [rid, rows] of Object.entries(shownScores as Record<string, ShownScore[]>)) {
+    const hit = Array.isArray(rows) ? rows.find(x => x[0] === l) : undefined
+    if (hit) { out.push([hit[1], hit[2], rid.slice(0, 8)]); break }
+  }
+  return out
+}
+// The host refuses to read a file above 4 MiB (readJson then sees the state as ABSENT: replay and learning lost). A technical limit, not a policy count: the state is
+// written below this margin (see updateState).
+export const STATE_MAX_BYTES = 3 * 1024 * 1024
+// Safety net, not a policy: the host refuses to read a file above 4 MiB (readJson then sees the state as ABSENT: replay and learning lost), so the state is never
+// written above STATE_MAX_BYTES. 8.4.11 stored the lesson texts without a bound; a realistic search adds ~160 KB at the worst case (~20 searches per task before 3 MiB).
+// Incoming-first (updateState): what the CURRENT task needs from its earlier searches (their texts, shown_searches, ids, log ids, credit) is never shed; the incoming
+// update gives up its convenience payload first, then the oldest diagnostic shown_scores. Past that the update is not written (state_overflow).
+const u8 = (t: string) => new TextEncoder().encode(t).length
+export const stateBytes = u8
+// the oldest shown_scores entries (diagnostic only: applied_profile degrades to best-effort) until the state fits; returns how many entries went
+export function shedScores(state: any, dump: (s: any) => string, max = STATE_MAX_BYTES): { text: string; dropped: number } {
+  let text = dump(state), size = u8(text), dropped = 0
+  const sc = state.shown_scores
+  if (size > max && sc && typeof sc === 'object' && !Array.isArray(sc)) {
+    for (const k of Object.keys(sc)) { if (size <= max) break; size -= u8(dump(sc[k])) + u8(k) + 4; dropped++; delete sc[k] }
+    if (!Object.keys(sc).length) delete state.shown_scores
+    text = dump(state)
+  }
+  return { text, dropped }
+}
+export const logIdsOf = (ids: string[], rlog: Record<string, number>): number[] => ids.filter(id => id in rlog).map(id => rlog[id]!)
+export type StateUpdate = { shown?: ShownSearch; scores?: ShownScore[]; renderedShown?: number[]; renderedCredit?: Record<string, number>; renderedContents?: Record<string, string>; expectTask?: string | null; renderedCached?: boolean  // renderedShown: the log ids of the re-inject copy (stored with its retrieval_id as rendered_shown; undefined keeps)
+  ids?: string[]; retrievalId?: string | null; rlog?: Record<string, number>; tsid?: string | null
+  userPrompt?: string; rendered?: string; hook?: string; parentTaskId?: string; agentType?: string; renderVariant?: string;
   renderControlPct?: number  // 8.4.3: the control share that applied when render_variant was rendered (frozen for the trace)
   contents?: Record<string, string>; evalStats?: { avg_relevance: number; domains: number }
   searchOrg?: string; searchProject?: string
@@ -83,7 +74,8 @@ export type StateUpdate = { ids?: string[]; retrievalId?: string | null; rlog?: 
 export function mergeState(prior: any, u: StateUpdate): any {
   const p = prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : {}
   const ids: string[] = Array.isArray(p.pattern_ids) ? [...p.pattern_ids] : Array.isArray(prior) ? [...prior] : []
-  for (const id of u.ids ?? []) if (isValidPatternId(id) && !ids.includes(id)) ids.push(id)
+  const have = new Set(ids)  // a set, not includes(): a very large update must not make the merge quadratic
+  for (const id of u.ids ?? []) if (isValidPatternId(id) && !have.has(id)) { have.add(id); ids.push(id) }
   const state: any = {
     pattern_ids: ids,
     retrieval_id: u.retrievalId ?? p.retrieval_id ?? null,
@@ -101,8 +93,6 @@ export function mergeState(prior: any, u: StateUpdate): any {
   if (pt) state.parent_task_id = pt
   const rv = u.renderVariant ?? p.render_variant // §28: the variant ACTUALLY rendered, read back at learn
   if (rv) state.render_variant = rv
-  const rl = u.renderLayout === undefined ? p.render_layout : u.renderLayout  // layout-a arm: set only when it ACTUALLY rendered; null = rendered without it (clears), undefined = keep
-  if (typeof rl === 'string' && LAYOUT_A_VALUES.includes(rl)) state.render_layout = rl
   const rcp = u.renderControlPct ?? p.render_control_pct  // 8.4.3: written with render_variant, read back at learn (trace render_control_pct)
   if (typeof rcp === 'number' && Number.isInteger(rcp) && rcp >= 0 && rcp <= 100) state.render_control_pct = rcp
   const pc: Record<string, string> = { ...(p.pattern_contents && typeof p.pattern_contents === 'object' ? p.pattern_contents : {}) }
@@ -122,13 +112,52 @@ export function mergeState(prior: any, u: StateUpdate): any {
   if (typeof pi === 'string' && pi) state.prompt_id = pi
   const fo = u.forkOf ?? p.fork_of_retrieval_id  // mod-only (after the Python keys): the fork marker's parent retrieval
   if (fo) state.fork_of_retrieval_id = fo
+  // 8.4.12 (mod-only, last): shown_searches = per search what it showed; the same retrieval_id twice = union, order kept. Absent when nothing was shown.
+  const ss: ShownSearch[] = Array.isArray(p.shown_searches) ? p.shown_searches.filter((e: any) => e && typeof e.retrieval_id === 'string' && Array.isArray(e.log_ids)).map((e: any) => ({ retrieval_id: e.retrieval_id, log_ids: [...e.log_ids], ...(e.cached === true ? { cached: true as const } : {}) })) : []
+  if (u.shown?.retrieval_id && u.shown.log_ids.length) {
+    const hit = ss.find(e => e.retrieval_id === u.shown!.retrieval_id)
+    if (hit) { for (const x of u.shown.log_ids) if (!hit.log_ids.includes(x)) hit.log_ids.push(x); if (!u.shown.cached) delete hit.cached }  // a fresh search of the same id wins
+    else ss.push({ retrieval_id: u.shown.retrieval_id, log_ids: [...u.shown.log_ids], ...(u.shown.cached ? { cached: true as const } : {}) })
+  }
+  if (ss.length) state.shown_searches = ss
+  const rs = u.renderedShown !== undefined ? (u.renderedShown.length && state.retrieval_id ? { retrieval_id: state.retrieval_id, log_ids: u.renderedShown, ...(u.renderedCached ? { cached: true as const } : {}) } : undefined) : p.rendered_shown
+  if (rs) state.rendered_shown = rs
   const at = u.agentType ?? p.agent_type // mod-only: its turn.complete carries no agent type; Python ignores the key
   if (at) state.agent_type = at
+  // 8.4.12 (mod-only, after rendered_shown, log only): shown_scores = { retrieval_id: [[log id, rank, ratio]] } of what the searches showed; union per log id
+  // bounded by relevance of use, no count cap: a row stays only while its log id is the LIVE one of its lesson (retrieval_log_ids keeps the newest log id per
+  // lesson, and that is what a trace applies); when a later search re-logs a lesson, the old log id is dead and is dropped, and a retrieval with no row left is
+  // dropped. Only the touched / affected keys are rebuilt: no clone of the whole map per merge.
+  const sc: Record<string, ShownScore[]> = p.shown_scores && typeof p.shown_scores === 'object' && !Array.isArray(p.shown_scores) ? { ...(p.shown_scores as Record<string, ShownScore[]>) } : {}
+  const dead = new Set<number>()
+  for (const [id, l] of Object.entries(u.rlog ?? {})) { const old = p.retrieval_log_ids?.[id]; if (typeof old === 'number' && old !== l) dead.add(old) }
+  if (dead.size) for (const k of Object.keys(sc)) {
+    const rows = Array.isArray(sc[k]) ? sc[k]! : []
+    if (!rows.some(x => dead.has(x[0]))) continue
+    const keep = rows.filter(x => !dead.has(x[0]))
+    if (keep.length) sc[k] = keep; else delete sc[k]
+  }
+  const scRid = u.shown?.retrieval_id ?? (u.scores?.length ? state.retrieval_id : undefined)  // a search that showed nothing fresh still keeps its replayed rows
+  if (scRid && u.scores?.length) {
+    const cur = Array.isArray(sc[scRid]) ? [...sc[scRid]!] : []
+    for (const x of u.scores) if (!cur.some(y => y[0] === x[0])) cur.push([...x] as ShownScore)
+    sc[scRid] = cur
+  }
+  if (Object.keys(sc).length) state.shown_scores = sc
+  // mod-only, last: the re-inject copy's own lesson id -> log id (what the replay credits once the copy is shown again); replaced with rendered_shown, else kept
+  const rcr = u.renderedShown !== undefined ? (u.renderedShown.length ? u.renderedCredit : undefined) : p.rendered_credit
+  if (rcr && typeof rcr === 'object' && !Array.isArray(rcr) && Object.keys(rcr).length) state.rendered_credit = rcr
+  // the copy's lesson texts (evidence matching / self-eval after the replay), capped like pattern_contents, and only what pattern_contents does not already hold
+  const rco: Record<string, string> = {}
+  if (u.renderedShown !== undefined) { if (u.renderedShown.length) for (const [id, t] of Object.entries(u.renderedContents ?? {})) { const n = isValidPatternId(id) && typeof t === 'string' ? cpSlice(t, CONTENT_CAP) : ''; if (n && pc[id] !== n) rco[id] = n } }
+  else if (p.rendered_contents && typeof p.rendered_contents === 'object' && !Array.isArray(p.rendered_contents)) for (const [id, t] of Object.entries(p.rendered_contents as Record<string, string>)) if (pc[id] !== t) rco[id] = t
+  if (Object.keys(rco).length) state.rendered_contents = rco
   return state
 }
 
 // DESIGN §32: ace_search_cache key (sha256 of project \x1f kind \x1f normalized query), same file as the Python chain.
 export const REUSE_TTL_MS = 15 * 60_000
 export const normalizeQuery = (q: string) => String(q ?? '').replace(/<task-id>[\s\S]*?<\/task-id>/gi, ' ').split(/\s+/).filter(Boolean).join(' ').toLowerCase()
-export const reuseKey = (project: string, kind: string, query: string) => sha256Hex([project, kind, normalizeQuery(query)].join('\x1f'))
+// 8.4.12: the org is part of the key (an entry of another org, or an old key without it, never matches and is pruned at its TTL)
+export const reuseKey = (org: string | undefined, project: string, kind: string, query: string) => sha256Hex([org ?? '', project, kind, normalizeQuery(query)].join('\x1f'))
 export const reuseEnabled = (raw: unknown, kind: string) => (raw == null ? 'domain,subagent' : String(raw)).split(',').map(x => x.trim()).includes(kind)

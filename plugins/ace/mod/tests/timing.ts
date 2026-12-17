@@ -19,7 +19,7 @@
 //    contention is estimated with a fixed busy-loop kernel (slowest-now / fastest-ever in this process) and the run time divided by it.
 const FRACS = [1 / 8, 1 / 4, 1 / 2, 1]
 const now = () => performance.now()
-const MIN_TOTAL = 200  // ms per measurement
+const MIN_TOTAL = 30  // ms per measurement (was 200: 4 sizes x 2 (hostile + benign) x 200 ms made every call cost >= 1.6 s whatever the input; the min over up to 8 attempts, not the length of one, absorbs the noise)
 let calMin = Infinity
 const spin = () => { let x = 123456789; for (let i = 0; i < 4_000_000; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5 } return x }
 /** wall time of the fixed kernel (best of 5, ~40 ms each) relative to the fastest ever seen in this process: ~1 idle, 10+ when oversubscribed */
@@ -49,7 +49,7 @@ export function fitSlope(xs: number[], ts: number[]): number {
 }
 
 /** make(frac) builds the input at `frac` of full size. Fails when the fitted exponent exceeds `limit`. */
-export function expectLinear<T>(make: (frac: number) => T, run: (x: T) => unknown, label = '', { limit = 1.25, attempts = 8, floorMs = 250, maxFactor = 100 } = {}) {
+export function expectLinear<T>(make: (frac: number) => T, run: (x: T) => unknown, label = '', { limit = 1.25, attempts = 8, floorMs = 40, maxFactor = 100 } = {}) {
   const inputs = FRACS.map(make)
   if (calMin === Infinity) contention()  // the first call sets the idle reference
   run(inputs[1])  // warm-up (JIT / regex compile)
@@ -93,4 +93,30 @@ export function bestMs(run: () => unknown, reps = 5): number {
   let best = Infinity
   for (let i = 0; i < reps; i++) { const t0 = now(); run(); best = Math.min(best, now() - t0) }
   return best
+}
+
+/** Growth RATIO time(4n)/time(n): linear gives ~4, a quadratic share pushes it up (a mild n^2/64 scan reads ~7 at n = 1M). One run per size, the min
+ *  of several (noise only adds time), instead of the equal-work fit of expectLinear: the full size n stays the big one (the quadratic share grows with
+ *  n, so a mild scan is only visible at 1M), but a call costs ~a dozen runs of n. Only the two large sizes are judged (n/4 and n; the n/4 base is ~50 ms at
+ *  1M, so one preemption cannot fake a ratio; an n/16 base of ~3 ms did, in a loaded full-suite run). Fails when the ratio exceeds `limit` x 4 in all
+ *  `attempts` AND the full run is slow in CPU-equivalent terms (as in expectLinear). */
+export function expectGrowth<T>(make: (frac: number) => T, run: (x: T) => unknown, label = '', { limit = 1.5, floorMs = 40 } = {}) {
+  const small = make(1 / 4), full = make(1)
+  if (calMin === Infinity) contention()
+  run(small)  // warm-up
+  const t0 = now(); run(full); const tFull = now() - t0
+  if (tFull < floorMs / 4) return
+  // alternating small / full runs (both see the same load window), the min of each only falls: stop at the first round whose ratio is good (>= 4 rounds),
+  // else keep sampling until a time budget of 1.5 s + 10 full runs is spent
+  const deadline = now() + 1500 + 10 * tFull
+  let bs = Infinity, bf = Infinity, r = NaN
+  for (let n = 1; ; n++) {
+    let t = now(); run(small); bs = Math.min(bs, now() - t)
+    t = now(); run(full); bf = Math.min(bf, now() - t)
+    r = bf / bs
+    if (n >= 4 && (r <= 4 * limit || bf < floorMs)) return
+    if (now() > deadline) break
+  }
+  if (bf / contention() < floorMs) return
+  throw new Error(`not linear${label ? ` (${label})` : ''}: time(4n)/time(n) = ${r.toFixed(2)} (limit ${(4 * limit).toFixed(1)}; linear ~4, quadratic ~16), ms at n/4, n: ${bs.toFixed(1)} / ${bf.toFixed(1)}`)
 }

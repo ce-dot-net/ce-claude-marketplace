@@ -8,8 +8,9 @@ import { buildTrace, isUuid } from '../lib/trace'
 import { healthMeta } from './health'
 import { nowIso, relLog } from './log'
 import { UPDATE_LOCK_SH } from '../lib/sh'
-import { STOP_CLAIM_MAX_S, safeComponent } from '../lib/state'
+import { safeComponent } from '../lib/state'
 import { readJson, readText, rm, run, writePrivate } from './fs'
+import { interpreter } from './python'
 import { type Load, type Sess, ensure, readOrigin, pendingVoteFile, readArm, takeDownvote, takeUpvote, uuid, voteScopeEnabled } from './state'
 
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts, handlers/turn.ts)
@@ -72,8 +73,9 @@ export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: str
 // ONE hand-over to the trace queue for every producer (the learn's park and launcher-reclaim paths, the session.end flush): run `--enqueue` and VERIFY that
 // the entry file exists. The script exits 0 also when it queued nothing (queue off, invalid meta, maybe_sent); it can time out after the entry was written
 // (then the entry counts: no double send). exit0 = the script's own verdict (callers keep their learn_lost rows on it), entry = what counts as sent.
-export async function enqueueVerified($: any, s: Sess, python: string | undefined, utils: string, file: string, queue: string, qid: string): Promise<{ exit0: boolean; entry: boolean }> {
-  const q = await run($, [python || 'python3', '-I', `${utils}/ace_trace_queue.py`, '--enqueue', file, queue], { timeoutMs: 5000 })
+export async function enqueueVerified($: any, s: Sess, python: string, utils: string, file: string, queue: string, qid: string): Promise<{ exit0: boolean; entry: boolean }> {
+  if (!python.trim()) return { exit0: false, entry: false }  // no Python >= 3.10: nothing can be queued (the caller logs learn_lost)
+  const q = await run($, [python.trim(), '-I', `${utils}/ace_trace_queue.py`, '--enqueue', file, queue], { timeoutMs: 5000 })
   const entry = await $.fs.exists(`${s.root}/trace-queue/${qid}.json`).catch(() => false)
   return { exit0: !!q && q.exitCode === 0, entry }
 }
@@ -88,11 +90,6 @@ async function sweepClaims($: any, s: Sess): Promise<void> {
   const now = await $.clock.now(), root = `${s.pdir}/sessions`
   for (const d of await $.fs.list(root).catch(() => []) as any[])
     for (const e of await $.fs.list(`${root}/${d.name}`).catch(() => []) as any[]) {
-      // S3: a stop claim (and its temp / tomb leftovers) past the claim bound: its stop is over, both chains have read it
-      if (/^stop-claim-.+\.json(\.(tmp|tomb)-.+)?$/.test(e.name)) {
-        if (now - (e.mtimeMs ?? now) >= STOP_CLAIM_MAX_S * 1000) await rm($, `${root}/${d.name}/${e.name}`).catch(() => {})
-        continue
-      }
       const m = /^pending-(downvote|upvote)\.json\.claim-(?:(\d+)-)?(.*)$/.exec(e.name)
       if (!m || !(now - (m[2] ? Number(m[2]) : e.mtimeMs ?? now) >= CLAIM_STALE_MS)) continue
       const src = `${root}/${d.name}/${e.name}`, dst = `${s.pdir}/unsent-vote-${m[1]}-${uuid()}.json`
@@ -169,11 +166,12 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   if (rid && trace.feedback && !trace.feedback.unresolved) trace.feedback.retrieval_id = rid
   const qid = uuid(), traceFile = `${s.root}/tmp/ace-trace-${qid}.json`
   try { await writePrivate($, traceFile, pyDumps(trace)) } catch { return fail('trace_write', qid) }
-  const python = (await readText($, `${s.root}/python_path`))?.trim()
+  const python = (await interpreter($, s.root)) ?? ''
   const utils = `${$.plugin.root}/shared-hooks/utils`
   const queue = pyDumps({ id: qid, root: s.root, utils, log: `${s.logs}/ace-relevance.jsonl`, cwd: s.logRoot, on: (await $.env.get('ACE_TRACE_QUEUE')) !== '0',
     meta: { org: s.org ?? null, project: s.project, retrieval_id: null,  // the replay passes meta.retrieval_id as a flag: never set
       applied_log_ids: [], hook: 'SessionEnd', agent_type: 'main', session_id: s.sessionId } })
+  if (!python.trim()) { await rm($, traceFile); return fail('no_python', qid) }  // no interpreter: nothing can be queued; the vote stays parked by `fail`
   const q = await enqueueVerified($, s, python, utils, traceFile, queue, qid)
   await rm($, traceFile)
   if (!q.entry) return fail(q.exit0 ? 'no_queue_entry' : 'enqueue_failed', qid)  // exit 0 without an entry (queue off, rejected meta) is no delivery

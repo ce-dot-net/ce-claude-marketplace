@@ -6,7 +6,7 @@ Pinned interface of ace_engine (stdlib, Python 3.9):
                "core_dir": str|None, "core_version": str|None}
       ACE_ENGINE=cli -> cli; no node -> cli; resolve.js gate failure -> cli (reason from the gate);
       otherwise lib.
-  search_command(query, *, org=None, project=None, session_id=None, top_k=None, node=None)
+  search_command(query, *, org=None, project=None, session_id=None, node=None)
       -> (argv, stdin_bytes). node=None -> the unchanged ace-cli argv
       [ace-cli, search, --stdin, --json, (--pin-session X), (--top-k N)] + query bytes;
       node=<path> -> [node, <engine>/search.js] + JSON {query, org, project, session_id?, top_k?}.
@@ -77,18 +77,25 @@ def env(tmp_path, monkeypatch):
 
 def test_search_command_cli_argv_unchanged(env, tmp_path):
     e = env.use(E.make_prefix(tmp_path))
-    argv, stdin = e.engine.search_command("fix it", session_id="tsid-1", top_k=8)
-    assert argv == ["ace-cli", "search", "--stdin", "--json", "--pin-session", "tsid-1", "--session-id", "tsid-1", "--top-k", "8"]
+    argv, stdin = e.engine.search_command("fix it", session_id="tsid-1")
+    assert argv == ["ace-cli", "search", "--stdin", "--json", "--pin-session", "tsid-1", "--session-id", "tsid-1"]
     assert stdin == b"fix it"
     argv, _ = e.engine.search_command("fix it")
     assert argv == ["ace-cli", "search", "--stdin", "--json"]
 
 
+def test_search_command_has_no_top_k(env, tmp_path):
+    """8.4.12: the plugin sends no fixed top_k; the builder has no such parameter any more."""
+    e = env.use(E.make_prefix(tmp_path))
+    with pytest.raises(TypeError):
+        e.engine.search_command("q", top_k=8)
+
+
 def test_search_command_session_id_without_pin_and_capped(env, tmp_path):
     """cli >= 4.3.1: --session-id stamps the task session on the request without sessions.db; capped at 512."""
     e = env.use(E.make_prefix(tmp_path))
-    argv, _ = e.engine.search_command("q", session_id="tsid-1", pin=False, top_k=8)
-    assert argv == ["ace-cli", "search", "--stdin", "--json", "--session-id", "tsid-1", "--top-k", "8"]
+    argv, _ = e.engine.search_command("q", session_id="tsid-1", pin=False)
+    assert argv == ["ace-cli", "search", "--stdin", "--json", "--session-id", "tsid-1"]
     argv, _ = e.engine.search_command("q", session_id="x" * 600, pin=False)
     assert argv[-1] == "x" * 512
     argv, stdin = e.engine.search_command("q", session_id="tsid-1", pin=False, node="/node")
@@ -98,10 +105,10 @@ def test_search_command_session_id_without_pin_and_capped(env, tmp_path):
 def test_search_command_lib_argv_and_stdin_json(env, tmp_path):
     e = env.use(E.make_prefix(tmp_path))
     argv, stdin = e.engine.search_command("fix it", org="org_a", project="prj_b", session_id="tsid-1",
-                                          top_k=8, node="/x/node")
+                                          node="/x/node")
     assert argv == ["/x/node", str(E.ENGINE / "search.js")]
     assert json.loads(stdin) == {"query": "fix it", "org": "org_a", "project": "prj_b",
-                                 "session_id": "tsid-1", "top_k": 8}
+                                 "session_id": "tsid-1"}
     _, stdin = e.engine.search_command("q", org="o", project="p", node="/x/node")
     assert json.loads(stdin) == {"query": "q", "org": "o", "project": "p"}
 
@@ -204,8 +211,8 @@ def test_plugin_local_core_ignores_an_unusable_ace_cli_shim(tmp_path):
 def test_cli_head_comes_from_the_caller(env, tmp_path):
     """r3d: cli_argv() may return [node, cli.js]; the builders must not hard-code the head."""
     e = env.use(E.make_prefix(tmp_path))
-    argv, stdin = e.engine.search_command("q", session_id="t", top_k=8, cli=["/n", "/cli.js"])
-    assert argv == ["/n", "/cli.js", "search", "--stdin", "--json", "--pin-session", "t", "--session-id", "t", "--top-k", "8"]
+    argv, stdin = e.engine.search_command("q", session_id="t", cli=["/n", "/cli.js"])
+    assert argv == ["/n", "/cli.js", "search", "--stdin", "--json", "--pin-session", "t", "--session-id", "t"]
     assert stdin == b"q"
     assert e.engine.learn_command("/t.json", cli=["/n", "/cli.js"])[:3] == ["/n", "/cli.js", "learn"]
 
@@ -333,14 +340,6 @@ def test_run_learn_engine_timeout_is_logged_and_not_retried(env, tmp_path, monke
 
 # ---------------------------------------------------------------- doctor + ADR (mod-callable interface)
 
-def test_doctor_shows_active_engine():
-    doc = (E.PLUGIN / "commands" / "ace-doctor.md").read_text(encoding="utf-8")
-    assert "ace_engine.py --status" in doc
-    assert "ACE_ENGINE=cli" in doc
-    assert "engine" in doc.lower() and "lib" in doc
-    engine_line = [l for l in doc.splitlines() if l.startswith("- ℹ️ Engine: cli")][0]
-    assert "npm install -g" not in engine_line, "§23: repair is /ace:ace-install-cli, global is the last mention"
-    assert "/ace:ace-install-cli" in engine_line
 
 
 def test_adr_records_engine_decision_and_mod_interface():

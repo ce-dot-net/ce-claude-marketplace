@@ -55,7 +55,7 @@ def test_scan_covers_the_expected_files():
     """Guard: the scan must actually include README, docs and commands."""
     names = {p.name for p in _doc_files()}
     assert {"README.md", "ARCHITECTURE.md", "CONFIGURATION.md", "TROUBLESHOOTING.md",
-            "ace-doctor.md", "ace-cleanup.md"} <= names
+            "ace-recap.md", "ace-statusline-setup.md"} <= names
 
 
 # DESIGN §20.3: every update/install hint points at /ace:ace-install-cli, the one place allowed to

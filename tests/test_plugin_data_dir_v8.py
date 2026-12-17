@@ -64,7 +64,7 @@ def test_all_helpers_return_paths(pdd):
     for p in (
         pdd.data_root(), pdd.project_dir("prj_1"), pdd.session_dir("prj_1", "s1"),
         pdd.domains_file("prj_1"), pdd.python_path_file(), pdd.cli_version_file(),
-        pdd.search_cache_dir(), pdd.disabled_flag("prj_1", "s1"),
+        pdd.disabled_flag("prj_1", "s1"),
         pdd.learn_lock("prj_1", "s1", "main"), pdd.errors_log(),
     ):
         assert isinstance(p, Path)
@@ -75,7 +75,6 @@ def test_layout(pdd, tmp_path):
     assert pdd.python_path_file() == r / "python_path"
     assert pdd.cli_version_file() == r / "cli_version.json"
     assert pdd.errors_log() == r / "logs" / "ace-hook-errors.log"
-    assert pdd.search_cache_dir() == r / "cache" / "search"
     assert pdd.project_dir("prj_1") == r / "projects" / "prj_1"
     assert pdd.domains_file("prj_1") == r / "projects" / "prj_1" / "domains.json"
     sd = r / "projects" / "prj_1" / "sessions" / "s1"
@@ -101,11 +100,10 @@ def test_file_helpers_create_parent_dirs(pdd):
     for f in (pdd.domains_file("prj_2"), pdd.errors_log(), pdd.cli_version_file(),
               pdd.disabled_flag("prj_2", "s2"), pdd.learn_lock("prj_2", "s2", "a")):
         assert f.parent.is_dir(), f"parent of {f} must exist on demand"
-    assert pdd.search_cache_dir().is_dir()
 
 
 def test_nothing_under_tmp_or_claude_logs(pdd):
-    for p in (pdd.session_dir("prj_1", "s1"), pdd.errors_log(), pdd.search_cache_dir(),
+    for p in (pdd.session_dir("prj_1", "s1"), pdd.errors_log(),
               pdd.domains_file("prj_1")):
         s = str(p)
         assert not s.startswith("/tmp/ace-") and "/.claude/logs/" not in s

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The ONE installer of the plugin-local pinned ace-cli (8.1.1). Callers: SessionStart (both chains: `ensure`),
-the mod's band button, the mod's /ace:ace-install-cli confirm and the markdown fallback (`--run`).
+the mod's band button, the mod's /ace-install-cli confirm and the markdown fallback (`--run`).
 
 Reads only this plugin's own package.json (the exact pin) and package-lock.json. `npm ci --ignore-scripts` from
 the lockfile, then `npm rebuild better-sqlite3`; never `npm install`, never touches the lock, cwd = the plugin root
@@ -207,7 +207,7 @@ def _bad_lock(r):
 
 
 NODE_FLOOR_DEFAULT = 20
-TOOLCHAIN_HINT = "installiere z.B. via nvm/apt, dann /ace:ace-install-cli"
+TOOLCHAIN_HINT = "installiere z.B. via nvm/apt, dann /ace-install-cli"
 
 
 def node_floor(r=None):
@@ -222,7 +222,7 @@ def node_floor(r=None):
 
 def toolchain_problem(r=None, version=True, timeout=5):
     """8.2.5: None when node and npm are on PATH and node is new enough, else the one line the person reads (band,
-    /ace:ace-install-cli, doctor, SessionStart). A node that does not answer in time is not judged (never a wait)."""
+    /ace-install-cli, doctor, SessionStart). A node that does not answer in time is not judged (never a wait)."""
     floor = node_floor(r)
     if not shutil.which("npm") or not shutil.which("node"):
         return "npm/node fehlt (Node >= %d nötig): %s" % (floor, TOOLCHAIN_HINT)

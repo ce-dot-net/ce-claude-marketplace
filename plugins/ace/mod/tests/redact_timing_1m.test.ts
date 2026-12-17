@@ -1,14 +1,14 @@
-// TIMING-1M phase: linear-time tests at 1M (and 2M) chars, judged by timing.ts (fitted growth exponent, safe on a loaded host). Twin:
+// TIMING-1M phase (full sizes again, 1M / 2M: judged by a growth RATIO over n/16, n/4, n (timing.ts expectGrowth), which costs ~4 runs per test and still sees a mild n^2/64 scan): judged by timing.ts (fitted growth exponent, safe on a loaded host). Twin:
 // tests/test_redact_timing_1m.py.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { redact } from '../lib/redact.ts'
-import { expectLinear, prefix } from './timing.ts'
+import { expectGrowth, prefix } from './timing.ts'
 
 const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length))
 test('timing-1m: 1M-char adversarial inputs for the flag / auth / .key rules grow linearly', { timeoutMs: 600_000 }, () => {
   for (const unit of ['--db-pass ', '--a-pass=', '--authorization ', 'auth ===', 'auth=', 'x.key(', '.key = (', 'auth'])
-    expectLinear(f => fill(unit, 1_000_000 * f), redact, unit)
+    expectGrowth(f => fill(unit, 1_000_000 * f), redact, unit)
 })
 // Linear flag / key rules: 1M chars each well under 1 s (= LINEAR_1M in tests/test_redact_timing_1m.py)
 const LINEAR_1M = ['-', '-a-a-a', '--password', '--pass------', '--a-', 'password', '_key', 'x.key-password', 'auth=(', "auth=('", 'auth ===',
@@ -19,11 +19,11 @@ const LINEAR_1M = ['-', '-a-a-a', '--password', '--pass------', '--a-', 'passwor
   'ECHO x|a --password-stdin auth: q\n', 'auth: a\n']
 const build = (unit: string, n: number) => unit === '--a-' ? '--' + 'a-'.repeat(n / 2) : fill(unit, n)
 for (const unit of LINEAR_1M)
-  test(`timing-1m: linear 1M chars of ${JSON.stringify(unit)}`, () => { expectLinear(f => build(unit, 1_000_000 * f), redact, unit) })
+  test(`timing-1m: linear 1M chars of ${JSON.stringify(unit)}`, () => { expectGrowth(f => build(unit, 1_000_000 * f), redact, unit) })
 
 test('timing-1m: 90,910 lines of --tokens 1: the first 20,000 read --tokens [redacted], the remainder is one run', () => {
   const t = '--tokens 1\n'.repeat(90_910)
-  expectLinear(prefix(t), redact, '--tokens lines')
+  expectGrowth(prefix(t), redact, '--tokens lines')
   const o = redact(t)
   // at 20,000 addition spans the rest of the text is hidden (the documented bound) as one run merged into the last marker
   expect([o === '--tokens [redacted]\n'.repeat(19_999) + '--tokens [redacted]', o.length]).toEqual([true, 20 * 20_000 - 1])
@@ -35,7 +35,7 @@ const ECHO_SHAPES: [string, string][] = [['auth: z\n', 'echo hi|docker login -u 
   ['', 'echo|a --password-stdin x\n'], ['auth: z\n', 'echo|docker login --password-stdin\nok\n'], ['', 'printf|a --with-token auth: q\n']]
 for (const [head, unit] of ECHO_SHAPES)
   test(`timing-1m: echo shape linear up to 2M: ${JSON.stringify(unit)}`, () => {
-    expectLinear(f => head + unit.repeat(Math.floor(2_000_000 * f / unit.length)), redact, unit)
+    expectGrowth(f => head + unit.repeat(Math.floor(2_000_000 * f / unit.length)), redact, unit)
   })
 // Value spans of the key additions (quote / bracket / clear-rest scans): backslash runs after an opening quote once went quadratic (a
 // quote-token regex retried from every position of the run; in mod also past the line end). Kept FOR GOOD (= VALUE_SHAPES in
@@ -66,5 +66,5 @@ const VALUE_SHAPES: [string, string, string][] = [
 for (const [head, unit, tail] of VALUE_SHAPES)
   test(`timing-1m: value span linear: ${JSON.stringify(head)} + ${JSON.stringify(unit)}...`, () => {
     const text = (n: number) => head + unit.repeat(Math.max(1, Math.floor((n - head.length - tail.length) / unit.length))) + tail
-    expectLinear(f => text(1_000_000 * f), redact, head + unit)
+    expectGrowth(f => text(1_000_000 * f), redact, head + unit)
   })

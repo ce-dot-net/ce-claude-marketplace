@@ -101,12 +101,13 @@ def test_search_passes_query_session_topk_and_context(fake_core):
     assert s.get("include_metadata") is True
 
 
-def test_search_without_topk_uses_server_search_top_k(fake_core):
+def test_search_without_topk_sends_no_top_k(fake_core):
+    """8.4.12: the plugin sends no fixed top_k: without one in the input the server's adaptive default decides (the config's search_top_k = 100 is not forwarded)."""
     bin_dir, log = fake_core
     r = _search_js(bin_dir, {"query": "q", "org": "o", "project": "p"}, ACE_FAKE_CORE_LOG=str(log))
     assert r.returncode == 0, r.stderr
     s = [x for x in E.read_jsonl(log) if x["op"] == "search"][0]["params"]
-    assert s["top_k"] == 100
+    assert "top_k" not in s or s["top_k"] is None
     assert not s.get("session_id")
 
 
@@ -308,7 +309,8 @@ def test_real_core_search_parity_with_ace_cli_on_fake_server(real, tmp_path):
     bodies = [q["body"] for q in srv.requests() if q["path"].startswith("/patterns/search")]
     for body in bodies:  # searchPatterns generates these two per call (temp_search_<Date.now()>)
         del body["pattern"]["id"], body["pattern"]["created_at"]
-    assert len(bodies) == 2 and bodies[0] == bodies[1], "same search request body as the CLI"
+    # 8.4.12: the engine sends no fixed top_k; the pinned CLI (not ours to change) adds the config's search_top_k = 100 itself
+    assert len(bodies) == 2 and bodies[1] == {k: v for k, v in bodies[0].items() if k != "top_k"} and bodies[0]["top_k"] == 100, "same search request body as the CLI, minus its own top_k"
 
 
 def _learn_pair(real, tmp_path, mode_env=None):
@@ -402,3 +404,54 @@ def test_real_core_search_passes_the_server_switches_through(real, tmp_path):
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
     assert out["feedback_downvote"] is True and out["render_full_pct"] == 0
+
+
+# ---- 8.4.12: the applied_log_ids cap, ONE rule (mod/lib/evidence.ts coveredBy) mirrored in learn.js; the same cases run in mod/tests/applied_cap.test.ts ----
+CAP_FIX = json.loads((E.ENGINE.parent / "tests-fixtures" / "applied-cap" / "cases.json").read_text())
+
+
+def test_applied_cap_mod_fixture_is_in_sync():
+    wrapper = (E.ENGINE.parent / "mod" / "tests" / "fixtures" / "applied_cap_cases.ts").read_text()
+    assert json.loads(wrapper.split("CAP_JSON = ", 1)[1].strip()) == json.dumps(CAP_FIX["cases"])
+
+
+def _cap_trace(tmp_path, c, via):
+    # via "flag" (production): the trace file carries the mod's own (already cut) list, the full list reaches learn.js through --applied-log-ids;
+    # via "file": the whole list sits in the transcript file and there is no flag
+    t = dict(json.loads(_trace(tmp_path).read_text()), applied_log_ids=c["applied"][:20] if via == "flag" else c["applied"])
+    if c["shown"] is not None:  # the production field names: shown_by_retrieval [{retrieval_id, shown_log_ids}]
+        t["shown_by_retrieval"] = c["shown"]
+    p = tmp_path / "cap.json"
+    p.write_text(json.dumps(t))
+    return p
+
+
+def _cap_args(c, via):
+    return ["--applied-log-ids", ",".join(map(str, c["applied"]))] if via == "flag" else []
+
+
+VIA = pytest.mark.parametrize("via", ["flag", "file"])
+
+
+@VIA
+@pytest.mark.parametrize("c", CAP_FIX["cases"], ids=[c["name"] for c in CAP_FIX["cases"]])
+def test_learn_applied_cap_rule_matches_the_mod(fake_core, tmp_path, c, via):
+    bin_dir, log = fake_core
+    assert _learn_js(bin_dir, ["--transcript", str(_cap_trace(tmp_path, c, via)), "--json"] + _cap_args(c, via), ACE_FAKE_CORE_LOG=str(log)).returncode == 0
+    t = [x for x in E.read_jsonl(log) if x["op"] == "learn"][0]["trace"]
+    assert t["applied_log_ids"] == c["expect"]
+    assert t.get("shown_by_retrieval") == c["shown"]  # the field itself reaches the sender, untouched
+
+
+@needs_real
+@VIA
+@pytest.mark.parametrize("c", CAP_FIX["cases"], ids=[c["name"] for c in CAP_FIX["cases"]])
+def test_real_core_post_body_carries_the_capped_applied_log_ids(real, tmp_path, c, via):
+    """P2a: through the real core's HTTP POST /traces (the body the server gets), production field names."""
+    bin_dir, srv, env = real
+    env = dict(env, PATH=E.path_with(bin_dir))
+    r = subprocess.run([E.node_bin(), str(E.ENGINE / "learn.js"), "--transcript", str(_cap_trace(tmp_path, c, via)), "--json"] + _cap_args(c, via), capture_output=True, text=True, env=env, timeout=60)  # the production flag override
+    assert r.returncode == 0, r.stderr
+    body = [q["body"] for q in srv.requests() if q["path"] == "/traces"][0]
+    assert body["applied_log_ids"] == c["expect"]
+    assert body.get("shown_by_retrieval") == c["shown"], "shown_by_retrieval survives in the POST body"

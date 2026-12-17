@@ -5,6 +5,7 @@ import S100 from './fixtures/search_100.ts'
 import S8 from './fixtures/search_8.ts'
 import SEDGE from './fixtures/search_edge.ts'
 import G from './fixtures/golden.ts'
+import GC from './fixtures/golden_compact.ts'
 import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
@@ -37,8 +38,8 @@ test('agent.spawn: own search, FRESH uuid4 pin per subagent (never the parent pi
   expect(h.flag(h.searches()[1]!.argv, '--session-id')).toBe(s1)  // SubagentStart: the subagent's own task session
   expect(h.searches()[1]!.stdin).toBe(p1)
   expect(h.searches()[1]!.timeoutMs! <= 25000).toBe(true)
-  expect(r1.seenPrompt).toBe(p1 + '\n\n' + hinted(G.full_sub_8))
-  expect(r2.seenPrompt.includes('<ace-patterns-subagent shown="8" of="8"')).toBe(true)
+  expect(r1.seenPrompt).toBe(p1 + '\n\n' + hinted(GC.sub_8))
+  expect(r2.seenPrompt.includes('<ace-patterns-subagent shown="6" of="8"')).toBe(true)
   const st = h.state('agent-1')!
   expect(st.task_session_id).toBe(s1)
   expect(st.parent_task_id).toBe(main)
@@ -54,7 +55,7 @@ test('agent.spawn from a Workflow: real prompt searched and rewritten, workflow 
   const p = 'implement the TS renderer and make the parity harness pass'
   const r: any = await spawn($, p, { workflow: { runId: 'wf_abc', agentIndex: 1 } })
   expect(h.searches().length).toBe(1)
-  expect(r.seenPrompt.startsWith(p + '\n\n<ace-patterns-subagent shown="8" of="8"')).toBe(true)
+  expect(r.seenPrompt.startsWith(p + '\n\n<ace-patterns-subagent shown="6" of="8"')).toBe(true)
   expect(h.rows().find((x: any) => x.event === 'search' && x.hook === 'SubagentStart')!.workflow).toBe('wf_abc')
 })
 
@@ -76,7 +77,7 @@ test('Workflow placeholder: the first turn.start text differs -> fresh pin, no u
   const late = h.searches()[1]!
   expect(late.stdin).toBe(REAL)
   expect(h.pin(late)).toBe(st.task_session_id)
-  expect(r.context[0].startsWith('<ace-patterns-subagent shown="8" of="8"')).toBe(true)
+  expect(r.context[0].startsWith('<ace-patterns-subagent shown="6" of="8"')).toBe(true)
   expect(h.state('agent-1')!.pattern_ids.length > 0).toBe(true)
   expect(h.state('agent-1')!.task_session_id).toBe(st.task_session_id)
   await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'agent-1' } as any)
@@ -370,7 +371,7 @@ test('§32 domain shift: a stale (> 15 min) entry goes to the server', async ($,
 })
 
 test('§32 domain shift: an empty server result is never cached or served', async ($, on) => {
-  const h = host(on, { search: (argv) => ({ stdout: argv.includes('--top-k') ? JSON.stringify({ similar_patterns: [], count: 0 }) : S100 }) })
+  const h = host(on, { search: (argv) => ({ stdout: !argv.includes('--pin-session') ? JSON.stringify({ similar_patterns: [], count: 0 }) : S100 }) })
   await submit($)
   await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
   await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)
@@ -391,7 +392,7 @@ test('§32 agent.spawn: the same task text for a new agent is served from the ca
   await spawn($, p1)
   const r2: any = await spawn($, p1)
   expect(h.searches().length).toBe(1)
-  expect(r2.seenPrompt).toBe(p1 + '\n\n' + hinted(G.full_sub_8))
+  expect(r2.seenPrompt).toBe(p1 + '\n\n' + hinted(GC.sub_8))
   expect(h.state('agent-2')!.retrieval_id).toBe(JSON.parse(S8).retrieval_id)
   expect(h.rows().filter((x: any) => x.hook === 'SubagentStart').map((x: any) => x.cache_hit)).toEqual([false, true])
 })

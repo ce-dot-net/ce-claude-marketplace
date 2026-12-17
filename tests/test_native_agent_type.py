@@ -19,34 +19,10 @@ def _read(path):
         return f.read()
 
 
-class TestInstallCliNoTempFile:
-    """ace_install_cli.sh should NOT write agent_type to temp file."""
-
-    def test_install_cli_no_agent_type_file_write(self):
-        """No ACE_AGENT_TYPE_FILE variable in script."""
-        content = _read(INSTALL_CLI)
-        assert 'ACE_AGENT_TYPE_FILE' not in content, \
-            "ace_install_cli.sh still has ACE_AGENT_TYPE_FILE variable"
-
-    def test_install_cli_no_tmp_agent_type(self):
-        """No /tmp/ace-agent-type string in script."""
-        content = _read(INSTALL_CLI)
-        assert '/tmp/ace-agent-type' not in content, \
-            "ace_install_cli.sh still references /tmp/ace-agent-type"
 
 
 
 
-class TestAfterTaskNativeAgentType:
-    """ace_after_task.py should read agent_type from event, not temp file."""
-
-    def test_after_task_reads_from_event(self):
-        """Uses event.get('agent_type') and has no /tmp/ace-agent-type."""
-        content = _read(AFTER_TASK)
-        assert "event.get('agent_type'" in content or 'event.get("agent_type"' in content, \
-            "ace_after_task.py does not read agent_type from event"
-        assert '/tmp/ace-agent-type' not in content, \
-            "ace_after_task.py still references /tmp/ace-agent-type temp file"
 
 
 class TestNoTempAgentTypeAnywhere:

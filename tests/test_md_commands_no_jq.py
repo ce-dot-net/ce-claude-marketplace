@@ -24,20 +24,3 @@ def get(doc, *args, stdin=None):
     return p.returncode, p.stdout
 
 
-def test_get_fields_defaults_lengths_and_exit_codes():
-    d = {'authenticated': True, 'count': 0, 'user': {'email': 'a@b', 'organizations': [1, 2]},
-         'organizations': [{'org_id': 'org_1', 'org_name': 'One', 'role': 'owner'}], 'apiToken': None}
-    assert get(d, '--get', 'authenticated') == (0, 'true\n')
-    assert get(d, '--get', 'count', '0') == (0, '0\n')
-    assert get(d, '--get', 'user.email') == (0, 'a@b\n')
-    assert get(d, '--get', 'user.organizations.#') == (0, '2\n')
-    assert get(d, '--get', 'organizations.0.org_id') == (0, 'org_1\n')
-    assert get(d, '--get', 'missing.deep', 'none') == (0, 'none\n')
-    assert get(d, '--get', 'missing') == (1, '')            # like jq -e: absent -> exit 1, nothing printed
-    assert get(d, '--get', 'apiToken') == (1, '')           # null counts as absent
-    assert get(d, '--get', 'user') == (0, '{"email": "a@b", "organizations": [1, 2]}\n')
-    assert get(d, '--get', '.') [0] == 0                    # the whole document: a JSON validity check
-    assert get(None, '--get', '.', stdin='not json')[0] == 2
-    assert get(None, '--get', 'count', '0', stdin='Error: not logged in') == (0, '0\n')
-    assert get(d, '--rows', 'organizations', 'org_id,org_name,role') == (0, 'org_1|One|owner\n')
-    assert get({'projects': []}, '--rows', 'projects', 'project_id') == (0, '')

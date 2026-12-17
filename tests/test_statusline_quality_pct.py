@@ -20,38 +20,6 @@ STATUSLINE = SCRIPTS_DIR / 'ace_statusline.sh'
 
 # ── Stop-wrapper: must write quality_pct ─────────────────────────────────────
 
-class TestStopWrapperWritesQualityPct:
-    """ace_stop_wrapper.sh self-eval block must write quality_pct key."""
-
-    def test_review_file_uses_quality_pct_key(self):
-        """jq expression that builds review JSON must produce quality_pct key, not helpful_pct."""
-        content = STOP_WRAPPER.read_text()
-        # The jq -n call that writes REVIEW_FILE must use quality_pct
-        assert 'quality_pct' in content, (
-            "ace_stop_wrapper.sh must write 'quality_pct' key in review JSON "
-            "(rename from helpful_pct)"
-        )
-
-    def test_stop_wrapper_no_longer_writes_only_helpful_pct(self):
-        """The primary review-file write must NOT use the old helpful_pct key name.
-
-        After the rename the jq -n block should produce quality_pct.
-        The old key may appear in a legacy-compat comment but NOT as the
-        jq output field name in the write path.
-        """
-        content = STOP_WRAPPER.read_text()
-        lines = content.splitlines()
-        # Find the jq -n line that writes the review file
-        jq_write_lines = [
-            l for l in lines
-            if 'helpful_pct' in l
-            and 'jq' in l
-            and not l.strip().startswith('#')
-        ]
-        assert len(jq_write_lines) == 0, (
-            f"ace_stop_wrapper.sh still writes 'helpful_pct' via jq on line(s):\n"
-            + '\n'.join(jq_write_lines)
-        )
 
 
 # ── Statusline: must read quality_pct with helpful_pct fallback ───────────────
@@ -127,12 +95,6 @@ class TestStatuslineShowsQualityPct:
             "(renamed from helpful_pct — see issue #30)"
         )
 
-    def test_review_file_key_is_quality_pct(self):
-        """Stop-wrapper review JSON must have quality_pct as the output field."""
-        content = STOP_WRAPPER.read_text()
-        assert 'quality_pct' in content, (
-            "ace_stop_wrapper.sh review JSON must use 'quality_pct' field name"
-        )
 
 
 # ── Fallback integration: old helpful_pct files still render ─────────────────
@@ -151,18 +113,3 @@ class TestHelpfulPctFallbackBehavior:
             "'.quality_pct // .helpful_pct // 0' to handle old review files"
         )
 
-    def test_stop_wrapper_no_helpful_pct_in_jq_write(self):
-        """Stop-wrapper jq -n write block must not produce helpful_pct field."""
-        content = STOP_WRAPPER.read_text()
-        import re
-        # Find every jq -n block (multi-line) and ensure none output helpful_pct
-        # Simple heuristic: look for lines with both 'jq' and 'helpful_pct' that are not comments
-        suspicious = [
-            (i + 1, l.rstrip())
-            for i, l in enumerate(content.splitlines())
-            if 'helpful_pct' in l and not l.strip().startswith('#')
-        ]
-        assert not suspicious, (
-            "ace_stop_wrapper.sh has 'helpful_pct' in non-comment executable lines:\n"
-            + '\n'.join(f"  line {n}: {l}" for n, l in suspicious)
-        )

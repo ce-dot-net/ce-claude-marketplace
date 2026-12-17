@@ -5,6 +5,7 @@ import S100 from './fixtures/search_100.ts'
 import S8 from './fixtures/search_8.ts'
 import SEDGE from './fixtures/search_edge.ts'
 import G from './fixtures/golden.ts'
+import GC from './fixtures/golden_compact.ts'
 import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
@@ -20,11 +21,11 @@ import type { Opts, Run, SearchAnswer } from './helpers.ts'
 // ---------- §31 final client contract (render_variant, conversation_id, used-only applied ids, dedupe) ----------
 
 
-test('§31 default env (50/50): sess-1 lands in the budget half (bucket 66), labelled budget, <= 9,500 chars', async ($, on) => {
+test('§31 default env (50/50): sess-1 lands in the budget half (bucket 66), labelled budget, within the 100,000-char ceiling', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S100 }), defaultArm: true })
   const r: any = await submit($)
   expect(h.state()!.render_variant).toBe('budget')
-  expect(r.context[0].length <= 9500).toBe(true)
+  expect(r.context[0].length <= 100000).toBe(true)
 })
 
 test('item H2: used = id in the answer, or >= 2 distinctive tokens in THIS task\'s tool inputs (shared fixture, Python parity)', async () => {
@@ -84,25 +85,25 @@ test('§31 nothing rendered (search failed): no label in state, the trace carrie
 test('§31 dedupe under budget: later prompts inject only new ids; a compaction (record removed) injects all again', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const r1: any = await submit($)
-  expect(shownOf(r1.context[0])).toBe(8)
+  expect(shownOf(r1.context[0])).toBe(6)  // 8.4.12: the two fixture rows without a valid id are not rendered
   const r2: any = await submit($, HUMAN + ' again')
-  expect(shownOf(r2.context[0])).toBe(2)  // only the two the fixture gives no valid id (never tracked, never credited)
+  expect(r2.context === undefined || r2.context.length === 0).toBe(true)  // every admitted row is already visible: nothing is injected
   expect(h.state()!.pattern_ids).toEqual([])
   expect(h.state()!.render_variant).toBe('budget')
   h.files.delete(`${SDIR}/full-injected.json`)  // what the SessionStart compact hook does
   const r3: any = await submit($, HUMAN + ' after compact')
-  expect(shownOf(r3.context[0])).toBe(8)
+  expect(shownOf(r3.context[0])).toBe(6)
 })
 
 test('item 3: full arm re-inject copy = budget render of the FULL response, independent of the dedupe', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await submit($)
-  expect(h.state()!.rendered_context).toBe(hinted(G.budget_main_8))
-  const r2: any = await submit($, HUMAN + ' again')  // all tracked ids already seen: almost nothing injected
-  expect(shownOf(r2.context[0])).toBe(2)
-  expect(h.state()!.rendered_context).toBe(hinted(G.budget_main_8))
-  expect(G.budget_main_8.length <= 9500).toBe(true)
-  expect(shownOf(G.budget_main_8)).toBe(8)
+  expect(h.state()!.rendered_context).toBe(hinted(GC.main_8))
+  const r2: any = await submit($, HUMAN + ' again')  // every admitted row already seen: nothing injected
+  expect(r2.context === undefined || r2.context.length === 0).toBe(true)
+  expect(h.state()!.rendered_context).toBe(hinted(GC.main_8))
+  expect(GC.main_8.length <= 95000).toBe(true)
+  expect(shownOf(GC.main_8)).toBe(6)
 })
 
 test('item A: after a main compaction prompt.compose carries the task patterns as section ace:patterns until the next prompt', async ($, on) => {
@@ -111,16 +112,14 @@ test('item A: after a main compaction prompt.compose carries the task patterns a
   const before: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
   expect((before.sections ?? []).some((x: any) => x.id === 'ace:patterns')).toBe(false)
   await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
-  expect(h.files.has(`${SDIR}/mod-compact`)).toBe(true)  // the Python SessionStart(compact) re-inject steps aside
-  expect(h.files.has(`${SDIR}/full-injected.json`)).toBe(false)  // §31 dedupe starts over, as the Python hook does
+  expect(h.files.has(`${SDIR}/full-injected.json`)).toBe(false)  // §31 dedupe starts over
   const after: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
   const sec = after.sections.find((x: any) => x.id === 'ace:patterns')
   expect(sec.scope).toBe('session')
-  expect(sec.text).toBe(hinted(G.budget_main_8))
+  expect(sec.text).toBe(hinted(GC.main_8))
   await submit($, HUMAN + ' next')
   const later: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
   expect((later.sections ?? []).some((x: any) => x.id === 'ace:patterns')).toBe(false)
-  expect(h.files.has(`${SDIR}/mod-compact`)).toBe(false)
 })
 
 for (const [what, second] of [
@@ -144,27 +143,22 @@ for (const [what, second] of [
   expect(h.files.has(`${SDIR}/rendered-main.txt`)).toBe(false)
 })
 
-test('fix 1: mod-compact exists BEFORE next() (the Python SessionStart(compact) inside it stays silent); a skipped or failed compaction removes it', async ($, on) => {
-  const MARK = `${SDIR}/mod-compact`, seen: boolean[] = []
-  let answer: any = { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }
-  const h = host(on, { search: () => ({ stdout: S8 }), compact: files => { seen.push(files.has(MARK)); if (answer === 'throw') throw new Error('compact failed'); return answer } })
+test('a skipped or failed compaction sets no re-inject: a later real one still does', async ($, on) => {
+  let answer: any = { skip: 'nothing to compact' }
+  const h = host(on, { search: () => ({ stdout: S8 }), compact: () => { if (answer === 'throw') throw new Error('compact failed'); return answer } })
   await mainTask($, h)
   const msg = { trigger: 'auto', messages: [{ role: 'user', text: 'hi', toolUses: [] }] }
+  const sections = async () => ((await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any) as any).sections ?? []).filter((x: any) => x.id === 'ace:patterns')
   await $.session.compact(msg as any)
-  expect(seen).toEqual([true])
-  expect(h.files.has(MARK)).toBe(true)
-  await submit($, HUMAN + ' next')
-  answer = { skip: 'nothing to compact' }
-  await $.session.compact(msg as any)
-  expect(seen[1]).toBe(true)
-  expect(h.files.has(MARK)).toBe(false)  // no compaction happened: a later real one must not be silenced
+  expect(await sections()).toEqual([])
   answer = 'throw'
   let threw = false
   try { await $.session.compact(msg as any) } catch { threw = true }
   expect(threw).toBe(true)
-  expect(h.files.has(MARK)).toBe(false)
-  const after: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
-  expect((after.sections ?? []).some((x: any) => x.id === 'ace:patterns')).toBe(false)
+  expect(await sections()).toEqual([])
+  answer = { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }
+  await $.session.compact(msg as any)
+  expect((await sections()).length).toBe(1)
 })
 
 test('item A: a finished task still survives compaction (rendered-main.txt); subagent and precompute compactions do nothing', async ($, on) => {
@@ -173,17 +167,16 @@ test('item A: a finished task still survives compaction (rendered-main.txt); sub
   await done($)
   await $.session.compact({ trigger: 'precompute', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
   await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'hi', toolUses: [] }], agentId: 'agent-1' } as any)
-  expect(h.files.has(`${SDIR}/mod-compact`)).toBe(false)
   await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
   const after: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
-  expect(after.sections.find((x: any) => x.id === 'ace:patterns').text).toBe(hinted(G.budget_main_8))
+  expect(after.sections.find((x: any) => x.id === 'ace:patterns').text).toBe(hinted(GC.main_8))
 })
 
 test('§31 / stage c: budget dedupes too (was: never): a later prompt injects only the ids not injected since the last compaction', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), defaultArm: true })
   await submit($)
   const r2: any = await submit($, HUMAN + ' again')
-  expect(shownOf(r2.context[0])).toBe(2)  // only the two the fixture gives no valid id (never tracked, never credited)
+  expect(r2.context === undefined || r2.context.length === 0).toBe(true)  // every admitted row is already visible
   expect(h.files.has(`${SDIR}/full-injected.json`)).toBe(true)
 })
 

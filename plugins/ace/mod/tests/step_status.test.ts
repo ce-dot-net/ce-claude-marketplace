@@ -1,12 +1,9 @@
 // Every trajectory step carries a status: ok | failed | denied | interrupted, or unknown when no result was seen for that call; a missing
 // status key means the trace was written by an older plugin. Taken ONLY from the flags 8.4.8 already computes (failed,
-// intr, denied from the hook's deny); no text rule. unknown = no result was seen (the backfill's open call, the git backfill's synthetic
-// Edit steps incl. revert / merge); toolRec runs only after a result event, so an empty result is ok. Denied before interrupted (Python parity).
+// intr, denied from the hook's deny); no text rule. unknown = no result was seen (a synthetic step without a result); toolRec runs only after a result event, so an empty result is ok. Denied before interrupted (Python parity).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { buildTrace, recStatus, taskOutcome, toolRec } from '../lib/trace.ts'
-import { toItem } from '../lib/backfill_send.ts'
-import { readSession } from '../lib/backfill.ts'
 
 const T = (tools: any[], extra: any = {}) => buildTrace({ userPrompt: 'fix it', answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: [], effort: 'normal', tools, ...extra } as any).trace
 const steps = (t: any) => t.trajectory.filter((s: any) => !s._truncation_marker)
@@ -43,37 +40,9 @@ test('an empty but seen result (undefined / null / "" / {} / []) is ok: toolRec 
   for (const res of [undefined, null, '', {}, []]) expect([res, recStatus(toolRec('Read', { file_path: '/p/a.ts' }, res, false, undefined, 0, 1))]).toEqual([res, 'ok'])
 })
 
-test('NO step is ever without a status: live mix, synthetic, git commit / revert / merge (the open call: next test)', () => {
-  const K = (n: number) => 'bootstrap:' + n.toString(16).padStart(32, '0')
-  const g = (n: number, over: any = {}) => ({ key: K(n), sha: 'a'.repeat(40), task: 'Fix crash', steps: ['src/p.ts'], success: true, endMs: Date.parse('2026-10-01T12:00:00Z'), ...over })
-  const all = [T([...mix(), { tool: 'Edit', action: 'edit a', result: 'ok', failed: false, start_ms: 1, end_ms: 1 }]), T(mix(), { fullSteps: false }), T(mix(), { hardCap: 3_000 }),
-    ...[g(1), g(2, { task: 'Revert "Fix crash"', success: false }), g(3, { _merge: true })].map(t => toItem(t, 'git')!.trace)]
+test('NO step is ever without a status: live mix, synthetic', () => {
+  const all = [T([...mix(), { tool: 'Edit', action: 'edit a', result: 'ok', failed: false, start_ms: 1, end_ms: 1 }]), T(mix(), { fullSteps: false }), T(mix(), { hardCap: 3_000 })]
   for (const t of all) for (const s of steps(t)) expect([s.step, VALUES.includes(s.status)]).toEqual([s.step, true])
-})
-
-test('git backfill: the synthetic Edit steps (failed:false, no result) are unknown, also for a revert / merge', () => {
-  const K = (n: number) => 'bootstrap:' + n.toString(16).padStart(32, '0')
-  const g = (n: number, over: any = {}) => ({ key: K(n), sha: 'a'.repeat(40), task: 'Fix crash', steps: ['src/p.ts', 'tests/p.test.ts'], success: true, endMs: Date.parse('2026-10-01T12:00:00Z'), ...over })
-  for (const t of [g(1), g(2, { task: 'Revert "Fix crash"', success: false }), g(3, { _merge: true })]) {
-    const tr = toItem(t, 'git')!.trace
-    expect(tr.trajectory.length).toBe(2)
-    expect(tr.trajectory.map((s: any) => s.status)).toEqual(['unknown', 'unknown'])
-  }
-})
-
-test('session backfill: a call whose result never came is unknown (its outcome stays interrupted); observed steps have their status', () => {
-  let n = 0
-  const ts = () => new Date(Date.UTC(2026, 0, 1) + (n += 1000)).toISOString()
-  const J = (o: any) => JSON.stringify({ sessionId: 's', timestamp: ts(), isSidechain: false, ...o })
-  const asst = (...b: any[]) => J({ type: 'assistant', message: { role: 'assistant', content: b } })
-  const res = (id: string, content: string, tur: any) => J({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] }, toolUseResult: tur })
-  const doc = [J({ type: 'user', message: { role: 'user', content: 'please fix the failing parser in src/a.ts so the tests pass again' } }),
-    asst({ type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: '/r/a.ts', old_string: 'a', new_string: 'b' } }), res('t1', 'The file has been updated', { filePath: '/r/a.ts' }),
-    asst({ type: 'tool_use', id: 't2', name: 'Bash', input: { command: 'pytest -q' } }), res('t2', 'ok', { stdout: 'ok', stderr: '', interrupted: false }),
-    asst({ type: 'tool_use', id: 't3', name: 'Bash', input: { command: 'make deploy' } })].join('\n') + '\n'
-  const t = readSession(doc).tasks[0]!.trace
-  expect(t.trajectory.map((s: any) => s.status ?? null)).toEqual(['ok', 'ok', 'unknown'])
-  expect(t.result.success).toBe(false)  // 8.4.8: the open last call is an abort
 })
 
 test('denied before interrupted when both flags are set (Python parity); the 8.4.8 outcome is untouched', () => {

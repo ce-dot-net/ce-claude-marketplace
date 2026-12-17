@@ -9,14 +9,14 @@ import { normPath, type Reader } from '../context/resolve.ts'
 import { REPO_WRITE_SH } from '../lib/sh.ts'
 import { cliOf, host } from './helpers.ts'
 
-// Everything through events, as the engine drives it: session.start, /ace:ace-configure <org> <prj> (the pending bind),
+// Everything through events, as the engine drives it: session.start, /ace-configure <org> <prj> (the pending bind),
 // the AbovePrompt band mounted and its button pressed.
 const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
 async function bind($: any, cwd: string, org = 'org_a', prj = 'prj_a') {
   await $.session.start({ cwd, surface: null, isInteractive: false } as any)
   await tick()
-  await $.command.run({ command: 'ace:ace-configure', args: `${org} ${prj}` })
+  await $.command.run({ command: 'ace-configure', args: `${org} ${prj}` })
   const ui = await $.ui.mount(BAND)
   await ui.press({ key: 'confirm' })
   await tick()

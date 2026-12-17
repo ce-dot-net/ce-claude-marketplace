@@ -151,7 +151,7 @@ test('does not displace the login band: not_logged_in shows its own row, no vote
 
 test('does not displace a pending confirm either', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
-  await $.command.run({ command: 'ace:ace-clear', args: '' })
+  await $.command.run({ command: 'ace-clear', args: '', origin: { kind: "composer" } } as any)
   const ui = await $.ui.mount(BAND())
   expect(await ui.find({ key: 'confirm' })).toBeDefined()
   expect(await shown(ui)).toBe(false)

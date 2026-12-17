@@ -1,4 +1,4 @@
-// The model-free commands (8.1.0, commands/index.ts): each /ace:ace-<name> answered by the mod, ids from the core,
+// The model-free commands (8.1.0, commands/index.ts): each /ace-<name> answered by the mod, ids from the core,
 // argv-only, output capped, writing commands only after the band's button. Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -8,20 +8,20 @@ import { LINES } from '../context/index.ts'
 import { CWD, PRJ, PROOT, cliOf, host } from './helpers.ts'
 
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
-const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace:ace-${name}`, args })).text as string
+const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace-${name}`, args, origin: { kind: "composer" } } as any)).text as string
 const flagOf = (argv: string[], f: string) => { const i = argv.indexOf(f); return i < 0 ? undefined : argv[i + 1] }
 const cliRuns = (h: any, sub: string) => h.runs.filter((r: any) => cliOf(r.argv)?.[0] === sub)
 const PAT = (n: number, text = 'x') => JSON.stringify({ similar_patterns: Array.from({ length: n }, (_, i) => ({ id: `p${i}`, content: `${text} ${i}`, domain: 'd', section: 's' })) })
 
-test('the table holds every command; each markdown name maps to one entry; /ace is registered', async ($, on) => {
+test('the table holds every command; each name maps to one entry; every command is registered', async ($, on) => {
   const want = ['search', 'patterns', 'top', 'status', 'domains', 'export-patterns', 'insights', 'graph', 'doctor', 'test', 'cleanup', 'clear',
     'delta', 'import-patterns', 'learn', 'bootstrap', 'tune', 'configure', 'login', 'install-cli', 'ace']
   expect(COMMANDS.map(c => c.name).sort()).toEqual(want.sort())
-  for (const c of COMMANDS) if (c.md) expect(findCommand(`ace:${c.md}`)).toBe(c)
-  expect(findCommand('ace:ace-recap')).toBe(undefined)  // model-driven markdown stays the model's
+  for (const c of COMMANDS) if (c.md) expect([findCommand(c.md), findCommand(`ace:${c.md}`)]).toEqual([c, undefined])
+  expect(findCommand('ace-recap')).toBe(undefined)  // model-driven markdown stays the model's
   const h = host(on)
   await start($)
-  expect(h.registered).toEqual(['ace', 'ace-up', 'ace-down'])  // 8.4.5: the two vote commands (tests/vote_command.test.ts)
+  expect(h.registered).toEqual(['ace', ...COMMANDS.filter(c => c.md).map(c => c.md), 'ace-up', 'ace-down'])  // every table command under its ace-<name>; 8.4.5: the two vote commands (tests/vote_command.test.ts)
 })
 
 test('search: model-free, the query on stdin (never argv), --org/--project, patterns listed', async ($, on) => {
@@ -70,7 +70,7 @@ test('status: classified failure line by exit code + stderr (never stdout)', asy
 })
 
 for (const [name, args, sub] of [['clear', '', 'clear'], ['delta', 'add [{"content":"c","section":"s"}]', 'delta'], ['learn', 'always pin the CLI', 'learn'],
-  ['bootstrap', 'hybrid light', 'bootstrap'], ['tune', 'search-top-k=20', 'tune']] as const) {
+  ['bootstrap', 'hybrid light', 'bootstrap'], ['tune', 'constitution-threshold=0.5', 'tune']] as const) {
   test(`${name}: preview + pending confirm; nothing written before the press`, async ($, on) => {
     const h = host(on, { cli: a => a[0] === 'status' ? { stdout: '{"playbook":{"total_patterns":3}}' } : undefined })
     await start($)
@@ -144,7 +144,7 @@ test('ace overview lists every markdown command', async ($, on) => {
   host(on)
   await start($)
   const t = (await $.command.run({ command: 'ace', args: '' })).text as string
-  for (const c of COMMANDS) if (c.md) expect(t).toContain(`/ace:${c.md}`)
+  for (const c of COMMANDS) if (c.md) expect(t).toContain(`/${c.md}`)
 })
 
 test('a non-ACE command passes through untouched', async ($, on) => {
@@ -194,10 +194,16 @@ for (const bad of ['prj_a/../../x', 'prj_a b', 'prj_..']) {
   })
 }
 
+test('tune no longer offers search-top-k (the plugin sends no fixed top_k): Usage, the key is not listed', async ($, on) => {
+  const h = host(on)
+  await start($)
+  const u = await run($, 'tune', 'search-top-k=20')
+  expect([u.includes('Usage'), u.includes('search-top-k')]).toEqual([true, false])
+})
 test('tune and top refuse option-like or metacharacter values', async ($, on) => {
   const h = host(on)
   await start($)
-  expect(await run($, 'tune', 'search-top-k=--yes')).toContain('Usage')
+  expect(await run($, 'tune', 'constitution-threshold=--yes')).toContain('Usage')
   expect(await run($, 'top', '5 --json')).toContain('Usage')
   expect(await run($, 'patterns', '$(id)')).toContain('Usage')
   expect(h.pending()).toBe(null)
@@ -216,22 +222,17 @@ test('cleanup refuses a symlinked logs dir', async ($, on) => {
   expect(await run($, 'cleanup')).toContain('cleanup refused')
 })
 
-test('doctor: the fallback hooks need Python >= 3.10 (named only when missing; the mod chain is unaffected)', async ($, on) => {
+test('doctor: no Python >= 3.10 is named as a failure (the learn queue helper, the analyzers and the installer need it)', async ($, on) => {
   host(on, { noPython: true })
   await start($)
-  expect(await run($, 'doctor')).toContain('Python >= 3.10 needed for the fallback hooks; the mod chain is unaffected')
+  expect(await run($, 'doctor')).toContain('no Python >= 3.10 found')
 })
-const NO_REINJECT = 'warning  on a seat with a managed guard (Team/Enterprise) the patterns are not re-injected after a compaction: session.compact does not run for the mod there and the Python fallback needs Python >= 3.10'
-test('doctor: no Python >= 3.10 (missing or older; the ace-python shim decides) -> one compaction warning line', async ($, on) => {
-  host(on, { noPython: true })
-  await start($)
-  const out = await run($, 'doctor')
-  expect(out.split('\n').filter((l: string) => l === NO_REINJECT).length).toBe(1)
-})
-test('doctor: Python >= 3.10 found -> no compaction warning', async ($, on) => {
+test('doctor: Python >= 3.10 found -> a python line, no warning', async ($, on) => {
   host(on)
   await start($)
-  expect(await run($, 'doctor')).not.toContain('not re-injected after a compaction')
+  const out = await run($, 'doctor')
+  expect(out).toMatch(/^python {3}✓ /m)
+  expect(out).not.toContain('no Python >= 3.10')
 })
 
 test('doctor counts retries, failed learns and the binding source/state from the repo root log (+ .1)', async ($, on) => {

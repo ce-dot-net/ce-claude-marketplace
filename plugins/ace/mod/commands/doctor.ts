@@ -1,8 +1,10 @@
 import { type Cmd, type Kit, json } from './kit'
 import { deadLines, healthLines } from '../io/health'
+import { lifeLines } from '../io/life'
 import { classify, globalConfigPath, problemLine, readEnv } from '../context/index'
 import { cliRun } from '../io/cli'
 import { run } from '../io/fs'
+import { refreshInterpreter } from '../io/python'
 import { installer } from '../io/installer'
 import { dataRoot, readSwitch } from '../io/state'
 import { CLIENT_POLICY_FILE, clientPolicyLine } from '../lib/cohort'
@@ -21,16 +23,15 @@ export async function doctorCmd($: any, { c, cli }: Kit): Promise<string> {
     out.push(`log root ${c.root}`)
     out.push(await logCounts($, `${c.root}/.claude/data/logs`))
     out.push(await healthLines($, `${c.root}/.claude/data/logs`))
+    out.push(...await lifeLines($, await dataRoot($)))  // 8.4.12: refused process.run, earlier sessions that never ended
     out.push(await deadLines($, await dataRoot($)))
     const root = await dataRoot($), now = await $.clock.now()
     out.push(await deliveryLine($, root, `${c.root}/.claude/data/logs`, now))
     const manifest = await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`).then((t: string) => JSON.parse(t), () => null)
     const pol = cc.bound ? clientPolicyLine(await readSwitch($, root, cc.orgId, cc.projectId, CLIENT_POLICY_FILE), String(manifest?.version ?? ''), now) : undefined
     if (pol) out.push(pol)
-    const py = await run($, [`${$.plugin.root}/scripts/ace-python`])  // the fallback hooks' interpreter (>= 3.10)
-    out.push(py && py.exitCode === 0 ? `python   ✓ ${String(py.stdout).trim()}` : 'python   ✗ Python >= 3.10 needed for the fallback hooks; the mod chain is unaffected')
-    // ponytail: the guard state is not known here (mod-classic needs a classic.* event first), so the line names the condition
-    if (!py || py.exitCode !== 0) out.push('warning  on a seat with a managed guard (Team/Enterprise) the patterns are not re-injected after a compaction: session.compact does not run for the mod there and the Python fallback needs Python >= 3.10')
+    const py = await refreshInterpreter($, root)  // the interpreter of EVERY Python spawn (scripts/ace-python, cached in python_path); this also repairs a stale cache
+    out.push(py ? `python   ✓ ${py}` : 'python   ✗ no Python >= 3.10 found: the learn queue helper is needed for the detached learn, the queue, /ace-insights and /ace-graph (none of them runs); install python3.10 or newer')
     const v = await cliRun($, null, ['--version'], { timeoutMs: 10_000 })
     const ai = await installer($, ['--status'], 15_000)  // 8.1.1: the background install of the pinned CLI
     const tool = ai.state === 'unavailable' && /Node >= \d+/.test(ai.detail) ? ai.detail : ''  // 8.2.5: no node/npm

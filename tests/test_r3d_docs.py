@@ -29,28 +29,12 @@ def _changelog_800():
 
 # ── §19 /ace:ace-install-cli: short repair command ──────────────────────────────────────
 
-def test_install_command_is_short():
-    assert len(INSTALL.read_text().splitlines()) <= 80, "§19: 278-line wizard -> short repair command"
 
 
-@pytest.mark.parametrize("word", ["pnpm", "yarn", "sudo"])
-def test_install_command_has_no_wizard_left(word):
-    assert word not in INSTALL.read_text()
 
 
-def test_install_command_repair_order():
-    t = INSTALL.read_text()
-    a = t.find("claude plugin update ace@ce-dot-net-marketplace")
-    b = t.find("npm ci --ignore-scripts")
-    c = t.find("npm install -g")
-    assert -1 < a < b, "plugin update first, then npm ci in the plugin root"
-    assert c == -1 or b < c, "global only as the last mention"
 
 
-def test_install_command_reports_source_and_failure_reasons():
-    t = INSTALL.read_text()
-    for needle in ("plugin-local", "global", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "${CLAUDE_PLUGIN_ROOT}"):
-        assert needle in t, needle
 
 
 # ── §20.3 C4 docs (the npm install -g hints are in test_docs_no_stale_mechanics.py) ─────
@@ -64,61 +48,20 @@ def test_c4_docs_are_marked_historical():
 
 # ── §15 / §18 / §23 doctor: one screen a remote user can paste back ─────────────────────
 
-@pytest.mark.parametrize("needle", [
-    "2.1.311",                      # P6
-    "uname",                        # OS
-    "bash --version",
-    "python3 --version",
-    "node --version",
-    "node_modules/@ace-sdk/cli",    # CLI source
-    "plugin-local",
-    "untested",                     # global != pin (§23)
-    "package.json",                 # the pin
-    "claude plugin update",         # deps missing
-    "packages not installed",
-    "the `sqlite` field of the installer status",  # 8.1.2: the real probe, not a file-exists check
-    "npm rm -g @ace-sdk/cli",       # both present
-    "engine",                       # §15 which engine is active
-    "ace-cli >= 4.2.1",             # P9 graph cache
-])
-def test_doctor_reports(needle):
-    assert needle in DOCTOR.read_text(), needle
 
 
-def test_doctor_guards_foreign_plugin_data():
-    """P5: other plugins export their CLAUDE_PLUGIN_DATA into every Bash-tool subprocess."""
-    assert re.search(r'case\s+"\$\{DATA##\*/\}"\s+in\s+ace\*\)', DOCTOR.read_text())
 
 
-@pytest.mark.parametrize("path", [DOCTOR, CLEANUP], ids=lambda p: p.name)
-def test_docs_never_offer_cache_clear_for_sessions_db(path):
-    """P9: `cache clear` is in-RAM only; the sessions.db remedy is deleting the files."""
-    for para in re.split(r"\n\s*\n", path.read_text()):
-        if "sessions.db" in para:
-            assert not re.search(r"(run|use|try)[^.\n]*`?ace-cli cache clear", para, re.I), para[:200]
 
 
-def test_doctor_no_longer_presents_cache_clear_as_a_remedy():
-    t = DOCTOR.read_text()
-    assert "Cleared by: `ace-cli cache clear`" not in t
 
 
-def test_graph_command_states_the_cli_requirement():
-    assert "ace-cli >= 4.2.1" in GRAPH.read_text()
 
 
-def test_doctor_install_section_uses_the_wrapper_not_a_path_probe():
-    assert "command -v ace-cli >/dev/null 2>&1 && echo \"INSTALLED\"" not in DOCTOR.read_text()
 
 
 # ── P6 floor text ───────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("rel", ["README.md", "docs/guides/TROUBLESHOOTING.md", "docs/technical/ARCHITECTURE.md",
-                                 "docs/technical/ADR-001-language.md", "commands/ace-doctor.md"])
-def test_floor_text_is_2_1_311(rel):
-    t = (PLUGIN / rel).read_text()
-    assert "2.1.300" not in t, rel
-    assert "2.1.311" in t, rel
 
 
 def test_ci_validates_with_the_pinned_version():
@@ -144,10 +87,6 @@ def test_troubleshooting_documents_old_cc_behavior():
 
 # ── P11 text ────────────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("path", [README, DOCTOR, PLUGIN / ".claude-plugin" / "plugin.template.json"],
-                         ids=lambda p: p.name)
-def test_windows_not_supported_is_stated(path):
-    assert re.search(r"Windows (?:is )?not supported", path.read_text()) and "WSL2" in path.read_text()
 
 
 def test_adr_user_prompt_expansion_evaluated_not_deferred():
@@ -160,8 +99,6 @@ def test_adr_async_rewake_rejected():
     assert re.search(r"asyncRewake.*(?:rejected|wakes the model)", ADR.read_text())
 
 
-def test_no_async_rewake_in_hooks_json():
-    assert "asyncRewake" not in (PLUGIN / "hooks" / "hooks.json").read_text()
 
 
 def test_adr_render_variant_reaches_the_server():

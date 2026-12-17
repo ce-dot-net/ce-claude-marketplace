@@ -79,8 +79,8 @@ Create shell script to test full workflow:
 #!/usr/bin/env bash
 # Test hooks with real ace-cli
 
-echo '{"hook_event_name":"Stop"}' | \
-  ../scripts/ace_stop_wrapper.sh
+# the mod is the only hook chain (claude plugin test plugins/ace); the Python helpers have their own tests (rstest tests)
+../scripts/ace-cli --version
 
 # Verify output contains patterns
 ```

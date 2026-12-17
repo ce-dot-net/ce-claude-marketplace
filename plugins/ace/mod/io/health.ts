@@ -1,12 +1,13 @@
 // Mod health (counts only, never text): hook failures caught by `.catch` (register.ts), silent hot-path swallows, a previous
-// session that ended without session.end. Shipped as trace.metadata.mod_health, printed by /ace:doctor. Never throws.
+// session that ended without session.end. Shipped as trace.metadata.mod_health, printed by /ace-doctor. Never throws.
 import { rm, run } from './fs'
 import { nowIso, relLog } from './log'
 import { UPDATE_LOCK_SH } from '../lib/sh'
 import type { Load, Sess } from './state'
+import { resetProc } from './life'
 
-export type Health = { failed: Map<string, number>; swallowed: Map<string, number>; stale: number; rows: Set<string>; beat: number }
-export const newHealth = (): Health => ({ failed: new Map(), swallowed: new Map(), stale: 0, rows: new Set(), beat: 0 })
+export type Health = { failed: Map<string, number>; swallowed: Map<string, number>; stale: number; rows: Set<string>; beat: number; crashShown?: boolean }
+export const newHealth = (): Health => { resetProc(); return { failed: new Map(), swallowed: new Map(), stale: 0, rows: new Set(), beat: 0 } }
 export const REGISTERED = 'mod-registered', ENDED = 'mod-ended', STALE_NOTED = 'mod-stale-noted', ALIVE = 'mod-alive'
 export const BEAT_MS = 120_000                  // the heartbeat of an idle session: its mod rewrites mod-alive
 export const STALE_MS = 600_000                 // no heartbeat/activity this long and no mod-ended: suspected stale (never "crashed")
@@ -83,14 +84,23 @@ function startBeat($: any, L: Load, s: Sess) {
 // a session identity became this load's session (session.start, or ensure() after /clear, /resume, a reload without session.start)
 export async function enter($: any, L: Load, s: Sess) {
   try {
+    await reloadGap($, L, s)
     await register($, s, s.clientId.slice(s.clientId.lastIndexOf('/') + 1))
     await beat($, s); startBeat($, L, s)
     await staleScan($, L, s)
   } catch { /* detection only */ }
 }
+// the SAME session identity started again with no mod-ended and no heartbeat (mod-alive) for STALE_MS: the mod was off in between (a crash unload, then /reload-plugins)
+async function reloadGap($: any, L: Load, s: Sess) {
+  try {
+    if (!await $.fs.exists(`${s.sdir}/${REGISTERED}`) || await $.fs.exists(`${s.sdir}/${ENDED}`)) return
+    const now = await $.clock.now()
+    const live = Math.max(...await Promise.all([ALIVE, REGISTERED].map(async n => Number((await $.fs.stat(`${s.sdir}/${n}`).catch(() => null))?.mtimeMs) || 0)))
+    if (live && now - live >= STALE_MS) L.health.stale = Math.min(L.health.stale + 1, COUNT_MAX)
+  } catch { /* detection only */ }
+}
 // a sibling session dir of this project: registered, not ended, no heartbeat or activity for STALE_MS -> `mod_stale_suspected`, once
 // (an atomic mkdir claims it). Honest wording: an idle session whose mod is gone looks the same as a crashed one.
-// TODO(S1, with the Python retirement): retention of old session dirs (7 days / 200 deletions) had the ace_install_cli.py orphan sweep; port it.
 async function staleScan($: any, L: Load, s: Sess) {
   let dirs: any[] = []
   try { dirs = (await $.fs.list(`${s.pdir}/sessions`)).filter((d: any) => d.kind === 'dir').slice(0, SCAN_MAX) } catch { return }
@@ -101,7 +111,7 @@ async function staleScan($: any, L: Load, s: Sess) {
     try {
       const ents = new Map((await $.fs.list(dir)).map((f: any) => [f.name, f]))
       if (!ents.has(REGISTERED) || ents.has(ENDED) || ents.has(STALE_NOTED)) continue
-      const live = Math.max(...[REGISTERED, 'mod-active', ALIVE].map(n => Number((ents.get(n) as any)?.mtimeMs) || 0))
+      const live = Math.max(...[REGISTERED, ALIVE].map(n => Number((ents.get(n) as any)?.mtimeMs) || 0))
       if (now - live < STALE_MS) continue
       const claim = await run($, ['/bin/sh', '-c', UPDATE_LOCK_SH, 'sh', `${dir}/${STALE_NOTED}`])
       if (!claim || claim.exitCode !== 0) continue  // another session got it
@@ -111,7 +121,7 @@ async function staleScan($: any, L: Load, s: Sess) {
   }
 }
 
-// /ace:doctor: dead-letter counts by last_error (counts only, never trace content). The total is the listing; the causes come from the
+// /ace-doctor: dead-letter counts by last_error (counts only, never trace content). The total is the listing; the causes come from the
 // newest DEAD_SAMPLE files, ONE shell call (head of each file) under a 5 s deadline, so a big dead/ never costs 200 subprocesses.
 export const DEAD_SAMPLE = 50
 export const DEAD_HEADS_SH = 'for f in "$@"; do r=$(head -c 1024 "$f" 2>/dev/null | grep -o \'"last_error": *"[a-z_]*"\' | head -1); echo "$r"; done'  // exactly ONE line per file
@@ -135,4 +145,23 @@ export async function deadLines($: any, root: string): Promise<string> {
     const causes = Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', ')
     return `dead     ${all.length} (${all.length > sample.length ? `newest ${sample.length} sampled: ` : ''}${causes})`
   } catch { return 'dead     ? unreadable' }
+}
+
+// 8.4.12: retention of old session dirs, the port of ace_install_cli.sweep_orphans (P-13): every project's sessions/<dir> untouched for 7 days
+// (a crashed or locked-out session.end), never the current session (known, as the Python sweep had it: the age is the DIRECTORY's mtime, so a session idle for 7+ days that is
+// still resumable could be swept), at most 200 per start, one rm. Best-effort; counts nothing, logs nothing.
+export const ORPHAN_MS = 7 * 86_400_000, ORPHAN_MAX = 200
+export async function sweepOrphans($: any, s: Sess) {
+  try {
+    const cutoff = await $.clock.now() - ORPHAN_MS, cur = s.sdir.slice(s.sdir.lastIndexOf('/') + 1), old: string[] = []
+    for (const p of (await $.fs.list(`${s.root}/projects`)).filter((d: any) => d.kind === 'dir')) {
+      let dirs: any[] = []
+      try { dirs = await $.fs.list(`${s.root}/projects/${p.name}/sessions`) } catch { continue }
+      for (const d of dirs) {
+        if (old.length >= ORPHAN_MAX) break
+        if (d.kind === 'dir' && !d.isLink && d.name !== cur && Number(d.mtimeMs) < cutoff) old.push(`${s.root}/projects/${p.name}/sessions/${d.name}`)
+      }
+    }
+    if (old.length) await run($, ['rm', '-rf', ...old])
+  } catch { /* the sweep never blocks the start */ }
 }

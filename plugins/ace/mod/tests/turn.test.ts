@@ -11,7 +11,6 @@ import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
 import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
-import { stopClaimPrefix, stopClaimId } from '../lib/state.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
@@ -46,7 +45,7 @@ test('item D/H1: Haiku self-eval (not blocking the turn) writes the review and i
   expect(h.files.has(EVAL_REQ)).toBe(false)  // no HTML-comment self-eval request while the mod is active
 })
 
-test('server 5.15.8: more than 20 used ids -> 20 applied_log_ids, Haiku ids first (injected order), then token ids', async ($, on) => {
+test('server 5.15.8: more than 20 used ids (8.4.12: all shown, so none cut) -> all applied_log_ids, Haiku ids first (injected order), then token ids', async ($, on) => {
   let model: string[] = []
   const h = host(on, { search: () => ({ stdout: TINY(50) }), selfEval: true,
     model: () => ({ isAnswered: true, text: `ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${model.join(', ')}`, usage: {} }) })
@@ -57,10 +56,10 @@ test('server 5.15.8: more than 20 used ids -> 20 applied_log_ids, Haiku ids firs
   await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
   await done($, 'used ' + ids.slice(0, 15).join(' '))  // 15 token ids (by id in the answer)
   await settle(h)
-  const want = [...ids.slice(30, 40), ...ids.slice(0, 10)].map(id => rlog[id])
+  const want = [...ids.slice(30, 40), ...ids.slice(0, 15)].map(id => rlog[id])
   expect(h.trace(h.learns()[0]!).applied_log_ids).toEqual(want)
   const row = execRow(h)
-  expect([row.used_ids_count, row.used_ids_capped]).toEqual([25, true])
+  expect([row.used_ids_count, row.used_ids_capped]).toEqual([25, undefined])
 })
 
 test('server 5.15.8: 20 or fewer used ids are sent as before, no used_ids_capped field', async ($, on) => {
@@ -222,59 +221,61 @@ test('item 2: a dispatched main learn shows one line beneath the answer; skips a
   expect(((await done($, 'sub done', 'agent-1')) as any).text).toBe('sub done')
 })
 
-test('item 2: classic hooks filtered (the Python Stop learns): the mod shows no line', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }), noClassic: true })
-  await mainTask($, h)
-  expect(((await done($, 'finished')) as any).text).toBe('finished')
-  expect(h.learns().length).toBe(0)
-})
-
-test('S3: normal seat, a long turn: classic.Stop claims the stop before the Python Stop runs (it steps aside) and the mod sends the one trace, chain mod', async ($, on) => {
+// 8.4.12 (3b-2): ONE learn per turn, mod only. turn.complete is the learner; classic.Stop / classic.SubagentStop only record effort and the
+// background-task deferral and are not delivered on a guarded seat (Team/Enterprise: classic.* filtered), so both shapes must learn exactly once.
+const stopEv = (answer: string, extra: Record<string, unknown> = {}) => ({ hook_event_name: 'Stop', session_id: SID, last_assistant_message: answer, ...extra })
+test('guarded seat, only turn.complete delivered: the mod learns it once, chain mod, effort falls back to normal', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await mainTask($, h)
-  h.advance(5 * MIN)
-  const ev = { hook_event_name: 'Stop', session_id: SID, stop_hook_active: false, last_assistant_message: 'all done' }
-  await ($ as any).classic.Stop(ev)
-  const c = JSON.parse(h.files.get(`${SDIR}/${stopClaimPrefix(ev)}0.json`)!)
-  expect([c.id, c.chain]).toEqual([stopClaimId(ev), 'mod'])
-  await done($, 'all done')
+  expect(((await done($, 'finished')) as any).text).toBe('ACE · learning sent')
   await settle(h)
   expect(h.learns().map(l => h.trace(l).chain)).toEqual(['mod'])
+  expect(h.trace(h.learns()[0]).effort_level).toBe('normal')
 })
-
-test('S3: the Python Stop claimed this stop first (any order, any gap): turn.complete sends no trace; a later stop is the mod\'s again', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }) })
-  await mainTask($, h)
-  const ev = { hook_event_name: 'Stop', session_id: SID, last_assistant_message: 'all done' }
-  h.put(`${SDIR}/${stopClaimPrefix(ev)}0.json`, JSON.stringify({ id: stopClaimId(ev), chain: 'python', at: h.mtime.get(`${SDIR}/mod-active`)! / 1000 }))
-  h.advance(20_000)
-  await ($ as any).classic.Stop(ev)
-  expect(h.files.has(`${SDIR}/${stopClaimPrefix(ev)}0.json`)).toBe(false)  // consumed: the second chain of a stop removes the claim
-  await done($, 'all done')
-  await settle(h)
-  expect(h.learns().length).toBe(0)
-  await mainTask($, h)
-  await ($ as any).classic.Stop({ ...ev, last_assistant_message: 'second answer' })
-  await done($, 'second answer')
-  await settle(h)
-  expect(h.learns().length).toBe(1)
-})
-
-test('S3: classic.SubagentStop claims per agent; a Python claim on that agent\'s stop silences its turn.complete only', async ($, on) => {
+test('guarded seat, a subagent stop: turn.complete learns it once', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await mainTask($, h)
   await spawn($, 'review the domain shift python port for parity bugs')
   await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
-  const ev = { hook_event_name: 'SubagentStop', session_id: SID, agent_id: 'agent-1', last_assistant_message: 'sub done' }
-  h.put(`${SDIR}/${stopClaimPrefix(ev)}0.json`, JSON.stringify({ id: stopClaimId(ev), chain: 'python', at: h.mtime.get(`${SDIR}/mod-active`)! / 1000 }))
-  await ($ as any).classic.SubagentStop(ev)
   await done($, 'sub done', 'agent-1')
   await settle(h)
-  expect(h.learns().length).toBe(0)
-  await ($ as any).classic.Stop({ hook_event_name: 'Stop', session_id: SID, last_assistant_message: 'all done' })
+  expect(h.learns().length).toBe(1)
+})
+test('both events delivered (normal seat): classic.Stop records the effort, turn.complete learns once, with it', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await mainTask($, h)
+  h.advance(5 * MIN)  // a long turn
+  await ($ as any).classic.Stop(stopEv('all done', { effort: { level: 'high' } }))
   await done($, 'all done')
   await settle(h)
-  expect(h.learns().map(l => h.trace(l).agent_type)).toEqual(['main'])
+  expect(h.learns().map(l => h.trace(l).chain)).toEqual(['mod'])
+  expect(h.trace(h.learns()[0]).effort_level).toBe('high')
+})
+test('classic.SubagentStop records the agent\'s effort; its turn.complete learns once and the main learn is the only other one', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await mainTask($, h)
+  await spawn($, 'review the domain shift python port for parity bugs')
+  await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
+  await ($ as any).classic.SubagentStop({ hook_event_name: 'SubagentStop', session_id: SID, agent_id: 'agent-1', last_assistant_message: 'sub done', effort: 'low' })
+  await done($, 'sub done', 'agent-1')
+  await ($ as any).classic.Stop(stopEv('all done'))
+  await done($, 'all done')
+  await settle(h, 2)
+  expect(h.learns().length).toBe(2)
+})
+test('the same turn.complete delivered twice (a re-delivery): one learn; the next turn.start learns again', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await mainTask($, h)
+  await ($ as any).classic.Stop(stopEv('all done'))
+  await done($, 'all done')
+  await done($, 'all done')
+  await settle(h)
+  await new Promise(r => setTimeout(r, 50))
+  expect(h.learns().length).toBe(1)
+  await mainTask($, h)
+  await done($, 'second answer')
+  await settle(h, 2)
+  expect(h.learns().length).toBe(2)
 })
 
 test('turn.complete main: detached learn (--no-stream, F-080 flags, --timeout 300000), lock taken before the spawn', async ($, on) => {

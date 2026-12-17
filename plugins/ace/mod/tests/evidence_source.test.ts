@@ -6,7 +6,6 @@ import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import G from './fixtures/golden.ts'
 import { buildTrace } from '../lib/trace.ts'
-import { toItem } from '../lib/backfill_send.ts'
 import { RENDER_CONTROL_PCT_FILE } from '../lib/cohort.ts'
 import { ROOT, SW, bound, done, host, mainTask, settle, spawn, submit } from './helpers.ts'
 
@@ -70,10 +69,4 @@ test('buildTrace: evidence_source defaults to none, never omitted; control wins;
 })
 test('buildTrace: the ACE_TRACE_FULL_STEPS=0 (8.3.0) shape carries evidence_source too', () => {
   expect(buildTrace({ ...base, evidenceSource: 'model', fullSteps: false }).trace.evidence_source).toBe('self_eval')
-})
-test('backfill items: evidence_source none (ids cleared), session and git alike', () => {
-  const key = 'bootstrap:' + 'a'.repeat(32)
-  const git = toItem({ key, task: 'Fix crash', steps: ['src/p.ts'], endMs: 1_800_000_000_000, success: true }, 'git')!
-  const ses = toItem({ key, endMs: 1_800_000_000_000, trace: { ...buildTrace({ ...base, evidenceSource: 'both' }).trace } }, 'session')!
-  expect([git.trace.evidence_source, ses.trace.evidence_source]).toEqual(['none', 'none'])
 })

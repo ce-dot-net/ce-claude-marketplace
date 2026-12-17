@@ -6,7 +6,7 @@ import { stripApproved } from '../lib/approved.ts'
 import { CWD, cliOf, host } from './helpers.ts'
 
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
-const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace:ace-${name}`, args })).text as string
+const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace-${name}`, args, origin: { kind: "composer" } } as any)).text as string
 const cliRuns = (h: any, sub: string) => h.runs.filter((r: any) => cliOf(r.argv)?.[0] === sub)
 const ST = (a: string[]) => a[0] === 'status' ? { stdout: '{"playbook":{"total_patterns":3}}' } : undefined
 
@@ -27,7 +27,7 @@ test('stripApproved: only a standalone token at the end, the start or next to a 
 })
 
 for (const [name, args, sub] of [['delta', 'add [{"content":"c","section":"s"}]', 'delta'], ['learn', 'always pin the CLI', 'learn'],
-  ['bootstrap', 'docs-only light', 'bootstrap'], ['tune', 'search-top-k=20', 'tune']] as const) {
+  ['bootstrap', 'docs-only light', 'bootstrap'], ['tune', 'constitution-threshold=0.5', 'tune']] as const) {
   test(`${name} --approved: runs the action at once, no pending left, the token never reaches argv`, async ($, on) => {
     const h = host(on, { cli: a => ST(a) ?? (a[0] === sub ? { stdout: '{}' } : undefined) })
     await start($)
@@ -44,7 +44,7 @@ test('without --approved the preview prints the exact line to copy', async ($, o
   await start($)
   const t = await run($, 'learn', 'always pin the CLI')
   expect(t).toContain('Noch nichts geändert')
-  expect(t).toContain('/ace:ace-learn always pin the CLI --approved')
+  expect(t).toContain('/ace-learn always pin the CLI --approved')
   expect(cliRuns(h, 'learn').length).toBe(0)
 })
 
@@ -63,7 +63,7 @@ test('clear --approved without an identical pending waiting: preview only, nothi
   const t = await run($, 'clear', '--approved')
   expect(cliRuns(h, 'clear').length).toBe(0)
   expect(t).toContain('Clears ALL 3 patterns')
-  expect(t).toContain('/ace:ace-clear --approved')
+  expect(t).toContain('/ace-clear --approved')
   expect(t).toMatch(/erst die Vorschau/)
 })
 
@@ -121,4 +121,18 @@ test('--approved bind without a waiting preview is not run; the preview says to 
   expect(t).toMatch(/erst die Vorschau/)
   expect(h.files.has(`${CWD}/.ace/config.json`)).toBe(false)
   expect(h.runs.some((r: any) => cliOf(r.argv)?.[0] === 'init')).toBe(false)
+})
+
+// 8.4.12: `--approved` is the PERSON's confirmation: only their own Enter (composer) and the SDK host's turn (-p) carry it. Every other origin gets the
+// preview / ask step and nothing runs, whatever the line says (a peer, a channel / Slack, the bridge, an observer, another plugin's $.command.run).
+const ORIGINS: [string, any, boolean][] = [['composer', { kind: 'composer' }, true], ['sdk', { kind: 'sdk' }, true],
+  ...['bridge', 'peer', 'peer-send-message', 'channel', 'slack-ping', 'observer', 'observer-activity', 'coordinator', 'projects-relay', 'task-notification', 'scheduled-trigger',
+    'auto-continuation', 'unclassified'].map(k => [k, { kind: k }, false] as [string, any, boolean]),
+  ['plugin', { kind: 'plugin', name: 'other' }, false], ['no origin', undefined, false]]
+for (const [label, origin, runs] of ORIGINS) test(`--approved from origin ${label}: ${runs ? 'runs the action' : 'is the preview only, nothing runs'}`, async ($, on) => {
+  const h = host(on, { cli: a => ST(a) ?? (a[0] === 'learn' ? { stdout: '{}' } : undefined) })
+  await start($)
+  const t = (await $.command.run({ command: 'ace-learn', args: 'always pin the CLI --approved', ...(origin ? { origin } : {}) } as any)).text as string
+  expect(cliRuns(h, 'learn').length).toBe(runs ? 1 : 0)
+  if (!runs) expect(t).toContain('Oder tippen: /ace-learn always pin the CLI --approved')
 })

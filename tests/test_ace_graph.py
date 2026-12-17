@@ -602,147 +602,16 @@ class TestBuildGraphHtmlProjectName:
             "cytoscape does not support alpha hex; use rgba() or separate border-opacity"
         )
 
-    def test_command_passes_project_name_to_builder(self):
-        """
-        ace-graph.md must pass project_name= to build_graph_html
-        (verifies the I/O layer wires the name lookup through).
-        """
-        doc = ACE_GRAPH_MD.read_text(encoding="utf-8")
-        assert "project_name" in doc, (
-            "ace-graph.md must pass project_name= to build_graph_html"
-        )
 
-    def test_command_calls_ace_cli_projects(self):
-        """
-        ace-graph.md must call 'ace-cli projects' (the name lookup).
-        Accepts either the shell string form 'ace-cli projects' or the Python
-        subprocess list form 'ace-cli', 'projects' (both are equivalent calls).
-        """
-        doc = ACE_GRAPH_MD.read_text(encoding="utf-8")
-        has_shell_form = "ace-cli projects" in doc
-        has_list_form = ("'ace-cli'" in doc or '"ace-cli"' in doc) and (
-            "'projects'" in doc or '"projects"' in doc
-        )
-        assert has_shell_form or has_list_form, (
-            "ace-graph.md must call 'ace-cli projects' for name lookup "
-            "(either shell form 'ace-cli projects' or subprocess list form)"
-        )
 
-    def test_command_has_fallback_to_none_on_failure(self):
-        """
-        ace-graph.md's name-lookup block must set project_name to None
-        on any failure (offline / parse error / id-not-found), falling
-        back to the ID gracefully.
-        """
-        doc = ACE_GRAPH_MD.read_text(encoding="utf-8")
-        # Must have try/except guarding the lookup
-        assert "try:" in doc or "except" in doc, (
-            "ace-graph.md must guard the ace-cli projects lookup with try/except"
-        )
-        # Must have a fallback assignment to None
-        assert "project_name = None" in doc or "project_name=None" in doc, (
-            "ace-graph.md must set project_name=None on lookup failure"
-        )
 
-    def test_command_summary_includes_project_name(self):
-        """
-        ace-graph.md's summary output must include the project name
-        (e.g. 'Project: ce-shell (prj_1f4d...)' format).
-        """
-        doc = ACE_GRAPH_MD.read_text(encoding="utf-8")
-        assert "Project:" in doc or "project_name" in doc.lower(), (
-            "ace-graph.md must include project name in the summary output"
-        )
 
-    def test_command_name_lookup_uses_real_ace_cli_keys(self):
-        """
-        Regression guard (v7.1.6): `ace-cli projects --json` records use keys
-        project_id / project_name (4.x schema), NOT id / name. The name lookup
-        MUST match on project_id and read project_name (id/name only as fallback),
-        else project_name stays None and the title shows the raw prj_… ID.
-        """
-        doc = ACE_GRAPH_MD.read_text(encoding="utf-8")
-        assert "p.get('project_id')" in doc or 'p.get("project_id")' in doc, (
-            "ace-graph.md name-lookup must match on p.get('project_id') "
-            "(ace-cli 4.x schema), not only p.get('id')"
-        )
-        assert "p.get('project_name')" in doc or 'p.get("project_name")' in doc, (
-            "ace-graph.md name-lookup must read p.get('project_name') "
-            "(ace-cli 4.x schema), not only p.get('name')"
-        )
 
 
 # ===========================================================================
 # 4. Command sync: ace-graph.md
 # ===========================================================================
 
-class TestAceGraphCommand:
-    def _doc(self):
-        return ACE_GRAPH_MD.read_text(encoding="utf-8")
-
-    def test_command_file_exists(self):
-        """ace-graph.md must exist in commands/."""
-        assert ACE_GRAPH_MD.exists(), f"Missing: {ACE_GRAPH_MD}"
-
-    def test_no_hardcoded_marketplaces_path(self):
-        """
-        ace-graph.md must NOT hardcode a 'marketplaces/' path —
-        it must use dynamic $CLAUDE_PLUGIN_ROOT or the glob pattern.
-        """
-        doc = self._doc()
-        assert "marketplaces/" not in doc, (
-            "ace-graph.md must not hardcode 'marketplaces/' — "
-            "use $CLAUDE_PLUGIN_ROOT or the cache glob"
-        )
-
-    def test_uses_dynamic_plugin_root_resolution(self):
-        """
-        ace-graph.md must reference CLAUDE_PLUGIN_ROOT or the cache glob
-        to locate ace_graph_builder.py dynamically.
-        """
-        doc = self._doc()
-        has_plugin_root = "CLAUDE_PLUGIN_ROOT" in doc
-        has_cache_glob = "plugins/cache/" in doc or ".claude/plugins" in doc
-        assert has_plugin_root or has_cache_glob, (
-            "ace-graph.md must resolve ace_graph_builder dynamically "
-            "via CLAUDE_PLUGIN_ROOT or the cache glob pattern"
-        )
-
-    def test_imports_ace_graph_builder(self):
-        """ace-graph.md must reference ace_graph_builder."""
-        doc = self._doc()
-        assert "ace_graph_builder" in doc
-
-    def test_has_frontmatter(self):
-        """ace-graph.md must have YAML frontmatter with description."""
-        doc = self._doc()
-        assert doc.startswith("---"), "Missing YAML frontmatter"
-        assert "description" in doc
-
-    def test_writes_to_usage_data_dir(self):
-        """ace-graph.md must write output to ~/.claude/usage-data/."""
-        doc = self._doc()
-        assert "usage-data" in doc
-
-    def test_output_file_is_html(self):
-        """The output file referenced in ace-graph.md must be ace-graph.html."""
-        doc = self._doc()
-        assert "ace-graph.html" in doc
-
-    def test_opens_on_darwin(self):
-        """On Darwin, the command opens the report with 'open'."""
-        doc = self._doc()
-        assert "Darwin" in doc or "open" in doc.lower()
-
-    def test_mentions_min_weight_arg(self):
-        """ace-graph.md must mention --min-weight argument."""
-        doc = self._doc()
-        assert "min_weight" in doc or "min-weight" in doc
-
-    def test_mentions_max_edges_arg(self):
-        """ace-graph.md must mention --max-edges argument."""
-        doc = self._doc()
-        assert "max_edges" in doc or "max-edges" in doc
 
 
 # ===========================================================================

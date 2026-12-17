@@ -55,7 +55,7 @@ TRACE = {"task": "User request: e2e trace delivery", "trajectory": [{"step": 1, 
 def world(tmp_path):
     """A plugin copy whose node_modules holds the real pinned core; plugin data, project, sdk env (fake token)."""
     plugin = tmp_path / "plugin"
-    for sub in ("engine", ".claude-plugin", "shared-hooks", "scripts", "mod", "utils"):
+    for sub in ("engine", ".claude-plugin", "shared-hooks", "scripts", "mod"):
         shutil.copytree(str(SRC / sub), str(plugin / sub), ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "tests"))
     (plugin / "node_modules" / "@ace-sdk").mkdir(parents=True)
     os.symlink(str(REAL_CORE), str(plugin / "node_modules" / "@ace-sdk" / "core"))
@@ -132,8 +132,9 @@ def _send_python(w, trace, timeout=300):
 
 
 def _launcher_argv(job):
+    # 8.4.12: the mod resolves the interpreter (io/python.ts) and passes it; the argv builder has no bare-python3 fallback
     p = subprocess.run([NODE, "--experimental-strip-types", "--no-warnings", "--import", str(HERE / "ts_resolve.mjs"), str(HERE / "mod_parity_node.mjs")],
-                       input=json.dumps({"fixtures": [], "sids": [], "envs": [], "roots": [], "learnJob": job}),
+                       input=json.dumps({"fixtures": [], "sids": [], "envs": [], "roots": [], "learnJob": {"python": sys.executable, **job}}),
                        capture_output=True, text=True, timeout=60)
     assert p.returncode == 0, p.stderr[-2000:]
     return json.loads(p.stdout)["learnArgv"]
@@ -324,39 +325,6 @@ def test_the_parent_gives_up_before_the_child_starts_the_trace_is_queued_not_los
     assert world.traces() == [], "the late child sent nothing"
     assert [x.stem for x in world.qfiles()] == [qid], "the trace waits in the queue"
     assert [r["error_class"] for r in world.rows("learn_requeued")] == ["not_sent"]
-
-
-def test_stop_trace_at_the_server_has_version_and_rule_and_no_canary(world):
-    """A real Stop (ace_after_task.py, inline learn) through the real core: the body the server receives."""
-    world.server()
-    sys.path.insert(0, str(HERE.parent))
-    from test_stop_v8 import _main_transcript, _tool_turn  # noqa: F401
-    canary = "ghp_CANARYcanary0123456789"
-    sid = "sess-e2e-canary"
-    prompt = "publish the release with token %s and password: CANARYyaml please" % canary
-    entries = [{"type": "user", "message": {"role": "user", "content": prompt}}] + \
-        _tool_turn("toolu_c1", "Bash", {"command": "GITHUB_TOKEN=%s gh release create v1" % canary}, "token %s ok" % canary) + \
-        _tool_turn("toolu_c2", "Edit", {"file_path": "src/app.py", "old_string": "a", "new_string": "b"}, "ok")
-    tp = world.root / "t.jsonl"
-    tp.write_text("\n".join(json.dumps(e) for e in entries) + "\n")
-    (world.proj / ".claude" / "settings.json").write_text(json.dumps({"env": {"ACE_PROJECT_ID": "prj_fake", "ACE_ORG_ID": "org_fake"}}))
-    sdir = world.pd / "projects" / "prj_fake" / "sessions" / sid
-    sdir.mkdir(parents=True)
-    (sdir / "patterns-used-main.json").write_text(json.dumps({"pattern_ids": [], "retrieval_id": None, "retrieval_log_ids": {},
-                                                              "task_session_id": "tsid-1", "user_prompt": prompt}))
-    ev = {"session_id": sid, "transcript_path": str(tp), "cwd": str(world.proj), "hook_event_name": "Stop",
-          "stop_hook_active": False, "last_assistant_message": "done with %s" % canary, "background_tasks": []}
-    p = subprocess.run([sys.executable, str(world.plugin / "shared-hooks" / "ace_after_task.py")], input=json.dumps(ev),
-                       cwd=str(world.proj), env=world.env(ACE_LEARN_INLINE="1", ACE_PROJECT_ID="prj_fake", ACE_ORG_ID="org_fake"),
-                       capture_output=True, text=True, timeout=180)
-    assert p.returncode == 0, p.stderr
-    t = world.traces()
-    assert len(t) == 1, world.rows()
-    res = t[0]["body"]["result"]
-    version = json.loads((SRC / ".claude-plugin" / "plugin.json").read_text())["version"]
-    assert res["plugin_version"] == version and re.fullmatch(r"\d+\.\d+\.\d+", version)
-    assert res["outcome_rule"] == "end-outcome-2"
-    assert "CANARY" not in json.dumps(t[0]["body"])
 
 
 # ---------- the server's idempotency semantics (server team, read from prod code) ----------

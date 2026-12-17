@@ -1,5 +1,5 @@
 // ACE mod suite, 8.4.2: the auth hold (io/auth.ts) also guards the confirm-type CLI writes (clear, delta, import-patterns,
-// learn, tune; bootstrap: bootstrap_backfill.test.ts). Held: one login line, no preview, no ace-cli call, nothing pending. A failed
+// learn, tune; bootstrap). Held: one login line, no preview, no ace-cli call, nothing pending. A failed
 // write whose classify() says not_logged_in / expired holds the token. Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -9,7 +9,7 @@ import { execPending, noAuthLine } from '../io/pending.ts'
 import { dataRoot } from '../io/state.ts'
 
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
-const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace:ace-${name}`, args })).text as string
+const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace-${name}`, args, origin: { kind: "composer" } } as any)).text as string
 const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const cliRuns = (h: any, sub: string) => h.runs.filter((r: any) => cliOf(r.argv)?.[0] === sub)
 const CFG = `${HOME}/.config/ace/config.json`
@@ -17,7 +17,7 @@ const FILE = `${CWD}/pb.json`
 const HELD = { [CFG]: '{}', [`${ROOT}/auth-rejected`]: sha256Hex('{}'), [FILE]: '{"playbook":{"s":[{"content":"c"}]}}' }
 const EXPIRED = (a: string[]) => a[0] === 'status' ? { exitCode: 4, stderr: '{"error":{"code":"token_expired","status":401}}' } : undefined
 const CASES = [['clear', '', 'clear'], ['delta', 'add [{"content":"c","section":"s"}]', 'delta'], ['import-patterns', 'pb.json', 'import'],
-  ['learn', 'always pin the CLI', 'learn'], ['tune', 'search-top-k=20', 'tune']] as const
+  ['learn', 'always pin the CLI', 'learn'], ['tune', 'constitution-threshold=0.5', 'tune']] as const
 
 for (const [name, args, sub] of CASES) {
   test(`${name} while held: the login line, no preview, no ace-cli ${sub}, nothing pending`, async ($, on) => {
@@ -25,7 +25,7 @@ for (const [name, args, sub] of CASES) {
     await start($)
     for (const a of [args, `${args} --approved`]) {
       const t = await run($, name, a)
-      expect(t).toContain('nicht angemeldet, bitte /ace:ace-login ausführen')
+      expect(t).toContain('nicht angemeldet, bitte /ace-login ausführen')
       expect(t).not.toContain('Noch nichts geändert')
     }
     expect(cliRuns(h, sub).length).toBe(0)
@@ -55,7 +55,7 @@ test('tune while held: no args and `show` still read (tune show --json); a tune 
   expect(await run($, 'tune')).toContain('search_top_k')
   expect(await run($, 'tune', 'show')).toContain('search_top_k')
   expect(cliRuns(h, 'tune').map((r: any) => r.argv.slice(r.argv.indexOf('tune'), r.argv.indexOf('tune') + 3))).toEqual([['tune', 'show', '--json'], ['tune', 'show', '--json']])
-  expect(await run($, 'tune', 'search-top-k=20 --approved')).toContain('nicht angemeldet')
+  expect(await run($, 'tune', 'constitution-threshold=0.5 --approved')).toContain('nicht angemeldet')
   expect(cliRuns(h, 'tune').length).toBe(2)
 })
 
@@ -73,14 +73,14 @@ for (const [name, args, sub] of [['bootstrap', 'docs-only light', 'bootstrap'], 
       fs: { read: async (f: string) => { if (!files.has(f)) throw new Error('ENOENT'); return files.get(f) }, stat: async () => ({ mtimeMs: 1_800_000_000_000 - 1000 }) },
       process: { run: async (argv: string[]) => { ran.push(argv); return { exitCode: 0, stdout: '', stderr: '' } } } }
     files.set(CFG, '{}'); files.set(`${await dataRoot(fake)}/auth-rejected`, sha256Hex('{}'))  // the hold, written after the preview
-    const d = await execPending(fake, { root: CWD, orgId: 'org_t', projectId: 'prj_t' }, { ...p, backfill: undefined })
+    const d = await execPending(fake, { root: CWD, orgId: 'org_t', projectId: 'prj_t' }, p)
     expect([d.ok, d.toast]).toEqual([false, noAuthLine(sub)])
     expect(ran.length).toBe(0)
   })
 
-// review (8.4.2): a successful status probe releases a wrong hold by hand (/ace:ace-status, -doctor, -test)
+// review (8.4.2): a successful status probe releases a wrong hold by hand (/ace-status, -doctor, -test)
 for (const cmd of ['status', 'doctor', 'test'])
-  test(`/ace:ace-${cmd} with status ok releases the hold; a guarded command works again`, async ($, on) => {
+  test(`/ace-${cmd} with status ok releases the hold; a guarded command works again`, async ($, on) => {
     let ok = false
     const h = host(on, { files: HELD, cli: a => a[0] === 'status' ? (ok ? { stdout: '{"playbook":{"total_patterns":3}}' } : EXPIRED(a)) : a[0] === 'learn' ? { stdout: '{}' } : undefined })
     await start($)
@@ -92,7 +92,7 @@ for (const cmd of ['status', 'doctor', 'test'])
     await run($, 'learn', 'always pin the CLI --approved')
     expect(cliRuns(h, 'learn').length).toBe(1)
   })
-test('/ace:ace-status with a failing status keeps the hold', async ($, on) => {
+test('/ace-status with a failing status keeps the hold', async ($, on) => {
   const h = host(on, { files: HELD, cli: EXPIRED })
   await start($)
   await run($, 'status')

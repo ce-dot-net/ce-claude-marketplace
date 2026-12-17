@@ -37,7 +37,7 @@ test('ace-cli auth failure holds too (no engine)', async ($, on) => {
   expect(h.files.get(`${ROOT}/auth-rejected`)).toBe(sha256Hex('{}'))
 })
 
-// 8.4.1: the same guard on the other server paths of the mod (learn, session start, backfill: tests/bootstrap_backfill.test.ts).
+// 8.4.1: the same guard on the other server paths of the mod (learn, session start).
 const HELD = { [CFG]: '{}', [`${ROOT}/auth-rejected`]: sha256Hex('{}') }
 test('learn: a held token sends nothing (no launcher, engine, ace-cli) but PARKS the trace in the queue (--enqueue); lock and temp file released', async ($, on) => {
   const h = host(on, { files: HELD, search: () => ({ stdout: S8 }) })

@@ -18,8 +18,8 @@
 // unlabelled value in prose), hex-only key material (SHAs and UUIDs must stay readable), a .netrc password on its own line.
 // Personal data: names and postal addresses, internationalized domains and quoted local parts (outside the PII key rule), bare national
 // phone numbers without a keyword, and a '+' diff constant of 11-15 digits with a valid country code (redacted: a false alarm).
-// Parity TS<->Python: shared-hooks/utils/redact.py, rule for rule; fixture tests-fixtures/secret-filter/cases.json (redact.test.ts,
-// tests/test_secret_filter_py.py, which also compares both chains' outputs), tables compared by tests/test_redact_parity.py.
+// The only redaction since 8.4.12 (the Python redact.py is gone); fixture tests-fixtures/secret-filter/cases.json (redact.test.ts). Comments below that name
+// `redact.py _x` as a twin record where a rule came from.
 // Linear: no backtracking regex, indexOf scans, cached next matches.
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
@@ -163,7 +163,7 @@ const KEY_RUN = /key[A-Za-z0-9-]*/iy
 const API_END = /api$/i
 const QUOTE_CHAR = /["'`]/g
 const BRACKET = /[()[\]{}]/g
-// 'auth: refresh expiry off by one' (a conventional commit scope, backfill_git): after a bare auth with ':' a rest of the line of >= 3
+// 'auth: refresh expiry off by one' (a conventional commit scope): after a bare auth with ':' a rest of the line of >= 3
 // lowercase words (and an optional PR ref ' (#42)') is prose, not a secret. ponytail: a lowercase multi-word passphrase after a bare 'auth:' stays (8.4.8 had no bare auth key).
 const AUTH_PROSE = /[a-z]+(?: [a-z]+){2,}\.?(?: \(#\d+\))?(?=\r?\n|$)/y
 // The first echo / printf / tee / '<<<' of the line holding p, found once per line.

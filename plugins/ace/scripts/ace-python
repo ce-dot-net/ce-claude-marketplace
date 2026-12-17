@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The python the fallback hooks run with: Python >= 3.10 (8.1.0 floor). Order: the cached python_path (when >= 3.10),
+# The python every ACE Python spawn runs with (the mod resolves it through this script and caches it in python_path, mod/io/python.ts): Python >= 3.10. Order: the cached python_path (when >= 3.10),
 # python3.15 ... python3.10 on PATH, python3 if >= 3.10. None (e.g. only the macOS system 3.9): exit 1 and one
-# hook-error line; the shims then exit 0 silently (the mod chain is unaffected).
-# Sourced by the shims (bash builtins only: PATH may hold nothing else); executable for the markdown commands.
+# hook-error line (the mod then says so: /ace-doctor and the Python-backed commands).
+# Bash builtins only (PATH may hold nothing else).
 ace_python() {
   local data="${CLAUDE_PLUGIN_DATA:-$HOME/.claude/plugins/data/ace-ce-dot-net-marketplace}" py="" c v
   _ace_ok() { [ -x "$1" ] && "$1" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; }
@@ -12,7 +12,7 @@ ace_python() {
     c="$(command -v "python$v" 2>/dev/null)" && _ace_ok "$c" && { printf '%s\n' "$c"; return 0; }
   done
   c="$(command -v python3 2>/dev/null)" && _ace_ok "$c" && { printf '%s\n' "$c"; return 0; }
-  { mkdir -p "$data/logs" && printf 'ACE: no Python >= 3.10 found; the fallback hooks are off (the mod chain is unaffected)\n' \
+  { mkdir -p "$data/logs" && printf 'ACE: no Python >= 3.10 found; the learn queue helper, /ace-insights and /ace-graph are off\n' \
       >> "$data/logs/ace-hook-errors.log"; } 2>/dev/null
   return 1
 }

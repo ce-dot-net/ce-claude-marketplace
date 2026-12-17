@@ -9,7 +9,7 @@ if [ -f "$JS" ] && command -v node >/dev/null 2>&1; then
 elif command -v ace-cli >/dev/null 2>&1; then
   RUN=(ace-cli)
 else
-  echo "ACE: ace-cli not found. Run /ace:ace-install-cli" >&2
+  echo "ACE: ace-cli not found. Run /ace-install-cli" >&2
   exit 127
 fi
 # stderr goes through a pure-bash filter (PATH may hold nothing else); fd 3 = the real stdout

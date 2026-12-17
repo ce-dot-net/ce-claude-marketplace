@@ -4,7 +4,7 @@ import { insideRoot } from './paths'
 export const importPatterns: Cmd = { name: 'import-patterns', md: 'ace-import-patterns', description: 'Import a playbook JSON (preview + confirm)', argumentHint: '<file>', bound: true }
 export async function importPatternsCmd($: any, { c, args }: Kit): Promise<string> {
     const f = args.trim()
-    if (!f) return 'Usage: /ace:ace-import-patterns <file>'
+    if (!f) return 'Usage: /ace-import-patterns <file>'
     const chk = await insideRoot($, c.root, f)  // never read (and upload) a file outside the repo
     if (!chk.ok) return `ACE ▼ import refused: ${chk.why}`
     const path = chk.abs

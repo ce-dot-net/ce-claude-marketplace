@@ -1,7 +1,7 @@
 // F-080 evidence: self-eval prompt + review parse, used-pattern ids (H1/H2), applied log ids, eval stats/injection,
 // user-rejection match (ace_feedback). Pure: no `$`, no I/O.
 import { redact } from './redact'
-import { num } from './pyjson'
+import { num, sanitize } from './pyjson'
 import { cps, cpSlice, normWs } from './text'
 
 export type ToolRec = { tool: string; action: string; result: string; failed: boolean; start_ms: number; end_ms: number
@@ -21,7 +21,7 @@ export function parseAceReview(msg: string): { quality_pct: number; time_saved: 
 export function evalStats(injected: any[], returned: any[]): { avg_relevance: number; domains: number } {
   const conf = (injected ?? []).map(p => { const c = num(p?.confidence); return c !== undefined && Number.isFinite(c) ? c : 0 })
   const rel = conf.length ? Math.trunc(conf.reduce((x, y) => x + y, 0) / conf.length * 100) : 0
-  const doms = new Set((returned ?? []).filter(p => p && p.domain).map(p => String(p.domain)))
+  const doms = new Set((returned ?? []).filter(p => p && p.domain).map(p => String(sanitize(p.domain))))
   return { avg_relevance: Math.max(0, Math.min(100, rel)), domains: doms.size }
 }
 
@@ -159,10 +159,21 @@ export function injectedContents(patterns: any[], ids: string[]): Record<string,
 }
 // §31: applied_log_ids = the USED ids that have a retrieval log id, for every variant. Server 5.15.8: more than 20 in
 // one trace count as "all shown" (the trace falls to COLD), so `used` comes ordered by evidence and is cut at 20.
-export const APPLIED_LOG_IDS_CAP = 20
-export function appliedLogIds(used: string[], rlog: Record<string, number>): { ids: number[]; capped: boolean } {
+export const APPLIED_LOG_IDS_CAP = 20  // server 5.15.8 protocol rule (> 20 applied ids in one trace / vote record = "all shown"), not a relevance count
+// 8.4.12: the cap lifts only when the trace carries shown_by_retrieval AND every applied log id is in the union of its entries
+// (`shown`: that union); otherwise > 20 stays "rendered everything" server-side, so the cap stays. ONE place decides it.
+export const coveredBy = (ids: number[], shown: Set<number> | undefined): boolean => !!shown && shown.size > 0 && ids.every(x => shown.has(x))
+export function appliedLogIds(used: string[], rlog: Record<string, number>, shown?: Set<number>): { ids: number[]; capped: boolean } {
   const all = used.filter(id => id in rlog).map(id => rlog[id]!)
-  return { ids: all.slice(0, APPLIED_LOG_IDS_CAP), capped: all.length > APPLIED_LOG_IDS_CAP }
+  return coveredBy(all, shown) ? { ids: all, capped: false } : { ids: all.slice(0, APPLIED_LOG_IDS_CAP), capped: all.length > APPLIED_LOG_IDS_CAP }
+}
+export const shownUnion = (entries: { shown_log_ids: number[] }[]): Set<number> => new Set(entries.flatMap(e => e.shown_log_ids))
+// 8.4.12 the trace's shown_by_retrieval from the state's shown_searches [{retrieval_id, log_ids}]: one entry per search that showed
+// something, in the order of the searches; no cap here (the trace hard cap drops the oldest entries, lib/trace.ts capTrace).
+export function shownByRetrieval(searches: unknown): { retrieval_id: string; shown_log_ids: number[]; cached?: true }[] {
+  if (!Array.isArray(searches)) return []
+  return searches.filter((e: any) => e && typeof e.retrieval_id === 'string' && e.retrieval_id && Array.isArray(e.log_ids) && e.log_ids.length && e.log_ids.every((x: unknown) => Number.isInteger(num(x))))  // an integral number is an int id (102.0 too: pyLoads boxes it); 102.5 voids the entry
+    .map((e: any) => ({ retrieval_id: e.retrieval_id as string, shown_log_ids: e.log_ids.map((x: unknown) => num(x)) as number[], ...(e.cached === true ? { cached: true } : {}) }))
 }
 
 // the HEAD of the prompt (messageHead) with a phrase as a whole word. A hit is blocked when the word before it is a negation

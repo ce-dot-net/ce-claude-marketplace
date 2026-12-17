@@ -91,14 +91,6 @@ test('rejection: a previous-task record older than 6 h is ignored', async ($, on
 })
 
 
-test('handoff: the mod rewrites mod-active right before the Python UPS runs (after its own search)', async ($, on) => {
-  let hh: any
-  const h = host(on, { search: () => { hh.advance(20_000); return { stdout: S8 } } })
-  hh = h
-  await submit($)
-  expect(Number(h.files.get(`${SDIR}/mod-active`))).toBe(h.now())  // written after the 20 s search, not only before it
-})
-
 test('fix 5a: a Bash call with a non-zero exit code is a failed step (trace success false), an interpreted exit is not', async () => {
   const rec = (res: any, isError = false) => toolRec('Bash', { command: 'curl -s http://x' }, res, isError, undefined, 0, 1)
   expect(rec({ stdout: '', stderr: '', interrupted: false, exitCode: 6 }).failed).toBe(true)

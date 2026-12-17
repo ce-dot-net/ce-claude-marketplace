@@ -8,5 +8,9 @@ export async function commandRun($: HookArgs<'command.run'>[0], L: Load, e: Hook
   if (vote) return { text: await voteCmd($, L, vote).catch(() => 'ACE: Nothing to vote on (no recent answer with patterns).') }
   const cmd = findCommand(e.command)
   if (!cmd) return next(e)
-  return { text: await runCommand($, L, cmd, e.args) }
+  // `--approved` is the person's confirmation: only their own Enter (composer) or the SDK host's turn (-p, origin sdk) may carry it. The Remote Control
+  // bridge is NOT accepted (types: a bridge message is "not attestably the owner's hand": a phone or web client, or a relay); a peer, a channel, an observer,
+  // a schedule or another plugin's $.command.run gets the preview / ask step too. Remote Control users confirm with the band's button or in the terminal.
+  const origin = (e as any).origin?.kind
+  return { text: await runCommand($, L, cmd, e.args, origin === 'composer' || origin === 'sdk') }
 }

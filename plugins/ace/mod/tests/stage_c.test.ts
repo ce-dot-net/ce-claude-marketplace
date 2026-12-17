@@ -3,9 +3,9 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S100 from './fixtures/search_100.ts'
 import S8 from './fixtures/search_8.ts'
-import { SEGMENT_BUDGET, renderBudget, isValidPatternId } from '../lib/render.ts'
+import { renderBudget, isValidPatternId } from '../lib/render.ts'
 import { pyLoads } from '../lib/pyjson.ts'
-import { HUMAN, PDIR, ROOT, SDIR, SW, bodyOf, bound, done, host, mainTask, settle, shownOf, spawn, submit, hinted } from './helpers.ts'
+import { HUMAN, PDIR, ROOT, SDIR, SW, bodyOf, bound, done, host, mainTask, settle, shownOf, spawn, submit, hinted, TAIL } from './helpers.ts'
 
 const ARM = `${SDIR}/render-arm.json`
 const CTRL = SW('render-control-pct.json')
@@ -16,7 +16,7 @@ const DS = (agentId?: string) => ({ tool: 'Read', file_path: '/proj/ace-cli/note
 const none = (r: any) => r === null || r === undefined || r.context === undefined || r.context.length === 0
 const lastCtx = (r: any) => r.context[r.context.length - 1] as string
 const idsOf = (ctx: string) => (bodyOf(ctx).similar_patterns as any[]).map(p => p.id).filter(isValidPatternId) as string[]
-const dsIds = (ctx: string) => (JSON.parse(ctx.slice(ctx.indexOf('>') + 1, ctx.lastIndexOf('<'))).similar_patterns as any[]).map(p => p.id).filter(isValidPatternId) as string[]
+const dsIds = (ctx: string) => (bodyOf(ctx).similar_patterns as any[]).map(p => p.id).filter(isValidPatternId) as string[]
 const withPats = (pats: any[]) => JSON.stringify({ ...JSON.parse(S100), similar_patterns: pats })
 const VALID8 = JSON.parse(S8).similar_patterns.filter((p: any) => isValidPatternId(p.id))  // 6 tracked ids, nothing untracked
 
@@ -35,7 +35,7 @@ test('stage c (a): the arm is decided once per conversation and stored; a later 
 test('stage c (a): control arm: the domain shift searches but injects NOTHING and credits nothing', async ($, on) => {
   const h = host(on, { env: { ACE_AB_CONTROL_PCT: '100' }, files: DOMAINS })
   const r: any = await $.tool.call(DS())
-  expect(h.searches().filter(s => s.argv.includes('--top-k')).length).toBe(1)
+  expect(h.searches().filter(s => !s.argv.includes('--pin-session')).length).toBe(1)
   expect(none(r)).toBe(true)
   expect(h.state()?.pattern_ids ?? []).toEqual([])
   const row = h.rows().find((x: any) => x.event === 'domain_shift')!
@@ -91,8 +91,8 @@ test('stage c (b): budget arm: the second prompt skips the ids already injected 
   expect(b.some(id => a.includes(id))).toBe(false)
   const seen = new Set(a)
   const S100Y = pyLoads(S100)  // Python floats kept (1.0 stays 1.0), as the hook reads the answer
-  const want = renderBudget({ ...S100Y, similar_patterns: S100Y.similar_patterns.filter((p: any) => !seen.has(p.id)) }, 'ace-patterns', 'agent-type="main"', SEGMENT_BUDGET)
-  expect(r2.context[0]).toBe(hinted(want.context))  // the refill: the next fresh candidates, packed at the segment budget (8.4.5 G)
+  const want = renderBudget({ ...S100Y, similar_patterns: S100Y.similar_patterns.filter((p: any) => !seen.has(p.id)) }, 'ace-patterns', 'agent-type="main"', TAIL)
+  expect(r2.context[0]).toBe(want.context)  // the refill: the next fresh candidates, gated by THEIR top score (8.4.12; was the segment budget of 8.4.5 G)
   expect(b.length >= 1).toBe(true)
   expect(h.state()!.pattern_ids).toEqual(b)  // F-080: only the ids actually rendered this task
   expect(JSON.parse(h.files.get(`${SDIR}/full-injected.json`)!).sort()).toEqual([...a, ...b].sort())
@@ -127,7 +127,7 @@ test('stage c (b): a compaction resets the visible set: the same ids are injecte
 
 test('stage c (b): main domain shift skips ids the main prompt injected, and its own ids join the visible set', async ($, on) => {
   const s8 = JSON.parse(S8).similar_patterns
-  const h = host(on, { env: BUDGET, search: (argv) => ({ stdout: argv.includes('--top-k') ? S8 : withPats(VALID8.slice(0, 2)) }) })
+  const h = host(on, { env: BUDGET, search: (argv) => ({ stdout: !argv.includes('--pin-session') ? S8 : withPats(VALID8.slice(0, 2)) }) })
   const r1: any = await submit($)
   const a = idsOf(r1.context[0])
   expect(a.length).toBe(2)
@@ -140,7 +140,7 @@ test('stage c (b): main domain shift skips ids the main prompt injected, and its
 })
 
 test('stage c (b): a subagent starts with its own context: no dedupe against main; its domain shift dedupes against what IT was given', async ($, on) => {
-  const h = host(on, { env: BUDGET, search: (argv) => ({ stdout: argv.includes('--top-k') ? S8 : withPats(VALID8.slice(0, 3)) }) })
+  const h = host(on, { env: BUDGET, search: (argv) => ({ stdout: !argv.includes('--pin-session') ? S8 : withPats(VALID8.slice(0, 3)) }) })
   const r1: any = await submit($)
   const a = idsOf(r1.context[0])
   const sp: any = await spawn($, 'review the domain shift python port for parity bugs')
@@ -168,7 +168,7 @@ test('stage c review: a lost arm file with no stored variant but injections on r
 })
 
 test('stage c review: after a compaction the re-inject copy counts as visible until the next prompt', async ($, on) => {
-  host(on, { env: BUDGET, files: DOMAINS, search: (argv) => ({ stdout: argv.includes('--top-k') ? S8 : withPats(VALID8.slice(0, 3)) }) })
+  host(on, { env: BUDGET, files: DOMAINS, search: (argv) => ({ stdout: !argv.includes('--pin-session') ? S8 : withPats(VALID8.slice(0, 3)) }) })
   const r1: any = await submit($)
   const a = idsOf(r1.context[0])
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)

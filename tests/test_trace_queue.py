@@ -507,10 +507,6 @@ def test_doctor_line_matches_the_mod_format(tmp_path):
     assert Q.doctor_line(q, logs, now=T) == "delivery queue 2 · oldest 2h · 7d replayed 1 · dead 1 · expired 1 · lost 1 (unknown 1)"
 
 
-def test_ace_doctor_md_shows_the_delivery_and_policy_lines():
-    md = (Path(__file__).resolve().parent.parent / "plugins" / "ace" / "commands" / "ace-doctor.md").read_text()
-    assert "ace_trace_queue" in md and "doctor_line" in md
-    assert "client_policy_line" in md
 
 
 # ---------- the server's answer (engine: ace_trace_response line; stored/duplicate, never message) ----------
@@ -774,3 +770,44 @@ def test_feedback_only_with_a_real_failure_still_requeues(qdir, out, cls):
     rows = Q.replay(qdir, lambda e: (6, out, True), now=T0 + HOUR)
     assert rows[0]["event"] == "learn_requeued" and rows[0]["error_class"] == cls, rows
     assert entries(qdir) == [qid(1) + ".json"]
+
+
+# ---- 8.4.12: a covered applied list (shown_by_retrieval covers every id) may be longer than 100; the queue accepts what the sender sends ----
+DEAD_503 = DEAD_502.replace("502", "503")
+
+
+def _big_meta_trace(n, covered=True):
+    ids = list(range(1, n + 1))
+    t = dict(trace(), applied_log_ids=ids)
+    if covered:
+        t["shown_by_retrieval"] = [{"retrieval_id": "r1", "shown_log_ids": ids}]
+    return dict(META, applied_log_ids=ids), t
+
+
+def test_101_covered_applied_ids_and_a_503_are_queued_and_replayed_not_lost(qdir):
+    meta, t = _big_meta_trace(101)
+    rows = Q.settle(qdir, qid(), t, meta, 1, DEAD_503, now=T0)
+    assert [r["event"] for r in rows] == ["learn_requeued"], rows
+    sent = []
+    assert [r["event"] for r in Q.replay(qdir, lambda e: (sent.append(e["meta"]["applied_log_ids"]) or (0, "{}")), now=T0 + 120)] == ["learn_replayed"]
+    assert sent == [list(range(1, 102))] and entries(qdir) == []
+
+
+def test_101_applied_ids_not_covered_stay_invalid(qdir):
+    meta, t = _big_meta_trace(101, covered=False)  # the sender never builds this (it cuts to 20)
+    assert [r.get("reason") for r in Q.settle(qdir, qid(), t, meta, 1, DEAD_503, now=T0)] == ["invalid_meta"]
+
+
+# the SAME cases as the sender (plugins/ace/tests-fixtures/applied-cap): a list over 100 is queued only when the sender would have sent it whole
+_CAP = json.loads((Path(__file__).resolve().parent.parent / "plugins" / "ace" / "tests-fixtures" / "applied-cap" / "cases.json").read_text())["cases"]
+_BIG = [c for c in _CAP if len(c["applied"]) > 100]
+
+
+@pytest.mark.parametrize("c", _BIG, ids=[c["name"] for c in _BIG])
+def test_queue_validity_of_a_long_applied_list_is_the_senders_rule(qdir, c):
+    t = dict(trace(), applied_log_ids=c["applied"])
+    if c["shown"] is not None:
+        t["shown_by_retrieval"] = c["shown"]
+    rows = Q.settle(qdir, qid(), t, dict(META, applied_log_ids=c["applied"]), 1, DEAD_503, now=T0)
+    whole = c["expect"] == c["applied"]  # the sender sends it whole only then
+    assert [(r["event"], r.get("reason")) for r in rows] == ([("learn_requeued", "send_failed")] if whole else [("learn_lost", "invalid_meta")]), rows

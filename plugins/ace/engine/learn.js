@@ -66,7 +66,13 @@ function errLine(e) {  // the ace-cli shape (core classifyError, plugin side): a
   if (applied.length) trace.applied_log_ids = applied;
   else if (!Array.isArray(trace.applied_log_ids)) trace.applied_log_ids = []; // server contract: [] when nothing was used
   // server 5.15.8: more than 20 applied_log_ids in one trace count as "all shown" (the whole trace falls to COLD)
-  trace.applied_log_ids = trace.applied_log_ids.slice(0, APPLIED_CAP);
+  // 8.4.12: the SAME rule as the mod (mod/lib/evidence.ts coveredBy; parity cases in tests-fixtures/applied-cap): the cut to 20 lifts only when the
+  // trace's shown_by_retrieval entries (shown_log_ids) together cover EVERY applied id; otherwise > 20 stays 'all shown' server-side
+  // an entry counts only with a non-empty string retrieval_id AND shown_log_ids an array of integers (mod/lib/evidence.ts shownByRetrieval)
+  const okEntry = (e) => e && typeof e.retrieval_id === 'string' && e.retrieval_id && Array.isArray(e.shown_log_ids) && e.shown_log_ids.length && e.shown_log_ids.every(Number.isInteger);
+  const shown = new Set((Array.isArray(trace.shown_by_retrieval) ? trace.shown_by_retrieval : []).filter(okEntry).flatMap((e) => e.shown_log_ids));
+  const covered = shown.size > 0 && trace.applied_log_ids.every((x) => shown.has(x));
+  if (!covered) trace.applied_log_ids = trace.applied_log_ids.slice(0, APPLIED_CAP);
   const ctx = await createContext({ org: opt('--org'), project: opt('--project') });  // 8.1.0: the core's ids, as ace-cli gets them
   const client = new AceClient(ctx, { customHeaders: clientHeaders(), logger, fetchFn: observe });
   try {

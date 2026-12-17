@@ -1,24 +1,19 @@
 // ACE mod suite, 8.4.5 tokens strand. (1) The visible set (full-injected.json) also starts over when the context shrinks
 // (input tokens drop >= 25 % since the last main prompt: a compaction the mod's session.compact did not see on a guarded seat,
-// or cleared tool results). (2) G: the first block of a compaction segment renders at the 9,500 budget, every later block of
-// the segment (visible ids exist) at SEGMENT_BUDGET (3,000) with fresh ids only. Harness: ./helpers.ts.
+// or cleared tool results). (2) G: the first block of a compaction segment and every later block use the same relevance gate (8.4.12; the
+// top score is taken among the fresh ids), no char budget. Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S100 from './fixtures/search_100.ts'
-import { BUDGET, SEGMENT_BUDGET } from '../lib/render.ts'
-import { FRAMING_LINE, HINT_LINE } from '../lib/evidence.ts'
 import { HUMAN, SDIR, bodyOf, host, submit } from './helpers.ts'
 
-const LINES = 2 + FRAMING_LINE.length + HINT_LINE.length
 const ids = (r: any): string[] => bodyOf(r.context[0]).similar_patterns.map((p: any) => p.id).filter(Boolean)
 const len = (r: any) => r.context[0].length
 
-test('G: first block <= 9,500 + lines; second block <= 3,000 + lines with fresh ids only; constants as designed', async ($, on) => {
-  expect([BUDGET, SEGMENT_BUDGET]).toEqual([9500, 3000])
+test('G (8.4.12): the first block is the top step of the relevance gate (10 rows of the S100 staircase), the later block of the segment the next step among the FRESH rows; no char budget', async ($, on) => {
   host(on, { search: () => ({ stdout: S100 }) })
   const r1: any = await submit($), r2: any = await submit($, HUMAN + ' second')
-  expect(len(r1) <= BUDGET + LINES && len(r1) > SEGMENT_BUDGET + LINES).toBe(true)
-  expect(len(r2) <= SEGMENT_BUDGET + LINES).toBe(true)
+  expect([ids(r1).length, ids(r2).length]).toEqual([10, 10])
   expect(ids(r2).some(id => ids(r1).includes(id))).toBe(false)
 })
 test('G: after a compaction (session.compact) the next block is a full-budget first block again', async ($, on) => {
@@ -26,7 +21,7 @@ test('G: after a compaction (session.compact) the next block is a full-budget fi
   await submit($); await submit($, HUMAN + ' second')
   await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
   const r3: any = await submit($, HUMAN + ' third')
-  expect(len(r3) > SEGMENT_BUDGET + LINES).toBe(true)
+  expect(ids(r3).length).toBe(10)  // the first block again: the whole top step
 })
 test('stale dedupe: a context drop >= 25 % without session.compact (guarded seat) starts a new segment', async ($, on) => {
   let tokens = 40000
@@ -60,7 +55,7 @@ test('no double reset: compaction -> missing reading -> recovery reading keeps t
   const r2: any = await submit($, HUMAN + ' after compact')   // first block of the new segment, full budget
   tokens = 20000                                                // the first reading after the compaction: no stale 100k baseline
   const r3: any = await submit($, HUMAN + ' next')
-  expect([len(r2) > SEGMENT_BUDGET + LINES, ids(r3).some(id => ids(r2).includes(id))]).toEqual([true, false])
+  expect([ids(r2).length, ids(r3).some(id => ids(r2).includes(id))]).toEqual([10, false])
 })
 test('no double reset: a new session id (/clear, /resume) starts without a baseline', async ($, on) => {
   let tokens = 100000, sid = 'sess-1'

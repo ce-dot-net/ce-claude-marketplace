@@ -2,9 +2,9 @@
 // learn argv and the detached learn launcher. Pure: no `$`, no I/O.
 import { pyDumps } from './pyjson'
 import { cpSlice, isMachinePrompt } from './text'
-import { toolHaystack, type ToolRec } from './evidence'
+import { APPLIED_LOG_IDS_CAP, coveredBy, shownByRetrieval, shownUnion, toolHaystack, type ToolRec } from './evidence'
 import { APPEND_SH } from './sh'
-import { LAYOUT_A_VALUES, sha256Hex } from './cohort'
+import { sha256Hex } from './cohort'
 import { switchOff } from './switches'
 import { deepRedact, redact } from './redact'  // secret redaction: lib/redact.ts (rules: lib/redact_rules.ts)
 
@@ -77,7 +77,7 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
 // the 8.1.3 end-outcome rule (Stop, SubagentStop, turn.complete), permission-gate-1 = a PermissionDenied trace (Python).
 // 8.4.5 end-outcome-2 = end-outcome-1, except that a step that was only DENIED by a permission rule (the tool.call `deny`: ask / deny rules,
 // blockReadsOutsideWorkingDirectories, a sandbox refusal) is no failure: it neither fails the task nor counts in failed_steps. A real tool error
-// still does. The Python Stop/SubagentStop stamp it too (8.4.6, one shared fixture); the backfill stamps end-outcome-1.
+// still does. The Python Stop/SubagentStop stamp it too (8.4.6, one shared fixture).
 // A future rule change bumps the number and adds a value in both lists. The execution row names the same value.
 export const OUTCOME_RULES = ['end-outcome-1', 'end-outcome-2', 'permission-gate-1'] as const
 export const OUTCOME_RULE: typeof OUTCOME_RULES[number] = 'end-outcome-2'
@@ -363,7 +363,7 @@ function stepKey(tool: string, input: any): { key: string; dec: boolean } {
 // 8.4.6 denied_steps: a permission denial is its own count, never a failed step (both rules); for success end-outcome-1 still weighs it as a failure.
 // Every trajectory step carries a status: ok | failed | denied | interrupted, or unknown when no result was seen for that call; a missing
 // status key means the trace was written by an older plugin. From the flags above only (no text rule); denied before interrupted (same
-// order as the Python chain). unknown = `seen` unset (the backfill's open call, a synthetic git backfill step); toolRec runs only after a
+// order as the Python chain). unknown = `seen` unset (a synthetic step without a result); toolRec runs only after a
 // result event, so an empty result is 'ok'.
 export const recStatus = (t: ToolRec): 'ok' | 'failed' | 'interrupted' | 'denied' | 'unknown' =>
   !t.seen ? 'unknown' : t.denied ? 'denied' : t.intr ? 'interrupted' : t.failed ? 'failed' : 'ok'
@@ -512,6 +512,16 @@ export function capTrace(trace: any, failed: boolean[], cap: number): CapHit | u
     if (typeof trace.result.summary === 'string') trace.result.summary = shrink(trace.result.summary, 4096, 'summary')
     size = pyDumps(trace).length
   }
+  // 8.4.12: still over the cap: the OLDEST shown_by_retrieval entries go (never the newest), counted in shown_by_retrieval_dropped
+  const sb: any[] | undefined = trace.shown_by_retrieval
+  if (size > cap && sb?.length) {
+    let dropped = 0
+    size += 40  // the shown_by_retrieval_dropped key
+    while (sb.length && size > cap) { size -= pyDumps(sb.shift()).length + 2; dropped++ }
+    if (!sb.length) delete trace.shown_by_retrieval
+    trace.shown_by_retrieval_dropped = dropped
+    size = pyDumps(trace).length
+  }
   return { bytes_before: before, bytes_after: size, steps: n }
 }
 
@@ -557,7 +567,7 @@ export function trimPayloads(recs: ToolRec[], budget: number, bytes: number): Bu
 const EVIDENCE_SOURCE = { none: 'none', model: 'self_eval', tokens: 'token', both: 'both' } as const
 export function buildTrace(a: {
   userPrompt: string; tools: ToolRec[]; answer: string; playbookUsed: string[]; agentType: string; tsid?: string; agentId?: string
-  parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; renderVariant?: string; renderControlPct?: number; renderLayout?: string; effort: string; git?: any
+  parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; shownSearches?: unknown; renderVariant?: string; renderControlPct?: number; effort: string; git?: any
   conversationId?: string
   voteScopeOn?: boolean  // 8.4.5: the server advertised vote_scope: evidenced votes carry the marker too
   downvote?: number[]  // the previous main task's evidenced ids after a user rejection
@@ -572,7 +582,7 @@ export function buildTrace(a: {
   fullSteps?: boolean  // false = ACE_TRACE_FULL_STEPS=0: 8.3.0 steps (action/result summaries only, no tool_input / tool_response)
   hardCap?: number  // full steps: the hard byte cap (hardCapBytes(env ACE_TRACE_HARD_CAP_BYTES)), default TRACE_HARD_CAP_BYTES
   followup?: unknown  // 8.4.3: the pending follow-up taken at this main learn (io/state.ts takeFollowup)
-  outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one); a backfill reads a finished transcript, cannot see denials, and stamps end-outcome-1
+  outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one)
   modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
   staleCheck?: object  // lib/stale.ts: counts and lesson ids only, present only when lessons were injected
   evidenceSource?: 'both' | 'model' | 'tokens' | 'none'  // turn.ts dispatch: where the used ids came from (H1 Haiku / H2 tokens)
@@ -593,7 +603,6 @@ export function buildTrace(a: {
   }
   if (a.tsid) trace.session_id = a.tsid
   if (a.renderVariant) { trace.render_variant = a.renderVariant; trace.render_path = 'mod'; trace.render_control_pct = a.renderControlPct ?? 0 } // §31: only when known; 8.2.1: which chain rendered
-  if (a.renderLayout && LAYOUT_A_VALUES.includes(a.renderLayout)) trace.render_layout = a.renderLayout  // layout-a arm: own optional field, render_variant stays budget|full
   if (a.conversationId) trace.conversation_id = a.conversationId.slice(0, 512) // §31: the stable CC session id
   if (a.interactive !== undefined) trace.interactive = a.interactive  // 8.2.2: session.start isInteractive, never defaulted
   if (a.promptOrigin !== undefined) trace.prompt_origin = a.promptOrigin.slice(0, 64)  // the first prompt's origin.kind
@@ -606,6 +615,9 @@ export function buildTrace(a: {
   if (a.retrievalId) trace.retrieval_id = a.retrievalId
   if (a.forkOf) trace.fork_of = { parent_retrieval_id: a.forkOf }
   trace.applied_log_ids = a.appliedLogIds // server contract: [] when nothing was used, never omitted
+  const sbr = shownByRetrieval(a.shownSearches)  // 8.4.12: per search, what IT showed (playbook_used stays the union); omitted when nothing was shown
+  if (sbr.length) trace.shown_by_retrieval = sbr
+  if (a.appliedLogIds.length > APPLIED_LOG_IDS_CAP && !coveredBy(a.appliedLogIds, shownUnion(sbr))) trace.applied_log_ids = a.appliedLogIds.slice(0, APPLIED_LOG_IDS_CAP)  // the lift needs shown entries that cover every applied id
   // 8.4.1: why applied_log_ids is what it is, never omitted; the control arm (0 injected) wins over the evidence
   trace.evidence_source = a.renderVariant === 'control' ? 'control_arm' : EVIDENCE_SOURCE[a.evidenceSource ?? 'none']
   const upDetect = feedbackDetect(a.upvoteDetect)  // 8.4.5: phrase, ui or model (+ its model_conf: the model judge may approve)
@@ -625,6 +637,8 @@ export function buildTrace(a: {
   // round 5 C4: off = the complete 8.3.0 behaviour (summaries, 2000 / 4000 text caps, trace_truncate's 50-step rule and 2 MiB fallback)
   if (a.fullSteps === false) return { trace: legacyTruncate(trace), success, failed_steps, cap: undefined, textCaps }
   const cap = capTrace(trace, a.tools.map(t => t.failed), a.hardCap ?? TRACE_HARD_CAP_BYTES)
+  // entries dropped by the hard cap: the applied ids the remaining ones no longer cover fall back to the cap
+  if (trace.shown_by_retrieval_dropped && trace.applied_log_ids.length > APPLIED_LOG_IDS_CAP && !coveredBy(trace.applied_log_ids, shownUnion(trace.shown_by_retrieval ?? []))) trace.applied_log_ids = trace.applied_log_ids.slice(0, APPLIED_LOG_IDS_CAP)
   return { trace, success, failed_steps, cap, textCaps }
 }
 
@@ -804,8 +818,10 @@ export async function reclaimTrace(run: (argv: string[]) => Promise<{ exitCode: 
 // ponytail: POSIX-shaped; on Windows the bare `ace-cli` (a .cmd shim) would need a shell. The Python chain covers
 // Windows until the mod is proven there (§13.1 m2: Windows untested).
 export function detachedLearnArgv(j: { learnArgv: string[]; trace: string; lock: string; log: string; rowOk: string; rowFail: string; errLog?: string; python?: string
-  retryRow?: string; cwd?: string; queue?: string }): string[] {
-  return [j.python || 'python3', '-I', '-c', LEARN_LAUNCHER, j.trace, j.lock, j.log, j.rowOk, j.rowFail, j.errLog ?? '', j.retryRow ?? '', j.cwd ?? '', j.queue ?? '', ...j.learnArgv]
+  retryRow?: string; cwd?: string; queue?: string }): string[] | null {
+  // never an argv with an empty argv[0]: no interpreter (missing, empty or blank) = no launcher, the caller logs learn_lost `no_python`
+  if (typeof j.python !== 'string' || !j.python.trim()) return null
+  return [j.python.trim(), '-I', '-c', LEARN_LAUNCHER, j.trace, j.lock, j.log, j.rowOk, j.rowFail, j.errLog ?? '', j.retryRow ?? '', j.cwd ?? '', j.queue ?? '', ...j.learnArgv]
 }
 
 // ace_after_task._delegated_running (§16 P2): a running subagent/workflow of this task defers the main learn.

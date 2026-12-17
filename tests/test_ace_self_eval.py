@@ -15,23 +15,6 @@ STOP_WRAPPER = SHARED_HOOKS / 'ace_after_task.py'  # v8: Stop logic lives in Pyt
 BEFORE_TASK = SHARED_HOOKS / 'ace_before_task.py'
 
 
-class TestStopHookNoBlock:
-    """Stop hook must NOT block — no decision:block, no error display."""
-
-    def test_no_decision_block_in_executable_code(self):
-        """Must NOT use decision:block (causes 'error' display)."""
-        content = STOP_WRAPPER.read_text()
-        exec_lines = [l for l in content.splitlines() if l.strip() and not l.strip().startswith('#')]
-        exec_content = '\n'.join(exec_lines)
-        assert '"block"' not in exec_content, \
-            "Stop wrapper must NOT use decision:block"
-
-
-    def test_eval_request_includes_task_data(self):
-        """Eval request must include patterns injected, relevance, domains, tools."""
-        content = STOP_WRAPPER.read_text()
-        assert any(p in content for p in ['patterns_injected', 'INJECTED', 'injected']), \
-            "Eval request must include injection data"
 
 
 
@@ -50,15 +33,3 @@ class TestStatuslineReadsReview:
         assert 'quality_pct' in content
 
 
-class TestStateCleanup:
-    """State files cleaned properly."""
-
-    def test_sessionstart_cleans_stale_files(self):
-        install_cli = SCRIPTS_DIR.parent / 'shared-hooks' / 'ace_install_cli.py'
-        content = install_cli.read_text()
-        assert 'ace-eval-request' in content or 'ace-review-result' in content
-
-    def test_sessionend_cleans_eval_flag(self):
-        # v8 (DESIGN §4): SessionEnd deletes only the session dir; the /tmp eval flag is gone
-        sessionend = SCRIPTS_DIR.parent / 'shared-hooks' / 'ace_session_end.py'
-        assert 'session_dir' in sessionend.read_text()

@@ -5,9 +5,10 @@ import S100 from './fixtures/search_100.ts'
 import S8 from './fixtures/search_8.ts'
 import SEDGE from './fixtures/search_edge.ts'
 import G from './fixtures/golden.ts'
+import GC from './fixtures/golden_compact.ts'
 import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
-import { pyLoads } from '../lib/pyjson.ts'
+import { pyDumps, pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
 import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
@@ -34,7 +35,7 @@ test('prompt.submit: one pinned search with a fresh uuid4 task pin per human pro
   expect(s.env!.ACE_ORG_ID).toBe('org_t')
   expect(s.timeoutMs! <= 25000).toBe(true)
   expect(r.context.length).toBe(1)
-  expect(r.context[0]).toBe(hinted(G.full_main_8))
+  expect(r.context[0]).toBe(hinted(GC.main_8))
   expect(S8).toContain('zz_extra')  // the fixture's unknown top-level field ...
   expect(r.context[0]).not.toContain('zz_extra')  // ... never reaches the model (allow-list)
   await submit($, HUMAN + ' again please')
@@ -43,7 +44,7 @@ test('prompt.submit: one pinned search with a fresh uuid4 task pin per human pro
   expect(row.hook).toBe('UserPromptSubmit')
   expect(row.session_id).toBe(SID)
   expect(row.patterns_returned).toBe(8)
-  expect(row.patterns_injected).toBe(8)
+  expect(row.patterns_injected).toBe(6)  // 8.4.12: the two rows without a valid id are not rendered
   expect(row.render_cohort).toBe('budget')
   expect(row.task_session_id).toBe(h.pin(s))
   expect(row.source).toBe('mod')
@@ -55,15 +56,16 @@ test('prompt.submit renders the budget block of a 100-pattern answer (8.4.5: no 
   const h = host(on, { search: () => ({ stdout: out }) })
   const r: any = await submit($)
   const k = shownOf(r.context[0])
-  expect(k > 0 && k < 100 && r.context[0].startsWith(`<ace-patterns shown="${k}" of="100" agent-type="main">\n{`)).toBe(true)
+  expect(k > 0 && k < 100 && r.context[0].startsWith(`<ace-patterns shown="${k}" of="100" agent-type="main">\n- `)).toBe(true)
   expect(bodyOf(r.context[0]).similar_patterns.length).toBe(k)
   out = SEDGE
   h.files.delete(`${SDIR}/full-injected.json`)  // a new conversation for the dedupe (§31): the edge render byte-exactly
   const r2: any = await submit($, HUMAN + ' edge')
-  expect(r2.context[0]).toBe(hinted(G.full_main_edge))
+  expect(r2.context[0]).toBe(hinted(GC.main_edge))
   expect(h.searches().length).toBe(2)
 })
 
+const MOD_SHOWN = /, "shown_searches": \[\{[^\]]*\]\}\], "rendered_shown": \{[^\]]*\]\}(, "shown_scores": \{[^}]*\})?(, "rendered_credit": \{[^}]*\})?(, "rendered_contents": \{[^}]*\})?/  // 8.4.12 mod-only keys
 test('state: patterns-used-main.json is byte-identical to the Python writer (shared fixture state_main_8)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await submit($)
@@ -75,8 +77,10 @@ test('state: patterns-used-main.json is byte-identical to the Python writer (sha
   expect(text.includes(JSON.stringify(TAIL).slice(1, -1) + '"')).toBe(true)
   // 8.4.6: and start_head (HEAD at task start; the mod prompt handler is the only writer since the Python UserPromptSubmit hook is retired; the shared fixture predates it)
   expect(JSON.parse(text).start_head).toBe('abc123')
-  expect(text.replace(/, "render_control_pct": \d+/, '').replace(JSON.stringify(TAIL).slice(1, -1), '').replace(', "start_head": "abc123"', '')
+  expect(JSON.parse(text).shown_searches.length).toBe(1)  // 8.4.12: and shown_searches + rendered_shown (mod only, last; the Python chain does not write them)
+  expect(text.replace(MOD_SHOWN, '').replace(/, "render_control_pct": \d+/, '').replace(JSON.stringify(TAIL).slice(1, -1), '').replace(', "start_head": "abc123"', '')
     .replace('"render_variant": "budget"', '"render_variant": "full"')  // the shared fixture predates 8.4.5 (it was the full arm)
+    .replace(pyDumps(GC.main_8), pyDumps(G.full_main_8))  // 8.4.12: the mod's compact render stands in for the Python JSON render in the stored copy
     .split(tsid).join('__TSID__')).toBe(G.state_main_8)
 })
 
@@ -85,8 +89,8 @@ test('8.4.6 state: the prompt handler stores Claude Code\'s prompt id (prompt_id
   await submit($)
   const tsid = h.pin(h.searches()[0]!)!
   const text = h.files.get(`${SDIR}/patterns-used-main.json`)!
-  expect(Object.keys(JSON.parse(text)).slice(-2)).toEqual(['search_project', 'prompt_id'])  // the last Python key
-  expect(text.split(tsid).join('__TSID__')).toBe(G.state_main_8_prompt)
+  expect(Object.keys(JSON.parse(text)).filter(k => k !== 'shown_searches' && k !== 'rendered_shown' && k !== 'shown_scores' && k !== 'rendered_credit' && k !== 'rendered_contents').slice(-2)).toEqual(['search_project', 'prompt_id'])  // the last Python key
+  expect(text.replace(MOD_SHOWN, '').replace(pyDumps(GC.main_8 + TAIL), pyDumps(G.full_main_8 + TAIL)).split(tsid).join('__TSID__')).toBe(G.state_main_8_prompt)  // 8.4.12: the compact render stands in for the Python JSON render
 })
 
 test('8.4.6 R4: a lagging prompt id (the same id on two consecutive prompts) is never stored for the second task', async ($, on) => {
@@ -103,7 +107,7 @@ test('8.4.6 R4: a lagging prompt id (the same id on two consecutive prompts) is 
   expect(h.state()!.prompt_id).toBe('pid-3')
 })
 
-test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 10000 and a complete envelope, F-080 ids of the injected set', async ($, on) => {
+test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 100000 and a complete block, F-080 ids of the injected set', async ($, on) => {
   const h = host(on)
   const long = HUMAN + ' ' + 'x'.repeat(5000)
   await submit($, long)
@@ -117,7 +121,7 @@ test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 10
   expect(logged.length > 0 && logged.every((id: string) => st.pattern_ids.includes(id))).toBe(true)  // non-empty: the mapping exists
   expect(Object.values(st.retrieval_log_ids).every((v: any) => Number.isInteger(v))).toBe(true)
   const rc: string = st.rendered_context
-  expect(rc.length <= 10000).toBe(true)
+  expect(rc.length <= 100000).toBe(true)
   expect(rc.startsWith('<ace-patterns shown="')).toBe(true)
   expect(unhint(rc).endsWith('\n</ace-patterns>')).toBe(true)
   expect(bodyOf(rc).similar_patterns.length).toBe(shownOf(rc))
@@ -161,7 +165,7 @@ test('pin-drop: "database is locked" → ONE unpinned re-run, pin_failed logged,
   expect(h.searches().length).toBe(2)
   expect(h.searches()[1]!.argv.includes('--pin-session')).toBe(false)
   expect(h.flag(h.searches()[1]!.argv, '--session-id')).toBe(h.pin(h.searches()[0]!))  // cli 4.3.1: the retry still stamps the task session
-  expect(r.context[0]).toBe(hinted(G.full_main_8))
+  expect(r.context[0]).toBe(hinted(GC.main_8))
   expect(h.rows().find((x: any) => x.event === 'search')!.pin_failed).toBe(true)
   expect(h.files.has(`${ROOT}/pin-backoff`)).toBe(true)
 })
@@ -199,7 +203,7 @@ test('a pinned search stuck on the lock is killed at its share of the budget; th
   expect(pinned!.timeoutMs! < 25000).toBe(true)
   expect(retry!.argv.includes('--pin-session')).toBe(false)
   expect(pinned!.timeoutMs! + retry!.timeoutMs! <= 25000).toBe(true)
-  expect(r.context[0]).toBe(hinted(G.full_main_8))
+  expect(r.context[0]).toBe(hinted(GC.main_8))
   expect(h.files.has(`${ROOT}/pin-backoff`)).toBe(true)
   expect(h.rows().find((x: any) => x.event === 'search')!.pin_failed).toBe(true)
 })
@@ -222,13 +226,12 @@ test('render_cohort ACE_AB_CONTROL_PCT=100 → control: search + state, NO injec
   expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('control')
 })
 
-test('render_cohort ACE_RENDER_FULL_PCT=0 → budget-verbatim (render_patterns, <= 9,500 chars)', async ($, on) => {
+test('render_cohort ACE_RENDER_FULL_PCT=0 → relevance gate (S100 staircase: the top step of 10 rows)', async ($, on) => {
   const h = host(on, { env: { ACE_RENDER_FULL_PCT: '0' } })
   const r: any = await submit($)
   const ctx: string = r.context[0]
-  expect(ctx.length <= 9500).toBe(true)
-  expect(shownOf(ctx) < 100).toBe(true)
-  expect(ctx.startsWith(`<ace-patterns shown="${shownOf(ctx)}" of="100" agent-type="main">\n{`)).toBe(true)
+  expect(shownOf(ctx)).toBe(10)
+  expect(ctx.startsWith(`<ace-patterns shown="10" of="100" agent-type="main">\n- `)).toBe(true)
   expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('budget')
 })
 
@@ -236,7 +239,7 @@ test('item D: a self-eval request file is removed, the prompt carries only the p
   const h = host(on, { search: () => ({ stdout: S8 }),
     files: { [EVAL_REQ]: JSON.stringify({ patterns_injected: 100, avg_relevance: 0, domains: 0, tools_executed: 2, success: true }) } })
   const r: any = await submit($)
-  expect(r.context).toEqual([hinted(G.full_main_8)])
+  expect(r.context).toEqual([hinted(GC.main_8)])
   expect(h.files.has(EVAL_REQ)).toBe(false)
 })
 
@@ -247,7 +250,7 @@ test('notice: ONE transcript line after the prompt on success, an [ACE] error li
   let fail = false
   const h = host(on, { search: () => fail ? { exitCode: 1, stdout: '', stderr: 'boom' } : { stdout: S8 } })
   await submit($)
-  expect(h.logs.some(l => /^ACE · 8 patterns · budget/.test(l))).toBe(true)
+  expect(h.logs.some(l => /^ACE · 6 of 8 patterns · budget/.test(l))).toBe(true)
   expect(h.logs.every(l => !l.includes('\n'))).toBe(true)  // $.ui.log is one line
   fail = true
   await submit($, HUMAN + ' fail')
@@ -296,7 +299,7 @@ test('a prompt typed mid-turn leaves the running task alone: it still learns wit
   await mainTask($, h)
   const before = h.state()!
   const r: any = await $.prompt.submit({ text: SECOND, wait: false, origin: { kind: 'composer' }, turnId: 't1' } as any)
-  expect(r.context.length).toBe(1)  // the new prompt still gets its patterns
+  expect(r.context === undefined || r.context.length === 0).toBe(true)  // 8.4.12: every admitted row is already visible: no new block (the prompt still goes through)
   expect(h.state()).toEqual(before)
   await $.tool.call({ tool: 'Bash', command: 'after the prompt' } as any)
   await done($)
@@ -342,7 +345,7 @@ test('a slash command with arguments gets search, context and learn; the argumen
   const r: any = await cmd($, 'feature-dev', args)
   expect(h.searches().length).toBe(1)
   expect(h.searches()[0]!.stdin).toBe(args)
-  expect(r.context[0]).toBe(hinted(G.full_main_8))
+  expect(r.context[0]).toBe(hinted(GC.main_8))
   await $.turn.start({ text: 'skill body', turnId: 't1' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
   await done($)
@@ -352,7 +355,7 @@ test('a slash command with arguments gets search, context and learn; the argumen
 
 test('ACE commands, commands without arguments and session built-ins stay out', async ($, on) => {
   const h = host(on)
-  await cmd($, 'ace:ace-learn', 'capture what we learned about the render')
+  await cmd($, 'ace-learn', 'capture what we learned about the render')
   await cmd($, 'ace-status', 'for this project and that one')
   await cmd($, 'feature-dev', '')
   await cmd($, 'compact', 'focus on the mod work and the open review')

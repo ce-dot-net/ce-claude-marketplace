@@ -2,17 +2,17 @@
 // the status line and session title.
 import { python } from '../commands/py'
 import { readJson, readText, rm, writePrivate } from '../io/fs'
-import { nowIso, relLog, searchRow, skipLog } from '../io/log'
+import { nowIso, relLog, renderStats, searchRow, skipLog } from '../io/log'
 import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
 import { claimVote, dropOpposite } from '../io/vote'
-import { type Load, type Sess, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, touchMarker, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs, refreshMarker } from '../io/state'
-import { type Cohort, layoutAMember, layoutLabel, layoutValue } from '../lib/cohort'
+import { type Load, type Sess, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
+import { type Cohort } from '../lib/cohort'
 import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type ModelVerdict, classifyApproval, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
-import { BUDGET, SEGMENT_BUDGET, domainsSummary, renderBudget, renderLayoutBudget, renderPatternsDict } from '../lib/render'
-import { type StateUpdate, mergeState } from '../lib/state'
+import { type Gate, type Profile, domainsSummary, renderBudget, rowCount, summaryRows, withoutIds } from '../lib/render'
+import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
 import { redact, redactedEmpty } from '../lib/redact'
 import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
@@ -204,7 +204,7 @@ export async function followupNotice($: any, s: Sess, L: Load): Promise<string |
     return mode === 'live' ? FOLLOWUP_LINE_LIVE : FOLLOWUP_LINE_SHADOW
   } catch { return null }
 }
-// §13.1 cohort arms; `rendered` = the ≤ 10K re-inject copy (C1). control: search + anchor, nothing injected.
+// §13.1 cohort arms; `rendered` = the re-inject copy (C1, <= the 95,000 ceiling). control: search + anchor, nothing injected.
 // §28: bucket on the STABLE CC session id (one arm per conversation; subagents share it), never the per-task pin.
 // Stage c: the arm is the conversation's stored one (io/state.ts conversationArm); unreadable -> nothing injected (label
 // 'unset', no render_variant stored). Dedupe with refill (every arm, main prompts only: `seen` = ids still visible since the
@@ -214,31 +214,33 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   const a = await conversationArm($, L, s)
   const cohort: Cohort | 'unset' = a?.arm ?? 'unset'
   const controlPct = a?.controlPct ?? 0  // 8.4.3: frozen into the task state with the variant (stage c: the share that decided the arm)
-  const nothing = (rendered: string, layout: string | null | undefined) => ({ cohort, controlPct, layout, context: null as string | null, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered })
-  if (!injects(a)) return nothing('', null)
-  const env = await cohortEnv($, s)
-  // layout (a): a second, orthogonal arm (own salt) on the budget and full renders; control/compact stay as they are
-  const inLayout = cohort === 'budget' && layoutAMember(s.sessionId, env), hint = env.ACE_RENDER_LAYOUT_A_HINT === '1'
-  const budgetRender = (r: any, budget = BUDGET) => inLayout ? renderLayoutBudget(r, tag, attrs, hint) : renderBudget(r, tag, attrs, budget)
+  const nothing = (rendered: string, renderedShown: number[] = [], renderedScores: ShownScore[] = [], renderedCredit: Record<string, number> = {}, renderedContents: Record<string, string> = {}) => ({ cohort, renderedScores, renderedCredit, renderedContents, controlPct, context: null as string | null, gate: { ratio: null, admitted: 0, fallback: false, missing: 0, mode: 'top1' } as Gate, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered, renderedShown, profile: undefined as Profile | undefined, shownScores: undefined as Record<string, [number | null, number | null]> | undefined })  // a control / empty render logs no profile
+  if (!injects(a)) return nothing('')
+  // 8.4.12: every injected block ends with the framing line, then the hint line; both count inside the 95,000-char ceiling of the entry
+  // (render.ts). A render that shows zero rows yields nothing: no block, no lines, no stored re-inject copy (each render on its own).
+  const tail = '\n' + FRAMING_LINE + '\n' + HINT_LINE
+  const pool = resp  // the whole response BEFORE dedupe: the gate (reference, cut) is judged over it, dedupe only selects the rows shown now
+  const budgetRender = (r: any) => renderBudget(r, tag, attrs, tail, undefined, pool)
+  const textOf = (x: { context: string; shown: number }) => x.shown > 0 && x.context ? x.context : null
   // item 3 / stage c: the re-inject copy (after a compaction) renders the WHOLE response, never the deduped subset
   const all: any[] = resp.similar_patterns || []
-  // 8.4.5: every injected block ends with the framing line, then the hint line (budget <= 9,500 + both lines stay under the 10,000
-  // hook cap). A render that shows zero rows yields nothing: no block, no lines, no stored re-inject copy (each render on its own).
-  const withHint = (x: { context: string | null; shown: number }) => x.shown > 0 && x.context ? x.context + '\n' + FRAMING_LINE + '\n' + HINT_LINE : null
-  const rendered: string = all.length ? withHint(budgetRender(resp)) ?? '' : ''
-  const fresh = seen?.size ? all.filter((p: any) => !seen.has(p?.id)) : all
-  if (!fresh.length) return nothing(rendered, undefined)
-  if (fresh !== all) resp = { ...resp, similar_patterns: fresh }
-  // 8.4.5: budget is the only rendering arm (no full, no compact). G: a later block of a compaction segment (visible ids exist)
-  // gets the small budget; the first one the full 9,500 (layout (a) keeps its own budget)
-  const r = budgetRender(resp, seen?.size ? SEGMENT_BUDGET : BUDGET)
-  // layout: the render_layout to store; null = rendered without layout (clears an earlier value), undefined = nothing rendered (keeps it)
-  return { cohort, controlPct, layout: (inLayout ? layoutValue(env) : null) as string | null | undefined, context: withHint(r), ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered }
+  const copy = all.length ? budgetRender(resp) : null  // 8.4.12: the copy's own ids (a replay re-shows exactly these rows, of THIS search)
+  const rendered: string = copy ? textOf(copy) ?? '' : '', renderedShown = rendered && copy ? logIdsOf(copy.ids, copy.rlog) : []
+  resp = withoutIds(resp, seen ?? new Set())  // the deduped response shares the pool's one sort (lib/render.ts sortedRows)
+  const renderedCredit: Record<string, number> = {}
+  if (rendered && copy) for (const x of copy.ids as string[]) if (x in copy.rlog) renderedCredit[x] = copy.rlog[x]!  // the replay's own ids + log ids (applied credit once it is shown again)
+  const renderedContents = rendered && copy ? injectedContents(copy.patterns, copy.ids) : {}
+  const renderedScores = copy ? shownScoresOf(copy) : []  // the replayed rows (a re-inject after a compaction) keep their score entry too
+  if (!rowCount(resp)) return nothing(rendered, renderedShown, renderedScores, renderedCredit, renderedContents)
+  // 8.4.12: the same relevance gate for the first block and a later block of a compaction segment, judged over the pool before dedupe
+  // (the seen ids only leave the list of rows to show), no SEGMENT_BUDGET.
+  const r = budgetRender(resp)
+  return { cohort, controlPct, context: textOf(r), gate: r.gate, ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, renderedShown, renderedScores, renderedCredit, renderedContents, profile: r.profile, shownScores: r.shownScores }
 }
 // the state keys of a render's arm: none when the arm flag was unreadable (the trace then omits render_variant)
 export const armState = (r: { cohort: string; controlPct: number }) => r.cohort === 'unset' ? {} : { renderVariant: r.cohort, renderControlPct: r.controlPct }
-// relevance-log label of a render: the arm, '+layout_a' when the layout arm rendered it (render_variant itself stays budget|full)
-export const cohortLabel = (r: { cohort: string; layout?: string | null }) => r.cohort + layoutLabel(r.layout)
+// relevance-log label of a render: the arm
+export const cohortLabel = (r: { cohort: string }) => r.cohort
 // 8.4.0: a rejected token (dead/ entries with last_error 'auth' < 30 min old) is shown ONCE per conversation, from the queue state
 // (not the search). The ONE implementation is the Python one (`ace_trace_queue.py --auth-held` prints the line or nothing), so both chains
 // say the same words at the same threshold. ponytail: one python spawn per prompt until it has been shown (~30 ms), then none.
@@ -281,7 +283,6 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const s = await ensure($, L)
   if (!s) return e
   const t0 = await $.clock.now()
-  await touchMarker($, L, s, t0)   // every prompt, machine ones too: this is what keeps the Python hooks quiet
   const text: string = e.command ? e.command.args : e.text
   // Typed over, or delivered into, a running turn: that turn's next turn.start must not be bound to anything here.
   const midTurn = e.turnId !== undefined
@@ -352,7 +353,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const utext = machineKind ? body : e.text  // the task's own text: the inner text of a machine message
   const query = expandAbbreviations(redact(body))  // a secret or a personal datum in the prompt never leaves in the search query
   const head = headSha($, s.cwd).catch(() => null)  // 8.4.6: HEAD at task start, read while the search runs ('' = none)
-  const sr = await search($, s, query, tsid, undefined, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
+  const sr = await search($, s, query, tsid, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {
     await save({ tsid, userPrompt: utext, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, rendered: '' })  // nothing rendered: no label (§31 omit); '' = no re-inject copy
     await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.search', budget_ms: SEARCH_MS, size_class: sizeClass(L), error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, project_id: s.project, hook_ms: await $.clock.now() - t0, source: 'mod' })
@@ -362,8 +363,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await contextDropReset($, L, s)  // 8.4.5: a context drop (a compaction session.compact did not report) starts a new segment
   const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'))
   await noteVisible($, L, s, 'main', r.ids)
-  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind,
-    ...armState(r), renderLayout: r.layout, contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
+  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind,
+    ...armState(r), contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
   const ds = domainsSummary(sr.resp)
   if (Object.keys(ds).length) {
     L.domains = domainNames(ds)
@@ -373,8 +374,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await relLog($, s, searchRow({ hook: 'UserPromptSubmit', sessionId: s.sessionId, userPrompt: utext, query, returned, injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType: 'main', cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
     extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped,
-      context_chars: r.context?.length ?? 0, task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
-  const processed = renderPatternsDict(sr.resp).dict.similar_patterns
+      context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
+  const processed = summaryRows(sr.resp)  // what the summary and the title read of every row; no strip, no second sort
   $.ui.log(statusLine({ injected: r.patterns.length, returned: returned.length, cohort: r.cohort, domains: topDomains(r.patterns) }))
   $.ui.log(searchSummary(processed), { to: 'debug' })
   L.pendingTitle = sessionTitle(processed, await readJson($, `${s.logs}/ace-review-result.json`))
@@ -385,14 +386,11 @@ export async function promptSubmit($: HookArgs<'prompt.submit'>[0], L: Load, e: 
   // 8.2.2 trace origin fields: every prompt counts (machine ones too), before any skip or error
   const s0 = await ensure($, L).catch(() => null)
   if (s0) await notePrompt($, s0, e.origin?.kind)
-  if (L.compacted) {
-    L.compacted = false
-    try { if (L.sess && await $.fs.exists(`${L.sess.sdir}/mod-compact`)) await rm($, `${L.sess.sdir}/mod-compact`) } catch { /* stale marker ages out */ }
-  }
+  if (L.compacted) L.compacted = false
+  L.learnedTurns.clear()  // a new prompt begins a new turn: its turn.complete learns once (handlers/turn.ts)
   let out: any = e
   try { out = await onPrompt($, L, e) } catch (err) {
     if (L.sess) await relLog($, L.sess, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.prompt.submit', error: String(err).slice(0, 300), source: 'mod' })
   }
-  await refreshMarker($, L, true)  // handoff: the Python UPS runs inside next(); a crashed mod never writes this
   return next(out)
 }

@@ -7,9 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from test_stop_v8 import Box, ORG_ID, PROJECT_ID, WORK, box  # noqa: F401  (also puts shared-hooks on sys.path)
 from wpd_harness import HookEnv
-import ace_pattern_render as A
 import ace_trace_queue as Q
 
 IDS = ["ctx-1111111111-aaaa", "ctx-2222222222-bbbb"]
@@ -67,18 +65,8 @@ def _learn(box, **state):
     return learn["trace"]
 
 
-def test_trace_carries_render_layout_only_when_the_arm_rendered(box):
-    t = _learn(box, pattern_ids=IDS, retrieval_log_ids={IDS[0]: 7}, render_variant="budget", render_layout="a")
-    assert (t["render_variant"], t["render_path"], t["render_layout"]) == ("budget", "mod", "a")
-    rows = box.relevance_rows("execution")
-    assert rows[-1]["render_cohort"] == "budget+layout_a"
 
 
-@pytest.mark.parametrize("stored", [{}, {"render_layout": "b"}, {"render_layout": None}, {"render_layout": True}])
-def test_trace_omits_render_layout_otherwise(box, stored):
-    t = _learn(box, pattern_ids=IDS, retrieval_log_ids={IDS[0]: 7}, render_variant="budget", **stored)
-    assert "render_layout" not in t and t["render_variant"] == "budget"
-    assert box.relevance_rows("execution")[-1]["render_cohort"] == "budget"
 
 
 # ---------- the queue: a trace field is no queue meta; _valid_meta (8.3.0) is untouched ----------
@@ -102,26 +90,8 @@ def test_queue_entries_with_the_new_trace_field_stay_valid(tmp_path, monkeypatch
 HINT = {"ACE_RENDER_LAYOUT_A_HINT": "1"}
 
 
-def test_i8_hint_value_in_trace_and_execution_row(box):
-    """Restored (S1b): the Stop half (state -> trace + local execution row); the UPS render half is mod-only now."""
-    t = _learn(box, pattern_ids=IDS, retrieval_log_ids={IDS[0]: 7}, render_variant="budget", render_layout="a+hint")
-    assert t["render_layout"] == "a+hint" and t["render_variant"] == "budget"
-    assert box.relevance_rows("execution")[-1]["render_cohort"] == "budget+layout_a+hint"
-    assert A.LAYOUT_A_VALUES == ("a", "a+hint")
 
 
-def test_w2_state_writer_clears_and_keeps(tmp_path):
-    """append_patterns_used: '' = rendered without layout (removes the key), None = keep."""
-    import patterns_used_state as pus
-    kw = dict(state_dir=str(tmp_path), retrieval_id="r", task_session_id="t", user_prompt="p", render_variant="budget")
-    def st():
-        return json.loads(next(tmp_path.rglob("patterns-used-main.json")).read_text())
-    pus.append_patterns_used("s", None, [], render_layout="a+hint", **kw)
-    assert st()["render_layout"] == "a+hint"
-    pus.append_patterns_used("s", None, [], retrieval_id="r", task_session_id="t", state_dir=str(tmp_path))  # a merge that passes none keeps it
-    assert st()["render_layout"] == "a+hint"
-    pus.append_patterns_used("s", None, [], render_layout="", **kw)
-    assert "render_layout" not in st()
 
 
 
@@ -150,14 +120,3 @@ def test_i3_recap_lists_layout_arms_as_own_rows():
 
 
 # ---------- re-review: zero rendered patterns stamp nothing; PermissionDenied trace carries the stored value ----------
-@pytest.mark.parametrize("stored,want", [("a", "a"), ("a+hint", "a+hint"), (None, None), ("b", None)])
-def test_permission_denied_trace_carries_render_layout_only_when_stored(tmp_path, monkeypatch, stored, want):
-    from test_permission_denied_v8 import _stored
-    m = _stored(tmp_path, monkeypatch, "budget")
-    f = next(tmp_path.rglob("patterns-used-main.json"))
-    st = json.loads(f.read_text())
-    if stored is not None:
-        st["render_layout"] = stored
-    f.write_text(json.dumps(st))
-    t = m._build_trace({"session_id": "pd-rv", "tool_name": "Bash", "tool_input": {"command": "ls"}})
-    assert t.get("render_layout") == want and t["render_variant"] == "budget"
