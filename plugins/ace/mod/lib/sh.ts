@@ -52,5 +52,9 @@ export const PRIVATE_APPEND_SH = 'umask 077; d=$(dirname "$1"); mkdir -p "$d" &&
 // Round 4 update lock: an atomic mkdir (exit 0 = this session holds it, else another one does). $1 = the lock path.
 export const UPDATE_LOCK_SH = 'umask 077; mkdir "$1" 2>/dev/null'
 
+// 8.4.14: the permission-denied debounce claim. An exclusive mkdir of $1 (its parent made first): exit 0 = this racer won, else another did.
+// Claude Code 2.1.332 ignores { ifVersion } on $.fs.write, so the shell is the one atomic step on every build.
+export const CLAIM_SH = 'umask 077; mkdir -p "${1%/*}" 2>/dev/null; mkdir "$1" 2>/dev/null'
+
 // Round 4b: is $1 an executable regular file (symlinks followed)? exit 0 = yes. $.fs.stat has no mode bits.
 export const IS_EXEC_SH = '[ -f "$1" ] && [ -x "$1" ]'
