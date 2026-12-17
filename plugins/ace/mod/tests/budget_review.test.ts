@@ -72,19 +72,22 @@ test('one huge single-line lesson with forged text at its end: <= ceiling, tag a
 })
 
 // ---------- B: the gate reference (pool, rank-1 row) ----------
-test('pool: the gate is judged over the pre-dedupe pool, dedupe only selects which admitted rows are shown', () => {
+test('pool: the gate is judged over the pre-dedupe pool (no ratio: every row), dedupe only selects which admitted rows are shown', () => {
   const pool = [pat(0, 0.9), pat(1, 0.9), pat(2, 0.5), pat(3, 0.5)]
   const a = render(pool.slice(1), TAIL, undefined, pool)
-  expect(a.ids).toEqual([id(1)])
-  expect(a.context).toContain('shown="1" of="3"')  // of = candidates after dedupe
-  const none = render(pool.slice(2), TAIL, undefined, pool)
+  expect(a.ids).toEqual([id(1), id(2), id(3)])
+  expect(a.context).toContain('shown="3" of="3"')  // of = candidates after dedupe
+  const rest = render(pool.slice(2), TAIL, undefined, pool)
+  expect(rest.ids).toEqual([id(2), id(3)])
+  const none = render([], TAIL, undefined, pool)
   expect([none.shown, none.context]).toEqual([0, ''])
-  const nogate = render([pat(1, undefined), pat(2, undefined)], TAIL, undefined, [pat(0, undefined), pat(1, undefined), pat(2, undefined)])
-  expect(nogate.shown).toBe(0)  // the pool's fallback row was rank 1, already shown
+  const unscored = [pat(0, undefined), pat(1, undefined), pat(2, undefined)]
+  const nogate = render(unscored.slice(1), TAIL, undefined, unscored)
+  expect(nogate.ids).toEqual([id(1), id(2)])  // no top1 mode: the unscored pool admits every row, the fresh ones are shown
 })
-test('pool: no scores at all and the rank-1 row fresh -> the top one (fallback)', () => {
+test('pool: no scores at all -> every row (no top one, no fallback flag)', () => {
   const r = render([pat(0, undefined), pat(1, undefined)])
-  expect([r.ids, r.gate.fallback]).toEqual([[id(0)], true])
+  expect([r.ids, r.gate.fallback]).toEqual([[id(0), id(1)], false])
 })
 
 // ---------- 8: Why for text without word breaks ----------
@@ -124,12 +127,12 @@ test('re-inject (compose) hook: a huge pool, the ace:patterns section stays with
   expect(sec.length <= CEILING && sec.length > CEILING - 6000).toBe(true)
   expect(sec).toBe(stored)
 })
-test('re-inject copy admits the same rows as the live block (rank-1 reference over the same pool), never a larger copy', async ($, on) => {
+test('re-inject copy admits the same rows as the live block (no ratio: every row), never a larger copy', async ($, on) => {
   const pats = [pat(0, 0.9), pat(1, 0.5), pat(2, undefined)]
   const h = host(on, { search: searchOf(pats) })
   const r: any = await submit($)
-  expect(blockIds(r.context[0])).toEqual([id(0), id(2)])  // 0.5 < 0.63 hidden; the row without a score is shown (plain filter)
-  expect(blockIds(h.state()!.rendered_context)).toEqual([id(0), id(2)])
+  expect(blockIds(r.context[0])).toEqual([id(0), id(1), id(2)])  // no ratio: the 0.5 row and the row without a score are shown
+  expect(blockIds(h.state()!.rendered_context)).toEqual([id(0), id(1), id(2)])
 })
 test('domain shift hook: a huge pool is cut at the ceiling with the framing line last', async ($, on) => {
   const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }, search: searchOf(big(300, 3000)) })
@@ -140,13 +143,13 @@ test('domain shift hook: a huge pool is cut at the ceiling with the framing line
   expect(ds.endsWith(FRAMING_LINE)).toBe(true)
 })
 test('hook flow: rank 1 is not the best score, a row has no score before the cut and one after it', async ($, on) => {
-  // reference = rank 1 (0.7, bar 0.49): rank 2 (0.9) shown, rank 3 (no score) shown, rank 4 (0.3) hidden, rank 5 (no score) and rank 6 (0.9) shown (plain filter)
+  // reference = rank 1 (0.7, bar 0.49): rank 2 (0.9) shown, rank 3 (no score) shown, rank 4 (0.3) shown too, rank 5 (no score) and rank 6 (0.9) shown (no ratio)
   const pats = [pat(0, 0.7), pat(1, 0.9), pat(2, undefined), pat(3, 0.3), pat(4, undefined), pat(5, 0.9)]
   const h = host(on, { search: searchOf(pats) })
   const r: any = await submit($)
-  expect(blockIds(r.context[0])).toEqual([id(0), id(1), id(2), id(4), id(5)])
-  expect(r.context[0]).toContain('shown="5" of="6"')
-  expect(h.state()!.pattern_ids).toEqual([id(0), id(1), id(2), id(4), id(5)])
+  expect(blockIds(r.context[0])).toEqual([0, 1, 2, 3, 4, 5].map(id))
+  expect(r.context[0]).toContain('shown="6" of="6"')
+  expect(h.state()!.pattern_ids).toEqual([0, 1, 2, 3, 4, 5].map(id))
   const row = h.rows().find((x: any) => x.event === 'search' && x.hook === 'UserPromptSubmit')
-  expect([row.rendered_n, row.gate_admitted, row.score_missing_n, row.fallback_top1]).toEqual([5, 5, 2, false])
+  expect([row.rendered_n, row.gate_admitted, row.score_missing_n, row.fallback_top1]).toEqual([6, 6, 2, false])
 })

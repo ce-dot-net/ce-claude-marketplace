@@ -1,10 +1,11 @@
 // ACE mod suite, 8.4.12 piece 2: the relevance gate replaces the fixed char budgets (9,500 / 3,000 / 10,000), the compact text
-// replaces the sorted-key JSON dump. Rule (8.4.12, plain filter): hide a lesson only when it HAS a score below 0.70 x (the first valid score), show the
+// replaces the sorted-key JSON dump. Rule (8.4.13, fallback without rerank_score: NO ratio, every row in server order): was, in 8.4.12, hide a lesson only when it HAS a score below 0.95 x (the first valid score), show the
 // rest in bandit_rank order (tests/plain_filter.test.ts has the new-rule cases); nothing admitted (no / zero scores) -> the top ONE lesson; the only ceiling is 100,000 chars of the whole entry
 // (tag, framing and hint lines included). All data below is invented.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { CEILING, GATE_RATIO_FALLBACK, renderBudget, renderDomainShift } from '../lib/render.ts'
+import * as R from '../lib/render.ts'
+import { CEILING, renderBudget, renderDomainShift } from '../lib/render.ts'
 import { FRAMING_LINE, HINT_LINE, injectedContents, usedPatternIds } from '../lib/evidence.ts'
 import { HUMAN, PDIR, SDIR, TAIL, host, submit } from './helpers.ts'
 
@@ -20,8 +21,8 @@ const render = (pats: any[], tail = TAIL, ceiling?: number) => renderBudget(resp
 const shownIds = (r: any) => r.ids as string[]
 const blockIds = (ctx: string) => [...ctx.matchAll(/^- (\S+) /gm)].map(m => m[1]!)
 
-test('constants: fallback ratio 0.95, one ceiling of 95,000 chars (ADR-001: the client\'s own guard, below the 100,000 measured on prompt.submit)', () => {
-  expect([GATE_RATIO_FALLBACK, CEILING]).toEqual([0.95, 95000])
+test('constants: no fallback ratio, one ceiling of 95,000 chars (ADR-001: the client\'s own guard, below the 100,000 measured on prompt.submit)', () => {
+  expect([CEILING, 'GATE_RATIO_FALLBACK' in R]).toEqual([95000, false])
 })
 
 // ---------- the gate ----------
@@ -31,48 +32,47 @@ test('gate: all scores equal -> every lesson shown, bandit_rank order, of = cand
   expect([r.shown, r.total, r.gate.admitted, r.gate.fallback]).toEqual([5, 5, 5, false])
   expect(r.context).toContain('<ace-patterns shown="5" of="5" agent-type="main">')
 })
-test('gate: a steep drop hides below 0.95 x top (the boundary itself is admitted)', () => {
+test('gate: a steep drop hides nothing (no ratio): every row shown, admitted = all', () => {
   const r = render([pat(0, 1.0), pat(1, 0.95), pat(2, 0.9499), pat(3, 0.2)])
-  expect(shownIds(r)).toEqual([id(0), id(1)])
-  expect(r.context).toContain('shown="2" of="4"')
-  expect(r.gate.admitted).toBe(2)
+  expect(shownIds(r)).toEqual([id(0), id(1), id(2), id(3)])
+  expect(r.context).toContain('shown="4" of="4"')
+  expect(r.gate.admitted).toBe(4)
 })
-test('gate: the order is the server bandit_rank; the reference is the RANK-1 row, not the best score (rank 1 at 0.7 sets the gate at 0.665)', () => {
+test('gate: the order is the server bandit_rank; the reference is the RANK-1 row, not the best score (no score reference at all)', () => {
   const r = render([pat(0, 0.7), pat(1, 0.9), pat(2, 0.88), pat(3, 0.4)])
-  expect(shownIds(r)).toEqual([id(0), id(1), id(2)])  // the 0.9 row does not raise the bar; the cut is the first scored row below the gate (0.4)
+  expect(shownIds(r)).toEqual([id(0), id(1), id(2), id(3)])  // server order, the 0.4 row is shown too
   const sorted = render([pat(0, 0.9, { rank: 3 }), pat(1, 0.9, { rank: 1 }), pat(2, 0.9, { rank: 2 })])
   expect(shownIds(sorted)).toEqual([id(1), id(2), id(0)])
 })
-test('gate: a row below the bar is hidden; a LATER row above it is shown (plain filter, no stop at the first miss)', () => {
-  expect(shownIds(render([pat(0, 0.8), pat(1, 0.5), pat(2, 0.8)]))).toEqual([id(0), id(2)])
-  expect(shownIds(render([pat(0, 0.7), pat(1, 0.665)]))).toEqual([id(0), id(1)])  // 0.95 x 0.7 = 0.665 only up to rounding: the tie at the gate is admitted
+test('gate: a low-scored row is NOT hidden (no ratio); later rows stay in server order', () => {
+  expect(shownIds(render([pat(0, 0.8), pat(1, 0.5), pat(2, 0.8)]))).toEqual([id(0), id(1), id(2)])
+  expect(shownIds(render([pat(0, 0.7), pat(1, 0.665)]))).toEqual([id(0), id(1)])
 })
-test('gate: rows without a score are never hidden for the missing field: shown wherever they rank', () => {
-  expect(shownIds(render([pat(0, 0.8), pat(1, undefined), pat(2, 0.79), pat(3, null)]))).toEqual([id(0), id(1), id(2), id(3)])  // nothing hidden
+test('gate: rows without a score are shown wherever they rank, and so are low scores', () => {
+  expect(shownIds(render([pat(0, 0.8), pat(1, undefined), pat(2, 0.79), pat(3, null)]))).toEqual([id(0), id(1), id(2), id(3)])
   const r = render([pat(0, 0.8), pat(1, undefined), pat(2, 0.79), pat(3, 0.3), pat(4, undefined)])
-  expect(shownIds(r)).toEqual([id(0), id(1), id(2), id(4)])  // only the 0.3 row is below 0.76
-  expect([r.gate.admitted, r.gate.missing, r.gate.fallback]).toEqual([4, 2, false])
-  expect(shownIds(render([pat(0, 0.8), pat(1, 0.3), pat(2, undefined)]))).toEqual([id(0), id(2)])
+  expect(shownIds(r)).toEqual([id(0), id(1), id(2), id(3), id(4)])
+  expect([r.gate.admitted, r.gate.missing, r.gate.fallback]).toEqual([5, 2, false])
 })
-test('gate: rank-1 row without a score -> the reference is the first row WITH a valid score; the rank-1 row is before the cut and shown', () => {
+test('gate: rank-1 row without a score: still every row, in server order', () => {
   const r = render([pat(0, undefined), pat(1, 0.8), pat(2, 0.79), pat(3, 0.3)])
-  expect(shownIds(r)).toEqual([id(0), id(1), id(2)])  // 0.3 < 0.76 hidden
-  expect([r.gate.admitted, r.gate.missing, r.gate.fallback]).toEqual([3, 1, false])
+  expect(shownIds(r)).toEqual([id(0), id(1), id(2), id(3)])
+  expect([r.gate.admitted, r.gate.missing, r.gate.fallback]).toEqual([4, 1, false])
 })
-test('fallback: no scores at all -> the top ONE lesson (rank 1), fallback flag set, admitted 0', () => {
+test('fallback: no scores at all -> EVERY lesson in server order (no top1 mode), fallback flag false, admitted = all', () => {
   const r = render([pat(0, undefined), pat(1, undefined), pat(2, undefined)])
-  expect(shownIds(r)).toEqual([id(0)])
-  expect([r.gate.admitted, r.gate.fallback, r.shown, r.total, r.gate.missing]).toEqual([0, true, 1, 3, 3])
-  expect(r.context).toContain('shown="1" of="3"')
+  expect(shownIds(r)).toEqual([id(0), id(1), id(2)])
+  expect([r.gate.admitted, r.gate.fallback, r.shown, r.total, r.gate.missing, r.gate.mode]).toEqual([3, false, 3, 3, 3, 'cosine_fallback'])
+  expect(r.context).toContain('shown="3" of="3"')
 })
-test('fallback: zero top score -> the top ONE lesson (rank order, not input order)', () => {
+test('fallback: zero top score -> every lesson, rank order, not input order', () => {
   const r = render([pat(0, 0, { rank: 2 }), pat(1, 0, { rank: 1 }), pat(2, 0, { rank: 3 })])
-  expect(shownIds(r)).toEqual([id(1)])
-  expect([r.gate.admitted, r.gate.fallback]).toEqual([0, true])
+  expect(shownIds(r)).toEqual([id(1), id(0), id(2)])
+  expect([r.gate.admitted, r.gate.fallback]).toEqual([3, false])
 })
-test('single pattern: shown whatever its score (with a score: admitted, without: fallback)', () => {
+test('single pattern: shown whatever its score', () => {
   const a = render([pat(0, 0.3)]), b = render([pat(0, undefined)])
-  expect([shownIds(a), a.gate.fallback, shownIds(b), b.gate.fallback]).toEqual([[id(0)], false, [id(0)], true])
+  expect([shownIds(a), a.gate.fallback, shownIds(b), b.gate.fallback]).toEqual([[id(0)], false, [id(0)], false])
 })
 test('no patterns: nothing rendered (shown 0, empty context-less result)', () => {
   const r = render([])
@@ -174,17 +174,17 @@ test('Ev: the first evidence line stays even when it repeats the content', () =>
 })
 
 // ---------- domain shift: same gate, same ceiling ----------
-test('domain shift: same gate (steep drop cut), compact text, the tail inside the ceiling', () => {
+test('domain shift: same gate (a steep drop hides nothing), compact text, the tail inside the ceiling', () => {
   const r = renderDomainShift(resp([pat(0, 1.0), pat(1, 0.96), pat(2, 0.5)]), 'ace-cli', '\n' + FRAMING_LINE)
-  expect(shownIds(r)).toEqual([id(0), id(1)])
+  expect(shownIds(r)).toEqual([id(0), id(1), id(2)])
   expect(r.context.startsWith('<ace-patterns-domain-shift domain="ace-cli">')).toBe(true)
   expect(r.context.endsWith('</ace-patterns-domain-shift>\n' + FRAMING_LINE)).toBe(true)
-  expect(blockIds(r.context)).toEqual([id(0), id(1)])
-  expect([r.gate.admitted, r.gate.fallback]).toEqual([2, false])
+  expect(blockIds(r.context)).toEqual([id(0), id(1), id(2)])
+  expect([r.gate.admitted, r.gate.fallback]).toEqual([3, false])
 })
-test('domain shift: fallback top one; 300 lessons bounded by the ceiling with a prefix kept', () => {
+test('domain shift: no score, no top one: every lesson; 300 lessons bounded by the ceiling with a prefix kept', () => {
   const f = renderDomainShift(resp([pat(0, undefined), pat(1, undefined)]), 'd', '')
-  expect([shownIds(f), f.gate.fallback]).toEqual([[id(0)], true])
+  expect([shownIds(f), f.gate.fallback]).toEqual([[id(0), id(1)], false])
   const pats = Array.from({ length: 300 }, (_, i) => pat(i, 0.8, { content: 'q'.repeat(600) }))
   const r = renderDomainShift(resp(pats), 'd', '\n' + FRAMING_LINE)
   expect(r.context.length <= CEILING).toBe(true)
@@ -199,11 +199,11 @@ test('prompt: the block, state ids and shown_searches carry EXACTLY the rendered
   const h = host(on, { search: searchOf(pats) })
   const r: any = await submit($)
   const ctx: string = r.context[0]
-  expect(blockIds(ctx)).toEqual([id(0), id(1)])
+  expect(blockIds(ctx)).toEqual([id(0), id(1), id(2), id(3)])  // no ratio
   expect(ctx.endsWith(TAIL)).toBe(true)
   const st = h.state()!
-  expect(st.pattern_ids).toEqual([id(0), id(1)])
-  expect(st.shown_searches[0].log_ids).toEqual([100, 101])
+  expect(st.pattern_ids).toEqual([id(0), id(1), id(2), id(3)])
+  expect(st.shown_searches[0].log_ids).toEqual([100, 101, 102, 103])
   expect(st.rendered_context).toBe(ctx)
 })
 test('prompt: the relevance log row carries rendered_n, rendered_chars, rendered_est_tokens (chars/3.6, integer), gate_ratio, gate_admitted, score_missing_n, fallback_top1; no lesson text', async ($, on) => {
@@ -212,22 +212,21 @@ test('prompt: the relevance log row carries rendered_n, rendered_chars, rendered
   const r: any = await submit($)
   const row = h.rows().find((x: any) => x.event === 'search' && x.hook === 'UserPromptSubmit')
   const chars = r.context[0].length
-  expect([row.rendered_n, row.rendered_chars, row.rendered_est_tokens, row.gate_ratio, row.gate_admitted, row.score_missing_n, row.fallback_top1]).toEqual([2, chars, Math.floor(chars / 3.6), 0.95, 2, 0, false])
+  expect([row.rendered_n, row.rendered_chars, row.rendered_est_tokens, row.gate_ratio, row.gate_admitted, row.score_missing_n, row.fallback_top1, row.gate_mode]).toEqual([3, chars, Math.floor(chars / 3.6), null, 3, 0, false, 'cosine_fallback'])
   expect(JSON.stringify([row.rendered_n, row.rendered_chars, row.rendered_est_tokens, row.gate_ratio, row.gate_admitted, row.fallback_top1]).includes('Lesson')).toBe(false)  // numbers and a flag only
 })
-test('prompt: a response without scores logs fallback_top1 true, gate_admitted 0, score_missing_n 2, rendered_n 1', async ($, on) => {
+test('prompt: a response without scores logs fallback_top1 false, gate_admitted 2, score_missing_n 2, rendered_n 2', async ($, on) => {
   const h = host(on, { search: searchOf([pat(0, undefined), pat(1, undefined)]) })
   await submit($)
   const row = h.rows().find((x: any) => x.event === 'search' && x.hook === 'UserPromptSubmit')
-  expect([row.rendered_n, row.gate_admitted, row.score_missing_n, row.fallback_top1]).toEqual([1, 0, 2, true])
+  expect([row.rendered_n, row.gate_admitted, row.score_missing_n, row.fallback_top1]).toEqual([2, 2, 2, false])
 })
-test('segment block (8.4.12 pool rule): the gate is judged over the PRE-dedupe pool; the fresh rows below it are NOT walked down into (nothing injected)', async ($, on) => {
-  // 0..2 at 0.9 (gate 0.855), 3..5 at 0.5 are below it. First block 0..2; the second prompt sees only 3..5 fresh: all below the pool gate -> no block.
-  // (was: the top of the FRESH rows, which walked down the score staircase; the pin changes on purpose)
+test('segment block (8.4.13 no ratio): the pool is admitted whole; the first block shows all 6 rows, the second prompt has nothing fresh -> no block', async ($, on) => {
+  // 0..2 at 0.9, 3..5 at 0.5: no ratio, so all six rows are admitted and shown in the first block (the ceiling is far away)
   const pats = [0, 1, 2].map(i => pat(i, 0.9)).concat([3, 4, 5].map(i => pat(i, 0.5)))
   host(on, { search: searchOf(pats) })
   const r1: any = await submit($), r2: any = await submit($, HUMAN + ' second')
-  expect(blockIds(r1.context[0])).toEqual([id(0), id(1), id(2)])
+  expect(blockIds(r1.context[0])).toEqual([0, 1, 2, 3, 4, 5].map(id))
   expect(r2.context === undefined || r2.context.length === 0).toBe(true)
 })
 test('segment block: a pool cut by the ceiling is refilled by the next prompt with the next admitted rows, same gate, no overlap', async ($, on) => {
@@ -245,9 +244,9 @@ test('re-inject copy and a fresh block over the same pool admit the SAME rows (t
   const h = host(on, { search: searchOf(pats) })
   const r1: any = await submit($)
   expect(blockIds(h.state()!.rendered_context)).toEqual(blockIds(r1.context[0]))
-  expect(blockIds(r1.context[0])).toEqual([id(0), id(1), id(3)])  // 0.4 < 0.63 hidden, the row without a score shown
+  expect(blockIds(r1.context[0])).toEqual([id(0), id(1), id(2), id(3)])  // no ratio: the 0.4 row and the row without a score are shown
   await submit($, HUMAN + ' second')  // nothing fresh is admitted: no block, the copy of THIS search is still the gated one
-  expect(blockIds(h.state()!.rendered_context)).toEqual([id(0), id(1), id(3)])
+  expect(blockIds(h.state()!.rendered_context)).toEqual([id(0), id(1), id(2), id(3)])
 })
 test('a big search of 300 long lessons through the prompt hook: entry <= the 95,000 ceiling, stored copy the same text', async ($, on) => {
   const pats = Array.from({ length: 300 }, (_, i) => pat(i, 0.8, { content: `Lesson ${i}: ` + 'w'.repeat(600) }))
@@ -257,13 +256,13 @@ test('a big search of 300 long lessons through the prompt hook: entry <= the 95,
   expect(h.state()!.rendered_context).toBe(r.context[0])
   expect(h.state()!.pattern_ids).toEqual(blockIds(r.context[0]))
 })
-test('domain shift hook: the block is gated and the row logs the same rendered_* / gate fields', async ($, on) => {
-  const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }, search: searchOf([pat(0, 1.0, { domain: 'ace-cli' }), pat(1, 0.1, { domain: 'ace-cli' })]) })
+test('domain shift hook: the block is gated (reranked rows only) and the row logs the same rendered_* / gate fields', async ($, on) => {
+  const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }, search: searchOf([{ ...pat(0, 1.0, { domain: 'ace-cli' }), match_factors: { bandit_rank: 1, semantic_score: 1.0, rerank_score: 0.9, retrieval_log_id: 100 } }, pat(1, 0.1, { domain: 'ace-cli' })]) })
   await submit($)
   h.files.delete(`${SDIR}/full-injected.json`)
   const r: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
   const ds: string = r.context.find((c: string) => c.startsWith('<ace-patterns-domain-shift'))
   expect(blockIds(ds)).toEqual([id(0)])
   const row = h.rows().find((x: any) => x.event === 'domain_shift')
-  expect([row.rendered_n, row.rendered_chars, row.rendered_est_tokens, row.gate_ratio, row.gate_admitted, row.fallback_top1]).toEqual([1, ds.length, Math.floor(ds.length / 3.6), 0.95, 1, false])
+  expect([row.rendered_n, row.rendered_chars, row.rendered_est_tokens, row.gate_ratio, row.gate_admitted, row.fallback_top1]).toEqual([1, ds.length, Math.floor(ds.length / 3.6), null, 1, false])
 })

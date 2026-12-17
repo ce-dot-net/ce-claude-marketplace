@@ -37,7 +37,7 @@ const entry = (n: number, mut: (c: any) => void, mode: 'rerank' | 'cosine' = 're
 const bad: [string, number, (c: any) => void, 'rerank' | 'cosine'?][] = [
   ['mode rerank with fallback=true', 5, c => { c._cache.fallback = true }],
   ['mode cosine_fallback with fallback=true', 5, c => { c._cache.fallback = true }, 'cosine'],
-  ['mode top1 with fallback=false', 5, c => { c._cache.mode = 'top1'; c._cache.fallback = false; c._cache.admitted = 0 }],
+  ['mode top1 (gone in 8.4.13: an older entry is a miss)', 5, c => { c._cache.mode = 'top1'; c._cache.fallback = true; c._cache.admitted = 0 }],
   ['a one-row pool with 10,001 prof entries', 1, c => { c._cache.prof = Array.from({ length: 10001 }, () => [1, 1, 0, 0, 0]); c._cache.prof[0][3] = 1 }],
   ['negative missing', 5, c => { c._cache.missing = -1 }],
   ['negative admitted', 5, c => { c._cache.admitted = -3 }],
@@ -65,7 +65,7 @@ for (const [name, n, mut, mode] of bad) {
 const shapes: [string, any[]][] = [
   ['rerank', Array.from({ length: 5 }, (_, i) => pat(i))],
   ['cosine fallback with hidden rows and a long prefix', Array.from({ length: 80 }, (_, i) => ({ ...pat(i), match_factors: { bandit_rank: i + 1, semantic_score: i % 3 === 0 ? 0.9 : 0.1, retrieval_log_id: 100 + i } }))],
-  ['top1 (no valid reference)', Array.from({ length: 4 }, (_, i) => ({ ...pat(i), match_factors: { bandit_rank: i + 1, retrieval_log_id: 100 + i } }))],
+  ['cosine fallback without any score (was top1)', Array.from({ length: 4 }, (_, i) => ({ ...pat(i), match_factors: { bandit_rank: i + 1, retrieval_log_id: 100 + i } }))],
   ['rerank interleaved with unreranked rows', Array.from({ length: 80 }, (_, i) => i % 3 === 0 ? pat(i) : { ...pat(i), match_factors: { bandit_rank: i + 1, semantic_score: 0.9, retrieval_log_id: 100 + i } })],
 ]
 for (const [name, rows] of shapes) test(`cache entries the producer writes stay hits: ${name}`, async ($, on) => {

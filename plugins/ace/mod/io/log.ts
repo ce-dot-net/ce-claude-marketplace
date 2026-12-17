@@ -30,7 +30,7 @@ export function searchRow(a: { hook: string; sessionId: string; userPrompt: stri
 
 // 8.4.12: size fields of a render's relevance row (post-release measurement); counts only, never lesson text. rendered_n = rows in the
 // block, rendered_chars = the whole injected entry (framing / hint lines included), rendered_est_tokens = chars / 3.6 (an ESTIMATE, integer),
-// gate_admitted = rows the gate admitted (gate_mode 'rerank' | 'cosine_fallback' | 'top1'; gate_ratio is null in 'rerank') BEFORE the top-one fallback, score_missing_n = rows of the pool without a valid score, fallback_top1 = the gate admitted nothing and the top one was shown.
+// gate_admitted = rows the gate admitted (gate_mode 'rerank' | 'cosine_fallback'; gate_ratio is null since 8.4.13: the fallback has no ratio), score_missing_n = rows of the pool without a valid score, fallback_top1 = always false since 8.4.13 (the top-one mode is gone; the field stays for the log contract).
 export function renderStats(context: string | null | undefined, gate: { ratio: number | null; admitted: number; fallback: boolean; missing?: number; mode?: string } | undefined, n: number | undefined, profile?: { score_ref: number | null; pool_n: number; hidden_in_gaps_n?: number; score_profile: unknown[] }) {
   const chars = context?.length ?? 0
   return {  ...(profile ? { score_ref: profile.score_ref, pool_n: profile.pool_n, hidden_in_gaps_n: profile.hidden_in_gaps_n ?? 0, score_profile: profile.score_profile } : {}), rendered_n: n ?? 0, rendered_chars: chars, rendered_est_tokens: Math.floor(chars / 3.6), gate_ratio: gate?.ratio ?? null, gate_mode: gate?.mode ?? null, gate_admitted: gate?.admitted ?? 0, score_missing_n: gate?.missing ?? 0, fallback_top1: gate?.fallback ?? false }
