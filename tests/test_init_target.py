@@ -121,30 +121,8 @@ def test_bind_cli_refusal_is_final_no_fallback_write(tmp_path, monkeypatch):
     assert not (main / '.ace').exists()
 
 
-def test_bind_cli_reports_the_shadow_and_bind_cli_prints_the_line(tmp_path, capsys):
-    main, wt = worktree(tmp_path)
-    (wt / '.ace').mkdir()
-    (wt / '.ace/config.json').write_text(json.dumps({'orgId': ORG, 'projectId': 'prj_old'}))
-    assert apc.main(['--cwd', str(wt), '--bind', ORG, PRJ, '--yes']) == 0
-    out = capsys.readouterr().out
-    assert apc.WARN_LINES['worktree_file_shadows_main'] in out
-    assert '--remove-shadow' in out and str(wt / '.ace/config.json') in out
-    assert json.loads((wt / '.ace/config.json').read_text())['projectId'] == 'prj_old'  # never deleted silently
-    assert json.loads((main / '.ace/config.json').read_text())['projectId'] == PRJ
 
 
-def test_remove_shadow_deletes_only_that_file(tmp_path):
-    main, wt = worktree(tmp_path)
-    (main / '.ace').mkdir()
-    (main / '.ace/config.json').write_text('{}')
-    (wt / '.ace').mkdir()
-    (wt / '.ace/config.json').write_text('{}')
-    with pytest.raises(apc.WriteRefused):
-        apc.remove_shadow(str(wt), str(main / '.ace/config.json'))  # the main checkout's binding: never
-    with pytest.raises(apc.WriteRefused):
-        apc.remove_shadow(str(wt), str(wt / 'README'))
-    assert apc.main(['--cwd', str(wt), '--remove-shadow', str(wt / '.ace/config.json')]) == 0
-    assert not (wt / '.ace/config.json').exists() and (main / '.ace/config.json').exists()
 
 
 @pytest.mark.parametrize('what', ['dir', 'file'])

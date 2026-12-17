@@ -49,132 +49,14 @@ def _read(path: Path) -> str:
 # ===========================================================================
 
 
-class TestAceTestNoHardcodedMarketplacesPath:
-    """ace-test.md must NOT use the dead /plugins/marketplaces/ layout."""
-
-    def test_no_hardcoded_marketplaces_path(self):
-        doc = _read(ACE_TEST_MD)
-        assert "/plugins/marketplaces/" not in doc, (
-            "ace-test.md contains the hardcoded dead path "
-            "'/plugins/marketplaces/' — replace with dynamic "
-            "$CLAUDE_PLUGIN_ROOT or cache glob."
-        )
 
 
-class TestAceTestDynamicPluginRoot:
-    """ace-test.md's hook-check step must resolve the plugin dir dynamically."""
-
-    def test_uses_claude_plugin_root_or_cache_glob(self):
-        doc = _read(ACE_TEST_MD)
-        uses_env = "CLAUDE_PLUGIN_ROOT" in doc
-        uses_glob = "~/.claude/plugins/cache/ce-dot-net-marketplace/ace" in doc
-        assert uses_env or uses_glob, (
-            "ace-test.md does not reference CLAUDE_PLUGIN_ROOT or the cache glob "
-            "~/.claude/plugins/cache/ce-dot-net-marketplace/ace — "
-            "the plugin directory must be resolved dynamically, not hardcoded."
-        )
 
 
-class TestAceTestNoStaleConfigFields:
-    """ace-test.md must NOT present serverUrl / apiToken / cacheTtl as current config."""
-
-    def test_no_serverurl_as_current_config(self):
-        doc = _read(ACE_TEST_MD)
-        # A legitimate reference in a "v1.x deprecated" migration note is fine,
-        # but any line that points users to SET or CHECK serverUrl as a live field
-        # (e.g. "correct serverUrl") is stale.
-        stale_phrases = [
-            "correct serverUrl",
-            "for correct serverUrl",
-            "serverUrl, apiToken",
-            "apiToken, or projectId",
-            "serverUrl, apiToken, or projectId",
-        ]
-        found = [p for p in stale_phrases if p in doc]
-        assert not found, (
-            f"ace-test.md still references stale v1.x config field(s) as the "
-            f"current model (found: {found}). "
-            f"The 1.5 model is device-code auth — no serverUrl/apiToken fields."
-        )
-
-    def test_no_apitoken_as_current_model(self):
-        doc = _read(ACE_TEST_MD)
-        # Must not tell users that apiToken is a valid CURRENT field to check/configure.
-        # (Present in "config.json for valid apiToken" = stale.)
-        assert "for valid apiToken" not in doc, (
-            "ace-test.md still says 'config.json for valid apiToken' — "
-            "the 1.5 model uses device-code tokens (auth.token), not apiToken."
-        )
-
-    def test_no_cachetlt_missing_required_fields(self):
-        doc = _read(ACE_TEST_MD)
-        # "serverUrl, apiToken, or projectId missing" is a stale error description
-        assert "serverUrl, apiToken, or projectId missing" not in doc, (
-            "ace-test.md describes 'serverUrl, apiToken, or projectId missing' as a "
-            "warning — these v1.x field names are not valid in the current model."
-        )
 
 
-class TestAceTestDeviceCodeModel:
-    """ace-test.md must describe the ACE-1.5 device-code auth model."""
-
-    def test_references_ace_sdk_cli(self):
-        doc = _read(ACE_TEST_MD)
-        assert "@ace-sdk/cli" in doc, (
-            "ace-test.md does not mention '@ace-sdk/cli' — the correct npm package."
-        )
-
-    def test_references_auth_token_path(self):
-        doc = _read(ACE_TEST_MD)
-        # Must mention device-code auth: auth.token in ~/.config/ace/config.json
-        # OR whoami --json as the verification method
-        has_auth_token = "auth.token" in doc
-        has_whoami = "whoami" in doc
-        assert has_auth_token or has_whoami, (
-            "ace-test.md does not reference 'auth.token' or 'whoami' — "
-            "the device-code auth model must be described."
-        )
-
-    def test_references_ace_project_id_env(self):
-        doc = _read(ACE_TEST_MD)
-        assert "ACE_PROJECT_ID" in doc, (
-            "ace-test.md does not mention ACE_PROJECT_ID — "
-            "the current project-id env var (set in .claude/settings.json .env)."
-        )
-
-    def test_references_ace_cli_4x(self):
-        doc = _read(ACE_TEST_MD)
-        # Must mention ace-cli 4.x in some form
-        has_4x = any(f"ace-cli {v}" in doc or f"v4." in doc for v in ["4.", "v4"])
-        # More flexible: just check there's a 4.x reference
-        import re
-        has_4x = bool(re.search(r'ace-cli [4-9]\.|v4\.', doc))
-        assert has_4x, (
-            "ace-test.md does not reference ace-cli 4.x anywhere — "
-            "the current minimum CLI version is 4.x."
-        )
 
 
-class TestAceTestNoDeadPluginPath:
-    """Step 3 (hooks check) must not point at dead/wrong paths."""
-
-    def test_no_ace_after_task_wrapper_reference(self):
-        doc = _read(ACE_TEST_MD)
-        assert "ace_after_task_wrapper.sh" not in doc, (
-            "ace-test.md references 'ace_after_task_wrapper.sh' which does not "
-            "exist in hooks.json — it is a dead script name."
-        )
-
-    def test_hooks_step_uses_plugin_root_not_hardcoded(self):
-        doc = _read(ACE_TEST_MD)
-        # The hooks verification step must not check under $HOME/.claude/plugins/marketplaces/
-        assert (
-            '"$HOME/.claude/plugins/marketplaces/' not in doc
-            and "$HOME/.claude/plugins/marketplaces/" not in doc
-        ), (
-            "ace-test.md hook-check step hardcodes $HOME/.claude/plugins/marketplaces/ — "
-            "this path is dead; must use $PLUGIN_ROOT or cache glob."
-        )
 
 
 # ===========================================================================
@@ -423,7 +305,7 @@ class TestInsightsAnalyzerV15Fields:
         # but must not have raised KeyError
         reward = pd.get("cumulative_v15_reward")
         # None or absent both acceptable; just confirm no crash
-        assert reward is None or "cumulative_v15_reward" not in pd or True, (
+        assert reward is None, (
             "pattern_details crashed processing v15-less entry."
         )
 
@@ -440,32 +322,6 @@ class TestInsightsAnalyzerV15Fields:
 # ===========================================================================
 
 
-class TestAceInsightsMdV15Instructions:
-    """ace-insights.md Step 2 must reference the v15 reward signal."""
-
-    def test_step2_references_v15_reward_signal(self):
-        doc = _read(ACE_INSIGHTS_MD)
-        has_v15 = "cumulative_v15_reward" in doc or "v15" in doc.lower()
-        assert has_v15, (
-            "ace-insights.md Step 2 evaluation instructions do not mention "
-            "'cumulative_v15_reward' or 'v15' — the evaluator must be told to "
-            "weight the server-confirmed reward signal when present."
-        )
-
-    def test_step2_references_isAtRisk(self):
-        doc = _read(ACE_INSIGHTS_MD)
-        assert "isAtRisk" in doc, (
-            "ace-insights.md Step 2 does not mention 'isAtRisk' — "
-            "the evaluator must treat isAtRisk==true as a negative signal."
-        )
-
-    def test_step2_mentions_fallback_to_confidence(self):
-        doc = _read(ACE_INSIGHTS_MD)
-        # Must still mention confidence as the fallback for older entries
-        assert "confidence" in doc, (
-            "ace-insights.md Step 2 no longer mentions 'confidence' — "
-            "it must remain as fallback for entries without v15 data."
-        )
 
 
 # ===========================================================================
@@ -473,29 +329,3 @@ class TestAceInsightsMdV15Instructions:
 # ===========================================================================
 
 
-class TestProjectIdEnvFirst:
-    """8.1.0: the 5 Part-3 commands get the binding from the one core (scripts/ace-context), never a jq settings read."""
-
-    def _assert_env_first(self, cmd_name: str, path: Path) -> None:
-        doc = _read(path)
-        assert "scripts/ace-context" in doc, f"{cmd_name}: must use scripts/ace-context"
-        assert not [l for l in doc.splitlines() if "jq" in l and "settings.json" in l], f"{cmd_name}: jq settings read left"
-
-    def test_ace_clear_env_first(self):
-        self._assert_env_first("ace-clear.md", PART3_COMMANDS["ace-clear.md"])
-
-    def test_ace_delta_env_first(self):
-        self._assert_env_first("ace-delta.md", PART3_COMMANDS["ace-delta.md"])
-
-    def test_ace_export_patterns_env_first(self):
-        self._assert_env_first(
-            "ace-export-patterns.md", PART3_COMMANDS["ace-export-patterns.md"]
-        )
-
-    def test_ace_import_patterns_env_first(self):
-        self._assert_env_first(
-            "ace-import-patterns.md", PART3_COMMANDS["ace-import-patterns.md"]
-        )
-
-    def test_ace_learn_env_first(self):
-        self._assert_env_first("ace-learn.md", PART3_COMMANDS["ace-learn.md"])

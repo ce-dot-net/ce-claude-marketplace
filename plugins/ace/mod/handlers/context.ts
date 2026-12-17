@@ -102,7 +102,7 @@ export async function startContext($: any, L: Load, cwd: string) {
     })().catch(() => undefined)
   } catch { /* the hooks keep the binding they resolved */ }
 }
-// 8.2.7: an unbound context is resolved again when its binding files changed (a `/ace:ace-configure` from the markdown
+// 8.2.7: an unbound context is resolved again when its binding files changed (a `/ace-configure` from the markdown
 // fallback, `ace-cli init`, a login that adds the org): the whole context step then runs again (export, verify, band).
 // The same unbound result (an unrelated config rewrite) changes nothing: a dismissed band stays dismissed.
 // Callers: every command (force: waits for a running refresh, then checks itself), the band's render (throttled by

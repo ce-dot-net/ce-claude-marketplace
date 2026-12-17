@@ -2,6 +2,7 @@
 // non-interactive session (session.start isInteractive === false); interactive sessions get the band action (ui/band.ts).
 // Output: one text-free `auto_update` row (never the server's message or url, never the command output).
 import { readJson, readText, rm, run, writePrivate } from './fs'
+import { interpreter } from './python'
 import { nowIso, relLog } from './log'
 import { type Load, type Sess, ensure, sw } from './state'
 import { CLIENT_POLICY_FILE } from '../lib/cohort'
@@ -81,7 +82,8 @@ export async function runUpdate($: any, s: Sess, mode: 'auto' | 'click'): Promis
     const dir = bin.slice(0, bin.lastIndexOf('/')), path = String(await $.env.get('PATH') ?? '')
     const envPath = path ? `${dir}:${path}` : `${dir}:/usr/bin:/bin`
     if (mode === 'auto') {  // round 6: detached, never waited for (see UPDATE_LAUNCHER)
-      const py = (await readText($, `${s.root}/python_path`))?.trim() || 'python3'
+      const py = await interpreter($, s.root)
+      if (!py) { await row({ result: 'failed', target: g.target, reason: 'no_python' }); return { result: 'failed', target: g.target, exit: null } }
       const base = JSON.stringify({ event: 'auto_update_result', mode, installed: version, target: g.target, session_id: s.sessionId, source: 'mod' })
       const r = await run($, [py, '-I', '-c', UPDATE_LAUNCHER, envPath, `${s.logs}/ace-relevance.jsonl`, base, lock, nonce, String(UPDATE_MS / 1000),
         bin, ...UPDATE_ARGS], { timeoutMs: 5000 })

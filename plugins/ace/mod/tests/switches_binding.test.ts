@@ -2,10 +2,9 @@
 // The pre-fix global file (<root>/<name>.json) migrates ONCE to the first binding that reads it and is then deleted.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { BACKFILL_FLAG_FILE, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE,
-  RENDER_LAYOUT_A_PCT_FILE, FOLLOWUP_FILE as FJ, UNRESOLVED_FILE as UJ, sha256Hex, storedClientPolicy, switchFileFor } from '../lib/cohort.ts'
+import { CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE,
+  FOLLOWUP_FILE as FJ, UNRESOLVED_FILE as UJ, sha256Hex, storedClientPolicy, switchFileFor } from '../lib/cohort.ts'
 import { cohortEnv, downvoteEnabled, followupMode, fullStepsEnabled, readSwitch, storeFullPct, unresolvedEnabled, upvoteEnabled } from '../io/state.ts'
-import { flagOn } from '../io/backfill_io.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { CWD, HOME, PROOT, ROOT } from './helpers.ts'
 
@@ -25,22 +24,21 @@ const T0S = 1_800_000_000
 const sess = (org: string | undefined, project: string): any => ({ sessionId: 's', cwd: CWD, project, org, root: ROOT, pdir: `${ROOT}/projects/${project}`,
   sdir: `${ROOT}/projects/${project}/sessions/s`, logs: `${CWD}/.claude/data/logs`, logRoot: CWD, minChars: 12, extraPrefixes: [], clientId: 'claude-code-plugin/8.4.4' })
 const A = sess('org_a', 'prj_a'), B = sess('org_b', 'prj_b')
-const ALL = [RENDER_CONTROL_PCT_FILE, RENDER_LAYOUT_A_PCT_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FULL_STEPS_FILE, CLIENT_POLICY_FILE, BACKFILL_FLAG_FILE]
-const OFF = { render_full_pct: 0, render_control_pct: 0, render_layout_a_pct: 0, feedback_downvote: false, feedback_upvote: false, full_steps: false,
-  bootstrap_backfill: false, client_policy: { min_plugin_version: '1.0.0' } }
-const ON = { render_full_pct: 100, render_control_pct: 100, render_layout_a_pct: 100, feedback_downvote: true, feedback_upvote: true, full_steps: true,
-  bootstrap_backfill: true, client_policy: { min_plugin_version: '99.0.0' } }
+const ALL = [RENDER_CONTROL_PCT_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FULL_STEPS_FILE, CLIENT_POLICY_FILE]
+const OFF = { render_full_pct: 0, render_control_pct: 0, feedback_downvote: false, feedback_upvote: false, full_steps: false,
+  client_policy: { min_plugin_version: '1.0.0' } }
+const ON = { render_full_pct: 100, render_control_pct: 100, feedback_downvote: true, feedback_upvote: true, full_steps: true,
+  client_policy: { min_plugin_version: '99.0.0' } }
 // everything a binding reads, through the real readers
 async function view($: any, s: any) {
   const e = await cohortEnv($, s)
   const pol = await readSwitch($, s.root, s.org, s.project, CLIENT_POLICY_FILE)
-  return { control: e.ACE_AB_CONTROL_PCT, layout: e.ACE_RENDER_LAYOUT_A_PCT, down: await downvoteEnabled($, s), up: await upvoteEnabled($, s),
-    steps: await fullStepsEnabled($, s), policy: storedClientPolicy(pol, T0S * 1000)?.min_plugin_version,
-    backfill: await flagOn($, { root: CWD, orgId: s.org, projectId: s.project }) }
+  return { control: e.ACE_AB_CONTROL_PCT, down: await downvoteEnabled($, s), up: await upvoteEnabled($, s),
+    steps: await fullStepsEnabled($, s), policy: storedClientPolicy(pol, T0S * 1000)?.min_plugin_version }
 }
-const VIEW_OFF = { control: '0', layout: '0', down: false, up: false, steps: false, policy: '1.0.0', backfill: false }
-const VIEW_ON = { control: '100', layout: '100', down: true, up: true, steps: true, policy: '99.0.0', backfill: true }
-const VIEW_DEFAULT = { control: undefined, layout: undefined, down: false, up: false, steps: true, policy: undefined, backfill: false }
+const VIEW_OFF = { control: '0', down: false, up: false, steps: false, policy: '1.0.0' }
+const VIEW_ON = { control: '100', down: true, up: true, steps: true, policy: '99.0.0' }
+const VIEW_DEFAULT = { control: undefined, down: false, up: false, steps: true, policy: undefined }
 
 test('two bindings, interleaved: each reads only its own switches, for every switch file; nothing global is written', async () => {
   const { $, files: hf } = fake({ })
@@ -77,21 +75,21 @@ test('env overrides keep precedence over a binding\'s stored switch', async () =
 // old global files as 8.4.4 wrote them
 const OLD = (at: number) => ({
   [`${ROOT}/${RENDER_CONTROL_PCT_FILE}`]: JSON.stringify({ pct: 0, at }),
-  [`${ROOT}/${RENDER_LAYOUT_A_PCT_FILE}`]: JSON.stringify({ pct: 0, at }), [`${ROOT}/${FEEDBACK_DOWNVOTE_FILE}`]: JSON.stringify({ on: true, at }),
+  [`${ROOT}/${FEEDBACK_DOWNVOTE_FILE}`]: JSON.stringify({ on: true, at }),
   [`${ROOT}/${FEEDBACK_UPVOTE_FILE}`]: JSON.stringify({ on: false, at }), [`${ROOT}/${FULL_STEPS_FILE}`]: JSON.stringify({ on: false, at }),
-  [`${ROOT}/${CLIENT_POLICY_FILE}`]: JSON.stringify({ policy: { min_plugin_version: '1.0.0' }, at }), [`${ROOT}/${BACKFILL_FLAG_FILE}`]: JSON.stringify({ on: true, at }) })
+  [`${ROOT}/${CLIENT_POLICY_FILE}`]: JSON.stringify({ policy: { min_plugin_version: '1.0.0' }, at }) })
 
 test('migration is one-shot: the first binding to read inherits the old global value (same at), the old file is gone, the second gets the default', async () => {
   const at = T0S - 3600
   const { $, files: hf } = fake({ files: OLD(at) })
-  expect(await view($, A)).toEqual({ control: '0', layout: '0', down: true, up: false, steps: false, policy: '1.0.0', backfill: true })
+  expect(await view($, A)).toEqual({ control: '0', down: true, up: false, steps: false, policy: '1.0.0' })
   for (const f of ALL) {
     expect(hf.has(`${ROOT}/${f}`)).toBe(false)
     const d = JSON.parse(hf.get(`${ROOT}/${switchFileFor(f, 'org_a', 'prj_a')}`)!)
     expect([d.at, d.org, d.project]).toEqual([at, 'org_a', 'prj_a'])
   }
   expect(await view($, B)).toEqual(VIEW_DEFAULT)
-  expect(await view($, A)).toEqual({ control: '0', layout: '0', down: true, up: false, steps: false, policy: '1.0.0', backfill: true })  // A keeps it
+  expect(await view($, A)).toEqual({ control: '0', down: true, up: false, steps: false, policy: '1.0.0' })  // A keeps it
 })
 
 test('a stale (> 7 days) old global file migrates as stale: ignored, keyed file keeps the old at, old file gone', async () => {

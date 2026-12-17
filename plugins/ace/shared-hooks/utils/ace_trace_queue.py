@@ -425,7 +425,23 @@ def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
-def _valid_meta(m):
+def _integral(x):
+    """an integral number is an int id (JSON 102.0 too: JS cannot tell it from 102, so every path counts it); 102.5 is none"""
+    return (isinstance(x, int) and not isinstance(x, bool)) or (isinstance(x, float) and math.isfinite(x) and x == int(x))
+
+
+def _covers(ids, trace):
+    """8.4.12, the sender's rule (mod/lib/evidence.ts coveredBy, engine/learn.js; cases in tests-fixtures/applied-cap): a list longer than the cap is only ever sent
+    when the trace's shown_by_retrieval entries (shown_log_ids) together hold EVERY id."""
+    sbr = trace.get("shown_by_retrieval") if isinstance(trace, dict) else None
+    # an entry counts only with a non-empty string retrieval_id AND shown_log_ids a non-empty list of integers (the mod's shownByRetrieval)
+    ok = [e for e in (sbr if isinstance(sbr, list) else []) if isinstance(e, dict) and isinstance(e.get("retrieval_id"), str) and e["retrieval_id"]
+          and isinstance(e.get("shown_log_ids"), list) and e["shown_log_ids"] and all(_integral(x) for x in e["shown_log_ids"])]
+    shown = {x for e in ok for x in e["shown_log_ids"]}
+    return bool(shown) and all(x in shown for x in ids)
+
+
+def _valid_meta(m, trace=None):
     if not isinstance(m, dict) or set(m) - set(_META) - {"applied_log_ids"}:
         return False
     for k, n in _META.items():
@@ -433,7 +449,7 @@ def _valid_meta(m):
         if v is not None and not (isinstance(v, str) and len(v) <= n):
             return False
     ids = m.get("applied_log_ids", [])
-    return isinstance(ids, list) and len(ids) <= 100 and all(_int(x) is not None for x in ids)
+    return isinstance(ids, list) and all(_int(x) is not None for x in ids) and (len(ids) <= 100 or _covers(ids, trace))
 
 
 def _valid_entry(e):
@@ -445,7 +461,7 @@ def _valid_entry(e):
             and _int(e.get("regen", 0)) is not None and 0 <= e.get("regen", 0) <= 1000
             and _int(e.get("forbidden_n", 0)) is not None and e.get("forbidden_n", 0) >= 0
             and (e.get("last_error") is None or isinstance(e.get("last_error"), str))
-            and _valid_meta(e.get("meta")) and isinstance(e.get("trace"), dict)
+            and _valid_meta(e.get("meta"), e.get("trace")) and isinstance(e.get("trace"), dict)
             and isinstance(e.get("hmac"), str) and len(e["hmac"]) == 64)
 
 
@@ -621,7 +637,7 @@ def hold(qdir, entry_id, trace, meta, now=None, on=None):
     """Write-ahead for a KEYED first send: the entry sits claimed in inflight/ until settle() / release(). A sender that
     dies leaves a claim that replay() takes back after CLAIM_STALE (longer than any send) and sends with the same key.
     Returns the claim path, or None (queue off or unusable: the send goes on unprotected)."""
-    if not (enabled() if on is None else on) or not valid_id(entry_id) or not _valid_meta(meta) or not isinstance(trace, dict):
+    if not (enabled() if on is None else on) or not valid_id(entry_id) or not _valid_meta(meta, trace) or not isinstance(trace, dict):
         return None
     now = time.time() if now is None else now
     key = load_key(qdir)
@@ -693,7 +709,7 @@ def _settle(qdir, entry_id, trace, meta, code, output, now, on, keyed):
         return [_row("learn_lost", entry_id, meta, 1, cls, "queue_disabled")]
     if action == "lost":
         return [_row("learn_lost", entry_id, meta, 1, cls, "maybe_sent")]
-    if not _valid_meta(meta) or not isinstance(trace, dict):
+    if not _valid_meta(meta, trace) or not isinstance(trace, dict):
         return [_row("learn_lost", entry_id, meta, 1, cls, "invalid_meta")]
     key = load_key(qdir)
     if key is None:
@@ -1004,7 +1020,7 @@ def sweep_orphans(data_root, now=None, stale=HANDOVER_STALE, logs=None):
         meta = {"org": job.get("org"), "project": job.get("project"), "retrieval_id": job.get("retrieval_id"),
                 "applied_log_ids": job.get("applied_log_ids") or [], "hook": job.get("hook_event_name"),
                 "agent_type": (job.get("metrics") or {}).get("agent_type") or "main"} if isinstance(job, dict) else {}
-        if ok and _valid_meta(meta):
+        if ok and _valid_meta(meta, job["trace"]):
             for r in settle(qdir, uuid.uuid4().hex, job["trace"], meta, None, "nothing sent: learn child never started", now=now):
                 r["reason"] = "child_killed"
                 rows.append(r)
@@ -1016,7 +1032,7 @@ def sweep_orphans(data_root, now=None, stale=HANDOVER_STALE, logs=None):
 # ---------- doctor ----------
 
 def stats(qdir, now=None):
-    """{"depth", "oldest_age_s", "dead"} for /ace:ace-doctor (display only)."""
+    """{"depth", "oldest_age_s", "dead"} for /ace-doctor (display only)."""
     now = time.time() if now is None else now
     ages = []
     for p in _queued(qdir):
@@ -1032,7 +1048,7 @@ def _age(s):
 
 
 def doctor_line(qdir, logs_dir, now=None):
-    """The /ace:ace-doctor line (mod doctor.ts deliveryLine): queue depth, oldest entry, dead/, the replayed/expired
+    """The /ace-doctor line (mod doctor.ts deliveryLine): queue depth, oldest entry, dead/, the replayed/expired
     rows of the last 7 days in the repo root's log (+ .1), and, only when there are any, the oldest never-sent entry
     the possibly delivered ones near the end of the replay window, and the traces given up in those 7 days, by reason."""
     import datetime
@@ -1199,8 +1215,23 @@ def _main(argv):
         if line:
             print(line)
         return
+    if argv[:1] == ["--session-start"]:  # 8.4.12: the mod's session.start (was ace_install_cli --update-check / --replay): [--sweep] then one detached replay
+        if "--cwd" in argv:
+            try:
+                os.chdir(argv[argv.index("--cwd") + 1])
+            except (OSError, IndexError):
+                pass
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        if "--sweep" in argv:  # leftovers of a killed learn child (startup only)
+            import plugin_data_dir
+            from ace_relevance_logger import log_event
+            from ace_project_context import logs_dir
+            for r in sweep_orphans(plugin_data_dir.data_root(), logs=logs_dir()):
+                log_event(r.pop("event"), **r)
+        spawn_replay(cwd=os.getcwd())
+        return
     if "--replay" not in argv:
-        sys.exit("usage: ace_trace_queue.py --replay [--cwd DIR] | --enqueue FILE JOB | --auth-held [--data-root DIR]")
+        sys.exit("usage: ace_trace_queue.py --replay [--cwd DIR] | --session-start [--sweep] [--cwd DIR] | --enqueue FILE JOB | --auth-held [--data-root DIR]")
     if (os.environ.get("ACE_TRACE_SINK") or "").strip():  # round 5 C5: with a sink nothing is sent, the queue stays untouched
         return
     if "--cwd" in argv:

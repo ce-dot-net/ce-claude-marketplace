@@ -95,7 +95,7 @@ test('engine present: the search runs in-process (node engine/search.js, JSON st
   expect(got.project).toBe(PRJ)
   expect(got.org).toBe('org_t')
   expect(got.session_id).toBe(h.state()!.task_session_id)
-  expect(r.context[0].includes('<ace-patterns shown="8"')).toBe(true)
+  expect(r.context[0].includes('<ace-patterns shown="6"')).toBe(true)
   expect(h.rows().find((x: any) => x.event === 'search')!.engine).toBe('lib')
 })
 
@@ -104,7 +104,7 @@ test('engine present: a domain-shift search sends session_id = the task session 
   const h = host(on, { files: { [`${PROOT}/engine/search.js`]: '' }, engine: (stdin) => { got.push(JSON.parse(stdin!)); return { stdout: S8 } } })
   await submit($)
   await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const ds = got.find(g => g.top_k === 8)!
+  const ds = got.find(g => g.query === 'notes')!
   expect(ds.query).toBe('notes')
   expect(ds.session_id).toBe(h.state()!.task_session_id)
   expect(h.searches().length).toBe(0)

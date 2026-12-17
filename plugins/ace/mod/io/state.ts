@@ -1,18 +1,17 @@
-// Session state through `$`: Sess resolution, per-load state (Load), the mod-active/mod-classic markers, the
+// Session state through `$`: Sess resolution, per-load state (Load), the
 // patterns-used / mod-tools / pending / deferral files (queued read-merge-write), cohort env and server switches.
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, run, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, BACKFILL_FLAG_FILE, sha256Hex, switchFileFor, serverBackfill, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_LAYOUT_A_PCT_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverLayoutAPct, storedLayoutAPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { type Followup, followupField, fullStepsOn, isUuid, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
-import { type ClaimFs, type StateUpdate, acquireStop, dataRootFromPluginRoot, mergeState, safeComponent as safe } from '../lib/state'
+import { type StateUpdate, dataRootFromPluginRoot, mergeState, safeComponent as safe, shedScores, STATE_MAX_BYTES } from '../lib/state'
 import { type Ctx, type Env, type State, exportEnv, globalConfigPath, machineMapPath, readEnv, resolveContext } from '../context/index'
 import { cliRun } from './cli'
 
-export const MARKER_REFRESH_MS = 60_000           // between handoffs; plugin_data_dir.MOD_AFTER_TOOL_S is 120 s
 export const UNBOUND_RECHECK_MS = 15_000
 export type Sess = { sessionId: string; cwd: string; project: string; org?: string; root: string; pdir: string; sdir: string;
   logs: string; logRoot: string; minChars: number; extraPrefixes: string[]; clientId: string }
@@ -89,9 +88,8 @@ export type Load = {
   reprobeGen: number                            // 8.2.4: the server_error re-probe chain of this number is the live one (bumped = stopped)
   pendingMain: string | null | undefined        // set by prompt.submit, bound to the next main turn.start
   pendingTitle: string | undefined              // classic.UserPromptSubmit answers it
+  learnedTurns: Set<string>                     // turn.complete keys already learned: one learn per turn
   stopEffort: string | undefined                // classic.Stop's effort for the turn.complete learn
-  stopOwned: boolean | undefined                // S3: classic.Stop's claim; false = the Python Stop learns this stop
-  agentOwned: Map<string, boolean>              // S3: classic.SubagentStop's claim per agent
   domains: string[] | null
   turnAnchor: Map<string, string | null>        // main turnId -> tsid (null = machine turn)
   tools: Map<string, ToolRec[]>                 // write-through cache of mod-tools-<key>.json; key: 'main' or agentId
@@ -105,7 +103,6 @@ export type Load = {
   earlyStart: Map<string, string>               // agentId -> turn.start text, heard before its agent.spawn settled
   agentEffort: Map<string, string>              // classic.SubagentStop's effort for that agent's turn.complete
   lastClaim: Map<string, string>                // key -> newest claimed domain: only that one writes domain-last
-  markerAt: number
   reuseUsed: Set<string>                         // §32: `${entry}\0${agent}` already served to that agent
   mainSeen: number                              // item 4: main tool.call events of the current task (diagnostic: tools_mismatch)
   deadSeen?: number                             // 8.4.1: newest trace-queue/dead entry mtime io/auth.ts noteDeadAuth already read
@@ -114,7 +111,7 @@ export type Load = {
   stopDefer: string[] | null                    // classic.Stop: background task types while delegated work runs (§16 P2)
   deferred: string | undefined                  // tsid of the main task whose learn waits for its delegated work
   handback: Map<string, string>                 // agentId -> last SubagentHandback message (§16 P1)
-  claims: Set<string>                           // ponytail: in-process; the marker silences the Python hook, so no second process races this one
+  claims: Set<string>                           // ponytail: in-process only (one mod instance per session)
   queues: Map<string, Promise<unknown>>         // per state file: parallel hooks read-merge-write in turn
   humanPrompt: boolean                           // 8.3.0: the last main prompt was a human one (a Stop without task state then still moves the rejection record on)
   interactive: boolean | undefined              // item 1a: session.start isInteractive (false: -p / SDK, no Haiku wait); undefined = unknown
@@ -155,58 +152,6 @@ export const stateFile = (s: Sess, key: string) => `${s.sdir}/patterns-used-${sa
 export async function disabled($: any, s: Sess) {
   return await $.fs.exists(`${s.sdir}/disabled.flag`) || await $.fs.exists(`${s.pdir}/disabled.flag`)
 }
-export function touchMarker($: any, L: Load, s: Sess, now: number) { L.markerAt = now; return $.fs.write(`${s.sdir}/mod-active`, String(now)) }
-// classic.* hooks of a user mod do not run on seats where the built-in managed-settings guard (sec-default@builtin)
-// is loaded (Team/Enterprise, managed settings): the mod still runs. Each classic.* event touches mod-classic; the
-// Python Stop/SubagentStop step aside only while it is fresh (plugin_data_dir.mod_owns_learn), and the mod's turn.complete
-// learns only then, so exactly one chain learns and the Python Stop keeps the background_tasks deferral + effort.
-export async function touchClassic($: any, L: Load) {
-  try {
-    const s = await ensure($, L)
-    if (s) await $.fs.write(`${s.sdir}/mod-classic`, String(await $.clock.now()))
-  } catch { /* the Python Stop then learns itself */ }
-}
-// S3: classic.Stop / classic.SubagentStop claim the stop (lib/state.ts acquireStop); false = the Python Stop has it.
-// Never throws: no session -> true (turn.complete has nothing to learn either); any failure -> false (Python learns).
-function claimFs($: any): ClaimFs {
-  return {
-  read: p => readText($, p),
-  list: async d => ((await $.fs.list(d).catch(() => [])) as any[]).map(x => String(x?.name ?? '')),
-  link: async (text, p) => {
-    const tmp = `${p}.tmp-${uuid()}`
-    try { await $.fs.write(tmp, text) } catch { return 'error' }
-    const r = await run($, ['ln', tmp, p])
-    await rm($, tmp).catch(() => {})
-    return r?.exitCode === 0 ? 'ok' : await $.fs.exists(p).catch(() => false) ? 'exists' : 'error'
-  },
-  write: async (text, p) => { await $.fs.write(p, text) },
-  remove: async p => { await rm($, p).catch(() => {}) },
-  }
-}
-export async function claimStop($: any, L: Load, e: any): Promise<boolean> {
-  try {
-    const s = await ensure($, L)
-    if (!s) return true
-    return await acquireStop(claimFs($), s.sdir, e, (await $.clock.now()) / 1000, 'mod')
-  } catch { return false }
-}
-export async function classicFresh($: any, s: Sess): Promise<boolean> {
-  try {
-    const st = await $.fs.stat(`${s.sdir}/mod-classic`)
-    return (await $.clock.now()) - st.mtimeMs < 600_000
-  } catch { return false }
-}
-// Between prompts: a long task must not wake the Python chain beside the mod. Never throws.
-export async function refreshMarker($: any, L: Load, force = false) {
-  try {
-    const now = await $.clock.now()
-    if (!force && now - L.markerAt < MARKER_REFRESH_MS) return
-    L.markerAt = now  // first: no project means no marker, and no settings read per tool call either
-    const s = await ensure($, L)
-    if (s) await touchMarker($, L, s, now)
-    if (L.ctx?.bound) await exportEnv($, L.ctx, now)  // keeps ACE_CONTEXT fresh for the Python chain
-  } catch { /* the Python chain may wake; nothing is lost */ }
-}
 export function readState($: any, s: Sess, key: string) { return readJson($, stateFile(s, key)) }
 export function enqueue<T>(L: Load, path: string, fn: () => Promise<T>): Promise<T> {
   const job = (L.queues.get(path) ?? Promise.resolve()).then(fn)
@@ -216,8 +161,31 @@ export function enqueue<T>(L: Load, path: string, fn: () => Promise<T>): Promise
 export function updateState($: any, L: Load, s: Sess, key: string, u: StateUpdate, reset = false) {
   const path = stateFile(s, key)
   return enqueue(L, path, async () => {
-    const state = mergeState(reset ? undefined : await readJson($, path), { searchOrg: s.org, searchProject: s.project, ...u })
-    await writePrivate($, path, pyDumps(state))
+    const prior = reset ? undefined : await readJson($, path)
+    // a merge anchored to a task (the replay of a re-inject copy) is skipped when the state has moved to another task since it was read
+    if (u.expectTask !== undefined && (prior?.task_session_id ?? null) !== u.expectTask) return prior
+    const state = mergeState(prior, { searchOrg: s.org, searchProject: s.project, ...u })
+    // never write a state the host would refuse to read (see lib/state.ts STATE_MAX_BYTES): incoming-first shedding, then the update is dropped whole
+    const base = { searchOrg: s.org, searchProject: s.project }
+    let st = state, text = pyDumps(st), before = utf8Len(text), size = before
+    const shed: string[] = []
+    if (size > STATE_MAX_BYTES && u.renderedContents && Object.keys(u.renderedContents).length) {
+      st = mergeState(prior, { ...base, ...u, renderedContents: undefined }); text = pyDumps(st); size = utf8Len(text); shed.push('incoming_rendered_contents')
+    }
+    if (size > STATE_MAX_BYTES && u.contents) {
+      const have = (prior && typeof prior.pattern_contents === 'object' && prior.pattern_contents) || {}
+      const kept = Object.fromEntries(Object.entries(u.contents).filter(([k]) => k in have))  // first come, first kept: the earlier searches keep their texts
+      if (Object.keys(kept).length !== Object.keys(u.contents).length) {
+        st = mergeState(prior, { ...base, ...u, renderedContents: shed.length ? undefined : u.renderedContents, contents: kept }); text = pyDumps(st); size = utf8Len(text); shed.push('incoming_pattern_contents')
+      }
+    }
+    if (size > STATE_MAX_BYTES) { const r = shedScores(st, pyDumps); if (r.dropped) { text = r.text; size = utf8Len(text); shed.push(`shown_scores:${r.dropped}`) } }
+    if (size > STATE_MAX_BYTES) {  // still unreadable for the host: keep the prior (readable) state, drop this update
+      await relLog($, s, { timestamp: await nowIso($), event: 'state_overflow', key, bytes_before: before, bytes_after: size, dropped: ['update', ...shed], session_id: s.sessionId, project_id: s.project, source: 'mod' }).catch(() => undefined)
+      return prior
+    }
+    await writePrivate($, path, text)
+    if (shed.length) await relLog($, s, { timestamp: await nowIso($), event: 'state_shed', key, bytes_before: before, bytes_after: size, shed, session_id: s.sessionId, project_id: s.project, source: 'mod' }).catch(() => undefined)
     return state
   })
 }
@@ -324,18 +292,12 @@ function writeSwitch($: any, s: Sess, file: string, body: object) {
 }
 // The render shares of this binding (8.4.5: no full share any more; ACE_RENDER_FULL_PCT / render_full_pct are ignored).
 export async function cohortEnv($: any, s: Sess) {
-  let layout: string | undefined = await $.env.get('ACE_RENDER_LAYOUT_A_PCT')  // env > the server's render_layout_a_pct (< 7 days) > LAYOUT_A_DEFAULT_PCT
-  if (layout === undefined) {
-    const sl = storedLayoutAPct(await sw($, s, RENDER_LAYOUT_A_PCT_FILE), await $.clock.now())
-    if (sl !== undefined) layout = String(sl)
-  }
   let control: string | undefined = await $.env.get('ACE_AB_CONTROL_PCT')  // env > the server's render_control_pct (< 7 days) > 0
   if (control === undefined) {
     const sc = storedControlPct(await sw($, s, RENDER_CONTROL_PCT_FILE), await $.clock.now())
     if (sc !== undefined) control = String(sc)
   }
-  return { ACE_AB_CONTROL_PCT: control,
-    ACE_RENDER_LAYOUT_A_PCT: layout, ACE_RENDER_LAYOUT_A_HINT: await $.env.get('ACE_RENDER_LAYOUT_A_HINT') }
+  return { ACE_AB_CONTROL_PCT: control }
 }
 // Stage c: the conversation's render arm, decided ONCE (the first injection path that asks, from cohortEnv) and kept as
 // <sdir>/render-arm.json {arm, control_pct}: the share that decided it travels with it. Every injection path reads it
@@ -402,8 +364,6 @@ export function noteVisible($: any, L: Load, s: Sess, key: string, ids: string[]
 export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   const down = serverDownvote(resp), at = Math.floor(await $.clock.now() / 1000)  // 8.4.5: render_full_pct is ignored (no full arm)
   try { if (down !== undefined) await writeSwitch($, s, FEEDBACK_DOWNVOTE_FILE, { on: down, at }) } catch { /* keep the old value */ }
-  const lp = serverLayoutAPct(resp)
-  try { if (lp !== undefined) await writeSwitch($, s, RENDER_LAYOUT_A_PCT_FILE, { pct: lp, at }) } catch { /* keep the old value */ }
   const cp = serverControlPct(resp)
   try { if (cp !== undefined) await writeSwitch($, s, RENDER_CONTROL_PCT_FILE, { pct: cp, at }) } catch { /* keep the old value */ }
   const up = serverUpvote(resp)
@@ -421,8 +381,6 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (un !== undefined || engine) await writeSwitch($, s, UNRESOLVED_FILE, { on: un ?? false, at }) } catch { /* keep the old value */ }
   const vs = serverVoteScope(resp)  // 8.4.5: same rule as feedback_unresolved
   try { if (vs !== undefined || engine) await writeSwitch($, s, VOTE_SCOPE_FILE, { on: vs ?? false, at }) } catch { /* keep the old value */ }
-  const bf = serverBackfill(resp)
-  try { if (bf !== undefined) await writeSwitch($, s, BACKFILL_FLAG_FILE, { on: bf, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
     const v = validClientPolicy(resp.client_policy)
     try {
@@ -516,9 +474,9 @@ export async function clearDeferred($: any, L: Load, s: Sess) {
 export type HookArgs<E extends EventName> = Parameters<Hook<E>>
 // Per-load state, fresh in each register (a reload starts over).
 export function newLoad(): Load {
-  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, stopOwned: undefined, agentOwned: new Map(), domains: null,
+  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, learnedTurns: new Set(), domains: null,
     turnAnchor: new Map(), tools: new Map(), spawnPrompts: new Map(), placeholders: new Set(), late: new Map(), agentTypes: new Map(),
-    earlyStart: new Map(), agentEffort: new Map(), lastClaim: new Map(), markerAt: 0, claims: new Set(), queues: new Map(),
+    earlyStart: new Map(), agentEffort: new Map(), lastClaim: new Map(), claims: new Set(), queues: new Map(),
     stopDefer: null, deferred: undefined, handback: new Map(), reuseUsed: new Set(), compacted: false, mainSeen: 0,
     humanPrompt: false, interactive: undefined, pendingLearns: new Set() }
 }

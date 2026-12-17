@@ -57,10 +57,10 @@ In the plugin root directory:
 ### Slash Commands (User-Invoked)
 
 Located in [commands/](../commands/):
-- `/ace:ace-status` - View playbook statistics
-- `/ace:ace-patterns [section]` - View learned patterns
-- `/ace:ace-configure` - Configure ACE server
-- `/ace:ace-bootstrap` - Bootstrap from git history
+- `/ace-status` - View playbook statistics
+- `/ace-patterns [section]` - View learned patterns
+- `/ace-configure` - Configure ACE server
+- `/ace-bootstrap` - Bootstrap from git history
 - And more...
 
 ## Related Documentation

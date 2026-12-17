@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-from test_stop_v8 import Box, PROJECT_ID, ORG_ID  # noqa: F401
 
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "plugins" / "ace"
@@ -88,60 +87,10 @@ def test_ensure_authenticated_is_deleted():
 
 # ── §13.2 Write/Edit success detection (m2 F-V4: every successful Write traced as "Failed") ──
 
-@pytest.mark.parametrize("tool,resp", [
-    # PostToolUse structured Output objects (cc_hooks_reference.md PostToolBatch note: Write ->
-    # {filePath, type: "create"}); no `success` key, no exit code.
-    ("Write", {"type": "create", "filePath": "/p/hello_ace.py", "content": "print('hi')\n",
-               "structuredPatch": []}),
-    ("Write", {"type": "update", "filePath": "/p/hello_ace.py", "content": "x\n",
-               "structuredPatch": [{"oldStart": 1, "lines": ["-a", "+x"]}]}),
-    ("Edit", {"filePath": "/p/a.py", "oldString": "a", "newString": "b", "originalFile": "a\n",
-              "structuredPatch": [{"oldStart": 1, "lines": ["-a", "+b"]}], "userModified": False}),
-    # PostToolBatch serialized tool_result strings (what the accumulator stores since §9 G4)
-    ("Write", "File created successfully at: /p/hello_ace.py"),
-    ("Edit", "The file /p/a.py has been updated. Here's the result of running `cat -n` ..."),
-    # per-agent transcript tool_result (parse_agent_transcript -> {'content': ...})
-    ("Write", {"content": "File created successfully at: /p/hello_ace.py"}),
-    ("Edit", {"content": "The file /p/a.py has been updated."}),
-])
-def test_write_edit_success_detection(tool, resp):
-    from ace_after_task import summarize_tool_response
-    assert summarize_tool_response(tool, resp) == "Success"
 
 
-@pytest.mark.parametrize("tool,resp", [
-    ("Write", {"error": "EACCES: permission denied"}),
-    ("Edit", {"content": "<tool_use_error>String to replace not found in file.</tool_use_error>",
-              "error": "<tool_use_error>String to replace not found in file.</tool_use_error>"}),
-])
-def test_write_edit_errors_are_not_success(tool, resp):
-    from ace_after_task import summarize_tool_response
-    assert summarize_tool_response(tool, resp) != "Success"
 
 
-def test_posttoolbatch_write_edit_traced_as_success(box):
-    """End to end through the real accumulator shim (--batch) and Stop: the learned trajectory
-    records Write/Edit as Success (3/3 'Failed' in m2)."""
-    sid = "s-r3a-write"
-    calls = [
-        {"tool_name": "Write", "tool_input": {"file_path": str(box.project / "hello_ace.py"),
-                                              "content": "print('hi')"},
-         "tool_use_id": "toolu_w1", "tool_response": "File created successfully at: %s/hello_ace.py" % box.project},
-        {"tool_name": "Edit", "tool_input": {"file_path": str(box.project / "hello_ace.py"),
-                                             "old_string": "hi", "new_string": "hi-from-ace"},
-         "tool_use_id": "toolu_e1", "tool_response": "The file %s/hello_ace.py has been updated." % box.project},
-    ]
-    ev = {"session_id": sid, "transcript_path": str(box.root / "t.jsonl"), "cwd": str(box.project),
-          "permission_mode": "default", "hook_event_name": "PostToolBatch", "tool_calls": calls}
-    p = box.run_shim("ace_posttooluse_wrapper.sh", ev, args=["--batch"])
-    assert p.returncode == 0, p.stderr
-    box.write_state(sid, user_prompt="create hello_ace.py that prints hi-from-ace and run it")
-    p = box.run_after_task(box.stop_event(sid))
-    assert p.returncode == 0, p.stderr
-    learns = box.cli_calls("learn")
-    assert len(learns) == 1, learns
-    steps = {s["tool"]: s["result"] for s in learns[0]["trace"]["trajectory"]}
-    assert steps == {"Write": "Success", "Edit": "Success"}, steps
 
 
 # ── §13.2 SubagentStop trivial-skip (m2 F-V3: <system-reminder> taken as the task) ─────────
@@ -170,90 +119,22 @@ def _subagent_entries(prompt=REAL_PROMPT):
     ]
 
 
-def test_transcript_fallback_skips_system_reminder_blocks(tmp_path):
-    from ace_after_task import get_user_prompt_from_transcript
-    t = _write_transcript(tmp_path / "agent-x.jsonl", _subagent_entries())
-    got = get_user_prompt_from_transcript(str(t))
-    assert "<system-reminder>" not in got, got[:200]
-    assert got.strip() == REAL_PROMPT
 
 
-def test_transcript_fallback_reminder_only_entry_is_skipped(tmp_path):
-    """A user entry made only of <system-reminder> blocks is not a prompt: take the real one."""
-    from ace_after_task import get_user_prompt_from_transcript
-    t = _write_transcript(tmp_path / "agent-y.jsonl", [
-        {"type": "user", "message": {"role": "user", "content": REAL_PROMPT}},
-        {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": REMINDER}]}},
-    ])
-    assert get_user_prompt_from_transcript(str(t)).strip() == REAL_PROMPT
 
 
 # ── §13.2 SessionStart: a timed-out version probe never disables ACE (m2 F-V1) ────────────
 
-def test_version_probe_timeout_does_not_disable(tmp_path, monkeypatch):
-    import ace_install_cli as m
-    import plugin_data_dir
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
-    cli = tmp_path / "ace-cli"
-    cli.write_text("#!/bin/sh\nsleep 20\n")
-    cli.chmod(0o755)
-
-    def hang(*a, **k):
-        raise subprocess.TimeoutExpired(a[0] if a else "ace-cli", k.get("timeout", 15))
-    monkeypatch.setattr(m.subprocess, "run", hang)
-    msgs = m.startup({}, "sid-r3a", "prj_r3a", str(cli))
-    assert not plugin_data_dir.disabled_flag("prj_r3a", "sid-r3a").exists(), \
-        "a timed-out/unknown version must never write disabled.flag"
-    assert not any("Outdated" in x or "DISABLED" in x for x in msgs), msgs
-    logged = "".join(p.read_text(errors="replace") for p in (tmp_path / "ace-pd").rglob("*") if p.is_file())
-    assert "version_unknown" in logged, "unknown version must be logged as version_unknown"
 
 
 # ── §13.1 mod-active marker helpers ─────────────────────────────────────────────────────
 
-def test_mod_active_marker_path(tmp_path, monkeypatch):
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
-    import plugin_data_dir as pdd
-    p = pdd.mod_active_marker("prj_m", "sid_m")
-    assert p == tmp_path / "ace-pd" / "projects" / "prj_m" / "sessions" / "sid_m" / "mod-active"
 
 
-def test_is_mod_active_fresh_stale_absent(tmp_path, monkeypatch):
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
-    import plugin_data_dir as pdd
-    assert pdd.is_mod_active("prj_m", "sid_m") is False
-    assert not (tmp_path / "ace-pd" / "projects").exists(), "is_mod_active must never create dirs"
-    p = tmp_path / "ace-pd" / "projects" / "prj_m" / "sessions" / "sid_m" / "mod-active"
-    p.parent.mkdir(parents=True)
-    p.write_text("")
-    assert pdd.is_mod_active("prj_m", "sid_m") is True
-    old = time.time() - 3 * 60
-    os.utime(str(p), (old, old))
-    assert pdd.is_mod_active("prj_m", "sid_m") is False, "after-tool window: older than 120 s is stale"
-    young = time.time() - 90
-    os.utime(str(p), (young, young))
-    assert pdd.is_mod_active("prj_m", "sid_m") is True
 
 
-def test_a_crashed_mod_releases_the_python_chain_within_seconds(tmp_path, monkeypatch):
-    """Claude Code unloads all user mods after 3 worker crashes. The marker of the dead mod must not keep the
-    Python chain quiet for 10 minutes: a live mod rewrites it right before every handoff hook, so 30 s = dead."""
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
-    import plugin_data_dir as pdd
-    sdir = tmp_path / "ace-pd" / "projects" / "prj_m" / "sessions" / "sid_m"
-    sdir.mkdir(parents=True)
-    for n in ("mod-active", "mod-classic"):
-        (sdir / n).write_text("")
-        t = time.time() - 30
-        os.utime(str(sdir / n), (t, t))
-    # S3: a dead mod writes no claim on the stop, so the Python Stop / SubagentStop learn it at once
-    assert pdd.stop_claim(["prj_m"], "sid_m", {"hook_event_name": "Stop", "session_id": "sid_m"}) is True
 
 
-def test_is_mod_active_sanitizes_ids(tmp_path, monkeypatch):
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
-    import plugin_data_dir as pdd
-    assert "projects" in str(pdd.mod_active_marker("../../etc", "../x").resolve().relative_to(tmp_path / "ace-pd"))
 
 
 # ── §13.2 ACE_CLIENT_ID truth (ace-cli 4.3.0 honours it; tests/test_cli_client_header.py proves it) ──
@@ -269,18 +150,3 @@ def test_docs_state_ace_cli_sends_the_plugin_client_id():
         assert "ACE_CLIENT_ID" in text, name
 
 
-def test_mod_owns_learn_needs_a_fresh_classic_marker(tmp_path, monkeypatch):
-    """Seats where the managed-settings guard filters the mod's classic.* hooks: the mod is active
-    (mod-active) but its Stop/SubagentStop hooks never run, so the Python Stop must keep the learn."""
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
-    import plugin_data_dir as pdd
-    sdir = tmp_path / "ace-pd" / "projects" / "prj_m" / "sessions" / "sid_m"
-    sdir.mkdir(parents=True)
-    (sdir / "mod-active").write_text("")
-    assert pdd.is_mod_active("prj_m", "sid_m") is True
-    assert pdd.mod_owns_learn("prj_m", "sid_m") is False, "no classic marker: the Python Stop learns"
-    (sdir / "mod-classic").write_text("")
-    assert pdd.mod_owns_learn("prj_m", "sid_m") is True
-    old = time.time() - 11 * 60
-    os.utime(str(sdir / "mod-classic"), (old, old))
-    assert pdd.mod_owns_learn("prj_m", "sid_m") is False

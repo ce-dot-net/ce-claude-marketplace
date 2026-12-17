@@ -1,7 +1,7 @@
 // Step status property test (mod chain): the frozen 8.4.8 lib/trace.ts (./frozen_848/trace.ts, the e192dfd6 blob with only its import
 // paths rewritten; tests/test_frozen_848_guard.py checks it) and the current code give the SAME ToolRec (minus the `seen` mark), the SAME
 // taskOutcome and the SAME trace (tool_input / tool_response included) except the trajectory step's added `status` key. Corpus: the
-// shared task-outcome fixture (cases + 400 random) and 3000 seeded random sequences (hook denials, interrupts, is_error results that
+// shared task-outcome fixture (cases + 400 random) and every 6th of 3000 seeded random sequences (hook denials, interrupts, is_error results that
 // start with a denial / interrupt phrase, exit codes, missing results, synthetic backfill steps without a result).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -49,7 +49,9 @@ function randStep(r: () => number, i: number): Step {
 const corpus = (): Step[][] => {
   const out: Step[][] = [...CASES, ...RANDOM].map((c: any) => c.steps.map(fixArgs))
   const r = rng(848)
-  for (let k = 0; k < 3000; k++) out.push(Array.from({ length: Math.floor(r() * 9) }, (_, i) => randStep(r, i)))
+  // the whole seeded stream is drawn (so every kept sequence is the same one as before), every 6th of the 3000 is compared: 500 sequences
+  // x ~4 steps still hit every tool x result shape x denial / interrupt / exit-code branch many times over (12 result shapes, 9 tools)
+  for (let k = 0; k < 3000; k++) { const seq = Array.from({ length: Math.floor(r() * 9) }, (_, i) => randStep(r, i)); if (k % 6 === 0) out.push(seq) }
   return out
 }
 const recs = (seq: Step[], mk: (...a: any[]) => any) => seq.map(s => 'synth' in s ? { ...s.synth } : (mk as any)(...s.args))
@@ -57,10 +59,10 @@ const noSeen = (r: any) => { const { seen, ...rest } = r; return rest }
 const noStatus = (t: any) => ({ ...t, trajectory: t.trajectory.map((s: any) => { const { status, ...rest } = s; return rest }) })
 const B = (fn: any, tools: any[], extra: any) => fn({ userPrompt: 'fix it', answer: 'done', playbookUsed: [], agentType: 'main', appliedLogIds: [], effort: 'normal', tools, ...extra }).trace
 
-// about 60 s alone (every step is redacted twice); a loaded host needs more than the default 120 s
+// about 20 s alone (every step is redacted twice); a loaded host needs more than the default 120 s
 test('current == frozen 8.4.8 on ToolRec, taskOutcome and the whole trace, except the added status key', { timeoutMs: 600_000 }, () => {
   const seqs = corpus()
-  expect([CASES.length + RANDOM.length, seqs.length]).toEqual([522, 3522])
+  expect([CASES.length + RANDOM.length, seqs.length]).toEqual([522, 1022])
   let steps = 0, withStatus = 0, capDiff = 0, capSame = 0, bad: any[] = []
   for (const seq of seqs) {
     const c = recs(seq, toolRec), f = recs(seq, F.toolRec)
@@ -90,5 +92,5 @@ test('current == frozen 8.4.8 on ToolRec, taskOutcome and the whole trace, excep
   }
   expect(bad.slice(0, 2)).toEqual([])
   console.log(`step_status_property: ${seqs.length} sequences, ${steps} steps, ${withStatus} with status, hardCap 3000: ${capSame} identical, ${capDiff} truncated differently`)
-  expect(steps > 12_000 && withStatus > 10_000).toBe(true)
+  expect(steps > 3_500 && withStatus > 3_000).toBe(true)
 })

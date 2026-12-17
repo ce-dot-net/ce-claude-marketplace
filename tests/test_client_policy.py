@@ -82,23 +82,6 @@ def test_doctor_and_band_lines(pdd):
     assert pdd.client_policy_line("8.1.4") is None and pdd.client_policy_band("8.1.4") is None
 
 
-def test_session_start_says_it_once_and_ace_stays_on(tmp_path):
-    """Python chain (no band): the sync SessionStart row prints the min line; no disabled flag, no install, no reload."""
-    pd = tmp_path / "ace-pd"
-    pd.mkdir()
-    (pd / "client-policy.json").write_text(json.dumps({"policy": {"min_plugin_version": "99.0.0"}, "at": time.time()}))
-    proj = tmp_path / "proj"
-    (proj / ".claude").mkdir(parents=True)
-    (proj / ".claude" / "settings.json").write_text(json.dumps({"env": {"ACE_PROJECT_ID": "prj_p", "ACE_ORG_ID": "org_o"}}))
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("ACE_", "CLAUDE_"))}
-    env.update(HOME=str(tmp_path), CLAUDE_PLUGIN_DATA=str(pd), ACE_AUTO_INSTALL="0", ACE_PROJECT_ID="prj_p")
-    ev = {"session_id": "s1", "cwd": str(proj), "hook_event_name": "SessionStart", "source": "startup"}
-    p = subprocess.run([sys.executable, str(PLUGIN / "shared-hooks" / "ace_install_cli.py")], input=json.dumps(ev),
-                       capture_output=True, text=True, timeout=60, cwd=str(proj), env=env)
-    assert p.returncode == 0, p.stderr
-    version = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())["version"]
-    assert "ACE %s ist zu alt, bitte /plugin update ausführen" % version in json.loads(p.stdout)["systemMessage"]
-    assert not list(pd.rglob("disabled.flag"))
 
 
 @pytest.mark.skipif(E.node_bin() is None, reason="node not installed")

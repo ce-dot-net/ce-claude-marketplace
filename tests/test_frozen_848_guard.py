@@ -17,7 +17,13 @@ def sha(b):
 def test_frozen_copies_are_the_8_4_8_blobs():
     # the mod copy differs only in its relative import paths ('./x' -> '../../lib/x', it lives under tests/frozen_848/)
     ts = (REPO / 'plugins/ace/mod/tests/frozen_848/trace.ts').read_text()
-    assert sha(re.sub(r"from '\.\./\.\./lib/", "from './", ts).encode()) == TRACE_TS_848
+    ts = re.sub(r"from '\.\./\.\./lib/", "from './", ts)
+    # 8.4.12 (piece 3a) deleted the layout (a) arm from the live code: the mod copy lost its three layout-a fragments, put back here
+    ts = ts.replace("import { sha256Hex } from './cohort'", "import { LAYOUT_A_VALUES, sha256Hex } from './cohort'")
+    ts = ts.replace("renderControlPct?: number; effort: string", "renderControlPct?: number; renderLayout?: string; effort: string")
+    ts = ts.replace("  // 8.4.12 (piece 3a): the layout-a line was deleted here; tests/test_frozen_848_guard.py puts it back before comparing the blob",
+                    '  if (a.renderLayout && LAYOUT_A_VALUES.includes(a.renderLayout)) trace.render_layout = a.renderLayout  // layout-a arm: own optional field, render_variant stays budget|full')
+    assert sha(ts.encode()) == TRACE_TS_848
     assert sha((REPO / 'tests/fixtures/step-status-base-e192dfd6/ace_after_task.py').read_bytes()) == AFTER_TASK_848
 
 

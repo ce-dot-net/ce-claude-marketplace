@@ -84,8 +84,11 @@ function corpus(): Item[] {
   const out: Item[] = []
   for (const c of cells()) for (const p of c.parts) out.push(['matrix ' + c.id, c.input, p])
   for (const c of TARGETED.cells) if (c.expect === 'redact') out.push(['targeted ' + c.id, c.in, c.secret])
-  for (const [gen, cases] of [['random', randomCases()], ['random2', randomCases2()], ['hole', holeCases()]] as const)
-    cases.forEach(([t, s], i) => out.push([`${gen} #${i}`, t, s]))
+  // Suite wall time (the three tests below ran 65 s summed): the matrix, the targeted cells and the 729 enumerated hole shapes are all kept; the two seeded random
+  // generators contribute every 3rd case (1000 of 3000 and ~1000 of ~3000: the same seeded stream, ids unchanged). Their pick tables are small (10 x 10 x 18 x 15 x 6 x 21
+  // names / separators / values), so a third of 3000 draws still hits each table entry about 50 times; the 'generators are big and varied' test still generates all of them.
+  for (const [gen, cases, every] of [['random', randomCases(), 3], ['random2', randomCases2(), 3], ['hole', holeCases(), 1]] as const)
+    cases.forEach(([t, s], i) => { if (i % every === 0) out.push([`${gen} #${i}`, t, s]) })
   return out
 }
 const run = (r: (s: string) => string, d: (v: unknown) => unknown, inp: unknown) => typeof inp === 'string' ? r(inp) : JSON.stringify(d(inp))

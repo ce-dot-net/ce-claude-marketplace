@@ -1,16 +1,17 @@
 // turn.start / turn.complete: task anchors, the learn (Haiku self-eval, F-080 credit, detached launcher), abstain/reap.
 import { readText, rm, run, writePrivate, readJson } from '../io/fs'
+import { interpreter } from '../io/python'
 import { healthMeta } from '../io/health'
 import { SINK_WRITE_SH } from '../lib/sh'
 import { logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, classicFresh, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin, refreshMarker } from '../io/state'
-import { appliedControlPct, layoutLabel, normalizeVariant } from '../lib/cohort'
-import { type ToolRec, appliedLogIds, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
+import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
+import { appliedControlPct, normalizeVariant } from '../lib/cohort'
+import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
 import { pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
-import { safeComponent as safe } from '../lib/state'
+import { appliedProfile, safeComponent as safe } from '../lib/state'
 import { BUDGET_MS, BUDGET_WAITED_MS, staleCheck } from '../lib/stale'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasSubstantialWork, textCapChars, isTrivialTask, learnArgv, reclaimTrace } from '../lib/trace'
 import { enqueueVerified, settleVote } from '../io/vote'
@@ -123,19 +124,21 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     try { return await (async (): Promise<boolean> => {
     // 8.4.3: the pending follow-up (server-side judging), main only, never while parked
     const followup = key === 'main' && !park && !machine ? await takeFollowup($, s, state.retrieval_id, L) : undefined
-    const { ids: applied, capped } = appliedLogIds([...used.filter(id => m.has(id)), ...used.filter(id => !m.has(id))], rlog)
+    const { ids: applied, capped } = appliedLogIds([...used.filter(id => m.has(id)), ...used.filter(id => !m.has(id))], rlog, shownUnion(shownByRetrieval(state.shown_searches)))
+    // 8.4.12: only the trace carries shown_by_retrieval; the vote record (the next task's feedback.applied_log_ids) and the follow-up target keep the cap
+    const wire = applied.slice(0, APPLIED_LOG_IDS_CAP)  // the cap of 20 is the server 5.15.8 protocol rule (> 20 ids in one record = "all shown"), not a relevance count
     // the record a later rejection downvotes ([] too: rejecting a task without evidenced ids sends nothing); 8.4.3: its retrieval_id is
     // the target of a later follow-up (server-side judging)
     if (key === 'main' && !park && !machine) {
-      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: tsid ?? null, applied_log_ids: applied, ...shownField(state, applied), at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null })).catch(() => {})
+      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: tsid ?? null, applied_log_ids: wire, ...shownField(state, wire), at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null })).catch(() => {})
       // 8.4.5: the band's vote row draws again: with ids it finds this record; without, an empty write clears the previous task's row
-      await $.state.set(VOTE_STATE, applied.length || 'shown_ids' in shownField(state, applied) ? `rec:${tsid ?? ''}` : '').catch(() => {})
+      await $.state.set(VOTE_STATE, wire.length || 'shown_ids' in shownField(state, wire) ? `rec:${tsid ?? ''}` : '').catch(() => {})
     }
     if (key === 'main' && !park && !machine && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
-      await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: applied, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
+      await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: wire, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
-      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup,
-      renderVariant: variant, renderControlPct: controlPct, renderLayout: state.render_layout, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
+      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup,
+      renderVariant: variant, renderControlPct: controlPct, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (playbook.length ? { reason: 'exit' } : undefined)),
       interactive: L.interactive, taskOrigin: machine, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
     // full steps: how often the hard cap bites (sizes only, never content)
@@ -163,23 +166,31 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const traceFile = `${s.root}/tmp/ace-trace-${qid}.json`
     await writePrivate($, traceFile, pyDumps(trace))
     const row = async (sent: boolean) => ({ timestamp: await nowIso($), event: 'execution', hook, session_id: s.sessionId,
-      project_id: s.project, agent_type: agentType, patterns_used_count: playbook.length, pattern_ids: playbook.slice(0, 20),
+      project_id: s.project, agent_type: agentType, patterns_used_count: playbook.length, pattern_ids: playbook.slice(0, 20), /* log-row size bound (not a relevance rule; the server's 20-id rule is APPLIED_LOG_IDS_CAP) */
       tools_executed: recs.length, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
       success, failed_steps, outcome_rule: OUTCOME_RULE, execution_time_seconds: Math.round((await $.clock.now() - t0) / 10) / 100, learning_sent: sent,
       used_ids_count: used.length, used_source: source, ...(capped ? { used_ids_capped: true } : {}),
-      source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant + layoutLabel(state.render_layout) : null })  // 8.1.0 audit
+      source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant : null })  // 8.1.0 audit
     const log = `${s.logs}/ace-relevance.jsonl`
-    const python = (await readText($, `${s.root}/python_path`))?.trim()
+    const python = (await interpreter($, s.root)) ?? ''
     const verbosity = await $.env.get('ACE_VERBOSITY') || 'detailed'
-    const cliLearn = [...learnArgv(traceFile, state.retrieval_id ?? undefined, applied, verbosity, [...await cliHead($), 'learn']), ...ids(s)]
+    const cliLearn = [...learnArgv(traceFile, state.retrieval_id ?? undefined, trace.applied_log_ids, verbosity, [...await cliHead($), 'learn']), ...ids(s)]
     const engLearn = await engineScript($, 'learn.js')
     const learnCmd = engLearn  // §14: the engine learns; ace-cli only when it exits 3 (nothing sent)
-      ? [...learnArgv(traceFile, state.retrieval_id ?? undefined, applied, verbosity, ['node', engLearn]), '--idempotency-key', qid, ...ids(s), FALLBACK_ON_3, ...cliLearn]
+      ? [...learnArgv(traceFile, state.retrieval_id ?? undefined, trace.applied_log_ids, verbosity, ['node', engLearn]), '--idempotency-key', qid, ...ids(s), FALLBACK_ON_3, ...cliLearn]
       : cliLearn
     const utils = `${$.plugin.root}/shared-hooks/utils`
     const queue = pyDumps({ id: qid, root: s.root, utils, log, cwd: s.logRoot, on: (await $.env.get('ACE_TRACE_QUEUE')) !== '0',
-      meta: { org: s.org ?? null, project: s.project, retrieval_id: state.retrieval_id ?? null, applied_log_ids: applied, hook,
+      meta: { org: s.org ?? null, project: s.project, retrieval_id: state.retrieval_id ?? null, applied_log_ids: trace.applied_log_ids, hook,
         agent_type: agentType, session_id: s.sessionId } })
+    if (!python.trim()) {  // no Python >= 3.10: the launcher and the queue both need it, so nothing is spawned and nothing can be queued
+      await rm($, lock, traceFile)  // no child will clean up
+      await settle(false)
+      await relLog($, s, await row(false))
+      await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'no_python', error_class: 'not_sent', attempts: 0, trace_id: qid,
+        agent_type: agentType, hook, project_id: s.project, session_id: s.sessionId, source: 'mod' })
+      return false
+    }
     if (park) {  // the launcher's reclaim path entry point: error class not_sent (requeue), never dead/ auth, so it renews no hold
       const q = await enqueueVerified($, s, python, utils, traceFile, queue, qid)
       const enqueued = q.exit0
@@ -195,7 +206,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       trace: traceFile, lock, log, rowOk: pyDumps(await row(true)), rowFail: pyDumps(await row(false)), errLog: `${s.root}/logs/ace-hook-errors.log`, python,
       retryRow: pyDumps({ event: 'learn_retry', hook, session_id: s.sessionId, conversation_id: s.sessionId, task_session_id: tsid ?? null,
         agent_id: agentId ?? null, source: 'mod' }), cwd: s.logRoot, queue })
-    const spawned = await run($, argv, { env: aceEnv(s), timeoutMs: LAUNCHER_MS })
+    const spawned = await run($, argv!, { env: aceEnv(s), timeoutMs: LAUNCHER_MS })
     let sent = !!spawned && spawned.exitCode === 0
     if (!spawned || spawned.exitCode !== 0) {
       // 8.1.4: the launcher may have started the child before it failed or was killed at LAUNCHER_MS; removing the
@@ -215,8 +226,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     await settle(sent)
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_dispatched', hook, session_id: s.sessionId, agent_id: agentId ?? null,
       agent_type: agentType, task_session_id: tsid ?? null, parent_task_id: state.parent_task_id ?? null, retrieval_id: state.retrieval_id ?? null,
-      applied_log_ids_count: applied.length, patterns_used: playbook.length, tools_executed: recs.length, success, spawn_exit: spawned?.exitCode ?? null,
-      used_source: source, source: 'mod' })
+      applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success, spawn_exit: spawned?.exitCode ?? null,
+      used_source: source, ...(trace.applied_log_ids.length && state.shown_scores ? { applied_profile: appliedProfile(state.shown_scores, trace.applied_log_ids) } : {}), source: 'mod' })
     return !!spawned && spawned.exitCode === 0
     })() } catch (e) { await settle(false); throw e }
   }
@@ -263,7 +274,7 @@ export async function abstain($: any, L: Load, s: Sess, key: string, state: any,
 }
 
 export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookArgs<'turn.start'>[1], next: HookArgs<'turn.start'>[2]) {
-  await refreshMarker($, L)
+  for (const k of L.learnedTurns) if (k.startsWith(`${e.agentId ?? 'main'}:`)) L.learnedTurns.delete(k)  // a turn.start begins that agent's next turn: its turn.complete learns once
   try {
     if (e.agentId === undefined) {
       let anchor: string | null | undefined = L.pendingMain
@@ -307,11 +318,12 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
   try {
     s = await ensure($, L)
     if (!s) return res
-    if (!(await classicFresh($, s))) return res  // classic.* hooks are filtered on this seat: the Python Stop/SubagentStop learns
     const agentId = (e as any).agentId as string | undefined
-    const owned = agentId === undefined ? L.stopOwned : L.agentOwned.get(agentId)
-    if (agentId === undefined) L.stopOwned = undefined; else L.agentOwned.delete(agentId)
-    if (owned === false) return res  // S3: the Python Stop claimed this stop first (stop-claim-<key>-<id>.<generation>.json): it learns it
+    // ONE learn per turn: classic.Stop / classic.SubagentStop only record effort and the background-task deferral; turn.complete is the learner. This in-memory
+    // key catches a second turn.complete of the same turn within one load; it does NOT survive a reload. The real double-learn protection is learn() reaping
+    // the task's state first (reap, above): a second call finds no state and sends nothing.
+    const turnKey = e.turnId === undefined ? undefined : `${agentId ?? 'main'}:${e.turnId}`
+    if (turnKey !== undefined) { if (L.learnedTurns.has(turnKey)) return res; if (L.learnedTurns.size > 500) L.learnedTurns.clear(); L.learnedTurns.add(turnKey) }
     if (agentId === undefined) {
       const review = parseAceReview(e.answer)
       if (review && await logsSafe($, s, 'ace-review-result.json')) await $.fs.write(`${s.logs}/ace-review-result.json`, pyDumps(review))

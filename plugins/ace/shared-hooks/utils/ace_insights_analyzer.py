@@ -468,7 +468,7 @@ def _empty_tasks_message(total_entries: int, search_only_count: int) -> str:
             f'<div class="empty"><strong>{total_entries} log entries found '
             f'({search_only_count} search-only clusters) but zero completed tasks.</strong> '
             f'The Stop hook that writes <code>event: execution</code> entries may be '
-            f'failing silently. Run <code>/ace:ace-doctor</code> to check.</div>'
+            f'failing silently. Run <code>/ace-doctor</code> to check.</div>'
         )
     return (
         f'<div class="empty">{total_entries} log entries found but no complete tasks '
@@ -1951,7 +1951,7 @@ def _is_main_search(e):
 
 
 def generate_text_report(entries, hours: int = 12) -> str:
-    """The recap / insights text (one output for /ace:ace-recap, /ace:ace-insights and the mod command), on the v8 log
+    """The recap / insights text (one output for /ace:ace-recap, /ace-insights and the mod command), on the v8 log
     schema: tasks by task_session_id, "used" = used_ids_count of patterns_used_count, plus evidenced use per arm,
     learn health, skips/rejections, context mix and the domain-shift cache."""
     from collections import Counter

@@ -111,12 +111,3 @@ def test_symlink_inside_the_repo_still_binds(tmp_path):
     assert apc.resolve(str(repo), {})['bound'] is True
 
 
-def test_ace_context_cli_exit_5_for_too_large_and_outside(tmp_path):
-    repo = plain(tmp_path / 'r')
-    (repo / '.ace').mkdir()
-    (repo / '.ace/config.json').write_text(' ' * (CAP + 1))
-    p = subprocess.run([str(REPO / 'plugins/ace/scripts/ace-context'), '--json'], cwd=str(repo), capture_output=True, text=True,
-                       env=dict(os.environ, ACE_PROJECT_ID='prj_e', ACE_ORG_ID='org_e'))
-    assert p.returncode == 5, p.stderr
-    j = json.loads(p.stdout)
-    assert (j['reason'], j['warnings']) == ('config_invalid', ['config_too_large'])

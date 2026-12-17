@@ -1,6 +1,5 @@
 // Model-based rejection classifier (8.3.0). Pure: no `$`, no I/O. Language-independent on purpose: the prompt carries no
 // example phrases of any language; the phrase list in lib/evidence.ts is only a free fast-path in front of it.
-// Mod-only: the Python path (shared-hooks/utils/ace_feedback.py) stays phrase-based.
 import { cpSlice, cps } from './text'
 import { redact } from './redact'
 

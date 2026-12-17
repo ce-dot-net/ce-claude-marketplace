@@ -11,5 +11,5 @@ export async function loginCmd($: any, { c }: Kit): Promise<string> {
     const st = s ? classify(s.exitCode, s.stderr, !!s.spawnError, !!s.timeout) : null
     if (st === 'ok') { await releaseAuth($, { root: await dataRoot($) }); return 'ACE · logged in, the server answers.' }  // 8.4.2: a wrong hold goes
     return confirm($, { label: 'Anmelden', kind: 'login',
-      preview: `${st ? problemLine(st) : 'ACE · login state unknown (repo not bound)'}\nThe button starts the device login: the URL and the code are shown here (no browser needed, works over SSH). Or type: /ace:ace-login --approved` })
+      preview: `${st ? problemLine(st) : 'ACE · login state unknown (repo not bound)'}\nThe button starts the device login: the URL and the code are shown here (no browser needed, works over SSH). Or type: /ace-login --approved` })
 }

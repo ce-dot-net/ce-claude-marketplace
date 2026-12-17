@@ -74,7 +74,7 @@ for (const cap of [false, true]) {
 }
 
 test('capability ON, 30 patterns injected, none evidenced: the shown vote keeps the first 20 in display order', async ($, on) => {
-  const many = () => { const o = JSON.parse(S8); o.supports = ['vote_scope']; o.similar_patterns = Array.from({ length: 30 }, (_, i) => ({ id: `ctx-30000000${String(i).padStart(2, '0')}-ab00`, content: `p${i}`, domain: 'd', confidence: 0.5, bandit_rank: i + 1, match_factors: { retrieval_log_id: 500 + i } })); return { stdout: JSON.stringify(o) } }
+  const many = () => { const o = JSON.parse(S8); o.supports = ['vote_scope']; o.similar_patterns = Array.from({ length: 30 }, (_, i) => ({ id: `ctx-30000000${String(i).padStart(2, '0')}-ab00`, content: `p${i}`, domain: 'd', confidence: 0.5, bandit_rank: i + 1, match_factors: { semantic_score: 0.5 /* 8.4.12: else the gate shows the top one only */, retrieval_log_id: 500 + i } })); return { stdout: JSON.stringify(o) } }
   const h = host(on, { ...base(true), search: many }); await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
   const { fb } = await flow($, h, false, manual($))
   expect(fb.applied_log_ids).toEqual(Array.from({ length: 20 }, (_, i) => 500 + i))

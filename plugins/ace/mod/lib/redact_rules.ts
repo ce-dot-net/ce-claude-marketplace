@@ -1,7 +1,6 @@
 // Secret-redaction RULE DATA (the engine is lib/redact.ts). One row per rule; the engine runs the tables in the order of
 // lib/redact.ts's header. A new token class (like Shopify) is ONE row here plus ONE case in tests-fixtures/secret-filter/cases.json.
-// Parity TS<->Python: shared-hooks/utils/redact.py keeps the same rows (tests/test_redact_parity.py compares the tables; the shared
-// fixture and a corpus compare the outputs). Every rule is linear: fixed-width or single-class quantifiers, no nested repeats.
+// The Python twin (redact.py) is gone (8.4.12): this is the only redaction; tests-fixtures/secret-filter/cases.json pins it. Every rule is linear: fixed-width or single-class quantifiers, no nested repeats.
 
 // ---- layer 2: key / flag / header spans (8.1.3, write '[redacted]') ----
 // [name, rule, block]: the value runs from the match end to the end of the line; block = on to the next blank line (at most
@@ -16,7 +15,7 @@
 // NARROWED: only while no string literal comes first: '=' while the rest of the line has no quote, a bracket while it
 // closes (also on a later line) before any quote; auth=('u', 'pw'), auth: {pw: 'x'}, auth=[u, "pw"], an unclosed bracket are redacted.
 // After a bare 'auth:' a rest of the line of >= 3 lowercase words is prose ('auth: refresh expiry off by one', a conventional commit
-// scope that backfill_git cleans out of 'fix(auth): …'), not a secret (engine AUTH_PROSE).
+// scope of a commit subject 'fix(auth): …'), not a secret (engine AUTH_PROSE).
 // Construction: redact = character-level UNION of two passes, both on the ORIGINAL text.
 // PASS 1 = 8.4.8 exactly: SPAN_RULES below are 8.4.8's rows (the 500-code-point block windows, the URL query rule, every later layer,
 // the PEM rule: all 8.4.8's); 'key' and 'flag' are scanned linearly (lib/redact.ts keySearch / flag848Search) instead of 8.4.8's

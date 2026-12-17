@@ -62,7 +62,7 @@ def test_unknown_or_invalid_fields_are_omitted(tmp_path, monkeypatch, extra):
 
 def test_python_chain_never_sends_them():
     import ace_engine
-    _, stdin = ace_engine.search_command("q", org="o", project="p", session_id="t", top_k=8, node="/x/node")
+    _, stdin = ace_engine.search_command("q", org="o", project="p", session_id="t", node="/x/node")
     payload = json.loads(stdin)
     assert "interactive" not in payload and "human_prompt_count" not in payload
     with pytest.raises(TypeError):

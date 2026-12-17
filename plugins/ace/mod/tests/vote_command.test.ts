@@ -24,7 +24,7 @@ const run = async ($: any, name: string) => (await $.command.run({ command: name
 
 test('both commands are registered, immediate, with short aliases', async ($, on) => {
   const hh = host(on, base()); await start($); await tick()
-  expect(hh.registered).toEqual(['ace', 'ace-up', 'ace-down'])
+  expect(hh.registered.filter((n: string) => ['ace', 'ace-up', 'ace-down'].includes(n))).toEqual(['ace', 'ace-up', 'ace-down'])
   const spec = (n: string) => hh.regSpecs.find((s: any) => s.name === n)
   expect([spec('ace-up').immediate, spec('ace-down').immediate]).toEqual([true, true])
   expect([spec('ace-up').aliases, spec('ace-down').aliases]).toEqual([['aup'], ['adown']])
@@ -32,8 +32,8 @@ test('both commands are registered, immediate, with short aliases', async ($, on
 
 test('an alias the engine refuses: the primary name is still registered (no alias)', async ($, on) => {
   const hh = host(on, base({ refuseAliases: true })); await start($); await tick()
-  expect(hh.registered).toEqual(['ace', 'ace-up', 'ace-down'])
-  expect(hh.regSpecs.filter((s: any) => s.name !== 'ace').every((s: any) => !s.aliases && s.immediate === true)).toBe(true)
+  expect(hh.registered.filter((n: string) => ['ace', 'ace-up', 'ace-down'].includes(n))).toEqual(['ace', 'ace-up', 'ace-down'])
+  expect(hh.regSpecs.filter((s: any) => ['ace-up', 'ace-down'].includes(s.name)).every((s: any) => !s.aliases && s.immediate === true)).toBe(true)
 })
 
 test('/ace-up writes the pending upvote like the band: ids, task id, detect_source ui, the lock; a one-line answer', async ($, on) => {

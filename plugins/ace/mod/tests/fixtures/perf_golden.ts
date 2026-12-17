@@ -1,0 +1,23 @@
+// sha256 digests of the shown results of 7c4b517d's code with ONLY the gate swapped to the 8.4.12 rule (rerank_score rows primary, plain filter at 0.95 on semantic_score as the fallback; first occurrence of a duplicate id wins and is credited with its own log id), i.e. the code BEFORE the performance change with the NEW rule; see tests/perf_parity.test.ts
+export default {
+  cache_flat_1000: '3af196b5a5e91d285c1b671d5ffa729959f0d3ff2e14036c8a11820b7702f410',
+  cache_flat_1000_rr20: '3c7c3de49d62e6b27fce83e0a1f755fe65cce65107bd85c280a1dfc6c93b94b9',
+  cache_flat_1000_rr50: '3ce0c226231f5b95dcdd68ac44a24e6fcf9ad8aa9ed96273539aac1d3805bd22',
+  cache_flat_250: '3a576ba8e688602436518493d0c8cdf8f56f60da51a8f38ef0899831f8542388',
+  cache_hostile: '8fe98450a9d1ad4bf1beee8aadd28f8483f429cbd3812e6b149bbfd841f44460',
+  cache_hostile_rr: '944ffe468adac16e75a6baa83b9de1ee2a39b78f34413c5c1ac979c4d44cefe6',
+  cache_steep_1000: '2ae9df7a856611e7ccc49371157972ea0090332c00a51e1bcb4f9bbdebeec043',
+  cache_steep_1000_rr20: 'c278819ebee876ed694dbb3cca09fe142b0c119769f2dddae06ddaaa8b27351d',
+  cache_steep_1000_rr50: '7e78cd1648847f2222eda4858f6b4054f24b4f10d401d3b248224b1c69ba535b',
+  cache_steep_250: '8c6c79b077e861fc7690d9f330f2077f867baae2d05737fd4d7ed5d15eed1e0f',
+  fresh_flat_1000: '2d5a42a16533456559515206b070f5dfafff1dcb965f19e07da9b64db3222853',
+  fresh_flat_1000_rr20: '0861e4d577ba375c8c6ca336b6ecfdaa4c51dbfdad4062f2fbb5e6adc5feb60f',
+  fresh_flat_1000_rr50: '96bfef1d2d43e64fdd62d49beb0715b64b453354c9d6c8e304e80273b8f32a0f',
+  fresh_flat_250: 'a47e65d461e29886cf8ee5c13921b224bffb9fed0b9b69018b724dd222010215',
+  fresh_hostile: 'd2081d8fe115af7123eefd33882cda67da98997621dc6e38c2f95ffe5fed6c81',
+  fresh_hostile_rr: '1a0fe93a4a0163c84dc28f79048ac6369b66954bf058bdc3541bda06f7800f2b',
+  fresh_steep_1000: '6c0e9da18376504cf351c220fb94d96e7e96f3e158e2fc800b8dbb381675d6ab',
+  fresh_steep_1000_rr20: '5f246cd3a1a8533e208b4173f19a2388f6d060acdc48fea361199ef0112dba4b',
+  fresh_steep_1000_rr50: '506c2405b3db36a920a48e77ba485c116a6e1319bb278a834ecacd97c6ac5811',
+  fresh_steep_250: 'f1e27c82bb7bbc66b776bafe8b63dbb1f129d6930261f832a81cb60144ede003',
+}

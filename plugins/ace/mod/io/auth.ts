@@ -1,5 +1,5 @@
 // The auth guard (8.4.0; 8.4.1: a leaf module, so handlers/context.ts and io/spawn.ts both import it without a cycle).
-// After an auth failure no engine / ace-cli call (search, learn, bootstrap, backfill) until the global token file changes,
+// After an auth failure no engine / ace-cli call (search, learn, bootstrap) until the global token file changes,
 // AUTH_HOLD_MS pass, the session-start status says ok or a search answers. <root>/auth-rejected = sha256 of that file
 // (never the token); released = 'ok' (the file stays: its mtime is the barrier for older dead/ entries). Python twin:
 // ace_cli._auth_held / _hold_auth (no time bound and no release there: the Python chain stays held until the token file changes).

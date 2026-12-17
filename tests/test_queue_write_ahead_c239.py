@@ -371,19 +371,20 @@ def test_leftovers_of_a_delivered_trace_are_no_loss(qdir, tmp_path):
     assert [r["trace_id"] for r in rows] == [qid(2)] and not list((root / "tmp").iterdir())
 
 
-def test_session_start_gives_the_sweep_the_project_log(monkeypatch, tmp_path):
+
+
+def test_session_start_flag_sweeps_with_the_project_log_and_spawns_one_replay(monkeypatch, tmp_path):
+    """8.4.12: the mod's session.start runs `ace_trace_queue.py --session-start [--sweep] [--cwd D]` (the old --update-check / --replay rows)."""
     monkeypatch.syspath_prepend(str(E.PLUGIN / "shared-hooks"))
-    import ace_env
-    import ace_install_cli
-    seen = []
-    monkeypatch.setattr(ace_env, "read_event", lambda: {"session_id": "s1"})
-    monkeypatch.setattr(ace_install_cli, "sweep_orphans", lambda *a: None)
-    monkeypatch.setattr(ace_install_cli, "rebuild_sqlite", lambda: None)
-    monkeypatch.setattr(Q, "spawn_replay", lambda **k: None)
+    seen, spawned = [], []
+    monkeypatch.setattr(Q, "spawn_replay", lambda **k: spawned.append(k))
     monkeypatch.setattr(Q, "sweep_orphans", lambda root, **k: seen.append(k) or [])
-    monkeypatch.setattr(sys, "argv", ["ace_install_cli.py", "--update-check"])
-    assert ace_install_cli.main() == 0
+    Q._main(["--session-start", "--sweep", "--cwd", str(tmp_path)])
     assert seen and seen[0]["logs"].endswith(os.path.join(".claude", "data", "logs")), seen
+    assert spawned == [{"cwd": os.getcwd()}], spawned
+    seen.clear(); spawned.clear()
+    Q._main(["--session-start"])   # resume/clear/compact: the replay only
+    assert not seen and len(spawned) == 1
 
 
 @pytest.mark.parametrize("name,fake", [("_put", lambda *a, **k: "write_failed"), ("load_key", lambda q: None)],

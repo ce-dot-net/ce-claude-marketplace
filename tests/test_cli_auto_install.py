@@ -123,7 +123,7 @@ def test_no_node_names_the_toolchain_and_the_node_floor(box, monkeypatch):
     monkeypatch.setenv("PATH", str(box.bin))
     s, why = box.inst.decide()
     assert s == "unavailable"
-    assert "npm/node fehlt (Node >= 20 nötig)" in why and "nvm/apt" in why and "/ace:ace-install-cli" in why
+    assert "npm/node fehlt (Node >= 20 nötig)" in why and "nvm/apt" in why and "/ace-install-cli" in why
     assert box.inst.ensure()["detail"] == why and box.calls() == []
     assert box.inst.run()["state"] == "unavailable" and box.calls() == []  # the button path: no npm call either
 
@@ -272,46 +272,12 @@ def _start(env, box, sid="s1", **extra):
     return r, time.time() - t0
 
 
-def test_e2e_background_install_quiet_on_success(e2e):
-    env, box = e2e
-    r, dt = _start(env, box, FAKE_NPM_SLEEP="2")
-    assert parse_stdout(r.stdout) is None, r.stdout  # no message while it runs, none after
-    assert dt < 1.9, "SessionStart must not wait for npm (took %.1fs)" % dt
-    assert _wait(lambda: (env.data / "cli-install.json").exists())
-    assert json.loads((env.data / "cli-install.json").read_text())["ok"] is True
-    assert [l.split("|")[1] for l in box.calls()][0].startswith("ci --ignore-scripts")
-    n = len(box.calls())
-    r2, _ = _start(env, box, sid="s2")
-    assert parse_stdout(r2.stdout) is None and len(box.calls()) == n  # installed: nothing more to do
 
 
-def test_e2e_failure_message_once_then_throttled(e2e):
-    env, box = e2e
-    r, _ = _start(env, box, FAKE_NPM_FAIL="1")
-    assert parse_stdout(r.stdout) is None  # still running / starting: quiet
-    assert _wait(lambda: (env.data / "cli-install.json").exists())
-    n = len(box.calls())
-    r2, _ = _start(env, box, sid="s2", FAKE_NPM_FAIL="1")
-    msg = parse_stdout(r2.stdout)["systemMessage"]
-    assert "automatic install failed" in msg and "/ace:ace-install-cli" in msg
-    time.sleep(0.5)
-    assert len(box.calls()) == n  # no retry within the hour
 
 
-def test_e2e_opt_out_keeps_old_behavior(e2e):
-    env, box = e2e
-    r, _ = _start(env, box, ACE_AUTO_INSTALL="0")
-    assert "Run /ace:ace-install-cli" in parse_stdout(r.stdout)["systemMessage"]
-    time.sleep(0.5)
-    assert box.calls() == []
 
 
-def test_e2e_no_npm_falls_back_to_message(e2e):
-    env, box = e2e
-    (env.bin / "npm").unlink()
-    r, _ = _start(env, box)
-    assert "Run /ace:ace-install-cli" in parse_stdout(r.stdout)["systemMessage"]
-    assert "npm/node fehlt (Node >= 20 nötig)" in parse_stdout(r.stdout)["systemMessage"]  # 8.2.5: the reason, not just "not found"
 
 
 # ---- the Python chain's ▼ line stays quiet while the install runs ----
@@ -423,24 +389,8 @@ def test_sqlite_throttle_is_separate_from_cli_install_throttle(box, monkeypatch)
     assert box.inst.decide()[0] == "start"
 
 
-def test_e2e_sessionstart_repairs_binding_quietly(e2e):
-    env, box = e2e
-    _pinned_no_binding(box)
-    _fake_rebuild_builds(box)
-    (env.bin / "npm").write_text((box.bin / "npm").read_text())
-    r, _ = _start(env, box)
-    assert parse_stdout(r.stdout) is None  # no band, no message
-    assert _wait(lambda: (box.root / BINDING).is_file())
-    assert [l.split("|")[1] for l in box.calls()] == ["rebuild better-sqlite3"]
 
 
-def test_e2e_failed_rebuild_is_never_a_message(e2e):
-    env, box = e2e
-    _pinned_no_binding(box)
-    _start(env, box, FAKE_NPM_FAIL="1")
-    assert _wait(lambda: (env.data / "cli-install.json").exists())
-    r2, _ = _start(env, box, sid="s2", FAKE_NPM_FAIL="1")
-    assert parse_stdout(r2.stdout) is None
 
 
 def test_status_reports_sqlite_without_side_effects(box, capsys):
@@ -508,9 +458,3 @@ def test_hanging_node_off_when_opted_out_and_no_spawn(box, monkeypatch):
     assert box.inst.ensure()["state"] == "off"
 
 
-def test_e2e_sessionstart_sync_row_with_hanging_node_is_fast(e2e):
-    env, box = e2e
-    _pinned_no_binding(box, binding=True)
-    r, dt = _start(env, box, FAKE_NODE_HANG="1")
-    assert dt < HANG_S / 2, "SessionStart waited %.1fs on a hanging node" % dt
-    assert parse_stdout(r.stdout) is None

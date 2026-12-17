@@ -15,8 +15,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from r3d_harness import Box3d, system_message
-from test_permission_denied_v8 import INFRA_TEXT, _mod as _pd_mod
-from test_stop_v8 import Box, ORG_ID, PROJECT_ID, WORK, box  # noqa: F401
 from wpd_harness import HookEnv, flag_value
 from wpa_harness import Env
 
@@ -61,47 +59,16 @@ def _subagent_trace(box, agent_id, transcript, last="Now qdrant_search.", agent_
     return learn["trace"]
 
 
-def test_subagent_summary_is_the_handback_report(box):
-    t = _subagent_trace(box, "a1", _handback_transcript(box, "a1", REPORT))
-    assert t["result"]["summary"].startswith("## Findings"), t["result"]["summary"][:80]
 
 
-def test_subagent_summary_uses_the_last_handback(box):
-    t = _subagent_trace(box, "a2", _handback_transcript(box, "a2", "first retry-denied", REPORT))
-    assert t["result"]["summary"].startswith("## Findings")
 
 
-def test_subagent_summary_without_handback_is_last_assistant_message(box):
-    t = _subagent_trace(box, "a3", str(box.agent_transcript("a3")), last="Refactor done.")
-    assert t["result"]["summary"] == "Refactor done."
 
 
-def test_subagent_summary_handback_is_complete_no_4000_cap(box):
-    # full steps: the whole report (was cut to 4000; mod parity: lib/trace.ts capText)
-    t = _subagent_trace(box, "a4", _handback_transcript(box, "a4", "x" * 30000))
-    assert t["result"]["summary"] == "x" * 30000
 
 
-def test_subagent_summary_handback_over_the_hard_cap_is_marked_and_counted(box):
-    sid, aid = "s-a4c", "a4c"
-    box.write_state(sid, aid, task_session_id="own-uuid", user_prompt="refactor the parser module")
-    box.seed_tools(sid, WORK, agent_id=aid)
-    ev = box.subagent_event(sid, aid, agent_type="Explore", last_assistant_message="x")
-    ev["agent_transcript_path"] = _handback_transcript(box, aid, "y" * 8000)()
-    p = box.run_after_task(ev, ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID, ACE_TEXT_HARD_CAP_CHARS="5000")
-    assert p.returncode == 0, p.stderr
-    (learn,) = box.cli_calls("learn")
-    assert learn["trace"]["result"]["summary"] == "y" * 5000 + "<truncated: 8000 chars>"
-    (row,) = [r for r in box.relevance_rows("text_cap_hit") if r.get("field") == "summary"]
-    assert (row["chars_before"], row["chars_after"]) == (8000, 5000 + len("<truncated: 8000 chars>"))
-    assert "yyyy" not in json.dumps(row)
 
 
-def test_handback_summary_reads_the_whole_message(box, tmp_path):
-    p = tmp_path / "t.jsonl"
-    p.write_text(json.dumps({"message": {"content": [{"type": "tool_use", "name": "SubagentHandback", "input": {"message": "z" * 60000}}]}}) + "\n")
-    at = importlib.import_module("ace_after_task")
-    assert at.handback_summary(str(p)) == "z" * 60000
 
 
 def _own_prompt_event(box, sid, aid, prompt):
@@ -115,38 +82,12 @@ def _own_prompt_event(box, sid, aid, prompt):
     return ev
 
 
-def test_task_is_the_whole_redacted_request_no_2000_cap(box):
-    tok = "ghp_" + "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
-    prompt = "refactor the parser module " + "w" * 9000 + " " + tok
-    sid, aid = "s-a6", "a6"
-    box.write_state(sid, aid, task_session_id="own-uuid", user_prompt=prompt)
-    box.seed_tools(sid, WORK, agent_id=aid)
-    p = box.run_after_task(_own_prompt_event(box, sid, aid, prompt), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID)
-    assert p.returncode == 0, p.stderr
-    (learn,) = box.cli_calls("learn")
-    assert learn["trace"]["task"] == "User request: refactor the parser module " + "w" * 9000 + " [redacted]"
 
 
-def test_task_over_the_hard_cap_is_marked_and_counted(box):
-    prompt = "refactor the parser module " + "w" * 7000
-    sid, aid = "s-a7", "a7"
-    box.write_state(sid, aid, task_session_id="own-uuid", user_prompt=prompt)
-    box.seed_tools(sid, WORK, agent_id=aid)
-    p = box.run_after_task(_own_prompt_event(box, sid, aid, prompt), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID, ACE_TEXT_HARD_CAP_CHARS="5000")
-    assert p.returncode == 0, p.stderr
-    (learn,) = box.cli_calls("learn")
-    assert learn["trace"]["task"] == "User request: " + prompt[:5000] + "<truncated: %d chars>" % len(prompt)
-    assert [r["chars_before"] for r in box.relevance_rows("text_cap_hit") if r.get("field") == "task"] == [len(prompt)]
 
 
-def test_state_keeps_the_whole_user_prompt():
-    import patterns_used_state as pus
-    assert pus.USER_PROMPT_MAX == 200_000  # mod parity: lib/state.ts USER_PROMPT_MAX (was 4000)
 
 
-def test_subagent_summary_non_string_handback_falls_back(box):
-    t = _subagent_trace(box, "a5", _handback_transcript(box, "a5", {"not": "a string"}), last="Refactor done.")
-    assert t["result"]["summary"] == "Refactor done."
 
 
 # ── P2 Stop defers while delegated work of this task is still running ───────────────────
@@ -165,83 +106,28 @@ def _stop(box, sid, background_tasks):
     return p, f
 
 
-@pytest.mark.parametrize("type_", ["subagent", "workflow"])
-def test_stop_defers_on_running_delegated_work(box, type_):
-    sid = "s-defer"
-    p, state = _stop(box, sid, [_bg(type_)])
-    assert p.stdout == "", "deferral is silent"
-    assert box.cli_calls("learn") == [], "the 'waiting' turn must not be learned"
-    assert state.exists(), "state must survive for the real Stop"
-    assert json.loads(state.read_text())["retrieval_id"] == "r-1"
-    con = __import__("sqlite3").connect(str(box.session_dir(sid) / "tools.db"))
-    assert con.execute("SELECT count(*) FROM tool_uses").fetchone()[0] == len(WORK), "tool rows must survive"
-    con.close()
-    assert not list(box.session_dir(sid).glob("learn-inflight-*.lock")), "learn lock must be released"
 
 
-def test_stop_deferral_logs_type_histogram(box):
-    _stop(box, "s-hist", [_bg("subagent"), _bg("subagent"), _bg("workflow"), _bg("monitor")])
-    (row,) = box.relevance_rows("learn_deferred")
-    assert any(isinstance(v, dict) and v.get("subagent") == 2 and v.get("workflow") == 1 for v in row.values()), row
 
 
-@pytest.mark.parametrize("type_", ["monitor", "shell", "teammate", "cloud session", "MCP task"])
-def test_stop_does_not_defer_on_long_lived_tasks(box, type_):
-    """ace-agile coach sessions always hold a Monitor: deferring on it would starve learning."""
-    _stop(box, "s-long", [_bg(type_)])
-    assert len(box.cli_calls("learn")) == 1
-    assert box.relevance_rows("learn_deferred") == []
 
 
-def test_stop_does_not_defer_on_finished_subagent(box):
-    _stop(box, "s-done", [_bg("subagent", status="completed")])
-    assert len(box.cli_calls("learn")) == 1
 
 
-def test_stop_defers_when_a_monitor_runs_beside_a_subagent(box):
-    _stop(box, "s-mix", [_bg("monitor"), _bg("subagent")])
-    assert box.cli_calls("learn") == []
 
 
-def test_subagent_stop_is_never_deferred(box):
-    sid = "s-a-bg2"
-    box.write_state(sid, "a-bg2", task_session_id="own", user_prompt="refactor the parser module")
-    box.seed_tools(sid, WORK, agent_id="a-bg2")
-    box.run_after_task(box.subagent_event(sid, "a-bg2", background_tasks=[_bg("subagent")]),
-                       ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID)
-    assert len(box.cli_calls("learn")) == 1
 
 
 # ── P3 trace field name ─────────────────────────────────────────────────────────────────
 
-def test_trace_carries_parent_agent_id_not_parent_task_id(box):
-    t = _subagent_trace(box, "a-p", str(box.agent_transcript("a-p")), parent_task_id="parent-prompt-id")
-    assert t["parent_agent_id"] == "parent-prompt-id"
-    assert "parent_task_id" not in t, "unknown keys are dropped by the server (pydantic extra=ignore)"
 
 
-def test_trace_never_carries_agent_transcript_path(box):
-    t = _subagent_trace(box, "a-x", str(box.agent_transcript("a-x")), parent_task_id="p")
-    assert "agent_transcript_path" not in t, "the server would deref it on its own filesystem"
 
 
-def test_trace_file_has_the_server_declared_fields(box):
-    t = _subagent_trace(box, "a-f", str(box.agent_transcript("a-f")), parent_task_id="p")
-    for k in ("session_id", "conversation_id", "agent_id", "agent_type", "parent_agent_id"):
-        assert k in t, k  # §31: render_variant only when known (test_s31_contract.py)
-    assert t["session_id"] == "own-uuid", "own pin, never the parent's"
 
 
 # ── P4 (verify): --no-stream also on the PermissionDenied learn ─────────────────────────
 
-def test_permission_denied_learn_uses_no_stream_json(tmp_path):
-    env = Env(tmp_path)
-    ev = {"session_id": "pd-1", "hook_event_name": "PermissionDenied", "cwd": str(env.project), "tool_name": "Bash",
-          "tool_input": {"command": "rm -rf build"}, "tool_use_id": "t1", "reason": "[No destructive] denied",
-          "transcript_path": ""}
-    assert env.run("ace_permission_denied_wrapper.sh", ev).returncode == 0
-    (call,) = env.cli_calls("learn")
-    assert "--no-stream" in call[1] and "--json" in call[1], call
 
 
 # ── P5 foreign CLAUDE_PLUGIN_DATA ───────────────────────────────────────────────────────
@@ -266,66 +152,22 @@ def test_own_plugin_data_is_accepted(pdd, monkeypatch, value):
     assert str(pdd.data_root()) == value
 
 
-def test_hook_writes_nothing_into_a_foreign_data_dir(tmp_path):
-    b = Box3d(tmp_path, local=True)
-    foreign = tmp_path / "cursor-tomas-cursor"
-    foreign.mkdir()
-    assert b.session_start(CLAUDE_PLUGIN_DATA=foreign).returncode == 0
-    assert list(foreign.iterdir()) == []
 
 
-def test_sessionstart_env_file_gets_only_ace_vars(tmp_path):
-    b = Box3d(tmp_path, global_version="4.4.6")
-    f = tmp_path / "env.sh"
-    f.touch()
-    b.session_start(CLAUDE_ENV_FILE=f)
-    lines = [l for l in f.read_text().splitlines() if l.strip()]
-    assert lines and all(l.startswith("export ACE_") for l in lines), lines
 
 
 # ── §15 / P6 Claude Code floor 2.1.311 ──────────────────────────────────────────────────
 
-@pytest.mark.parametrize("version", ["2.1.250", "2.1.99", "2.1.310", "2.0.999", "1.9.400"])
-def test_cc_below_floor_pauses_ace_with_one_message(tmp_path, version):
-    b = Box3d(tmp_path, global_version="4.4.6")
-    p = b.session_start(sid="s-old-cc", CLAUDE_CODE_VERSION=version)
-    assert p.returncode == 0, p.stderr
-    msg = system_message(p)
-    assert "2.1.311" in msg and version in msg and "paused" in msg, msg
-    assert (b.session_dir("s-old-cc") / "disabled.flag").is_file()
-
-
-def test_cc_below_floor_silences_the_other_hooks(tmp_path):
-    """Restored (S1b): a hook that is left (PostToolBatch) exits silently on the floor's disabled flag."""
-    b = Box3d(tmp_path, global_version="4.4.6")
-    b.session_start(sid="s-old-cc", CLAUDE_CODE_VERSION="2.1.250")
-    p = b.run("ace_posttooluse_wrapper.sh", {"session_id": "s-old-cc", "hook_event_name": "PostToolBatch", "cwd": str(b.proj),
-                                             "transcript_path": "", "tool_calls": []}, args=["--batch"], CLAUDE_CODE_VERSION="2.1.250")
-    assert (b.session_dir("s-old-cc") / "disabled.flag").is_file()
-    assert p.returncode == 0 and p.stdout == "" and b.cli_calls() == []
 
 
 
 
-@pytest.mark.parametrize("version", ["2.1.311", "2.1.316", "2.1.1000", "2.2.0", "3.0.0"])
-def test_cc_at_or_above_floor_runs(tmp_path, version):
-    b = Box3d(tmp_path, global_version="4.4.6")
-    p = b.session_start(CLAUDE_CODE_VERSION=version)
-    assert "paused" not in system_message(p) and b.flags() == []
 
 
-@pytest.mark.parametrize("version", [None, "", "not-a-version"])
-def test_cc_version_unknown_never_disables(tmp_path, version):
-    b = Box3d(tmp_path, global_version="4.4.6")
-    p = b.session_start(CLAUDE_CODE_VERSION=version)
-    assert "paused" not in system_message(p) and b.flags() == []
 
 
-def test_cc_floor_check_beats_the_cli_presence_message(tmp_path):
-    """Exactly one message: nothing about installing a CLI while ACE is paused anyway."""
-    b = Box3d(tmp_path)
-    msg = system_message(b.session_start(CLAUDE_CODE_VERSION="2.1.250"))
-    assert "2.1.311" in msg and "/ace:ace-install-cli" not in msg, msg
+
+
 
 
 # ── P7 forks inherit the parent context: own session, no second injection ───────────────
@@ -402,18 +244,10 @@ def _denied_then_api_requests(tmp_path, n, size):
     return str(p)
 
 
-def test_permission_denied_tail_reaches_past_32kb(tmp_path):
-    t = _denied_then_api_requests(tmp_path, 8, 10000)
-    assert _pd_mod()._is_classifier_infra_denial({"tool_name": "Bash", "transcript_path": t}) is True
 
 
-def test_permission_denied_api_request_lines_do_not_eat_the_entry_window(tmp_path):
-    t = _denied_then_api_requests(tmp_path, 40, 100)
-    assert _pd_mod()._is_classifier_infra_denial({"tool_name": "Bash", "transcript_path": t}) is True
 
 
-def test_permission_denied_tail_stays_bounded_at_256kb():
-    assert _pd_mod()._TAIL_BYTES == 262144
 
 
 # ── P10 workflow agents: own transcript -> parent main state -> parent scan ─────────────
@@ -440,11 +274,3 @@ def _query_sent(env):
 
 
 
-@pytest.mark.parametrize("bad_input", ["oops", ["x"], 7])
-def test_handback_summary_never_costs_the_learn(box, tmp_path, bad_input):
-    """A malformed handback block must give None (the fallback summary), never an exception in the Stop flow."""
-    import ace_after_task as at
-    p = tmp_path / "agent.jsonl"
-    p.write_text(json.dumps({"message": {"content": [
-        {"type": "tool_use", "name": "SubagentHandback", "input": bad_input}]}}) + "\n")
-    assert at.handback_summary(str(p)) is None

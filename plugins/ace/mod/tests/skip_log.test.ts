@@ -19,7 +19,7 @@ for (const [reason, send] of [
   ['machine_prompt', ($: any) => submit($, `<cross-session-message from="x">ok</cross-session-message>`, 'peer')],  // a short inner text stays skipped
   ['machine_prompt', ($: any) => $.prompt.submit({ text: `a long enough ${SECRET} meta text`, wait: false, origin: { kind: 'composer' }, isMeta: true } as any)],
   ['ace_command', ($: any) => submit($, `/ace-status ${SECRET} please`)],             // logged nothing before P6
-  ['ace_command', ($: any) => cmd($, 'ace:ace-status', `${SECRET} please`)],         // logged nothing before P6
+  ['ace_command', ($: any) => cmd($, 'ace-status', `${SECRET} please`)],         // logged nothing before P6
   ['no_task_command', ($: any) => cmd($, 'compact', `keep ${SECRET} and the rest`)],  // logged nothing before P6
 ] as const) {
   test(`P6 main: ${reason} -> one text-free search_skipped row, no search`, async ($, on) => {

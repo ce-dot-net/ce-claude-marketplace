@@ -31,7 +31,7 @@ export function json(r: CliResult): any {
 export const CONFIRM_MARK = 'Noch nichts geändert.'
 export async function confirm($: any, p: NonNullable<AcePending>): Promise<string> {
   await $.state.set(PENDING, p)
-  $.ui.log(`ace pending ${JSON.stringify({ label: p.label, kind: p.kind, argv: p.argv, report: p.report, backfill: p.backfill })}`, { to: 'debug' })
+  $.ui.log(`ace pending ${JSON.stringify({ label: p.label, kind: p.kind, argv: p.argv, report: p.report })}`, { to: 'debug' })
   return `${p.preview}\n\n${CONFIRM_MARK} Bestätigen mit [${p.label}] über der Eingabe.`
 }
 // 8.2.0 `--approved`, the second half of confirm (runCommand calls it after every command, `before` = the pending that
@@ -48,7 +48,7 @@ export async function approveOrHint($: any, k: Kit, cmd: Cmd, before: any, text:
   if (!text.includes(CONFIRM_MARK)) return text
   const p: any = ((await $.state.get(PENDING)) as any).value
   if (!p) return text
-  const line = `/ace:${cmd.md} ${k.args.trim()}`.trim() + ' --approved'
+  const line = `/${cmd.md} ${k.args.trim()}`.trim() + ' --approved'
   if (!k.approved) return `${text}\nOder tippen: ${line}`
   if (band && BAND_KINDS.includes(p.kind)) return band(p)
   if (band && p.kind === 'bind') return same(before, p) ? band(p)

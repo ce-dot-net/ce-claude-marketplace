@@ -18,7 +18,7 @@ This document provides a comprehensive analysis of how the ACE (Agentic Context 
 `npm ci --ignore-scripts` in the plugin directory on install/update, so the CLI lands in `${CLAUDE_PLUGIN_ROOT}/node_modules/@ace-sdk/cli`
 and every plugin version runs exactly the CLI it was tested with. There is no self-managed installer, no range and no daily
 `npm view` in the hooks. Resolution (`ace_cli.cli_argv()`, no spawn): plugin-local `[node, cli.js]`, then a global `ace-cli` that is
-not older than the pin, else none (one message naming `/ace:ace-install-cli`; never `disabled.flag`). `scripts/ace-cli` is the
+not older than the pin, else none (one message naming `/ace-install-cli`; never `disabled.flag`). `scripts/ace-cli` is the
 wrapper commands call (same order, hides the CLI's own update notifier). CC installs with `--ignore-scripts`, so an async SessionStart
 row runs `npm rebuild better-sqlite3` once per plugin version. `tests/test_cli_contract.py` checks every flag and field against the
 pinned CLI; the `ace-cli-watch` workflow opens a PR when npm has a newer version.
@@ -29,12 +29,12 @@ All plugin state lives under `$CLAUDE_PLUGIN_DATA` (default `~/.claude/plugins/d
 `shared-hooks/utils/plugin_data_dir.py`; nothing is written to the system temp dir:
 
 ```
-<root>/python_path                    # interpreter resolved once by SessionStart
+<root>/python_path                    # interpreter resolved once (scripts/ace-python)
 <root>/cli_version.json               # cached ace-cli version (no per-search probe)
 <root>/logs/ace-hook-errors.log       # single rotating error log for all hooks
-<root>/cache/search/<sha256>.json     # disk search cache (15 min TTL)
+<root>/cache/search/<sha256>.json     # the mod's disk search cache (15 min TTL, pruned at session start and on every write; key = org + project + kind + query)
 <root>/projects/<project_id>/domains.json
-<root>/projects/<project_id>/sessions/<session_id>/   # per-session state, removed by SessionEnd
+<root>/projects/<project_id>/sessions/<session_id>/   # per-session state, removed by session.end
 ```
 
 `.claude/data/logs/ace-relevance.jsonl` stays in the project (read by insights, graph, doctor, statusline).
@@ -45,13 +45,13 @@ All plugin state lives under `$CLAUDE_PLUGIN_DATA` (default `~/.claude/plugins/d
   fallback for headless/old CC. Subagents spawned by a prompt carry the same `prompt_id`.
 - **agent-prompts**: the Python PreToolUse `Agent` stash and the Python SubagentStart search are gone (S0, S1; the mod's `agent.spawn` has the prompt in-process and runs the subagent search).
 - **Learning is detached**: Stop/SubagentStop hand the learn call to a detached process (survives `claude -p` teardown);
-  `ACE_LEARN_INLINE=1` runs it inline for tests. All async hooks print nothing.
+  All async hooks print nothing.
 - **pin-backoff**: a failed session pin is dropped and not retried for `ACE_PIN_BACKOFF_MIN` minutes.
 
 ### Task outcome (8.1.3)
 
-Contract (agreed with the server team): every automatic trace, both chains (Python Stop/SubagentStop, mod
-turn.complete), carries `result.success` (bool) = the END outcome of the task and `result.failed_steps` (int >= 0) =
+Contract (agreed with the server team): every automatic trace (the mod's
+turn.complete) carries `result.success` (bool) = the END outcome of the task and `result.failed_steps` (int >= 0) =
 the number of failed steps, informational only, never deciding success. There is no `result.aborted` key: no aborted
 run sends a trace (the mod sees aborts through `turn.complete` `isAborted` / `reason` and on purpose sends no trace for
 them, turn.ts; the classic chain sees no abort, Stop does not fire on one). PermissionDenied traces (`agent_type`
@@ -60,8 +60,7 @@ reaches it unchanged via `ace-cli learn --transcript` / the engine, so the new k
 v8.0.0 to 8.1.2 sent `success = no step failed`: one grep without a match, one red test run in a TDD loop or one
 retried call failed the whole task (main-task success fell from about 90 % to about 60 %).
 
-The rule (one implementation per chain, identical semantics: `ace_after_task.task_outcome` / `bash_step`,
-`mod/lib/trace.ts taskOutcome` / `bashStep`; shared fixture `tests-fixtures/task-outcome/` with 400 seeded random
+The rule (`mod/lib/trace.ts taskOutcome` / `bashStep`; shared fixture `tests-fixtures/task-outcome/` with 400 seeded random
 sequences, run by both suites; tables in ONE place per chain, a test keeps them equal to `tables.json`):
 
 1. Bash command parsing: the command splits into a chain at `&&`, `||`, `;` and newline, each chain item into pipe
@@ -135,10 +134,9 @@ Known limits: a secret without a keyword or a known prefix (a bare value, a secr
 positional password of a tool not listed above) cannot be recognized and is sent; do not write secrets into commands.
 Over-redaction loses the rest of the line after any keyword (`tokens:`, `api_key` in code, `pass:`).
 
-The execution row in `ace-relevance.jsonl` carries `failed_steps` and `outcome_rule: "8.1.3"`; `/ace:ace-doctor` shows
+The execution row in `ace-relevance.jsonl` carries `failed_steps` and `outcome_rule: "8.1.3"`; `/ace-doctor` shows
 the rule of the newest row (`pre-8.1.3` for older rows). The user-rejection downvote (phrase or, since 8.3.0, model-detected; `detect_source`, `model_conf`) and `applied_log_ids` are
-unchanged. Heuristics carry `ponytail:` comments (read-only list, MCP verb list, the tokenizer). The numbers behind the
-rule: `python3 tests/probe_success_rule.py --days 10` (local transcripts, counts only).
+unchanged. Heuristics carry `ponytail:` comments (read-only list, MCP verb list, the tokenizer).
 
 ### Trace delivery (8.1.4)
 
@@ -262,7 +260,7 @@ Python job file (`learn-job-*.json`, signed with the same key; the child never s
 `learn_lost`, `learn_expired`, `learn_removed` with `reason` (send_failed, replay_failed, rejected, maybe_sent, gave_up, queue_disabled,
 queue_full, too_large, unsafe_dir, write_failed, enqueue_failed, max_age, window, maybe_delivered_expired, dead_age, dead_full, bad_id, invalid_meta, no_key,
 invalid, unsigned, replay_error, child_killed, engine_missing), `error_class`, `attempts`, `trace_id` (= queue id), `agent_type`,
-`hook`, `project_id`. `/ace:ace-doctor`: `delivery queue N · oldest X · 7d replayed A · dead B · expired C`, plus
+`hook`, `project_id`. `/ace-doctor`: `delivery queue N · oldest X · 7d replayed A · dead B · expired C`, plus
 `· unsent oldest X`, `· near 23h N` and
 `· lost N (reason n, ...)` when there are any (`learn_lost` / `learn_expired` of 7 days, once per trace; a later requeue or
 delivery takes it back; `learn_removed` is not counted again; a reason that is not `[a-z0-9_]{1,40}` shows as `unknown`, future rows are
@@ -285,11 +283,11 @@ turn.complete, PermissionDenied). `plugin_version` = the manifest version (x.y.z
 | value | meaning | since |
 |---|---|---|
 | `end-outcome-1` | `result.success` = the end outcome of the task (Task outcome 8.1.3); Stop, SubagentStop, mod turn.complete | 8.1.3 (named in 8.1.4) |
-| `end-outcome-2` | `end-outcome-1`, except that a step only denied by a permission rule is no failure (not in `success`, not in `failed_steps`); mod turn.complete and the Python Stop/SubagentStop (the mod backfill stays on `end-outcome-1`) | 8.4.5 (Python 8.4.6) |
+| `end-outcome-2` | `end-outcome-1`, except that a step only denied by a permission rule is no failure (not in `success`, not in `failed_steps`); mod turn.complete and the Python Stop/SubagentStop | 8.4.5 (Python 8.4.6) |
 | `permission-gate-1` | a PermissionDenied trace: success false, `failed_steps` 0 (8.4.6: `denied_steps` 1), never `end-outcome-2` | 7.1.14 (named in 8.1.4) |
 
 A future rule change bumps the number (`end-outcome-3`) and adds a row here and in both lists. The local execution row
-carries the same value (`/ace:ace-doctor` shows it).
+carries the same value (`/ace-doctor` shows it).
 
 **`client_policy` (dormant: no effect until the server sends the field).** A search response MAY carry a top-level
 object `client_policy` with `min_plugin_version`, `recommended_plugin_version` (x.y.z), `message` (<= 200 Unicode code
@@ -297,24 +295,33 @@ points in both chains), `url` (https only, <= 200), all optional strings; any ch
 Cf, Zl, Zp (controls, bidi and zero-width marks, BOM, line/paragraph separators) rejects the policy (never stripped). The engine passes it through
 (engine/search.js raw capture, like `render_full_pct`); the ace-cli fallback may drop it, then nothing changes. A valid
 one is stored per org/project in `<data>/client-policy-<binding hash>.json` `{policy, at, org, project}` (atomic, 0600, 7 days; the Python chain keeps its global file); an invalid one is dropped and
-logged as `client_policy_invalid` with the reason only. Below recommended: one `/ace:ace-doctor` line. Below min: one
+logged as `client_policy_invalid` with the reason only. Below recommended: one `/ace-doctor` line. Below min: one
 line "ACE <version> ist zu alt, bitte /plugin update ausführen" (mod: the band, with a dismiss; Python chain: the
 SessionStart message). Versions compare numerically, unknown forms are ignored. ACE never turns itself off, never
 updates itself and never fetches code because of it; it keeps learning. Shared cases: `tests-fixtures/client-policy`.
 
-### Hook topology
+### Hook topology (8.4.12: the mod only)
 
-| Event | Mode | Script |
+There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hook any more; `.claude-plugin/plugin.json` `hooks` points at `mod/hooks.json`
+(`mod/register.ts`). One `on(event, hook)` per event; no marker file and no claim file connects the mod to another chain.
+
+| Event | Mod handler | Does |
 |---|---|---|
-| SessionStart (startup/clear, async update check, async queue replay on resume/clear/compact, compact) | sync/async | `ace_install_cli.sh`, `ace_sessionstart_compact.sh` |
-| PostToolBatch | async accumulator, one event per parallel tool batch | `ace_posttooluse_wrapper.sh --batch` |
-| PostToolUseFailure (`*`) | async, deduped with PostToolBatch by `tool_use_id` | `ace_posttoolusefailure_wrapper.sh` |
-| Stop / SubagentStop | async | `ace_stop_wrapper.sh`, `ace_subagent_stop_wrapper.sh` |
-| PermissionDenied | async | `ace_permission_denied_wrapper.sh` |
-| SessionEnd | sync | `ace_sessionend_wrapper.sh` |
+| session.start | `handlers/session.ts` | session dir, CLI install/update (spawns `ace_cli_installer.py`), orphan-session sweep, crash notice, search-cache prune, queue session start (`ace_trace_queue.py --session-start --sweep`, the replay) |
+| session.compact / prompt.compose | `handlers/compact.ts`, `compose.ts` | the task's patterns survive a compaction as section `ace:patterns` |
+| prompt.submit | `handlers/prompt.ts` | search, inject, rejection / vote phrases |
+| agent.spawn | `handlers/agent.ts` | the subagent's search |
+| tool.call | `handlers/tool.ts` | the tool row (success, failed, interrupted, denied), domain shift |
+| tool.judge | `handlers/permission.ts` | the `permission_gate` trace of a classifier deny |
+| turn.complete | `handlers/turn.ts` | **the one learn of a turn** (main and subagent), once per turn |
+| classic.Stop / classic.SubagentStop | `handlers/classic.ts` | effort and the background-task deferral for that learn; not delivered on guarded seats (Team/Enterprise, managed settings) |
+| session.end | `handlers/session.ts` | removes the session dir unless a learn lock is fresh |
+| command.run | `handlers/command.ts` | every `/ace-*` command (`commands/index.ts`, registered by `registerCommands`) |
 
-Every script is a thin shim that execs the Python hook (no jq, no cat). Removed in v8: the pre-tool domain-shift hook and the pre-compaction and permission-request hooks; S0 removed the Python PreToolUse(Agent) stash and PostToolUse(Read|Glob|Grep) domain shift, S1 the Python SubagentStart search, S1b the Python UserPromptSubmit search (the mod's `agent.spawn` / `tool.call` own them). Patterns survive compaction because UserPromptSubmit saves the
-rendered context in the session state and the SessionStart `compact` hook re-injects it.
+What stays Python, because a mod cannot do it: the detached learn child and launcher (a child of `$.process.spawn` dies with the module, types
+`index.d.ts`), `ace_trace_queue.py` and the utils it imports (`ace_cli`, `ace_engine`, `ace_env`, `ace_project_context`, `ace_relevance_logger`,
+`plugin_data_dir`, `trace_truncate`), `ace_cli_installer.py`, the two analyzers the commands spawn (`ace_insights_analyzer.py`,
+`ace_graph_builder.py`) and the manual recovery `ace_requeue_dead.py`. If the mod cannot load, nothing learns and nothing says so (an unloaded mod runs no code).
 See `ADR-001-language.md` for why the implementation stays Python.
 
 ---

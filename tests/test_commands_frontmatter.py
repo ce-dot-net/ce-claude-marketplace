@@ -1,4 +1,4 @@
-"""WP-E (v8.0.0) — commands/*.md frontmatter.
+"""WP-E (v8.0.0) — commands/*.md frontmatter (8.4.12: only the two commands without a mod twin are markdown any more).
 
 DESIGN §6 WP-E: add `disable-model-invocation: true` to the user-only utilities
 (everything except ace-search, ace-learn, ace-patterns, ace-status).
@@ -14,7 +14,7 @@ import pytest
 
 COMMANDS = Path(__file__).resolve().parent.parent / "plugins" / "ace" / "commands"
 
-MODEL_INVOCABLE = {"ace-search", "ace-learn", "ace-patterns", "ace-status"}
+MODEL_INVOCABLE = set()  # 8.4.12: ace-search / -learn / -patterns / -status are mod commands now (registered, model-free)
 ALL_COMMANDS = sorted(p.stem for p in COMMANDS.glob("*.md"))
 USER_ONLY = [c for c in ALL_COMMANDS if c not in MODEL_INVOCABLE]
 
@@ -31,10 +31,9 @@ def _frontmatter(name):
     return fm
 
 
-def test_command_set_is_the_known_22():
-    """Guard: the user-only list below is computed from the real directory (22 commands)."""
-    assert len(ALL_COMMANDS) == 22, ALL_COMMANDS
-    assert MODEL_INVOCABLE <= set(ALL_COMMANDS)
+def test_command_set_is_the_two_without_a_mod_twin():
+    """Guard: the 20 markdown commands that have a mod twin are gone (mod/tests/commands_parity.test.ts pins the twins)."""
+    assert ALL_COMMANDS == ["ace-recap", "ace-statusline-setup"], ALL_COMMANDS
 
 
 @pytest.mark.parametrize("name", USER_ONLY)
@@ -43,12 +42,6 @@ def test_user_only_command_disables_model_invocation(name):
     assert _frontmatter(name).get("disable-model-invocation") == "true", (
         name + ".md must declare `disable-model-invocation: true` (user-only utility)"
     )
-
-
-@pytest.mark.parametrize("name", sorted(MODEL_INVOCABLE))
-def test_model_invocable_command_keeps_model_invocation(name):
-    """DESIGN §6 WP-E: ace-search/learn/patterns/status stay model-invocable (ACE stays ON)."""
-    assert _frontmatter(name).get("disable-model-invocation", "false") != "true"
 
 
 @pytest.mark.parametrize("name", ALL_COMMANDS)
@@ -72,10 +65,3 @@ def test_command_running_python_allows_python3(name):
     allowed = _frontmatter(name).get("allowed-tools")
     if allowed and "python3 - <<" in text:
         assert "Bash(python3:*)" in allowed, name + ".md runs python3 but allowed-tools lacks Bash(python3:*)"
-
-
-@pytest.mark.parametrize("name", ["ace-doctor", "ace-cleanup"])
-def test_round2_commands_embed_python_block(name):
-    """WP-I (DESIGN §11 A5, §10 P-14): the checks are embedded stdlib python, run via heredoc."""
-    text = (COMMANDS / (name + ".md")).read_text(encoding="utf-8")
-    assert "python3 - " in text and "<<'PY'" in text, name + ".md must embed a `python3 - <<'PY'` block"

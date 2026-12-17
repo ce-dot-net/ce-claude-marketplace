@@ -70,7 +70,7 @@ test('8.2.3: the domain-shift search carries the values (headless false/0 kept)'
   await start($, false)
   await submit($, HUMAN, 'sdk')
   await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const ds = got.find(g => g.top_k === 8)!
+  const ds = got.find(g => g.query === 'notes')!
   expect([ds.interactive, ds.human_prompt_count]).toEqual([false, 0])
 })
 
@@ -132,7 +132,7 @@ test('contract 5: the domain-shift search sends the same values as the main sear
   await start($, true)
   await submit($)
   await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const ds = got.find(g => g.top_k === 8)!
+  const ds = got.find(g => g.query === 'notes')!
   expect(pair(ds)).toEqual(pair(got[0]))
   expect(pair(ds)).toEqual([true, 1])
 })

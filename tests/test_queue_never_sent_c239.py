@@ -213,18 +213,6 @@ def test_doctor_line_shows_unsent_age_and_entries_near_the_window(tmp_path):
 
 # ---------- SessionStart resume | clear | compact replays the queue (and does nothing else) ----------
 
-def test_session_start_replay_arg_only_spawns_the_replay(monkeypatch, capsys):
-    monkeypatch.syspath_prepend(str(E.PLUGIN / "shared-hooks"))
-    import ace_env
-    import ace_install_cli
-    calls = []
-    monkeypatch.setattr(ace_env, "read_event", lambda: {"session_id": "s1", "source": "resume"})
-    monkeypatch.setattr(Q, "spawn_replay", lambda **k: calls.append(k))
-    monkeypatch.setattr(ace_install_cli, "startup", lambda *a: pytest.fail("startup ran"))
-    monkeypatch.setattr(ace_install_cli, "sweep_orphans", lambda *a: pytest.fail("sweep ran"))
-    monkeypatch.setattr(sys, "argv", ["ace_install_cli.py", "--replay"])
-    assert ace_install_cli.main() == 0
-    assert len(calls) == 1 and capsys.readouterr().out == ""
 
 
 # ---------- stored:false = the server could not store (e.g. a database deadline): keep, a fresh key each time ----------

@@ -97,15 +97,6 @@ class AceClient {
     return RESP;
   }
   async request(endpoint, method, body) {
-    if (typeof endpoint === 'string' && endpoint.startsWith('/traces/backfill')) {  // like the core: plain fetchFn, throws on non-2xx
-      log({ op: 'backfill', endpoint, method, body });
-      const r = await this.opts.fetchFn('http://127.0.0.1:1' + endpoint, { method, body: body ? JSON.stringify(body) : undefined,
-        headers: { Authorization: 'Bearer ' + this.ctx.apiToken, 'Content-Type': 'application/json' } });
-      const text = await r.text();
-      let d; try { d = JSON.parse(text); } catch (_) { d = { message: text }; }
-      if (!r.ok) throw new Error('Server error (' + r.status + '): ' + (d.message || text));
-      return d;
-    }
     log({ op: 'raw', endpoint, body }); return { ...RESP, feedback_downvote: false, render_full_pct: 9, client_policy: { min_plugin_version: '8.1.0' }, full_steps: false, feedback_upvote: true, followup_judging: 'shadow', feedback_unresolved: true }; }
   async storeExecutionTrace(t, o) {
     log({ op: 'learn', trace: t, opts: o || null });

@@ -208,22 +208,8 @@ def run_ctx(cwd, *a, env=None):
     return subprocess.run([str(PLUGIN / 'scripts/ace-context'), *a], cwd=str(cwd), capture_output=True, text=True, env=e)
 
 
-def test_entrypoint_json_and_shell(tmp_path):
-    main = mkrepo(tmp_path / 'r')
-    (main / '.ace').mkdir()
-    (main / '.ace/config.json').write_text(json.dumps({'orgId': ORG, 'projectId': PRJ}))
-    (main / 'sub').mkdir()
-    p = run_ctx(main / 'sub', '--json')
-    assert p.returncode == 0 and json.loads(p.stdout)['projectId'] == PRJ
-    p = run_ctx(main / 'sub', '--shell')
-    assert p.returncode == 0 and f'export ACE_PROJECT_ID={PRJ}' in p.stdout and 'export ACE_ORG_ID=' in p.stdout
 
 
-def test_entrypoint_unbound_exits_5_with_one_line(tmp_path):
-    d = tmp_path / 'plain'
-    d.mkdir()
-    p = run_ctx(d, '--shell')
-    assert p.returncode == 5 and p.stdout == '' and p.stderr.strip() == apc.LINES['unbound']
 
 
 def test_lines_match_the_mod():
@@ -293,27 +279,8 @@ def test_safe_repo_write_refuses_traversal(tmp_path):
 
 # ---- the markdown export fallback: ace-context --write-export (inside the repo root only) ----
 
-@pytest.mark.parametrize('target,why', [('../../etc/x', 'outside'), ('/etc/passwd', 'outside'), ('out/x.json', 'symlink')])
-def test_write_export_refuses(tmp_path, target, why):
-    main = mkrepo(tmp_path / 'r')
-    outside = tmp_path / 'outside'
-    outside.mkdir()
-    (main / 'out').symlink_to(outside)
-    p = subprocess.run([str(PLUGIN / 'scripts/ace-context'), '--write-export', target], cwd=str(main), input='{"playbook":{}}',
-                       capture_output=True, text=True)
-    assert p.returncode == 1 and why in p.stdout + p.stderr
-    assert list(outside.iterdir()) == []
 
 
-def test_write_export_needs_force_to_overwrite(tmp_path):
-    main = mkrepo(tmp_path / 'r')
-    (main / 'sub').mkdir()
-    (main / 'pb.json').write_text('old')
-    run = lambda *a: subprocess.run([str(PLUGIN / 'scripts/ace-context'), '--write-export', 'pb.json', *a], cwd=str(main / 'sub'),
-                                    input='{"playbook":{}}', capture_output=True, text=True)
-    p = run()
-    assert p.returncode == 1 and 'exists' in p.stdout and (main / 'pb.json').read_text() == 'old'  # relative to the repo root
-    assert run('--force').returncode == 0 and (main / 'pb.json').read_text() == '{"playbook":{}}'
 
 
 def test_bind_root_keeps_an_inherited_export_out_of_other_dirs(tmp_path):

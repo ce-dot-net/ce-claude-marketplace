@@ -1,6 +1,6 @@
 // ACE v8 production mod (DESIGN §13.1): search -> inject -> domain shift -> subagent inject -> detached learn with
-// F-080 credit, in-process. 8.1.0: one binding core (context/), the context band (ui/band.ts), model-free commands. The Python command hooks stay installed as the fallback and step aside while the
-// mod-active marker is fresh. ace-cli is consumed as-is via $.process.run; state lives on disk in the Python formats.
+// F-080 credit, in-process. 8.1.0: one binding core (context/), the context band (ui/band.ts), model-free commands. Python is only the learn queue helper and the spawned analyzers.
+// ace-cli is consumed as-is via $.process.run; state lives on disk.
 // Wiring only: one on(event, hook) per event; each hook hands its arguments and the per-load state to its handler.
 import type { Register } from 'claude-code'
 import { newLoad } from './io/state'
@@ -13,6 +13,7 @@ import { turnStart, turnComplete } from './handlers/turn'
 import { agentSpawn } from './handlers/agent'
 import { toolCall } from './handlers/tool'
 import { commandRun } from './handlers/command'
+import { toolJudge } from './handlers/permission'
 import { renderBand } from './ui/band'
 import { caught } from './io/health'
 
@@ -28,6 +29,11 @@ export const register: Register = (on) => {
   on('turn.start', ($, e, next) => turnStart($, L, e, next)).catch(($, e, next) => caught($, L, 'turn.start', e, next))
   on('agent.spawn', ($, e, next) => agentSpawn($, L, e, next)).catch(($, e, next) => caught($, L, 'agent.spawn', e, next))
   on('tool.call', ($, e, next) => toolCall($, L, e, next)).catch(($, e, next) => caught($, L, 'tool.call', e, next))
+  // `tool.judge` is not an event on Claude Code 2.1.311 (the manifest floor, verified with that binary): naming it refuses the WHOLE module. A glob is
+  // the documented way to span versions (types: "hook a glob such as `prompt.*` and test `next.event`"): the `{ input }` matcher keeps only tool.check and tool.judge (the events whose input has an `input` key: tool.call has none, ace hears it on its own
+  // on('tool.call'); tool.run is heard by nobody), so tool.offer / tool.describe / tool.list (a worker hop each, ~1,100 per turn)
+  // never reach ace; the others pass straight through.
+  on('tool.*', { input: /(?:)/ }, ($, e, next: any) => next.event === 'tool.judge' ? toolJudge($, L, e as any, next) : next(e)).catch(($, e, next: any) => next.event === 'tool.judge' ? caught($, L, 'tool.judge', e, next) : undefined)
   on('turn.complete', ($, e, next) => turnComplete($, L, e, next)).catch(($, e, next) => caught($, L, 'turn.complete', e, next))
   on('session.end', ($, e, next) => sessionEnd($, L, e, next)).catch(($, e, next) => caught($, L, 'session.end', e, next))
   on('command.run', ($, e, next) => commandRun($, L, e, next)).catch(($, e, next) => caught($, L, 'command.run', e, next))

@@ -1,5 +1,5 @@
 """8.4.0: a rejected token must not go unseen. dead/ entries with last_error "auth" younger than 30 min raise ONE
-notice per session (Python UPS; `ace_trace_queue.py --auth-held` is the same check for the mod); independent of the search.
+notice per session (`ace_trace_queue.py --auth-held` is the check the mod's prompt.submit spawns); independent of the search.
 """
 import json
 import os
@@ -10,11 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from test_stop_v8 import Box, PROJECT_ID, box  # noqa: F401  (puts shared-hooks/utils on sys.path)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugins" / "ace" / "shared-hooks" / "utils"))
 import ace_trace_queue as Q
 
 REPO = Path(__file__).resolve().parent.parent
-BEFORE = REPO / "plugins" / "ace" / "shared-hooks" / "ace_before_task.py"
 QUEUE = REPO / "plugins" / "ace" / "shared-hooks" / "utils" / "ace_trace_queue.py"
 NOW = 1_800_000_000.0
 MIN = 60
@@ -108,38 +107,6 @@ def test_cli_prints_the_line_or_nothing(tmp_path):
     r = run()
     assert r.returncode == 0
     assert r.stdout.strip() == Q.AUTH_HELD_LINE % 1
-
-
-# ---------- the Python UserPromptSubmit ----------
-
-PROMPT = "please refactor the parser module so that it streams its input instead of reading it all"
-
-
-def ups(box, sid, prompt=PROMPT, **env):
-    ev = {"prompt": prompt, "cwd": str(box.project), "session_id": sid, "hook_event_name": "UserPromptSubmit"}
-    p = subprocess.run([sys.executable, str(BEFORE)], input=json.dumps(ev), capture_output=True, text=True, timeout=60,
-                       cwd=str(box.project), env=box.env(ACE_PROJECT_ID=PROJECT_ID, **env))
-    assert p.returncode == 0, p.stderr
-    try:
-        return json.loads(p.stdout).get("systemMessage", "") if p.stdout.strip() else ""
-    except ValueError:
-        return p.stdout
-
-
-ups_env = ups
-
-
-def held(box, n=2):
-    for i in range(n):
-        put_dead(box.pd / "trace-queue", i, now=time.time())
-
-
-
-
-
-
-
-
 
 
 # ---------- 8.4.0: the local-sink notice (ACE_TRACE_SINK set: nothing is sent) ----------

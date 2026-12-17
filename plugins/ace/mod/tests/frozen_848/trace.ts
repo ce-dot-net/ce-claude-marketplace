@@ -4,7 +4,7 @@ import { pyDumps } from '../../lib/pyjson'
 import { cpSlice, isMachinePrompt } from '../../lib/text'
 import { toolHaystack, type ToolRec } from '../../lib/evidence'
 import { APPEND_SH } from '../../lib/sh'
-import { LAYOUT_A_VALUES, sha256Hex } from '../../lib/cohort'
+import { sha256Hex } from '../../lib/cohort'
 import { switchOff } from '../../lib/switches'
 import { deepRedact, redact } from '../../lib/redact'  // secret redaction: lib/redact.ts (rules: lib/redact_rules.ts)
 
@@ -551,7 +551,7 @@ export function trimPayloads(recs: ToolRec[], budget: number, bytes: number): Bu
 const EVIDENCE_SOURCE = { none: 'none', model: 'self_eval', tokens: 'token', both: 'both' } as const
 export function buildTrace(a: {
   userPrompt: string; tools: ToolRec[]; answer: string; playbookUsed: string[]; agentType: string; tsid?: string; agentId?: string
-  parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; renderVariant?: string; renderControlPct?: number; renderLayout?: string; effort: string; git?: any
+  parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; renderVariant?: string; renderControlPct?: number; effort: string; git?: any
   conversationId?: string
   voteScopeOn?: boolean  // 8.4.5: the server advertised vote_scope: evidenced votes carry the marker too
   downvote?: number[]  // the previous main task's evidenced ids after a user rejection
@@ -586,7 +586,7 @@ export function buildTrace(a: {
   }
   if (a.tsid) trace.session_id = a.tsid
   if (a.renderVariant) { trace.render_variant = a.renderVariant; trace.render_path = 'mod'; trace.render_control_pct = a.renderControlPct ?? 0 } // §31: only when known; 8.2.1: which chain rendered
-  if (a.renderLayout && LAYOUT_A_VALUES.includes(a.renderLayout)) trace.render_layout = a.renderLayout  // layout-a arm: own optional field, render_variant stays budget|full
+  // 8.4.12 (piece 3a): the layout-a line was deleted here; tests/test_frozen_848_guard.py puts it back before comparing the blob
   if (a.conversationId) trace.conversation_id = a.conversationId.slice(0, 512) // §31: the stable CC session id
   if (a.interactive !== undefined) trace.interactive = a.interactive  // 8.2.2: session.start isInteractive, never defaulted
   if (a.promptOrigin !== undefined) trace.prompt_origin = a.promptOrigin.slice(0, 64)  // the first prompt's origin.kind

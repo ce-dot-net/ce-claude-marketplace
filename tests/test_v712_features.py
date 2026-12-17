@@ -41,18 +41,6 @@ class TestFloorBump:
     ace-doctor.md must reference 4.1.2.
     """
 
-    def test_install_cli_no_stale_min_version_4_1_1(self):
-        """The old active MIN_VERSION=4.1.1 must not remain as the active value."""
-        source = INSTALL_CLI.read_text()
-        # Find the active MIN_VERSION line (not a comment)
-        active_lines = [
-            l for l in source.splitlines()
-            if 'MIN_VERSION=' in l and not l.strip().startswith('#')
-        ]
-        for line in active_lines:
-            assert '4.1.1' not in line, (
-                f"Stale MIN_VERSION=4.1.1 still active in ace_install_cli.sh: {line!r}"
-            )
 
     def test_plugin_json_description_cc_floor_2_1_311(self):
         """plugin.json description must mention Claude Code >= 2.1.311 (v8 floor, §16 P6)."""
@@ -92,13 +80,3 @@ class TestFloorBump:
             f"must be {core} (the core the pinned cli locks in package-lock.json)"
         )
 
-    def test_ace_doctor_md_no_stale_4_1_1_as_minimum(self):
-        """ace-doctor.md floor requirement bullet must not still use 4.1.1."""
-        doc = ACE_DOCTOR_MD.read_text()
-        # The requirement bullet like "- ace-cli: v4.1.1+" must be updated
-        has_old_floor_as_requirement = bool(
-            re.search(r'ace-cli:\s*v?4\.1\.1\+', doc)
-        )
-        assert not has_old_floor_as_requirement, (
-            "ace-doctor.md still uses 'ace-cli: v4.1.1+' as requirement; must be 4.1.2+"
-        )

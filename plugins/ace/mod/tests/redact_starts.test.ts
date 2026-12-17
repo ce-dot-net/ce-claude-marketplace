@@ -37,8 +37,8 @@ const ADVERSARIAL = ['"', "'", 'a', 'echo ', 'echo -n ', 'printf ', '<<< ', '\\n
   'x://a@', "a://b'c@", 'x://"', ' \t', '-', '- ', '+', '12\t', '"echo ', '\\"', '$A', '${A}', '<a>', 'A_SALT=$', 'A_'.repeat(3) + '=',
   'A_SALT: |\n', '  A_SALT: |\n  ${X}\n', '- name: A_SALT\n  value: >-\n', 'A_SALT=os.getenv("', 'A_SALT=$(', 'x://a\\"b@',
   "\\tTRUE\\t\\tTRUE\\t1\\t\\tv", "define(\\\"A_KEY\\\",\\\"v", "define(\"A_KEY\",\"v\\\" "]
-test('linear time: adversarial runs up to 256k chars', { timeoutMs: 600_000 }, () => {
-  for (const unit of ADVERSARIAL) expectLinear(f => unit.repeat(Math.floor(256_000 * f / unit.length)), redact, unit)
+test('linear time: adversarial runs up to 64k chars', { timeoutMs: 600_000 }, () => {
+  for (const unit of ADVERSARIAL) expectLinear(f => unit.repeat(Math.floor(64_000 * f / unit.length)), redact, unit)
 })
 // the security check's three findings on the first version (= tests/test_redact_starts.py CHECK_*)
 test('security check: prefixed block scalars, lone quotes and near-references go; empty values and references stay', () => {

@@ -1,4 +1,4 @@
-// 8.2.0 /ace:ace-bootstrap: both argument forms, validated passthrough, a short facts preview (argv-only git), the honest warning about
+// 8.2.0 /ace-bootstrap: both argument forms, validated passthrough, a short facts preview (argv-only git), the honest warning about
 // what leaves the machine, and ONE readable result line after the CLI run (report formatter chosen by name).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -7,7 +7,7 @@ import { bootstrapReport, reportLine } from '../lib/reports.ts'
 import { CWD, PRJ, cliOf, host } from './helpers.ts'
 
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
-const run = async ($: any, args = '') => (await $.command.run({ command: 'ace:ace-bootstrap', args })).text as string
+const run = async ($: any, args = '') => (await $.command.run({ command: 'ace-bootstrap', args, origin: { kind: "composer" } } as any)).text as string
 const cliRuns = (h: any, sub: string) => h.runs.filter((r: any) => cliOf(r.argv)?.[0] === sub)
 const flagOf = (argv: string[], f: string) => { const i = argv.indexOf(f); return i < 0 ? undefined : argv[i + 1] }
 const FILES = ['CLAUDE.md', 'README.md', 'docs/a.md', 'docs/b.md', 'docs/img/x.png', 'src/a.ts', 'src/b.ts', 'src/c.py', 'package.json'].join('\n') + '\n'
@@ -31,7 +31,7 @@ test('args: invalid values, conflicts, unknown flags and extra words are refused
     '--commit-limit abc', '--commit-limit 1.5', '--days-back 1e3', '--max-files 99999999999', '--max-files', '--evil 1', '--repo-path /etc',
     'hybrid --mode docs-only', 'light --thoroughness deep', '--mode hybrid --mode both', '--commit-limit 5 --commit-limit 6', '--commit-limit=', '--mode=x=y'])
     expect([bad, (parseBootstrapArgs(bad) as any).ok]).toEqual([bad, false])
-  expect((parseBootstrapArgs('nope') as any).usage).toContain('/ace:ace-bootstrap')
+  expect((parseBootstrapArgs('nope') as any).usage).toContain('/ace-bootstrap')
   expect(parseBootstrapArgs('hybrid --mode hybrid')).toEqual({ ok: true, mode: 'hybrid', flags: [] })  // the same value twice is no conflict
 })
 
@@ -149,7 +149,7 @@ test('the run (--approved) answers with the ONE readable line, not the raw JSON;
   expect(t).toContain('erledigt')
   expect(t).toContain('Bootstrap fertig: 42 Patterns extrahiert, 30 nach Dedup, 3.0 s')
   expect(t).not.toContain('"patternsExtracted"')
-  const l = (await $.command.run({ command: 'ace:ace-learn', args: 'a lesson --approved' })).text as string
+  const l = (await $.command.run({ command: 'ace-learn', args: 'a lesson --approved', origin: { kind: "composer" } } as any)).text as string
   expect(l).toContain('{"stored":true}')
 })
 

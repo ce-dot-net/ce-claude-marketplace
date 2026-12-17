@@ -1,4 +1,4 @@
-// ACE mod suite, 8.1.4: client_policy (dormant until the server sends it) and the /ace:ace-doctor delivery line.
+// ACE mod suite, 8.1.4: client_policy (dormant until the server sends it) and the /ace-doctor delivery line.
 // Cases: ../../tests-fixtures/client-policy/cases.json via ./fixtures/client_policy_cases.ts (shared with
 // tests/test_client_policy.py). Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
@@ -13,7 +13,7 @@ const MANIFEST = { [`${PROOT}/.claude-plugin/plugin.json`]: '{"name": "ace", "ve
 const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
 const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
-const run = async ($: any, name: string) => (await $.command.run({ command: `ace:ace-${name}`, args: '' })).text as string
+const run = async ($: any, name: string) => (await $.command.run({ command: `ace-${name}`, args: '', origin: { kind: "composer" } } as any)).text as string
 const withPolicy = (policy: any) => JSON.stringify({ ...JSON.parse(S8), client_policy: policy })
 
 for (const c of CASES) {

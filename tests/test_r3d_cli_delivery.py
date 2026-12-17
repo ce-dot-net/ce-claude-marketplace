@@ -124,13 +124,6 @@ def test_cli_argv_spawns_nothing(tmp_path):
     assert b.cli_calls() == []
 
 
-def test_sessionstart_global_below_pin_message_no_flag_and_not_used(tmp_path):
-    """Restored (S1b): the SessionStart half; the resolver (no UPS hook is left) must not pick a global below the pin floor."""
-    b = Box3d(tmp_path, global_version="4.0.0")
-    msg = system_message(b.session_start())
-    assert "/ace:ace-install-cli" in msg and "npm install -g" not in msg, msg
-    assert b.flags() == []
-    assert tuple(b.resolve()) == (None, None), "a global below the pin floor is resolution step 3 (none)"
 
 
 def test_ace_activates_by_itself_once_the_cli_appears(tmp_path):
@@ -169,42 +162,16 @@ def test_one_helper_only_no_other_module_locates_the_cli():
 
 # ── §23 / §19: SessionStart presence check; a missing CLI NEVER disables ACE ────────────
 
-def test_sessionstart_plugin_local_ok_silent(tmp_path):
-    b = Box3d(tmp_path, local=True)
-    p = b.session_start()
-    assert p.returncode == 0, p.stderr
-    assert "ace-cli" not in system_message(p) and b.flags() == []
-
-
-def test_sessionstart_global_ok_silent_and_logged_as_global(tmp_path):
-    b = Box3d(tmp_path, global_version="4.4.6")
-    p = b.session_start()
-    assert "ace-cli" not in system_message(p) and b.flags() == []
-    assert any(r.get("cli_source") == "global" for r in b.relevance()), b.relevance()
-
-
-def test_sessionstart_global_newer_than_pin_is_accepted(tmp_path):
-    b = Box3d(tmp_path, global_version="5.0.0")
-    assert b.session_start().returncode == 0
-    assert b.flags() == [] and b.resolve()[1] == "global"
-
-
-def test_sessionstart_no_cli_one_message_naming_repair_command_no_flag(tmp_path):
-    b = Box3d(tmp_path)
-    p = b.session_start()
-    assert p.returncode == 0, p.stderr
-    msg = system_message(p)
-    assert "/ace:ace-install-cli" in msg, msg
-    assert "npm install -g" not in msg and "DISABLED" not in msg
-    assert b.flags() == [], "a missing CLI must never write disabled.flag (§23)"
 
 
 
 
-def test_floor_is_read_from_package_json(tmp_path):
-    """§23: no MIN_VERSION constant survives; the pin in package.json is the single source."""
-    b = Box3d(tmp_path, pin="9.9.9", global_version="4.4.6")
-    assert "/ace:ace-install-cli" in system_message(b.session_start())
+
+
+
+
+
+
 
 
 
@@ -215,10 +182,6 @@ def test_floor_is_read_from_package_json(tmp_path):
 
 # ── §23 / §20.1: no npm on hook paths ───────────────────────────────────────────────────
 
-def test_update_check_machinery_is_gone():
-    src = (PLUGIN / "shared-hooks" / "ace_install_cli.py").read_text()
-    for gone in ("def update_check", "def update_notice", "update-check.json", '"show"', "Update available"):
-        assert gone not in src, gone
 
 
 def test_only_npm_spawn_in_production_is_the_installer():
@@ -250,13 +213,6 @@ def test_sync_sessionstart_never_touches_npm(tmp_path):
         assert b.npm_calls() == []
 
 
-def test_async_row_with_no_cli_makes_no_npm_call_and_writes_no_update_cache(tmp_path):
-    """Global path: §23 removes the daily npm check entirely, not only for plugin-local."""
-    b = Box3d(tmp_path, global_version="4.4.6")
-    p = b.session_start_async()
-    assert p.returncode == 0 and p.stdout == ""
-    assert b.npm_calls() == []
-    assert not (b.data / "update-check.json").exists()
 
 
 # ── §23 / §17: async once-per-plugin-version sqlite rebuild ─────────────────────────────
@@ -265,103 +221,26 @@ def _rebuilds(b):
     return [c for c in b.npm_calls() if c["argv"][:2] == ["rebuild", "better-sqlite3"]]
 
 
-def test_rebuild_runs_in_plugin_root_and_prints_nothing(tmp_path):
-    b = Box3d(tmp_path, local=True)
-    p = b.session_start_async()
-    assert p.returncode == 0, p.stderr
-    assert p.stdout == "", "async hooks print nothing"
-    rb = _rebuilds(b)
-    assert len(rb) == 1, b.npm_calls()
-    assert Path(rb[0]["cwd"]).resolve() == b.root.resolve()
-    assert all(c["argv"][:1] == ["rebuild"] for c in b.npm_calls())
 
 
-def test_rebuild_verifies_the_binary_by_constructing_a_database(tmp_path):
-    """better-sqlite3 loads the addon lazily: `require` exits 0 with no binary (measured). The -e code must
-    construct a Database; fake node cannot tell, so assert the code itself."""
-    b = Box3d(tmp_path, local=True)
-    b.session_start_async()
-    codes = [c["argv"][1] for c in b.node_evals()]
-    assert codes and all("new (require('better-sqlite3'))(':memory:')" in c for c in codes), codes
 
 
-def test_binary_that_loads_is_not_rebuilt_again(tmp_path):
-    b = Box3d(tmp_path, local=True)
-    b.session_start_async(sid="a")
-    b.session_start_async(sid="b")
-    assert len(_rebuilds(b)) == 1
-    assert len(b.node_evals()) == 2, "probe, verify after the rebuild; the 2nd start is a cache hit (no constructor probe)"
-    assert len(b.node_abi_calls()) == 3, "...but the cheap ABI query keys every check: first probe, verify, 2nd start"
 
 
-def test_binary_is_probed_on_every_startup_not_trusted_from_a_marker(tmp_path):
-    """A reinstall wiped the build dir, or Node switched (nvm/volta/asdf shims keep the path): the cached 'ok' must
-    not be served. The cache key = the .node file + the running node's ABI/version."""
-    b = Box3d(tmp_path, local=True)
-    b.session_start_async(sid="a")
-    node = b.root / "node_modules" / "better-sqlite3" / "build" / "Release" / "better_sqlite3.node"
-    node.unlink()  # reinstall wiped the build dir
-    b.session_start_async(sid="b")
-    assert len(_rebuilds(b)) == 2
-    b.session_start_async(sid="c", FAKE_NODE_ABI=115)  # same node path, another ABI: built binary no longer loads
-    assert len(_rebuilds(b)) == 3, "stale 'binding ok' served after a Node switch"
-    assert not list(b.data.glob("sqlite-rebuilt*")), "no version marker any more"
 
 
-def test_a_binary_that_still_does_not_load_is_throttled_not_retried_every_start(tmp_path):
-    """8.1.2: one attempt per plugin version per hour after a failure (was: every startup)."""
-    b = Box3d(tmp_path, local=True)
-    b.session_start_async(sid="a", FAKE_NODE_REQUIRE_RC=1)
-    b.session_start_async(sid="b", FAKE_NODE_REQUIRE_RC=1)
-    assert len(_rebuilds(b)) == 1
 
 
-def test_failed_rebuild_is_throttled_and_silent(tmp_path):
-    b = Box3d(tmp_path, local=True)
-    p = b.session_start_async(sid="a", FAKE_NPM_RC=1)
-    assert p.returncode == 0 and p.stdout == ""
-    b.session_start_async(sid="b", FAKE_NPM_RC=1)
-    assert len(_rebuilds(b)) == 1
-    assert "FAILED" in (b.data / "logs" / "ace-hook-errors.log").read_text()
 
 
-def test_rebuild_overrides_ignore_scripts_from_env_or_npmrc(tmp_path):
-    """`npm_config_ignore_scripts=true` makes `npm rebuild` exit 0 and build nothing (measured)."""
-    b = Box3d(tmp_path, local=True)
-    b.session_start_async(npm_config_ignore_scripts="true")
-    (rb,) = _rebuilds(b)
-    assert rb["ignore_scripts"] == "false"
 
 
-def test_successful_rebuild_clears_the_pin_backoff(tmp_path):
-    """The first prompt can race the async rebuild and start the 30 min pin backoff; the rebuild ends it."""
-    b = Box3d(tmp_path, local=True)
-    bo = b.data / "pin-backoff"
-    bo.write_text("")
-    b.session_start_async(sid="a", FAKE_NODE_REQUIRE_RC=1)
-    assert bo.exists(), "a rebuild that still does not load keeps the backoff"
-    (b.tmp / "sqlite-built").unlink()
-    (b.data / "cli-install.json").unlink()  # the hourly throttle has passed
-    b.session_start_async(sid="b", FAKE_NODE_REQUIRE_RC=None)
-    assert not bo.exists()
 
 
-def test_rebuild_skipped_under_disable_nonessential_traffic(tmp_path):
-    b = Box3d(tmp_path, local=True)
-    b.session_start_async(CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1)
-    assert b.npm_calls() == []
 
 
-def test_rebuild_skipped_without_plugin_local_deps(tmp_path):
-    b = Box3d(tmp_path, global_version="4.4.6")
-    b.session_start_async()
-    assert b.npm_calls() == []
 
 
-def test_rebuild_without_npm_on_path_is_silent(tmp_path):
-    b = Box3d(tmp_path, local=True, npm=False)
-    p = b.session_start_async()
-    assert p.returncode == 0 and p.stdout == "" and p.stderr == ""
 
 
 # ── §23 / §20.2: ace-cli's own stderr notifier ──────────────────────────────────────────
@@ -399,7 +278,7 @@ def test_command_wrapper_falls_back_to_global(tmp_path):
 
 def test_command_wrapper_none_names_the_repair_command(tmp_path):
     p = _wrapper(Box3d(tmp_path), "search", "q")
-    assert p.returncode != 0 and "/ace:ace-install-cli" in p.stderr
+    assert p.returncode != 0 and "/ace-install-cli" in p.stderr
     assert "npm install -g" not in p.stderr
 
 
@@ -434,7 +313,7 @@ def _bare_lines(text):
 
 @pytest.mark.parametrize("path", _FILES, ids=lambda p: p.name)
 def test_command_bash_blocks_use_the_wrapper(path):
-    """§17/§23: plugin-local first, notifier filtered. /ace:ace-install-cli may name the global fallback."""
+    """§17/§23: plugin-local first, notifier filtered. /ace-install-cli may name the global fallback."""
     bare = _bare_lines(path.read_text())
     if path.name == "ace-install-cli.md":
         bare = [l for l in bare if "npm " not in l]

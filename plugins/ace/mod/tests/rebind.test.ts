@@ -1,6 +1,6 @@
 // 8.2.7 (lifeos, remote/mobile): (1) an unbound context is resolved again when a binding file appears (status, commands,
 // the band's refresh: throttled, fingerprint of the binding files, never per render); a bound one stays as it is.
-// (2) `/ace:ace-configure ... --approved` binds, but only the project of the identical waiting preview; the button still works.
+// (2) `/ace-configure ... --approved` binds, but only the project of the identical waiting preview; the button still works.
 // (3) the three unbound reasons apart (no_binding / no_org / org_not_member), and a hint for a mistyped --approved.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -17,7 +17,7 @@ const host = (on: any, o: any = {}) => { on('ui.render', async (x: any, e: any, 
 const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
 const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
-const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace:ace-${name}`, args })).text as string
+const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace-${name}`, args, origin: { kind: "composer" } } as any)).text as string
 const runs = (h: any, sub: string) => h.runs.filter((r: any) => cliOf(r.argv)?.[0] === sub).length
 const ST = (a: string[]) => a[0] === 'status' ? { stdout: '{"playbook":{"total_patterns":3}}' } : undefined
 const CFG = `${CWD}/.ace/config.json`, GIT = { [`${CWD}/.git/config`]: '[core]\n' }
@@ -33,7 +33,7 @@ const bandText = async (ui: any) => ((await ui.findAll({ type: 'Text' })) as any
 async function render($: any) { const ui = await $.ui.mount(BAND); const t = await bandText(ui); await ui.unmount(); return t }
 
 // ---- (1) re-resolve ----
-test('unbound, then .ace/config.json appears: /ace:ace-status shows the binding without a restart', async ($, on) => {
+test('unbound, then .ace/config.json appears: /ace-status shows the binding without a restart', async ($, on) => {
   const h = host(on, { noSettings: true, cli: ST })
   await start($)
   await tick()
@@ -112,7 +112,7 @@ test('configure --approved without a waiting preview: preview + the line to copy
   await start($)
   const t = await run($, 'configure', 'org_a prj_p --approved')
   expect(t).toContain('Noch nichts geändert')
-  expect(t).toContain('/ace:ace-configure org_a prj_p --approved')
+  expect(t).toContain('/ace-configure org_a prj_p --approved')
   expect(t).toMatch(/erst die Vorschau/)
   expect(h.files.has(CFG)).toBe(false)
   expect(runs(h, 'init')).toBe(0)
@@ -148,7 +148,7 @@ test('the button still binds (interactive users)', async ($, on) => {
   await start($)
   await tick()
   const t = await run($, 'configure', 'org_a prj_p')
-  expect(t).toContain('/ace:ace-configure org_a prj_p --approved')
+  expect(t).toContain('/ace-configure org_a prj_p --approved')
   const ui = await $.ui.mount(BAND)
   await ui.press({ key: 'confirm' })
   await tick()
@@ -164,7 +164,7 @@ test('no_binding: the old line; no_org and org_not_member: their own line and ne
   await tick()
   const t = await run($, 'status')
   expect(t).toMatch(/keine Organisation/)
-  expect(t).toContain('/ace:ace-configure')
+  expect(t).toContain('/ace-configure')
   expect(t).not.toContain('Repo nicht verbunden')
   expect(h.band().line).toBe(t)
   expect(h.statuses.at(-1)).toBe('ACE ▼ keine Organisation')
@@ -178,7 +178,7 @@ test('org_not_member: names the org, the next step is the login (another account
   const t = await run($, 'status')
   expect(t).toMatch(/nicht Mitglied/)
   expect(t).toContain('org_x')
-  expect(t).toContain('/ace:ace-login')
+  expect(t).toContain('/ace-login')
   expect(h.band().line).toBe(t)
   expect(h.statuses.at(-1)).toBe('ACE ▼ kein Mitglied der Organisation')
   expect((await $.command.run({ command: 'ace', args: '' })).text).toContain('nicht Mitglied')

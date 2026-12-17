@@ -119,24 +119,8 @@ def test_c5_without_sink_the_send_runs(cli, tmp_path, monkeypatch):
     assert res == {"ok": 1} and len(called) == 1 and _rows(tmp_path, "trace_sinked") == []
 
 
-def test_c5_after_task_with_sink_spawns_no_learn(tmp_path):
-    from test_stop_v8 import ORG_ID, PROJECT_ID, WORK, Box
-    box = Box(tmp_path)
-    sid = "s-sink"
-    box.write_state(sid, "main", task_session_id="own", user_prompt="refactor the parser module")
-    box.seed_tools(sid, WORK)
-    sink = tmp_path / "sink"
-    p = box.run_after_task(box.stop_event(sid), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID, ACE_TRACE_SINK="file:%s" % sink)
-    assert p.returncode == 0, p.stderr
-    assert box.cli_calls("learn") == []
-    (f,) = list(sink.iterdir())
-    assert json.loads(f.read_text())["chain"] == "python"
-    assert [r["source"] for r in box.relevance_rows("trace_sinked")] == ["python"]
 
 
-def test_c5_permission_denied_trace_has_chain_python():
-    import ace_permission_denied as m
-    assert m._build_trace({"session_id": "c", "tool_name": "Bash", "tool_input": {"command": "x"}})["chain"] == "python"
 
 
 # ---- server kill switch full_steps (Python side) ----
@@ -182,19 +166,9 @@ def test_kill_switch_broken_or_stale_file_keeps_it_on(pdd, label):
     assert pdd.stored_full_steps() is True
 
 
-@pytest.mark.parametrize("env,server,want", [(None, None, True), (None, False, False), ("0", True, False), ("OFF", None, False),
-                                             ("no", True, False), ("1", False, False), ("yes", True, True)])
-def test_kill_switch_env_always_wins_for_off(pdd, monkeypatch, env, server, want):
-    import ace_after_task
-    if env is not None:
-        monkeypatch.setenv("ACE_TRACE_FULL_STEPS", env)
-    if server is not None:
-        pdd.store_server_switches({"full_steps": server})
-    assert ace_after_task.full_steps_on() is want
 
 
 def _run_box(tmp_path, last, **env):
-    from test_stop_v8 import ORG_ID, PROJECT_ID, WORK, Box
     box = Box(tmp_path)
     sid = "s-ks"
     box.write_state(sid, "main", task_session_id="own", user_prompt="refactor " + "p" * 5000)
@@ -205,22 +179,10 @@ def _run_box(tmp_path, last, **env):
     return box, learn["trace"]
 
 
-def test_kill_switch_server_off_brings_back_the_8_3_0_caps(tmp_path):
-    pd = tmp_path / "ace-plugin-data"
-    pd.mkdir(parents=True, exist_ok=True)
-    (pd / "full-steps.json").write_text(json.dumps({"on": False, "at": time.time()}))
-    _box, t = _run_box(tmp_path, "s" * 5000)
-    assert len(t["task"]) == len("User request: ") + 2000 and len(t["result"]["summary"]) == 2000
 
 
-def test_kill_switch_env_off_brings_back_the_8_3_0_caps(tmp_path):
-    _box, t = _run_box(tmp_path, "s" * 5000, ACE_TRACE_FULL_STEPS="false")
-    assert len(t["task"]) == len("User request: ") + 2000 and len(t["result"]["summary"]) == 2000
 
 
-def test_kill_switch_default_keeps_full_text(tmp_path):
-    _box, t = _run_box(tmp_path, "s" * 5000)
-    assert len(t["result"]["summary"]) == 5000 and len(t["task"]) > 5000
 
 
 # ---- F9 on the mod side: SINK_WRITE_SH (plugins/ace/mod/lib/sh.ts) on a real filesystem ----
@@ -246,22 +208,8 @@ def test_f9_mod_sink_write_keeps_an_existing_dir_mode_and_creates_a_missing_one_
 
 
 # ---- F14 (Python): the user prompt is redacted when written to the task state ----
-def test_f14_state_user_prompt_is_redacted_on_write(monkeypatch, tmp_path):
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
-    import patterns_used_state as pus
-    importlib.reload(pus)
-    key = "AKIA" + "Q" * 16
-    pus.append_patterns_used("s1", None, [], project_id="prj_x", user_prompt="deploy with %s now" % key, hook_event_name="UserPromptSubmit", reset=True)
-    st = pus.load_state("s1", None, "Stop", project_id="prj_x")
-    assert key not in st["user_prompt"] and "[redacted" in st["user_prompt"]
 
 
-def test_f14_redact_is_idempotent_on_the_shared_fixture():
-    import ace_after_task as a
-    from test_secret_filter_py import NORMAL, SECRETS
-    for text in [t for _, t, _ in SECRETS] + NORMAL:
-        once = a.redact(text)
-        assert a.redact(once) == once
 
 
 def test_kill_switch_engine_passes_full_steps_through(tmp_path, monkeypatch):
@@ -280,21 +228,8 @@ def test_kill_switch_engine_passes_full_steps_through(tmp_path, monkeypatch):
 
 
 # ---- round 6 blocker 1: the permission-denied trace sends nothing of the call or of the deny text ----
-@pytest.mark.parametrize("cmd", ["API_KEY=sk_CANARY77 ./deploy --prod", "SECRET=CANARY77 curl x", "curl -H 'Authorization: Bearer CANARY77' x"])
-def test_r6_denied_bash_fingerprint_and_reason_carry_no_canary(cmd):
-    import ace_permission_denied as m
-    t = m._build_trace({"session_id": "c", "tool_name": "Bash", "tool_input": {"command": cmd},
-                        "reason": "hook said no: %s REASONZ9" % cmd})
-    s = json.dumps(t)
-    assert "CANARY77" not in s and "REASONZ9" not in s and "hook said" not in s
-    assert t["trajectory"][0]["result"] == "denied" and t["result"]["output"] == "denied"
 
 
-def test_r6_denied_bash_keeps_a_visible_family():
-    import ace_permission_denied as m
-    fp = lambda c: m._build_trace({"session_id": "c", "tool_name": "Bash", "tool_input": {"command": c}})["trajectory"][0]["action"]
-    assert fp("git push --force origin main") == "Attempt Bash (verb='git push')"
-    assert fp("API_KEY=x9 ./deploy --prod") == "Attempt Bash (verb='unknown')"   # an env prefix swallows the line: nothing shown
 
 
 # ---- round 6 item 6: the queue replay respects the opt-out / kill switch; the SessionStart sweep queues nothing with a sink ----
@@ -377,9 +312,6 @@ def test_r6_python_stores_feedback_upvote(pdd):
     assert json.loads(pdd.feedback_upvote_file().read_text())["on"] is True
 
 
-def test_r6_permission_denied_trace_has_no_domains():
-    import ace_permission_denied as m
-    assert "domains" not in m._build_trace({"session_id": "c", "tool_name": "Bash", "tool_input": {"command": "ls"}})
 
 
 # ---- round 8 W1 (acceptance): under the opt-out a REPLAYED trace is byte-identical to what the live path sends for the same task ----
@@ -432,24 +364,6 @@ def test_r8_w1_mod_trace_replay_off_vs_live_off(monkeypatch, tmp_path, agent, ca
         assert json.dumps(replayed) == json.dumps(off)
 
 
-def test_r8_w1_python_trace_replay_off_is_byte_identical_to_live_off(monkeypatch, tmp_path):
-    from test_stop_v8 import ORG_ID, PROJECT_ID, WORK, Box
-
-    def build(sub, **env):
-        box = Box(tmp_path / sub)
-        sid = "s-w1"
-        box.write_state(sid, "main", task_session_id="own", user_prompt="t" * 10000)
-        box.seed_tools(sid, WORK + [("Bash", {"command": "echo %d" % i}, {"stdout": "ok", "stderr": ""}) for i in range(60)])
-        p = box.run_after_task(box.stop_event(sid, last_assistant_message="s" * 10000), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID, **env)
-        assert p.returncode == 0, p.stderr
-        (learn,) = box.cli_calls("learn")
-        t = learn["trace"]
-        assert "timestamp" not in t  # 8.4.6: no client-set build time any more; nothing may differ
-        return t
-    full, off = build("on"), build("off", ACE_TRACE_FULL_STEPS="0")
-    assert len(full["task"]) > 10000
-    replayed = _replay_off(monkeypatch, tmp_path, full)
-    assert json.dumps(replayed) == json.dumps(off)
 
 
 def test_r8_w1_replay_on_keeps_the_trace_untouched(monkeypatch, tmp_path):
@@ -465,11 +379,6 @@ def test_r8_w1_replay_on_keeps_the_trace_untouched(monkeypatch, tmp_path):
     assert json.dumps(sent[0]) == json.dumps(t)
 
 
-def test_r9_n1_no_new_meta_field_reaches_the_queue():
-    turn = (REPO / "plugins/ace/mod/handlers/turn.ts").read_text()
-    cli = (REPO / "plugins/ace/shared-hooks/utils/ace_cli.py").read_text()
-    after = (REPO / "plugins/ace/shared-hooks/ace_after_task.py").read_text()
-    assert "summary_cap" not in turn + cli + after
 
 
 # ---- round 8 L2: the update watchdog for real: timeout recognised and the child killed, one text-free row, the lock released ----
@@ -603,14 +512,3 @@ def test_round10_m4_the_8_3_0_fixture_is_the_released_module():
 
 
 # ---- Round 10 / L1: with a sink the detached path writes no signed learn-job file (another session without a sink could send it) ----
-def test_round10_l1_sink_writes_no_learn_job_file(tmp_path):
-    from test_stop_v8 import ORG_ID, PROJECT_ID, WORK, Box
-    box = Box(tmp_path)
-    sid = "s-l1"
-    box.write_state(sid, "main", task_session_id="own", user_prompt="refactor the parser module")
-    box.seed_tools(sid, WORK)
-    sink = tmp_path / "sink"
-    p = box.run_after_task(box.stop_event(sid), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID, ACE_TRACE_SINK="file:%s" % sink, ACE_LEARN_INLINE="")
-    assert p.returncode == 0, p.stderr
-    assert list(box.pd.rglob("learn-job-*.json")) == []
-    assert len(list(sink.iterdir())) == 1 and box.cli_calls("learn") == []

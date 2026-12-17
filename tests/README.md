@@ -27,21 +27,8 @@ Applied before collection, for every test:
   `@pytest.mark.real_ace_cli` (this only removes the fake from `PATH`; `HOME`/`XDG_CONFIG_HOME` stay
   sandboxed, so a real CLI has no auth/config unless the test provides it; no test uses it today). Nothing in the suite may call the network.
 
-## Hook e2e harness (`tests/e2e/`)
+## e2e (`tests/e2e/`, gated by `ACE_E2E=1`)
 
-`ace_e2e_harness.py` runs one realistic stdin JSON per event (`tests/e2e/fixtures/*.json`, shapes
-from the Claude Code hooks reference; the `<task-notification>` prompt is a real Monitor sample)
-through exactly the commands `hooks/hooks.json` routes that event to — same matcher, `if`, exec/shell
-form and placeholder rules as Claude Code. Each run gets its own `HOME`, plugin data dir, `TMPDIR`
-and a project dir with `.claude/settings.json` `{projectId, orgId}`.
-
-`test_e2e_hooks.py` asserts the v8 target (DESIGN §3): routing per event, exit 0, stdout empty or
-one JSON object with only the fields the event accepts (additionalContext ≤ 10,000 chars), no
-`/tmp/ace-*`, `~/.claude/logs/ace-*` or `mktemp` leftovers, no background process left behind,
-< 1.5 s per hook with the fake CLI, and fake-CLI call counts (machine prompt → 0, human prompt →
-exactly one `search`, SubagentStop with empty `agent_type` → 0, PostToolUse accumulator → 0,
-SessionStart startup → no `whoami`). These tests are skipped unless `ACE_E2E=1`.
-
-Validate a deployed copy instead of the repo: `ACE_PLUGIN_ROOT_UNDER_TEST=<plugin dir> ACE_E2E=1 python3 -m pytest tests/e2e -q`.
-
-Set `ACE_E2E_WALL_BUDGET_S` (default 1.5) to loosen the per-hook wall-time check on slow shared runners.
+8.4.12: the Python hooks and their hook-routing harness are gone (the mod is the only chain). What stays: `test_e2e_trace_delivery.py` (the real
+`@ace-sdk/core` against a localhost fake server: the engine learn, the queue replay, the mod's detached learn), `test_mod_claude_cli.py` (the release
+gates: `claude plugin validate --strict` and `claude plugin test`) and the committed goldens under `fixtures/mod`.

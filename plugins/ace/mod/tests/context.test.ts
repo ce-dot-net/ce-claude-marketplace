@@ -71,7 +71,7 @@ test('unbound: ▼ status, band state unbound, env unset, no status call, no sea
   expect(statusRuns(h).length).toBe(0)
   expect(h.statuses.at(-1)).toBe('ACE ▼ nicht verbunden')
   expect(h.band()).toMatchObject({ state: 'unbound' })
-  expect(LINES.unbound).toBe('ACE ▼ Repo nicht verbunden: /ace:ace-configure')
+  expect(LINES.unbound).toBe('ACE ▼ Repo nicht verbunden: /ace-configure')
   expect(h.env.ACE_PROJECT_ID).toBe(undefined)
   await submit($)
   expect(h.searches().length).toBe(0)

@@ -87,5 +87,5 @@ def test_tests_ci_workflow_has_both_oses_and_python_floor():
 
 def test_lint_scan_covers_the_expected_files():
     names = {p.name for p in _shipped_text_files()}
-    assert {"ace_install_cli.sh", "ace_cli.py", "ace-doctor.md", "hooks.json"} <= names
+    assert {"ace-python", "ace_cli.py", "ace-recap.md", "hooks.json"} <= names  # hooks.json = mod/hooks.json
     assert {"ace_statusline.sh"} <= {p.name for p, _ in _bash_sources()}

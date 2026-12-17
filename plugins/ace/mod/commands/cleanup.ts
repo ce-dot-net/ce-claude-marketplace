@@ -4,7 +4,7 @@ export const CLEANUP_NAMES = ['ace-relevance.1.jsonl', 'ace-relevance.2.jsonl', 
 export const cleanup: Cmd = { name: 'cleanup', md: 'ace-cleanup', description: 'Delete rotated ACE logs (preview + confirm)', argumentHint: '[days]' }
 export async function cleanupCmd($: any, { c, args }: Kit): Promise<string> {
     const days = args.trim() || '7'
-    if (!/^\d+$/.test(days)) return 'Usage: /ace:ace-cleanup [days]'
+    if (!/^\d+$/.test(days)) return 'Usage: /ace-cleanup [days]'
     const dir = `${c.root}/.claude/data/logs`
     for (const [d, e] of [[c.root, '.claude'], [`${c.root}/.claude`, 'data'], [`${c.root}/.claude/data`, 'logs']]) {
       if (((await $.fs.list(d).catch(() => [])) as any[]).some(f => f.name === e && f.isLink)) return `ACE ▼ cleanup refused: symlink ${d}/${e}`

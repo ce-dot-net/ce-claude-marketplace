@@ -40,7 +40,7 @@ on the working ace-cli path. Windows is unsupported (WSL2 ok).
 **Fallback.** `ACE_ENGINE=cli`, no node, or a failed gate uses the ace-cli path unchanged, including pin-drop and backoff.
 A failed engine search (any non-zero exit, or output without a `similar_patterns` list) also falls back. Learn falls back only on exit 3 or a spawn error,
 because any later failure may follow the POST and a re-send could duplicate the trace and double F-080 credit.
-Every spawn writes an `event: "engine"` relevance row with `engine`, `reason`, `hook`. `/ace:ace-doctor` shows the active
+Every spawn writes an `event: "engine"` relevance row with `engine`, `reason`, `hook`. `/ace-doctor` shows the active
 engine through `ace_engine.py --status`.
 
 **Interface** (shared by `shared-hooks/utils/ace_engine.py` and the mod, which runs the same files with
@@ -52,7 +52,7 @@ engine through `ace_engine.py --status`.
 | `learn.js` | `--transcript F --json [--retrieval-id R] [--applied-log-ids a,b] [--verbosity V] [--timeout MS] [--no-stream]`; org and project via `ACE_ORG_ID`/`ACE_PROJECT_ID` | Same requests as `ace-cli learn --no-stream` (always the sync POST), same `--json` object; exit 3 = nothing sent, exit 1 = the POST may have been sent |
 
 `session_id` goes to the server for its retrieval-log stamp; the engine writes no local pin. The default `cacheDir` stays on, so
-the graph sqlite keeps feeding `result.expanded` (CLI parity) and `/ace:ace-graph`.
+the graph sqlite keeps feeding `result.expanded` (CLI parity) and `/ace-graph`.
 
 **Attribution.** The engine sets `X-ACE-Client: claude-code-plugin/<version>` itself; ace-cli >= 4.3.0 sends `ACE_CLIENT_ID`
 (else `cli`), and the plugin exports `ACE_CLIENT_ID=claude-code-plugin/<version>` to every spawn, so both paths read as the plugin
@@ -68,7 +68,7 @@ Floor 2.1.287 (the v8 floor 2.1.311 already clears it). Mod hooks replace the ma
 - `agent.spawn` replaces `SubagentStart` (94 ms settle): `e.prompt` is first-class.
 - `tool.call` (Read/Glob/Grep) replaces domain-shift; the Python hook is removed (S0).
 - PermissionDenied, SessionStart(compact) and SessionEnd stay command hooks.
-- Per-duty coexistence: `mod-active` (prompt/tool/agent events) plus `mod-classic` (written by the mod's `classic.*` hooks) silence the Python accumulator (the Python search/inject hooks are gone, S0/S1/S1b). The Stop/SubagentStop learn goes by a claim instead (S3): whichever chain sees a stop first creates `stop-claim-<key>-<id>.<generation>.json` for it exclusively (a stale claim is never replaced; a new generation is created, and the session.end sweeper removes old files) (the mod's `classic.Stop` / `classic.SubagentStop`, which run before the plugin's settings hooks); the other chain steps aside and consumes it, whatever the gap between them; a chain's own claim never blocks it. The built-in `sec-default@builtin` guard filters a user mod's `classic.*` hooks (it does not skip the mod), so on those seats only `mod-active` is fresh and the Python chain learns and defers. The session title is lost there (S1b): the mod API has no title setter, `sessionTitle` exists only on `classic.UserPromptSubmit` / `classic.SessionStart` results.
+- (Historical, removed in 8.4.12: the per-duty coexistence by the `mod-active` / `mod-classic` markers and the `stop-claim-*` files; the mod is the only chain, `turn.complete` learns.) Before that: `mod-active` (prompt/tool/agent events) plus `mod-classic` (written by the mod's `classic.*` hooks) silenced the Python accumulator (the Python search/inject hooks are gone, S0/S1/S1b). The Stop/SubagentStop learn goes by a claim instead (S3): whichever chain sees a stop first creates `stop-claim-<key>-<id>.<generation>.json` for it exclusively (a stale claim is never replaced; a new generation is created, and the session.end sweeper removes old files) (the mod's `classic.Stop` / `classic.SubagentStop`, which run before the plugin's settings hooks); the other chain steps aside and consumes it, whatever the gap between them; a chain's own claim never blocks it. The built-in `sec-default@builtin` guard filters a user mod's `classic.*` hooks (it does not skip the mod), so on those seats only `mod-active` is fresh and the Python chain learns and defers. The session title is lost there (S1b): the mod API has no title setter, `sessionTitle` exists only on `classic.UserPromptSubmit` / `classic.SessionStart` results.
 
 Round 2 of 8.0.0 already ships `prompt_id` as the task anchor (PostToolBatch accumulator; the PreToolUse `Agent` prompt stash was removed in S0).
 

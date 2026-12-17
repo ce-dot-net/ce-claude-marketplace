@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-import test_stop_v8  # noqa: F401  (puts shared-hooks + utils on sys.path)
 
 REPO = Path(__file__).resolve().parent.parent
 HOOKS = REPO / "plugins" / "ace" / "shared-hooks"
@@ -86,30 +85,10 @@ def test_relevance_logger_still_writes_a_normal_dir(proj):
     assert json.loads(f.read_text())["event"] == "x"
 
 
-@pytest.mark.parametrize("level", ["logs", "claude"])
-def test_review_writer_refuse_a_symlinked_dir(tmp_path, proj, level):
-    outside = _symlinked_logs(tmp_path, proj, level)
-    at = _load("ace_after_task")
-    at.parse_ace_review("ACE_REVIEW: 80% | 5m saved | ok")
-    assert not [p for p in outside.rglob("*") if p.is_file()]
 
 
-def test_review_writer_refuse_symlinked_targets(tmp_path, proj):
-    victims = []
-    for name in ("ace-review-result.json",):
-        v = tmp_path / ("victim-" + name)
-        v.write_text("keep")
-        os.symlink(v, proj / ".claude/data/logs" / name)
-        victims.append(v)
-    at = _load("ace_after_task")
-    at.parse_ace_review("ACE_REVIEW: 80% | 5m saved | ok")
-    assert [v.read_text() for v in victims] == ["keep"]
 
 
-def test_review_writer_still_write_normally(proj):
-    at = _load("ace_after_task")
-    at.parse_ace_review("ACE_REVIEW: 80% | 5m saved | ok")
-    assert json.loads((proj / ".claude/data/logs/ace-review-result.json").read_text())["quality_pct"] == 80
 
 
 # ── 3. modes ────────────────────────────────────────────────────────────────────────────
@@ -146,24 +125,5 @@ def test_trace_tmp_dir_is_private(pdd, monkeypatch):
     assert _mode(pdd.data_root() / "tmp") == 0o700
 
 
-def test_learn_job_file_is_0600(pdd, monkeypatch):
-    at = _load("ace_after_task")
-    monkeypatch.delenv("ACE_LEARN_INLINE", raising=False)
-    seen = {}
-
-    def fake_popen(argv, **kw):
-        seen["mode"] = _mode(argv[-1])
-        raise OSError("no spawn in tests")
-    monkeypatch.setattr(at.subprocess, "Popen", fake_popen)
-    lock = pdd.session_dir("prj", "sid") / "learn-inflight-main.lock"
-    at.dispatch_learn({"project": "prj", "lock": str(lock), "trace": {}, "metrics": {}}, "sid")
-    assert seen["mode"] == 0o600
 
 
-def test_rendered_sidecar_is_0600(pdd):
-    import patterns_used_state as pus
-    pus.append_patterns_used("sid", None, [], task_session_id="t", rendered_context="<ace-patterns>x</ace-patterns>",
-                             project_id="prj")
-    pus.load_playbook_used("sid", None, "Stop", project_id="prj")
-    side = pdd.session_dir("prj", "sid") / "rendered-main.txt"
-    assert side.exists() and _mode(side) == 0o600

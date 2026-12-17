@@ -16,7 +16,7 @@ Complements Claude Code's built-in `/recap` with ACE-specific pattern context.
 ## Steps
 
 1. **The log** is the repo root's `.claude/data/logs/ace-relevance.jsonl` (the main checkout of a worktree; the
-   analyzer finds it through the plugin core, `scripts/ace-context --logs`). Nothing to resolve here.
+   analyzer finds it through the plugin core). Nothing to resolve here.
 
 2. **Build recap.** Invoke the local analyzer with `--mode recap`:
    ```bash
@@ -27,7 +27,7 @@ Complements Claude Code's built-in `/recap` with ACE-specific pattern context.
 3. **Output structure** (rendered by the analyzer):
    - **Last task** — its prompt, `used N/M` (evidenced use), outcome, whether the learn was sent
    - **Evidenced use per arm** (budget / full), **learn health** (unsent learns, 0 applied ids, retries, engine lib/cli),
-     **skips, rejections, binding states, domain-shift cache hits**. The same text as `/ace:ace-insights` Step 1 and the
+     **skips, rejections, binding states, domain-shift cache hits**. The same text as `/ace-insights` Step 1 and the
      mod's model-free answer.
 
 4. **Be terse.** This is a returning-user view. No analysis, no recommendations.

@@ -43,7 +43,7 @@ test('machine-wrapper path: the wrapper is stripped and the inner text redacted'
 
 // ---------- the domain shift ----------
 const DOMAINS = { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }
-const shiftQueries = (h: any): string[] => h.searches().filter((s: any) => s.argv.includes('--top-k')).map((s: any) => s.stdin)
+const shiftQueries = (h: any): string[] => h.searches().filter((s: any) => !s.argv.includes('--pin-session')).map((s: any) => s.stdin)
 test('domain shift: a file name holding a secret-looking token is not sent in the query', async ($, on) => {
   const h = host(on, { files: DOMAINS })
   await $.tool.call({ tool: 'Read', file_path: `/proj/ace-cli/notes ${TOKEN}.md` } as any)  // a word beside the token: still searched
@@ -82,8 +82,8 @@ test('subagent spawn: the reuse cache key is built from the redacted query (no r
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await spawn($, SUB)
   const dir = `${ROOT}/cache/search/`
-  expect(h.files.has(`${dir}${reuseKey(PRJ, 'subagent', redact(subagentQuery(SUB)))}.json`)).toBe(true)
-  expect(h.files.has(`${dir}${reuseKey(PRJ, 'subagent', subagentQuery(SUB))}.json`)).toBe(false)
+  expect(h.files.has(`${dir}${reuseKey('org_t', PRJ, 'subagent', redact(subagentQuery(SUB)))}.json`)).toBe(true)
+  expect(h.files.has(`${dir}${reuseKey('org_t', PRJ, 'subagent', subagentQuery(SUB))}.json`)).toBe(false)
 })
 for (const engine of [false, true])
   test(`late inject (resumed run, first tool call): the query sent ${engine ? '(engine stdin)' : '(ace-cli stdin)'} is redacted`, async ($, on) => {
@@ -133,7 +133,7 @@ test('relevance log: the domain_shift row redacts a secret-looking path segment;
 // ---------- the typed /ace-search query ----------
 const cmdSearch = async ($: any, q: string) => {
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
-  return (await $.command.run({ command: 'ace:ace-search', args: q })).text as string
+  return (await $.command.run({ command: 'ace-search', args: q, origin: { kind: "composer" } } as any)).text as string
 }
 test('/ace-search: a token and an e-mail in the typed query are not in the string sent', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
@@ -192,7 +192,7 @@ test('a token plus real words still searches and the query keeps the words', asy
 test('a hashed file name (chunk-<hash>.js): the shift query is only a marker, no search, no block', async ($, on) => {
   const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'chunk-loading': 2 }) } })
   const r: any = await $.tool.call({ tool: 'Read', file_path: '/proj/dist/chunk-5F3K9QZPLM2WXRTV8YBN.js' } as any)
-  expect(h.searches().filter((x: any) => x.argv.includes('--top-k')).length).toBe(0)
+  expect(h.searches().filter((x: any) => !x.argv.includes('--pin-session')).length).toBe(0)
   expect((r?.context ?? []).some((c: string) => c.includes('<ace-patterns-domain-shift'))).toBe(false)
 })
 test('a token-only subagent prompt: no search, nothing appended, search_skipped (redacted_empty)', async ($, on) => {

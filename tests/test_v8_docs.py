@@ -41,7 +41,7 @@ def test_changelog_newest_entry_matches_manifest():
     """Keep-a-Changelog order: newest first; the newest dated heading is the plugin.json version
     (an Unreleased entry may sit above it)."""
     version = json.loads(_read(PLUGIN / ".claude-plugin" / "plugin.json"))["version"]
-    heads = re.findall(r"^## \[(\d+\.\d+\.\d+)\]( - Unreleased)?", _read(CHANGELOG), re.M)
+    heads = re.findall(r"^## \[(\d+\.\d+\.\d+)\]( - Unreleased)?", _read(CHANGELOG), re.M | re.I)
     released = [v for v, unreleased in heads if not unreleased]
     assert released and released[0] == version
 
@@ -172,7 +172,7 @@ def test_adr_001_has_mods_inprocess_plan(token):
     assert token in _read(ADR), "ADR-001 must carry " + token
 
 
-@pytest.mark.parametrize("token", ["PostToolBatch", "prompt_id", "agent-prompts", "detached",
+@pytest.mark.parametrize("token", ["tool.call", "prompt_id", "agent-prompts", "detached",
                                    "pin-backoff", "PreToolUse"])
 def test_architecture_is_v8_final(token):
     """DESIGN §9 G1/G2/G4, §11 A1/A3: ARCHITECTURE describes the round-2 topology."""
@@ -184,18 +184,17 @@ def test_architecture_failure_hook_matcher_is_star():
     assert "PostToolUseFailure (Bash)" not in _read(ARCH)
 
 
-def test_configuration_timeouts_in_seconds():
-    """P-25/P-27: hooks.json timeouts are SECONDS (SessionStart 30); no ms values, no ACE_ASYNC_LEARNING."""
+def test_configuration_has_no_ms_values_and_documents_the_knobs():
+    """P-25/P-27 (8.4.12: there is no hooks.json any more): no ms values, no ACE_ASYNC_LEARNING, the knobs are documented."""
     text = _read(CONFIG)
-    assert '"timeout": 30' in text
-    assert re.search(r"(?i)seconds", text)
+    assert '"timeout": 30' not in text and "hooks/hooks.json" not in text
     assert not re.search(r"(?<!\d)\d{4,}ms", text)
     for var in ("ACE_MIN_PROMPT_CHARS", "ACE_PIN_BACKOFF_MIN"):
         assert var in text, "CONFIGURATION.md must document " + var
 
 
 @pytest.mark.parametrize("token", ["database is locked", "sessions.db", "ace-hook-errors.log",
-                                   "CLAUDE_PLUGIN_DATA", "/ace:ace-cleanup --legacy", "/ace:ace-doctor"])
+                                   "CLAUDE_PLUGIN_DATA", "/ace-cleanup --legacy", "/ace-doctor"])
 def test_troubleshooting_covers_v8(token):
     assert token in _read(TROUBLE), "TROUBLESHOOTING.md must cover " + token
 
@@ -254,52 +253,12 @@ def test_readme_discloses_the_v8_render_contract_and_drops_the_stale_flow():
 
 # ---- item 5: docs match the code (marker windows, sync/async of each hook) ----
 
-DOCTOR = PLUGIN / "commands" / "ace-doctor.md"
-
-
 def _changelog_8():
     return re.search(r"^## \[8\.0\.0\][^\n]*\n(.*?)(?=^## \[)", _read(CHANGELOG), re.S | re.M).group(1)
 
 
-@pytest.mark.parametrize("doc", ["doctor", "changelog"])
-def test_docs_no_longer_say_600_s_or_10_min_marker(doc):
-    text = _read(DOCTOR) if doc == "doctor" else _changelog_8()
+def test_changelog_8_does_not_say_600_s_or_10_min_marker():
+    text = _changelog_8()
     assert not re.search(r"600\s*s\b", text), "the mod markers are 15 s / 120 s (plugin_data_dir), not 600 s"
     assert not re.search(r"mod-active[^.\n]{0,40}10 min", text)
     assert "15 s" in text and "120 s" in text
-
-
-def test_doctor_hook_list_matches_hooks_json_sync_async():
-    import json
-    hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
-    lines = _read(DOCTOR).splitlines()
-    for event in ("Stop", "SubagentStop", "PermissionDenied", "PostToolBatch", "PostToolUseFailure"):
-        is_async = all(h.get("async") for g in hooks[event] for h in g["hooks"])
-        line = next(l for l in lines if re.match(r"^\d+b?\. `%s`" % event, l))
-        assert ("(async" in line) == is_async, line
-        assert ("sync" in line), "say sync or async: " + line
-
-
-# ---- item 6: ace-cleanup / ace-insights describe v8 (no event logger) ----
-
-def test_cleanup_has_no_event_logging_toggle():
-    text = _read(PLUGIN / "commands" / "ace-cleanup.md")
-    for gone in ("ACE_EVENT_LOGGING", "--enable-logging", "--disable-logging", "Event Logging", "ace-tools.db"):
-        assert gone not in text, gone
-    assert "ace-relevance." in text and "ace-hook-errors.log" in text
-
-
-def test_insights_names_the_v8_domain_shift_hook():
-    text = _read(PLUGIN / "commands" / "ace-insights.md")
-    assert "PreToolUse hook" not in text
-    assert "PostToolUse Read/Glob/Grep" in text
-
-
-def test_doctor_connectivity_probe_uses_ace_cli_not_dead_endpoints():
-    """fix 4: /api/projects/<id>/playbook and /api/health are 404 on prod -> check [5] was always WARN."""
-    text = _read(DOCTOR)
-    check5 = re.search(r"### Check 5:.*?(?=^### Check 6)", text, re.S | re.M).group(0)
-    for dead in ("/api/health", "/playbook", "curl"):
-        assert dead not in text if dead != "curl" else dead not in check5, dead
-    assert "scripts/ace-context\" --line" in check5 and "status" in check5  # 8.1.0: the core runs the one status call
-    assert "(HTTP 200)" not in text

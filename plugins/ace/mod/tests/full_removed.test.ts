@@ -1,17 +1,18 @@
 // ACE mod suite, 8.4.5: the FULL render arm is gone. A conversation draws control | compact | budget only; ACE_RENDER_FULL_PCT
-// and a stored render-full-pct.json have no effect; no path renders more than the budget block (<= 9,500 + the framing / hint
-// lines); a legacy state or arm file saying 'full' keeps working (renders budget; its trace label is omitted). Harness: ./helpers.ts.
+// and a stored render-full-pct.json have no effect; no path renders more than the 100,000-char ceiling of one entry (framing / hint
+// lines included); a legacy state or arm file saying 'full' keeps working (renders budget; its trace label is omitted). Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S100 from './fixtures/search_100.ts'
 import { renderCohort } from '../lib/cohort.ts'
 import { cpLen } from '../lib/text.ts'
+import { CEILING } from '../lib/render.ts'
 import { FRAMING_LINE, HINT_LINE } from '../lib/evidence.ts'
 import { HUMAN, PDIR, SDIR, SW, bound, done, host, mainTask, settle, spawn, submit } from './helpers.ts'
 
 const DOMAINS = { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }
 
-const CAP = 9500 + 2 + FRAMING_LINE.length + HINT_LINE.length
+const CAP = CEILING
 const convs = Array.from({ length: 400 }, (_, i) => `conv-${i}`)
 
 test('no bucket draws full: with no env every conversation is control | compact | budget (default share: budget)', () => {
@@ -25,12 +26,11 @@ test('a stored render-full-pct.json (100 %) has no effect: the conversation rend
   const r: any = await submit($)
   expect([h.state()!.render_variant, r.context[0].length <= CAP]).toEqual(['budget', true])
 })
-// the caps in the renderer's own unit, code points: main / subagent / re-inject <= 9,500 + the lines (default layout and
-// layout a); a domain shift block (both layouts, its framing line included) <= 10,000 (DOMAIN_CAP, the hook limit, by design)
-const ASTRAL = (() => { const o = JSON.parse(S100); o.similar_patterns.forEach((p: any, i: number) => { p.content = '😀🧪 ' + 'ü'.repeat(300) + ' #' + i }); return JSON.stringify(o) })()
-for (const [name, env] of [['default layout', {}], ['layout a', { ACE_RENDER_LAYOUT_A_PCT: '100' }]] as const)
+// the caps in the renderer's own unit, code points: main / subagent / re-inject <= the ceiling, lines included ; a domain shift block (its framing line included) the same ceiling
+const ASTRAL = (() => { const o = JSON.parse(S100); o.similar_patterns.forEach((p: any, i: number) => { p.content = '😀🧪 ' + 'ü'.repeat(8000) + ' #' + i }); return JSON.stringify(o) })()
+for (const [name, env] of [['default layout', {}]] as const)
   for (const [kind, stdout] of [['ascii', S100], ['astral', ASTRAL]] as const)
-    test(`no path renders more than its cap (${name}, ${kind}): main, subagent, re-inject <= 9,500 + lines; domain shift <= 10,000`, async ($, on) => {
+    test(`no path renders more than its cap (${name}, ${kind}): main, subagent, re-inject, domain shift <= 100,000`, async ($, on) => {
       host(on, { defaultArm: true, env: { ...env, ACE_RENDER_FULL_PCT: '100' }, files: DOMAINS, search: () => ({ stdout }) })
       const sizes: number[] = []
       const r: any = await submit($)
@@ -45,7 +45,7 @@ for (const [name, env] of [['default layout', {}], ['layout a', { ACE_RENDER_LAY
       expect(Math.max(...sizes) <= CAP).toBe(true)
       const ds: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
       const block: string = ds.context.find((x: string) => x.startsWith('<ace-patterns-domain-shift'))
-      expect(cpLen(block) <= 10000 && block.endsWith(FRAMING_LINE)).toBe(true)
+      expect(cpLen(block) <= CEILING && block.endsWith(FRAMING_LINE)).toBe(true)
     })
 test('a legacy arm file saying full renders budget and never crashes', async ($, on) => {
   const h = host(on, { defaultArm: true, files: { [`${SDIR}/render-arm.json`]: JSON.stringify({ arm: 'full', control_pct: 0 }) }, search: () => ({ stdout: S100 }) })

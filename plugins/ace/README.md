@@ -2,32 +2,31 @@
 
 **Agentic Context Engineering** - Self-improving Claude Code plugin using automatic pattern learning.
 
-## Privacy: what a learned trace contains (unreleased)
+## Privacy: what a learned trace contains
 
 From this version a learned trace (`POST /traces` to the ACE server) carries more than before:
 
 - **Every step in full (mod chain).** With the mod active (Claude Code with mod support), each tool call is a step with its
-  complete input (`tool_input`) and output (`tool_response`), no 50-step limit and no per-step cut. The Python hooks
-  (fallback chain) still send one short action/result summary per step. Only the tool's own input keys are kept (an allowlist for the built-in tools;
+  complete input (`tool_input`) and output (`tool_response`), no 50-step limit and no per-step cut. Only the tool's own input keys are kept (an allowlist for the built-in tools;
   for MCP and unknown tools their arguments without Claude Code's event and request fields).
 - **Whole texts.** `task` (your request), `result.summary` (the closing answer or a subagent's handback report) are
-  no longer cut to 2,000 / 4,000 characters. Both chains (mod and Python hooks) do this.
+  no longer cut to 2,000 / 4,000 characters. The mod does this.
 - **A denied tool call sends none of its input or output and not the deny reason**: the step says `Denied <tool>` /
-  `Error: denied` (mod). The Python permission-denied trace names the tool and at most the command family
+  `Error: denied`. The standalone permission-denied trace (`permission_gate`) names the tool and at most the command family
   (`git push`; `unknown` when a word of it would carry a secret).
-- **Redaction before anything leaves the machine**, in both chains with the same rules: secret-named keys, known
+- **Redaction before anything leaves the machine**, with one rule set (`mod/lib/redact.ts`): secret-named keys, known
   token prefixes (AWS, Google, GitLab, Stripe, Hugging Face, GitHub, Slack, npm, `sk-` keys, JWTs), PEM private
   keys, `.env`-style lines (also behind a `grep -n`, `cat -n` or YAML `- ` prefix), `user:password@host`, `.netrc`,
   `.pgpass`, docker `auth`, Netscape cookie-jar lines, PHP `define('..._KEY', ...)` and long high-entropy strings.
   Your prompt is also stored redacted in the local task state.
-- **Redaction of prompt-derived text** (unreleased): search queries on every automatic path (prompt, subagent spawn,
+- **Redaction of prompt-derived text**: search queries on every automatic path (prompt, subagent spawn,
   a resumed run's first tool call, domain shift) and the typed `/ace-search` query, the relevance log fields
-  `user_prompt` / `search_query` / `file_path`, the mod's tool records (haystack, file keys, action names) and the
-  Python accumulator rows (`tool_input` / `tool_response` / `error_first_line`) go through `redact()` / `deep_redact`
+  `user_prompt` / `search_query` / `file_path`, the tool records (haystack, file keys, action names) and the
+  tool rows (`tool_input` / `tool_response` / `error_first_line`) go through the redaction
   before they leave or are written. A query that is only redaction markers skips the search. Known edge case: two
   paths that differ only inside a redacted token share one failure-recovery key, so a success on one can count as the
   recovery of a failure on the other (rare, accepted).
-- **Personal data** (both chains, also inside structured tool input/output): e-mail addresses (`[redacted:email]`; addresses
+- **Personal data** (also inside structured tool input/output): e-mail addresses (`[redacted:email]`; addresses
   at the reserved example domains `example.com/.org/.net`, `.test`, `.example`, `.invalid`, `.localhost` stay; an `ssh user@host`
   target without a path counts as an address, the SCP form `git@github.com:org/repo.git` and URL userinfo do not), phone numbers
   (`[redacted:phone]`: `+` with a valid ITU country code and 8-15 digits, not a date, IPv4 address or decimal number; a national
@@ -51,11 +50,11 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   `ACE_TEXT_HARD_CAP_CHARS` (default 200,000). While a task runs, its tool records (in memory and on disk) are held
   to twice the trace limit, at most 3 MiB, the same way.
 
-- **Git context (both chains).** The trace's `git` object carries only `commit_hash`, `timestamp`, `files_changed`,
+- **Git context.** The trace's `git` object carries only `commit_hash`, `timestamp`, `files_changed`,
   `insertions`, `deletions`, `commit_is_fix` (true when the HEAD commit's subject matches revert/fix/fixes/fixed/hotfix/bugfix as a
   whole word; the subject itself is not sent) and `session_commits` (8.4.6: the commits HEAD gained in this task, oldest first; see below). The object is sent
   only with a non-empty `commit_hash`. No author, author e-mail,
-  branch or commit message. (The bootstrap backfill is a separate flow: there the redacted commit subjects are the content.)
+  branch or commit message.
 
 **Known limits of the redaction.** It cannot recognize a secret without a key name, a known prefix or a known file
 format: short tokens (under 20 characters), all-lowercase or all-hex tokens, a password typed as plain prose or
@@ -84,7 +83,7 @@ Python reads an integer and redacts it, TS writes `1e+21` and does not), and a l
 alarms: a dotted number of at most 7 digits behind a keyword and `/` (`Tel/030.7871`, `Fax/0711.812`, `Tel/123.45.67`), a `+`
 number read as a decimal or a date (`+49.301234567`, `+4930.1234567`, `+31.6.2012 3456`), an address with a TLD of more than 3
 letters right before `(` or `[` (`anna@kanzlei.berlin(Vertrieb)`, `max@firma.gmbh[2]`), an address with a file-extension TLD
-(`user@site.zip`), and a 5-digit float under a phone key in structured data (`{"phone": 12345.0}`; the old Python chain redacted it
+(`user@site.zip`), and a 5-digit float under a phone key in structured data (`{"phone": 12345.0}`; the removed Python chain redacted it
 as the string `12345.0`, TS never did; both now follow TS). Not covered: an IBAN written with double spaces, `-` or `.` between the
 groups or in groups of 3, and an IBAN glued to a following word. Rarely (about 1 in 97) a token such as `AT12` right before an IBAN forms a valid IBAN together with its first groups;
 then that span is redacted and the rest of the real IBAN stays readable. Behind a bare `call` a compact number of 6-8 digits
@@ -137,7 +136,7 @@ A brief can contain whatever the main agent put into it, including pasted code, 
 
 Locally, the state file now keeps the whole redacted brief (up to 200,000 characters) while the task runs; it is removed when the task ends.
 
-"Before: the first 500 characters" is the mod chain (the Python fallback chain already sent the whole first prompt). With full steps off the task is cut at 2,000 characters. A long brief uses part of the trace's 4 MiB budget; a trace that reaches it is cut to fit, never dropped. A brief near 200,000 characters can end with a `<truncated: N chars>` note, as your own prompts can since 8.4.8. Nothing else is added; redaction, task outcome and lesson behaviour are as in 8.4.8 (details in the CHANGELOG).
+"Before: the first 500 characters" is what the mod sends. With full steps off the task is cut at 2,000 characters. A long brief uses part of the trace's 4 MiB budget; a trace that reaches it is cut to fit, never dropped. A brief near 200,000 characters can end with a `<truncated: N chars>` note, as your own prompts can since 8.4.8. Nothing else is added; redaction, task outcome and lesson behaviour are as in 8.4.8 (details in the CHANGELOG).
 
 ## 8.4.8: privacy release
 
@@ -155,12 +154,17 @@ Peer, peer-send-message, coordinator and scheduled-trigger turns with real work 
   commits made by skills, subagents, on dotted branch names, root commits and on a detached HEAD count. Subagent traces
   carry no list (their commits count in the main task's list); the list has no length cap.
 - **No client `trace.timestamp`** (the server stamps the receive time); `git.timestamp` is unchanged.
-- **Permission denials** count in `result.denied_steps` (only when > 0), never as failed steps, in both chains. Both
-  chains follow `end-outcome-2` for task traces (a denial does not fail a task); the standalone PermissionDenied trace
+- **Permission denials** count in `result.denied_steps` (only when > 0), never as failed steps. The
+  rule `end-outcome-2` applies to task traces (a denial does not fail a task); the standalone PermissionDenied trace
   keeps `success: false` and rule `permission-gate-1`.
-- **One learning chain per Stop.** The Python SubagentStart and UserPromptSubmit hooks are retired (the mod's agent.spawn
-  and prompt.submit replace them). The Python Stop / SubagentStop learn only on guarded seats and after a mod crash or
-  unload; a per-stop claim file (`stop-claim-<key>-<id>.<generation>.json`, exclusive create, never replaced) decides which chain learns a stop.
+- **8.4.12: the mod is the only chain.** The Python hooks, their wrapper scripts, `hooks/hooks.json` and the markdown commands that had a mod twin
+  are removed (see the CHANGELOG for the list); there is no fallback and no marker or claim file between two chains. The mod writes the
+  `permission_gate` trace (`tool.judge`), sweeps old session dirs, starts the trace-queue replay at session start and says so when a process start
+  is refused or an earlier session never ended. **One learn per turn:** `turn.complete` learns (main and subagent); `classic.Stop` /
+  `classic.SubagentStop` only add the effort and the background-task deferral when they are delivered. On guarded seats (Team/Enterprise,
+  managed settings: Claude Code's built-in guard filters the mod's `classic.*` hooks) `turn.complete` alone learns: effort is the env/normal
+  value and there is no background-task deferral there. The queue script (`ace_trace_queue.py`) and the detached learn child stay Python:
+  a learn must outlive the hook, and a child of `$.process.spawn` dies with the module.
 - **Orphan votes are recovered** (mod). An orphan vote claim of a crashed session is re-sent once after the learn lock
   (by the next `session.end`). Recovered votes keep `feedback.retrieval_id` (stored in the vote when it is written).
   A crash after the original send of a vote started but before the vote was settled can book that vote twice (the
@@ -173,7 +177,7 @@ it (or, with the engine's stable `Idempotency-Key`, might not have), it is kept 
 plugin data dir and sent again at the next session start (also resume, clear, compact) or after the next good learn:
 for 7 days when the server provably never got it, else only within 23 h (the server's duplicate check). The decision reads
 the server's `stored`/`duplicate` answer, never its message. A rejected trace (401/403/422/4xx) is never sent again. Every outcome is a row in
-`ace-relevance.jsonl` (`learn_requeued`, `learn_replayed`, `learn_lost`, `learn_expired`), and `/ace:ace-doctor` shows
+`ace-relevance.jsonl` (`learn_requeued`, `learn_replayed`, `learn_lost`, `learn_expired`), and `/ace-doctor` shows
 the queue. `ACE_TRACE_QUEUE=0` turns the queue off. Limits: a trace is still lost when the machine is off before the
 learn finished, the plugin data dir is wiped, the queue is full (200 traces / 50 MB), its window ends before the server
 is reachable (it then stays 7 days in `dead/`), or
@@ -181,13 +185,13 @@ the ace-cli fallback (no engine) got a 5xx or a timeout. Details: docs/technical
 (8.1.4)".
 
 Rejected token notice (8.4.0): when traces land in `dead/` because the server rejected the token (401/403, `last_error`
-`auth`) and the newest such entry is under 30 minutes old, the first prompt of a session (both chains) shows once:
+`auth`) and the newest such entry is under 30 minutes old, the first prompt of a session shows once:
 `ACE: nicht angemeldet, Traces werden NICHT gesendet (N Traces wartend/abgelegt). Bitte `ace-cli login` ausführen.`
 (N = auth entries of the last 24 h). It reads the queue, not the search; after a login no new entry arrives and the line
 is gone 30 minutes later. At most once per conversation.
 A 403 / `no_access` answer is not a login problem: it is retried (backoff, 3 attempts) and only then lands in `dead/` as `no_access`, without that notice.
 
-Local sink notice (8.4.0): while `ACE_TRACE_SINK` is set (not blank) the first prompt of a conversation shows once `ACE: Traces gehen in die lokale Senke (ACE_TRACE_SINK), es wird NICHTS gesendet.` (both chains; independent of the queue; no backfill notice).
+Local sink notice (8.4.0): while `ACE_TRACE_SINK` is set (not blank) the first prompt of a conversation shows once `ACE: Traces gehen in die lokale Senke (ACE_TRACE_SINK), es wird NICHTS gesendet.` (both chains; independent of the queue).
 
 ## 8.1.3: task outcome
 
@@ -200,7 +204,7 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
 
 ## What's new in 8.1.0
 
-- **One binding core.** Every hook (both chains), every command and the statusline take org/project from one resolver
+- **One binding core.** Every hook, every command and the statusline take org/project from one resolver
   (`mod/context/`, `shared-hooks/utils/ace_project_context.py`, contract: the SDK spec `project-context`). Precedence:
   `--org/--project` > tracked `.ace/config.json` (walk-up to the git root, then the main checkout of a worktree) >
   legacy `.claude/settings.json` env (same walk) > `ACE_ORG_ID`/`ACE_PROJECT_ID` > the per-machine remote map >
@@ -211,30 +215,43 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
 - **Status only on problems.** One background `ace-cli status` per session; nothing is shown when ok. On a problem:
   `ACE ▼ <state>` in the status area and one band above the prompt with exactly one action (Verbinden, Anmelden,
   Anderes wählen, Bereinigt neu schreiben, ace-cli installieren). A device login starts only on the button press (or
-  `/ace:ace-login --approved`); it needs no browser (8.2.5): the URL and the code are shown, open them on any device.
+  `/ace-login --approved`); it needs no browser (8.2.5): the URL and the code are shown, open them on any device.
   `Server nicht erreichbar` heals itself (8.2.4): it is checked again in the background (15 s, 30 s, 60 s, then every
   5 min, at most 30 times) and cleared by the first successful search; the other states stay until you act.
-  The Python chain shows one line per session instead.
-- **Model-free commands.** Where mods run, every `/ace:ace-*` command is answered by the mod without the model;
-  writing commands show a preview and run only after the band's confirm button. The markdown commands are the
-  fallback and call the one entrypoint `scripts/ace-context`.
+- **Upgrade note (8.4.12): commands are now `/ace-<name>`** (`/ace-search`, `/ace-doctor`, `/ace-login`, ...); the old `/ace:ace-<name>` form is gone (typed, it is sent to the model as a prompt, not run). `--approved` is honoured only from your own Enter and from `claude -p`; from Remote Control (phone / web), a peer or a channel the line shows the preview only: confirm with the band's button or in the terminal. Only `/ace:ace-recap` and `/ace:ace-statusline-setup` keep the prefix.
+- **Model-free commands.** Where mods run, every `/ace-*` command is answered by the mod without the model;
+  writing commands show a preview and run only after the band's confirm button. They are registered by the mod (typed `/ace-search`, `/ace-doctor`, ...;
+  only `/ace:ace-recap` and `/ace:ace-statusline-setup` stay markdown). Where mods do not run there are no `/ace-*` commands.
 - **Logs keyed to the repo root**, so subfolders and worktrees share one `.claude/data/logs/ace-relevance.jsonl`,
   which gets one `context` row (source, path, state) per session.
 
 ## What's new in v8.0.0
 
-- **Two chains, one state.** On Claude Code >= 2.1.287 an in-process mod (`mod/register.ts`) searches, injects and
-  learns; the Python command hooks are the fallback and step aside per duty while the mod's markers are fresh. On
-  Team/Enterprise or managed-settings seats Claude Code's built-in guard filters the mod's `classic.*` hooks: the mod
-  still searches and injects, and the Python hooks take over tool accumulation, the Stop/SubagentStop learn and the
-  session title.
-- **Render: the `budget` block.** Both chains inject the server-ranked top patterns verbatim up to 9,500 chars
-  (Claude Code caps hook context at 10,000); within one conversation the mod re-injects only patterns not yet injected
-  since the last compaction. 8.4.5 removes the mod's `full` arm (all server patterns up to 95,000 chars, client default
-  50 % of conversations, `ACE_RENDER_FULL_PCT` / `render_full_pct`); the retiring Python chain still reads that knob but
-  has always rendered budget.
-- **What each learn trace carries:** `render_variant` (`budget` or `control`, omitted when unknown; 8.4.5: no `full` from the mod; the Python chain
-  always renders budget), `render_path` (`mod` or `python`, the chain that rendered; only next to `render_variant`),
+- **One chain (8.4.12; before, two chains).** An in-process mod (`mod/register.ts`) searches, injects, records the tools and learns. There is no
+  fallback: when the mod cannot load (Claude Code below 2.1.311, an organization policy that blocks `$.process.run`, three worker crashes unload
+  it), ACE does nothing and the plugin itself cannot say so (an unloaded mod runs no code); when a loaded mod is refused a process start it shows one line and `/ace-doctor` says so.
+  On guarded seats (Team/Enterprise or managed settings) the built-in guard filters the mod's `classic.*` hooks: the mod still searches, injects
+  and learns (`turn.complete`), without effort and without the background-task deferral.
+- **Render: the `budget` block.** The mod (8.4.12) shows the lessons of a search in the server's `bandit_rank` order by the server's own relevance model:
+  every row that carries a `rerank_score` (`match_factors.rerank_score`, a finite number) is shown, with no ratio on top; rows without one are not shown then.
+  When no row carries one (about 8 % of searches), a plain filter on `semantic_score` applies: a row is hidden only when it has a score below 0.95 x the first valid score;
+  other rows, also later ones after a dip and rows without a score, are shown (prod M39, 2026-12-15: about 11 rows at the median instead of 51 at 0.90; it keeps 67 % of the applied rows in the replay, censored data).
+  No valid score at all -> the top ONE lesson, never an empty block. There is no fixed token or row cap. The only ceiling is
+  95,000 chars for the whole entry (the plugin's own guard, ADR-001; it leaves margin below the 100,000 chars measured for a
+  `prompt.submit` entry on Claude Code 2.1.347), framing and hint lines included; a cut keeps a prefix. Within one conversation
+  the mod re-injects only lessons not yet injected since the last compaction, with the same gate: the gate is judged over the whole
+  search, so a later block never walks down into rows the first block judged irrelevant. Each lesson is compact text on one
+  row: `- <id> [<section>] <content>`, then `  Why: <root_cause>` (only when it adds information: omitted when 80 % of its distinct
+  words, or of its character pairs for Chinese / Japanese / Korean / Thai text, already occur in the content) and `  Ev: <first
+  evidence>` when present (no JSON keys, counters, domain or scores). Line breaks and control characters in a lesson become a space and a
+  `</` or `<ace-patterns` in it is written `&lt;`, so a lesson cannot forge the end of the block or a fake row. 8.4.5
+  removes the mod's `full` arm (`ACE_RENDER_FULL_PCT` / `render_full_pct`).
+- **Local search reuse (sub-agent and domain shift only; the main prompt and a late search are never cached).** A search result is reused for
+  15 minutes when the org, project, kind and normalized query are the same and the agent has not been served it yet (`ACE_LOCAL_REUSE`
+  = comma list of `domain`, `subagent`; default both). The cache directory is pruned at session start and on every write (entries past
+  the 15 minutes, orphan `.used-*` files; no size cap). The relevance log says what it did: `search_cache_hit` (`cache_age_s`),
+  `search_cache_miss` (`reason`: `absent`, `expired`, `used_by_this_agent`, `empty`) and `search_cache_store`.
+- **What each learn trace carries:** `render_variant` (`budget` or `control`, omitted when unknown; 8.4.5: no `full`), `render_path` (`mod`, the chain that rendered; only next to `render_variant`),
   `conversation_id` (the Claude Code session id; subagents share it), the per-task pin as `session_id`; mod chain only,
   each omitted when unknown: `interactive` (session.start `isInteractive`), `prompt_origin` (the conversation's first
   prompt's origin kind, max 64 chars, `unclassified` without one) and `human_prompt_count` (composer + bridge prompts
@@ -243,11 +260,14 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   `applied_log_ids` only for patterns with evidence of use (at most 20): ids a Haiku review names (mod chain,
   interactive sessions), or patterns whose distinctive tokens or id appear in the task's tool inputs.
   `playbook_used` lists everything injected.
+  `shown_by_retrieval` (8.4.12, mod chain, omitted when nothing was shown): per search of the task (prompt, domain shift,
+  sub-agent, late search, compaction re-inject) `{retrieval_id, shown_log_ids}`, the retrieval_log_ids that search
+  rendered (oldest entries dropped, with `shown_by_retrieval_dropped`, only over the trace hard cap). Only when it covers every applied id, `applied_log_ids` is not cut at 20.
 - **What each search carries (8.2.3, mod chain, engine path only):** `interactive` and `human_prompt_count` in the
   `POST /patterns/search` body, same source and rules as the trace fields above (each only when known, `false`/`0`
-  kept); the main search counts the current prompt. The ace-cli fallback and the Python chain send neither.
+  kept); the main search counts the current prompt. The ace-cli fallback sends neither.
 - **CLI pin.** Claude Code installs the `@ace-sdk/cli` version pinned in `package.json` into the plugin directory. A
-  global `ace-cli` at or above the pin is used only as a fallback and `/ace:ace-doctor` marks it untested. Requests
+  global `ace-cli` at or above the pin is used only as a fallback and `/ace-doctor` marks it untested. Requests
   through the in-process engine (`@ace-sdk/core`) and through the pinned `ace-cli` (4.4.7, via `ACE_CLIENT_ID`) both say
   `X-ACE-Client: claude-code-plugin/<version>`.
 
@@ -265,9 +285,9 @@ tested with, and a new CLI reaches you with the next plugin update. If Claude Co
 install), the next session start installs it in the background (`npm ci --ignore-scripts` from the lockfile, then
 `npm rebuild better-sqlite3`, in the plugin directory; no message, no restart; one retry per plugin version per hour after
 a failure, with one band line and `[Erneut versuchen]`). `ACE_AUTO_INSTALL=0` turns that off: ACE then tells you and installs
-only after `/ace:ace-install-cli` and its confirm button. Without npm/node, offline-managed or read-only: the same message.
+only after `/ace-install-cli` and its confirm button. Without npm/node, offline-managed or read-only: the same message.
 If the CLI is there but better-sqlite3's native binding is missing or broken (8.1.2), the same background step runs only
-`npm rebuild better-sqlite3`; if that fails ACE works RAM-only, with no band: `/ace:ace-doctor` shows `SQLite cache: active | off (reason)`.
+`npm rebuild better-sqlite3`; if that fails ACE works RAM-only, with no band: `/ace-doctor` shows `SQLite cache: active | off (reason)`.
 
 **Requirements:** Claude Code >= 2.1.311, Node.js (for the CLI), macOS, Linux or WSL2. Windows is not supported (use WSL2).
 
@@ -281,8 +301,8 @@ The plugin is part of the ce-dot-net marketplace and auto-loads when you enable 
 
 ```bash
 # In Claude Code:
-/ace:ace-login       # device login (once per machine)
-/ace:ace-configure   # writes the tracked .ace/config.json {orgId, projectId} at the repo root
+/ace-login       # device login (once per machine)
+/ace-configure   # writes the tracked .ace/config.json {orgId, projectId} at the repo root
 ```
 
 Commit `.ace/config.json`: every clone, worktree and subfolder is then bound. Details: `docs/guides/CONFIGURATION.md`.
@@ -293,12 +313,8 @@ Commit `.ace/config.json`: every clone, worktree and subfolder is then bound. De
 /ace-bootstrap
 ```
 
-Analyzes your codebase to create initial patterns. The legacy modes send raw function bodies (up to 50 source files), docs and
-commit diffs unredacted; the preview says so. For a narrow, redacted path (8.2.0) use
-`/ace:ace-bootstrap --backfill-only`: fix/revert commits and merged PRs become redacted learning traces (only titles, file
-names and redacted texts leave the machine), sent when the server announces `bootstrap_backfill`. A job poll that loses
-the network or gets 502/503/504 is retried (up to 5 times, 12.5 min in all) before the run stops (8.2.4). Details:
-`commands/ace-bootstrap.md`.
+Analyzes your codebase to create initial patterns. The modes send raw function bodies (up to 50 source files), docs and
+commit diffs unredacted; the preview says so. Details: `mod/commands/bootstrap.ts` (`/ace-bootstrap`).
 
 ### 5. Start Coding!
 
@@ -311,32 +327,32 @@ per-task pin, and the patterns are injected as hidden context. When the task end
 ### Slash Commands
 
 Where mods run these are answered by the mod without the model (output capped at about 60 KB); writes need the
-confirm button. Elsewhere the markdown fallback runs.
+confirm button. Where mods do not run, they do not exist (there is no markdown fallback).
 
 | Command | What it does |
 |---|---|
 | `/ace` | Overview: the binding, its state, every command |
 | `/ace-up`, `/ace-down` | Rate the last answer that used patterns (helpful / not helpful; same as the band's vote row, hotkeys u / d; mod only, runs while Claude works) |
-| `/ace:ace-search <query>` | Semantic search (query on stdin, never argv) |
-| `/ace:ace-patterns [section] [min-reward]` | The playbook by section |
-| `/ace:ace-top [limit] [section]` | Top-rated patterns |
-| `/ace:ace-status` | Playbook statistics and where the binding came from |
-| `/ace:ace-domains [min]` | Pattern domains |
-| `/ace:ace-export-patterns [file]` | Export the playbook to a file inside the repo (preview + confirm) |
-| `/ace:ace-import-patterns <file>` | Import a playbook JSON from inside the repo (preview + confirm) |
-| `/ace:ace-insights [hours]` | Recap of the relevance log |
-| `/ace:ace-graph [min-weight]` | Local knowledge graph of exactly this project |
-| `/ace:ace-doctor` | Binding (source, path, tried, warnings), CLI, login, server |
-| `/ace:ace-test` | Read-only round trip: version, status, one search |
-| `/ace:ace-cleanup [days]` | Delete rotated logs (preview + confirm) |
-| `/ace:ace-clear` | Clear the playbook (preview + confirm) |
-| `/ace:ace-delta <op> <json>` | Add/update/remove patterns (preview + confirm) |
-| `/ace:ace-learn <lesson>` | Send one lesson (preview + confirm) |
-| `/ace:ace-bootstrap [mode] [level]` or `--mode X --thoroughness Y` or `--backfill-only [--sources session,git,merge] [--limit N] [--days-back N] [--target-project prj_x --target-org org_x] [--approved]` | Build the playbook from the codebase (legacy, sends raw code) or backfill redacted traces from session transcripts, fix/revert commits and merged PRs (default: all three, the limit shared round-robin so no source starves another; `--sources` narrows): preview + confirm (or `--approved`) |
-| `/ace:ace-tune [show \| key=value ...]` | Show or change server settings (writes: preview + confirm) |
-| `/ace:ace-configure [org_ prj_]` | Bind the repo: name-matched suggestion, `.gitignore` diff, confirm |
-| `/ace:ace-login [--approved]` | Login state; the device login (no browser needed, works over SSH: URL + code are shown) starts on the button press or with `--approved` |
-| `/ace:ace-install-cli` | The pinned ace-cli; reinstall on the button press |
+| `/ace-search <query>` | Semantic search (query on stdin, never argv) |
+| `/ace-patterns [section] [min-reward]` | The playbook by section |
+| `/ace-top [limit] [section]` | Top-rated patterns |
+| `/ace-status` | Playbook statistics and where the binding came from |
+| `/ace-domains [min]` | Pattern domains |
+| `/ace-export-patterns [file]` | Export the playbook to a file inside the repo (preview + confirm) |
+| `/ace-import-patterns <file>` | Import a playbook JSON from inside the repo (preview + confirm) |
+| `/ace-insights [hours]` | Recap of the relevance log |
+| `/ace-graph [min-weight]` | Local knowledge graph of exactly this project |
+| `/ace-doctor` | Binding (source, path, tried, warnings), CLI, login, server |
+| `/ace-test` | Read-only round trip: version, status, one search |
+| `/ace-cleanup [days]` | Delete rotated logs (preview + confirm) |
+| `/ace-clear` | Clear the playbook (preview + confirm) |
+| `/ace-delta <op> <json>` | Add/update/remove patterns (preview + confirm) |
+| `/ace-learn <lesson>` | Send one lesson (preview + confirm) |
+| `/ace-bootstrap [mode] [level]` or `--mode X --thoroughness Y` | Build the playbook from the codebase (sends raw code): preview + confirm (or `--approved`) |
+| `/ace-tune [show \| key=value ...]` | Show or change server settings (writes: preview + confirm) |
+| `/ace-configure [org_ prj_]` | Bind the repo: name-matched suggestion, `.gitignore` diff, confirm |
+| `/ace-login [--approved]` | Login state; the device login (no browser needed, works over SSH: URL + code are shown) starts on the button press or with `--approved` |
+| `/ace-install-cli` | The pinned ace-cli; reinstall on the button press |
 
 ### The Playbook
 
@@ -353,7 +369,7 @@ Patterns accumulate **helpful/harmful scores** based on usage feedback.
 ```
 prompt -> mod prompt.submit -> engine / ace-cli search --pin-session <task pin>
        -> <ace-patterns> context (the budget block; control: none)
-task end -> mod turn.complete (or ace_after_task.py) -> detached ace-cli/engine learn --no-stream
+task end -> mod turn.complete -> detached ace-cli/engine learn --no-stream
        (render_variant, conversation_id, applied_log_ids of the used patterns)
 ```
 
@@ -374,7 +390,6 @@ After completing work, run `/ace-learn`:
 ### Render knobs (environment)
 
 - `ACE_AB_CONTROL_PCT` (0-100, default: the server's `render_control_pct`, else 0 = off): share of conversations in the control arm (search runs, nothing is injected); the env value overrides the server's.
-- `ACE_RENDER_LAYOUT_A_PCT` (default 0 = off, 0-100): share of conversations whose budget/subagent/domain-shift render uses the compact "layout (a)" (one JSON header + one array line per pattern); a search answer's `render_layout_a_pct` is used when the env is unset. `ACE_RENDER_LAYOUT_A_HINT=1` adds a one-line format hint.
 - `ACE_ENGINE=cli`: never use the in-process engine.
 - `ACE_AUTO_INSTALL=0`: never install the pinned ace-cli in the background at SessionStart (default on).
 - `ACE_TRACE_QUEUE=0`: never keep a failed trace for a later replay; the loss is still logged (`learn_lost`).
@@ -388,22 +403,22 @@ The tracked `.ace/config.json` at the repo's main checkout root, nothing else in
 ```
 
 `.gitignore` must let it through: `.ace/*` plus `!.ace/config.json` (a bare `.ace/` rule blocks the negation;
-`/ace:ace-configure` and the auto-adoption fix it). A file with `apiToken`/`serverUrl` is refused. Login lives in the
+`/ace-configure` and the auto-adoption fix it). A file with `apiToken`/`serverUrl` is refused. Login lives in the
 ace-cli global config (`~/.config/ace/config.json`, or `ACE_CONFIG_PATH`). Without a git repo (herdr, remote boxes)
-bind via `ACE_ORG_ID`/`ACE_PROJECT_ID`. Check any directory with `scripts/ace-context --json`.
+bind via `ACE_ORG_ID`/`ACE_PROJECT_ID`. Check the binding with `/ace-status` or `/ace-doctor`.
 
 ## 🛠️ Troubleshooting
 
 ### "ace-cli not found"
 
-Run `/ace:ace-install-cli` (it reports which CLI is used and repairs a missing install; `--approved` installs at once
+Run `/ace-install-cli` (it reports which CLI is used and repairs a missing install; `--approved` installs at once
 where the band button cannot be pressed). The install needs `node` and `npm` on PATH (Node >= the pinned CLI's
-`engines.node`, today 20); without them the band, the preview and `/ace:ace-doctor` say
-`npm/node fehlt (Node >= 20 nötig)`: install Node (e.g. via nvm or apt), then run `/ace:ace-install-cli`.
+`engines.node`, today 20); without them the band, the preview and `/ace-doctor` say
+`npm/node fehlt (Node >= 20 nötig)`: install Node (e.g. via nvm or apt), then run `/ace-install-cli`.
 
 ### "ACE ▼ Repo nicht verbunden"
 
-Run `/ace:ace-configure` (or press [Verbinden] in the band). `/ace:ace-doctor` lists every path that was tried.
+Run `/ace-configure` (or press [Verbinden] in the band). `/ace-doctor` lists every path that was tried.
 
 ### "ACE authentication failed"
 
@@ -411,11 +426,8 @@ Your token expired. Run `/ace-configure` to update.
 
 ### Hook not firing
 
-Check hooks.json exists and wrappers are executable:
-```bash
-ls -la plugins/ace/scripts/*.sh
-chmod +x plugins/ace/scripts/*.sh
-```
+The mod is the only hook chain (`.claude-plugin/plugin.json` `hooks` points at `mod/hooks.json`). Run `/ace-doctor`: it shows the mod's health
+(failed hooks, an earlier session that never ended, a refused process start).
 
 ## 🔄 Migration from v4.x
 
@@ -427,7 +439,7 @@ chmod +x plugins/ace/scripts/*.sh
 
 ### Migration Steps
 
-1. **ace-cli:** installed with the plugin; run `/ace:ace-install-cli` if it is missing.
+1. **ace-cli:** installed with the plugin; run `/ace-install-cli` if it is missing.
 
 2. **Update plugin:**
    ```bash
@@ -466,17 +478,16 @@ Claude → Commands → ace-cli → ACE Server
 
 ## 🧪 Development
 
-### Testing Hooks
+### Testing
 
 ```bash
-# Test after-task hook
-echo '{"hook_event_name":"Stop"}' | \
-  ./scripts/ace_stop_wrapper.sh
+claude plugin test plugins/ace   # the mod (TypeScript)
+rstest tests                     # the Python helpers (queue, learn child, installer, analyzers)
 ```
 
 ### Debugging
 
-Run `/ace:ace-doctor`. Hook rows go to `.claude/data/logs/ace-relevance.jsonl` in the project.
+Run `/ace-doctor`. Hook rows go to `.claude/data/logs/ace-relevance.jsonl` in the project.
 
 ## 🤝 Contributing
 
@@ -495,7 +506,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.11
+**Version**: v8.4.12
 **Maintainer**: CE.NET Team
-**Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the fallback hooks (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough, the mod chain is unaffected). Windows not supported (WSL2 works).
-**Architecture**: mod + Python hooks + CLI/engine (no MCP)
+**Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the learn queue helper (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough: the detached learn and the queue need it). Windows not supported (WSL2 works).
+**Architecture**: mod + Python learn-queue helper + CLI/engine (no MCP)

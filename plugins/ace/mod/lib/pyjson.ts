@@ -128,6 +128,14 @@ export function pyDumps(v: any, sortKeys = false, compact = false): string {
 
 // ace_before_task.sanitize_response: a lone surrogate -> 3 x U+FFFD (utf-8 surrogatepass -> replace).
 const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g
+// A search response with its ROWS left raw: everything else sanitized. The rows are sanitized where they are used (lib/render.ts hoistAndStrip for the rows
+// that are stripped, lib/evidence.ts / domainsSummary for the domain they read), so a 25,000-row answer is not cloned whole.
+export function sanitizeResp(v: any): any {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || v instanceof PyFloat) return sanitize(v)
+  const o: any = {}
+  for (const k of Object.keys(v)) o[k] = k === 'similar_patterns' && Array.isArray(v[k]) ? v[k] : sanitize(v[k])
+  return o
+}
 export function sanitize(v: any): any {
   if (typeof v === 'string') return v.replace(LONE, '���')
   if (Array.isArray(v)) return v.map(sanitize)

@@ -18,7 +18,7 @@ Run before every release. Automated part first, then one live session with `clau
 - [ ] All three manifests (plugin.json, plugin.template.json, marketplace.json) carry the same version; CHANGELOG has the entry
 
 ## Live session, mod chain (default on Claude Code >= 2.1.287)
-- [ ] `ace-relevance.jsonl` rows carry `source: "mod"`; the Python UPS hook logs nothing while `mod-active` is fresh
+- [ ] `ace-relevance.jsonl` rows carry `source: "mod"`
 - [ ] Learn trace: `render_variant` = the conversation's arm (budget or control; a pre-8.4.5 task keeps a legacy `full`), `conversation_id` = the CC session id, `session_id` = the task session, `applied_log_ids` only evidenced ids (cap 20)
 - [ ] (8.4.5: no full arm) The second prompt of a segment injects only new ids; report the `playbook_used` trace size
 - [ ] Multi-turn cost run (5+ prompts, one conversation): cumulative input tokens and compaction count (budget)

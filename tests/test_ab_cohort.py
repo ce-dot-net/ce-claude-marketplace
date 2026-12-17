@@ -46,7 +46,6 @@ PLUGIN_UTILS = REPO / "plugins" / "ace" / "utils"
 sys.path.insert(0, str(UTILS))
 sys.path.insert(0, str(PLUGIN_UTILS))
 
-from ace_pattern_render import render_cohort  # noqa: E402
 
 
 # ── shared fixture factories (borrowed pattern from test_ace_pattern_render.py) ─
@@ -119,187 +118,12 @@ def _make_small_fixture(n=20, retrieval_id="ret-compact-001"):
 # Section 1: render_cohort — determinism & defaults
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestRenderCohortDefaults:
-
-    def test_default_no_env_all_budget(self, monkeypatch):
-        """Without env vars, render_cohort must return 'budget' for all inputs."""
-        monkeypatch.delenv("ACE_AB_CONTROL_PCT", raising=False)
-        monkeypatch.delenv("ACE_AB_COMPACT_PCT", raising=False)
-        for i in range(50):
-            sid = str(uuid.uuid4())
-            result = render_cohort(sid)
-            assert result == "budget", (
-                f"Default (no env) must be 'budget' for all session_ids; "
-                f"got {result!r} for {sid!r}"
-            )
-
-    def test_empty_session_id_is_budget(self, monkeypatch):
-        """Empty string session_id → 'budget' (never experiment without anchor)."""
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "30")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "30")
-        result = render_cohort("")
-        assert result == "budget", (
-            f"Empty session_id must produce 'budget'; got {result!r}"
-        )
-
-    def test_none_session_id_is_budget(self, monkeypatch):
-        """None session_id → 'budget' (never experiment without anchor)."""
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "30")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "30")
-        result = render_cohort(None)
-        assert result == "budget", (
-            f"None session_id must produce 'budget'; got {result!r}"
-        )
-
-    def test_zero_pcts_all_budget(self, monkeypatch):
-        """ACE_AB_CONTROL_PCT=0, ACE_AB_COMPACT_PCT=0 → 100% budget."""
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "0")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "0")
-        for i in range(100):
-            sid = str(uuid.uuid4())
-            result = render_cohort(sid)
-            assert result == "budget", (
-                f"CONTROL_PCT=0/COMPACT_PCT=0 must all be 'budget'; got {result!r}"
-            )
 
 
-class TestRenderCohortDeterminism:
-
-    def test_same_session_id_same_cohort(self, monkeypatch):
-        """Same session_id must always return the same cohort (deterministic)."""
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "33")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "33")
-        for _ in range(20):
-            sid = str(uuid.uuid4())
-            first = render_cohort(sid)
-            for _ in range(5):
-                assert render_cohort(sid) == first, (
-                    f"render_cohort must be deterministic for {sid!r}; "
-                    f"got different results across calls"
-                )
-
-    def test_hash_computation_matches_spec(self, monkeypatch):
-        """The bucket must equal sha256('render:' + session_id)[:8] % 100 (spec-exact).
-
-        The 'render:' salt keeps the render cohort orthogonal to the server's
-        bare sha256(session_id) serve-A/B bucket.
-        """
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "20")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "20")
-        for _ in range(30):
-            sid = str(uuid.uuid4())
-            bucket = int(hashlib.sha256(("render:" + sid).encode()).hexdigest()[:8], 16) % 100
-            expected = (
-                "control" if bucket < 20
-                else "compact" if bucket < 40
-                else "budget"
-            )
-            assert render_cohort(sid) == expected, (
-                f"Salted bucket {bucket} for {sid!r}: expected {expected!r}, "
-                f"got {render_cohort(sid)!r}"
-            )
-
-    def test_control_range(self, monkeypatch):
-        """Salted buckets 0..19 → 'control' with CONTROL_PCT=20, COMPACT_PCT=20.
-
-        Uses the 'render:'-salted hash (not the bare hash) to compute expected cohorts.
-        """
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "20")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "20")
-        # Manufacture session_ids and compute expected cohort from salted bucket
-        for _ in range(500):
-            sid = str(uuid.uuid4())
-            bucket = int(hashlib.sha256(("render:" + sid).encode()).hexdigest()[:8], 16) % 100
-            result = render_cohort(sid)
-            if bucket < 20:
-                assert result == "control", f"salted bucket={bucket} → expected 'control', got {result!r}"
-            elif bucket < 40:
-                assert result == "compact", f"salted bucket={bucket} → expected 'compact', got {result!r}"
-            else:
-                assert result == "budget", f"salted bucket={bucket} → expected 'budget', got {result!r}"
 
 
-class TestRenderCohortDistribution:
-
-    def test_distribution_over_10k_ids(self, monkeypatch):
-        """With CONTROL_PCT=20/COMPACT_PCT=20, distribution ≈ 20/20/60 over 10k IDs."""
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "20")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "20")
-        counts = {"control": 0, "compact": 0, "budget": 0}
-        N = 10_000
-        for _ in range(N):
-            cohort = render_cohort(str(uuid.uuid4()))
-            counts[cohort] += 1
-        ctrl_pct = counts["control"] / N * 100
-        compact_pct = counts["compact"] / N * 100
-        budget_pct = counts["budget"] / N * 100
-        assert abs(ctrl_pct - 20) <= 5, (
-            f"control% expected ~20, got {ctrl_pct:.1f}"
-        )
-        assert abs(compact_pct - 20) <= 5, (
-            f"compact% expected ~20, got {compact_pct:.1f}"
-        )
-        assert abs(budget_pct - 60) <= 5, (
-            f"budget% expected ~60, got {budget_pct:.1f}"
-        )
-
-    def test_all_valid_cohorts_returned_under_budget(self, monkeypatch):
-        """When CONTROL_PCT=20/COMPACT_PCT=20, all 3 cohorts appear in 1000 samples."""
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "20")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "20")
-        seen = set()
-        for _ in range(1000):
-            seen.add(render_cohort(str(uuid.uuid4())))
-        assert seen == {"control", "compact", "budget"}, (
-            f"All 3 cohorts must appear with 20/20 split; saw {seen}"
-        )
 
 
-class TestRenderCohortBadEnv:
-
-    def test_non_int_control_pct_defaults_budget(self, monkeypatch):
-        """Non-integer ACE_AB_CONTROL_PCT → all 'budget'."""
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "notanumber")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "20")
-        for _ in range(20):
-            assert render_cohort(str(uuid.uuid4())) == "budget"
-
-    def test_non_int_compact_pct_defaults_budget(self, monkeypatch):
-        """Non-integer ACE_AB_COMPACT_PCT → all 'budget'."""
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "20")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "bad_value")
-        for _ in range(20):
-            assert render_cohort(str(uuid.uuid4())) == "budget"
-
-    def test_sum_over_100_defaults_budget(self, monkeypatch):
-        """CONTROL_PCT + COMPACT_PCT > 100 → all 'budget'."""
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "60")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "60")
-        for _ in range(20):
-            assert render_cohort(str(uuid.uuid4())) == "budget"
-
-    def test_negative_control_pct_defaults_budget(self, monkeypatch):
-        """Negative CONTROL_PCT → all 'budget' (clamped/rejected)."""
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "-5")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "20")
-        for _ in range(20):
-            assert render_cohort(str(uuid.uuid4())) == "budget"
-
-    def test_negative_compact_pct_defaults_budget(self, monkeypatch):
-        """Negative COMPACT_PCT → all 'budget'."""
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "20")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "-10")
-        for _ in range(20):
-            assert render_cohort(str(uuid.uuid4())) == "budget"
-
-    def test_exactly_100_sum_edge_case(self, monkeypatch):
-        """CONTROL_PCT=50 + COMPACT_PCT=50 = 100 is valid (no budget arm; never error)."""
-        monkeypatch.setenv("ACE_AB_CONTROL_PCT", "50")
-        monkeypatch.setenv("ACE_AB_COMPACT_PCT", "50")
-        # Must not raise, must return valid cohorts
-        for _ in range(50):
-            result = render_cohort(str(uuid.uuid4()))
-            assert result in ("control", "compact", "budget")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -423,15 +247,3 @@ class TestObservabilityRenderCohort:
 # Section 6: dormant by default — existing render_patterns behavior unchanged
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestDormantDefault:
-
-
-    def test_render_cohort_100pct_budget_every_session(self, monkeypatch):
-        """With no env vars, 100% of sessions must get 'budget' cohort."""
-        monkeypatch.delenv("ACE_AB_CONTROL_PCT", raising=False)
-        monkeypatch.delenv("ACE_AB_COMPACT_PCT", raising=False)
-        N = 200
-        cohorts = [render_cohort(str(uuid.uuid4())) for _ in range(N)]
-        assert all(c == "budget" for c in cohorts), (
-            f"Without env vars, all cohorts must be 'budget'; got: {set(cohorts)}"
-        )

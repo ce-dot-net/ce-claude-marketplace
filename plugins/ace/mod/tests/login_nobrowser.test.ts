@@ -7,7 +7,7 @@ import { parseLogin } from '../ui/band.ts'
 import { CWD, cliOf, host } from './helpers.ts'
 
 const start = ($: any, cwd = CWD) => $.session.start({ cwd, surface: null, isInteractive: false } as any)
-const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace:ace-${name}`, args })).text as string
+const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace-${name}`, args, origin: { kind: "composer" } } as any)).text as string
 const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const NOT_LOGGED = (a: string[]) => a[0] === 'status' ? { exitCode: 3, stderr: '{"error":{"code":"not_logged_in","status":null,"message":"x"}}' } : undefined
 const OUT = '\n\u001b[36m  Open this URL to authenticate:\u001b[39m\n  https://ace.code-engine.app/device?code=ABCD-EFGH\n\n  Or enter this code manually: \u001b[1mABCD-EFGH\u001b[22m\n\n'
@@ -66,7 +66,7 @@ test('login: the CLI cannot start -> Login nicht abgeschlossen, never throws', a
   expect(h.toasts.at(-1)).toBe('ACE: Login nicht abgeschlossen')
 })
 
-test('/ace:ace-login: button label "Anmelden" (no browser promise), nothing runs by itself', async ($, on) => {
+test('/ace-login: button label "Anmelden" (no browser promise), nothing runs by itself', async ($, on) => {
   const h: any = host(on, { cli: NOT_LOGGED })
   await start($)
   const t = await run($, 'login')
@@ -75,7 +75,7 @@ test('/ace:ace-login: button label "Anmelden" (no browser promise), nothing runs
   expect(h.spawns.length).toBe(0)
 })
 
-test('/ace:ace-login --approved: runs the device login at once (same as the button); URL + code in the command text', async ($, on) => {
+test('/ace-login --approved: runs the device login at once (same as the button); URL + code in the command text', async ($, on) => {
   const h: any = host(on, { cli: NOT_LOGGED, spawn: async function* () { yield { stream: 'stdout', text: OUT }; return { code: 0, signal: null } } })
   await start($)
   const t = await run($, 'login', '--approved')
@@ -84,7 +84,7 @@ test('/ace:ace-login --approved: runs the device login at once (same as the butt
   expect(t).not.toContain('gilt hier nicht')
 })
 
-test('/ace:ace-install-cli --approved: runs the installer at once (same as the button), the result in the text', async ($, on) => {
+test('/ace-install-cli --approved: runs the installer at once (same as the button), the result in the text', async ($, on) => {
   const h: any = host(on, { cli: a => a[0] === '--version' ? { exitCode: 1, stderr: 'not found' } : undefined,
     installer: a => a[0] === '--run' ? { state: 'ok', detail: '4.4.2' } : { state: 'ok' } })
   await start($)
@@ -125,8 +125,8 @@ test('unbound + CLI present: unchanged (band unbound, no installer, no status ca
   expect(h.runs.filter((r: any) => cliOf(r.argv)?.[0] === 'status').length).toBe(0)
 })
 
-// ---- no node / npm on the machine: no install attempt, the reason in band, /ace:ace-install-cli and doctor ----
-const TOOL = 'npm/node fehlt (Node >= 20 nötig): installiere z.B. via nvm/apt, dann /ace:ace-install-cli'
+// ---- no node / npm on the machine: no install attempt, the reason in band, /ace-install-cli and doctor ----
+const TOOL = 'npm/node fehlt (Node >= 20 nötig): installiere z.B. via nvm/apt, dann /ace-install-cli'
 const BOUND_NOCLI = (a: string[]) => a[0] === 'status' || a[0] === '--version' ? { exitCode: 1, stderr: "Error: Cannot find module '/x/cli.js'" } : undefined
 
 for (const [name, opts] of [['unbound', { noSettings: true, env: { ACE_PROJECT_ID: '' }, cli: NOCLI }], ['bound', { cli: BOUND_NOCLI }]] as const) {
@@ -140,13 +140,13 @@ for (const [name, opts] of [['unbound', { noSettings: true, env: { ACE_PROJECT_I
   })
 }
 
-test('/ace:ace-install-cli without node/npm: the preview names the reason', async ($, on) => {
+test('/ace-install-cli without node/npm: the preview names the reason', async ($, on) => {
   host(on, { cli: a => a[0] === '--version' ? { exitCode: 1, stderr: 'not found' } : undefined, installer: () => ({ state: 'unavailable', detail: TOOL }) })
   await start($)
   expect(await run($, 'install-cli')).toContain(TOOL)
 })
 
-test('/ace:ace-doctor without node/npm: the reason on the ace-cli line', async ($, on) => {
+test('/ace-doctor without node/npm: the reason on the ace-cli line', async ($, on) => {
   host(on, { cli: a => a[0] === '--version' ? { exitCode: 1, stderr: 'not found' } : undefined, installer: () => ({ state: 'unavailable', detail: TOOL }) })
   await start($)
   expect(await run($, 'doctor')).toMatch(/ace-cli  ✗ .*npm\/node fehlt \(Node >= 20 nötig\)/)

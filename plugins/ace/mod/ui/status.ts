@@ -61,8 +61,8 @@ export function topDomains(patterns: any[]): string[] {
   return [...c.entries()].sort((a, b) => b[1] - a[1]).map(([d]) => d)
 }
 export function searchErrorLine(error: string | undefined): string {
-  if (error === 'not_authenticated') return '⚠️ [ACE] Not authenticated. Run /ace:ace-login'
+  if (error === 'not_authenticated') return '⚠️ [ACE] Not authenticated. Run /ace-login'
   if (error === 'timeout') return '⏱️ [ACE] Search timed out. Check your connection.'
-  if (error === 'cli_not_found') return '❌ [ACE] ace-cli not found. Run /ace:ace-install-cli'
+  if (error === 'cli_not_found') return '❌ [ACE] ace-cli not found. Run /ace-install-cli'
   return '❌ [ACE] Search failed or returned no results'
 }

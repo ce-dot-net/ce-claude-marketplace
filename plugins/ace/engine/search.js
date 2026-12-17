@@ -14,7 +14,7 @@ const { AceClient, createContext } = loadCoreOrExit();
   const query = String(input.query || '').trim();
   if (!query) throw new Error('query is required');
   const ctx = await createContext({ org: input.org, project: input.project });
-  // Default cacheDir on purpose: the graph sqlite feeds result.expanded (CLI parity) and /ace:ace-graph.
+  // Default cacheDir on purpose: the graph sqlite feeds result.expanded (CLI parity) and /ace-graph.
   // 8.1.0 audit: the core's default logger writes to stdout ("Cache hit ..."), which broke the one JSON line the hooks
   // parse ("lib failed: no similar_patterns list" -> needless ace-cli fallback). Its lines go to stderr, as in learn.js.
   const toErr = (m) => process.stderr.write(String(m) + '\n');
@@ -47,7 +47,7 @@ const { AceClient, createContext } = loadCoreOrExit();
     query,
     threshold,
     section: (config?.runtime_settings || ctx.runtimeSettings).patternDefaultSection,
-    top_k: input.top_k ?? config?.search_top_k,
+    top_k: input.top_k,  // 8.4.12: only an explicit top_k of the caller (the control-arm probe); no fixed number from the plugin, the config's search_top_k is not forwarded
     include_metadata: true,
     session_id: input.session_id,
     expandNeighbors: true,
