@@ -250,6 +250,24 @@ export function host(on: any, o: Opts = {}) {
     advance: (ms: number) => { now += ms }, now: () => now, put, enqueued }
 }
 
+// Claude Code 2.1.311 (the manifest floor) has no `session.info` event (nor spec `aliases` on command.register): a hooks module that
+// declares on('session.info') fails to load there. A file whose tests need that calls `probeSessionInfo` in a first test of its own
+// (the hooks of a test are fixed at its first `$` call, so the probe cannot share a test) and returns early on the floor when
+// `floorHost()` is true. The plugin itself tolerates the absence (handlers/prompt.ts, commands/vote.ts). True only for that exact load error.
+// the floor's load error: at least one line, every line exactly the known text (path and line digits vary; the host may repeat the line)
+const FLOOR_LINE = /^(HooksError: )?test: hooks module did not load: \S*register\.js:\d+: "session\.info" is not an event; \$ is always spelled \$\.noun\.event\(\.\.\.\) at the call site, on is always on\("<event>", hook\), and next\.to always next\.to\(e, "<tier>"\)$/
+export const isFloorLoadError = (m: string): boolean => { const ls = m.split('\n').map(l => l.trim()).filter(Boolean); return ls.length > 0 && ls.every(l => FLOOR_LINE.test(l)) }
+let floor = false
+export const floorHost = () => floor
+export async function probeSessionInfo($: any, on: any): Promise<void> {
+  on('session.info', () => ({ value: {} }) as any)
+  try { await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any) } catch (e) {
+    const m = String((e as any)?.message ?? e)
+    // exactly the floor's load error (a bare "session.info" is not an event, naming the generated register.js); any other hooks-load error fails loudly
+    floor = isFloorLoadError(m)
+    if (!floor && /hooks module did not load/.test(m)) throw e
+  }
+}
 export const submit = ($: any, text = HUMAN, kind = 'composer') => $.prompt.submit({ text, wait: false, origin: { kind } } as any)
 export const spawn = ($: any, prompt: string, extra: any = {}) => $.agent.spawn({ prompt, description: 'x', subagentType: 'general-purpose',
   fork: false, background: false, tool_use_id: 'toolu_1', parentModel: 'claude-opus', provider: { plugin: 'engine', tier: 'core' }, ...extra } as any)
