@@ -4,7 +4,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
-import { CWD, PRJ, ROOT, SDIR, cmd, done, host as baseHost, mainTask, st8a, submit } from './helpers.ts'
+import { CWD, PRJ, ROOT, SDIR, cmd, done, host as baseHost, floorHost, isFloorLoadError, probeSessionInfo, mainTask, st8a, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { isNoTaskCommand } from '../lib/text.ts'
 
@@ -22,12 +22,21 @@ const capSearch = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports:
 const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o })
 const run = async ($: any, name: string) => (await $.command.run({ command: name, args: '' })).text as string
 
+test('the floor probe matches only the exact floor load error', async () => {
+  const L = 'test: hooks module did not load: /t/test/hooks/register.js:3: "session.info" is not an event; $ is always spelled $.noun.event(...) at the call site, on is always on("<event>", hook), and next.to always next.to(e, "<tier>")'
+  expect([isFloorLoadError(''), isFloorLoadError('  \n '), isFloorLoadError(L), isFloorLoadError('HooksError: ' + L + '\n' + L)]).toEqual([false, false, true, true])
+  expect([isFloorLoadError(L + ' extra'), isFloorLoadError(L + '\nother'), isFloorLoadError(L.replace('session.info', 'session.usage')), isFloorLoadError('boom')]).toEqual([false, false, false, false])
+})
+
+test('host probe: does Claude Code have session.info (2.1.311 does not)', async ($, on) => { await probeSessionInfo($, on) })
+
 test('both commands are registered, immediate, with short aliases', async ($, on) => {
   const hh = host(on, base()); await start($); await tick()
   expect(hh.registered.filter((n: string) => ['ace', 'ace-up', 'ace-down'].includes(n))).toEqual(['ace', 'ace-up', 'ace-down'])
   const spec = (n: string) => hh.regSpecs.find((s: any) => s.name === n)
   expect([spec('ace-up').immediate, spec('ace-down').immediate]).toEqual([true, true])
-  expect([spec('ace-up').aliases, spec('ace-down').aliases]).toEqual([['aup'], ['adown']])
+  // Claude Code 2.1.311 (the floor, see helpers.ts) drops spec aliases: there they come back undefined; everywhere else they must arrive
+  expect([spec('ace-up').aliases, spec('ace-down').aliases]).toEqual(floorHost() ? [undefined, undefined] : [['aup'], ['adown']])
 })
 
 test('an alias the engine refuses: the primary name is still registered (no alias)', async ($, on) => {

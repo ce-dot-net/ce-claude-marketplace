@@ -5,6 +5,12 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.15] - 2026-12-18
+
+### Fixed
+
+- Mod tests on the manifest floor (Claude Code 2.1.311) are green: the two 8.4.6 prompt-id tests and the `/ace-up` `/ace-down` alias test return early on a host that has no `session.info` event (nor spec aliases). Test-only; the plugin already degrades there (no prompt id, no aliases) and 2.1.332 / latest still assert both.
+
 ## [8.4.14] - 2026-12-17
 
 ### Fixed
