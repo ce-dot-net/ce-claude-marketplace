@@ -357,7 +357,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   if (!sr.resp) {
     await save({ tsid, userPrompt: utext, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, rendered: '' })  // nothing rendered: no label (§31 omit); '' = no re-inject copy
     await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.search', budget_ms: SEARCH_MS, size_class: sizeClass(L), error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, project_id: s.project, hook_ms: await $.clock.now() - t0, source: 'mod' })
-    $.ui.log(searchErrorLine(sr.error))
+    $.ui.log(searchErrorLine(sr.error, sr.stderr))
     return withEval([])
   }
   await contextDropReset($, L, s)  // 8.4.5: a context drop (a compaction session.compact did not report) starts a new segment

@@ -24,6 +24,31 @@ export function aceEnv(s: Sess): Record<string, string> {
 // 8.1.0: --org/--project on every CLI spawn, after the subcommand: the CLI never picks its own binding (4.3.4 reads settings.json).
 export const ids = (s: Sess): string[] => [...(s.org ? ['--org', s.org] : []), '--project', s.project]
 const AUTH_HELD_RESULT = { resp: null, error: 'not_authenticated', ms: 0, pinFailed: false, pinSkipped: undefined, pinMs: undefined, stderr: '', engine: 'guard', engineWhy: 'auth_held' }
+// 8.4.16: a child that dies by SIGSEGV / SIGABRT (exit 139 / 134) after the server answered used to end as "no results" (a better-sqlite3
+// module built for another Node, e.g. after the default node went 20 -> 22; the CLI cannot be changed). Only these four are a native crash.
+// The CLI would die the same way on a retry, so none follows. The installer's repair (/ace-install-cli, or the session-start check) is separate; nothing here knows its state.
+export function crashCode(r: any): number {
+  const c: Record<string, number> = { '134': 134, '139': 139, '-6': 134, '-11': 139, SIGABRT: 134, SIGSEGV: 139 }
+  return !r ? 0 : c[String(r.exitCode)] ?? c[String(r.signal ?? '')] ?? 0
+}
+export function crashed(r: any): boolean { return crashCode(r) > 0 }
+export const crashMessage = (code: number) => `ACE's local client crashed (exit ${code}). If it keeps happening, run /ace-install-cli: it repairs the native module.`
+// The segfault can come AFTER the child wrote its complete answer (seen in the field: 36 rows on stdout, then exit 139). A COMPLETE answer =
+// the same shape the success path requires (an object without an `error` key (of any value) that holds a similar_patterns array); a truncated or empty stdout is none.
+function crashedAnswer(stdout: unknown): any | null {
+  const out = String(stdout ?? '').trim()
+  for (const text of [out, out.split('\n').pop() ?? '']) {
+    try { const resp = sanitizeResp(pyLoads(text)); if (resp && !Object.hasOwn(resp, 'error') && Array.isArray(resp.similar_patterns)) return resp } catch { /* next */ }
+  }
+  return null
+}
+// the crash after a usable answer is only logged (the doctor counts these rows); the user gets the answer
+async function noteCrashAfterAnswer($: any, s: Sess, code: number, engine: string) {
+  await relLog($, s, { timestamp: await nowIso($), event: 'native_crash_after_answer', exit_code: code, engine, session_id: s.sessionId, project_id: s.project, source: 'mod' }).catch(() => undefined)
+}
+async function crashResult($: any, code: number, t0: number) {
+  return { resp: null, error: 'native_crash', ms: await $.clock.now() - t0, pinFailed: false, pinSkipped: undefined, pinMs: undefined, stderr: crashMessage(code), engine: 'guard', engineWhy: 'native_crash' }
+}
 // §17/§23: the same order as ace_cli.cli_argv: the plugin-local pinned CLI, else the global `ace-cli` on PATH.
 export async function cliHead($: any): Promise<string[]> {
   const js = `${$.plugin.root}/node_modules/@ace-sdk/cli/dist/cli.js`
@@ -51,6 +76,7 @@ export async function engineSearch($: any, s: Sess, script: string, query: strin
     }
     return { why: 'unexpected output (no similar_patterns list)' }
   }
+  if (crashed(r)) { const resp = crashedAnswer(r.stdout); return resp ? { resp, crashAfter: crashCode(r) } : { crash: crashCode(r) } }  // 8.4.16: a complete answer is used; else the CLI would die the same way: no fallback
   return { why: `exit ${r.exitCode}: ${String(r.stderr).trim().slice(0, 200)}` }
 }
 // ace_cli.run_search + §11 A1: while pin-backoff is young no pin at all; a locked/empty pinned search is re-run ONCE
@@ -69,7 +95,9 @@ export async function search($: any, s: Sess, query: string, pin: string | undef
     // ONE immediate retry on a 502/503/504, only within what is left of the blocking budget (a failed attempt answers fast)
     const left = budgetMs - (await $.clock.now() - t0)
     if ('why' in e && TRANSIENT_5XX.test(e.why) && left >= 2000) e = await engineSearch($, s, eng, query, sid, left, origin)
+    if ('crash' in e) return await crashResult($, e.crash, t0)
     const ms = await $.clock.now() - t0
+    if ('resp' in e && e.crashAfter) await noteCrashAfterAnswer($, s, e.crashAfter, 'lib')
     if ('resp' in e) { if (L) L.lastCount = e.resp.similar_patterns?.length; await releaseAuth($, s); await storeFullPct($, s, e.resp, true); if (L) await serverReachable($, L).catch(() => undefined) }
     if ('resp' in e) return { resp: e.resp, error: undefined, ms, pinFailed: false, pinSkipped: undefined, pinMs: undefined, stderr: '', engine: 'lib', engineWhy: 'ok' }
     if ('timeout' in e) return { resp: null, error: 'timeout', ms, pinFailed: false, pinSkipped: undefined, pinMs: undefined, stderr: '', engine: 'lib', engineWhy: 'timeout' }
@@ -94,6 +122,11 @@ export async function search($: any, s: Sess, query: string, pin: string | undef
   // A pin stuck on the sqlite lock hangs until killed (live: > 25 s), so it only gets a share of the budget:
   // the unpinned re-run must still fit. A killed unpinned search has no time left, so no retry.
   let r: any = await spawn(usePin, usePin ? Math.floor(budgetMs * PIN_SHARE) : budgetMs)
+  let crashAfter = 0
+  const settle = (x: any) => { const c = crashCode(x); if (!c) return x; if (!crashedAnswer(x.stdout)) return null; crashAfter = c; return { ...x, exitCode: 0 } }  // crashed AFTER a complete answer: a normal result
+  const first = settle(r)
+  if (!first) return await crashResult($, crashCode(r), t0)  // 8.4.16: no answer, no unpinned re-run: it would die the same way
+  r = first
   const cliMissing = /ENOENT|not found/i.test(r.threw)
   const killed = !!r.threw && !cliMissing
   const locked = /database is locked/i.test(r.stderr)
@@ -104,6 +137,9 @@ export async function search($: any, s: Sess, query: string, pin: string | undef
     pinFailed = true
     const left = budgetMs - (await $.clock.now() - t1)
     if (left >= 2000) r = await spawn(undefined, left) // A2: never overrun the hook budget with a floored retry
+    const again = settle(r)
+    if (!again) return await crashResult($, crashCode(r), t0)  // 8.4.16: the unpinned re-run crashed too, without an answer
+    r = again
   }
   let resp: any = null, error: string | undefined
   if (r.threw) error = /ENOENT|not found/i.test(r.threw) ? 'cli_not_found' : 'timeout'
@@ -112,6 +148,7 @@ export async function search($: any, s: Sess, query: string, pin: string | undef
   if (error === 'not_authenticated') await holdAuth($, s)
   if (resp && resp.error) { error = String(resp.error); resp = null }
   if (resp) { if (L) L.lastCount = resp.similar_patterns?.length; await releaseAuth($, s); await storeFullPct($, s, resp); if (L) await serverReachable($, L).catch(() => undefined) }
+  if (crashAfter) await noteCrashAfterAnswer($, s, crashAfter, 'cli')
   // A kill alone may be a slow server. Only a re-run that then answers in less time than the pin was given points
   // at the pin. ponytail: server latency varies, so a false 30-min backoff is possible; a lock probe would need the sqlite path.
   if (killedPin && !r.threw && r.exitCode === 0) await $.fs.write(backoffPath, '')

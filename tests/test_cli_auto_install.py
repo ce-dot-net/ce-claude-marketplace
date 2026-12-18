@@ -47,6 +47,15 @@ F=node_modules/better-sqlite3/build/Release/better_sqlite3.node
 """
 
 
+def load_installer(root):
+    """The installer repairs the plugin dir its OWN file lives in: load the copy under `root`, not the repo's."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ace_cli_installer_box_%d" % abs(hash(str(root))), str(root / "shared-hooks" / "utils" / "ace_cli_installer.py"))
+    inst = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(inst)
+    return inst
+
+
 @pytest.fixture
 def box(tmp_path, monkeypatch):
     """A throwaway plugin copy (no node_modules), a fake bin dir, its own plugin data."""
@@ -67,7 +76,7 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setenv("ACE_AUTO_INSTALL", "1")
     monkeypatch.delenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", raising=False)
     monkeypatch.syspath_prepend(UTILS)
-    import ace_cli_installer as inst
+    inst = load_installer(root)
     return type("Box", (), {"root": root, "bin": bin_, "log": log, "data": data, "inst": inst,
                             "calls": lambda self: [l for l in log.read_text().splitlines() if l]})()
 
@@ -206,7 +215,7 @@ def test_failure_is_throttled_per_version_per_hour(box, monkeypatch):
     other = box.root.parent / "8.1.2"
     box.root.rename(other)
     monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(other))
-    assert box.inst.decide(True, now=t0 + 60)[0] == "start"
+    assert load_installer(other).decide(True, now=t0 + 60)[0] == "start"
 
 
 def test_failure_leaves_no_lock_and_manual_retry_runs(box, monkeypatch):

@@ -5,6 +5,20 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.16] - 2026-12-18
+
+### Fixed
+
+- A `better-sqlite3` module built for another Node (the default node changing 20 -> 22) no longer ends in "Search failed or returned no results". The `@ace-sdk/cli` then dies by SIGSEGV (exit 139) although the server answered; the CLI is not touched, so the plugin handles it on its side:
+  - **Repair at session start** (the existing installer `--ensure`): a child-process probe with the running node (signal, exit 134/139 or a `NODE_MODULE_VERSION` error = mismatch; a timeout or a node that did not run = "could not check", never ok and never a repair). The matching prebuilt module is fetched with `prebuild-install` (sanitized env: PATH and proxy variables only, `--path` and HOME = a private `mkdtemp` dir inside the module dir) , probed there with the running node, then renamed over the live file (atomic, under the installer lock). `npm rebuild better-sqlite3` runs only when prebuild-install is missing or failed for a reason other than the network; it works in place (node-gyp writes the live build dir) and its result is probed. The repair targets the plugin dir the installer script lives in, not `CLAUDE_PLUGIN_ROOT`.
+  - **Concurrent repairs**: the lock's stale-reclaim race is the pre-existing 8.1.1 logic (kept on purpose); a repair is idempotent by construction (the fetched file is verified with the running node before the atomic replace), so two overlapping repairs end with a module that loads. Network failures other than DNS/refused (ETIMEDOUT, ECONNRESET, EPIPE, socket hang up, timeouts) say "could not download (network)" and skip the npm rebuild too.
+  - **Installer lock**: acquire and stale-lock handling are unchanged since 8.1.1; the lock now carries a token and is released only by its holder (no double release), and the decision is taken again after the lock is held.
+  - **Honest message**: a search child that dies by SIGSEGV/SIGABRT (exit 139/134) says "ACE's local client crashed (exit N). If it keeps happening, run /ace-install-cli: it repairs the native module."; no ace-cli fallback after an engine crash, and the unpinned re-run is classified too. Offline (DNS/connect failure only): "no network, cannot download the matching module; connect once or run /ace-install-cli"; `ACE_AUTO_INSTALL=0` says so. `/ace-doctor` shows the installer's `SQLite cache: off (abi mismatch ...)` line.
+  - **A crash after the answer is not a failure**: if the search child wrote its COMPLETE answer (an object with a `similar_patterns` array, no `error`) and only then died by SIGSEGV/SIGABRT, the answer is used on the engine path, the pinned CLI and the unpinned re-run; the crash is logged (`native_crash_after_answer`) and `/ace-doctor` counts it. A truncated or empty stdout still gets the crash line.
+  - **Offline, then online**: a network failure of the repair is retried at the next start after 60 s (`NETWORK_RETRY_S`), not after an hour; other failures keep the hourly throttle.
+  - **Isolated tests**: a `CLAUDE_PLUGIN_DATA` not named `ace*` is ignored by the plugin (the real state dir is used); the installer warns on stderr, the README says how to name it.
+  - **Not covered**: a crash before the first repair completes (the first session after a Node switch), the Python hook chain and other direct CLI spawns, two Nodes running at once on one plugin dir (the later start repairs again).
+
 ## [8.4.15] - 2026-12-18
 
 ### Fixed
