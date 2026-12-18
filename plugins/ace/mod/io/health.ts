@@ -165,3 +165,16 @@ export async function sweepOrphans($: any, s: Sess) {
     if (old.length) await run($, ['rm', '-rf', ...old])
   } catch { /* the sweep never blocks the start */ }
 }
+// 8.4.16: searches whose child crashed AFTER writing its complete answer (the user got the answer): counted from the relevance log
+export async function crashAnsweredLine($: any, dir: string): Promise<string | undefined> {
+  let n = 0
+  for (const f of ['ace-relevance.jsonl', 'ace-relevance.1.jsonl']) {
+    try {
+      const path = `${dir}/${f}`
+      if (!await $.fs.exists(path)) continue
+      const r = await $.process.run(['grep', '-c', '-E', '"event": ?"native_crash_after_answer"', path], { timeoutMs: 10_000 })
+      if (r.exitCode === 0) n += Number(String(r.stdout).trim()) || 0
+    } catch { /* unreadable is not a count */ }
+  }
+  return n ? `local client ✗ crashed after answering ${n} time${n === 1 ? '' : 's'} (the answer was used); repair pending: it runs at the next session start, /ace-install-cli does it now` : undefined
+}

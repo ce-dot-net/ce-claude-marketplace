@@ -60,7 +60,8 @@ export function topDomains(patterns: any[]): string[] {
   for (const p of patterns) if (p?.domain) c.set(String(p.domain), (c.get(String(p.domain)) ?? 0) + 1)
   return [...c.entries()].sort((a, b) => b[1] - a[1]).map(([d]) => d)
 }
-export function searchErrorLine(error: string | undefined): string {
+export function searchErrorLine(error: string | undefined, detail?: string): string {
+  if (error === 'native_crash') return `❌ [ACE] ${detail || "ACE's local client crashed. Run /ace-install-cli"}`  // 8.4.16: never "no results"
   if (error === 'not_authenticated') return '⚠️ [ACE] Not authenticated. Run /ace-login'
   if (error === 'timeout') return '⏱️ [ACE] Search timed out. Check your connection.'
   if (error === 'cli_not_found') return '❌ [ACE] ace-cli not found. Run /ace-install-cli'

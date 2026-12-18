@@ -1,5 +1,5 @@
 import { type Cmd, type Kit, json } from './kit'
-import { deadLines, healthLines } from '../io/health'
+import { crashAnsweredLine, deadLines, healthLines } from '../io/health'
 import { lifeLines } from '../io/life'
 import { classify, globalConfigPath, problemLine, readEnv } from '../context/index'
 import { cliRun } from '../io/cli'
@@ -38,6 +38,8 @@ export async function doctorCmd($: any, { c, cli }: Kit): Promise<string> {
     out.push(v.exitCode === 0 ? `ace-cli  ✓ ${v.stdout.trim().split('\n')[0]}` : `ace-cli  ✗ ${tool || problemLine('cli_missing')}`)
     out.push(`install  auto-install ${ai.state}${ai.detail ? ` (${ai.detail})` : ''}`)
     if (ai.sqlite) out.push(`SQLite cache: ${ai.sqlite}`)  // 8.1.2: off = RAM-only, never a band
+    const crashed = await crashAnsweredLine($, `${c.root}/.claude/data/logs`)
+    if (crashed) out.push(crashed)
     if (cc.bound && v.exitCode === 0) {
       const s = await cli(['status', '--json'], { timeoutMs: 20_000 })
       const st = classify(s.exitCode, s.stderr, !!s.spawnError, !!s.timeout)

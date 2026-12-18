@@ -485,6 +485,10 @@ claude plugin test plugins/ace   # the mod (TypeScript)
 rstest tests                     # the Python helpers (queue, learn child, installer, analyzers)
 ```
 
+Isolated runs: a `CLAUDE_PLUGIN_DATA` whose folder name does not start with `ace` is ignored (another plugin's variable can leak into the
+environment) and the REAL state directory is used instead. Name the folder `ace-<something>`; the installer prints a warning on stderr
+when it ignores the variable.
+
 ### Debugging
 
 Run `/ace-doctor`. Hook rows go to `.claude/data/logs/ace-relevance.jsonl` in the project.
@@ -506,7 +510,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.15
+**Version**: v8.4.16
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the learn queue helper (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough: the detached learn and the queue need it). Windows not supported (WSL2 works).
 **Architecture**: mod + Python learn-queue helper + CLI/engine (no MCP)
