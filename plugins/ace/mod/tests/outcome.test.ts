@@ -111,7 +111,7 @@ test('8.1.3: the trace carries result.success (end outcome) and result.failed_st
   const cut = buildTrace({ ...a, tools: [...tools, rec({ tool: 'Bash', command: 'rstest tests', interrupted: true }, 3)] })
   expect([cut.trace.result.success, cut.trace.result.failed_steps, 'aborted' in cut.trace.result]).toEqual([false, 2, false])  // no aborted key in the contract
   const none = buildTrace({ ...a, tools: [] })
-  expect([none.trace.result.success, none.trace.result.failed_steps]).toEqual([true, 0])
+  expect(['success' in none.trace.result, none.trace.result.failed_steps]).toEqual([false, 0])  // 8.4.16: no tool data -> no success key
   const red = buildTrace({ ...a, tools: tools.slice(0, 2) })
   expect([red.trace.result.success, red.trace.result.failed_steps]).toEqual([false, 1])
 })

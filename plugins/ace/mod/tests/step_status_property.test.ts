@@ -68,12 +68,13 @@ test('current == frozen 8.4.8 on ToolRec, taskOutcome and the whole trace, excep
     const c = recs(seq, toolRec), f = recs(seq, F.toolRec)
     if (JSON.stringify(c.map(noSeen)) !== JSON.stringify(f)) bad.push(['rec', seq])
     for (const rule of ['end-outcome-1', 'end-outcome-2'] as const)
-      if (JSON.stringify(taskOutcome(c, rule)) !== JSON.stringify(F.taskOutcome(f, rule))) bad.push(['outcome', rule, seq])
+      if (JSON.stringify(taskOutcome(c, rule)) !== JSON.stringify(seq.length ? F.taskOutcome(f, rule) : { ...F.taskOutcome(f, rule), success: undefined })) bad.push(['outcome', rule, seq])  // 8.4.16: no tool data -> no success key (frozen 8.4.8 said true)
     for (const extra of [{}, { fullSteps: false }, { hardCap: 3_000 }, { outcomeRule: 'end-outcome-1' }]) {
       const ct = B(buildTrace, recs(seq, toolRec), extra), ft = B(F.buildTrace, recs(seq, F.toolRec), extra)
+      if (!seq.length) delete ft.result.success  // 8.4.16: the frozen 8.4.8 trace says success true without tool data
       if (!ct.trajectory.every((x: any) => x._truncation_marker || typeof x.status === 'string')) bad.push(['step without status', extra, seq])
       const outc = (t: any) => JSON.stringify([t.result.success, t.result.failed_steps, t.result.denied_steps])
-      if (outc(ct) !== outc(ft)) bad.push(['trace outcome', extra, seq])
+      if (outc(ct) !== outc(ft) && seq.length) bad.push(['trace outcome', extra, seq])
       // the hard byte cap counts the status bytes too (the cap is a hard bound), so near the cap the truncation itself may differ
       else if (JSON.stringify(noStatus(ct)) !== JSON.stringify(ft)) { if ('hardCap' in extra && (ct.metadata?.trace_truncated || ft.metadata?.trace_truncated)) capDiff++; else bad.push(['trace', extra, seq]) }
       else if ('hardCap' in extra) capSame++

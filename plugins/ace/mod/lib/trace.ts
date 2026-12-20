@@ -71,7 +71,7 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
 }
 
 // ---------- 8.1.3 task outcome (docs/technical/ARCHITECTURE.md "Task outcome"; parity: ace_after_task.py, fixture tests-fixtures/task-outcome) ----------
-// result.success = the END outcome of the task; result.failed_steps = how many steps failed (informational).
+// result.success = the END outcome of the task (absent when there is no tool data: unknown); result.failed_steps = how many steps failed (informational).
 // Exit 1 of these families means "no match / differs / false", never a failure (not even a failed step); exit >= 2 is.
 // 8.1.4: result.outcome_rule is one value of this fixed list (ace_trace_meta.OUTCOME_RULES, parity test): end-outcome-1 =
 // the 8.1.3 end-outcome rule (Stop, SubagentStop, turn.complete), permission-gate-1 = a PermissionDenied trace (Python).
@@ -357,7 +357,7 @@ function stepKey(tool: string, input: any): { key: string; dec: boolean } {
 }
 
 // success is False only for an unrecovered failed decisive step (a LATER ok step with the same key recovers it) or a
-// run whose last step was interrupted. No tool data -> success, 0. Records from before 8.1.3 (no key) count by tool name.
+// run whose last step was interrupted. No tool data -> no success key at all (8.4.16: the server stores "unknown"). Records from before 8.1.3 (no key) count by tool name.
 // aborted (internal, not in the trace): the run's LAST step was interrupted, so success is false. The mod sees aborts
 // through turn.complete (isAborted / reason) and on purpose sends no trace for them (turn.ts); the classic chain sees none.
 // 8.4.6 denied_steps: a permission denial is its own count, never a failed step (both rules); for success end-outcome-1 still weighs it as a failure.
@@ -367,14 +367,14 @@ function stepKey(tool: string, input: any): { key: string; dec: boolean } {
 // result event, so an empty result is 'ok'.
 export const recStatus = (t: ToolRec): 'ok' | 'failed' | 'interrupted' | 'denied' | 'unknown' =>
   !t.seen ? 'unknown' : t.denied ? 'denied' : t.intr ? 'interrupted' : t.failed ? 'failed' : 'ok'
-export function taskOutcome(tools: ToolRec[], rule: typeof OUTCOME_RULES[number] = OUTCOME_RULE): { success: boolean; failed_steps: number; denied_steps: number; aborted: boolean } {
+export function taskOutcome(tools: ToolRec[], rule: typeof OUTCOME_RULES[number] = OUTCOME_RULE): { success?: boolean; failed_steps: number; denied_steps: number; aborted: boolean } {
   const st = tools.map(t => ({ s: t.intr ? 'interrupted' : t.denied ? 'denied' : t.failed ? 'failed' : 'ok', key: t.key ?? t.tool, dec: t.dec ?? DECISIVE_TOOLS.includes(t.tool) }))
   const aborted = st.length > 0 && st[st.length - 1]!.s === 'interrupted'
-  let success = !aborted
+  let success: boolean | undefined = st.length ? !aborted : undefined
   st.forEach((x, i) => {
     if ((x.s === 'failed' || (x.s === 'denied' && rule === 'end-outcome-1')) && x.dec && !st.slice(i + 1).some(y => y.s === 'ok' && y.key === x.key)) success = false
   })
-  return { success, failed_steps: st.filter(x => x.s !== 'ok' && x.s !== 'denied').length, denied_steps: st.filter(x => x.s === 'denied').length, aborted }
+  return { ...(success === undefined ? {} : { success }), failed_steps: st.filter(x => x.s !== 'ok' && x.s !== 'denied').length, denied_steps: st.filter(x => x.s === 'denied').length, aborted }
 }
 
 // Round 5 F13: tool_input is an ALLOWLIST of the tool's own input keys (Claude Code's documented tool inputs); the tool.call
@@ -595,7 +595,7 @@ export function buildTrace(a: {
     trajectory: a.tools.map((t, k) => ({ step: k + 1, tool: t.tool, action: t.action,
       result: t.result, status: recStatus(t), start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
       ...(a.fullSteps !== false && t.input !== undefined ? { tool_input: t.input } : {}), ...(a.fullSteps !== false && t.output !== undefined ? { tool_response: t.output } : {}) })),
-    result: { success, failed_steps, ...(denied_steps ? { denied_steps } : {}), output: `Executed ${a.tools.length} tool calls`, summary: null as string | null,
+    result: { ...(success === undefined ? {} : { success }), failed_steps, ...(denied_steps ? { denied_steps } : {}), output: `Executed ${a.tools.length} tool calls`, summary: null as string | null,
       plugin_version: a.pluginVersion ?? '0.0.0', outcome_rule: rule },  // 8.1.4: inside result (the server keeps result)
     playbook_used: a.playbookUsed,
     agent_type: a.agentType,

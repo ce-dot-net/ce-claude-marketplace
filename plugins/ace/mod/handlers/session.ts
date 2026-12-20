@@ -1,7 +1,7 @@
 // session.start / session.end: the session and its marker at start; at the end the pending self-evals are flushed
 // and the session dir is removed unless a detached learn still holds its lock.
 import { rm } from '../io/fs'
-import { type HookArgs, type Load, ensure, resolveSession } from '../io/state'
+import { type HookArgs, type Load, deferFile, ensure, readState, resolveSession } from '../io/state'
 import { startContext } from './context'
 import { registerCommands } from '../commands/index'
 import { dropRetired } from '../io/retired'
@@ -52,6 +52,11 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
       await flushVote($, L, s).catch(async () => relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', reason: 'session_end_unflushed', session_id: s.sessionId, source: 'mod' }).catch(() => {}))  // 8.4.5: a pending vote leaves with the session (queued feedback trace), before the dir goes
       await markEnded($, L, s)  // a clean end: the next session.start of this project reads it
       // A detached learn may still run (it owns its lock): keep the dir until the lock is stale, as ace_session_end.py.
+      // 8.4.17: a main task still on disk (and a learn-deferred file) when the session goes ends here: one row per session end (rows only)
+      const left = await readState($, s, 'main').catch(() => null)
+      const tsid = left?.task_session_id
+      if (typeof tsid === 'string' && tsid)
+        await relLog($, s, { timestamp: await nowIso($), event: 'session_end_pending', deferred: await $.fs.exists(deferFile(s)).catch(() => false), session_id: s.sessionId, task_session_id: tsid, source: 'mod' }).catch(() => {})
       const now = await $.clock.now()
       const entries: any[] = await $.fs.list(s.sdir).catch(() => [])
       let busy = false

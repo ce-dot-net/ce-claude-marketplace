@@ -1,7 +1,7 @@
 // 8.4.3: humanPart, the redacted human-written part of a follow-up prompt (trace.followup.text, server-side judging; never the live gates).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { expectLinear } from './timing.ts'
+import { bestMs, expectLinear } from './timing.ts'
 import { HUMAN_HEAD, HUMAN_MARK, HUMAN_TAIL, extractHuman, humanPart } from '../lib/humanpart.ts'
 
 test('humanPart: empty / whitespace / non-string -> empty', () => {
@@ -65,10 +65,13 @@ test('humanPart: a pasted log between prose lines; a huge token past the input c
   expect(humanPart('{'.repeat(100_000) + '\n' + '`'.repeat(100_000))).toBe('')
 })
 // review S4: the input is capped (USER_PROMPT_MAX code points) before the redactor runs
+// Load-proof: no wall-clock budget; the cost of a 10 MB paste is compared with a 2.5 MB one (min of 5 runs each, load only adds time). The cap makes both
+// cost the same (~200k code points): a 4x larger input must not cost more than 3x (+ 20 ms slack), an uncapped one would cost 4x.
 test('humanPart: a 10 MB paste stays fast (capped before redaction)', () => {
-  const t0 = Date.now()
-  expect(humanPart('bitte schau ' + 'wort '.repeat(2_000_000)).startsWith('bitte schau wort')).toBe(true)
-  expect(Date.now() - t0 < 3000).toBe(true)
+  const big = 'bitte schau ' + 'wort '.repeat(2_000_000), mid = 'bitte schau ' + 'wort '.repeat(500_000)
+  expect(humanPart(big).startsWith('bitte schau wort')).toBe(true)
+  const [tMid, tBig] = [bestMs(() => humanPart(mid), 7), bestMs(() => humanPart(big), 7)]
+  expect([tBig <= 3 * tMid + 20, tMid, tBig]).toEqual([true, tMid, tBig])
 })
 test('extractHuman: the uncut human part', () => {
   expect(extractHuman('x '.repeat(400)).length > 600).toBe(true)
@@ -88,7 +91,7 @@ test('humanPart: a long token drops only the token, not the line', () => {
 })
 // review M1: no quadratic backtracking on 100k-char lines. Load-proof (tests/timing.ts): the exponent is fitted over 4 input sizes,
 // linear ~1, quadratic 2; a busy machine slows all sizes alike, so one load spike cannot fake a slope.
-test('humanPart: linear on 25k-char lines (stack-frame-like, long URL, low-entropy tokens, prefixes)', () => {
+test('humanPart: linear on 25k-char lines (stack-frame-like, long URL, low-entropy tokens, prefixes)', { timeoutMs: 600_000 }, () => {
   const shapes: ((n: number) => string)[] = [n => 'at ' + 'x'.repeat(n), n => 'at ' + 'x '.repeat(n / 2), n => 'at https://example.com/' + 'a/'.repeat(n / 2),
     n => 'at x' + ':'.repeat(n), n => 'at ' + 'a('.repeat(n / 2), n => 'File "' + 'x'.repeat(n), n => 'Error' + 'Error'.repeat(n / 5), n => '[' + ' '.repeat(n) + 'x',
     n => '"' + 'a'.repeat(n) + ' :', n => 'ab '.repeat(n / 3), n => 'a'.repeat(n), n => ('aaaa ' + 'a'.repeat(39) + ' ').repeat(n / 50),

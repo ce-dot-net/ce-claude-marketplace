@@ -36,11 +36,11 @@ ROWS = [
 def test_report_sections_and_numbers():
     t = ai.generate_text_report(ROWS, hours=12)
     assert 'Tasks: 2' in t and 'Main searches: 2' in t           # the cache hit and the subagent search are not main searches
-    assert 'Last task: second task' in t and 'used 0/100' in t
+    assert 'Last task: ' in t and 'second task' not in t and 'used 0/100' in t   # 8.4.17: no prompt text in the report
     assert 'budget: 1/1 tasks with evidenced use (tokens 1, model 0, both 0)' in t
     assert 'full: 0/1 tasks with evidenced use' in t
     assert 'learning_sent false: 1' in t and 'learns with 0 applied ids: 1' in t and 'learn retries: 0' in t
-    assert 'engine lib 1 · cli 1' in t and 'lib failed: exit 1' in t
+    assert 'engine lib 1 · cli 1' in t and 'lib_failed 1' in t and 'exit 1' not in t   # 8.4.17: closed engine labels, no raw reason
     assert 'machine_prompt 1' in t and 'no_substantial_work 1' in t and 'rejections 1 (downvotes sent 1)' in t
     assert 'context: repo_file/ok 1' in t and 'domain-shift cache hits: 1/2' in t
     for stale in ('h=', '% rel', 'helpful'):
@@ -60,6 +60,6 @@ def test_learn_health_counts_parked_and_lost_learns():
         {'timestamp': ts(13), 'event': 'learn_lost', 'session_id': 's', 'reason': 'enqueue_failed', 'error_class': 'not_sent'},
     ]
     t = ai.generate_text_report(rows, hours=12)
-    assert 'parked (not logged in): 2 · lost: 1' in t
+    assert 'lost: 1 · parked (not logged in): 2' in t
     assert 'auth_held' not in t.split('Skips: ')[1].split('\n')[0]  # never mis-bucketed as a skip
-    assert 'parked (not logged in): 0 · lost: 0' in ai.generate_text_report(ROWS, hours=12)
+    assert 'lost: 0 · parked (not logged in): 0' in ai.generate_text_report(ROWS, hours=12)

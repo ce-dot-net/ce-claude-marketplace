@@ -9,7 +9,7 @@ import { claimVote, dropOpposite } from '../io/vote'
 import { type Load, type Sess, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
 import { type Cohort } from '../lib/cohort'
 import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
-import { num, pyDumps } from '../lib/pyjson'
+import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { type ModelVerdict, classifyApproval, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
 import { type Gate, type Profile, domainsSummary, renderBudget, rowCount, summaryRows, withoutIds } from '../lib/render'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
@@ -329,11 +329,17 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const mainState = midTurn ? await readState($, s, 'main') : undefined
   const running = !midTurn ? undefined : L.turnAnchor.has(e.turnId) ? L.turnAnchor.get(e.turnId) : mainState?.task_session_id
   const defer = !!running && mainState?.task_session_id === running
-  const save = (u: StateUpdate) => defer
+  // 8.4.17: the visible end of a task that is replaced before its learn (rows only; one row per replaced task: the state / the pending slot it ends is overwritten right after)
+  const replaced = async (by: string, id: unknown) => { if (typeof id === 'string' && id) await relLog($, s, { timestamp: await nowIso($), event: 'task_replaced', by, session_id: s.sessionId, task_session_id: id, source: 'mod' }).catch(() => {}) }
+  const save = async (u: StateUpdate) => {
+    if (!defer) return updateState($, L, s, 'main', u, true)
     // round 6: a prefix hash, not the prompt (turn.start only compares); ponytail: one slot, of two queued prompts the first is not learned
-    ? writePrivate($, pendingFile(s), JSON.stringify(pendingHead(text, pyDumps(mergeState(undefined, u)))))
-    : updateState($, L, s, 'main', u, true)
+    const prev = await readJson($, pendingFile(s))
+    if (prev) await replaced('pending_slot', (() => { try { return pyLoads(prev.state)?.task_session_id } catch { return null } })())
+    return writePrivate($, pendingFile(s), JSON.stringify(pendingHead(text, pyDumps(mergeState(undefined, u)))))
+  }
   if (!defer) {
+    await replaced('human_prompt', (await readState($, s, 'main'))?.task_session_id)
     L.pendingMain = tsid
     L.mainSeen = 0
     await clearDeferred($, L, s)  // accepted edge (CHANGELOG): a new human prompt before the notification drops the deferred learn

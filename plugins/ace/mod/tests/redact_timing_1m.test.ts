@@ -19,9 +19,9 @@ const LINEAR_1M = ['-', '-a-a-a', '--password', '--pass------', '--a-', 'passwor
   'ECHO x|a --password-stdin auth: q\n', 'auth: a\n']
 const build = (unit: string, n: number) => unit === '--a-' ? '--' + 'a-'.repeat(n / 2) : fill(unit, n)
 for (const unit of LINEAR_1M)
-  test(`timing-1m: linear 1M chars of ${JSON.stringify(unit)}`, () => { expectGrowth(f => build(unit, 1_000_000 * f), redact, unit) })
+  test(`timing-1m: linear 1M chars of ${JSON.stringify(unit)}`, { timeoutMs: 600_000 }, () => { expectGrowth(f => build(unit, 1_000_000 * f), redact, unit) })
 
-test('timing-1m: 90,910 lines of --tokens 1: the first 20,000 read --tokens [redacted], the remainder is one run', () => {
+test('timing-1m: 90,910 lines of --tokens 1: the first 20,000 read --tokens [redacted], the remainder is one run', { timeoutMs: 600_000 }, () => {
   const t = '--tokens 1\n'.repeat(90_910)
   expectGrowth(prefix(t), redact, '--tokens lines')
   const o = redact(t)
@@ -34,7 +34,7 @@ const ECHO_SHAPES: [string, string][] = [['auth: z\n', 'echo hi|docker login -u 
   ['', 'printf x|a --with-token my-key: q\n'], ['', 'ECHO x|a --password-stdin auth: q\n'], ['auth: z\n', 'printf hi|gh auth login --with-token\nok\n'],
   ['', 'echo|a --password-stdin x\n'], ['auth: z\n', 'echo|docker login --password-stdin\nok\n'], ['', 'printf|a --with-token auth: q\n']]
 for (const [head, unit] of ECHO_SHAPES)
-  test(`timing-1m: echo shape linear up to 2M: ${JSON.stringify(unit)}`, () => {
+  test(`timing-1m: echo shape linear up to 2M: ${JSON.stringify(unit)}`, { timeoutMs: 600_000 }, () => {
     expectGrowth(f => head + unit.repeat(Math.floor(2_000_000 * f / unit.length)), redact, unit)
   })
 // Value spans of the key additions (quote / bracket / clear-rest scans): backslash runs after an opening quote once went quadratic (a
@@ -64,7 +64,7 @@ const VALUE_SHAPES: [string, string, string][] = [
   ["auth: \"", "\\\"", ""],
   ["{", "\"auth\": \"\\\\\", ", "}"]]
 for (const [head, unit, tail] of VALUE_SHAPES)
-  test(`timing-1m: value span linear: ${JSON.stringify(head)} + ${JSON.stringify(unit)}...`, () => {
+  test(`timing-1m: value span linear: ${JSON.stringify(head)} + ${JSON.stringify(unit)}...`, { timeoutMs: 600_000 }, () => {
     const text = (n: number) => head + unit.repeat(Math.max(1, Math.floor((n - head.length - tail.length) / unit.length))) + tail
     expectGrowth(f => text(1_000_000 * f), redact, head + unit)
   })
