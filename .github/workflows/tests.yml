@@ -45,6 +45,7 @@ jobs:
       # The hermetic suites run BEFORE the plugin dependencies exist: with plugins/ace/node_modules present the
       # hooks under test would resolve the real plugin-local CLI instead of the fake one.
       - name: Unit + integration suite (hermetic, fake ace-cli via tests/conftest.py)
+        timeout-minutes: 30  # 8.4.20: own step limit (only the 60 min job limit covered it before)
         run: rstest tests -q -p no:cacheprovider
       - name: Plugin-local tests
         run: rstest plugins/ace/tests -q -p no:cacheprovider
