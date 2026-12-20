@@ -326,11 +326,10 @@ const sectionOf = (v: unknown) => Array.from(textOf(v).replace(/[\[\]]/g, '')).s
 // block tags neutralised like the content (textOf), cut at WHEN_CAP code points with an ellipsis (a display bound, not a relevance rule); empty after that = left out.
 // It opens the lesson line after the section, so lessonHead (and with it the budget walk, the ceiling and rendered_chars) counts it. Never stored, never traced.
 export const WHEN_CAP = 160
-const WHEN_IN = 1000  // code points read before the redaction (bounds the work on a huge text)
+const WHEN_IN = 20000  // UTF-16 units read before the redaction (bounds the work on a huge text; far above the 160 shown, so a cut can never fall inside what is shown)
 const whenOf = (v: unknown): string => {
   if (typeof v !== 'string') return ''
-  const t = textOf(Array.from(v).slice(0, WHEN_IN).join('')).trim()
-  const r = redact(t).trim()
+  const r = redact(textOf(v.slice(0, WHEN_IN)).trim()).trim()  // redact first, cut after: the shown part is a part of the redacted text
   const cp = Array.from(r)
   return cp.length > WHEN_CAP ? cp.slice(0, WHEN_CAP - 1).join('').trimEnd() + '…' : r
 }
