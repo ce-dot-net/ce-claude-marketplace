@@ -1,7 +1,7 @@
 """8.4.20 CI hang guard. Fact: on main after the 8.4.19 merge (run 50627759138) `pytest (macos-latest, 3.10)` hung 42 min in the step
 'Hook e2e' (normal 8.5 min) until cancelled; GitHub kept no log, so the CAUSE IS NOT PROVEN. These guards make a recurrence bounded
 (job + step timeouts), diagnosable (faulthandler dumps every thread stack of a test stuck > 300 s) and remove the unbounded waits /
-leaked children found in tests/e2e (a child that inherits the step's stdout keeps the step open after the runner is gone)."""
+leaked children found in tests/e2e (a leak that is fixed; it is not an explanation of the hang, since the runner's capture redirects both descriptors to files)."""
 import ast
 import os
 import re
