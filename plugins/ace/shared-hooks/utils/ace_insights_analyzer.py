@@ -2116,11 +2116,20 @@ def _better_exec(old, new):
     return old if so > sn else new
 
 
+def _queued(t) -> bool:
+    """8.4.18: a prompt that arrived inside a running turn (its search row says mid_turn true) and has no execution row: the plugin gives it
+    no learn on purpose (its work lands in the running task), so it is not a task. mid_turn must be exactly True."""
+    return t["exec"] is None and isinstance(t["search"], dict) and t["search"].get("mid_turn") is True
+
+
 def _main_stats(tl) -> dict:
-    """Used / shown counts over main tasks (a task is a search and / or an execution row, one task_session_id)."""
+    """Used / shown counts over main tasks (a task is a search and / or an execution row, one task_session_id).
+    Queued prompts (_queued) are counted apart in m["queued"] and left out of everything else."""
     from collections import Counter
+    queued = sum(1 for t in tl if _queued(t))
+    tl = [t for t in tl if not _queued(t)]
     m = {"tasks": len(tl), "with_exec": 0, "used_unknown": 0, "used_tasks": 0, "shown_tasks": 0, "used_of_shown_tasks": 0,
-         "shown_total": 0, "shown_total_known": 0, "used_total": 0, "sources": Counter(), "used_share": None, "used_share_all": None, "no_execution": 0}
+         "shown_total": 0, "shown_total_known": 0, "used_total": 0, "sources": Counter(), "used_share": None, "used_share_all": None, "no_execution": 0, "queued": queued}
     for t in tl:
         ex, se = t["exec"], t["search"]
         shown = _int(ex.get("patterns_used_count")) if ex else None
@@ -2314,7 +2323,8 @@ def analyze_relevance(entries: List[Dict[str, Any]], splits=None) -> dict:
     outcomes = Counter()
     for t in tasks.values():
         t["cls"] = _classify(t["out"])
-        outcomes[t["cls"]] += 1
+        if not _queued(t):  # 8.4.18: a queued prompt has no outcome of its own
+            outcomes[t["cls"]] += 1
     main = _main_stats(list(tasks.values()))
     sub = _sub_stats(list(units.values()))
     sub["skip_rows"] = dict(sub_skip)
@@ -2447,6 +2457,7 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None) -> str:
            "  of tasks with shown > 0: %s · used unknown (no count): %d · no execution row: %d · used_source of used tasks: %s" % (
                _share(m["used_of_shown_tasks"], m["shown_tasks"]), m["used_unknown"], m["no_execution"],
                ", ".join("%s %d" % kv for kv in sorted(m["sources"].items())) or "none"),
+           "  queued into a running turn: %d, no own task (not in the counts above)" % m["queued"],
            "  named-agent prompts (agent_type not main, counted with subagents): %d" % q["named_agent_prompts"],
            "  Subagents: %d executions · tasks with used %d · lessons used %d · shown %d · skip rows %s (apart, not in the main share)" % (
                s["executions"], s["used_tasks"], s["used_total"], s["shown_total"], ", ".join("%s %d" % kv for kv in sorted(s["skip_rows"].items())) or "none"),
