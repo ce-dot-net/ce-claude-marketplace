@@ -3,7 +3,7 @@ import { readText, rm, run, writePrivate, readJson } from '../io/fs'
 import { interpreter } from '../io/python'
 import { healthMeta } from '../io/health'
 import { SINK_WRITE_SH } from '../lib/sh'
-import { logsSafe, nowIso, relLog } from '../io/log'
+import { endRow, logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
@@ -290,6 +290,9 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
         const s = await ensure($, L)
         const pend = s && (await readJson($, pendingFile(s)) ?? await readJson($, pendingFile830(s)))  // Round 10 / L2: an 8.3.0 file too
         if (s && pend && pendingMatches(pend, e.text)) {
+          // 8.4.18: the promoted prompt overwrites the main state: the task it overwrites (a deferred one) ends here, visibly
+          const old = (await readState($, s, 'main'))?.task_session_id
+          await endRow($, L, s, { event: 'task_replaced', by: 'promoted_pending', task_session_id: old })
           await enqueue(L, stateFile(s, 'main'), () => writePrivate($, stateFile(s, 'main'), pend.state))
           await rm($, pendingFile(s), pendingFile830(s))
           await clearTools($, L, s, 'main')
@@ -352,7 +355,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       if (!anchor || (state && state.task_session_id !== anchor)) {
         // 8.4.17: a turn that is not this task's drops its tools; a state on disk makes it the visible end of that turn (a pure machine turn with no state writes nothing)
         if (typeof state?.task_session_id === 'string' && state.task_session_id)
-          await relLog($, s, { timestamp: await nowIso($), event: 'turn_dropped', why: 'anchor_mismatch', session_id: s.sessionId, task_session_id: state.task_session_id, source: 'mod' })
+          await endRow($, L, s, { event: 'turn_dropped', why: 'anchor_mismatch', task_session_id: state.task_session_id })
         await clearTools($, L, s, 'main')
       }
       else if (e.reason !== 'answer' || e.isAborted) { await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop') }
