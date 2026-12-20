@@ -151,7 +151,7 @@ const dropStatus = (v: any): any => Array.isArray(v) ? v.map(dropStatus) : v && 
 const dropStale = (v: any): any => {
   // 8.4.20: the execution row gains used_ids (ids only; pinned in turn.test.ts); the 8.4.2 golden has none, so it is cut from the ACTUAL row text
   // (plain JSON or escaped inside the launcher script), everything else stays byte-identical
-  if (typeof v === 'string') return v.replace(/, \\?"used_ids\\?": \[[^\]]*\]/g, '')
+  if (typeof v === 'string') return v.replace(/(?<="used_ids_count\\?": \d+), \\?"used_ids\\?": \[[^\]]*\]/g, '')  // only right after used_ids_count (the row position): a used_ids in the queue meta or the trace still fails the golden
   if (Array.isArray(v)) return v.map(dropStale)
   if (!v || typeof v !== 'object') return v
   const o: any = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dropStale(x)]))
