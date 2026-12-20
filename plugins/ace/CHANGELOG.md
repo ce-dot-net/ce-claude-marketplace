@@ -5,6 +5,21 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.18] - unreleased
+
+### Changed
+
+- Task-end rows: one terminal row per task id per load (`task_replaced`, `session_end_pending`, `turn_dropped`; a later `task_replaced` / `session_end_pending` follows a `turn_dropped`, a repeat of the same or a lower row is not written). New rows: `task_replaced` with `by: promoted_pending` (a queued prompt that starts its turn over a deferred task), `by: pending_removed` (a new human prompt removes a waiting queued prompt) and a `session_end_pending` for a queued prompt still waiting at session end; rows for a queued prompt's id carry `queued: true`. The `human_prompt` row is written once the state is really replaced (it was written before the search and save).
+- The skip decision (`no_substantial_work`) reads the tool records of the whole task: a turn that is not the task's (a machine turn, a short human prompt) no longer clears them while the task state is on disk. The `learn_skipped` row carries `tools` (the last turn's calls) and `tools_task` (the task's records).
+- `/ace-insights`: a prompt that arrived inside a running turn (search row `mid_turn` true, no execution row) is counted apart ("queued into a running turn: n, no own task") and is left out of the main-task counts, of "no execution row" and of the outcome classes.
+
+### Added
+
+- `search` and `domain_shift` rows carry `empty_reason` (only the value `no_use`) and `withheld_zero` (an integer from 0 to 1,000,000) from the server's answer when present; other values are left out. Nothing is shown in the session.
+- `/ace-insights`: tasks whose search row says `empty_reason: no_use` are counted as "nothing fitting found" apart from "nothing shown", with a "zero used because" line over executions with used 0, and the total of `withheld_zero` per window.
+- A lesson row's optional `when` text opens its line (`- id [section] when: <text> | content`): redacted, cut at 160 characters with an ellipsis, counted in the block size; a row without it renders as before. It is not stored in the state or the trace.
+- Tests: an unknown field on a lesson row or at the top level of a search answer passes unchanged and invisible; an empty answer with `empty_reason` is a normal answer (no error line, no retry); a top-level `error` still fails it.
+
 ## [8.4.17] - 2026-12-20
 
 Release waits for server 161.4: until then a stored trace without the key reads as a failure in the trace list.
