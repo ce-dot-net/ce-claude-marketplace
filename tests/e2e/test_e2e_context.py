@@ -8,6 +8,7 @@ or the active plugin cache); the SDK-prerelease parity part only with ACE_PREREL
 import glob
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -150,15 +151,24 @@ def real_cli():
     return None
 
 
+def stop_server(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)  # 8.4.20: the whole process group, then reap
+    except ProcessLookupError:
+        pass
+    proc.wait()
+
+
 def fake_server(tmp, mode):
     port = tmp / ('port-' + mode)
     env = dict(os.environ, FAKE_STATUS=mode)
-    proc = subprocess.Popen([sys.executable, str(REPO / 'tests/engine_fake_server.py'), '0', str(tmp / 'srv.log'), str(port)], env=env)
+    proc = subprocess.Popen([sys.executable, str(REPO / 'tests/engine_fake_server.py'), '0', str(tmp / 'srv.log'), str(port)], env=env,
+                            start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # 8.4.20: never hold the step's stdout
     for _ in range(600):  # 30 s: a loaded 3-core CI runner starts python slowly
         if port.exists():
             return proc, 'http://127.0.0.1:%s' % port.read_text().strip()
         time.sleep(0.05)
-    proc.kill()
+    stop_server(proc)
     raise RuntimeError('fake server did not start')
 
 
@@ -197,7 +207,7 @@ def test_real_cli_verify_states_against_the_fake_server(box, monkeypatch, mode, 
         assert apc.verify(apc.context(str(main)), timeout=60) == state  # an old CLI refreshes and retries first
     finally:
         if proc:
-            proc.kill()
+            stop_server(proc)
 
 
 # ---- SDK prerelease (`ace-cli context --json`): the same answer as our resolver ----

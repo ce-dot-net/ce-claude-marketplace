@@ -5,6 +5,13 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.20] - unreleased
+
+### Fixed
+
+- CI hang guard: on main after the 8.4.19 merge the job `pytest (macos-latest, 3.10)` hung for 42 minutes in the step "Hook e2e" (normal: 8.5 minutes) until it was cancelled. GitHub kept no log of the cancelled job, so the cause is not proven; the guards make a recurrence bounded and diagnosable. Every job now has `timeout-minutes` (pytest job 45, floor job 20, before: the 360-minute default), the e2e step and both `claude plugin test` steps have a 30-minute step limit, and the e2e step runs with `-o faulthandler_timeout=300`, so a test stuck for 5 minutes writes every thread's stack into the log. `tests/test_workflow_guards_8420.py` fails if any of this is removed.
+- Test helpers no longer leave children behind: the fake servers and the trace replay child are started in their own process group with stdout/stderr on /dev/null (before: inherited stdout, which keeps a CI step open as long as any leftover child lives; the replay child had unread PIPEs and was not killed when the 120 s wait timed out) and are killed as a group in teardown; a fake server that did not start is killed, not leaked; the fake server ends itself after 40 minutes; the `claude plugin test` call in the e2e suite has a 15-minute limit (was 30).
+
 ## [8.4.19] - 2026-12-20
 
 ### Fixed

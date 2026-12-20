@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -67,6 +68,7 @@ def world(tmp_path):
     class W:
         root = tmp_path
         servers = []
+        children = []  # replay children: killed (whole group) in the teardown, also after a TimeoutExpired
 
         def server(self, mode="ok", port=0, **env):
             d = tmp_path / ("srv%d" % len(self.servers))
@@ -107,9 +109,11 @@ def world(tmp_path):
 
         def replay(self, wait=True):
             p = subprocess.Popen([sys.executable, str(plugin / "shared-hooks" / "utils" / "ace_trace_queue.py"), "--replay",
-                                  "--cwd", str(proj)], cwd=str(proj), env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                  "--cwd", str(proj)], cwd=str(proj), env=self.env(), start_new_session=True,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # nobody reads the pipes: PIPE would deadlock past 64 KB
+            self.children.append(p)
             if wait:
-                p.wait(timeout=120)
+                p.wait(timeout=120)  # on timeout the fixture teardown kills the group
             return p
 
         def send(self, chain, trace=TRACE, **kw):
@@ -118,6 +122,12 @@ def world(tmp_path):
     w = W()
     w.plugin, w.pd, w.proj = plugin, pd, proj
     yield w
+    for p in w.children:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        p.wait()
     for s in w.servers:
         s.stop()
 

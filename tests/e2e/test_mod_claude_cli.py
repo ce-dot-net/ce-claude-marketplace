@@ -17,7 +17,7 @@ MOD_HOOKS = ["session.start", "prompt.submit", "agent.spawn", "tool.call", "turn
 def _run(*args):
     # the 300 s limit tore down a green-but-slow suite on a host at load 100+ (the suite takes ~1 min idle): it is no assertion about
     # speed, only a hang guard, so it is generous
-    return subprocess.run([CLAUDE, "plugin", *args], capture_output=True, text=True, timeout=1800, cwd=str(R.REPO))
+    return subprocess.run([CLAUDE, "plugin", *args], capture_output=True, text=True, timeout=900, cwd=str(R.REPO))
 
 
 def _failures(out):

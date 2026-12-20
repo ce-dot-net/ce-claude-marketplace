@@ -194,4 +194,8 @@ if len(sys.argv) > 3:
     with open(sys.argv[3] + ".tmp", "w") as f:  # atomic: the reader never sees a half-written port
         f.write(str(srv.server_address[1]))
     os.replace(sys.argv[3] + ".tmp", sys.argv[3])
+# 8.4.20: a fake server whose test runner died must not live on (it inherited the CI step's stdout): hard stop after 40 min
+_t = threading.Timer(2400, lambda: os._exit(0))
+_t.daemon = True
+_t.start()
 srv.serve_forever()

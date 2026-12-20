@@ -17,6 +17,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -247,11 +248,15 @@ class FakeServer:
         if portfile.exists():
             portfile.unlink()
         self.proc = subprocess.Popen([sys.executable, str(FAKE_SERVER), str(port), str(self.log), str(portfile)],
-                                     env=dict(os.environ, FAKE_MODE=mode, **env))
+                                     env=dict(os.environ, FAKE_MODE=mode, **env), start_new_session=True,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # 8.4.20: never hold the step's stdout
         for _ in range(600):  # 30 s: a loaded 3-core CI runner starts python slowly
             if portfile.exists() and portfile.read_text().strip():
                 break
             time.sleep(0.05)
+        else:
+            self.stop()
+            raise RuntimeError("fake server did not start")
         self.url = "http://127.0.0.1:" + portfile.read_text().strip()
 
     def stored(self):
@@ -264,7 +269,10 @@ class FakeServer:
         return [json.loads(l) for l in self.log.read_text().splitlines() if l.strip()]
 
     def stop(self):
-        self.proc.kill()
+        try:
+            os.killpg(self.proc.pid, signal.SIGKILL)  # the whole group: nothing may outlive the test
+        except ProcessLookupError:
+            pass
         self.proc.wait()
 
 
