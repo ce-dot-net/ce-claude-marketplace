@@ -14,7 +14,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import threading
@@ -123,11 +122,7 @@ def world(tmp_path):
     w.plugin, w.pd, w.proj = plugin, pd, proj
     yield w
     for p in w.children:
-        try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        p.wait()
+        E.kill_group(p)
     for s in w.servers:
         s.stop()
 

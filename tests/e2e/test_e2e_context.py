@@ -8,7 +8,6 @@ or the active plugin cache); the SDK-prerelease parity part only with ACE_PREREL
 import glob
 import json
 import os
-import signal
 import socket
 import subprocess
 import sys
@@ -22,6 +21,7 @@ PLUGIN = REPO / 'plugins/ace'
 sys.path.insert(0, str(PLUGIN / 'shared-hooks/utils'))
 import ace_project_context as apc  # noqa: E402
 from plugin_copy import hermetic_root  # noqa: E402
+import engine_harness as E  # noqa: E402
 
 HOOKS = hermetic_root()  # the hooks under test must find the fake ace-cli, not a developer's npm-ci'd real one
 
@@ -152,18 +152,15 @@ def real_cli():
 
 
 def stop_server(proc):
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)  # 8.4.20: the whole process group, then reap
-    except ProcessLookupError:
-        pass
-    proc.wait()
+    E.kill_group(proc)  # 8.4.20: the whole process group (zombie-safe), then reap
 
 
 def fake_server(tmp, mode):
     port = tmp / ('port-' + mode)
     env = dict(os.environ, FAKE_STATUS=mode)
-    proc = subprocess.Popen([sys.executable, str(REPO / 'tests/engine_fake_server.py'), '0', str(tmp / 'srv.log'), str(port)], env=env,
-                            start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # 8.4.20: never hold the step's stdout
+    with open(tmp / 'srv.err', 'wb') as err:  # a crashing server's traceback must not vanish
+        proc = subprocess.Popen([sys.executable, str(REPO / 'tests/engine_fake_server.py'), '0', str(tmp / 'srv.log'), str(port)], env=env,
+                                start_new_session=True, stdout=subprocess.DEVNULL, stderr=err)  # 8.4.20: never hold the step's stdout
     for _ in range(600):  # 30 s: a loaded 3-core CI runner starts python slowly
         if port.exists():
             return proc, 'http://127.0.0.1:%s' % port.read_text().strip()

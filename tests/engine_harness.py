@@ -241,22 +241,34 @@ def ace_config(xdg: Path, server_url="http://127.0.0.1:1"):
                  "absolute_expires_at": "2099-01-01T00:00:00Z"}}))
 
 
+def kill_group(proc):
+    """Kill a child started with start_new_session and reap it. poll() first: it reaps an already exited child (macOS: killpg on a group
+    whose only member is an unreaped zombie raises EPERM) and a second call never signals a reused pid."""
+    if proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)  # the whole group: nothing may outlive the test
+        except (ProcessLookupError, PermissionError):
+            pass
+    proc.wait()
+
+
 class FakeServer:
     def __init__(self, root: Path, mode="ok", port=0, **env):
         self.log = root / "requests.jsonl"
         portfile = root / "port"
         if portfile.exists():
             portfile.unlink()
-        self.proc = subprocess.Popen([sys.executable, str(FAKE_SERVER), str(port), str(self.log), str(portfile)],
-                                     env=dict(os.environ, FAKE_MODE=mode, **env), start_new_session=True,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # 8.4.20: never hold the step's stdout
+        with open(root / "srv.err", "wb") as err:  # a crashing server's traceback must not vanish
+            self.proc = subprocess.Popen([sys.executable, str(FAKE_SERVER), str(port), str(self.log), str(portfile)],
+                                         env=dict(os.environ, FAKE_MODE=mode, **env), start_new_session=True,
+                                         stdout=subprocess.DEVNULL, stderr=err)  # 8.4.20: never hold the step's stdout
         for _ in range(600):  # 30 s: a loaded 3-core CI runner starts python slowly
             if portfile.exists() and portfile.read_text().strip():
                 break
             time.sleep(0.05)
         else:
             self.stop()
-            raise RuntimeError("fake server did not start")
+            raise RuntimeError("fake server did not start: " + (root / "srv.err").read_text(errors="replace")[-500:])
         self.url = "http://127.0.0.1:" + portfile.read_text().strip()
 
     def stored(self):
@@ -269,11 +281,7 @@ class FakeServer:
         return [json.loads(l) for l in self.log.read_text().splitlines() if l.strip()]
 
     def stop(self):
-        try:
-            os.killpg(self.proc.pid, signal.SIGKILL)  # the whole group: nothing may outlive the test
-        except ProcessLookupError:
-            pass
-        self.proc.wait()
+        kill_group(self.proc)
 
 
 def sdk_env(root: Path, server: FakeServer, **extra):
