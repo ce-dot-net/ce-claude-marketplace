@@ -89,3 +89,11 @@ def test_report_lines_and_window():
 def test_domain_shift_rows_do_not_change_the_main_numbers():
     ds = {'timestamp': ts(), 'event': 'domain_shift', 'session_id': 's', 'empty_reason': 'no_use', 'withheld_zero': 99, 'rendered_n': 0}
     assert ai.analyze_relevance(rows() + [ds])['main']['withheld_total'] == 11
+
+
+def test_zero_used_with_unknown_shown_is_unknown_not_nothing_shown():
+    r = [{'timestamp': ts(), 'event': 'search', 'hook': 'UserPromptSubmit', 'agent_type': 'main', 'session_id': 's', 'task_session_id': 'u'},
+         {'timestamp': ts(), 'event': 'execution', 'hook': 'Stop', 'agent_type': 'main', 'session_id': 's', 'task_session_id': 'u', 'used_ids_count': 0, 'used_source': 'none'}]
+    m = ai.analyze_relevance(r)['main']
+    assert m['zero_used_because'] == {'unknown': 1} and (m['nothing_shown'], m['nothing_fitting']) == (0, 0)
+    assert 'nothing shown %d' % 0 in ai.relevance_report(r) and 'shown unknown 1' in ai.relevance_report(r)

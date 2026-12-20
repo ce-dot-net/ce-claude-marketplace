@@ -68,3 +68,55 @@ def test_mid_turn_must_be_exactly_true_and_other_numbers_are_unchanged():
 def test_windows_follow_the_same_split():
     d = ai.analyze_relevance(rows(), splits=[(NOW - timedelta(days=1)).isoformat().replace('+00:00', 'Z')])
     assert [(w['main']['tasks'], w['main']['queued']) for w in d['windows']] == [(0, 0), (2, 2)]
+
+
+# ---- review fix: a promoted queued prompt had its own turn: its own end rows make it a task ----
+def out(ev, t, **kw):
+    r = {'timestamp': ts(), 'event': ev, 'session_id': 's', 'task_session_id': t}
+    r.update(kw)
+    return r
+
+
+def pair(*ends):
+    return [search('A', 3), search('B', 2, mid_turn=True)] + list(ends)
+
+
+def test_promoted_then_skipped_is_a_task():
+    d = ai.analyze_relevance(pair(out('learn_skipped', 'A', reason='no_substantial_work', hook='Stop'), out('learn_skipped', 'B', reason='no_substantial_work', hook='Stop')))
+    assert (d['main']['tasks'], d['main']['queued'], d['main']['no_execution']) == (2, 0, 2)
+    assert d['outcomes'] == {'skipped:no_substantial_work': 2}
+
+
+def test_promoted_then_task_replaced_without_queued_flag_is_a_task():
+    d = ai.analyze_relevance(pair(out('task_replaced', 'B', by='human_prompt')))
+    assert (d['main']['tasks'], d['main']['queued']) == (2, 0) and d['outcomes'].get('replaced') == 1
+
+
+def test_promoted_then_turn_dropped_is_a_task():
+    d = ai.analyze_relevance(pair(out('turn_dropped', 'B', why='anchor_mismatch')))
+    assert (d['main']['tasks'], d['main']['queued']) == (2, 0) and d['outcomes'].get('dropped') == 1
+
+
+def test_promoted_then_session_end_pending_is_a_task():
+    d = ai.analyze_relevance(pair(out('session_end_pending', 'B', deferred=False)))
+    assert (d['main']['tasks'], d['main']['queued']) == (2, 0) and d['outcomes'].get('session_end_pending') == 1
+
+
+def test_pure_queued_with_queued_flag_end_rows_stays_apart():
+    d = ai.analyze_relevance(pair(out('task_replaced', 'B', by='pending_slot', queued=True), out('session_end_pending', 'B', deferred=False, queued=True)))
+    assert (d['main']['tasks'], d['main']['queued']) == (1, 1)
+    assert sum(d['outcomes'].values()) == 1
+
+
+def test_queued_flag_must_be_exactly_true():
+    d = ai.analyze_relevance(pair(out('task_replaced', 'B', by='pending_slot', queued='true')))
+    assert (d['main']['tasks'], d['main']['queued']) == (2, 0)
+
+
+def test_a_later_real_end_beats_turn_dropped_and_skips_are_real_outcomes():
+    for ends, want in (([out('turn_dropped', 'A', why='anchor_mismatch'), out('learn_skipped', 'A', reason='no_substantial_work', hook='Stop')], 'skipped:no_substantial_work'),
+                       ([out('turn_dropped', 'A', why='anchor_mismatch'), out('learn_dispatched', 'A', hook='Stop')], 'dispatched'),
+                       ([out('turn_dropped', 'A', why='anchor_mismatch'), out('task_replaced', 'A', by='human_prompt')], 'replaced'),
+                       ([out('task_replaced', 'A', by='human_prompt'), out('learn_skipped', 'A', reason='trivial_task', hook='Stop')], 'skipped:trivial_task'),
+                       ([out('turn_dropped', 'A', why='anchor_mismatch')], 'dropped')):
+        assert ai.analyze_relevance([search('A', 3)] + ends)['outcomes'] == {want: 1}, want
