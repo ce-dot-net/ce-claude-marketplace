@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Overtaken deferred task: when a deferred task A's notification turn ends after a queued prompt B was promoted over A (state B), the turn no longer writes `turn_dropped` for B and no longer clears B's tool records (B's later learn could end as `no_substantial_work`). A's own end stays one row (its `task_replaced`).
 
+- `empty_reason` has two more closed values, `encode_timeout` (the server could not search in time) and `scored_too_few` (the scorer had time for too few candidates, all scored 0): technical failures, not "nothing fitting". The mod logs it on search / subagent search / domain_shift rows when exactly `no_use`, `encode_timeout` or `scored_too_few` (anything else is still left out; a top-level `error` still fails; an empty list is still a normal answer). `/ace-insights` counts such a task in the group "server had no time", the two values apart ("search timed out (empty_reason encode_timeout)", "scorer saw too few candidates (empty_reason scored_too_few)"), neither counted as "nothing fitting found" nor "nothing shown", also in the "zero used because" breakdown; the denominators are unchanged.
+
 ### Changed
 
 - CI: pull requests now also run the macOS job (macos-latest, Python 3.15, same steps incl. the mod tests); the full 2 OS x 2 Python matrix still runs on push to main.

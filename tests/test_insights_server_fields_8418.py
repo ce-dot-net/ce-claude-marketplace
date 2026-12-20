@@ -97,3 +97,59 @@ def test_zero_used_with_unknown_shown_is_unknown_not_nothing_shown():
     m = ai.analyze_relevance(r)['main']
     assert m['zero_used_because'] == {'unknown': 1} and (m['nothing_shown'], m['nothing_fitting']) == (0, 0)
     assert 'nothing shown %d' % 0 in ai.relevance_report(r) and 'shown unknown 1' in ai.relevance_report(r)
+
+
+# ---- 8.4.19: empty_reason encode_timeout = the search timed out on the server: its own class, never 'nothing fitting', never 'nothing shown' ----
+def test_encode_timeout_is_its_own_class():
+    r = rows() + [search('t1', 0, empty_reason='encode_timeout'), execu('t1', 0, 0), search('t2', 0, empty_reason='encode_timeout')]
+    m = ai.analyze_relevance(r)['main']
+    assert (m['nothing_fitting'], m['nothing_shown'], m['search_timeout']) == (2, 1, 2)
+    assert m['zero_used_because'] == {'shown_not_used': 1, 'nothing_fitting': 1, 'nothing_shown': 1, 'search_timeout': 1}
+    assert (m['tasks'], m['with_exec'], m['no_execution'], m['used_tasks']) == (7, 5, 2, 1)   # denominators: only the two new tasks added
+
+
+def test_encode_timeout_only_exactly_and_only_when_nothing_shown():
+    r = [search('p', 0, empty_reason='Encode_Timeout'), search('q', 0, empty_reason=['encode_timeout']), search('r', 0, empty_reason=5),
+         search('s1', 3, empty_reason='encode_timeout'), search('u', 0, empty_reason='other')]
+    m = ai.analyze_relevance(r)['main']
+    assert (m['nothing_fitting'], m['nothing_shown'], m['search_timeout']) == (0, 4, 0)   # s1 shows lessons: not a zero-shown task
+
+
+def test_encode_timeout_report_line_and_queued_and_domain_shift():
+    r = rows() + [search('t1', 0, empty_reason='encode_timeout'), execu('t1', 0, 0), search('qq', 0, mid_turn=True, empty_reason='encode_timeout'),
+                  {'timestamp': ts(), 'event': 'domain_shift', 'session_id': 's', 'empty_reason': 'encode_timeout', 'rendered_n': 0}]
+    m = ai.analyze_relevance(r)['main']
+    assert (m['search_timeout'], m['nothing_fitting'], m['queued']) == (1, 2, 1)
+    t = ai.relevance_report(r)
+    assert 'search timed out (empty_reason encode_timeout) 1' in t
+    assert 'nothing fitting found (server empty_reason no_use): 2 · nothing shown (no reason given): 1' in t
+    assert 'nothing shown 1 · search timed out 1 · scorer saw too few 0 · shown unknown' in t
+
+
+# ---- 8.4.19: scored_too_few: the second 'server had no time' class, apart from encode_timeout, never nothing fitting / nothing shown ----
+def test_scored_too_few_is_its_own_class_apart_from_encode_timeout():
+    r = rows() + [search('t1', 0, empty_reason='encode_timeout'), execu('t1', 0, 0), search('f1', 0, empty_reason='scored_too_few'), execu('f1', 0, 0),
+                  search('f2', 0, empty_reason='scored_too_few')]
+    m = ai.analyze_relevance(r)['main']
+    assert (m['nothing_fitting'], m['nothing_shown'], m['search_timeout'], m['scored_too_few']) == (2, 1, 1, 2)
+    assert m['zero_used_because'] == {'shown_not_used': 1, 'nothing_fitting': 1, 'nothing_shown': 1, 'search_timeout': 1, 'scored_too_few': 1}
+    assert (m['tasks'], m['with_exec'], m['no_execution'], m['used_tasks']) == (8, 6, 2, 1)   # only the three new tasks added
+
+
+def test_scored_too_few_only_exactly_and_only_when_nothing_shown():
+    r = [search('p', 0, empty_reason='Scored_Too_Few'), search('q', 0, empty_reason=['scored_too_few']), search('r', 0, empty_reason=5),
+         search('s1', 3, empty_reason='scored_too_few'), search('u', 0, empty_reason='other')]
+    m = ai.analyze_relevance(r)['main']
+    assert (m['nothing_fitting'], m['nothing_shown'], m['search_timeout'], m['scored_too_few']) == (0, 4, 0, 0)
+
+
+def test_scored_too_few_report_lines_queued_and_domain_shift():
+    r = rows() + [search('t1', 0, empty_reason='encode_timeout'), execu('t1', 0, 0), search('f1', 0, empty_reason='scored_too_few'), execu('f1', 0, 0),
+                  search('qq', 0, mid_turn=True, empty_reason='scored_too_few'),
+                  {'timestamp': ts(), 'event': 'domain_shift', 'session_id': 's', 'empty_reason': 'scored_too_few', 'rendered_n': 0}]
+    m = ai.analyze_relevance(r)['main']
+    assert (m['scored_too_few'], m['search_timeout'], m['nothing_fitting'], m['queued']) == (1, 1, 2, 1)
+    t = ai.relevance_report(r)
+    assert 'server had no time: search timed out (empty_reason encode_timeout) 1 · scorer saw too few candidates (empty_reason scored_too_few) 1' in t
+    assert 'nothing fitting found (server empty_reason no_use): 2 · nothing shown (no reason given): 1' in t
+    assert 'nothing shown 1 · search timed out 1 · scorer saw too few 1 · shown unknown' in t
