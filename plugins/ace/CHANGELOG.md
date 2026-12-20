@@ -5,7 +5,7 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [8.4.18] - unreleased
+## [8.4.18] - 2026-12-20
 
 ### Changed
 
@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A queued prompt delivered into a running turn is never learned on its own; its id only gets `queued:true` end rows. Old rows without a task id are linked by session order and can attach to a queued prompt.
 - A `turn_dropped` row only marks a turn that was not the task's; the task state stays and ends with its own later row.
+- Tool calls of a turn that has no task anchor of its own, while a task state is on disk, now join that task's records and trace.
+- When the shown-list fallback renders a single lesson, only the content is cut to the room left. A lesson head with `when` can therefore exceed a very small ceiling by up to about 170 characters.
+- The `withheld_zero` total in `/ace-insights` counts only user-prompt searches, not domain-shift searches.
+- If a deferred task is overtaken by a promoted task that is also deferred, the notification turn of the first can end the records of the second; its learn may then end as `no_substantial_work`. Planned for 8.4.19.
 
 ### Added
 
