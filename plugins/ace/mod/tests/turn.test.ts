@@ -101,6 +101,18 @@ test('8.4.20: no used id -> no used_ids field (not [])', async ($, on) => {
   expect([execRow(h).used_ids_count, 'used_ids' in execRow(h)]).toEqual([0, false])
 })
 
+test('8.4.20: every used id has an invalid shape -> used_ids is absent (not []), used_ids_count still counts it', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: TINY(50) }), selfEval: true })
+  await submit($)
+  const f = `${SDIR}/patterns-used-main.json`, old = JSON.parse(h.files.get(f)!)
+  h.files.set(f, JSON.stringify({ ...old, pattern_ids: ['legacy-id-7'] }))  // ids already in a state file are copied as they are
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await done($, 'used legacy-id-7')
+  await settle(h)
+  expect([execRow(h).used_ids_count, 'used_ids' in execRow(h)]).toEqual([1, false])
+})
+
 test('server 5.15.8: 20 or fewer used ids are sent as before, no used_ids_capped field', async ($, on) => {
   const st8 = JSON.parse(G.state_main_8), [a] = Object.keys(st8.retrieval_log_ids)
   const h = host(on, { search: () => ({ stdout: S8 }) })
