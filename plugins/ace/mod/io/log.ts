@@ -35,9 +35,33 @@ export function renderStats(context: string | null | undefined, gate: { ratio: n
   const chars = context?.length ?? 0
   return {  ...(profile ? { score_ref: profile.score_ref, pool_n: profile.pool_n, hidden_in_gaps_n: profile.hidden_in_gaps_n ?? 0, score_profile: profile.score_profile } : {}), rendered_n: n ?? 0, rendered_chars: chars, rendered_est_tokens: Math.floor(chars / 3.6), gate_ratio: gate?.ratio ?? null, gate_mode: gate?.mode ?? null, gate_admitted: gate?.admitted ?? 0, score_missing_n: gate?.missing ?? 0, fallback_top1: gate?.fallback ?? false }
 }
+// 8.4.18: two fixed top-level fields of a search answer, logged as numbers / a closed value only (never text): empty_reason exactly 'no_use'
+// (anything else is left out), withheld_zero an integer 0..1e6 (anything else is left out). Absent = absent: nothing is defaulted.
+export function serverFields(resp: any): { empty_reason?: 'no_use'; withheld_zero?: number } {
+  const o: { empty_reason?: 'no_use'; withheld_zero?: number } = {}
+  if (resp?.empty_reason === 'no_use') o.empty_reason = 'no_use'
+  const w = resp?.withheld_zero
+  if (typeof w === 'number' && Number.isInteger(w) && w >= 0 && w <= 1_000_000) o.withheld_zero = w
+  return o
+}
 export async function nowIso($: any) { return new Date(await $.clock.now()).toISOString() } // UTC, trailing Z
 export function relLog($: any, s: Sess, obj: any) {
   return run($, ['/bin/sh', '-c', APPEND_SH, 'sh', `${s.logs}/ace-relevance.jsonl`, s.logRoot], { stdin: pyDumps(obj) + '\n' })
+}
+// 8.4.18: ONE terminal row per task id. Rank (higher wins): 3 a real learn outcome (learn_dispatched / learn_parked / trace_sinked /
+// learn_skipped / learn_lost: written by the learn path itself, which reaps the state, so nothing competes after it), 2 task_replaced /
+// session_end_pending, 1 turn_dropped (the state stays after it: it is NOT an end). endRow writes a row only when its rank is above the
+// one already written for that id in this load: a repeated turn_dropped, or a turn_dropped after a task_replaced, is not written;
+// a task_replaced after a turn_dropped is (the later real end supersedes it). A reload starts the memory over (a log reader keeps the highest rank per id).
+const END_RANK: Record<string, number> = { turn_dropped: 1, task_replaced: 2, session_end_pending: 2 }
+export async function endRow($: any, L: { ended?: Map<string, number> }, s: Sess, row: Record<string, unknown> & { event: string }) {
+  const id = row.task_session_id, rank = END_RANK[row.event]
+  if (typeof id !== 'string' || !id || !rank) return
+  const seen = L.ended ??= new Map()
+  if ((seen.get(id) ?? 0) >= rank) return
+  if (seen.size > 500) seen.clear()
+  seen.set(id, rank)
+  await relLog($, s, { timestamp: await nowIso($), session_id: s.sessionId, ...row, source: 'mod' }).catch(() => {})
 }
 // P6: one text-free `search_skipped` row per prompt / spawn the mod did not search for: `reason` names why, `headless` =
 // session.start isInteractive false (null = not heard).

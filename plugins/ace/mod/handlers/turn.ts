@@ -3,7 +3,7 @@ import { readText, rm, run, writePrivate, readJson } from '../io/fs'
 import { interpreter } from '../io/python'
 import { healthMeta } from '../io/health'
 import { SINK_WRITE_SH } from '../lib/sh'
-import { logsSafe, nowIso, relLog } from '../io/log'
+import { endRow, logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
@@ -73,7 +73,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const skip = !prompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !hasSubstantialWork(recs) ? 'no_substantial_work' : null
   if (skip) {
     await reap($, L, s, key, state)
-    await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, source: 'mod' })
+    await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, source: 'mod' })
     return false
   }
   // 8.4.1: a held token (io/auth.ts): nothing goes out. Decided here, before the lock and the Haiku self-eval: no model call, no
@@ -285,11 +285,15 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
   for (const k of L.learnedTurns) if (k.startsWith(`${e.agentId ?? 'main'}:`)) L.learnedTurns.delete(k)  // a turn.start begins that agent's next turn: its turn.complete learns once
   try {
     if (e.agentId === undefined) {
+      L.turnSeen = 0
       let anchor: string | null | undefined = L.pendingMain
       if (anchor === undefined) { // no prompt.submit bound: a prompt that waited for this turn, else what is on disk (hot reload)
         const s = await ensure($, L)
         const pend = s && (await readJson($, pendingFile(s)) ?? await readJson($, pendingFile830(s)))  // Round 10 / L2: an 8.3.0 file too
         if (s && pend && pendingMatches(pend, e.text)) {
+          // 8.4.18: the promoted prompt overwrites the main state: the task it overwrites (a deferred one) ends here, visibly
+          const old = (await readState($, s, 'main'))?.task_session_id
+          await endRow($, L, s, { event: 'task_replaced', by: 'promoted_pending', task_session_id: old })
           await enqueue(L, stateFile(s, 'main'), () => writePrivate($, stateFile(s, 'main'), pend.state))
           await rm($, pendingFile(s), pendingFile830(s))
           await clearTools($, L, s, 'main')
@@ -352,8 +356,10 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       if (!anchor || (state && state.task_session_id !== anchor)) {
         // 8.4.17: a turn that is not this task's drops its tools; a state on disk makes it the visible end of that turn (a pure machine turn with no state writes nothing)
         if (typeof state?.task_session_id === 'string' && state.task_session_id)
-          await relLog($, s, { timestamp: await nowIso($), event: 'turn_dropped', why: 'anchor_mismatch', session_id: s.sessionId, task_session_id: state.task_session_id, source: 'mod' })
-        await clearTools($, L, s, 'main')
+          await endRow($, L, s, { event: 'turn_dropped', why: 'anchor_mismatch', task_session_id: state.task_session_id })
+        // 8.4.18: the tool records are the TASK's (until its learn reaps the state): a turn that is not the task's (a machine turn, a short
+        // human "ok") leaves them alone while a task state is on disk; only a turn anchored to ANOTHER task drops what was recorded
+        if (anchor || !state) await clearTools($, L, s, 'main')
       }
       else if (e.reason !== 'answer' || e.isAborted) { await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop') }
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification

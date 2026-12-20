@@ -5,6 +5,30 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.18] - 2026-12-20
+
+### Changed
+
+- Task-end rows: one terminal row per task id per load (`task_replaced`, `session_end_pending`, `turn_dropped`; a later `task_replaced` / `session_end_pending` follows a `turn_dropped`, a repeat of the same or a lower row is not written). New rows: `task_replaced` with `by: promoted_pending` (a queued prompt that starts its turn over a deferred task), `by: pending_removed` (a new human prompt removes a waiting queued prompt) and a `session_end_pending` for a queued prompt still waiting at session end; rows for a queued prompt's id carry `queued: true`. The `human_prompt` row is written once the state is really replaced (it was written before the search and save).
+- The skip decision (`no_substantial_work`) reads the tool records of the whole task: a turn that is not the task's (a machine turn, a short human prompt) no longer clears them while the task state is on disk. The `learn_skipped` row carries `tools` (the last turn's calls) and `tools_task` (the task's records).
+- `/ace-insights`: a prompt that arrived inside a running turn (search row `mid_turn` true, no execution row) is counted apart ("queued into a running turn: n, no own task") and is left out of the main-task counts, of "no execution row" and of the outcome classes, unless an outcome row of it is not marked `queued:true` (a promoted prompt that got its own turn is a task). Outcome class priority: lost / sink_failed / dispatched / sinked, a skip, replaced, session_end_pending, dropped (a `turn_dropped` is not an end).
+
+### Known limits
+
+- A queued prompt delivered into a running turn is never learned on its own; its id only gets `queued:true` end rows. Old rows without a task id are linked by session order and can attach to a queued prompt.
+- A `turn_dropped` row only marks a turn that was not the task's; the task state stays and ends with its own later row.
+- Tool calls of a turn that has no task anchor of its own, while a task state is on disk, now join that task's records and trace.
+- When the shown-list fallback renders a single lesson, only the content is cut to the room left. A lesson head with `when` can therefore exceed a very small ceiling by up to about 170 characters.
+- The `withheld_zero` total in `/ace-insights` counts only user-prompt searches, not domain-shift searches.
+- If a deferred task is overtaken by a promoted task that is also deferred, the notification turn of the first can end the records of the second; its learn may then end as `no_substantial_work`. Planned for 8.4.19.
+
+### Added
+
+- `search` and `domain_shift` rows carry `empty_reason` (only the value `no_use`) and `withheld_zero` (an integer from 0 to 1,000,000) from the server's answer when present; other values are left out. Nothing is shown in the session.
+- `/ace-insights`: tasks whose search row says `empty_reason: no_use` are counted as "nothing fitting found" apart from "nothing shown", with a "zero used because" line over executions with used 0, and the total of `withheld_zero` per window.
+- A lesson row's optional `when` text opens its line (`- id [section] when: <text> | content`): redacted, cut at 160 characters after the redaction (a cut inside a word drops that partial word; a single word longer than the cap shows no `when`), with an ellipsis, counted in the block size; a row without it renders as before. It is not in the trace or the stored lesson contents; the shown block's re-inject copy holds it as shown (redacted).
+- Tests: an unknown field on a lesson row or at the top level of a search answer passes unchanged and invisible; an empty answer with `empty_reason` is a normal answer (no error line, no retry); a top-level `error` still fails it.
+
 ## [8.4.17] - 2026-12-20
 
 Release waits for server 161.4: until then a stored trace without the key reads as a failure in the trace list.

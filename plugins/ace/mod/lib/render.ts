@@ -1,6 +1,7 @@
 // Pattern rendering (ace_pattern_render): allow-list strip, bandit_rank sort, full/budget/compact/domain-shift renders.
 // Pure: no `$`, no I/O.
 import { PyFloat, num, sanitize } from './pyjson'
+import { redact } from './redact'
 
 // ---------- the ONE lesson-id shape (8.4.12) ----------
 // UUID (uuid5 of the server), ctx-<x> (also the normalized legacy pattern_<x>), web-<alnum/hyphen> (web-<uuid4 hex>, legacy
@@ -14,7 +15,7 @@ export const findPatternIds = (text: string | undefined): string[] =>
   (text?.match(new RegExp('(?<![\\w-])(?:' + ID_PARTS.join('|') + ')(?![\\w-])', 'g')) ?? [])
 
 // ---------- utils/ace_pattern_render.render_patterns_dict ----------
-const KEEP = ['id', 'domain', 'content', 'section', 'evidence', 'root_cause', 'error_context',
+const KEEP = ['id', 'domain', 'content', 'section', 'when', 'evidence', 'root_cause', 'error_context',
   'cumulative_v15_reward', 'n_hot_pos', 'n_hot_neg', 'isAtRisk', 'confidence', 'helpful', 'harmful']
 // Allow-list, not deny-list: since @ace-sdk/cli 4.3.0 the search response carries every server field
 // (search_params, tokens_in_response, local_count, session_id, feedback_downvote ...); the model needs only these.
@@ -321,7 +322,24 @@ const sectionOf = (v: unknown) => Array.from(textOf(v).replace(/[\[\]]/g, '')).s
 
 // compact text of one lesson: id + section + content, then the cause (when it adds information) and the first evidence when present.
 // No keys, counters, domain, scores. The id passed the shape check before (no control chars).
-const lessonHead = (p: any) => `- ${p.id}${sectionOf(p.section) ? ` [${sectionOf(p.section)}]` : ''} `
+// 8.4.18 `when`: the server's optional text per lesson (when it applies). A string only; redacted (lib/redact.ts, as every outbound text), control characters and
+// block tags neutralised like the content (textOf), cut at WHEN_CAP code points with an ellipsis (a display bound, not a relevance rule); empty after that = left out.
+// It opens the lesson line after the section, so lessonHead (and with it the budget walk, the ceiling and rendered_chars) counts it. Never stored, never traced.
+export const WHEN_CAP = 160
+const WHEN_IN = 20000  // UTF-16 units read before the redaction (bounds the work on a huge text; far above the 160 shown, so a cut can never fall inside what is shown)
+const whenOf = (v: unknown): string => {
+  if (typeof v !== 'string') return ''
+  let s = v
+  if (s.length > WHEN_IN) { s = s.slice(0, WHEN_IN); const i = s.search(/\s\S*$/); if (i > 0) s = s.slice(0, i) }  // the hard cap falls back to the last whitespace: no token is split before the redaction
+  const r = redact(textOf(s).trim()).trim()  // redact first, cut after: the shown part is a part of the redacted text
+  const cp = Array.from(r)
+  if (cp.length <= WHEN_CAP) return r
+  let head = cp.slice(0, WHEN_CAP - 1).join('')
+  if (/\S/.test(cp[WHEN_CAP - 1]!)) head = head.replace(/\S+$/, '')  // a cut inside a token drops that partial token (a single token longer than the cap leaves nothing: no when part)
+  head = head.trimEnd()
+  return head ? head + '…' : ''
+}
+const lessonHead = (p: any) => { const w = whenOf(p.when); return `- ${p.id}${sectionOf(p.section) ? ` [${sectionOf(p.section)}]` : ''} ${w ? `when: ${w} | ` : ''}` }
 export function compactLesson(p: any): string {
   const out = [lessonHead(p) + textOf(p.content)]
   if (whyAdds(textOf(p.root_cause), textOf(p.content))) out.push(`  Why: ${textOf(p.root_cause)}`)

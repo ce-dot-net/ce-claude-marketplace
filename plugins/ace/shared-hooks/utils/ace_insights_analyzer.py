@@ -2013,7 +2013,9 @@ def _row_sub(e) -> bool:
 
 def _classify(o) -> str:
     """one outcome class per task / run from its set of outcome labels"""
-    cls = next((c for c in _OUT_PRIO if c in o), None) or next((c for c in sorted(o) if c.startswith("skipped:")), None)
+    # priority (8.4.18): real learn outcome (lost, sink_failed, dispatched, sinked, then a skip = a terminal learn decision) > replaced / session_end_pending > dropped
+    # (turn_dropped is not an end: the state stays, so a later real end of the same task wins)
+    cls = next((c for c in _OUT_PRIO[:4] if c in o), None) or next((c for c in sorted(o) if c.startswith("skipped:")), None) or next((c for c in _OUT_PRIO[4:] if c in o), None)
     return cls or ("deferred_never_finished" if "deferred" in o else "neither")
 _GATE_MODES = ("rerank", "cosine_fallback")
 _NUM_FIELDS = ("used_ids_count", "used_ids_model", "used_ids_tokens", "patterns_used_count", "rendered_n", "patterns_injected", "pool_n", "hidden_in_gaps_n")
@@ -2116,16 +2118,38 @@ def _better_exec(old, new):
     return old if so > sn else new
 
 
+def _queued(t) -> bool:
+    """8.4.18: a prompt that arrived inside a running turn (its search row says mid_turn true) and has no execution row: the plugin gives it
+    no learn on purpose (its work lands in the running task), so it is not a task. mid_turn must be exactly True. A queued prompt that was promoted
+    got its own turn: any outcome row of it that is not marked queued:true (exactly True) makes it a task (t["real"])."""
+    return t["exec"] is None and isinstance(t["search"], dict) and t["search"].get("mid_turn") is True and not t["real"]
+
+
+def _withheld(e):
+    """8.4.18 withheld_zero of a search row: an integer 0..1e6 (anything else is ignored)"""
+    v = e.get("withheld_zero") if isinstance(e, dict) else None
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 1_000_000 else None
+
+
 def _main_stats(tl) -> dict:
-    """Used / shown counts over main tasks (a task is a search and / or an execution row, one task_session_id)."""
+    """Used / shown counts over main tasks (a task is a search and / or an execution row, one task_session_id).
+    Queued prompts (_queued) are counted apart in m["queued"] and left out of everything else."""
     from collections import Counter
+    queued = sum(1 for t in tl if _queued(t))
+    wh = [w for w in (_withheld(t["search"]) for t in tl) if w is not None]  # every main search of the window, queued prompts too
+    tl = [t for t in tl if not _queued(t)]
     m = {"tasks": len(tl), "with_exec": 0, "used_unknown": 0, "used_tasks": 0, "shown_tasks": 0, "used_of_shown_tasks": 0,
-         "shown_total": 0, "shown_total_known": 0, "used_total": 0, "sources": Counter(), "used_share": None, "used_share_all": None, "no_execution": 0}
+         "shown_total": 0, "shown_total_known": 0, "used_total": 0, "sources": Counter(), "used_share": None, "used_share_all": None, "no_execution": 0, "queued": queued,
+         "nothing_fitting": 0, "nothing_shown": 0, "zero_used_because": {}, "withheld_total": sum(wh), "withheld_rows": len(wh)}
     for t in tl:
         ex, se = t["exec"], t["search"]
         shown = _int(ex.get("patterns_used_count")) if ex else None
         if shown is None and se:
             shown = _int(se.get("rendered_n")) if _int(se.get("rendered_n")) is not None else _int(se.get("patterns_injected"))
+        # 8.4.18: no lesson shown: 'nothing fitting found' when the server's answer says empty_reason no_use (exactly), else 'nothing shown'
+        fit = shown == 0 and isinstance(se, dict) and se.get("empty_reason") == "no_use"
+        if shown == 0:
+            m["nothing_fitting" if fit else "nothing_shown"] += 1
         if ex is None:
             m["no_execution"] += 1
             continue
@@ -2136,6 +2160,9 @@ def _main_stats(tl) -> dict:
             m["used_unknown"] += 1
             continue
         m["used_total"] += u
+        if u == 0:
+            c = "shown_not_used" if shown else "nothing_fitting" if fit else "nothing_shown" if shown == 0 else "unknown"
+            m["zero_used_because"][c] = m["zero_used_because"].get(c, 0) + 1
         m["shown_total_known"] += shown or 0
         if u >= 1:
             m["used_tasks"] += 1
@@ -2196,7 +2223,7 @@ def analyze_relevance(entries: List[Dict[str, Any]], splits=None) -> dict:
                     e[f] = None
         clean.append(e)
     rows = sorted(clean, key=lambda e: (_when(e) or floor, rank(e), ident(e)))
-    fresh = lambda: {"search": None, "exec": None, "out": set(), "sidx": None, "eidx": None, "tmin": None}
+    fresh = lambda: {"search": None, "exec": None, "real": False, "out": set(), "sidx": None, "eidx": None, "tmin": None}
     tasks: Dict[str, dict] = {}
     by_sess: Dict[Any, List[str]] = defaultdict(list)
     for i, e in enumerate(rows):  # pass 1: main prompt searches open a task
@@ -2308,13 +2335,16 @@ def analyze_relevance(entries: List[Dict[str, Any]], splits=None) -> dict:
             k = next((c for c in reversed(by_task_sess[_sid(e.get("session_id"))]) if not tasks[c]["out"] and tasks[c]["idx"] < i), None)
         if k in tasks:
             tasks[k]["out"].add(lab)
+            if e.get("queued") is not True:
+                tasks[k]["real"] = True
             _touch(tasks[k], e)
         else:
             unlinked += 1
     outcomes = Counter()
     for t in tasks.values():
         t["cls"] = _classify(t["out"])
-        outcomes[t["cls"]] += 1
+        if not _queued(t):  # 8.4.18: a queued prompt has no outcome of its own
+            outcomes[t["cls"]] += 1
     main = _main_stats(list(tasks.values()))
     sub = _sub_stats(list(units.values()))
     sub["skip_rows"] = dict(sub_skip)
@@ -2407,9 +2437,9 @@ def _window_lines(windows, splits, no_ts=None) -> list:
     out = ["", "Used per window (a task belongs to the window of its earliest row; x/y = tasks with >= 1 used lesson / tasks with an execution row):"]
     for nm, w in zip(names, windows):
         m, s = w["main"], w["sub"]
-        out.append("  [%s] main used %s · main tasks %d, without execution %d, used / all main tasks %s · shown %d used %d · subagents used %s of executions, %d starts, shown %d used %d" % (
+        out.append("  [%s] main used %s · main tasks %d, without execution %d, used / all main tasks %s · shown %d used %d · withheld %d · subagents used %s of executions, %d starts, shown %d used %d" % (
             nm, _share(m["used_tasks"], m["with_exec"] - m["used_unknown"]), m["tasks"], m["no_execution"], _share(m["used_tasks"], m["tasks"]),
-            m["shown_total"], m["used_total"], _share(s["used_tasks"], s["executions"] - s["used_unknown"]), s["starts"], s["shown_total"], s["used_total"]))
+            m["shown_total"], m["used_total"], m["withheld_total"], _share(s["used_tasks"], s["executions"] - s["used_unknown"]), s["starts"], s["shown_total"], s["used_total"]))
     if no_ts:
         out.append("  [no_timestamp: never in a window] main tasks %d (used %d) · subagent units %d (used %d)" % (
             no_ts["main"]["tasks"], no_ts["main"]["used_tasks"], no_ts["sub"]["starts"], no_ts["sub"]["used_tasks"]))
@@ -2447,6 +2477,10 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None) -> str:
            "  of tasks with shown > 0: %s · used unknown (no count): %d · no execution row: %d · used_source of used tasks: %s" % (
                _share(m["used_of_shown_tasks"], m["shown_tasks"]), m["used_unknown"], m["no_execution"],
                ", ".join("%s %d" % kv for kv in sorted(m["sources"].items())) or "none"),
+           "  queued into a running turn: %d, no own task (not in the counts above)" % m["queued"],
+           "  nothing fitting found (server empty_reason no_use): %d · nothing shown (no reason given): %d · zero used because (executions with used 0): shown but not used %d · nothing fitting found %d · nothing shown %d · shown unknown %d" % (
+               m["nothing_fitting"], m["nothing_shown"], m["zero_used_because"].get("shown_not_used", 0), m["zero_used_because"].get("nothing_fitting", 0), m["zero_used_because"].get("nothing_shown", 0), m["zero_used_because"].get("unknown", 0)),
+           "  lessons withheld by the server as no use (withheld_zero): %d over %d searches" % (m["withheld_total"], m["withheld_rows"]),
            "  named-agent prompts (agent_type not main, counted with subagents): %d" % q["named_agent_prompts"],
            "  Subagents: %d executions · tasks with used %d · lessons used %d · shown %d · skip rows %s (apart, not in the main share)" % (
                s["executions"], s["used_tasks"], s["used_total"], s["shown_total"], ", ".join("%s %d" % kv for kv in sorted(s["skip_rows"].items())) or "none"),

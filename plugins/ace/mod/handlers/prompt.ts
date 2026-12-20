@@ -2,7 +2,7 @@
 // the status line and session title.
 import { python } from '../commands/py'
 import { readJson, readText, rm, writePrivate } from '../io/fs'
-import { nowIso, relLog, renderStats, searchRow, skipLog } from '../io/log'
+import { endRow, nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '../io/log'
 import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
 import { claimVote, dropOpposite } from '../io/vote'
@@ -330,21 +330,29 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const running = !midTurn ? undefined : L.turnAnchor.has(e.turnId) ? L.turnAnchor.get(e.turnId) : mainState?.task_session_id
   const defer = !!running && mainState?.task_session_id === running
   // 8.4.17: the visible end of a task that is replaced before its learn (rows only; one row per replaced task: the state / the pending slot it ends is overwritten right after)
-  const replaced = async (by: string, id: unknown) => { if (typeof id === 'string' && id) await relLog($, s, { timestamp: await nowIso($), event: 'task_replaced', by, session_id: s.sessionId, task_session_id: id, source: 'mod' }).catch(() => {}) }
+  const replaced = (by: string, id: unknown, queued?: boolean) => endRow($, L, s, { event: 'task_replaced', by, task_session_id: id, ...(queued ? { queued: true } : {}) })
+  const slotId = (pend: any) => { try { return pyLoads(pend?.state)?.task_session_id } catch { return null } }
   const save = async (u: StateUpdate) => {
-    if (!defer) return updateState($, L, s, 'main', u, true)
+    if (!defer) {
+      const old = (await readState($, s, 'main'))?.task_session_id
+      await updateState($, L, s, 'main', u, true)
+      await replaced('human_prompt', old)  // 8.4.18: written only once the state is really replaced (an error before it leaves the old task, whose end is its own)
+      return
+    }
     // round 6: a prefix hash, not the prompt (turn.start only compares); ponytail: one slot, of two queued prompts the first is not learned
     const prev = await readJson($, pendingFile(s))
-    if (prev) await replaced('pending_slot', (() => { try { return pyLoads(prev.state)?.task_session_id } catch { return null } })())
+    if (prev) await replaced('pending_slot', slotId(prev), true)
     return writePrivate($, pendingFile(s), JSON.stringify(pendingHead(text, pyDumps(mergeState(undefined, u)))))
   }
   if (!defer) {
-    await replaced('human_prompt', (await readState($, s, 'main'))?.task_session_id)
     L.pendingMain = tsid
     L.mainSeen = 0
     await clearDeferred($, L, s)  // accepted edge (CHANGELOG): a new human prompt before the notification drops the deferred learn
     await clearTools($, L, s, 'main')
-    for (const f of [pendingFile(s), pendingFile830(s)]) if (await $.fs.exists(f)) await rm($, f)
+    for (const f of [pendingFile(s), pendingFile830(s)]) if (await $.fs.exists(f)) {
+      await replaced('pending_removed', slotId(await readJson($, f)), true)  // 8.4.18: a waiting queued prompt is removed by a new human prompt: its end is visible
+      await rm($, f)
+    }
   }
 
   // item D: no HTML-comment self-eval request in the conversation while the mod runs (its Haiku self-eval replaces it);
@@ -380,7 +388,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await relLog($, s, searchRow({ hook: 'UserPromptSubmit', sessionId: s.sessionId, userPrompt: utext, query, returned, injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType: 'main', cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
     extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped,
-      context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
+      context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...serverFields(sr.resp), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
   const processed = summaryRows(sr.resp)  // what the summary and the title read of every row; no strip, no second sort
   $.ui.log(statusLine({ injected: r.patterns.length, returned: returned.length, cohort: r.cohort, domains: topDomains(r.patterns) }))
   $.ui.log(searchSummary(processed), { to: 'debug' })
