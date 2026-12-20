@@ -4,7 +4,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, SDIR, done, host, mainTask, submit } from './helpers.ts'
+import { HUMAN, SDIR, done, host, mainTask, settle, submit } from './helpers.ts'
 
 const STATE = `${SDIR}/patterns-used-main.json`
 const PEND = `${SDIR}/mod-pending-main.v2.json`
@@ -118,4 +118,34 @@ test('session end also ends a queued prompt waiting in an 8.3.0 pending file', a
   h.files.set(`${SDIR}/mod-pending-main.json`, JSON.stringify({ head: 'x', n: 3, state: JSON.stringify({ task_session_id: 'queued-830-id' }) }))
   await $.session.end({ reason: 'other', sessionId: 'sess-1', resume: {} } as any)
   expect(ends(h, 'queued-830-id').map((l: any) => [l.event, l.queued])).toEqual([['session_end_pending', true]])
+})
+
+// 8.4.19: A is deferred; its notification turn t3 (anchored to A) is running when the queued prompt B is promoted over A (A ended: task_replaced) and does
+// its work; then t3 completes (anchor A, state B). It is not B's turn: no turn_dropped for B, B's tool records stay (A's own calls do not join them),
+// A has ONE end row, and B's later learn still sees B's work.
+test('an overtaken deferred task A: its notification turn leaves state B (rows and tool records) alone; A has one end row', async ($, on) => {
+  const h = mk()(on)
+  const TOOLS = `${SDIR}/mod-tools-main.jsonl`
+  const NOTE = '<task-notification>x</task-notification>'
+  await mainTask($, h)
+  const a = h.state()!.task_session_id
+  await ($ as any).classic.Stop({ session_id: 'sess-1', background_tasks: [{ type: 'subagent', status: 'running' }] })
+  await done($, 'waiting')
+  await submit($, NOTE, 'task-notification')
+  await $.turn.start({ text: NOTE, turnId: 't3' } as any)  // anchored to A
+  await $.tool.call({ tool: 'Read', file_path: '/proj/a-late.py' } as any)
+  await $.prompt.submit({ text: QB, wait: false, origin: { kind: 'composer' }, turnId: 't3' } as any)  // queued mid-turn
+  await $.turn.start({ text: QB, turnId: 't2' } as any)  // B promoted over A
+  const b = h.state()!.task_session_id
+  expect(b).not.toBe(a)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/b.py', old_string: 'a', new_string: 'b' } as any)
+  await $.turn.complete({ answer: 'ok', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' } as any)
+  expect(rowsOf(h, 'turn_dropped').filter((l: any) => l.task_session_id === b).length).toBe(0)
+  expect(h.files.get(TOOLS) ?? '').toContain('b.py')
+  expect(h.files.get(TOOLS) ?? '').not.toContain('a-late.py')  // no leak of A's tools into B
+  expect(ends(h, a).map((l: any) => l.event)).toEqual(['task_replaced'])
+  await $.turn.complete({ answer: 'b done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
+  await settle(h)
+  expect(rowsOf(h, 'learn_skipped').filter((l: any) => l.reason === 'no_substantial_work').length).toBe(0)
+  expect(h.learns().length).toBe(1)
 })
