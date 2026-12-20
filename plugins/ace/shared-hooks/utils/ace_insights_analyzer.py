@@ -2146,7 +2146,8 @@ def _main_stats(tl) -> dict:
         shown = _int(ex.get("patterns_used_count")) if ex else None
         if shown is None and se:
             shown = _int(se.get("rendered_n")) if _int(se.get("rendered_n")) is not None else _int(se.get("patterns_injected"))
-        # 8.4.18: no lesson shown: 'nothing fitting found' when the server's answer says empty_reason no_use (exactly), else 'nothing shown'
+        # no lesson shown, by the server's empty_reason (exact match): no_use = 'nothing fitting found', encode_timeout = 'search timed out' (8.4.19),
+        # scored_too_few = 'scorer saw too few' (8.4.19), anything else / absent = 'nothing shown'
         er = se.get("empty_reason") if isinstance(se, dict) and shown == 0 else None
         fit = er == "no_use"
         tmo = er == "encode_timeout"  # 8.4.19: the search timed out on the server: a technical failure, never 'nothing fitting'
