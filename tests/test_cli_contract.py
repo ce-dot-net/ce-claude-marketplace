@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+from _proc import run_bounded  # noqa: E402
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -274,7 +275,7 @@ def test_cli_init_target_matches_the_spec_and_our_fallback(tmp_path, case):
 def _real_worktree(tmp_path):
     main = Path(os.path.realpath(tmp_path)) / "main"
     main.mkdir()
-    g = lambda *a: subprocess.run(["git", "-C", str(main), *a], capture_output=True, text=True, check=True)
+    g = lambda *a: run_bounded(["git", "-C", str(main), *a], capture_output=True, text=True, check=True)
     g("init", "-q")
     g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "i")
     (main / ".gitignore").write_text(".ace/\n")

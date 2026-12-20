@@ -195,11 +195,12 @@ def _sh(name):
 
 def test_f9_mod_sink_write_keeps_an_existing_dir_mode_and_creates_a_missing_one_0700(tmp_path):
     import subprocess
+    from _proc import run_bounded
     have = tmp_path / "have"
     have.mkdir()
     os.chmod(have, 0o755)
     for d in (have, tmp_path / "new" / "deep"):
-        p = subprocess.run(["/bin/sh", "-c", _sh("SINK_WRITE_SH"), "sh", str(d / "ace-trace-k.json")], input="{}", text=True)
+        p = run_bounded(["/bin/sh", "-c", _sh("SINK_WRITE_SH"), "sh", str(d / "ace-trace-k.json")], input="{}", text=True)
         assert p.returncode == 0 and (d / "ace-trace-k.json").read_text() == "{}"
         assert stat.S_IMODE((d / "ace-trace-k.json").stat().st_mode) == 0o600
         assert [x.name for x in d.iterdir()] == ["ace-trace-k.json"]  # atomic: no temp file left

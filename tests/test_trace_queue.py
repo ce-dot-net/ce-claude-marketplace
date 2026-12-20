@@ -276,12 +276,12 @@ def test_two_concurrent_replays_never_send_the_same_entry(qdir):
     sent, gate = [], threading.Barrier(2)
 
     def run():
-        gate.wait()
+        gate.wait(timeout=30)
         Q.replay(qdir, ok_send(sent), now=T0 + 61)
 
     ts = [threading.Thread(target=run) for _ in range(2)]
     [t.start() for t in ts]
-    [t.join() for t in ts]
+    [t.join(timeout=60) for t in ts]
     assert sorted(sent) == [qid(i + 1) for i in range(5)]
 
 

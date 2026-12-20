@@ -15,6 +15,7 @@ import time
 import pytest
 
 import engine_harness as E
+from _proc import kill_group
 from test_trace_queue import DEAD_502, META, Q, T0, dead, entries, qid, trace
 
 needs_node = pytest.mark.skipif(E.node_bin() is None, reason="node not installed")
@@ -178,8 +179,7 @@ def test_a_learn_child_killed_mid_send_is_sent_again(qdir, engine, server, tmp_p
         wait_for(lambda: server.got)
         assert replay(qdir, engine, tmp_path, time.time() + 60) == [] and len(server.got) == 1, "sent twice"
     finally:
-        os.killpg(p.pid, signal.SIGKILL)
-        p.wait()
+        kill_group(p)
     server.mode = "ok"
     assert Q.has_entries(str(qdir)), "a lone claim must still start a replay run"
     later = time.time() + Q.CLAIM_STALE + 60
@@ -204,8 +204,7 @@ def test_the_unkeyed_fallback_holds_nothing(qdir, tmp_path):
         wait_for(started.exists)
         assert not claims(qdir) and not entries(qdir)
     finally:
-        os.killpg(p.pid, signal.SIGKILL)
-        p.wait()
+        kill_group(p)
 
 
 def test_the_fallback_s_answer_is_judged_without_the_engine_s_text(qdir, tmp_path):
@@ -690,8 +689,7 @@ def test_a_real_engine_argv_is_keyed_held_and_resent_with_the_same_bytes(qdir, e
         wait_for(lambda: server.got)
         assert claims(qdir), "a keyed send is held while it runs"
     finally:
-        os.killpg(p.pid, signal.SIGKILL)
-        p.wait()
+        kill_group(p)
     server.mode = "ok"
     replay(qdir, engine, tmp_path, time.time() + Q.CLAIM_STALE + 60)
     assert len(server.got) == 2 and server.got[0] == server.got[1] and server.got[0][0] == qid(1)

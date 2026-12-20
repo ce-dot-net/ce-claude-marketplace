@@ -3,6 +3,7 @@ and the scripts/ace-context entrypoint, on real git repos (worktrees, subfolders
 import json
 import os
 import subprocess
+from _proc import run_bounded  # noqa: E402
 import sys
 import time
 from pathlib import Path
@@ -19,7 +20,7 @@ ORG, PRJ = 'org_test1', 'prj_test1'
 
 
 def git(cwd, *a):
-    return subprocess.run(['git', '-C', str(cwd), *a], capture_output=True, text=True, check=True).stdout
+    return run_bounded(['git', '-C', str(cwd), *a], capture_output=True, text=True, check=True).stdout
 
 
 @pytest.fixture(autouse=True)
@@ -205,7 +206,7 @@ def test_write_binding_refuses_bad_ids(tmp_path):
 
 def run_ctx(cwd, *a, env=None):
     e = dict(os.environ, **(env or {}))
-    return subprocess.run([str(PLUGIN / 'scripts/ace-context'), *a], cwd=str(cwd), capture_output=True, text=True, env=e)
+    return run_bounded([str(PLUGIN / 'scripts/ace-context'), *a], cwd=str(cwd), capture_output=True, text=True, env=e)
 
 
 

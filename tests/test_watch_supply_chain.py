@@ -175,12 +175,13 @@ def test_aliased_registry_tarball_fails():
 def test_untracked_new_file_reaches_verify(tmp_path, monkeypatch):
     """main() must see a file the patch CREATES (git diff --name-only HEAD omits untracked files)."""
     import subprocess
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    from _proc import run_bounded
+    run_bounded(["git", "init", "-q", str(tmp_path)], check=True)
     for c in (["config", "user.email", "t@x"], ["config", "user.name", "t"]):
-        subprocess.run(["git", "-C", str(tmp_path)] + c, check=True)
+        run_bounded(["git", "-C", str(tmp_path)] + c, check=True)
     (tmp_path / "a").write_text("1")
-    subprocess.run(["git", "-C", str(tmp_path), "add", "a"], check=True)
-    subprocess.run(["git", "-C", str(tmp_path), "commit", "-qm", "i"], check=True)
+    run_bounded(["git", "-C", str(tmp_path), "add", "a"], check=True)
+    run_bounded(["git", "-C", str(tmp_path), "commit", "-qm", "i"], check=True)
     (tmp_path / "plugins" / "ace" / ".claude-plugin").mkdir(parents=True)
     (tmp_path / "plugins" / "ace" / ".claude-plugin" / "x.json").write_text("{}")
     monkeypatch.chdir(tmp_path)

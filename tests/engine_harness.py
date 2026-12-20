@@ -27,6 +27,7 @@ REPO = Path(__file__).resolve().parent.parent
 # hermetic: with a developer/CI `npm ci` in plugins/ace, the repo engine would find the REAL plugin-local core
 # (DESIGN §23) and bypass every fake. The copy has no node_modules and is the root the hooks use (conftest).
 from plugin_copy import hermetic_root  # noqa: E402
+from _proc import kill_group, run_bounded  # noqa: E402,F401  (8.4.20: shared bounded-child helpers)
 PLUGIN = hermetic_root()
 ENGINE = PLUGIN / "engine"
 UTILS = REPO / "plugins" / "ace" / "shared-hooks" / "utils"
@@ -239,17 +240,6 @@ def ace_config(xdg: Path, server_url="http://127.0.0.1:1"):
                  "authenticated_at": "2026-11-01T00:00:00Z", "refresh_token": "rfk_FAKE",
                  "expires_at": "2099-01-01T00:00:00Z", "refresh_expires_at": "2099-01-01T00:00:00Z",
                  "absolute_expires_at": "2099-01-01T00:00:00Z"}}))
-
-
-def kill_group(proc):
-    """Kill a child started with start_new_session and reap it. poll() first: it reaps an already exited child (macOS: killpg on a group
-    whose only member is an unreaped zombie raises EPERM) and a second call never signals a reused pid."""
-    if proc.poll() is None:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)  # the whole group: nothing may outlive the test
-        except (ProcessLookupError, PermissionError):
-            pass
-    proc.wait()
 
 
 class FakeServer:

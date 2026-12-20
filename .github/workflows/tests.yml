@@ -60,8 +60,8 @@ jobs:
           ACE_E2E: "1"
           ACE_REQUIRE_REALCORE: "1"
         timeout-minutes: 30  # normal ~8.5 min; the run after 8.4.19 hung 42 min on macOS 3.10 (cause not proven, no log kept)
-        # faulthandler: a test stuck > 300 s dumps every thread's stack into the log (dump only); --worker-timeout 600 kills the worker and fails the named test
-        run: rstest tests/e2e -q -p no:cacheprovider -o faulthandler_timeout=300 --worker-timeout 600 -n 4  # real node + fake servers: 4 workers on 3-core runners
+        # faulthandler: a test stuck > 300 s dumps every thread's stack into the log (dump only); --worker-timeout 1000 (PER TEST, rstest kills the worker stuck on one test and fails it by name) must stay above every single wait a healthy slow test is allowed: test_mod_claude_cli allows 900 s per `claude plugin` call, the replay drain 4 x 120 s
+        run: rstest tests/e2e -q -p no:cacheprovider -o faulthandler_timeout=300 --worker-timeout 1000 -n 4  # real node + fake servers: 4 workers on 3-core runners
       - name: CLI contract test (every flag and field the plugin uses, against the pinned CLI)
         run: rstest tests/test_cli_contract.py -q -p no:cacheprovider
       - name: claude plugin validate --strict (pinned Claude Code)

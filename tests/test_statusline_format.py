@@ -11,6 +11,7 @@ import json
 import os
 import re
 import subprocess
+from _proc import run_bounded  # noqa: E402
 from pathlib import Path
 
 import pytest
@@ -209,7 +210,7 @@ class TestAbsentRateLimits:
         Directly tests the bash one-liner used in ace_statusline.sh for all three
         percentage variables (used_pct, rl_5h_pct, rl_7d_pct).
         """
-        result = subprocess.run(
+        result = run_bounded(
             ["bash", "-c",
              "x=$(printf '%.0f' 'N/A' 2>/dev/null); x=${x:-0}; echo \"$x\""],
             capture_output=True, text=True,
@@ -226,7 +227,7 @@ class TestAbsentRateLimits:
 
     def test_bash_rounding_idiom_empty_input_no_double_zero(self):
         """FIX B: empty string input to the rounding idiom must also yield '0'."""
-        result = subprocess.run(
+        result = run_bounded(
             ["bash", "-c",
              "x=$(printf '%.0f' '' 2>/dev/null); x=${x:-0}; echo \"$x\""],
             capture_output=True, text=True,
@@ -254,7 +255,7 @@ class TestAbsentRateLimits:
             ("used_pct", ""),
             ("rl_5h_pct", ""),
         ]:
-            result = subprocess.run(
+            result = run_bounded(
                 ["bash", "-c",
                  f'x={repr(input_val)}; '
                  f'x=$(printf \'%.0f\' "${{x:-0}}" 2>/dev/null); x=${{x:-0}}; echo "$x"'],

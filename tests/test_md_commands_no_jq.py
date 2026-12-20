@@ -3,6 +3,7 @@ config through it). JSON fields come from `scripts/ace-context --get/--rows` (th
 import json
 import re
 import subprocess
+from _proc import run_bounded  # noqa: E402
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,7 @@ def test_no_md_command_requires_jq(md):
 
 
 def get(doc, *args, stdin=None):
-    p = subprocess.run([CTX, *args], input=stdin if stdin is not None else json.dumps(doc), capture_output=True, text=True)
+    p = run_bounded([CTX, *args], input=stdin if stdin is not None else json.dumps(doc), capture_output=True, text=True)
     return p.returncode, p.stdout
 
 

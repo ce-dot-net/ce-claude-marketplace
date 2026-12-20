@@ -129,8 +129,9 @@ def test_symlinked_dotgit_to_a_real_foreign_worktree_is_untrusted_on_real_fs(tmp
     """§9 (e) with the default reader/realpath: a real `git worktree add`, a .git symlinked to its .git file."""
     import os
     import subprocess
+    from _proc import run_bounded
     base = tmp_path.resolve()
-    g = lambda *a: subprocess.run(['git', '-C', str(base / 'foreign'), *a], capture_output=True, check=True)
+    g = lambda *a: run_bounded(['git', '-C', str(base / 'foreign'), *a], capture_output=True, check=True)
     (base / 'foreign').mkdir()
     g('init', '-q')
     g('-c', 'user.email=t@example.invalid', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'i')

@@ -12,6 +12,7 @@ import re
 import shutil
 import stat
 import subprocess
+from _proc import run_bounded  # noqa: E402
 import sys
 from pathlib import Path
 
@@ -150,10 +151,10 @@ def test_rows_at_the_repo_root_count_in_a_subfolder_and_a_worktree(tmp_path):
     """Logs land at the repo root (main checkout); the statusline finds them from a subfolder and a worktree."""
     repo = tmp_path / "repo"
     repo.mkdir()
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    subprocess.run(["git", "-C", str(repo), "-c", "user.email=t@x.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "i"], check=True)
+    run_bounded(["git", "init", "-q", str(repo)], check=True)
+    run_bounded(["git", "-C", str(repo), "-c", "user.email=t@x.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "i"], check=True)
     wt = tmp_path / "wt"
-    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(wt)], check=True)
+    run_bounded(["git", "-C", str(repo), "worktree", "add", "-q", str(wt)], check=True)
     (repo / "sub").mkdir()
     logs = repo / ".claude" / "data" / "logs"
     logs.mkdir(parents=True)
