@@ -1,7 +1,7 @@
 // session.start / session.end: the session and its marker at start; at the end the pending self-evals are flushed
 // and the session dir is removed unless a detached learn still holds its lock.
 import { rm } from '../io/fs'
-import { type HookArgs, type Load, deferFile, ensure, pendingFile, readState, resolveSession } from '../io/state'
+import { type HookArgs, type Load, deferFile, ensure, pendingFile, pendingFile830, readState, resolveSession } from '../io/state'
 import { startContext } from './context'
 import { registerCommands } from '../commands/index'
 import { dropRetired } from '../io/retired'
@@ -60,9 +60,11 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
       if (typeof tsid === 'string' && tsid)
         await endRow($, L, s, { event: 'session_end_pending', deferred: await $.fs.exists(deferFile(s)).catch(() => false), task_session_id: tsid })
       // 8.4.18: a queued prompt still waiting in the pending slot ends with the session too (its id never became a task)
-      const pend = await readJson($, pendingFile(s)).catch(() => null)
-      const pid = (() => { try { return pyLoads(pend?.state)?.task_session_id } catch { return null } })()
-      await endRow($, L, s, { event: 'session_end_pending', deferred: false, queued: true, task_session_id: pid })
+      for (const f of [pendingFile(s), pendingFile830(s)]) {  // 8.3.0 file too
+        const pend = await readJson($, f).catch(() => null)
+        const pid = (() => { try { return pyLoads(pend?.state)?.task_session_id } catch { return null } })()
+        await endRow($, L, s, { event: 'session_end_pending', deferred: false, queued: true, task_session_id: pid })
+      }
       const now = await $.clock.now()
       const entries: any[] = await $.fs.list(s.sdir).catch(() => [])
       let busy = false

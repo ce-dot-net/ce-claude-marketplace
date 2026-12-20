@@ -111,3 +111,11 @@ test('dedupe: a task_replaced is not followed by a turn_dropped of the same id',
   await $.turn.complete({ answer: 'ok', durationMs: 5, isAborted: false, turnId: 't9', reason: 'answer' } as any)
   expect(ends(h, a).map((l: any) => l.event)).toEqual(['task_replaced'])
 })
+
+test('session end also ends a queued prompt waiting in an 8.3.0 pending file', async ($, on) => {
+  const h = mk()(on)
+  await mainTask($, h)
+  h.files.set(`${SDIR}/mod-pending-main.json`, JSON.stringify({ head: 'x', n: 3, state: JSON.stringify({ task_session_id: 'queued-830-id' }) }))
+  await $.session.end({ reason: 'other', sessionId: 'sess-1', resume: {} } as any)
+  expect(ends(h, 'queued-830-id').map((l: any) => [l.event, l.queued])).toEqual([['session_end_pending', true]])
+})
