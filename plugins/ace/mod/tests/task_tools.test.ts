@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { SDIR, done, host, mainTask, settle, submit } from './helpers.ts'
+import { HUMAN, SDIR, done, host, mainTask, settle, submit } from './helpers.ts'
 
 const TOOLS = `${SDIR}/mod-tools-main.jsonl`
 const rowsOf = (h: any, ...ev: string[]) => h.rows().filter((l: any) => ev.includes(l.event))
@@ -67,4 +67,20 @@ test('a new human prompt still starts the next task with an empty record', async
   await done($)
   const row = rowsOf(h, 'learn_skipped')[0]
   expect([row.reason, row.tools_task]).toEqual(['no_substantial_work', 0])
+})
+
+// the open turn t1 of task A when prompt B (not queued) arrives: A's calls after that are seen but belong to no state that learns; B's own turn then finds none
+test('tools_mismatch is still written when tools were seen but none recorded for the task that learns (no machine turn inside the open turn)', async ($, on) => {
+  const h = mk()(on)
+  await submit($)
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await submit($, HUMAN + ' and now the second request, typed as a new prompt')
+  for (const c of ['ls', 'pwd', 'id']) await $.tool.call({ tool: 'Bash', command: c } as any)
+  await done($)  // t1 ends: its anchor is not the state's: dropped, the records go
+  await $.turn.start({ text: HUMAN + ' and now the second request, typed as a new prompt', turnId: 't2' } as any)
+  await $.turn.complete({ answer: 'ok', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
+  const mm = rowsOf(h, 'tools_mismatch')
+  expect(mm.length).toBe(1)
+  expect([mm[0].recorded, mm[0].seen]).toEqual([0, 3])
+  expect(rowsOf(h, 'learn_skipped').map((l: any) => [l.reason, l.tools_task])).toEqual([['no_substantial_work', 0]])
 })
