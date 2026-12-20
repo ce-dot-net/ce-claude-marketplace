@@ -30,6 +30,12 @@ Complements Claude Code's built-in `/recap` with ACE-specific pattern context.
      **skips, rejections, binding states, domain-shift cache hits**. The same text as `/ace-insights` Step 1 and the
      mod's model-free answer.
 
+   Since 8.4.17 the text opens with one line, `Brachten die Suchergebnisse etwas?` (USED share = tasks with at least one
+   used lesson / tasks, the share of tasks whose learn was dispatched or sinked, the biggest loss class; `TOO SMALL` under
+   30 tasks), then used per main task (subagents apart), the search path (gate_mode, rendered_n, pool, cache, late, errors),
+   the learn outcome per task (dispatched, sinked, skipped per reason, lost, replaced, neither, ...) and a short
+   "What changed" footer with the log definition breaks. The headline says how many main tasks have no execution row (not in the share) and gives the USED share over tasks with an execution row and over all main tasks. Counts and closed labels only (no prompt text, no raw reasons); the domain-shift searches, the search cache and the learn outcome per subagent run each have their own line; `Last task` and `Learn health` split main and subagents and print an unknown result as `unbekannt`. CLI only: `--split ISO ISO` prints used per window, `--logs FILE...` reads other logs.
+
 4. **Be terse.** This is a returning-user view. No analysis, no recommendations.
    If `--hours` produced 0 events, say so in one sentence and stop.
 

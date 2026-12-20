@@ -488,9 +488,9 @@ class TestCalculateHelpfulness:
 
         assert result["tasks_with_patterns"] == 0
         assert result["tasks_without_patterns"] == 0
-        assert result["success_rate_with_patterns"] == 0
-        assert result["success_rate_without_patterns"] == 0
-        assert result["pattern_advantage"] == 0
+        assert result["success_rate_with_patterns"] is None  # 8.4.16: no known outcome -> n/a
+        assert result["success_rate_without_patterns"] is None
+        assert result["pattern_advantage"] is None
 
     def test_equal_success_rate_zero_advantage(self):
         """When success rates are equal, pattern_advantage is 0."""
@@ -678,7 +678,7 @@ class TestCalculateTrends:
 
         assert result["current_period"]["searches"] == 0
         assert result["current_period"]["tasks"] == 0
-        assert result["current_period"]["success_rate"] == 0.0
+        assert result["current_period"]["success_rate"] is None  # 8.4.16: no known outcome -> n/a, not 0%
         assert result["current_period"]["patterns_injected"] == 0
 
     def test_decrease_shown_as_negative(self):
@@ -3104,7 +3104,7 @@ class TestComputeAceEngagement:
         assert result["avg_confidence"] == 0
         assert result["avg_patterns_per_task"] == 0
         assert result["avg_domains_per_task"] == 0
-        assert result["ace_success_rate"] == 0
+        assert result["ace_success_rate"] is None
         assert result["overall_success_rate"] == pytest.approx(50.0, abs=0.1)
 
     def test_all_ace_tasks(self):
@@ -3145,8 +3145,8 @@ class TestComputeAceEngagement:
         assert result["avg_confidence"] == 0
         assert result["avg_patterns_per_task"] == 0
         assert result["avg_domains_per_task"] == 0
-        assert result["ace_success_rate"] == 0
-        assert result["overall_success_rate"] == 0
+        assert result["ace_success_rate"] is None
+        assert result["overall_success_rate"] is None
 
     def test_confidence_averaging(self):
         """Confidence should be averaged across ACE-assisted tasks only."""

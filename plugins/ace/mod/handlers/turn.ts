@@ -37,13 +37,21 @@ const shownField = (state: any, applied: number[]) => {
 }
 // true = a learn was dispatched (the detached launcher started); 'later' = it goes out after the self-eval, which logs the line
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop', effortEvent: string | undefined,
-  legacySummaryCap = 2000, usedText = answer): Promise<boolean | 'later'> {
+  legacySummaryCap = 2000, usedText = answer, anchorId: string | null = null): Promise<boolean | 'later'> {  // anchorId: the turn anchor, the task id a missing / unreadable state cannot give
   const t0 = await $.clock.now()
   const agentId = key === 'main' ? undefined : key
   const recs = await takeTools($, L, s, key)
   if (key === 'main' && !recs.length && L.mainSeen > 0)  // item 4: a seen-once anomaly (Stop learned tools: 0 after Bash calls)
     await relLog($, s, { timestamp: await nowIso($), event: 'tools_mismatch', hook: 'Stop', recorded: 0, seen: L.mainSeen, source: 'mod' })
-  const state = await readState($, s, key)
+  let state = await readState($, s, key)
+  // 8.4.17: readJson swallows every failure, so a state file that EXISTS but read as nothing (a transient read error) is told from a missing one:
+  // one retry after a short pause (main Stop only; a sub-agent keeps its behaviour), then 'state_unreadable'
+  let unreadable = false
+  if (!state && key === 'main' && hook === 'Stop' && await $.fs.exists(stateFile(s, key)).catch(() => false)) {
+    await $.clock.sleep(150).catch(() => {})
+    state = await readState($, s, key)
+    unreadable = !state
+  }
   // 8.2.9: every main Stop with a task state first records it with [] ids (skipped tasks stay so; a turn without state, e.g. a
   // task-notification, keeps the previous record): a rejection must hit the task it rejected, never an older one. The real
   // record further down overwrites it once the evidenced ids are known (after the self-eval).
@@ -53,7 +61,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   }
   if (!state) {
     await clearTools($, L, s, key)
-    if (hook === 'Stop') await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: 'no_task_state', source: 'mod' })
+    if (hook === 'Stop') await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: unreadable ? 'state_unreadable' : 'no_task_state', task_session_id: anchorId, source: 'mod' })
     return false
   }
   await noteMain()  // before the self-eval window: a quick rejection then finds [] (empty_ids), never an older task's ids
@@ -65,7 +73,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const skip = !prompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !hasSubstantialWork(recs) ? 'no_substantial_work' : null
   if (skip) {
     await reap($, L, s, key, state)
-    await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: recs.length, agent_id: agentId ?? null, source: 'mod' })
+    await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, source: 'mod' })
     return false
   }
   // 8.4.1: a held token (io/auth.ts): nothing goes out. Decided here, before the lock and the Haiku self-eval: no model call, no
@@ -168,7 +176,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const row = async (sent: boolean) => ({ timestamp: await nowIso($), event: 'execution', hook, session_id: s.sessionId,
       project_id: s.project, agent_type: agentType, patterns_used_count: playbook.length, pattern_ids: playbook.slice(0, 20), /* log-row size bound (not a relevance rule; the server's 20-id rule is APPLIED_LOG_IDS_CAP) */
       tools_executed: recs.length, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
-      success, failed_steps, outcome_rule: OUTCOME_RULE, execution_time_seconds: Math.round((await $.clock.now() - t0) / 10) / 100, learning_sent: sent,
+      success: success ?? null, failed_steps, outcome_rule: OUTCOME_RULE, execution_time_seconds: Math.round((await $.clock.now() - t0) / 10) / 100, learning_sent: sent,
       used_ids_count: used.length, used_source: source, ...(capped ? { used_ids_capped: true } : {}),
       source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant : null })  // 8.1.0 audit
     const log = `${s.logs}/ace-relevance.jsonl`
@@ -187,7 +195,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       await rm($, lock, traceFile)  // no child will clean up
       await settle(false)
       await relLog($, s, await row(false))
-      await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'no_python', error_class: 'not_sent', attempts: 0, trace_id: qid,
+      await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'no_python', error_class: 'not_sent', attempts: 0, trace_id: qid, task_session_id: tsid ?? null,
         agent_type: agentType, hook, project_id: s.project, session_id: s.sessionId, source: 'mod' })
       return false
     }
@@ -199,7 +207,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       await relLog($, s, { timestamp: await nowIso($), event: 'learn_parked', reason: 'auth_held', hook, session_id: s.sessionId, agent_id: agentId ?? null,
         agent_type: agentType, task_session_id: tsid ?? null, trace_id: qid, enqueued, used_source: source, source: 'mod' })
       if (!enqueued) await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'enqueue_failed',
-        error_class: 'not_sent', attempts: 1, trace_id: qid, agent_type: agentType, hook, project_id: s.project, session_id: s.sessionId, source: 'mod' })
+        error_class: 'not_sent', attempts: 1, trace_id: qid, task_session_id: tsid ?? null, agent_type: agentType, hook, project_id: s.project, session_id: s.sessionId, source: 'mod' })
       return false
     }
     const argv = detachedLearnArgv({ learnArgv: learnCmd,
@@ -220,13 +228,13 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
         await rm($, lock, parked)
         await relLog($, s, await row(false))
         if (!q.exit0 && !q.entry) await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'enqueue_failed',
-          error_class: 'not_sent', attempts: 1, trace_id: qid, agent_type: agentType, hook, project_id: s.project, session_id: s.sessionId, source: 'mod' })
+          error_class: 'not_sent', attempts: 1, trace_id: qid, task_session_id: tsid ?? null, agent_type: agentType, hook, project_id: s.project, session_id: s.sessionId, source: 'mod' })
       }
     }
     await settle(sent)
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_dispatched', hook, session_id: s.sessionId, agent_id: agentId ?? null,
       agent_type: agentType, task_session_id: tsid ?? null, parent_task_id: state.parent_task_id ?? null, retrieval_id: state.retrieval_id ?? null,
-      applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success, spawn_exit: spawned?.exitCode ?? null,
+      applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success: success ?? null, spawn_exit: spawned?.exitCode ?? null,
       used_source: source, ...(trace.applied_log_ids.length && state.shown_scores ? { applied_profile: appliedProfile(state.shown_scores, trace.applied_log_ids) } : {}), source: 'mod' })
     return !!spawned && spawned.exitCode === 0
     })() } catch (e) { await settle(false); throw e }
@@ -270,7 +278,7 @@ export async function selfEval($: any, s: Sess, task: string, answer: string, id
 // Interrupted, refused, or ended by an API error (StopFailure in place of Stop): no outcome to credit (v7.1.3 orphan ruling).
 export async function abstain($: any, L: Load, s: Sess, key: string, state: any, reason: string, hook: string) {
   await reap($, L, s, key, state)
-  if (state) await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: `turn_${reason}`, agent_id: key === 'main' ? null : key, source: 'mod' })
+  if (state) await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: `turn_${reason}`, agent_id: key === 'main' ? null : key, task_session_id: state.task_session_id ?? null, source: 'mod' })
 }
 
 export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookArgs<'turn.start'>[1], next: HookArgs<'turn.start'>[2]) {
@@ -341,7 +349,12 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
         await rm($, followupTargetFile(s)).catch(() => {})
       if (!anchor && human && e.reason === 'answer' && !e.isAborted)
         await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(e.answer), retrieval_id: null })).catch(() => {})
-      if (!anchor || (state && state.task_session_id !== anchor)) await clearTools($, L, s, 'main')
+      if (!anchor || (state && state.task_session_id !== anchor)) {
+        // 8.4.17: a turn that is not this task's drops its tools; a state on disk makes it the visible end of that turn (a pure machine turn with no state writes nothing)
+        if (typeof state?.task_session_id === 'string' && state.task_session_id)
+          await relLog($, s, { timestamp: await nowIso($), event: 'turn_dropped', why: 'anchor_mismatch', session_id: s.sessionId, task_session_id: state.task_session_id, source: 'mod' })
+        await clearTools($, L, s, 'main')
+      }
       else if (e.reason !== 'answer' || e.isAborted) { await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop') }
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification
         L.deferred = anchor
@@ -351,7 +364,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
         await relLog($, s, { timestamp: await nowIso($), event: 'learn_deferred', hook: 'Stop', session_id: s.sessionId, types, task_session_id: anchor, source: 'mod' })
       } else {
         await clearDeferred($, L, s)
-        if ((await learn($, L, s, 'main', e.answer, 'Stop', effort)) === true) line = learnLine(review)
+        if ((await learn($, L, s, 'main', e.answer, 'Stop', effort, undefined, undefined, anchor ?? null)) === true) line = learnLine(review)
       }
     } else {
       const effort = L.agentEffort.get(agentId)

@@ -5,6 +5,24 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.17] - 2026-12-20
+
+Release waits for server 161.4: until then a stored trace without the key reads as a failure in the trace list.
+
+### Changed
+
+- `result.success` is absent (the server stores "unknown") for feedback-only vote traces and for any trace without tool data; the old "no tool data -> success" rule is removed. A trace with tools still sends a real boolean; an unrecovered failed decisive step still gives `false`. The execution log and `learn_dispatched` rows write `success: null` then; the insights and recap reports show an all-null task or session as unknown (not success, not failure) and leave unknown rows out of every success rate (counted apart as `success_unknown`).
+
+### Added
+
+- Task-end rows (log rows only, no behaviour change, no text): every main task now ends in a terminal row (a task can carry more than one end row in the raw log, for example a `turn_dropped` and later a `learn_dispatched`; the /ace-insights analyzer counts ONE class per task by priority: dispatched, then replaced, then session_end_pending, then dropped). New rows `task_replaced` (`by: human_prompt` when a new prompt overwrites a running task's state, `by: pending_slot` when a second queued prompt overwrites the pending slot), `session_end_pending` (`deferred` true/false: a task state or a learn-deferred file still on disk at session end) and `turn_dropped` (`why: anchor_mismatch`, only when a task state exists). All carry `session_id`, `task_session_id`, `source: mod`.
+- `task_session_id` on every `learn_skipped` row (`trivial_task`, `no_substantial_work`, `no_task_state`, `state_unreadable`, the abstain `turn_*` rows) and on the `learn_lost` rows the mod writes (`null` when unknown).
+- Insights / recap report (`ace_insights_analyzer.py`, `/ace-insights`, `/ace:ace-recap`, HTML) on the 8.4.x log schema, counts only: used per main task (`used_ids_count`, USED share = tasks with at least one used lesson / tasks; the number shown is not "used"; subagents apart; `success` is never read), the search path (`gate_mode`, `rendered_n`, `pool_n`, `hidden_in_gaps_n`, `cache_hit`, `late`, search errors, `native_crash_after_answer`), the learn outcome per task (dispatched, sinked, deferred and never finished, skipped per reason, lost, replaced, `session_end_pending`, dropped, neither), a "What changed" footer with the definition breaks (8.4.9, 8.4.10, 8.4.12, 8.4.13, 8.4.16) and a summary line `Brachten die Suchergebnisse etwas?` (`TOO SMALL` under 30 tasks, no targets). The headline names the main tasks without an execution row (not in the share) and gives the USED share twice (over tasks with an execution row, and over all main tasks), the same for subagents (executions and `SubagentStart` searches); main-thread prompts of a named agent (`agent_type` not main) are counted apart. The report also shows the domain-shift searches on their own line, the local search cache on one line (flags, `search_cache_hit/miss/store/store_failed`, `cache_age_s`), a learn outcome per subagent run (linked by `task_session_id`, else by `agent_id`), and a label-only `Last task` / `Learn health` (no prompt text, no raw reason strings, success absent = `unbekannt`, main and subagents apart). New CLI options `--logs` (read given jsonl files) and `--split ISO ISO` (used per window, a task belongs to the window of its first row).
+
+### Fixed
+
+- A main Stop whose task state file exists but reads as nothing (a transient read failure) retries the read once after 150 ms and learns normally if it succeeds; if it still fails the `learn_skipped` reason is `state_unreadable` (a really missing file stays `no_task_state`).
+
 ## [8.4.16] - 2026-12-18
 
 ### Fixed

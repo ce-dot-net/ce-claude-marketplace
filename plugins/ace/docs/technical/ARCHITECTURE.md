@@ -104,7 +104,7 @@ sequences, run by both suites; tables in ONE place per chain, a test keeps them 
    tool: its action name (after the last `__`, split at `_`, `-` and camelCase, case-insensitive) has a word in
    `MCP_WRITE_VERBS` (save, create, update, delete, remove, send, post, publish, merge, push, comment, reply, upload,
    write, set, add, assign, close, transfer). Read, Glob, Grep, WebFetch, WebSearch, read-only Bash and other MCP tools
-   (list, get, search, read, whoami, query) never fail the task. No failures or no tool data: `success: true`.
+   (list, get, search, read, whoami, query) never fail the task. No failures: `success: true`. No tool data (a feedback-only vote trace, an empty run): no `success` key at all (8.4.16, the server stores unknown).
 
 Kept on purpose: a red `rstest` followed by a green `pytest` stays false (different families).
 

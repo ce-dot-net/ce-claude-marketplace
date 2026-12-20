@@ -48,7 +48,7 @@ export type SearchAnswer = { exitCode?: number; stdout?: string; stderr?: string
 export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; env?: Record<string, string>; files?: Record<string, string>
   engine?: (stdin?: string) => SearchAnswer; links?: string[]; defaultArm?: boolean
   noDedupe?: boolean  // stage c: the visible set (full-injected.json) is never stored, so every task injects its patterns afresh (suites about votes, not dedupe)
-  learnExit?: number; early?: (agentId: string) => Promise<unknown>; beforeWrite?: (path: string) => Promise<unknown>; sid?: () => string; promptId?: () => string
+  learnExit?: number; early?: (agentId: string) => Promise<unknown>; beforeWrite?: (path: string) => Promise<unknown>; failRead?: (path: string, n: number) => boolean; sid?: () => string; promptId?: () => string
   afterRead?: (path: string, files: Map<string, string>) => void;  selfEval?: boolean; model?: (req: any) => any; compact?: (files: Map<string, string>) => any
   cli?: (args: string[], stdin?: string) => SearchAnswer | undefined; noSettings?: boolean; ignored?: boolean; root?: string; cwd?: string; noPython?: boolean; python?: string; missingPythons?: string[]; pyVersions?: Record<string, string>; pyThrow?: string[]; tokens?: () => number | undefined
   authHeld?: (args: string[]) => string  // 8.4.0: `ace_trace_queue.py --auth-held` answers (the notice line, or '' = nothing); default ''
@@ -113,7 +113,8 @@ export function host(on: any, o: Opts = {}) {
     on('state.set', { plugin: 'ace', key: 'backfill-run' } as any, (_$: any, e: any) => { marker = e.value; markerV++; return { value: { isSet: true, version: markerV } } as any })
   }
   on('fs.exists', (_$: any, e: any) => ({ value: files.has(e.path) || [...files.keys()].some(k => k.startsWith(e.path + '/')) || (/^\/.*python3(\.\d+)?$/.test(e.path) && !(o.missingPythons ?? []).includes(e.path)) }))
-  on('fs.read', (_$: any, e: any) => { reads.push(e.path); if (!files.has(e.path)) throw new Error('ENOENT: ' + e.path); const v = files.get(e.path); o.afterRead?.(e.path, files); return { value: v } })
+  const readN = new Map<string, number>()  // 8.4.17: failRead(path, nth read of that path) = true makes $.fs.read throw (a transient read failure)
+  on('fs.read', (_$: any, e: any) => { reads.push(e.path); const n = (readN.get(e.path) ?? 0) + 1; readN.set(e.path, n); if (o.failRead?.(e.path, n)) throw new Error('EIO: ' + e.path); if (!files.has(e.path)) throw new Error('ENOENT: ' + e.path); const v = files.get(e.path); o.afterRead?.(e.path, files); return { value: v } })
   const ver = new Map<string, number>()  // $.fs versions: a write bumps it
   on('fs.write', (_$: any, e: any) => {
     const v = ver.get(e.path) ?? (files.has(e.path) ? 1 : 0)
