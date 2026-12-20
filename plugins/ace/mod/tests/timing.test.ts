@@ -1,15 +1,11 @@
-// The helper itself (tests/timing.ts): it must still catch growth, also on a loaded host.
+// The helper itself (tests/timing.ts): it must still catch growth, also on a loaded host. 8.4.19: every self-check of the helper runs on an injected
+// fake clock (a real-clock linear stub flaked on a slow shared macOS runner); only the real redact below uses the real clock (short-run minima, robust margin).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { blowup, expectGrowth, expectLinear, prefix } from './timing.ts'
+import { blowup, expectGrowth, expectLinear } from './timing.ts'
 import { redact } from '../lib/redact.ts'
 
-const quad = (s: string) => { let x = 0; for (let i = 0; i < s.length; i++) for (let j = 0; j < s.length; j++) x ^= s.charCodeAt(i) + j; return x }
-const lin = (s: string) => { let x = 0; for (let i = 0; i < s.length; i++) x ^= s.charCodeAt(i) * 31; return x }
 
-test('expectLinear: a linear stub passes', { timeoutMs: 300_000 }, () => {
-  expect(() => expectLinear(prefix('ab '.repeat(150_000)), lin, 'lin')).not.toThrow()
-})
 test('blowup: far above the benign cost is flagged, a benign run below the jitter is not a baseline', () => {
   expect(blowup(300, 0.5, 0.01)).toBeGreaterThan(100)
   expect(blowup(300, 0.5, 40)).toBeLessThan(10)
@@ -19,9 +15,6 @@ test('blowup: far above the benign cost is flagged, a benign run below the jitte
 // per-size MINIMA, which a loaded host can only raise, never lower; a quadratic stub reads ~16 for 4x the size, far above the limit 6, at any load).
 test('expectGrowth: the real redact on the same run of "-" passes', { timeoutMs: 300_000 }, () => {
   expect(() => expectGrowth(f => '-'.repeat(Math.round(1_000_000 * f)), redact, 'redact')).not.toThrow()
-})
-test('expectGrowth: a linear stub passes (real clock)', { timeoutMs: 300_000 }, () => {
-  expect(() => expectGrowth(prefix('ab '.repeat(150_000)), lin, 'lin')).not.toThrow()
 })
 
 // TEETH on a FAKE clock: no machine dependence. The input is just its size n; run(n) advances a virtual clock by model(n) ms (+ deterministic

@@ -5,6 +5,16 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.19] - unreleased
+
+### Fixed
+
+- Tests: the two real-wall-clock self-checks of the timing helper (`expectLinear` / `expectGrowth` on a linear stub) are gone; they flaked on slow shared macOS runners. The helper is judged on injected fake clocks only; the real clock stays where product timing (redact) is measured with the short-run-minimum method.
+
+### Changed
+
+- CI: pull requests now also run the macOS job (macos-latest, Python 3.15, same steps incl. the mod tests); the full 2 OS x 2 Python matrix still runs on push to main.
+
 ## [8.4.18] - 2026-12-20
 
 ### Changed
