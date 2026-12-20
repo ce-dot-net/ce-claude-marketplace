@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `search` and `domain_shift` rows carry `empty_reason` (only the value `no_use`) and `withheld_zero` (an integer from 0 to 1,000,000) from the server's answer when present; other values are left out. Nothing is shown in the session.
 - `/ace-insights`: tasks whose search row says `empty_reason: no_use` are counted as "nothing fitting found" apart from "nothing shown", with a "zero used because" line over executions with used 0, and the total of `withheld_zero` per window.
-- A lesson row's optional `when` text opens its line (`- id [section] when: <text> | content`): redacted, cut at 160 characters with an ellipsis, counted in the block size; a row without it renders as before. It is not in the trace or the stored lesson contents; the shown block's re-inject copy holds it as shown (redacted).
+- A lesson row's optional `when` text opens its line (`- id [section] when: <text> | content`): redacted, cut at 160 characters after the redaction (a cut inside a word drops that partial word; a single word longer than the cap shows no `when`), with an ellipsis, counted in the block size; a row without it renders as before. It is not in the trace or the stored lesson contents; the shown block's re-inject copy holds it as shown (redacted).
 - Tests: an unknown field on a lesson row or at the top level of a search answer passes unchanged and invisible; an empty answer with `empty_reason` is a normal answer (no error line, no retry); a top-level `error` still fails it.
 
 ## [8.4.17] - 2026-12-20

@@ -329,9 +329,15 @@ export const WHEN_CAP = 160
 const WHEN_IN = 20000  // UTF-16 units read before the redaction (bounds the work on a huge text; far above the 160 shown, so a cut can never fall inside what is shown)
 const whenOf = (v: unknown): string => {
   if (typeof v !== 'string') return ''
-  const r = redact(textOf(v.slice(0, WHEN_IN)).trim()).trim()  // redact first, cut after: the shown part is a part of the redacted text
+  let s = v
+  if (s.length > WHEN_IN) { s = s.slice(0, WHEN_IN); const i = s.search(/\s\S*$/); if (i > 0) s = s.slice(0, i) }  // the hard cap falls back to the last whitespace: no token is split before the redaction
+  const r = redact(textOf(s).trim()).trim()  // redact first, cut after: the shown part is a part of the redacted text
   const cp = Array.from(r)
-  return cp.length > WHEN_CAP ? cp.slice(0, WHEN_CAP - 1).join('').trimEnd() + '…' : r
+  if (cp.length <= WHEN_CAP) return r
+  let head = cp.slice(0, WHEN_CAP - 1).join('')
+  if (/\S/.test(cp[WHEN_CAP - 1]!)) head = head.replace(/\S+$/, '')  // a cut inside a token drops that partial token (a single token longer than the cap leaves nothing: no when part)
+  head = head.trimEnd()
+  return head ? head + '…' : ''
 }
 const lessonHead = (p: any) => { const w = whenOf(p.when); return `- ${p.id}${sectionOf(p.section) ? ` [${sectionOf(p.section)}]` : ''} ${w ? `when: ${w} | ` : ''}` }
 export function compactLesson(p: any): string {

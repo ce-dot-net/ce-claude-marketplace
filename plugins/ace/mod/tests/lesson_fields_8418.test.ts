@@ -179,15 +179,19 @@ for (const [name, v] of [['absent', undefined], ['empty', ''], ['spaces only', '
   })
 }
 
-test('6: text is cut at 160 characters with an ellipsis; a huge text cannot grow the block', async ($, on) => {
-  const g = rig(on, withWhen('w'.repeat(100000)))
+test('6: text is cut at 160 characters with an ellipsis at a word boundary; a huge text cannot grow the block', async ($, on) => {
+  const g = rig(on, withWhen('word '.repeat(20000)))
   const w = whenOf(firstLine((await g.ask($))!))!
-  expect(Array.from(w).length).toBe(160)
-  expect(w.endsWith('…')).toBe(true)
+  expect(Array.from(w).length).toBeLessThanOrEqual(160)
+  expect(w.endsWith('word…')).toBe(true)
   g.set(withWhen('w'.repeat(160)))
   expect(whenOf(firstLine((await g.ask($))!))).toBe('w'.repeat(160))  // exactly the cap: not cut
-  g.set(withWhen('😀'.repeat(300)))
-  expect(Array.from(whenOf(firstLine((await g.ask($))!))!).length).toBe(160)  // code points, never half a surrogate pair
+  for (const one of ['w'.repeat(100000), '😀'.repeat(300)]) {  // one token longer than the cap: cut inside it, nothing shown
+    g.set(withWhen(one))
+    expect(firstLine((await g.ask($))!)).not.toContain('when:')
+  }
+  g.set(withWhen('😀 '.repeat(300)))
+  expect(Array.from(whenOf(firstLine((await g.ask($))!))!).length).toBeLessThanOrEqual(160)  // code points, never half a surrogate pair
 })
 
 test('6: redacted like other outbound text; control characters and block tags are neutralised', async ($, on) => {
@@ -210,6 +214,29 @@ test('6: a secret that spans the old read cut (a long key block) leaves no fragm
   expect(w).not.toContain('BEGIN RSA')
   g.set(withWhen('a'.repeat(900) + ' AKIAABCDEFGHIJKLMNOP tail'))
   expect(firstLine((await g.ask($))!)).not.toContain('AKIAABCDEFGHIJ')
+})
+
+const SECRETS = ['sk-ant-api03-' + 'Ab3dE5gH7jK9mN1pQ3sT5vX7zB9dF1hJ3lN5pR7tV9xZ1bD3fH5', 'a3f9c2d84b7e1f0a6c5d4e3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f', 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r']
+const fragments = (w: string) => ['sk-ant', 'Ab3dE5gH', 'a3f9c2d84b', 'eyJhbGci', 'dBjftJeZ'].filter(f => w.includes(f))
+for (const secret of SECRETS) for (const at of [100, 150, 158, 999, 1000, 1001, 19990]) {
+  test(`6: a secret-shaped token at position ${at} never shows, not even partly (${secret.slice(0, 6)})`, async ($, on) => {
+    const g = rig(on, withWhen('word '.repeat(Math.ceil(at / 5)).slice(0, at) + secret + ' tail words after it'))
+    const w = whenOf(firstLine((await g.ask($))!)) ?? ''
+    expect(fragments(w)).toEqual([])
+  })
+}
+
+test('6: a cut drops a trailing partial word and keeps the ellipsis; a 30000-char text stays bounded', async ($, on) => {
+  const g = rig(on, withWhen('abcdefghi '.repeat(40)))
+  const w = whenOf(firstLine((await g.ask($))!))!
+  expect(w.endsWith('abcdefghi…')).toBe(true)
+  expect(Array.from(w).length).toBeLessThanOrEqual(160)
+  g.set(withWhen('lorem ipsum '.repeat(2500)))
+  const t0 = Date.now()
+  const w2 = whenOf(firstLine((await g.ask($))!))!
+  expect(Date.now() - t0).toBeLessThan(3000)
+  expect(Array.from(w2).length).toBeLessThanOrEqual(160)
+  expect(w2.endsWith('…')).toBe(true)
 })
 
 test('6: when counts in the block size (rendered_chars) and the budget walk', async ($, on) => {
