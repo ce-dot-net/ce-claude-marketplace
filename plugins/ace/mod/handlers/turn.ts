@@ -354,12 +354,20 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       if (!anchor && human && e.reason === 'answer' && !e.isAborted)
         await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(e.answer), retrieval_id: null })).catch(() => {})
       if (!anchor || (state && state.task_session_id !== anchor)) {
-        // 8.4.17: a turn that is not this task's drops its tools; a state on disk makes it the visible end of that turn (a pure machine turn with no state writes nothing)
-        if (typeof state?.task_session_id === 'string' && state.task_session_id)
-          await endRow($, L, s, { event: 'turn_dropped', why: 'anchor_mismatch', task_session_id: state.task_session_id })
-        // 8.4.18: the tool records are the TASK's (until its learn reaps the state): a turn that is not the task's (a machine turn, a short
-        // human "ok") leaves them alone while a task state is on disk; only a turn anchored to ANOTHER task drops what was recorded
-        if (anchor || !state) await clearTools($, L, s, 'main')
+        if (anchor && state) {
+          // 8.4.19: a turn anchored to ANOTHER task than the state's (the notification turn of a deferred task a promoted prompt overtook) is not the state task's
+          // turn: no turn_dropped for the state's task and, once that task's own turn has started, its tool records stay (the anchored task's own end is its row, once: endRow).
+          // Its own turn not started yet (a prompt replaced the state mid-turn): what is recorded now is still this turn's, it goes as before.
+          await endRow($, L, s, { event: 'turn_dropped', why: 'anchor_mismatch', task_session_id: anchor })
+          if (![...L.turnAnchor.values()].includes(state.task_session_id)) await clearTools($, L, s, 'main')
+        } else {
+          // 8.4.17: a turn that is not this task's drops its tools; a state on disk makes it the visible end of that turn (a pure machine turn with no state writes nothing)
+          if (typeof state?.task_session_id === 'string' && state.task_session_id)
+            await endRow($, L, s, { event: 'turn_dropped', why: 'anchor_mismatch', task_session_id: state.task_session_id })
+          // 8.4.18: the tool records are the TASK's (until its learn reaps the state): a turn that is not the task's (a machine turn, a short
+          // human "ok") leaves them alone while a task state is on disk
+          if (anchor || !state) await clearTools($, L, s, 'main')
+        }
       }
       else if (e.reason !== 'answer' || e.isAborted) { await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop') }
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification

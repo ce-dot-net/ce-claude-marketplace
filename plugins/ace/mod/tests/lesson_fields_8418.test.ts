@@ -257,3 +257,62 @@ test('6: when is shown in the subagent block too, but not in the trace, the cont
   const files = [...g.h.files.entries()].filter(([k]) => !/rendered|patterns-used-|cache\/search/.test(k))  // the shown block's own re-inject copy (rendered-main.txt, state rendered_context) and the search cache (the server's answer as it came) hold the displayed text
   expect(JSON.stringify(files) + JSON.stringify(g.h.learns()) + JSON.stringify(g.h.state()?.pattern_contents ?? {})).not.toContain('only when reading hooks')
 })
+
+// ---------- 8.4.19: the second closed value encode_timeout (a technical failure on the server, NOT "nothing fitting") ----------
+test('8.4.19: empty_reason encode_timeout is logged on search, subagent search and domain_shift rows; other values and types are not', async ($, on) => {
+  const h = host(on, { search: () => answer(EMPTY({ empty_reason: 'encode_timeout', withheld_zero: 0 })) })
+  const r: any = await submit($)
+  expect(ctxOf(r)).toBeUndefined()  // an empty list is a normal answer: no error row, no retry
+  expect(h.rows().filter((x: any) => x.event === 'error').length).toBe(0)
+  expect(h.searches().length).toBe(1)
+  expect(searchRows(h)[0].empty_reason).toBe('encode_timeout')
+  await spawn($, 'research the render path of the trace builder in detail please')
+  expect(h.rows().find((x: any) => x.event === 'search' && x.hook === 'SubagentStart').empty_reason).toBe('encode_timeout')
+})
+test('8.4.19: encode_timeout on a domain_shift row', async ($, on) => {
+  const g = host(on, { search: argv => argv.includes('--pin-session') ? { stdout: S8 } : answer(EMPTY({ empty_reason: 'encode_timeout' })) })
+  await submit($)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
+  expect(g.rows().find((x: any) => x.event === 'domain_shift').empty_reason).toBe('encode_timeout')
+})
+for (const bad of ['Encode_Timeout', 'encode_timeout ', 'other', 7, ['encode_timeout'], { a: 1 }, null, true])
+  test(`8.4.19: empty_reason ${JSON.stringify(bad)} is left out`, async ($, on) => {
+    const h = host(on, { search: () => answer(EMPTY({ empty_reason: bad })) })
+    await submit($)
+    expect('empty_reason' in searchRows(h)[0]).toBe(false)
+  })
+test('8.4.19: encode_timeout with a top-level error still fails the answer', async ($, on) => {
+  const e = host(on, { search: () => answer({ ...EMPTY({ empty_reason: 'encode_timeout' }), error: 'server_says_no' }) })
+  await submit($)
+  expect(e.rows().filter((x: any) => x.event === 'error' && x.location === 'mod.search').length).toBe(1)
+  expect(searchRows(e).length).toBe(0)
+})
+
+// ---------- 8.4.19: the third closed value scored_too_few (the scorer had time for too few candidates: technical, not "nothing fitting") ----------
+test('8.4.19: empty_reason scored_too_few is logged on search and subagent search rows', async ($, on) => {
+  const h = host(on, { search: () => answer(EMPTY({ empty_reason: 'scored_too_few', withheld_zero: 0 })) })
+  const r: any = await submit($)
+  expect(ctxOf(r)).toBeUndefined()
+  expect(h.rows().filter((x: any) => x.event === 'error').length).toBe(0)
+  expect(searchRows(h)[0].empty_reason).toBe('scored_too_few')
+  await spawn($, 'research the render path of the trace builder in detail please')
+  expect(h.rows().find((x: any) => x.event === 'search' && x.hook === 'SubagentStart').empty_reason).toBe('scored_too_few')
+})
+test('8.4.19: scored_too_few on a domain_shift row', async ($, on) => {
+  const g = host(on, { search: argv => argv.includes('--pin-session') ? { stdout: S8 } : answer(EMPTY({ empty_reason: 'scored_too_few' })) })
+  await submit($)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
+  expect(g.rows().find((x: any) => x.event === 'domain_shift').empty_reason).toBe('scored_too_few')
+})
+for (const bad of ['Scored_Too_Few', 'scored_too_few ', ['scored_too_few'], 'scored', 3])
+  test(`8.4.19: empty_reason ${JSON.stringify(bad)} is left out (scored_too_few family)`, async ($, on) => {
+    const h = host(on, { search: () => answer(EMPTY({ empty_reason: bad })) })
+    await submit($)
+    expect('empty_reason' in searchRows(h)[0]).toBe(false)
+  })
+test('8.4.19: scored_too_few with a top-level error still fails the answer', async ($, on) => {
+  const e = host(on, { search: () => answer({ ...EMPTY({ empty_reason: 'scored_too_few' }), error: 'server_says_no' }) })
+  await submit($)
+  expect(e.rows().filter((x: any) => x.event === 'error' && x.location === 'mod.search').length).toBe(1)
+  expect(searchRows(e).length).toBe(0)
+})
