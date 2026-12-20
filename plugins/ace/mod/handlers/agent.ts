@@ -3,7 +3,7 @@
 import { returnedOf } from '../lib/render'
 import { armState, cohortLabel, renderArm } from './prompt'
 import { noteSwallowed } from '../io/health'
-import { nowIso, relLog, renderStats, searchRow, skipLog } from '../io/log'
+import { nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '../io/log'
 import { SEARCH_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
 import { type Load, type Sess, readState, searchOrigin, updateState, uuid, type HookArgs, disabled, ensure } from '../io/state'
 import { injectedContents } from '../lib/evidence'
@@ -19,7 +19,7 @@ export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: s
   const r = await renderArm($, L, sr.resp, 'ace-patterns-subagent', attr, s)
   await relLog($, s, searchRow({ hook: 'SubagentStart', sessionId: s.sessionId, userPrompt: query, query, returned: returnedOf(sr.resp), injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType, cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
-    extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile),
+    extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...serverFields(sr.resp),
       task_session_id: tsid, parent_task_id: parent ?? null, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod', ...extra } }))
   return r
 }

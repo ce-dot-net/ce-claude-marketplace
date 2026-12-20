@@ -35,6 +35,15 @@ export function renderStats(context: string | null | undefined, gate: { ratio: n
   const chars = context?.length ?? 0
   return {  ...(profile ? { score_ref: profile.score_ref, pool_n: profile.pool_n, hidden_in_gaps_n: profile.hidden_in_gaps_n ?? 0, score_profile: profile.score_profile } : {}), rendered_n: n ?? 0, rendered_chars: chars, rendered_est_tokens: Math.floor(chars / 3.6), gate_ratio: gate?.ratio ?? null, gate_mode: gate?.mode ?? null, gate_admitted: gate?.admitted ?? 0, score_missing_n: gate?.missing ?? 0, fallback_top1: gate?.fallback ?? false }
 }
+// 8.4.18: two fixed top-level fields of a search answer, logged as numbers / a closed value only (never text): empty_reason exactly 'no_use'
+// (anything else is left out), withheld_zero an integer 0..1e6 (anything else is left out). Absent = absent: nothing is defaulted.
+export function serverFields(resp: any): { empty_reason?: 'no_use'; withheld_zero?: number } {
+  const o: { empty_reason?: 'no_use'; withheld_zero?: number } = {}
+  if (resp?.empty_reason === 'no_use') o.empty_reason = 'no_use'
+  const w = resp?.withheld_zero
+  if (typeof w === 'number' && Number.isInteger(w) && w >= 0 && w <= 1_000_000) o.withheld_zero = w
+  return o
+}
 export async function nowIso($: any) { return new Date(await $.clock.now()).toISOString() } // UTC, trailing Z
 export function relLog($: any, s: Sess, obj: any) {
   return run($, ['/bin/sh', '-c', APPEND_SH, 'sh', `${s.logs}/ace-relevance.jsonl`, s.logRoot], { stdin: pyDumps(obj) + '\n' })
