@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sweep of all test helpers for waits without a timeout (tests/**/*.py, plugins/ace/tests): fixed 28 calls with `run_bounded` (e2e: test_e2e_context.py 2; others: test_ace_python_picker, test_cli_abi_crash, test_cli_contract, test_hermetic_conftest 2, test_init_target, test_md_commands_no_jq, test_mod_log_rotation 2, test_mod_repo_write_sh 3, test_project_context_service 2, test_project_context_spec, test_python_sink_round5, test_statusline_format 3, test_statusline_v8 3, test_watch_supply_chain 4), 3 `p.wait()` after SIGKILL in test_queue_write_ahead_c239.py now use `kill_group`, and the thread `Barrier.wait`/`join` in test_trace_queue.py got timeouts. Left as named-safe: every other `subprocess.run` in tests/ already passes `timeout=` (checked by AST), every `Popen` has its wait bounded elsewhere (or runs in a daemon thread), or the call is mocked (`monkeypatch` of `subprocess.run`/`Popen` in test_python_sink_round5.py); the fixtures under tests/fixtures are product code copies, not test helpers.
 - Limits that stay open: the cause of run 50627759138 is unproven; the worker-timeout kill path was never provoked in CI; a single e2e test may still wait several bounded steps in a row (sum not bounded by one limit).
 
+### Added
+
+- The `execution` row of the relevance log now lists `used_ids`: the ids of the lessons the task used (ids only, injected order, at most 20, absent when none were used). Log only, nothing shown or sent changes. Why: so shown versus used can be compared per lesson. The Python chain has no caller that logs used ids, so it is unchanged.
+
 ## [8.4.19] - 2026-12-20
 
 ### Fixed

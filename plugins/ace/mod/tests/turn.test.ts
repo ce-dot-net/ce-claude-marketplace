@@ -8,7 +8,7 @@ import G from './fixtures/golden.ts'
 import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
-import { renderPatternsDict } from '../lib/render.ts'
+import { isValidPatternId, renderPatternsDict } from '../lib/render.ts'
 import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
@@ -60,6 +60,45 @@ test('server 5.15.8: more than 20 used ids (8.4.12: all shown, so none cut) -> a
   expect(h.trace(h.learns()[0]!).applied_log_ids).toEqual(want)
   const row = execRow(h)
   expect([row.used_ids_count, row.used_ids_capped]).toEqual([25, undefined])
+})
+
+test('8.4.20: the execution row lists used_ids (ids only, injected order, at most 20, valid shape); used_ids_count and the sent applied_log_ids are unchanged', async ($, on) => {
+  let model: string[] = []
+  const h = host(on, { search: () => ({ stdout: TINY(50) }), selfEval: true,
+    model: () => ({ isAnswered: true, text: `ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${model.join(', ')}`, usage: {} }) })
+  await submit($)
+  const st = h.state()!, rlog = st.retrieval_log_ids, ids: string[] = st.pattern_ids.filter((id: string) => id in rlog)
+  model = ids.slice(30, 40).reverse()
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await done($, 'used ' + ids.slice(0, 15).join(' '))
+  await settle(h)
+  const row = execRow(h), inOrder = st.pattern_ids.filter((id: string) => ids.slice(0, 15).includes(id) || ids.slice(30, 40).includes(id))
+  expect(row.used_ids_count).toBe(25)
+  expect(row.used_ids).toEqual(inOrder.slice(0, 20))  // 25 used: the first 20, injected order
+  expect(row.used_ids.every((id: string) => isValidPatternId(id))).toBe(true)
+  expect(JSON.stringify(row.used_ids)).not.toMatch(/[ :]/)  // ids only, no text
+  expect(h.trace(h.learns()[0]!).applied_log_ids).toEqual([...ids.slice(30, 40), ...ids.slice(0, 15)].map(id => rlog[id]))  // the trace is as before
+})
+
+test('8.4.20: two used ids -> used_ids is exactly those two in injected order', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: TINY(50) }), selfEval: true })
+  await submit($)
+  const ids: string[] = h.state()!.pattern_ids
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await done($, `used ${ids[5]} and ${ids[2]}`)
+  await settle(h)
+  const row = execRow(h)
+  expect([row.used_ids_count, row.used_ids]).toEqual([2, [ids[2], ids[5]]])
+})
+
+test('8.4.20: no used id -> no used_ids field (not [])', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), selfEval: true })
+  await mainTask($, h)
+  await done($)
+  await settle(h)
+  expect([execRow(h).used_ids_count, 'used_ids' in execRow(h)]).toEqual([0, false])
 })
 
 test('server 5.15.8: 20 or fewer used ids are sent as before, no used_ids_capped field', async ($, on) => {
