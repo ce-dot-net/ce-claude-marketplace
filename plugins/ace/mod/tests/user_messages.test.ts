@@ -159,7 +159,7 @@ both('(1) a ~3,000 character explanation with the correction in the LAST sentenc
 both('(2) a 200-line stack trace pasted in the middle: his sentences stay, the paste is ONE marker with its length, pasted_chars counted', async ($, on) => {
   const h = host(on, base())
   const trace = Array.from({ length: 200 }, (_, i) => `    at Object.fn${i} (/app/src/module${i}.js:${i + 1}:5)`).join('\n')
-  const t = await deliver($, h, `Please look at this error first.\n${trace}\nBut the real problem is the config, not the code.`)
+  const t = await deliver($, h, `Please look at this error first.\n<pasted_content id="1">${trace}</pasted_content id="1">\nBut the real problem is the config, not the code.`)
   const m = t.user_messages[0]
   const mk = /\[pasted block, (\d+) chars\]/.exec(m.text)!
   expect([m.text.includes('Please look at this error first.'), m.text.includes('But the real problem is the config, not the code.'), m.text.includes('at Object.fn')]).toEqual([true, true, false])
@@ -167,11 +167,11 @@ both('(2) a 200-line stack trace pasted in the middle: his sentences stay, the p
   expect(attached(h)[0].pasted_chars).toBe(m.pasted_chars)
   expect([...m.text].length < 200).toBe(true)
 })
-both('a fenced block is a paste too (marker, count); a run of fewer than 6 console lines is his text', async ($, on) => {
+both('untagged text is his text: a fenced block and console lines stay as typed (only a pasted_content tag marks a paste)', async ($, on) => {
   const h = host(on, base())
-  const t = await deliver($, h, 'see this\n```\nconst a = 1\n```\nand also\n    at a (x.js:1:1)\n    at b (x.js:2:1)\nthat is all')
-  const m = t.user_messages[0]
-  expect([/\[pasted block, \d+ chars\]/.test(m.text), m.text.includes('const a'), m.text.includes('at b (x.js'), m.pasted_chars]).toEqual([true, false, true, 19])
+  const text = 'see this\n```\nconst a = 1\n```\nand also\n    at a (x.js:1:1)\n    at b (x.js:2:1)\nthat is all'
+  const m = (await deliver($, h, text)).user_messages[0]
+  expect([m.text, m.pasted_chars]).toEqual([text, undefined])
 })
 both('(3) over 8,000 own characters: cut, truncated_chars right, counted in the log', async ($, on) => {
   const h = host(on, base())
@@ -182,22 +182,22 @@ both('(3) over 8,000 own characters: cut, truncated_chars right, counted in the 
 })
 both('(4) a secret inside a pasted block is redacted BEFORE marking (redaction first): neither the secret nor its block text leaves; the marker counts the redacted length', async ($, on) => {
   const h = host(on, base())
-  const t = await deliver($, h, `my notes before\n\`\`\`\ncurl -H "x: ${SECRET}" https://h.example/a\n\`\`\`\nmy notes after`)
+  const t = await deliver($, h, `my notes before\n<pasted_content id="1">curl -H "x: ${SECRET}" https://h.example/a</pasted_content id="1">\nmy notes after`)
   const m = t.user_messages[0]
   expect([m.text.includes('ghp_'), m.text.includes(SECRET.slice(4, 12)), /\[pasted block, \d+ chars\]/.test(m.text), m.text.includes('my notes after')]).toEqual([false, false, true, true])
   expect([m.pasted_chars > 0, m.pasted_chars < 'curl -H "x: "'.length + SECRET.length + 40]).toEqual([true, true])
 })
-both('a <pasted_content> block with code is replaced by the marker, his typed sentence around it stays; layer 2 does not run on a tagged text', async ($, on) => {
+both('a <pasted_content> block with code is replaced by the marker, his typed sentence around it stays; untagged lines stay', async ($, on) => {
   const h = host(on, base())
   const code = Array.from({ length: 8 }, (_, i) => `    at Object.fn${i} (/app/x${i}.js:1:1)`).join('\n')
-  const t = await deliver($, h, `why does this fail?\n<pasted_content id="p1">${code}</pasted_content id="1">\nand this one is not a paste:\n    at a (x.js:1:1)\n    at b (x.js:2:1)\n    at c (x.js:3:1)\n    at d (x.js:4:1)\n    at e (x.js:5:1)\n    at f (x.js:6:1)`)
+  const t = await deliver($, h, `why does this fail?\n<pasted_content id="p1">${code}</pasted_content id="p1">\nand this one is not a paste:\n    at a (x.js:1:1)\n    at b (x.js:2:1)\n    at c (x.js:3:1)\n    at d (x.js:4:1)\n    at e (x.js:5:1)\n    at f (x.js:6:1)`)
   const m = t.user_messages[0]
   expect([m.text.includes('why does this fail?'), m.text.includes('at Object.fn'), m.text.includes('at f (x.js:6:1)'), /\[pasted block, \d+ chars\]/.test(m.text)]).toEqual([true, false, true, true])
 })
 both('a pasted PROSE paragraph (dictation) stays whole inside its pasted_content tags, counted as pasted_prose_chars', async ($, on) => {
   const h = host(on, base())
   const prose = 'I think we should wait with the release until the server team has confirmed the new field, because otherwise the lessons would be wrong.'
-  const t = await deliver($, h, `ok, listen:\n<pasted_content id="p2">${prose}</pasted_content id="1">`)
+  const t = await deliver($, h, `ok, listen:\n<pasted_content id="p2">${prose}</pasted_content id="p2">`)
   const m = t.user_messages[0]
   expect([m.text.includes(`<pasted_content id="p2">${prose}</pasted_content id="p2">`), m.pasted_chars, m.pasted_prose_chars]).toEqual([true, undefined, prose.length])
   expect(attached(h)[0].pasted_prose_chars).toBe(prose.length)
@@ -206,7 +206,7 @@ both('mixed: a tagged prose block and a tagged code block in one text: prose kep
   const h = host(on, base())
   const prose = 'Please do not touch the second file, only the first one needs a change today.'
   const code = Array.from({ length: 6 }, (_, i) => `{"k${i}": [1, 2, ${i}], "x": (a == b)};`).join('\n')
-  const t = await deliver($, h, `<pasted_content id="a">${prose}</pasted_content id="1"> and <pasted_content id="b">${code}</pasted_content id="1"> end`)
+  const t = await deliver($, h, `<pasted_content id="a">${prose}</pasted_content id="a"> and <pasted_content id="b">${code}</pasted_content id="b"> end`)
   const m = t.user_messages[0]
   expect([m.text.includes(prose), m.text.includes('"k0"'), /\[pasted block, \d+ chars\]/.test(m.text), m.text.endsWith(' end')]).toEqual([true, false, true, true])
 })
@@ -437,13 +437,13 @@ both('log rows carry counts only: no text (not even redacted) in any user_messag
   expect(other.filter(([, v]) => v.includes('ZEBRA')).map(([k]) => k)).toEqual([])
 })
 
-// the real shape (probe): the CLOSING tag carries the id too; a missing close tag runs to the end of the text; the same block twice is one tag
-both('<pasted_content id="1"> ... </pasted_content id="1">: two different blocks, both tags with ids; a missing close tag runs to the end', async ($, on) => {
+// the real shape (probe): the CLOSING tag carries the id too
+both('<pasted_content id="1"> ... </pasted_content id="1">: two different blocks, both tags with ids', async ($, on) => {
   const h = host(on, base())
   const code = Array.from({ length: 6 }, (_, i) => `{"k${i}": [1, 2, ${i}], "x": (a == b)};`).join('\n')
-  const t = await deliver($, h, `first: <pasted_content id="7">${code}</pasted_content id="7"> then <pasted_content id="8">${code}x</pasted_content id="8"> and <pasted_content id="9">${code}y`)
+  const t = await deliver($, h, `first: <pasted_content id="7">${code}</pasted_content id="7"> then <pasted_content id="8">${code}x</pasted_content id="8">`)
   const m = t.user_messages[0]
-  expect([(m.text.match(/\[pasted block, \d+ chars\]/g) ?? []).length, m.text.includes('pasted_content'), m.text.includes('"k0"'), m.text.startsWith('first: ')]).toEqual([3, false, false, true])
+  expect([(m.text.match(/\[pasted block, \d+ chars\]/g) ?? []).length, m.text.includes('pasted_content'), m.text.includes('"k0"'), m.text.startsWith('first: ')]).toEqual([2, false, false, true])
 })
 
 // ---------- server contract: kept pasted PROSE stays marked exactly as Claude Code writes it (a quote counts as his words only outside the mark; a message that is exactly one paste counts as his) ----------
@@ -461,10 +461,10 @@ both('tags: two pastes, one prose (kept with tags) one code (marker), his senten
   const t = await deliver($, h, `look: ${O('1')}${PROSE}${C('1')} and this log ${O('2')}${code}${C('2')} ok`)
   expect(t.user_messages[0].text).toBe(`look: ${O('1')}${PROSE}${C('1')} and this log [pasted block, ${code.length} chars] ok`)
 })
-both('tags: a missing closing tag in the source is added', async ($, on) => {
+both('tags: an opening tag without its close makes the whole message one paste; the stray tag is made harmless', async ($, on) => {
   const h = host(on, base())
-  const t = await deliver($, h, 'listen: ' + O('7') + PROSE)
-  expect(t.user_messages[0].text).toBe('listen: ' + O('7') + PROSE + C('7'))
+  const t = await deliver($, h, 'listen: ' + O('7') + PROSE.repeat(3))
+  expect(t.user_messages[0].text).toBe(O('whole') + 'listen: ' + O('7').replace('<', '\u2039') + PROSE.repeat(3) + C('whole'))
 })
 both('tags: the 8,000 cut inside a paste shortens its inner text and re-adds the closing tag within the limit, counted in truncated_chars', async ($, on) => {
   const h = host(on, base())
@@ -487,11 +487,10 @@ both('tags: redaction inside a tagged block and next to the tag keeps the tags',
   const x = t.user_messages[0].text
   expect([x.includes(SECRET.slice(4, 12)), x.includes(O('5')), x.includes(C('5'))]).toEqual([false, true, true])
 })
-both('tags: where redaction would swallow a tag, the paste is replaced by the marker BEFORE redacting: no half tag, nothing pasted leaks', async ($, on) => {
+both('tags: where redaction would swallow a tag the whole message counts as pasted: here only a redaction is left, so it is not sent', async ($, on) => {
   const h = host(on, base())
   const t = await deliver($, h, `deploy with password: ${O('6')}hunter2hunter2 and the rest of my words here${C('6')} thanks`)
-  const x = t.user_messages[0].text
-  expect([x.includes('hunter2'), opens(x), closes(x)]).toEqual([false, 0, 0])
+  expect([t.user_messages, JSON.stringify(t).includes('hunter2')]).toEqual([undefined, false])
 })
 both('tags: a tagged paste of markers only is not sent', async ($, on) => {
   const h = host(on, base())

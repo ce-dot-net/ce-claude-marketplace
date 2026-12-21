@@ -1,0 +1,82 @@
+// 8.4.21: the ONE shaping of text a person sent that may hold pastes: the task text (lib/state.ts, lib/trace.ts) and every typed text, follow-up and queue
+// entry (io/usermsg.ts). Claude Code writes a paste as <pasted_content id="N">…</pasted_content id="N">. Server rule: a paste never arrives unmarked.
+// Order: redact the full raw text once (final: no later step reads raw text) -> one strict scan -> shape each part -> cut by whole parts from the end.
+import { redact } from './redact'
+import { cps } from './text'
+
+const STRICT = /<(\/?)pasted_content id="([^"'<>]{1,64})">/g
+// every other tag-like start is made harmless: no reader can take `‹pasted_content` as a tag
+const neutral = (s: string) => s.replace(/<(?=[\s/]*pasted_content)/gi, '‹')
+export const hasPasteTag = (s: string) => /<[\s/]*pasted_content/i.test(s)
+
+// prose test (THE threshold): at least 5 words and fewer than 8 % of the characters are symbols or digits (code, paths, brackets, operators, numbers); a ``` block is never prose.
+// False positives (read as prose, kept): a log or output made of plain words ("Starting server ... done"), a pasted chat message. False negatives (replaced): his own
+// pasted sentences with many URLs / paths / version numbers (>= 8 % symbols and digits), and very short pastes (< 5 words).
+export const PROSE_MAX_SYMBOL_SHARE = 0.08, PROSE_MIN_WORDS = 5
+export function isProse(block: string): boolean {
+  if (block.includes('```')) return false
+  const n = [...block].length, words = (block.match(/\p{L}+/gu) ?? []).length
+  const sym = (block.match(/[\d{}[\]()<>=;/\\|_*#$@~^&%+`"']/g) ?? []).length
+  return words >= PROSE_MIN_WORDS && n > 0 && sym / n < PROSE_MAX_SYMBOL_SHARE
+}
+
+type Piece = { id?: string; text: string }  // id = inside a paste
+// null = the whole message counts as pasted: redaction damaged a tag, an open tag has no close, or an id appears twice (a forged tag inside a paste ended it early)
+function split(red: string, raw: string): Piece[] | null {
+  const tags = [...red.matchAll(STRICT)]
+  if (tags.map(t => t[0]).join('') !== (raw.match(STRICT) ?? []).join('')) return null
+  const seen = new Map<string, number>()
+  for (const t of tags) seen.set(t[1] + t[2], (seen.get(t[1] + t[2]) ?? 0) + 1)
+  const out: Piece[] = []
+  let at = 0
+  for (const t of tags) {
+    if (t[1] || t.index! < at) continue  // a stray close, or a tag inside the block just taken
+    const id = t[2]!, close = `</pasted_content id="${id}">`, start = t.index! + t[0].length, end = red.indexOf(close, start)
+    if (end < 0 || seen.get(id) !== 1 || seen.get('/' + id) !== 1) return null
+    out.push({ text: red.slice(at, t.index) }, { id, text: red.slice(start, end) })
+    at = end + close.length
+  }
+  out.push({ text: red.slice(at) })
+  return out
+}
+
+const MARKS = /\[(?:redacted(?::[^\]\s]*)?|pasted block, \d+ chars)\]/g
+const MARK_AT = /^\[(?:redacted(?::[^\]\s]*)?|pasted block, \d+ chars)\]/
+const hasWords = (s: string) => /[\p{L}\p{N}]/u.test(s.replace(MARKS, ' ').replace(/‹[\s/]*pasted_content[^<>‹]*>?/gi, ' '))
+
+export type Shaped = { text: string; truncated: boolean; truncated_chars: number; pasted: number; prose: number; own: boolean }  // own: words of his are in the text
+// `red`: the redacted text. A STORED shaped text (the task text at learn time) is passed as its own `red`: cut only, never redacted a second time (a second
+// pass can eat the close tag behind `password:[redacted]`).
+export function shapeText(raw: string, max: number, red: string = redact(raw)): Shaped {
+  let pasted = 0, prose = 0
+  const parts = (split(red, raw) ?? [{ id: 'whole', text: red }]).map(p => {
+    if (p.id === undefined) return { open: '', body: neutral(p.text), close: '', atom: false }
+    const n = cps(p.text).length
+    if (!isProse(p.text)) { pasted += n; return { open: '', body: `[pasted block, ${n} chars]`, close: '', atom: true } }
+    prose += n
+    return { open: `<pasted_content id="${p.id}">`, body: neutral(p.text), close: `</pasted_content id="${p.id}">`, atom: false }
+  })
+  // cut from the end by whole parts: the first one that does not fit is shortened (a paste: its inner text, the close tag re-added) or dropped, and all after it
+  let text = '', used = 0, kept = 0, total = 0, full = false, own = false
+  for (const p of parts) {
+    const body = cps(p.body), tags = p.open.length ? cps(p.open + p.close).length : 0, len = tags + body.length
+    total += len
+    if (full) continue
+    let take = p.body
+    if (used + len > max) {
+      full = true
+      const room = max - used - tags
+      if (p.atom || room <= 0) continue
+      take = body.slice(0, room).join('')
+      const b = take.lastIndexOf('[')  // never half a marker
+      if (b >= 0 && !take.includes(']', b) && MARK_AT.test(p.body.slice(b))) take = take.slice(0, b)
+      if (!take) continue
+    }
+    const n = tags + cps(take).length
+    text += p.open + take + p.close
+    used += n
+    kept += full ? n - cps(p.close).length : n  // the re-added close tag is not counted as kept
+    own ||= !p.atom && hasWords(take)
+  }
+  return { text, truncated: full, truncated_chars: total - kept, pasted, prose, own }
+}

@@ -16,7 +16,8 @@ import { readJson, rm, run, writePrivate } from './fs'
 import { nowIso, relLog } from './log'
 import { acctHome, ACCT_HOME_SH } from '../lib/sh'
 import { type Load, type Sess, disabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, userMessagesAnnounced } from './state'
-import { redact, redactedEmpty } from '../lib/redact'
+import { redact } from '../lib/redact'
+import { type Shaped, shapeText } from '../lib/paste'
 import { cps, skipReason } from '../lib/text'
 import { ANSWER_END_MAX, USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
 import { rejectionProbe } from '../lib/evidence'
@@ -149,86 +150,10 @@ export async function userMessagesGate($: any, L: Load, s: Sess): Promise<string
   return null
 }
 
-// Pasted blocks. Two layers behind ONE function (markPastes):
-//  layer 1: Claude Code writes a paste into the transcript as <pasted_content id="..">..</pasted_content>; when the event text carries that tag, ONLY the tagged blocks are pastes.
-//  layer 2 (text without the tag): a fenced ``` block, or a run of 6+ consecutive lines that look like console / code / stack-trace output (the heuristic of
-//  research/.../step2/lengths2.py paste_chars).
-// A pasted block that reads as HIS OWN SENTENCES (dictation arrives as a paste) stays his text (counted in pasted_prose_chars); code, logs and output become ONE marker
-// `[pasted block, N chars]` at the same position (counted in pasted_chars). Not verified: whether the mod's prompt.submit text carries the tag (a probe is running).
-// ponytail: layer 2 is a line-shape heuristic (indented `at x (`, `File "`, `$ `, box drawing, diff headers, a line over 160 chars): a long pasted prose line inside a run counts as paste.
-// the real shape (probe 2026-12): open <pasted_content id="N">, close </pasted_content id="N"> (the close tag carries the id too); a missing close tag runs to the end of the text
-const TAG = /<pasted_content\b([^>]*)>([\s\S]*?)(?:<\/pasted_content\b[^>]*>|$)/g
-const ANY_TAG = /<\/?pasted_content\b[^>]*>/g
-const tagsOf = (x: string) => (x.match(ANY_TAG) ?? []).join('|')
-const FENCE = /```[\s\S]*?```/g
-const PASTE_LINE = /^\s*(\$ |[A-Za-z_.]+Error|Traceback|at \S+ \(|\s+at |File "|[a-z]+@[a-z-]+[: ]|[│├└┌─┐┘]|\d+\s*[|:]\s|diff --git|@@ |[+-]{3} )/
-const PASTE_MARK = (n: number) => `[pasted block, ${n} chars]`
-// prose test (THE threshold): at least 5 words and fewer than 8 % of the characters are symbols or digits (code, paths, brackets, operators, numbers); a ``` block is never prose.
-// False positives (read as prose, kept): a log or output made of plain words ("Starting server ... done"), a pasted chat message. False negatives (replaced): his own
-// pasted sentences with many URLs / paths / version numbers (>= 8 % symbols and digits), and very short pastes (< 5 words).
-export const PROSE_MAX_SYMBOL_SHARE = 0.08, PROSE_MIN_WORDS = 5
-export function isProse(block: string): boolean {
-  if (block.includes('```')) return false
-  const n = [...block].length, words = (block.match(/\p{L}+/gu) ?? []).length
-  const sym = (block.match(/[\d{}[\]()<>=;/\\|_*#$@~^&%+`"']/g) ?? []).length
-  return words >= PROSE_MIN_WORDS && n > 0 && sym / n < PROSE_MAX_SYMBOL_SHARE
-}
-export function markPastes(text: string): { text: string; pasted: number; prose: number } {
-  let pasted = 0, prose = 0
-  const mark = (s: string) => { pasted += [...s].length; return PASTE_MARK([...s].length) }
-  if (TAG.test(text)) {
-    TAG.lastIndex = 0
-    // kept PROSE stays marked exactly as Claude Code writes it (server rule: a quote is the person's only outside the mark); a missing close tag is added
-    return { text: text.replace(TAG, (_m, attrs: string, inner: string) => isProse(inner) ? (prose += [...inner].length, `<pasted_content${attrs}>${inner}</pasted_content${attrs}>`) : mark(inner)), pasted, prose }
-  }
-  const out: string[] = []
-  let block: string[] = []
-  const flush = () => { if (block.length >= 6) out.push(mark(block.join('\n'))); else out.push(...block); block = [] }
-  for (const seg of text.replace(FENCE, m => mark(m)).split('\n')) {
-    if (PASTE_LINE.test(seg) || seg.length > 160) block.push(seg); else { flush(); out.push(seg) }
-  }
-  flush()
-  return { text: out.join('\n'), pasted, prose }
-}
-const MARKER_AT = /^\[(?:redacted(?::[^\]\s]*)?|pasted block, \d+ chars)\]/
-// the first n code points without half a marker or half a tag at the end
-function cleanCut(marked: string, n: number): string {
-  let cut = cps(marked).slice(0, n).join('')
-  const open = cut.lastIndexOf('[')
-  if (open >= 0 && !cut.includes(']', open) && MARKER_AT.test(marked.slice(open))) cut = cut.slice(0, open)
-  const lt = cut.lastIndexOf('<')
-  if (lt >= 0 && !cut.includes('>', lt) && /^<\/?pasted_content\b/.test(marked.slice(lt))) cut = cut.slice(0, lt)
-  return cut
-}
-// the cut to `max` code points: it never leaves an unclosed paste. Inside one, the inner text is shortened and the matching close tag re-added WITHIN the limit; a paste
-// that would keep no inner text goes whole. kept = how many code points of the text survived (the re-added tag not counted).
-export function cutMarked(marked: string, max: number): { text: string; kept: number } {
-  let n = max
-  for (;;) {
-    const cut = cleanCut(marked, n)
-    const tags = [...cut.matchAll(ANY_TAG)], last = tags.at(-1)
-    if (!last || last[0].startsWith('</')) return { text: cut, kept: cps(cut).length }
-    const close = `</pasted_content${/^<pasted_content\b([^>]*)>/.exec(last[0])![1]}>`
-    const room = max - cps(close).length
-    if (cps(cut).length > room) { n = room; continue }
-    if (cut.length === last.index! + last[0].length) { const before = cut.slice(0, last.index); return { text: before, kept: cps(before).length } }
-    return { text: cut + close, kept: cps(cut).length }
-  }
-}
-// redact FIRST, then mark pastes, then cut to 8,000 code points; the cut never ends inside a marker
-export function shape(raw: string): { text: string; truncated: boolean; truncated_chars: number; pasted: number; prose: number } | null {
-  let red = redact(raw), before = 0
-  // redaction ran over a tag (a `password:` in front of a paste eats it): never send half a mark. Every paste becomes the marker BEFORE redacting instead.
-  if (tagsOf(red) !== tagsOf(raw)) red = redact(raw.replace(TAG, (_m, _a: string, inner: string) => { before += [...inner].length; return PASTE_MARK([...inner].length) }))
-  if (!red.trim() || redactedEmpty(raw, red)) return null
-  const done = markPastes(red)
-  const marked = done.text, prose = done.prose, pasted = done.pasted + before
-  // nothing but markers and punctuation left: no words of his own
-  if (!/[\p{L}\p{N}]/u.test(marked.replace(ANY_TAG, ' ').replace(/\[(?:redacted(?::[^\]\s]*)?|pasted block, \d+ chars)\]/g, ' '))) return null
-  const c = cps(marked)
-  if (c.length <= USER_MESSAGE_TEXT_MAX) return { text: marked, truncated: false, truncated_chars: 0, pasted, prose }
-  const { text, kept } = cutMarked(marked, USER_MESSAGE_TEXT_MAX)
-  return { text, truncated: true, truncated_chars: c.length - kept, pasted, prose }
+// redact, mark the pastes, cut to 8,000 code points: lib/paste.ts. null = nothing of his own is left (only markers, punctuation, redactions): not sent
+function shape(raw: string): Shaped | null {
+  const x = shapeText(raw, USER_MESSAGE_TEXT_MAX)
+  return x.own ? x : null
 }
 
 // prompt.submit (mid-turn only, before any skip): counts every one, buffers a human text

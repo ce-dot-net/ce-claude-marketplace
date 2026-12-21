@@ -6,6 +6,7 @@ import { APPLIED_LOG_IDS_CAP, coveredBy, shownByRetrieval, shownUnion, toolHayst
 import { APPEND_SH } from './sh'
 import { sha256Hex } from './cohort'
 import { switchOff } from './switches'
+import { hasPasteTag, shapeText } from './paste'
 import { deepRedact, redact } from './redact'  // secret redaction: lib/redact.ts (rules: lib/redact_rules.ts)
 
 // ---------- ace_after_task ----------
@@ -453,6 +454,17 @@ export function capText(field: 'task' | 'summary', text: string, max: number, hi
   hits.push({ field, chars_before: n, chars_after: [...out].length })
   return out
 }
+// the stored task text in the trace. With a paste tag it was shaped on write (lib/state.ts) and is only cut here, by lib/paste.ts (never through a tag);
+// without one it is redacted and cut as before
+function taskText(prompt: string, fullSteps: boolean | undefined, textCap: number, hits: TextCapHit[]): string {
+  const max = fullSteps === false ? 2000 : textCap
+  if (!hasPasteTag(prompt)) return fullSteps === false ? cpSlice(redact(prompt), max) : capText('task', redact(prompt), max, hits)
+  const x = shapeText(prompt, max, prompt)
+  if (!x.truncated || fullSteps === false) return x.text
+  const before = [...x.text].length + x.truncated_chars, out = x.text + `<truncated: ${before} chars>`
+  hits.push({ field: 'task', chars_before: before, chars_after: [...out].length })
+  return out
+}
 const shrink = (s: string, max: number, what: string) => s.length > max ? `<truncated: ${s.length} bytes — ${what}>` : s
 // The 8.3.0 truncate_trace, word for word (ACE_TRACE_FULL_STEPS off only): last 50 steps + every failed one, then task / summary at 2 MiB.
 const legacyStepFailed = (st: any) => typeof st.result === 'string' && /error|failed/i.test(st.result)
@@ -597,7 +609,7 @@ export function buildTrace(a: {
   const success = a.partialDeferred ? undefined : outcome.success  // 8.4.21: unknown stays unknown, never invented  // 8.1.3: end outcome + informational count; 8.4.6: denials apart
   const textCaps: TextCapHit[] = []
   const trace: any = {
-    task: `User request: ${a.fullSteps === false ? cpSlice(redact(a.userPrompt), 2000) : capText('task', redact(a.userPrompt), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)}`,
+    task: `User request: ${taskText(a.userPrompt, a.fullSteps, a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)}`,
     trajectory: a.tools.map((t, k) => ({ step: k + 1, tool: t.tool, action: t.action,
       result: t.result, status: recStatus(t), start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
       ...(a.fullSteps !== false && t.input !== undefined ? { tool_input: t.input } : {}), ...(a.fullSteps !== false && t.output !== undefined ? { tool_response: t.output } : {}) })),

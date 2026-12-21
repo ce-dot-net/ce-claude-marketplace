@@ -122,7 +122,7 @@ both('(f) a stored task older than 7 days is deleted and counted even while the 
 both('(h) pasted_chars in the row counts only the entries that were sent', async ($, on) => {
   const h = host(on, mk())
   await mainTask($, h)
-  for (let i = 0; i < 11; i++) { h.advance(2); await typed($, `number ${i}\n\`\`\`\ncode ${i}\n\`\`\``) }
+  for (let i = 0; i < 11; i++) { h.advance(2); await typed($, `number ${i}\n<pasted_content id="1">code ${i}</pasted_content id="1">`) }
   h.advance(5); await edit($); await done($); await wait()
   const t = traces(h)[0], row = rowsOf(h, 'user_messages_attached')[0]
   expect([row.sent, row.pasted_chars]).toEqual([10, t.user_messages.reduce((n: number, m: any) => n + m.pasted_chars, 0)])
