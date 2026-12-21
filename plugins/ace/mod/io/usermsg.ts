@@ -119,9 +119,9 @@ export async function deferredHumanPending($: any, L: Load, s: Sess, anchor: str
 }
 
 // the one-time notice (per user, marker in the data root): what travels and how to turn it off; never any text
-export const USER_MESSAGES_LINE = 'ACE: Texte, die du in einen laufenden Turn tippst, gehen geschwärzt (höchstens 8.000 Zeichen je Text) mit der Aufgabe zur Bewertung an den Server. Ausschalten: "userMessages" aus ~/.config/ace/config.json entfernen.'
+export const USER_MESSAGES_LINE = 'ACE: Mit userMessages gehen geschwärzt an den Server: Texte, die du tippst (in einen laufenden Turn, kurze Texte und Texte von Turns, die nicht gelernt werden), und bei einer Beschwerde das Ende der Antwort, auf die sie sich bezieht (je Text höchstens 8.000 Zeichen). Ausschalten: "userMessages" aus ~/.config/ace/config.json entfernen.'
 async function noticeOnce($: any, s: Sess) {
-  const marker = `${s.root}/user-messages-notice`
+  const marker = `${s.root}/user-messages-notice-v2`  // v2: the line now names the queued texts and the answer end: seen again after the old one
   if (await $.fs.exists(marker).catch(() => true)) return
   await writePrivate($, marker, '1')
   $.ui.log(USER_MESSAGES_LINE)
@@ -310,9 +310,10 @@ async function writeQueue($: any, s: Sess, q: Queue) {
 export const lastAnswerFile = (s: Sess) => `${s.sdir}/last-answer.json`
 export async function noteAnswer($: any, L: Load, s: Sess, answer: string) {
   if (await userMessagesGate($, L, s)) return
-  const para = String(answer ?? '').split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).pop() ?? ''
-  const red = cps(redact(para)).slice(-ANSWER_END_MAX).join('')
-  if (red.trim()) await writePrivate($, lastAnswerFile(s), JSON.stringify({ end: red }))
+  // redact the WHOLE answer first: a secret spanning a blank line (a PEM key) must never be split and leak in part; then split, take the last paragraph, cut
+  const para = redact(String(answer ?? '')).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).pop() ?? ''
+  const end = cps(para).slice(-ANSWER_END_MAX).join('')
+  if (end.trim()) await writePrivate($, lastAnswerFile(s), JSON.stringify({ end }))
 }
 async function lastAnswerEnd($: any, s: Sess): Promise<string | undefined> {
   const d = await readJson($, lastAnswerFile(s))

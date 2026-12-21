@@ -329,14 +329,14 @@ test('(d) the one-time notice is shown once per user before the first text is bu
   const h = host(on, base())
   await mainTask($, h)
   h.advance(5); await typed($, CORR); h.advance(5); await typed($, 'a second correction text'); h.advance(5); await tool($); await done($)
-  const lines = h.logs.filter((l: string) => l.startsWith('ACE: Texte, die du in einen laufenden Turn tippst'))
+  const lines = h.logs.filter((l: string) => l.startsWith('ACE: Mit userMessages'))
   expect(lines).toEqual([USER_MESSAGES_LINE])
   expect([USER_MESSAGES_LINE.includes('userMessages'), USER_MESSAGES_LINE.includes('config.json'), h.logs.join('\n').includes('second correction')]).toEqual([true, true, false])
-  expect(h.files.has(`${ROOT}/user-messages-notice`)).toBe(true)
+  expect(h.files.has(`${ROOT}/user-messages-notice-v2`)).toBe(true)
 })
 test('the notice is not shown while a gate is closed (nothing is buffered)', async ($, on) => {
   const h = host(on, base({ user: undefined })); await flow($, h)
-  expect(h.logs.some((l: string) => l.startsWith('ACE: Texte, die du in einen'))).toBe(false)
+  expect(h.logs.some((l: string) => l.startsWith('ACE: Mit userMessages'))).toBe(false)
 })
 test('withdrawn between buffering and learn: dropped as not_announced, counted, not sent', async ($, on) => {
   const h = host(on, base())

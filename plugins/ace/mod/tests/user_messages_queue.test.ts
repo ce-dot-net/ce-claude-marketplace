@@ -178,3 +178,27 @@ test('userMessagesField: position_unknown needs no after_step; kind and answer_e
   const big = (i: number) => UM({ after_step: i, kind: 'complaint', text: 'y'.repeat(7500), answer_end: 'z'.repeat(1000) })
   expect(userMessagesField([big(1), big(2), big(3)]).user_messages!.length).toBe(2)
 })
+
+// ---------- security: redact the WHOLE answer before it is split; the notice names everything that travels ----------
+const BODY1 = 'MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun', BODY2 = 'VTLwFiyn7Ci2NPWb9ZlPz8Ek8ZxTGvD6yqQXr5rR1LzXo9OeKbqTn2gqYk3WcVt'
+const PEM = `-----BEGIN RSA PRIVATE KEY-----\n${BODY1}\n\n${BODY2}\n-----END RSA PRIVATE KEY-----`
+test('a PEM key with a blank line at the end of the answer: nothing of it reaches the last-answer file or answer_end', async ($, on) => {
+  const h = host(on, mk())
+  await answerOnly($, 'show me the deploy key please', 't0', 'Here is the key you asked for:\n\n' + PEM)
+  const file = h.files.get(`${SDIR}/last-answer.json`) ?? ''
+  expect([file.includes(BODY1.slice(0, 20)), file.includes(BODY2.slice(0, 20)), file.includes('PRIVATE KEY')]).toEqual([false, false, false])
+  await answerOnly($, SCHEISSE, 't1')
+  const t = await learned($, h)
+  const all = JSON.stringify(t.user_messages)
+  expect([all.includes(BODY1.slice(0, 20)), all.includes(BODY2.slice(0, 20))]).toEqual([false, false])
+})
+test('the notice v2 names what travels; a user who saw the old line sees it once more; no typed text in it', async ($, on) => {
+  const h = host(on, mk({ files: { [`${ROOT}/user-messages-notice`]: '1' } }))
+  await submit($, OPUS); await submit($, 'nicht so.')
+  const lines = h.logs.filter((l: string) => l.startsWith('ACE: '))
+    .filter((l: string) => l.includes('userMessages'))
+  expect(lines.length).toBe(1)
+  expect(['nicht gelernt', 'kurze', 'Ende der Antwort', 'config.json'].filter(w => !lines[0]!.includes(w))).toEqual([])
+  expect(lines[0]!.includes('nicht Opus')).toBe(false)
+  expect(h.files.has(`${ROOT}/user-messages-notice-v2`)).toBe(true)
+})
