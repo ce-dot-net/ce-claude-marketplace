@@ -2,6 +2,7 @@
 python3.10, then python3 if >= 3.10; with only a 3.9 it exits 1 and writes one hook-error line, the shims exit 0."""
 import os
 import subprocess
+from _proc import run_bounded  # noqa: E402
 import sys
 from pathlib import Path
 
@@ -25,7 +26,7 @@ def run(tmp, path, cached=None):
         tools.mkdir()
         (tools / 'mkdir').symlink_to('/bin/mkdir')
     env = {'PATH': '%s:%s' % (path, tools), 'HOME': str(tmp), 'CLAUDE_PLUGIN_DATA': str(data)}
-    return subprocess.run(['/bin/bash', str(PLUGIN / 'scripts/ace-python')], capture_output=True, text=True, env=env), data
+    return run_bounded(['/bin/bash', str(PLUGIN / 'scripts/ace-python')], capture_output=True, text=True, env=env), data
 
 
 

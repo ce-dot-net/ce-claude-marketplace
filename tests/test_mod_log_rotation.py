@@ -5,6 +5,7 @@ The mod test runner forbids node imports, so the real shell string is extracted 
 import os
 import re
 import subprocess
+from _proc import run_bounded  # noqa: E402
 from pathlib import Path
 
 import pytest
@@ -29,7 +30,7 @@ def _rotate(tmp_path, plant):
     log.write_text("x")
     os.truncate(log, 52428801)
     plant(logs, outside)
-    r = subprocess.run(["sh", "-c", _append_sh(), "sh", str(log), str(cwd)], input=b'{"row":1}\n',
+    r = run_bounded(["sh", "-c", _append_sh(), "sh", str(log), str(cwd)], input=b'{"row":1}\n',
                        capture_output=True)
     return r, logs, log, outside
 
@@ -57,7 +58,7 @@ def test_new_log_is_0600(tmp_path):
     """final review: the relevance rows carry prompts; the mod creates the log 0600 like open_project_log."""
     cwd = tmp_path / "cwd"
     log = cwd / ".claude" / "data" / "logs" / "ace-relevance.jsonl"
-    r = subprocess.run(["sh", "-c", _append_sh(), "sh", str(log), str(cwd)], input=b'{"row":1}\n', capture_output=True)
+    r = run_bounded(["sh", "-c", _append_sh(), "sh", str(log), str(cwd)], input=b'{"row":1}\n', capture_output=True)
     assert r.returncode == 0 and log.read_text() == '{"row":1}\n'
     assert oct(log.stat().st_mode & 0o777) == oct(0o600)
 

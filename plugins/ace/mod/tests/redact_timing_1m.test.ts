@@ -35,7 +35,8 @@ const ECHO_SHAPES: [string, string][] = [['auth: z\n', 'echo hi|docker login -u 
   ['', 'echo|a --password-stdin x\n'], ['auth: z\n', 'echo|docker login --password-stdin\nok\n'], ['', 'printf|a --with-token auth: q\n']]
 for (const [head, unit] of ECHO_SHAPES)
   test(`timing-1m: echo shape linear up to 2M: ${JSON.stringify(unit)}`, { timeoutMs: 600_000 }, () => {
-    expectGrowth(f => head + unit.repeat(Math.floor(2_000_000 * f / unit.length)), redact, unit)
+    // 6 s sampling budget (limit unchanged): a busy Linux host once read ratio 6.27 vs 6.0; only the minimum counts, a pass still stops at the first good round
+    expectGrowth(f => head + unit.repeat(Math.floor(2_000_000 * f / unit.length)), redact, unit, { budgetMs: 6000 })
   })
 // Value spans of the key additions (quote / bracket / clear-rest scans): backslash runs after an opening quote once went quadratic (a
 // quote-token regex retried from every position of the run; in mod also past the line end). Kept FOR GOOD (= VALUE_SHAPES in

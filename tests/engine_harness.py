@@ -17,6 +17,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -26,6 +27,7 @@ REPO = Path(__file__).resolve().parent.parent
 # hermetic: with a developer/CI `npm ci` in plugins/ace, the repo engine would find the REAL plugin-local core
 # (DESIGN §23) and bypass every fake. The copy has no node_modules and is the root the hooks use (conftest).
 from plugin_copy import hermetic_root  # noqa: E402
+from _proc import kill_group, run_bounded  # noqa: E402,F401  (8.4.20: shared bounded-child helpers)
 PLUGIN = hermetic_root()
 ENGINE = PLUGIN / "engine"
 UTILS = REPO / "plugins" / "ace" / "shared-hooks" / "utils"
@@ -246,12 +248,17 @@ class FakeServer:
         portfile = root / "port"
         if portfile.exists():
             portfile.unlink()
-        self.proc = subprocess.Popen([sys.executable, str(FAKE_SERVER), str(port), str(self.log), str(portfile)],
-                                     env=dict(os.environ, FAKE_MODE=mode, **env))
+        with open(root / "srv.err", "wb") as err:  # a crashing server's traceback must not vanish
+            self.proc = subprocess.Popen([sys.executable, str(FAKE_SERVER), str(port), str(self.log), str(portfile)],
+                                         env=dict(os.environ, FAKE_MODE=mode, **env), start_new_session=True,
+                                         stdout=subprocess.DEVNULL, stderr=err)  # 8.4.20: never hold the step's stdout
         for _ in range(600):  # 30 s: a loaded 3-core CI runner starts python slowly
             if portfile.exists() and portfile.read_text().strip():
                 break
             time.sleep(0.05)
+        else:
+            self.stop()
+            raise RuntimeError("fake server did not start: " + (root / "srv.err").read_text(errors="replace")[-500:])
         self.url = "http://127.0.0.1:" + portfile.read_text().strip()
 
     def stored(self):
@@ -264,8 +271,7 @@ class FakeServer:
         return [json.loads(l) for l in self.log.read_text().splitlines() if l.strip()]
 
     def stop(self):
-        self.proc.kill()
-        self.proc.wait()
+        kill_group(self.proc)
 
 
 def sdk_env(root: Path, server: FakeServer, **extra):

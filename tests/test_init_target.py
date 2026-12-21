@@ -5,6 +5,7 @@ Mirror: plugins/ace/mod/tests/init_target.test.ts."""
 import json
 import os
 import subprocess
+from _proc import run_bounded  # noqa: E402
 import sys
 from pathlib import Path
 
@@ -77,7 +78,7 @@ def test_fallback_writer_matches_the_spec(tmp_path, case):
 # ---- the chain on real git worktrees: CLI first, our writer only when the CLI has no `init --json` ----
 
 def git(cwd, *a):
-    return subprocess.run(['git', '-C', str(cwd), *a], capture_output=True, text=True, check=True).stdout
+    return run_bounded(['git', '-C', str(cwd), *a], capture_output=True, text=True, check=True).stdout
 
 
 def worktree(tmp_path):

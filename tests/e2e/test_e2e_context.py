@@ -21,6 +21,8 @@ PLUGIN = REPO / 'plugins/ace'
 sys.path.insert(0, str(PLUGIN / 'shared-hooks/utils'))
 import ace_project_context as apc  # noqa: E402
 from plugin_copy import hermetic_root  # noqa: E402
+import engine_harness as E  # noqa: E402
+from _proc import run_bounded  # noqa: E402
 
 HOOKS = hermetic_root()  # the hooks under test must find the fake ace-cli, not a developer's npm-ci'd real one
 
@@ -28,8 +30,11 @@ pytestmark = pytest.mark.skipif(os.environ.get('ACE_E2E') != '1', reason='e2e: s
 ORG, PRJ = 'org_e2e', 'prj_e2e'
 
 
-def git(cwd, *a):
-    return subprocess.run(['git', '-C', str(cwd), *a], capture_output=True, text=True, check=True).stdout
+GIT_TIMEOUT = 60  # 8.4.20: own bound; output to files + group kill (a git child that keeps a pipe open can no longer block)
+
+
+def git(cwd, *a, timeout=None):
+    return run_bounded(['git', '-C', str(cwd), *a], timeout=GIT_TIMEOUT if timeout is None else timeout, text=True, check=True).stdout
 
 
 def mkrepo(p, remote='git@github.com:acme/e2e.git'):
@@ -60,8 +65,8 @@ def box(tmp_path, monkeypatch):
 
 
 def ctx_cli(cwd, *a, env=None):
-    return subprocess.run([str(HOOKS / 'scripts/ace-context'), *a], cwd=str(cwd), capture_output=True, text=True,
-                          env=dict(os.environ, **(env or {})))
+    return run_bounded([str(HOOKS / 'scripts/ace-context'), *a], cwd=str(cwd), text=True, timeout=60,
+                       env=dict(os.environ, **(env or {})))
 
 
 def ups(cwd, sid, prompt='please refactor the hook so it injects patterns when reading plugin files'):
@@ -150,15 +155,21 @@ def real_cli():
     return None
 
 
+def stop_server(proc):
+    E.kill_group(proc)  # 8.4.20: the whole process group (zombie-safe), then reap
+
+
 def fake_server(tmp, mode):
     port = tmp / ('port-' + mode)
     env = dict(os.environ, FAKE_STATUS=mode)
-    proc = subprocess.Popen([sys.executable, str(REPO / 'tests/engine_fake_server.py'), '0', str(tmp / 'srv.log'), str(port)], env=env)
+    with open(tmp / 'srv.err', 'wb') as err:  # a crashing server's traceback must not vanish
+        proc = subprocess.Popen([sys.executable, str(REPO / 'tests/engine_fake_server.py'), '0', str(tmp / 'srv.log'), str(port)], env=env,
+                                start_new_session=True, stdout=subprocess.DEVNULL, stderr=err)  # 8.4.20: never hold the step's stdout
     for _ in range(600):  # 30 s: a loaded 3-core CI runner starts python slowly
         if port.exists():
             return proc, 'http://127.0.0.1:%s' % port.read_text().strip()
         time.sleep(0.05)
-    proc.kill()
+    stop_server(proc)
     raise RuntimeError('fake server did not start')
 
 
@@ -197,7 +208,7 @@ def test_real_cli_verify_states_against_the_fake_server(box, monkeypatch, mode, 
         assert apc.verify(apc.context(str(main)), timeout=60) == state  # an old CLI refreshes and retries first
     finally:
         if proc:
-            proc.kill()
+            stop_server(proc)
 
 
 # ---- SDK prerelease (`ace-cli context --json`): the same answer as our resolver ----

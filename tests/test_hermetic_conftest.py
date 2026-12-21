@@ -4,6 +4,7 @@ developer's ACE_ORG_ID/ACE_PROJECT_ID)."""
 import os
 import shutil
 import subprocess
+from _proc import run_bounded  # noqa: E402
 from pathlib import Path
 
 import pytest
@@ -35,10 +36,10 @@ def test_cwd_is_not_the_checkout():
 def test_fake_ace_cli_logs_argv_and_returns_empty_search(fake_cli_calls):
     """The fake ace-cli is first on PATH, logs argv+stdin, answers search/learn offline."""
     assert "ace-tests-" in shutil.which("ace-cli")
-    out = subprocess.run(["ace-cli", "search", "--stdin", "--json"], input="hello",
+    out = run_bounded(["ace-cli", "search", "--stdin", "--json"], input="hello",
                          capture_output=True, text=True, check=True).stdout
     assert out.strip() == '{"count": 0, "similar_patterns": []}'
-    learn = subprocess.run(["ace-cli", "learn", "--json"], capture_output=True, text=True, check=True).stdout
+    learn = run_bounded(["ace-cli", "learn", "--json"], capture_output=True, text=True, check=True).stdout
     assert learn.strip() == "{}"
     assert fake_cli_calls() == [
         {"argv": ["search", "--stdin", "--json"], "stdin": "hello"},

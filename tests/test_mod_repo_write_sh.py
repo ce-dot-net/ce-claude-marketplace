@@ -2,6 +2,7 @@
 ace_project_context.safe_repo_write (security review 8.1.0). The mod's in-memory test host cannot run a shell."""
 import re
 import subprocess
+from _proc import run_bounded  # noqa: E402
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ def _script():
 
 
 def run(main, rel, text='{"orgId": "org_a", "projectId": "prj_a"}\n'):
-    return subprocess.run(['/bin/sh', '-c', _script(), 'sh', str(main), rel], input=text, text=True,
+    return run_bounded(['/bin/sh', '-c', _script(), 'sh', str(main), rel], input=text, text=True,
                           capture_output=True).returncode
 
 
@@ -79,7 +80,7 @@ def _const(name):
 
 
 def rm_shadow(path, root):
-    return subprocess.run(['/bin/sh', '-c', _const('REMOVE_SHADOW_SH'), 'sh', str(path), str(root)],
+    return run_bounded(['/bin/sh', '-c', _const('REMOVE_SHADOW_SH'), 'sh', str(path), str(root)],
                           capture_output=True, text=True).returncode
 
 
@@ -125,7 +126,7 @@ def test_remove_shadow_refuses_symlinks(wt):
 def test_realpath_sh(tmp_path):
     (tmp_path / 'real').mkdir()
     (tmp_path / 'link').symlink_to(tmp_path / 'real')
-    rp = lambda p: subprocess.run(['/bin/sh', '-c', _const('REALPATH_SH'), 'sh', str(p)], capture_output=True, text=True).stdout.strip()
+    rp = lambda p: run_bounded(['/bin/sh', '-c', _const('REALPATH_SH'), 'sh', str(p)], capture_output=True, text=True).stdout.strip()
     real = str((tmp_path / 'real').resolve())
     assert rp(tmp_path / 'link') == real
     assert rp(tmp_path / 'link' / '.git') == real + '/.git'  # a file path: its dir resolved, the name kept
