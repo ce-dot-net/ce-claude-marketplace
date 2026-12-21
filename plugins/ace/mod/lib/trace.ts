@@ -584,6 +584,7 @@ export function buildTrace(a: {
   followup?: unknown  // 8.4.3: the pending follow-up taken at this main learn (io/state.ts takeFollowup)
   partialDeferred?: boolean  // 8.4.21: a deferred task learned before its notification: partial_deferred true, the outcome stays UNKNOWN (no result.success)
   doubleBookedWith?: string  // 8.4.21: this task's text already travelled in the partial trace of that task (user_messages_double_booked_with)
+  userMessagesOmitted?: number  // 8.4.21: entries the bounded queue dropped before this trace (added to user_messages_omitted)
   userMessages?: unknown  // 8.4.21: the delivered mid-turn texts of this MAIN task, chronological (io/usermsg.ts); the gates were checked by the caller
   outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one)
   modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
@@ -635,7 +636,8 @@ export function buildTrace(a: {
   if (fu) trace[FOLLOWUP_KEY] = fu
   if (a.partialDeferred) trace.partial_deferred = true
   if (a.doubleBookedWith) trace.user_messages_double_booked_with = a.doubleBookedWith
-  Object.assign(trace, userMessagesField(a.userMessages))  // 8.4.21: nothing when absent or empty
+  Object.assign(trace, userMessagesField(a.userMessages))
+  if (a.userMessagesOmitted) trace.user_messages_omitted = (trace.user_messages_omitted ?? 0) + a.userMessagesOmitted  // 8.4.21: nothing when absent or empty
   trace.effort_level = a.effort
   trace.effort_weight = effortWeight(a.effort)
   // server "144": GitContext.commit_hash is REQUIRED (git {} / {session_commits: []} / null hash = 422, the whole trace lost): no hash, no git key
@@ -672,26 +674,37 @@ export function followupField(d: any): Followup | undefined {
 export const USER_MESSAGES_KEY = 'user_messages', USER_MESSAGE_TEXT_MAX = 8000, USER_MESSAGES_MAX = 10, USER_MESSAGES_TOTAL_MAX = 24000
 // where an entry came from; absent = typed into this task's own running turn
 export const USER_MESSAGE_SOURCES = ['follow_up_that_dropped_the_deferral', 'own_turn_unlearned', 'midturn_undelivered'] as const
-export type UserMessage = { after_step: number; text: string; truncated: boolean; ts: string; source?: typeof USER_MESSAGE_SOURCES[number]; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number }
+export const ANSWER_END_MAX = 1000, USER_MESSAGE_KINDS = ['complaint', 'note'] as const
+export type UserMessage = { after_step?: number; position_unknown?: true; kind?: typeof USER_MESSAGE_KINDS[number]; answer_end?: string; turn_id?: string; text: string; truncated: boolean; ts: string; source?: typeof USER_MESSAGE_SOURCES[number]; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number }
 export function userMessagesField(d: unknown): { user_messages?: UserMessage[]; user_messages_omitted?: number; user_messages_omitted_chars?: number } {
   const list = Array.isArray(d) ? d : []
   const ok: UserMessage[] = []
   const nat = (v: unknown) => v === undefined || (Number.isInteger(v) && (v as number) >= 0)
   for (const x of list) {
     const text = (x as any)?.text
-    if (Number.isInteger(x?.after_step) && x.after_step >= 0 && typeof text === 'string' && text.trim() && [...text].length <= USER_MESSAGE_TEXT_MAX
-      && typeof x.truncated === 'boolean' && typeof x.ts === 'string' && ISO_Z.test(x.ts) && (x.source === undefined || (USER_MESSAGE_SOURCES as readonly string[]).includes(x.source)) && nat(x.pasted_chars) && nat(x.pasted_prose_chars) && nat(x.truncated_chars))
-      ok.push({ after_step: x.after_step, text, truncated: x.truncated, ts: x.ts, ...(x.source ? { source: x.source } : {}), ...(x.pasted_chars ? { pasted_chars: x.pasted_chars } : {}), ...(x.pasted_prose_chars ? { pasted_prose_chars: x.pasted_prose_chars } : {}), ...(x.truncated_chars ? { truncated_chars: x.truncated_chars } : {}) })
+    const placed = x?.position_unknown === true ? x.after_step === undefined : x?.position_unknown === undefined && Number.isInteger(x?.after_step) && x.after_step >= 0
+    const end = x?.answer_end
+    if (placed && typeof text === 'string' && text.trim() && [...text].length <= USER_MESSAGE_TEXT_MAX
+      && typeof x.truncated === 'boolean' && typeof x.ts === 'string' && ISO_Z.test(x.ts) && (x.source === undefined || (USER_MESSAGE_SOURCES as readonly string[]).includes(x.source))
+      && (x.kind === undefined || (USER_MESSAGE_KINDS as readonly string[]).includes(x.kind)) && (end === undefined || (x.kind === 'complaint' && typeof end === 'string' && end.trim() && [...end].length <= ANSWER_END_MAX))
+      && (x.turn_id === undefined || (typeof x.turn_id === 'string' && x.turn_id && x.turn_id.length <= 64))
+      && nat(x.pasted_chars) && nat(x.pasted_prose_chars) && nat(x.truncated_chars)) {
+      const m: any = { text, truncated: x.truncated, ts: x.ts }
+      for (const k of ['after_step', 'position_unknown', 'source', 'kind', 'answer_end', 'turn_id', 'pasted_chars', 'pasted_prose_chars', 'truncated_chars']) if (x[k]) m[k] = x[k]
+      if (x.after_step === 0) m.after_step = 0
+      ok.push(m)
+    }
   }
+  const size = (m: UserMessage) => [...m.text].length + [...(m.answer_end ?? '')].length
   const kept: UserMessage[] = []
   let total = 0
-  for (let i = ok.length - 1; i >= 0; i--) {  // newest first
-    const n = [...ok[i]!.text].length
+  for (let i = ok.length - 1; i >= 0; i--) {  // newest first; answer_end counts in the total
+    const n = size(ok[i]!)
     if (kept.length >= USER_MESSAGES_MAX || total + n > USER_MESSAGES_TOTAL_MAX) break
     kept.unshift(ok[i]!); total += n
   }
   const omitted = list.length - kept.length
-  const chars = ok.slice(0, ok.length - kept.length).reduce((n, m) => n + [...m.text].length, 0)
+  const chars = ok.slice(0, ok.length - kept.length).reduce((n, m) => n + size(m), 0)
   return { ...(kept.length ? { [USER_MESSAGES_KEY]: kept } : {}), ...(omitted ? { user_messages_omitted: omitted } : {}), ...(chars ? { user_messages_omitted_chars: chars } : {}) }
 }
 // 8.4.5 the ONE place a feedback WITH ids is built. `vote_scope` ('shown' = the injected set of an explicit vote, 'evidenced') travels in the

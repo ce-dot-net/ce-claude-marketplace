@@ -1,5 +1,6 @@
 // session.start / session.end: the session and its marker at start; at the end the pending self-evals are flushed
 // and the session dir is removed unless a detached learn still holds its lock.
+import { countUnsent } from '../io/usermsg'
 import { rm } from '../io/fs'
 import { type HookArgs, type Load, deferFile, ensure, pendingFile, pendingFile830, readState, resolveSession } from '../io/state'
 import { startContext } from './context'
@@ -52,6 +53,7 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
   try {
     if (s) {
       await flushVote($, L, s).catch(async () => relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', reason: 'session_end_unflushed', session_id: s.sessionId, source: 'mod' }).catch(() => {}))  // 8.4.5: a pending vote leaves with the session (queued feedback trace), before the dir goes
+      await countUnsent($, s).catch(() => {})  // 8.4.21: typed texts that never travelled are counted
       await markEnded($, L, s)  // a clean end: the next session.start of this project reads it
       // A detached learn may still run (it owns its lock): keep the dir until the lock is stale, as ace_session_end.py.
       // 8.4.17: a main task still on disk (and a learn-deferred file) when the session goes ends here: one row per session end (rows only)

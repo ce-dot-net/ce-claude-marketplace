@@ -18,10 +18,13 @@ import { acctHome, ACCT_HOME_SH } from '../lib/sh'
 import { type Load, type Sess, disabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, userMessagesAnnounced } from './state'
 import { redact, redactedEmpty } from '../lib/redact'
 import { cps, skipReason } from '../lib/text'
-import { USER_MESSAGE_TEXT_MAX } from '../lib/trace'
+import { ANSWER_END_MAX, USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
+import { rejectionProbe } from '../lib/evidence'
+import { classifyRejection, rejectionMinConf } from '../lib/rejection'
+import { pendingFile } from './state'
 
 export const userMsgFile = (s: Sess) => `${s.sdir}/user-messages-main.json`
-type Entry = { task: string; turn: string; ts: number; text: string; truncated: boolean; head: string; n: number; step?: number; pasted?: number; prose?: number; tc?: number }
+type Entry = { task: string; turn: string; ts: number; text: string; truncated: boolean; head: string; n: number; step?: number; pasted?: number; prose?: number; tc?: number; answer_end?: string }
 type Counts = { kinds: Record<string, number>; not_human: number; origin_unknown: number; machine_text: number; empty_after_redaction: number }
 type Buf = { entries: Entry[]; counts: Record<string, Counts> }
 const emptyCounts = (): Counts => ({ kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 })
@@ -219,7 +222,7 @@ export async function noteUserMessage($: any, L: Load, s: Sess, e: any): Promise
     if (foreign) await row($, s, { event: 'user_messages_dropped', why: 'other_task', count: foreign, task_session_id: anchor })
     const c = b.counts[anchor] ??= emptyCounts()
     if (count) { (c[count] as number)++; if (count !== 'machine_text' && count !== 'empty_after_redaction' && kind) c.kinds[kind] = (c.kinds[kind] ?? 0) + 1 }
-    if (shaped && !count) { const h = pendingHead(raw, ''); b.entries.push({ task: anchor, turn: e.turnId, ts: now, text: shaped.text, truncated: shaped.truncated, head: h.head, n: h.n, ...(shaped.pasted ? { pasted: shaped.pasted } : {}), ...(shaped.prose ? { prose: shaped.prose } : {}), ...(shaped.truncated ? { tc: shaped.truncated_chars } : {}) }); L.umWait = true }
+    if (shaped && !count) { const h = pendingHead(raw, ''); const end = await lastAnswerEnd($, s); b.entries.push({ ...(end ? { answer_end: end } : {}),  task: anchor, turn: e.turnId, ts: now, text: shaped.text, truncated: shaped.truncated, head: h.head, n: h.n, ...(shaped.pasted ? { pasted: shaped.pasted } : {}), ...(shaped.prose ? { prose: shaped.prose } : {}), ...(shaped.truncated ? { tc: shaped.truncated_chars } : {}) }); L.umWait = true }
     await writeBuf($, s, b)
   })
 }
@@ -235,22 +238,32 @@ export function markDelivered($: any, L: Load, s: Sess, endMs: number, steps: nu
   })
 }
 
-// turn.start (main) with a text: a waiting entry that is this turn's own text is no message of the ended turn
-export function dropPromoted($: any, L: Load, s: Sess, text: string): Promise<void> {
+// turn.start (main) with a text: a waiting text that IS this turn's text is this task's own text, not a message of the ended turn. It moves to the queue under the NEW
+// task id (dropped there when that task is learned: no double booking; sent once as own_turn_unlearned when it is not). The same for a queued undelivered one.
+export function dropPromoted($: any, L: Load, s: Sess, text: string, task: string | null): Promise<void> {
   return enqueue(L, userMsgFile(s), async () => {
-    if (!(await $.fs.exists(userMsgFile(s)))) return
-    const b = await readBuf($, s)
-    const keep = b.entries.filter(x => x.step !== undefined || !pendingMatches({ head: x.head, n: x.n }, text))
-    if (keep.length === b.entries.length) return
-    const count = b.entries.length - keep.length
-    b.entries = keep
-    L.umWait = keep.some(x => x.step === undefined)
-    await writeBuf($, s, b)
-    await row($, s, { event: 'user_message_promoted', count })
+    let moved: Rec[] = []
+    if (await $.fs.exists(userMsgFile(s))) {
+      const b = await readBuf($, s)
+      const hit = b.entries.filter(x => x.step === undefined && pendingMatches({ head: x.head, n: x.n }, text))
+      if (hit.length) {
+        b.entries = b.entries.filter(x => !hit.includes(x))
+        L.umWait = b.entries.some(x => x.step === undefined)
+        await writeBuf($, s, b)
+        moved = hit.map(x => asRec(x, task, 'own_turn_unlearned'))
+      }
+    }
+    const q = await readQueue($, s)
+    const mine = q.records.filter(r => r.source === 'midturn_undelivered' && pendingMatches({ head: r.head, n: r.n }, text))
+    for (const r of mine) { r.task = task; r.source = 'own_turn_unlearned' }
+    if (!moved.length && !mine.length) return
+    q.records.push(...moved)
+    await writeQueue($, s, q)
+    await row($, s, { event: 'user_message_promoted', count: moved.length + mine.length })
   })
 }
 
-export type Taken = { entries: { after_step: number; text: string; truncated: boolean; ts: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number }[]; undelivered: number; counts: Counts } | undefined
+export type Taken = { entries: { after_step: number; text: string; truncated: boolean; ts: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number }[]; undelivered: number; counts: Counts; raw: Entry[] } | undefined
 // learn (main): take this task's entries out of the buffer (delivered ones, the undelivered count, the counters); the task's buffer is gone
 export function takeUserMessages($: any, L: Load, s: Sess, task: string | undefined): Promise<Taken> {
   return enqueue(L, userMsgFile(s), async () => {
@@ -261,13 +274,110 @@ export function takeUserMessages($: any, L: Load, s: Sess, task: string | undefi
     b.entries = b.entries.filter(x => x.task !== task); delete b.counts[task]
     L.umWait = b.entries.some(x => x.step === undefined)
     await writeBuf($, s, b)
-    return { entries: mine.filter(x => x.step !== undefined).sort((a, c) => a.ts - c.ts).map(x => ({ after_step: x.step!, text: x.text, truncated: x.truncated, ts: new Date(x.ts).toISOString(), ...(x.pasted ? { pasted_chars: x.pasted } : {}), ...(x.prose ? { pasted_prose_chars: x.prose } : {}), ...(x.tc ? { truncated_chars: x.tc } : {}) })),
-      undelivered: mine.filter(x => x.step === undefined).length, counts: counts ?? emptyCounts() }
+    return { entries: mine.filter(x => x.step !== undefined).sort((a, c) => a.ts - c.ts).map(x => ({ after_step: x.step!, text: x.text, truncated: x.truncated, ts: new Date(x.ts).toISOString(), ...(x.answer_end ? { answer_end: x.answer_end } : {}), ...(x.pasted ? { pasted_chars: x.pasted } : {}), ...(x.prose ? { pasted_prose_chars: x.prose } : {}), ...(x.tc ? { truncated_chars: x.tc } : {}) })),
+      undelivered: mine.filter(x => x.step === undefined).length, counts: counts ?? emptyCounts(), raw: mine }
   })
 }
 
-// reap / abstain: a task that ends without a learn takes its buffer with it (counted)
+// reap / abstain: a task that ends without a learn: its typed texts wait in the queue for the next learned trace
 export async function dropUserMessages($: any, L: Load, s: Sess, task: string | undefined, why: string): Promise<void> {
   const t = await takeUserMessages($, L, s, task)
-  if (t && (t.entries.length || t.undelivered)) await row($, s, { event: 'user_messages_dropped', why, count: t.entries.length + t.undelivered, task_session_id: task ?? null })
+  if (t?.raw.length) await queueEntries($, L, s, t.raw, why)
+}
+
+// ---------- the bounded per-session queue (8.4.21): typed texts of turns that are not learned, and texts with no delivery proof ----------
+// One 0600 file in the session dir (it survives a mod reload). A record names the task whose OWN text it is (null = none): it is dropped when that task is learned
+// (it was the task text) and waits while that task is still alive. The newest 10 records / 24,000 code points are kept, the rest is counted.
+export const queueFile = (s: Sess) => `${s.sdir}/user-messages-queue.json`
+export type Rec = { task: string | null; ts: number; turn?: string; text: string; truncated: boolean; head: string; n: number; source: 'own_turn_unlearned' | 'midturn_undelivered'; pasted?: number; prose?: number; tc?: number; answer_end?: string }
+type Queue = { records: Rec[]; dropped: number }
+const asRec = (x: Entry, task: string | null, source: Rec['source']): Rec => ({ task, ts: x.ts, turn: x.turn, text: x.text, truncated: x.truncated, head: x.head, n: x.n, source,
+  ...(x.pasted ? { pasted: x.pasted } : {}), ...(x.prose ? { prose: x.prose } : {}), ...(x.tc ? { tc: x.tc } : {}), ...(x.answer_end ? { answer_end: x.answer_end } : {}) })
+async function readQueue($: any, s: Sess): Promise<Queue> {
+  const d = await readJson($, queueFile(s))
+  return { records: Array.isArray(d?.records) ? d.records : [], dropped: Number.isInteger(d?.dropped) ? d.dropped : 0 }
+}
+async function writeQueue($: any, s: Sess, q: Queue) {
+  const size = (r: Rec) => [...r.text].length + [...(r.answer_end ?? '')].length
+  q.records.sort((a, b) => a.ts - b.ts)
+  // the newest record of a task still to be decided (learned = its own text, never sent from here) does not push an unlearned one out
+  const counted = () => q.records.at(-1)?.task ? q.records.slice(0, -1) : q.records
+  while (counted().length > USER_MESSAGES_MAX || (counted().length > 1 && counted().reduce((n, r) => n + size(r), 0) > USER_MESSAGES_TOTAL_MAX)) { q.records.shift(); q.dropped++ }
+  if (!q.records.length && !q.dropped) await rm($, queueFile(s))
+  else await writePrivate($, queueFile(s), JSON.stringify(q))
+}
+// the last paragraph of the newest main answer (redacted), kept only while the gate is open: what a following complaint hits
+export const lastAnswerFile = (s: Sess) => `${s.sdir}/last-answer.json`
+export async function noteAnswer($: any, L: Load, s: Sess, answer: string) {
+  if (await userMessagesGate($, L, s)) return
+  const para = String(answer ?? '').split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).pop() ?? ''
+  const red = cps(redact(para)).slice(-ANSWER_END_MAX).join('')
+  if (red.trim()) await writePrivate($, lastAnswerFile(s), JSON.stringify({ end: red }))
+}
+async function lastAnswerEnd($: any, s: Sess): Promise<string | undefined> {
+  const d = await readJson($, lastAnswerFile(s))
+  return typeof d?.end === 'string' && d.end ? d.end : undefined
+}
+// a typed first prompt (composer, not mid-turn): queued with its task id (null = no task, e.g. below the prompt minimum)
+export async function queueOwnText($: any, L: Load, s: Sess, raw: string, task: string | null): Promise<void> {
+  if (await userMessagesGate($, L, s)) return
+  const x = shape(raw)
+  if (!x) return
+  await noticeOnce($, s).catch(() => {})
+  const ts = await $.clock.now(), end = await lastAnswerEnd($, s), h = pendingHead(raw, '')
+  await enqueue(L, userMsgFile(s), async () => {
+    const q = await readQueue($, s)
+    q.records.push({ task, ts, text: x.text, truncated: x.truncated, head: h.head, n: h.n, source: 'own_turn_unlearned', ...(x.pasted ? { pasted: x.pasted } : {}), ...(x.prose ? { prose: x.prose } : {}), ...(x.truncated ? { tc: x.truncated_chars } : {}), ...(end ? { answer_end: end } : {}) })
+    await writeQueue($, s, q)
+  })
+}
+// entries of a task that is not learned (delivered ones: own_turn_unlearned) or without delivery proof (midturn_undelivered, position unknown)
+export async function queueEntries($: any, L: Load, s: Sess, entries: Entry[], why: string): Promise<void> {
+  if (!entries.length) return
+  await enqueue(L, userMsgFile(s), async () => {
+    const q = await readQueue($, s)
+    q.records.push(...entries.map(x => asRec(x, null, x.step === undefined ? 'midturn_undelivered' : 'own_turn_unlearned')))
+    await writeQueue($, s, q)
+  })
+  const unknown = entries.filter(x => x.step === undefined).length
+  if (unknown) await row($, s, { event: 'user_messages_queued_position_unknown', why, count: unknown })
+}
+// the learn of `task` takes what waits: its own text is dropped (it is the task text), records of a still alive task stay
+export function takeQueue($: any, L: Load, s: Sess, task: string | undefined): Promise<{ entries: any[]; dropped: number } | undefined> {
+  return enqueue(L, userMsgFile(s), async () => {
+    if (!(await $.fs.exists(queueFile(s)))) return undefined
+    const q = await readQueue($, s)
+    const alive = new Set<unknown>([(await readState($, s, 'main'))?.task_session_id])
+    const pend = await readJson($, pendingFile(s))
+    try { alive.add(JSON.parse(pend?.state ?? 'null')?.task_session_id) } catch { /* no pending id */ }
+    const own = q.records.filter(r => task && r.task === task)
+    const take = q.records.filter(r => !own.includes(r) && !(r.task && alive.has(r.task)))
+    const dropped = q.dropped
+    q.records = q.records.filter(r => !own.includes(r) && !take.includes(r))
+    q.dropped = 0
+    await writeQueue($, s, q)
+    return { dropped, entries: take.map(r => ({ ...(r.source === 'midturn_undelivered' ? { position_unknown: true } : { after_step: 0 }), text: r.text, truncated: r.truncated, ts: new Date(r.ts).toISOString(), source: r.source,
+      ...(r.turn ? { turn_id: r.turn } : {}), ...(r.pasted ? { pasted_chars: r.pasted } : {}), ...(r.prose ? { pasted_prose_chars: r.prose } : {}), ...(r.tc ? { truncated_chars: r.tc } : {}), ...(r.answer_end ? { answer_end: r.answer_end } : {}) })) }
+  })
+}
+// session end: what never travelled is counted (no text)
+export async function countUnsent($: any, s: Sess): Promise<void> {
+  const n = (await readQueue($, s)).records.length + (await readBuf($, s)).entries.length
+  if (n) await row($, s, { event: 'user_messages_unsent_at_end', count: n })
+}
+// kind of every entry, with the EXISTING rejection detector: the phrase probe, else the model judge under its own gates (ACE_REJECTION_MODEL, headless, sink).
+// A complaint keeps answer_end; a note does not carry it.
+export async function withKinds($: any, L: Load, entries: any[]): Promise<any[]> {
+  const model = L.interactive !== false && (await $.env.get('ACE_REJECTION_MODEL')) !== '0' && !(await $.env.get('ACE_TRACE_SINK'))?.trim()
+  const minConf = rejectionMinConf(await $.env.get('ACE_REJECTION_MIN_CONF'))
+  return Promise.all(entries.map(async m => {
+    const probe = rejectionProbe(m.text)
+    let complaint = !!probe.matched
+    if (!complaint && model && !probe.tooLong) {
+      const v = await classifyRejection($, m.text, m.answer_end ?? '', minConf)
+      complaint = v.reject === true && v.conf !== null && v.conf >= minConf
+    }
+    const { answer_end, ...rest } = m
+    return complaint ? { ...rest, kind: 'complaint', ...(answer_end ? { answer_end } : {}) } : { ...rest, kind: 'note' }
+  }))
 }

@@ -19,7 +19,7 @@ import { enqueueVerified, settleVote } from '../io/vote'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
-import { doubleBookedFile, dropPromoted, dropUserMessages, partialTracesGate, shapeFollowUp, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
+import { doubleBookedFile, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
 export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
@@ -39,10 +39,10 @@ const shownField = (state: any, applied: number[]) => {
   return ids.length ? { shown_ids: ids } : {}
 }
 // 8.4.21: the one log row of a main learn that had typed texts: COUNTS only, never text
-async function userMessagesRow($: any, s: Sess, typed: Taken, tsid: string | undefined, sent: number, omitted: number, dropped: string | null, kept?: { text: string }[], omittedChars?: number) {
+async function userMessagesRow($: any, s: Sess, typed: (NonNullable<Taken> & { queued?: number; complaint?: number }) | undefined, tsid: string | undefined, sent: number, omitted: number, dropped: string | null, kept?: { text: string }[], omittedChars?: number) {
   if (!typed) return
   const c = typed.counts
-  await relLog($, s, { timestamp: await nowIso($), event: 'user_messages_attached', session_id: s.sessionId, task_session_id: tsid ?? null, sent, delivered: typed.entries.length, undelivered: typed.undelivered,
+  await relLog($, s, { timestamp: await nowIso($), event: 'user_messages_attached', session_id: s.sessionId, task_session_id: tsid ?? null, sent, delivered: typed.entries.length, undelivered: typed.undelivered, queued_taken: typed.queued ?? 0, complaints: typed.complaint ?? 0,
     not_human: c.not_human, origin_unknown: c.origin_unknown, machine_text: c.machine_text, empty_after_redaction: c.empty_after_redaction, omitted, kinds: c.kinds,
     total_chars: (kept ?? []).reduce((n, m) => n + [...m.text].length, 0), omitted_chars: omittedChars ?? 0,
     pasted_chars: typed.entries.reduce((n, m) => n + (m.pasted_chars ?? 0), 0), pasted_prose_chars: typed.entries.reduce((n, m) => n + (m.pasted_prose_chars ?? 0), 0), truncated_chars: typed.entries.reduce((n, m) => n + (m.truncated_chars ?? 0), 0), ...(dropped ? { dropped } : {}), source: 'mod' }).catch(() => {})
@@ -88,6 +88,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const skip = !prompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !hasSubstantialWork(recs) ? 'no_substantial_work' : null
   if (skip) {
     await userMessagesRow($, s, typed, state.task_session_id, 0, 0, `learn_skipped:${skip}`)
+    if (typed?.raw.length) await queueEntries($, L, s, typed.raw, `learn_skipped:${skip}`)
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_skipped', session_id: s.sessionId, task_session_id: state.task_session_id ?? null, reason: skip, source: 'mod' }).catch(() => {})
     await reap($, L, s, key, state)
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, source: 'mod' })
@@ -152,10 +153,13 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const followup = key === 'main' && !park && !machine && !partial ? await takeFollowup($, s, state.retrieval_id, L) : undefined
     // 8.4.21: the typed texts travel only with every gate open NOW (the server's announcement, the config key userMessages, the privacy switches); never while parked
     const follow = partial?.follow ?? null
-    const typedT: Taken = typed ?? (follow ? { entries: [], undelivered: 0, counts: { kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 } } : undefined)
+    // the queue of unlearned / unproven texts (not for a parked trace): taken BEFORE this task's own undelivered texts are queued for the next one
+    const queued = key === 'main' && !park && !machine ? await takeQueue($, L, s, tsid) : undefined
+    if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step === undefined), 'undelivered')
+    const pool = [...(typed?.entries ?? []), ...(queued?.entries ?? []), ...(follow ? [{ after_step: recs.length, ...follow, source: 'follow_up_that_dropped_the_deferral' }] : [])]
+    const typedT: Taken = typed ?? (pool.length || queued?.dropped ? { entries: [], undelivered: 0, counts: { kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 }, raw: [] } : undefined)
     const umGate = typedT ? (park ? 'parked' : await userMessagesGate($, L, s)) : null
-    // the follow-up that dropped the deferral: the last message, after every step so far (it was typed after the last tool)
-    const userMessages = typedT && !umGate ? [...typedT.entries, ...(follow ? [{ after_step: recs.length, ...follow, source: 'follow_up_that_dropped_the_deferral' }] : [])] : undefined
+    const userMessages = typedT && !umGate ? (await withKinds($, L, pool)).sort((x, y) => String(x.ts).localeCompare(String(y.ts))) : undefined
     const dbl = key === 'main' && !partial ? await takeDoubleBooked($, s, tsid) : undefined
     const { ids: applied, capped } = appliedLogIds([...used.filter(id => m.has(id)), ...used.filter(id => !m.has(id))], rlog, shownUnion(shownByRetrieval(state.shown_searches)))
     // 8.4.12: only the trace carries shown_by_retrieval; the vote record (the next task's feedback.applied_log_ids) and the follow-up target keep the cap
@@ -170,13 +174,13 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (key === 'main' && !park && !machine && !partial && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: wire, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
-      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup, userMessages, partialDeferred: !!partial, doubleBookedWith: dbl,
+      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup, userMessages, partialDeferred: !!partial, doubleBookedWith: dbl, userMessagesOmitted: userMessages ? queued?.dropped : undefined,
       renderVariant: variant, renderControlPct: controlPct, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (playbook.length ? { reason: 'exit' } : undefined)),
       interactive: L.interactive, taskOrigin: machine, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_taken', session_id: s.sessionId, task_session_id: tsid ?? null, steps: recs.length, follow_up: !!follow && !umGate, user_messages: trace.user_messages?.length ?? 0, source: 'mod' }).catch(() => {})
     if (dbl) await relLog($, s, { timestamp: await nowIso($), event: 'double_booked', session_id: s.sessionId, task_session_id: tsid ?? null, with_task_session_id: dbl, source: 'mod' }).catch(() => {})
-    if (typedT) await userMessagesRow($, s, typedT, tsid, userMessages?.length ? (trace.user_messages?.length ?? 0) : 0, trace.user_messages_omitted ?? 0, umGate, trace.user_messages, trace.user_messages_omitted_chars)
+    if (typedT) await userMessagesRow($, s, { ...typedT, queued: queued?.entries.length ?? 0, complaint: (userMessages ?? []).filter((m: any) => m.kind === 'complaint').length }, tsid, userMessages?.length ? (trace.user_messages?.length ?? 0) : 0, trace.user_messages_omitted ?? 0, umGate, trace.user_messages, trace.user_messages_omitted_chars)
     // full steps: how often the hard cap bites (sizes only, never content)
     for (const c of textCaps) await relLog($, s, { timestamp: await nowIso($), event: 'text_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...c, source: 'mod' })
     if (cap) await relLog($, s, { timestamp: await nowIso($), event: 'trace_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...cap, source: 'mod' })
@@ -315,7 +319,6 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
     if (e.agentId === undefined) {
       L.turnSeen = 0
       L.mainTurn = e.turnId  // 8.4.21: the turn a typed text can be delivered into
-      if (e.text && L.umWait !== false) { const s0 = await ensure($, L); if (s0) await dropPromoted($, L, s0, e.text) }  // a waiting text that IS this turn's text is its task, not a message of the ended turn
       let anchor: string | null | undefined = L.pendingMain
       if (anchor === undefined) { // no prompt.submit bound: a prompt that waited for this turn, else what is on disk (hot reload)
         const s = await ensure($, L)
@@ -334,6 +337,7 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
       }
       L.turnAnchor.set(e.turnId, anchor as string | null)
       L.pendingMain = undefined
+      if (e.text) { const s0 = await ensure($, L); if (s0) await dropPromoted($, L, s0, e.text, (anchor as string | null) ?? null) }  // a waiting text that IS this turn's text is its task's own
     } else {
       const s = await ensure($, L)
       const prompt = L.spawnPrompts.get(e.agentId)
@@ -374,6 +378,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       const anchor = L.turnAnchor.has(e.turnId) ? L.turnAnchor.get(e.turnId) : state?.task_session_id
       L.turnAnchor.delete(e.turnId)
       if (L.mainTurn === e.turnId) L.mainTurn = undefined
+      if (e.reason === 'answer' && !e.isAborted) await noteAnswer($, L, s, e.answer).catch(() => {})
       const effort = L.stopEffort; L.stopEffort = undefined
       const running = L.stopDefer; L.stopDefer = null
       // 8.3.0 (S1): a main answer to a HUMAN prompt that made no task (a short "warum?") is what a following reply reacts to: it replaces the
@@ -428,13 +433,14 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
 // 8.4.21 C516: a new HUMAN prompt (composer) arrives while a task is deferred: BEFORE the deferral is dropped and the state overwritten, the deferred task is learned once
 // as a partial trace (everything since its start, outcome unknown). Claim first: the deferral is cleared before anything is awaited, so a notification arriving
 // meanwhile finds nothing (exactly once). Gate closed or nothing deferred: today's behaviour (the caller drops the deferral).
-export async function partialDeferred($: any, L: Load, s: Sess, text: string, newTsid: string): Promise<void> {
-  if (await partialTracesGate($, L, s)) return
+export async function partialDeferred($: any, L: Load, s: Sess, text: string, newTsid: string): Promise<boolean> {  // true = the text went with the partial trace
+  if (await partialTracesGate($, L, s)) return false
   const anchor = await deferredAnchor($, L, s)
-  if (!anchor) return
+  if (!anchor) return false
   await clearDeferred($, L, s)
   const follow = await shapeFollowUp($, L, s, text)
   if (follow) await writeDoubleBooked($, s, newTsid, anchor)
   const ok = await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', anchor, { follow })
   if (ok !== true && follow) await rm($, doubleBookedFile(s))  // nothing was sent: the next task is not double booked
+  return ok === true && !!follow
 }

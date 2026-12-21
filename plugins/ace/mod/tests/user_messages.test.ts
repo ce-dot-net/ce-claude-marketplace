@@ -41,8 +41,8 @@ test('a composer text typed mid-turn and followed by a tool step of the same tur
   await tool($)                              // step 3 delivers it
   await done($)
   expect(h.learns().length).toBe(1)
-  expect(lastTrace(h).user_messages).toEqual([{ after_step: 3, text: CORR, truncated: false, ts: iso(at) }])
-  expect(Object.keys(lastTrace(h).user_messages[0]).sort()).toEqual(['after_step', 'text', 'truncated', 'ts'])
+  expect(lastTrace(h).user_messages).toEqual([{ after_step: 3, text: CORR, truncated: false, ts: iso(at), kind: 'note' }])
+  expect(Object.keys(lastTrace(h).user_messages[0]).sort()).toEqual(['after_step', 'kind', 'text', 'truncated', 'ts'])
   expect(lastTrace(h).user_messages_omitted).toBe(undefined)
   const row = attached(h)[0]
   expect([row.sent, row.undelivered, row.omitted]).toEqual([1, 0, 0])

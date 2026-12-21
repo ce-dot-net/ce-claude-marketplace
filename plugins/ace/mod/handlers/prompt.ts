@@ -17,7 +17,7 @@ import { redact, redactedEmpty } from '../lib/redact'
 import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
-import { deferredHumanPending, noteUserMessage } from '../io/usermsg'
+import { deferredHumanPending, noteUserMessage, queueOwnText } from '../io/usermsg'
 import { partialDeferred } from './turn'
 import { isUuid } from '../lib/trace'
 import type { FollowupMode } from '../lib/cohort'
@@ -309,6 +309,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
     if (!midTurn) L.pendingMain = reason === 'machine_prompt' || reason === 'deferred_task_pending' ? await deferredAnchor($, L, s) : null
+    // 8.4.21: a short typed decision ('nicht Opus') makes no task: it travels with the next learned trace
+    if (reason === 'prompt_too_short' && !midTurn && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, null).catch(() => {})
     await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, { origin: e.origin?.kind ?? null })
     return e
   }
@@ -353,7 +355,11 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   }
   if (!defer) {
     // 8.4.21: a typed human prompt that drops a deferred task takes it as a partial trace first (gated; otherwise nothing changes)
-    if (!midTurn && !machineKind && !e.command && !e.isMeta && e.origin?.kind === 'composer') await partialDeferred($, L, s, text, tsid).catch(() => {})
+    if (!midTurn && !machineKind && !e.command && !e.isMeta && e.origin?.kind === 'composer') {
+      const went = await partialDeferred($, L, s, text, tsid).catch(() => false)
+      // the typed text of this task, kept until the task is learned (then it is its task text) or proven unlearned (then it travels on)
+      if (!went) await queueOwnText($, L, s, text, tsid).catch(() => {})
+    }
     L.pendingMain = tsid
     L.mainSeen = 0
     await clearDeferred($, L, s)  // accepted edge (CHANGELOG): a new human prompt before the notification drops the deferred learn
