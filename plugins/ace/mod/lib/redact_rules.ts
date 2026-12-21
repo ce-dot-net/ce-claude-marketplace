@@ -95,11 +95,16 @@ export const KEY_SHAPES = new RegExp([
 ].join('|'), 'g')
 // A JWT is found from its second part and read back to the first 'eyJ' of the run before the dot (a regex from every 'eyJ' is quadratic).
 export const JWT_TAIL = /\.eyJ[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]+)?/g
-// A German (or 'password') credential word, then ':', '=', 'ist', 'is' or 'lautet'; CRED_VALUE: one token without spaces. It goes when it
-// has a digit, or a lower-case letter and a capital after the first character ('Teamarbeit' is a German noun, not mixed case).
-// ponytail: at most 256 characters of a value are read (bounds the scan).
-export const CRED_WORD = /(?:passwort|kennwort|password|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|(?<![a-zäöü])pin(?:-?code)?(?![a-zäöü]))(?:[ \t]{0,4}[:=]|[ \t]{1,4}(?:ist|is|lautet)(?![a-zäöü])[ \t]{0,4}:?)[ \t]{0,4}["'„“”‚‘`(]{0,2}/gi
-export const CRED_VALUE = /[^ \t\r\n"'“”‘’`]{6,256}/y
+// German credential words (also the key names secretKey() knows). CRED_ASSIGN: word, optional markdown emphasis and closing (escaped)
+// quote, ':' or '=': the value goes like an English key's value (to the line end or the closing quote; 'password' is a key rule word).
+// CRED_PROSE: word, then 'ist' / 'is' / 'lautet'; CRED_VALUE, one token without spaces, goes only when it has a digit, or a lower-case
+// letter and a capital after the first character ('Teamarbeit' is a German noun, not mixed case).
+// ponytail: at most 256 characters of a prose value are read (bounds the scan).
+const CRED_NAMES = String.raw`passwort|kennwort|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|(?<![a-zäöü])pin(?:-?code)?(?![a-zäöü])`
+export const CRED_KEY = new RegExp(CRED_NAMES, 'i')
+export const CRED_ASSIGN = new RegExp(String.raw`(?:${CRED_NAMES})[*_]{0,3}(?:\\{0,7}["'])?[ \t]{0,4}[:=][ \t]{0,4}`, 'gi')
+export const CRED_PROSE = new RegExp(String.raw`(?:${CRED_NAMES}|password)[*_]{0,3}[ \t]{1,4}(?:ist|is|lautet)(?![a-zäöü])[ \t]{0,4}:?[ \t]{0,4}[*_"'„“”‚‘${'`'}(]{0,6}`, 'gi')
+export const CRED_VALUE = /[^ \t\r\n]{6,256}/y
 
 // ---- layer 6: .env lines (write '[redacted:env]') ----
 // KEY=value whose key has a secret-like SEGMENT (split at '_'; AUTHOR or SESSION_TIMEOUT stay). Optional tool prefix before the key:
@@ -140,9 +145,9 @@ export const START = /[\n\r]|["']|\\[nr]|<<<[ \t]*|(?:(?<![A-Za-z0-9_])|(?<=\\[n
 // a YAML '- '); the shapes are tried right after the blanks first, then after this prefix (a pgpass host:port: reads like a grep prefix)
 export const START_LINE_HEAD = /[ \t]*[+-]*[ \t]*(?:[0-9]+(?:[\t→]|\\t)|[^ \t\r\n:"'\\]{1,256}:[0-9]+:|[^ \t\r\n:"'\\]{1,256}-[0-9]+-|[0-9]+[:-])?[+-]*[ \t]*(?:-[ \t]+)?/y
 export const START_HEAD = /[ \t]*(?:-[ \t]+)?/y
-export const START_NV = /name:[ \t]*(?:\\?["'])?([A-Za-z_][A-Za-z0-9_.-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/y
+export const START_NV = /name:[ \t]*(?:\\?["'])?([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/y
 // a JSON name / value object inside a string ({\"name\": \"X\", \"value\": \"Y\"}: escaped quotes), read from the quote before 'name'
-export const START_NV_JSON = /(?:name|key)\\?"[ \t]*:[ \t]*\\?"([A-Za-z_][A-Za-z0-9_.-]{0,127})\\?"[ \t]*,[ \t]*\\?"value\\?"[ \t]*:[ \t]*(?=\\?")/y
+export const START_NV_JSON = /(?:name|key)\\?"[ \t]*:[ \t]*\\?"([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})\\?"[ \t]*,[ \t]*\\?"value\\?"[ \t]*:[ \t]*(?=\\?")/y
 // a YAML block scalar indicator as the whole value ('|', '>-', '|+2', a comment after it): the value is the lines below that are more indented
 export const START_BLOCK = /[|>][-+0-9]{0,2}[ \t]*(?:#[^\n]*)?(?=\r?\n)/y
 export const START_ENV = /(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)(?:\\?["'])?[ \t]*([=:])(?![=:])[ \t]*/y

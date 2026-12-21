@@ -24,7 +24,7 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  KEY_SHAPES, JWT_TAIL, CRED_WORD, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, CRED_KEY, CRED_ASSIGN, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 export { ENTROPY_LEN_FACTOR, ENTROPY_MIN, REDACT_BLOCK, SWITCH_MIN } from './redact_rules'
@@ -684,8 +684,8 @@ export function startSpans(t: string): [number, number][] {
     && n.toUpperCase().split('_').every(x => WEAK_SEGS.has(x) || !START_SEGS.has(x)) && harmless(t, v, n, k, line)
   const shape = (p: number): number => {
     let m: RegExpExecArray | null
-    if ((m = searchFrom(START_NV, t, p)) && (secretKey848(m[1]!) || envSecretX(m[1]!))) return p + m[0].length
-    if ((m = searchFrom(START_NV_JSON, t, p)) && (secretKey848(m[1]!) || envSecretX(m[1]!))) return p + m[0].length
+    if ((m = searchFrom(START_NV, t, p)) && (secretKey848(m[1]!) || envSecretX(m[1]!) || CRED_KEY.test(m[1]!))) return p + m[0].length
+    if ((m = searchFrom(START_NV_JSON, t, p)) && (secretKey848(m[1]!) || envSecretX(m[1]!) || CRED_KEY.test(m[1]!))) return p + m[0].length
     if ((m = searchFrom(START_ENV, t, p)) && envSecretX(m[1]!) && !(m[1] === 'auth' && m[2] === ':' && !(/[A-Za-z]/.test(t[p + m[0].length] ?? '') && piped(t, p, line)) && searchFrom(START_AUTH_KEEP, t, p + m[0].length))) return weak(m[1]!, p, p + m[0].length) ? -1 : p + m[0].length
     if ((m = searchFrom(START_PGPASS, t, p))) return p + m[0].length
     return -1
@@ -767,7 +767,7 @@ function mergeSpans(...lists: [number, number][][]): [number, number][] {
   for (const [a, b] of all) { const l = out[out.length - 1]; if (l && l[1] >= a) l[1] = Math.max(l[1], b); else out.push([a, b]) }
   return out
 }
-// 8.4.21: key shapes glued to anything, JWTs, and the value behind a German credential word (rules: redact_rules.ts KEY_SHAPES ...).
+// 8.4.21: key shapes glued to anything and JWTs (rules: redact_rules.ts KEY_SHAPES ...).
 function keySpans(t: string): [number, number][] {
   const out: [number, number][] = []
   for (const m of t.matchAll(KEY_SHAPES)) out.push([m.index, m.index + m[0].length])
@@ -777,15 +777,28 @@ function keySpans(t: string): [number, number][] {
     const head = t.indexOf('eyJ', i)
     if (head >= 0 && head + 8 <= m.index) out.push([head, m.index + m[0].length])
   }
-  for (const m of t.matchAll(CRED_WORD)) {
-    const a = m.index + m[0].length
-    CRED_VALUE.lastIndex = a
-    const v = CRED_VALUE.exec(t)?.[0].replace(/(?<![.,;:!?)])[.,;:!?)]+$/, '')
-    if (v && v.length >= 6 && !v.startsWith('[redacted') && (/[0-9]/.test(v) || (/\p{Ll}/u.test(v) && /.\p{Lu}/u.test(v)))) out.push([a, a + v.length])
-  }
   return out
 }
-const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t))
+// The values behind German credential words. A match inside a value already taken is skipped and the line end is found once (linear).
+function credSpans(t: string): [number, number][] {
+  const out: [number, number][] = [], c: ScanCache = {}
+  let end = 0, eol = -1
+  for (const m of t.matchAll(CRED_ASSIGN)) {
+    if (m.index < end) continue
+    const v = m.index + m[0].length
+    if (eol < v) { eol = t.indexOf('\n', v); if (eol < 0) eol = t.length }
+    const [a, b] = valueSpan(t, v, eol, c) ?? [v, eol]  // a bare number is a password here, not a setting
+    if (b > a && !t.startsWith('[redacted', a)) { out.push([a, b]); end = b }
+  }
+  for (const m of t.matchAll(CRED_PROSE)) {
+    const a = m.index + m[0].length
+    CRED_VALUE.lastIndex = a
+    const v = CRED_VALUE.exec(t)?.[0].replace(/(?<![.,;:!?)"'“”*_`])[.,;:!?)"'“”*_`]+$/, '')
+    if (v && v.length >= 6 && !v.startsWith('[redacted') && (/[0-9]/.test(v) || (/\p{Ll}/u.test(v) && /.\p{Lu}/u.test(v)))) out.push([a, a + v.length])
+  }
+  return mergeSpans(out)
+}
+const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), credSpans(t))
 
 // ---------- final: the character-level union of pass 1 (8.4.8's output) and pass 2 ----------
 // Pass 1's output o1 is the original text with stretches replaced by labels ('[redacted…]', and the echo rule's ' [redacted] |', whose
@@ -864,7 +877,7 @@ export function redactPass1(text: string): string {
 export const secretKeyCache = new Map<string, boolean>()
 export const secretKey = (k: string) => {
   let v = secretKeyCache.get(k)
-  if (v === undefined) { v = redact(`${k}=x`) !== `${k}=x`; if (secretKeyCache.size < 10_000) secretKeyCache.set(k, v) }
+  if (v === undefined) { v = CRED_KEY.test(k) || redact(`${k}=x`) !== `${k}=x`; if (secretKeyCache.size < 10_000) secretKeyCache.set(k, v) }
   return v
 }
 // Pass 1 (8.4.8's behaviour): a secret name by 8.4.8's vocabulary only (8.4.8's redact = pass 1); name / value pairs and deepRedactPass1 use it.
