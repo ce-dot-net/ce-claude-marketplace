@@ -63,6 +63,9 @@ const SHAPES: [string, (w: string) => string][] = [
   ['yaml name value', w => `- name: ${w}\n  value: nurklein`], ['json name value', w => `{"name": "${w}", "value": "nurklein"}`], ['flag', w => `tool --${w} nurklein rest`],
   ['flag equals', w => `tool --db-${w}=nurklein`], ['url query', w => `https://h.de/a?${w}=nurklein&x=1`], ['php define', w => `define('DB_${w.toUpperCase()}', 'nurklein');`],
   ['after prose', w => `bitte beachte das ${w}: nurklein`], ['markdown colon inside', w => `**${w}:** nurklein`],
+  ['markdown bold', w => `**${w}**: nurklein`], ['markdown underscore', w => `__${w}__: nurklein`], ['markdown italic in prose', w => `das *${w}*: nurklein`],
+  ['key word first', w => `token_${w}: nurklein`], ['key word first block', w => `secret_${w}:\n  admin / geheim\n\nrest`], ['umlaut suffix', w => `${w}_für_admin: nurklein`],
+  ['umlaut prefix', w => `lösch_${w}: nurklein`], ['umlaut in env', w => `TOKEN_${w.toUpperCase()}_ÄNDERUNG=nurklein`],
 ]
 const swap = (s: string, w: string) => s.split('PASSWORD').join(w.toUpperCase()).split('Password').join(cap(w)).split('password').join(w)
 for (const w of WORDS)
@@ -81,4 +84,20 @@ test("the prose forms skip markdown emphasis and do not stop at a quote inside a
   for (const [t, v] of [['Das Passwort ist **Sommer2026!**', 'Sommer2026'], ['das Passwort lautet _Zq9xK7wP_', 'Zq9xK7wP'], ["Das Kennwort ist Ab'cd1234ef", 'cd1234ef'],
     ['the password is `Zq9x"K7wPm3`', 'K7wPm3'], ['**Passwort** ist Zq9xK7wP', 'Zq9xK7wP']] as [string, string][])
     expect([t, redact(t).includes(v)]).toEqual([t, false])
+})
+
+test('emphasis around the word and umlauts in the key name do not show the value', () => {
+  for (const w of ['password', ...WORDS]) {
+    for (const t of [`**${w}**: nurklein`, `*${w}*: nurklein`, `__${w}__: nurklein`, `- **${cap(w)}**: nurklein`, `token_${w}: nurklein`, `${w}_für_admin: nurklein`])
+      expect([t, redact(t).includes('nurklein')]).toEqual([t, false])
+    for (const k of [`token_${w}`, `${w}_für_admin`]) expect([k, secretKey(k), deepRedact({ [k]: 'nurklein' })[k]]).toEqual([k, true, '[redacted]'])
+  }
+})
+
+test('a PEM key behind a key word goes to its END line, also over blank lines (the key rule stops at the first blank line)', () => {
+  const pem = '-----BEGIN ' + 'RSA PRIVATE KEY-----\nabc def\n\nbodyline two\n-----END ' + 'RSA PRIVATE KEY-----'
+  for (const w of ['password', ...WORDS]) {
+    const r = redact(`${w}: ${pem}\nafter`)
+    expect([w, r.includes('bodyline'), r.includes('after')]).toEqual([w, false, true])
+  }
 })
