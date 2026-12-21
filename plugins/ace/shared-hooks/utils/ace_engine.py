@@ -2,7 +2,7 @@
 """Which process runs a search/learn: the in-process @ace-sdk/core engine or ace-cli (DESIGN §14).
 
 argv builders only; ace_cli.py owns spawning and fallback. `python3 ace_engine.py --status`
-prints select() as JSON (used by /ace-doctor).
+prints select() as JSON (a manual diagnostic).
 """
 import json
 import os
@@ -63,23 +63,6 @@ def select():
     if gate.get('ok'):
         out['engine'] = 'lib'
     return out
-
-
-def search_command(query, *, org=None, project=None, session_id=None, node=None, cli=None, pin=True, ids=()):
-    """(argv, stdin_bytes). node=None -> the CLI head `cli`, else the engine.
-
-    CLI: session_id (the TASK session) is always sent as --session-id (cli >= 4.3.1: request field, no
-    sessions.db; capped at the CLI's 512) and, with pin, also as --pin-session."""
-    if node:
-        payload = {'query': query, 'org': org, 'project': project, 'session_id': session_id}
-        payload = {k: v for k, v in payload.items() if v}
-        return [node, str(ENGINE_DIR / 'search.js')], json.dumps(payload).encode('utf-8')
-    argv = list(cli or (CLI_BIN,)) + ['search', '--stdin', '--json']
-    if session_id and pin:
-        argv += ['--pin-session', session_id]
-    if session_id:
-        argv += ['--session-id', str(session_id)[:512]]
-    return argv + list(ids), query.encode('utf-8', errors='replace')  # ids: --org/--project after the subcommand
 
 
 def learn_command(trace_path, *, retrieval_id=None, applied_log_ids=None, verbosity='detailed',

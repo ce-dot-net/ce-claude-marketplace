@@ -6,16 +6,11 @@ Pinned interface of ace_engine (stdlib, Python 3.9):
                "core_dir": str|None, "core_version": str|None}
       ACE_ENGINE=cli -> cli; no node -> cli; resolve.js gate failure -> cli (reason from the gate);
       otherwise lib.
-  search_command(query, *, org=None, project=None, session_id=None, node=None)
-      -> (argv, stdin_bytes). node=None -> the unchanged ace-cli argv
-      [ace-cli, search, --stdin, --json, (--pin-session X), (--top-k N)] + query bytes;
-      node=<path> -> [node, <engine>/search.js] + JSON {query, org, project, session_id?, top_k?}.
   learn_command(trace_path, *, retrieval_id=None, applied_log_ids=None, verbosity="detailed",
                 timeout=300, node=None) -> argv  (ace-cli learn ... | [node, <engine>/learn.js, ...])
   `python3 ace_engine.py --status` prints select() as JSON (used by /ace:ace-doctor).
-ace_cli.run_search / run_learn get their argv from ace_engine (module attribute lookup at call
-time) and fall back to the ace-cli path on: gate failure, missing node, ACE_ENGINE=cli, engine
-crash / non-JSON output (search). learn falls back only when the engine failed BEFORE sending
+the replay sender (ace_cli._learn) gets its argv from ace_engine (module attribute lookup at call
+time) and fall back to the ace-cli path on: gate failure, missing node, ACE_ENGINE=cli, crash. learn falls back only when the engine failed BEFORE sending
 (exit 3 / spawn error): a server error is never re-POSTed through the CLI (double F-080 credit).
 Every spawn writes a relevance row carrying `engine` ("lib"|"cli") and `reason`.
 """
@@ -76,43 +71,6 @@ def env(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- argv builders
 
-def test_search_command_cli_argv_unchanged(env, tmp_path):
-    e = env.use(E.make_prefix(tmp_path))
-    argv, stdin = e.engine.search_command("fix it", session_id="tsid-1")
-    assert argv == ["ace-cli", "search", "--stdin", "--json", "--pin-session", "tsid-1", "--session-id", "tsid-1"]
-    assert stdin == b"fix it"
-    argv, _ = e.engine.search_command("fix it")
-    assert argv == ["ace-cli", "search", "--stdin", "--json"]
-
-
-def test_search_command_has_no_top_k(env, tmp_path):
-    """8.4.12: the plugin sends no fixed top_k; the builder has no such parameter any more."""
-    e = env.use(E.make_prefix(tmp_path))
-    with pytest.raises(TypeError):
-        e.engine.search_command("q", top_k=8)
-
-
-def test_search_command_session_id_without_pin_and_capped(env, tmp_path):
-    """cli >= 4.3.1: --session-id stamps the task session on the request without sessions.db; capped at 512."""
-    e = env.use(E.make_prefix(tmp_path))
-    argv, _ = e.engine.search_command("q", session_id="tsid-1", pin=False)
-    assert argv == ["ace-cli", "search", "--stdin", "--json", "--session-id", "tsid-1"]
-    argv, _ = e.engine.search_command("q", session_id="x" * 600, pin=False)
-    assert argv[-1] == "x" * 512
-    argv, stdin = e.engine.search_command("q", session_id="tsid-1", pin=False, node="/node")
-    assert b"session_id" in stdin, "engine payload unchanged (it already sends session_id)"
-
-
-def test_search_command_lib_argv_and_stdin_json(env, tmp_path):
-    e = env.use(E.make_prefix(tmp_path))
-    argv, stdin = e.engine.search_command("fix it", org="org_a", project="prj_b", session_id="tsid-1",
-                                          node="/x/node")
-    assert argv == ["/x/node", str(E.ENGINE / "search.js")]
-    assert json.loads(stdin) == {"query": "fix it", "org": "org_a", "project": "prj_b",
-                                 "session_id": "tsid-1"}
-    _, stdin = e.engine.search_command("q", org="o", project="p", node="/x/node")
-    assert json.loads(stdin) == {"query": "q", "org": "o", "project": "p"}
-
 
 def test_learn_command_cli_and_lib(env, tmp_path):
     e = env.use(E.make_prefix(tmp_path))
@@ -126,8 +84,6 @@ def test_learn_command_cli_and_lib(env, tmp_path):
     assert lib[lib.index("--transcript") + 1] == "/t.json"
     assert lib[lib.index("--retrieval-id") + 1] == "r1"
     assert lib[lib.index("--applied-log-ids") + 1] == "1,2"
-
-
 
 
 # ---------------------------------------------------------------- select(): gate + every fallback reason
@@ -195,8 +151,6 @@ def _run_in_copy(plugin, code, path, cwd):
     return json.loads(r.stdout)
 
 
-
-
 @needs_node
 def test_plugin_local_core_ignores_an_unusable_ace_cli_shim(tmp_path):
     """volta/asdf: ace-cli on PATH is a shim whose realpath is not @ace-sdk/cli. PATH must not matter."""
@@ -212,9 +166,6 @@ def test_plugin_local_core_ignores_an_unusable_ace_cli_shim(tmp_path):
 def test_cli_head_comes_from_the_caller(env, tmp_path):
     """r3d: cli_argv() may return [node, cli.js]; the builders must not hard-code the head."""
     e = env.use(E.make_prefix(tmp_path))
-    argv, stdin = e.engine.search_command("q", session_id="t", cli=["/n", "/cli.js"])
-    assert argv == ["/n", "/cli.js", "search", "--stdin", "--json", "--pin-session", "t", "--session-id", "t"]
-    assert stdin == b"q"
     assert e.engine.learn_command("/t.json", cli=["/n", "/cli.js"])[:3] == ["/n", "/cli.js", "learn"]
 
 
@@ -241,11 +192,6 @@ def test_preflight_rejects_a_partial_engine_dir(env, tmp_path, monkeypatch, scri
 # ---------------------------------------------------------------- run_search through the engine
 
 
-
-
-
-
-
 def _assert_cli_fallback(e, reason_substr=None):
     calls = e.cli_calls("search")
     assert calls, "fallback must spawn ace-cli search"
@@ -255,16 +201,6 @@ def _assert_cli_fallback(e, reason_substr=None):
     assert all(r.get("reason") for r in cli_rows), rows
     if reason_substr:
         assert any(reason_substr in r["reason"] for r in cli_rows), rows
-
-
-
-
-
-
-
-
-
-
 
 
 # ---------------------------------------------------------------- run_learn through the engine
@@ -340,7 +276,6 @@ def test_run_learn_engine_timeout_is_logged_and_not_retried(env, tmp_path, monke
 
 
 # ---------------------------------------------------------------- doctor + ADR (mod-callable interface)
-
 
 
 def test_adr_records_engine_decision_and_mod_interface():

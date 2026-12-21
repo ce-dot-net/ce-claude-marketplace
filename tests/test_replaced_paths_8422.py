@@ -39,3 +39,9 @@ def test_python_learn_chain_is_gone_the_mod_learns():
     assert mod_has('lib/trace.ts', 'export function learnArgv', 'export function detachedLearnArgv', 'held=Q.hold', 'Q.settle(')
     assert mod_has('handlers/turn.ts', 'detachedLearnArgv', 'ACE_TRACE_SINK')
     assert mod_has('handlers/permission.ts', 'detachedLearnArgv')
+
+
+def test_python_search_argv_is_gone_the_mod_searches():
+    assert 'search_command' not in defined('ace_engine')
+    assert {'preflight', 'select', 'learn_command'} <= defined('ace_engine')  # the replay sender
+    assert mod_has('io/spawn.ts', 'export async function engineSearch', "engineScript($, 'search.js')")
