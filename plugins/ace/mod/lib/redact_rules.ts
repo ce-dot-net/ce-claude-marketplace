@@ -28,7 +28,7 @@
 // stays hidden (property test, no exception list).
 export const REDACT_BLOCK = 500
 // German credential words: key names exactly like 'password' (8.4.21). 'pin' only at a word boundary (lib/redact.ts pinWord: 'spin' stays).
-const DE = 'passwort|passwörter|kennwort|kennwörter|zugangsdaten|schl(?:ü|ue)ssel|geheimnis'
+const DE = 'passwort|kennwort|zugangsdaten|schl(?:ü|ue)ssel|geheimnis'
 const DE_FLAG = `${DE}|(?<![a-z])pin(?:code)?(?![a-z])`
 const KEYS = `password|passwd|passphrase|pwd|secret|token|credential|authorization|cookie|api[-_]?key|${DE}|pin(?:code)?`
 export const SPAN_RULES: [string, RegExp | [RegExp, RegExp], boolean][] = [

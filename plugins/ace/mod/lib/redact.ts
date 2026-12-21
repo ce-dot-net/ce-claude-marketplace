@@ -205,25 +205,7 @@ const fakeMatch = (s: string, a: number, b: number) => Object.assign([s.slice(a,
 // 'pin' / 'pincode' is a key word only at a segment ('_', '-', '.', any non-letter) or camel-case boundary: userPin, simPIN, not spin / pinned.
 function pinWord(s: string, a: number, b: number): boolean {
   const letter = /\p{L}/u, low = /[a-z]/, up = /[A-Z]/, before = s[a - 1] ?? '', after = s[b] ?? ''
-  if (after === 's' && /^P(?:IN|in)$/.test(s.slice(a, b)) && !letter.test(s[b + 1] ?? '') && !letter.test(before)) return true  // PINs
   return (!letter.test(before) || (low.test(before) && up.test(s[a]!))) && (!letter.test(after) || (up.test(after) && (low.test(s[b - 1]!) || low.test(s[b + 1] ?? ''))))  // userPinHash, PINNeu (not PINNED)
-}
-// 8.4.22, the German credential words only: ONLY the word match is narrower, what is hidden behind a match is unchanged. A lower-case
-// letter glued on makes a compound, no key ('Schlüsselwörter', 'Kennwortrichtlinie', 'Passwortfeld'), unless it is a plural or inflection
-// ending (Passworte, Passworts, Passwörtern, Schlüssels, Geheimnisses, PINs); capitals and camel case stay a key. Behind a hyphen only the
-// wiring topics 'Pin-Belegung' / 'Pin-Zuordnung' are free, and only when the rest of the line is at least two plain words (no digit, no
-// mixed case) and nothing else follows; every other 'PIN-…' stays a key.
-const DE_WORD = /^(?:passw(?:o|ö)rt|kennw(?:o|ö)rt|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|pin)/i
-const INFLECTION = /(?:e|es|s|n|en|er|ern|se|ses|sen)(?!\p{Ll})/uy
-const PIN_TOPIC = /-(?:Belegung|Zuordnung)(?:en)?[ \t]{0,4}[:=][ \t]{0,4}(?:\p{Lu}?\p{Ll}{1,30}[.,;]?[ \t]{1,4}){1,20}\p{Lu}?\p{Ll}{1,30}[.!?]?[ \t\r]{0,4}(?=$|\n[ \t\r]{0,4}(?:\n|$))/uy
-// The narrower match is for running text only. A STRUCTURED key (object key, name / value pair of deepRedact) matches as in 8.4.21: every
-// compound is a secret key. Set around the key probe, which is synchronous.
-let structuredKey = false
-const asKey = (probe: () => boolean) => { structuredKey = true; try { return probe() } finally { structuredKey = false } }
-function compound(s: string, a: number, b: number): boolean {
-  if (structuredKey) return false
-  if (/^pin/i.test(s.slice(a, b))) return !!searchFrom(PIN_TOPIC, s, b)
-  return /\p{Ll}/u.test(s[b] ?? '') && !searchFrom(INFLECTION, s, b)
 }
 // 8.4.8's key rule (pass 1) and the key addition (pass 2): a secret word starts the key; the name run after it is read once per run (a
 // later word in the same run ends at the same place, so a failing tail skips the whole run: 8.4.8's leftmost match, linear); in pass 2 a
@@ -234,7 +216,6 @@ function keySearch([start, tail]: [RegExp, RegExp], s: string, pos: number, c: S
     if (!m) return null
     const we = m.index + m[0].length
     if (/^pin/i.test(m[0]) && !pinWord(s, m.index, we)) { pos = m.index + 1; continue }
-    if (DE_WORD.test(m[0]) && compound(s, m.index, we)) { pos = m.index + 1; continue }
     if (c.from === undefined || we < c.from || we > c.runEnd!) { searchFrom(NAME_RUN, s, we); c.from = we; c.runEnd = NAME_RUN.lastIndex }
     const t = searchFrom(tail, s, c.runEnd!)
     if (!t) { pos = c.runEnd!; continue }
@@ -819,38 +800,12 @@ function proseSpans(t: string): [number, number][] {
   }
   return out
 }
-// 8.4.22: behind ANY word holding a German credential word (the free compounds too: 'Passwortfeld: …') plus ':' / '=' a key-like value goes,
-// ONLY the value: 8 or more characters without a blank, with a digit or a capital after the first character. Also a value on the next line
-// and a name / value pair. Linear: a name run is read once; a token over 512 characters is hidden unexamined.
-const DE_STEM = /passw(?:o|ö)rt|kennw(?:o|ö)rt|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|pin(?=-(?:Belegung|Zuordnung))/giu
-const COMPOUND_SEP = /[*_]{0,3}(?:\\{1,7})?["']?[*_]{0,3}(?:[ \t]{0,4},?\s{0,8}(?:-[ \t])?["']?value["']?)?[ \t]{0,8}[:=]{1,2}>?[ \t]{0,8}(?:[|>]?[ \t]{0,4}\r?\n[ \t]{0,16})?/y
-const COMPOUND_LEAD = /[\\"'`*_(<„“‚‘]{0,9}/y
-const NON_BLANK = /\S*/y
-const keyLike = (v: string) => v.length >= 8 && (/\d/.test(v) || (/\p{Ll}/u.test(v) && /.\p{Lu}/u.test(v)))
-function compoundSpans(t: string): [number, number][] {
-  const out: [number, number][] = []
-  let done = -1
-  for (const m of t.matchAll(DE_STEM)) {
-    const a = m.index + m[0].length
-    if (a <= done) continue  // inside a name run or a long token already looked at
-    searchFrom(NAME_RUN, t, a)
-    done = NAME_RUN.lastIndex
-    if (!searchFrom(COMPOUND_SEP, t, done)) continue
-    const lead = searchFrom(COMPOUND_LEAD, t, COMPOUND_SEP.lastIndex)![0], v = COMPOUND_LEAD.lastIndex
-    searchFrom(NON_BLANK, t, v)
-    const end = NON_BLANK.lastIndex
-    if (end - v > 512) { out.push([v, end]); done = end; continue }
-    const quote = /["'`](?=[^"'`]*$)/.exec(lead)?.[0]
-    let raw = t.slice(v, end)
-    if (quote) raw = raw.split(quote)[0]!
-    if (/[?&][\w-]{0,64}$/.test(t.slice(Math.max(0, m.index - 66), m.index))) raw = raw.split(/&(?=\w+=)/)[0]!  // a URL query value
-    // closing punctuation stays readable; '!' and '?' do not (password characters)
-    const core = raw.replace(/(?:[.,;:\\"'`)\]}>”]|\*\*|__)+$/, '')
-    if (keyLike(raw) && core) out.push([v, v + core.length])
-  }
-  return mergeSpans(out)
-}
-const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), compoundSpans(t))
+// 8.4.22: the inflected forms the key words miss (the umlaut plural, 'PINs'): the value goes to the end of its line. A span of its own in
+// pass 2, so it only ADDS to what is hidden: as a key word of pass 1 an earlier match would move that rule's 500-character block window.
+const INFLECTED = [/(?:passw|kennw)örter[A-Za-z0-9_ÄÖÜäöüß-]{0,64}/giu, /(?<!\p{L})P(?:IN|in)s(?!\p{L})/gu]
+  .map(w => new RegExp(w.source + /[*_]{0,3}(?:\\{1,7})?["']?[*_]{0,3}[ \t]*[:=][ \t]*/.source + /([^\n]+)/.source, w.flags))
+const inflectedSpans = (t: string): [number, number][] => INFLECTED.flatMap(rx => [...t.matchAll(rx)].map(m => [m.index + m[0].length - m[1]!.length, m.index + m[0].length] as [number, number]))
+const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t))
 
 // ---------- final: the character-level union of pass 1 (8.4.8's output) and pass 2 ----------
 // Pass 1's output o1 is the original text with stretches replaced by labels ('[redacted…]', and the echo rule's ' [redacted] |', whose
@@ -929,7 +884,7 @@ export function redactPass1(text: string): string {
 export const secretKeyCache = new Map<string, boolean>()
 export const secretKey = (k: string) => {
   let v = secretKeyCache.get(k)
-  if (v === undefined) { v = asKey(() => redact(`${k}=x`) !== `${k}=x`); if (secretKeyCache.size < 10_000) secretKeyCache.set(k, v) }
+  if (v === undefined) { v = redact(`${k}=x`) !== `${k}=x`; if (secretKeyCache.size < 10_000) secretKeyCache.set(k, v) }
   return v
 }
 // Pass 1 (8.4.8's behaviour): a secret name by 8.4.8's vocabulary only (8.4.8's redact = pass 1); name / value pairs and deepRedactPass1 use it.
@@ -945,7 +900,7 @@ export const secretKey848 = (k: string) => {
 // additions, e.g. sort-key or tls.key, is dropped too: a false positive of the additions, never below 8.4.8).
 type Deep = { str: (s: string) => string, key: (k: string) => boolean }
 const DEEP_FINAL: Deep = { str: s => redact(s), key: k => secretKey(k) }  // secretKey (full redact) covers secretKey848 (pass 1 is inside redact)
-const DEEP_PASS1: Deep = { str: s => redactPass1(s), key: k => asKey(() => redactPass1(`${k}=x`) !== `${k}=x`) }  // uncached: secretKey848 is the text's
+const DEEP_PASS1: Deep = { str: s => redactPass1(s), key: k => secretKey848(k) }
 export function deepRedact(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_FINAL) }
 export function deepRedactPass1(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_PASS1) }
 function deepWalk(v: any, depth: number, f: Deep): any {
