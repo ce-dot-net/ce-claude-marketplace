@@ -205,30 +205,20 @@ const fakeMatch = (s: string, a: number, b: number) => Object.assign([s.slice(a,
 // 'pin' / 'pincode' is a key word only at a segment ('_', '-', '.', any non-letter) or camel-case boundary: userPin, simPIN, not spin / pinned.
 function pinWord(s: string, a: number, b: number): boolean {
   const letter = /\p{L}/u, low = /[a-z]/, up = /[A-Z]/, before = s[a - 1] ?? '', after = s[b] ?? ''
+  if (after === 's' && /^P(?:IN|in)$/.test(s.slice(a, b)) && !letter.test(s[b + 1] ?? '') && !letter.test(before)) return true  // PINs
   return (!letter.test(before) || (low.test(before) && up.test(s[a]!))) && (!letter.test(after) || (up.test(after) && (low.test(s[b - 1]!) || low.test(s[b + 1] ?? ''))))  // userPinHash, PINNeu (not PINNED)
 }
-// 8.4.22, the German credential words only. Such a word is a key name across '_' / '-' or at a letter boundary (camel case and capitals
-// count as one): 'Schlüsselwörter', 'Kennwortrichtlinie', 'Schlüsselbund' are compounds, 'Pin-Belegung' is a pin topic ('Pin-Code' is a PIN).
-const DE_WORD = /^(?:passwort|kennwort|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|pin)/i
-const PIN_TOPIC = /^-(?!Code|Nummer|Number)\p{Lu}\p{Ll}/u
-const compound = (s: string, a: number, b: number) => /^pin/i.test(s.slice(a, b)) ? PIN_TOPIC.test(s.slice(b, b + 12)) : /\p{Ll}/u.test(s[b] ?? '')
-// Behind such a word a normal sentence loses only its value (the first token): a word, then at least two more plain words or short numbers,
-// an article / preposition / negation being one of the first two tokens (a multi-word passphrase with prose behind it is not one); or 'value, Name: word' at the line end. Only the first 200 characters of the line
-// are read (linear). ponytail: a closed word list; a passphrase that itself starts like German prose keeps all but its first word.
-const PROSE_WORD = new Set('der die das den dem des ein eine einen einem einer nicht beim bei im am zum zur und mit für von auf siehe bitte mindestens'.split(' '))
-const PLAIN = /^(?:\p{L}+(?:-\p{L}+)*|\d{1,4})[.,;!?]?$/u
-const KV_TAIL = /^[^\s,"'`]+(?=, \p{L}+: (?:\d{1,6}|\p{L}+)[ \t\r]*$)/u
-function sentenceCut(s: string, v: number): number | null {
-  const w = s.slice(v, v + 201), nl = w.indexOf('\n'), long = nl < 0 && w.length > 200
-  const line = nl < 0 ? w : w.slice(0, nl)
-  const kv = !long && KV_TAIL.exec(line)
-  if (kv) return v + kv[0].length
-  const t = line.trimEnd().split(/[ \t]+/)
-  if (long) t.pop()  // a token the window cut in two
-  const [first, ...rest] = t
-  if (!first || !/^(?:\p{L}+[.,;!?]?|\[redacted\])$/u.test(first) || rest.length < 2 || !rest.every(x => PLAIN.test(x))) return null
-  // '[redacted]' first: this is pass 1's own cut, read again by pass 2
-  return first === '[redacted]' || [first, rest[0]!].some(x => PROSE_WORD.has(x.toLowerCase().replace(/[.,;!?]$/, ''))) ? v + first.length : null
+// 8.4.22, the German credential words only: ONLY the word match is narrower, what is hidden behind a match is unchanged. A lower-case
+// letter glued on makes a compound, no key ('Schlüsselwörter', 'Kennwortrichtlinie', 'Passwortfeld'), unless it is a plural or inflection
+// ending (Passworte, Passworts, Passwörtern, Schlüssels, Geheimnisses, PINs); capitals and camel case stay a key. Behind a hyphen only the
+// wiring topics 'Pin-Belegung' / 'Pin-Zuordnung' are free, and only when the rest of the line is at least two plain words (no digit, no
+// mixed case) and nothing else follows; every other 'PIN-…' stays a key.
+const DE_WORD = /^(?:passw(?:o|ö)rt|kennw(?:o|ö)rt|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|pin)/i
+const INFLECTION = /(?:e|es|s|n|se|ses|sen)(?!\p{Ll})/uy
+const PIN_TOPIC = /-(?:Belegung|Zuordnung)(?:en)?[ \t]{0,4}[:=][ \t]{0,4}(?:\p{Lu}?\p{Ll}{1,30}[.,;]?[ \t]{1,4}){1,20}\p{Lu}?\p{Ll}{1,30}[.!?]?[ \t\r]{0,4}(?=$|\n[ \t\r]{0,4}(?:\n|$))/uy
+function compound(s: string, a: number, b: number): boolean {
+  if (/^pin/i.test(s.slice(a, b))) return !!searchFrom(PIN_TOPIC, s, b)
+  return /\p{Ll}/u.test(s[b] ?? '') && !searchFrom(INFLECTION, s, b)
 }
 // 8.4.8's key rule (pass 1) and the key addition (pass 2): a secret word starts the key; the name run after it is read once per run (a
 // later word in the same run ends at the same place, so a failing tail skips the whole run: 8.4.8's leftmost match, linear); in pass 2 a
@@ -366,20 +356,14 @@ function redactSpans(text: string): string {
   // the first match at or after an earlier pos that is still >= pos is the first one at or after pos). Linear on long outputs.
   const next: (RegExpExecArray | null | undefined)[] = SPAN_RULES.map(() => undefined)
   let scanned = 0, lastSep = -1, schemeAt = -1, blank: RegExpExecArray | null | undefined
-  let lineEnd = -1, tail: [number, number] | null = null  // tail: the block lines behind a cut sentence value, still hidden
   const flagCache = SPAN_RULES.map(() => ({} as ScanCache))
   for (;;) {
-    let best = null as RegExpExecArray | null, block = false, bname = ''  // `as`: assigned inside the forEach closure; plain `: T = null` narrows to never (TS2339 in `claude plugin validate`)
+    let best = null as RegExpExecArray | null, block = false  // `as`: assigned inside the forEach closure; plain `: T = null` narrows to never (TS2339 in `claude plugin validate`)
     SPAN_RULES.forEach(([name, rx, b], k) => {
       let m = next[k]
       if (m === undefined || (m !== null && m.index < pos)) next[k] = m = Array.isArray(rx) ? (SCANNERS[name] ?? lazySearch)(rx, text, pos, flagCache[k]!) : searchFrom(rx, text, pos)
-      if (m && (!best || m.index < best.index)) { best = m; block = b; bname = name }
+      if (m && (!best || m.index < best.index)) { best = m; block = b }
     })
-    if (tail && (!best || best.index >= tail[0])) {
-      if (pos < tail[1]) { out += text.slice(pos, tail[0]) + (pos <= tail[0] ? '\n[redacted]' : ''); pos = tail[1] }
-      tail = null
-      continue
-    }
     if (!best) break
     const start = best.index + best[0].length
     // Round 10 / L3: the token start remembered forward (was a backward scan per match: quadratic inside one long URL token)
@@ -392,16 +376,11 @@ function redactSpans(text: string): string {
     let end: number
     if (schemeAt > k && schemeAt + 3 <= best.index) { const e = searchFrom(URL_VALUE_END, text, start); end = e ? e.index : text.length }  // a URL query value
     else {
-      if (lineEnd < start) { lineEnd = text.indexOf('\n', start); if (lineEnd < 0) lineEnd = text.length }
-      end = lineEnd
+      end = text.indexOf('\n', start)
+      if (end < 0) end = text.length
       if (block) {  // Round 10 / L3: the next blank line cached like the rule matches (was searched again per match)
         if (blank === undefined || (blank !== null && blank.index < start)) blank = searchFrom(BLANK_LINE, text, start)
         end = Math.max(end, Math.min(blank ? blank.index : text.length, cpAdvance(text, start, REDACT_BLOCK)))
-      }
-      const cut = bname === 'key' && DE_WORD.test(best[0]) ? sentenceCut(text, start) : null
-      if (cut !== null) {
-        if (end > lineEnd) tail = [lineEnd, Math.max(end, tail?.[1] ?? 0)]
-        end = cut
       }
     }
     out += text.slice(pos, start) + '[redacted]'
@@ -663,8 +642,7 @@ function addSpans(text: string): [number, number][] {
     else if (bname === 'docker+') { end = text.indexOf('"', start); if (end < 0) end = text.length }
     else {
       if (eol < start) { eol = text.indexOf('\n', start); if (eol < 0) eol = text.length }  // the line end, found once per line
-      const cut = bname === 'key+' && DE_WORD.test((best as RegExpExecArray)[0]) ? sentenceCut(text, start) : null
-      const vs = cut !== null ? [start, cut] as [number, number] : bname === 'key+' ? valueSpan(text, start, eol, caches[0]!) : [start, eol] as [number, number]
+      const vs = bname === 'key+' ? valueSpan(text, start, eol, caches[0]!) : [start, eol] as [number, number]
       if (!vs) { pos = start; continue }  // a bare true / false / null / number: no addition
       [a, end] = vs
     }

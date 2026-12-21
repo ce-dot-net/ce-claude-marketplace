@@ -1,5 +1,6 @@
-// 8.4.22: the German credential words are key names only across _ - . or at a letter boundary, and in front of a normal
-// sentence only the value goes. The sentences are the reviewer's (8.4.21 review).
+// 8.4.22: ONLY the word matching of the German credential words is narrower: a real compound ('Schlüsselwörter', 'Kennwortrichtlinie') is
+// no key. Plural and inflected forms are the word; behind ':' or '=' the rest of the line goes as in 8.4.21. After a hyphen only
+// 'Pin-Belegung' / 'Pin-Zuordnung' with a digit-free prose value is free. The first list are the reviewer's sentences (8.4.21 review).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { redact, secretKey } from '../lib/redact.ts'
@@ -19,39 +20,31 @@ const NORMAL = [
     'Schlüssel = Primärschlüssel der Tabelle', 'Der Schlüssel ist 2048 Bit lang.', 'The password is stored in Vault.', 'Geheimnis: wird nicht verraten',
     'Die Zugangsdaten sind abgelaufen, bitte neu anmelden.', 'Kennwort: bitte beim Admin erfragen', 'pin: 3.3V', 'Pin 13 ist die LED.',
 ]
-const CUT: [string, string][] = [
-  ['Kennwort-Richtlinie: mindestens 12 Zeichen, eine Zahl.', 'Kennwort-Richtlinie: [redacted] 12 Zeichen, eine Zahl.'],
-  ['Schlüssel: user_id, Wert: 42', 'Schlüssel: [redacted], Wert: 42'],
-  ['Schlüssel = Primärschlüssel der Tabelle', 'Schlüssel = [redacted] der Tabelle'],
-  ['Geheimnis: wird nicht verraten', 'Geheimnis: [redacted] nicht verraten'],
-  ['Kennwort: bitte beim Admin erfragen', 'Kennwort: [redacted] beim Admin erfragen'],
-  ['Passwort: bitte beim Admin erfragen und danach im Team teilen, das ist so vereinbart.', 'Passwort: [redacted] beim Admin erfragen und danach im Team teilen, das ist so vereinbart.'],
-  ['Kennwort: bitte beim Admin erfragen\nzweite Zeile', 'Kennwort: [redacted] beim Admin erfragen\n[redacted]'],
-  ['Zugangsdaten: siehe Tresor', 'Zugangsdaten: [redacted]'],
-  ['pin: 3.3V', 'pin: [redacted]'],
-  ['pin = 13', 'pin = [redacted]'],
-]
-const changed = new Map(CUT)
-
-test('reviewer sentences: compounds and pin topics stay, a normal sentence loses only its value', () => {
-  const sentences = [...NORMAL, ...CUT.map(c => c[0]), 'Kennwortrichtlinie: mindestens 12 Zeichen', 'Schlüsselbund: hängt am Haken', 'Schlüsselwörter: async', 'Geheimnisse: keine']
-  // the prose form 'Das Passwort ist SicherHeit …' is not a key: its value-only cut is older and stays
-  const prose = sentences.filter(t => !changed.has(t) && !/ ist (SicherHeit|SuperDuperLang|ED25519|iCloud)/.test(t))
-  expect(prose.filter(t => redact(t) !== t).map(t => [t, redact(t)])).toEqual([])
-  expect(CUT.map(([t]) => [t, redact(t)])).toEqual(CUT)
-  expect([secretKey('Schlüsselwörter'), secretKey('Kennwortrichtlinie'), secretKey('Pin-Belegung')]).toEqual([false, false, false])
+test('compounds and a digit-free pin topic stay', () => {
+  const kept = ['Schlüsselwörter: async, await, yield.', 'Kennwortrichtlinie: mindestens 12 Zeichen', 'Schlüsselbund: hängt am Haken', 'Passwortfeld: leer lassen',
+    'Zugangsdatenverwaltung: siehe Wiki', 'Geheimnisträger: niemand', 'Passwörterliste: im Wiki', 'Pin-Belegung: siehe das Datenblatt']
+  expect(kept.filter(t => redact(t) !== t)).toEqual([])
+  expect([secretKey('Schlüsselwörter'), secretKey('Kennwortrichtlinie'), secretKey('Passwortfeld')]).toEqual([false, false, false])
 })
 
-test('still hidden: separators, camel case, capitals, digits, PIN codes, passphrases and anything token-like', () => {
-  const v = 'Zq9xK7wP'
-  for (const t of [`passwort_admin: ${v}`, `schlüssel-alt: ${v}`, `passwortNeu: ${v}`, `PASSWORTNEU=${v}`, `Passwort1: ${v}`, `PINNeu: ${v}`, `pin-code: ${v}`, `Pin-Code: ${v}`,
-    `PIN-CODE=${v}`, `Kennwort: ${v} bitte beim Admin erfragen`, `Kennwort: bitte beim Admin ${v} erfragen`, `Passwort: ${v} für den Server der Firma`,
-    'Passwort: correct horse battery staple', 'Passwort: mein hund heisst bello'])
-    expect([t, redact(t)]).toEqual([t, t.slice(0, t.search(/[:=]/) + 1) + (/[:=] /.test(t) ? ' ' : '') + '[redacted]'])
+test('plural and inflected forms are the word: the value goes', () => {
+  for (const w of ['Passworte', 'Passwörter', 'Passworts', 'Passwortes', 'Passwörtern', 'Kennwörter', 'Kennworts', 'Kennworte', 'Schlüssels', 'Schlüsseln',
+    'Geheimnisse', 'Geheimnisses', 'PINs', 'DB_PASSWORTE', 'passworts'])
+    for (const sep of [': ', '=']) expect([w, redact(`${w}${sep}Zq9xK7wP und mehr`)]).toEqual([w, `${w}${sep}[redacted]`])
 })
 
-test('1 MB of sentence-shaped key lines stays linear', () => {
-  for (const unit of ['Passwort: bitte beim Admin ', 'Kennwort: der die das\n', 'pin: und der ']) {
+test('to the end of the line, as before: a sentence behind a key word, a passphrase that starts like prose, a hyphen with a digit or a key', () => {
+  for (const [t, want] of [['Kennwort: bitte beim Admin erfragen', 'Kennwort: [redacted]'], ['Passwort: Salz und Pfeffer gemischt', 'Passwort: [redacted]'],
+    ['PIN-Admin: 1234', 'PIN-Admin: [redacted]'], ['Die Pin-Belegung: GPIO17 an Pin 11.', 'Die Pin-Belegung: [redacted]'], ['PIN-Admin: geheim', 'PIN-Admin: [redacted]'],
+    ['PIN-Admin: hunterXyz und so', 'PIN-Admin: [redacted]'], ['PIN-Konto: geheim ok', 'PIN-Konto: [redacted]'], ['PIN-Admin: Salz und Pfeffer gemischt', 'PIN-Admin: [redacted]'], ['Pin-Belegung: siehe GPIO17 unten', 'Pin-Belegung: [redacted]'], ['Pin-Code: siehe Tresor', 'Pin-Code: [redacted]'], ['Kennwort-Richtlinie: mindestens Zeichen', 'Kennwort-Richtlinie: [redacted]'],
+    ['passwortNeu: Zq9', 'passwortNeu: [redacted]'], ['PINNeu: 12', 'PINNeu: [redacted]']] as [string, string][])
+    expect([t, redact(t)]).toEqual([t, want])
+  // a pin topic with more lines behind it: hidden, the block would go with it
+  expect(redact('Pin-Belegung: siehe unten hier\nZq9xK7wP').includes('Zq9xK7wP')).toBe(false)
+})
+
+test('1 MB of German key lines stays linear', () => {
+  for (const unit of ['Passwort: bitte beim Admin ', 'Schlüsselwörter: ', 'Pin-Belegung: a b ', 'Pin-Belegung: a b\n\n']) {
     const text = unit.repeat(Math.ceil(1_000_000 / unit.length)).slice(0, 1_000_000)
     const start = Date.now(); redact(text)
     expect([unit, Date.now() - start < 3000]).toEqual([unit, true])
