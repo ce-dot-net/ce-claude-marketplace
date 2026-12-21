@@ -24,19 +24,30 @@ export function isProse(block: string): boolean {
 }
 
 type Piece = { id?: string; text: string; whole?: true }  // id = inside a paste; whole = the whole message, always the marker
-// null = the whole message counts as pasted: a tag shape other than the known one, redaction damaged a tag, an open tag has no close, or an id appears twice (a forged tag inside a paste ended it early)
+// null = the whole message counts as pasted: a tag shape other than the known one, redaction damaged a tag, an open tag has no close, or an id's opens and
+// closes do not alternate (a forged tag inside a paste ended it early)
 function split(red: string, raw: string): Piece[] | null {
   if (unknownPasteShape(raw)) return null
   const tags = [...red.matchAll(STRICT)]
   if (tags.map(t => t[0]).join('') !== (raw.match(STRICT) ?? []).join('')) return null
-  const seen = new Map<string, number>()
-  for (const k of tags.map(t => t[1]! + t[2]!)) seen.set(k, (seen.get(k) ?? 0) + 1)
+  // per id the tags must alternate open, close, open, close (Claude Code gives two pastes of one message the SAME id). A nested open of the same id, a
+  // close without its open or an open left over marks that id as forged. ponytail: a paste holding its own exact close AND open, in that order, reads as two
+  // pastes with his words between; its author cannot know the id in advance.
+  const isOpen = new Set<string>(), forged = new Set<string>()
+  for (const [, slash, id] of tags) {
+    if (isOpen.has(id!) !== !!slash) forged.add(id!)
+    if (slash) isOpen.delete(id!); else isOpen.add(id!)
+  }
   const out: Piece[] = []
   let at = 0
   for (const t of tags) {
-    if (t[1] || t.index! < at) continue  // a stray close, or a tag inside the block just taken
+    if (t.index! < at) continue  // a tag inside the block just taken
+    if (t[1]) {  // a stray close is harmless only when nothing opened that id: else its opening tag was swallowed by another block (crossing pairs)
+      if (tags.some(o => !o[1] && o[2] === t[2])) return null
+      continue
+    }
     const id = t[2]!, close = `</pasted_content id="${id}">`, start = t.index! + t[0].length, end = red.indexOf(close, start)
-    if (end < 0 || seen.get(id) !== 1 || seen.get('/' + id) !== 1) return null
+    if (end < 0 || forged.has(id) || isOpen.has(id)) return null
     out.push({ text: red.slice(at, t.index) }, { id, text: red.slice(start, end) })
     at = end + close.length
   }
@@ -89,26 +100,25 @@ function shapeParts(pieces: Piece[], max: number): Shaped {
   return { text, truncated: full, truncated_chars: total - kept, pasted, prose, own }
 }
 
-// the TASK text is never replaced as a whole and never carries raw tags: a well-formed paste is shaped as usual; where the tags do not parse, everything from the
-// first opening to the last closing tag is ONE paste (inner tags neutralised), the words outside stay his. null = no real tag: the caller stores the text as before.
+// the TASK text never carries raw tags: a well-formed paste is shaped as usual; where the tags do not parse, everything from the first opening to the last closing
+// tag is ONE paste (inner tags neutralised), the words outside stay his; where redaction took a tag, the whole message is the marker. null = no real tag: the
+// caller stores the text as before.
 // `red` as in shapeText: at learn time the stored text is its own.
 export function shapeTask(raw: string, max: number, red?: string): Shaped | null {
   if (!REAL_TAG.test(raw)) return null
   const r = red ?? redact(raw), parts = split(r, raw)
   if (parts && !parts.some(p => p.id === undefined && p.text.match(STRICT))) return parts.length > 1 ? shapeParts(parts, max) : null
-  const block = oneBlock(r, raw)
-  return block && shapeParts(block, max)
+  return shapeParts(oneBlock(r, raw), max)
 }
 const OPEN = /<pasted_content\s+(?:[^<>]*>|(?=[^\s>/]))/gi, CLOSE = /<\s*\/\s*pasted_content(?:[^<>]*>)?/gi
-function oneBlock(r: string, raw: string): Piece[] | null {
+function oneBlock(r: string, raw: string): Piece[] {
   const opens = [...r.matchAll(OPEN)], closes = [...r.matchAll(CLOSE)]
+  // redaction took ANY tag: no surviving tag says where a paste begins or ends, so the whole message is the marker
+  if ((raw.match(OPEN)?.length ?? 0) > opens.length || (raw.match(CLOSE)?.length ?? 0) > closes.length) return [{ text: r, whole: true }]
   const open = opens[0], close = closes.at(-1)
-  if (!open && !close) return null  // redaction took every tag: nothing left to mark
-  // a closing tag with no opening before it: pasted from the start; an opening tag with no closing after it: pasted to the end. Where redaction ate a tag,
-  // the outermost one left may be a forged one inside the paste: that side runs to the start / end as well
-  const lost = (tag: RegExp, left: number) => (raw.match(tag)?.length ?? 0) > left
-  const head = open && !lost(OPEN, opens.length) && !(closes[0] && closes[0].index! < open.index!) ? open : undefined
-  const tail = close && !lost(CLOSE, closes.length) && !(opens.length && opens.at(-1)!.index! > close.index!) ? close : undefined
+  // a closing tag with no opening before it: pasted from the start; an opening tag with no closing after it: pasted to the end
+  const head = open && !(closes[0] && closes[0].index! < open.index!) ? open : undefined
+  const tail = close && !(opens.length && opens.at(-1)!.index! > close.index!) ? close : undefined
   const before = r.slice(0, head?.index ?? 0), after = tail ? r.slice(tail.index! + tail[0].length) : ''
   const text = r.slice(head ? head.index! + head[0].length : 0, tail ? tail.index : r.length)
   const id = /<\/?pasted_content id="([^"'<>]{1,64})"/.exec(r.slice(before.length))?.[1]
