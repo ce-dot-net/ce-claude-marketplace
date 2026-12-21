@@ -34,18 +34,25 @@ test('a text with no tag stays as it is (plain text: no line heuristics)', () =>
   const t = 'see\n```\nconst a = 1\n```\n    at a (x.js:1:1)\nthat is all'
   expect(shapeText(t, 8000).text).toBe(t)
 })
-test('stray, nested and attribute-carrying tags are made harmless; an unclosed strict tag makes the whole message a paste', () => {
+test('stray, nested and attribute-carrying tags are made harmless; an unclosed strict tag makes the whole message a marker', () => {
   const stray = shapeText(`the <pasted_content> tag and </pasted_content id="9"> and <pasted_content id="1" x="2">`, 8000).text
   expect([(stray.match(ANY) ?? []).length, stray.startsWith('the ‹pasted_content>')]).toEqual([0, true])
   const nested = shapeText(`${O('1')}${PROSE.repeat(3)} ${O('2')}inner${C('2')}${C('1')}`, 8000).text
   expect([(nested.match(ANY) ?? []).length, nested.startsWith(O('1')), nested.endsWith(C('1'))]).toEqual([2, true, true])
   const open = shapeText(`listen: ${O('7')}${PROSE}`, 8000).text
-  expect([open.startsWith(O('whole') + 'listen: ‹'), open.endsWith(C('whole')), outside(open).trim()]).toEqual([true, true, ''])
+  expect(/^\[pasted block, \d+ chars\]$/.test(open)).toBe(true)
 })
 test('shaping a shaped text again changes nothing', () => {
   for (const raw of [`a ${O('1')}${PROSE}${C('1')} b ${O('2')}{x}${C('2')}`, `${O('1')}${PROSE} password:${C('1')} hunter2secretX`, `listen: ${O('7')}${PROSE}`]) {
     const once = shapeText(raw, 8000).text
     expect(shapeText(once, 8000, once).text).toBe(once)
+  }
+})
+
+test('a damaged or unclosed message is the marker ONLY, also when it reads as prose (a lone paste would count as his words)', () => {
+  for (const raw of [`listen: ${O('7')}${PROSE.repeat(3)}`, `${O('1')}${PROSE} password:${C('1')} hunter2secretX`, `${O('1')}${PROSE}${C('1')} ${PROSE} ${O('1')}${PROSE}${C('1')}`]) {
+    const x = shapeText(raw, 8000)
+    expect([/^\[pasted block, \d+ chars\]$/.test(x.text), x.own, x.prose, x.pasted > 0]).toEqual([true, false, 0, true])
   }
 })
 
@@ -71,7 +78,7 @@ test('task text with tagged pastes: prose stays marked, code becomes the marker'
 test('task text where redaction swallows a tag: the whole message counts as pasted and the secret stays out', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const t = await taskOf($, h, `please check what I wrote down for the team here ${O('1')}${PROSE} password:${C('1')} hunter2secretX`)
-  expect([t.includes('hunter2secretX'), t.startsWith('User request: ' + O('whole')), t.endsWith(C('whole'))]).toEqual([false, true, true])
+  expect(/^User request: \[pasted block, \d+ chars\]$/.test(t)).toBe(true)
 })
 
 // ---------- properties ----------

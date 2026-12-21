@@ -20,7 +20,7 @@ export function isProse(block: string): boolean {
   return words >= PROSE_MIN_WORDS && n > 0 && sym / n < PROSE_MAX_SYMBOL_SHARE
 }
 
-type Piece = { id?: string; text: string }  // id = inside a paste
+type Piece = { id?: string; text: string; whole?: true }  // id = inside a paste; whole = the whole message, always the marker
 // null = the whole message counts as pasted: redaction damaged a tag, an open tag has no close, or an id appears twice (a forged tag inside a paste ended it early)
 function split(red: string, raw: string): Piece[] | null {
   const tags = [...red.matchAll(STRICT)]
@@ -49,10 +49,11 @@ export type Shaped = { text: string; truncated: boolean; truncated_chars: number
 // pass can eat the close tag behind `password:[redacted]`).
 export function shapeText(raw: string, max: number, red: string = redact(raw)): Shaped {
   let pasted = 0, prose = 0
-  const parts = (split(red, raw) ?? [{ id: 'whole', text: red }]).map(p => {
-    if (p.id === undefined) return { open: '', body: neutral(p.text), close: '', atom: false }
+  const parts = (split(red, raw) ?? [{ text: red, whole: true } as Piece]).map(p => {
+    if (p.id === undefined && !p.whole) return { open: '', body: neutral(p.text), close: '', atom: false }
     const n = cps(p.text).length
-    if (!isProse(p.text)) { pasted += n; return { open: '', body: `[pasted block, ${n} chars]`, close: '', atom: true } }
+    // never a kept paste for the whole message: the server counts a message that is exactly one paste as the person's words
+    if (p.whole || !isProse(p.text)) { pasted += n; return { open: '', body: `[pasted block, ${n} chars]`, close: '', atom: true } }
     prose += n
     return { open: `<pasted_content id="${p.id}">`, body: neutral(p.text), close: `</pasted_content id="${p.id}">`, atom: false }
   })

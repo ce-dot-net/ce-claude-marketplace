@@ -461,10 +461,10 @@ both('tags: two pastes, one prose (kept with tags) one code (marker), his senten
   const t = await deliver($, h, `look: ${O('1')}${PROSE}${C('1')} and this log ${O('2')}${code}${C('2')} ok`)
   expect(t.user_messages[0].text).toBe(`look: ${O('1')}${PROSE}${C('1')} and this log [pasted block, ${code.length} chars] ok`)
 })
-both('tags: an opening tag without its close makes the whole message one paste; the stray tag is made harmless', async ($, on) => {
+both('tags: an opening tag without its close makes the whole message a marker: nothing of it counts as his words, so it is not sent', async ($, on) => {
   const h = host(on, base())
   const t = await deliver($, h, 'listen: ' + O('7') + PROSE.repeat(3))
-  expect(t.user_messages[0].text).toBe(O('whole') + 'listen: ' + O('7').replace('<', '\u2039') + PROSE.repeat(3) + C('whole'))
+  expect(t.user_messages).toBe(undefined)
 })
 both('tags: the 8,000 cut inside a paste shortens its inner text and re-adds the closing tag within the limit, counted in truncated_chars', async ($, on) => {
   const h = host(on, base())
