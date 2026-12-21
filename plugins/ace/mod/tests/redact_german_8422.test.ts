@@ -24,7 +24,6 @@ test('compounds and a digit-free pin topic stay', () => {
   const kept = ['Schlüsselwörter: async, await, yield.', 'Kennwortrichtlinie: mindestens 12 Zeichen', 'Schlüsselbund: hängt am Haken', 'Passwortfeld: leer lassen',
     'Zugangsdatenverwaltung: siehe Wiki', 'Geheimnisträger: niemand', 'Passwörterliste: im Wiki', 'Pin-Belegung: siehe das Datenblatt']
   expect(kept.filter(t => redact(t) !== t)).toEqual([])
-  expect([secretKey('Schlüsselwörter'), secretKey('Kennwortrichtlinie'), secretKey('Passwortfeld')]).toEqual([false, false, false])
 })
 
 test('plural and inflected forms are the word: the value goes', () => {
@@ -57,19 +56,17 @@ test('behind a compound a key-like value goes, only the value', () => {
     expect([t, redact(t)]).toEqual([t, want])
 })
 
-// structured data: no compound rule of its own; the walk is the one of every other key, string leaves are plain text
-test('below a compound key: a {name, value} secret is hidden', () => {
-  expect(deepRedact({ passwortfeld: { name: 'password', value: 'abc' } })).toEqual({ passwortfeld: { name: 'password', value: '[redacted]' } })
-})
-
-test('below a compound key: a PII key still hides its value', () => {
-  expect(deepRedact({ passwortfeld: { telefon: 491701234567 } })).toEqual({ passwortfeld: { telefon: '[redacted:phone]' } })
-})
-
-test('below a compound key: a line-start rule in a string leaf sees the start of the line', () => {
-  const line = 'db.intern:5432:app:admin:hunter2'
-  expect(redact(line).includes('hunter2')).toBe(false)
-  expect(deepRedact({ passwortfeld: line })).toEqual({ passwortfeld: redact(line) })
+// structured data (object keys, name / value pairs): the German words match as in 8.4.21, a compound key hides its value
+test('structured keys and name / value pairs: a compound is a secret key', () => {
+  const R = '[redacted]', v = 'Ab12cd34'
+  for (const k of ['passwortfeld', 'Schlüsselwörter', 'kennwortrichtlinie', 'Pin-Belegung', 'db_passwortfeld', 'Passworten']) {
+    expect([k, secretKey(k)]).toEqual([k, true])
+    for (const x of [v, 'kurz', [v], { a: v }, 7]) expect([k, deepRedact({ [k]: x })]).toEqual([k, { [k]: R }])
+    expect([k, deepRedact({ name: k, value: 'kurz' })]).toEqual([k, { name: k, value: R }])
+    expect([k, deepRedact([{ key: k, value: v }])]).toEqual([k, [{ key: k, value: R }]])
+  }
+  // the text rule is unchanged by it: the same word typed stays a compound
+  expect(redact('Passwortfeld: Benutzername')).toBe('Passwortfeld: Benutzername')
 })
 
 test('behind a compound plain words and short values stay', () => {

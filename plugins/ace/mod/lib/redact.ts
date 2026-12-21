@@ -216,7 +216,12 @@ function pinWord(s: string, a: number, b: number): boolean {
 const DE_WORD = /^(?:passw(?:o|ö)rt|kennw(?:o|ö)rt|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|pin)/i
 const INFLECTION = /(?:e|es|s|n|en|er|ern|se|ses|sen)(?!\p{Ll})/uy
 const PIN_TOPIC = /-(?:Belegung|Zuordnung)(?:en)?[ \t]{0,4}[:=][ \t]{0,4}(?:\p{Lu}?\p{Ll}{1,30}[.,;]?[ \t]{1,4}){1,20}\p{Lu}?\p{Ll}{1,30}[.!?]?[ \t\r]{0,4}(?=$|\n[ \t\r]{0,4}(?:\n|$))/uy
+// The narrower match is for running text only. A STRUCTURED key (object key, name / value pair of deepRedact) matches as in 8.4.21: every
+// compound is a secret key. Set around the key probe, which is synchronous.
+let structuredKey = false
+const asKey = (probe: () => boolean) => { structuredKey = true; try { return probe() } finally { structuredKey = false } }
 function compound(s: string, a: number, b: number): boolean {
+  if (structuredKey) return false
   if (/^pin/i.test(s.slice(a, b))) return !!searchFrom(PIN_TOPIC, s, b)
   return /\p{Ll}/u.test(s[b] ?? '') && !searchFrom(INFLECTION, s, b)
 }
@@ -924,7 +929,7 @@ export function redactPass1(text: string): string {
 export const secretKeyCache = new Map<string, boolean>()
 export const secretKey = (k: string) => {
   let v = secretKeyCache.get(k)
-  if (v === undefined) { v = redact(`${k}=x`) !== `${k}=x`; if (secretKeyCache.size < 10_000) secretKeyCache.set(k, v) }
+  if (v === undefined) { v = asKey(() => redact(`${k}=x`) !== `${k}=x`); if (secretKeyCache.size < 10_000) secretKeyCache.set(k, v) }
   return v
 }
 // Pass 1 (8.4.8's behaviour): a secret name by 8.4.8's vocabulary only (8.4.8's redact = pass 1); name / value pairs and deepRedactPass1 use it.
@@ -940,7 +945,7 @@ export const secretKey848 = (k: string) => {
 // additions, e.g. sort-key or tls.key, is dropped too: a false positive of the additions, never below 8.4.8).
 type Deep = { str: (s: string) => string, key: (k: string) => boolean }
 const DEEP_FINAL: Deep = { str: s => redact(s), key: k => secretKey(k) }  // secretKey (full redact) covers secretKey848 (pass 1 is inside redact)
-const DEEP_PASS1: Deep = { str: s => redactPass1(s), key: k => secretKey848(k) }
+const DEEP_PASS1: Deep = { str: s => redactPass1(s), key: k => asKey(() => redactPass1(`${k}=x`) !== `${k}=x`) }  // uncached: secretKey848 is the text's
 export function deepRedact(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_FINAL) }
 export function deepRedactPass1(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_PASS1) }
 function deepWalk(v: any, depth: number, f: Deep): any {
