@@ -4,7 +4,8 @@ import { test } from './t.ts'
 import { shapeText } from '../lib/paste.ts'
 import { redact } from '../lib/redact.ts'
 import S8 from './fixtures/search_8.ts'
-import { done, host, submit } from './helpers.ts'
+import { CWD, PRJ, ROOT, done, host, submit } from './helpers.ts'
+import { USER_MESSAGES_FILE, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 
 const O = (id: string) => `<pasted_content id="${id}">`, C = (id: string) => `</pasted_content id="${id}">`
 const BLOCKS = /<pasted_content id="([^"'<>]{1,64})">[\s\S]*?<\/pasted_content id="\1">/g
@@ -34,9 +35,9 @@ test('a text with no tag stays as it is (plain text: no line heuristics)', () =>
   const t = 'see\n```\nconst a = 1\n```\n    at a (x.js:1:1)\nthat is all'
   expect(shapeText(t, 8000).text).toBe(t)
 })
-test('stray, nested and attribute-carrying tags are made harmless; an unclosed strict tag makes the whole message a marker', () => {
-  const stray = shapeText(`the <pasted_content> tag and </pasted_content id="9"> and <pasted_content id="1" x="2">`, 8000).text
-  expect([(stray.match(ANY) ?? []).length, stray.startsWith('the ‹pasted_content>')]).toEqual([0, true])
+test('a stray or nested tag of the exact shape is made harmless; an unclosed one makes the whole message a marker', () => {
+  const stray = shapeText(`the </pasted_content id="9"> tag`, 8000).text
+  expect([(stray.match(ANY) ?? []).length, stray.startsWith('the \u2039/pasted_content')]).toEqual([0, true])
   const nested = shapeText(`${O('1')}${PROSE.repeat(3)} ${O('2')}inner${C('2')}${C('1')}`, 8000).text
   expect([(nested.match(ANY) ?? []).length, nested.startsWith(O('1')), nested.endsWith(C('1'))]).toEqual([2, true, true])
   const open = shapeText(`listen: ${O('7')}${PROSE}`, 8000).text
@@ -79,6 +80,52 @@ test('task text where redaction swallows a tag: the whole message counts as past
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const t = await taskOf($, h, `please check what I wrote down for the team here ${O('1')}${PROSE} password:${C('1')} hunter2secretX`)
   expect(/^User request: \[pasted block, \d+ chars\]$/.test(t)).toBe(true)
+})
+
+// ---------- fail closed on any tag shape but the known one ----------
+const UNKNOWN = ['<pasted_content>', '</pasted_content>', '<PASTED_CONTENT id="1">', '<pasted_content id="1" x="2">', '< /pasted_content id="1">', '<x pasted_content>', '<pasted_content id="1"', '<pasted_content id="">']
+test('any tag shape but the exact one makes the whole message a marker', () => {
+  for (const u of UNKNOWN) {
+    const x = shapeText(`${PROSE} ${u} ${O('1')}${PROSE}${C('1')}`, 8000)
+    expect([u, /^\[pasted block, \d+ chars\]$/.test(x.text), x.own]).toEqual([u, true, false])
+  }
+  const known = `a < b ${C('9')} > c, and pasted_content as a word`
+  const once = shapeText(known, 8000).text
+  expect([once.startsWith('a < b \u2039/'), shapeText(once, 8000, once).text]).toEqual([true, once])
+})
+test('an unknown tag shape is counted in a log row, counts only', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await submit($, `what does <pasted_content> mean for the hunter2word release here?`)
+  const rows = h.rows().filter((r: any) => r.paste_unknown_shape)
+  expect([rows.length, rows[0]?.paste_unknown_shape, JSON.stringify(rows).includes('hunter2word')]).toEqual([1, 1, false])
+})
+
+// ---------- full steps off: nothing longer than 2,000 code points is parked or stored (the Python replay cuts at 2,000) ----------
+const LONG = 'we wait for the server team before the release. '.repeat(120)
+const paired = (x: string) => (x.match(/<pasted_content id=/g) ?? []).length === (x.match(/<\/pasted_content id=/g) ?? []).length && !/<[^>]*$/.test(x)
+test('full steps off + a long pasted task text: the PARKED trace task is at most 2,000, no half tag', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_TRACE_FULL_STEPS: '0' }, files: { '/home/u/.config/ace/config.json': '{}' } })
+  await submit($, `please check ${O('1')}${LONG}${C('1')} now`)
+  await $.turn.start({ text: 'x', turnId: 't1' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  h.put(`${ROOT}/auth-rejected`, sha256Hex('{}'))  // a held token: the trace is parked for the Python replay
+  await done($)
+  const task = JSON.parse(h.enqueued[0]!.body!).task.slice('User request: '.length)
+  expect([[...task].length <= 2000, [...task].length > 1900, paired(task)]).toEqual([true, true, true])
+})
+test('full steps off: a typed text is stored and sent with at most 2,000, no half tag', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_TRACE_FULL_STEPS: '0' }, files: {
+    [`${ROOT}/${switchFileFor(USER_MESSAGES_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }),
+    '/home/u/.config/ace/config.json': JSON.stringify({ userMessages: true }) } })
+  await submit($)
+  await $.turn.start({ text: 'x', turnId: 't1' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await $.prompt.submit({ text: `look ${O('1')}${LONG}${C('1')}`, wait: false, origin: { kind: 'composer' }, turnId: 't1' } as any)
+  h.advance(5)
+  await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
+  await done($)
+  const m = h.trace(h.learns()[0]!).user_messages[0]
+  expect([[...m.text].length <= 2000, [...m.text].length > 1900, paired(m.text), m.truncated]).toEqual([true, true, true, true])
 })
 
 // ---------- properties ----------

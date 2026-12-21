@@ -17,6 +17,7 @@ import { redact, redactedEmpty } from '../lib/redact'
 import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
+import { unknownPasteShape } from '../lib/paste'
 import { deferredHumanPending, noteUserMessage, queueOwnText } from '../io/usermsg'
 import { partialDeferred } from './turn'
 import { isUuid } from '../lib/trace'
@@ -306,6 +307,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // 8.4.21 C515: every text typed or delivered into a RUNNING turn is counted here, BEFORE any skip (a short correction is below the 12-character minimum);
   // only a composer text with proof of delivery ever reaches the trace (io/usermsg.ts)
   if (midTurn) try { await noteUserMessage($, L, s, e) } catch { /* never break the prompt */ }
+  // 8.4.21: a paste tag in a shape this version does not know (the whole message then travels as a marker): counted, never the text
+  if (unknownPasteShape(text) && !(await disabled($, s))) await relLog($, s, { timestamp: await nowIso($), event: 'paste_unknown_shape', session_id: s.sessionId, paste_unknown_shape: 1, mid_turn: midTurn, source: 'mod' }).catch(() => {})
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
     if (!midTurn) L.pendingMain = reason === 'machine_prompt' || reason === 'deferred_task_pending' ? await deferredAnchor($, L, s) : null

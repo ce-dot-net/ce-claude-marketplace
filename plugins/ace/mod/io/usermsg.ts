@@ -15,7 +15,7 @@
 import { readJson, rm, run, writePrivate } from './fs'
 import { nowIso, relLog } from './log'
 import { acctHome, ACCT_HOME_SH } from '../lib/sh'
-import { type Load, type Sess, disabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, userMessagesAnnounced } from './state'
+import { type Load, type Sess, disabled, fullStepsEnabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, userMessagesAnnounced } from './state'
 import { redact } from '../lib/redact'
 import { type Shaped, shapeText } from '../lib/paste'
 import { cps, skipReason } from '../lib/text'
@@ -111,7 +111,7 @@ export async function partialTracesGate($: any, L: Load, s: Sess): Promise<strin
 // the correcting prompt that dropped a deferral, shaped like any user_messages entry (null while the user_messages gate is closed or nothing of his own is left)
 export async function shapeFollowUp($: any, L: Load, s: Sess, text: string): Promise<{ text: string; truncated: boolean; ts: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null> {
   if (await userMessagesGate($, L, s)) return null
-  const x = shape(text)
+  const x = shape(text, await textMax($, s))
   if (!x) return null
   await noticeOnce($, s).catch(() => {})
   return { text: x.text, truncated: x.truncated, ts: new Date(await $.clock.now()).toISOString(), ...(x.pasted ? { pasted_chars: x.pasted } : {}), ...(x.prose ? { pasted_prose_chars: x.prose } : {}), ...(x.truncated ? { truncated_chars: x.truncated_chars } : {}) }
@@ -150,9 +150,11 @@ export async function userMessagesGate($: any, L: Load, s: Sess): Promise<string
   return null
 }
 
-// redact, mark the pastes, cut to 8,000 code points: lib/paste.ts. null = nothing of his own is left (only markers, punctuation, redactions): not sent
-function shape(raw: string): Shaped | null {
-  const x = shapeText(raw, USER_MESSAGE_TEXT_MAX)
+// full steps off: a parked trace may be replayed by the Python queue, which cuts at 2,000 without knowing tags: nothing longer is stored
+async function textMax($: any, s: Sess): Promise<number> { return await fullStepsEnabled($, s) ? USER_MESSAGE_TEXT_MAX : 2000 }
+// redact, mark the pastes, cut to `max` code points: lib/paste.ts. null = nothing of his own is left (only markers, punctuation, redactions): not sent
+function shape(raw: string, max: number): Shaped | null {
+  const x = shapeText(raw, max)
   return x.own ? x : null
 }
 
@@ -171,7 +173,7 @@ export async function noteUserMessage($: any, L: Load, s: Sess, e: any): Promise
   const gate = await userMessagesGate($, L, s)
   if (!reason && gate) reason = gate
   const now = await $.clock.now()
-  const shaped = reason ? null : shape(raw)
+  const shaped = reason ? null : shape(raw, await textMax($, s))
   if (!reason && !shaped) reason = 'empty_after_redaction'
   const recs = await loadTools($, L, s, 'main').catch(() => [])
   await row($, s, { event: 'user_message_check', kept: !reason, reason, origin_kind: kind ?? null, chars_raw: [...raw].length, chars_kept: shaped ? [...shaped.text].length : 0,
@@ -302,7 +304,7 @@ async function lastAnswerEnd($: any, s: Sess): Promise<string | undefined> {
 // a typed first prompt (composer, not mid-turn): queued with its task id (null = no task, e.g. below the prompt minimum)
 export async function queueOwnText($: any, L: Load, s: Sess, raw: string, task: string | null): Promise<void> {
   if (await userMessagesGate($, L, s)) return
-  const x = shape(raw)
+  const x = shape(raw, await textMax($, s))
   if (!x) return
   await noticeOnce($, s).catch(() => {})
   const ts = await $.clock.now(), end = await lastAnswerEnd($, s), h = pendingHead(raw, '')

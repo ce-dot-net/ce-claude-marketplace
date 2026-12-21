@@ -7,7 +7,11 @@ import { cps } from './text'
 const STRICT = /<(\/?)pasted_content id="([^"'<>]{1,64})">/g
 // every other tag-like start is made harmless: no reader can take `‹pasted_content` as a tag
 const neutral = (s: string) => s.replace(/<(?=[\s/]*pasted_content)/gi, '‹')
-export const hasPasteTag = (s: string) => /<[\s/]*pasted_content/i.test(s)
+// anything that looks like the tag: `pasted_content` right after `<`, or anywhere between angle brackets (a neutralised `‹` ends the look)
+const TAGLIKE = /<[\s/]*pasted_content|<[^<>‹]*pasted_content[^<>‹]*>/i
+export const hasPasteTag = (s: string) => TAGLIKE.test(s)
+// FAIL CLOSED: a tag-like text that is not exactly the known shape (STRICT) makes the whole message damaged
+export const unknownPasteShape = (s: string) => TAGLIKE.test(s.replace(STRICT, ' '))
 
 // prose test (THE threshold): at least 5 words and fewer than 8 % of the characters are symbols or digits (code, paths, brackets, operators, numbers); a ``` block is never prose.
 // False positives (read as prose, kept): a log or output made of plain words ("Starting server ... done"), a pasted chat message. False negatives (replaced): his own
@@ -21,8 +25,9 @@ export function isProse(block: string): boolean {
 }
 
 type Piece = { id?: string; text: string; whole?: true }  // id = inside a paste; whole = the whole message, always the marker
-// null = the whole message counts as pasted: redaction damaged a tag, an open tag has no close, or an id appears twice (a forged tag inside a paste ended it early)
+// null = the whole message counts as pasted: a tag shape other than the known one, redaction damaged a tag, an open tag has no close, or an id appears twice (a forged tag inside a paste ended it early)
 function split(red: string, raw: string): Piece[] | null {
+  if (unknownPasteShape(raw)) return null
   const tags = [...red.matchAll(STRICT)]
   if (tags.map(t => t[0]).join('') !== (raw.match(STRICT) ?? []).join('')) return null
   const seen = new Map<string, number>()
