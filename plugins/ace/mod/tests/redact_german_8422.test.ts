@@ -55,14 +55,21 @@ test('behind a compound a key-like value goes, only the value', () => {
     [`Passwortfeld:\n  ${K}\nrest`, `Passwortfeld:\n  ${R}\nrest`], [`- name: Passwortfeld\n  value: ${K}`, `- name: Passwortfeld\n  value: ${R}`],
     [`{"name": "passwortfeld", "value": "${K}"}`, `{"name": "passwortfeld", "value": "${R}"}`], [`Pin-Belegung: ${K} und`, `Pin-Belegung: ${R}`]] as [string, string][])
     expect([t, redact(t)]).toEqual([t, want])
-  expect(deepRedact({ passwortfeld: K, Schlüsselwörter: 'async', env: [{ name: 'passwortfeld', value: K }], note: { kennwortrichtlinie: 'mindestens zwölf' } }))
-    .toEqual({ passwortfeld: R, Schlüsselwörter: 'async', env: [{ name: 'passwortfeld', value: R }], note: { kennwortrichtlinie: 'mindestens zwölf' } })
 })
 
-test('below a compound key: lists, nested objects and numbers', () => {
-  const R = '[redacted]', K = 'Zk8vQ2mTr5Lw9Xb3Nd'
-  expect(deepRedact({ a: { passwortfeld: [K, 'leer'] }, schlüsselbund: { label: 'Keller', wert: K, nr: 48392017, n: 4 } }))
-    .toEqual({ a: { passwortfeld: [R, 'leer'] }, schlüsselbund: { label: 'Keller', wert: R, nr: R, n: 4 } })
+// structured data: no compound rule of its own; the walk is the one of every other key, string leaves are plain text
+test('below a compound key: a {name, value} secret is hidden', () => {
+  expect(deepRedact({ passwortfeld: { name: 'password', value: 'abc' } })).toEqual({ passwortfeld: { name: 'password', value: '[redacted]' } })
+})
+
+test('below a compound key: a PII key still hides its value', () => {
+  expect(deepRedact({ passwortfeld: { telefon: 491701234567 } })).toEqual({ passwortfeld: { telefon: '[redacted:phone]' } })
+})
+
+test('below a compound key: a line-start rule in a string leaf sees the start of the line', () => {
+  const line = 'db.intern:5432:app:admin:hunter2'
+  expect(redact(line).includes('hunter2')).toBe(false)
+  expect(deepRedact({ passwortfeld: line })).toEqual({ passwortfeld: redact(line) })
 })
 
 test('behind a compound plain words and short values stay', () => {

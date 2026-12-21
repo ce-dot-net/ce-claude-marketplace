@@ -958,21 +958,9 @@ function deepWalk(v: any, depth: number, f: Deep): any {
 function deepObject(v: any, depth: number, inherited: string | undefined, nv: boolean, f: Deep): any {
   return Object.fromEntries(Object.entries(v).map(([k, x]) => {
     if (f.key(k) || (nv && k === 'value')) return [k, '[redacted]']
-    const name: unknown = k === 'value' ? (v as any).name ?? (v as any).key : k  // 8.4.22: a structured value behind a compound, as in text
-    if (f === DEEP_FINAL && typeof name === 'string' && name.length <= 200 && /^[\w.ÄÖÜäöüß-]+$/.test(name) && name.search(DE_STEM) >= 0)
-      return [k, behindCompound(name, x, depth + 1)]
     const kind = piiKind(k) ?? inherited
     return [k, kind ? kindValue(x, kind, depth + 1, f) : deepWalk(x, depth + 1, f)]
   }))
-}
-// every string and number at any depth below a compound key, each read as 'name: value' (compoundSpans)
-function behindCompound(name: string, x: any, depth: number): any {
-  if (typeof x === 'string') return redact(`${name}: ${x}`).slice(name.length + 2)
-  if (typeof x === 'number') return keyLike(String(x)) ? '[redacted]' : x
-  if (x === null || typeof x !== 'object') return x
-  if (depth > 50) return '[redacted]'
-  if (Array.isArray(x)) return x.map(e => behindCompound(name, e, depth + 1))
-  return Object.fromEntries(Object.entries(x).map(([k, e]) => [k, secretKey(k) ? '[redacted]' : behindCompound(name, e, depth + 1)]))
 }
 function kindValue(x: any, kind: string, depth: number, f: Deep): any {
   if (typeof x === 'string' || typeof x === 'number') return piiValue(kind, String(x)) ? `[redacted:${kind}]` : deepWalk(x, depth, f)
