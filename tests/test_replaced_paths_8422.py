@@ -64,3 +64,12 @@ def test_insights_html_report_is_gone_the_text_report_is_the_one():
     assert not defined('ace_insights_analyzer') & gone
     assert {'generate_text_report', 'analyze_relevance', 'relevance_report'} <= defined('ace_insights_analyzer')
     assert mod_has('commands/insights.ts', "'--mode', 'text'")
+
+
+def test_python_row_builders_are_gone_the_mod_writes_the_rows():
+    src = (UTILS / 'ace_relevance_logger.py').read_text()
+    gone = ['log_search', 'log_search_metrics', 'log_search_skipped', 'log_domain_shift', 'log_compact_event',
+            'log_stop_telemetry', 'log_execution_metrics', 'log_hook_error', 'log_error', 'archive_relevance_log']
+    assert [n for n in gone if f'def {n}(' in src] == []
+    assert {'log_event', 'get_relevance_logger', 'ACERelevanceLogger'} <= defined('ace_relevance_logger')  # queue and sender rows
+    assert mod_has('io/log.ts', 'export function searchRow', 'export function relLog', 'export async function skipLog')
