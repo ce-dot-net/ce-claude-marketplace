@@ -79,7 +79,7 @@ both('(e) a complaint as its own turn (the agent only answers) is not dropped: n
   expect([m.kind, m.source, typeof m.answer_end]).toEqual(['complaint', 'own_turn_unlearned', 'string'])
   expect(m.answer_end.includes('Sorry')).toBe(false)     // the answer it HITS, not the reply to the complaint
 })
-both('(f) counter-case: anger about something else is a note, no answer_end', async ($, on) => {
+both('(f) counter-case: anger about something else is a note (no answer before it: no answer_end)', async ($, on) => {
   const h = host(on, mk())
   await answerOnly($, WETTER, 't0')
   const m = (await learned($, h)).user_messages[0]
@@ -172,12 +172,12 @@ both('(q) a partial trace carries the queue too', async ($, on) => {
   expect([t.partial_deferred, t.user_messages.map((m: any) => m.text)]).toEqual([true, [OPUS, CI]])
 })
 const UM = (extra: any = {}) => ({ text: 'x', truncated: false, ts: '2026-12-21T10:00:00.000Z', ...extra })
-test('userMessagesField: position_unknown needs no after_step; kind and answer_end are validated; answer_end counts in the total cap', () => {
+test('userMessagesField: position_unknown needs no after_step; kind and answer_end are validated; answer_end counts in the total cap and is dropped first', () => {
   const ok = [UM({ position_unknown: true, source: 'midturn_undelivered', kind: 'note' }), UM({ after_step: 0, kind: 'complaint', answer_end: 'end', turn_id: 't1' })]
   expect(userMessagesField(ok).user_messages).toEqual(ok)
-  expect(userMessagesField([UM(), UM({ after_step: 1, position_unknown: true }), UM({ after_step: 1, kind: 'other' }), UM({ after_step: 1, kind: 'note', answer_end: 'x' }), UM({ after_step: 1, kind: 'complaint', answer_end: 'a'.repeat(1001) })]).user_messages_omitted).toBe(5)
+  expect(userMessagesField([UM(), UM({ after_step: 1, position_unknown: true }), UM({ after_step: 1, kind: 'other' }), UM({ after_step: 1, kind: 'complaint', answer_end: 'a'.repeat(1001) })]).user_messages_omitted).toBe(4)
   const big = (i: number) => UM({ after_step: i, kind: 'complaint', text: 'y'.repeat(7500), answer_end: 'z'.repeat(1000) })
-  expect(userMessagesField([big(1), big(2), big(3)]).user_messages!.length).toBe(2)
+  expect(userMessagesField([big(1), big(2), big(3)]).user_messages!.length).toBe(3)  // 8.4.22: answer_end goes first, never a text
 })
 
 // ---------- security: redact the WHOLE answer before it is split; the notice names everything that travels ----------
@@ -193,13 +193,13 @@ both('a PEM key with a blank line at the end of the answer: nothing of it reache
   const all = JSON.stringify(t.user_messages)
   expect([all.includes(BODY1.slice(0, 20)), all.includes(BODY2.slice(0, 20))]).toEqual([false, false])
 })
-both('the notice v2 names what travels; a user who saw the old line sees it once more; no typed text in it', async ($, on) => {
-  const h = host(on, mk({ files: { [`${ROOT}/user-messages-notice`]: '1' } }))
+both('the notice v3 names what travels; a user who saw the old line sees it once more; no typed text in it', async ($, on) => {
+  const h = host(on, mk({ files: { [`${ROOT}/user-messages-notice`]: '1', [`${ROOT}/user-messages-notice-v2`]: '1' } }))
   await submit($, OPUS); await submit($, 'nicht so.')
   const lines = h.logs.filter((l: string) => l.startsWith('ACE: '))
     .filter((l: string) => l.includes('userMessages'))
   expect(lines.length).toBe(1)
-  expect(['nicht gelernt', 'kurze', 'Ende der Antwort', 'config.json'].filter(w => !lines[0]!.includes(w))).toEqual([])
+  expect(['nicht gelernt', 'kurze', 'mit jeder deiner Nachrichten', 'letzte Absatz', 'Antwort davor', 'config.json'].filter(w => !lines[0]!.includes(w))).toEqual([])
   expect(lines[0]!.includes('nicht Opus')).toBe(false)
-  expect(h.files.has(`${ROOT}/user-messages-notice-v2`)).toBe(true)
+  expect(h.files.has(`${ROOT}/user-messages-notice-v3`)).toBe(true)
 })

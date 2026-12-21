@@ -19,7 +19,7 @@ import { enqueueVerified, settleVote } from '../io/vote'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
-import { doubleBookedFile, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
+import { doubleBookedFile, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
 export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
@@ -177,6 +177,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: wire, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
       tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup, userMessages, partialDeferred: !!partial, doubleBookedWith: dbl, userMessagesOmitted: userMessages ? queued?.dropped : undefined,
+      taskAnswerEnd: key === 'main' && !machine && state.task_answer_end && await taskAnswerEndOpen($, L, s) ? state.task_answer_end : undefined,  // 8.4.22: the gates again, now
       renderVariant: variant, renderControlPct: controlPct, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (playbook.length ? { reason: 'exit' } : undefined)),
       interactive: L.interactive, taskOrigin: machine, promptAt: state.prompt_at, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })

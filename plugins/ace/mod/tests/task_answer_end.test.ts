@@ -1,0 +1,164 @@
+// 8.4.22: answer_end goes with EVERY typed text (note too), it is dropped before any of his texts when the total is over the limit, and the new top-level
+// task_answer_end = the last visible paragraph of the agent's answer BEFORE the task's own first prompt (taken at typing, redacted, at most 1,000 code points).
+// Gate: the userMessages consent and privacy switches (userMessagesGate) AND the search answer's supports "task_answer_end", stored and checked again at learn.
+import { expect } from 'claude-code/testing'
+import { test } from './t.ts'
+import { both, answerNow } from './both.ts'
+import S8 from './fixtures/search_8.ts'
+import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, submit } from './helpers.ts'
+import { PARTIAL_TRACES_FILE, TASK_ANSWER_END_FILE, USER_MESSAGES_FILE, serverTaskAnswerEnd, sha256Hex, switchFileFor } from '../lib/cohort.ts'
+import { buildTrace, userMessagesField, ANSWER_END_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace.ts'
+import { REJECTION_SYSTEM } from '../lib/rejection.ts'
+
+const T0S = 1_800_000_000
+const swf = (f: string, on = true) => `${ROOT}/${switchFileFor(f, 'org_t', PRJ)}`
+const sw = (f: string, on = true) => ({ [swf(f)]: JSON.stringify({ on, at: T0S, org: 'org_t', project: PRJ }) })
+const GC = '/home/u/.config/ace/config.json', CFG = JSON.stringify({ userMessages: true, partialTraces: true })
+const QUEUE = `${SDIR}/user-messages-queue.json`
+const PREV = 'I looked at the gate.\n\nThe gate now waits for CI.'
+const PREV_END = 'The gate now waits for CI.'
+const WETTER = 'scheiss Wetter heute, ganz schlimm'
+const neutral = (e: any) => e.system !== REJECTION_SYSTEM ? { isAnswered: false, reason: 'api-error' } : { isAnswered: true, text: JSON.stringify({ label: 'neutral', confidence: 0.97 }) }
+const mk = (o: any = {}) => ({ search: () => ({ stdout: S8 }), model: neutral, env: o.env ?? {}, ...(o.opts ?? {}),
+  files: { ...(o.um === false ? {} : sw(USER_MESSAGES_FILE)), ...(o.tae === false ? {} : sw(TASK_ANSWER_END_FILE)), ...(o.partial ? sw(PARTIAL_TRACES_FILE) : {}),
+    [GC]: o.cfg ?? CFG, ...(o.files ?? {}) } })
+const complete = ($: any, id: string, answer: string, reason = 'answer') => $.turn.complete({ answer, durationMs: 5, isAborted: reason !== 'answer', turnId: id, reason } as any)
+async function answerOnly($: any, text: string, id: string, answer = PREV) { await submit($, text); await $.turn.start({ text, turnId: id } as any); await complete($, id, answer) }
+const edit = ($: any) => $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
+const wait = () => new Promise(r => setTimeout(r, 60))
+const traces = (h: any) => h.learns().map((l: any) => h.trace(l))
+async function learned($: any, h: any) { await mainTask($, h); await done($); await answerNow(); await wait(); return h.trace(h.learns()[h.learns().length - 1]!) }
+
+// ---------- 1. answer_end with every typed text ----------
+both('1: a note (not a complaint) carries answer_end too', async ($, on) => {
+  const h = host(on, mk())
+  await answerOnly($, 'please look at the release gate for me', 't0')
+  await answerOnly($, WETTER, 't1', 'Sorry to hear.')
+  const m = (await learned($, h)).user_messages.find((x: any) => x.text === WETTER)
+  expect([m.kind, m.answer_end]).toEqual(['note', PREV_END])
+})
+const UM = (extra: any = {}) => ({ text: 'x', truncated: false, ts: '2026-12-21T10:00:00.000Z', after_step: 1, ...extra })
+test('1: the validator takes answer_end with kind note and with no kind', () => {
+  const ok = [UM({ kind: 'note', answer_end: 'a' }), UM({ answer_end: 'b' })]
+  expect(userMessagesField(ok).user_messages).toEqual(ok)
+})
+
+// ---------- 3. the size limits drop answer_end first, never a text ----------
+test('3: over the total, answer_end goes first (oldest first), every text stays', () => {
+  const big = (i: number) => UM({ after_step: i, kind: 'note', text: 'y'.repeat(7500), answer_end: 'z'.repeat(1000) })
+  const r = userMessagesField([big(1), big(2), big(3)])
+  expect(r.user_messages!.map(m => [m.after_step, 'answer_end' in m])).toEqual([[1, false], [2, false], [3, true]])
+  expect([r.user_messages_omitted, r.user_messages_omitted_chars]).toEqual([undefined, 2000])
+})
+test('3: texts alone over the total: still the newest texts, as before', () => {
+  const r = userMessagesField([UM({ after_step: 1, text: 'a'.repeat(8000) }), UM({ after_step: 2, text: 'b'.repeat(8000) }), UM({ after_step: 3, text: 'c'.repeat(8000) }), UM({ after_step: 4, text: 'd'.repeat(8000) })])
+  expect([r.user_messages!.map(m => m.after_step), r.user_messages_omitted]).toEqual([[2, 3, 4], 1])
+})
+both('3: the queue drops answer_end before it drops a text', async ($, on) => {
+  const h = host(on, mk())
+  await answerOnly($, 'please look at the release gate for me', 't0', 'x'.repeat(5) + '\n\n' + 'E'.repeat(1000))
+  // four texts of 7,500 typed after that answer: the newest (its task still open) is not counted; the three before it plus their answer ends are over 24,000
+  for (let i = 0; i < 4; i++) { h.advance(2); await submit($, String.fromCharCode(65 + i) + 'y'.repeat(7499)) }
+  const q = JSON.parse(h.files.get(QUEUE)!)
+  const mine = q.records.filter((r: any) => r.text.length === 7500)
+  expect([mine.length, q.dropped, mine.map((r: any) => 'answer_end' in r)]).toEqual([4, 0, [false, false, true, true]])
+})
+
+// ---------- 2. task_answer_end ----------
+test('2: serverTaskAnswerEnd reads supports', () => {
+  expect([serverTaskAnswerEnd({ supports: ['task_answer_end'] }), serverTaskAnswerEnd({ supports: ['user_messages'] }), serverTaskAnswerEnd({})]).toEqual([true, false, undefined])
+})
+both('2: the trace carries the last paragraph of the answer before the task prompt', async ($, on) => {
+  const h = host(on, mk())
+  await answerOnly($, 'please look at the release gate for me', 't0')
+  const t = await learned($, h)
+  expect(t.task_answer_end).toBe(PREV_END)
+  expect(JSON.stringify(h.rows()).includes(PREV_END)).toBe(false)
+})
+both('2: the first task of a session (no answer before it): absent', async ($, on) => {
+  const h = host(on, mk())
+  expect('task_answer_end' in (await learned($, h))).toBe(false)
+})
+for (const [name, o] of [['no task_answer_end announcement', { tae: false }], ['no user_messages announcement', { um: false }], ['no consent', { cfg: '{}' }],
+  ['ACE_REJECTION_MODEL=0', { env: { ACE_REJECTION_MODEL: '0' } }]] as [string, any][])
+  both(`2: gate closed (${name}): absent, and not in the state`, async ($, on) => {
+    const h = host(on, mk(o))
+    await answerOnly($, 'please look at the release gate for me', 't0')
+    await mainTask($, h)
+    expect(JSON.stringify(h.state() ?? {}).includes(PREV_END)).toBe(false)
+    await done($); await answerNow(); await wait()
+    expect('task_answer_end' in traces(h)[0]).toBe(false)
+  })
+both('2: the announcement withdrawn between typing and learn: absent', async ($, on) => {
+  const h = host(on, mk())
+  await answerOnly($, 'please look at the release gate for me', 't0')
+  await mainTask($, h)
+  h.put(swf(TASK_ANSWER_END_FILE), JSON.stringify({ on: false, at: T0S, org: 'org_t', project: PRJ }))
+  await done($); await answerNow(); await wait()
+  expect('task_answer_end' in traces(h)[0]).toBe(false)
+})
+both('2: an answer whose last paragraph is only a secret: absent', async ($, on) => {
+  const h = host(on, mk())
+  await answerOnly($, 'please look at the release gate for me', 't0', 'Here it is:\n\nsk-ant-api03-' + 'A1b2C3d4E5'.repeat(9))
+  expect('task_answer_end' in (await learned($, h))).toBe(false)
+})
+both('2: at most 1,000 code points (the end of the paragraph)', async ($, on) => {
+  const h = host(on, mk())
+  await answerOnly($, 'please look at the release gate for me', 't0', 'ä'.repeat(1500) + ' Schluss.')
+  const t = await learned($, h)
+  expect([[...t.task_answer_end].length, t.task_answer_end.endsWith(' Schluss.')]).toEqual([ANSWER_END_MAX, true])
+})
+both('2: the running turn already showed text: the visible text at typing (host transcript)', async ($, on) => {
+  const h = host(on, mk({ opts: { messages: () => [{ role: 'assistant', text: 'Old.\n\nOn screen now.' }] } }))
+  expect((await learned($, h)).task_answer_end).toBe('On screen now.')
+})
+both('2: a machine-originated turn has none', async ($, on) => {
+  const h = host(on, mk())
+  await answerOnly($, 'please look at the release gate for me', 't0')
+  const W = '<cross-session-message from="bridge:x" from-name="Peer">please probe the nuc over ssh and fix the unit file</cross-session-message>'
+  await submit($, W, 'peer'); await $.turn.start({ text: W, turnId: 't1' } as any); await edit($); await done($, 'finished'); await answerNow(); await wait()
+  const t = traces(h)[0]
+  expect([t.task_origin, 'task_answer_end' in t]).toEqual(['peer', false])
+})
+both('2: a prompt typed into a running turn and run later: the answer before ITS typing, not a later one', async ($, on) => {
+  const h = host(on, mk())
+  await answerOnly($, 'please look at the release gate for me', 't0')
+  await mainTask($, h)
+  const Q = 'and afterwards rename the helper module please'
+  await $.prompt.submit({ text: Q, wait: false, origin: { kind: 'composer' }, turnId: 't1' } as any)
+  await done($, 'First.\n\nA LATER ANSWER.'); await answerNow(); await wait()
+  await $.turn.start({ text: Q, turnId: 't2' } as any); await edit($); await complete($, 't2', 'renamed'); await answerNow(); await wait()
+  const t = traces(h).find((x: any) => x.task === 'User request: ' + Q)
+  expect(t.task_answer_end).toBe(PREV_END)
+})
+both('2: a partial trace carries the answer before the deferred task\'s own prompt, not the later one', async ($, on) => {
+  const h = host(on, mk({ partial: true }))
+  await answerOnly($, 'please look at the release gate for me', 't0')
+  await mainTask($, h); await $.classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] } as any); await done($, 'Waiting.\n\nA LATER ANSWER.')
+  await submit($, 'GitHub CI is no gate for server releases'); await wait()
+  const t = traces(h)[0]
+  expect([t.partial_deferred, t.task_answer_end]).toEqual([true, PREV_END])
+})
+both('2: a parked trace (held token) carries it', async ($, on) => {
+  const h = host(on, mk())
+  await answerOnly($, 'please look at the release gate for me', 't0')
+  await mainTask($, h)
+  h.advance(1000); h.put(`${ROOT}/auth-rejected`, sha256Hex(CFG))
+  await done($); await wait()
+  expect(JSON.parse(h.enqueued.at(-1)!.body!).task_answer_end).toBe(PREV_END)
+})
+both('2: a stored deferred task resumed at the next session start carries its own', async ($, on) => {
+  const PEND = `${ROOT}/projects/${PRJ}/deferred-partial`
+  const rec = JSON.stringify({ org: 'org_t', project: PRJ, task: 'task-x', at: T0S * 1000, state: { task_session_id: 'task-x', user_prompt: HUMAN, pattern_ids: [], task_answer_end: PREV_END },
+    tools: [{ tool: 'Edit', action: 'Edited a', result: 'Success', failed: false, start_ms: 1, end_ms: 2 }] })
+  const h = host(on, mk({ partial: true, files: { [`${PEND}/task-x.json`]: rec } }))
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any); await wait()
+  expect(traces(h)[0].task_answer_end).toBe(PREV_END)
+})
+test('2: buildTrace: task_answer_end is its own field, it never pushes out a typed text', () => {
+  const um = [1, 2, 3].map(i => UM({ after_step: i, text: 'y'.repeat(USER_MESSAGES_TOTAL_MAX / 3) }))
+  const a = { userPrompt: HUMAN, tools: [], answer: '', playbookUsed: [], agentType: 'main', appliedLogIds: [], effort: 'normal', userMessages: um }
+  const { trace } = buildTrace({ ...a, taskAnswerEnd: 'end' } as any)
+  expect([trace.user_messages.length, trace.task_answer_end]).toEqual([3, 'end'])
+  for (const bad of ['', '  ', 'x'.repeat(ANSWER_END_MAX + 1), 5]) expect('task_answer_end' in buildTrace({ ...a, taskAnswerEnd: bad } as any).trace).toBe(false)
+})

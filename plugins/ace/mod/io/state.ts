@@ -3,7 +3,7 @@
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, run, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -391,6 +391,8 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (pt !== undefined || engine) await writeSwitch($, s, PARTIAL_TRACES_FILE, { on: pt ?? false, at }) } catch { /* keep the old value */ }
   const um = serverUserMessages(resp)  // 8.4.21: same rule again
   try { if (um !== undefined || engine) await writeSwitch($, s, USER_MESSAGES_FILE, { on: um ?? false, at }) } catch { /* keep the old value */ }
+  const tae = serverTaskAnswerEnd(resp)  // 8.4.22: same rule again
+  try { if (tae !== undefined || engine) await writeSwitch($, s, TASK_ANSWER_END_FILE, { on: tae ?? false, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
     const v = validClientPolicy(resp.client_policy)
     try {
@@ -420,6 +422,7 @@ export async function followupMode($: any, s: Sess): Promise<FollowupMode> { ret
 export async function voteScopeEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, VOTE_SCOPE_FILE), await $.clock.now()) }
 // 8.4.21: the stored `supports` announcement "user_messages" (server-only; the local off switch is the config key userMessages: io/usermsg.ts userMessagesGate)
 export async function userMessagesAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, USER_MESSAGES_FILE), await $.clock.now()) }
+export async function taskAnswerEndAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, TASK_ANSWER_END_FILE), await $.clock.now()) }  // 8.4.22
 export async function partialTracesAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, PARTIAL_TRACES_FILE), await $.clock.now()) }  // 8.4.21
 // 8.4.3: the stored feedback_unresolved capability (server-only, no env knob)
 export async function unresolvedEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, UNRESOLVED_FILE), await $.clock.now()) }

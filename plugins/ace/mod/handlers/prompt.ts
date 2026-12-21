@@ -18,7 +18,7 @@ import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, cps, domainNames, expandAbbre
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { unknownPasteShape } from '../lib/paste'
-import { deferredHumanPending, noteUserMessage, queueOwnText } from '../io/usermsg'
+import { deferredHumanPending, noteUserMessage, queueOwnText, taskAnswerEnd } from '../io/usermsg'
 import { partialDeferred } from './turn'
 import { isUuid } from '../lib/trace'
 import type { FollowupMode } from '../lib/cohort'
@@ -325,6 +325,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const fuLine = await followupNotice($, s, L)
   if (fuLine) $.ui.log(fuLine)
   const tsid = uuid()
+  // 8.4.22: the answer on screen when this task's own prompt was typed (gated, redacted); a machine prompt has none. In the state, so a queued, partial, parked or resumed trace keeps it
+  const answerEnd = machineKind ? undefined : await taskAnswerEnd($, L, s).catch(() => undefined)
   // 8.4.6: Claude Code's prompt_id, the Python Stop's rebind anchor. Whether session.info() already names THIS prompt at
   // prompt.submit is unverified, so an id equal to the last one seen (merely repeated, not yet updated) is never stored (R4);
   // an id that trails by one prompt every time still changes each prompt and IS stored (CHANGELOG 8.4.6 Known limits).
@@ -388,7 +390,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const head = headSha($, s.cwd).catch(() => null)  // 8.4.6: HEAD at task start, read while the search runs ('' = none)
   const sr = await search($, s, query, tsid, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {
-    await save({ tsid, userPrompt: utext, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, rendered: '' })  // nothing rendered: no label (§31 omit); '' = no re-inject copy
+    await save({ tsid, userPrompt: utext, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, taskAnswerEnd: answerEnd, rendered: '' })  // nothing rendered: no label (§31 omit); '' = no re-inject copy
     await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.search', budget_ms: SEARCH_MS, size_class: sizeClass(L), error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, project_id: s.project, hook_ms: await $.clock.now() - t0, source: 'mod' })
     $.ui.log(searchErrorLine(sr.error, sr.stderr))
     return withEval([])
@@ -396,7 +398,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await contextDropReset($, L, s)  // 8.4.5: a context drop (a compaction session.compact did not report) starts a new segment
   const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'))
   await noteVisible($, L, s, 'main', r.ids)
-  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind,
+  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, taskAnswerEnd: answerEnd,
     ...armState(r), contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
   const ds = domainsSummary(sr.resp)
   if (Object.keys(ds).length) {

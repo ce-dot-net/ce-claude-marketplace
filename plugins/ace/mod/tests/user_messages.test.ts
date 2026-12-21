@@ -333,7 +333,7 @@ both('(d) the one-time notice is shown once per user before the first text is bu
   const lines = h.logs.filter((l: string) => l.startsWith('ACE: Mit userMessages'))
   expect(lines).toEqual([USER_MESSAGES_LINE])
   expect([USER_MESSAGES_LINE.includes('userMessages'), USER_MESSAGES_LINE.includes('config.json'), h.logs.join('\n').includes('second correction')]).toEqual([true, true, false])
-  expect(h.files.has(`${ROOT}/user-messages-notice-v2`)).toBe(true)
+  expect(h.files.has(`${ROOT}/user-messages-notice-v3`)).toBe(true)
 })
 both('the notice is not shown while a gate is closed (nothing is buffered)', async ($, on) => {
   const h = host(on, base({ user: undefined })); await flow($, h)

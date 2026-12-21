@@ -15,8 +15,8 @@
 import { readJson, rm, run, writePrivate } from './fs'
 import { nowIso, relLog } from './log'
 import { acctHome, ACCT_HOME_SH } from '../lib/sh'
-import { type Load, type Sess, disabled, fullStepsEnabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, userMessagesAnnounced } from './state'
-import { redact } from '../lib/redact'
+import { type Load, type Sess, disabled, fullStepsEnabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, taskAnswerEndAnnounced, userMessagesAnnounced } from './state'
+import { redact, redactedEmpty } from '../lib/redact'
 import { type Shaped, shapeText } from '../lib/paste'
 import { cps, skipReason } from '../lib/text'
 import { ANSWER_END_MAX, USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
@@ -114,7 +114,7 @@ export async function shapeFollowUp($: any, L: Load, s: Sess, text: string): Pro
   const x = shape(text, await textMax($, s))
   if (!x) return null
   await noticeOnce($, s).catch(() => {})
-  const end = await lastAnswerEnd($, s)  // like every entry: what was on screen when he typed (a complaint keeps it)
+  const end = await lastAnswerEnd($, s)  // like every entry: what was on screen when he typed
   return { text: x.text, truncated: x.truncated, ts: new Date(await $.clock.now()).toISOString(), ...(end ? { answer_end: end } : {}), ...(x.pasted ? { pasted_chars: x.pasted } : {}), ...(x.prose ? { pasted_prose_chars: x.prose } : {}), ...(x.truncated ? { truncated_chars: x.truncated_chars } : {}) }
 }
 // the next task's trace names the double booking: {task: the new task, with: the deferred task whose partial trace carried the same text}
@@ -134,9 +134,9 @@ export async function deferredHumanPending($: any, L: Load, s: Sess, anchor: str
 }
 
 // the one-time notice (per user, marker in the data root): what travels and how to turn it off; never any text
-export const USER_MESSAGES_LINE = 'ACE: Mit userMessages gehen geschwärzt an den Server: Texte, die du tippst (in einen laufenden Turn, kurze Texte und Texte von Turns, die nicht gelernt werden), und bei einer Beschwerde das Ende der Antwort, auf die sie sich bezieht (je Text höchstens 8.000 Zeichen). Ausschalten: "userMessages" aus ~/.config/ace/config.json entfernen.'
+export const USER_MESSAGES_LINE = 'ACE: Mit userMessages gehen geschwärzt an den Server: Texte, die du tippst (in einen laufenden Turn, kurze Texte und Texte von Turns, die nicht gelernt werden; je Text höchstens 8.000 Zeichen), und mit jeder deiner Nachrichten der letzte Absatz von Claudes Antwort davor (höchstens 1.000 Zeichen). Ausschalten: "userMessages" aus ~/.config/ace/config.json entfernen.'
 async function noticeOnce($: any, s: Sess) {
-  const marker = `${s.root}/user-messages-notice-v2`  // v2: the line now names the queued texts and the answer end: seen again after the old one
+  const marker = `${s.root}/user-messages-notice-v3`  // v3: the answer paragraph goes with EVERY message (not only a complaint): seen again after the old one
   if (await $.fs.exists(marker).catch(() => true)) return
   await writePrivate($, marker, '1')
   $.ui.log(USER_MESSAGES_LINE)
@@ -267,10 +267,13 @@ async function readQueue($: any, s: Sess): Promise<Queue> {
   return { records: Array.isArray(d?.records) ? d.records : [], dropped: Number.isInteger(d?.dropped) ? d.dropped : 0 }
 }
 async function writeQueue($: any, s: Sess, q: Queue) {
-  const size = (r: Rec) => [...r.text].length + [...(r.answer_end ?? '')].length
+  const size = (r: Rec) => [...r.text].length
   q.records.sort((a, b) => a.ts - b.ts)
   // the newest record of a task still to be decided (learned = its own text, never sent from here) does not push an unlearned one out
   const counted = () => q.records.at(-1)?.task ? q.records.slice(0, -1) : q.records
+  // 8.4.22: over the total, answer_end goes first (oldest first), never one of his texts
+  let total = counted().reduce((n, r) => n + size(r) + [...(r.answer_end ?? '')].length, 0)
+  for (const r of counted()) { if (total <= USER_MESSAGES_TOTAL_MAX) break; if (r.answer_end) { total -= [...r.answer_end].length; delete r.answer_end } }
   while (counted().length > USER_MESSAGES_MAX || (counted().length > 1 && counted().reduce((n, r) => n + size(r), 0) > USER_MESSAGES_TOTAL_MAX)) { q.records.shift(); q.dropped++ }
   if (!q.records.length && !q.dropped) await rm($, queueFile(s))
   else await writePrivate($, queueFile(s), JSON.stringify(q))
@@ -281,7 +284,7 @@ export const lastAnswerFile = (s: Sess) => `${s.sdir}/last-answer.json`
 function lastParagraph(text: string): string | undefined {
   const para = redact(String(text ?? '')).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).pop() ?? ''
   const end = cps(para).slice(-ANSWER_END_MAX).join('')
-  return end.trim() ? end : undefined
+  return end.trim() && !redactedEmpty(null, end) ? end : undefined  // only redaction markers left: nothing
 }
 export async function noteAnswer($: any, L: Load, s: Sess, answer: string) {
   if (await userMessagesGate($, L, s)) return
@@ -302,6 +305,12 @@ async function lastAnswerEnd($: any, s: Sess): Promise<string | undefined> {
   const d = await readJson($, lastAnswerFile(s))
   return typeof d?.end === 'string' && d.end ? d.end : undefined
 }
+// 8.4.22 trace.task_answer_end: the answer before the task's OWN prompt, taken at typing (prompt.submit) into the task state. Only with every user_messages gate open
+// and the server's "task_answer_end" announcement; both are checked again at learn (handlers/turn.ts). A machine prompt has none (the caller).
+export async function taskAnswerEnd($: any, L: Load, s: Sess): Promise<string | undefined> {
+  return await taskAnswerEndOpen($, L, s) ? lastAnswerEnd($, s) : undefined
+}
+export async function taskAnswerEndOpen($: any, L: Load, s: Sess): Promise<boolean> { return !(await userMessagesGate($, L, s)) && await taskAnswerEndAnnounced($, s) }
 // a typed first prompt (composer, not mid-turn): queued with its task id (null = no task, e.g. below the prompt minimum)
 export async function queueOwnText($: any, L: Load, s: Sess, raw: string, task: string | null): Promise<void> {
   if (await userMessagesGate($, L, s)) return
@@ -376,7 +385,7 @@ export async function countUnsent($: any, s: Sess): Promise<void> {
   if (n) await row($, s, { event: 'user_messages_unsent_at_end', count: n })
 }
 // kind of every entry, with the EXISTING rejection detector: the phrase probe, else the model judge under its own gates (ACE_REJECTION_MODEL, headless, sink).
-// A complaint keeps answer_end; a note does not carry it.
+// 8.4.22: every entry keeps its answer_end (a note too).
 export async function withKinds($: any, L: Load, entries: any[]): Promise<any[]> {
   const model = L.interactive !== false && (await $.env.get('ACE_REJECTION_MODEL')) !== '0' && !(await $.env.get('ACE_TRACE_SINK'))?.trim()
   const minConf = rejectionMinConf(await $.env.get('ACE_REJECTION_MIN_CONF'))
@@ -387,7 +396,6 @@ export async function withKinds($: any, L: Load, entries: any[]): Promise<any[]>
       const v = await classifyRejection($, m.text, m.answer_end ?? '', minConf)
       complaint = v.reject === true && v.conf !== null && v.conf >= minConf
     }
-    const { answer_end, ...rest } = m
-    return complaint ? { ...rest, kind: 'complaint', ...(answer_end ? { answer_end } : {}) } : { ...rest, kind: 'note' }
+    return { ...m, kind: complaint ? 'complaint' : 'note' }
   }))
 }

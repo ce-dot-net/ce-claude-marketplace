@@ -113,6 +113,10 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
   is sent. Never for headless, subagent or machine prompts. A one-line notice in the prompt band says when it is on.
   `ACE_REJECTION_MODEL=0` stops the follow-up field and the notice (not the normal trace task). In the server's live mode the
   plugin itself no longer turns your replies into up/downvotes.
+- Typed messages (`userMessages: true` in `~/.config/ace/config.json`, off by default; a repository can only switch it off): the texts you type into
+  a running turn, short texts, and texts of turns that are not learned travel with a trace (redacted, at most 8,000 characters each). With each of your
+  messages, and with the task's own prompt (`task_answer_end`), the last paragraph of Claude's answer before it goes along (redacted, at most 1,000
+  characters), only while the ACE server announces it. A one-time notice says so; remove `userMessages` from that file to stop it.
 - Unresolved votes: only while the ACE server advertises `feedback_unresolved`, an up/downvote the plugin detects on a reply it cannot
   tie to the previous task's used patterns is still sent. It carries a flag, the target search id (when known), how it was detected
   (`detect_source`, and `model_conf` for a Haiku downvote) and, for downvotes only, the label `reject`. It carries no text.

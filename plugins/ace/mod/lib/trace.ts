@@ -602,6 +602,7 @@ export function buildTrace(a: {
   partialDeferred?: boolean  // 8.4.21: a deferred task learned before its notification: partial_deferred true, the outcome stays UNKNOWN (no result.success)
   doubleBookedWith?: string  // 8.4.21: this task's text already travelled in the partial trace of that task (user_messages_double_booked_with)
   userMessagesOmitted?: number  // 8.4.21: entries the bounded queue dropped before this trace (added to user_messages_omitted)
+  taskAnswerEnd?: unknown  // 8.4.22: the last visible answer paragraph before the task's prompt (state task_answer_end); the gates were checked by the caller
   userMessages?: unknown  // 8.4.21: the delivered mid-turn texts of this MAIN task, chronological (io/usermsg.ts); the gates were checked by the caller
   outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one)
   modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
@@ -655,6 +656,8 @@ export function buildTrace(a: {
   if (a.partialDeferred) trace.partial_deferred = true
   if (a.doubleBookedWith) trace.user_messages_double_booked_with = a.doubleBookedWith
   Object.assign(trace, userMessagesField(a.userMessages))
+  const tae = a.taskAnswerEnd  // 8.4.22: its own field, outside the user_messages total: it never pushes out one of his texts
+  if (typeof tae === 'string' && tae.trim() && [...tae].length <= ANSWER_END_MAX) trace.task_answer_end = tae
   if (a.userMessagesOmitted) trace.user_messages_omitted = (trace.user_messages_omitted ?? 0) + a.userMessagesOmitted  // 8.4.21: nothing when absent or empty
   trace.effort_level = a.effort
   trace.effort_weight = effortWeight(a.effort)
@@ -704,7 +707,7 @@ export function userMessagesField(d: unknown): { user_messages?: UserMessage[]; 
     const end = x?.answer_end
     if (placed && typeof text === 'string' && text.trim() && [...text].length <= USER_MESSAGE_TEXT_MAX
       && typeof x.truncated === 'boolean' && typeof x.ts === 'string' && ISO_Z.test(x.ts) && (x.source === undefined || (USER_MESSAGE_SOURCES as readonly string[]).includes(x.source))
-      && (x.kind === undefined || (USER_MESSAGE_KINDS as readonly string[]).includes(x.kind)) && (end === undefined || (x.kind === 'complaint' && typeof end === 'string' && end.trim() && [...end].length <= ANSWER_END_MAX))
+      && (x.kind === undefined || (USER_MESSAGE_KINDS as readonly string[]).includes(x.kind)) && (end === undefined || (typeof end === 'string' && end.trim() && [...end].length <= ANSWER_END_MAX))
       && (x.turn_id === undefined || (typeof x.turn_id === 'string' && x.turn_id && x.turn_id.length <= 64))
       && nat(x.pasted_chars) && nat(x.pasted_prose_chars) && nat(x.truncated_chars)) {
       const m: any = { text, truncated: x.truncated, ts: x.ts }
@@ -713,16 +716,22 @@ export function userMessagesField(d: unknown): { user_messages?: UserMessage[]; 
       ok.push(m)
     }
   }
-  const size = (m: UserMessage) => [...m.text].length + [...(m.answer_end ?? '')].length
+  // 8.4.22: the texts alone decide which entries stay (newest first); over the total, answer_end goes first (oldest first), never one of his texts
+  const len = (t?: string) => t ? [...t].length : 0
   const kept: UserMessage[] = []
   let total = 0
-  for (let i = ok.length - 1; i >= 0; i--) {  // newest first; answer_end counts in the total
-    const n = size(ok[i]!)
+  for (let i = ok.length - 1; i >= 0; i--) {
+    const n = len(ok[i]!.text)
     if (kept.length >= USER_MESSAGES_MAX || total + n > USER_MESSAGES_TOTAL_MAX) break
     kept.unshift(ok[i]!); total += n
   }
+  total += kept.reduce((n, m) => n + len(m.answer_end), 0)
+  let chars = ok.slice(0, ok.length - kept.length).reduce((n, m) => n + len(m.text) + len(m.answer_end), 0)
+  for (const m of kept) {
+    if (total <= USER_MESSAGES_TOTAL_MAX) break
+    if (m.answer_end) { total -= len(m.answer_end); chars += len(m.answer_end); delete m.answer_end }
+  }
   const omitted = list.length - kept.length
-  const chars = ok.slice(0, ok.length - kept.length).reduce((n, m) => n + size(m), 0)
   return { ...(kept.length ? { [USER_MESSAGES_KEY]: kept } : {}), ...(omitted ? { user_messages_omitted: omitted } : {}), ...(chars ? { user_messages_omitted_chars: chars } : {}) }
 }
 // 8.4.5 the ONE place a feedback WITH ids is built. `vote_scope` ('shown' = the injected set of an explicit vote, 'evidenced') travels in the

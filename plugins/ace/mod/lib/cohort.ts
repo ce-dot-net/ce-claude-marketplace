@@ -114,6 +114,9 @@ export const PARTIAL_TRACES_FILE = 'partial-traces.json'
 // 8.4.21: supports contains "partial_traces": the server takes a trace with partial_deferred: true (outcome unknown). Same rules as vote_scope.
 export const serverPartialTraces = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('partial_traces')
 export const serverUserMessages = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('user_messages')
+// 8.4.22: supports contains "task_answer_end": the server reads trace.task_answer_end. Same rules as user_messages (and it needs that gate too).
+export const TASK_ANSWER_END_FILE = 'task-answer-end.json'
+export const serverTaskAnswerEnd = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('task_answer_end')
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
   : resp.followup_judging === 'shadow' ? 'shadow' : resp.followup_judging === true ? 'live' : 'off'
