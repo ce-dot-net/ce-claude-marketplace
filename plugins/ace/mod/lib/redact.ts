@@ -814,7 +814,38 @@ function proseSpans(t: string): [number, number][] {
   }
   return out
 }
-const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t))
+// 8.4.22: behind ANY word holding a German credential word (the free compounds too: 'Passwortfeld: …') plus ':' / '=' a key-like value goes,
+// ONLY the value: 8 or more characters without a blank, with a digit or a capital after the first character. Also a value on the next line
+// and a name / value pair. Linear: a name run is read once; a token over 512 characters is hidden unexamined.
+const DE_STEM = /passw(?:o|ö)rt|kennw(?:o|ö)rt|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|pin(?=-(?:Belegung|Zuordnung))/giu
+const COMPOUND_SEP = /[*_]{0,3}(?:\\{1,7})?["']?[*_]{0,3}(?:[ \t]{0,4},?\s{0,8}(?:-[ \t])?["']?value["']?)?[ \t]{0,8}[:=]{1,2}>?[ \t]{0,8}(?:[|>]?[ \t]{0,4}\r?\n[ \t]{0,16})?/y
+const COMPOUND_LEAD = /[\\"'`*_(<„“‚‘]{0,9}/y
+const NON_BLANK = /\S*/y
+const keyLike = (v: string) => v.length >= 8 && (/\d/.test(v) || (/\p{Ll}/u.test(v) && /.\p{Lu}/u.test(v)))
+function compoundSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  let done = -1
+  for (const m of t.matchAll(DE_STEM)) {
+    const a = m.index + m[0].length
+    if (a <= done) continue  // inside a name run or a long token already looked at
+    searchFrom(NAME_RUN, t, a)
+    done = NAME_RUN.lastIndex
+    if (!searchFrom(COMPOUND_SEP, t, done)) continue
+    const lead = searchFrom(COMPOUND_LEAD, t, COMPOUND_SEP.lastIndex)![0], v = COMPOUND_LEAD.lastIndex
+    searchFrom(NON_BLANK, t, v)
+    const end = NON_BLANK.lastIndex
+    if (end - v > 512) { out.push([v, end]); done = end; continue }
+    const quote = /["'`](?=[^"'`]*$)/.exec(lead)?.[0]
+    let raw = t.slice(v, end)
+    if (quote) raw = raw.split(quote)[0]!
+    if (/[?&][\w-]{0,64}$/.test(t.slice(Math.max(0, m.index - 66), m.index))) raw = raw.split(/&(?=\w+=)/)[0]!  // a URL query value
+    // closing punctuation stays readable; '!' and '?' do not (password characters)
+    const core = raw.replace(/(?:[.,;:\\"'`)\]}>”]|\*\*|__)+$/, '')
+    if (keyLike(raw) && core) out.push([v, v + core.length])
+  }
+  return mergeSpans(out)
+}
+const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), compoundSpans(t))
 
 // ---------- final: the character-level union of pass 1 (8.4.8's output) and pass 2 ----------
 // Pass 1's output o1 is the original text with stretches replaced by labels ('[redacted…]', and the echo rule's ' [redacted] |', whose
@@ -927,9 +958,21 @@ function deepWalk(v: any, depth: number, f: Deep): any {
 function deepObject(v: any, depth: number, inherited: string | undefined, nv: boolean, f: Deep): any {
   return Object.fromEntries(Object.entries(v).map(([k, x]) => {
     if (f.key(k) || (nv && k === 'value')) return [k, '[redacted]']
+    const name: unknown = k === 'value' ? (v as any).name ?? (v as any).key : k  // 8.4.22: a structured value behind a compound, as in text
+    if (f === DEEP_FINAL && typeof name === 'string' && name.length <= 200 && /^[\w.ÄÖÜäöüß-]+$/.test(name) && name.search(DE_STEM) >= 0)
+      return [k, behindCompound(name, x, depth + 1)]
     const kind = piiKind(k) ?? inherited
     return [k, kind ? kindValue(x, kind, depth + 1, f) : deepWalk(x, depth + 1, f)]
   }))
+}
+// every string and number at any depth below a compound key, each read as 'name: value' (compoundSpans)
+function behindCompound(name: string, x: any, depth: number): any {
+  if (typeof x === 'string') return redact(`${name}: ${x}`).slice(name.length + 2)
+  if (typeof x === 'number') return keyLike(String(x)) ? '[redacted]' : x
+  if (x === null || typeof x !== 'object') return x
+  if (depth > 50) return '[redacted]'
+  if (Array.isArray(x)) return x.map(e => behindCompound(name, e, depth + 1))
+  return Object.fromEntries(Object.entries(x).map(([k, e]) => [k, secretKey(k) ? '[redacted]' : behindCompound(name, e, depth + 1)]))
 }
 function kindValue(x: any, kind: string, depth: number, f: Deep): any {
   if (typeof x === 'string' || typeof x === 'number') return piiValue(kind, String(x)) ? `[redacted:${kind}]` : deepWalk(x, depth, f)

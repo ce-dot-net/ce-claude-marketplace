@@ -3,7 +3,7 @@
 // 'Pin-Belegung' / 'Pin-Zuordnung' with a digit-free prose value is free. The first list are the reviewer's sentences (8.4.21 review).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { redact, secretKey } from '../lib/redact.ts'
+import { deepRedact, redact, secretKey } from '../lib/redact.ts'
 
 const NORMAL = [
     'Ich habe mein Passwort vergessen, kannst du mir helfen?', 'Das Passwort ist falsch.', 'Das Passwort ist zu kurz und muss mindestens 12 Zeichen haben.',
@@ -48,8 +48,31 @@ test('inflection endings do not swallow compounds', () => {
   for (const t of ['Passworterneuerung: folgt morgen', 'Passwortersatz: keiner', 'Kennwortentropie: hoch genug']) expect(redact(t)).toBe(t)
 })
 
+test('behind a compound a key-like value goes, only the value', () => {
+  const R = '[redacted]', K = 'Zk8vQ2mTr5Lw9Xb3Nd'
+  for (const [t, want] of [[`Passwortfeld: ${K}`, `Passwortfeld: ${R}`], ['db_passwortfeld=Ab12cd34', `db_passwortfeld=${R}`], [`Schlüsselbund: ${K} und der Rest`, `Schlüsselbund: ${R} und der Rest`],
+    [`Kennwortrichtlinie = hunterXyzab.`, `Kennwortrichtlinie = ${R}.`], [`**Passwortfeld**: \`${K}\``, `**Passwortfeld**: \`${R}\``], [`{"passwortfeld": "${K}", "port": 1}`, `{"passwortfeld": "${R}", "port": 1}`],
+    [`Passwortfeld:\n  ${K}\nrest`, `Passwortfeld:\n  ${R}\nrest`], [`- name: Passwortfeld\n  value: ${K}`, `- name: Passwortfeld\n  value: ${R}`],
+    [`{"name": "passwortfeld", "value": "${K}"}`, `{"name": "passwortfeld", "value": "${R}"}`], [`Pin-Belegung: ${K} und`, `Pin-Belegung: ${R}`]] as [string, string][])
+    expect([t, redact(t)]).toEqual([t, want])
+  expect(deepRedact({ passwortfeld: K, Schlüsselwörter: 'async', env: [{ name: 'passwortfeld', value: K }], note: { kennwortrichtlinie: 'mindestens zwölf' } }))
+    .toEqual({ passwortfeld: R, Schlüsselwörter: 'async', env: [{ name: 'passwortfeld', value: R }], note: { kennwortrichtlinie: 'mindestens zwölf' } })
+})
+
+test('below a compound key: lists, nested objects and numbers', () => {
+  const R = '[redacted]', K = 'Zk8vQ2mTr5Lw9Xb3Nd'
+  expect(deepRedact({ a: { passwortfeld: [K, 'leer'] }, schlüsselbund: { label: 'Keller', wert: K, nr: 48392017, n: 4 } }))
+    .toEqual({ a: { passwortfeld: [R, 'leer'] }, schlüsselbund: { label: 'Keller', wert: R, nr: R, n: 4 } })
+})
+
+test('behind a compound plain words and short values stay', () => {
+  const kept = ['Passwortfeld: Benutzername', 'Schlüsselwörter: async, await', 'Passwortfeld: leer', 'Kennwortrichtlinie: mindestens 12 Zeichen', 'Passwortfeld: Ab12cd3',
+    'Zugangsdatenverwaltung: https://wiki.local/seite', 'spinner: version123', 'pinned: version123']
+  expect(kept.filter(t => redact(t) !== t)).toEqual([])
+})
+
 test('1 MB of German key lines stays linear', () => {
-  for (const unit of ['Passwort: bitte beim Admin ', 'Schlüsselwörter: ', 'Pin-Belegung: a b ', 'Pin-Belegung: a b\n\n']) {
+  for (const unit of ['Passwort: bitte beim Admin ', 'Schlüsselwörter: ', 'Passwortfeld', 'Passwortfeld: Ab12cd34 ', 'Passwortfeld:', 'passwortfeld=?', 'Passwortfeld\\n', 'Pin-Belegung: a b ', 'Pin-Belegung: a b\n\n']) {
     const text = unit.repeat(Math.ceil(1_000_000 / unit.length)).slice(0, 1_000_000)
     const start = Date.now(); redact(text)
     expect([unit, Date.now() - start < 3000]).toEqual([unit, true])
