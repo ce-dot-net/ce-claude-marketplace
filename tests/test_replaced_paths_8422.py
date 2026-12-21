@@ -84,3 +84,11 @@ def test_python_state_and_event_helpers_are_gone_the_mod_holds_the_state():
     assert {'client_id', 'plugin_version'} <= defined('ace_env')
     assert mod_has('io/state.ts', 'export async function dataRoot')
     assert mod_has('lib/cohort.ts', 'export const CLIENT_POLICY_KEYS')
+
+
+def test_the_bash_cli_wrapper_is_gone_the_mod_picks_the_cli():
+    """scripts/ace-cli had no caller (only two allowed-tools lines): mod/io/spawn.ts uses the same order."""
+    assert not (PLUGIN / 'scripts/ace-cli').exists()
+    for p in (PLUGIN / 'commands').glob('*.md'):
+        assert 'scripts/ace-cli' not in p.read_text(), p.name
+    assert mod_has('io/spawn.ts', "['node', js] : ['ace-cli']")

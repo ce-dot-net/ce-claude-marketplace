@@ -3,7 +3,7 @@ disable-model-invocation: true
 model: claude-haiku-4-5
 description: Install, update, or uninstall ACE statusline. Use '/ace-statusline-setup' to install, '/ace-statusline-setup update' to update, '/ace-statusline-setup uninstall' to remove.
 argument-hint: "[update|uninstall]"
-allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/ace-cli:*), Bash(npm:*), Bash(cp:*), Bash(chmod:*), Bash(rm:*), Bash(mv:*), Bash(python3:*), Read
+allowed-tools: Bash(npm:*), Bash(cp:*), Bash(chmod:*), Bash(rm:*), Bash(mv:*), Bash(python3:*), Read
 ---
 
 # ACE Statusline Management
