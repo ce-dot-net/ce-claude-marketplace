@@ -153,3 +153,16 @@ def test_scored_too_few_report_lines_queued_and_domain_shift():
     assert 'server had no time: search timed out (empty_reason encode_timeout) 1 · scorer saw too few candidates (empty_reason scored_too_few) 1' in t
     assert 'nothing fitting found (server empty_reason no_use): 2 · nothing shown (no reason given): 1' in t
     assert 'nothing shown 1 · search timed out 1 · scorer saw too few 1 · shown unknown' in t
+
+
+# ---- 8.4.21: unjudged = the scorer gave no complete reply: its own class, apart from the other server classes and from nothing shown ----
+def test_unjudged_is_its_own_class_with_its_own_report_line():
+    r = rows() + [search('u1', 0, empty_reason='unjudged'), execu('u1', 0, 0), search('u2', 0, empty_reason='unjudged'),
+                  search('f1', 0, empty_reason='scored_too_few'), search('x1', 0, empty_reason='Unjudged'), search('s1', 3, empty_reason='unjudged')]
+    m = ai.analyze_relevance(r)['main']
+    assert (m['unjudged'], m['scored_too_few'], m['search_timeout'], m['nothing_fitting'], m['nothing_shown']) == (2, 1, 0, 2, 2)
+    assert m['zero_used_because'].get('unjudged') == 1
+    t = ai.relevance_report(r)
+    assert 'unjudged (scorer gave no complete reply) 2' in t
+    assert 'unjudged (scorer gave no complete reply) 1' in t.split('shown unknown')[1]
+    assert 'search timed out (empty_reason encode_timeout) 0 · scorer saw too few candidates (empty_reason scored_too_few) 1' in t

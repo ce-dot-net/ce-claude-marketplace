@@ -2140,7 +2140,7 @@ def _main_stats(tl) -> dict:
     tl = [t for t in tl if not _queued(t)]
     m = {"tasks": len(tl), "with_exec": 0, "used_unknown": 0, "used_tasks": 0, "shown_tasks": 0, "used_of_shown_tasks": 0,
          "shown_total": 0, "shown_total_known": 0, "used_total": 0, "sources": Counter(), "used_share": None, "used_share_all": None, "no_execution": 0, "queued": queued,
-         "nothing_fitting": 0, "nothing_shown": 0, "search_timeout": 0, "scored_too_few": 0, "zero_used_because": {}, "withheld_total": sum(wh), "withheld_rows": len(wh)}
+         "nothing_fitting": 0, "nothing_shown": 0, "search_timeout": 0, "scored_too_few": 0, "unjudged": 0, "zero_used_because": {}, "withheld_total": sum(wh), "withheld_rows": len(wh)}
     for t in tl:
         ex, se = t["exec"], t["search"]
         shown = _int(ex.get("patterns_used_count")) if ex else None
@@ -2152,8 +2152,9 @@ def _main_stats(tl) -> dict:
         fit = er == "no_use"
         tmo = er == "encode_timeout"  # 8.4.19: the search timed out on the server: a technical failure, never 'nothing fitting'
         few = er == "scored_too_few"  # 8.4.19: the scorer had time for too few candidates: technical, the second 'server had no time' class
+        unj = er == "unjudged"  # 8.4.21: the scorer gave no complete reply, nothing shown: technical, its own class
         if shown == 0:
-            m["scored_too_few" if few else "search_timeout" if tmo else "nothing_fitting" if fit else "nothing_shown"] += 1
+            m["unjudged" if unj else "scored_too_few" if few else "search_timeout" if tmo else "nothing_fitting" if fit else "nothing_shown"] += 1
         if ex is None:
             m["no_execution"] += 1
             continue
@@ -2165,7 +2166,7 @@ def _main_stats(tl) -> dict:
             continue
         m["used_total"] += u
         if u == 0:
-            c = "shown_not_used" if shown else "scored_too_few" if few else "search_timeout" if tmo else "nothing_fitting" if fit else "nothing_shown" if shown == 0 else "unknown"
+            c = "shown_not_used" if shown else "unjudged" if unj else "scored_too_few" if few else "search_timeout" if tmo else "nothing_fitting" if fit else "nothing_shown" if shown == 0 else "unknown"
             m["zero_used_because"][c] = m["zero_used_because"].get(c, 0) + 1
         m["shown_total_known"] += shown or 0
         if u >= 1:
@@ -2482,8 +2483,8 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None) -> str:
                _share(m["used_of_shown_tasks"], m["shown_tasks"]), m["used_unknown"], m["no_execution"],
                ", ".join("%s %d" % kv for kv in sorted(m["sources"].items())) or "none"),
            "  queued into a running turn: %d, no own task (not in the counts above)" % m["queued"],
-           "  nothing fitting found (server empty_reason no_use): %d · nothing shown (no reason given): %d · server had no time: search timed out (empty_reason encode_timeout) %d · scorer saw too few candidates (empty_reason scored_too_few) %d · zero used because (executions with used 0): shown but not used %d · nothing fitting found %d · nothing shown %d · search timed out %d · scorer saw too few %d · shown unknown %d" % (
-               m["nothing_fitting"], m["nothing_shown"], m["search_timeout"], m["scored_too_few"], m["zero_used_because"].get("shown_not_used", 0), m["zero_used_because"].get("nothing_fitting", 0), m["zero_used_because"].get("nothing_shown", 0), m["zero_used_because"].get("search_timeout", 0), m["zero_used_because"].get("scored_too_few", 0), m["zero_used_because"].get("unknown", 0)),
+           "  nothing fitting found (server empty_reason no_use): %d · nothing shown (no reason given): %d · server had no time: search timed out (empty_reason encode_timeout) %d · scorer saw too few candidates (empty_reason scored_too_few) %d · unjudged (scorer gave no complete reply) %d · zero used because (executions with used 0): shown but not used %d · nothing fitting found %d · nothing shown %d · search timed out %d · scorer saw too few %d · shown unknown %d · unjudged (scorer gave no complete reply) %d" % (
+               m["nothing_fitting"], m["nothing_shown"], m["search_timeout"], m["scored_too_few"], m["unjudged"], m["zero_used_because"].get("shown_not_used", 0), m["zero_used_because"].get("nothing_fitting", 0), m["zero_used_because"].get("nothing_shown", 0), m["zero_used_because"].get("search_timeout", 0), m["zero_used_because"].get("scored_too_few", 0), m["zero_used_because"].get("unknown", 0), m["zero_used_because"].get("unjudged", 0)),
            "  lessons withheld by the server as no use (withheld_zero): %d over %d searches" % (m["withheld_total"], m["withheld_rows"]),
            "  named-agent prompts (agent_type not main, counted with subagents): %d" % q["named_agent_prompts"],
            "  Subagents: %d executions · tasks with used %d · lessons used %d · shown %d · skip rows %s (apart, not in the main share)" % (

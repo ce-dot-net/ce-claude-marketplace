@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The `search` row of the relevance log now lists `shown_ids`: all lessons shown in that search (ids only, injected order); `top_patterns` still keeps the first 5.
+- `empty_reason` has one more closed value, `unjudged` (the scorer gave no complete reply, so nothing is shown): logged on the `search` row (before: left out as unknown) and counted by `/ace-insights` on its own line, "unjudged (scorer gave no complete reply)", apart from "nothing shown (no reason given)". Any other value is still left out.
 
 ## [8.4.20] - 2026-12-21
 
