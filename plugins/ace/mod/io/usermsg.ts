@@ -281,8 +281,25 @@ async function writeQueue($: any, s: Sess, q: Queue) {
 // the last paragraph of the newest main answer (redacted), kept only while the gate is open: what a following complaint hits
 export const lastAnswerFile = (s: Sess) => `${s.sdir}/last-answer.json`
 // redact the WHOLE text first: a secret spanning a blank line (a PEM key) must never be split and leak in part; then split, take the last paragraph, cut
-function lastParagraph(text: string): string | undefined {
-  const para = redact(String(text ?? '')).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).pop() ?? ''
+// 8.4.22 latency: only the last ANSWER_TAIL characters are read (an 800 KB answer was redacted whole). Blank-line runs are collapsed first (the paragraphs
+// stay the same), then the cut moves back over up to 3 non-empty lines (at most 4,000 characters) so a key word just before it still hides its value.
+// ponytail: a secret block longer than that (a PEM body of > ~12 KB) can lose its header at the cut; the entropy rule is then the only guard.
+const ANSWER_TAIL = 8000
+function lastChars(text: string): string {
+  const t = text.length > ANSWER_TAIL * 2 ? text.replace(/\n[ \t\r]*(?:\n[ \t\r]*)+/g, '\n\n') : text
+  if (t.length <= ANSWER_TAIL) return t
+  let i = t.length - ANSWER_TAIL
+  const floor = Math.max(0, i - 4000)
+  for (let n = 0; n < 3 && i > floor; ) {
+    const j = t.lastIndexOf('\n', i - 1)
+    if (j < floor) { i = floor; break }
+    if (t.slice(j + 1, i).trim()) n++
+    i = j
+  }
+  return t.slice(i)
+}
+export function lastParagraph(text: string): string | undefined {
+  const para = redact(lastChars(String(text ?? ''))).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).pop() ?? ''
   const end = cps(para).slice(-ANSWER_END_MAX).join('')
   return end.trim() && !redactedEmpty(null, end) ? end : undefined  // only redaction markers left: nothing
 }
@@ -385,8 +402,9 @@ export async function countUnsent($: any, s: Sess): Promise<void> {
   if (n) await row($, s, { event: 'user_messages_unsent_at_end', count: n })
 }
 // kind of every entry, with the EXISTING rejection detector: the phrase probe, else the model judge under its own gates (ACE_REJECTION_MODEL, headless, sink).
-// 8.4.22: every entry keeps its answer_end (a note too).
-export async function withKinds($: any, L: Load, entries: any[]): Promise<any[]> {
+// 8.4.22: a complaint keeps its answer_end (user_messages alone, as 8.4.21); a note keeps it only while the server announces task_answer_end (`notesEnd`,
+// checked by the caller at learn): a server without it never sees answer_end on a note.
+export async function withKinds($: any, L: Load, entries: any[], notesEnd = false): Promise<any[]> {
   const model = L.interactive !== false && (await $.env.get('ACE_REJECTION_MODEL')) !== '0' && !(await $.env.get('ACE_TRACE_SINK'))?.trim()
   const minConf = rejectionMinConf(await $.env.get('ACE_REJECTION_MIN_CONF'))
   return Promise.all(entries.map(async m => {
@@ -396,6 +414,8 @@ export async function withKinds($: any, L: Load, entries: any[]): Promise<any[]>
       const v = await classifyRejection($, m.text, m.answer_end ?? '', minConf)
       complaint = v.reject === true && v.conf !== null && v.conf >= minConf
     }
-    return { ...m, kind: complaint ? 'complaint' : 'note' }
+    if (complaint) return { ...m, kind: 'complaint' }
+    const { answer_end, ...rest } = m
+    return { ...rest, kind: 'note', ...(notesEnd && answer_end ? { answer_end } : {}) }
   }))
 }

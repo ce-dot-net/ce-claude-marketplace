@@ -161,7 +161,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const pool = [...(typed?.entries ?? []), ...(queued?.entries ?? []), ...(follow ? [{ after_step: recs.length, ...follow, source: 'follow_up_that_dropped_the_deferral' }] : [])]
     const typedT: Taken = typed ?? (pool.length || queued?.dropped ? { entries: [], undelivered: 0, counts: { kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 }, raw: [] } : undefined)
     const umGate = typedT ? (park ? 'parked' : await userMessagesGate($, L, s)) : null
-    const userMessages = typedT && !umGate ? (await withKinds($, L, pool)).sort((x, y) => String(x.ts).localeCompare(String(y.ts))) : undefined
+    const userMessages = typedT && !umGate ? (await withKinds($, L, pool, await taskAnswerEndOpen($, L, s))).sort((x, y) => String(x.ts).localeCompare(String(y.ts))) : undefined
     const dbl = key === 'main' && !partial ? await takeDoubleBooked($, s, tsid) : undefined
     const { ids: applied, capped } = appliedLogIds([...used.filter(id => m.has(id)), ...used.filter(id => !m.has(id))], rlog, shownUnion(shownByRetrieval(state.shown_searches)))
     // 8.4.12: only the trace carries shown_by_retrieval; the vote record (the next task's feedback.applied_log_ids) and the follow-up target keep the cap

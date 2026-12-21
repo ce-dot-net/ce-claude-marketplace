@@ -9,6 +9,7 @@ import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, submit } from '
 import { PARTIAL_TRACES_FILE, TASK_ANSWER_END_FILE, USER_MESSAGES_FILE, serverTaskAnswerEnd, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { buildTrace, userMessagesField, ANSWER_END_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
+import { lastParagraph } from '../io/usermsg.ts'
 
 const T0S = 1_800_000_000
 const swf = (f: string, on = true) => `${ROOT}/${switchFileFor(f, 'org_t', PRJ)}`
@@ -161,4 +162,36 @@ test('2: buildTrace: task_answer_end is its own field, it never pushes out a typ
   const { trace } = buildTrace({ ...a, taskAnswerEnd: 'end' } as any)
   expect([trace.user_messages.length, trace.task_answer_end]).toEqual([3, 'end'])
   for (const bad of ['', '  ', 'x'.repeat(ANSWER_END_MAX + 1), 5]) expect('task_answer_end' in buildTrace({ ...a, taskAnswerEnd: bad } as any).trace).toBe(false)
+})
+
+// ---------- 8.4.22 follow-up: answer_end on a NOTE only with the task_answer_end announcement (a 5.15.182/183 server never sees it); a complaint keeps it ----------
+const SCHEISSE = 'was soll so ne scheisse'
+const judging = (e: any) => e.system !== REJECTION_SYSTEM ? { isAnswered: false, reason: 'api-error' }
+  : { isAnswered: true, text: JSON.stringify({ label: String(e.prompt).includes('<user_message>\n' + SCHEISSE) ? 'reject' : 'neutral', confidence: 0.97 }) }
+for (const [name, tae, want] of [['user_messages only', false, [false, true]], ['user_messages and task_answer_end', true, [true, true]]] as [string, boolean, boolean[]][])
+  both(`note gating, ${name}: note answer_end ${want[0]}, complaint answer_end ${want[1]}`, async ($, on) => {
+    const h = host(on, { ...mk({ tae }), model: judging })
+    await answerOnly($, 'please look at the release gate for me', 't0')
+    await answerOnly($, WETTER, 't1', 'Sorry to hear.\n\nThe gate waits.')
+    await answerOnly($, SCHEISSE, 't2')
+    const um = (await learned($, h)).user_messages
+    const note = um.find((x: any) => x.text === WETTER), comp = um.find((x: any) => x.text === SCHEISSE)
+    expect([note.kind, comp.kind, 'answer_end' in note, 'answer_end' in comp]).toEqual(['note', 'complaint', ...want])
+  })
+both('note gating: the announcement withdrawn between typing and learn: the note loses answer_end', async ($, on) => {
+  const h = host(on, mk())
+  await answerOnly($, 'please look at the release gate for me', 't0')
+  await answerOnly($, WETTER, 't1')
+  h.put(swf(TASK_ANSWER_END_FILE), JSON.stringify({ on: false, at: T0S, org: 'org_t', project: PRJ }))
+  const m = (await learned($, h)).user_messages.find((x: any) => x.text === WETTER)
+  expect([m.kind, 'answer_end' in m]).toEqual(['note', false])
+})
+
+// ---------- latency: only the last 8,000 characters are read; the key word before a cut is kept ----------
+test('lastParagraph: an 800 KB answer gives its last paragraph', () => {
+  expect(lastParagraph('word '.repeat(160_000) + '\n\nFinal words here.')).toBe('Final words here.')
+})
+test('lastParagraph: a key word before the 8,000 cut still hides its value (blank lines between)', () => {
+  expect(lastParagraph('x'.repeat(800_000) + '\nPasswort lautet:\n' + '\n'.repeat(9000) + 'Hund7Katze')).toBe(undefined)
+  expect(lastParagraph('x'.repeat(800_000) + '\nPasswort lautet:\n' + 'a\n'.repeat(4000) + '\nHund7Katze')).toBe('Hund7Katze')
 })

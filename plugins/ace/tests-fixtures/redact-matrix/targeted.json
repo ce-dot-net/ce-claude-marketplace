@@ -3180,10 +3180,6 @@
    "reason": "the additions (bare auth / .key) are line-only spans; a literal on a later line of a multi-line bracket stays readable (8.4.8 had no bare auth key either)"
   },
   {
-   "match": "^gap\\-next\\-line\\-new\\-key #",
-   "reason": "the additions are line-only: an empty value after a NEW key word (auth, x.key, my-key) with the value on the next line stays readable (150 of 156 such forms; 8.4.8 never hid them)"
-  },
-  {
    "match": "^gap\\-bracket\\-next\\-line #",
    "reason": "the additions are line-only: a bracket / literal opened after auth / .key / -key and continued on later lines stays readable (5 of 5; 8.4.8 never hid them)"
   },
