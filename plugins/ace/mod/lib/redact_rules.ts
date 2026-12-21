@@ -82,6 +82,25 @@ export const PREFIX_RULES: [string, RegExp][] = [
   ['shopify', /\bshp(?:at|ca|pa|ss)_[0-9a-fA-F]{32,}/g],
 ]
 
+// ---- pass 2, keys and credential words (8.4.21, line-only spans; lib/redact.ts keySpans / wordSpans) ----
+// KEY_SHAPES: no boundary, a key glued to any character goes. Linear: after the fixed head the run is either long enough and consumed
+// by the match, or shorter than the minimum. ponytail: a fixed prefix list; a new token class is one alternative here.
+export const KEY_SHAPES = new RegExp([
+  String.raw`sk-ant-[a-z]{2,8}[0-9]{2}-[A-Za-z0-9_-]{8,}`, String.raw`sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}`, String.raw`sk-[A-Za-z0-9]{32,}`,
+  String.raw`pat-[a-z]{2,3}[0-9]-[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}`,
+  String.raw`AQ\.[A-Za-z0-9_-]{30,}`, String.raw`AIza[0-9A-Za-z_-]{35}`, String.raw`gh[pousr]_[A-Za-z0-9]{30,}`, String.raw`github_pat_[A-Za-z0-9_]{40,}`,
+  String.raw`lin_(?:api|oauth)_[A-Za-z0-9]{32,}`, String.raw`cf(?:ut|at|k)_[A-Za-z0-9]{40,}`, String.raw`xox[abeoprs]-[0-9]{6,}-[A-Za-z0-9-]{8,}`,
+  String.raw`xapp-[0-9]-[A-Z0-9]{8,}-[A-Za-z0-9-]{8,}`, String.raw`(?:AKIA|ASIA)(?=[A-Z]{0,15}[0-9])[0-9A-Z]{16}`, String.raw`[rs]k_(?:live|test)_[0-9A-Za-z]{16,}`,
+  String.raw`whsec_[0-9A-Za-z]{24,}`, String.raw`pylf_v[0-9]_[a-z]{2,4}_[A-Za-z0-9_-]{20,}`,
+].join('|'), 'g')
+// A JWT is found from its second part and read back to the first 'eyJ' of the run before the dot (a regex from every 'eyJ' is quadratic).
+export const JWT_TAIL = /\.eyJ[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]+)?/g
+// A German (or 'password') credential word, then ':', '=', 'ist', 'is' or 'lautet'; CRED_VALUE: one token without spaces. It goes when it
+// has a digit, or a lower-case letter and a capital after the first character ('Teamarbeit' is a German noun, not mixed case).
+// ponytail: at most 256 characters of a value are read (bounds the scan).
+export const CRED_WORD = /(?:passwort|kennwort|password|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|(?<![a-zäöü])pin(?:-?code)?(?![a-zäöü]))(?:[ \t]{0,4}[:=]|[ \t]{1,4}(?:ist|is|lautet)(?![a-zäöü])[ \t]{0,4}:?)[ \t]{0,4}["'„“”‚‘`(]{0,2}/gi
+export const CRED_VALUE = /[^ \t\r\n"'“”‘’`]{6,256}/y
+
 // ---- layer 6: .env lines (write '[redacted:env]') ----
 // KEY=value whose key has a secret-like SEGMENT (split at '_'; AUTHOR or SESSION_TIMEOUT stay). Optional tool prefix before the key:
 // Read / cat -n line numbers ('  12\t', '12→'), grep -n ('file:12:'), grep context ('file-12-'), single-file grep ('12:', '12-'),

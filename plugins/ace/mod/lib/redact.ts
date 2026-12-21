@@ -24,7 +24,7 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, CRED_WORD, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 export { ENTROPY_LEN_FACTOR, ENTROPY_MIN, REDACT_BLOCK, SWITCH_MIN } from './redact_rules'
@@ -767,7 +767,25 @@ function mergeSpans(...lists: [number, number][][]): [number, number][] {
   for (const [a, b] of all) { const l = out[out.length - 1]; if (l && l[1] >= a) l[1] = Math.max(l[1], b); else out.push([a, b]) }
   return out
 }
-const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t))
+// 8.4.21: key shapes glued to anything, JWTs, and the value behind a German credential word (rules: redact_rules.ts KEY_SHAPES ...).
+function keySpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  for (const m of t.matchAll(KEY_SHAPES)) out.push([m.index, m.index + m[0].length])
+  for (const m of t.matchAll(JWT_TAIL)) {
+    let i = m.index
+    while (i > 0 && /[A-Za-z0-9_-]/.test(t[i - 1]!)) i--
+    const head = t.indexOf('eyJ', i)
+    if (head >= 0 && head + 8 <= m.index) out.push([head, m.index + m[0].length])
+  }
+  for (const m of t.matchAll(CRED_WORD)) {
+    const a = m.index + m[0].length
+    CRED_VALUE.lastIndex = a
+    const v = CRED_VALUE.exec(t)?.[0].replace(/(?<![.,;:!?)])[.,;:!?)]+$/, '')
+    if (v && v.length >= 6 && !v.startsWith('[redacted') && (/[0-9]/.test(v) || (/\p{Ll}/u.test(v) && /.\p{Lu}/u.test(v)))) out.push([a, a + v.length])
+  }
+  return out
+}
+const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t))
 
 // ---------- final: the character-level union of pass 1 (8.4.8's output) and pass 2 ----------
 // Pass 1's output o1 is the original text with stretches replaced by labels ('[redacted…]', and the echo rule's ' [redacted] |', whose

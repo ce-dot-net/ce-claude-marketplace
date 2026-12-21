@@ -6,6 +6,16 @@ import { cps } from './text'
 
 const STRICT = /<(\/?)pasted_content id="([^"'<>]{1,64})">/g
 // every other tag-like start is made harmless: no reader can take `‹pasted_content` as a tag
+// every strict tag inside one taken block pairs up inside it (no close before its open, no open left over)
+function balanced(block: string): boolean {
+  const open = new Map<string, number>()
+  for (const [, slash, id] of block.matchAll(STRICT)) {
+    const n = (open.get(id!) ?? 0) + (slash ? -1 : 1)
+    if (n < 0) return false
+    open.set(id!, n)
+  }
+  return [...open.values()].every(n => n === 0)
+}
 const neutral = (s: string) => s.replace(/<(?=[\s/]*pasted_content)/gi, '‹')
 // looks like a REAL tag: an opening one with an attribute, or a closing one. A bare mention (<pasted_content>) is plain text.
 const REAL_TAG = /<pasted_content\s+[^\s>/]|<\s*\/\s*pasted_content/i
@@ -31,8 +41,8 @@ function split(red: string, raw: string): Piece[] | null {
   const tags = [...red.matchAll(STRICT)]
   if (tags.map(t => t[0]).join('') !== (raw.match(STRICT) ?? []).join('')) return null
   // per id the tags must alternate open, close, open, close (Claude Code gives two pastes of one message the SAME id). A nested open of the same id, a
-  // close without its open or an open left over marks that id as forged. ponytail: a paste holding its own exact close AND open, in that order, reads as two
-  // pastes with his words between; its author cannot know the id in advance.
+  // close without its open or an open left over marks that id as forged. A block whose own tags do not pair up inside it is damaged too (ids are short and
+  // pasted text can guess many). ponytail: a paste holding ONE exact guess of its own close AND open, everything else paired, still reads as two pastes.
   const isOpen = new Set<string>(), forged = new Set<string>()
   for (const [, slash, id] of tags) {
     if (isOpen.has(id!) !== !!slash) forged.add(id!)
@@ -47,7 +57,7 @@ function split(red: string, raw: string): Piece[] | null {
       continue
     }
     const id = t[2]!, close = `</pasted_content id="${id}">`, start = t.index! + t[0].length, end = red.indexOf(close, start)
-    if (end < 0 || forged.has(id) || isOpen.has(id)) return null
+    if (end < 0 || forged.has(id) || isOpen.has(id) || !balanced(red.slice(start, end))) return null
     out.push({ text: red.slice(at, t.index) }, { id, text: red.slice(start, end) })
     at = end + close.length
   }
