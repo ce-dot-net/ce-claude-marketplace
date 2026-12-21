@@ -3,7 +3,7 @@
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, run, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -117,6 +117,8 @@ export type Load = {
   interactive: boolean | undefined              // item 1a: session.start isInteractive (false: -p / SDK, no Haiku wait); undefined = unknown
   pendingLearns: Set<{ ctl: AbortController; flush: () => Promise<boolean> }>  // item 1b: self-evals session.end must not lose
   turnSeen?: number                              // 8.4.18: main tool.call events of the current main turn (the skip row's `tools`; the record itself is the whole task's)
+  mainTurn?: string                              // 8.4.21: the main turn in flight (turn.start .. turn.complete): the turn a mid-turn text can be delivered into (io/usermsg.ts)
+  umWait?: boolean                               // 8.4.21: this load holds a typed text still waiting for its delivery (tool.call looks at the buffer only then)
   ended?: Map<string, number>                    // 8.4.18: task id -> rank of the end row already written in this load (io/log.ts endRow)
 }
 export async function ensure($: any, L: Load): Promise<Sess | null> {
@@ -272,7 +274,7 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
   // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
   // followup / unresolved were per binding from their start (8.4.3): their pre-hash global files are never read
-  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE)) return undefined
+  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE)) return undefined
   if (text === undefined) {
     const old = await readText($, `${root}/${file}`)
     if (old === undefined) return undefined
@@ -383,6 +385,8 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (un !== undefined || engine) await writeSwitch($, s, UNRESOLVED_FILE, { on: un ?? false, at }) } catch { /* keep the old value */ }
   const vs = serverVoteScope(resp)  // 8.4.5: same rule as feedback_unresolved
   try { if (vs !== undefined || engine) await writeSwitch($, s, VOTE_SCOPE_FILE, { on: vs ?? false, at }) } catch { /* keep the old value */ }
+  const um = serverUserMessages(resp)  // 8.4.21: same rule again
+  try { if (um !== undefined || engine) await writeSwitch($, s, USER_MESSAGES_FILE, { on: um ?? false, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
     const v = validClientPolicy(resp.client_policy)
     try {
@@ -410,6 +414,8 @@ export async function upvoteEnabled($: any, s: Sess): Promise<boolean> {
 export async function followupMode($: any, s: Sess): Promise<FollowupMode> { return storedFollowup(await sw($, s, FOLLOWUP_FILE), await $.clock.now()) }
 // 8.4.5: the stored vote_scope capability (server `supports`, no env knob): shown-scope AUTOMATIC votes and the vote_scope marker on evidenced votes need it
 export async function voteScopeEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, VOTE_SCOPE_FILE), await $.clock.now()) }
+// 8.4.21: the stored `supports` announcement "user_messages" (server-only; the local off switch is the config key userMessages: io/usermsg.ts userMessagesGate)
+export async function userMessagesAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, USER_MESSAGES_FILE), await $.clock.now()) }
 // 8.4.3: the stored feedback_unresolved capability (server-only, no env knob)
 export async function unresolvedEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, UNRESOLVED_FILE), await $.clock.now()) }
 export const pendingFollowupFile = (s: Sess) => `${s.sdir}/pending-followup.json`

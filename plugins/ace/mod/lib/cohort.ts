@@ -107,6 +107,10 @@ export const FOLLOWUP_FILE = 'followup-judging.json', UNRESOLVED_FILE = 'feedbac
 // feedback_unresolved (stored {on, at, org, project} per binding; storedUnresolved reads it). No env knob. An automatic vote on the shown set needs it.
 export const VOTE_SCOPE_FILE = 'vote-scope.json'
 export const serverVoteScope = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('vote_scope')
+// 8.4.21 C515 user_messages: the search response's `supports` array lists "user_messages" when the server reads trace.user_messages. Same rules as
+// vote_scope (stored {on, at, org, project} per binding, read by storedUnresolved). No env knob; the local setting is the key userMessages in .ace/config.json (io/usermsg.ts).
+export const USER_MESSAGES_FILE = 'user-messages.json'
+export const serverUserMessages = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('user_messages')
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
   : resp.followup_judging === 'shadow' ? 'shadow' : resp.followup_judging === true ? 'live' : 'off'

@@ -582,6 +582,7 @@ export function buildTrace(a: {
   fullSteps?: boolean  // false = ACE_TRACE_FULL_STEPS=0: 8.3.0 steps (action/result summaries only, no tool_input / tool_response)
   hardCap?: number  // full steps: the hard byte cap (hardCapBytes(env ACE_TRACE_HARD_CAP_BYTES)), default TRACE_HARD_CAP_BYTES
   followup?: unknown  // 8.4.3: the pending follow-up taken at this main learn (io/state.ts takeFollowup)
+  userMessages?: unknown  // 8.4.21: the delivered mid-turn texts of this MAIN task, chronological (io/usermsg.ts); the gates were checked by the caller
   outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one)
   modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
   staleCheck?: object  // lib/stale.ts: counts and lesson ids only, present only when lessons were injected
@@ -628,6 +629,7 @@ export function buildTrace(a: {
   else if (a.upvote && a.upvoteDetect?.unresolved === true && isUuid(a.upvoteDetect.target_retrieval_id)) trace.feedback = { kind: 'upvote', ...unresolvedPart(a.upvoteDetect), ...upDetect }
   const fu = followupField(a.followup)  // 8.4.3: only a contract-valid follow-up (server-side judging)
   if (fu) trace[FOLLOWUP_KEY] = fu
+  Object.assign(trace, userMessagesField(a.userMessages))  // 8.4.21: nothing when absent or empty
   trace.effort_level = a.effort
   trace.effort_weight = effortWeight(a.effort)
   // server "144": GitContext.commit_hash is REQUIRED (git {} / {session_commits: []} / null hash = 422, the whole trace lost): no hash, no git key
@@ -654,6 +656,30 @@ export function followupField(d: any): Followup | undefined {
   if (typeof text !== 'string' || !text.trim() || [...text].length > FOLLOWUP_TEXT_MAX) return undefined
   if (!isUuid(d.target_retrieval_id) || !Array.isArray(ids) || !ids.every(Number.isInteger) || typeof d.ts !== 'string' || !ISO_Z.test(d.ts)) return undefined
   return { text, target_retrieval_id: d.target_retrieval_id, applied_log_ids: ids, ts: d.ts }
+}
+// 8.4.21 C515 trace.user_messages: text a human typed into the RUNNING turn, delivered into it (io/usermsg.ts has the proof of delivery).
+// [{after_step: the step at DELIVERY, text: redacted then cut to 2,000 code points, truncated, ts: typing time ISO-8601 UTC}], top level, main traces only.
+// At most 10 entries and 8,000 code points in total, the NEWEST kept; what the caps (or the contract) leave out is counted in user_messages_omitted,
+// never silently. Absent when empty. capTrace never touches it (at most about 32 KB).
+export const USER_MESSAGES_KEY = 'user_messages', USER_MESSAGE_TEXT_MAX = 2000, USER_MESSAGES_MAX = 10, USER_MESSAGES_TOTAL_MAX = 8000
+export type UserMessage = { after_step: number; text: string; truncated: boolean; ts: string }
+export function userMessagesField(d: unknown): { user_messages?: UserMessage[]; user_messages_omitted?: number } {
+  const list = Array.isArray(d) ? d : []
+  const ok: UserMessage[] = []
+  for (const x of list) {
+    const text = (x as any)?.text
+    if (Number.isInteger(x?.after_step) && x.after_step >= 0 && typeof text === 'string' && text.trim() && [...text].length <= USER_MESSAGE_TEXT_MAX
+      && typeof x.truncated === 'boolean' && typeof x.ts === 'string' && ISO_Z.test(x.ts)) ok.push({ after_step: x.after_step, text, truncated: x.truncated, ts: x.ts })
+  }
+  const kept: UserMessage[] = []
+  let total = 0
+  for (let i = ok.length - 1; i >= 0; i--) {  // newest first
+    const n = [...ok[i]!.text].length
+    if (kept.length >= USER_MESSAGES_MAX || total + n > USER_MESSAGES_TOTAL_MAX) break
+    kept.unshift(ok[i]!); total += n
+  }
+  const omitted = list.length - kept.length
+  return { ...(kept.length ? { [USER_MESSAGES_KEY]: kept } : {}), ...(omitted ? { user_messages_omitted: omitted } : {}) }
 }
 // 8.4.5 the ONE place a feedback WITH ids is built. `vote_scope` ('shown' = the injected set of an explicit vote, 'evidenced') travels in the
 // pending vote file to here: 'shown' always goes, 'evidenced' only when the server advertised vote_scope (scopeOn; else the wire is the 8.4.5 one).

@@ -17,6 +17,7 @@ import { redact, redactedEmpty } from '../lib/redact'
 import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
+import { noteUserMessage } from '../io/usermsg'
 import { isUuid } from '../lib/trace'
 import type { FollowupMode } from '../lib/cohort'
 
@@ -299,6 +300,9 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   if (!midTurn && !e.command) L.humanPrompt = !machineKind && (reason === null || reason === 'redacted_empty') || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
   if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short' || reason === 'redacted_empty') && !(await disabled($, s)))
     try { await onRejection($, s, text, L, e.origin?.kind) } catch { /* never break the prompt */ }
+  // 8.4.21 C515: every text typed or delivered into a RUNNING turn is counted here, BEFORE any skip (a short correction is below the 12-character minimum);
+  // only a composer text with proof of delivery ever reaches the trace (io/usermsg.ts)
+  if (midTurn) try { await noteUserMessage($, L, s, e) } catch { /* never break the prompt */ }
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
     if (!midTurn) L.pendingMain = reason === 'machine_prompt' ? await deferredAnchor($, L, s) : null

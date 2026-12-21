@@ -19,6 +19,7 @@ import { enqueueVerified, settleVote } from '../io/vote'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
+import { dropPromoted, dropUserMessages, takeUserMessages, userMessagesGate, type Taken } from '../io/usermsg'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
 export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
@@ -29,12 +30,21 @@ export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
   await rm($, stateFile(s, key))
   await clearTools($, L, s, key)
   L.late.delete(key)
+  if (key === 'main') await dropUserMessages($, L, s, state?.task_session_id, 'task_ended').catch(() => {})  // 8.4.21: a task that ends without a learn takes its typed-text buffer along (counted)
 }
 // 8.4.5: the ids INJECTED into the task (state pattern_ids through retrieval_log_ids), recorded as `shown_ids` ONLY when nothing was evidenced:
 // the fallback of the EXPLICIT vote commands (io/vote.ts). With evidenced ids the record is byte-identical to 8.4.5.
 const shownField = (state: any, applied: number[]) => {
   const ids = applied.length ? [] : appliedLogIds(state?.pattern_ids ?? [], state?.retrieval_log_ids ?? {}).ids
   return ids.length ? { shown_ids: ids } : {}
+}
+// 8.4.21: the one log row of a main learn that had typed texts: COUNTS only, never text
+async function userMessagesRow($: any, s: Sess, typed: Taken, tsid: string | undefined, sent: number, omitted: number, dropped: string | null, kept?: { text: string }[]) {
+  if (!typed) return
+  const c = typed.counts
+  await relLog($, s, { timestamp: await nowIso($), event: 'user_messages_attached', session_id: s.sessionId, task_session_id: tsid ?? null, sent, delivered: typed.entries.length, undelivered: typed.undelivered,
+    not_human: c.not_human, origin_unknown: c.origin_unknown, machine_text: c.machine_text, empty_after_redaction: c.empty_after_redaction, omitted, kinds: c.kinds,
+    total_chars: (kept ?? []).reduce((n, m) => n + [...m.text].length, 0), ...(dropped ? { dropped } : {}), source: 'mod' }).catch(() => {})
 }
 // true = a learn was dispatched (the detached launcher started); 'later' = it goes out after the self-eval, which logs the line
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop', effortEvent: string | undefined,
@@ -65,6 +75,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (hook === 'Stop') await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: unreadable ? 'state_unreadable' : 'no_task_state', task_session_id: anchorId, source: 'mod' })
     return false
   }
+  // 8.4.21: this task's mid-turn texts, taken out of the buffer now (with the state and the tools): a new prompt may start while a self-eval runs
+  const typed: Taken = key === 'main' && !state.task_origin ? await takeUserMessages($, L, s, state.task_session_id).catch(() => undefined) : undefined
   await noteMain()  // before the self-eval window: a quick rejection then finds [] (empty_ids), never an older task's ids
   const prompt: string = state.user_prompt ?? ''
   const machine: string | undefined = key === 'main' && typeof state.task_origin === 'string' && state.task_origin ? state.task_origin : undefined  // 8.4.7: a machine-origin task: no votes, no rejection record, no self-eval
@@ -73,6 +85,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const gateText = agentId ? cpSlice(prompt, SUBAGENT_QUERY_MAX) : prompt
   const skip = !prompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !hasSubstantialWork(recs) ? 'no_substantial_work' : null
   if (skip) {
+    await userMessagesRow($, s, typed, state.task_session_id, 0, 0, `learn_skipped:${skip}`)
     await reap($, L, s, key, state)
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, source: 'mod' })
     return false
@@ -134,6 +147,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     try { return await (async (): Promise<boolean> => {
     // 8.4.3: the pending follow-up (server-side judging), main only, never while parked
     const followup = key === 'main' && !park && !machine ? await takeFollowup($, s, state.retrieval_id, L) : undefined
+    // 8.4.21: the typed texts travel only with every gate open NOW (the server's announcement, the config key userMessages, the privacy switches); never while parked
+    const umGate = typed ? (park ? 'parked' : await userMessagesGate($, L, s)) : null
+    const userMessages = typed && !umGate ? typed.entries : undefined
     const { ids: applied, capped } = appliedLogIds([...used.filter(id => m.has(id)), ...used.filter(id => !m.has(id))], rlog, shownUnion(shownByRetrieval(state.shown_searches)))
     // 8.4.12: only the trace carries shown_by_retrieval; the vote record (the next task's feedback.applied_log_ids) and the follow-up target keep the cap
     const wire = applied.slice(0, APPLIED_LOG_IDS_CAP)  // the cap of 20 is the server 5.15.8 protocol rule (> 20 ids in one record = "all shown"), not a relevance count
@@ -147,10 +163,11 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (key === 'main' && !park && !machine && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: wire, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
-      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup,
+      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup, userMessages,
       renderVariant: variant, renderControlPct: controlPct, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (playbook.length ? { reason: 'exit' } : undefined)),
       interactive: L.interactive, taskOrigin: machine, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
+    if (typed) await userMessagesRow($, s, typed, tsid, userMessages?.length ? (trace.user_messages?.length ?? 0) : 0, trace.user_messages_omitted ?? 0, umGate, trace.user_messages)
     // full steps: how often the hard cap bites (sizes only, never content)
     for (const c of textCaps) await relLog($, s, { timestamp: await nowIso($), event: 'text_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...c, source: 'mod' })
     if (cap) await relLog($, s, { timestamp: await nowIso($), event: 'trace_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...cap, source: 'mod' })
@@ -288,6 +305,8 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
   try {
     if (e.agentId === undefined) {
       L.turnSeen = 0
+      L.mainTurn = e.turnId  // 8.4.21: the turn a typed text can be delivered into
+      if (e.text && L.umWait !== false) { const s0 = await ensure($, L); if (s0) await dropPromoted($, L, s0, e.text) }  // a waiting text that IS this turn's text is its task, not a message of the ended turn
       let anchor: string | null | undefined = L.pendingMain
       if (anchor === undefined) { // no prompt.submit bound: a prompt that waited for this turn, else what is on disk (hot reload)
         const s = await ensure($, L)
@@ -345,6 +364,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       // undefined = this load never heard the turn start (reload): the task on disk is that turn's. null = machine turn.
       const anchor = L.turnAnchor.has(e.turnId) ? L.turnAnchor.get(e.turnId) : state?.task_session_id
       L.turnAnchor.delete(e.turnId)
+      if (L.mainTurn === e.turnId) L.mainTurn = undefined
       const effort = L.stopEffort; L.stopEffort = undefined
       const running = L.stopDefer; L.stopDefer = null
       // 8.3.0 (S1): a main answer to a HUMAN prompt that made no task (a short "warum?") is what a following reply reacts to: it replaces the

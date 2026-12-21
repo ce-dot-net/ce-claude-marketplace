@@ -13,6 +13,7 @@ import { safeComponent as safe, shownScoresOf, shownUpdate } from '../lib/state'
 import { basenameQuery, domainNames, matchDomainToPath } from '../lib/text'
 import { redact, redactedEmpty } from '../lib/redact'
 import { fullStepsOn, toolRec } from '../lib/trace'
+import { markDelivered } from '../io/usermsg'
 const FRAMED = '\n' + FRAMING_LINE  // 8.4.5: the framing line after every domain shift block, counted inside the 95,000-char ceiling
 
 // The subagent report tool. CC 2.1.316's typed tool table (claude-code-tools) has no entry for it (only the Agent
@@ -119,6 +120,8 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
       if (L.fullStepsEnv === undefined) L.fullStepsEnv = fullStepsOn(await $.env.get('ACE_TRACE_FULL_STEPS'))
       const rec = toolRec(e.tool, e, r.result, !!r.isError, r.deny, t0, Date.now(), typeof r.text === 'string' ? r.text : undefined, L.fullStepsEnv)
       await recordTool($, L, s, key, rec)
+      // 8.4.21 proof of delivery: this main step ended after a typed text of the SAME turn, so that text was delivered with its result (io/usermsg.ts)
+      if (key === 'main' && L.umWait && L.mainTurn !== undefined) await markDelivered($, L, s, await $.clock.now(), (L.tools.get('main') ?? []).length)
     }
     if ((e.tool as string) === HANDBACK_TOOL && key !== 'main' && typeof (e as any).message === 'string') L.handback.set(key, (e as any).message)
   } catch { /* accumulation never breaks a tool call */ void noteSwallowed($, L, 'tool.accumulate') }

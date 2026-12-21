@@ -3,8 +3,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE,
-  FOLLOWUP_FILE as FJ, UNRESOLVED_FILE as UJ, sha256Hex, storedClientPolicy, switchFileFor } from '../lib/cohort.ts'
-import { cohortEnv, downvoteEnabled, followupMode, fullStepsEnabled, readSwitch, storeFullPct, unresolvedEnabled, upvoteEnabled } from '../io/state.ts'
+  FOLLOWUP_FILE as FJ, UNRESOLVED_FILE as UJ, USER_MESSAGES_FILE as UMF, serverUserMessages, sha256Hex, storedClientPolicy, switchFileFor } from '../lib/cohort.ts'
+import { cohortEnv, downvoteEnabled, followupMode, fullStepsEnabled, readSwitch, storeFullPct, unresolvedEnabled, upvoteEnabled, userMessagesAnnounced } from '../io/state.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { CWD, HOME, PROOT, ROOT } from './helpers.ts'
 
@@ -147,4 +147,30 @@ test('followup / unresolved through the shared reader: own file on; a foreign bi
   const { $, files: hf } = fake({ files: g })
   expect([await followupMode($, A), await unresolvedEnabled($, A)]).toEqual(['off', false])
   expect([...hf.keys()].sort()).toEqual(Object.keys(g).sort())  // never migrated, never deleted
+})
+
+// ---------- 8.4.21 C515: the server's `supports` announcement "user_messages" (same rules as vote_scope: per binding, engine absent = off, ace-cli absent keeps) ----------
+test('serverUserMessages: supports contains exactly "user_messages" -> true; a supports list without it -> false; no supports key -> undefined', () => {
+  expect(serverUserMessages({ supports: ['vote_scope', 'user_messages'] })).toBe(true)
+  for (const s of [[], ['vote_scope'], ['User_Messages'], 'user_messages', null, {}, [1]]) expect(serverUserMessages({ supports: s })).toBe(false)
+  for (const r of [{}, null, undefined, 'x']) expect(serverUserMessages(r)).toBe(undefined)
+})
+test('user_messages: stored per binding {on, at, org, project}; project B\'s announcement never switches project A; the pre-hash global file is never read', async () => {
+  const { $, files: hf } = fake({ files: { [`${ROOT}/user-messages.json`]: JSON.stringify({ on: true, at: T0S }) } })
+  await storeFullPct($, B, { supports: ['user_messages'] }, true)
+  expect([await userMessagesAnnounced($, A), await userMessagesAnnounced($, B)]).toEqual([false, true])
+  expect(JSON.parse(hf.get(`${ROOT}/${switchFileFor(UMF, 'org_b', 'prj_b')}`)!)).toEqual({ on: true, at: T0S, org: 'org_b', project: 'prj_b' })
+  await storeFullPct($, A, { supports: ['vote_scope'] }, true)
+  expect([await userMessagesAnnounced($, A), await userMessagesAnnounced($, B)]).toEqual([false, true])
+  expect(hf.has(`${ROOT}/user-messages.json`)).toBe(true)   // never migrated, never deleted
+})
+test('user_messages: an engine answer without `supports` withdraws it; an ace-cli answer without it keeps the stored value; a stale (> 7 days) value is off', async () => {
+  const { $ } = fake({})
+  await storeFullPct($, A, { supports: ['user_messages'] }, true)
+  await storeFullPct($, A, {}, false)
+  expect(await userMessagesAnnounced($, A)).toBe(true)
+  await storeFullPct($, A, {}, true)
+  expect(await userMessagesAnnounced($, A)).toBe(false)
+  const old = fake({ files: { [`${ROOT}/${switchFileFor(UMF, 'org_a', 'prj_a')}`]: JSON.stringify({ on: true, at: T0S - 8 * 86400, org: 'org_a', project: 'prj_a' }) } })
+  expect(await userMessagesAnnounced(old.$, A)).toBe(false)
 })

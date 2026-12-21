@@ -12,6 +12,7 @@ import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
 import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
+import { buildTrace, userMessagesField } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
@@ -394,4 +395,50 @@ test('tool records are removed with the task', async ($, on) => {
   expect([...h.files.keys()].some(k => k.includes('mod-tools-main'))).toBe(true)
   await done($)
   expect([...h.files.keys()].some(k => k.includes('mod-tools-main'))).toBe(false)
+})
+
+// ---------- 8.4.21 C515: trace.user_messages (limits 10 entries / 8,000 code points, newest kept, omitted counted, absent when empty) ----------
+const UM = (n: number, text = 'fix it', extra: any = {}) => ({ after_step: n, text, truncated: false, ts: '2026-12-21T10:00:00.000Z', ...extra })
+const TB = (extra: any = {}) => buildTrace({ userPrompt: HUMAN, tools: [], answer: 'done', playbookUsed: [], agentType: 'main', appliedLogIds: [], effort: 'normal', ...extra }).trace
+test('userMessagesField: absent when there is nothing (never [], never a count of 0)', () => {
+  for (const v of [undefined, null, [], 'x', {}]) expect(userMessagesField(v)).toEqual({})
+})
+test('userMessagesField: a valid list passes unchanged, exactly the four keys', () => {
+  expect(userMessagesField([UM(0), UM(3, 'ü and emoji 😀')])).toEqual({ user_messages: [UM(0), UM(3, 'ü and emoji 😀')] })
+  expect(Object.keys(userMessagesField([{ ...UM(1), extra: 1 }]).user_messages![0]!).sort()).toEqual(['after_step', 'text', 'truncated', 'ts'])
+})
+test('userMessagesField: an invalid entry is dropped and counted as omitted (after_step int >= 0, text 1..2000 non-blank, truncated bool, ts ISO Z)', () => {
+  const bad = [UM(-1), UM(1.5), UM(1, ''), UM(1, '   '), UM(1, 'a'.repeat(2001)), UM(1, 'x', { truncated: 'yes' }), UM(1, 'x', { ts: 'yesterday' }), UM('2' as any), null, 'text']
+  expect(userMessagesField([UM(1), ...bad])).toEqual({ user_messages: [UM(1)], user_messages_omitted: bad.length })
+  expect(userMessagesField(bad)).toEqual({ user_messages_omitted: bad.length })
+})
+test('userMessagesField: at most 10 entries, the newest kept, in the given (typing) order', () => {
+  const l = Array.from({ length: 12 }, (_, i) => UM(i, `m${i}`))
+  const f = userMessagesField(l)
+  expect(f.user_messages!.map(m => m.text)).toEqual(l.slice(2).map(m => m.text))
+  expect(f.user_messages_omitted).toBe(2)
+})
+test('userMessagesField: at most 8,000 code points in total (code points, not UTF-16 units), the newest kept', () => {
+  const l = Array.from({ length: 5 }, (_, i) => UM(i, String(i).repeat(1999) + '😀'))   // 2000 code points each
+  const f = userMessagesField(l)
+  expect(f.user_messages!.map(m => m.text[0])).toEqual(['1', '2', '3', '4'])
+  expect(f.user_messages_omitted).toBe(1)
+})
+test('buildTrace: user_messages and user_messages_omitted are top level keys, only when given; the other keys are untouched', () => {
+  const plain = TB()
+  expect('user_messages' in plain || 'user_messages_omitted' in plain).toBe(false)
+  const t = TB({ userMessages: [UM(2, 'use the other file')] })
+  expect(t.user_messages).toEqual([UM(2, 'use the other file')])
+  expect(t.user_messages_omitted).toBe(undefined)
+  const { user_messages, ...rest } = t
+  expect(rest).toEqual(plain)
+  expect(TB({ userMessages: Array.from({ length: 11 }, (_, i) => UM(i)) }).user_messages_omitted).toBe(1)
+})
+test('buildTrace: capTrace never trims the field; the legacy (full steps off) trace keeps it too', () => {
+  const tools: any[] = Array.from({ length: 40 }, (_, i) => ({ tool: 'Bash', action: 'a' + i, result: 'Success', failed: false, start_ms: i, end_ms: i + 1, input: { command: 'x'.repeat(4000) }, output: { stdout: 'y'.repeat(4000) } }))
+  const um = [UM(5, 'z'.repeat(1500))]
+  const t = TB({ tools, userMessages: um, hardCap: 20_000 })
+  expect(t.metadata?.trace_truncated).toBe(true)
+  expect(t.user_messages).toEqual(um)
+  expect(TB({ userMessages: um, fullSteps: false }).user_messages).toEqual(um)
 })
