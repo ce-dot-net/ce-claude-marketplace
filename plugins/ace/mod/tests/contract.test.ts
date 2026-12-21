@@ -446,3 +446,15 @@ test('buildTrace: capTrace never trims the field; the legacy (full steps off) tr
   expect(t.user_messages).toEqual(um)
   expect(TB({ userMessages: um, fullSteps: false }).user_messages).toEqual(um)
 })
+
+test('userMessagesField: source is one of the closed values or absent; anything else drops the entry (counted)', () => {
+  for (const s of ['follow_up_that_dropped_the_deferral', 'own_turn_unlearned', 'midturn_undelivered']) expect(userMessagesField([UM(1, 'x', { source: s })]).user_messages![0]!.source).toBe(s)
+  expect(userMessagesField([UM(1, 'x', { source: 'guess' })])).toEqual({ user_messages_omitted: 1 })
+})
+test('buildTrace partial: partial_deferred true, result.success left out (unknown), failed_steps kept; double-booking named; a normal trace has neither key', () => {
+  const tools: any[] = [{ tool: 'Bash', action: 'a', result: 'Exit code 1', failed: true, start_ms: 1, end_ms: 2 }]
+  const p = TB({ tools, partialDeferred: true, doubleBookedWith: 'task-1' })
+  expect([p.partial_deferred, 'success' in p.result, p.result.failed_steps, p.user_messages_double_booked_with]).toEqual([true, false, 1, 'task-1'])
+  const n = TB({ tools })
+  expect([n.partial_deferred, 'success' in n.result, n.user_messages_double_booked_with]).toEqual([undefined, true, undefined])
+})

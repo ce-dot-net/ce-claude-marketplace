@@ -17,7 +17,8 @@ import { redact, redactedEmpty } from '../lib/redact'
 import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
-import { noteUserMessage } from '../io/usermsg'
+import { deferredHumanPending, noteUserMessage } from '../io/usermsg'
+import { partialDeferred } from './turn'
 import { isUuid } from '../lib/trace'
 import type { FollowupMode } from '../lib/cohort'
 
@@ -296,7 +297,9 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     : e.isMeta ? 'machine_prompt' : e.command && isNoTaskCommand(e.command.name) ? (/^ace([:-]|$)/i.test(e.command.name) ? 'ace_command' : 'no_task_command')
     : skipReason(text, s.minChars, s.extraPrefixes)
   // the skip rules read the raw text; a text that redacts to markers only is not searched (it would send only markers)
-  const reason = reason0 ?? (redactedEmpty(body, redact(body)) ? 'redacted_empty' : null)
+  const reason1 = reason0 ?? (redactedEmpty(body, redact(body)) ? 'redacted_empty' : null)
+  // 8.4.21: while the partial trace is on, a learned-kind machine prompt (peer ...) never replaces a deferred typed task: it is skipped as a task (its turn's work joins the deferred task)
+  const reason = reason1 ?? (machineKind && await deferredHumanPending($, L, s, await deferredAnchor($, L, s)) ? 'deferred_task_pending' : null)
   if (!midTurn && !e.command) L.humanPrompt = !machineKind && (reason === null || reason === 'redacted_empty') || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
   if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short' || reason === 'redacted_empty') && !(await disabled($, s)))
     try { await onRejection($, s, text, L, e.origin?.kind) } catch { /* never break the prompt */ }
@@ -305,7 +308,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   if (midTurn) try { await noteUserMessage($, L, s, e) } catch { /* never break the prompt */ }
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
-    if (!midTurn) L.pendingMain = reason === 'machine_prompt' ? await deferredAnchor($, L, s) : null
+    if (!midTurn) L.pendingMain = reason === 'machine_prompt' || reason === 'deferred_task_pending' ? await deferredAnchor($, L, s) : null
     await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, { origin: e.origin?.kind ?? null })
     return e
   }
@@ -349,6 +352,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     return writePrivate($, pendingFile(s), JSON.stringify(pendingHead(text, pyDumps(mergeState(undefined, u)))))
   }
   if (!defer) {
+    // 8.4.21: a typed human prompt that drops a deferred task takes it as a partial trace first (gated; otherwise nothing changes)
+    if (!midTurn && !machineKind && !e.command && !e.isMeta && e.origin?.kind === 'composer') await partialDeferred($, L, s, text, tsid).catch(() => {})
     L.pendingMain = tsid
     L.mainSeen = 0
     await clearDeferred($, L, s)  // accepted edge (CHANGELOG): a new human prompt before the notification drops the deferred learn

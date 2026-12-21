@@ -3,8 +3,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE,
-  FOLLOWUP_FILE as FJ, UNRESOLVED_FILE as UJ, USER_MESSAGES_FILE as UMF, serverUserMessages, sha256Hex, storedClientPolicy, switchFileFor } from '../lib/cohort.ts'
-import { cohortEnv, downvoteEnabled, followupMode, fullStepsEnabled, readSwitch, storeFullPct, unresolvedEnabled, upvoteEnabled, userMessagesAnnounced } from '../io/state.ts'
+  FOLLOWUP_FILE as FJ, UNRESOLVED_FILE as UJ, USER_MESSAGES_FILE as UMF, PARTIAL_TRACES_FILE as PTF, serverPartialTraces, serverUserMessages, sha256Hex, storedClientPolicy, switchFileFor } from '../lib/cohort.ts'
+import { cohortEnv, downvoteEnabled, followupMode, fullStepsEnabled, partialTracesAnnounced, readSwitch, storeFullPct, unresolvedEnabled, upvoteEnabled, userMessagesAnnounced } from '../io/state.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { CWD, HOME, PROOT, ROOT } from './helpers.ts'
 
@@ -173,4 +173,16 @@ test('user_messages: an engine answer without `supports` withdraws it; an ace-cl
   expect(await userMessagesAnnounced($, A)).toBe(false)
   const old = fake({ files: { [`${ROOT}/${switchFileFor(UMF, 'org_a', 'prj_a')}`]: JSON.stringify({ on: true, at: T0S - 8 * 86400, org: 'org_a', project: 'prj_a' }) } })
   expect(await userMessagesAnnounced(old.$, A)).toBe(false)
+})
+
+test('partial_traces: exactly "partial_traces" in supports; stored per binding; an engine answer without supports withdraws it, an ace-cli answer keeps it', async () => {
+  expect([serverPartialTraces({ supports: ['partial_traces'] }), serverPartialTraces({ supports: ['user_messages'] }), serverPartialTraces({})]).toEqual([true, false, undefined])
+  const { $, files: hf } = fake({})
+  await storeFullPct($, B, { supports: ['partial_traces', 'user_messages'] }, true)
+  expect([await partialTracesAnnounced($, A), await partialTracesAnnounced($, B), await userMessagesAnnounced($, B)]).toEqual([false, true, true])
+  expect(JSON.parse(hf.get(`${ROOT}/${switchFileFor(PTF, 'org_b', 'prj_b')}`)!)).toEqual({ on: true, at: T0S, org: 'org_b', project: 'prj_b' })
+  await storeFullPct($, B, {}, false)
+  expect(await partialTracesAnnounced($, B)).toBe(true)
+  await storeFullPct($, B, {}, true)
+  expect(await partialTracesAnnounced($, B)).toBe(false)
 })

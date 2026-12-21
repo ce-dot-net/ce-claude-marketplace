@@ -15,7 +15,7 @@
 import { readJson, rm, run, writePrivate } from './fs'
 import { nowIso, relLog } from './log'
 import { acctHome, ACCT_HOME_SH } from '../lib/sh'
-import { type Load, type Sess, disabled, enqueue, loadTools, pendingHead, pendingMatches, readState, userMessagesAnnounced } from './state'
+import { type Load, type Sess, disabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, userMessagesAnnounced } from './state'
 import { redact, redactedEmpty } from '../lib/redact'
 import { cps, skipReason } from '../lib/text'
 import { USER_MESSAGE_TEXT_MAX } from '../lib/trace'
@@ -44,11 +44,14 @@ async function row($: any, s: Sess, x: Record<string, unknown>) {
 //  * The OPT-OUT (`userMessages: false`) is looked up in EVERY .ace/config.json from the cwd up to the git root, in the git root and in the main checkout, whatever the
 //    binding source is (settings file, env, remote map, repo file, flag). A file that exists but cannot be read or parsed, or is not a JSON object, is off as well.
 //    A repository can therefore never grant consent, only withdraw it. The same function serves the partial trace and the own-turn queue.
-export async function userMessagesConfigOn($: any, L: Load, s: Sess): Promise<boolean> {
+export function userMessagesConfigOn($: any, L: Load, s: Sess): Promise<boolean> { return consentOn($, L, s, 'userMessages') }
+// 8.4.21: the partial trace for deferred tasks shares the rule with its own key family member `partialTraces`
+export function partialTracesConfigOn($: any, L: Load, s: Sess): Promise<boolean> { return consentOn($, L, s, 'partialTraces') }
+async function consentOn($: any, L: Load, s: Sess, key: string): Promise<boolean> {
   const home = await accountHome($, L)
   if (!home) return false
-  try { if (JSON.parse(await $.fs.read(`${home}/.config/ace/config.json`))?.userMessages !== true) return false } catch { return false }
-  return !(await repoOptedOut($, L, s.cwd))
+  try { if (JSON.parse(await $.fs.read(`${home}/.config/ace/config.json`))?.[key] !== true) return false } catch { return false }
+  return !(await repoOptedOut($, L, s.cwd, key))
 }
 async function accountHome($: any, L: Load): Promise<string | null> {
   if (L.acctHome !== undefined) return L.acctHome
@@ -57,7 +60,7 @@ async function accountHome($: any, L: Load): Promise<string | null> {
   if (home) L.acctHome = home  // a failed lookup is retried next time (never cached as "no home")
   return home
 }
-async function repoOptedOut($: any, L: Load, cwd: string): Promise<boolean> {
+async function repoOptedOut($: any, L: Load, cwd: string, key: string): Promise<boolean> {
   const c: any = L.ctx
   const top: string | undefined = c?.gitRoot ?? c?.root ?? undefined
   const dirs = new Set<string>()
@@ -75,11 +78,43 @@ async function repoOptedOut($: any, L: Load, cwd: string): Promise<boolean> {
     if (!exists) continue
     try {
       const j = JSON.parse(await $.fs.read(f))
-      if (!j || typeof j !== 'object' || Array.isArray(j) || j.userMessages === false) return true
+      if (!j || typeof j !== 'object' || Array.isArray(j) || j[key] === false) return true
     } catch { return true }
   }
   return false
 }
+// the gate of the partial trace: the server's "partial_traces" announcement AND the user's partialTraces consent AND not disabled / headless
+export async function partialTracesGate($: any, L: Load, s: Sess): Promise<string | null> {
+  if (await disabled($, s)) return 'disabled'
+  if (L.interactive === false) return 'headless'
+  if (!(await partialTracesConfigOn($, L, s))) return 'switch_off'
+  if (!(await partialTracesAnnounced($, s))) return 'not_announced'
+  return null
+}
+// the correcting prompt that dropped a deferral, shaped like any user_messages entry (null while the user_messages gate is closed or nothing of his own is left)
+export async function shapeFollowUp($: any, L: Load, s: Sess, text: string): Promise<{ text: string; truncated: boolean; ts: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null> {
+  if (await userMessagesGate($, L, s)) return null
+  const x = shape(text)
+  if (!x) return null
+  await noticeOnce($, s).catch(() => {})
+  return { text: x.text, truncated: x.truncated, ts: new Date(await $.clock.now()).toISOString(), ...(x.pasted ? { pasted_chars: x.pasted } : {}), ...(x.prose ? { pasted_prose_chars: x.prose } : {}), ...(x.truncated ? { truncated_chars: x.truncated_chars } : {}) }
+}
+// the next task's trace names the double booking: {task: the new task, with: the deferred task whose partial trace carried the same text}
+export const doubleBookedFile = (s: Sess) => `${s.sdir}/double-booked.json`
+export async function writeDoubleBooked($: any, s: Sess, task: string, withTask: string) { await writePrivate($, doubleBookedFile(s), JSON.stringify({ task, with: withTask })) }
+export async function takeDoubleBooked($: any, s: Sess, task: string | undefined): Promise<string | undefined> {
+  if (!task) return undefined
+  const d = await readJson($, doubleBookedFile(s))
+  if (d?.task !== task || typeof d?.with !== 'string') return undefined
+  await rm($, doubleBookedFile(s))
+  return d.with
+}
+// a machine prompt of a learned kind never replaces a deferred HUMAN task while the partial trace is on (the typed task stays the one that is learned)
+export async function deferredHumanPending($: any, L: Load, s: Sess, anchor: string | null): Promise<boolean> {
+  if (!anchor || (await readState($, s, 'main'))?.task_origin) return false
+  return (await partialTracesGate($, L, s)) === null
+}
+
 // the one-time notice (per user, marker in the data root): what travels and how to turn it off; never any text
 export const USER_MESSAGES_LINE = 'ACE: Texte, die du in einen laufenden Turn tippst, gehen geschwärzt (höchstens 8.000 Zeichen je Text) mit der Aufgabe zur Bewertung an den Server. Ausschalten: "userMessages" aus ~/.config/ace/config.json entfernen.'
 async function noticeOnce($: any, s: Sess) {

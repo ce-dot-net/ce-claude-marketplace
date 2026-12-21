@@ -110,6 +110,9 @@ export const serverVoteScope = (resp: any): boolean | undefined => !resp || type
 // 8.4.21 C515 user_messages: the search response's `supports` array lists "user_messages" when the server reads trace.user_messages. Same rules as
 // vote_scope (stored {on, at, org, project} per binding, read by storedUnresolved). No env knob; the local setting is the key userMessages in .ace/config.json (io/usermsg.ts).
 export const USER_MESSAGES_FILE = 'user-messages.json'
+export const PARTIAL_TRACES_FILE = 'partial-traces.json'
+// 8.4.21: supports contains "partial_traces": the server takes a trace with partial_deferred: true (outcome unknown). Same rules as vote_scope.
+export const serverPartialTraces = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('partial_traces')
 export const serverUserMessages = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('user_messages')
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
