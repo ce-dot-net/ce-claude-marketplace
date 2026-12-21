@@ -58,7 +58,7 @@ export const SPAN_RULES: [string, RegExp | [RegExp, RegExp], boolean][] = [
 // 'auth: required', 'tls.key: /etc/ssl/server.key', 'sort-key: name', '"auth": {"type": "oauth"}', 'git commit -m "fix auth: off by one"'.
 export const ADD_MAX_SPANS = 20000
 export const ADD_RULES: [string, RegExp | [RegExp, RegExp], boolean][] = [
-  ['key+', [new RegExp(String.raw`(?:${KEYS}|[-_]key(?![a-z0-9])|pass(?![a-z]))|(\.key(?![a-z0-9])|(?<![a-z0-9])auth(?![a-z0-9_.-])(?!"[ \t]*:[ \t]*"[^"\\\n]{4,}"))`, 'gi'), /(?:\\{1,7})?["']?[ \t]*[:=][ \t]*/y], false],
+  ['key+', [new RegExp(String.raw`(?:${KEYS}|[-_]key(?![a-z0-9])|pass(?![a-z]))|(\.key(?![a-z0-9])|(?<![a-z0-9])auth(?![a-z0-9_.-])(?!"[ \t]*:[ \t]*"[^"\\\n]{4,}"))`, 'gi'), /[*_]{0,3}(?:\\{1,7})?["']?[*_]{0,3}[ \t]*[:=][ \t]*/y], false],  // [*_]: markdown emphasis around the word
   // a docker config "auth" / "identitytoken" value in any case (8.4.8: lower case only, its FORMAT_RULES row): the span ends at the quote;
   // a value with a backslash is left to 'key+' (to the line end), as 'key+' leaves a backslash-free docker value to this row
   ['docker+', /"(?:auth|identitytoken)"[ \t]*:[ \t]*"(?=[^"\\\n]{4,}")/gi, false],

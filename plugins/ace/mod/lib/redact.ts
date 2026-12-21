@@ -158,7 +158,7 @@ function lazySearch([kw, flag]: [RegExp, RegExp], s: string, pos: number, cache:
 }
 // The 'key' / 'flag' scanners (rules and reasons: redact_rules.ts). Twins: redact.py _key_search / _flag848_search / _flag_add_search.
 type ScanCache = { f?: RegExpExecArray | null; eol?: number; from?: number; runEnd?: number; q?: number; close?: Map<number, number>; line?: LineCache }
-const NAME_RUN = /[A-Za-z0-9_-]*/y
+const NAME_RUN = /[A-Za-z0-9_ÄÖÜäöüß-]*/y  // umlauts: 'token_schlüssel', 'passwort_für_admin'
 const KEY_RUN = /key[A-Za-z0-9-]*/iy
 const API_END = /api$/i
 const QUOTE_CHAR = /["'`]/g
@@ -205,7 +205,7 @@ const fakeMatch = (s: string, a: number, b: number) => Object.assign([s.slice(a,
 // 'pin' / 'pincode' is a key word only at a segment ('_', '-', '.', any non-letter) or camel-case boundary: userPin, simPIN, not spin / pinned.
 function pinWord(s: string, a: number, b: number): boolean {
   const letter = /\p{L}/u, low = /[a-z]/, up = /[A-Z]/, before = s[a - 1] ?? '', after = s[b] ?? ''
-  return (!letter.test(before) || (low.test(before) && up.test(s[a]!))) && (!letter.test(after) || (up.test(after) && low.test(s[b - 1]!)))
+  return (!letter.test(before) || (low.test(before) && up.test(s[a]!))) && (!letter.test(after) || (up.test(after) && (low.test(s[b - 1]!) || low.test(s[b + 1] ?? ''))))  // userPinHash, PINNeu (not PINNED)
 }
 // 8.4.8's key rule (pass 1) and the key addition (pass 2): a secret word starts the key; the name run after it is read once per run (a
 // later word in the same run ends at the same place, so a failing tail skips the whole run: 8.4.8's leftmost match, linear); in pass 2 a
@@ -428,18 +428,22 @@ function urlUserinfo(t: string): string {
 
 // ---------- layer 4: PEM private keys ----------
 // -----BEGIN ... PRIVATE KEY----- through its END line, or to the text end when there is none (fail closed).
-function redactPem(t: string): string {
-  let out = '', pos = 0
-  for (;;) {
+function pemSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  for (let pos = 0; ;) {
     const b = t.indexOf('-----BEGIN ', pos)
-    if (b < 0) break
+    if (b < 0) return out
     const hEnd = t.indexOf('-----', b + 11)
-    if (hEnd < 0 || hEnd - b > 80 || !t.slice(b, hEnd).endsWith('PRIVATE KEY')) { out += t.slice(pos, b + 11); pos = b + 11; continue }
+    if (hEnd < 0 || hEnd - b > 80 || !t.slice(b, hEnd).endsWith('PRIVATE KEY')) { pos = b + 11; continue }
     const e = t.indexOf('-----END ', hEnd + 5)
     const eEnd = e < 0 ? -1 : t.indexOf('-----', e + 9)
-    out += t.slice(pos, b) + '[redacted:prefix:private-key]'
     pos = eEnd < 0 ? t.length : eEnd + 5
+    out.push([b, pos])
   }
+}
+function redactPem(t: string): string {
+  let out = '', pos = 0
+  for (const [a, b] of pemSpans(t)) { out += t.slice(pos, a) + '[redacted:prefix:private-key]'; pos = b }
   return out + t.slice(pos)
 }
 
@@ -796,7 +800,7 @@ function proseSpans(t: string): [number, number][] {
   }
   return out
 }
-const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t))
+const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t))
 
 // ---------- final: the character-level union of pass 1 (8.4.8's output) and pass 2 ----------
 // Pass 1's output o1 is the original text with stretches replaced by labels ('[redacted…]', and the echo rule's ' [redacted] |', whose
