@@ -281,24 +281,21 @@ async function writeQueue($: any, s: Sess, q: Queue) {
 // the last paragraph of the newest main answer (redacted), kept only while the gate is open: what a following complaint hits
 export const lastAnswerFile = (s: Sess) => `${s.sdir}/last-answer.json`
 // redact the WHOLE text first: a secret spanning a blank line (a PEM key) must never be split and leak in part; then split, take the last paragraph, cut
-// 8.4.22 latency: an answer over ANSWER_TAIL characters is not redacted whole (an 800 KB answer took ~40 ms). Blank-line runs are collapsed (the paragraphs stay
-// the same); the window starts at the first PARAGRAPH START at or after the last ANSWER_TAIL characters, plus the last 256 characters of the line before it (a key
-// word whose value starts the window). FAIL-CLOSED (null = no answer paragraph at all) whenever a block may have begun before the window: the last paragraph itself
-// starts before it, the text before the window holds an unclosed PEM header or an odd number of ``` fences, or the window's first line is indented (a YAML / code
-// continuation). Answers made of many short paragraphs keep the latency win; a long last paragraph sends no answer end.
+// 8.4.22 latency: an answer over ANSWER_TAIL characters is not redacted whole (an 800 KB answer took ~40 ms). The rule, fail-closed (null = no answer paragraph):
+// trailing whitespace goes first; blank-line runs are collapsed (same paragraphs). The window starts at the first paragraph start inside the last ANSWER_TAIL
+// characters and must hold at least one WHOLE paragraph before the last one (that one is its redaction context; the last paragraph never starts the window).
+// No such break, or a block that may have begun before the window (an unclosed PEM header, an odd number of ``` fences, an indented first line): null.
 const ANSWER_TAIL = 8000
 function lastChars(text: string): string | null {
-  if (text.length <= ANSWER_TAIL) return text
-  const t = text.replace(/\n[ \t\r]*(?:\n[ \t\r]*)+/g, '\n\n')
+  const s = text.replace(/\s+$/, '')
+  if (s.length <= ANSWER_TAIL) return s
+  const t = s.replace(/\n[ \t\r]*(?:\n[ \t\r]*)+/g, '\n\n')
   if (t.length <= ANSWER_TAIL) return t
-  const want = t.length - ANSWER_TAIL, br = t.indexOf('\n\n', want)
-  if (br < 0) return null  // the last paragraph starts before the window
-  const cut = br + 2, before = t.slice(0, br)
-  if (/^[ \t]/.test(t.slice(cut))) return null
-  if (before.lastIndexOf('-----BEGIN') > before.lastIndexOf('-----END')) return null
-  if ((before.match(/^[ \t]*```/gm)?.length ?? 0) % 2) return null
-  const prev = before.slice(before.lastIndexOf('\n') + 1).slice(-256)
-  return prev + '\n\n' + t.slice(cut)
+  const last = t.lastIndexOf('\n\n'), br = t.indexOf('\n\n', t.length - ANSWER_TAIL)
+  if (br < 0 || br >= last) return null  // the last paragraph starts before the window, or would start it
+  const before = t.slice(0, br), win = t.slice(br + 2)
+  if (/^[ \t]/.test(win) || before.lastIndexOf('-----BEGIN') > before.lastIndexOf('-----END') || (before.match(/^[ \t]*```/gm)?.length ?? 0) % 2) return null
+  return win
 }
 export function lastParagraph(text: string): string | undefined {
   const win = lastChars(String(text ?? ''))

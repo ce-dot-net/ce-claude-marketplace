@@ -188,12 +188,13 @@ both('note gating: the announcement withdrawn between typing and learn: the note
 })
 
 // ---------- latency: only the last 8,000 characters are read; the key word before a cut is kept ----------
-test('lastParagraph: an 800 KB answer gives its last paragraph', () => {
-  expect(lastParagraph('word '.repeat(160_000) + '\n\nFinal words here.')).toBe('Final words here.')
+test('lastParagraph: an 800 KB answer gives its last paragraph when a whole paragraph precedes it in the window', () => {
+  expect(lastParagraph('word '.repeat(160_000) + '\n\nA short paragraph.\n\nFinal words here.\n\n')).toBe('Final words here.')
+  expect(lastParagraph('word '.repeat(160_000) + '\n\nFinal words here.')).toBe(undefined)  // no whole paragraph before the last one in the window: fail-closed
 })
 test('lastParagraph: a key word before the 8,000 cut still hides its value (blank lines between)', () => {
   expect(lastParagraph('x'.repeat(800_000) + '\nPasswort lautet:\n' + '\n'.repeat(9000) + 'Hund7Katze')).toBe(undefined)
-  expect(lastParagraph('x'.repeat(800_000) + '\nPasswort lautet:\n' + 'a\n'.repeat(4000) + '\nHund7Katze')).toBe('Hund7Katze')
+  expect(lastParagraph('x'.repeat(800_000) + '\nPasswort lautet:\n' + 'a\n'.repeat(4000) + '\nHund7Katze')).toBe(undefined)  // the last paragraph would start the window
 })
 
 // ---------- review of d43bc3d3 (B1): never cut inside a block that began before the 8,000-character window ----------
@@ -219,3 +220,17 @@ test('lastParagraph: an odd code fence before the window (the cut inside a code 
 test('lastParagraph: a long answer of many short paragraphs keeps its last paragraph', () => {
   expect(lastParagraph('Short paragraph here.\n\n'.repeat(40_000) + 'The very end.')).toBe('The very end.')
 })
+
+// ---------- review of c55f6f55: a long last paragraph that ENDS in blank lines / whitespace / CRLF; the value never travels ----------
+const VAL = 'Zx9QvLmK2pRt'
+const FILL = 'filler line with plain words\n'.repeat(320)   // ~9 KB, no blank line inside
+const PASS = Array.from({ length: 36 }, (_, i) => `w${i}ord${VAL.slice(0, 3)}`).join(' ').slice(0, 360)
+const BODIES: [string, string][] = [['Zugangsdaten:\nuser admin\n' + VAL, VAL], ['password:\n' + VAL, VAL], ['export DB_PASSWORD=\n' + VAL, VAL],
+  ['password:\n' + PASS, 'w0ord'], ['private_key: |\n  ' + 'ab'.repeat(32) + '\n  ' + VAL, VAL],
+  ['private_key: |\n' + Array.from({ length: 130 }, (_, i) => '  ' + HEX(i)).join('\n'), HEX(129).slice(0, 24)]]
+for (const end of ['\n\n', '\n  \n', '\r\n\r\n', '\n\n\n  ', '\r\n \r\n', ''])
+  for (const [body, secret] of BODIES)
+    test(`lastParagraph: long last paragraph ending ${JSON.stringify(end)}: ${JSON.stringify(body.slice(0, 24))} leaks nothing`, () => {
+      const out = lastParagraph('intro\n\n' + FILL + body + end) ?? ''
+      expect(out.includes(secret)).toBe(false)
+    })
