@@ -42,49 +42,12 @@ def env(monkeypatch, tmp_path):
     return monkeypatch
 
 
-def _search(payload):
-    """The server's answer reaches the stored switches (no Python search is left; the storage and its readers still are)."""
-    plugin_data_dir.store_server_switches(payload)
-    return payload
-
-
 def _resp(**extra):
     return dict({"similar_patterns": [], "count": 0}, **extra)
 
 
 def _file():
     return plugin_data_dir.data_root() / "render-control-pct.json"
-
-
-
-
-
-
-
-
-
-
-
-
-@pytest.mark.parametrize("bad", [-1, 101, "10", 12.5, True, None, [10]])
-def test_invalid_server_value_ignored(env, bad):
-    _search(_resp(render_control_pct=10))
-    _search(_resp(render_control_pct=bad))
-    assert json.loads(_file().read_text())["pct"] == 10, "invalid value does not overwrite"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ---------- parity vectors shared with the mod (tests-fixtures/control-pct/vectors.json) ----------

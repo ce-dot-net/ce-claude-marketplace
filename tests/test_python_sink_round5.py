@@ -88,24 +88,6 @@ def pdd(monkeypatch, tmp_path):
     return importlib.reload(plugin_data_dir)
 
 
-def test_kill_switch_stored_from_a_search_response(pdd):
-    assert pdd.stored_full_steps() is True                                  # no file: on
-    pdd.store_server_switches({"full_steps": False})
-    assert pdd.stored_full_steps() is False
-    pdd.store_server_switches({})                                           # missing field keeps the stored value
-    assert pdd.stored_full_steps() is False
-    pdd.store_server_switches({"full_steps": True})
-    assert pdd.stored_full_steps() is True
-
-
-@pytest.mark.parametrize("bad", ["false", 0, None, "off", [False]])
-def test_kill_switch_invalid_value_keeps_it_on_and_logs(pdd, tmp_path, bad):
-    pdd.store_server_switches({"full_steps": bad})
-    assert pdd.stored_full_steps() is True
-    rows = _rows(tmp_path, "full_steps_invalid")
-    assert len(rows) == 1 and "value" not in rows[0]
-
-
 _FILES = {"broken": lambda: "{broken", "no_at": lambda: json.dumps({"on": False}),
           "stale": lambda: json.dumps({"on": False, "at": time.time() - 8 * 86400}), "non_bool": lambda: json.dumps({"on": "no", "at": time.time()})}
 
@@ -116,17 +98,6 @@ def test_kill_switch_broken_or_stale_file_keeps_it_on(pdd, label):
     pdd.full_steps_file().parent.mkdir(parents=True, exist_ok=True)
     pdd.full_steps_file().write_text(text)
     assert pdd.stored_full_steps() is True
-
-
-def _run_box(tmp_path, last, **env):
-    box = Box(tmp_path)
-    sid = "s-ks"
-    box.write_state(sid, "main", task_session_id="own", user_prompt="refactor " + "p" * 5000)
-    box.seed_tools(sid, WORK)
-    p = box.run_after_task(box.stop_event(sid, last_assistant_message=last), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID, **env)
-    assert p.returncode == 0, p.stderr
-    (learn,) = box.cli_calls("learn")
-    return box, learn["trace"]
 
 
 # ---- F9 on the mod side: SINK_WRITE_SH (plugins/ace/mod/lib/sh.ts) on a real filesystem ----
@@ -236,13 +207,6 @@ def test_r6_engine_passes_feedback_upvote_through(tmp_path, monkeypatch):
                        capture_output=True, text=True, timeout=60, env=dict(os.environ, PATH=E.path_with(bin_dir)))
     assert p.returncode == 0, p.stderr
     assert json.loads(p.stdout.strip().splitlines()[-1])["feedback_upvote"] is True
-
-
-def test_r6_python_stores_feedback_upvote(pdd):
-    pdd.store_server_switches({"feedback_upvote": True})
-    assert json.loads(pdd.feedback_upvote_file().read_text())["on"] is True
-    pdd.store_server_switches({"feedback_upvote": "yes"})               # non-bool: the stored value stays
-    assert json.loads(pdd.feedback_upvote_file().read_text())["on"] is True
 
 
 # ---- round 8 W1 (acceptance): under the opt-out a REPLAYED trace is byte-identical to what the live path sends for the same task ----

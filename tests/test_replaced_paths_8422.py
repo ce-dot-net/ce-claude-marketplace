@@ -73,3 +73,14 @@ def test_python_row_builders_are_gone_the_mod_writes_the_rows():
     assert [n for n in gone if f'def {n}(' in src] == []
     assert {'log_event', 'get_relevance_logger', 'ACERelevanceLogger'} <= defined('ace_relevance_logger')  # queue and sender rows
     assert mod_has('io/log.ts', 'export function searchRow', 'export function relLog', 'export async function skipLog')
+
+
+def test_python_state_and_event_helpers_are_gone_the_mod_holds_the_state():
+    gone = {'project_dir', 'session_dir', 'is_disabled', 'disabled_flag', 'learn_lock', 'store_server_switches',
+            'client_policy_state', 'valid_client_policy', 'stored_feedback_downvote', 'stored_render_full_pct'}
+    assert not defined('plugin_data_dir') & gone
+    assert not defined('ace_env') & {'read_event', 'resolve_ids'}
+    assert {'data_root', 'private_write', 'cli_install_lock', 'full_steps_enabled'} <= defined('plugin_data_dir')
+    assert {'client_id', 'plugin_version'} <= defined('ace_env')
+    assert mod_has('io/state.ts', 'export async function dataRoot')
+    assert mod_has('lib/cohort.ts', 'export const CLIENT_POLICY_KEYS')

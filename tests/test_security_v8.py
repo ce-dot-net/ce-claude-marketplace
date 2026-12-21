@@ -105,12 +105,12 @@ def pdd(tmp_path, monkeypatch):
     return plugin_data_dir
 
 
-def test_session_dir_is_private(pdd):
-    assert _mode(pdd.session_dir("prj", "sid")) == 0o700
+def test_private_dir_is_private(pdd):
+    assert _mode(pdd.private_dir(pdd.data_root() / "tmp")) == 0o700
 
 
 def test_private_write_is_0600_and_atomic(pdd, tmp_path):
-    f = pdd.session_dir("prj", "sid") / "learn-job-x.json"
+    f = pdd.private_dir(pdd.data_root() / "tmp") / "learn-job-x.json"
     pdd.private_write(f, "secret prompt")
     assert f.read_text() == "secret prompt" and _mode(f) == 0o600
     assert [p.name for p in f.parent.iterdir()] == ["learn-job-x.json"], "no temp file left behind"

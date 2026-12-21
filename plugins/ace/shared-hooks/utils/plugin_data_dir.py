@@ -19,16 +19,6 @@ from typing import Optional
 # ═══════════════════════════════════════════════════════════════════════════
 import re as _re
 
-_SAFE_COMPONENT = _re.compile(r"[^A-Za-z0-9._-]")
-
-
-def _safe(component: Optional[str]) -> str:
-    """Hook-supplied ids are untrusted: never let them leave the data root."""
-    s = _SAFE_COMPONENT.sub("_", str(component or ""))
-    if s in ("", ".", ".."):
-        return "default" if not s else "_"
-    return s
-
 
 def _mk(path: Path, private: bool = False) -> Path:
     try:
@@ -130,23 +120,9 @@ def _fallback_root() -> Path:
     return real
 
 
-def project_dir(project_id: Optional[str], create: bool = True) -> Path:
-    p = data_root() / "projects" / _safe(project_id)
-    return _mk(p) if create else p
-
-
-def session_dir(project_id: Optional[str], session_id: Optional[str], create: bool = True) -> Path:
-    p = project_dir(project_id, create=False) / "sessions" / _safe(session_id)
-    return _mk(p, private=True) if create else p
-
-
 def _file(path: Path) -> Path:
     _mk(path.parent)
     return path
-
-
-def python_path_file() -> Path:
-    return _file(data_root() / "python_path")
 
 
 def cli_version_file() -> Path:
@@ -157,195 +133,12 @@ def errors_log() -> Path:
     return _file(data_root() / "logs" / "ace-hook-errors.log")
 
 
-def domains_file(project_id: Optional[str]) -> Path:
-    return _file(project_dir(project_id, create=False) / "domains.json")
-
-
 RENDER_FULL_PCT_MAX_AGE = 7 * 86400
-
-
-def render_full_pct_file() -> Path:
-    """The server's §31 full share (search response `render_full_pct`), {"pct": N, "at": <epoch>}."""
-    return data_root() / "render-full-pct.json"
-
-
-def render_layout_a_pct_file() -> Path:
-    """The server's layout-a share (search response `render_layout_a_pct`), {"pct": N, "at": <epoch>}; its own file,
-    never render-full-pct.json."""
-    return data_root() / "render-layout-a-pct.json"
-
-
-def render_control_pct_file() -> Path:
-    """The server's A/B control share (search response `render_control_pct`), {"pct": N, "at": <epoch>}; its own file."""
-    return data_root() / "render-control-pct.json"
-
-
-def _valid_pct(v) -> bool:
-    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 100
-
-
-def feedback_upvote_file() -> Path:
-    """The server's upvote gate (search response `feedback_upvote`), {"on": bool, "at": <epoch>}; read by the mod (lib/cohort.ts)."""
-    return data_root() / "feedback-upvote.json"
 
 
 def full_steps_file() -> Path:
     """Round 5: the server's full-steps kill switch (search response `full_steps`), {"on": bool, "at": <epoch>}."""
     return data_root() / "full-steps.json"
-
-
-def feedback_downvote_file() -> Path:
-    """The server's rejection-downvote gate (search response `feedback_downvote`), {"on": bool, "at": <epoch>}."""
-    return data_root() / "feedback-downvote.json"
-
-
-CLIENT_POLICY_KEYS = ("min_plugin_version", "recommended_plugin_version", "message", "url")
-_VERSION_RE = r"\d{1,4}\.\d{1,4}\.\d{1,4}"
-_POLICY_TEXT_MAX = 200
-
-
-def client_policy_file() -> Path:
-    """8.1.4 (dormant until the server sends it): the search response's `client_policy`, {"policy": {...}, "at": <epoch>}."""
-    return data_root() / "client-policy.json"
-
-
-def valid_client_policy(v):
-    """(policy, None) with only the known keys, or (None, reason). Same rules as mod lib/cohort.ts validClientPolicy."""
-    import re
-    if not isinstance(v, dict):
-        return None, "not_an_object"
-    out = {}
-    for k in CLIENT_POLICY_KEYS:
-        if k not in v:
-            continue
-        x = v[k]
-        if not isinstance(x, str) or len(x) > _POLICY_TEXT_MAX:  # len = Unicode code points (mod: [...x].length)
-            return None, "bad_" + k
-        import unicodedata  # Cc, Cf, Zl, Zp (controls, bidi/zero-width/BOM, line/paragraph separators): refused, never stripped
-        if any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in x):
-            return None, "bad_" + k
-        if k.endswith("_version") and not re.fullmatch(_VERSION_RE, x):
-            return None, "bad_" + k
-        if k == "url" and (not x.startswith("https://") or re.search(r"[\s\"'<>\\`]", x)):
-            return None, "bad_" + k
-        out[k] = x
-    return out, None
-
-
-def _ver(v):
-    import re
-    return tuple(int(x) for x in v.split(".")) if isinstance(v, str) and re.fullmatch(_VERSION_RE, v) else None
-
-
-def stored_client_policy(now=None):
-    """The stored policy when valid and younger than 7 days, else None."""
-    try:
-        import json, time
-        d = json.loads(client_policy_file().read_text())
-        at = d.get("at")
-        pol, _ = valid_client_policy(d.get("policy"))
-        if pol is not None and isinstance(at, (int, float)) and (time.time() if now is None else now) - at < RENDER_FULL_PCT_MAX_AGE:
-            return pol
-    except Exception:
-        pass
-    return None
-
-
-def client_policy_state(version, now=None):
-    """None (quiet) | "recommended" | "min" for the running plugin version; unknown version forms stay quiet."""
-    pol, mine = stored_client_policy(now), _ver(version)
-    if not pol or mine is None:
-        return None
-    mn, rec = _ver(pol.get("min_plugin_version")), _ver(pol.get("recommended_plugin_version"))
-    if mn and mine < mn:
-        return "min"
-    if rec and mine < rec:
-        return "recommended"
-    return None
-
-
-def client_policy_band(version):
-    """The ONE line below min (mod band, Python SessionStart message). ACE stays on and keeps learning."""
-    return "ACE %s ist zu alt, bitte /plugin update ausführen" % version if client_policy_state(version) == "min" else None
-
-
-def client_policy_line(version):
-    """The /ace-doctor line, or None."""
-    st = client_policy_state(version)
-    if not st:
-        return None
-    pol = stored_client_policy() or {}
-    if st == "min":
-        return "update   ACE %s ist zu alt (min %s), bitte /plugin update ausführen" % (version, pol["min_plugin_version"])
-    line = "update   ACE %s · empfohlen %s" % (version, pol["recommended_plugin_version"])
-    if pol.get("message"):
-        line += ": " + pol["message"]
-    if pol.get("url"):
-        line += " · " + pol["url"]
-    return line
-
-
-def store_server_switches(resp) -> None:
-    """Persist the valid top-level server switches of a search response (latest wins; a missing or invalid field keeps
-    the stored value): `render_full_pct` (int 0-100), `feedback_downvote` (bool), 8.1.4 `client_policy` (object; an
-    invalid one is dropped and logged as client_policy_invalid with the reason only). Never raises."""
-    import json, time
-    r = resp if isinstance(resp, dict) else {}
-    if "client_policy" in r:
-        try:
-            pol, why = valid_client_policy(r["client_policy"])
-            if pol is not None:
-                private_write(client_policy_file(), json.dumps({"policy": pol, "at": int(time.time())}))
-            else:
-                from ace_relevance_logger import log_event
-                log_event("client_policy_invalid", reason=why)
-        except Exception:
-            pass
-    try:
-        if _valid_pct(r.get("render_full_pct")):
-            private_write(render_full_pct_file(), json.dumps({"pct": r["render_full_pct"], "at": int(time.time())}))
-    except Exception:
-        pass
-    try:  # A/B control share: same rule as render_full_pct, own file
-        if _valid_pct(r.get("render_control_pct")):
-            private_write(render_control_pct_file(), json.dumps({"pct": r["render_control_pct"], "at": int(time.time())}))
-    except Exception:
-        pass
-    try:  # layout-a arm share: same rule as render_full_pct, own file
-        if _valid_pct(r.get("render_layout_a_pct")):
-            private_write(render_layout_a_pct_file(), json.dumps({"pct": r["render_layout_a_pct"], "at": int(time.time())}))
-    except Exception:
-        pass
-    try:
-        if isinstance(r.get("feedback_downvote"), bool):
-            private_write(feedback_downvote_file(), json.dumps({"on": r["feedback_downvote"], "at": int(time.time())}))
-    except Exception:
-        pass
-    try:  # round 6: the upvote gate too (same file name and shape as the mod's FEEDBACK_UPVOTE_FILE)
-        if isinstance(r.get("feedback_upvote"), bool):
-            private_write(feedback_upvote_file(), json.dumps({"on": r["feedback_upvote"], "at": int(time.time())}))
-    except Exception:
-        pass
-    if "full_steps" in r:  # round 5 kill switch: a bool is stored; anything else keeps the stored value, logged without it
-        try:
-            if isinstance(r["full_steps"], bool):
-                private_write(full_steps_file(), json.dumps({"on": r["full_steps"], "at": int(time.time())}))
-            else:
-                from ace_relevance_logger import log_event
-                log_event("full_steps_invalid", source="python")
-        except Exception:
-            pass
-
-
-def stored_feedback_downvote() -> bool:
-    """The stored server gate when younger than 7 days, else False (default off)."""
-    try:
-        import json, time
-        d = json.loads(feedback_downvote_file().read_text())
-        at = d.get("at")
-        return d.get("on") is True and isinstance(at, (int, float)) and time.time() - at < RENDER_FULL_PCT_MAX_AGE
-    except Exception:
-        return False
 
 
 def stored_full_steps() -> bool:
@@ -368,49 +161,6 @@ def full_steps_enabled() -> bool:
     return stored_full_steps()
 
 
-def stored_render_full_pct() -> Optional[int]:
-    """The stored server share when valid and younger than 7 days, else None."""
-    try:
-        import json, time
-        d = json.loads(render_full_pct_file().read_text())
-        at = d.get("at")
-        if _valid_pct(d.get("pct")) and isinstance(at, (int, float)) and time.time() - at < RENDER_FULL_PCT_MAX_AGE:
-            return d["pct"]
-    except Exception:
-        pass
-    return None
-
-
-def stored_render_control_pct() -> Optional[int]:
-    """The stored server control share when valid and younger than 7 days, else None."""
-    try:
-        import json, time
-        d = json.loads(render_control_pct_file().read_text())
-        at = d.get("at")
-        if _valid_pct(d.get("pct")) and isinstance(at, (int, float)) and time.time() - at < RENDER_FULL_PCT_MAX_AGE:
-            return d["pct"]
-    except Exception:
-        pass
-    return None
-
-
-def stored_render_layout_a_pct() -> Optional[int]:
-    """The stored server layout-a share when valid and younger than 7 days, else None."""
-    try:
-        import json, time
-        d = json.loads(render_layout_a_pct_file().read_text())
-        at = d.get("at")
-        if _valid_pct(d.get("pct")) and isinstance(at, (int, float)) and time.time() - at < RENDER_FULL_PCT_MAX_AGE:
-            return d["pct"]
-    except Exception:
-        pass
-    return None
-
-
-def disabled_flag(project_id: Optional[str], session_id: Optional[str]) -> Path:
-    return _file(session_dir(project_id, session_id, create=False) / "disabled.flag")
-
-
 def cli_install_lock() -> Path:
     return _file(data_root() / "cli-install.lock")
 
@@ -427,29 +177,6 @@ def pin_backoff_file() -> Path:
     return _file(data_root() / "pin-backoff")
 
 
-def agent_prompts_dir(project_id, session_id) -> Path:
-    return _mk(session_dir(project_id, session_id, create=False) / "agent-prompts")
-
-
-def agent_prompt_file(project_id, session_id, prompt_id, agent_type) -> Path:
-    name = "%s-%s.json" % (_safe(prompt_id), _safe(agent_type))
-    return agent_prompts_dir(project_id, session_id) / name
-
-
-def is_disabled(project_id: Optional[str], session_id: Optional[str]) -> bool:
-    """P-26: session flag OR project flag. Never creates directories."""
-    try:
-        return (project_dir(project_id, create=False) / "disabled.flag").exists() or \
-            (session_dir(project_id, session_id, create=False) / "disabled.flag").exists()
-    except OSError:
-        return False
-
-
-def learn_lock(project_id: Optional[str], session_id: Optional[str], agent: Optional[str]) -> Path:
-    name = "learn-inflight-%s.lock" % _safe(agent or "main")
-    return _file(session_dir(project_id, session_id, create=False) / name)
-
-
 ERRORS_LOG_MAX = 5 * 1024 * 1024
 
 
@@ -463,9 +190,3 @@ def append_error(line: str) -> None:
             f.write(line.rstrip("\n") + "\n")
     except Exception:
         pass
-
-
-def resolve_session_id(event: Optional[dict]) -> str:
-    """Hook JSON session_id, then CLAUDE_CODE_SESSION_ID, then 'default'."""
-    sid = event.get("session_id") if isinstance(event, dict) else None
-    return sid or os.environ.get("CLAUDE_CODE_SESSION_ID") or "default"
