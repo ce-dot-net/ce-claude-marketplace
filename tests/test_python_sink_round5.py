@@ -421,20 +421,11 @@ def test_r8_l2_watchdog_keeps_a_lock_it_does_not_own(tmp_path):
 
 
 # ---- round 8 I3: the hard trace cap is clamped below the queue's MAX_FILE (a queued trace must never be too_large) ----
-def test_r8_i3_python_hard_cap_clamped(monkeypatch):
-    import trace_truncate, ace_trace_queue
-    monkeypatch.setenv("ACE_TRACE_HARD_CAP_BYTES", str(20 * 1024 * 1024))
-    assert trace_truncate.hard_cap_bytes() == trace_truncate.TRACE_HARD_CAP_MAX < ace_trace_queue.MAX_FILE
-    assert ace_trace_queue.MAX_FILE - trace_truncate.TRACE_HARD_CAP_MAX >= 128 * 1024   # room for the queue entry around the trace
-    monkeypatch.setenv("ACE_TRACE_HARD_CAP_BYTES", "600")
-    assert trace_truncate.hard_cap_bytes() == 600
-
-
-def test_r8_i3_mod_hard_cap_clamped_to_the_same_value():
-    import trace_truncate
+def test_r8_i3_the_mod_cap_stays_below_the_queue_max_file():
+    import ace_trace_queue
     ts = (REPO / "plugins/ace/mod/lib/trace.ts").read_text()
     assert "export const TRACE_HARD_CAP_MAX = 5 * 1024 * 1024 - 256 * 1024" in ts
-    assert trace_truncate.TRACE_HARD_CAP_MAX == 5 * 1024 * 1024 - 256 * 1024
+    assert ace_trace_queue.MAX_FILE - (5 * 1024 * 1024 - 256 * 1024) >= 128 * 1024   # room for the queue entry around the trace
 
 
 def test_r9_n1_meta_with_an_unknown_key_is_still_invalid():

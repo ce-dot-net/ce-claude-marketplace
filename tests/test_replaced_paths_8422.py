@@ -1,0 +1,32 @@
+"""8.4.22: what the mod replaced is deleted (one path). Each case names the removed Python path and the mod code that does it now;
+the mod behaviour itself is pinned by plugins/ace/mod/tests/removed_python_8422.test.ts and the named mod tests."""
+import ast
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parents[1] / 'plugins/ace'
+UTILS = PLUGIN / 'shared-hooks/utils'
+
+
+def defined(module):
+    """Every top-level name of a shared-hooks/utils module (if/try blocks included)."""
+    out, todo = set(), list(ast.parse((UTILS / f'{module}.py').read_text()).body)
+    while todo:
+        st = todo.pop()
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            out.add(st.name)
+        elif isinstance(st, ast.Assign):
+            out.update(t.id for t in st.targets if isinstance(t, ast.Name))
+        elif isinstance(st, (ast.If, ast.Try)):
+            todo += st.body + st.orelse + getattr(st, 'finalbody', []) + [s for h in getattr(st, 'handlers', []) for s in h.body]
+    return out
+
+
+def mod_has(rel, *needles):
+    text = (PLUGIN / 'mod' / rel).read_text()
+    return [n for n in needles if n not in text] == []
+
+
+def test_python_trace_cap_is_gone_the_mod_caps():
+    assert not defined('trace_truncate') & {'cap_trace', 'truncate_trace', 'hard_cap_bytes', 'text_cap_chars', '_cap_text'}
+    assert 'legacy_truncate_trace' in defined('trace_truncate')  # the queue replay with full steps off still uses it
+    assert mod_has('lib/trace.ts', 'export function capTrace', 'export function capText')
