@@ -14,13 +14,14 @@
 // bound to the running task; log rows carry counts only, never text.
 import { readJson, rm, writePrivate } from './fs'
 import { nowIso, relLog } from './log'
+import { globalConfigPath } from '../context/index'
 import { type Load, type Sess, disabled, enqueue, loadTools, pendingHead, pendingMatches, readState, userMessagesAnnounced } from './state'
 import { redact, redactedEmpty } from '../lib/redact'
 import { cps, skipReason } from '../lib/text'
 import { USER_MESSAGE_TEXT_MAX } from '../lib/trace'
 
 export const userMsgFile = (s: Sess) => `${s.sdir}/user-messages-main.json`
-type Entry = { task: string; turn: string; ts: number; text: string; truncated: boolean; head: string; n: number; step?: number }
+type Entry = { task: string; turn: string; ts: number; text: string; truncated: boolean; head: string; n: number; step?: number; pasted?: number; prose?: number; tc?: number }
 type Counts = { kinds: Record<string, number>; not_human: number; origin_unknown: number; machine_text: number; empty_after_redaction: number }
 type Buf = { entries: Entry[]; counts: Record<string, Counts> }
 const emptyCounts = (): Counts => ({ kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 })
@@ -36,12 +37,24 @@ async function row($: any, s: Sess, x: Record<string, unknown>) {
   await relLog($, s, { timestamp: await nowIso($), session_id: s.sessionId, ...x, source: 'mod' }).catch(() => {})
 }
 
-// The setting: `userMessages: true` in the repo's .ace/config.json (the binding file the session was bound from; no env variable). Default off.
-// Limit: a session bound from settings.json / the remote map has no such file: off.
+// CONSENT comes from a place the USER controls: `userMessages: true` in the user's global ACE config (~/.config/ace/config.json, or XDG_CONFIG_HOME / ACE_CONFIG_PATH as
+// the binding core resolves it). A repository file can never grant it (a cloned repo must not switch on the upload of typed texts): the repo's .ace/config.json may only
+// DISABLE it (`userMessages: false`). Missing, unreadable, malformed or not exactly true = off (fail closed). No env variable.
 async function configOn($: any, L: Load): Promise<boolean> {
+  try { if (JSON.parse(await $.fs.read(globalConfigPath(L.env0 ?? {})))?.userMessages !== true) return false } catch { return false }
   const c: any = L.ctx
-  if (!c?.bound || c.source !== 'repo_file' || typeof c.path !== 'string' || !c.path) return false
-  try { return JSON.parse(await $.fs.read(c.path))?.userMessages === true } catch { return false }
+  if (c?.bound && c.source === 'repo_file' && typeof c.path === 'string' && c.path) {
+    try { if (JSON.parse(await $.fs.read(c.path))?.userMessages === false) return false } catch { return false }
+  }
+  return true
+}
+// the one-time notice (per user, marker in the data root): what travels and how to turn it off; never any text
+export const USER_MESSAGES_LINE = 'ACE: Texte, die du in einen laufenden Turn tippst, gehen geschwärzt (höchstens 8.000 Zeichen je Text) mit der Aufgabe zur Bewertung an den Server. Ausschalten: "userMessages" aus ~/.config/ace/config.json entfernen.'
+async function noticeOnce($: any, s: Sess) {
+  const marker = `${s.root}/user-messages-notice`
+  if (await $.fs.exists(marker).catch(() => true)) return
+  await writePrivate($, marker, '1')
+  $.ui.log(USER_MESSAGES_LINE)
 }
 // the privacy gates and the server's announcement: null = the field may travel. Checked when buffering and again at learn.
 export async function userMessagesGate($: any, L: Load, s: Sess): Promise<string | null> {
@@ -53,16 +66,58 @@ export async function userMessagesGate($: any, L: Load, s: Sess): Promise<string
   return null
 }
 
-// redact, then cut; never ends inside a [redacted...] marker
-export function shape(raw: string): { text: string; truncated: boolean } | null {
+// Pasted blocks. Two layers behind ONE function (markPastes):
+//  layer 1: Claude Code writes a paste into the transcript as <pasted_content id="..">..</pasted_content>; when the event text carries that tag, ONLY the tagged blocks are pastes.
+//  layer 2 (text without the tag): a fenced ``` block, or a run of 6+ consecutive lines that look like console / code / stack-trace output (the heuristic of
+//  research/.../step2/lengths2.py paste_chars).
+// A pasted block that reads as HIS OWN SENTENCES (dictation arrives as a paste) stays his text (counted in pasted_prose_chars); code, logs and output become ONE marker
+// `[pasted block, N chars]` at the same position (counted in pasted_chars). Not verified: whether the mod's prompt.submit text carries the tag (a probe is running).
+// ponytail: layer 2 is a line-shape heuristic (indented `at x (`, `File "`, `$ `, box drawing, diff headers, a line over 160 chars): a long pasted prose line inside a run counts as paste.
+// the real shape (probe 2026-12): open <pasted_content id="N">, close </pasted_content id="N"> (the close tag carries the id too); a missing close tag runs to the end of the text
+const TAG = /<pasted_content\b[^>]*>([\s\S]*?)(?:<\/pasted_content\b[^>]*>|$)/g
+const FENCE = /```[\s\S]*?```/g
+const PASTE_LINE = /^\s*(\$ |[A-Za-z_.]+Error|Traceback|at \S+ \(|\s+at |File "|[a-z]+@[a-z-]+[: ]|[│├└┌─┐┘]|\d+\s*[|:]\s|diff --git|@@ |[+-]{3} )/
+const PASTE_MARK = (n: number) => `[pasted block, ${n} chars]`
+// prose test (THE threshold): at least 5 words and fewer than 8 % of the characters are symbols or digits (code, paths, brackets, operators, numbers); a ``` block is never prose.
+// False positives (read as prose, kept): a log or output made of plain words ("Starting server ... done"), a pasted chat message. False negatives (replaced): his own
+// pasted sentences with many URLs / paths / version numbers (>= 8 % symbols and digits), and very short pastes (< 5 words).
+export const PROSE_MAX_SYMBOL_SHARE = 0.08, PROSE_MIN_WORDS = 5
+export function isProse(block: string): boolean {
+  if (block.includes('```')) return false
+  const n = [...block].length, words = (block.match(/\p{L}+/gu) ?? []).length
+  const sym = (block.match(/[\d{}[\]()<>=;/\\|_*#$@~^&%+`"']/g) ?? []).length
+  return words >= PROSE_MIN_WORDS && n > 0 && sym / n < PROSE_MAX_SYMBOL_SHARE
+}
+export function markPastes(text: string): { text: string; pasted: number; prose: number } {
+  let pasted = 0, prose = 0
+  const mark = (s: string) => { pasted += [...s].length; return PASTE_MARK([...s].length) }
+  if (TAG.test(text)) {
+    TAG.lastIndex = 0
+    return { text: text.replace(TAG, (_m, inner: string) => isProse(inner) ? (prose += [...inner].length, inner) : mark(inner)), pasted, prose }
+  }
+  const out: string[] = []
+  let run: string[] = []
+  const flush = () => { if (run.length >= 6) out.push(mark(run.join('\n'))); else out.push(...run); run = [] }
+  for (const seg of text.replace(FENCE, m => mark(m)).split('\n')) {
+    if (PASTE_LINE.test(seg) || seg.length > 160) run.push(seg); else { flush(); out.push(seg) }
+  }
+  flush()
+  return { text: out.join('\n'), pasted, prose }
+}
+const MARKER_AT = /^\[(?:redacted(?::[^\]\s]*)?|pasted block, \d+ chars)\]/
+// redact FIRST, then mark pastes, then cut to 8,000 code points; the cut never ends inside a marker
+export function shape(raw: string): { text: string; truncated: boolean; truncated_chars: number; pasted: number; prose: number } | null {
   const red = redact(raw)
   if (!red.trim() || redactedEmpty(raw, red)) return null
-  const c = cps(red)
-  if (c.length <= USER_MESSAGE_TEXT_MAX) return { text: red, truncated: false }
+  const { text: marked, pasted, prose } = markPastes(red)
+  // nothing but markers and punctuation left: no words of his own
+  if (!/[\p{L}\p{N}]/u.test(marked.replace(/\[(?:redacted(?::[^\]\s]*)?|pasted block, \d+ chars)\]/g, ' '))) return null
+  const c = cps(marked)
+  if (c.length <= USER_MESSAGE_TEXT_MAX) return { text: marked, truncated: false, truncated_chars: 0, pasted, prose }
   let cut = c.slice(0, USER_MESSAGE_TEXT_MAX).join('')
   const open = cut.lastIndexOf('[')
-  if (open >= 0 && !cut.includes(']', open) && /^\[redacted(?::[^\]\s]*)?\]/.test(red.slice(open))) cut = cut.slice(0, open)
-  return { text: cut, truncated: true }
+  if (open >= 0 && !cut.includes(']', open) && MARKER_AT.test(marked.slice(open))) cut = cut.slice(0, open)
+  return { text: cut, truncated: true, truncated_chars: c.length - cps(cut).length, pasted, prose }
 }
 
 // prompt.submit (mid-turn only, before any skip): counts every one, buffers a human text
@@ -84,8 +139,9 @@ export async function noteUserMessage($: any, L: Load, s: Sess, e: any): Promise
   if (!reason && !shaped) reason = 'empty_after_redaction'
   const recs = await loadTools($, L, s, 'main').catch(() => [])
   await row($, s, { event: 'user_message_check', kept: !reason, reason, origin_kind: kind ?? null, chars_raw: [...raw].length, chars_kept: shaped ? [...shaped.text].length : 0,
-    truncated: !!shaped?.truncated, steps_at_arrival: recs.length, task_session_id: anchor ?? null })
+    truncated: !!shaped?.truncated, truncated_chars: shaped?.truncated_chars ?? 0, pasted_chars: shaped?.pasted ?? 0, pasted_prose_chars: shaped?.prose ?? 0, steps_at_arrival: recs.length, task_session_id: anchor ?? null })
   if (!anchor || gate) return  // nothing is stored while a gate is closed
+  if (shaped) await noticeOnce($, s).catch(() => {})  // before the first text is buffered
   const count = reason && ['origin_unknown', 'not_human', 'machine_text', 'empty_after_redaction'].includes(reason) ? reason as keyof Counts : null
   if (!count && !shaped) return
   await enqueue(L, userMsgFile(s), async () => {
@@ -96,7 +152,7 @@ export async function noteUserMessage($: any, L: Load, s: Sess, e: any): Promise
     if (foreign) await row($, s, { event: 'user_messages_dropped', why: 'other_task', count: foreign, task_session_id: anchor })
     const c = b.counts[anchor] ??= emptyCounts()
     if (count) { (c[count] as number)++; if (count !== 'machine_text' && count !== 'empty_after_redaction' && kind) c.kinds[kind] = (c.kinds[kind] ?? 0) + 1 }
-    if (shaped && !count) { const h = pendingHead(raw, ''); b.entries.push({ task: anchor, turn: e.turnId, ts: now, text: shaped.text, truncated: shaped.truncated, head: h.head, n: h.n }); L.umWait = true }
+    if (shaped && !count) { const h = pendingHead(raw, ''); b.entries.push({ task: anchor, turn: e.turnId, ts: now, text: shaped.text, truncated: shaped.truncated, head: h.head, n: h.n, ...(shaped.pasted ? { pasted: shaped.pasted } : {}), ...(shaped.prose ? { prose: shaped.prose } : {}), ...(shaped.truncated ? { tc: shaped.truncated_chars } : {}) }); L.umWait = true }
     await writeBuf($, s, b)
   })
 }
@@ -127,7 +183,7 @@ export function dropPromoted($: any, L: Load, s: Sess, text: string): Promise<vo
   })
 }
 
-export type Taken = { entries: { after_step: number; text: string; truncated: boolean; ts: string }[]; undelivered: number; counts: Counts } | undefined
+export type Taken = { entries: { after_step: number; text: string; truncated: boolean; ts: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number }[]; undelivered: number; counts: Counts } | undefined
 // learn (main): take this task's entries out of the buffer (delivered ones, the undelivered count, the counters); the task's buffer is gone
 export function takeUserMessages($: any, L: Load, s: Sess, task: string | undefined): Promise<Taken> {
   return enqueue(L, userMsgFile(s), async () => {
@@ -138,7 +194,7 @@ export function takeUserMessages($: any, L: Load, s: Sess, task: string | undefi
     b.entries = b.entries.filter(x => x.task !== task); delete b.counts[task]
     L.umWait = b.entries.some(x => x.step === undefined)
     await writeBuf($, s, b)
-    return { entries: mine.filter(x => x.step !== undefined).sort((a, c) => a.ts - c.ts).map(x => ({ after_step: x.step!, text: x.text, truncated: x.truncated, ts: new Date(x.ts).toISOString() })),
+    return { entries: mine.filter(x => x.step !== undefined).sort((a, c) => a.ts - c.ts).map(x => ({ after_step: x.step!, text: x.text, truncated: x.truncated, ts: new Date(x.ts).toISOString(), ...(x.pasted ? { pasted_chars: x.pasted } : {}), ...(x.prose ? { pasted_prose_chars: x.prose } : {}), ...(x.tc ? { truncated_chars: x.tc } : {}) })),
       undelivered: mine.filter(x => x.step === undefined).length, counts: counts ?? emptyCounts() }
   })
 }

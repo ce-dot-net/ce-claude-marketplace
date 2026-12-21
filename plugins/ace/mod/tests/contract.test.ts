@@ -407,8 +407,8 @@ test('userMessagesField: a valid list passes unchanged, exactly the four keys', 
   expect(userMessagesField([UM(0), UM(3, 'ü and emoji 😀')])).toEqual({ user_messages: [UM(0), UM(3, 'ü and emoji 😀')] })
   expect(Object.keys(userMessagesField([{ ...UM(1), extra: 1 }]).user_messages![0]!).sort()).toEqual(['after_step', 'text', 'truncated', 'ts'])
 })
-test('userMessagesField: an invalid entry is dropped and counted as omitted (after_step int >= 0, text 1..2000 non-blank, truncated bool, ts ISO Z)', () => {
-  const bad = [UM(-1), UM(1.5), UM(1, ''), UM(1, '   '), UM(1, 'a'.repeat(2001)), UM(1, 'x', { truncated: 'yes' }), UM(1, 'x', { ts: 'yesterday' }), UM('2' as any), null, 'text']
+test('userMessagesField: an invalid entry is dropped and counted as omitted (after_step int >= 0, text 1..8000 non-blank, truncated bool, ts ISO Z)', () => {
+  const bad = [UM(-1), UM(1.5), UM(1, ''), UM(1, '   '), UM(1, 'a'.repeat(8001)), UM(1, 'x', { truncated: 'yes' }), UM(1, 'x', { ts: 'yesterday' }), UM('2' as any), null, 'text']
   expect(userMessagesField([UM(1), ...bad])).toEqual({ user_messages: [UM(1)], user_messages_omitted: bad.length })
   expect(userMessagesField(bad)).toEqual({ user_messages_omitted: bad.length })
 })
@@ -418,11 +418,15 @@ test('userMessagesField: at most 10 entries, the newest kept, in the given (typi
   expect(f.user_messages!.map(m => m.text)).toEqual(l.slice(2).map(m => m.text))
   expect(f.user_messages_omitted).toBe(2)
 })
-test('userMessagesField: at most 8,000 code points in total (code points, not UTF-16 units), the newest kept', () => {
-  const l = Array.from({ length: 5 }, (_, i) => UM(i, String(i).repeat(1999) + '😀'))   // 2000 code points each
+test('userMessagesField: at most 24,000 code points in total (code points, not UTF-16 units), the newest kept; omitted entries and characters counted', () => {
+  const l = Array.from({ length: 5 }, (_, i) => UM(i, String(i).repeat(7999) + '😀'))   // 8000 code points each
   const f = userMessagesField(l)
-  expect(f.user_messages!.map(m => m.text[0])).toEqual(['1', '2', '3', '4'])
-  expect(f.user_messages_omitted).toBe(1)
+  expect(f.user_messages!.map(m => m.text[0])).toEqual(['2', '3', '4'])
+  expect([f.user_messages_omitted, f.user_messages_omitted_chars]).toEqual([2, 16000])
+})
+test('userMessagesField: pasted_chars / pasted_prose_chars / truncated_chars pass when non-negative integers; a bad one drops the entry', () => {
+  expect(userMessagesField([UM(1, 'x', { pasted_chars: 5, pasted_prose_chars: 7, truncated_chars: 2 })]).user_messages![0]).toEqual(UM(1, 'x', { pasted_chars: 5, pasted_prose_chars: 7, truncated_chars: 2 }))
+  expect(userMessagesField([UM(1, 'x', { pasted_chars: -1 }), UM(1, 'x', { truncated_chars: 1.5 })])).toEqual({ user_messages_omitted: 2 })
 })
 test('buildTrace: user_messages and user_messages_omitted are top level keys, only when given; the other keys are untouched', () => {
   const plain = TB()

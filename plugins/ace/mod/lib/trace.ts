@@ -658,18 +658,22 @@ export function followupField(d: any): Followup | undefined {
   return { text, target_retrieval_id: d.target_retrieval_id, applied_log_ids: ids, ts: d.ts }
 }
 // 8.4.21 C515 trace.user_messages: text a human typed into the RUNNING turn, delivered into it (io/usermsg.ts has the proof of delivery).
-// [{after_step: the step at DELIVERY, text: redacted then cut to 2,000 code points, truncated, ts: typing time ISO-8601 UTC}], top level, main traces only.
-// At most 10 entries and 8,000 code points in total, the NEWEST kept; what the caps (or the contract) leave out is counted in user_messages_omitted,
-// never silently. Absent when empty. capTrace never touches it (at most about 32 KB).
-export const USER_MESSAGES_KEY = 'user_messages', USER_MESSAGE_TEXT_MAX = 2000, USER_MESSAGES_MAX = 10, USER_MESSAGES_TOTAL_MAX = 8000
-export type UserMessage = { after_step: number; text: string; truncated: boolean; ts: string }
-export function userMessagesField(d: unknown): { user_messages?: UserMessage[]; user_messages_omitted?: number } {
+// [{after_step: the step at DELIVERY, text: redacted, pasted blocks replaced by a marker, then cut to 8,000 code points, truncated, ts: typing time ISO-8601 UTC,
+//   pasted_chars?: how many pasted characters the markers replaced, pasted_prose_chars?: pasted blocks that read as his own sentences and were KEPT, truncated_chars?: how many own characters the cut removed}], top level, main traces only.
+// Limits (8,000 per text, 10 entries, 24,000 in total) replace the first draft's 2,000 / 8,000: real typed texts reach 5,662 (plugin) and 7,142 (server) chars.
+// At most 10 entries and 24,000 code points in total, the NEWEST kept; what the caps (or the contract) leave out is counted in user_messages_omitted (entries)
+// and user_messages_omitted_chars, never silently. Absent when empty. capTrace never touches it (at most about 100 KB).
+export const USER_MESSAGES_KEY = 'user_messages', USER_MESSAGE_TEXT_MAX = 8000, USER_MESSAGES_MAX = 10, USER_MESSAGES_TOTAL_MAX = 24000
+export type UserMessage = { after_step: number; text: string; truncated: boolean; ts: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number }
+export function userMessagesField(d: unknown): { user_messages?: UserMessage[]; user_messages_omitted?: number; user_messages_omitted_chars?: number } {
   const list = Array.isArray(d) ? d : []
   const ok: UserMessage[] = []
+  const nat = (v: unknown) => v === undefined || (Number.isInteger(v) && (v as number) >= 0)
   for (const x of list) {
     const text = (x as any)?.text
     if (Number.isInteger(x?.after_step) && x.after_step >= 0 && typeof text === 'string' && text.trim() && [...text].length <= USER_MESSAGE_TEXT_MAX
-      && typeof x.truncated === 'boolean' && typeof x.ts === 'string' && ISO_Z.test(x.ts)) ok.push({ after_step: x.after_step, text, truncated: x.truncated, ts: x.ts })
+      && typeof x.truncated === 'boolean' && typeof x.ts === 'string' && ISO_Z.test(x.ts) && nat(x.pasted_chars) && nat(x.pasted_prose_chars) && nat(x.truncated_chars))
+      ok.push({ after_step: x.after_step, text, truncated: x.truncated, ts: x.ts, ...(x.pasted_chars ? { pasted_chars: x.pasted_chars } : {}), ...(x.pasted_prose_chars ? { pasted_prose_chars: x.pasted_prose_chars } : {}), ...(x.truncated_chars ? { truncated_chars: x.truncated_chars } : {}) })
   }
   const kept: UserMessage[] = []
   let total = 0
@@ -679,7 +683,8 @@ export function userMessagesField(d: unknown): { user_messages?: UserMessage[]; 
     kept.unshift(ok[i]!); total += n
   }
   const omitted = list.length - kept.length
-  return { ...(kept.length ? { [USER_MESSAGES_KEY]: kept } : {}), ...(omitted ? { user_messages_omitted: omitted } : {}) }
+  const chars = ok.slice(0, ok.length - kept.length).reduce((n, m) => n + [...m.text].length, 0)
+  return { ...(kept.length ? { [USER_MESSAGES_KEY]: kept } : {}), ...(omitted ? { user_messages_omitted: omitted } : {}), ...(chars ? { user_messages_omitted_chars: chars } : {}) }
 }
 // 8.4.5 the ONE place a feedback WITH ids is built. `vote_scope` ('shown' = the injected set of an explicit vote, 'evidenced') travels in the
 // pending vote file to here: 'shown' always goes, 'evidenced' only when the server advertised vote_scope (scopeOn; else the wire is the 8.4.5 one).

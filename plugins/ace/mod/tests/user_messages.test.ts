@@ -3,22 +3,25 @@
 // (turnId present). It is delivered into the running turn at the next tool result, OR (typed after the last tool result) it becomes its own turn
 // (a turn.start with that text, no second prompt.submit). So the proof of delivery into THIS turn is: a main tool.call of the SAME turn that
 // ENDED after the typing time; a text without that proof is `undelivered` (counted, never attached).
-// The field travels only with the server's `supports` announcement "user_messages", the config key userMessages: true (default off), and the existing privacy gates.
+// The field travels only with the server's `supports` announcement "user_messages", the USER's config key userMessages: true (default off; the repo file can only disable), and the existing privacy gates.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, submit } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
+import { USER_MESSAGES_LINE } from '../io/usermsg.ts'
 
 const T0S = 1_800_000_000
 const SW = `${ROOT}/${switchFileFor(USER_MESSAGES_FILE, 'org_t', PRJ)}`
 const ON = { [SW]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) }
 const BUF = `${SDIR}/user-messages-main.json`
-// the setting lives in the repo's .ace/config.json (the binding file), key `userMessages: true`; absent or anything but true = off (no env variable)
-const CFG = `${CWD}/.ace/config.json`
-const cfg = (v: unknown) => ({ [CFG]: JSON.stringify({ orgId: 'org_t', projectId: PRJ, ...(v === undefined ? {} : { userMessages: v }) }) })
-const base = (o: any = {}) => ({ search: () => ({ stdout: S8 }), files: { ...(o.announce === false ? {} : ON), ...cfg('config' in o ? o.config : true), ...(o.files ?? {}) }, env: o.env ?? {}, ...(o.opts ?? {}) })
+// CONSENT: `userMessages: true` in the USER's global config (~/.config/ace/config.json); the repo's .ace/config.json can only disable it (false). No env variable.
+const GCFG = '/home/u/.config/ace/config.json', CFG = `${CWD}/.ace/config.json`
+const repo = (v: unknown) => ({ [CFG]: JSON.stringify({ orgId: 'org_t', projectId: PRJ, ...(v === undefined ? {} : { userMessages: v }) }) })
+const base = (o: any = {}) => ({ search: () => ({ stdout: S8 }), files: { ...(o.announce === false ? {} : ON),
+  ...('user' in o ? (o.user === undefined ? {} : { [GCFG]: typeof o.user === 'string' ? o.user : JSON.stringify({ userMessages: o.user }) }) : { [GCFG]: JSON.stringify({ userMessages: true }) }),
+  ...('repo' in o ? repo(o.repo) : {}), ...(o.files ?? {}) }, env: o.env ?? {}, ...(o.opts ?? {}) })
 const typed = ($: any, text: string, kind: string = 'composer', extra: any = {}) =>
   $.prompt.submit({ text, wait: false, ...(kind ? { origin: { kind } } : {}), turnId: 't1', ...extra } as any)
 const tool = ($: any, command = 'cat x') => $.tool.call({ tool: 'Bash', command } as any)
@@ -108,45 +111,103 @@ test('a text typed with no running main task (unknown turn, no state) is not buf
   expect(rowsOf(h).map((x: any) => x.reason)).toEqual(['no_running_task'])
 })
 
-// ---------- (c) redact first, then cut ----------
+// ---------- (c) redact first, then paste marking, then cut (8,000 per text) ----------
 const SECRET = 'ghp_' + 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'
-test('a secret straddling code point 2000 never leaves in part (redact before cut); the cut never ends inside a marker', async ($, on) => {
-  const h = host(on, base())
+const deliver = async ($: any, h: any, ...texts: string[]) => {
   await mainTask($, h)
-  const raw = 'x'.repeat(1990) + ' ' + SECRET + ' and then the rest'
-  h.advance(5); await typed($, raw); h.advance(5)
-  await tool($); await done($)
-  const m = lastTrace(h).user_messages[0]
+  for (const x of texts) { h.advance(5); await typed($, x) }
+  h.advance(5); await tool($); await done($)
+  return lastTrace(h)
+}
+test('a secret straddling code point 8000 never leaves in part (redact before cut); the cut never ends inside a marker', async ($, on) => {
+  const h = host(on, base())
+  const t = await deliver($, h, 'x'.repeat(7990) + ' ' + SECRET + ' and then the rest')
+  const m = t.user_messages[0]
   expect(m.truncated).toBe(true)
-  expect([...m.text].length <= 2000).toBe(true)
-  expect(m.text.includes('ghp_')).toBe(false)
-  expect(m.text.includes(SECRET.slice(4, 12))).toBe(false)
+  expect([...m.text].length <= 8000).toBe(true)
+  expect(m.truncated_chars > 0).toBe(true)
+  expect(m.text.includes('ghp_') || m.text.includes(SECRET.slice(4, 12))).toBe(false)
   expect(/\[redacted[^\]]*$/.test(m.text)).toBe(false)
-  expect(m.text.startsWith('x'.repeat(1990))).toBe(true)
+  expect(m.text.startsWith('x'.repeat(7990))).toBe(true)
 })
-test('a text of exactly 2000 code points is not truncated, 2001 is (truncated: true exactly above 2000)', async ($, on) => {
+test('exactly 8000 code points is not truncated; 8001 is: truncated true and truncated_chars 1', async ($, on) => {
   const h = host(on, base())
-  await mainTask($, h)
-  h.advance(5); await typed($, 'a'.repeat(2000)); h.advance(1); await typed($, 'b'.repeat(2001)); h.advance(5)
-  await tool($); await done($)
-  expect(lastTrace(h).user_messages.map((m: any) => [[...m.text].length, m.truncated])).toEqual([[2000, false], [2000, true]])
+  const t = await deliver($, h, 'a'.repeat(8000), 'b'.repeat(8001))
+  expect(t.user_messages.map((m: any) => [[...m.text].length, m.truncated, m.truncated_chars])).toEqual([[8000, false, undefined], [8000, true, 1]])
+  expect(attached(h)[0].truncated_chars).toBe(1)
 })
 test('a text that is only markers after redaction is not sent, and is counted', async ($, on) => {
   const h = host(on, base())
-  await mainTask($, h)
-  h.advance(5); await typed($, SECRET); h.advance(5)
-  await tool($); await done($)
-  expect(lastTrace(h).user_messages).toBe(undefined)
+  const t = await deliver($, h, SECRET)
+  expect(t.user_messages).toBe(undefined)
   expect(attached(h)[0].empty_after_redaction).toBe(1)
-  expect(rowsOf(h).some((x: any) => x.reason === 'empty_after_redaction')).toBe(true)
 })
 test('a secret inside a normal correction is a marker in the trace (the same redact as the task text)', async ($, on) => {
   const h = host(on, base())
-  await mainTask($, h)
-  h.advance(5); await typed($, `no, the token is ${SECRET} please use it`); h.advance(5)
-  await tool($); await done($)
-  const t = lastTrace(h).user_messages[0].text
+  const t = (await deliver($, h, `no, the token is ${SECRET} please use it`)).user_messages[0].text
   expect([t.includes(SECRET), t.includes('[redacted'), t.includes('please use it')]).toEqual([false, true, true])
+})
+test('(1) a ~3,000 character explanation with the correction in the LAST sentence arrives whole', async ($, on) => {
+  const h = host(on, base())
+  const body = Array.from({ length: 40 }, (_, i) => `Sentence number ${i} explains how the release process works here.`).join(' ')
+  const last = ' So please never treat GitHub CI as a gate for the server release.'
+  const t = await deliver($, h, body + last)
+  const m = t.user_messages[0]
+  expect([[...m.text].length > 2500, m.truncated, m.text.endsWith(last)]).toEqual([true, false, true])
+})
+test('(2) a 200-line stack trace pasted in the middle: his sentences stay, the paste is ONE marker with its length, pasted_chars counted', async ($, on) => {
+  const h = host(on, base())
+  const trace = Array.from({ length: 200 }, (_, i) => `    at Object.fn${i} (/app/src/module${i}.js:${i + 1}:5)`).join('\n')
+  const t = await deliver($, h, `Please look at this error first.\n${trace}\nBut the real problem is the config, not the code.`)
+  const m = t.user_messages[0]
+  const mk = /\[pasted block, (\d+) chars\]/.exec(m.text)!
+  expect([m.text.includes('Please look at this error first.'), m.text.includes('But the real problem is the config, not the code.'), m.text.includes('at Object.fn')]).toEqual([true, true, false])
+  expect([Number(mk[1]) > 8000, m.pasted_chars]).toEqual([true, Number(mk[1])])
+  expect(attached(h)[0].pasted_chars).toBe(m.pasted_chars)
+  expect([...m.text].length < 200).toBe(true)
+})
+test('a fenced block is a paste too (marker, count); a run of fewer than 6 console lines is his text', async ($, on) => {
+  const h = host(on, base())
+  const t = await deliver($, h, 'see this\n```\nconst a = 1\n```\nand also\n    at a (x.js:1:1)\n    at b (x.js:2:1)\nthat is all')
+  const m = t.user_messages[0]
+  expect([/\[pasted block, \d+ chars\]/.test(m.text), m.text.includes('const a'), m.text.includes('at b (x.js'), m.pasted_chars]).toEqual([true, false, true, 19])
+})
+test('(3) over 8,000 own characters: cut, truncated_chars right, counted in the log', async ($, on) => {
+  const h = host(on, base())
+  const t = await deliver($, h, 'word '.repeat(2000) + 'THE END')
+  const m = t.user_messages[0]
+  expect([[...m.text].length, m.truncated, m.truncated_chars]).toEqual([8000, true, 10007 - 8000])
+  expect(attached(h)[0].truncated_chars).toBe(m.truncated_chars)
+})
+test('(4) a secret inside a pasted block is redacted BEFORE marking (redaction first): neither the secret nor its block text leaves; the marker counts the redacted length', async ($, on) => {
+  const h = host(on, base())
+  const t = await deliver($, h, `my notes before\n\`\`\`\ncurl -H "x: ${SECRET}" https://h.example/a\n\`\`\`\nmy notes after`)
+  const m = t.user_messages[0]
+  expect([m.text.includes('ghp_'), m.text.includes(SECRET.slice(4, 12)), /\[pasted block, \d+ chars\]/.test(m.text), m.text.includes('my notes after')]).toEqual([false, false, true, true])
+  expect([m.pasted_chars > 0, m.pasted_chars < 'curl -H "x: "'.length + SECRET.length + 40]).toEqual([true, true])
+})
+test('a <pasted_content> block with code is replaced by the marker, his typed sentence around it stays; layer 2 does not run on a tagged text', async ($, on) => {
+  const h = host(on, base())
+  const code = Array.from({ length: 8 }, (_, i) => `    at Object.fn${i} (/app/x${i}.js:1:1)`).join('\n')
+  const t = await deliver($, h, `why does this fail?\n<pasted_content id="p1">${code}</pasted_content id="1">\nand this one is not a paste:\n    at a (x.js:1:1)\n    at b (x.js:2:1)\n    at c (x.js:3:1)\n    at d (x.js:4:1)\n    at e (x.js:5:1)\n    at f (x.js:6:1)`)
+  const m = t.user_messages[0]
+  expect([m.text.includes('why does this fail?'), m.text.includes('at Object.fn'), m.text.includes('at f (x.js:6:1)'), /\[pasted block, \d+ chars\]/.test(m.text)]).toEqual([true, false, true, true])
+})
+test('a pasted PROSE paragraph (dictation) stays whole, counted as pasted_prose_chars; the tag itself is gone', async ($, on) => {
+  const h = host(on, base())
+  const prose = 'I think we should wait with the release until the server team has confirmed the new field, because otherwise the lessons would be wrong.'
+  const t = await deliver($, h, `ok, listen:\n<pasted_content id="p2">${prose}</pasted_content id="1">`)
+  const m = t.user_messages[0]
+  expect([m.text.includes(prose), m.text.includes('pasted_content'), m.pasted_chars, m.pasted_prose_chars]).toEqual([true, false, undefined, prose.length])
+  expect(attached(h)[0].pasted_prose_chars).toBe(prose.length)
+})
+test('mixed: a tagged prose block and a tagged code block in one text: prose kept, code replaced', async ($, on) => {
+  const h = host(on, base())
+  const prose = 'Please do not touch the second file, only the first one needs a change today.'
+  const code = Array.from({ length: 6 }, (_, i) => `{"k${i}": [1, 2, ${i}], "x": (a == b)};`).join('\n')
+  const t = await deliver($, h, `<pasted_content id="a">${prose}</pasted_content id="1"> and <pasted_content id="b">${code}</pasted_content id="1"> end`)
+  const m = t.user_messages[0]
+  expect([m.text.includes(prose), m.text.includes('"k0"'), /\[pasted block, \d+ chars\]/.test(m.text), m.text.endsWith(' end')]).toEqual([true, false, true, true])
 })
 
 // ---------- (d) caps ----------
@@ -157,19 +218,19 @@ test('11 delivered texts: the newest 10 are kept in typing order, the omitted co
   h.advance(5); await tool($); await done($)
   const t = lastTrace(h)
   expect(t.user_messages.map((m: any) => m.text)).toEqual(Array.from({ length: 10 }, (_, i) => `correction number ${i + 2} for this task`))
-  expect(t.user_messages_omitted).toBe(1)
-  expect([attached(h)[0].sent, attached(h)[0].omitted]).toEqual([10, 1])
+  expect([t.user_messages_omitted, t.user_messages_omitted_chars]).toEqual([1, 'correction number 1 for this task'.length])
+  expect([attached(h)[0].sent, attached(h)[0].omitted, attached(h)[0].omitted_chars]).toEqual([10, 1, 'correction number 1 for this task'.length])
 })
-test('over 8,000 code points in total: the newest are kept, the rest is counted as omitted (trace and log)', async ($, on) => {
+test('over 24,000 code points in total: the newest are kept, the rest is counted as omitted entries and characters (trace and log)', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
-  for (let i = 1; i <= 5; i++) { h.advance(2); await typed($, `${i}`.repeat(1900)) }
+  for (let i = 1; i <= 5; i++) { h.advance(2); await typed($, `${i} `.repeat(3500)) }   // 7000 chars each
   h.advance(5); await tool($); await done($)
   const t = lastTrace(h)
-  expect(t.user_messages.map((m: any) => m.text[0])).toEqual(['2', '3', '4', '5'])
-  expect(t.user_messages.reduce((n: number, m: any) => n + [...m.text].length, 0) <= 8000).toBe(true)
-  expect(t.user_messages_omitted).toBe(1)
-  expect([attached(h)[0].sent, attached(h)[0].omitted, attached(h)[0].total_chars]).toEqual([4, 1, 7600])
+  expect(t.user_messages.map((m: any) => m.text[0])).toEqual(['3', '4', '5'])
+  expect(t.user_messages.reduce((n: number, m: any) => n + [...m.text].length, 0) <= 24000).toBe(true)
+  expect([t.user_messages_omitted, t.user_messages_omitted_chars]).toEqual([2, 14000])
+  expect([attached(h)[0].sent, attached(h)[0].omitted, attached(h)[0].omitted_chars, attached(h)[0].total_chars]).toEqual([3, 2, 14000, 21000])
 })
 
 // ---------- (e) / (f) undelivered ----------
@@ -234,23 +295,48 @@ test('announcement present and the setting on: present', async ($, on) => {
   const h = host(on, base()); await flow($, h)
   expect(sent(h)).toBe(true)
 })
-test('setting unset (no userMessages key in .ace/config.json): absent even when announced, nothing buffered, the row says switch_off', async ($, on) => {
-  const h = host(on, base({ config: undefined })); await flow($, h)
+test('(a) the repo file says true, the user config is silent: OFF, nothing buffered or sent (a cloned repo cannot grant consent)', async ($, on) => {
+  const h = host(on, base({ user: undefined, repo: true })); await flow($, h)
   expect([sent(h), h.files.has(BUF)]).toEqual([false, false])
   expect(rowsOf(h).map((x: any) => x.reason)).toEqual(['switch_off'])
 })
-for (const v of [false, 'true', 1, null, 'yes'])
-  test(`userMessages: ${JSON.stringify(v)} is not exactly true: off`, async ($, on) => {
-    const h = host(on, base({ config: v })); await flow($, h)
-    expect([sent(h), h.files.has(BUF)]).toEqual([false, false])
-  })
-test('an env variable ACE_USER_MESSAGES does nothing (no env switch exists)', async ($, on) => {
-  const h = host(on, base({ config: undefined, env: { ACE_USER_MESSAGES: '1' } })); await flow($, h)
-  expect(sent(h)).toBe(false)
+test('(b) the user config says true, the repo file says false: OFF (the repo may disable)', async ($, on) => {
+  const h = host(on, base({ repo: false })); await flow($, h)
+  expect([sent(h), h.files.has(BUF)]).toEqual([false, false])
 })
-test('the setting on but no announcement: still absent', async ($, on) => {
+test('(c) the user config says true, the repo file is silent or true: ON (still needs the announcement)', async ($, on) => {
+  const h = host(on, base({ repo: true })); await flow($, h)
+  expect(sent(h)).toBe(true)
+})
+test('(c2) the user config true, no repo file: ON; without the announcement: still off', async ($, on) => {
   const h = host(on, base({ announce: false })); await flow($, h)
   expect(sent(h)).toBe(false)
+})
+for (const v of ['not json{', '{"userMessages":"true"}', '{"userMessages":1}', '[true]', '{}', 'null'])
+  test(`(e) a malformed or non-true user config (${v}) is OFF (fail closed)`, async ($, on) => {
+    const h = host(on, base({ user: v })); await flow($, h)
+    expect([sent(h), h.files.has(BUF)]).toEqual([false, false])
+  })
+test('(e2) a malformed repo file: the session is not bound, nothing is buffered or sent', async ($, on) => {
+  const h = host(on, base({ files: { [CFG]: '{broken' } })); await flow($, h)
+  expect([h.learns().length, h.files.has(BUF)]).toEqual([0, false])
+})
+test('an env variable ACE_USER_MESSAGES does nothing (no env switch exists)', async ($, on) => {
+  const h = host(on, base({ user: undefined, env: { ACE_USER_MESSAGES: '1' } })); await flow($, h)
+  expect(sent(h)).toBe(false)
+})
+test('(d) the one-time notice is shown once per user before the first text is buffered, states what travels and how to turn it off, never any text', async ($, on) => {
+  const h = host(on, base())
+  await mainTask($, h)
+  h.advance(5); await typed($, CORR); h.advance(5); await typed($, 'a second correction text'); h.advance(5); await tool($); await done($)
+  const lines = h.logs.filter((l: string) => l.startsWith('ACE: Texte, die du in einen laufenden Turn tippst'))
+  expect(lines).toEqual([USER_MESSAGES_LINE])
+  expect([USER_MESSAGES_LINE.includes('userMessages'), USER_MESSAGES_LINE.includes('config.json'), h.logs.join('\n').includes('second correction')]).toEqual([true, true, false])
+  expect(h.files.has(`${ROOT}/user-messages-notice`)).toBe(true)
+})
+test('the notice is not shown while a gate is closed (nothing is buffered)', async ($, on) => {
+  const h = host(on, base({ user: undefined })); await flow($, h)
+  expect(h.logs.some((l: string) => l.startsWith('ACE: Texte, die du in einen'))).toBe(false)
 })
 test('withdrawn between buffering and learn: dropped as not_announced, counted, not sent', async ($, on) => {
   const h = host(on, base())
@@ -348,4 +434,13 @@ test('log rows carry counts only: no text (not even redacted) in any user_messag
   expect(h.files.has(BUF)).toBe(false)
   const other = [...h.files].filter(([k]) => !k.includes('user-messages-main') && !k.includes('ace-trace-') && !k.includes('mod-pending-main'))
   expect(other.filter(([, v]) => v.includes('ZEBRA')).map(([k]) => k)).toEqual([])
+})
+
+// the real shape (probe): the CLOSING tag carries the id too; a missing close tag runs to the end of the text; the same block twice is one tag
+test('<pasted_content id="1"> ... </pasted_content id="1">: two different blocks, both tags with ids; a missing close tag runs to the end', async ($, on) => {
+  const h = host(on, base())
+  const code = Array.from({ length: 6 }, (_, i) => `{"k${i}": [1, 2, ${i}], "x": (a == b)};`).join('\n')
+  const t = await deliver($, h, `first: <pasted_content id="7">${code}</pasted_content id="7"> then <pasted_content id="8">${code}x</pasted_content id="8"> and <pasted_content id="9">${code}y`)
+  const m = t.user_messages[0]
+  expect([(m.text.match(/\[pasted block, \d+ chars\]/g) ?? []).length, m.text.includes('pasted_content'), m.text.includes('"k0"'), m.text.startsWith('first: ')]).toEqual([3, false, false, true])
 })

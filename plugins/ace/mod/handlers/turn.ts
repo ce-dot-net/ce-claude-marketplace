@@ -39,12 +39,13 @@ const shownField = (state: any, applied: number[]) => {
   return ids.length ? { shown_ids: ids } : {}
 }
 // 8.4.21: the one log row of a main learn that had typed texts: COUNTS only, never text
-async function userMessagesRow($: any, s: Sess, typed: Taken, tsid: string | undefined, sent: number, omitted: number, dropped: string | null, kept?: { text: string }[]) {
+async function userMessagesRow($: any, s: Sess, typed: Taken, tsid: string | undefined, sent: number, omitted: number, dropped: string | null, kept?: { text: string }[], omittedChars?: number) {
   if (!typed) return
   const c = typed.counts
   await relLog($, s, { timestamp: await nowIso($), event: 'user_messages_attached', session_id: s.sessionId, task_session_id: tsid ?? null, sent, delivered: typed.entries.length, undelivered: typed.undelivered,
     not_human: c.not_human, origin_unknown: c.origin_unknown, machine_text: c.machine_text, empty_after_redaction: c.empty_after_redaction, omitted, kinds: c.kinds,
-    total_chars: (kept ?? []).reduce((n, m) => n + [...m.text].length, 0), ...(dropped ? { dropped } : {}), source: 'mod' }).catch(() => {})
+    total_chars: (kept ?? []).reduce((n, m) => n + [...m.text].length, 0), omitted_chars: omittedChars ?? 0,
+    pasted_chars: typed.entries.reduce((n, m) => n + (m.pasted_chars ?? 0), 0), pasted_prose_chars: typed.entries.reduce((n, m) => n + (m.pasted_prose_chars ?? 0), 0), truncated_chars: typed.entries.reduce((n, m) => n + (m.truncated_chars ?? 0), 0), ...(dropped ? { dropped } : {}), source: 'mod' }).catch(() => {})
 }
 // true = a learn was dispatched (the detached launcher started); 'later' = it goes out after the self-eval, which logs the line
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop', effortEvent: string | undefined,
@@ -167,7 +168,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       renderVariant: variant, renderControlPct: controlPct, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (playbook.length ? { reason: 'exit' } : undefined)),
       interactive: L.interactive, taskOrigin: machine, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
-    if (typed) await userMessagesRow($, s, typed, tsid, userMessages?.length ? (trace.user_messages?.length ?? 0) : 0, trace.user_messages_omitted ?? 0, umGate, trace.user_messages)
+    if (typed) await userMessagesRow($, s, typed, tsid, userMessages?.length ? (trace.user_messages?.length ?? 0) : 0, trace.user_messages_omitted ?? 0, umGate, trace.user_messages, trace.user_messages_omitted_chars)
     // full steps: how often the hard cap bites (sizes only, never content)
     for (const c of textCaps) await relLog($, s, { timestamp: await nowIso($), event: 'text_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...c, source: 'mod' })
     if (cap) await relLog($, s, { timestamp: await nowIso($), event: 'trace_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...cap, source: 'mod' })
