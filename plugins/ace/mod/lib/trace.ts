@@ -454,7 +454,7 @@ export function capText(field: 'task' | 'summary', text: string, max: number, hi
   hits.push({ field, chars_before: n, chars_after: [...out].length })
   return out
 }
-// the stored task text in the trace. A well-formed paste message was shaped on write (lib/state.ts) and is only cut here, by lib/paste.ts (never through a
+// the stored task text in the trace. A message with a paste tag was shaped on write (lib/state.ts) and is only cut here, by lib/paste.ts (never through a
 // tag); any other is redacted and cut as before
 function taskText(prompt: string, fullSteps: boolean | undefined, textCap: number, hits: TextCapHit[]): string {
   const max = fullSteps === false ? 2000 : textCap

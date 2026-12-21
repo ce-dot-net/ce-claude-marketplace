@@ -52,8 +52,11 @@ export type Shaped = { text: string; truncated: boolean; truncated_chars: number
 // `red`: the redacted text. A STORED shaped text (the task text at learn time) is passed as its own `red`: cut only, never redacted a second time (a second
 // pass can eat the close tag behind `password:[redacted]`).
 export function shapeText(raw: string, max: number, red: string = redact(raw)): Shaped {
+  return shapeParts(split(red, raw) ?? [{ text: red, whole: true }], max)
+}
+function shapeParts(pieces: Piece[], max: number): Shaped {
   let pasted = 0, prose = 0
-  const parts = (split(red, raw) ?? [{ text: red, whole: true } as Piece]).map(p => {
+  const parts = pieces.map(p => {
     if (p.id === undefined && !p.whole) return { open: '', body: neutral(p.text), close: '', atom: false }
     const n = cps(p.text).length
     // never a kept paste for the whole message: the server counts a message that is exactly one paste as the person's words
@@ -86,12 +89,30 @@ export function shapeText(raw: string, max: number, red: string = redact(raw)): 
   return { text, truncated: full, truncated_chars: total - kept, pasted, prose, own }
 }
 
-// the TASK text is never replaced as a whole: shaped only when it holds a well-formed paste; null = damaged, unknown, unmatched or no paste at all, and the
-// caller keeps the redacted words with every tag as it stands (the server reads an unmatched or malformed tag as context only).
+// the TASK text is never replaced as a whole and never carries raw tags: a well-formed paste is shaped as usual; where the tags do not parse, everything from the
+// first opening to the last closing tag is ONE paste (inner tags neutralised), the words outside stay his. null = no real tag: the caller stores the text as before.
 // `red` as in shapeText: at learn time the stored text is its own.
 export function shapeTask(raw: string, max: number, red?: string): Shaped | null {
-  if (!raw.includes('<pasted_content id="')) return null
+  if (!REAL_TAG.test(raw)) return null
   const r = red ?? redact(raw), parts = split(r, raw)
-  if (!parts || parts.length < 2 || parts.some(p => p.id === undefined && p.text.match(STRICT))) return null
-  return shapeText(raw, max, r)
+  if (parts && !parts.some(p => p.id === undefined && p.text.match(STRICT))) return parts.length > 1 ? shapeParts(parts, max) : null
+  const block = oneBlock(r, raw)
+  return block && shapeParts(block, max)
+}
+const OPEN = /<pasted_content\s+(?:[^<>]*>|(?=[^\s>/]))/gi, CLOSE = /<\s*\/\s*pasted_content(?:[^<>]*>)?/gi
+function oneBlock(r: string, raw: string): Piece[] | null {
+  const opens = [...r.matchAll(OPEN)], closes = [...r.matchAll(CLOSE)]
+  const open = opens[0], close = closes.at(-1)
+  if (!open && !close) return null  // redaction took every tag: nothing left to mark
+  // a closing tag with no opening before it: pasted from the start; an opening tag with no closing after it: pasted to the end. Where redaction ate a tag,
+  // the outermost one left may be a forged one inside the paste: that side runs to the start / end as well
+  const lost = (tag: RegExp, left: number) => (raw.match(tag)?.length ?? 0) > left
+  const head = open && !lost(OPEN, opens.length) && !(closes[0] && closes[0].index! < open.index!) ? open : undefined
+  const tail = close && !lost(CLOSE, closes.length) && !(opens.length && opens.at(-1)!.index! > close.index!) ? close : undefined
+  const before = r.slice(0, head?.index ?? 0), after = tail ? r.slice(tail.index! + tail[0].length) : ''
+  const text = r.slice(head ? head.index! + head[0].length : 0, tail ? tail.index : r.length)
+  const id = /<\/?pasted_content id="([^"'<>]{1,64})"/.exec(r.slice(before.length))?.[1]
+  // nothing of his outside: a lone paste would count as his words (server rule), so the marker only
+  if (!/[\p{L}\p{N}]/u.test(before + after)) return [{ text, whole: true }]
+  return [{ text: before }, id ? { id, text } : { text, whole: true }, { text: after }]
 }

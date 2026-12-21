@@ -84,7 +84,7 @@ export function mergeState(prior: any, u: StateUpdate): any {
     task_session_id: u.tsid ?? p.task_session_id ?? null,
   }
   // full steps: the whole request (patterns_used_state.USER_PROMPT_MAX, same value); round 5 F14: a NEW prompt is redacted on write
-  // a well-formed paste message is shaped by lib/paste.ts HERE, where the raw text still exists; any other is stored as before
+  // a message with a paste tag is shaped by lib/paste.ts HERE, where the raw text still exists; any other is stored as before
   const up = !u.userPrompt ? p.user_prompt : shapeTask(u.userPrompt, USER_PROMPT_MAX)?.text ?? redact(cpSlice(u.userPrompt, USER_PROMPT_MAX))
   if (up) state.user_prompt = up
   const rc = u.rendered ?? p.rendered_context

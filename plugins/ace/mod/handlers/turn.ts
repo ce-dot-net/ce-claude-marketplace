@@ -50,7 +50,7 @@ async function userMessagesRow($: any, s: Sess, typed: (NonNullable<Taken> & { q
 // true = a learn was dispatched (the detached launcher started); 'later' = it goes out after the self-eval, which logs the line
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop', effortEvent: string | undefined,
   legacySummaryCap = 2000, usedText = answer, anchorId: string | null = null,
-  partial?: { follow: { text: string; truncated: boolean; ts: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null }): Promise<boolean | 'later'> {  // anchorId: the turn anchor, the task id a missing / unreadable state cannot give
+  partial?: { follow: { text: string; truncated: boolean; ts: string; answer_end?: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null }): Promise<boolean | 'later'> {  // anchorId: the turn anchor, the task id a missing / unreadable state cannot give
   const t0 = await $.clock.now()
   const agentId = key === 'main' ? undefined : key
   const recs = await takeTools($, L, s, key)

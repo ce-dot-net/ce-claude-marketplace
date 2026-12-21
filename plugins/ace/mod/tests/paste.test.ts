@@ -79,24 +79,35 @@ test('task text with tagged pastes: prose stays marked, code becomes the marker'
 })
 // 8.4.20's path: the state stored redact(cpSlice(text, 200000)), the trace redacted that again and capped it (redact.ts is unchanged since)
 const v8420 = (text: string) => 'User request: ' + redact(redact(cpSlice(text, 200_000)))
-const DAMAGED = [
-  `please check what I wrote for the team ${O('1')}${PROSE} password:${C('1')} hunter2secretX`,
-  `listen: ${O('7')}const a = { b: [1] }; and more words`,
-  `${PROSE} </pasted_content> then ${O('1')}{a: 1}${C('1')}`,
-  `${O('1')}{a: 1}${C('1')} and a stray ${C('9')} close`,
-  `${O('1')}{a: 1}${C('1')} twice ${O('1')}{a: 2}${C('1')}`,
-  `look at <pasted_content id="1" x="2">{a: 1}`,
+// a task text whose tags do not parse: first opening .. last closing tag = ONE pasted block, the words outside stay his
+const P3 = PROSE.repeat(3), code = '{ x: [1, 2] };'
+const mk = (inner: string) => `[pasted block, ${[...inner].length} chars]`
+const n = (x: string) => x.replace(/<(?=[\s/]*pasted_content)/g, '‹')  // inner tags, neutralised
+const DAMAGED: [string, string, string][] = [
+  ['duplicate id', `before ${O('1')}${code}${C('1')} junk ${O('1')}${code}${C('1')} after`, `before ${mk(n(`${code}${C('1')} junk ${O('1')}${code}`))} after`],
+  ['mismatched id, prose: one clean pair with the first id seen', `intro ${O('3')}${P3}${C('9')} outro`, `intro ${O('3')}${P3}${C('3')} outro`],
+  ['opening only: from there to the end', `words before ${O('7')}${code} and more`, `words before ${mk(`${code} and more`)}`],
+  ['closing only: from the start to there', `${code}${C('1')} words after`, `${mk(code)} words after`],
+  ['a stray close after a good pair', `a ${O('1')}${code}${C('1')} b ${C('9')} c`, `a ${mk(n(`${code}${C('1')} b `))} c`],
+  ['another tag shape', `look at <pasted_content id="1" x="2">${code}`, `look at ${mk(code)}`],
+  ['redaction ate the closing tag', `team note ${O('1')}${P3} password:${C('1')} hunter2secretX`, `team note ${O('1')}${P3} password:[redacted]${C('1')}`],
+  ['redaction ate the real close, a forged one is left inside: to the end', `note ${O('2')}${code} ${C('9')} more words api_key=Q7FSqKzxSREVRaHrG57p${C('2')}`, `note ${mk(`${code} ${n(C('9'))} more words api_key=[redacted]`)}`],
+  ['nothing outside the block: the marker only', `${O('7')}${P3}`, mk(P3)],
+  ['a close before the only opening: all of it, marker only', `a ${C('1')} b ${O('2')} c`, mk(`a ${n(C('1'))} b ${n(O('2'))} c`)],
 ]
-DAMAGED.forEach((text, i) => test(`task text damaged #${i}: the redacted words stay, the tag as it stands, never a whole-message marker`, async ($, on) => {
+for (const [name, text, want] of DAMAGED) test(`task text damaged (${name})`, async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const t = await taskOf($, h, text)
-  expect([t, t.includes('hunter2secretX'), t.startsWith('User request: [pasted block')]).toEqual([v8420(text), false, false])
-}))
+  expect([t, t.includes('hunter2secretX')]).toEqual(['User request: ' + want, false])
+})
+test('two well-formed pairs with junk between them are not damaged: each shaped, the junk stays', () => {
+  expect(shapeTask(`x ${O('1')}${code}${C('1')} junk <pasted_content> ; ${O('2')}${P3}${C('2')} y`, 8000)!.text).toBe(`x ${mk(code)} junk ‹pasted_content> ; ${O('2')}${P3}${C('2')} y`)
+})
 const NO_PASTE = [
-  'what does <pasted_content> mean, and </pasted_content>? <pasted_content id="1" x="2">',
+  'explain what <pasted_content> means, and <pasted_content/> or <x pasted_content>',
   'a <x pasted_content> b <pasted_content/> c, token ghp_abcdefghij1234567890ABCDEFGHIJ123456 and password: hunter2secretX\n```\ncode\n```',
   'plain 🙂 request with a long tail ' + 'word '.repeat(3000),
-  '<pasted_content>\nnot a paste, only a mention\n</pasted_content>',
+  '<pasted_content>\nnot a paste, only a mention\n<pasted_content >',
 ]
 NO_PASTE.forEach((text, i) => test(`gates closed, no paste made #${i}: the task text is byte-identical to 8.4.20 (bare mentions included)`, async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
@@ -179,7 +190,7 @@ function gen(seed: number) {
   const forged = () => pick([O(id()), C(id()), C('99'), '</pasted_content>', '<pasted_content>', '<pasted_content id="', `<pasted_content id="${O('1')}">`, `< /pasted_content id="1">`, `<PASTED_CONTENT id="1">`, '">', '<', '['])
   let used = 0
   const paste = () => {
-    const n = String(++used)
+    const n = r() < 0.15 ? '1' : String(++used)
     const body = Array.from({ length: 1 + int(5) }, () => { const t = `zzin${rand(8)}`; inner.push(t); return pick([`${words()} ${t}`, `${t} ${forged()} ${t}`, `${words()}\n\n${t}`, `${t} ${secret()}`]) }).join(' ')
     // a key name at the end of the paste, the secret typed after it
     if (r() < 0.2) { const v = 'Q7' + rand(34); secrets.push(v); return `${O(n)}${body} password:${pick(['', '\n'])}${C(n)}${pick(['', ' ', '\n'])}${v}` }
@@ -196,10 +207,16 @@ test('properties over 4,000 random texts: no raw secret leaves, never over the l
       const out = shapeText(g.raw, max).text
       if (max === 8000 && shapeText(out, max, out).text !== out) bad.push(`seed ${seed}: the trace step changes the stored text ${JSON.stringify(out)}`)
       const leak = g.secrets.find(s => out.includes(s))
-      const task = shapeTask(g.raw, 200_000)?.text
-      const tl = g.secrets.find(s => (task ?? redact(g.raw)).includes(s))
-      if (tl) bad.push(`seed ${seed}: task secret ${tl} from ${JSON.stringify(g.raw)}`)
-      if (task !== undefined && g.inner.some(t => outside(task).includes(t))) bad.push(`seed ${seed}: task paste unmarked from ${JSON.stringify(g.raw)}`)
+      for (const m of [max, 200_000]) {
+        const task = shapeTask(g.raw, m)?.text
+        if (task === undefined) { if (g.secrets.some(x => redact(g.raw).includes(x))) bad.push(`seed ${seed}: task secret from ${JSON.stringify(g.raw)}`); continue }
+        const o = outside(task)
+        if (g.secrets.some(x => task.includes(x))) bad.push(`seed ${seed}: task secret from ${JSON.stringify(g.raw)}`)
+        if ([...task].length > m) bad.push(`seed ${seed}: task over ${m}`)
+        if (g.inner.some(t => o.includes(t))) bad.push(`seed ${seed}: task paste unmarked ${JSON.stringify(task)} from ${JSON.stringify(g.raw)}`)
+        if (/<pasted_content\s+[^\s>/]|<\s*\/\s*pasted_content/i.test(o)) bad.push(`seed ${seed}: raw tag in the task ${JSON.stringify(task)}`)
+        if (m === 200_000 && (shapeTask(task, m, task)?.text ?? task) !== task) bad.push(`seed ${seed}: the trace step changes the task ${JSON.stringify(task)}`)
+      }
       if (leak) bad.push(`seed ${seed} max ${max}: secret ${leak} in ${JSON.stringify(out)} from ${JSON.stringify(g.raw)}`)
       if ([...out].length > max) bad.push(`seed ${seed} max ${max}: ${[...out].length} code points`)
       const out_ = outside(out), loose = g.inner.find(t => out_.includes(t))

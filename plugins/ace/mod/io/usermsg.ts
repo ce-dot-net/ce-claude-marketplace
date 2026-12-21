@@ -109,12 +109,13 @@ export async function partialTracesGate($: any, L: Load, s: Sess): Promise<strin
   return null
 }
 // the correcting prompt that dropped a deferral, shaped like any user_messages entry (null while the user_messages gate is closed or nothing of his own is left)
-export async function shapeFollowUp($: any, L: Load, s: Sess, text: string): Promise<{ text: string; truncated: boolean; ts: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null> {
+export async function shapeFollowUp($: any, L: Load, s: Sess, text: string): Promise<{ text: string; truncated: boolean; ts: string; answer_end?: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null> {
   if (await userMessagesGate($, L, s)) return null
   const x = shape(text, await textMax($, s))
   if (!x) return null
   await noticeOnce($, s).catch(() => {})
-  return { text: x.text, truncated: x.truncated, ts: new Date(await $.clock.now()).toISOString(), ...(x.pasted ? { pasted_chars: x.pasted } : {}), ...(x.prose ? { pasted_prose_chars: x.prose } : {}), ...(x.truncated ? { truncated_chars: x.truncated_chars } : {}) }
+  const end = await lastAnswerEnd($, s)  // like every entry: what was on screen when he typed (a complaint keeps it)
+  return { text: x.text, truncated: x.truncated, ts: new Date(await $.clock.now()).toISOString(), ...(end ? { answer_end: end } : {}), ...(x.pasted ? { pasted_chars: x.pasted } : {}), ...(x.prose ? { pasted_prose_chars: x.prose } : {}), ...(x.truncated ? { truncated_chars: x.truncated_chars } : {}) }
 }
 // the next task's trace names the double booking: {task: the new task, with: the deferred task whose partial trace carried the same text}
 export const doubleBookedFile = (s: Sess) => `${s.sdir}/double-booked.json`

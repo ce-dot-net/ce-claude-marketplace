@@ -238,3 +238,14 @@ both('(15) gate off at session end: today\'s behaviour, counted (session_end_pen
   expect([h.learns().length, stored(h).length]).toEqual([0, 0])
   expect(rowsOf(h, 'session_end_pending').map((r: any) => [r.deferred, r.count])).toEqual([[true, 1]])
 })
+
+// real run 2026-12-21: the most frequent complaint shape (task in the background, he sees an answer, complains) carried no answer_end
+both('a complaint that dropped the deferral carries answer_end: the last visible assistant text before it was typed', async ($, on) => {
+  const msgs = [{ role: 'assistant', text: 'earlier paragraph\n\nStarted it in the background.' }, { role: 'user', text: 'verarscht du mich ... wann habe ich dir das geschrieben' }]
+  const judge = () => ({ isAnswered: true, text: JSON.stringify({ label: 'reject', confidence: 0.97 }) })
+  const h = host(on, { ...mk(), model: judge, messages: () => msgs } as any)
+  await deferOnce($, h)
+  await submit($, 'verarscht du mich ... wann habe ich dir das geschrieben'); await answerNow()
+  const m = h.trace(h.learns()[0]!).user_messages[0]
+  expect([m.source, m.kind, m.answer_end]).toEqual(['follow_up_that_dropped_the_deferral', 'complaint', 'Started it in the background.'])
+})
