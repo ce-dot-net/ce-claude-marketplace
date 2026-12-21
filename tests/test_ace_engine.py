@@ -19,6 +19,7 @@ crash / non-JSON output (search). learn falls back only when the engine failed B
 (exit 3 / spawn error): a server error is never re-POSTed through the CLI (double F-080 credit).
 Every spawn writes a relevance row carrying `engine` ("lib"|"cli") and `reason`.
 """
+from learn_driver import send_trace
 import importlib
 import json
 import os
@@ -275,7 +276,7 @@ TRACE = {"task": "fix the hook", "trajectory": [], "result": {"success": True}, 
 @needs_node
 def test_run_learn_uses_lib_engine(env, tmp_path):
     e = env.use(E.make_prefix(tmp_path))
-    out, _ = e.cli.run_learn(dict(TRACE), retrieval_id="ret-1", applied_log_ids=[3, 4], org="o", project="p",
+    out, _ = send_trace(e.cli, dict(TRACE), retrieval_id="ret-1", applied_log_ids=[3, 4], org="o", project="p",
                              hook_event_name="Stop")
     assert out and out.get("success") is True
     assert e.cli_calls("learn") == []
@@ -287,7 +288,7 @@ def test_run_learn_uses_lib_engine(env, tmp_path):
 @needs_node
 def test_run_learn_gate_failure_falls_back_to_cli(env, tmp_path):
     e = env.use(E.make_prefix(tmp_path, version="3.0.0"))
-    out, _ = e.cli.run_learn(dict(TRACE), retrieval_id="ret-1", org="o", project="p")
+    out, _ = send_trace(e.cli, dict(TRACE), retrieval_id="ret-1", org="o", project="p")
     assert out and out.get("via") == "cli"
     assert len(e.cli_calls("learn")) == 1
     assert any(r["engine"] == "cli" and r.get("reason") for r in e.engine_rows())
@@ -297,7 +298,7 @@ def test_run_learn_gate_failure_falls_back_to_cli(env, tmp_path):
 def test_run_learn_env_cli(env, tmp_path, monkeypatch):
     monkeypatch.setenv("ACE_ENGINE", "cli")
     e = env.use(E.make_prefix(tmp_path))
-    out, _ = e.cli.run_learn(dict(TRACE), org="o", project="p")
+    out, _ = send_trace(e.cli, dict(TRACE), org="o", project="p")
     assert out and out.get("via") == "cli"
     assert e.core_ops("learn") == []
 
@@ -307,7 +308,7 @@ def test_run_learn_server_error_is_not_reposted_via_cli(env, tmp_path, monkeypat
     """A server error after the POST must not be retried through ace-cli (duplicate trace / double credit)."""
     monkeypatch.setenv("ACE_FAKE_CORE_MODE", "throw")
     e = env.use(E.make_prefix(tmp_path))
-    out, _ = e.cli.run_learn(dict(TRACE), org="o", project="p", hook_event_name="Stop")
+    out, _ = send_trace(e.cli, dict(TRACE), org="o", project="p", hook_event_name="Stop")
     assert out is None
     assert len(e.core_ops("learn")) == 1
     assert e.cli_calls("learn") == []
@@ -318,7 +319,7 @@ def test_run_learn_server_error_is_not_reposted_via_cli(env, tmp_path, monkeypat
 @needs_node
 def test_run_learn_removes_temp_trace_on_lib_path(env, tmp_path):
     e = env.use(E.make_prefix(tmp_path))
-    e.cli.run_learn(dict(TRACE), org="o", project="p")
+    send_trace(e.cli, dict(TRACE), org="o", project="p")
     import plugin_data_dir
     tmp = plugin_data_dir.data_root() / "tmp"
     assert not (tmp.exists() and list(tmp.glob("ace-trace-*.json")))
@@ -330,7 +331,7 @@ def test_run_learn_engine_timeout_is_logged_and_not_retried(env, tmp_path, monke
     """§14: every spawn is logged. The POST may have been sent, so no CLI retry either."""
     monkeypatch.setenv("ACE_FAKE_CORE_MODE", "hang")
     e = env.use(E.make_prefix(tmp_path))
-    out, _ = e.cli.run_learn(dict(TRACE), org="o", project="p", timeout=2, hook_event_name="Stop")
+    out, _ = send_trace(e.cli, dict(TRACE), org="o", project="p", timeout=2, hook_event_name="Stop")
     assert out is None
     assert e.cli_calls("learn") == []
     assert [r for r in e.engine_rows() if r["engine"] == "lib" and r["reason"] == "timeout" and r["ok"] is False]

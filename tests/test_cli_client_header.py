@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """ace-cli >= 4.3.0 sends X-ACE-Client from ACE_CLIENT_ID (default 'cli'). The plugin's CLI path
-(ace_cli._env, ACE_ENGINE=cli; run_learn, the Python search is retired) must export it so the server reads the plugin, not the bare CLI.
+(ace_cli._env, ACE_ENGINE=cli; the queue replay sender) must export it so the server reads the plugin, not the bare CLI.
 Real pinned CLI (plugins/ace/node_modules) against the hermetic engine_fake_server.py (logs headers)."""
 import json
 import os
@@ -21,8 +21,10 @@ pytestmark = pytest.mark.skipif(not (CLI_JS.is_file() and E.node_bin()),
 DRIVER = r"""
 import json, sys
 sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, sys.argv[2])
 import ace_cli
-ace_cli.run_learn({"task": "t", "trajectory": [], "result": {"success": True, "output": "ok"}, "playbook_used": []},
+from learn_driver import send_trace
+send_trace(ace_cli, {"task": "t", "trajectory": [], "result": {"success": True, "output": "ok"}, "playbook_used": []},
                   retrieval_id="ret-fake-1", applied_log_ids=[7], org="org_fake", project="prj_fake", timeout=60)
 """
 
@@ -37,7 +39,7 @@ def test_cli_path_sends_the_plugin_client_header(tmp_path):
         cache.mkdir(parents=True, exist_ok=True)
         (cache / "cli-version-check.json").write_text(json.dumps(  # keep the CLI's npm check offline
             {"lastCheck": 32503680000000, "latestVersion": "0.0.0", "timestamp": 32503680000000}))
-        r = subprocess.run([sys.executable, "-c", DRIVER, str(REPO_PLUGIN / "shared-hooks" / "utils")],
+        r = subprocess.run([sys.executable, "-c", DRIVER, str(REPO_PLUGIN / "shared-hooks" / "utils"), os.path.dirname(os.path.abspath(__file__))],
                            capture_output=True, text=True, env=env, timeout=120, cwd=str(tmp_path))
         assert r.returncode == 0, r.stderr
         reqs = srv.requests()

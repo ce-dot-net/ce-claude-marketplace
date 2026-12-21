@@ -6,6 +6,7 @@ trivial skip, F-V4 Write recorded "Failed"), m3-ace-cli-usage-deepdive (stream l
 server 401/500; ace-cli hard-codes X-ACE-Client: cli). Hook-level variants live in
 tests/e2e/test_e2e_r3a.py (ACE_E2E=1).
 """
+from learn_driver import send_trace
 import json
 import os
 import subprocess
@@ -53,7 +54,7 @@ def test_run_learn_passes_no_stream(fake_cli_calls, fresh_cli):
     """`ace-cli learn --help` (4.2.2): `--no-stream  Disable SSE streaming (use sync POST)`.
     run_learn must pass it so a server 401/500 becomes a non-zero exit that reaches the error log."""
     import ace_cli
-    ace_cli.run_learn({"task": "t", "trajectory": []}, org="org_x", project="prj_x")
+    send_trace(ace_cli, {"task": "t", "trajectory": []}, org="org_x", project="prj_x")
     learns = [c["argv"] for c in fake_cli_calls() if c["argv"][:1] == ["learn"]]
     assert len(learns) == 1, learns
     assert "--no-stream" in learns[0], learns[0]
@@ -70,7 +71,7 @@ def test_run_learn_skips_instead_of_writing_the_trace_to_system_tmp(fake_cli_cal
     made = []
     real = _tf.mkstemp
     monkeypatch.setattr(_tf, "mkstemp", lambda *a, **k: made.append(k) or real(*a, **k))
-    out, _ms = ace_cli.run_learn({"task": "secret prompt", "trajectory": []}, org="o", project="p")
+    out, _ms = send_trace(ace_cli, {"task": "secret prompt", "trajectory": []}, org="o", project="p")
     assert out is None and made == []
     assert [c for c in fake_cli_calls() if c["argv"][:1] == ["learn"]] == []
 

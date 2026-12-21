@@ -8,7 +8,7 @@ rebuild, ace-cli's stderr notifier never surfaces.
 Contracts fixed here for GREEN:
 - ace_cli.cli_argv() -> [node, <root>/node_modules/@ace-sdk/cli/dist/cli.js] | [<global ace-cli>] | None
   (no spawn: search/learn stay exactly one spawn; a global's version comes from the cli_version.json
-  cache SessionStart writes). ace_cli.cli_source() -> "plugin-local" | "global" | None.
+  cache SessionStart writes). ace_cli._resolve()[1] -> "plugin-local" | "global" | None.
 - scripts/ace-cli: the one wrapper commands call. Plugin-local bin first, then ace-cli on PATH,
   drops the notifier lines from stderr, keeps stdout and the exit code. Needed because §17's
   `node_modules/.bin/ace-cli` + fallback + §23's filter would otherwise be repeated in every
@@ -139,7 +139,7 @@ def test_ace_activates_by_itself_once_the_cli_appears(tmp_path):
 
 def test_run_learn_spawns_plugin_local(tmp_path):
     b = Box3d(tmp_path, local=True, global_version="4.4.6")
-    b.py("import ace_cli; print(json.dumps(ace_cli.run_learn({'task': 't'}, org='o', project='p')[0]))")
+    b.py("import ace_cli; print(json.dumps(ace_cli._learn({'task': 't'}, retrieval_id=None, applied_log_ids=None, org='o', project='p', verbosity='detailed', timeout=300, hook_event_name='Stop', idempotency_key=None)[0]))")
     calls = b.cli_calls("learn")
     assert len(calls) == 1 and calls[0]["source"] == "plugin-local"
     assert "--no-stream" in calls[0]["argv"] and calls[0]["trace"] == {"task": "t"}
@@ -249,7 +249,7 @@ def _rebuilds(b):
 
 def test_error_rows_filter_the_notifier_and_keep_the_real_error(tmp_path):
     b = Box3d(tmp_path, local=True)
-    b.py("import ace_cli; print(json.dumps(ace_cli.run_learn({'task': 't'}, org='o', project='p')[0]))",
+    b.py("import ace_cli; print(json.dumps(ace_cli._learn({'task': 't'}, retrieval_id=None, applied_log_ids=None, org='o', project='p', verbosity='detailed', timeout=300, hook_event_name='Stop', idempotency_key=None)[0]))",
          FAKE_CLI_NOTIFY=1, FAKE_CLI_RC=1, FAKE_CLI_STDERR="boom-real-error")
     rows = [r for r in b.relevance() if r.get("location") == "ace_cli_learn_nonzero_exit"]
     assert rows, b.relevance()

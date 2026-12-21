@@ -30,3 +30,12 @@ def test_python_trace_cap_is_gone_the_mod_caps():
     assert not defined('trace_truncate') & {'cap_trace', 'truncate_trace', 'hard_cap_bytes', 'text_cap_chars', '_cap_text'}
     assert 'legacy_truncate_trace' in defined('trace_truncate')  # the queue replay with full steps off still uses it
     assert mod_has('lib/trace.ts', 'export function capTrace', 'export function capText')
+
+
+def test_python_learn_chain_is_gone_the_mod_learns():
+    """run_learn (send + queue hold/settle) and its sink had no caller: the mod's launcher sends, the replay uses learn_once."""
+    assert not defined('ace_cli') & {'run_learn', '_sink', 'APPLIED_CAP', 'CLI_CMD', 'cli_source'}
+    assert {'learn_once', '_learn'} <= defined('ace_cli')
+    assert mod_has('lib/trace.ts', 'export function learnArgv', 'export function detachedLearnArgv', 'held=Q.hold', 'Q.settle(')
+    assert mod_has('handlers/turn.ts', 'detachedLearnArgv', 'ACE_TRACE_SINK')
+    assert mod_has('handlers/permission.ts', 'detachedLearnArgv')

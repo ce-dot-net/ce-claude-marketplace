@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """8.1.4 trace delivery (ARCHITECTURE "Trace delivery"): the durable retry queue for learn traces, ONE module for both
-chains. The Python hooks call settle() after ace_cli.run_learn; the mod's detached learn child imports this file too,
+chains. The mod's detached learn child imports this file too,
 so a failed send is handled the same way whichever chain built the trace. Stdlib only.
 
 <data root>/queue.key                per-install random HMAC key (0600, created once, atomically; never in a trace/log)

@@ -3,6 +3,7 @@ again with the same Idempotency-Key and the same bytes; every trace given up for
 
 The engine tests run engine/learn.js against a localhost socket server with a fake core; nothing leaves the machine.
 """
+from learn_driver import send_trace
 import json
 import os
 import signal
@@ -228,35 +229,7 @@ def python_chain(monkeypatch, tmp_path, run):
     monkeypatch.setattr(ace_engine, "learn_command", lambda path, **k: ["node" if k["node"] else "cli", k["idempotency_key"], path])
     monkeypatch.setattr(ace_cli.subprocess, "run", lambda cmd, **k: run(cmd))
     monkeypatch.setattr(Q, "spawn_replay", lambda **k: None)
-    return ace_cli.run_learn(trace(1), org="org_t", project="prj_t")
-
-
-def test_the_python_chain_keeps_a_trace_whose_sender_dies(qdir, monkeypatch, tmp_path):
-    seen = []
-
-    def dies(cmd):
-        seen.append((cmd[1], len(claims(qdir))))
-        raise KeyboardInterrupt
-
-    with pytest.raises(KeyboardInterrupt):
-        python_chain(monkeypatch, tmp_path, dies)
-    assert seen[0][1] == 1 and claims(qdir)[0].name.startswith(seen[0][0] + "."), seen
-    sent = []
-    Q.replay(qdir, lambda e: (sent.append((e["key"], e["trace"])), (0, "{}"))[1], now=time.time() + Q.CLAIM_STALE + 60)
-    assert sent == [(seen[0][0], trace(1))]
-
-
-@pytest.mark.parametrize("rc,held", [(0, [1]), (3, [1, 0])], ids=["sent", "cli-fallback"])
-def test_the_python_chain_releases_the_hold(qdir, monkeypatch, tmp_path, rc, held):
-    seen = []
-
-    def run(cmd):
-        seen.append(len(claims(qdir)))
-        code = rc if cmd[0] == "node" else 0
-        return subprocess.CompletedProcess(cmd, code, '{"success": true}' if code == 0 else "", "")
-
-    python_chain(monkeypatch, tmp_path, run)
-    assert seen == held and not claims(qdir) and not entries(qdir)
+    return send_trace(ace_cli, trace(1), org="org_t", project="prj_t")
 
 
 def test_a_sender_killed_by_a_signal_is_queued_not_lost(qdir):
@@ -317,18 +290,6 @@ def take_back(qdir):
     c.rename(qdir / (c.name.split(".")[0] + ".json"))
 
 
-def test_python_chain_a_claim_taken_back_stops_the_unkeyed_fallback(qdir, monkeypatch, tmp_path):
-    spawned = []
-
-    def run(cmd):
-        spawned.append(cmd[0])
-        take_back(qdir)
-        return subprocess.CompletedProcess(cmd, 3, "", "gate: x")
-
-    python_chain(monkeypatch, tmp_path, run)
-    assert spawned == ["node"] and len(entries(qdir)) == 1 and not dead(qdir), spawned
-
-
 @needs_node
 def test_mod_chain_a_claim_taken_back_stops_the_unkeyed_fallback(qdir, tmp_path):
     engine_sim = ("import sys,pathlib; c=next(pathlib.Path(sys.argv[1], 'inflight').glob('*.json')); "
@@ -368,8 +329,6 @@ def test_leftovers_of_a_delivered_trace_are_no_loss(qdir, tmp_path):
         os.utime(f, (T0, T0))
     rows = Q.sweep_orphans(root, now=T0 + Q.HANDOVER_STALE + 1, logs=str(logs))
     assert [r["trace_id"] for r in rows] == [qid(2)] and not list((root / "tmp").iterdir())
-
-
 
 
 def test_session_start_flag_sweeps_with_the_project_log_and_spawns_one_replay(monkeypatch, tmp_path):

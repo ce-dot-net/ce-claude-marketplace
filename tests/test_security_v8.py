@@ -7,6 +7,7 @@
    them at ~/.ssh/authorized_keys or similar): relevance logger, review result, eval request.
 3. Files holding prompts/traces are 0600, their plugin-data dirs 0700.
 """
+from learn_driver import send_trace
 import importlib.util
 import json
 import os
@@ -121,7 +122,7 @@ def test_trace_tmp_dir_is_private(pdd, monkeypatch):
     importlib.reload(ace_engine)  # Round 12: this test's env, not module state another test left in the worker (ENGINE_DIR)
     ace_cli = importlib.reload(importlib.import_module("ace_cli"))
     monkeypatch.setattr(ace_cli.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("x")))
-    ace_cli.run_learn({"task": "t"})
+    send_trace(ace_cli, {"task": "t"})
     assert _mode(pdd.data_root() / "tmp") == 0o700
 
 

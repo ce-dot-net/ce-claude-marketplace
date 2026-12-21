@@ -177,7 +177,7 @@ class Box3d:
 
     def resolve(self, **env):
         """(argv prefix, source) from the one Python helper."""
-        return tuple(self.py("import ace_cli; print(json.dumps([ace_cli.cli_argv(), ace_cli.cli_source()]))", **env))
+        return tuple(self.py("import ace_cli; print(json.dumps(ace_cli._resolve()))", **env))
 
     def _jsonl(self, p):
         return [json.loads(l) for l in p.read_text().splitlines() if l.strip()] if p.exists() else []

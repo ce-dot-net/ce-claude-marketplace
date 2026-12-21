@@ -11,6 +11,7 @@
 - round 2: run_search default timeout 25 (A2); recall_session deleted; ACE_CLIENT_ID (P-8).
 subprocess is mocked everywhere: the real ace-cli is never executed.
 """
+from learn_driver import send_trace
 import importlib
 import json
 import subprocess
@@ -103,7 +104,7 @@ def test_run_learn_single_spawn_timeout_300(cli):
         return MagicMock(returncode=0, stdout='{"learning_statistics": {}}', stderr="")
 
     with patch("subprocess.run", side_effect=fake_run) as run:
-        result, ms = cli.run_learn({"task": "t"}, retrieval_id="r-1",
+        result, ms = send_trace(cli, {"task": "t"}, retrieval_id="r-1",
                                    applied_log_ids=[3, 4], hook_event_name="Stop")
     assert run.call_count == 1
     assert seen["cmd"][:2] == ["ace-cli", "learn"]
@@ -125,7 +126,7 @@ def test_run_learn_single_spawn_timeout_300(cli):
 def test_run_learn_omits_f080_flags_when_absent(cli):
     with patch("subprocess.run",
                return_value=MagicMock(returncode=0, stdout="{}", stderr="")) as run:
-        cli.run_learn({"task": "t"}, hook_event_name="SubagentStop")
+        send_trace(cli, {"task": "t"}, hook_event_name="SubagentStop")
     cmd = run.call_args.args[0]
     assert "--retrieval-id" not in cmd and "--applied-log-ids" not in cmd
 
@@ -133,7 +134,7 @@ def test_run_learn_omits_f080_flags_when_absent(cli):
 def test_run_learn_failure_logs_passed_hook(cli, tmp_path):
     with patch("subprocess.run",
                return_value=MagicMock(returncode=1, stdout="", stderr="x")):
-        result, _ = cli.run_learn({"task": "t"}, hook_event_name="SubagentStop")
+        result, _ = send_trace(cli, {"task": "t"}, hook_event_name="SubagentStop")
     assert result is None
     errs = [e for e in _relevance(tmp_path) if e.get("event") == "error"]
     assert errs and errs[-1]["hook"] == "SubagentStop"
@@ -152,7 +153,7 @@ def test_run_learn_timeout_flag_matches_python_timeout_for_custom_value(cli):
     """DESIGN §10 P-18: the --timeout passed to ace-cli equals the Python timeout (ms)."""
     with patch("subprocess.run",
                return_value=MagicMock(returncode=0, stdout="{}", stderr="")) as run:
-        cli.run_learn({"task": "t"}, timeout=300, hook_event_name="Stop")
+        send_trace(cli, {"task": "t"}, timeout=300, hook_event_name="Stop")
     cmd = run.call_args.args[0]
     assert cmd[cmd.index("--timeout") + 1] == str(run.call_args.kwargs["timeout"] * 1000)
 
@@ -172,7 +173,7 @@ def test_client_id_env_on_every_spawn(cli, monkeypatch, call):
         if call == "search":
             cli.run_search("q", session_id="s", hook_event_name="UserPromptSubmit")
         else:
-            cli.run_learn({"task": "t"}, hook_event_name="Stop")
+            send_trace(cli, {"task": "t"}, hook_event_name="Stop")
     for c in run.call_args_list:
         assert c.kwargs["env"]["ACE_CLIENT_ID"] == "claude-code-plugin/%s" % _plugin_version()
 
@@ -181,5 +182,5 @@ def test_client_id_user_override_kept(cli, monkeypatch):
     """P-8: a user-set ACE_CLIENT_ID is not overwritten."""
     monkeypatch.setenv("ACE_CLIENT_ID", "custom/1")
     with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="{}", stderr="")) as run:
-        cli.run_learn({"task": "t"}, hook_event_name="Stop")
+        send_trace(cli, {"task": "t"}, hook_event_name="Stop")
     assert run.call_args.kwargs["env"]["ACE_CLIENT_ID"] == "custom/1"

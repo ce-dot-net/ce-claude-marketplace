@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ACE CLI Subprocess Wrapper - Calls ace-cli with --stdin pattern
 
-v8 (DESIGN §5 C2): run_search / run_learn are exactly ONE ace-cli spawn each.
+v8 (DESIGN §5 C2): one send = ONE engine or ace-cli spawn.
 No --version probe, no whoami pre-check; both return (result_or_None, duration_ms).
 The search cache lives in the mod (`mod/io/spawn.ts`).
 
@@ -29,11 +29,8 @@ if _utils_dir not in sys.path:
 import ace_engine  # noqa: E402
 
 
-CLI_CMD = 'ace-cli'  # name of the global fallback; spawns go through _cmd()/cli_argv()
 # ace-cli's own update notifier (4.2.2 dist/utils/version-checker.js): a pinned CLI says it whenever npm is ahead.
 _NOTIFIER = re.compile(r'Update available: v|Run: npm install -g @ace-sdk')
-
-
 
 
 def _plugin_root() -> Path:
@@ -94,10 +91,6 @@ def cli_argv():
     return _resolve()[0]
 
 
-def cli_source():
-    return _resolve()[1]
-
-
 def _cmd(*args):
     argv = cli_argv()
     if not argv:
@@ -108,8 +101,6 @@ def _cmd(*args):
 def clean_stderr(text) -> str:
     """Drop ace-cli's own 'Update available ... npm install -g' notifier lines (DESIGN §20.2)."""
     return '\n'.join(l for l in (text or '').splitlines() if not _NOTIFIER.search(l)).strip()
-
-
 
 
 def _log_cli_error(location: str, returncode: int, stdout_sample: str, stderr_sample: str,
@@ -260,104 +251,6 @@ def _log_retries(retries, trace, hook_event_name, sent):
         pass
 
 
-def run_learn(trace: Dict[str, Any], *, retrieval_id: str = None, applied_log_ids=None,
-              org: str = None, project: str = None, verbosity: str = 'detailed',
-              timeout: int = 300,
-              hook_event_name: str = "Stop") -> Tuple[Optional[Dict[str, Any]], int]:
-    """ONE engine or `ace-cli learn --transcript <tmpfile>` spawn (F-080 flags kept), then 8.1.4 trace delivery:
-    a send that provably never reached the server is queued (ace_trace_queue), 4xx goes to dead/, anything else that
-    failed is a learn_lost row; a good learn starts a detached replay of the queue. Returns (parsed_json_or_None, ms).
-    The engine sends the queue id as Idempotency-Key, so a replay of the same trace is the same request."""
-    import uuid
-    qid = uuid.uuid4().hex
-    if _sink(trace, retrieval_id, applied_log_ids, hook_event_name, qid):  # round 5 C5: nothing sent, no queue, no replay
-        return None, 0
-    queue = qdir = held = meta = None
-    try:
-        import ace_trace_queue as queue
-        import plugin_data_dir
-        qdir = plugin_data_dir.data_root() / "trace-queue"
-        meta = {"org": org, "project": project, "retrieval_id": retrieval_id,
-                "applied_log_ids": list(applied_log_ids or []), "hook": hook_event_name,
-                "agent_type": (trace.get("agent_type") if isinstance(trace, dict) else None) or "main"}
-        held = queue.hold(qdir, qid, trace, meta)  # write-ahead: this process may die during the send
-    except Exception:
-        pass
-
-    def unkeyed():  # the ace-cli fallback draws its own key: a resend could store the trace twice
-        """A reason not to send: the claim is gone, the queue owns the trace (a replay took it back)."""
-        nonlocal held
-        if held:
-            if not queue.drop(held):
-                return 'nothing sent: the queue owns the trace'
-            held = None
-
-    parsed, ms, code, out, keyed = _learn(trace, retrieval_id=retrieval_id, applied_log_ids=applied_log_ids, org=org,
-                                          project=project, verbosity=verbosity, timeout=timeout,
-                                          hook_event_name=hook_event_name, idempotency_key=qid, on_unkeyed=unkeyed)
-    try:
-        if parsed is None:
-            from ace_relevance_logger import log_event
-            try:
-                rows = queue.settle(qdir, qid, trace, meta, code, out, keyed=keyed, held=held)
-            except Exception:  # not queued and not held: still a counted loss
-                rows = [] if held else [{"event": "learn_lost", "reason": "enqueue_failed", "trace_id": qid,
-                                         "hook": hook_event_name, "project_id": project}]
-            for r in rows:
-                log_event(r.pop("event"), **r)
-        else:
-            queue.release(qdir, qid, held)
-            queue.spawn_replay(cwd=os.getcwd())
-    except Exception:
-        pass
-    return parsed, ms
-
-
-APPLIED_CAP = 20  # = engine/learn.js APPLIED_CAP
-
-
-def _sink(trace, retrieval_id, applied_log_ids, hook_event_name, qid) -> bool:
-    """Round 5 C5, the mod's ACE_TRACE_SINK (handlers/turn.ts) for the Python chain. Unset: False (send as usual).
-    Set: the body engine/learn.js would POST (trace + retrieval_id + applied_log_ids[:20]) goes to <dir>/ace-trace-<key>.json
-    (0600; the dir is created 0700 only when missing, an existing one keeps its mode: F9) and nothing is sent. A set but
-    invalid value (not file:<absolute dir>) fails closed: nothing written, nothing sent. One text-free trace_sinked row."""
-    env = (os.environ.get('ACE_TRACE_SINK') or '').strip()
-    if not env:
-        return False
-    m = re.match(r'^file:(/.+)$', env)
-    d = m.group(1).rstrip('/') if m else ''
-    body = dict(trace) if isinstance(trace, dict) else {}
-    if retrieval_id:
-        body['retrieval_id'] = retrieval_id
-    ids = [i for i in (applied_log_ids or []) if isinstance(i, int)] or (body.get('applied_log_ids') if isinstance(body.get('applied_log_ids'), list) else [])
-    body['applied_log_ids'] = ids[:APPLIED_CAP]
-    text = json.dumps(body, default=str)
-    path, error = None, None if d else 'invalid_sink'
-    if d:
-        path = '%s/ace-trace-%s.json' % (d, qid)
-        try:
-            if not os.path.isdir(d):  # round 6: every dir it creates 0700 (makedirs' mode covers only the leaf)
-                old = os.umask(0o077)
-                try:
-                    os.makedirs(d, mode=0o700, exist_ok=True)
-                finally:
-                    os.umask(old)
-            fd, tmp = tempfile.mkstemp(dir=d, prefix='.w-', suffix='.tmp')  # 0600, atomic rename
-            with os.fdopen(fd, 'w') as f:
-                f.write(text)
-            os.replace(tmp, path)
-        except Exception:
-            error = 'write_failed'
-    try:
-        from ace_relevance_logger import log_event
-        conv = body.get('conversation_id')
-        log_event('trace_sinked', hook=hook_event_name, session_id=conv, task_session_id=body.get('session_id'), trace_id=qid,
-                  path=path, bytes=len(text.encode('utf-8')), steps=len(body.get('trajectory') or []), error=error, source='python')
-    except Exception:
-        pass
-    return True
-
-
 def learn_once(trace, *, retrieval_id=None, applied_log_ids=None, org=None, project=None, verbosity='detailed',
                timeout=60, hook_event_name="replay", idempotency_key=None, on_unkeyed=None):
     """One send for the queue replay, no queueing of its own: (exit_code_or_None, output, keyed)."""
@@ -455,5 +348,3 @@ def _learn(trace, *, retrieval_id, applied_log_ids, org, project, verbosity, tim
         except Exception:
             pass
         _log_retries(retries, trace, hook_event_name, sent)
-
-
