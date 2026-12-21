@@ -31,7 +31,7 @@ import { statusLine, learnLine } from '../ui/status.ts'
 // - Files are removed through $.process.run with an `rm` (the kit host below emulates it).
 // - Goldens come from tests/e2e/mod_reference.py (the Python chain's own render/state writers).
 
-export const defaults = { selfEval: false }  // set by both.ts for the default-configuration variant
+export const defaults = { selfEval: false, held: [] as (() => void)[] }  // set by both.ts for the default-configuration variant; held: self-eval answers it releases
 export const HOME = '/home/u', CWD = '/proj', SID = 'sess-1', PRJ = 'prj_t'
 export const PROOT = decodeURIComponent(new URL('../..', import.meta.url).pathname).replace(/\/$/, '')  // $.plugin.root
 export const LOCAL_CLI = `${PROOT}/node_modules/@ace-sdk/cli/dist/cli.js`
@@ -230,7 +230,7 @@ export function host(on: any, o: Opts = {}) {
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'engine intro', scope: 'shared' }] }))
   on('session.compact', () => o.compact ? o.compact(files) : ({ messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
   on('model.complete', async (_$: any, e: any) => { modelCalls.push(e)
-    if (defaults.selfEval && e.system !== REJECTION_SYSTEM) { await new Promise(r => setTimeout(r, 15)); return { value: { isAnswered: true, text: 'ACE_REVIEW: 70% | 1m saved | ok\nACE_USED:', usage: {} } } }  // a late self-eval answer
+    if (defaults.selfEval && e.system !== REJECTION_SYSTEM) { await new Promise<void>(r => defaults.held.push(r)); return { value: { isAnswered: true, text: 'ACE_REVIEW: 70% | 1m saved | ok\nACE_USED:', usage: {} } } }  // a late self-eval answer
     return { value: o.model ? await o.model(e) : { isAnswered: false, reason: 'api-error', status: 500, error: 'x' } } })
   if (o.messages) on('session.messages', () => ({ value: o.messages!() }) as any)  // the transcript as $.session.messages() returns it
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))

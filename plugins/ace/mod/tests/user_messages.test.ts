@@ -6,7 +6,7 @@
 // The field travels only with the server's `supports` announcement "user_messages", the USER's config key userMessages: true (default off; the repo file can only disable), and the existing privacy gates.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { both } from './both.ts'
+import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, submit } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
@@ -40,7 +40,7 @@ both('a composer text typed mid-turn and followed by a tool step of the same tur
   await typed($, CORR)
   h.advance(100)
   await tool($)                              // step 3 delivers it
-  await done($)
+  await done($); await answerNow()
   expect(h.learns().length).toBe(1)
   expect(lastTrace(h).user_messages).toEqual([{ after_step: 3, text: CORR, truncated: false, ts: iso(at), kind: 'note' }])
   expect(Object.keys(lastTrace(h).user_messages[0]).sort()).toEqual(['after_step', 'kind', 'text', 'truncated', 'ts'])
@@ -52,7 +52,7 @@ both('a short correction (below the 12-character prompt minimum) is kept too', a
   const h = host(on, base())
   await mainTask($, h)
   h.advance(50); await typed($, 'no, use X'); h.advance(50)
-  await tool($); await done($)
+  await tool($); await done($); await answerNow()
   expect(lastTrace(h).user_messages.map((m: any) => [m.text, m.after_step])).toEqual([['no, use X', 3]])
 })
 both('two texts typed at different times are delivered at different steps; the order is the typing order', async ($, on) => {
@@ -62,7 +62,7 @@ both('two texts typed at different times are delivered at different steps; the o
   await tool($)                              // 3
   h.advance(10); await typed($, 'second correction here'); h.advance(10)
   await tool($); await tool($)               // 4, 5
-  await done($)
+  await done($); await answerNow()
   expect(lastTrace(h).user_messages.map((m: any) => [m.text, m.after_step])).toEqual([['first correction here', 3], ['second correction here', 4]])
 })
 both('the delivering tool may have started before the typing (it ended after it): that is proof', async ($, on) => {
@@ -73,7 +73,7 @@ both('the delivering tool may have started before the typing (it ended after it)
   await new Promise(r => setTimeout(r, 5))
   h.advance(100); await typed($, CORR); h.advance(100)
   release(); await p
-  await done($)
+  await done($); await answerNow()
   expect(lastTrace(h).user_messages.map((m: any) => m.after_step)).toEqual([3])
 })
 
@@ -84,7 +84,7 @@ both('every origin kind but composer is never attached and is counted not_human;
   await mainTask($, h)
   for (const k of NOT_HUMAN) { h.advance(5); await typed($, `a text from ${k} that is long enough`, k) }
   h.advance(5); await typed($, 'a text without any origin at all', '')
-  h.advance(5); await tool($); await done($)
+  h.advance(5); await tool($); await done($); await answerNow()
   expect(lastTrace(h).user_messages).toBe(undefined)
   const r = attached(h)[0]
   expect([r.sent, r.not_human, r.origin_unknown]).toEqual([0, NOT_HUMAN.length, 1])
@@ -100,7 +100,7 @@ both('a composer text that is a machine wrapper is machine_text, not sent; a com
   h.advance(5); await typed($, '[SYSTEM NOTIFICATION from the agent]')
   h.advance(5); await typed($, 'a meta entry typed mid turn', 'composer', { isMeta: true })
   h.advance(5); await typed($, '/ace-status', 'composer', { command: { name: 'ace-status', args: 'x' } })
-  h.advance(5); await tool($); await done($)
+  h.advance(5); await tool($); await done($); await answerNow()
   expect(lastTrace(h).user_messages).toBe(undefined)
   expect(rowsOf(h).filter((x: any) => x.event === 'user_message_check').map((x: any) => x.reason)).toEqual(['machine_text', 'machine_text', 'meta', 'command'])
   expect(attached(h)[0].machine_text).toBe(2)
@@ -117,7 +117,7 @@ const SECRET = 'ghp_' + 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'
 const deliver = async ($: any, h: any, ...texts: string[]) => {
   await mainTask($, h)
   for (const x of texts) { h.advance(5); await typed($, x) }
-  h.advance(5); await tool($); await done($)
+  h.advance(5); await tool($); await done($); await answerNow()
   return lastTrace(h)
 }
 both('a secret straddling code point 8000 never leaves in part (redact before cut); the cut never ends inside a marker', async ($, on) => {
@@ -216,7 +216,7 @@ both('11 delivered texts: the newest 10 are kept in typing order, the omitted co
   const h = host(on, base())
   await mainTask($, h)
   for (let i = 1; i <= 11; i++) { h.advance(2); await typed($, `correction number ${i} for this task`) }
-  h.advance(5); await tool($); await done($)
+  h.advance(5); await tool($); await done($); await answerNow()
   const t = lastTrace(h)
   expect(t.user_messages.map((m: any) => m.text)).toEqual(Array.from({ length: 10 }, (_, i) => `correction number ${i + 2} for this task`))
   expect([t.user_messages_omitted, t.user_messages_omitted_chars]).toEqual([1, 'correction number 1 for this task'.length])
@@ -226,7 +226,7 @@ both('over 24,000 code points in total: the newest are kept, the rest is counted
   const h = host(on, base())
   await mainTask($, h)
   for (let i = 1; i <= 5; i++) { h.advance(2); await typed($, `${i} `.repeat(3500)) }   // 7000 chars each
-  h.advance(5); await tool($); await done($)
+  h.advance(5); await tool($); await done($); await answerNow()
   const t = lastTrace(h)
   expect(t.user_messages.map((m: any) => m.text[0])).toEqual(['3', '4', '5'])
   expect(t.user_messages.reduce((n: number, m: any) => n + [...m.text].length, 0) <= 24000).toBe(true)
@@ -240,13 +240,13 @@ both('a text typed after the last step that becomes its OWN turn is not in the e
   await mainTask($, h)
   h.advance(100); await typed($, CORR)       // no later tool: the turn ends first (probe case 3)
   h.advance(100)
-  await done($)
+  await done($); await answerNow()
   expect(h.learns().length).toBe(1)
   expect(lastTrace(h).user_messages).toBe(undefined)
   expect([attached(h)[0].sent, attached(h)[0].undelivered]).toEqual([0, 1])
   await $.turn.start({ text: CORR, turnId: 't2' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
-  await $.turn.complete({ answer: 'two', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' } as any)
+  await $.turn.complete({ answer: 'two', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' } as any); await answerNow()
   expect(h.learns().length).toBe(2)
   const t2 = lastTrace(h)
   expect(t2.task).toBe('User request: ' + CORR)
@@ -257,7 +257,7 @@ both('a turn that ends with the text still waiting: undelivered, counted, not at
   const h = host(on, base())
   await mainTask($, h)                       // tools ended at the start time
   h.advance(100); await typed($, CORR)
-  await done($)
+  await done($); await answerNow()
   expect(lastTrace(h).user_messages).toBe(undefined)
   expect(attached(h).map((r: any) => [r.sent, r.undelivered])).toEqual([[0, 1]])
 })
@@ -267,7 +267,7 @@ both('a tool step of ANOTHER turn is no proof (the text waits for its own turn)'
   h.advance(100); await typed($, CORR); h.advance(100)
   await $.turn.start({ text: 'a machine turn start', turnId: 't9' } as any)   // another turn begins; t1's text was not delivered
   await tool($)
-  await done($)
+  await done($); await answerNow()
   expect(h.learns().every((l: any) => h.trace(l).user_messages === undefined)).toBe(true)
 })
 both('a turn.start that carries the waiting text drops the buffered entry (a deferred learn must not double-book it)', async ($, on) => {
@@ -284,7 +284,7 @@ both('a turn.start that carries the waiting text drops the buffered entry (a def
 // ---------- (g) the server's announcement and the setting ----------
 const sent = (h: any) => lastTrace(h).user_messages !== undefined
 async function flow($: any, h: any) {
-  await mainTask($, h); h.advance(10); await typed($, CORR); h.advance(10); await tool($); await done($)
+  await mainTask($, h); h.advance(10); await typed($, CORR); h.advance(10); await tool($); await done($); await answerNow()
 }
 both('no announcement: the field is absent, nothing is buffered, the row says not_announced', async ($, on) => {
   const h = host(on, base({ announce: false }))
@@ -329,7 +329,7 @@ both('an env variable ACE_USER_MESSAGES does nothing (no env switch exists)', as
 both('(d) the one-time notice is shown once per user before the first text is buffered, states what travels and how to turn it off, never any text', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
-  h.advance(5); await typed($, CORR); h.advance(5); await typed($, 'a second correction text'); h.advance(5); await tool($); await done($)
+  h.advance(5); await typed($, CORR); h.advance(5); await typed($, 'a second correction text'); h.advance(5); await tool($); await done($); await answerNow()
   const lines = h.logs.filter((l: string) => l.startsWith('ACE: Mit userMessages'))
   expect(lines).toEqual([USER_MESSAGES_LINE])
   expect([USER_MESSAGES_LINE.includes('userMessages'), USER_MESSAGES_LINE.includes('config.json'), h.logs.join('\n').includes('second correction')]).toEqual([true, true, false])
@@ -344,7 +344,7 @@ both('withdrawn between buffering and learn: dropped as not_announced, counted, 
   await mainTask($, h)
   h.advance(10); await typed($, CORR); h.advance(10); await tool($)
   h.put(SW, JSON.stringify({ on: false, at: T0S, org: 'org_t', project: PRJ }))
-  await done($)
+  await done($); await answerNow()
   expect(sent(h)).toBe(false)
   expect([attached(h)[0].sent, attached(h)[0].dropped]).toEqual([0, 'not_announced'])
 })
@@ -387,7 +387,7 @@ both('a gate that fails at learn time (ACE_REJECTION_MODEL set after buffering) 
   await mainTask($, h)
   h.advance(10); await typed($, CORR); h.advance(10); await tool($)
   h.env.ACE_REJECTION_MODEL = '0'
-  await done($)
+  await done($); await answerNow()
   expect(sent(h)).toBe(false)
   expect([attached(h)[0].sent, attached(h)[0].dropped]).toEqual([0, 'model_off'])
 })
@@ -409,7 +409,7 @@ both('a subagent trace never carries user_messages (main traces only)', async ($
   await $.tool.call({ tool: 'Bash', command: 'sub work', agentId: 'agent-1' } as any)
   await tool($)                              // the main turn's own step delivers it
   await done($, 'sub result', 'agent-1')
-  await done($, 'main result')
+  await done($, 'main result'); await answerNow()
   const traces = h.learns().map((l: any) => h.trace(l))
   expect(traces.length).toBe(2)
   const [subT, mainT] = traces.sort((a: any, b: any) => (a.agent_id ? 0 : 1) - (b.agent_id ? 0 : 1))
@@ -427,7 +427,7 @@ both('log rows carry counts only: no text (not even redacted) in any user_messag
   h.advance(10); await typed($, PROBE); h.advance(10)
   await typed($, `${PROBE} from a peer`, 'peer')
   expect(h.runs.some((r: any) => r.argv[0] === '/bin/sh' && r.argv[2] === PRIVATE_WRITE_SH && r.argv[4] === BUF)).toBe(true)
-  await tool($); await done($)
+  await tool($); await done($); await answerNow()
   const mine = JSON.stringify(rowsOf(h))
   expect(rowsOf(h).length >= 3).toBe(true)
   expect([mine.includes('ZEBRA'), mine.includes('walrus')]).toEqual([false, false])

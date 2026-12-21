@@ -2,7 +2,7 @@
 // kind ('complaint' when the existing rejection detector says reject: lib/evidence rejectionProbe, then lib/rejection classifyRejection; else 'note').
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { both } from './both.ts'
+import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, submit } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
@@ -33,7 +33,7 @@ const mk = (o: any = {}) => ({ search: () => ({ stdout: S8 }), model: judge, env
 const complete = ($: any, id: string, answer = ANSWER, reason = 'answer') => $.turn.complete({ answer, durationMs: 5, isAborted: reason !== 'answer', turnId: id, reason } as any)
 // an answer-only turn: the agent only answers, so it is skipped as no_substantial_work
 async function answerOnly($: any, text: string, id: string, answer = ANSWER) { await submit($, text); await $.turn.start({ text, turnId: id } as any); await complete($, id, answer) }
-async function learned($: any, h: any) { await mainTask($, h); await done($); return h.trace(h.learns()[h.learns().length - 1]!) }
+async function learned($: any, h: any) { await mainTask($, h); await done($); await answerNow(); return h.trace(h.learns()[h.learns().length - 1]!) }
 const typed = ($: any, text: string, kind: string = 'composer', extra: any = {}) => $.prompt.submit({ text, wait: false, ...(kind ? { origin: { kind } } : {}), turnId: 't1', ...extra } as any)
 const rows = (h: any, ...ev: string[]) => h.rows().filter((r: any) => ev.includes(r.event))
 const summary = (t: any) => (t.user_messages ?? []).map((m: any) => [m.text, m.source ?? null, m.kind, m.after_step ?? null])
@@ -51,13 +51,13 @@ both('(a) an answer-only typed turn is skipped as no_substantial_work and reache
 })
 both('(b) the same text typed into a running turn is in that turn\'s trace, kind note', async ($, on) => {
   const h = host(on, mk())
-  await mainTask($, h); h.advance(10); await typed($, CI); h.advance(10); await $.tool.call({ tool: 'Bash', command: 'x' } as any); await done($)
+  await mainTask($, h); h.advance(10); await typed($, CI); h.advance(10); await $.tool.call({ tool: 'Bash', command: 'x' } as any); await done($); await answerNow()
   expect(summary(h.trace(h.learns()[0]!))).toEqual([[CI, null, 'note', 3]])
 })
 both('(c) typed as the start of real work: it is the task text (prompt_origin composer) and is never queued a second time', async ($, on) => {
   const h = host(on, mk())
   await submit($, CI); await $.turn.start({ text: CI, turnId: 't1' } as any)
-  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any); await done($)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any); await done($); await answerNow()
   const t = h.trace(h.learns()[0]!)
   expect([t.task, t.prompt_origin, t.user_messages]).toEqual(['User request: ' + CI, 'composer', undefined])
   expect((await learned($, h)).user_messages).toBe(undefined)
@@ -65,7 +65,7 @@ both('(c) typed as the start of real work: it is the task text (prompt_origin co
 both('(d) a complaint typed into a running turn: kind complaint with the end of the answer it hits', async ($, on) => {
   const h = host(on, mk())
   await answerOnly($, 'please look at the release gate for me', 't0')
-  await mainTask($, h); h.advance(10); await typed($, VERARSCHT); h.advance(10); await $.tool.call({ tool: 'Bash', command: 'x' } as any); await done($)
+  await mainTask($, h); h.advance(10); await typed($, VERARSCHT); h.advance(10); await $.tool.call({ tool: 'Bash', command: 'x' } as any); await done($); await answerNow()
   const m = h.trace(h.learns()[0]!).user_messages.find((x: any) => x.text === VERARSCHT)
   expect([m.kind, m.answer_end, m.after_step]).toEqual(['complaint', END, 3])
 })
@@ -129,7 +129,7 @@ both('(k) an aborted turn: its typed text is queued', async ($, on) => {
 })
 both('(l) a mid-turn text with no tool after it (undelivered / after a reload) is not lost: next trace, position_unknown, no after_step', async ($, on) => {
   const h = host(on, mk())
-  await mainTask($, h); h.advance(10); await typed($, CI); await done($)
+  await mainTask($, h); h.advance(10); await typed($, CI); await done($); await answerNow()
   expect(h.trace(h.learns()[0]!).user_messages).toBe(undefined)
   expect(rows(h, 'user_messages_queued_position_unknown').map((r: any) => r.count)).toEqual([1])
   const m = (await learned($, h)).user_messages[0]

@@ -4,7 +4,7 @@
 // in the next task's trace (user_messages_double_booked_with). Gate: the server's `supports` "partial_traces"; no opt-in (partialTraces: false in the user or a repo file switches it off); until then today's behaviour (the deferral is dropped, nothing learned) stays byte-identical.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { both } from './both.ts'
+import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, submit } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
@@ -61,7 +61,7 @@ both('(1b) the next task\'s own trace names the double booking, and is a normal 
   await submit($, FOLLOW)
   await $.turn.start({ text: FOLLOW, turnId: 't2' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
-  await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
+  await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any); await answerNow()
   expect(h.learns().length).toBe(2)
   const t2 = h.trace(h.learns()[1]!)
   expect([t2.task, t2.user_messages_double_booked_with, t2.partial_deferred]).toEqual(['User request: ' + FOLLOW, tsid, undefined])
@@ -74,7 +74,7 @@ both('(2) the notification arrives BEFORE the new prompt: a normal learn (with i
   const text = '<task-notification>agent finished</task-notification>'
   await submit($, text, 'task-notification'); await $.turn.start({ text, turnId: 't2' } as any)
   await turn($, 't2'); await bg($, false)
-  await $.turn.complete({ answer: 'all merged', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
+  await $.turn.complete({ answer: 'all merged', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any); await answerNow()
   expect(h.learns().length).toBe(1)
   const t = h.trace(h.learns()[0]!)
   expect([t.partial_deferred, 'success' in t.result, t.trajectory.length]).toEqual([undefined, true, 3])
@@ -89,7 +89,7 @@ both('(3a) the notification arrives AFTER the partial trace was taken: nothing i
   const text = '<task-notification>agent finished</task-notification>'
   await submit($, text, 'task-notification'); await $.turn.start({ text, turnId: 't3' } as any)
   await turn($, 't3'); await bg($, false)
-  await $.turn.complete({ answer: 'merged', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' } as any)
+  await $.turn.complete({ answer: 'merged', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' } as any); await answerNow()
   expect(h.learns().map((l: any) => h.trace(l)).filter((t: any) => t.session_id === tsid).length).toBe(1)
 })
 both('(3b) the notification arrives DURING the partial learn (two prompts at once): the deferred task is learned exactly once overall', async ($, on) => {
@@ -101,7 +101,7 @@ both('(3b) the notification arrives DURING the partial learn (two prompts at onc
   await Promise.all([a, b])
   await $.turn.start({ text, turnId: 't3' } as any)
   await turn($, 't3'); await bg($, false)
-  await $.turn.complete({ answer: 'merged', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' } as any)
+  await $.turn.complete({ answer: 'merged', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' } as any); await answerNow()
   expect(h.learns().map((l: any) => h.trace(l)).filter((t: any) => t.session_id === tsid).length).toBe(1)
 })
 both('(4) one typed task, ten machine turns (notifications and peers, each deferring again), then the human: ONE partial trace of the TYPED task; no replace, no partial per machine turn', async ($, on) => {
@@ -160,7 +160,7 @@ both('(6b) the user_messages gate closed but partial open: the partial trace goe
   expect([t.partial_deferred, t.user_messages]).toEqual([true, undefined])
   await $.turn.start({ text: FOLLOW, turnId: 't2' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
-  await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
+  await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any); await answerNow()
   expect(h.trace(h.learns()[1]!).user_messages_double_booked_with).toBe(undefined)
 })
 both('(8) the log rows carry counts only, never the text of either prompt', async ($, on) => {

@@ -1,7 +1,7 @@
 // The independent review of f9a752c6..41ddc8dd (VERDICT NO) and the follow-up decisions: B1 / B2 double booking, answer_end = the last visible assistant text,
 // typed texts stored with a deferred task, partialTraces exact-true, mv -n / stale claims / maximum age, log counts, launcher-failed partial.
 import { expect } from 'claude-code/testing'
-import { both } from './both.ts'
+import { both, answerNow } from './both.ts'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, settle, submit } from './helpers.ts'
@@ -44,7 +44,7 @@ test('B1b: with a late self-eval an undelivered text is in NO trace of its own t
   const h = host(on, { ...mk(), selfEval: true, model: async (e: any) => { if (e.system !== REJECTION_SYSTEM) await gate; return { isAnswered: false, reason: 'api-error' } } } as any)
   await mainTask($, h); h.advance(10); await typed($); await done($)
   release(); await settle(h, 1); await wait()
-  await mainTask($, h); await done($); await settle(h, 2); await wait()
+  await mainTask($, h); await done($); await answerNow(); await settle(h, 2); await wait()
   const [a, b] = traces(h)
   expect([a.user_messages, (b.user_messages ?? []).map((m: any) => m.text)]).toEqual([undefined, [CI]])
 })
@@ -68,7 +68,7 @@ for (const [name, msgs, want] of [
 ] as [string, any[], string][])
   both(`(a) answer_end, ${name}`, async ($, on) => {
     const h = host(on, { ...mk(), model: judge, messages: () => msgs } as any)
-    await mainTask($, h); h.advance(10); await typed($, COMPLAINT); h.advance(10); await edit($); await done($); await wait()
+    await mainTask($, h); h.advance(10); await typed($, COMPLAINT); h.advance(10); await edit($); await done($); await answerNow(); await wait()
     expect(traces(h)[0].user_messages[0].answer_end).toBe(want)
   })
 // ---------- (b) a stored deferred task keeps the typed texts while consent is on ----------
@@ -123,7 +123,7 @@ both('(h) pasted_chars in the row counts only the entries that were sent', async
   const h = host(on, mk())
   await mainTask($, h)
   for (let i = 0; i < 11; i++) { h.advance(2); await typed($, `number ${i}\n<pasted_content id="1">code ${i}</pasted_content id="1">`) }
-  h.advance(5); await edit($); await done($); await wait()
+  h.advance(5); await edit($); await done($); await answerNow(); await wait()
   const t = traces(h)[0], row = rowsOf(h, 'user_messages_attached')[0]
   expect([row.sent, row.pasted_chars]).toEqual([10, t.user_messages.reduce((n: number, m: any) => n + m.pasted_chars, 0)])
 })
