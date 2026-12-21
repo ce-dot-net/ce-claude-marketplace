@@ -26,7 +26,7 @@ function split(red: string, raw: string): Piece[] | null {
   const tags = [...red.matchAll(STRICT)]
   if (tags.map(t => t[0]).join('') !== (raw.match(STRICT) ?? []).join('')) return null
   const seen = new Map<string, number>()
-  for (const t of tags) seen.set(t[1] + t[2], (seen.get(t[1] + t[2]) ?? 0) + 1)
+  for (const k of tags.map(t => t[1]! + t[2]!)) seen.set(k, (seen.get(k) ?? 0) + 1)
   const out: Piece[] = []
   let at = 0
   for (const t of tags) {
