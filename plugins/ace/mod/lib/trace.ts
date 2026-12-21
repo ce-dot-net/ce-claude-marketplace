@@ -6,7 +6,7 @@ import { APPLIED_LOG_IDS_CAP, coveredBy, shownByRetrieval, shownUnion, toolHayst
 import { APPEND_SH } from './sh'
 import { sha256Hex } from './cohort'
 import { switchOff } from './switches'
-import { hasPasteTag, shapeText } from './paste'
+import { shapeTask } from './paste'
 import { deepRedact, redact } from './redact'  // secret redaction: lib/redact.ts (rules: lib/redact_rules.ts)
 
 // ---------- ace_after_task ----------
@@ -454,12 +454,12 @@ export function capText(field: 'task' | 'summary', text: string, max: number, hi
   hits.push({ field, chars_before: n, chars_after: [...out].length })
   return out
 }
-// the stored task text in the trace. With a paste tag it was shaped on write (lib/state.ts) and is only cut here, by lib/paste.ts (never through a tag);
-// without one it is redacted and cut as before
+// the stored task text in the trace. A well-formed paste message was shaped on write (lib/state.ts) and is only cut here, by lib/paste.ts (never through a
+// tag); any other is redacted and cut as before
 function taskText(prompt: string, fullSteps: boolean | undefined, textCap: number, hits: TextCapHit[]): string {
   const max = fullSteps === false ? 2000 : textCap
-  if (!hasPasteTag(prompt)) return fullSteps === false ? cpSlice(redact(prompt), max) : capText('task', redact(prompt), max, hits)
-  const x = shapeText(prompt, max, prompt)
+  const x = shapeTask(prompt, max, prompt)
+  if (!x) return fullSteps === false ? cpSlice(redact(prompt), max) : capText('task', redact(prompt), max, hits)
   if (!x.truncated || fullSteps === false) return x.text
   const before = [...x.text].length + x.truncated_chars, out = x.text + `<truncated: ${before} chars>`
   hits.push({ field: 'task', chars_before: before, chars_after: [...out].length })

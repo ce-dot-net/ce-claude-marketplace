@@ -1,7 +1,8 @@
 // lib/paste.ts: the ONE paste shaping of the task text and of every typed text. Seeded random inputs (mulberry32): a failure names its seed.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { shapeText } from '../lib/paste.ts'
+import { shapeTask, shapeText } from '../lib/paste.ts'
+import { cpSlice } from '../lib/text.ts'
 import { redact } from '../lib/redact.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, PRJ, ROOT, done, host, submit } from './helpers.ts'
@@ -76,15 +77,36 @@ test('task text with tagged pastes: prose stays marked, code becomes the marker'
   expect(await taskOf($, h, `please look at ${O('1')}${PROSE}${C('1')} and ${O('2')}${code}${C('2')} now`))
     .toBe(`User request: please look at ${O('1')}${PROSE}${C('1')} and [pasted block, ${code.length} chars] now`)
 })
-test('task text where redaction swallows a tag: the whole message counts as pasted and the secret stays out', async ($, on) => {
+// 8.4.20's path: the state stored redact(cpSlice(text, 200000)), the trace redacted that again and capped it (redact.ts is unchanged since)
+const v8420 = (text: string) => 'User request: ' + redact(redact(cpSlice(text, 200_000)))
+const DAMAGED = [
+  `please check what I wrote for the team ${O('1')}${PROSE} password:${C('1')} hunter2secretX`,
+  `listen: ${O('7')}const a = { b: [1] }; and more words`,
+  `${PROSE} </pasted_content> then ${O('1')}{a: 1}${C('1')}`,
+  `${O('1')}{a: 1}${C('1')} and a stray ${C('9')} close`,
+  `${O('1')}{a: 1}${C('1')} twice ${O('1')}{a: 2}${C('1')}`,
+  `look at <pasted_content id="1" x="2">{a: 1}`,
+]
+DAMAGED.forEach((text, i) => test(`task text damaged #${i}: the redacted words stay, the tag as it stands, never a whole-message marker`, async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
-  const t = await taskOf($, h, `please check what I wrote down for the team here ${O('1')}${PROSE} password:${C('1')} hunter2secretX`)
-  expect(/^User request: \[pasted block, \d+ chars\]$/.test(t)).toBe(true)
-})
+  const t = await taskOf($, h, text)
+  expect([t, t.includes('hunter2secretX'), t.startsWith('User request: [pasted block')]).toEqual([v8420(text), false, false])
+}))
+const NO_PASTE = [
+  'what does <pasted_content> mean, and </pasted_content>? <pasted_content id="1" x="2">',
+  'a <x pasted_content> b <pasted_content/> c, token ghp_abcdefghij1234567890ABCDEFGHIJ123456 and password: hunter2secretX\n```\ncode\n```',
+  'plain 🙂 request with a long tail ' + 'word '.repeat(3000),
+  '<pasted_content>\nnot a paste, only a mention\n</pasted_content>',
+]
+NO_PASTE.forEach((text, i) => test(`gates closed, no paste made #${i}: the task text is byte-identical to 8.4.20 (bare mentions included)`, async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  expect(await taskOf($, h, text)).toBe(v8420(text))
+}))
 
 // ---------- fail closed on any tag shape but the known one ----------
-const UNKNOWN = ['<pasted_content>', '</pasted_content>', '<PASTED_CONTENT id="1">', '<pasted_content id="1" x="2">', '< /pasted_content id="1">', '<x pasted_content>', '<pasted_content id="1"', '<pasted_content id="">']
-test('any tag shape but the exact one makes the whole message a marker', () => {
+const UNKNOWN = ['</pasted_content>', '<PASTED_CONTENT id="1">', '<pasted_content id="1" x="2">', '< /pasted_content id="1">', '<pasted_content id="1"', '<pasted_content id="">', '<pasted_content foo>']
+const BARE = ['<pasted_content>', '<pasted_content >', '<pasted_content/>', '<x pasted_content>', 'the pasted_content tag', '<pasted_content>.']
+test('typed text: a real-looking tag of another shape makes the whole message a marker', () => {
   for (const u of UNKNOWN) {
     const x = shapeText(`${PROSE} ${u} ${O('1')}${PROSE}${C('1')}`, 8000)
     expect([u, /^\[pasted block, \d+ chars\]$/.test(x.text), x.own]).toEqual([u, true, false])
@@ -93,9 +115,20 @@ test('any tag shape but the exact one makes the whole message a marker', () => {
   const once = shapeText(known, 8000).text
   expect([once.startsWith('a < b \u2039/'), shapeText(once, 8000, once).text]).toEqual([true, once])
 })
+test('typed text: a BARE mention is plain text (neutralised), his words stay', () => {
+  for (const u of BARE) {
+    const x = shapeText(`why does ${u} show up in my prompt ${O('1')}${PROSE}${C('1')}`, 8000)
+    expect([u, x.own, x.text.startsWith('why does '), x.text.includes(O('1') + PROSE + C('1')), (x.text.match(ANY) ?? []).length]).toEqual([u, true, true, true, 2])
+  }
+})
+test('a bare mention is not counted as an unknown shape', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await submit($, 'what does <pasted_content> mean for the release here?')
+  expect(h.rows().filter((r: any) => r.paste_unknown_shape).length).toBe(0)
+})
 test('an unknown tag shape is counted in a log row, counts only', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
-  await submit($, `what does <pasted_content> mean for the hunter2word release here?`)
+  await submit($, `what does <pasted_content id="1" x="2"> mean for the hunter2word release here?`)
   const rows = h.rows().filter((r: any) => r.paste_unknown_shape)
   expect([rows.length, rows[0]?.paste_unknown_shape, JSON.stringify(rows).includes('hunter2word')]).toEqual([1, 1, false])
 })
@@ -163,6 +196,10 @@ test('properties over 4,000 random texts: no raw secret leaves, never over the l
       const out = shapeText(g.raw, max).text
       if (max === 8000 && shapeText(out, max, out).text !== out) bad.push(`seed ${seed}: the trace step changes the stored text ${JSON.stringify(out)}`)
       const leak = g.secrets.find(s => out.includes(s))
+      const task = shapeTask(g.raw, 200_000)?.text
+      const tl = g.secrets.find(s => (task ?? redact(g.raw)).includes(s))
+      if (tl) bad.push(`seed ${seed}: task secret ${tl} from ${JSON.stringify(g.raw)}`)
+      if (task !== undefined && g.inner.some(t => outside(task).includes(t))) bad.push(`seed ${seed}: task paste unmarked from ${JSON.stringify(g.raw)}`)
       if (leak) bad.push(`seed ${seed} max ${max}: secret ${leak} in ${JSON.stringify(out)} from ${JSON.stringify(g.raw)}`)
       if ([...out].length > max) bad.push(`seed ${seed} max ${max}: ${[...out].length} code points`)
       const out_ = outside(out), loose = g.inner.find(t => out_.includes(t))

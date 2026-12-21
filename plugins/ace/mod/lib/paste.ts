@@ -7,11 +7,10 @@ import { cps } from './text'
 const STRICT = /<(\/?)pasted_content id="([^"'<>]{1,64})">/g
 // every other tag-like start is made harmless: no reader can take `‹pasted_content` as a tag
 const neutral = (s: string) => s.replace(/<(?=[\s/]*pasted_content)/gi, '‹')
-// anything that looks like the tag: `pasted_content` right after `<`, or anywhere between angle brackets (a neutralised `‹` ends the look)
-const TAGLIKE = /<[\s/]*pasted_content|<[^<>‹]*pasted_content[^<>‹]*>/i
-export const hasPasteTag = (s: string) => TAGLIKE.test(s)
-// FAIL CLOSED: a tag-like text that is not exactly the known shape (STRICT) makes the whole message damaged
-export const unknownPasteShape = (s: string) => TAGLIKE.test(s.replace(STRICT, ' '))
+// looks like a REAL tag: an opening one with an attribute, or a closing one. A bare mention (<pasted_content>) is plain text.
+const REAL_TAG = /<pasted_content\s+[^\s>/]|<\s*\/\s*pasted_content/i
+// TYPED texts fail closed: a real-looking tag that is not exactly the known shape (STRICT) makes the whole message damaged
+export const unknownPasteShape = (s: string) => REAL_TAG.test(s.replace(STRICT, ' '))
 
 // prose test (THE threshold): at least 5 words and fewer than 8 % of the characters are symbols or digits (code, paths, brackets, operators, numbers); a ``` block is never prose.
 // False positives (read as prose, kept): a log or output made of plain words ("Starting server ... done"), a pasted chat message. False negatives (replaced): his own
@@ -85,4 +84,14 @@ export function shapeText(raw: string, max: number, red: string = redact(raw)): 
     own ||= !p.atom && hasWords(take)
   }
   return { text, truncated: full, truncated_chars: total - kept, pasted, prose, own }
+}
+
+// the TASK text is never replaced as a whole: shaped only when it holds a well-formed paste; null = damaged, unknown, unmatched or no paste at all, and the
+// caller keeps the redacted words with every tag as it stands (the server reads an unmatched or malformed tag as context only).
+// `red` as in shapeText: at learn time the stored text is its own.
+export function shapeTask(raw: string, max: number, red?: string): Shaped | null {
+  if (!raw.includes('<pasted_content id="')) return null
+  const r = red ?? redact(raw), parts = split(r, raw)
+  if (!parts || parts.length < 2 || parts.some(p => p.id === undefined && p.text.match(STRICT))) return null
+  return shapeText(raw, max, r)
 }
