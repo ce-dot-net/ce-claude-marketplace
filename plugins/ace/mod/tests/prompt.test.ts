@@ -78,7 +78,7 @@ test('state: patterns-used-main.json is byte-identical to the Python writer (sha
   // 8.4.6: and start_head (HEAD at task start; the mod prompt handler is the only writer since the Python UserPromptSubmit hook is retired; the shared fixture predates it)
   expect(JSON.parse(text).start_head).toBe('abc123')
   expect(JSON.parse(text).shown_searches.length).toBe(1)  // 8.4.12: and shown_searches + rendered_shown (mod only, last; the Python chain does not write them)
-  expect(text.replace(MOD_SHOWN, '').replace(/, "render_control_pct": \d+/, '').replace(JSON.stringify(TAIL).slice(1, -1), '').replace(', "start_head": "abc123"', '')
+  expect(text.replace(MOD_SHOWN, '').replace(/, "render_control_pct": \d+/, '').replace(JSON.stringify(TAIL).slice(1, -1), '').replace(', "start_head": "abc123"', '').replace(/, "prompt_at": "[^"]*"/, '')  // 8.4.22: mod only
     .replace('"render_variant": "budget"', '"render_variant": "full"')  // the shared fixture predates 8.4.5 (it was the full arm)
     .replace(pyDumps(GC.main_8), pyDumps(G.full_main_8))  // 8.4.12: the mod's compact render stands in for the Python JSON render in the stored copy
     .split(tsid).join('__TSID__')).toBe(G.state_main_8)
@@ -92,8 +92,8 @@ test('8.4.6 state: the prompt handler stores Claude Code\'s prompt id (prompt_id
   await submit($)
   const tsid = h.pin(h.searches()[0]!)!
   const text = h.files.get(`${SDIR}/patterns-used-main.json`)!
-  expect(Object.keys(JSON.parse(text)).filter(k => k !== 'shown_searches' && k !== 'rendered_shown' && k !== 'shown_scores' && k !== 'rendered_credit' && k !== 'rendered_contents').slice(-2)).toEqual(['search_project', 'prompt_id'])  // the last Python key
-  expect(text.replace(MOD_SHOWN, '').replace(pyDumps(GC.main_8 + TAIL), pyDumps(G.full_main_8 + TAIL)).split(tsid).join('__TSID__')).toBe(G.state_main_8_prompt)  // 8.4.12: the compact render stands in for the Python JSON render
+  expect(Object.keys(JSON.parse(text)).filter(k => k !== 'shown_searches' && k !== 'rendered_shown' && k !== 'shown_scores' && k !== 'rendered_credit' && k !== 'rendered_contents' && k !== 'prompt_at').slice(-2)).toEqual(['search_project', 'prompt_id'])  // the last Python key
+  expect(text.replace(MOD_SHOWN, '').replace(/, "prompt_at": "[^"]*"/, '').replace(pyDumps(GC.main_8 + TAIL), pyDumps(G.full_main_8 + TAIL)).split(tsid).join('__TSID__')).toBe(G.state_main_8_prompt)  // 8.4.12: the compact render stands in for the Python JSON render
 })
 
 test('8.4.6 R4: a lagging prompt id (the same id on two consecutive prompts) is never stored for the second task', async ($, on) => {

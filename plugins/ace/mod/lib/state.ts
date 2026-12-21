@@ -71,6 +71,7 @@ export type StateUpdate = { shown?: ShownSearch; scores?: ShownScore[]; rendered
   contents?: Record<string, string>; evalStats?: { avg_relevance: number; domains: number }
   searchOrg?: string; searchProject?: string
   forkOf?: string
+  promptAt?: string  // 8.4.22: when the task's prompt was submitted (ISO 8601 UTC) -> trace.timestamp
   startHead?: string; promptId?: string; taskOrigin?: string }  // 8.4.6 promptId: Claude Code's prompt_id of the task (the Python Stop's rebind anchor)  // 8.4.6: HEAD at task start ('' = none): the base of git.session_commits  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
 export function mergeState(prior: any, u: StateUpdate): any {
   const p = prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : {}
@@ -114,6 +115,8 @@ export function mergeState(prior: any, u: StateUpdate): any {
   if (typeof pi === 'string' && pi) state.prompt_id = pi
   const fo = u.forkOf ?? p.fork_of_retrieval_id  // mod-only (after the Python keys): the fork marker's parent retrieval
   if (fo) state.fork_of_retrieval_id = fo
+  const pa = u.promptAt ?? p.prompt_at  // 8.4.22 (mod-only): the prompt's own time
+  if (typeof pa === 'string' && pa) state.prompt_at = pa
   // 8.4.12 (mod-only, last): shown_searches = per search what it showed; the same retrieval_id twice = union, order kept. Absent when nothing was shown.
   const ss: ShownSearch[] = Array.isArray(p.shown_searches) ? p.shown_searches.filter((e: any) => e && typeof e.retrieval_id === 'string' && Array.isArray(e.log_ids)).map((e: any) => ({ retrieval_id: e.retrieval_id, log_ids: [...e.log_ids], ...(e.cached === true ? { cached: true as const } : {}) })) : []
   if (u.shown?.retrieval_id && u.shown.log_ids.length) {

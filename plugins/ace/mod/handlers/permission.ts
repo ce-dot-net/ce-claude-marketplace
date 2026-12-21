@@ -13,7 +13,7 @@ import { appliedControlPct, normalizeVariant } from '../lib/cohort'
 import { cohortEnv } from '../io/state'
 import { pyDumps } from '../lib/pyjson'
 import { safeComponent as safe } from '../lib/state'
-import { FALLBACK_ON_3, detachedLearnArgv, learnArgv, reclaimTrace } from '../lib/trace'
+import { FALLBACK_ON_3, detachedLearnArgv, learnArgv, reclaimTrace, timestampField } from '../lib/trace'
 import { DEBOUNCE_S, isInfraReason, permissionTrace } from '../lib/permission'
 
 export async function toolJudge($: HookArgs<'tool.judge'>[0], L: Load, e: HookArgs<'tool.judge'>[1], next: HookArgs<'tool.judge'>[2]) {
@@ -61,7 +61,7 @@ async function gate($: any, L: Load, e: { tool: string; input: unknown }) {
     if (m && (Number(m[1]) < seen || (Number(m[1]) === seen && Number(m[2]) < bucket))) await rm($, `${dir}/${f.name}`)  // only strictly older ones: a newer window's claim stays
   }
   const { variant, controlPct } = await label($, L, s)
-  const trace = permissionTrace({ tool: e.tool, input: e.input, sessionId: s.sessionId, pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), variant, controlPct })
+  const trace = { ...timestampField((await readJson($, stateFile(s, 'main')))?.prompt_at), ...permissionTrace({ tool: e.tool, input: e.input, sessionId: s.sessionId, pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), variant, controlPct }) }
   const qid = uuid(), body = pyDumps(trace)
   const sinkEnv = (await $.env.get('ACE_TRACE_SINK'))?.trim()
   if (sinkEnv) {  // nothing is sent (as the learn path)

@@ -167,6 +167,7 @@ export function updateState($: any, L: Load, s: Sess, key: string, u: StateUpdat
   const path = stateFile(s, key)
   return enqueue(L, path, async () => {
     const prior = reset ? undefined : await readJson($, path)
+    if (u.userPrompt && !u.promptAt) u = { ...u, promptAt: new Date(await $.clock.now()).toISOString() }
     // a merge anchored to a task (the replay of a re-inject copy) is skipped when the state has moved to another task since it was read
     if (u.expectTask !== undefined && (prior?.task_session_id ?? null) !== u.expectTask) return prior
     const state = mergeState(prior, { searchOrg: s.org, searchProject: s.project, ...u })

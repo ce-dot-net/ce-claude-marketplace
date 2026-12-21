@@ -50,7 +50,7 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
   const tsid = uuid()     // §12: every subagent is its own ACE session; the parent's id is correlation only
   const parent = await readState($, s, e.parentAgentId ?? 'main')
   const text = subagentQuery(e.prompt), query = redact(text)  // the query sent (and the reuse key) is redacted; the state redacts its own copy (the whole brief)
-  const state: StateUpdate = { tsid, userPrompt: subagentBrief(e.prompt), hook: 'SubagentStart', parentTaskId: parent?.task_session_id ?? undefined, agentType: e.subagentType }
+  const state: StateUpdate = { tsid, userPrompt: subagentBrief(e.prompt), hook: 'SubagentStart', parentTaskId: parent?.task_session_id ?? undefined, agentType: e.subagentType, promptAt: new Date(t0).toISOString() }
   const skip = L.placeholders.has(e.prompt) ? 'workflow_placeholder' : (skipReason(text, s.minChars, s.extraPrefixes) ?? (redactedEmpty(text, query) ? 'redacted_empty' : null))  // raw text for the rules
   if (skip) {
     await skipLog($, s, L.interactive, 'SubagentStart', skip)
@@ -81,7 +81,7 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
         // Opt-in (ACE_FORK_RETRIEVAL_ID=1, default off: fork credit is unconfirmed server-side): its trace names the parent's retrieval
         // (correlation only, no own search). No ids: applied_log_ids and playbook_used stay [] -> nothing is credited a second time.
         const forkRid = switchOn(await $.env.get('ACE_FORK_RETRIEVAL_ID'))  // round 5 C4: 1 / true / on / yes
-        pending = { out: e, state: { tsid: uuid(), userPrompt: subagentBrief(e.prompt), hook: 'SubagentStart',
+        pending = { out: e, state: { tsid: uuid(), userPrompt: subagentBrief(e.prompt), hook: 'SubagentStart', promptAt: new Date(await $.clock.now()).toISOString(),
           parentTaskId: parent?.task_session_id ?? undefined, agentType: e.subagentType || 'fork',
           ...(forkRid && typeof parent?.retrieval_id === 'string' && parent.retrieval_id ? { retrievalId: parent.retrieval_id, forkOf: parent.retrieval_id,
             ...(parent.search_org && parent.search_project ? { searchOrg: parent.search_org, searchProject: parent.search_project } : {}) } : {}) } }  // 8.2.6: and its binding

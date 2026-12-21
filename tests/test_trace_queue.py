@@ -785,3 +785,12 @@ def test_queue_validity_of_a_long_applied_list_is_the_senders_rule(qdir, c):
     rows = Q.settle(qdir, qid(), t, dict(META, applied_log_ids=c["applied"]), 1, DEAD_503, now=T0)
     whole = c["expect"] == c["applied"]  # the sender sends it whole only then
     assert [(r["event"], r.get("reason")) for r in rows] == ([("learn_requeued", "send_failed")] if whole else [("learn_lost", "invalid_meta")]), rows
+
+
+def test_a_replay_sends_the_traces_own_timestamp_never_the_send_time(qdir):
+    """8.4.22: trace.timestamp is the prompt's time; the queue keeps it as stored, also through the full-steps-off form."""
+    at = "2026-12-21T17:05:00.000Z"
+    sent = []
+    Q.settle(qdir, qid(7), dict(trace(), timestamp=at), META, 1, DEAD_502, now=T0)
+    Q.replay(qdir, lambda e: sent.append((e["trace"]["timestamp"], Q.strip_full_steps(e["trace"])["timestamp"])) or (0, "{}"), now=T0 + 61)
+    assert sent == [(at, at)]

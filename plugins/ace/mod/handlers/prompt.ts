@@ -344,7 +344,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // 8.4.17: the visible end of a task that is replaced before its learn (rows only; one row per replaced task: the state / the pending slot it ends is overwritten right after)
   const replaced = (by: string, id: unknown, queued?: boolean) => endRow($, L, s, { event: 'task_replaced', by, task_session_id: id, ...(queued ? { queued: true } : {}) })
   const slotId = (pend: any) => { try { return pyLoads(pend?.state)?.task_session_id } catch { return null } }
-  const save = async (u: StateUpdate) => {
+  const save = async (update: StateUpdate) => {
+    const u = { ...update, promptAt: new Date(t0).toISOString() }  // 8.4.22: submit time, also for a queued prompt that runs later
     if (!defer) {
       const old = (await readState($, s, 'main'))?.task_session_id
       await updateState($, L, s, 'main', u, true)
