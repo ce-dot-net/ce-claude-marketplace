@@ -281,25 +281,29 @@ async function writeQueue($: any, s: Sess, q: Queue) {
 // the last paragraph of the newest main answer (redacted), kept only while the gate is open: what a following complaint hits
 export const lastAnswerFile = (s: Sess) => `${s.sdir}/last-answer.json`
 // redact the WHOLE text first: a secret spanning a blank line (a PEM key) must never be split and leak in part; then split, take the last paragraph, cut
-// 8.4.22 latency: only the last ANSWER_TAIL characters are read (an 800 KB answer was redacted whole). Blank-line runs are collapsed first (the paragraphs
-// stay the same), then the cut moves back over up to 3 non-empty lines (at most 4,000 characters) so a key word just before it still hides its value.
-// ponytail: a secret block longer than that (a PEM body of > ~12 KB) can lose its header at the cut; the entropy rule is then the only guard.
+// 8.4.22 latency: an answer over ANSWER_TAIL characters is not redacted whole (an 800 KB answer took ~40 ms). Blank-line runs are collapsed (the paragraphs stay
+// the same); the window starts at the first PARAGRAPH START at or after the last ANSWER_TAIL characters, plus the last 256 characters of the line before it (a key
+// word whose value starts the window). FAIL-CLOSED (null = no answer paragraph at all) whenever a block may have begun before the window: the last paragraph itself
+// starts before it, the text before the window holds an unclosed PEM header or an odd number of ``` fences, or the window's first line is indented (a YAML / code
+// continuation). Answers made of many short paragraphs keep the latency win; a long last paragraph sends no answer end.
 const ANSWER_TAIL = 8000
-function lastChars(text: string): string {
-  const t = text.length > ANSWER_TAIL * 2 ? text.replace(/\n[ \t\r]*(?:\n[ \t\r]*)+/g, '\n\n') : text
+function lastChars(text: string): string | null {
+  if (text.length <= ANSWER_TAIL) return text
+  const t = text.replace(/\n[ \t\r]*(?:\n[ \t\r]*)+/g, '\n\n')
   if (t.length <= ANSWER_TAIL) return t
-  let i = t.length - ANSWER_TAIL
-  const floor = Math.max(0, i - 4000)
-  for (let n = 0; n < 3 && i > floor; ) {
-    const j = t.lastIndexOf('\n', i - 1)
-    if (j < floor) { i = floor; break }
-    if (t.slice(j + 1, i).trim()) n++
-    i = j
-  }
-  return t.slice(i)
+  const want = t.length - ANSWER_TAIL, br = t.indexOf('\n\n', want)
+  if (br < 0) return null  // the last paragraph starts before the window
+  const cut = br + 2, before = t.slice(0, br)
+  if (/^[ \t]/.test(t.slice(cut))) return null
+  if (before.lastIndexOf('-----BEGIN') > before.lastIndexOf('-----END')) return null
+  if ((before.match(/^[ \t]*```/gm)?.length ?? 0) % 2) return null
+  const prev = before.slice(before.lastIndexOf('\n') + 1).slice(-256)
+  return prev + '\n\n' + t.slice(cut)
 }
 export function lastParagraph(text: string): string | undefined {
-  const para = redact(lastChars(String(text ?? ''))).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).pop() ?? ''
+  const win = lastChars(String(text ?? ''))
+  if (win === null) return undefined
+  const para = redact(win).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).pop() ?? ''
   const end = cps(para).slice(-ANSWER_END_MAX).join('')
   return end.trim() && !redactedEmpty(null, end) ? end : undefined  // only redaction markers left: nothing
 }

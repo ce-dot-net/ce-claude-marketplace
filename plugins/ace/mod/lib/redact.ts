@@ -807,8 +807,8 @@ const INFLECTED = [/(?:passw|kennw)örter[A-Za-z0-9_ÄÖÜäöüß-]{0,64}/giu, 
 const inflectedSpans = (t: string): [number, number][] => INFLECTED.flatMap(rx => [...t.matchAll(rx)].map(m => [m.index + m[0].length - m[1]!.length, m.index + m[0].length] as [number, number]))
 // 8.4.22: a secret key word (any word secretKey knows, German too) whose value stands on a LATER line ('Passwort lautet:\n\nX', 'password:\n\nX'): the first
 // non-empty line after it is hidden, nothing beyond that line. The word starts at a word boundary (one try per word: linear); a filler (lautet, ist, is ...)
-// may stand between it and the ':' / '=', which may then be missing. The value is read in a lookahead, so a key word on the value's line is matched too.
-const BREAK_KEY = /(?<![\p{L}\p{N}_.-])([\p{L}\p{N}_.-]{1,64})[*_"'`]{0,3}(?:[ \t]{1,4}(?:lautet|ist|is|are|sind|heißt|heisst|was|war)(?![\p{L}])[*_"'`]{0,3}[ \t]*[:=]?|[ \t]*[:=])[*_"'`]{0,3}[ \t]*(?=(?:\r?\n[ \t]*)+([^\s][^\n]*))/dgu
+// may stand before the ':' / '=', which is always required (hard-wrapped prose 'The secret was\n...' keeps its next line). The value is read in a lookahead, so a key word on the value's line is matched too.
+const BREAK_KEY = /(?<![\p{L}\p{N}_.-])([\p{L}\p{N}_.-]{1,64})[*_"'`]{0,3}(?:[ \t]{1,4}(?:lautet|ist|is)(?![\p{L}])[*_"'`]{0,3})?[ \t]*[:=][*_"'`]{0,3}[ \t]*(?=(?:\r?\n[ \t]*)+([^\s][^\n]*))/dgu
 function breakSpans(t: string): [number, number][] {
   if (!t.includes('\n')) return []
   const out: [number, number][] = []

@@ -195,3 +195,27 @@ test('lastParagraph: a key word before the 8,000 cut still hides its value (blan
   expect(lastParagraph('x'.repeat(800_000) + '\nPasswort lautet:\n' + '\n'.repeat(9000) + 'Hund7Katze')).toBe(undefined)
   expect(lastParagraph('x'.repeat(800_000) + '\nPasswort lautet:\n' + 'a\n'.repeat(4000) + '\nHund7Katze')).toBe('Hund7Katze')
 })
+
+// ---------- review of d43bc3d3 (B1): never cut inside a block that began before the 8,000-character window ----------
+const HEX = (i: number) => (i.toString(16).padStart(4, '0') + 'a3f9c2e17b4d').repeat(4).slice(0, 64)
+for (const n of [121, 124, 200])
+  test(`lastParagraph: an answer ending in a YAML private_key block of ${n} hex lines leaks no hex line`, () => {
+    const body = Array.from({ length: n }, (_, i) => '  ' + HEX(i)).join('\n')
+    const out = lastParagraph('Here is the config you asked for.\n\n```yaml\nprivate_key: |\n' + body + '\n```') ?? ''
+    expect(Array.from({ length: n }, (_, i) => HEX(i)).filter(h => out.includes(h.slice(0, 24)))).toEqual([])
+  })
+test('lastParagraph: the exact review input (124 lines, no blank line inside) gives no answer_end', () => {
+  const body = Array.from({ length: 124 }, (_, i) => '  ' + HEX(i)).join('\n')
+  expect(lastParagraph('intro\n\nprivate_key: |\n' + body)).toBe(undefined)
+})
+test('lastParagraph: a PEM key with a blank line inside, its header before the window: nothing of it', () => {
+  const b = (k: number) => Array.from({ length: k }, (_, i) => HEX(i)).join('\n')
+  const out = lastParagraph('Key:\n\n-----BEGIN RSA PRIVATE KEY-----\n' + b(140) + '\n\n' + b(3) + '\n-----END RSA PRIVATE KEY-----') ?? ''
+  expect([0, 1, 2].filter(i => out.includes(HEX(i).slice(0, 24)))).toEqual([])
+})
+test('lastParagraph: an odd code fence before the window (the cut inside a code block): no answer_end', () => {
+  expect(lastParagraph('```\n' + 'line\n\n'.repeat(3000) + 'token: abc\n\nlast line')).toBe(undefined)
+})
+test('lastParagraph: a long answer of many short paragraphs keeps its last paragraph', () => {
+  expect(lastParagraph('Short paragraph here.\n\n'.repeat(40_000) + 'The very end.')).toBe('The very end.')
+})

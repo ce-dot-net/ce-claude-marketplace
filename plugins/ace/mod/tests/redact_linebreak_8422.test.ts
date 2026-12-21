@@ -11,12 +11,18 @@ import { lastParagraph } from '../io/usermsg.ts'
 
 const V = 'Hund7Katze'
 for (const t of [`Passwort lautet:\n\n${V}`, `password:\n\n${V}`, `password:\n${V}`, `Kennwort lautet:\n${V}`, `Das Passwort ist:\n\n\n  ${V}`, `token:\n\n${V}`,
-  `PIN:\n\n${V}`, `api_key =\n\n${V}`, `"password":\n\n"${V}"`, `Zugangsdaten:\r\n\r\n${V}`, `Schlüssel lautet\n\n${V}`, `**Passwort:**\n\n${V}`, `Passwörter:\n\n${V}`])
+  `PIN:\n\n${V}`, `api_key =\n\n${V}`, `"password":\n\n"${V}"`, `Zugangsdaten:\r\n\r\n${V}`, `Schlüssel lautet:\n\n${V}`, `**Passwort:**\n\n${V}`, `Passwörter:\n\n${V}`])
   test(`linebreak: ${JSON.stringify(t)} hides the value`, () => { expect(redact(t).includes(V)).toBe(false) })
 test('linebreak: only the first non-empty line goes; the following paragraph stays', () => {
   const o = redact(`Kennwort lautet:\n\n${V}\n\nDanach kommt der Deploy-Schritt.`)
   expect([o.includes(V), o.includes('Danach kommt der Deploy-Schritt.')]).toEqual([false, true])
 })
+// review of d43bc3d3 (B2): a filler without ':' / '=' is prose: hard-wrapped lines stay as in 4116044e
+for (const [t, next] of [['The tokens are\nrotated every day.', 'rotated every day.'], ['The secret was\nleaked in a log', 'leaked in a log'],
+  ['auth is\nhandled by the gateway', 'handled by the gateway'], ['Your PIN is\nnot stored anywhere.', 'not stored anywhere.'], ['Das Passwort ist\nnicht gespeichert.', 'nicht gespeichert.']] as [string, string][])
+  test(`linebreak: prose ${JSON.stringify(t)} keeps its next line (as 4116044e)`, () => {
+    expect([redact(t).includes(next), redact(t)]).toEqual([true, oldRedact(t)])
+  })
 test('linebreak: an unrelated label is not a key word', () => {
   expect(redact('Key:\n\nThe main point stays.')).toBe('Key:\n\nThe main point stays.')
 })
