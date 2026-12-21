@@ -43,7 +43,7 @@ test('german credential words: the value goes', () => {
     expect(HIDDEN.filter(t => redact(t).includes(v))).toEqual([])
 })
 const KEPT = ['das passwort ist falsch', 'Das Passwort ist falsch.', 'Das Passwort ist Falsch', 'das password ist falsch', 'the password is wrong again', 'Das Geheimnis ist Teamarbeit.',
-  'Der Schlüssel ist unter der Matte.', 'Die PIN ist gesperrt', 'Das Passwort ist "falsch"', 'das passwort ist **falsch**', 'Das Kennwort lautet anders als gedacht.', 'der Spin ist 123456', 'pinned: version123',
+  'Der Schlüssel ist unter der Matte.', 'Die PIN ist gesperrt', 'Das Passwort ist "falsch"', 'das passwort ist **falsch**', 'Das Kennwort lautet anders als gedacht.', 'der Spin ist 123456', 'pinned: version123', 'spin: 5', 'SPIN=5', 'opinion: yes', 'userSpin = 3', 'PINNED: true', 'pinterest: on',
   'Ich habe das Passwort geändert und teste Version 8.4.21 morgen.', 'Der Commit c3eb6572 liegt unter plugins/ace/mod/lib/redact.ts.',
   'sha 844a5f1c3d2e1f00aa11bb22cc33dd44ee55ff66 ok', 'Projekt prj_1a2b3c4d5e6f7g8h ist gebunden', `request ${UUID} done`, `patch pat-ch ${UUID}`, 'spat-eu1-notakey', 'the task-ant-colony-optimization run',
   'risk-assessment-and-mitigation-plan', 'AQ.md and AQ. Then we continue.', 'eyJ is how base64 of a brace starts.', 'EURASIA UNION and ASIAPACIFICREGIONALOFFICE']
@@ -51,24 +51,34 @@ test('normal german sentences, hashes, versions, paths, ids and plain uuids stay
   expect(KEPT.filter(t => redact(t) !== t)).toEqual([])
 })
 
-const gone = (text: string, v: string) => [text, redact(text).includes(v)]
-test('explicit assignments hide the value like the English key rule: to the line end or the closing quote', () => {
-  for (const [t, v] of [['{"passwort":"Sommer2026!"}', 'Sommer2026'], ['{"Kennwort": "nurklein"}', 'nurklein'], ['{\\"passwort\\":\\"Sommer2026!\\"}', 'Sommer2026'],
-    ["{'geheimnis': 'ab cd ef'}", 'cd ef'], ['Passwort: nurkleinbuchstaben', 'nurklein'], ['Passwort: mein hund heisst bello', 'bello'], ['Kennwort=abc', 'abc'], ['PIN: 1234', '1234'],
-    ['pin = 482913', '482913'], ['**Passwort**: nurklein', 'nurklein'], ['**Passwort:** nurklein', 'nurklein'], ['Zugangsdaten: admin / geheim', 'geheim'], ['Schlüssel: "zwei worte" ok', 'zwei worte']] as [string, string][])
-    expect(gone(t, v)).toEqual([t, false])
-  expect(redact('{"passwort": "Sommer2026!", "port": 5432}')).toBe('{"passwort": "[redacted]", "port": 5432}')
+// Parity: a German credential word is a key exactly like 'password': same output in every key shape.
+const WORDS = ['passwort', 'Passwort', 'kennwort', 'zugangsdaten', 'schlüssel', 'schluessel', 'geheimnis', 'pin', 'pincode', 'PIN']
+const cap = (w: string) => w[0]!.toUpperCase() + w.slice(1)
+const SHAPES: [string, (w: string) => string][] = [
+  ['colon', w => `${w}: nurklein`], ['equals', w => `${w}=abc`], ['number', w => `${w}: 1234`], ['several words', w => `${w}: mein hund heisst bello`],
+  ['unquoted with comma and slash', w => `${w}: admin / geheim, noch mehr`], ['json', w => `{"${w}": "nur klein", "port": 5432}`], ['escaped json', w => `{\\"${w}\\": \\"nurklein\\"}`],
+  ['single quoted', w => `{'${w}': 'ab cd ef'}`], ['env', w => `DB_${w.toUpperCase()}=nurklein`], ['export', w => `export ${w}="nur klein"`],
+  ['suffixed', w => `${w}_neu: nurklein`], ['suffixed dash', w => `${w}-alt = nurklein`], ['prefixed', w => `db_${w}: nurklein`], ['camel', w => `user${cap(w)}: nurklein`],
+  ['camel suffixed', w => `${w}Neu: nurklein`], ['dotted', w => `app.${w}: nurklein`], ['yaml block', w => `${w}: |\n  geheim\n  zweite\n\nrest`], ['next line', w => `${w}:\n  admin / geheim\n\nrest`],
+  ['yaml name value', w => `- name: ${w}\n  value: nurklein`], ['json name value', w => `{"name": "${w}", "value": "nurklein"}`], ['flag', w => `tool --${w} nurklein rest`],
+  ['flag equals', w => `tool --db-${w}=nurklein`], ['url query', w => `https://h.de/a?${w}=nurklein&x=1`], ['php define', w => `define('DB_${w.toUpperCase()}', 'nurklein');`],
+  ['after prose', w => `bitte beachte das ${w}: nurklein`], ['markdown colon inside', w => `**${w}:** nurklein`],
+]
+const swap = (s: string, w: string) => s.split('PASSWORD').join(w.toUpperCase()).split('Password').join(cap(w)).split('password').join(w)
+for (const w of WORDS)
+  test(`parity with password: ${w}`, () => {
+    const got: string[][] = [], want: string[][] = []
+    for (const [name, shape] of SHAPES) { got.push([name, redact(shape(w))]); want.push([name, swap(redact(shape('password')), w)]) }
+    expect(got).toEqual(want)
+    expect([secretKey(w), secretKey(`${w}_neu`), secretKey(`user${cap(w)}`)]).toEqual([true, true, true])
+    expect(deepRedact({ [w]: 'nurklein', a: { [`${w}_neu`]: ['y'] }, env: [{ name: w, value: 'z' }] })).toEqual({ [w]: '[redacted]', a: { [`${w}_neu`]: '[redacted]' }, env: [{ name: w, value: '[redacted]' }] })
+  })
+test('pin is a word only at a segment or camel-case boundary', () => {
+  for (const k of ['pin', 'PIN', 'userPin', 'cardPIN', 'simPIN', 'pin_code', 'sim.pin', 'card-pin', 'pinCode', 'userPinHash']) expect([k, secretKey(k)]).toEqual([k, true])
+  for (const k of ['spin', 'SPIN', 'pinned', 'PINNED', 'opinion', 'userSpin', 'Pinterest', 'ping']) expect([k, secretKey(k)]).toEqual([k, false])
 })
 test("the prose forms skip markdown emphasis and do not stop at a quote inside a word", () => {
   for (const [t, v] of [['Das Passwort ist **Sommer2026!**', 'Sommer2026'], ['das Passwort lautet _Zq9xK7wP_', 'Zq9xK7wP'], ["Das Kennwort ist Ab'cd1234ef", 'cd1234ef'],
     ['the password is `Zq9x"K7wPm3`', 'K7wPm3'], ['**Passwort** ist Zq9xK7wP', 'Zq9xK7wP']] as [string, string][])
-    expect(gone(t, v)).toEqual([t, false])
-})
-test('german credential keys: secretKey, deepRedact and name / value pairs drop the whole value', () => {
-  for (const k of ['passwort', 'Kennwort', 'db_passwort', 'Zugangsdaten', 'Schlüssel', 'schluessel', 'geheimnis', 'PIN', 'pin_code']) expect([k, secretKey(k)]).toEqual([k, true])
-  for (const k of ['pinned', 'spin', 'opinion', 'name']) expect([k, secretKey(k)]).toEqual([k, false])
-  expect(deepRedact({ passwort: 'nurklein', a: { Kennwort: 'x', Schlüssel: ['y'] }, env: [{ name: 'Passwort', value: 'nurklein' }] }))
-    .toEqual({ passwort: '[redacted]', a: { Kennwort: '[redacted]', Schlüssel: '[redacted]' }, env: [{ name: 'Passwort', value: '[redacted]' }] })
-  for (const t of ['{"name": "Passwort", "value": "nurklein"}', '- name: Schlüssel\n  value: nurklein', '{\\"name\\": \\"Kennwort\\", \\"value\\": \\"nurklein\\"}'])
-    expect(gone(t, 'nurklein')).toEqual([t, false])
+    expect([t, redact(t).includes(v)]).toEqual([t, false])
 })
