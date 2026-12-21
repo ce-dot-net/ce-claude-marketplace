@@ -194,12 +194,12 @@ both('a <pasted_content> block with code is replaced by the marker, his typed se
   const m = t.user_messages[0]
   expect([m.text.includes('why does this fail?'), m.text.includes('at Object.fn'), m.text.includes('at f (x.js:6:1)'), /\[pasted block, \d+ chars\]/.test(m.text)]).toEqual([true, false, true, true])
 })
-both('a pasted PROSE paragraph (dictation) stays whole, counted as pasted_prose_chars; the tag itself is gone', async ($, on) => {
+both('a pasted PROSE paragraph (dictation) stays whole inside its pasted_content tags, counted as pasted_prose_chars', async ($, on) => {
   const h = host(on, base())
   const prose = 'I think we should wait with the release until the server team has confirmed the new field, because otherwise the lessons would be wrong.'
   const t = await deliver($, h, `ok, listen:\n<pasted_content id="p2">${prose}</pasted_content id="1">`)
   const m = t.user_messages[0]
-  expect([m.text.includes(prose), m.text.includes('pasted_content'), m.pasted_chars, m.pasted_prose_chars]).toEqual([true, false, undefined, prose.length])
+  expect([m.text.includes(`<pasted_content id="p2">${prose}</pasted_content id="p2">`), m.pasted_chars, m.pasted_prose_chars]).toEqual([true, undefined, prose.length])
   expect(attached(h)[0].pasted_prose_chars).toBe(prose.length)
 })
 both('mixed: a tagged prose block and a tagged code block in one text: prose kept, code replaced', async ($, on) => {
@@ -444,4 +444,57 @@ both('<pasted_content id="1"> ... </pasted_content id="1">: two different blocks
   const t = await deliver($, h, `first: <pasted_content id="7">${code}</pasted_content id="7"> then <pasted_content id="8">${code}x</pasted_content id="8"> and <pasted_content id="9">${code}y`)
   const m = t.user_messages[0]
   expect([(m.text.match(/\[pasted block, \d+ chars\]/g) ?? []).length, m.text.includes('pasted_content'), m.text.includes('"k0"'), m.text.startsWith('first: ')]).toEqual([3, false, false, true])
+})
+
+// ---------- server contract: kept pasted PROSE stays marked exactly as Claude Code writes it (a quote counts as his words only outside the mark; a message that is exactly one paste counts as his) ----------
+const O = (id: string) => `<pasted_content id="${id}">`, C = (id: string) => `</pasted_content id="${id}">`
+const PROSE = 'I think we should wait with the release until the server team has confirmed the new field today.'
+const opens = (x: string) => (x.match(/<pasted_content\b[^>]*>/g) ?? []).length, closes = (x: string) => (x.match(/<\/pasted_content\b[^>]*>/g) ?? []).length
+both('tags: a prose paste is kept with both tags and their id; a message that is exactly one paste is sent as exactly that', async ($, on) => {
+  const h = host(on, base())
+  const t = await deliver($, h, O('4821') + PROSE + C('4821'))
+  expect(t.user_messages[0].text).toBe(O('4821') + PROSE + C('4821'))
+})
+both('tags: two pastes, one prose (kept with tags) one code (marker), his sentence between them', async ($, on) => {
+  const h = host(on, base())
+  const code = Array.from({ length: 6 }, (_, i) => `{"k${i}": [1, 2, ${i}], "x": (a == b)};`).join('\n')
+  const t = await deliver($, h, `look: ${O('1')}${PROSE}${C('1')} and this log ${O('2')}${code}${C('2')} ok`)
+  expect(t.user_messages[0].text).toBe(`look: ${O('1')}${PROSE}${C('1')} and this log [pasted block, ${code.length} chars] ok`)
+})
+both('tags: a missing closing tag in the source is added', async ($, on) => {
+  const h = host(on, base())
+  const t = await deliver($, h, 'listen: ' + O('7') + PROSE)
+  expect(t.user_messages[0].text).toBe('listen: ' + O('7') + PROSE + C('7'))
+})
+both('tags: the 8,000 cut inside a paste shortens its inner text and re-adds the closing tag within the limit, counted in truncated_chars', async ($, on) => {
+  const h = host(on, base())
+  const long = 'we wait for the server team before the release. '.repeat(250)
+  const raw = 'before ' + O('9') + long + C('9')
+  const m = (await deliver($, h, raw)).user_messages[0]
+  expect([[...m.text].length <= 8000, [...m.text].length > 7900, m.text.startsWith('before ' + O('9')), m.text.endsWith(C('9')), opens(m.text), closes(m.text), m.truncated]).toEqual([true, true, true, true, 1, 1, true])
+  expect(m.truncated_chars).toBe(raw.length - ([...m.text].length - C('9').length))
+})
+both('tags: a cut that falls on the tag syntax itself never leaves half a tag or an empty unclosed paste', async ($, on) => {
+  const h = host(on, base())
+  for (const pad of [7975, 7985, 7999]) {
+    const m = (await deliver($, h, 'a'.repeat(pad) + ' ' + O('123456') + PROSE + C('123456'))).user_messages.at(-1)
+    expect([[...m.text].length <= 8000, opens(m.text), closes(m.text), /<\/?pasted[^>]*$/.test(m.text), m.truncated]).toEqual([true, opens(m.text), opens(m.text), false, true])
+  }
+})
+both('tags: redaction inside a tagged block and next to the tag keeps the tags', async ($, on) => {
+  const h = host(on, base())
+  const t = await deliver($, h, `${SECRET} ${O('5')}we wait, the token is ${SECRET} and then we release it all.${C('5')} ${SECRET}`)
+  const x = t.user_messages[0].text
+  expect([x.includes(SECRET.slice(4, 12)), x.includes(O('5')), x.includes(C('5'))]).toEqual([false, true, true])
+})
+both('tags: where redaction would swallow a tag, the paste is replaced by the marker BEFORE redacting: no half tag, nothing pasted leaks', async ($, on) => {
+  const h = host(on, base())
+  const t = await deliver($, h, `deploy with password: ${O('6')}hunter2hunter2 and the rest of my words here${C('6')} thanks`)
+  const x = t.user_messages[0].text
+  expect([x.includes('hunter2'), opens(x), closes(x)]).toEqual([false, 0, 0])
+})
+both('tags: a tagged paste of markers only is not sent', async ($, on) => {
+  const h = host(on, base())
+  const t = await deliver($, h, O('3') + SECRET + C('3'))
+  expect(t.user_messages).toBe(undefined)
 })
