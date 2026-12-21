@@ -2,6 +2,7 @@
 // kind ('complaint' when the existing rejection detector says reject: lib/evidence rejectionProbe, then lib/rejection classifyRejection; else 'note').
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
+import { both } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, submit } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
@@ -37,7 +38,7 @@ const typed = ($: any, text: string, kind: string = 'composer', extra: any = {})
 const rows = (h: any, ...ev: string[]) => h.rows().filter((r: any) => ev.includes(r.event))
 const summary = (t: any) => (t.user_messages ?? []).map((m: any) => [m.text, m.source ?? null, m.kind, m.after_step ?? null])
 
-test('(a) an answer-only typed turn is skipped as no_substantial_work and reaches the next learned trace, once', async ($, on) => {
+both('(a) an answer-only typed turn is skipped as no_substantial_work and reaches the next learned trace, once', async ($, on) => {
   const h = host(on, mk())
   await answerOnly($, CI, 't0')
   expect(h.learns().length).toBe(0)
@@ -48,12 +49,12 @@ test('(a) an answer-only typed turn is skipped as no_substantial_work and reache
   expect(t.task).toBe('User request: ' + HUMAN)
   expect((await learned($, h)).user_messages).toBe(undefined)
 })
-test('(b) the same text typed into a running turn is in that turn\'s trace, kind note', async ($, on) => {
+both('(b) the same text typed into a running turn is in that turn\'s trace, kind note', async ($, on) => {
   const h = host(on, mk())
   await mainTask($, h); h.advance(10); await typed($, CI); h.advance(10); await $.tool.call({ tool: 'Bash', command: 'x' } as any); await done($)
   expect(summary(h.trace(h.learns()[0]!))).toEqual([[CI, null, 'note', 3]])
 })
-test('(c) typed as the start of real work: it is the task text (prompt_origin composer) and is never queued a second time', async ($, on) => {
+both('(c) typed as the start of real work: it is the task text (prompt_origin composer) and is never queued a second time', async ($, on) => {
   const h = host(on, mk())
   await submit($, CI); await $.turn.start({ text: CI, turnId: 't1' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any); await done($)
@@ -61,14 +62,14 @@ test('(c) typed as the start of real work: it is the task text (prompt_origin co
   expect([t.task, t.prompt_origin, t.user_messages]).toEqual(['User request: ' + CI, 'composer', undefined])
   expect((await learned($, h)).user_messages).toBe(undefined)
 })
-test('(d) a complaint typed into a running turn: kind complaint with the end of the answer it hits', async ($, on) => {
+both('(d) a complaint typed into a running turn: kind complaint with the end of the answer it hits', async ($, on) => {
   const h = host(on, mk())
   await answerOnly($, 'please look at the release gate for me', 't0')
   await mainTask($, h); h.advance(10); await typed($, VERARSCHT); h.advance(10); await $.tool.call({ tool: 'Bash', command: 'x' } as any); await done($)
   const m = h.trace(h.learns()[0]!).user_messages.find((x: any) => x.text === VERARSCHT)
   expect([m.kind, m.answer_end, m.after_step]).toEqual(['complaint', END, 3])
 })
-test('(e) a complaint as its own turn (the agent only answers) is not dropped: next trace, kind complaint, with answer_end', async ($, on) => {
+both('(e) a complaint as its own turn (the agent only answers) is not dropped: next trace, kind complaint, with answer_end', async ($, on) => {
   const h = host(on, mk())
   await learned($, h)                                   // the answer it complains about
   await $.turn.start({ text: 'x', turnId: 'z' } as any); await complete($, 'z')
@@ -78,25 +79,25 @@ test('(e) a complaint as its own turn (the agent only answers) is not dropped: n
   expect([m.kind, m.source, typeof m.answer_end]).toEqual(['complaint', 'own_turn_unlearned', 'string'])
   expect(m.answer_end.includes('Sorry')).toBe(false)     // the answer it HITS, not the reply to the complaint
 })
-test('(f) counter-case: anger about something else is a note, no answer_end', async ($, on) => {
+both('(f) counter-case: anger about something else is a note, no answer_end', async ($, on) => {
   const h = host(on, mk())
   await answerOnly($, WETTER, 't0')
   const m = (await learned($, h)).user_messages[0]
   expect([m.kind, 'answer_end' in m]).toEqual(['note', false])
 })
-test('(g) a short decision (prompt_too_short, skipped for search) reaches the next learned trace', async ($, on) => {
+both('(g) a short decision (prompt_too_short, skipped for search) reaches the next learned trace', async ($, on) => {
   const h = host(on, mk())
   await submit($, OPUS)
-  expect(rows(h, 'search_skipped', 'prompt_skipped').length >= 0).toBe(true)
+  expect(h.rows().some((r: any) => r.reason === 'prompt_too_short')).toBe(true)
   expect(h.searches().length).toBe(0)
   expect(summary(await learned($, h))).toEqual([[OPUS, 'own_turn_unlearned', 'note', 0]])
 })
-test('(g2) the 16-character decision as an answer-only turn is queued the same way', async ($, on) => {
+both('(g2) the 16-character decision as an answer-only turn is queued the same way', async ($, on) => {
   const h = host(on, mk())
   await answerOnly($, NEIN, 't0')
   expect(summary(await learned($, h))).toEqual([[NEIN, 'own_turn_unlearned', 'note', 0]])
 })
-test('(h) the last thing in the session: counted as unsent at end, no text anywhere in the rows', async ($, on) => {
+both('(h) the last thing in the session: counted as unsent at end, no text anywhere in the rows', async ($, on) => {
   const h = host(on, mk())
   await submit($, OPUS)
   await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
@@ -104,7 +105,7 @@ test('(h) the last thing in the session: counted as unsent at end, no text anywh
   expect(r.map((x: any) => x.count)).toEqual([1])
   expect(JSON.stringify(r).includes('Opus')).toBe(false)
 })
-test('(i) peer, task-notification, bridge and unknown origins are never queued', async ($, on) => {
+both('(i) peer, task-notification, bridge and unknown origins are never queued', async ($, on) => {
   const h = host(on, mk())
   await submit($, 'peer says please keep the gate as it is now', 'peer')
   await submit($, '<task-notification>done</task-notification>', 'task-notification')
@@ -114,19 +115,19 @@ test('(i) peer, task-notification, bridge and unknown origins are never queued',
   expect((await learned($, h)).user_messages).toBe(undefined)
 })
 for (const [name, o] of [['no announcement', { announce: false }], ['no consent', { cfg: {} }]] as [string, any][])
-  test(`(j) gate off (${name}): nothing is queued or sent`, async ($, on) => {
+  both(`(j) gate off (${name}): nothing is queued or sent`, async ($, on) => {
     const h = host(on, mk(o))
     await answerOnly($, CI, 't0'); await submit($, OPUS)
     expect(h.files.has(QUEUE)).toBe(false)
     expect((await learned($, h)).user_messages).toBe(undefined)
   })
-test('(k) an aborted turn: its typed text is queued', async ($, on) => {
+both('(k) an aborted turn: its typed text is queued', async ($, on) => {
   const h = host(on, mk())
   await submit($, CI); await $.turn.start({ text: CI, turnId: 't0' } as any); await $.tool.call({ tool: 'Bash', command: 'x' } as any)
   await complete($, 't0', '', 'aborted')
   expect(summary(await learned($, h))).toEqual([[CI, 'own_turn_unlearned', 'note', 0]])
 })
-test('(l) a mid-turn text with no tool after it (undelivered / after a reload) is not lost: next trace, position_unknown, no after_step', async ($, on) => {
+both('(l) a mid-turn text with no tool after it (undelivered / after a reload) is not lost: next trace, position_unknown, no after_step', async ($, on) => {
   const h = host(on, mk())
   await mainTask($, h); h.advance(10); await typed($, CI); await done($)
   expect(h.trace(h.learns()[0]!).user_messages).toBe(undefined)
@@ -134,7 +135,7 @@ test('(l) a mid-turn text with no tool after it (undelivered / after a reload) i
   const m = (await learned($, h)).user_messages[0]
   expect([m.text, m.source, m.position_unknown, 'after_step' in m, m.kind]).toEqual([CI, 'midturn_undelivered', true, false, 'note'])
 })
-test('(m) an undelivered text that starts its own (learned) turn is taken out of the queue: no double booking', async ($, on) => {
+both('(m) an undelivered text that starts its own (learned) turn is taken out of the queue: no double booking', async ($, on) => {
   const h = host(on, mk())
   await mainTask($, h); h.advance(10); await typed($, CI); await done($)
   await $.turn.start({ text: CI, turnId: 't2' } as any)
@@ -142,27 +143,27 @@ test('(m) an undelivered text that starts its own (learned) turn is taken out of
   expect(h.trace(h.learns()[1]!).user_messages).toBe(undefined)
   expect((await learned($, h)).user_messages).toBe(undefined)
 })
-test('(m2) ... and if that own turn is NOT learned, the text is queued once as own_turn_unlearned', async ($, on) => {
+both('(m2) ... and if that own turn is NOT learned, the text is queued once as own_turn_unlearned', async ($, on) => {
   const h = host(on, mk())
   await mainTask($, h); h.advance(10); await typed($, CI); await done($)
   await $.turn.start({ text: CI, turnId: 't2' } as any); await complete($, 't2')
   expect(summary(await learned($, h))).toEqual([[CI, 'own_turn_unlearned', 'note', 0]])
 })
-test('(o) the queue is bounded: 12 short texts, the newest 10 travel, the rest is counted', async ($, on) => {
+both('(o) the queue is bounded: 12 short texts, the newest 10 travel, the rest is counted', async ($, on) => {
   const h = host(on, mk())
   for (let i = 10; i < 22; i++) { h.advance(2); await submit($, `no ${i}`) }
   const t = await learned($, h)
   expect(t.user_messages.map((m: any) => m.text)).toEqual(Array.from({ length: 10 }, (_, i) => `no ${i + 12}`))
   expect(t.user_messages_omitted).toBe(2)
 })
-test('(p) log rows carry counts only', async ($, on) => {
+both('(p) log rows carry counts only', async ($, on) => {
   const h = host(on, mk())
   await submit($, OPUS); await learned($, h)
   const mine = JSON.stringify(h.rows().filter((r: any) => /^user_message/.test(r.event)))
   expect(mine.length > 10).toBe(true)
   expect(mine.includes('Opus')).toBe(false)
 })
-test('(q) a partial trace carries the queue too', async ($, on) => {
+both('(q) a partial trace carries the queue too', async ($, on) => {
   const h = host(on, mk({ partial: true }))
   await submit($, OPUS)
   await mainTask($, h); await $.classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] } as any); await done($, 'waiting')
@@ -182,7 +183,7 @@ test('userMessagesField: position_unknown needs no after_step; kind and answer_e
 // ---------- security: redact the WHOLE answer before it is split; the notice names everything that travels ----------
 const BODY1 = 'MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun', BODY2 = 'VTLwFiyn7Ci2NPWb9ZlPz8Ek8ZxTGvD6yqQXr5rR1LzXo9OeKbqTn2gqYk3WcVt'
 const PEM = `-----BEGIN RSA PRIVATE KEY-----\n${BODY1}\n\n${BODY2}\n-----END RSA PRIVATE KEY-----`
-test('a PEM key with a blank line at the end of the answer: nothing of it reaches the last-answer file or answer_end', async ($, on) => {
+both('a PEM key with a blank line at the end of the answer: nothing of it reaches the last-answer file or answer_end', async ($, on) => {
   const h = host(on, mk())
   await answerOnly($, 'show me the deploy key please', 't0', 'Here is the key you asked for:\n\n' + PEM)
   const file = h.files.get(`${SDIR}/last-answer.json`) ?? ''
@@ -192,7 +193,7 @@ test('a PEM key with a blank line at the end of the answer: nothing of it reache
   const all = JSON.stringify(t.user_messages)
   expect([all.includes(BODY1.slice(0, 20)), all.includes(BODY2.slice(0, 20))]).toEqual([false, false])
 })
-test('the notice v2 names what travels; a user who saw the old line sees it once more; no typed text in it', async ($, on) => {
+both('the notice v2 names what travels; a user who saw the old line sees it once more; no typed text in it', async ($, on) => {
   const h = host(on, mk({ files: { [`${ROOT}/user-messages-notice`]: '1' } }))
   await submit($, OPUS); await submit($, 'nicht so.')
   const lines = h.logs.filter((l: string) => l.startsWith('ACE: '))

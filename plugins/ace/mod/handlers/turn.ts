@@ -9,7 +9,7 @@ import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
 import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
-import { pyDumps, pyLoads } from '../lib/pyjson'
+import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { appliedProfile, safeComponent as safe } from '../lib/state'
 import { isValidPatternId } from '../lib/render'
@@ -19,7 +19,7 @@ import { enqueueVerified, settleVote } from '../io/vote'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
-import { doubleBookedFile, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
+import { doubleBookedFile, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
 export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
@@ -39,13 +39,13 @@ const shownField = (state: any, applied: number[]) => {
   return ids.length ? { shown_ids: ids } : {}
 }
 // 8.4.21: the one log row of a main learn that had typed texts: COUNTS only, never text
-async function userMessagesRow($: any, s: Sess, typed: (NonNullable<Taken> & { queued?: number; complaint?: number }) | undefined, tsid: string | undefined, sent: number, omitted: number, dropped: string | null, kept?: { text: string }[], omittedChars?: number) {
+async function userMessagesRow($: any, s: Sess, typed: (NonNullable<Taken> & { queued?: number; complaint?: number }) | undefined, tsid: string | undefined, sent: number, omitted: number, dropped: string | null, kept?: { text: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number }[], omittedChars?: number) {
   if (!typed) return
   const c = typed.counts
   await relLog($, s, { timestamp: await nowIso($), event: 'user_messages_attached', session_id: s.sessionId, task_session_id: tsid ?? null, sent, delivered: typed.entries.length, undelivered: typed.undelivered, queued_taken: typed.queued ?? 0, complaints: typed.complaint ?? 0,
     not_human: c.not_human, origin_unknown: c.origin_unknown, machine_text: c.machine_text, empty_after_redaction: c.empty_after_redaction, omitted, kinds: c.kinds,
     total_chars: (kept ?? []).reduce((n, m) => n + [...m.text].length, 0), omitted_chars: omittedChars ?? 0,
-    pasted_chars: typed.entries.reduce((n, m) => n + (m.pasted_chars ?? 0), 0), pasted_prose_chars: typed.entries.reduce((n, m) => n + (m.pasted_prose_chars ?? 0), 0), truncated_chars: typed.entries.reduce((n, m) => n + (m.truncated_chars ?? 0), 0), ...(dropped ? { dropped } : {}), source: 'mod' }).catch(() => {})
+    pasted_chars: (kept ?? []).reduce((n, m) => n + (m.pasted_chars ?? 0), 0), pasted_prose_chars: (kept ?? []).reduce((n, m) => n + (m.pasted_prose_chars ?? 0), 0), truncated_chars: (kept ?? []).reduce((n, m) => n + (m.truncated_chars ?? 0), 0), ...(dropped ? { dropped } : {}), source: 'mod' }).catch(() => {})
 }
 // true = a learn was dispatched (the detached launcher started); 'later' = it goes out after the self-eval, which logs the line
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop', effortEvent: string | undefined,
@@ -79,6 +79,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   }
   // 8.4.21: this task's mid-turn texts, taken out of the buffer now (with the state and the tools): a new prompt may start while a self-eval runs
   const typed: Taken = key === 'main' && !state.task_origin ? await takeUserMessages($, L, s, state.task_session_id).catch(() => undefined) : undefined
+  // B1: queued NOW, before the self-eval window: a text that starts its own turn meanwhile is found there (dropPromoted); this task's trace never takes it
+  if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step === undefined), 'undelivered', state.task_session_id)
   await noteMain()  // before the self-eval window: a quick rejection then finds [] (empty_ids), never an older task's ids
   const prompt: string = state.user_prompt ?? ''
   const machine: string | undefined = key === 'main' && typeof state.task_origin === 'string' && state.task_origin ? state.task_origin : undefined  // 8.4.7: a machine-origin task: no votes, no rejection record, no self-eval
@@ -88,7 +90,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const skip = !prompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !hasSubstantialWork(recs) ? 'no_substantial_work' : null
   if (skip) {
     await userMessagesRow($, s, typed, state.task_session_id, 0, 0, `learn_skipped:${skip}`)
-    if (typed?.raw.length) await queueEntries($, L, s, typed.raw, `learn_skipped:${skip}`)
+    if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step !== undefined), `learn_skipped:${skip}`)
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_skipped', session_id: s.sessionId, task_session_id: state.task_session_id ?? null, reason: skip, source: 'mod' }).catch(() => {})
     await reap($, L, s, key, state)
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, source: 'mod' })
@@ -155,7 +157,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const follow = partial?.follow ?? null
     // the queue of unlearned / unproven texts (not for a parked trace): taken BEFORE this task's own undelivered texts are queued for the next one
     const queued = key === 'main' && !park && !machine ? await takeQueue($, L, s, tsid) : undefined
-    if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step === undefined), 'undelivered')
+    if (key === 'main' && park && state.task_session_id) await dropOwnRecords($, L, s, state.task_session_id)
     const pool = [...(typed?.entries ?? []), ...(queued?.entries ?? []), ...(follow ? [{ after_step: recs.length, ...follow, source: 'follow_up_that_dropped_the_deferral' }] : [])]
     const typedT: Taken = typed ?? (pool.length || queued?.dropped ? { entries: [], undelivered: 0, counts: { kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 }, raw: [] } : undefined)
     const umGate = typedT ? (park ? 'parked' : await userMessagesGate($, L, s)) : null
@@ -201,7 +203,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       await settle(!error)
       await relLog($, s, { timestamp: await nowIso($), event: 'trace_sinked', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null,
         trace_id: qid, path, bytes: body.length, steps: trace.trajectory.length, error, source: 'mod' })
-      return false
+      return !!partial && !error  // a partial trace that reached the sink took its follow-up with it
     }
     const traceFile = `${s.root}/tmp/ace-trace-${qid}.json`
     await writePrivate($, traceFile, pyDumps(trace))
@@ -268,7 +270,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       agent_type: agentType, task_session_id: tsid ?? null, parent_task_id: state.parent_task_id ?? null, retrieval_id: state.retrieval_id ?? null,
       applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success: success ?? null, spawn_exit: spawned?.exitCode ?? null,
       used_source: source, ...(trace.applied_log_ids.length && state.shown_scores ? { applied_profile: appliedProfile(state.shown_scores, trace.applied_log_ids) } : {}), source: 'mod' })
-    return !!spawned && spawned.exitCode === 0
+    return partial ? sent : !!spawned && spawned.exitCode === 0  // a queued partial trace will be sent: its follow-up is in it
     })() } catch (e) { await settle(false); throw e }
   }
 
@@ -455,43 +457,53 @@ export async function endDeferred($: any, L: Load, s: Sess): Promise<void> {
   const state = anchor ? await readState($, s, 'main') : undefined
   if (!anchor || !state) return
   const file = `${deferredDir(s)}/${safe(anchor)}.json`
-  await writePrivate($, file, pyDumps({ org: s.org ?? null, project: s.project, session_id: s.sessionId, task: anchor, state, tools: await takeTools($, L, s, 'main') }))
+  await writePrivate($, file, pyDumps({ org: s.org ?? null, project: s.project, session_id: s.sessionId, task: anchor, state, at: await $.clock.now(), tools: await takeTools($, L, s, 'main'), typed: await snapshotTyped($, L, s, anchor) }))
   await clearDeferred($, L, s)
   try {
     await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', anchor, { follow: null })
-    await rm($, file)
+    await run($, ['/bin/rm', '-f', file])
   } catch (err) {
     await relLog($, s, { timestamp: await nowIso($), event: 'deferred_partial_stored', session_id: s.sessionId, task_session_id: anchor, count: 1, source: 'mod' }).catch(() => {})
     throw err
   }
 }
-// session.start: a stored deferred task of THIS project is learned once (claimed by a rename first). Unreadable = dropped and counted.
+// session.start: a stored deferred task of THIS project is learned once, claimed by a rename first (`mv -n` exits 0 on macOS also when it moved nothing: the result is
+// checked). Unreadable, older than 7 days, switched off = dropped and counted; a claim left behind for over an hour (a killed start) is dropped and counted too.
+export const DEFERRED_MAX_AGE_MS = 7 * 86_400_000, CLAIM_STALE_MS = 3_600_000
 export async function recoverDeferred($: any, L: Load, s: Sess): Promise<void> {
   const dir = deferredDir(s)
-  const names: string[] = ((await $.fs.list(dir).catch(() => [])) as any[]).map(f => f.name).filter((n: string) => n.endsWith('.json'))
-  for (const name of names) {
+  const list: any[] = await $.fs.list(dir).catch(() => [])
+  const drop = async (file: string, reason: string) => { await run($, ['/bin/rm', '-f', file]); await relLog($, s, { timestamp: await nowIso($), event: 'deferred_partial_dropped', reason, count: 1, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
+  for (const f of list) {
+    const claimed = /\.claim(?:-(\d+))?$/.exec(f.name)
+    if (claimed && await $.clock.now() - Number(claimed[1] ?? f.mtimeMs) > CLAIM_STALE_MS) await drop(`${dir}/${f.name}`, 'stale_claim')
+  }
+  for (const { name } of list) {
+    if (!name.endsWith('.json')) continue
     const file = `${dir}/${name}`
-    const drop = async (reason: string) => { await rm($, file); await relLog($, s, { timestamp: await nowIso($), event: 'deferred_partial_dropped', reason, count: 1, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
     const d: any = await readJson($, file)
-    if (!d || typeof d.task !== 'string' || !d.task || !d.state || !Array.isArray(d.tools)) { await drop('corrupt'); continue }
+    if (!d || typeof d.task !== 'string' || !d.task || !d.state || !Array.isArray(d.tools)) { await drop(file, 'corrupt'); continue }
+    const at = Number(num(d.at))
+    if (!(await $.clock.now() - at < DEFERRED_MAX_AGE_MS)) { await drop(file, 'expired'); continue }  // also while the gate stays closed or headless
     if (d.project !== s.project || (d.org ?? null) !== (s.org ?? null)) continue  // another binding: not ours to send
     const gate = await partialTracesGate($, L, s)
-    if (gate === 'switch_off' || gate === 'disabled') { await drop(gate); continue }  // consent withdrawn: the data goes
+    if (gate === 'switch_off' || gate === 'disabled') { await drop(file, gate); continue }  // consent withdrawn: the data goes
     if (gate || await readState($, s, 'main')) return  // not announced / headless / a task is already here: a later start
-    const claim = `${file}.claim`
-    const mv = await run($, ['mv', '-n', file, claim])
-    if (!mv || mv.exitCode !== 0) continue
+    const claim = `${file}.claim-${Math.floor(await $.clock.now())}`
+    const mv = await run($, ['/bin/mv', '-n', file, claim])
+    if (!mv || mv.exitCode !== 0 || !(await $.fs.exists(claim)) || await $.fs.exists(file)) continue
     const state = { ...d.state }
     delete state.rendered_context  // no re-insert of the old session's patterns after a compaction
     try {
       await writePrivate($, stateFile(s, 'main'), pyDumps(state))
       await clearTools($, L, s, 'main')
       await writePrivate($, toolsFile(s, 'main'), d.tools.map((r: unknown) => pyDumps(r)).join('\n'))
+      await restoreTyped($, L, s, d.typed)
       const from = typeof d.session_id === 'string' && d.session_id ? d.session_id : s.sessionId
       await learn($, L, { ...s, sessionId: from }, 'main', '', 'Stop', undefined, undefined, '', d.task, { follow: null })
-      await rm($, claim)
+      await run($, ['/bin/rm', '-f', claim])
     } catch (err) {
-      await run($, ['mv', '-n', claim, file])
+      await run($, ['/bin/mv', '-n', claim, file])
       throw err
     }
   }

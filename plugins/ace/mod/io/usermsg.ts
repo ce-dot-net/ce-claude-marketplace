@@ -58,7 +58,7 @@ export async function partialTracesConfigOn($: any, L: Load, s: Sess): Promise<b
   try {
     if (await $.fs.exists(f)) {
       const j = JSON.parse(await $.fs.read(f))
-      if (!j || typeof j !== 'object' || Array.isArray(j) || j.partialTraces === false) return false
+      if (!j || typeof j !== 'object' || Array.isArray(j) || ('partialTraces' in j && j.partialTraces !== true)) return false
     }
   } catch { return false }
   return !(await repoOptedOut($, L, s.cwd, 'partialTraces'))
@@ -94,7 +94,7 @@ async function repoOptedOut($: any, L: Load, cwd: string, key: string): Promise<
     if (!exists) continue
     try {
       const j = JSON.parse(await $.fs.read(f))
-      if (!j || typeof j !== 'object' || Array.isArray(j) || j[key] === false) return true
+      if (!j || typeof j !== 'object' || Array.isArray(j) || (key === 'partialTraces' ? key in j && j[key] !== true : j[key] === false)) return true
     } catch { return true }
   }
   return false
@@ -302,7 +302,7 @@ export async function dropUserMessages($: any, L: Load, s: Sess, task: string | 
 // One 0600 file in the session dir (it survives a mod reload). A record names the task whose OWN text it is (null = none): it is dropped when that task is learned
 // (it was the task text) and waits while that task is still alive. The newest 10 records / 24,000 code points are kept, the rest is counted.
 export const queueFile = (s: Sess) => `${s.sdir}/user-messages-queue.json`
-export type Rec = { task: string | null; ts: number; turn?: string; text: string; truncated: boolean; head: string; n: number; source: 'own_turn_unlearned' | 'midturn_undelivered'; pasted?: number; prose?: number; tc?: number; answer_end?: string }
+export type Rec = { task: string | null; from?: string; ts: number; turn?: string; text: string; truncated: boolean; head: string; n: number; source: 'own_turn_unlearned' | 'midturn_undelivered'; pasted?: number; prose?: number; tc?: number; answer_end?: string }
 type Queue = { records: Rec[]; dropped: number }
 const asRec = (x: Entry, task: string | null, source: Rec['source']): Rec => ({ task, ts: x.ts, turn: x.turn, text: x.text, truncated: x.truncated, head: x.head, n: x.n, source,
   ...(x.pasted ? { pasted: x.pasted } : {}), ...(x.prose ? { prose: x.prose } : {}), ...(x.tc ? { tc: x.tc } : {}), ...(x.answer_end ? { answer_end: x.answer_end } : {}) })
@@ -321,14 +321,28 @@ async function writeQueue($: any, s: Sess, q: Queue) {
 }
 // the last paragraph of the newest main answer (redacted), kept only while the gate is open: what a following complaint hits
 export const lastAnswerFile = (s: Sess) => `${s.sdir}/last-answer.json`
+// redact the WHOLE text first: a secret spanning a blank line (a PEM key) must never be split and leak in part; then split, take the last paragraph, cut
+function lastParagraph(text: string): string | undefined {
+  const para = redact(String(text ?? '')).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).pop() ?? ''
+  const end = cps(para).slice(-ANSWER_END_MAX).join('')
+  return end.trim() ? end : undefined
+}
 export async function noteAnswer($: any, L: Load, s: Sess, answer: string) {
   if (await userMessagesGate($, L, s)) return
-  // redact the WHOLE answer first: a secret spanning a blank line (a PEM key) must never be split and leak in part; then split, take the last paragraph, cut
-  const para = redact(String(answer ?? '')).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).pop() ?? ''
-  const end = cps(para).slice(-ANSWER_END_MAX).join('')
-  if (end.trim()) await writePrivate($, lastAnswerFile(s), JSON.stringify({ end }))
+  const end = lastParagraph(answer)
+  if (end) await writePrivate($, lastAnswerFile(s), JSON.stringify({ end }))
 }
+// answer_end = the last VISIBLE assistant text before the typing time, of whichever turn (the running one if it already showed text): $.session.messages(), read
+// at typing. Where the host has no transcript (or it shows no assistant text) the last finished main answer (noteAnswer) is used. Whether the running turn's text
+// is already in messages() is not verified.
 async function lastAnswerEnd($: any, s: Sess): Promise<string | undefined> {
+  try {
+    const list: any = await $.session.messages()
+    for (let i = (list?.length ?? 0) - 1; i >= 0; i--) {
+      const m = list[i]
+      if (m?.role === 'assistant' && typeof m.text === 'string' && m.text.trim()) return lastParagraph(m.text)
+    }
+  } catch { /* no transcript on this host */ }
   const d = await readJson($, lastAnswerFile(s))
   return typeof d?.end === 'string' && d.end ? d.end : undefined
 }
@@ -346,11 +360,11 @@ export async function queueOwnText($: any, L: Load, s: Sess, raw: string, task: 
   })
 }
 // entries of a task that is not learned (delivered ones: own_turn_unlearned) or without delivery proof (midturn_undelivered, position unknown)
-export async function queueEntries($: any, L: Load, s: Sess, entries: Entry[], why: string): Promise<void> {
+export async function queueEntries($: any, L: Load, s: Sess, entries: Entry[], why: string, from?: string): Promise<void> {  // from: the task whose own trace must not take them
   if (!entries.length) return
   await enqueue(L, userMsgFile(s), async () => {
     const q = await readQueue($, s)
-    q.records.push(...entries.map(x => asRec(x, null, x.step === undefined ? 'midturn_undelivered' : 'own_turn_unlearned')))
+    q.records.push(...entries.map(x => ({ ...asRec(x, null, x.step === undefined ? 'midturn_undelivered' : 'own_turn_unlearned'), ...(from ? { from } : {}) })))
     await writeQueue($, s, q)
   })
   const unknown = entries.filter(x => x.step === undefined).length
@@ -365,13 +379,39 @@ export function takeQueue($: any, L: Load, s: Sess, task: string | undefined): P
     const pend = await readJson($, pendingFile(s))
     try { alive.add(JSON.parse(pend?.state ?? 'null')?.task_session_id) } catch { /* no pending id */ }
     const own = q.records.filter(r => task && r.task === task)
-    const take = q.records.filter(r => !own.includes(r) && !(r.task && alive.has(r.task)))
+    const take = q.records.filter(r => !own.includes(r) && !(r.task && alive.has(r.task)) && !(task && r.from === task))
     const dropped = q.dropped
     q.records = q.records.filter(r => !own.includes(r) && !take.includes(r))
     q.dropped = 0
     await writeQueue($, s, q)
     return { dropped, entries: take.map(r => ({ ...(r.source === 'midturn_undelivered' ? { position_unknown: true } : { after_step: 0 }), text: r.text, truncated: r.truncated, ts: new Date(r.ts).toISOString(), source: r.source,
       ...(r.turn ? { turn_id: r.turn } : {}), ...(r.pasted ? { pasted_chars: r.pasted } : {}), ...(r.prose ? { pasted_prose_chars: r.prose } : {}), ...(r.tc ? { truncated_chars: r.tc } : {}), ...(r.answer_end ? { answer_end: r.answer_end } : {}) })) }
+  })
+}
+// a PARKED learn takes nothing from the queue, but the task's own prompt is in the parked trace as its task text: its record goes
+export function dropOwnRecords($: any, L: Load, s: Sess, task: string): Promise<void> {
+  return enqueue(L, userMsgFile(s), async () => {
+    if (!(await $.fs.exists(queueFile(s)))) return
+    const q = await readQueue($, s)
+    q.records = q.records.filter(r => r.task !== task)
+    await writeQueue($, s, q)
+  })
+}
+// (b) a deferred task stored at session end keeps its typed texts while consent is on: already redacted and cut, the same limits; consent off = nothing
+export async function snapshotTyped($: any, L: Load, s: Sess, task: string): Promise<{ entries: Entry[]; records: Rec[]; dropped: number } | undefined> {
+  if (await userMessagesGate($, L, s)) return undefined
+  const q = await readQueue($, s), entries = (await readBuf($, s)).entries.filter(x => x.task === task)
+  return entries.length || q.records.length ? { entries, records: q.records, dropped: q.dropped } : undefined
+}
+export async function restoreTyped($: any, L: Load, s: Sess, t: any): Promise<void> {
+  if (!t || (await userMessagesGate($, L, s))) return  // consent withdrawn meanwhile: the texts go with the file
+  await enqueue(L, userMsgFile(s), async () => {
+    const b = await readBuf($, s), q = await readQueue($, s)
+    if (Array.isArray(t.entries)) b.entries.push(...t.entries)
+    if (Array.isArray(t.records)) q.records.push(...t.records)
+    q.dropped += Number.isInteger(t.dropped) ? t.dropped : 0
+    await writeBuf($, s, b)
+    await writeQueue($, s, q)
   })
 }
 // session end: what never travelled is counted (no text)

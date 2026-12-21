@@ -4,6 +4,7 @@
 // in the next task's trace (user_messages_double_booked_with). Gate: the server's `supports` "partial_traces"; no opt-in (partialTraces: false in the user or a repo file switches it off); until then today's behaviour (the deferral is dropped, nothing learned) stays byte-identical.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
+import { both } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, submit } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
@@ -33,7 +34,7 @@ async function deferAgain($: any, h: any, i: number, kind = 'task-notification')
 const rowsOf = (h: any, ...ev: string[]) => h.rows().filter((r: any) => ev.includes(r.event))
 const tsidOf = (h: any) => h.state()!.task_session_id
 
-test('(1) a new human prompt BEFORE the notification: the deferred task is learned once as a partial trace, outcome unknown, its text marked, the deferral gone', async ($, on) => {
+both('(1) a new human prompt BEFORE the notification: the deferred task is learned once as a partial trace, outcome unknown, its text marked, the deferral gone', async ($, on) => {
   const h = host(on, mk())
   await deferOnce($, h)
   const tsid = tsidOf(h)
@@ -53,7 +54,7 @@ test('(1) a new human prompt BEFORE the notification: the deferred task is learn
   expect(row.length).toBe(1)
   expect([row[0].task_session_id, row[0].steps, row[0].follow_up]).toEqual([tsid, 2, true])
 })
-test('(1b) the next task\'s own trace names the double booking, and is a normal trace otherwise', async ($, on) => {
+both('(1b) the next task\'s own trace names the double booking, and is a normal trace otherwise', async ($, on) => {
   const h = host(on, mk())
   await deferOnce($, h)
   const tsid = tsidOf(h)
@@ -67,7 +68,7 @@ test('(1b) the next task\'s own trace names the double booking, and is a normal 
   expect('success' in t2.result).toBe(true)
   expect(rowsOf(h, 'double_booked').map((r: any) => r.with_task_session_id)).toEqual([tsid])
 })
-test('(2) the notification arrives BEFORE the new prompt: a normal learn (with its outcome), no partial trace, nothing double', async ($, on) => {
+both('(2) the notification arrives BEFORE the new prompt: a normal learn (with its outcome), no partial trace, nothing double', async ($, on) => {
   const h = host(on, mk())
   await deferOnce($, h)
   const text = '<task-notification>agent finished</task-notification>'
@@ -80,7 +81,7 @@ test('(2) the notification arrives BEFORE the new prompt: a normal learn (with i
   await submit($, FOLLOW)
   expect([h.learns().length, rowsOf(h, 'partial_trace_taken').length]).toEqual([1, 0])
 })
-test('(3a) the notification arrives AFTER the partial trace was taken: nothing is learned for the deferred task again', async ($, on) => {
+both('(3a) the notification arrives AFTER the partial trace was taken: nothing is learned for the deferred task again', async ($, on) => {
   const h = host(on, mk())
   await deferOnce($, h)
   const tsid = tsidOf(h)
@@ -91,7 +92,7 @@ test('(3a) the notification arrives AFTER the partial trace was taken: nothing i
   await $.turn.complete({ answer: 'merged', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' } as any)
   expect(h.learns().map((l: any) => h.trace(l)).filter((t: any) => t.session_id === tsid).length).toBe(1)
 })
-test('(3b) the notification arrives DURING the partial learn (two prompts at once): the deferred task is learned exactly once overall', async ($, on) => {
+both('(3b) the notification arrives DURING the partial learn (two prompts at once): the deferred task is learned exactly once overall', async ($, on) => {
   const h = host(on, mk())
   await deferOnce($, h)
   const tsid = tsidOf(h)
@@ -103,7 +104,7 @@ test('(3b) the notification arrives DURING the partial learn (two prompts at onc
   await $.turn.complete({ answer: 'merged', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' } as any)
   expect(h.learns().map((l: any) => h.trace(l)).filter((t: any) => t.session_id === tsid).length).toBe(1)
 })
-test('(4) one typed task, ten machine turns (notifications and peers, each deferring again), then the human: ONE partial trace of the TYPED task; no replace, no partial per machine turn', async ($, on) => {
+both('(4) one typed task, ten machine turns (notifications and peers, each deferring again), then the human: ONE partial trace of the TYPED task; no replace, no partial per machine turn', async ($, on) => {
   const h = host(on, mk())
   await deferOnce($, h)
   const tsid = tsidOf(h)
@@ -117,14 +118,14 @@ test('(4) one typed task, ten machine turns (notifications and peers, each defer
   expect(rowsOf(h, 'task_replaced').length).toBe(0)
   expect(rowsOf(h, 'partial_trace_taken').length).toBe(1)
 })
-test('(4b) a peer or machine prompt alone never triggers the partial trace and never drops the deferral', async ($, on) => {
+both('(4b) a peer or machine prompt alone never triggers the partial trace and never drops the deferral', async ($, on) => {
   const h = host(on, mk())
   await deferOnce($, h)
   await submit($, 'peer message: please carry on with the work now', 'peer')
   await submit($, '<task-notification>x</task-notification>', 'task-notification')
   expect([h.learns().length, h.files.has(DEFER)]).toEqual([0, true])
 })
-test('(5) a task deferred FIVE times then dropped: one partial trace with every tool since the start', async ($, on) => {
+both('(5) a task deferred FIVE times then dropped: one partial trace with every tool since the start', async ($, on) => {
   const h = host(on, mk())
   await deferOnce($, h)
   for (let i = 1; i <= 4; i++) await deferAgain($, h, i)
@@ -143,7 +144,7 @@ const OFF: [string, any][] = [
   ['the repo says false', { files: { [`${CWD}/.ace/config.json`]: JSON.stringify({ orgId: 'org_t', projectId: PRJ, partialTraces: false }) } }],
 ]
 for (const [name, o] of OFF)
-  test(`(6) gate off (${name}): today's behaviour: the deferral is dropped, nothing is learned, no partial row`, async ($, on) => {
+  both(`(6) gate off (${name}): today's behaviour: the deferral is dropped, nothing is learned, no partial row`, async ($, on) => {
     const h = host(on, mk(o))
     await deferOnce($, h)
     const tsid = tsidOf(h)
@@ -151,7 +152,7 @@ for (const [name, o] of OFF)
     expect([h.learns().length, h.files.has(DEFER), tsidOf(h) !== tsid]).toEqual([0, false, true])
     expect(h.rows().some((r: any) => /^partial_|double_booked/.test(r.event))).toBe(false)
   })
-test('(6b) the user_messages gate closed but partial open: the partial trace goes, the follow-up text does NOT, and the next task is not flagged', async ($, on) => {
+both('(6b) the user_messages gate closed but partial open: the partial trace goes, the follow-up text does NOT, and the next task is not flagged', async ($, on) => {
   const h = host(on, mk({ um: false }))
   await deferOnce($, h)
   await submit($, FOLLOW)
@@ -162,7 +163,7 @@ test('(6b) the user_messages gate closed but partial open: the partial trace goe
   await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
   expect(h.trace(h.learns()[1]!).user_messages_double_booked_with).toBe(undefined)
 })
-test('(8) the log rows carry counts only, never the text of either prompt', async ($, on) => {
+both('(8) the log rows carry counts only, never the text of either prompt', async ($, on) => {
   const h = host(on, mk())
   await deferOnce($, h)
   await submit($, FOLLOW)
@@ -170,7 +171,7 @@ test('(8) the log rows carry counts only, never the text of either prompt', asyn
   expect(mine.length > 10).toBe(true)
   expect([mine.includes('GitHub'), mine.includes('gate for server'), mine.includes('domain shift hook')]).toEqual([false, false, false])
 })
-test('(9) a deferred task without substantial work is not learned (learn_skipped), the deferral is still taken, no double-booking flag', async ($, on) => {
+both('(9) a deferred task without substantial work is not learned (learn_skipped), the deferral is still taken, no double-booking flag', async ($, on) => {
   const h = host(on, mk())
   await submit($); await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   await bg($); await done($, 'waiting')
@@ -180,7 +181,7 @@ test('(9) a deferred task without substantial work is not learned (learn_skipped
 })
 
 // ---------- commit 5: no opt-in for the partial trace (same data as a normal trace); session end with a deferred task ----------
-test('(10) announced and no user config at all: the partial trace goes, WITHOUT the typed follow-up and without any user_messages field', async ($, on) => {
+both('(10) announced and no user config at all: the partial trace goes, WITHOUT the typed follow-up and without any user_messages field', async ($, on) => {
   const h = host(on, mk({ cfg: {} }))
   await deferOnce($, h); await submit($, FOLLOW)
   expect(h.learns().length).toBe(1)
@@ -188,7 +189,7 @@ test('(10) announced and no user config at all: the partial trace goes, WITHOUT 
   expect([t.partial_deferred, t.user_messages, t.user_messages_double_booked_with]).toEqual([true, undefined, undefined])
   expect(JSON.stringify(t).includes(FOLLOW)).toBe(false)
 })
-test('(11) a repo can not switch it back on against the user\'s false', async ($, on) => {
+both('(11) a repo can not switch it back on against the user\'s false', async ($, on) => {
   const h = host(on, mk({ cfg: { partialTraces: false }, files: { [`${CWD}/.ace/config.json`]: JSON.stringify({ orgId: 'org_t', projectId: PRJ, partialTraces: true }) } }))
   await deferOnce($, h); await submit($, FOLLOW)
   expect(h.learns().length).toBe(0)
@@ -197,7 +198,7 @@ const PEND = `${ROOT}/projects/${PRJ}/deferred-partial`
 const stored = (h: any) => [...h.files.keys()].filter((k: string) => k.startsWith(PEND + '/'))
 const end = ($: any, sid = SID) => $.session.end({ reason: 'other', sessionId: sid, resume: {} } as any)
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
-test('(12) a session that ends with a deferred task: ONE partial trace at the end, nothing left on disk, nothing sent again at the next start', async ($, on) => {
+both('(12) a session that ends with a deferred task: ONE partial trace at the end, nothing left on disk, nothing sent again at the next start', async ($, on) => {
   const h = host(on, mk())
   await deferOnce($, h)
   const tsid = tsidOf(h)
@@ -211,7 +212,7 @@ test('(12) a session that ends with a deferred task: ONE partial trace at the en
 })
 let fail = false
 const failing = (o: any = {}) => ({ ...mk(o), beforeWrite: async (p: string) => { if (fail && p.includes('/tmp/ace-trace-')) throw new Error('disk full') } })
-test('(13) the learn fails at session end: the task is stored (private write) and sent exactly once at the next start of the SAME project', async ($, on) => {
+both('(13) the learn fails at session end: the task is stored (private write) and sent exactly once at the next start of the SAME project', async ($, on) => {
   let sid = SID
   const h = host(on, { ...failing(), sid: () => sid })
   await deferOnce($, h)
@@ -224,14 +225,14 @@ test('(13) the learn fails at session end: the task is stored (private write) an
   sid = 'sess-3'; await start($)
   expect(h.learns().length).toBe(1)
 })
-test('(14) a stored task of ANOTHER project is not sent; a corrupt stored file is dropped and counted', async ($, on) => {
-  const other = `${ROOT}/projects/prj_other/deferred-partial/x.json`
-  const h = host(on, mk({ files: { [other]: JSON.stringify({ org: 'org_t', project: 'prj_other', task: 'x', state: {}, tools: [] }), [`${PEND}/bad.json`]: '{broken' } }))
+both('(14) a stored file of ANOTHER binding in this dir is not sent and stays; a corrupt one is dropped and counted', async ($, on) => {
+  const other = `${PEND}/x.json`
+  const h = host(on, mk({ files: { [other]: JSON.stringify({ org: 'org_t', project: 'prj_other', task: 'x', at: T0S * 1000, state: { task_session_id: 'x', user_prompt: HUMAN }, tools: [] }), [`${PEND}/bad.json`]: '{broken' } }))
   await start($)
   expect([h.learns().length, h.files.has(other), h.files.has(`${PEND}/bad.json`)]).toEqual([0, true, false])
   expect(rowsOf(h, 'deferred_partial_dropped').map((r: any) => [r.reason, r.count])).toEqual([['corrupt', 1]])
 })
-test('(15) gate off at session end: today\'s behaviour, counted (session_end_pending with count), nothing stored', async ($, on) => {
+both('(15) gate off at session end: today\'s behaviour, counted (session_end_pending with count), nothing stored', async ($, on) => {
   const h = host(on, mk({ partial: false }))
   await deferOnce($, h); await end($)
   expect([h.learns().length, stored(h).length]).toEqual([0, 0])

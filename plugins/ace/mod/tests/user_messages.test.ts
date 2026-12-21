@@ -6,6 +6,7 @@
 // The field travels only with the server's `supports` announcement "user_messages", the USER's config key userMessages: true (default off; the repo file can only disable), and the existing privacy gates.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
+import { both } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, submit } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
@@ -32,7 +33,7 @@ const CORR = 'no, use the other file instead please'
 const iso = (ms: number) => new Date(ms).toISOString()
 
 // ---------- (a) delivered into the running turn ----------
-test('a composer text typed mid-turn and followed by a tool step of the same turn is attached: after_step = the delivery step, ts = typing time', async ($, on) => {
+both('a composer text typed mid-turn and followed by a tool step of the same turn is attached: after_step = the delivery step, ts = typing time', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)                       // steps 1, 2
   h.advance(100); const at = h.now()
@@ -47,14 +48,14 @@ test('a composer text typed mid-turn and followed by a tool step of the same tur
   const row = attached(h)[0]
   expect([row.sent, row.undelivered, row.omitted]).toEqual([1, 0, 0])
 })
-test('a short correction (below the 12-character prompt minimum) is kept too', async ($, on) => {
+both('a short correction (below the 12-character prompt minimum) is kept too', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   h.advance(50); await typed($, 'no, use X'); h.advance(50)
   await tool($); await done($)
   expect(lastTrace(h).user_messages.map((m: any) => [m.text, m.after_step])).toEqual([['no, use X', 3]])
 })
-test('two texts typed at different times are delivered at different steps; the order is the typing order', async ($, on) => {
+both('two texts typed at different times are delivered at different steps; the order is the typing order', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   h.advance(10); await typed($, 'first correction here'); h.advance(10)
@@ -64,7 +65,7 @@ test('two texts typed at different times are delivered at different steps; the o
   await done($)
   expect(lastTrace(h).user_messages.map((m: any) => [m.text, m.after_step])).toEqual([['first correction here', 3], ['second correction here', 4]])
 })
-test('the delivering tool may have started before the typing (it ended after it): that is proof', async ($, on) => {
+both('the delivering tool may have started before the typing (it ended after it): that is proof', async ($, on) => {
   let release!: () => void
   const h = host(on, { ...base(), toolResult: (e: any) => e.command === 'slow' ? new Promise(r => { release = () => r({ result: { stdout: 'ok', stderr: '', interrupted: false } }) }) as any : undefined })
   await mainTask($, h)
@@ -78,7 +79,7 @@ test('the delivering tool may have started before the typing (it ended after it)
 
 // ---------- (b) only human text ----------
 const NOT_HUMAN = ['peer', 'peer-send-message', 'task-notification', 'scheduled-trigger', 'bridge', 'sdk', 'channel', 'plugin', 'slack-ping', 'coordinator', 'observer', 'projects-relay', 'auto-continuation', 'unclassified']
-test('every origin kind but composer is never attached and is counted not_human; a missing origin is origin_unknown', async ($, on) => {
+both('every origin kind but composer is never attached and is counted not_human; a missing origin is origin_unknown', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   for (const k of NOT_HUMAN) { h.advance(5); await typed($, `a text from ${k} that is long enough`, k) }
@@ -92,7 +93,7 @@ test('every origin kind but composer is never attached and is counted not_human;
   expect(checks.map((x: any) => x.reason)).toEqual([...NOT_HUMAN.map(() => 'not_human'), 'origin_unknown'])
   expect(checks.every((x: any) => x.kept === false)).toBe(true)
 })
-test('a composer text that is a machine wrapper is machine_text, not sent; a command or isMeta entry is never buffered', async ($, on) => {
+both('a composer text that is a machine wrapper is machine_text, not sent; a command or isMeta entry is never buffered', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   h.advance(5); await typed($, '<task-notification>background job done</task-notification>')
@@ -104,7 +105,7 @@ test('a composer text that is a machine wrapper is machine_text, not sent; a com
   expect(rowsOf(h).filter((x: any) => x.event === 'user_message_check').map((x: any) => x.reason)).toEqual(['machine_text', 'machine_text', 'meta', 'command'])
   expect(attached(h)[0].machine_text).toBe(2)
 })
-test('a text typed with no running main task (unknown turn, no state) is not buffered', async ($, on) => {
+both('a text typed with no running main task (unknown turn, no state) is not buffered', async ($, on) => {
   const h = host(on, base())
   await typed($, CORR, 'composer', { turnId: 'tX' })
   expect(h.files.has(BUF)).toBe(false)
@@ -119,7 +120,7 @@ const deliver = async ($: any, h: any, ...texts: string[]) => {
   h.advance(5); await tool($); await done($)
   return lastTrace(h)
 }
-test('a secret straddling code point 8000 never leaves in part (redact before cut); the cut never ends inside a marker', async ($, on) => {
+both('a secret straddling code point 8000 never leaves in part (redact before cut); the cut never ends inside a marker', async ($, on) => {
   const h = host(on, base())
   const t = await deliver($, h, 'x'.repeat(7990) + ' ' + SECRET + ' and then the rest')
   const m = t.user_messages[0]
@@ -130,24 +131,24 @@ test('a secret straddling code point 8000 never leaves in part (redact before cu
   expect(/\[redacted[^\]]*$/.test(m.text)).toBe(false)
   expect(m.text.startsWith('x'.repeat(7990))).toBe(true)
 })
-test('exactly 8000 code points is not truncated; 8001 is: truncated true and truncated_chars 1', async ($, on) => {
+both('exactly 8000 code points is not truncated; 8001 is: truncated true and truncated_chars 1', async ($, on) => {
   const h = host(on, base())
   const t = await deliver($, h, 'a'.repeat(8000), 'b'.repeat(8001))
   expect(t.user_messages.map((m: any) => [[...m.text].length, m.truncated, m.truncated_chars])).toEqual([[8000, false, undefined], [8000, true, 1]])
   expect(attached(h)[0].truncated_chars).toBe(1)
 })
-test('a text that is only markers after redaction is not sent, and is counted', async ($, on) => {
+both('a text that is only markers after redaction is not sent, and is counted', async ($, on) => {
   const h = host(on, base())
   const t = await deliver($, h, SECRET)
   expect(t.user_messages).toBe(undefined)
   expect(attached(h)[0].empty_after_redaction).toBe(1)
 })
-test('a secret inside a normal correction is a marker in the trace (the same redact as the task text)', async ($, on) => {
+both('a secret inside a normal correction is a marker in the trace (the same redact as the task text)', async ($, on) => {
   const h = host(on, base())
   const t = (await deliver($, h, `no, the token is ${SECRET} please use it`)).user_messages[0].text
   expect([t.includes(SECRET), t.includes('[redacted'), t.includes('please use it')]).toEqual([false, true, true])
 })
-test('(1) a ~3,000 character explanation with the correction in the LAST sentence arrives whole', async ($, on) => {
+both('(1) a ~3,000 character explanation with the correction in the LAST sentence arrives whole', async ($, on) => {
   const h = host(on, base())
   const body = Array.from({ length: 40 }, (_, i) => `Sentence number ${i} explains how the release process works here.`).join(' ')
   const last = ' So please never treat GitHub CI as a gate for the server release.'
@@ -155,7 +156,7 @@ test('(1) a ~3,000 character explanation with the correction in the LAST sentenc
   const m = t.user_messages[0]
   expect([[...m.text].length > 2500, m.truncated, m.text.endsWith(last)]).toEqual([true, false, true])
 })
-test('(2) a 200-line stack trace pasted in the middle: his sentences stay, the paste is ONE marker with its length, pasted_chars counted', async ($, on) => {
+both('(2) a 200-line stack trace pasted in the middle: his sentences stay, the paste is ONE marker with its length, pasted_chars counted', async ($, on) => {
   const h = host(on, base())
   const trace = Array.from({ length: 200 }, (_, i) => `    at Object.fn${i} (/app/src/module${i}.js:${i + 1}:5)`).join('\n')
   const t = await deliver($, h, `Please look at this error first.\n${trace}\nBut the real problem is the config, not the code.`)
@@ -166,34 +167,34 @@ test('(2) a 200-line stack trace pasted in the middle: his sentences stay, the p
   expect(attached(h)[0].pasted_chars).toBe(m.pasted_chars)
   expect([...m.text].length < 200).toBe(true)
 })
-test('a fenced block is a paste too (marker, count); a run of fewer than 6 console lines is his text', async ($, on) => {
+both('a fenced block is a paste too (marker, count); a run of fewer than 6 console lines is his text', async ($, on) => {
   const h = host(on, base())
   const t = await deliver($, h, 'see this\n```\nconst a = 1\n```\nand also\n    at a (x.js:1:1)\n    at b (x.js:2:1)\nthat is all')
   const m = t.user_messages[0]
   expect([/\[pasted block, \d+ chars\]/.test(m.text), m.text.includes('const a'), m.text.includes('at b (x.js'), m.pasted_chars]).toEqual([true, false, true, 19])
 })
-test('(3) over 8,000 own characters: cut, truncated_chars right, counted in the log', async ($, on) => {
+both('(3) over 8,000 own characters: cut, truncated_chars right, counted in the log', async ($, on) => {
   const h = host(on, base())
   const t = await deliver($, h, 'word '.repeat(2000) + 'THE END')
   const m = t.user_messages[0]
   expect([[...m.text].length, m.truncated, m.truncated_chars]).toEqual([8000, true, 10007 - 8000])
   expect(attached(h)[0].truncated_chars).toBe(m.truncated_chars)
 })
-test('(4) a secret inside a pasted block is redacted BEFORE marking (redaction first): neither the secret nor its block text leaves; the marker counts the redacted length', async ($, on) => {
+both('(4) a secret inside a pasted block is redacted BEFORE marking (redaction first): neither the secret nor its block text leaves; the marker counts the redacted length', async ($, on) => {
   const h = host(on, base())
   const t = await deliver($, h, `my notes before\n\`\`\`\ncurl -H "x: ${SECRET}" https://h.example/a\n\`\`\`\nmy notes after`)
   const m = t.user_messages[0]
   expect([m.text.includes('ghp_'), m.text.includes(SECRET.slice(4, 12)), /\[pasted block, \d+ chars\]/.test(m.text), m.text.includes('my notes after')]).toEqual([false, false, true, true])
   expect([m.pasted_chars > 0, m.pasted_chars < 'curl -H "x: "'.length + SECRET.length + 40]).toEqual([true, true])
 })
-test('a <pasted_content> block with code is replaced by the marker, his typed sentence around it stays; layer 2 does not run on a tagged text', async ($, on) => {
+both('a <pasted_content> block with code is replaced by the marker, his typed sentence around it stays; layer 2 does not run on a tagged text', async ($, on) => {
   const h = host(on, base())
   const code = Array.from({ length: 8 }, (_, i) => `    at Object.fn${i} (/app/x${i}.js:1:1)`).join('\n')
   const t = await deliver($, h, `why does this fail?\n<pasted_content id="p1">${code}</pasted_content id="1">\nand this one is not a paste:\n    at a (x.js:1:1)\n    at b (x.js:2:1)\n    at c (x.js:3:1)\n    at d (x.js:4:1)\n    at e (x.js:5:1)\n    at f (x.js:6:1)`)
   const m = t.user_messages[0]
   expect([m.text.includes('why does this fail?'), m.text.includes('at Object.fn'), m.text.includes('at f (x.js:6:1)'), /\[pasted block, \d+ chars\]/.test(m.text)]).toEqual([true, false, true, true])
 })
-test('a pasted PROSE paragraph (dictation) stays whole, counted as pasted_prose_chars; the tag itself is gone', async ($, on) => {
+both('a pasted PROSE paragraph (dictation) stays whole, counted as pasted_prose_chars; the tag itself is gone', async ($, on) => {
   const h = host(on, base())
   const prose = 'I think we should wait with the release until the server team has confirmed the new field, because otherwise the lessons would be wrong.'
   const t = await deliver($, h, `ok, listen:\n<pasted_content id="p2">${prose}</pasted_content id="1">`)
@@ -201,7 +202,7 @@ test('a pasted PROSE paragraph (dictation) stays whole, counted as pasted_prose_
   expect([m.text.includes(prose), m.text.includes('pasted_content'), m.pasted_chars, m.pasted_prose_chars]).toEqual([true, false, undefined, prose.length])
   expect(attached(h)[0].pasted_prose_chars).toBe(prose.length)
 })
-test('mixed: a tagged prose block and a tagged code block in one text: prose kept, code replaced', async ($, on) => {
+both('mixed: a tagged prose block and a tagged code block in one text: prose kept, code replaced', async ($, on) => {
   const h = host(on, base())
   const prose = 'Please do not touch the second file, only the first one needs a change today.'
   const code = Array.from({ length: 6 }, (_, i) => `{"k${i}": [1, 2, ${i}], "x": (a == b)};`).join('\n')
@@ -211,7 +212,7 @@ test('mixed: a tagged prose block and a tagged code block in one text: prose kep
 })
 
 // ---------- (d) caps ----------
-test('11 delivered texts: the newest 10 are kept in typing order, the omitted count is in the trace and in the log row', async ($, on) => {
+both('11 delivered texts: the newest 10 are kept in typing order, the omitted count is in the trace and in the log row', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   for (let i = 1; i <= 11; i++) { h.advance(2); await typed($, `correction number ${i} for this task`) }
@@ -221,7 +222,7 @@ test('11 delivered texts: the newest 10 are kept in typing order, the omitted co
   expect([t.user_messages_omitted, t.user_messages_omitted_chars]).toEqual([1, 'correction number 1 for this task'.length])
   expect([attached(h)[0].sent, attached(h)[0].omitted, attached(h)[0].omitted_chars]).toEqual([10, 1, 'correction number 1 for this task'.length])
 })
-test('over 24,000 code points in total: the newest are kept, the rest is counted as omitted entries and characters (trace and log)', async ($, on) => {
+both('over 24,000 code points in total: the newest are kept, the rest is counted as omitted entries and characters (trace and log)', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   for (let i = 1; i <= 5; i++) { h.advance(2); await typed($, `${i} `.repeat(3500)) }   // 7000 chars each
@@ -234,7 +235,7 @@ test('over 24,000 code points in total: the newest are kept, the rest is counted
 })
 
 // ---------- (e) / (f) undelivered ----------
-test('a text typed after the last step that becomes its OWN turn is not in the ended turn\'s trace; the next trace has it only as its task', async ($, on) => {
+both('a text typed after the last step that becomes its OWN turn is not in the ended turn\'s trace; the next trace has it only as its task', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   h.advance(100); await typed($, CORR)       // no later tool: the turn ends first (probe case 3)
@@ -252,7 +253,7 @@ test('a text typed after the last step that becomes its OWN turn is not in the e
   expect(t2.user_messages).toBe(undefined)
   expect(JSON.stringify(t2).split(CORR).length - 1).toBe(1)   // the text once: its task
 })
-test('a turn that ends with the text still waiting: undelivered, counted, not attached; only an EARLIER tool does not prove delivery', async ($, on) => {
+both('a turn that ends with the text still waiting: undelivered, counted, not attached; only an EARLIER tool does not prove delivery', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)                       // tools ended at the start time
   h.advance(100); await typed($, CORR)
@@ -260,7 +261,7 @@ test('a turn that ends with the text still waiting: undelivered, counted, not at
   expect(lastTrace(h).user_messages).toBe(undefined)
   expect(attached(h).map((r: any) => [r.sent, r.undelivered])).toEqual([[0, 1]])
 })
-test('a tool step of ANOTHER turn is no proof (the text waits for its own turn)', async ($, on) => {
+both('a tool step of ANOTHER turn is no proof (the text waits for its own turn)', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   h.advance(100); await typed($, CORR); h.advance(100)
@@ -269,7 +270,7 @@ test('a tool step of ANOTHER turn is no proof (the text waits for its own turn)'
   await done($)
   expect(h.learns().every((l: any) => h.trace(l).user_messages === undefined)).toBe(true)
 })
-test('a turn.start that carries the waiting text drops the buffered entry (a deferred learn must not double-book it)', async ($, on) => {
+both('a turn.start that carries the waiting text drops the buffered entry (a deferred learn must not double-book it)', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   h.advance(100); await typed($, CORR)
@@ -285,47 +286,47 @@ const sent = (h: any) => lastTrace(h).user_messages !== undefined
 async function flow($: any, h: any) {
   await mainTask($, h); h.advance(10); await typed($, CORR); h.advance(10); await tool($); await done($)
 }
-test('no announcement: the field is absent, nothing is buffered, the row says not_announced', async ($, on) => {
+both('no announcement: the field is absent, nothing is buffered, the row says not_announced', async ($, on) => {
   const h = host(on, base({ announce: false }))
   await flow($, h)
   expect([sent(h), h.files.has(BUF)]).toEqual([false, false])
   expect(rowsOf(h).map((x: any) => x.reason)).toEqual(['not_announced'])
 })
-test('announcement present and the setting on: present', async ($, on) => {
+both('announcement present and the setting on: present', async ($, on) => {
   const h = host(on, base()); await flow($, h)
   expect(sent(h)).toBe(true)
 })
-test('(a) the repo file says true, the user config is silent: OFF, nothing buffered or sent (a cloned repo cannot grant consent)', async ($, on) => {
+both('(a) the repo file says true, the user config is silent: OFF, nothing buffered or sent (a cloned repo cannot grant consent)', async ($, on) => {
   const h = host(on, base({ user: undefined, repo: true })); await flow($, h)
   expect([sent(h), h.files.has(BUF)]).toEqual([false, false])
   expect(rowsOf(h).map((x: any) => x.reason)).toEqual(['switch_off'])
 })
-test('(b) the user config says true, the repo file says false: OFF (the repo may disable)', async ($, on) => {
+both('(b) the user config says true, the repo file says false: OFF (the repo may disable)', async ($, on) => {
   const h = host(on, base({ repo: false })); await flow($, h)
   expect([sent(h), h.files.has(BUF)]).toEqual([false, false])
 })
-test('(c) the user config says true, the repo file is silent or true: ON (still needs the announcement)', async ($, on) => {
+both('(c) the user config says true, the repo file is silent or true: ON (still needs the announcement)', async ($, on) => {
   const h = host(on, base({ repo: true })); await flow($, h)
   expect(sent(h)).toBe(true)
 })
-test('(c2) the user config true, no repo file: ON; without the announcement: still off', async ($, on) => {
+both('(c2) the user config true, no repo file: ON; without the announcement: still off', async ($, on) => {
   const h = host(on, base({ announce: false })); await flow($, h)
   expect(sent(h)).toBe(false)
 })
 for (const v of ['not json{', '{"userMessages":"true"}', '{"userMessages":1}', '[true]', '{}', 'null'])
-  test(`(e) a malformed or non-true user config (${v}) is OFF (fail closed)`, async ($, on) => {
+  both(`(e) a malformed or non-true user config (${v}) is OFF (fail closed)`, async ($, on) => {
     const h = host(on, base({ user: v })); await flow($, h)
     expect([sent(h), h.files.has(BUF)]).toEqual([false, false])
   })
-test('(e2) a malformed repo file: the session is not bound, nothing is buffered or sent', async ($, on) => {
+both('(e2) a malformed repo file: the session is not bound, nothing is buffered or sent', async ($, on) => {
   const h = host(on, base({ files: { [CFG]: '{broken' } })); await flow($, h)
   expect([h.learns().length, h.files.has(BUF)]).toEqual([0, false])
 })
-test('an env variable ACE_USER_MESSAGES does nothing (no env switch exists)', async ($, on) => {
+both('an env variable ACE_USER_MESSAGES does nothing (no env switch exists)', async ($, on) => {
   const h = host(on, base({ user: undefined, env: { ACE_USER_MESSAGES: '1' } })); await flow($, h)
   expect(sent(h)).toBe(false)
 })
-test('(d) the one-time notice is shown once per user before the first text is buffered, states what travels and how to turn it off, never any text', async ($, on) => {
+both('(d) the one-time notice is shown once per user before the first text is buffered, states what travels and how to turn it off, never any text', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   h.advance(5); await typed($, CORR); h.advance(5); await typed($, 'a second correction text'); h.advance(5); await tool($); await done($)
@@ -334,11 +335,11 @@ test('(d) the one-time notice is shown once per user before the first text is bu
   expect([USER_MESSAGES_LINE.includes('userMessages'), USER_MESSAGES_LINE.includes('config.json'), h.logs.join('\n').includes('second correction')]).toEqual([true, true, false])
   expect(h.files.has(`${ROOT}/user-messages-notice-v2`)).toBe(true)
 })
-test('the notice is not shown while a gate is closed (nothing is buffered)', async ($, on) => {
+both('the notice is not shown while a gate is closed (nothing is buffered)', async ($, on) => {
   const h = host(on, base({ user: undefined })); await flow($, h)
   expect(h.logs.some((l: string) => l.startsWith('ACE: Mit userMessages'))).toBe(false)
 })
-test('withdrawn between buffering and learn: dropped as not_announced, counted, not sent', async ($, on) => {
+both('withdrawn between buffering and learn: dropped as not_announced, counted, not sent', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   h.advance(10); await typed($, CORR); h.advance(10); await tool($)
@@ -347,12 +348,12 @@ test('withdrawn between buffering and learn: dropped as not_announced, counted, 
   expect(sent(h)).toBe(false)
   expect([attached(h)[0].sent, attached(h)[0].dropped]).toEqual([0, 'not_announced'])
 })
-test('a stale (> 7 days) announcement is no announcement', async ($, on) => {
+both('a stale (> 7 days) announcement is no announcement', async ($, on) => {
   const h = host(on, base({ announce: false, files: { [SW]: JSON.stringify({ on: true, at: T0S - 8 * 86400, org: 'org_t', project: PRJ }) } }))
   await flow($, h)
   expect(sent(h)).toBe(false)
 })
-test('the search answer\'s supports list is stored per binding (engine answer: present key counts, absent key withdraws)', async ($, on) => {
+both('the search answer\'s supports list is stored per binding (engine answer: present key counts, absent key withdraws)', async ($, on) => {
   let supports: string[] | undefined = ['user_messages']
   const eng = () => { const o = JSON.parse(S8); if (supports) o.supports = supports; return { stdout: JSON.stringify(o) } }
   const h = host(on, { ...base({ announce: false }), search: undefined, files: { [`${PROOT}/engine/search.js`]: '' }, engine: eng })
@@ -365,23 +366,23 @@ test('the search answer\'s supports list is stored per binding (engine answer: p
 })
 
 // ---------- (h) the existing privacy switches ----------
-test('ACE_REJECTION_MODEL=0: nothing buffered, nothing sent', async ($, on) => {
+both('ACE_REJECTION_MODEL=0: nothing buffered, nothing sent', async ($, on) => {
   const h = host(on, base({ env: { ACE_REJECTION_MODEL: '0' } })); await flow($, h)
   expect([sent(h), h.files.has(BUF)]).toEqual([false, false])
   expect(rowsOf(h).map((x: any) => x.reason)).toEqual(['model_off'])
 })
-test('disabled.flag: nothing buffered, nothing sent', async ($, on) => {
+both('disabled.flag: nothing buffered, nothing sent', async ($, on) => {
   const h = host(on, base({ files: { [`${SDIR}/disabled.flag`]: '' } })); await flow($, h)
   expect([h.learns().length, h.files.has(BUF)]).toEqual([0, false])
 })
-test('headless (isInteractive false): nothing buffered, nothing sent', async ($, on) => {
+both('headless (isInteractive false): nothing buffered, nothing sent', async ($, on) => {
   const h = host(on, base())
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
   await flow($, h)
   expect([sent(h), h.files.has(BUF)]).toEqual([false, false])
   expect(rowsOf(h).map((x: any) => x.reason)).toEqual(['headless'])
 })
-test('a gate that fails at learn time (ACE_REJECTION_MODEL set after buffering) drops the entries, counted', async ($, on) => {
+both('a gate that fails at learn time (ACE_REJECTION_MODEL set after buffering) drops the entries, counted', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   h.advance(10); await typed($, CORR); h.advance(10); await tool($)
@@ -390,7 +391,7 @@ test('a gate that fails at learn time (ACE_REJECTION_MODEL set after buffering) 
   expect(sent(h)).toBe(false)
   expect([attached(h)[0].sent, attached(h)[0].dropped]).toEqual([0, 'model_off'])
 })
-test('ACE_TRACE_SINK: the field is only in the sink file; no learn is spawned, nothing is sent', async ($, on) => {
+both('ACE_TRACE_SINK: the field is only in the sink file; no learn is spawned, nothing is sent', async ($, on) => {
   const h = host(on, base({ env: { ACE_TRACE_SINK: 'file:/home/u/sink' } }))
   await flow($, h)
   expect(h.learns().length).toBe(0)
@@ -400,7 +401,7 @@ test('ACE_TRACE_SINK: the field is only in the sink file; no learn is spawned, n
 })
 
 // ---------- (i) subagents ----------
-test('a subagent trace never carries user_messages (main traces only)', async ($, on) => {
+both('a subagent trace never carries user_messages (main traces only)', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   await spawn($, 'research the second module and report back to me')
@@ -420,7 +421,7 @@ test('a subagent trace never carries user_messages (main traces only)', async ($
 
 // ---------- (j) counts only in the log, 0600 buffer ----------
 const PROBE = 'PROBE-ZEBRA-4711 tell nobody about the walrus'
-test('log rows carry counts only: no text (not even redacted) in any user_message row; the buffer is a private (0600) write, gone after the learn', async ($, on) => {
+both('log rows carry counts only: no text (not even redacted) in any user_message row; the buffer is a private (0600) write, gone after the learn', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h)
   h.advance(10); await typed($, PROBE); h.advance(10)
@@ -437,7 +438,7 @@ test('log rows carry counts only: no text (not even redacted) in any user_messag
 })
 
 // the real shape (probe): the CLOSING tag carries the id too; a missing close tag runs to the end of the text; the same block twice is one tag
-test('<pasted_content id="1"> ... </pasted_content id="1">: two different blocks, both tags with ids; a missing close tag runs to the end', async ($, on) => {
+both('<pasted_content id="1"> ... </pasted_content id="1">: two different blocks, both tags with ids; a missing close tag runs to the end', async ($, on) => {
   const h = host(on, base())
   const code = Array.from({ length: 6 }, (_, i) => `{"k${i}": [1, 2, ${i}], "x": (a == b)};`).join('\n')
   const t = await deliver($, h, `first: <pasted_content id="7">${code}</pasted_content id="7"> then <pasted_content id="8">${code}x</pasted_content id="8"> and <pasted_content id="9">${code}y`)
