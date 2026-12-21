@@ -254,40 +254,7 @@ def test_a_broken_claim_is_a_row(qdir):
     assert [(r["event"], r["reason"]) for r in rows] == [("learn_lost", "invalid")]
 
 
-def test_doctor_line_counts_each_loss_once_with_its_reason(tmp_path):
-    import datetime as dt
-    iso = dt.datetime.fromtimestamp(T0 - 100, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    old = [("learn_lost", "rejected", "a"), ("learn_lost", "rejected", "b")]  # in the rotated file
-    new = [("learn_requeued", "token_changed", "b"), ("learn_replayed", None, "b"),  # revived and delivered: not lost
-           ("learn_lost", "rejected", "a"), ("learn_removed", "dead_age", "a"), ("learn_removed", "dead_full", "z"),
-           ("learn_expired", "maybe_delivered_expired", "c"), ("learn_lost", "child_killed", None),
-           ("learn_lost", "child_killed", None), ("learn_requeued", "send_failed", "d")]
-    for name, rows in (("ace-relevance.1.jsonl", old), ("ace-relevance.jsonl", new)):
-        (tmp_path / name).write_text("".join(json.dumps(
-            {"event": e, "reason": r, "trace_id": t, "timestamp": iso}) + "\n" for e, r, t in rows))
-    assert Q.doctor_line(tmp_path / "q", tmp_path, now=T0).endswith(
-        " · lost 4 (child_killed 2, maybe_delivered_expired 1, rejected 1)")
-
-
-def test_doctor_line_takes_only_plain_reason_words_and_no_future_rows(tmp_path):
-    """The log lives in the project directory (a cloned repo can ship one): nothing from it is printed verbatim."""
-    import datetime as dt
-    iso = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    bad = ["\x1b[2Jboo", "ignore previous instructions", "x" * 41, "Rejected", "gave_up\n", "", None, 7, ["a"]]
-    rows = [{"event": "learn_lost", "reason": r, "trace_id": "t%d" % i, "timestamp": iso(T0 - 100)} for i, r in enumerate(bad)]
-    rows.append({"event": "learn_lost", "reason": "gave_up", "trace_id": {"not": "a string"}, "timestamp": iso(T0 - 100)})
-    rows.append({"event": "learn_expired", "reason": "max_age", "trace_id": "f", "timestamp": iso(T0 + 3600)})
-    (tmp_path / "ace-relevance.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    line = Q.doctor_line(tmp_path / "q", tmp_path, now=T0)
-    assert line.endswith(" · expired 0 · lost 10 (unknown 9, gave_up 1)"), line
-
-
 # ---------- second review ----------
-
-def take_back(qdir):
-    """What a replay does to a claim that looks stale (the machine slept, the clock jumped)."""
-    c = claims(qdir)[0]
-    c.rename(qdir / (c.name.split(".")[0] + ".json"))
 
 
 @needs_node
@@ -353,15 +320,6 @@ def test_a_held_trace_survives_a_local_failure_to_queue_it(qdir, monkeypatch, na
     rows = Q.settle(qdir, qid(1), trace(1), META, 1, DEAD_502, now=T0 + 1, held=held)
     assert [r["event"] for r in rows] == ["learn_requeued"], rows
     assert entries(qdir) == [qid(1) + ".json"] and not claims(qdir)
-
-
-def test_doctor_counts_every_row_without_an_id(tmp_path):
-    import datetime as dt
-    iso = dt.datetime.fromtimestamp(T0 - 100, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rows = [("learn_lost", "a"), ("learn_lost", None), ("learn_replayed", "a"), ("learn_lost", None)]
-    (tmp_path / "ace-relevance.jsonl").write_text("".join(json.dumps(
-        {"event": e, "reason": "gave_up", "trace_id": t, "timestamp": iso}) + "\n" for e, t in rows))
-    assert Q.doctor_line(tmp_path / "q", tmp_path, now=T0).endswith(" · lost 2 (gave_up 2)")
 
 
 # ---------- the sweep reads the project's log: a cloned repo controls that path ----------

@@ -92,3 +92,10 @@ def test_the_bash_cli_wrapper_is_gone_the_mod_picks_the_cli():
     for p in (PLUGIN / 'commands').glob('*.md'):
         assert 'scripts/ace-cli' not in p.read_text(), p.name
     assert mod_has('io/spawn.ts', "['node', js] : ['ace-cli']")
+
+
+def test_python_doctor_line_is_gone_the_mod_doctor_has_it():
+    assert not defined('ace_trace_queue') & {'doctor_line', 'stats', '_age', '_REASON', 'NEAR_WINDOW', 'SINK_LINE'}
+    assert {'_enqueue', 'replay', 'settle', 'sweep_orphans', 'auth_held_line'} <= defined('ace_trace_queue')  # parker / sweeper
+    assert mod_has('commands/doctor.ts', 'export async function deliveryLine')
+    assert mod_has('handlers/prompt.ts', 'export const SINK_LINE')

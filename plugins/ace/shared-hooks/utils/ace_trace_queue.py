@@ -30,7 +30,6 @@ Rows (the caller adds timestamp/source) never carry trace content.
 `python3 -I ace_trace_queue.py --auth-held [--data-root DIR]`: prints the one "not logged in, traces NOT sent" line when
 dead/ holds a rejected-token (last_error "auth") entry from the last 30 min, else nothing (the mod's once-per-session notice).
 """
-import collections
 import glob
 import hashlib
 import hmac as _hmac
@@ -51,7 +50,6 @@ MAX_TOTAL = 50 * 1024 * 1024
 # cleaned hourly): a replay after that could store a duplicate. ONE constant: the replay limit, from the first send.
 REPLAY_WINDOW = 23 * 3600
 UNSENT_KEEP = 7 * 86400    # a trace the server provably never got
-NEAR_WINDOW = 3 * 3600     # doctor: "near 23h" = this close to the end of the replay window
 DEAD_KEEP = 7 * 86400
 BACKOFF = (60, 300, 1800, 7200, 43200)  # after failed attempt 1..5
 MAX_ATTEMPTS = 6
@@ -75,7 +73,6 @@ _META = {"org": 128, "project": 128, "retrieval_id": 128, "hook": 64, "agent_typ
 _PRECONNECT = re.compile(r"\b(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)\b")
 _RETRY = re.compile(r'\[ace\] trace retry attempt=\d+/\d+ reason=(.*?) idempotency_key=[^\s"\\]+')  # core >= 3.7.0
 _RETRY_MARK = "[ace] trace retry attempt="
-_REASON = re.compile(r"[a-z0-9_]{1,40}")  # doctor: the log sits in the project dir, nothing else from it is printed
 _NOT_STORED_STATUS = {"401", "403", "422", "429"}
 _AUTH_CODES = {"not_logged_in", "token_expired"}  # no_access (403) is NOT here: the server answers it for a transient project-check timeout
 _REJECT_CODES = {"unbound", "project_not_found", "device_limit_exceeded"}
@@ -1029,71 +1026,6 @@ def sweep_orphans(data_root, now=None, stale=HANDOVER_STALE, logs=None):
     return rows
 
 
-# ---------- doctor ----------
-
-def stats(qdir, now=None):
-    """{"depth", "oldest_age_s", "dead"} for /ace-doctor (display only)."""
-    now = time.time() if now is None else now
-    ages = []
-    for p in _queued(qdir):
-        e = _read_raw(p)
-        if isinstance(e, dict) and _num(e.get("created_at")):
-            ages.append(now - e["created_at"])
-    return {"depth": len(ages), "oldest_age_s": int(max(ages)) if ages else 0,
-            "dead": len(_names(os.path.join(str(qdir), "dead")))}
-
-
-def _age(s):
-    return "%dm" % (s // 60) if s < 3600 else "%dh" % (s // 3600) if s < 86400 else "%dd" % (s // 86400)
-
-
-def doctor_line(qdir, logs_dir, now=None):
-    """The /ace-doctor line (mod doctor.ts deliveryLine): queue depth, oldest entry, dead/, the replayed/expired
-    rows of the last 7 days in the repo root's log (+ .1), and, only when there are any, the oldest never-sent entry
-    the possibly delivered ones near the end of the replay window, and the traces given up in those 7 days, by reason."""
-    import datetime
-    now = time.time() if now is None else now
-    st = stats(qdir, now)
-    replayed = expired = 0
-    lost = {}  # one per trace: its last word in the log, oldest file first
-    unnamed = itertools.count()
-    for name in ("ace-relevance.1.jsonl", "ace-relevance.jsonl"):
-        try:
-            with open(os.path.join(str(logs_dir), name), encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    if "learn_" not in line and "vote_delivered" not in line:
-                        continue
-                    try:
-                        r = json.loads(line)
-                        t = datetime.datetime.strptime(r["timestamp"][:19], "%Y-%m-%dT%H:%M:%S").replace(
-                            tzinfo=datetime.timezone.utc).timestamp()
-                    except (ValueError, KeyError, TypeError):
-                        continue
-                    if 0 <= now - t < 7 * 86400:
-                        replayed += r.get("event") == "learn_replayed"
-                        expired += r.get("event") == "learn_expired"
-                        if r.get("event") in ("learn_lost", "learn_expired"):  # learn_removed: counted on entering dead/
-                            why = r.get("reason")
-                            lost[str(r.get("trace_id") or "?%d" % next(unnamed))] = (
-                                why if isinstance(why, str) and _REASON.fullmatch(why) else "unknown")
-                        elif r.get("event") in ("learn_requeued", "learn_replayed", "vote_delivered"):  # back, or delivered
-                            lost.pop(str(r.get("trace_id")), None)
-        except OSError:
-            pass
-    unsent, near = [], 0
-    for p in _queued(qdir):
-        e = _read_raw(p)
-        if isinstance(e, dict) and _num(e.get("created_at")):
-            sent = _sent_at(e)
-            if sent is None:
-                unsent.append(now - e["created_at"])
-            elif _num(sent) and now - sent >= REPLAY_WINDOW - NEAR_WINDOW:
-                near += 1
-    return "delivery queue %d · oldest %s · 7d replayed %d · dead %d · expired %d" % (
-        st["depth"], _age(st["oldest_age_s"]) if st["depth"] else "-", replayed, st["dead"], expired) + (
-        " · unsent oldest %s" % _age(int(max(unsent))) if unsent else "") + (" · near 23h %d" % near if near else "") + (
-        " · lost %d (%s)" % (len(lost), ", ".join("%s %d" % (k, v) for k, v in sorted(
-            collections.Counter(lost.values()).items(), key=lambda kv: (-kv[1], kv[0])))) if lost else "")
 
 
 def auth_held_count(qdir, now=None):
@@ -1125,9 +1057,6 @@ def auth_held_line(qdir, now=None):
     """The notice line (the same text in both chains: the mod prints what this prints), or None."""
     n = auth_held_count(qdir, now)
     return AUTH_HELD_LINE % n if n else None
-
-
-SINK_LINE = "ACE: Traces gehen in die lokale Senke (ACE_TRACE_SINK), es wird NICHTS gesendet."  # same text: mod handlers/prompt.ts
 
 
 def has_entries(qdir):

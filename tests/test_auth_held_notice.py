@@ -115,7 +115,6 @@ SINK_LINE = "ACE: Traces gehen in die lokale Senke (ACE_TRACE_SINK), es wird NIC
 
 
 def test_sink_line_text_and_mod_parity():
-    assert Q.SINK_LINE == SINK_LINE
     ts = (REPO / "plugins" / "ace" / "mod" / "handlers" / "prompt.ts").read_text()
     assert "export const SINK_LINE = %r" % SINK_LINE in ts or 'export const SINK_LINE = "%s"' % SINK_LINE in ts
 

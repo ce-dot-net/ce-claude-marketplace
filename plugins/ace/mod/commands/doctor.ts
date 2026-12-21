@@ -71,7 +71,7 @@ export async function logCounts($: any, dir: string): Promise<string> {
     (rule ? ` · outcome rule ${rule}` : '')
 }
 
-// 8.1.4 trace delivery (ace_trace_queue.doctor_line): queue depth and oldest entry, dead/ (kept 7 days), and the
+// 8.1.4 trace delivery: queue depth and oldest entry, dead/ (kept 7 days), and the
 // replayed/expired rows of the last 7 days from the repo root's log (+ .1); when there are any, the oldest never-sent entry
 // (sent_at null), the possibly delivered ones within 3 h of the 23 h replay window, and the traces given up, by reason.
 export const ageText = (s: number) => s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`
