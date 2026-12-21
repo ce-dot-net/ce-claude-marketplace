@@ -29,7 +29,8 @@ test('compounds and a digit-free pin topic stay', () => {
 
 test('plural and inflected forms are the word: the value goes', () => {
   for (const w of ['Passworte', 'Passwörter', 'Passworts', 'Passwortes', 'Passwörtern', 'Kennwörter', 'Kennworts', 'Kennworte', 'Schlüssels', 'Schlüsseln',
-    'Geheimnisse', 'Geheimnisses', 'PINs', 'DB_PASSWORTE', 'passworts'])
+    'Geheimnisse', 'Geheimnisses', 'PINs', 'DB_PASSWORTE', 'passworts',
+    'Die Passworten', 'Passworten', 'Kennworten', 'Passworter', 'Passwortern', 'Kennwörtern'])
     for (const sep of [': ', '=']) expect([w, redact(`${w}${sep}Zq9xK7wP und mehr`)]).toEqual([w, `${w}${sep}[redacted]`])
 })
 
@@ -41,6 +42,10 @@ test('to the end of the line, as before: a sentence behind a key word, a passphr
     expect([t, redact(t)]).toEqual([t, want])
   // a pin topic with more lines behind it: hidden, the block would go with it
   expect(redact('Pin-Belegung: siehe unten hier\nZq9xK7wP').includes('Zq9xK7wP')).toBe(false)
+})
+
+test('inflection endings do not swallow compounds', () => {
+  for (const t of ['Passworterneuerung: folgt morgen', 'Passwortersatz: keiner', 'Kennwortentropie: hoch genug']) expect(redact(t)).toBe(t)
 })
 
 test('1 MB of German key lines stays linear', () => {

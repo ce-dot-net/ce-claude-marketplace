@@ -214,7 +214,7 @@ function pinWord(s: string, a: number, b: number): boolean {
 // wiring topics 'Pin-Belegung' / 'Pin-Zuordnung' are free, and only when the rest of the line is at least two plain words (no digit, no
 // mixed case) and nothing else follows; every other 'PIN-…' stays a key.
 const DE_WORD = /^(?:passw(?:o|ö)rt|kennw(?:o|ö)rt|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|pin)/i
-const INFLECTION = /(?:e|es|s|n|se|ses|sen)(?!\p{Ll})/uy
+const INFLECTION = /(?:e|es|s|n|en|er|ern|se|ses|sen)(?!\p{Ll})/uy
 const PIN_TOPIC = /-(?:Belegung|Zuordnung)(?:en)?[ \t]{0,4}[:=][ \t]{0,4}(?:\p{Lu}?\p{Ll}{1,30}[.,;]?[ \t]{1,4}){1,20}\p{Lu}?\p{Ll}{1,30}[.!?]?[ \t\r]{0,4}(?=$|\n[ \t\r]{0,4}(?:\n|$))/uy
 function compound(s: string, a: number, b: number): boolean {
   if (/^pin/i.test(s.slice(a, b))) return !!searchFrom(PIN_TOPIC, s, b)
