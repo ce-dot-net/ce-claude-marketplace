@@ -125,13 +125,6 @@ def test_5_summary_line_and_too_small():
     assert 'Ziel' not in line2 and 'target' not in line2   # no invented thresholds
 
 
-def test_6_in_text_and_html_reports():
-    t = ai.generate_text_report(used_rows(), hours=12)
-    assert 'Brachten die Suchergebnisse etwas?' in t and 'What changed' in t and 'Tasks: 3' in t
-    h = ai.format_insights_html({}, {}, [], {}, hours=12, raw_entries=used_rows())
-    assert 'Brachten die Suchergebnisse etwas?' in h and 'USED share 1/3' in h
-
-
 def test_7_headline_names_tasks_without_execution_and_both_denominators():
     rows = used_rows() + [search('n1', 2), search('n2', 0), search('sb', 3, hook='SubagentStart')]
     d = ai.analyze_relevance(rows)

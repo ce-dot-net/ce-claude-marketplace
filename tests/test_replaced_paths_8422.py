@@ -55,3 +55,12 @@ def test_python_binding_resolver_and_writers_are_gone_the_mod_binds():
     assert mod_has('context/resolve.ts', 'export async function resolve')
     assert mod_has('context/index.ts', 'export async function resolveContext', 'export async function bindInit',
                    'export async function adopt', 'export async function writeBinding', 'export async function verify')
+
+
+def test_insights_html_report_is_gone_the_text_report_is_the_one():
+    """`--mode html` only printed a refusal; /ace-insights (mod/commands/insights.ts) runs `--mode text`."""
+    gone = {'generate_evaluated_html', 'format_insights_html', '_format_insights_html_v2', 'format_insights_report',
+            'analyze_sessions', 'extract_task_data_for_evaluation', 'split_into_tasks', 'compute_ace_engagement'}
+    assert not defined('ace_insights_analyzer') & gone
+    assert {'generate_text_report', 'analyze_relevance', 'relevance_report'} <= defined('ace_insights_analyzer')
+    assert mod_has('commands/insights.ts', "'--mode', 'text'")
