@@ -5,6 +5,7 @@ import { type Sess } from './state'
 import { num, pyDumps } from '../lib/pyjson'
 import { APPEND_SH } from '../lib/sh'
 import { redact } from '../lib/redact'
+import { isValidPatternId } from '../lib/render'
 
 // relevance log 'search' row (ace_relevance_logger.log_search_metrics)
 // user_prompt and search_query: cut to 400, redacted, then cut to 200 / 100 (a hook never redacts 200k chars to keep 200; a
@@ -25,6 +26,9 @@ export function searchRow(a: { hook: string; sessionId: string; userPrompt: stri
       n_hot_pos: p.n_hot_pos ?? null, n_hot_neg: p.n_hot_neg ?? null })),
     render_cohort: a.cohort, hook_ms: a.hookMs,
   }
+  // 8.4.21: ALL injected lesson ids (valid shape only, injected order, ids only); absent when none is left. No cap: a row is one stdin write to `cat >>`, no argv / line limit.
+  const shown = a.injected.map(p => p.id).filter(isValidPatternId)
+  if (shown.length) row.shown_ids = shown
   return Object.assign(row, a.extra || {})
 }
 

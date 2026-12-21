@@ -5,6 +5,12 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.21] - unreleased
+
+### Added
+
+- The `search` row of the relevance log now lists `shown_ids`: all lessons shown in that search (ids only, injected order); `top_patterns` still keeps the first 5.
+
 ## [8.4.20] - 2026-12-21
 
 ### Fixed
