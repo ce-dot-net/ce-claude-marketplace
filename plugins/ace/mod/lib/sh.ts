@@ -58,3 +58,12 @@ export const CLAIM_SH = 'umask 077; mkdir -p "${1%/*}" 2>/dev/null; mkdir "$1" 2
 
 // Round 4b: is $1 an executable regular file (symlinks followed)? exit 0 = yes. $.fs.stat has no mode bits.
 export const IS_EXEC_SH = '[ -f "$1" ] && [ -x "$1" ]'
+
+// 8.4.21: the OS account's home directory (NOT $HOME / XDG_*, which a project can set through its settings env): the passwd line of the current uid.
+// glibc: name:pw:uid:gid:gecos:HOME:shell (7 fields); BSD / macOS `id -P`: name:pw:uid:gid:class:change:expire:gecos:HOME:shell (10 fields).
+export const ACCT_HOME_SH = '{ /usr/bin/getent passwd "$(/usr/bin/id -u)" 2>/dev/null || /usr/bin/id -P; } | head -n 1'
+export function acctHome(line: string): string | null {
+  const f = String(line ?? '').trim().split(':')
+  const h = f.length >= 10 ? f[8] : f.length >= 7 ? f[5] : undefined
+  return h && h.startsWith('/') && !h.split('/').includes('..') ? h.replace(/\/+$/, '') || null : null
+}

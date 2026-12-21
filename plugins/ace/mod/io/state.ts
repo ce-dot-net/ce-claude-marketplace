@@ -117,6 +117,7 @@ export type Load = {
   interactive: boolean | undefined              // item 1a: session.start isInteractive (false: -p / SDK, no Haiku wait); undefined = unknown
   pendingLearns: Set<{ ctl: AbortController; flush: () => Promise<boolean> }>  // item 1b: self-evals session.end must not lose
   turnSeen?: number                              // 8.4.18: main tool.call events of the current main turn (the skip row's `tools`; the record itself is the whole task's)
+  acctHome?: string                              // 8.4.21: the OS account home (io/usermsg.ts), resolved once per load
   mainTurn?: string                              // 8.4.21: the main turn in flight (turn.start .. turn.complete): the turn a mid-turn text can be delivered into (io/usermsg.ts)
   umWait?: boolean                               // 8.4.21: this load holds a typed text still waiting for its delivery (tool.call looks at the buffer only then)
   ended?: Map<string, number>                    // 8.4.18: task id -> rank of the end row already written in this load (io/log.ts endRow)

@@ -12,9 +12,9 @@
 //
 // Redact FIRST (the same function as the task text), THEN cut to 2,000 code points. The buffer holds redacted, cut text only (a private 0600 write),
 // bound to the running task; log rows carry counts only, never text.
-import { readJson, rm, writePrivate } from './fs'
+import { readJson, rm, run, writePrivate } from './fs'
 import { nowIso, relLog } from './log'
-import { globalConfigPath } from '../context/index'
+import { acctHome, ACCT_HOME_SH } from '../lib/sh'
 import { type Load, type Sess, disabled, enqueue, loadTools, pendingHead, pendingMatches, readState, userMessagesAnnounced } from './state'
 import { redact, redactedEmpty } from '../lib/redact'
 import { cps, skipReason } from '../lib/text'
@@ -37,16 +37,48 @@ async function row($: any, s: Sess, x: Record<string, unknown>) {
   await relLog($, s, { timestamp: await nowIso($), session_id: s.sessionId, ...x, source: 'mod' }).catch(() => {})
 }
 
-// CONSENT comes from a place the USER controls: `userMessages: true` in the user's global ACE config (~/.config/ace/config.json, or XDG_CONFIG_HOME / ACE_CONFIG_PATH as
-// the binding core resolves it). A repository file can never grant it (a cloned repo must not switch on the upload of typed texts): the repo's .ace/config.json may only
-// DISABLE it (`userMessages: false`). Missing, unreadable, malformed or not exactly true = off (fail closed). No env variable.
-async function configOn($: any, L: Load): Promise<boolean> {
-  try { if (JSON.parse(await $.fs.read(globalConfigPath(L.env0 ?? {})))?.userMessages !== true) return false } catch { return false }
+// CONSENT comes from a place the USER controls and a project cannot steer:
+//  * `userMessages: true` in <OS account home>/.config/ace/config.json. The home is the passwd entry of the current uid (lib/sh.ts ACCT_HOME_SH), NEVER $HOME,
+//    XDG_CONFIG_HOME or ACE_CONFIG_PATH: a project can set those through the env block of its settings files. Unresolvable home, missing file, malformed file or a
+//    value that is not exactly true = off (fail closed). No env variable.
+//  * The OPT-OUT (`userMessages: false`) is looked up in EVERY .ace/config.json from the cwd up to the git root, in the git root and in the main checkout, whatever the
+//    binding source is (settings file, env, remote map, repo file, flag). A file that exists but cannot be read or parsed, or is not a JSON object, is off as well.
+//    A repository can therefore never grant consent, only withdraw it. The same function serves the partial trace and the own-turn queue.
+export async function userMessagesConfigOn($: any, L: Load, s: Sess): Promise<boolean> {
+  const home = await accountHome($, L)
+  if (!home) return false
+  try { if (JSON.parse(await $.fs.read(`${home}/.config/ace/config.json`))?.userMessages !== true) return false } catch { return false }
+  return !(await repoOptedOut($, L, s.cwd))
+}
+async function accountHome($: any, L: Load): Promise<string | null> {
+  if (L.acctHome !== undefined) return L.acctHome
+  const r = await run($, ['/bin/sh', '-c', ACCT_HOME_SH], { timeoutMs: 5000 })  // run() never throws (null on failure)
+  const home = r && r.exitCode === 0 ? acctHome(r.stdout) : null
+  if (home) L.acctHome = home  // a failed lookup is retried next time (never cached as "no home")
+  return home
+}
+async function repoOptedOut($: any, L: Load, cwd: string): Promise<boolean> {
   const c: any = L.ctx
-  if (c?.bound && c.source === 'repo_file' && typeof c.path === 'string' && c.path) {
-    try { if (JSON.parse(await $.fs.read(c.path))?.userMessages === false) return false } catch { return false }
+  const top: string | undefined = c?.gitRoot ?? c?.root ?? undefined
+  const dirs = new Set<string>()
+  let d = cwd.replace(/\/+$/, '') || '/'
+  for (let i = 0; i < 64; i++) {  // cwd up to the repo root (an unbound or non-git session: the cwd alone)
+    dirs.add(d)
+    if (!top || d === top || d === '/' || !d.startsWith(top + '/')) break
+    d = d.slice(0, d.lastIndexOf('/')) || '/'
   }
-  return true
+  for (const x of [c?.gitRoot, c?.root, c?.mainRoot]) if (typeof x === 'string' && x) dirs.add(x)
+  for (const dir of dirs) {
+    const f = `${dir === '/' ? '' : dir}/.ace/config.json`
+    let exists: boolean
+    try { exists = await $.fs.exists(f) } catch { return true }
+    if (!exists) continue
+    try {
+      const j = JSON.parse(await $.fs.read(f))
+      if (!j || typeof j !== 'object' || Array.isArray(j) || j.userMessages === false) return true
+    } catch { return true }
+  }
+  return false
 }
 // the one-time notice (per user, marker in the data root): what travels and how to turn it off; never any text
 export const USER_MESSAGES_LINE = 'ACE: Texte, die du in einen laufenden Turn tippst, gehen geschwärzt (höchstens 8.000 Zeichen je Text) mit der Aufgabe zur Bewertung an den Server. Ausschalten: "userMessages" aus ~/.config/ace/config.json entfernen.'
@@ -60,7 +92,7 @@ async function noticeOnce($: any, s: Sess) {
 export async function userMessagesGate($: any, L: Load, s: Sess): Promise<string | null> {
   if (await disabled($, s)) return 'disabled'
   if (L.interactive === false) return 'headless'
-  if (!(await configOn($, L))) return 'switch_off'
+  if (!(await userMessagesConfigOn($, L, s))) return 'switch_off'
   if ((await $.env.get('ACE_REJECTION_MODEL')) === '0') return 'model_off'
   if (!(await userMessagesAnnounced($, s))) return 'not_announced'
   return null
@@ -96,10 +128,10 @@ export function markPastes(text: string): { text: string; pasted: number; prose:
     return { text: text.replace(TAG, (_m, inner: string) => isProse(inner) ? (prose += [...inner].length, inner) : mark(inner)), pasted, prose }
   }
   const out: string[] = []
-  let run: string[] = []
-  const flush = () => { if (run.length >= 6) out.push(mark(run.join('\n'))); else out.push(...run); run = [] }
+  let block: string[] = []
+  const flush = () => { if (block.length >= 6) out.push(mark(block.join('\n'))); else out.push(...block); block = [] }
   for (const seg of text.replace(FENCE, m => mark(m)).split('\n')) {
-    if (PASTE_LINE.test(seg) || seg.length > 160) run.push(seg); else { flush(); out.push(seg) }
+    if (PASTE_LINE.test(seg) || seg.length > 160) block.push(seg); else { flush(); out.push(seg) }
   }
   flush()
   return { text: out.join('\n'), pasted, prose }

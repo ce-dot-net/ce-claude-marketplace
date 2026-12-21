@@ -409,8 +409,8 @@ def test_a_non_network_failure_still_waits_the_hour(ab):
     (ab.root / BIND).write_text("115")
     ab.pb("FAIL", "other")
     (ab.bin / "npm").write_text(_FAKE_NPM.replace('exit 0\n', 'if [ "$1" = rebuild ]; then echo "gyp ERR! not found: make" >&2; exit 1; fi\nexit 0\n'))
-    t0 = __import__("time").time()
     assert ab.inst.run(auto=True)["state"] == "failed"
+    t0 = __import__("time").time()  # after run(): the failure is stamped when run() ends, a slow run() must not eat the margin
     assert ab.inst.decide(True, now=t0 + 120)[0] == "failed" and ab.inst.decide(True, now=t0 + 3500)[0] == "failed"
     assert ab.inst.decide(True, now=t0 + 3601)[0] == "start"
 
