@@ -1,6 +1,6 @@
 // 8.1.0 (cli 4.4.1): bind / configure / auto-adopt write through `ace-cli init --json --fix-gitignore`; our writer only
 // when the CLI has no init --json. Fixture: ../../tests-fixtures/project-context/init-target.json (spec §9).
-// Mirror: tests/test_init_target.py (Python chain + real CLI in tests/test_cli_contract.py).
+// The same cases against the real CLI: tests/test_cli_contract.py.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import CASES from './fixtures/init_target_cases.ts'

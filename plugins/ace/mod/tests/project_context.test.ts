@@ -1,5 +1,5 @@
 // Conformance: context/resolve.ts vs the SDK spec fixtures (76 cases) plus our extra probes. In-memory layout, no `$`.
-// Fixtures: ../../tests-fixtures/project-context/ (see its README). Mirror runner: tests/test_project_context_spec.py.
+// Fixtures: ../../tests-fixtures/project-context/ (see its README).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import SPEC from './fixtures/project_context_cases.ts'
@@ -13,7 +13,7 @@ const sub = (v: unknown) => (typeof v === 'string' ? v.replaceAll('$ROOT', ROOT)
 const rel = (p: string | null) => (p === null ? p : p === ROOT ? '.' : p.startsWith(ROOT + '/') ? p.slice(ROOT.length + 1) : p)
 
 // (read, realpath) over the in-memory layout. A value "@symlink:<path relative to the layout root>" is a symlink (spec:
-// used by the §9 (e) case); both follow it, like fsReader and realpathVia. Mirror: _fs in tests/test_project_context_spec.py.
+// used by the §9 (e) case); both follow it, like fsReader and realpathVia.
 function fsOf(layout: Record<string, string | null>, unreadable: string[] = []): { read: Reader, realpath: (p: string) => string } {
   const files = new Map<string, string>(), dirs = new Set<string>(), links = new Map<string, string>()
   for (const [r, content] of Object.entries(layout)) {

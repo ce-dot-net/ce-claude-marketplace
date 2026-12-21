@@ -45,3 +45,13 @@ def test_python_search_argv_is_gone_the_mod_searches():
     assert 'search_command' not in defined('ace_engine')
     assert {'preflight', 'select', 'learn_command'} <= defined('ace_engine')  # the replay sender
     assert mod_has('io/spawn.ts', 'export async function engineSearch', "engineScript($, 'search.js')")
+
+
+def test_python_binding_resolver_and_writers_are_gone_the_mod_binds():
+    gone = {'resolve', '_resolve', 'context', 'get_context', 'verify', 'classify', 'local_state', 'remember', 'adopt', 'bind',
+            'cli_init', 'fallback_init', 'init_target', 'write_binding', 'safe_repo_write', 'fix_gitignore', 'remove_shadow', 'LINES'}
+    assert not defined('ace_project_context') & gone
+    assert {'log_root', 'logs_dir', 'repo_roots'} <= defined('ace_project_context')  # statusline, queue, analyzer
+    assert mod_has('context/resolve.ts', 'export async function resolve')
+    assert mod_has('context/index.ts', 'export async function resolveContext', 'export async function bindInit',
+                   'export async function adopt', 'export async function writeBinding', 'export async function verify')
