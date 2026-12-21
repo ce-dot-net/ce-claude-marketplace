@@ -6,7 +6,7 @@ import { SINK_WRITE_SH } from '../lib/sh'
 import { endRow, logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
+import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
 import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
 import { pyDumps, pyLoads } from '../lib/pyjson'
@@ -443,4 +443,56 @@ export async function partialDeferred($: any, L: Load, s: Sess, text: string, ne
   const ok = await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', anchor, { follow })
   if (ok !== true && follow) await rm($, doubleBookedFile(s))  // nothing was sent: the next task is not double booked
   return ok === true && !!follow
+}
+
+// 8.4.21 C516: a session that ends with a deferred task. The task is first STORED (0600, in the project's data dir: the state and tool records the learn needs, what the
+// normal pending state holds), then learned at once as a partial trace; the file goes when the learn returned (sent, queued or nothing to send). A learn that failed or a
+// hook that was cut off leaves it for the next session start of the SAME project (recoverDeferred). Typed texts are not stored with it (counted as unsent at end).
+export const deferredDir = (s: Sess) => `${s.pdir}/deferred-partial`
+export async function endDeferred($: any, L: Load, s: Sess): Promise<void> {
+  if (await partialTracesGate($, L, s)) return
+  const anchor = await deferredAnchor($, L, s)
+  const state = anchor ? await readState($, s, 'main') : undefined
+  if (!anchor || !state) return
+  const file = `${deferredDir(s)}/${safe(anchor)}.json`
+  await writePrivate($, file, pyDumps({ org: s.org ?? null, project: s.project, session_id: s.sessionId, task: anchor, state, tools: await takeTools($, L, s, 'main') }))
+  await clearDeferred($, L, s)
+  try {
+    await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', anchor, { follow: null })
+    await rm($, file)
+  } catch (err) {
+    await relLog($, s, { timestamp: await nowIso($), event: 'deferred_partial_stored', session_id: s.sessionId, task_session_id: anchor, count: 1, source: 'mod' }).catch(() => {})
+    throw err
+  }
+}
+// session.start: a stored deferred task of THIS project is learned once (claimed by a rename first). Unreadable = dropped and counted.
+export async function recoverDeferred($: any, L: Load, s: Sess): Promise<void> {
+  const dir = deferredDir(s)
+  const names: string[] = ((await $.fs.list(dir).catch(() => [])) as any[]).map(f => f.name).filter((n: string) => n.endsWith('.json'))
+  for (const name of names) {
+    const file = `${dir}/${name}`
+    const drop = async (reason: string) => { await rm($, file); await relLog($, s, { timestamp: await nowIso($), event: 'deferred_partial_dropped', reason, count: 1, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
+    const d: any = await readJson($, file)
+    if (!d || typeof d.task !== 'string' || !d.task || !d.state || !Array.isArray(d.tools)) { await drop('corrupt'); continue }
+    if (d.project !== s.project || (d.org ?? null) !== (s.org ?? null)) continue  // another binding: not ours to send
+    const gate = await partialTracesGate($, L, s)
+    if (gate === 'switch_off' || gate === 'disabled') { await drop(gate); continue }  // consent withdrawn: the data goes
+    if (gate || await readState($, s, 'main')) return  // not announced / headless / a task is already here: a later start
+    const claim = `${file}.claim`
+    const mv = await run($, ['mv', '-n', file, claim])
+    if (!mv || mv.exitCode !== 0) continue
+    const state = { ...d.state }
+    delete state.rendered_context  // no re-insert of the old session's patterns after a compaction
+    try {
+      await writePrivate($, stateFile(s, 'main'), pyDumps(state))
+      await clearTools($, L, s, 'main')
+      await writePrivate($, toolsFile(s, 'main'), d.tools.map((r: unknown) => pyDumps(r)).join('\n'))
+      const from = typeof d.session_id === 'string' && d.session_id ? d.session_id : s.sessionId
+      await learn($, L, { ...s, sessionId: from }, 'main', '', 'Stop', undefined, undefined, '', d.task, { follow: null })
+      await rm($, claim)
+    } catch (err) {
+      await run($, ['mv', '-n', claim, file])
+      throw err
+    }
+  }
 }

@@ -1,3 +1,4 @@
+import { endDeferred, recoverDeferred } from './turn'
 // session.start / session.end: the session and its marker at start; at the end the pending self-evals are flushed
 // and the session dir is removed unless a detached learn still holds its lock.
 import { countUnsent } from '../io/usermsg'
@@ -43,6 +44,8 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
   await registerCommands($).catch(() => undefined)
   await dropRetired($).catch(() => undefined)  // 8.4.12: what an older version left behind is dropped
   await startContext($, L, e.cwd)  // the status call itself runs in the background
+  // 8.4.21: a deferred task an earlier session of this project could not send
+  try { const s0 = await ensure($, L); if (s0) await recoverDeferred($, L, s0) } catch { /* never block the start */ }
   return r
 }
 
@@ -53,6 +56,7 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
   try {
     if (s) {
       await flushVote($, L, s).catch(async () => relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', reason: 'session_end_unflushed', session_id: s.sessionId, source: 'mod' }).catch(() => {}))  // 8.4.5: a pending vote leaves with the session (queued feedback trace), before the dir goes
+      await endDeferred($, L, s).catch(() => {})  // 8.4.21: a deferred task is learned as a partial trace (stored for the next start if it fails)
       await countUnsent($, s).catch(() => {})  // 8.4.21: typed texts that never travelled are counted
       await markEnded($, L, s)  // a clean end: the next session.start of this project reads it
       // A detached learn may still run (it owns its lock): keep the dir until the lock is stale, as ace_session_end.py.
@@ -60,7 +64,10 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
       const left = await readState($, s, 'main').catch(() => null)
       const tsid = left?.task_session_id
       if (typeof tsid === 'string' && tsid)
-        await endRow($, L, s, { event: 'session_end_pending', deferred: await $.fs.exists(deferFile(s)).catch(() => false), task_session_id: tsid })
+        {
+          const deferred = await $.fs.exists(deferFile(s)).catch(() => false)
+          await endRow($, L, s, { event: 'session_end_pending', deferred, ...(deferred ? { count: 1 } : {}), task_session_id: tsid })
+        }
       // 8.4.18: a queued prompt still waiting in the pending slot ends with the session too (its id never became a task)
       for (const f of [pendingFile(s), pendingFile830(s)]) {  // 8.3.0 file too
         const pend = await readJson($, f).catch(() => null)

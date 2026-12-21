@@ -1,8 +1,7 @@
 // 8.4.21 C516: a task that was DEFERRED (its turn ended while a background task ran) and is then dropped by a new human prompt is learned ONCE as a partial trace
 // (`partial_deferred: true`, outcome unknown: result.success is left out, never invented), everything since the task's start. Real sequences (LifeOS: 107 of 128
 // deferred tasks never learned; plugin: 16 of 74). The correcting prompt goes along as a user_messages entry (source follow_up_that_dropped_the_deferral) and is flagged
-// in the next task's trace (user_messages_double_booked_with). Gate: the server's `supports` "partial_traces" + the user's own config key partialTraces
-// (the repo may only disable); until then today's behaviour (the deferral is dropped, nothing learned) stays byte-identical.
+// in the next task's trace (user_messages_double_booked_with). Gate: the server's `supports` "partial_traces"; no opt-in (partialTraces: false in the user or a repo file switches it off); until then today's behaviour (the deferral is dropped, nothing learned) stays byte-identical.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
@@ -139,8 +138,8 @@ test('(5) a task deferred FIVE times then dropped: one partial trace with every 
 const OFF: [string, any][] = [
   ['no partial_traces announcement', { partial: false }],
   ['the announcement withdrawn', { files: ANN(PARTIAL_TRACES_FILE, false) }],
-  ['the user config is silent', { cfg: {} }],
-  ['partialTraces not exactly true', { cfg: { partialTraces: 'true' } }],
+  ['the user config says false', { cfg: { userMessages: true, partialTraces: false } }],
+  ['the user config is not readable JSON', { files: { [GC]: '{broken' } }],
   ['the repo says false', { files: { [`${CWD}/.ace/config.json`]: JSON.stringify({ orgId: 'org_t', projectId: PRJ, partialTraces: false }) } }],
 ]
 for (const [name, o] of OFF)
@@ -163,13 +162,6 @@ test('(6b) the user_messages gate closed but partial open: the partial trace goe
   await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
   expect(h.trace(h.learns()[1]!).user_messages_double_booked_with).toBe(undefined)
 })
-test('(7) a session that ends with a deferred task still pending is counted (session_end_pending, deferred true), no learn is invented there', async ($, on) => {
-  const h = host(on, mk())
-  await deferOnce($, h)
-  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
-  expect(rowsOf(h, 'session_end_pending').map((r: any) => r.deferred)).toEqual([true])
-  expect(h.learns().length).toBe(0)
-})
 test('(8) the log rows carry counts only, never the text of either prompt', async ($, on) => {
   const h = host(on, mk())
   await deferOnce($, h)
@@ -185,4 +177,63 @@ test('(9) a deferred task without substantial work is not learned (learn_skipped
   await submit($, FOLLOW)
   expect([h.learns().length, h.files.has(DEFER), rowsOf(h, 'learn_skipped').length > 0]).toEqual([0, false, true])
   expect(h.files.has(`${SDIR}/double-booked.json`)).toBe(false)
+})
+
+// ---------- commit 5: no opt-in for the partial trace (same data as a normal trace); session end with a deferred task ----------
+test('(10) announced and no user config at all: the partial trace goes, WITHOUT the typed follow-up and without any user_messages field', async ($, on) => {
+  const h = host(on, mk({ cfg: {} }))
+  await deferOnce($, h); await submit($, FOLLOW)
+  expect(h.learns().length).toBe(1)
+  const t = h.trace(h.learns()[0]!)
+  expect([t.partial_deferred, t.user_messages, t.user_messages_double_booked_with]).toEqual([true, undefined, undefined])
+  expect(JSON.stringify(t).includes(FOLLOW)).toBe(false)
+})
+test('(11) a repo can not switch it back on against the user\'s false', async ($, on) => {
+  const h = host(on, mk({ cfg: { partialTraces: false }, files: { [`${CWD}/.ace/config.json`]: JSON.stringify({ orgId: 'org_t', projectId: PRJ, partialTraces: true }) } }))
+  await deferOnce($, h); await submit($, FOLLOW)
+  expect(h.learns().length).toBe(0)
+})
+const PEND = `${ROOT}/projects/${PRJ}/deferred-partial`
+const stored = (h: any) => [...h.files.keys()].filter((k: string) => k.startsWith(PEND + '/'))
+const end = ($: any, sid = SID) => $.session.end({ reason: 'other', sessionId: sid, resume: {} } as any)
+const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+test('(12) a session that ends with a deferred task: ONE partial trace at the end, nothing left on disk, nothing sent again at the next start', async ($, on) => {
+  const h = host(on, mk())
+  await deferOnce($, h)
+  const tsid = tsidOf(h)
+  await end($)
+  expect(h.learns().length).toBe(1)
+  const t = h.trace(h.learns()[0]!)
+  expect([t.partial_deferred, t.session_id, t.trajectory.length]).toEqual([true, tsid, 2])
+  expect(stored(h)).toEqual([])
+  await start($)
+  expect(h.learns().length).toBe(1)
+})
+let fail = false
+const failing = (o: any = {}) => ({ ...mk(o), beforeWrite: async (p: string) => { if (fail && p.includes('/tmp/ace-trace-')) throw new Error('disk full') } })
+test('(13) the learn fails at session end: the task is stored (private write) and sent exactly once at the next start of the SAME project', async ($, on) => {
+  let sid = SID
+  const h = host(on, { ...failing(), sid: () => sid })
+  await deferOnce($, h)
+  const tsid = tsidOf(h)
+  fail = true; await end($); fail = false
+  expect([h.learns().length, stored(h).length]).toEqual([0, 1])
+  sid = 'sess-2'; await start($)
+  expect(h.learns().length).toBe(1)
+  expect([h.trace(h.learns()[0]!).session_id, h.trace(h.learns()[0]!).partial_deferred, stored(h).length]).toEqual([tsid, true, 0])
+  sid = 'sess-3'; await start($)
+  expect(h.learns().length).toBe(1)
+})
+test('(14) a stored task of ANOTHER project is not sent; a corrupt stored file is dropped and counted', async ($, on) => {
+  const other = `${ROOT}/projects/prj_other/deferred-partial/x.json`
+  const h = host(on, mk({ files: { [other]: JSON.stringify({ org: 'org_t', project: 'prj_other', task: 'x', state: {}, tools: [] }), [`${PEND}/bad.json`]: '{broken' } }))
+  await start($)
+  expect([h.learns().length, h.files.has(other), h.files.has(`${PEND}/bad.json`)]).toEqual([0, true, false])
+  expect(rowsOf(h, 'deferred_partial_dropped').map((r: any) => [r.reason, r.count])).toEqual([['corrupt', 1]])
+})
+test('(15) gate off at session end: today\'s behaviour, counted (session_end_pending with count), nothing stored', async ($, on) => {
+  const h = host(on, mk({ partial: false }))
+  await deferOnce($, h); await end($)
+  expect([h.learns().length, stored(h).length]).toEqual([0, 0])
+  expect(rowsOf(h, 'session_end_pending').map((r: any) => [r.deferred, r.count])).toEqual([[true, 1]])
 })

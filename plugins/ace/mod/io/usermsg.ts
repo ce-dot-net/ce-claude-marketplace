@@ -48,8 +48,21 @@ async function row($: any, s: Sess, x: Record<string, unknown>) {
 //    binding source is (settings file, env, remote map, repo file, flag). A file that exists but cannot be read or parsed, or is not a JSON object, is off as well.
 //    A repository can therefore never grant consent, only withdraw it. The same function serves the partial trace and the own-turn queue.
 export function userMessagesConfigOn($: any, L: Load, s: Sess): Promise<boolean> { return consentOn($, L, s, 'userMessages') }
-// 8.4.21: the partial trace for deferred tasks shares the rule with its own key family member `partialTraces`
-export function partialTracesConfigOn($: any, L: Load, s: Sess): Promise<boolean> { return consentOn($, L, s, 'partialTraces') }
+// 8.4.21 C516: the partial trace holds the SAME data as a normal trace of that task, so it needs NO opt-in: only an explicit `partialTraces: false` (the user's own
+// file, or any repo .ace/config.json) switches it off; a repo can never switch it back on. A user file that exists but cannot be read or parsed, or an unresolvable
+// account home, is off (the opt-out could not be honoured). The typed texts inside it stay under `userMessages: true`.
+export async function partialTracesConfigOn($: any, L: Load, s: Sess): Promise<boolean> {
+  const home = await accountHome($, L)
+  if (!home) return false
+  const f = `${home}/.config/ace/config.json`
+  try {
+    if (await $.fs.exists(f)) {
+      const j = JSON.parse(await $.fs.read(f))
+      if (!j || typeof j !== 'object' || Array.isArray(j) || j.partialTraces === false) return false
+    }
+  } catch { return false }
+  return !(await repoOptedOut($, L, s.cwd, 'partialTraces'))
+}
 async function consentOn($: any, L: Load, s: Sess, key: string): Promise<boolean> {
   const home = await accountHome($, L)
   if (!home) return false
