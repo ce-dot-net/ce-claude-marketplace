@@ -86,6 +86,7 @@ test('a subagent trace carries the time its own prompt was given (the spawn)', a
 })
 
 test('a classifier denial during a task carries that task\'s prompt time', async ($, on) => {
+  if (typeof ($ as any).tool?.judge !== 'function') return  // Claude Code 2.1.311 (floor) has no tool.judge; naming it in on() would refuse the module
   const h = host(on, mk())
   on('tool.judge', () => ({ decision: 'deny', reason: '[Rule] blocked' }) as any)
   await mainTask($, h)
