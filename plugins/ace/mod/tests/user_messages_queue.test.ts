@@ -20,7 +20,7 @@ const WETTER = 'scheiss Wetter heute, ganz schlimm'
 const OPUS = 'nicht Opus'   // 10 characters: below the 12-character prompt minimum (prompt_too_short)
 const NEIN = 'nein, nicht Opus'
 const ANSWER = 'I changed the release gate.\n\nIt now waits for the GitHub CI run before the server release.'
-const END = 'It now waits for the GitHub CI run before the server release.'
+const END = ANSWER  // 8.4.22: the last paragraphs up to 400 code points
 // the judge: reject for the two complaints, neutral for everything else (incl. anger about the weather)
 const judge = (e: any) => {
   if (e.system !== REJECTION_SYSTEM) return { isAnswered: false, reason: 'api-error' }
@@ -199,7 +199,7 @@ both('the notice v3 names what travels; a user who saw the old line sees it once
   const lines = h.logs.filter((l: string) => l.startsWith('ACE: '))
     .filter((l: string) => l.includes('userMessages'))
   expect(lines.length).toBe(1)
-  expect(['nicht gelernt', 'kurze', 'mit jeder deiner Nachrichten', 'letzte Absatz', 'Antwort davor', 'config.json'].filter(w => !lines[0]!.includes(w))).toEqual([])
+  expect(['nicht gelernt', 'kurze', 'mit jeder deiner Nachrichten', 'letzten Absätze', 'Antwort davor', '400 Zeichen', 'config.json'].filter(w => !lines[0]!.includes(w))).toEqual([])
   expect(lines[0]!.includes('nicht Opus')).toBe(false)
   expect(h.files.has(`${ROOT}/user-messages-notice-v3`)).toBe(true)
 })

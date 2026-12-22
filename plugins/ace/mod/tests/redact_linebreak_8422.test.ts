@@ -7,7 +7,7 @@ import { deepRedact, redact } from '../lib/redact.ts'
 import { deepRedact as oldDeep, redact as oldRedact } from './redact_4116/redact.ts'
 import { cells } from './fixtures/redact_matrix.ts'
 import { TARGETED } from './fixtures/redact_targeted.ts'
-import { lastParagraph } from '../io/usermsg.ts'
+import { lastParagraphs } from '../io/usermsg.ts'
 import { cps } from '../lib/text.ts'
 
 const V = 'Hund7Katze'
@@ -29,7 +29,7 @@ test('linebreak: an unrelated label is not a key word', () => {
 })
 test('linebreak: structured data (deepRedact) and the answer paragraph', () => {
   expect(JSON.stringify(deepRedact({ note: `Passwort lautet:\n\n${V}`, list: [`password:\n\n${V}`] })).includes(V)).toBe(false)
-  expect(lastParagraph(`Hier:\n\nPasswort lautet:\n\n${V}`)).toBe(undefined)
+  expect((lastParagraphs(`Hier:\n\nPasswort lautet:\n\n${V}`) ?? '').includes(V)).toBe(false)
 })
 
 // ---- side by side against 4116044e ----
@@ -82,12 +82,12 @@ test('linebreak: side by side against 4116044e: 0 hidden less (generated texts, 
   expect(r.generated.hiddenMore > 100).toBe(true)
 })
 
-// lastParagraph against 44a85e60 (its redact = 4116044e's; the whole answer redacted, then its last paragraph): generated answers, short and over 8,000 characters,
+// lastParagraphs against 44a85e60 (its redact = 4116044e's; the whole answer redacted, then its last paragraph): generated answers, short and over 8,000 characters,
 // ending in blank lines / whitespace / CRLF. 0 hidden less.
 const oldLast = (text: string) => { const para = oldRedact(text).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).pop() ?? ''; return cps(para).slice(-1000).join('') }
 const LONG = ['', 'filler line with plain words\n'.repeat(320), 'Short paragraph.\n\n'.repeat(600), 'p\n\n'.repeat(10) + 'x'.repeat(9000) + '\n']
 const ENDS = ['', '\n', '\n\n', '\n  \n', '\r\n\r\n', '\n\n\n  ', '\r\n \r\n', '  ']
-test('linebreak: lastParagraph against 44a85e60: 0 hidden less (short and long answers, trailing blank lines / whitespace / CRLF)', { timeoutMs: 600_000 }, () => {
+test('linebreak: lastParagraphs against 44a85e60: 0 hidden less (short and long answers, trailing blank lines / whitespace / CRLF)', { timeoutMs: 600_000 }, () => {
   const r = rng(4485), texts: string[] = []
   for (let i = 0; i < 1500; i++) {
     const body = (r.pick(LEAD) + r.pick(WORDS) + r.pick(FILL) + r.pick(SEP) + r.pick(BREAK) + r.pick(VAL)).split('S').join(r.secret())
@@ -96,10 +96,10 @@ test('linebreak: lastParagraph against 44a85e60: 0 hidden less (short and long a
   let hiddenLess = 0, same = 0, differ = 0
   const bad: string[] = []
   for (const t of texts) {
-    const o = oldLast(t), n = lastParagraph(t) ?? ''
+    const o = oldRedact(t), n = lastParagraphs(t) ?? ''  // the picked paragraphs against 44a85e60's whole-text redaction
     const l = less(t, o, n)
-    if (l.length) { hiddenLess++; if (bad.length < 5) bad.push(JSON.stringify(t.slice(-120))) } else if (o === n) same++; else differ++
+    if (l.length) { hiddenLess++; if (bad.length < 5) bad.push(JSON.stringify(t.slice(-120))) } else if (oldLast(t) === n) same++; else differ++
   }
-  console.log('lastParagraph-vs-44a85e60', JSON.stringify({ inputs: texts.length, same, differ, hiddenLess }))
+  console.log('lastParagraphs-vs-44a85e60', JSON.stringify({ inputs: texts.length, same, differ, hiddenLess }))
   expect([hiddenLess, bad]).toEqual([0, []])
 })

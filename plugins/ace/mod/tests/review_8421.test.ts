@@ -63,7 +63,7 @@ both('B2: a task learned while auth is held (parked) never travels later as own_
 const COMPLAINT = 'verarscht du mich ... wann habe ich dir das geschrieben'
 const judge = (e: any) => ({ isAnswered: true, text: JSON.stringify({ label: 'reject', confidence: 0.97 }) })
 for (const [name, msgs, want] of [
-  ['the running turn already showed text: that one', [{ role: 'assistant', text: 'Old answer.' }, { role: 'user', text: HUMAN }, { role: 'assistant', text: 'Intro.\n\nI am now deleting the gate.' }], 'I am now deleting the gate.'],
+  ['the running turn already showed text: that one', [{ role: 'assistant', text: 'Old answer.' }, { role: 'user', text: HUMAN }, { role: 'assistant', text: 'Intro.\n\nI am now deleting the gate.' }], 'Intro.\n\nI am now deleting the gate.'],
   ['the running turn showed none: the previous answer', [{ role: 'assistant', text: 'The previous answer.' }, { role: 'user', text: HUMAN }, { role: 'assistant', text: '', toolUses: [{}] }], 'The previous answer.'],
 ] as [string, any[], string][])
   both(`(a) answer_end, ${name}`, async ($, on) => {

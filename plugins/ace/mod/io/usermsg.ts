@@ -19,7 +19,7 @@ import { type Load, type Sess, disabled, fullStepsEnabled, enqueue, loadTools, p
 import { redact, redactedEmpty } from '../lib/redact'
 import { type Shaped, shapeText } from '../lib/paste'
 import { cps, skipReason } from '../lib/text'
-import { ANSWER_END_MAX, USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
+import { USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
 import { rejectionProbe } from '../lib/evidence'
 import { classifyRejection, rejectionMinConf } from '../lib/rejection'
 import { pendingFile } from './state'
@@ -134,7 +134,7 @@ export async function deferredHumanPending($: any, L: Load, s: Sess, anchor: str
 }
 
 // the one-time notice (per user, marker in the data root): what travels and how to turn it off; never any text
-export const USER_MESSAGES_LINE = 'ACE: Mit userMessages gehen geschwärzt an den Server: Texte, die du tippst (in einen laufenden Turn, kurze Texte und Texte von Turns, die nicht gelernt werden; je Text höchstens 8.000 Zeichen), und mit jeder deiner Nachrichten der letzte Absatz von Claudes Antwort davor (höchstens 1.000 Zeichen). Ausschalten: "userMessages" aus ~/.config/ace/config.json entfernen.'
+export const USER_MESSAGES_LINE = 'ACE: Mit userMessages gehen geschwärzt an den Server: Texte, die du tippst (in einen laufenden Turn, kurze Texte und Texte von Turns, die nicht gelernt werden; je Text höchstens 8.000 Zeichen), und mit jeder deiner Nachrichten die letzten Absätze von Claudes Antwort davor (höchstens 400 Zeichen). Ausschalten: "userMessages" aus ~/.config/ace/config.json entfernen.'
 async function noticeOnce($: any, s: Sess) {
   const marker = `${s.root}/user-messages-notice-v3`  // v3: the answer paragraph goes with EVERY message (not only a complaint): seen again after the old one
   if (await $.fs.exists(marker).catch(() => true)) return
@@ -278,35 +278,46 @@ async function writeQueue($: any, s: Sess, q: Queue) {
   if (!q.records.length && !q.dropped) await rm($, queueFile(s))
   else await writePrivate($, queueFile(s), JSON.stringify(q))
 }
-// the last paragraph of the newest main answer (redacted), kept only while the gate is open: what a following complaint hits
+// the end of the newest main answer (redacted, lastParagraphs), kept only while the gate is open: what a following message reacts to
 export const lastAnswerFile = (s: Sess) => `${s.sdir}/last-answer.json`
-// redact the WHOLE text first: a secret spanning a blank line (a PEM key) must never be split and leak in part; then split, take the last paragraph, cut
+// redact the WHOLE text first: a secret spanning a blank line (a PEM key) must never be split and leak in part; then split and pick (lastParagraphs)
 // 8.4.22 latency: an answer over ANSWER_TAIL characters is not redacted whole (an 800 KB answer took ~40 ms). The rule, fail-closed (null = no answer paragraph):
 // trailing whitespace goes first; blank-line runs are collapsed (same paragraphs). The window starts at the first paragraph start inside the last ANSWER_TAIL
-// characters and must hold at least one WHOLE paragraph before the last one (that one is its redaction context; the last paragraph never starts the window).
+// characters and must hold at least one WHOLE paragraph before the last one (redaction context: no picked paragraph ever starts the window).
 // No such break, or a block that may have begun before the window (an unclosed PEM header, an odd number of ``` fences, an indented first line): null.
 const ANSWER_TAIL = 8000
-function lastChars(text: string): string | null {
+function lastChars(text: string): { win: string; cut: boolean } | null {
   const s = text.replace(/\s+$/, '')
-  if (s.length <= ANSWER_TAIL) return s
+  if (s.length <= ANSWER_TAIL) return { win: s, cut: false }
   const t = s.replace(/\n[ \t\r]*(?:\n[ \t\r]*)+/g, '\n\n')
-  if (t.length <= ANSWER_TAIL) return t
+  if (t.length <= ANSWER_TAIL) return { win: t, cut: false }
   const last = t.lastIndexOf('\n\n'), br = t.indexOf('\n\n', t.length - ANSWER_TAIL)
   if (br < 0 || br >= last) return null  // the last paragraph starts before the window, or would start it
   const before = t.slice(0, br), win = t.slice(br + 2)
   if (/^[ \t]/.test(win) || before.lastIndexOf('-----BEGIN') > before.lastIndexOf('-----END') || (before.match(/^[ \t]*```/gm)?.length ?? 0) % 2) return null
-  return win
+  return { win, cut: true }
 }
-export function lastParagraph(text: string): string | undefined {
-  const win = lastChars(String(text ?? ''))
-  if (win === null) return undefined
-  const para = redact(win).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).pop() ?? ''
-  const end = cps(para).slice(-ANSWER_END_MAX).join('')
+// 8.4.22: answer_end / task_answer_end = as many WHOLE paragraphs from the end as fit into ANSWER_END_PICK code points (joined with a blank line, markdown as it is),
+// at least the last one; a last paragraph over that keeps its tail. The question a person answers often sits before a short sign-off line. In a cut window the
+// first window paragraph is never picked (it is the redaction context of the rest).
+export const ANSWER_END_PICK = 400
+export function lastParagraphs(text: string): string | undefined {
+  const w = lastChars(String(text ?? ''))
+  if (w === null) return undefined
+  const paras = redact(w.win).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean)
+  const pool = w.cut ? paras.slice(1) : paras
+  if (!pool.length) return undefined
+  let end = cps(pool.at(-1)!).slice(-ANSWER_END_PICK).join(''), n = cps(end).length
+  for (let i = pool.length - 2; i >= 0; i--) {
+    const k = cps(pool[i]!).length + 2
+    if (n + k > ANSWER_END_PICK) break
+    end = pool[i] + '\n\n' + end; n += k
+  }
   return end.trim() && !redactedEmpty(null, end) ? end : undefined  // only redaction markers left: nothing
 }
 export async function noteAnswer($: any, L: Load, s: Sess, answer: string) {
   if (await userMessagesGate($, L, s)) return
-  const end = lastParagraph(answer)
+  const end = lastParagraphs(answer)
   if (end) await writePrivate($, lastAnswerFile(s), JSON.stringify({ end }))
 }
 // answer_end = the last VISIBLE assistant text before the typing time, of whichever turn (the running one if it already showed text): $.session.messages(), read
@@ -317,7 +328,7 @@ async function lastAnswerEnd($: any, s: Sess): Promise<string | undefined> {
     const list: any = await $.session.messages()
     for (let i = (list?.length ?? 0) - 1; i >= 0; i--) {
       const m = list[i]
-      if (m?.role === 'assistant' && typeof m.text === 'string' && m.text.trim()) return lastParagraph(m.text)
+      if (m?.role === 'assistant' && typeof m.text === 'string' && m.text.trim()) return lastParagraphs(m.text)
     }
   } catch { /* no transcript on this host */ }
   const d = await readJson($, lastAnswerFile(s))

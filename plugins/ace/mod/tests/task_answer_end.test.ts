@@ -9,7 +9,7 @@ import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, submit } from '
 import { PARTIAL_TRACES_FILE, TASK_ANSWER_END_FILE, USER_MESSAGES_FILE, serverTaskAnswerEnd, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { buildTrace, userMessagesField, ANSWER_END_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
-import { lastParagraph } from '../io/usermsg.ts'
+import { ANSWER_END_PICK, lastParagraphs } from '../io/usermsg.ts'
 
 const T0S = 1_800_000_000
 const swf = (f: string, on = true) => `${ROOT}/${switchFileFor(f, 'org_t', PRJ)}`
@@ -17,7 +17,7 @@ const sw = (f: string, on = true) => ({ [swf(f)]: JSON.stringify({ on, at: T0S, 
 const GC = '/home/u/.config/ace/config.json', CFG = JSON.stringify({ userMessages: true, partialTraces: true })
 const QUEUE = `${SDIR}/user-messages-queue.json`
 const PREV = 'I looked at the gate.\n\nThe gate now waits for CI.'
-const PREV_END = 'The gate now waits for CI.'
+const PREV_END = PREV  // 8.4.22: both paragraphs fit into 400
 const WETTER = 'scheiss Wetter heute, ganz schlimm'
 const neutral = (e: any) => e.system !== REJECTION_SYSTEM ? { isAnswered: false, reason: 'api-error' } : { isAnswered: true, text: JSON.stringify({ label: 'neutral', confidence: 0.97 }) }
 const mk = (o: any = {}) => ({ search: () => ({ stdout: S8 }), model: neutral, env: o.env ?? {}, ...(o.opts ?? {}),
@@ -58,10 +58,10 @@ test('3: texts alone over the total: still the newest texts, as before', () => {
 both('3: the queue drops answer_end before it drops a text', async ($, on) => {
   const h = host(on, mk())
   await answerOnly($, 'please look at the release gate for me', 't0', 'x'.repeat(5) + '\n\n' + 'E'.repeat(1000))
-  // four texts of 7,500 typed after that answer: the newest (its task still open) is not counted; the three before it plus their answer ends are over 24,000
-  for (let i = 0; i < 4; i++) { h.advance(2); await submit($, String.fromCharCode(65 + i) + 'y'.repeat(7499)) }
+  // four texts of 7,800 typed after that answer: the newest (its task still open) is not counted; the three before it plus their answer ends are over 24,000
+  for (let i = 0; i < 4; i++) { h.advance(2); await submit($, String.fromCharCode(65 + i) + 'y'.repeat(7799)) }  // 8.4.22: answer_end is now at most 400
   const q = JSON.parse(h.files.get(QUEUE)!)
-  const mine = q.records.filter((r: any) => r.text.length === 7500)
+  const mine = q.records.filter((r: any) => r.text.length === 7800)
   expect([mine.length, q.dropped, mine.map((r: any) => 'answer_end' in r)]).toEqual([4, 0, [false, false, true, true]])
 })
 
@@ -98,20 +98,20 @@ both('2: the announcement withdrawn between typing and learn: absent', async ($,
   await done($); await answerNow(); await wait()
   expect('task_answer_end' in traces(h)[0]).toBe(false)
 })
-both('2: an answer whose last paragraph is only a secret: absent', async ($, on) => {
+both('2: an answer that is only a secret: absent', async ($, on) => {
   const h = host(on, mk())
-  await answerOnly($, 'please look at the release gate for me', 't0', 'Here it is:\n\nsk-ant-api03-' + 'A1b2C3d4E5'.repeat(9))
+  await answerOnly($, 'please look at the release gate for me', 't0', 'sk-ant-api03-' + 'A1b2C3d4E5'.repeat(9))
   expect('task_answer_end' in (await learned($, h))).toBe(false)
 })
-both('2: at most 1,000 code points (the end of the paragraph)', async ($, on) => {
+both('2: at most 400 code points (the tail of a long last paragraph)', async ($, on) => {
   const h = host(on, mk())
   await answerOnly($, 'please look at the release gate for me', 't0', 'ä'.repeat(1500) + ' Schluss.')
   const t = await learned($, h)
-  expect([[...t.task_answer_end].length, t.task_answer_end.endsWith(' Schluss.')]).toEqual([ANSWER_END_MAX, true])
+  expect([[...t.task_answer_end].length, t.task_answer_end.endsWith(' Schluss.')]).toEqual([ANSWER_END_PICK, true])
 })
 both('2: the running turn already showed text: the visible text at typing (host transcript)', async ($, on) => {
   const h = host(on, mk({ opts: { messages: () => [{ role: 'assistant', text: 'Old.\n\nOn screen now.' }] } }))
-  expect((await learned($, h)).task_answer_end).toBe('On screen now.')
+  expect((await learned($, h)).task_answer_end).toBe('Old.\n\nOn screen now.')
 })
 both('2: a machine-originated turn has none', async ($, on) => {
   const h = host(on, mk())
@@ -188,37 +188,38 @@ both('note gating: the announcement withdrawn between typing and learn: the note
 })
 
 // ---------- latency: only the last 8,000 characters are read; the key word before a cut is kept ----------
-test('lastParagraph: an 800 KB answer gives its last paragraph when a whole paragraph precedes it in the window', () => {
-  expect(lastParagraph('word '.repeat(160_000) + '\n\nA short paragraph.\n\nFinal words here.\n\n')).toBe('Final words here.')
-  expect(lastParagraph('word '.repeat(160_000) + '\n\nFinal words here.')).toBe(undefined)  // no whole paragraph before the last one in the window: fail-closed
+test('lastParagraphs: an 800 KB answer gives its last paragraph when a whole paragraph precedes it in the window', () => {
+  expect(lastParagraphs('word '.repeat(160_000) + '\n\nA short paragraph.\n\nFinal words here.\n\n')).toBe('Final words here.')
+  expect(lastParagraphs('word '.repeat(160_000) + '\n\nFinal words here.')).toBe(undefined)  // no whole paragraph before the last one in the window: fail-closed
 })
-test('lastParagraph: a key word before the 8,000 cut still hides its value (blank lines between)', () => {
-  expect(lastParagraph('x'.repeat(800_000) + '\nPasswort lautet:\n' + '\n'.repeat(9000) + 'Hund7Katze')).toBe(undefined)
-  expect(lastParagraph('x'.repeat(800_000) + '\nPasswort lautet:\n' + 'a\n'.repeat(4000) + '\nHund7Katze')).toBe(undefined)  // the last paragraph would start the window
+test('lastParagraphs: a key word before the 8,000 cut still hides its value (blank lines between)', () => {
+  expect(lastParagraphs('x'.repeat(800_000) + '\nPasswort lautet:\n' + '\n'.repeat(9000) + 'Hund7Katze')).toBe(undefined)
+  expect(lastParagraphs('x'.repeat(800_000) + '\nPasswort lautet:\n' + 'a\n'.repeat(4000) + '\nHund7Katze')).toBe(undefined)  // the last paragraph would start the window
 })
 
 // ---------- review of d43bc3d3 (B1): never cut inside a block that began before the 8,000-character window ----------
 const HEX = (i: number) => (i.toString(16).padStart(4, '0') + 'a3f9c2e17b4d').repeat(4).slice(0, 64)
 for (const n of [121, 124, 200])
-  test(`lastParagraph: an answer ending in a YAML private_key block of ${n} hex lines leaks no hex line`, () => {
+  test(`lastParagraphs: an answer ending in a YAML private_key block of ${n} hex lines leaks no hex line`, () => {
     const body = Array.from({ length: n }, (_, i) => '  ' + HEX(i)).join('\n')
-    const out = lastParagraph('Here is the config you asked for.\n\n```yaml\nprivate_key: |\n' + body + '\n```') ?? ''
+    const out = lastParagraphs('Here is the config you asked for.\n\n```yaml\nprivate_key: |\n' + body + '\n```') ?? ''
     expect(Array.from({ length: n }, (_, i) => HEX(i)).filter(h => out.includes(h.slice(0, 24)))).toEqual([])
   })
-test('lastParagraph: the exact review input (124 lines, no blank line inside) gives no answer_end', () => {
+test('lastParagraphs: the exact review input (124 lines, no blank line inside) gives no answer_end', () => {
   const body = Array.from({ length: 124 }, (_, i) => '  ' + HEX(i)).join('\n')
-  expect(lastParagraph('intro\n\nprivate_key: |\n' + body)).toBe(undefined)
+  expect(lastParagraphs('intro\n\nprivate_key: |\n' + body)).toBe(undefined)
 })
-test('lastParagraph: a PEM key with a blank line inside, its header before the window: nothing of it', () => {
+test('lastParagraphs: a PEM key with a blank line inside, its header before the window: nothing of it', () => {
   const b = (k: number) => Array.from({ length: k }, (_, i) => HEX(i)).join('\n')
-  const out = lastParagraph('Key:\n\n-----BEGIN RSA PRIVATE KEY-----\n' + b(140) + '\n\n' + b(3) + '\n-----END RSA PRIVATE KEY-----') ?? ''
+  const out = lastParagraphs('Key:\n\n-----BEGIN RSA PRIVATE KEY-----\n' + b(140) + '\n\n' + b(3) + '\n-----END RSA PRIVATE KEY-----') ?? ''
   expect([0, 1, 2].filter(i => out.includes(HEX(i).slice(0, 24)))).toEqual([])
 })
-test('lastParagraph: an odd code fence before the window (the cut inside a code block): no answer_end', () => {
-  expect(lastParagraph('```\n' + 'line\n\n'.repeat(3000) + 'token: abc\n\nlast line')).toBe(undefined)
+test('lastParagraphs: an odd code fence before the window (the cut inside a code block): no answer_end', () => {
+  expect(lastParagraphs('```\n' + 'line\n\n'.repeat(3000) + 'token: abc\n\nlast line')).toBe(undefined)
 })
-test('lastParagraph: a long answer of many short paragraphs keeps its last paragraph', () => {
-  expect(lastParagraph('Short paragraph here.\n\n'.repeat(40_000) + 'The very end.')).toBe('The very end.')
+test('lastParagraphs: a long answer of many short paragraphs keeps its last paragraphs', () => {
+  const out = lastParagraphs('Short paragraph here.\n\n'.repeat(40_000) + 'The very end.')!
+  expect([out.startsWith('Short paragraph here.'), out.endsWith('\n\nThe very end.'), [...out].length <= 400]).toEqual([true, true, true])
 })
 
 // ---------- review of c55f6f55: a long last paragraph that ENDS in blank lines / whitespace / CRLF; the value never travels ----------
@@ -230,7 +231,29 @@ const BODIES: [string, string][] = [['Zugangsdaten:\nuser admin\n' + VAL, VAL], 
   ['private_key: |\n' + Array.from({ length: 130 }, (_, i) => '  ' + HEX(i)).join('\n'), HEX(129).slice(0, 24)]]
 for (const end of ['\n\n', '\n  \n', '\r\n\r\n', '\n\n\n  ', '\r\n \r\n', ''])
   for (const [body, secret] of BODIES)
-    test(`lastParagraph: long last paragraph ending ${JSON.stringify(end)}: ${JSON.stringify(body.slice(0, 24))} leaks nothing`, () => {
-      const out = lastParagraph('intro\n\n' + FILL + body + end) ?? ''
+    test(`lastParagraphs: long last paragraph ending ${JSON.stringify(end)}: ${JSON.stringify(body.slice(0, 24))} leaks nothing`, () => {
+      const out = lastParagraphs('intro\n\n' + FILL + body + end) ?? ''
       expect(out.includes(secret)).toBe(false)
     })
+
+// ---------- 8.4.22: as many WHOLE paragraphs from the end as fit into 400 code points (at least the last; a last one over 400 keeps its tail) ----------
+const P = (n: number, c = 'a') => c.repeat(n)
+for (const [name, text, want] of [
+  ['a short sign-off after a question: both', 'Intro text here.\n\nShall I also rename the helper module?\n\nSay the word.', 'Intro text here.\n\nShall I also rename the helper module?\n\nSay the word.'],
+  ['3 short paragraphs', 'One.\n\nTwo.\n\nThree.', 'One.\n\nTwo.\n\nThree.'],
+  ['the last one alone over 400: its tail', 'Before.\n\n' + P(300, 'x') + P(300, 'y'), P(100, 'x') + P(300, 'y')],
+  ['boundary at exactly 400 (two paragraphs of 199 + the blank line)', 'Before it.\n\n' + P(199, 'b') + '\n\n' + P(199, 'c'), P(199, 'b') + '\n\n' + P(199, 'c')],
+  ['one code point over 400: only the last', 'Before it.\n\n' + P(200, 'b') + '\n\n' + P(199, 'c'), P(199, 'c')],
+  ['markdown stays', 'Text.\n\n- **a** `x`\n- b\n\n| a | b |', 'Text.\n\n- **a** `x`\n- b\n\n| a | b |'],
+] as [string, string, string][])
+  test(`lastParagraphs: ${name}`, () => { expect(lastParagraphs(text)).toBe(want) })
+test('lastParagraphs: many tiny paragraphs: the newest 67 fit exactly, one more would not', () => {
+  const ps = Array.from({ length: 200 }, (_, i) => `p${i}`), out = lastParagraphs(ps.join('\n\n'))!
+  const k = out.split('\n\n').length
+  expect([out, k, [...ps.slice(-(k + 1)).join('\n\n')].length > 400]).toEqual([ps.slice(-67).join('\n\n'), 67, true])  // 67 x 4 + 66 x 2 = 400
+})
+test('lastParagraphs: a long answer keeps one whole window paragraph before the picked ones as context', () => {
+  expect(lastParagraphs('word '.repeat(160_000) + '\n\nContext.\n\nShort question?\n\nOk.')).toBe('Short question?\n\nOk.')
+  const tail = Array.from({ length: 300 }, (_, i) => `q${i}`).join('\n\n')
+  expect(lastParagraphs('word '.repeat(160_000) + '\n\n' + tail)!.endsWith('q299')).toBe(true)
+})

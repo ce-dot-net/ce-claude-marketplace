@@ -247,5 +247,5 @@ both('a complaint that dropped the deferral carries answer_end: the last visible
   await deferOnce($, h)
   await submit($, 'verarscht du mich ... wann habe ich dir das geschrieben'); await answerNow()
   const m = h.trace(h.learns()[0]!).user_messages[0]
-  expect([m.source, m.kind, m.answer_end]).toEqual(['follow_up_that_dropped_the_deferral', 'complaint', 'Started it in the background.'])
+  expect([m.source, m.kind, m.answer_end]).toEqual(['follow_up_that_dropped_the_deferral', 'complaint', 'earlier paragraph\n\nStarted it in the background.'])  // 8.4.22: the last paragraphs up to 400
 })
