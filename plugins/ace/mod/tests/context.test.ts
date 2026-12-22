@@ -340,7 +340,7 @@ test('bound: ACE_BIND_ROOT is exported beside the ids (a child session elsewhere
   expect(h.env.ACE_BIND_ROOT).toBe(CWD)
 })
 
-// ---- 8.1.0 review: forged commondir, oversized and out-of-repo binding files (mirror: tests/test_binding_file_guards.py) ----
+// ---- 8.1.0 review: forged commondir, oversized and out-of-repo binding files ----
 const CTX_CLI = (a: string[]) => a[0] === 'context'
   ? { stdout: JSON.stringify({ bound: true, orgId: 'org_v', projectId: 'prj_v', source: 'settings_file', path: '/victim/.claude/settings.json' }) } : undefined
 const askedCli = (h: any) => h.runs.some((r: any) => cliOf(r.argv)?.[0] === 'context')

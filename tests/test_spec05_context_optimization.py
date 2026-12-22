@@ -10,14 +10,9 @@ Tests for:
   A5: Log pattern content (truncated) in top_patterns
 """
 
-import ast
-import json
 import re
-import textwrap
 from pathlib import Path
-from unittest.mock import patch, MagicMock
 
-import pytest
 
 PLUGIN_ROOT = Path(__file__).parent.parent / 'plugins' / 'ace'
 BEFORE_TASK = PLUGIN_ROOT / 'shared-hooks' / 'ace_before_task.py'
@@ -32,11 +27,6 @@ def _read_source(path: Path) -> str:
     """Read a source file and return its text."""
     assert path.exists(), f"Source file not found: {path}"
     return path.read_text()
-
-
-def _parse_ast(path: Path) -> ast.Module:
-    """Parse a Python source file into an AST."""
-    return ast.parse(_read_source(path), filename=str(path))
 
 
 # Fields that MUST be stripped before injection (internal / server-only metadata)
@@ -60,11 +50,9 @@ FIELDS_TO_KEEP = {
 # ===========================================================================
 
 
-
 # ===========================================================================
 # A2: Strip internal metadata from patterns before injection
 # ===========================================================================
-
 
 
 # ===========================================================================
@@ -72,11 +60,9 @@ FIELDS_TO_KEEP = {
 # ===========================================================================
 
 
-
 # ===========================================================================
 # B1: sessionTitle in UserPromptSubmit output
 # ===========================================================================
-
 
 
 # ===========================================================================
@@ -113,73 +99,3 @@ class TestRefreshInterval:
 # ===========================================================================
 # A5: Log pattern content (truncated) in top_patterns
 # ===========================================================================
-
-class TestLogPatternContent:
-    """ace_relevance_logger.py should include truncated 'content' field
-    in the top_patterns list for debugging/analysis."""
-
-    def test_content_field_in_top_patterns(self):
-        """top_patterns entries should include a 'content' key."""
-        source = _read_source(RELEVANCE_LOGGER)
-
-        # Find the top_patterns list comprehension
-        top_patterns_match = re.search(
-            r'top_patterns\s*=\s*\[',
-            source,
-        )
-        assert top_patterns_match is not None, (
-            "Could not find top_patterns definition in ace_relevance_logger.py"
-        )
-
-        # Check that 'content' is one of the keys in the top_patterns dict
-        # Current code only has: id, confidence, helpful, harmful, domain, section
-        has_content_key = bool(
-            re.search(
-                r"top_patterns\s*=\s*\[[\s\S]*?'content'",
-                source,
-            )
-        )
-        assert has_content_key, (
-            "top_patterns in ace_relevance_logger.py should include 'content' "
-            "(truncated) for each pattern. Currently missing."
-        )
-
-    def test_content_is_truncated(self):
-        """The content field in top_patterns should be truncated to avoid
-        bloating the log file."""
-        source = _read_source(RELEVANCE_LOGGER)
-
-        # Look for truncation logic near the content key in top_patterns
-        # e.g. p.get('content', '')[:100] or content[:80]
-        has_truncation = bool(
-            re.search(
-                r"'content'.*?\[:\d+\]",
-                source,
-            )
-            or re.search(
-                r"content.*?\[:\d+\].*?top_patterns",
-                source,
-                re.DOTALL,
-            )
-        )
-        assert has_truncation, (
-            "The 'content' field in top_patterns should be truncated "
-            "(e.g. [:100]) to prevent log bloat."
-        )
-
-    def test_content_logged_for_analysis(self):
-        """Verify that the log_search_metrics method actually writes content
-        data by checking the top_patterns dict structure."""
-        source = _read_source(RELEVANCE_LOGGER)
-
-        # Count the number of keys in the top_patterns dict comprehension
-        # Current: 6 keys (id, confidence, helpful, harmful, domain, section)
-        # Expected: 7 keys (+ content)
-        key_matches = re.findall(
-            r"'(\w+)':\s*p\.get\(",
-            source,
-        )
-        assert 'content' in key_matches, (
-            f"top_patterns dict should include 'content' key. "
-            f"Found keys: {key_matches}"
-        )

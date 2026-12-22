@@ -35,7 +35,7 @@ FLAGS = {
     "learn": ["--transcript", "--stdin", "--no-stream", "--timeout", "--verbosity", "--retrieval-id", "--applied-log-ids"],
     "whoami": [],
     "projects": [],
-    "init": ["--fix-gitignore"],  # bind/configure/auto-adopt (ace_project_context.cli_init, mod context/index.ts cliInit)
+    "init": ["--fix-gitignore"],  # bind/configure/auto-adopt (mod context/index.ts cliInit)
 }
 GLOBAL_FLAGS = ["--json", "--version", "--org", "--project"]
 
@@ -136,7 +136,7 @@ def test_global_flags_exist(run, flag):
 
 def test_flags_table_covers_ace_cli_py():
     """If the plugin starts passing a new flag, it must land in FLAGS (and so in the contract).
-    ace_engine.py builds the ace-cli argv (search_command/learn_command); its own `--status` is not an ace-cli flag, and
+    ace_engine.py builds the ace-cli argv (learn_command); its own `--status` is not an ace-cli flag, and
     8.1.4 `--idempotency-key` goes to engine/learn.js only (test_trace_delivery: never in an ace-cli argv)."""
     used = set()
     for name in ("ace_cli.py", "ace_engine.py"):
@@ -250,7 +250,7 @@ def test_notifier_text_still_matches_our_filter():
     assert "Update available" in t and "npm install -g" in t
 
 
-# ---- 4.4.1: `ace-cli init --json` write target (spec §9, fixture init-target.json), the same as our fallback ----
+# ---- 4.4.1: `ace-cli init --json` write target (spec §9, fixture init-target.json), the same as the mod (init_target.test.ts) ----
 
 def _init(cwd, home, *extra):
     env = {"HOME": str(home), "XDG_CONFIG_HOME": str(home / "xdg"), "PATH": os.pathsep.join([os.path.dirname(NODE), "/usr/bin", "/bin"]),
@@ -259,13 +259,42 @@ def _init(cwd, home, *extra):
                           capture_output=True, text=True, timeout=60, cwd=str(cwd), env=env)
 
 
+def build(base, layout):
+    """The fixture layout on disk (realpath'd base): str = file content, None = directory."""
+    base = Path(os.path.realpath(base))
+    for rel, content in layout.items():
+        p = base / rel
+        if content is None:
+            p.mkdir(parents=True, exist_ok=True)
+        else:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(content)
+    return base
+
+
+def check(base, case, out):
+    """The result fields every engine must agree on (paths realpath'd: the CLI reports process.cwd())."""
+    e = case['expect']
+    rp = os.path.realpath
+    assert rp(os.path.dirname(os.path.dirname(out['path']))) == rp(base / e['root'])
+    assert bool(out.get('mainCheckout')) == e['mainCheckout']
+    assert ('worktree_topology_untrusted' in out['warnings']) == bool(e.get('untrusted'))
+    assert ('written_to_main_checkout' in out['warnings']) == e['mainCheckout']
+    if 'shadowedBy' in e:
+        assert rp(out['shadowedBy']) == rp(base / e['shadowedBy'])
+        assert 'worktree_file_shadows_main' in out['warnings']
+        assert json.loads((base / e['shadowedBy']).read_text())['projectId'] == 'p_old'  # never modified
+    else:
+        assert not out.get('shadowedBy')
+    assert json.loads(Path(out['path']).read_text()) == {'orgId': 'org_a', 'projectId': 'prj_a'}
+
+
 def _init_cases():
     return json.loads((PLUGIN / "tests-fixtures/project-context/init-target.json").read_text())["cases"]
 
 
 @pytest.mark.parametrize("case", _init_cases(), ids=[c["name"] for c in _init_cases()])
-def test_cli_init_target_matches_the_spec_and_our_fallback(tmp_path, case):
-    from test_init_target import build, check
+def test_cli_init_target_matches_the_spec(tmp_path, case):
     base = build(tmp_path / "a", case["layout"])
     p = _init(base / case["cwd"], tmp_path / "home")
     assert p.returncode == 0, p.stderr[-500:]
@@ -323,23 +352,24 @@ def test_cli_init_refuses_symlinks_exit_1_json(tmp_path, what):
     assert not (victim / "x.json").exists() and [f.name for f in victim.iterdir()] in ([], ["gi"])
 
 
-def test_python_chain_binds_through_the_real_cli(tmp_path, monkeypatch):
-    """ace_project_context.bind with the real pinned CLI: via cli, the main checkout, the shadow left for [Entfernen]."""
-    import sys
-    sys.path.insert(0, str(PLUGIN / "shared-hooks/utils"))
-    import ace_cli
-    import ace_project_context as apc
-    monkeypatch.setattr(ace_cli, "_cmd", lambda *a: [NODE, str(CLI_JS), *a])
+def test_init_from_a_worktree_answers_what_the_mod_reads(tmp_path, monkeypatch):
+    """`ace-cli init --json --fix-gitignore` with the real pinned CLI (mod context/index.ts cliInit): the main checkout,
+    mainCheckout, and the worktree file that shadows it."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     main, wt = _real_worktree(tmp_path)
     (wt / "src").mkdir()
-    r = apc.bind(str(wt / "src"), "org_a", "prj_a")
-    assert r["via"] == "cli" and r["path"] == str(main / ".ace/config.json") and r["mainCheckout"] is True
+
+    def init():
+        p = subprocess.run([NODE, str(CLI_JS), "init", "--json", "--fix-gitignore", "--org", "org_a", "--project", "prj_a"],
+                           cwd=str(wt / "src"), capture_output=True, text=True, timeout=60)
+        assert p.returncode == 0, p.stderr
+        return json.loads(p.stdout)
+
+    r = init()
+    assert r["path"] == str(main / ".ace/config.json") and r["mainCheckout"] is True
     (wt / ".ace").mkdir()
     (wt / ".ace/config.json").write_text("{}")
-    r = apc.bind(str(wt / "src"), "org_a", "prj_a")
-    assert r["shadowedBy"] == str(wt / ".ace/config.json")
-    assert apc.remove_shadow(str(wt / "src"), r["shadowedBy"]) and not (wt / ".ace/config.json").exists()
+    assert init()["shadowedBy"] == str(wt / ".ace/config.json")
 
 
 # ---- 4.4.2: `ace-cli context --json` on all spec cases (cases.json, §9 (a)-(e)), the same as both our chains ----
@@ -351,7 +381,7 @@ def _spec_cases():
 @pytest.mark.parametrize("case", _spec_cases(), ids=[c["name"] for c in _spec_cases()])
 def test_cli_context_matches_the_spec_cases(tmp_path, case):
     """The real pinned CLI on the fixture laid out on disk ("@symlink:<rel>" = a real symlink); the in-memory runners
-    (tests/test_project_context_spec.py, mod/tests/project_context.test.ts) assert the same `expect`."""
+    (mod/tests/project_context.test.ts) assert the same `expect`."""
     base = Path(os.path.realpath(tmp_path)) / "r"
     sub = lambda v: v.replace("$ROOT", str(base)) if isinstance(v, str) else v
     for rel, content in case["layout"].items():

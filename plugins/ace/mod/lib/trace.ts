@@ -6,6 +6,7 @@ import { APPLIED_LOG_IDS_CAP, coveredBy, shownByRetrieval, shownUnion, toolHayst
 import { APPEND_SH } from './sh'
 import { sha256Hex } from './cohort'
 import { switchOff } from './switches'
+import { shapeTask } from './paste'
 import { deepRedact, redact } from './redact'  // secret redaction: lib/redact.ts (rules: lib/redact_rules.ts)
 
 // ---------- ace_after_task ----------
@@ -453,6 +454,17 @@ export function capText(field: 'task' | 'summary', text: string, max: number, hi
   hits.push({ field, chars_before: n, chars_after: [...out].length })
   return out
 }
+// the stored task text in the trace. A message with a paste tag was shaped on write (lib/state.ts) and is only cut here, by lib/paste.ts (never through a
+// tag); any other is redacted and cut as before
+function taskText(prompt: string, fullSteps: boolean | undefined, textCap: number, hits: TextCapHit[]): string {
+  const max = fullSteps === false ? 2000 : textCap
+  const x = shapeTask(prompt, max, prompt)
+  if (!x) return fullSteps === false ? cpSlice(redact(prompt), max) : capText('task', redact(prompt), max, hits)
+  if (!x.truncated || fullSteps === false) return x.text
+  const before = [...x.text].length + x.truncated_chars, out = x.text + `<truncated: ${before} chars>`
+  hits.push({ field: 'task', chars_before: before, chars_after: [...out].length })
+  return out
+}
 const shrink = (s: string, max: number, what: string) => s.length > max ? `<truncated: ${s.length} bytes — ${what}>` : s
 // The 8.3.0 truncate_trace, word for word (ACE_TRACE_FULL_STEPS off only): last 50 steps + every failed one, then task / summary at 2 MiB.
 const legacyStepFailed = (st: any) => typeof st.result === 'string' && /error|failed/i.test(st.result)
@@ -564,6 +576,10 @@ export function trimPayloads(recs: ToolRec[], budget: number, bytes: number): Bu
   return { bytes_before: before, bytes_after: bytes, records: recs.length, outputs_truncated: outputs, hay_dropped: hay }
 }
 
+// ISO 8601 with a zone, at most 64 characters (server 5.15.183; anything else counts as absent there, so it is not sent)
+const ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
+export const timestampField = (at: unknown): { timestamp?: string } => typeof at === 'string' && at.length <= 64 && ZONED.test(at) ? { timestamp: at } : {}
+
 const EVIDENCE_SOURCE = { none: 'none', model: 'self_eval', tokens: 'token', both: 'both' } as const
 export function buildTrace(a: {
   userPrompt: string; tools: ToolRec[]; answer: string; playbookUsed: string[]; agentType: string; tsid?: string; agentId?: string
@@ -581,17 +597,25 @@ export function buildTrace(a: {
   legacySummaryCap?: number  // fullSteps false: the 8.3.0 summary cap (2000; 4000 for a SubagentHandback report)
   fullSteps?: boolean  // false = ACE_TRACE_FULL_STEPS=0: 8.3.0 steps (action/result summaries only, no tool_input / tool_response)
   hardCap?: number  // full steps: the hard byte cap (hardCapBytes(env ACE_TRACE_HARD_CAP_BYTES)), default TRACE_HARD_CAP_BYTES
+  promptAt?: unknown  // 8.4.22: when the task's prompt was submitted -> trace.timestamp (the server orders task statements by it)
   followup?: unknown  // 8.4.3: the pending follow-up taken at this main learn (io/state.ts takeFollowup)
+  partialDeferred?: boolean  // 8.4.21: a deferred task learned before its notification: partial_deferred true, the outcome stays UNKNOWN (no result.success)
+  doubleBookedWith?: string  // 8.4.21: this task's text already travelled in the partial trace of that task (user_messages_double_booked_with)
+  userMessagesOmitted?: number  // 8.4.21: entries the bounded queue dropped before this trace (added to user_messages_omitted)
+  taskAnswerEnd?: unknown  // 8.4.22: the last visible answer paragraph before the task's prompt (state task_answer_end); the gates were checked by the caller
+  userMessages?: unknown  // 8.4.21: the delivered mid-turn texts of this MAIN task, chronological (io/usermsg.ts); the gates were checked by the caller
   outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one)
   modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
   staleCheck?: object  // lib/stale.ts: counts and lesson ids only, present only when lessons were injected
   evidenceSource?: 'both' | 'model' | 'tokens' | 'none'  // turn.ts dispatch: where the used ids came from (H1 Haiku / H2 tokens)
 }) {
   const rule = a.outcomeRule ?? OUTCOME_RULE
-  const { success, failed_steps, denied_steps } = taskOutcome(a.tools, rule)  // 8.1.3: end outcome + informational count; 8.4.6: denials apart
+  const outcome = taskOutcome(a.tools, rule)
+  const { failed_steps, denied_steps } = outcome
+  const success = a.partialDeferred ? undefined : outcome.success  // 8.4.21: unknown stays unknown, never invented  // 8.1.3: end outcome + informational count; 8.4.6: denials apart
   const textCaps: TextCapHit[] = []
   const trace: any = {
-    task: `User request: ${a.fullSteps === false ? cpSlice(redact(a.userPrompt), 2000) : capText('task', redact(a.userPrompt), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)}`,
+    task: `User request: ${taskText(a.userPrompt, a.fullSteps, a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)}`,
     trajectory: a.tools.map((t, k) => ({ step: k + 1, tool: t.tool, action: t.action,
       result: t.result, status: recStatus(t), start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
       ...(a.fullSteps !== false && t.input !== undefined ? { tool_input: t.input } : {}), ...(a.fullSteps !== false && t.output !== undefined ? { tool_response: t.output } : {}) })),
@@ -602,6 +626,7 @@ export function buildTrace(a: {
     chain: 'mod',  // round 4: which chain built the trace ('mod' | 'python', ace_after_task.py), never omitted
   }
   if (a.tsid) trace.session_id = a.tsid
+  Object.assign(trace, timestampField(a.promptAt))
   if (a.renderVariant) { trace.render_variant = a.renderVariant; trace.render_path = 'mod'; trace.render_control_pct = a.renderControlPct ?? 0 } // §31: only when known; 8.2.1: which chain rendered
   if (a.conversationId) trace.conversation_id = a.conversationId.slice(0, 512) // §31: the stable CC session id
   if (a.interactive !== undefined) trace.interactive = a.interactive  // 8.2.2: session.start isInteractive, never defaulted
@@ -628,6 +653,12 @@ export function buildTrace(a: {
   else if (a.upvote && a.upvoteDetect?.unresolved === true && isUuid(a.upvoteDetect.target_retrieval_id)) trace.feedback = { kind: 'upvote', ...unresolvedPart(a.upvoteDetect), ...upDetect }
   const fu = followupField(a.followup)  // 8.4.3: only a contract-valid follow-up (server-side judging)
   if (fu) trace[FOLLOWUP_KEY] = fu
+  if (a.partialDeferred) trace.partial_deferred = true
+  if (a.doubleBookedWith) trace.user_messages_double_booked_with = a.doubleBookedWith
+  Object.assign(trace, userMessagesField(a.userMessages))
+  const tae = a.taskAnswerEnd  // 8.4.22: its own field, outside the user_messages total: it never pushes out one of his texts
+  if (typeof tae === 'string' && tae.trim() && [...tae].length <= ANSWER_END_MAX) trace.task_answer_end = tae
+  if (a.userMessagesOmitted) trace.user_messages_omitted = (trace.user_messages_omitted ?? 0) + a.userMessagesOmitted  // 8.4.21: nothing when absent or empty
   trace.effort_level = a.effort
   trace.effort_weight = effortWeight(a.effort)
   // server "144": GitContext.commit_hash is REQUIRED (git {} / {session_commits: []} / null hash = 422, the whole trace lost): no hash, no git key
@@ -654,6 +685,54 @@ export function followupField(d: any): Followup | undefined {
   if (typeof text !== 'string' || !text.trim() || [...text].length > FOLLOWUP_TEXT_MAX) return undefined
   if (!isUuid(d.target_retrieval_id) || !Array.isArray(ids) || !ids.every(Number.isInteger) || typeof d.ts !== 'string' || !ISO_Z.test(d.ts)) return undefined
   return { text, target_retrieval_id: d.target_retrieval_id, applied_log_ids: ids, ts: d.ts }
+}
+// 8.4.21 C515 trace.user_messages: text a human typed into the RUNNING turn, delivered into it (io/usermsg.ts has the proof of delivery).
+// [{after_step: the step at DELIVERY, text: redacted, pasted blocks replaced by a marker, then cut to 8,000 code points, truncated, ts: typing time ISO-8601 UTC,
+//   pasted_chars?: how many pasted characters the markers replaced, pasted_prose_chars?: pasted blocks that read as his own sentences and were KEPT, truncated_chars?: how many own characters the cut removed}], top level, main traces only.
+// Limits (8,000 per text, 10 entries, 24,000 in total) replace the first draft's 2,000 / 8,000: real typed texts reach 5,662 (plugin) and 7,142 (server) chars.
+// At most 10 entries and 24,000 code points in total, the NEWEST kept; what the caps (or the contract) leave out is counted in user_messages_omitted (entries)
+// and user_messages_omitted_chars, never silently. Absent when empty. capTrace never touches it (at most about 100 KB).
+export const USER_MESSAGES_KEY = 'user_messages', USER_MESSAGE_TEXT_MAX = 8000, USER_MESSAGES_MAX = 10, USER_MESSAGES_TOTAL_MAX = 24000
+// where an entry came from; absent = typed into this task's own running turn
+export const USER_MESSAGE_SOURCES = ['follow_up_that_dropped_the_deferral', 'own_turn_unlearned', 'midturn_undelivered'] as const
+export const ANSWER_END_MAX = 1000, USER_MESSAGE_KINDS = ['complaint', 'note'] as const
+export type UserMessage = { after_step?: number; position_unknown?: true; kind?: typeof USER_MESSAGE_KINDS[number]; answer_end?: string; turn_id?: string; text: string; truncated: boolean; ts: string; source?: typeof USER_MESSAGE_SOURCES[number]; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number }
+export function userMessagesField(d: unknown): { user_messages?: UserMessage[]; user_messages_omitted?: number; user_messages_omitted_chars?: number } {
+  const list = Array.isArray(d) ? d : []
+  const ok: UserMessage[] = []
+  const nat = (v: unknown) => v === undefined || (Number.isInteger(v) && (v as number) >= 0)
+  for (const x of list) {
+    const text = (x as any)?.text
+    const placed = x?.position_unknown === true ? x.after_step === undefined : x?.position_unknown === undefined && Number.isInteger(x?.after_step) && x.after_step >= 0
+    const end = x?.answer_end
+    if (placed && typeof text === 'string' && text.trim() && [...text].length <= USER_MESSAGE_TEXT_MAX
+      && typeof x.truncated === 'boolean' && typeof x.ts === 'string' && ISO_Z.test(x.ts) && (x.source === undefined || (USER_MESSAGE_SOURCES as readonly string[]).includes(x.source))
+      && (x.kind === undefined || (USER_MESSAGE_KINDS as readonly string[]).includes(x.kind)) && (end === undefined || (typeof end === 'string' && end.trim() && [...end].length <= ANSWER_END_MAX))
+      && (x.turn_id === undefined || (typeof x.turn_id === 'string' && x.turn_id && x.turn_id.length <= 64))
+      && nat(x.pasted_chars) && nat(x.pasted_prose_chars) && nat(x.truncated_chars)) {
+      const m: any = { text, truncated: x.truncated, ts: x.ts }
+      for (const k of ['after_step', 'position_unknown', 'source', 'kind', 'answer_end', 'turn_id', 'pasted_chars', 'pasted_prose_chars', 'truncated_chars']) if (x[k]) m[k] = x[k]
+      if (x.after_step === 0) m.after_step = 0
+      ok.push(m)
+    }
+  }
+  // 8.4.22: the texts alone decide which entries stay (newest first); over the total, answer_end goes first (oldest first), never one of his texts
+  const len = (t?: string) => t ? [...t].length : 0
+  const kept: UserMessage[] = []
+  let total = 0
+  for (let i = ok.length - 1; i >= 0; i--) {
+    const n = len(ok[i]!.text)
+    if (kept.length >= USER_MESSAGES_MAX || total + n > USER_MESSAGES_TOTAL_MAX) break
+    kept.unshift(ok[i]!); total += n
+  }
+  total += kept.reduce((n, m) => n + len(m.answer_end), 0)
+  let chars = ok.slice(0, ok.length - kept.length).reduce((n, m) => n + len(m.text) + len(m.answer_end), 0)
+  for (const m of kept) {
+    if (total <= USER_MESSAGES_TOTAL_MAX) break
+    if (m.answer_end) { total -= len(m.answer_end); chars += len(m.answer_end); delete m.answer_end }
+  }
+  const omitted = list.length - kept.length
+  return { ...(kept.length ? { [USER_MESSAGES_KEY]: kept } : {}), ...(omitted ? { user_messages_omitted: omitted } : {}), ...(chars ? { user_messages_omitted_chars: chars } : {}) }
 }
 // 8.4.5 the ONE place a feedback WITH ids is built. `vote_scope` ('shown' = the injected set of an explicit vote, 'evidenced') travels in the
 // pending vote file to here: 'shown' always goes, 'evidenced' only when the server advertised vote_scope (scopeOn; else the wire is the 8.4.5 one).

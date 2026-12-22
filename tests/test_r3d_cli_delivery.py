@@ -8,20 +8,15 @@ rebuild, ace-cli's stderr notifier never surfaces.
 Contracts fixed here for GREEN:
 - ace_cli.cli_argv() -> [node, <root>/node_modules/@ace-sdk/cli/dist/cli.js] | [<global ace-cli>] | None
   (no spawn: search/learn stay exactly one spawn; a global's version comes from the cli_version.json
-  cache SessionStart writes). ace_cli.cli_source() -> "plugin-local" | "global" | None.
-- scripts/ace-cli: the one wrapper commands call. Plugin-local bin first, then ace-cli on PATH,
-  drops the notifier lines from stderr, keeps stdout and the exit code. Needed because §17's
-  `node_modules/.bin/ace-cli` + fallback + §23's filter would otherwise be repeated in every
-  bash block of 20 command files.
+  cache SessionStart writes). ace_cli._resolve()[1] -> "plugin-local" | "global" | None.
 """
 import json
 import re
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from r3d_harness import BASH, NOTIFIER, PLUGIN, REPO, Box3d, system_message
+from r3d_harness import PLUGIN, REPO, Box3d
 
 PKG = PLUGIN / "package.json"
 LOCK = PLUGIN / "package-lock.json"
@@ -139,7 +134,7 @@ def test_ace_activates_by_itself_once_the_cli_appears(tmp_path):
 
 def test_run_learn_spawns_plugin_local(tmp_path):
     b = Box3d(tmp_path, local=True, global_version="4.4.6")
-    b.py("import ace_cli; print(json.dumps(ace_cli.run_learn({'task': 't'}, org='o', project='p')[0]))")
+    b.py("import ace_cli; print(json.dumps(ace_cli._learn({'task': 't'}, retrieval_id=None, applied_log_ids=None, org='o', project='p', verbosity='detailed', timeout=300, hook_event_name='Stop', idempotency_key=None)[0]))")
     calls = b.cli_calls("learn")
     assert len(calls) == 1 and calls[0]["source"] == "plugin-local"
     assert "--no-stream" in calls[0]["argv"] and calls[0]["trace"] == {"task": "t"}
@@ -249,82 +244,12 @@ def _rebuilds(b):
 
 def test_error_rows_filter_the_notifier_and_keep_the_real_error(tmp_path):
     b = Box3d(tmp_path, local=True)
-    b.py("import ace_cli; print(json.dumps(ace_cli.run_learn({'task': 't'}, org='o', project='p')[0]))",
+    b.py("import ace_cli; print(json.dumps(ace_cli._learn({'task': 't'}, retrieval_id=None, applied_log_ids=None, org='o', project='p', verbosity='detailed', timeout=300, hook_event_name='Stop', idempotency_key=None)[0]))",
          FAKE_CLI_NOTIFY=1, FAKE_CLI_RC=1, FAKE_CLI_STDERR="boom-real-error")
     rows = [r for r in b.relevance() if r.get("location") == "ace_cli_learn_nonzero_exit"]
     assert rows, b.relevance()
     assert "boom-real-error" in rows[-1]["stderr_sample"], rows[-1]["stderr_sample"]
     assert "npm install -g" not in rows[-1]["stderr_sample"]
-
-
-def _wrapper(b, *args, **env):
-    return subprocess.run([BASH, str(b.root / "scripts" / "ace-cli")] + list(args), capture_output=True, text=True,
-                          cwd=str(b.proj), env=b.env(**env), timeout=30)
-
-
-def test_command_wrapper_is_plugin_local_first(tmp_path):
-    b = Box3d(tmp_path, local=True, global_version="4.4.6")
-    p = _wrapper(b, "search", "--json", "q")
-    assert p.returncode == 0, p.stderr
-    assert json.loads(p.stdout)["retrieval_id"] == "r-r3d"
-    assert [c["source"] for c in b.cli_calls()] == ["plugin-local"]
-
-
-def test_command_wrapper_falls_back_to_global(tmp_path):
-    b = Box3d(tmp_path, global_version="4.4.6")
-    assert _wrapper(b, "--version").stdout.strip() == "4.4.6"
-    assert [c["source"] for c in b.cli_calls()] == ["global"]
-
-
-def test_command_wrapper_none_names_the_repair_command(tmp_path):
-    p = _wrapper(Box3d(tmp_path), "search", "q")
-    assert p.returncode != 0 and "/ace-install-cli" in p.stderr
-    assert "npm install -g" not in p.stderr
-
-
-def test_command_wrapper_filters_notifier_keeps_stderr_stdout_and_rc(tmp_path):
-    b = Box3d(tmp_path, local=True)
-    p = _wrapper(b, "whoami", FAKE_CLI_NOTIFY=1, FAKE_CLI_STDERR="real-diagnostic", FAKE_CLI_RC=3)
-    assert p.returncode == 3, "exit code survives the filter"
-    assert "real-diagnostic" in p.stderr
-    assert "Update available" not in p.stderr and "npm install -g" not in p.stderr
-    q = _wrapper(b, "whoami", FAKE_CLI_NOTIFY=1)
-    assert q.returncode == 0 and json.loads(q.stdout)["authenticated"] is True
-    assert NOTIFIER.strip() not in q.stdout
-
-
-# Bare `ace-cli` at a command position inside a bash block (prose and comments are fine).
-_BARE = re.compile(r"(?:^|[\s;&|(`$])(?<![/\w-])ace-cli(?:\s|$)")
-_FENCE = re.compile(r"```(?:bash|sh|shell)\n(.*?)```", re.S)
-_FILES = sorted(p for p in (PLUGIN / "commands").glob("*.md") if "ace-cli" in p.read_text())
-
-
-def _bare_lines(text):
-    out = []
-    for block in _FENCE.findall(text):
-        for line in block.splitlines():
-            code = line.split(" #")[0]
-            if code.lstrip().startswith("#") or 'scripts/ace-cli' in code:
-                continue
-            if _BARE.search(code):
-                out.append(line.strip())
-    return out
-
-
-@pytest.mark.parametrize("path", _FILES, ids=lambda p: p.name)
-def test_command_bash_blocks_use_the_wrapper(path):
-    """§17/§23: plugin-local first, notifier filtered. /ace-install-cli may name the global fallback."""
-    bare = _bare_lines(path.read_text())
-    if path.name == "ace-install-cli.md":
-        bare = [l for l in bare if "npm " not in l]
-    assert bare == [], "%s: %s" % (path.name, bare[:5])
-
-
-@pytest.mark.parametrize("path", [p for p in _FILES if _FENCE.search(p.read_text())], ids=lambda p: p.name)
-def test_command_allows_the_wrapper(path):
-    """`Bash(ace-cli:*)` does not match a path: without this every run prompts in default mode."""
-    head = path.read_text().split("---", 2)[1]
-    assert "scripts/ace-cli" in head, path.name
 
 
 # ── the plugin root is where the code lives, not what the shared env file says ─────────────────
@@ -336,9 +261,6 @@ def test_foreign_plugin_root_does_not_hide_the_local_cli_or_the_floor(tmp_path):
     foreign.mkdir()
     assert b.resolve(CLAUDE_PLUGIN_ROOT=foreign)[1] == "plugin-local"
     assert b.py("import ace_cli; print(json.dumps(ace_cli._pin()))", CLAUDE_PLUGIN_ROOT=foreign) == b.pin
-    p = subprocess.run([BASH, str(b.root / "scripts" / "ace-cli"), "--version"], capture_output=True, text=True,
-                       cwd=str(b.proj), env=b.env(CLAUDE_PLUGIN_ROOT=foreign), timeout=30)
-    assert p.returncode == 0 and [c["source"] for c in b.cli_calls()] == ["plugin-local"], p.stderr
 
 
 def test_no_plugin_root_env_still_finds_the_local_cli(tmp_path):

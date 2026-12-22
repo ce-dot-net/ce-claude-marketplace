@@ -245,9 +245,9 @@ def test_stale_lock_is_taken_over(box):
 def test_cli_resolves_per_call_no_restart(box):
     """The shims resolve the CLI on every call: the same process sees the new CLI right after the install."""
     import ace_cli
-    assert ace_cli.cli_source() is None
+    assert ace_cli._resolve()[1] is None
     assert box.inst.run(auto=True)["state"] == "ok"
-    assert ace_cli.cli_source() == "plugin-local"
+    assert ace_cli._resolve()[1] == "plugin-local"
 
 
 # ---- e2e: SessionStart in a throwaway copy, fake npm, background child ----

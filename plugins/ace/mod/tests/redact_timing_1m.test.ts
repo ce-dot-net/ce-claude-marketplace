@@ -16,7 +16,10 @@ const LINEAR_1M = ['-', '-a-a-a', '--password', '--pass------', '--a-', 'passwor
   '--tokens 1 ', '--token-file ./a ', '\ue000--tokens 1 ', '--token-file ',
   'auth: x password=\n', 'tls.key:\n-----BEGIN PRIVATE KEY-----\n', 'f("--password=", ', 'x --db_password=a\n', '--api_key ',
   'echo x|a --password-stdin auth: q\n', 'auth: z\necho hi|docker login -u me --password-stdin\nok\n', 'printf x|a --with-token my-key: q\n',
-  'ECHO x|a --password-stdin auth: q\n', 'auth: a\n']
+  'ECHO x|a --password-stdin auth: q\n', 'auth: a\n',
+  'sk-ant-api03-', 'sk-ant-', 'pat-eu1-', 'eyJ', 'eyJa.eyJ', '.eyJaaaaa', 'AKIA', 'AQ.', 'ghp_', 'sk-proj-', 'xoxb-', 'pylf_v1_eu_', 'passwort:', 'pin=', 'passwort ist ', 'PIN: a ',
+  'pin:', 'pin: (', '"passwort":"', 'passwort: \\', 'kennwort: x, ', 'passwort ist **', 'pin ist a\'',
+  'passwort lautet:\n\n', 'password:\n\n\n', 'Kennwort ist\n \n', 'token =\r\n\r\n']  // 8.4.22: key word, value on a later line
 const build = (unit: string, n: number) => unit === '--a-' ? '--' + 'a-'.repeat(n / 2) : fill(unit, n)
 for (const unit of LINEAR_1M)
   test(`timing-1m: linear 1M chars of ${JSON.stringify(unit)}`, { timeoutMs: 600_000 }, () => { expectGrowth(f => build(unit, 1_000_000 * f), redact, unit) })

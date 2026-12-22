@@ -7,6 +7,7 @@
 - Every automatic trace carries result.plugin_version (manifest x.y.z) and result.outcome_rule from OUTCOME_RULES.
 - The engine sends the queue id as Idempotency-Key (never the CLI: it has no such flag).
 """
+from learn_driver import send_trace
 import importlib
 import json
 import os
@@ -126,17 +127,27 @@ def eng(tmp_path, monkeypatch):
 
 @needs_node
 def test_engine_sends_the_queue_id_as_idempotency_key(eng, tmp_path):
-    out, _ = eng.run_learn({"task": "t", "trajectory": [], "result": {}}, org="o", project="p")
+    out, _ = send_trace(eng, {"task": "t", "trajectory": [], "result": {}}, org="o", project="p")
     assert out
     ops = [r for r in E.read_jsonl(tmp_path / "core.log") if r.get("op") == "learn"]
     assert re.fullmatch(r"[0-9a-f]{32}", ops[0]["opts"]["idempotencyKey"])
 
 
+def settle_one(eng, **meta):
+    """One replay-style send, then the queue's verdict on it (what the mod's learn child does with Q.settle)."""
+    import uuid
+    import ace_trace_queue as Q
+    import plugin_data_dir
+    trace, qid = {"task": "t", "trajectory": [], "result": {}}, uuid.uuid4().hex
+    m = {"org": "o", "project": "p", "retrieval_id": None, "applied_log_ids": [], "hook": "Stop", "agent_type": "main"}
+    code, out, keyed = eng.learn_once(trace, org="o", project="p", hook_event_name="Stop", idempotency_key=qid)
+    return list(Q.settle(str(plugin_data_dir.data_root() / "trace-queue"), qid, trace, m, code, out, keyed=keyed))
+
+
 @needs_node
 def test_engine_dead_letter_is_queued_under_the_key_it_sent(eng, tmp_path, monkeypatch):
     monkeypatch.setenv("ACE_FAKE_CORE_MODE", "deadletter")
-    out, _ = eng.run_learn({"task": "t", "trajectory": [], "result": {}}, org="o", project="p", hook_event_name="Stop")
-    assert out is None
+    rows = settle_one(eng)
     import plugin_data_dir
     files = list((plugin_data_dir.data_root() / "trace-queue").glob("*.json"))
     ops = [r for r in E.read_jsonl(tmp_path / "core.log") if r.get("op") == "learn"]
@@ -147,9 +158,7 @@ def test_engine_dead_letter_is_queued_under_the_key_it_sent(eng, tmp_path, monke
 @needs_node
 def test_engine_quota_exceeded_is_not_counted_as_sent(eng, tmp_path, monkeypatch):
     monkeypatch.setenv("ACE_FAKE_CORE_MODE", "quota")
-    out, _ = eng.run_learn({"task": "t", "trajectory": [], "result": {}}, org="o", project="p", hook_event_name="Stop")
-    assert out is None
-    rows = E.read_jsonl(tmp_path / ".claude" / "data" / "logs" / "ace-relevance.jsonl")
+    rows = settle_one(eng)
     assert any(r.get("event") == "learn_requeued" and r.get("error_class") == "quota" for r in rows), rows
 
 

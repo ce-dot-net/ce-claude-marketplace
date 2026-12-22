@@ -316,3 +316,18 @@ test('8.4.19: scored_too_few with a top-level error still fails the answer', asy
   expect(e.rows().filter((x: any) => x.event === 'error' && x.location === 'mod.search').length).toBe(1)
   expect(searchRows(e).length).toBe(0)
 })
+
+// ---------- 8.4.21: the closed value unjudged (the scorer gave no complete reply: nothing shown) ----------
+test('8.4.21: empty_reason unjudged is logged on the search row', async ($, on) => {
+  const h = host(on, { search: () => answer(EMPTY({ empty_reason: 'unjudged' })) })
+  const r: any = await submit($)
+  expect(ctxOf(r)).toBeUndefined()
+  expect(h.rows().filter((x: any) => x.event === 'error').length).toBe(0)
+  expect(searchRows(h)[0].empty_reason).toBe('unjudged')
+})
+for (const bad of ['Unjudged', 'unjudged ', 'unjudged_x'])
+  test(`8.4.21: empty_reason ${JSON.stringify(bad)} is still left out`, async ($, on) => {
+    const h = host(on, { search: () => answer(EMPTY({ empty_reason: bad })) })
+    await submit($)
+    expect('empty_reason' in searchRows(h)[0]).toBe(false)
+  })

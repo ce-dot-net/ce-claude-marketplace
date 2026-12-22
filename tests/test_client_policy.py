@@ -25,63 +25,9 @@ CASES = json.loads(FIX.read_text())
 import engine_harness as E  # noqa: E402
 
 
-@pytest.fixture
-def pdd(tmp_path, monkeypatch):
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
-    monkeypatch.chdir(tmp_path)
-    import plugin_data_dir
-    importlib.reload(plugin_data_dir)
-    import ace_relevance_logger
-    ace_relevance_logger._logger = None
-    return plugin_data_dir
-
-
 def test_ts_wrapper_matches_the_shared_fixture():
     text = TS.read_text()
     assert json.loads(text[text.index("= ") + 2:].strip()) == CASES
-
-
-@pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
-def test_shared_cases(pdd, case, tmp_path):
-    now = time.time()
-    resp = {"similar_patterns": []}
-    if "policy" in case:
-        resp["client_policy"] = case["policy"]
-    pdd.store_server_switches(resp)
-    f = pdd.client_policy_file()
-    if case["expect_valid"] is None or case["expect_valid"] is False:
-        assert not f.exists()
-    else:
-        d = json.loads(f.read_text())
-        assert d["policy"] == {k: v for k, v in case["policy"].items() if k in pdd.CLIENT_POLICY_KEYS}
-        d["at"] = now - case["age_days"] * 86400
-        f.write_text(json.dumps(d))
-    assert pdd.client_policy_state(case["version"], now=now) == case["expect_state"]
-    rows = E.read_jsonl(tmp_path / ".claude" / "data" / "logs" / "ace-relevance.jsonl")
-    bad = [r for r in rows if r.get("event") == "client_policy_invalid"]
-    assert len(bad) == (1 if case["expect_valid"] is False else 0)
-    if bad:
-        assert len(json.dumps(bad[0])) < 400, "the row names the reason, never the value"
-
-
-def test_an_invalid_policy_keeps_the_stored_one(pdd):
-    pdd.store_server_switches({"client_policy": {"min_plugin_version": "9.0.0"}})
-    pdd.store_server_switches({"client_policy": {"url": "javascript:x"}})
-    assert pdd.client_policy_state("8.1.4") == "min"
-
-
-def test_doctor_and_band_lines(pdd):
-    pdd.store_server_switches({"client_policy": {"recommended_plugin_version": "8.2.0", "message": "fixes trace loss",
-                                                 "url": "https://example.com/r"}})
-    assert pdd.client_policy_line("8.1.4") == "update   ACE 8.1.4 · empfohlen 8.2.0: fixes trace loss · https://example.com/r"
-    assert pdd.client_policy_band("8.1.4") is None
-    pdd.store_server_switches({"client_policy": {"min_plugin_version": "8.1.5"}})
-    assert pdd.client_policy_band("8.1.4") == "ACE 8.1.4 ist zu alt, bitte /plugin update ausführen"
-    assert pdd.client_policy_line("8.1.4") == "update   ACE 8.1.4 ist zu alt (min 8.1.5), bitte /plugin update ausführen"
-    pdd.store_server_switches({"client_policy": {}})
-    assert pdd.client_policy_line("8.1.4") is None and pdd.client_policy_band("8.1.4") is None
-
-
 
 
 @pytest.mark.skipif(E.node_bin() is None, reason="node not installed")

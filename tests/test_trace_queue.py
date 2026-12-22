@@ -440,13 +440,6 @@ def test_symlinked_entry_is_never_read(qdir, tmp_path):
     assert secret.exists()
 
 
-def test_stats(qdir):
-    queue(qdir, 1, now=T0)
-    queue(qdir, 2, now=T0 + 100)
-    Q.settle(qdir, qid(3), trace(), META, 1, "Server error (400): x", now=T0)
-    assert Q.stats(qdir, now=T0 + 400) == {"depth": 2, "oldest_age_s": 400, "dead": 1}
-
-
 def test_rows_never_carry_trace_content(qdir):
     t = dict(trace(), task="SECRET-TASK-TEXT")
     rows = Q.settle(qdir, qid(), t, META, 1, DEAD_502, now=T0)
@@ -488,25 +481,6 @@ def test_sweep_requeues_a_signed_job_file_and_logs_a_killed_child(tmp_path):
 
 
 # ---------- doctor ----------
-
-def test_doctor_line_matches_the_mod_format(tmp_path):
-    """Same data and line as mod/tests/policy.test.ts 'doctor: delivery queue ...'."""
-    T = 1_800_000_000
-    q = tmp_path / "trace-queue"
-    (q / "dead").mkdir(parents=True)
-    for i, age in ((qid(1), 7200), (qid(2), 60)):
-        (q / ("%s.json" % i)).write_text(json.dumps({"v": 1, "created_at": T - age, "next_at": T, "attempts": 1, "meta": {}, "trace": {}}))
-    (q / "dead" / (qid(3) + ".json")).write_text(json.dumps({"trace": {}}))
-    logs = tmp_path / "logs"
-    logs.mkdir()
-    import datetime as dt
-    iso = lambda a: dt.datetime.fromtimestamp(T - a, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    (logs / "ace-relevance.jsonl").write_text("".join(json.dumps(r) + "\n" for r in (
-        {"event": "learn_replayed", "timestamp": iso(100)}, {"event": "learn_replayed", "timestamp": iso(8 * 86400)},
-        {"event": "learn_expired", "timestamp": iso(100)})))
-    assert Q.doctor_line(q, logs, now=T) == "delivery queue 2 · oldest 2h · 7d replayed 1 · dead 1 · expired 1 · lost 1 (unknown 1)"
-
-
 
 
 # ---------- the server's answer (engine: ace_trace_response line; stored/duplicate, never message) ----------
@@ -811,3 +785,12 @@ def test_queue_validity_of_a_long_applied_list_is_the_senders_rule(qdir, c):
     rows = Q.settle(qdir, qid(), t, dict(META, applied_log_ids=c["applied"]), 1, DEAD_503, now=T0)
     whole = c["expect"] == c["applied"]  # the sender sends it whole only then
     assert [(r["event"], r.get("reason")) for r in rows] == ([("learn_requeued", "send_failed")] if whole else [("learn_lost", "invalid_meta")]), rows
+
+
+def test_a_replay_sends_the_traces_own_timestamp_never_the_send_time(qdir):
+    """8.4.22: trace.timestamp is the prompt's time; the queue keeps it as stored, also through the full-steps-off form."""
+    at = "2026-12-21T17:05:00.000Z"
+    sent = []
+    Q.settle(qdir, qid(7), dict(trace(), timestamp=at), META, 1, DEAD_502, now=T0)
+    Q.replay(qdir, lambda e: sent.append((e["trace"]["timestamp"], Q.strip_full_steps(e["trace"])["timestamp"])) or (0, "{}"), now=T0 + 61)
+    assert sent == [(at, at)]

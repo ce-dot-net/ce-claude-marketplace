@@ -14,7 +14,7 @@ UTILS = ACE / "shared-hooks" / "utils"
 # who needs each kept util (the import closure of the entry points the mod spawns / the user runs, see test_utils_are_the_closure)
 ENTRY = ["ace_trace_queue", "ace_cli_installer", "ace_insights_analyzer", "ace_graph_builder", "ace_requeue_dead"]
 KEPT_MD = ["ace-recap.md", "ace-statusline-setup.md"]
-KEPT_SCRIPTS = ["ace-cli", "ace-python", "ace_statusline.sh"]
+KEPT_SCRIPTS = ["ace-python", "ace_statusline.sh"]
 
 
 # The INDEPENDENT inventory of the kept Python (hard-coded, never derived from the files present). Every module here must exist on disk, every .py on disk

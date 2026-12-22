@@ -54,11 +54,6 @@ WAIT_S = 400
 _SEMVER = re.compile(r"\d+\.\d+\.\d+")
 
 
-def _ace_cli():
-    import ace_cli
-    return ace_cli
-
-
 def _pdd():
     import plugin_data_dir
     return plugin_data_dir

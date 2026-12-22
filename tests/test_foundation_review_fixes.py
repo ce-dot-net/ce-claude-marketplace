@@ -1,4 +1,5 @@
 """Foundation review fixes: learn never retries, retry stays in deadline, data-root fallback, helpers."""
+from learn_driver import send_trace
 import subprocess
 import sys
 from pathlib import Path
@@ -17,7 +18,7 @@ def test_learn_does_not_retry_on_lock(monkeypatch):
     calls = []
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append(1) or _locked(*a))
     monkeypatch.setattr(ace_cli, "_log_cli_error", lambda *a, **k: None)
-    assert ace_cli.run_learn({"x": 1})[0] is None
+    assert send_trace(ace_cli, {"x": 1})[0] is None
     assert len(calls) == 1
 
 

@@ -80,7 +80,7 @@ Create shell script to test full workflow:
 # Test hooks with real ace-cli
 
 # the mod is the only hook chain (claude plugin test plugins/ace); the Python helpers have their own tests (rstest tests)
-../scripts/ace-cli --version
+node ../node_modules/@ace-sdk/cli/dist/cli.js --version
 
 # Verify output contains patterns
 ```

@@ -24,7 +24,7 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 export { ENTROPY_LEN_FACTOR, ENTROPY_MIN, REDACT_BLOCK, SWITCH_MIN } from './redact_rules'
@@ -158,7 +158,7 @@ function lazySearch([kw, flag]: [RegExp, RegExp], s: string, pos: number, cache:
 }
 // The 'key' / 'flag' scanners (rules and reasons: redact_rules.ts). Twins: redact.py _key_search / _flag848_search / _flag_add_search.
 type ScanCache = { f?: RegExpExecArray | null; eol?: number; from?: number; runEnd?: number; q?: number; close?: Map<number, number>; line?: LineCache }
-const NAME_RUN = /[A-Za-z0-9_-]*/y
+const NAME_RUN = /[A-Za-z0-9_ÄÖÜäöüß-]*/y  // umlauts: 'token_schlüssel', 'passwort_für_admin'
 const KEY_RUN = /key[A-Za-z0-9-]*/iy
 const API_END = /api$/i
 const QUOTE_CHAR = /["'`]/g
@@ -202,6 +202,11 @@ function harmless(s: string, v: number, name: string, k: number, c: LineCache): 
   return (name === 'auth' || name === 'conn') && s[k - 1] !== '-' && s[k - 1] !== '.' && VALUE_PROSE.test(body)
 }
 const fakeMatch = (s: string, a: number, b: number) => Object.assign([s.slice(a, b)], { index: a, input: s, groups: undefined }) as any as RegExpExecArray
+// 'pin' / 'pincode' is a key word only at a segment ('_', '-', '.', any non-letter) or camel-case boundary: userPin, simPIN, not spin / pinned.
+function pinWord(s: string, a: number, b: number): boolean {
+  const letter = /\p{L}/u, low = /[a-z]/, up = /[A-Z]/, before = s[a - 1] ?? '', after = s[b] ?? ''
+  return (!letter.test(before) || (low.test(before) && up.test(s[a]!))) && (!letter.test(after) || (up.test(after) && (low.test(s[b - 1]!) || low.test(s[b + 1] ?? ''))))  // userPinHash, PINNeu (not PINNED)
+}
 // 8.4.8's key rule (pass 1) and the key addition (pass 2): a secret word starts the key; the name run after it is read once per run (a
 // later word in the same run ends at the same place, so a failing tail skips the whole run: 8.4.8's leftmost match, linear); in pass 2 a
 // bare auth / .key key (group 1) skips a code value and 'auth:' prose.
@@ -210,6 +215,7 @@ function keySearch([start, tail]: [RegExp, RegExp], s: string, pos: number, c: S
     const m = searchFrom(start, s, pos)
     if (!m) return null
     const we = m.index + m[0].length
+    if (/^pin/i.test(m[0]) && !pinWord(s, m.index, we)) { pos = m.index + 1; continue }
     if (c.from === undefined || we < c.from || we > c.runEnd!) { searchFrom(NAME_RUN, s, we); c.from = we; c.runEnd = NAME_RUN.lastIndex }
     const t = searchFrom(tail, s, c.runEnd!)
     if (!t) { pos = c.runEnd!; continue }
@@ -422,18 +428,22 @@ function urlUserinfo(t: string): string {
 
 // ---------- layer 4: PEM private keys ----------
 // -----BEGIN ... PRIVATE KEY----- through its END line, or to the text end when there is none (fail closed).
-function redactPem(t: string): string {
-  let out = '', pos = 0
-  for (;;) {
+function pemSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  for (let pos = 0; ;) {
     const b = t.indexOf('-----BEGIN ', pos)
-    if (b < 0) break
+    if (b < 0) return out
     const hEnd = t.indexOf('-----', b + 11)
-    if (hEnd < 0 || hEnd - b > 80 || !t.slice(b, hEnd).endsWith('PRIVATE KEY')) { out += t.slice(pos, b + 11); pos = b + 11; continue }
+    if (hEnd < 0 || hEnd - b > 80 || !t.slice(b, hEnd).endsWith('PRIVATE KEY')) { pos = b + 11; continue }
     const e = t.indexOf('-----END ', hEnd + 5)
     const eEnd = e < 0 ? -1 : t.indexOf('-----', e + 9)
-    out += t.slice(pos, b) + '[redacted:prefix:private-key]'
     pos = eEnd < 0 ? t.length : eEnd + 5
+    out.push([b, pos])
   }
+}
+function redactPem(t: string): string {
+  let out = '', pos = 0
+  for (const [a, b] of pemSpans(t)) { out += t.slice(pos, a) + '[redacted:prefix:private-key]'; pos = b }
   return out + t.slice(pos)
 }
 
@@ -767,7 +777,45 @@ function mergeSpans(...lists: [number, number][][]): [number, number][] {
   for (const [a, b] of all) { const l = out[out.length - 1]; if (l && l[1] >= a) l[1] = Math.max(l[1], b); else out.push([a, b]) }
   return out
 }
-const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t))
+// 8.4.21: key shapes glued to anything and JWTs (rules: redact_rules.ts KEY_SHAPES ...).
+function keySpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  for (const m of t.matchAll(KEY_SHAPES)) out.push([m.index, m.index + m[0].length])
+  for (const m of t.matchAll(JWT_TAIL)) {
+    let i = m.index
+    while (i > 0 && /[A-Za-z0-9_-]/.test(t[i - 1]!)) i--
+    const head = t.indexOf('eyJ', i)
+    if (head >= 0 && head + 8 <= m.index) out.push([head, m.index + m[0].length])
+  }
+  return out
+}
+// The prose form: 'das Passwort ist Sommer2026!' (rules: redact_rules.ts CRED_PROSE).
+function proseSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  for (const m of t.matchAll(CRED_PROSE)) {
+    const a = m.index + m[0].length
+    CRED_VALUE.lastIndex = a
+    const v = CRED_VALUE.exec(t)?.[0].replace(/(?<![.,;:!?)"'“”*_`])[.,;:!?)"'“”*_`]+$/, '')
+    if (v && v.length >= 6 && !v.startsWith('[redacted') && (/[0-9]/.test(v) || (/\p{Ll}/u.test(v) && /.\p{Lu}/u.test(v)))) out.push([a, a + v.length])
+  }
+  return out
+}
+// 8.4.22: the inflected forms the key words miss (the umlaut plural, 'PINs'): the value goes to the end of its line. A span of its own in
+// pass 2, so it only ADDS to what is hidden: as a key word of pass 1 an earlier match would move that rule's 500-character block window.
+const INFLECTED = [/(?:passw|kennw)örter[A-Za-z0-9_ÄÖÜäöüß-]{0,64}/giu, /(?<!\p{L})P(?:IN|in)s(?!\p{L})/gu]
+  .map(w => new RegExp(w.source + /[*_]{0,3}(?:\\{1,7})?["']?[*_]{0,3}[ \t]*[:=][ \t]*/.source + /([^\n]+)/.source, w.flags))
+const inflectedSpans = (t: string): [number, number][] => INFLECTED.flatMap(rx => [...t.matchAll(rx)].map(m => [m.index + m[0].length - m[1]!.length, m.index + m[0].length] as [number, number]))
+// 8.4.22: a secret key word (any word secretKey knows, German too) whose value stands on a LATER line ('Passwort lautet:\n\nX', 'password:\n\nX'): the first
+// non-empty line after it is hidden, nothing beyond that line. The word starts at a word boundary (one try per word: linear); a filler (lautet, ist, is ...)
+// may stand before the ':' / '=', which is always required (hard-wrapped prose 'The secret was\n...' keeps its next line). The value is read in a lookahead, so a key word on the value's line is matched too.
+const BREAK_KEY = /(?<![\p{L}\p{N}_.-])([\p{L}\p{N}_.-]{1,64})[*_"'`]{0,3}(?:[ \t]{1,4}(?:lautet|ist|is)(?![\p{L}])[*_"'`]{0,3})?[ \t]*[:=][*_"'`]{0,3}[ \t]*(?=(?:\r?\n[ \t]*)+([^\s][^\n]*))/dgu
+function breakSpans(t: string): [number, number][] {
+  if (!t.includes('\n')) return []
+  const out: [number, number][] = []
+  for (const m of t.matchAll(BREAK_KEY)) if (secretKey(m[1]!)) out.push(m.indices![2]! as [number, number])  // the value in a lookahead: the next key word is found too
+  return out
+}
+const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t))
 
 // ---------- final: the character-level union of pass 1 (8.4.8's output) and pass 2 ----------
 // Pass 1's output o1 is the original text with stretches replaced by labels ('[redacted…]', and the echo rule's ' [redacted] |', whose

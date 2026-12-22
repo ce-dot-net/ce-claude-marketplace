@@ -1,7 +1,6 @@
 """8.1.4 trace delivery e2e (DESIGN "Trace delivery"): the REAL @ace-sdk/core (the plugin-local pinned one) against
-the localhost fake server, both chains:
+the localhost fake server (mod chain):
 
-- python: ace_cli.run_learn (what Stop/SubagentStop/PermissionDenied call), engine/learn.js with the real core;
 - mod:    the real detached launcher from mod/lib/trace.ts (node --experimental-strip-types) with engine/learn.js.
 
 Cases: 502 x3 then 200 (the core's own retry absorbs it, nothing queued); 502 x4 then 200 (dead letter -> queued ->
@@ -116,7 +115,8 @@ def world(tmp_path):
             return p
 
         def send(self, chain, trace=TRACE, **kw):
-            return (_send_python if chain == "python" else _send_mod)(self, trace, **kw)
+            assert chain == "mod"
+            return _send_mod(self, trace, **kw)
 
     w = W()
     w.plugin, w.pd, w.proj = plugin, pd, proj
@@ -127,11 +127,16 @@ def world(tmp_path):
         s.stop()
 
 
-def _send_python(w, trace, timeout=300):
-    code = ("import json,sys; sys.path.insert(0, sys.argv[1]); import ace_cli; "
-            "out,_ = ace_cli.run_learn(json.loads(sys.argv[2]), org='org_fake', project='prj_fake', hook_event_name='Stop', "
-            "timeout=int(sys.argv[3])); print(json.dumps(out))")
-    p = subprocess.run([sys.executable, "-c", code, str(w.plugin / "shared-hooks" / "utils"), json.dumps(trace), str(timeout)],
+def _send_that_times_out(w, trace):
+    """One keyed send cut off after 3 s, then the queue's verdict (the mod child's own limit is 310 s: too long to wait for)."""
+    code = ("import json,sys,uuid; sys.path.insert(0, sys.argv[1]); import ace_cli, ace_trace_queue as Q, plugin_data_dir\n"
+            "from ace_relevance_logger import log_event\n"
+            "trace, qid = json.loads(sys.argv[2]), uuid.uuid4().hex\n"
+            "m = {'org': 'org_fake', 'project': 'prj_fake', 'retrieval_id': None, 'applied_log_ids': [], 'hook': 'Stop', 'agent_type': 'main'}\n"
+            "rc, out, keyed = ace_cli.learn_once(trace, org=m['org'], project=m['project'], timeout=3, hook_event_name='Stop', idempotency_key=qid)\n"
+            "for r in Q.settle(str(plugin_data_dir.data_root() / 'trace-queue'), qid, trace, m, rc, out, keyed=keyed):\n"
+            "    log_event(r.pop('event'), **r)\n")
+    p = subprocess.run([sys.executable, "-c", code, str(w.plugin / "shared-hooks" / "utils"), json.dumps(trace)],
                        cwd=str(w.proj), env=w.env(), capture_output=True, text=True, timeout=180)
     assert p.returncode == 0, p.stderr
 
@@ -180,7 +185,7 @@ def _ok_posts(srv):
     return srv
 
 
-@pytest.mark.parametrize("chain", ["python", "mod"])
+@pytest.mark.parametrize("chain", ["mod"])
 def test_502_three_times_then_200_is_absorbed_by_the_core(world, chain):
     world.server(FAKE_TRACE_502="3")
     world.send(chain)
@@ -189,7 +194,7 @@ def test_502_three_times_then_200_is_absorbed_by_the_core(world, chain):
     assert world.qfiles() == [] and not world.rows("learn_requeued")
 
 
-@pytest.mark.parametrize("chain", ["python", "mod"])
+@pytest.mark.parametrize("chain", ["mod"])
 def test_502_four_times_queues_then_the_replay_arrives_exactly_once(world, chain):
     world.server(FAKE_TRACE_502="4")
     world.send(chain)
@@ -212,7 +217,7 @@ def test_502_four_times_queues_then_the_replay_arrives_exactly_once(world, chain
     assert len(world.traces()) == 5, "nothing sent twice"
 
 
-@pytest.mark.parametrize("chain", ["python", "mod"])
+@pytest.mark.parametrize("chain", ["mod"])
 def test_400_goes_to_dead_and_is_never_replayed(world, chain):
     world.server(mode="400")
     world.send(chain)
@@ -222,7 +227,7 @@ def test_400_goes_to_dead_and_is_never_replayed(world, chain):
     assert len(world.traces()) == 1
 
 
-@pytest.mark.parametrize("chain", ["python", "mod"])
+@pytest.mark.parametrize("chain", ["mod"])
 def test_server_down_for_a_whole_session_arrives_in_the_next(world, chain):
     s = world.server()
     port = s.url.rsplit(":", 1)[1]
@@ -240,7 +245,7 @@ def test_server_down_for_a_whole_session_arrives_in_the_next(world, chain):
 def test_two_parallel_replays_never_duplicate(world):
     """The replay is ONE module for both chains: entries from both, two replayers (two sessions) at once."""
     world.server(FAKE_TRACE_502="8")
-    world.send("python")
+    world.send("mod")
     world.send("mod")
     assert len(world.qfiles()) == 2
     n_failed = len(world.traces())
@@ -342,7 +347,7 @@ def _drain(world, rounds=4):
         world.replay()
 
 
-@pytest.mark.parametrize("chain", ["python", "mod"])
+@pytest.mark.parametrize("chain", ["mod"])
 @pytest.mark.parametrize("script,first_class", [
     (["not_stored"], "not_stored"),                                       # trap A: a new key for the replay
     (["429:1"], "quota"),                                                 # quota, Retry-After honoured
@@ -367,7 +372,7 @@ def test_timeout_then_duplicate_in_progress_then_stored_once(world):
     """Trap B: the first send times out while the server still writes; the replay answers 'duplicate in progress'
     (no proof): the entry stays and waits; the next answer with the same key, after a real 200, deletes it."""
     world.server(FAKE_TRACE_SCRIPT=json.dumps(["slow:6"]))
-    world.send("python", timeout=3)
+    _send_that_times_out(world, TRACE)
     assert world.rows("learn_requeued")[0]["error_class"] == "timeout"
     world.make_due()
     world.replay()
@@ -381,7 +386,7 @@ def test_timeout_then_duplicate_in_progress_then_stored_once(world):
     assert world.qfiles() == [] and len(world.srv.stored()) == 1 and world.rows("learn_replayed")
 
 
-@pytest.mark.parametrize("chain", ["python", "mod"])
+@pytest.mark.parametrize("chain", ["mod"])
 def test_401_and_422_are_dead_never_replayed(world, chain):
     for code in ("401", "422"):
         world.server(FAKE_TRACE_SCRIPT=json.dumps([code]))
@@ -393,7 +398,7 @@ def test_401_and_422_are_dead_never_replayed(world, chain):
 STORED_CASES = json.loads((SRC / "tests-fixtures" / "trace-delivery" / "stored_cases.json").read_text())
 
 
-@pytest.mark.parametrize("chain", ["python", "mod"])
+@pytest.mark.parametrize("chain", ["mod"])
 @pytest.mark.parametrize("case", STORED_CASES, ids=[c["name"] for c in STORED_CASES])
 def test_the_engine_reads_stored_as_the_fixture_says(world, chain, case):
     """The real engine against each `stored` answer: a stored trace is done; null, non-boolean, false or a duplicate

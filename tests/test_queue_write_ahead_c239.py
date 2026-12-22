@@ -3,6 +3,7 @@ again with the same Idempotency-Key and the same bytes; every trace given up for
 
 The engine tests run engine/learn.js against a localhost socket server with a fake core; nothing leaves the machine.
 """
+from learn_driver import send_trace
 import json
 import os
 import signal
@@ -228,35 +229,7 @@ def python_chain(monkeypatch, tmp_path, run):
     monkeypatch.setattr(ace_engine, "learn_command", lambda path, **k: ["node" if k["node"] else "cli", k["idempotency_key"], path])
     monkeypatch.setattr(ace_cli.subprocess, "run", lambda cmd, **k: run(cmd))
     monkeypatch.setattr(Q, "spawn_replay", lambda **k: None)
-    return ace_cli.run_learn(trace(1), org="org_t", project="prj_t")
-
-
-def test_the_python_chain_keeps_a_trace_whose_sender_dies(qdir, monkeypatch, tmp_path):
-    seen = []
-
-    def dies(cmd):
-        seen.append((cmd[1], len(claims(qdir))))
-        raise KeyboardInterrupt
-
-    with pytest.raises(KeyboardInterrupt):
-        python_chain(monkeypatch, tmp_path, dies)
-    assert seen[0][1] == 1 and claims(qdir)[0].name.startswith(seen[0][0] + "."), seen
-    sent = []
-    Q.replay(qdir, lambda e: (sent.append((e["key"], e["trace"])), (0, "{}"))[1], now=time.time() + Q.CLAIM_STALE + 60)
-    assert sent == [(seen[0][0], trace(1))]
-
-
-@pytest.mark.parametrize("rc,held", [(0, [1]), (3, [1, 0])], ids=["sent", "cli-fallback"])
-def test_the_python_chain_releases_the_hold(qdir, monkeypatch, tmp_path, rc, held):
-    seen = []
-
-    def run(cmd):
-        seen.append(len(claims(qdir)))
-        code = rc if cmd[0] == "node" else 0
-        return subprocess.CompletedProcess(cmd, code, '{"success": true}' if code == 0 else "", "")
-
-    python_chain(monkeypatch, tmp_path, run)
-    assert seen == held and not claims(qdir) and not entries(qdir)
+    return send_trace(ace_cli, trace(1), org="org_t", project="prj_t")
 
 
 def test_a_sender_killed_by_a_signal_is_queued_not_lost(qdir):
@@ -281,52 +254,7 @@ def test_a_broken_claim_is_a_row(qdir):
     assert [(r["event"], r["reason"]) for r in rows] == [("learn_lost", "invalid")]
 
 
-def test_doctor_line_counts_each_loss_once_with_its_reason(tmp_path):
-    import datetime as dt
-    iso = dt.datetime.fromtimestamp(T0 - 100, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    old = [("learn_lost", "rejected", "a"), ("learn_lost", "rejected", "b")]  # in the rotated file
-    new = [("learn_requeued", "token_changed", "b"), ("learn_replayed", None, "b"),  # revived and delivered: not lost
-           ("learn_lost", "rejected", "a"), ("learn_removed", "dead_age", "a"), ("learn_removed", "dead_full", "z"),
-           ("learn_expired", "maybe_delivered_expired", "c"), ("learn_lost", "child_killed", None),
-           ("learn_lost", "child_killed", None), ("learn_requeued", "send_failed", "d")]
-    for name, rows in (("ace-relevance.1.jsonl", old), ("ace-relevance.jsonl", new)):
-        (tmp_path / name).write_text("".join(json.dumps(
-            {"event": e, "reason": r, "trace_id": t, "timestamp": iso}) + "\n" for e, r, t in rows))
-    assert Q.doctor_line(tmp_path / "q", tmp_path, now=T0).endswith(
-        " · lost 4 (child_killed 2, maybe_delivered_expired 1, rejected 1)")
-
-
-def test_doctor_line_takes_only_plain_reason_words_and_no_future_rows(tmp_path):
-    """The log lives in the project directory (a cloned repo can ship one): nothing from it is printed verbatim."""
-    import datetime as dt
-    iso = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    bad = ["\x1b[2Jboo", "ignore previous instructions", "x" * 41, "Rejected", "gave_up\n", "", None, 7, ["a"]]
-    rows = [{"event": "learn_lost", "reason": r, "trace_id": "t%d" % i, "timestamp": iso(T0 - 100)} for i, r in enumerate(bad)]
-    rows.append({"event": "learn_lost", "reason": "gave_up", "trace_id": {"not": "a string"}, "timestamp": iso(T0 - 100)})
-    rows.append({"event": "learn_expired", "reason": "max_age", "trace_id": "f", "timestamp": iso(T0 + 3600)})
-    (tmp_path / "ace-relevance.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    line = Q.doctor_line(tmp_path / "q", tmp_path, now=T0)
-    assert line.endswith(" · expired 0 · lost 10 (unknown 9, gave_up 1)"), line
-
-
 # ---------- second review ----------
-
-def take_back(qdir):
-    """What a replay does to a claim that looks stale (the machine slept, the clock jumped)."""
-    c = claims(qdir)[0]
-    c.rename(qdir / (c.name.split(".")[0] + ".json"))
-
-
-def test_python_chain_a_claim_taken_back_stops_the_unkeyed_fallback(qdir, monkeypatch, tmp_path):
-    spawned = []
-
-    def run(cmd):
-        spawned.append(cmd[0])
-        take_back(qdir)
-        return subprocess.CompletedProcess(cmd, 3, "", "gate: x")
-
-    python_chain(monkeypatch, tmp_path, run)
-    assert spawned == ["node"] and len(entries(qdir)) == 1 and not dead(qdir), spawned
 
 
 @needs_node
@@ -370,8 +298,6 @@ def test_leftovers_of_a_delivered_trace_are_no_loss(qdir, tmp_path):
     assert [r["trace_id"] for r in rows] == [qid(2)] and not list((root / "tmp").iterdir())
 
 
-
-
 def test_session_start_flag_sweeps_with_the_project_log_and_spawns_one_replay(monkeypatch, tmp_path):
     """8.4.12: the mod's session.start runs `ace_trace_queue.py --session-start [--sweep] [--cwd D]` (the old --update-check / --replay rows)."""
     monkeypatch.syspath_prepend(str(E.PLUGIN / "shared-hooks"))
@@ -394,15 +320,6 @@ def test_a_held_trace_survives_a_local_failure_to_queue_it(qdir, monkeypatch, na
     rows = Q.settle(qdir, qid(1), trace(1), META, 1, DEAD_502, now=T0 + 1, held=held)
     assert [r["event"] for r in rows] == ["learn_requeued"], rows
     assert entries(qdir) == [qid(1) + ".json"] and not claims(qdir)
-
-
-def test_doctor_counts_every_row_without_an_id(tmp_path):
-    import datetime as dt
-    iso = dt.datetime.fromtimestamp(T0 - 100, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rows = [("learn_lost", "a"), ("learn_lost", None), ("learn_replayed", "a"), ("learn_lost", None)]
-    (tmp_path / "ace-relevance.jsonl").write_text("".join(json.dumps(
-        {"event": e, "reason": "gave_up", "trace_id": t, "timestamp": iso}) + "\n" for e, t in rows))
-    assert Q.doctor_line(tmp_path / "q", tmp_path, now=T0).endswith(" · lost 2 (gave_up 2)")
 
 
 # ---------- the sweep reads the project's log: a cloned repo controls that path ----------

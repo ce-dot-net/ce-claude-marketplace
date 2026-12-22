@@ -18,8 +18,8 @@ This document provides a comprehensive analysis of how the ACE (Agentic Context 
 `npm ci --ignore-scripts` in the plugin directory on install/update, so the CLI lands in `${CLAUDE_PLUGIN_ROOT}/node_modules/@ace-sdk/cli`
 and every plugin version runs exactly the CLI it was tested with. There is no self-managed installer, no range and no daily
 `npm view` in the hooks. Resolution (`ace_cli.cli_argv()`, no spawn): plugin-local `[node, cli.js]`, then a global `ace-cli` that is
-not older than the pin, else none (one message naming `/ace-install-cli`; never `disabled.flag`). `scripts/ace-cli` is the
-wrapper commands call (same order, hides the CLI's own update notifier). CC installs with `--ignore-scripts`, so an async SessionStart
+not older than the pin, else none (one message naming `/ace-install-cli`; never `disabled.flag`). The mod picks the CLI in the same order (`mod/io/spawn.ts`).
+CC installs with `--ignore-scripts`, so an async SessionStart
 row runs `npm rebuild better-sqlite3` once per plugin version. `tests/test_cli_contract.py` checks every flag and field against the
 pinned CLI; the `ace-cli-watch` workflow opens a PR when npm has a newer version.
 

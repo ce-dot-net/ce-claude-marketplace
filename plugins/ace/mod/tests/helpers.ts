@@ -7,12 +7,13 @@ import SEDGE from './fixtures/search_edge.ts'
 import G from './fixtures/golden.ts'
 import USED_CASES from './fixtures/used_cases.ts'
 import REJECTION_CASES from './fixtures/rejection_cases.ts'
+import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
 import { renderCohort, switchFileFor } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { FRAMING_LINE, HINT_LINE, rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
-import { IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH, CLAIM_SH } from '../lib/sh.ts'
+import { ACCT_HOME_SH, IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH, CLAIM_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
 
 // ACE v8.0.0 production mod - `claude plugin test plugins/ace` suite (DESIGN §13.1, §12, §9 G9, §4/C1).
@@ -30,6 +31,7 @@ import { statusLine, learnLine } from '../ui/status.ts'
 // - Files are removed through $.process.run with an `rm` (the kit host below emulates it).
 // - Goldens come from tests/e2e/mod_reference.py (the Python chain's own render/state writers).
 
+export const defaults = { selfEval: false, held: [] as (() => void)[] }  // set by both.ts for the default-configuration variant; held: self-eval answers it releases
 export const HOME = '/home/u', CWD = '/proj', SID = 'sess-1', PRJ = 'prj_t'
 export const PROOT = decodeURIComponent(new URL('../..', import.meta.url).pathname).replace(/\/$/, '')  // $.plugin.root
 export const LOCAL_CLI = `${PROOT}/node_modules/@ace-sdk/cli/dist/cli.js`
@@ -55,6 +57,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   installer?: (args: string[]) => { state: string, detail?: string }  // ace_cli_installer.py answers (8.1.1)
   git?: (argv: string[]) => string | number | undefined | Promise<string | number>  // a number = that exit code, no output  // 8.2.0: git answers (full argv); undefined = the default stub
   realpaths?: Record<string, string>  // REALPATH_SH answers (a symlinked path); default: the path as given
+  messages?: () => any[]; mvNoop?: boolean
   refuseAliases?: boolean  // 8.4.5: $.command.register throws for a spec with aliases (an alias another command holds refuses the whole registration)
   queueExit?: number | (() => number)  // 8.4.5: ace_trace_queue.py --enqueue exits with this
   queueEntryAfterFail?: boolean  // 8.4.5: a failing --enqueue (timeout) that had already written the queue entry
@@ -87,7 +90,8 @@ export function host(on: any, o: Opts = {}) {
   const debug: string[] = [], registered: string[] = [], regSpecs: any[] = [], runs: Run[] = [], logs: string[] = [], statuses: (string | undefined)[] = [], toasts: string[] = [], envAsked: string[] = [], envSet: [string, string | undefined][] = []
   // §31 default is ACE_RENDER_FULL_PCT=50 (50/50 split); this suite pins the full arm unless defaultArm (its own tests below)
   // item D: the Haiku self-eval is off in this suite unless selfEval (its own tests below): learns stay synchronous
-  const env: Record<string, string> = { HOME, ...(o.selfEval ? {} : { ACE_SELF_EVAL: '0' }), ...(o.env ?? {}) }  // 8.4.5: no full arm to pin
+  const selfEval = o.selfEval ?? defaults.selfEval  // both.ts: the default user configuration (self-eval ON, the model answering late)
+  const env: Record<string, string> = { HOME, ...(selfEval ? {} : { ACE_SELF_EVAL: '0' }), ...(o.env ?? {}) }  // 8.4.5: no full arm to pin
   const modelCalls: any[] = []
   let spawnN = 0
   const res = (exitCode: number, stdout: string, stderr = '') =>
@@ -174,6 +178,7 @@ export function host(on: any, o: Opts = {}) {
     if (argv[0] === '/bin/sh' && argv[2] === REMOVE_SHADOW_SH) { if ((o.links ?? []).some(l => argv[4] === l || argv[4].startsWith(l + '/'))) return res(3, ''); if (!files.has(argv[4])) return res(5, ''); files.delete(argv[4]); return res(0, '') }  // real sh: tests/test_mod_repo_write_sh.py
     if (argv[0] === '/bin/sh' && argv[2] === UPDATE_LOCK_SH) { if (files.has(argv[4])) return res(1, ''); put(argv[4], ''); o.onLock?.(argv[4]); return res(0, '') }  // atomic mkdir lock; round 8: onLock = another session acts right after
     if (argv[0] === '/bin/sh' && argv[2] === CLAIM_SH) { if (files.has(argv[4])) return res(1, ''); put(argv[4], ''); o.onClaim?.(argv[4]); return res(0, '') }  // exclusive mkdir (the shell: one racer wins)
+    if (argv[0] === '/bin/sh' && argv[2] === ACCT_HOME_SH) return res(0, `u:x:501:20:U:${HOME}:/bin/sh\n`)  // 8.4.21: the OS account home (the consent file's place)
     if (argv[0] === '/bin/sh' && argv[2] === IS_EXEC_SH) return res(files.has(argv[4]) && !(o.notExec ?? []).includes(argv[4]) ? 0 : 1, '')
     if (argv[1] === 'plugin' && argv[2] === 'update') return Promise.resolve(o.update?.(argv)).then((a: any = {}) => { if (a?.killed) throw new Error('ace: $.process.run aborted: still running after timeoutMs'); return res(a?.exitCode ?? 0, 'updated', '') })
     if (argv.length === 2 && argv[1] === '--version') { const v = o.version ? o.version(argv) : '2.1.319 (Claude Code)'; return v === null ? res(1, '') : res(0, v + '\n') }  // round 5 F12
@@ -186,8 +191,9 @@ export function host(on: any, o: Opts = {}) {
     if ((argv[0] === 'git' || argv[0].endsWith('/git')) && argv.includes('--error-unmatch')) return res(1, '')
     if (argv[0] === 'git' || argv[0].endsWith('/git')) return res(0, git(argv))
     if (o.learnExit !== undefined && argv.includes('ace-cli') && argv.includes('learn')) return res(o.learnExit, '')
-    if (argv[0] === 'mv' && argv[1] === '-n' && o.mvFail?.(argv)) return res(1, '')
-    if (argv[0] === 'mv' && argv[1] === '-n') {  // rename(2): the trace hand-over between launcher and child (8.1.4)
+    if (/(^|\/)mv$/.test(argv[0]!) && argv[1] === '-n' && o.mvFail?.(argv)) return res(1, '')
+    if (/(^|\/)mv$/.test(argv[0]!) && argv[1] === '-n' && o.mvNoop) return res(0, '')  // macOS `mv -n`: exit 0 although nothing moved
+    if (/(^|\/)mv$/.test(argv[0]!) && argv[1] === '-n') {  // rename(2): the trace hand-over between launcher and child (8.1.4)
       if (o.claimed) files.delete(argv[2])
       if (!files.has(argv[2])) return res(1, '')
       if (files.has(argv[3])) return res(0, '')  // -n: an existing target is never overwritten, and mv still exits 0
@@ -197,7 +203,7 @@ export function host(on: any, o: Opts = {}) {
       if (!files.has(argv[1]) || files.has(argv[2])) return res(1, '')
       put(argv[2], files.get(argv[1])!); return res(0, '')
     }
-    if (argv.some(a => /(^|[\s;&|(])rm($|\s)/.test(a) || a === 'rm'))
+    if (argv[0] === '/bin/rm' || argv.some(a => /(^|[\s;&|(])rm($|\s)/.test(a) || a === 'rm'))
       for (const a of argv) for (const k of [...files.keys()]) if (k === a || k.startsWith(a + '/')) files.delete(k)
     return res(0, '')
   })
@@ -223,7 +229,10 @@ export function host(on: any, o: Opts = {}) {
   on('turn.complete', (_$: any, e: any) => ({ text: e.answer }))
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'engine intro', scope: 'shared' }] }))
   on('session.compact', () => o.compact ? o.compact(files) : ({ messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
-  on('model.complete', async (_$: any, e: any) => { modelCalls.push(e); return { value: o.model ? await o.model(e) : { isAnswered: false, reason: 'api-error', status: 500, error: 'x' } } })
+  on('model.complete', async (_$: any, e: any) => { modelCalls.push(e)
+    if (defaults.selfEval && e.system !== REJECTION_SYSTEM) { await new Promise<void>(r => defaults.held.push(r)); return { value: { isAnswered: true, text: 'ACE_REVIEW: 70% | 1m saved | ok\nACE_USED:', usage: {} } } }  // a late self-eval answer
+    return { value: o.model ? await o.model(e) : { isAnswered: false, reason: 'api-error', status: 500, error: 'x' } } })
+  if (o.messages) on('session.messages', () => ({ value: o.messages!() }) as any)  // the transcript as $.session.messages() returns it
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
   on('session.end', (_$: any, e: any) => ({ sessionId: e.sessionId }))
   on('command.register', (_$: any, e: any) => { if (o.refuseAliases && e.aliases) throw new Error('alias taken'); registered.push(e.name); regSpecs.push(e); return { value: { command: e.name } } })

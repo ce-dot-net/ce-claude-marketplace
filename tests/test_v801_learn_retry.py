@@ -8,6 +8,7 @@ Python chain: ace_cli.run_learn parses the captured stderr of every spawn and ap
 The real tests run the PINNED deps (plugins/ace/node_modules) against tests/engine_fake_server.py, whose
 FAKE_TRACE_502=n answers the first n trace POSTs 502 with Retry-After: 0 (the SDK then retries at once).
 """
+from learn_driver import send_trace
 import importlib
 import json
 import os
@@ -65,7 +66,7 @@ def test_parse_retry_lines_plain_and_cli_json_wrapped(cli):
 def test_run_learn_writes_one_row_per_retry_and_counts_a_late_success_as_sent(cli, tmp_path):
     err = _line(2) + "\n" + _line(3) + "\n"
     with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout='{"success": true}', stderr=err)):
-        res, _ = cli.run_learn(dict(TRACE), hook_event_name="SubagentStop")
+        res, _ = send_trace(cli, dict(TRACE), hook_event_name="SubagentStop")
     assert res == {"success": True}, "a learn that succeeded after retries is still sent"
     rows = _rows(tmp_path)
     assert [r["attempt"] for r in rows] == [2, 3]
@@ -79,7 +80,7 @@ def test_run_learn_writes_one_row_per_retry_and_counts_a_late_success_as_sent(cl
 def test_run_learn_dead_letter_rows_say_not_sent(cli, tmp_path):
     err = "\n".join(_line(n) for n in (2, 3, 4)) + '\n{"event":"ace_trace_dead_letter","attempts":4,"status":502}\n'
     with patch("subprocess.run", return_value=MagicMock(returncode=1, stdout="", stderr=err)):
-        res, _ = cli.run_learn(dict(TRACE), hook_event_name="Stop")
+        res, _ = send_trace(cli, dict(TRACE), hook_event_name="Stop")
     assert res is None
     rows = _rows(tmp_path)
     assert [r["attempt"] for r in rows] == [2, 3, 4] and all(r["learning_sent"] is False for r in rows)
@@ -87,7 +88,7 @@ def test_run_learn_dead_letter_rows_say_not_sent(cli, tmp_path):
 
 def test_run_learn_without_retries_writes_no_retry_row(cli, tmp_path):
     with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="{}", stderr="")):
-        cli.run_learn(dict(TRACE), hook_event_name="Stop")
+        send_trace(cli, dict(TRACE), hook_event_name="Stop")
     assert _rows(tmp_path) == []
 
 
@@ -97,7 +98,7 @@ def test_run_learn_retry_rows_refuse_a_symlinked_log_dir(cli, tmp_path):
     (tmp_path / ".claude" / "data").mkdir(parents=True)
     (tmp_path / ".claude" / "data" / "logs").symlink_to(outside)
     with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="{}", stderr=_line(2))):
-        cli.run_learn(dict(TRACE), hook_event_name="Stop")
+        send_trace(cli, dict(TRACE), hook_event_name="Stop")
     assert list(outside.iterdir()) == []
 
 
@@ -181,7 +182,7 @@ def test_python_chain_run_learn_rows_from_the_real_pinned_learn(server, tmp_path
     importlib.reload(ace_engine)
     ace_cli = importlib.reload(importlib.import_module("ace_cli"))
     ace_relevance_logger._logger = None
-    res, _ = ace_cli.run_learn(dict(TRACE, trajectory=[], result={"success": True}, playbook_used=[]),
+    res, _ = send_trace(ace_cli, dict(TRACE, trajectory=[], result={"success": True}, playbook_used=[]),
                                org="org_fake", project="prj_fake", hook_event_name="Stop")
     assert res is not None and res.get("success") is True
     rows = _rows(tmp_path)

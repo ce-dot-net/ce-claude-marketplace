@@ -199,20 +199,8 @@ def test_dead_age_removal_is_logged_by_a_replay_and_by_a_send_without_one(qdir):
 
 # ---------- doctor ----------
 
-def test_doctor_line_shows_unsent_age_and_entries_near_the_window(tmp_path):
-    q = tmp_path / "trace-queue"
-    q.mkdir(parents=True)
-    proof = {"attempts": 1, "next_at": T0, "unsent": [1, T0]}  # null alone is not "never sent"
-    for n, age, sent_age, more in ((1, 72 * H, None, proof), (2, 22 * H, 21 * H, {}), (3, H, H, {}),
-                                   (4, 22 * H, None, dict(proof, attempts=2))):
-        (q / (qid(n) + ".json")).write_text(json.dumps(
-            dict(more, created_at=T0 - age, sent_at=None if sent_age is None else T0 - sent_age)))
-    assert Q.doctor_line(q, tmp_path, now=T0) == (
-        "delivery queue 4 · oldest 3d · 7d replayed 0 · dead 0 · expired 0 · unsent oldest 3d · near 23h 2")
-
 
 # ---------- SessionStart resume | clear | compact replays the queue (and does nothing else) ----------
-
 
 
 # ---------- stored:false = the server could not store (e.g. a database deadline): keep, a fresh key each time ----------

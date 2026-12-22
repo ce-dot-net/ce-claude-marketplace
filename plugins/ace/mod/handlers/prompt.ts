@@ -17,6 +17,9 @@ import { redact, redactedEmpty } from '../lib/redact'
 import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
+import { unknownPasteShape } from '../lib/paste'
+import { deferredHumanPending, noteUserMessage, queueOwnText, taskAnswerEnd } from '../io/usermsg'
+import { partialDeferred } from './turn'
 import { isUuid } from '../lib/trace'
 import type { FollowupMode } from '../lib/cohort'
 
@@ -295,13 +298,22 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     : e.isMeta ? 'machine_prompt' : e.command && isNoTaskCommand(e.command.name) ? (/^ace([:-]|$)/i.test(e.command.name) ? 'ace_command' : 'no_task_command')
     : skipReason(text, s.minChars, s.extraPrefixes)
   // the skip rules read the raw text; a text that redacts to markers only is not searched (it would send only markers)
-  const reason = reason0 ?? (redactedEmpty(body, redact(body)) ? 'redacted_empty' : null)
+  const reason1 = reason0 ?? (redactedEmpty(body, redact(body)) ? 'redacted_empty' : null)
+  // 8.4.21: while the partial trace is on, a learned-kind machine prompt (peer ...) never replaces a deferred typed task: it is skipped as a task (its turn's work joins the deferred task)
+  const reason = reason1 ?? (machineKind && await deferredHumanPending($, L, s, await deferredAnchor($, L, s)) ? 'deferred_task_pending' : null)
   if (!midTurn && !e.command) L.humanPrompt = !machineKind && (reason === null || reason === 'redacted_empty') || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
   if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short' || reason === 'redacted_empty') && !(await disabled($, s)))
     try { await onRejection($, s, text, L, e.origin?.kind) } catch { /* never break the prompt */ }
+  // 8.4.21 C515: every text typed or delivered into a RUNNING turn is counted here, BEFORE any skip (a short correction is below the 12-character minimum);
+  // only a composer text with proof of delivery ever reaches the trace (io/usermsg.ts)
+  if (midTurn) try { await noteUserMessage($, L, s, e) } catch { /* never break the prompt */ }
+  // 8.4.21: a paste tag in a shape this version does not know (the whole message then travels as a marker): counted, never the text
+  if (unknownPasteShape(text) && !(await disabled($, s))) await relLog($, s, { timestamp: await nowIso($), event: 'paste_unknown_shape', session_id: s.sessionId, paste_unknown_shape: 1, mid_turn: midTurn, source: 'mod' }).catch(() => {})
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
-    if (!midTurn) L.pendingMain = reason === 'machine_prompt' ? await deferredAnchor($, L, s) : null
+    if (!midTurn) L.pendingMain = reason === 'machine_prompt' || reason === 'deferred_task_pending' ? await deferredAnchor($, L, s) : null
+    // 8.4.21: a short typed decision ('nicht Opus') makes no task: it travels with the next learned trace
+    if (reason === 'prompt_too_short' && !midTurn && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, null).catch(() => {})
     await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, { origin: e.origin?.kind ?? null })
     return e
   }
@@ -313,6 +325,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const fuLine = await followupNotice($, s, L)
   if (fuLine) $.ui.log(fuLine)
   const tsid = uuid()
+  // 8.4.22: the answer on screen when this task's own prompt was typed (gated, redacted); a machine prompt has none. In the state, so a queued, partial, parked or resumed trace keeps it
+  const answerEnd = machineKind ? undefined : await taskAnswerEnd($, L, s).catch(() => undefined)
   // 8.4.6: Claude Code's prompt_id, the Python Stop's rebind anchor. Whether session.info() already names THIS prompt at
   // prompt.submit is unverified, so an id equal to the last one seen (merely repeated, not yet updated) is never stored (R4);
   // an id that trails by one prompt every time still changes each prompt and IS stored (CHANGELOG 8.4.6 Known limits).
@@ -332,7 +346,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // 8.4.17: the visible end of a task that is replaced before its learn (rows only; one row per replaced task: the state / the pending slot it ends is overwritten right after)
   const replaced = (by: string, id: unknown, queued?: boolean) => endRow($, L, s, { event: 'task_replaced', by, task_session_id: id, ...(queued ? { queued: true } : {}) })
   const slotId = (pend: any) => { try { return pyLoads(pend?.state)?.task_session_id } catch { return null } }
-  const save = async (u: StateUpdate) => {
+  const save = async (update: StateUpdate) => {
+    const u = { ...update, promptAt: new Date(t0).toISOString() }  // 8.4.22: submit time, also for a queued prompt that runs later
     if (!defer) {
       const old = (await readState($, s, 'main'))?.task_session_id
       await updateState($, L, s, 'main', u, true)
@@ -345,6 +360,12 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     return writePrivate($, pendingFile(s), JSON.stringify(pendingHead(text, pyDumps(mergeState(undefined, u)))))
   }
   if (!defer) {
+    // 8.4.21: a typed human prompt that drops a deferred task takes it as a partial trace first (gated; otherwise nothing changes)
+    if (!midTurn && !machineKind && !e.command && !e.isMeta && e.origin?.kind === 'composer') {
+      const went = await partialDeferred($, L, s, text, tsid).catch(() => false)
+      // the typed text of this task, kept until the task is learned (then it is its task text) or proven unlearned (then it travels on)
+      if (!went) await queueOwnText($, L, s, text, tsid).catch(() => {})
+    }
     L.pendingMain = tsid
     L.mainSeen = 0
     await clearDeferred($, L, s)  // accepted edge (CHANGELOG): a new human prompt before the notification drops the deferred learn
@@ -369,7 +390,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const head = headSha($, s.cwd).catch(() => null)  // 8.4.6: HEAD at task start, read while the search runs ('' = none)
   const sr = await search($, s, query, tsid, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {
-    await save({ tsid, userPrompt: utext, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, rendered: '' })  // nothing rendered: no label (§31 omit); '' = no re-inject copy
+    await save({ tsid, userPrompt: utext, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, taskAnswerEnd: answerEnd, rendered: '' })  // nothing rendered: no label (§31 omit); '' = no re-inject copy
     await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.search', budget_ms: SEARCH_MS, size_class: sizeClass(L), error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, project_id: s.project, hook_ms: await $.clock.now() - t0, source: 'mod' })
     $.ui.log(searchErrorLine(sr.error, sr.stderr))
     return withEval([])
@@ -377,7 +398,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await contextDropReset($, L, s)  // 8.4.5: a context drop (a compaction session.compact did not report) starts a new segment
   const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'))
   await noteVisible($, L, s, 'main', r.ids)
-  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind,
+  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, taskAnswerEnd: answerEnd,
     ...armState(r), contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
   const ds = domainsSummary(sr.resp)
   if (Object.keys(ds).length) {

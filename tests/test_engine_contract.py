@@ -202,6 +202,23 @@ def test_learn_forwards_unknown_top_level_trace_fields(fake_core, tmp_path):
     assert {k: t[k] for k in extra} == extra and t["applied_log_ids"] == [5]
 
 
+def test_learn_forwards_user_messages_and_omitted_count_verbatim(fake_core, tmp_path):
+    """8.4.21 C515: trace.user_messages (+ user_messages_omitted) are unknown keys to the engine: they reach storeExecutionTrace unchanged;
+    a trace without them has neither key (the engine adds nothing)."""
+    bin_dir, log = fake_core
+    um = [{"after_step": 3, "text": "no, use the other file", "truncated": False, "ts": "2026-12-21T10:00:00.000Z"}]
+    p = tmp_path / "t_um.json"
+    p.write_text(json.dumps(dict(json.loads(_trace(tmp_path).read_text()), user_messages=um, user_messages_omitted=2)))
+    assert _learn_js(bin_dir, ["--transcript", str(p), "--json"], ACE_FAKE_CORE_LOG=str(log)).returncode == 0
+    t = [x for x in E.read_jsonl(log) if x["op"] == "learn"][-1]["trace"]
+    assert t["user_messages"] == um and t["user_messages_omitted"] == 2
+    q = tmp_path / "t_plain.json"
+    q.write_text(_trace(tmp_path).read_text())
+    assert _learn_js(bin_dir, ["--transcript", str(q), "--json"], ACE_FAKE_CORE_LOG=str(log)).returncode == 0
+    t = [x for x in E.read_jsonl(log) if x["op"] == "learn"][-1]["trace"]
+    assert "user_messages" not in t and "user_messages_omitted" not in t
+
+
 def test_learn_server_error_exits_nonzero(fake_core, tmp_path):
     bin_dir, log = fake_core
     r = _learn_js(bin_dir, ["--transcript", str(_trace(tmp_path)), "--json"], ACE_FAKE_CORE_LOG=str(log),

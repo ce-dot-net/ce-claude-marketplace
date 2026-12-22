@@ -7,6 +7,7 @@
    them at ~/.ssh/authorized_keys or similar): relevance logger, review result, eval request.
 3. Files holding prompts/traces are 0600, their plugin-data dirs 0700.
 """
+from learn_driver import send_trace
 import importlib.util
 import json
 import os
@@ -104,12 +105,12 @@ def pdd(tmp_path, monkeypatch):
     return plugin_data_dir
 
 
-def test_session_dir_is_private(pdd):
-    assert _mode(pdd.session_dir("prj", "sid")) == 0o700
+def test_private_dir_is_private(pdd):
+    assert _mode(pdd.private_dir(pdd.data_root() / "tmp")) == 0o700
 
 
 def test_private_write_is_0600_and_atomic(pdd, tmp_path):
-    f = pdd.session_dir("prj", "sid") / "learn-job-x.json"
+    f = pdd.private_dir(pdd.data_root() / "tmp") / "learn-job-x.json"
     pdd.private_write(f, "secret prompt")
     assert f.read_text() == "secret prompt" and _mode(f) == 0o600
     assert [p.name for p in f.parent.iterdir()] == ["learn-job-x.json"], "no temp file left behind"
@@ -121,7 +122,7 @@ def test_trace_tmp_dir_is_private(pdd, monkeypatch):
     importlib.reload(ace_engine)  # Round 12: this test's env, not module state another test left in the worker (ENGINE_DIR)
     ace_cli = importlib.reload(importlib.import_module("ace_cli"))
     monkeypatch.setattr(ace_cli.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("x")))
-    ace_cli.run_learn({"task": "t"})
+    send_trace(ace_cli, {"task": "t"})
     assert _mode(pdd.data_root() / "tmp") == 0o700
 
 

@@ -58,12 +58,3 @@ def test_unknown_or_invalid_fields_are_omitted(tmp_path, monkeypatch, extra):
     body = _search_body(tmp_path, monkeypatch, extra)
     assert "interactive" not in body
     assert "human_prompt_count" not in body
-
-
-def test_python_chain_never_sends_them():
-    import ace_engine
-    _, stdin = ace_engine.search_command("q", org="o", project="p", session_id="t", node="/x/node")
-    payload = json.loads(stdin)
-    assert "interactive" not in payload and "human_prompt_count" not in payload
-    with pytest.raises(TypeError):
-        ace_engine.search_command("q", node="/x/node", interactive=False)

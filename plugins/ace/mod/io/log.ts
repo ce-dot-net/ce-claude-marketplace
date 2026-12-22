@@ -5,6 +5,7 @@ import { type Sess } from './state'
 import { num, pyDumps } from '../lib/pyjson'
 import { APPEND_SH } from '../lib/sh'
 import { redact } from '../lib/redact'
+import { isValidPatternId } from '../lib/render'
 
 // relevance log 'search' row (ace_relevance_logger.log_search_metrics)
 // user_prompt and search_query: cut to 400, redacted, then cut to 200 / 100 (a hook never redacts 200k chars to keep 200; a
@@ -25,6 +26,9 @@ export function searchRow(a: { hook: string; sessionId: string; userPrompt: stri
       n_hot_pos: p.n_hot_pos ?? null, n_hot_neg: p.n_hot_neg ?? null })),
     render_cohort: a.cohort, hook_ms: a.hookMs,
   }
+  // 8.4.21: ALL injected lesson ids (valid shape only, injected order, ids only); absent when none is left. No cap: a row is one stdin write to `cat >>`, no argv / line limit.
+  const shown = a.injected.map(p => p.id).filter(isValidPatternId)
+  if (shown.length) row.shown_ids = shown
   return Object.assign(row, a.extra || {})
 }
 
@@ -35,12 +39,12 @@ export function renderStats(context: string | null | undefined, gate: { ratio: n
   const chars = context?.length ?? 0
   return {  ...(profile ? { score_ref: profile.score_ref, pool_n: profile.pool_n, hidden_in_gaps_n: profile.hidden_in_gaps_n ?? 0, score_profile: profile.score_profile } : {}), rendered_n: n ?? 0, rendered_chars: chars, rendered_est_tokens: Math.floor(chars / 3.6), gate_ratio: gate?.ratio ?? null, gate_mode: gate?.mode ?? null, gate_admitted: gate?.admitted ?? 0, score_missing_n: gate?.missing ?? 0, fallback_top1: gate?.fallback ?? false }
 }
-// 8.4.18: two fixed top-level fields of a search answer, logged as numbers / a closed value only (never text): empty_reason exactly 'no_use' or exactly 'encode_timeout' / 'scored_too_few' (8.4.19: technical failures on the server, not
+// 8.4.18: two fixed top-level fields of a search answer, logged as numbers / a closed value only (never text): empty_reason exactly 'no_use' or exactly 'encode_timeout' / 'scored_too_few' / 'unjudged' (8.4.21: the scorer gave no complete reply) (8.4.19: technical failures on the server, not
 // "nothing fitting"; anything else is left out), withheld_zero an integer 0..1e6 (anything else is left out). Absent = absent: nothing is defaulted.
-export function serverFields(resp: any): { empty_reason?: 'no_use' | 'encode_timeout' | 'scored_too_few'; withheld_zero?: number } {
-  const o: { empty_reason?: 'no_use' | 'encode_timeout' | 'scored_too_few'; withheld_zero?: number } = {}
+export function serverFields(resp: any): { empty_reason?: 'no_use' | 'encode_timeout' | 'scored_too_few' | 'unjudged'; withheld_zero?: number } {
+  const o: { empty_reason?: 'no_use' | 'encode_timeout' | 'scored_too_few' | 'unjudged'; withheld_zero?: number } = {}
   const er = resp?.empty_reason
-  if (er === 'no_use' || er === 'encode_timeout' || er === 'scored_too_few') o.empty_reason = er
+  if (er === 'no_use' || er === 'encode_timeout' || er === 'scored_too_few' || er === 'unjudged') o.empty_reason = er
   const w = resp?.withheld_zero
   if (typeof w === 'number' && Number.isInteger(w) && w >= 0 && w <= 1_000_000) o.withheld_zero = w
   return o

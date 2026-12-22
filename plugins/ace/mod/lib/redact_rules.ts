@@ -17,7 +17,7 @@
 // After a bare 'auth:' a rest of the line of >= 3 lowercase words is prose ('auth: refresh expiry off by one', a conventional commit
 // scope of a commit subject 'fix(auth): …'), not a secret (engine AUTH_PROSE).
 // Construction: redact = character-level UNION of two passes, both on the ORIGINAL text.
-// PASS 1 = 8.4.8 exactly: SPAN_RULES below are 8.4.8's rows (the 500-code-point block windows, the URL query rule, every later layer,
+// PASS 1 = 8.4.8 exactly, plus the German key words (DE, 8.4.21): SPAN_RULES below are 8.4.8's rows (the 500-code-point block windows, the URL query rule, every later layer,
 // the PEM rule: all 8.4.8's); 'key' and 'flag' are scanned linearly (lib/redact.ts keySearch / flag848Search) instead of 8.4.8's
 // O(n^2) regexes, with the same matches. A differential test proves pass-1 output == frozen 8.4.8 on the whole corpus.
 // PASS 2 = the ADDITIONS (ADD_RULES: the added words above, '_' in flag names, bare auth / .key with the narrowed code
@@ -27,9 +27,13 @@
 // '[redacted]' per hidden run (a run touching a pass-1 label merges into it). No exemption of any kind: every character 8.4.8 hides
 // stays hidden (property test, no exception list).
 export const REDACT_BLOCK = 500
+// German credential words: key names exactly like 'password' (8.4.21). 'pin' only at a word boundary (lib/redact.ts pinWord: 'spin' stays).
+const DE = 'passwort|kennwort|zugangsdaten|schl(?:ü|ue)ssel|geheimnis'
+const DE_FLAG = `${DE}|(?<![a-z])pin(?:code)?(?![a-z])`
+const KEYS = `password|passwd|passphrase|pwd|secret|token|credential|authorization|cookie|api[-_]?key|${DE}|pin(?:code)?`
 export const SPAN_RULES: [string, RegExp | [RegExp, RegExp], boolean][] = [
-  ['key', [/(?:password|passwd|passphrase|pwd|secret|token|credential|authorization|cookie|api[-_]?key|_key(?![a-z0-9])|pass(?![a-z]))/gi, /["']?[ \t]*[:=][ \t]*/y], true],
-  ['flag', [/--([A-Za-z0-9-]*)/g, /token|password|passwd|secret|api[-_]?key|credential/gi], false],
+  ['key', [new RegExp(`(?:${KEYS}|_key(?![a-z0-9])|pass(?![a-z]))`, 'gi'), /["']?[ \t]*[:=][ \t]*/y], true],
+  ['flag', [/--([A-Za-z0-9üÜ-]*)/g, new RegExp(`token|password|passwd|secret|api[-_]?key|credential|${DE_FLAG}`, 'gi')], false],
   ['mysql-p', [/\b(?:mysql(?:dump|admin|sh)?|sshpass|7z[a-z]?)\b/g, /[ \t]-p[ \t]*/g], false],
   ['zip-P', [/\b(?:unzip|zip)\b/g, /[ \t]-P[ \t]*/g], false],
   ['ssh-keygen-N', [/\bssh-keygen\b/g, /[ \t]-N[ \t]*/g], false],
@@ -54,11 +58,11 @@ export const SPAN_RULES: [string, RegExp | [RegExp, RegExp], boolean][] = [
 // 'auth: required', 'tls.key: /etc/ssl/server.key', 'sort-key: name', '"auth": {"type": "oauth"}', 'git commit -m "fix auth: off by one"'.
 export const ADD_MAX_SPANS = 20000
 export const ADD_RULES: [string, RegExp | [RegExp, RegExp], boolean][] = [
-  ['key+', [/(?:password|passwd|passphrase|pwd|secret|token|credential|authorization|cookie|api[-_]?key|[-_]key(?![a-z0-9])|pass(?![a-z]))|(\.key(?![a-z0-9])|(?<![a-z0-9])auth(?![a-z0-9_.-])(?!"[ \t]*:[ \t]*"[^"\\\n]{4,}"))/gi, /(?:\\{1,7})?["']?[ \t]*[:=][ \t]*/y], false],
+  ['key+', [new RegExp(String.raw`(?:${KEYS}|[-_]key(?![a-z0-9])|pass(?![a-z]))|(\.key(?![a-z0-9])|(?<![a-z0-9])auth(?![a-z0-9_.-])(?!"[ \t]*:[ \t]*"[^"\\\n]{4,}"))`, 'gi'), /[*_]{0,3}(?:\\{1,7})?["']?[*_]{0,3}[ \t]*[:=][ \t]*/y], false],  // [*_]: markdown emphasis around the word
   // a docker config "auth" / "identitytoken" value in any case (8.4.8: lower case only, its FORMAT_RULES row): the span ends at the quote;
   // a value with a backslash is left to 'key+' (to the line end), as 'key+' leaves a backslash-free docker value to this row
   ['docker+', /"(?:auth|identitytoken)"[ \t]*:[ \t]*"(?=[^"\\\n]{4,}")/gi, false],
-  ['flag+', [/--([A-Za-z0-9_-]*)/g, /token|password|passwd|pwd|secret|api[-_]?key|-key(?![a-z0-9])|(?<![a-z])auth(?![a-z])|(?<![a-z])pass(?![a-z])|authorization|credential/gi], false],
+  ['flag+', [/--([A-Za-z0-9_üÜ-]*)/g, new RegExp(`token|password|passwd|pwd|secret|api[-_]?key|-key(?![a-z0-9])|(?<![a-z])auth(?![a-z])|(?<![a-z])pass(?![a-z])|authorization|credential|${DE_FLAG}`, 'gi')], false],
 ]
 
 // ---- layer 3: substitutions (8.1.3, write '[redacted]') ----
@@ -81,6 +85,25 @@ export const PREFIX_RULES: [string, RegExp][] = [
   // Shopify (Round 7): admin / custom-app / partner / shared-secret tokens, >= 32 hex in either case (the whole run, no hex rest)
   ['shopify', /\bshp(?:at|ca|pa|ss)_[0-9a-fA-F]{32,}/g],
 ]
+
+// ---- pass 2, keys and credential words (8.4.21, line-only spans; lib/redact.ts keySpans / wordSpans) ----
+// KEY_SHAPES: no boundary, a key glued to any character goes. Linear: after the fixed head the run is either long enough and consumed
+// by the match, or shorter than the minimum. ponytail: a fixed prefix list; a new token class is one alternative here.
+export const KEY_SHAPES = new RegExp([
+  String.raw`sk-ant-[a-z]{2,8}[0-9]{2}-[A-Za-z0-9_-]{8,}`, String.raw`sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}`, String.raw`sk-[A-Za-z0-9]{32,}`,
+  String.raw`pat-[a-z]{2,3}[0-9]-[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}`,
+  String.raw`AQ\.[A-Za-z0-9_-]{30,}`, String.raw`AIza[0-9A-Za-z_-]{35}`, String.raw`gh[pousr]_[A-Za-z0-9]{30,}`, String.raw`github_pat_[A-Za-z0-9_]{40,}`,
+  String.raw`lin_(?:api|oauth)_[A-Za-z0-9]{32,}`, String.raw`cf(?:ut|at|k)_[A-Za-z0-9]{40,}`, String.raw`xox[abeoprs]-[0-9]{6,}-[A-Za-z0-9-]{8,}`,
+  String.raw`xapp-[0-9]-[A-Z0-9]{8,}-[A-Za-z0-9-]{8,}`, String.raw`(?:AKIA|ASIA)(?=[A-Z]{0,15}[0-9])[0-9A-Z]{16}`, String.raw`[rs]k_(?:live|test)_[0-9A-Za-z]{16,}`,
+  String.raw`whsec_[0-9A-Za-z]{24,}`, String.raw`pylf_v[0-9]_[a-z]{2,4}_[A-Za-z0-9_-]{20,}`,
+].join('|'), 'g')
+// A JWT is found from its second part and read back to the first 'eyJ' of the run before the dot (a regex from every 'eyJ' is quadratic).
+export const JWT_TAIL = /\.eyJ[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]+)?/g
+// The prose form of a German (or 'password') credential word: word, 'ist' / 'is' / 'lautet', one token without spaces; it goes only when
+// it has a digit, or a lower-case letter and a capital after the first character ('Teamarbeit' is a German noun, not mixed case).
+// (':' and '=' are the key rule's business.) ponytail: at most 256 characters of a value are read (bounds the scan).
+export const CRED_PROSE = new RegExp(String.raw`(?:passwort|kennwort|password|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|(?<![a-zäöü])pin(?:-?code)?(?![a-zäöü]))[*_]{0,3}[ \t]{1,4}(?:ist|is|lautet)(?![a-zäöü])[ \t]{0,4}:?[ \t]{0,4}[*_"'„“”‚‘${'`'}(]{0,6}`, 'gi')
+export const CRED_VALUE = /[^ \t\r\n]{6,256}/y
 
 // ---- layer 6: .env lines (write '[redacted:env]') ----
 // KEY=value whose key has a secret-like SEGMENT (split at '_'; AUTHOR or SESSION_TIMEOUT stay). Optional tool prefix before the key:
@@ -121,9 +144,9 @@ export const START = /[\n\r]|["']|\\[nr]|<<<[ \t]*|(?:(?<![A-Za-z0-9_])|(?<=\\[n
 // a YAML '- '); the shapes are tried right after the blanks first, then after this prefix (a pgpass host:port: reads like a grep prefix)
 export const START_LINE_HEAD = /[ \t]*[+-]*[ \t]*(?:[0-9]+(?:[\t→]|\\t)|[^ \t\r\n:"'\\]{1,256}:[0-9]+:|[^ \t\r\n:"'\\]{1,256}-[0-9]+-|[0-9]+[:-])?[+-]*[ \t]*(?:-[ \t]+)?/y
 export const START_HEAD = /[ \t]*(?:-[ \t]+)?/y
-export const START_NV = /name:[ \t]*(?:\\?["'])?([A-Za-z_][A-Za-z0-9_.-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/y
+export const START_NV = /name:[ \t]*(?:\\?["'])?([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/y
 // a JSON name / value object inside a string ({\"name\": \"X\", \"value\": \"Y\"}: escaped quotes), read from the quote before 'name'
-export const START_NV_JSON = /(?:name|key)\\?"[ \t]*:[ \t]*\\?"([A-Za-z_][A-Za-z0-9_.-]{0,127})\\?"[ \t]*,[ \t]*\\?"value\\?"[ \t]*:[ \t]*(?=\\?")/y
+export const START_NV_JSON = /(?:name|key)\\?"[ \t]*:[ \t]*\\?"([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})\\?"[ \t]*,[ \t]*\\?"value\\?"[ \t]*:[ \t]*(?=\\?")/y
 // a YAML block scalar indicator as the whole value ('|', '>-', '|+2', a comment after it): the value is the lines below that are more indented
 export const START_BLOCK = /[|>][-+0-9]{0,2}[ \t]*(?:#[^\n]*)?(?=\r?\n)/y
 export const START_ENV = /(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)(?:\\?["'])?[ \t]*([=:])(?![=:])[ \t]*/y
@@ -162,7 +185,7 @@ export const START_CLOSED = /\\?["'](?=[ \t]+(?:>|\||&&)|[ \t]*(?:\r?\n|$))/y
 // apart; group 1 = the backslashes of the opening value quote) ends at the same quote with as many backslashes, else at the line end.
 export const ESC_COOKIE = /\\{1,8}t(?:TRUE|FALSE)\\{1,8}t[^\\"\n\t]{0,512}\\{1,8}t(?:TRUE|FALSE)\\{1,8}t[0-9]{1,20}\\{1,8}t[^\\"\n\t]{0,256}\\{1,8}t/g
 export const ESC_COOKIE_VALUE = /[^"\\\n]*(?:\\+[^\\nr\n][^"\\\n]*)*/y
-export const ESC_DEFINE = /define\([ \t]*\\{0,16}["'][A-Za-z0-9_]{0,64}(?:KEY|SECRET|PASSWORD|PASS|TOKEN|SALT|AUTH)[A-Za-z0-9_]{0,64}\\{0,16}["'][ \t]*,[ \t]*(\\{0,16})(["'])/gi
+export const ESC_DEFINE = /define\([ \t]*\\{0,16}["'][A-Za-z0-9_ÄÖÜ]{0,64}(?:KEY|SECRET|PASSWORD|PASS|TOKEN|SALT|AUTH|PASSWORT|KENNWORT|ZUGANGSDATEN|SCHL(?:Ü|UE)SSEL|GEHEIMNIS|(?<![A-Z])PIN(?:CODE)?(?![A-Z]))[A-Za-z0-9_ÄÖÜ]{0,64}\\{0,16}["'][ \t]*,[ \t]*(\\{0,16})(["'])/gi
 export const QUOTE_OR_EOL = /["'\n]/g
 export const START_NUM = /[ \t]*(?:[0-9]+(?:[\t→]|\\t)|[^ \t\r\n:"'\\]{1,256}:[0-9]+:|[^ \t\r\n:"'\\]{1,256}-[0-9]+-|[0-9]+[:-])/y
 export const START_KEY = /---|\.\.\.|(?:- )?["']?[A-Za-z_][A-Za-z0-9_.-]{0,127}["']?:(?=[ \t\r\n]|$)/y
@@ -181,7 +204,7 @@ export const FORMAT_RULES: [string, RegExp, number, number][] = [
   ['pgpass', new RegExp(String.raw`^(${TOOL_PREFIX}[^${JS_WS}:]{1,253}:(?:\d{1,5}|\*):[^${JS_WS}:]{1,128}:[^${JS_WS}:]{1,128}:)([^${JS_WS}]+)$`, 'gm'), 2, 0],
   ['docker-auth', /("(?:auth|identitytoken)"[ \t]*:[ \t]*")([^"\n]{4,})(")/g, 2, 3],
   ['cookie-jar', new RegExp(String.raw`^(${TOOL_PREFIX}(?:#HttpOnly_)?[^\t\n\r]+\t(?:TRUE|FALSE)\t[^\t\n\r]*\t(?:TRUE|FALSE)\t\d+\t[^\t\n\r]*\t)([^\n\r]+)$`, 'gm'), 2, 0],
-  ['php-define', /(\bdefine\([ \t]*(['"])[A-Za-z0-9_]*(?:KEY|SECRET|PASSWORD|PASS|TOKEN|SALT|AUTH)[A-Za-z0-9_]*\2[ \t]*,[ \t]*(['"]))([^'"\n]*)(\3)/gi, 4, 5],
+  ['php-define', /(\bdefine\([ \t]*(['"])[A-Za-z0-9_ÄÖÜ]*(?:KEY|SECRET|PASSWORD|PASS|TOKEN|SALT|AUTH|PASSWORT|KENNWORT|ZUGANGSDATEN|SCHL(?:Ü|UE)SSEL|GEHEIMNIS|(?<![A-Z])PIN(?:CODE)?(?![A-Z]))[A-Za-z0-9_ÄÖÜ]*\2[ \t]*,[ \t]*(['"]))([^'"\n]*)(\3)/gi, 4, 5],
 ]
 
 // ---- layer 9: a secret split over a name field and the value field right after it (write '[redacted:name-value]') ----
@@ -190,7 +213,7 @@ export const FORMAT_RULES: [string, RegExp, number, number][] = [
 // the old fail-open above ~540k chars). [kind, rule, tail group]: group 2 = the name, group 4 = the value; when the name is a secret
 // name (secretKey, the same test as a KEY=value line) the match becomes groups 1-3 + label + tail group. Linear: bounded name, one line each.
 export const NV_RULES: [string, RegExp, number][] = [
-  ['yaml', /^([ \t]*(?:-[ \t]+)?name:[ \t]*["']?)([A-Za-z_][A-Za-z0-9_.-]{0,127})(["']?[ \t]*\r?\n[ \t]*(?:-[ \t]+)?value:[ \t]*)([^ \t\r\n\u2028\u2029][^\r\n\u2028\u2029]*)/gm, 0],
+  ['yaml', /^([ \t]*(?:-[ \t]+)?name:[ \t]*["']?)([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})(["']?[ \t]*\r?\n[ \t]*(?:-[ \t]+)?value:[ \t]*)([^ \t\r\n\u2028\u2029][^\r\n\u2028\u2029]*)/gm, 0],
   ['json', /("(?:name|key)"[ \t]*:[ \t]*")([^"\n]{1,128})("[ \t]*,[ \t]*"value"[ \t]*:[ \t]*")([^"\\\n]*(?:\\[^\n][^"\\\n]*)*)(")/g, 5],
 ]
 

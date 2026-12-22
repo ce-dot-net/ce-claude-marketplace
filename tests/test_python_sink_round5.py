@@ -1,10 +1,11 @@
 """Round 5, Python side.
-C5: ACE_TRACE_SINK=file:<dir> also holds for the Python chain (ace_cli.run_learn / learn_once, the shared bottleneck of
+C5: ACE_TRACE_SINK=file:<dir> also holds for the Python chain (ace_cli.learn_once, the sender of
 ace_after_task and ace_permission_denied): the body the engine would POST lands in <dir>/ace-trace-<key>.json, 0 subprocess
 sends, no queue, invalid = fail closed, one text-free trace_sinked row. The permission-denied trace carries chain='python'.
 F9: an existing sink dir keeps its mode; a missing one is created 0700.
 Kill switch: the server's full_steps:false (search response) turns the Python chain back to the 8.3.0 text caps, like
 ACE_TRACE_FULL_STEPS=0/false/off/no; missing / broken / stale file keeps full steps on; a server true never beats the env."""
+from learn_driver import send_trace
 import importlib
 import json
 import os
@@ -45,40 +46,6 @@ def _rows(tmp_path, ev):
     return [r for r in (json.loads(l) for l in f.read_text().splitlines() if l.strip()) if r.get("event") == ev] if f.exists() else []
 
 
-def test_c5_run_learn_sinks_the_body_and_sends_nothing(cli, tmp_path, monkeypatch):
-    sink = tmp_path / "sink"
-    monkeypatch.setenv("ACE_TRACE_SINK", "file:%s/" % sink)
-    res, _ms = cli.run_learn(dict(TRACE), retrieval_id="rid-1", applied_log_ids=list(range(25)), hook_event_name="Stop")
-    assert res is None and cli._calls == []                                  # 0 subprocess sends (no engine, no ace-cli, no replay)
-    (f,) = list(sink.iterdir())
-    assert f.name.startswith("ace-trace-") and f.name.endswith(".json")
-    body = json.loads(f.read_text())
-    # the POST body as engine/learn.js builds it: retrieval_id + applied_log_ids (cap 20) merged into the trace
-    assert (body["task"], body["retrieval_id"], body["applied_log_ids"], body["chain"]) == ("User request: fix it", "rid-1", list(range(20)), "python")
-    assert stat.S_IMODE(f.stat().st_mode) == 0o600 and stat.S_IMODE(sink.stat().st_mode) == 0o700
-    (row,) = _rows(tmp_path, "trace_sinked")
-    assert row["path"] == str(f) and row["bytes"] == len(f.read_bytes()) and row["steps"] == 2 and row["source"] == "python"
-    assert row["error"] is None and "fix it" not in json.dumps(row)
-    assert not (tmp_path / "ace-pd" / "trace-queue").exists() or not any((tmp_path / "ace-pd" / "trace-queue").glob("*.json"))
-
-
-def test_c5_no_applied_ids_is_an_empty_list(cli, tmp_path, monkeypatch):
-    monkeypatch.setenv("ACE_TRACE_SINK", "file:%s" % (tmp_path / "s"))
-    cli.run_learn(dict(TRACE))
-    (f,) = list((tmp_path / "s").iterdir())
-    body = json.loads(f.read_text())
-    assert body["applied_log_ids"] == [] and "retrieval_id" not in body
-
-
-@pytest.mark.parametrize("bad", ["http://evil", "file:relative/dir", "file:", "/abs/without/scheme"])
-def test_c5_invalid_sink_fails_closed(cli, tmp_path, monkeypatch, bad):
-    monkeypatch.setenv("ACE_TRACE_SINK", bad)
-    res, _ = cli.run_learn(dict(TRACE))
-    assert res is None and cli._calls == []
-    (row,) = _rows(tmp_path, "trace_sinked")
-    assert (row["error"], row["path"]) == ("invalid_sink", None)
-
-
 def test_c5_learn_once_never_sends_with_a_sink(cli, tmp_path, monkeypatch):
     monkeypatch.setenv("ACE_TRACE_SINK", "file:%s" % (tmp_path / "s"))
     code, out, keyed = cli.learn_once(dict(TRACE), idempotency_key="k1")
@@ -98,29 +65,14 @@ def test_c5_queue_replay_is_a_no_op_with_a_sink(monkeypatch, tmp_path):
     assert len(called) == 1                                                  # control: without a sink the replay runs
 
 
-def test_f9_existing_sink_dir_keeps_its_mode(cli, tmp_path, monkeypatch):
-    sink = tmp_path / "shared"
-    sink.mkdir(mode=0o755)
-    os.chmod(sink, 0o755)
-    monkeypatch.setenv("ACE_TRACE_SINK", "file:%s" % sink)
-    cli.run_learn(dict(TRACE))
-    assert stat.S_IMODE(sink.stat().st_mode) == 0o755
-    (f,) = list(sink.iterdir())
-    assert stat.S_IMODE(f.stat().st_mode) == 0o600
-
-
 def test_c5_without_sink_the_send_runs(cli, tmp_path, monkeypatch):
     called = []
     # monkeypatch, not assignment: a leaked fake _learn sends nothing for every later test of this worker
     monkeypatch.setattr(cli, "_learn", lambda trace, **kw: called.append(kw) or ({"ok": 1}, 1, 0, "", True))
     import ace_trace_queue
     monkeypatch.setattr(ace_trace_queue, "spawn_replay", lambda **k: None)
-    res, _ = cli.run_learn(dict(TRACE))
+    res, _ = send_trace(cli, dict(TRACE))
     assert res == {"ok": 1} and len(called) == 1 and _rows(tmp_path, "trace_sinked") == []
-
-
-
-
 
 
 # ---- server kill switch full_steps (Python side) ----
@@ -136,24 +88,6 @@ def pdd(monkeypatch, tmp_path):
     return importlib.reload(plugin_data_dir)
 
 
-def test_kill_switch_stored_from_a_search_response(pdd):
-    assert pdd.stored_full_steps() is True                                  # no file: on
-    pdd.store_server_switches({"full_steps": False})
-    assert pdd.stored_full_steps() is False
-    pdd.store_server_switches({})                                           # missing field keeps the stored value
-    assert pdd.stored_full_steps() is False
-    pdd.store_server_switches({"full_steps": True})
-    assert pdd.stored_full_steps() is True
-
-
-@pytest.mark.parametrize("bad", ["false", 0, None, "off", [False]])
-def test_kill_switch_invalid_value_keeps_it_on_and_logs(pdd, tmp_path, bad):
-    pdd.store_server_switches({"full_steps": bad})
-    assert pdd.stored_full_steps() is True
-    rows = _rows(tmp_path, "full_steps_invalid")
-    assert len(rows) == 1 and "value" not in rows[0]
-
-
 _FILES = {"broken": lambda: "{broken", "no_at": lambda: json.dumps({"on": False}),
           "stale": lambda: json.dumps({"on": False, "at": time.time() - 8 * 86400}), "non_bool": lambda: json.dumps({"on": "no", "at": time.time()})}
 
@@ -164,25 +98,6 @@ def test_kill_switch_broken_or_stale_file_keeps_it_on(pdd, label):
     pdd.full_steps_file().parent.mkdir(parents=True, exist_ok=True)
     pdd.full_steps_file().write_text(text)
     assert pdd.stored_full_steps() is True
-
-
-
-
-def _run_box(tmp_path, last, **env):
-    box = Box(tmp_path)
-    sid = "s-ks"
-    box.write_state(sid, "main", task_session_id="own", user_prompt="refactor " + "p" * 5000)
-    box.seed_tools(sid, WORK)
-    p = box.run_after_task(box.stop_event(sid, last_assistant_message=last), ACE_PROJECT_ID=PROJECT_ID, ACE_ORG_ID=ORG_ID, **env)
-    assert p.returncode == 0, p.stderr
-    (learn,) = box.cli_calls("learn")
-    return box, learn["trace"]
-
-
-
-
-
-
 
 
 # ---- F9 on the mod side: SINK_WRITE_SH (plugins/ace/mod/lib/sh.ts) on a real filesystem ----
@@ -211,8 +126,6 @@ def test_f9_mod_sink_write_keeps_an_existing_dir_mode_and_creates_a_missing_one_
 # ---- F14 (Python): the user prompt is redacted when written to the task state ----
 
 
-
-
 def test_kill_switch_engine_passes_full_steps_through(tmp_path, monkeypatch):
     """engine/search.js captures full_steps from the raw /patterns/search body (like feedback_downvote / client_policy)."""
     import subprocess
@@ -229,8 +142,6 @@ def test_kill_switch_engine_passes_full_steps_through(tmp_path, monkeypatch):
 
 
 # ---- round 6 blocker 1: the permission-denied trace sends nothing of the call or of the deny text ----
-
-
 
 
 # ---- round 6 item 6: the queue replay respects the opt-out / kill switch; the SessionStart sweep queues nothing with a sink ----
@@ -283,14 +194,6 @@ def test_r6_mod_sink_write_uses_mktemp_not_a_predictable_name():
     assert "mktemp" in sh and "$$" not in sh
 
 
-def test_r6_python_sink_creates_missing_parents_0700(cli, tmp_path, monkeypatch):
-    sink = tmp_path / "a" / "b" / "c"
-    monkeypatch.setenv("ACE_TRACE_SINK", "file:%s" % sink)
-    cli.run_learn(dict(TRACE))
-    for d in (tmp_path / "a", tmp_path / "a" / "b", sink):
-        assert stat.S_IMODE(d.stat().st_mode) == 0o700, d
-
-
 # ---- round 6 additions: feedback_upvote reaches the switch store; the permission-denied trace has no `domains` ----
 def test_r6_engine_passes_feedback_upvote_through(tmp_path, monkeypatch):
     import subprocess
@@ -304,15 +207,6 @@ def test_r6_engine_passes_feedback_upvote_through(tmp_path, monkeypatch):
                        capture_output=True, text=True, timeout=60, env=dict(os.environ, PATH=E.path_with(bin_dir)))
     assert p.returncode == 0, p.stderr
     assert json.loads(p.stdout.strip().splitlines()[-1])["feedback_upvote"] is True
-
-
-def test_r6_python_stores_feedback_upvote(pdd):
-    pdd.store_server_switches({"feedback_upvote": True})
-    assert json.loads(pdd.feedback_upvote_file().read_text())["on"] is True
-    pdd.store_server_switches({"feedback_upvote": "yes"})               # non-bool: the stored value stays
-    assert json.loads(pdd.feedback_upvote_file().read_text())["on"] is True
-
-
 
 
 # ---- round 8 W1 (acceptance): under the opt-out a REPLAYED trace is byte-identical to what the live path sends for the same task ----
@@ -365,8 +259,6 @@ def test_r8_w1_mod_trace_replay_off_vs_live_off(monkeypatch, tmp_path, agent, ca
         assert json.dumps(replayed) == json.dumps(off)
 
 
-
-
 def test_r8_w1_replay_on_keeps_the_trace_untouched(monkeypatch, tmp_path):
     import ace_trace_queue, ace_cli
     monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
@@ -378,8 +270,6 @@ def test_r8_w1_replay_on_keeps_the_trace_untouched(monkeypatch, tmp_path):
     t = {"task": "User request: " + "t" * 10000, "result": {"summary": "s" * 10000}, "trajectory": [{"step": 1, "tool_input": {"c": 1}}]}
     got[0]({"trace": json.loads(json.dumps(t)), "meta": {}, "key": "k"})
     assert json.dumps(sent[0]) == json.dumps(t)
-
-
 
 
 # ---- round 8 L2: the update watchdog for real: timeout recognised and the child killed, one text-free row, the lock released ----
@@ -421,20 +311,11 @@ def test_r8_l2_watchdog_keeps_a_lock_it_does_not_own(tmp_path):
 
 
 # ---- round 8 I3: the hard trace cap is clamped below the queue's MAX_FILE (a queued trace must never be too_large) ----
-def test_r8_i3_python_hard_cap_clamped(monkeypatch):
-    import trace_truncate, ace_trace_queue
-    monkeypatch.setenv("ACE_TRACE_HARD_CAP_BYTES", str(20 * 1024 * 1024))
-    assert trace_truncate.hard_cap_bytes() == trace_truncate.TRACE_HARD_CAP_MAX < ace_trace_queue.MAX_FILE
-    assert ace_trace_queue.MAX_FILE - trace_truncate.TRACE_HARD_CAP_MAX >= 128 * 1024   # room for the queue entry around the trace
-    monkeypatch.setenv("ACE_TRACE_HARD_CAP_BYTES", "600")
-    assert trace_truncate.hard_cap_bytes() == 600
-
-
-def test_r8_i3_mod_hard_cap_clamped_to_the_same_value():
-    import trace_truncate
+def test_r8_i3_the_mod_cap_stays_below_the_queue_max_file():
+    import ace_trace_queue
     ts = (REPO / "plugins/ace/mod/lib/trace.ts").read_text()
     assert "export const TRACE_HARD_CAP_MAX = 5 * 1024 * 1024 - 256 * 1024" in ts
-    assert trace_truncate.TRACE_HARD_CAP_MAX == 5 * 1024 * 1024 - 256 * 1024
+    assert ace_trace_queue.MAX_FILE - (5 * 1024 * 1024 - 256 * 1024) >= 128 * 1024   # room for the queue entry around the trace
 
 
 def test_r9_n1_meta_with_an_unknown_key_is_still_invalid():
@@ -461,14 +342,7 @@ def test_r9_n1_entries_of_this_version_pass_the_8_3_0_queue(tmp_path, monkeypatc
     # the mod's meta shape (handlers/turn.ts queue meta), settled directly
     rows = list(new.settle(str(qdir), "%032x" % 1, trace, metas[0], None, "ECONNREFUSED", keyed=False))
     assert [r["event"] for r in rows] == ["learn_requeued"], rows
-    # the Python chain's real producer: ace_cli.run_learn with a send that never reached the server (the permission-denied path)
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "ace-pd"))
-    monkeypatch.chdir(tmp_path)
-    import ace_cli, ace_relevance_logger
-    ace_relevance_logger._logger = None
-    importlib.reload(ace_cli)
-    monkeypatch.setattr(ace_cli, "_learn", lambda trace, **k: (None, 1, None, "connect ECONNREFUSED 127.0.0.1", False))
-    ace_cli.run_learn(dict(trace, agent_type="permission_gate"), org="o", project="p", hook_event_name="PermissionDenied")
+    list(new.settle(str(qdir), "%032x" % 2, dict(trace, agent_type="permission_gate"), metas[1], None, "ECONNREFUSED", keyed=False))
     entries = sorted(qdir.glob("*.json"))
     assert len(entries) == 2
     # negative control: one unknown meta key and 8.3.0 refuses the entry
@@ -502,7 +376,6 @@ def test_r9_n3_watchdog_timeout_kills_grandchildren(tmp_path):
     if alive:
         os.kill(gc, signal.SIGKILL)
     assert not alive and json.loads(log.read_text())["result"] == "timeout"
-
 
 
 def test_round10_m4_the_8_3_0_fixture_is_the_released_module():
