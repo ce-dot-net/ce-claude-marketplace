@@ -514,7 +514,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.20
+**Version**: v8.4.22
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the learn queue helper (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough: the detached learn and the queue need it). Windows not supported (WSL2 works).
 **Architecture**: mod + Python learn-queue helper + CLI/engine (no MCP)

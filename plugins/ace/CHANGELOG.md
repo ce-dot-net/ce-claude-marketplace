@@ -5,7 +5,19 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [8.4.21] - unreleased
+## [8.4.22] - 2026-12-22
+
+This release also carries 8.4.21, which was never released on its own.
+
+### Changed
+
+- `trace.timestamp` is the time the task's prompt was submitted (ISO 8601 with time zone), never the send time. Servers that do not know the field ignore it.
+- The secret filter also hides the value after inflected German key words (`Passwörter`, `Kennwörter`, `Passworten`, `Kennworten`, `PINs`). Ordinary lines that start with such a word may lose the rest of the line.
+- `answer_end` / `task_answer_end` hold the last WHOLE paragraphs, up to 400 code points (see Added). A note's `answer_end` is sent only while the server also announces `task_answer_end`; a complaint's under `user_messages` alone.
+
+### Removed
+
+- Old Python code the plugin no longer ran (about 10,000 lines: learn chain, row builders, binding resolver, state and policy helpers, trace cap, doctor/queue/sink lines). The mod has them. Nothing you use changes.
 
 ### Security
 
