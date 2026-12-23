@@ -7,7 +7,7 @@ import { nowIso, relLog, renderStats, serverFields } from '../io/log'
 import { type Load, type Sess, conversationArm, enqueue, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, actionTriggerAnnounced } from '../io/state'
 import { reinjectIds } from './compose'
 import { FRAMING_LINE, injectedContents } from '../lib/evidence'
-import { renderDomainShift, rowCount, withoutIds } from '../lib/render'
+import { renderAction, rowCount, withoutIds } from '../lib/render'
 import { shownScoresOf, shownUpdate } from '../lib/state'
 import { sanitizeResp, pyLoads } from '../lib/pyjson'
 import { redact } from '../lib/redact'
@@ -41,7 +41,8 @@ export function actionQuery(e: any, cwd: string, task: string): string | null {
   return q.slice(0, QUERY_MAX)
 }
 
-export type Pending = { tsid: string; query: string; run: Promise<{ resp: any | null; ms: number; timedOut: boolean; rid?: string }> }
+export const actionOp = (tool: string) => tool === 'Read' ? 'read' : tool === 'Bash' ? 'run' : 'edit'
+export type Pending = { tsid: string; query: string; op: string; run: Promise<{ resp: any | null; ms: number; timedOut: boolean; rid?: string }> }
 // before next(e): claim and start. Never throws.
 export async function startAction($: any, L: Load, e: any): Promise<Pending | null> {
   try {
@@ -53,7 +54,7 @@ export async function startAction($: any, L: Load, e: any): Promise<Pending | nu
     if (!tsid || st.task_origin) return null  // no task yet, or a machine task
     const query = actionQuery(e, s.cwd, st.user_prompt ?? '')
     if (!query) return null
-    if (!injects(await conversationArm($, L, s)) || await authHeld($, s)) return null  // before the claim: a session that cannot search does not spend it
+    if (await authHeld($, s)) return null  // before the claim: a session that cannot search does not spend it (the control arm searches too: counterfactual)
     const script = await engineScript($, 'search.js')
     if (!script) return null
     const claims = done.get(L) ?? done.set(L, new Set()).get(L)!
@@ -67,7 +68,7 @@ export async function startAction($: any, L: Load, e: any): Promise<Pending | nu
       const slow = ms > ACTION_MS
       return { resp: 'resp' in r && !slow ? r.resp : null, ms, timedOut: slow || 'timeout' in r, rid }
     }).catch(async () => ({ resp: null, ms: await $.clock.now() - t0, timedOut: false }))
-    return { tsid, query, run }
+    return { tsid, query, op: actionOp(String(e.tool)), run }
   } catch { return null }
 }
 
@@ -78,9 +79,15 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
     const s = await ensure($, L)
     if (!s || await disabled($, s)) return null
     const arm = await conversationArm($, L, s)
+    const label = !arm ? 'unset' : arm.arm === 'control' ? 'control' : 'treatment'
     if (!r.resp) {  // timeout / crash / too slow / rejected: still one row (counts, booleans, ids only)
       await relLog($, s, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project, ok: false, timed_out: r.timedOut, patterns_injected: 0,
-        retrieval_id: r.rid, query_len: p.query.length, render_cohort: arm?.arm ?? 'unset', search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+        retrieval_id: r.rid, query_len: p.query.length, render_cohort: arm?.arm ?? 'unset', arm: label, shown: false, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+      return null
+    }
+    if (!injects(arm)) {  // control (or an unreadable arm): the search ran, nothing is shown, no state is touched; ids only in the row
+      await relLog($, s, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project, ok: true, arm: label, shown: false, retrieval_id: r.resp.retrieval_id ?? undefined,
+        lesson_ids: (r.resp.similar_patterns ?? []).map((x: any) => x?.id).filter((x: unknown) => typeof x === 'string'), query_len: p.query.length, patterns_injected: 0, render_cohort: arm?.arm ?? 'unset', ...serverFields(r.resp), search_ms: r.ms, source: 'mod' }).catch(() => undefined)
       return null
     }
     const out = await enqueue(L, `visible:${s.sdir}:main`, async () => {
@@ -89,14 +96,14 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
       const seen = new Set([...await visibleIds($, s, 'main'), ...await reinjectIds($, L, s)])
       const resp = withoutIds(r.resp, seen)
       if (!rowCount(resp)) return null
-      const rd = renderDomainShift(resp, 'action', FRAMED, undefined, r.resp)
+      const rd = renderAction(resp, p.op, FRAMED, undefined, r.resp)
       if (!rd?.shown) return null
       await noteVisible($, L, s, 'main', rd.ids)
       await updateState($, L, s, 'main', { after, ids: rd.ids, rlog: rd.rlog, shown: shownUpdate(r.resp.retrieval_id, rd, false), scores: shownScoresOf(rd), tsid: p.tsid, expectTask: p.tsid,
         retrievalId: cur?.retrieval_id ? undefined : r.resp.retrieval_id || undefined, contents: injectedContents(rd.patterns, rd.ids) })
       return rd
     })
-    await relLog($, s, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project, ok: true, retrieval_id: r.resp.retrieval_id ?? undefined, query_len: p.query.length, patterns_injected: out?.ids.length ?? 0,
+    await relLog($, s, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project, ok: true, arm: label, shown: !!out, retrieval_id: r.resp.retrieval_id ?? undefined, query_len: p.query.length, patterns_injected: out?.ids.length ?? 0,
       ...renderStats(out?.context, out?.gate, out?.shown, out?.profile), render_cohort: arm?.arm ?? 'unset', ...serverFields(r.resp), search_ms: r.ms, source: 'mod' }).catch(() => undefined)
     return out?.context ?? null
   } catch { return null }
