@@ -5,7 +5,8 @@ import { test } from './t.ts'
 import { mergeState } from '../lib/state.ts'
 import { pyDumps, pyLoads } from '../lib/pyjson.ts'
 import { selfEvalPrompt } from '../lib/evidence.ts'
-import { HUMAN, SDIR, done, host, settle, submit } from './helpers.ts'
+import S8 from './fixtures/search_8.ts'
+import { HUMAN, PLACEHOLDER, REAL, SDIR, done, host, settle, spawn, submit } from './helpers.ts'
 
 const START = '83acfb7e-b596-41d2-9b5c-56d34e3d4d0f'  // a lesson of the prompt search (S100, log id 1073)
 const LATE = 'f30b94fa-8252-4e86-beac-7eb7dc38f519'   // a lesson only the domain shift (S8, log id 1002) delivers
@@ -16,7 +17,7 @@ const run = async ($: any, on: any, steps: any[], seed?: (h: any) => void, o: an
   for (const t of steps) await $.tool.call(t as any)
   seed?.(h)
   const st = h.state()!  // the state of the task, before its Stop clears it
-  await done($)
+  await done($, o.answer)
   await settle(h)
   return { h, st, t: h.trace(h.learns()[0]!) }
 }
@@ -70,8 +71,61 @@ test('(f) the Haiku self-eval cannot credit a late lesson when no step follows i
   expect(t.applied_log_ids).toEqual([])
 })
 
-test('(f2) ... a step after the delivery lets its ACE_USED through', async ($, on) => {
+test('(f2) ... a later step that touches the lesson lets its ACE_USED through', async ($, on) => {
+  const { t } = await run($, on, [read(LATE), bash(LATE), edit], undefined, { selfEval: true, model })
+  expect(t.applied_log_ids).toEqual([1002])
+})
+
+test('(f3) a later step exists but does not touch the late lesson: the model credit is dropped (advisory prompt, hard filter)', async ($, on) => {
   const { t } = await run($, on, [read(LATE), edit], undefined, { selfEval: true, model })
+  expect(t.applied_log_ids).toEqual([])
+})
+
+test('(h) "Patterns used: <id>" in the final answer: a late lesson delivered at the LAST step is not credited, with a later step it is (the report case)', async ($, on) => {
+  const said = `done. Patterns used: ${LATE}`
+  const last = await run($, on, [edit, read(LATE)], undefined, { answer: said })
+  expect(last.t.applied_log_ids).toEqual([])
+})
+
+test('(h2) ... with a later step the same answer credits it', async ($, on) => {
+  const { t } = await run($, on, [read(LATE), edit], undefined, { answer: `done. Patterns used: ${LATE}` })
+  expect(t.applied_log_ids).toEqual([1002])
+})
+
+test('(h3) a start-of-task lesson named in the answer is credited as before', async ($, on) => {
+  const { t } = await run($, on, [edit], undefined, { answer: `done. Patterns used: ${START}` })
+  expect(t.applied_log_ids).toEqual([1073])
+})
+
+test('(i) first delivery wins; an id of the start set re-delivered later gets no boundary; no steps recorded (after 0 / absent) = no boundary', () => {
+  const p0 = { pattern_ids: [START], retrieval_id: null, retrieval_log_ids: {}, task_session_id: 't' }
+  const one = mergeState(p0, { ids: [LATE], after: 1 })
+  expect(one.delivered_after).toEqual({ [LATE]: 1 })
+  expect(mergeState(one, { ids: [LATE], after: 3 }).delivered_after).toEqual({ [LATE]: 1 })  // the same id again at step 3: the first stays
+  expect('delivered_after' in mergeState(p0, { ids: [START], after: 2 })).toBe(false)         // already known at the start
+  expect('delivered_after' in mergeState(p0, { ids: [LATE], after: 0 })).toBe(false)          // recordTool failed: old behaviour
+  expect('delivered_after' in mergeState(p0, { ids: [LATE] })).toBe(false)
+})
+
+const agentRun = async ($: any, on: any, second: any[]) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await spawn($, PLACEHOLDER, { workflow: { runId: 'wf_x', agentIndex: 2 } })
+  await $.turn.start({ text: REAL, turnId: 'w1', agentId: 'agent-1' } as any)
+  await $.tool.call({ tool: 'Write', file_path: `/proj/y-${LATE}.py`, content: 'z', agentId: 'agent-1' } as any)  // the late search delivers with this result
+  for (const t of second) await $.tool.call({ ...t, agentId: 'agent-1' } as any)
+  const st = h.state('agent-1')!
+  await done($, 'sub done', 'agent-1')
+  await settle(h)
+  return { st, t: h.trace(h.learns()[0]!) }
+}
+test('(j) a sub-agent keeps its own boundary: its delivery step earns nothing, a later step does', async ($, on) => {
+  const one = await agentRun($, on, [])
+  expect(one.st.delivered_after[LATE]).toBe(1)
+  expect(one.t.applied_log_ids).toEqual([])
+})
+
+test('(j2) ... the sub-agent\'s later step credits it', async ($, on) => {
+  const { t } = await agentRun($, on, [bash(LATE)])
   expect(t.applied_log_ids).toEqual([1002])
 })
 
