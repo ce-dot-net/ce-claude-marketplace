@@ -180,10 +180,20 @@ def _main_stats(tl) -> dict:
     full = [t for t in tl if not t.get("partial")]
     part = [t for t in tl if t.get("partial")]
     m = _main_core(full)
+    dd, dn = _main_core([t for t in full if t.get("deferred")]), _main_core([t for t in full if not t.get("deferred")])
+    m.update({"deferred_tasks": dd["tasks"], "deferred_used_tasks": dd["used_tasks"], "deferred_known": dd["with_exec"] - dd["used_unknown"],
+              "direct_tasks": dn["tasks"], "direct_used_tasks": dn["used_tasks"], "direct_known": dn["with_exec"] - dn["used_unknown"]})
     p, a = _main_core(part), _main_core(tl)
     m.update({"partial_tasks": p["tasks"], "partial_with_exec": p["with_exec"], "partial_used_tasks": p["used_tasks"], "partial_used_unknown": p["used_unknown"],
               "incl_tasks": a["tasks"], "incl_with_exec": a["with_exec"], "incl_used_unknown": a["used_unknown"], "incl_used_tasks": a["used_tasks"]})
     return m
+
+
+def _deferred_text(m) -> str:
+    """delegated (deferred) vs direct tasks of the full traces; empty without a deferred task"""
+    if not m["deferred_tasks"]:
+        return ""
+    return "main used (full traces, deferred) %s · main used (full traces, direct) %s" % (_share(m["deferred_used_tasks"], m["deferred_known"]), _share(m["direct_used_tasks"], m["direct_known"]))
 
 
 def _partial_text(m) -> str:
@@ -289,7 +299,7 @@ def analyze_relevance(entries: List[Dict[str, Any]], splits=None) -> dict:
                     e[f] = None
         clean.append(e)
     rows = sorted(clean, key=lambda e: (_when(e) or floor, rank(e), ident(e)))
-    fresh = lambda: {"partial": False, "search": None, "exec": None, "real": False, "out": set(), "sidx": None, "eidx": None, "tmin": None}
+    fresh = lambda: {"partial": False, "deferred": False, "search": None, "exec": None, "real": False, "out": set(), "sidx": None, "eidx": None, "tmin": None}
     tasks: Dict[str, dict] = {}
     by_sess: Dict[Any, List[str]] = defaultdict(list)
     for i, e in enumerate(rows):  # pass 1: main prompt searches open a task
@@ -332,10 +342,14 @@ def analyze_relevance(entries: List[Dict[str, Any]], splits=None) -> dict:
         t["exec"] = _better_exec(t["exec"], e)
         if e.get("partial") is True:
             t["partial"] = True
+        if e.get("deferred") is True:
+            t["deferred"] = True
         _touch(t, e)
     for e in rows:  # 8.4.25: older rows carry no partial field: the partial_trace_taken event of the same task marks it
         if ev_of(e) == "partial_trace_taken" and _sid(e.get("task_session_id")) in tasks:
             tasks[_sid(e.get("task_session_id"))]["partial"] = True
+        if ev_of(e) == "learn_deferred" and _sid(e.get("task_session_id")) in tasks:  # 8.4.25: older rows carry no deferred field
+            tasks[_sid(e.get("task_session_id"))]["deferred"] = True
     unlinked = 0
     sub_unlinked = 0
     by_task_sess: Dict[Any, List[str]] = defaultdict(list)  # EVERY task with a search or an execution row in scope (an execution-only task too), by first row
@@ -512,6 +526,8 @@ def _window_lines(windows, splits, no_ts=None) -> list:
         if m["partial_tasks"]:
             lead = "main used (full traces) %s · main used (partial traces, tokens only, no self-eval) %s · %s" % (
                 _share(m["used_tasks"], m["with_exec"] - m["used_unknown"]), _share(m["partial_used_tasks"], m["partial_with_exec"] - m["partial_used_unknown"]), _partial_text(m))
+        if m["deferred_tasks"]:
+            lead += " · " + _deferred_text(m)
         out.append(("  [%s] " + lead.replace("%", "%%") + " · main tasks %d, without execution %d, used / all main tasks %s · shown %d used %d · withheld %d · subagents used %s of executions, %d starts, shown %d used %d") % (
             nm, m["tasks"], m["no_execution"], _share(m["used_tasks"], m["tasks"]),
             m["shown_total"], m["used_total"], m["withheld_total"], _share(s["used_tasks"], s["executions"] - s["used_unknown"]), s["starts"], s["shown_total"], s["used_total"]))
@@ -545,6 +561,8 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None) -> str:
         _share(learned, n), ("%s (%d)" % (loss[0][1], loss[0][0])) if loss else "keiner")
     if m["partial_tasks"]:
         head += " · %s" % _partial_text(m)
+    if m["deferred_tasks"]:
+        head += " · %s" % _deferred_text(m)
     if n < 30:
         head += " · TOO SMALL (%d Aufgaben, unter 30)" % n
     f = lambda v: "n/a" if v is None else ("%.1f" % v)
