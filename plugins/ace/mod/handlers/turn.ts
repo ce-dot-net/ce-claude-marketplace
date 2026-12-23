@@ -8,7 +8,7 @@ import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io
 import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
-import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
+import { APPLIED_LOG_IDS_CAP, REJECTION_PREV_MAX_AGE_S, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf } from '../lib/evidence'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { appliedProfile, safeComponent as safe } from '../lib/state'
@@ -116,7 +116,15 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const legacy = typeof state.render_variant === 'string' ? state.render_variant.trim().toLowerCase() : ''
   const variant = legacy === 'full' ? 'full' : legacy === 'compact' ? undefined : stored ?? normalizeVariant(arm?.arm)
   const controlPct = typeof state.render_control_pct === 'number' ? state.render_control_pct : arm ? arm.controlPct : appliedControlPct(await cohortEnv($, s))
-  const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, usedText, recs.map(r => r.hay).filter(Boolean).join('\n'))
+  // 8.4.23: a lesson delivered with a tool result is judged by the tool steps AFTER that one (state delivered_after); a lesson of the task start by all (as before)
+  const hays = new Map<number, string>()
+  const hayOf = (id: string) => { const n = Math.ceil(afterOf(state.delivered_after, id)); if (!hays.has(n)) hays.set(n, recs.slice(n).map(r => r.hay).filter(Boolean).join('\n')); return hays.get(n)! }
+  const late = (id: string) => afterOf(state.delivered_after, id) > 0
+  const laterStep = (id: string) => !late(id) || Math.ceil(afterOf(state.delivered_after, id)) < recs.length  // a tool step follows its delivery
+  // the final message names an id only counts for a late lesson when a later step exists (no step after the delivery = nothing it could have been used in)
+  const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, usedText, hayOf, { msgOk: laterStep })
+  // the model (self-eval) credit of a late lesson is accepted only when the LATER steps touch it (its id or one non-generic evidence token); the rest is advisory
+  const touched = new Set(usedPatternIds(playbook, state.pattern_contents ?? {}, undefined, hayOf, { touch: true }).filter(late))
   const tsid: string | undefined = state.task_session_id ?? undefined
   const effort = effortEvent || await $.env.get('CLAUDE_EFFORT') || 'normal'
   // Lock BEFORE anything async (session.end keeps the dir); state and tools are captured, so reap now: a new prompt may
@@ -139,7 +147,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     later ? BUDGET_MS : BUDGET_WAITED_MS).then(r => (staleDone = r))
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
-    const m = new Set(modelUsed ?? []), tk = new Set(tokenUsed)
+    const m = new Set((modelUsed ?? []).filter(id => !late(id) || touched.has(id))), tk = new Set(tokenUsed)  // 8.4.23
     const used = playbook.filter(id => m.has(id) || tk.has(id))  // item H: H1 ∪ H2, injected set, injected order
     const usedIds = used.filter(isValidPatternId).slice(0, 20)  // log row: valid shape only; absent when none is left
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
@@ -289,7 +297,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       return sending = dispatch(ids).finally(() => L.pendingLearns.delete(p))
     }
     L.pendingLearns.add(p)
-    void selfEval($, s, gateText, answer, playbook, state.pattern_contents ?? {}, recs, p.ctl.signal).catch(() => null)
+    void selfEval($, s, gateText, answer, playbook, state.pattern_contents ?? {}, recs, p.ctl.signal, state.delivered_after).catch(() => null)
       .then(async m => {
         if (!(await once(m?.ids ?? null))) return
         const rv = m?.review
@@ -303,8 +311,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // 8.4.5: the band's vote row redraws on a write
 export const SELF_EVAL_MS = 15_000
 export async function selfEval($: any, s: Sess, task: string, answer: string, ids: string[], contents: Record<string, string>, recs: ToolRec[],
-  signal?: AbortSignal): Promise<{ ids: string[]; review: any } | null> {
-  const r = await $.model.complete({ model: 'haiku', effort: 'low', timeoutMs: SELF_EVAL_MS, prompt: selfEvalPrompt({ task, answer, ids, contents, tools: recs }) }, { signal })
+  signal?: AbortSignal, after?: unknown): Promise<{ ids: string[]; review: any } | null> {
+  const r = await $.model.complete({ model: 'haiku', effort: 'low', timeoutMs: SELF_EVAL_MS, prompt: selfEvalPrompt({ task, answer, ids, contents, tools: recs, after }) }, { signal })
   if (!r?.isAnswered || typeof r.text !== 'string') return null
   const review = parseAceReview(r.text)
   if (review && await logsSafe($, s, 'ace-review-result.json')) await $.fs.write(`${s.logs}/ace-review-result.json`, pyDumps(review))
@@ -390,8 +398,17 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       // 8.4.3: a human turn ends the old follow-up target before anything branches (only this turn's final record may set a new one)
       if ((human || e.reason !== 'answer' || e.isAborted || running) && await $.fs.exists(followupTargetFile(s)).catch(() => false))  // no rm process when there is none
         await rm($, followupTargetFile(s)).catch(() => {})
-      if (!anchor && human && e.reason === 'answer' && !e.isAborted)
-        await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(e.answer), retrieval_id: null })).catch(() => {})
+      // 8.4.23: a task-less answer does NOT replace a FRESH (< 6 h from the task's own `at`) record of a real main task: ids, shown_ids, retrieval_id,
+      // task_session_id and `at` stay the task's, so the next approval / rejection still votes on it (it was dropped as empty_ids). Only answer_tail
+      // follows the latest answer (the rejection model judges the reply against the answer it reacts to), and kept_past_taskless marks the record:
+      // handlers/prompt.ts then lets only a PHRASE downvote. Stale or task-less records are replaced as before; a real task's record has no flag.
+      if (!anchor && human && e.reason === 'answer' && !e.isAborted) {
+        const keep = await readJson($, `${s.sdir}/last-main-applied.json`)
+        const keepAt = num(keep?.at)  // a fractional `at` reads back as a PyFloat: num() it, and write the kept record with pyDumps (JSON.stringify would make it {"v":..})
+        const keepIt = typeof keep?.task_session_id === 'string' && keep.task_session_id !== '' && keepAt !== undefined && await $.clock.now() / 1000 - keepAt < REJECTION_PREV_MAX_AGE_S
+        await writePrivate($, `${s.sdir}/last-main-applied.json`, keepIt ? pyDumps({ ...keep, answer_tail: answerTail(e.answer), kept_past_taskless: true })
+          : JSON.stringify({ task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(e.answer), retrieval_id: null })).catch(() => {})
+      }
       if (!anchor || (state && state.task_session_id !== anchor)) {
         if (anchor && state) {
           // 8.4.19: a turn anchored to ANOTHER task than the state's (the notification turn of a deferred task a promoted prompt overtook) is not the state task's

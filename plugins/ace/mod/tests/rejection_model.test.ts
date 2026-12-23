@@ -242,7 +242,7 @@ test('fixture split is seeded and frozen: rank-based per language, HARD held-out
   expect(HELD.filter(e => e.kind.startsWith('dev-')).length).toBe(0)
 })
 
-test('S1: a short no-task turn between the task and the reply moves the record on: the reply cannot downvote the earlier task', async ($, on) => {
+test('S1 (8.4.23): a short no-task turn keeps the task record but flags it: the model path is skipped (phrase-only), no downvote', async ($, on) => {
   const h = host(on, base({ model: stubBy(u => u.startsWith('nein, so meinte') ? ans(true, 0.95) : ans(false, 0.9)) }))
   const { a } = st8a()
   await mainTask($, h)
@@ -253,7 +253,7 @@ test('S1: a short no-task turn between the task and the reply moves the record o
   await submit($, 'nein, so meinte ich das nicht')
   await settle(h)
   expect(rejModelCalls(h, 'nein, so meinte ich das nicht').length).toBe(0)
-  expect(mine(h, 'nein, so meinte ich das nicht').failed).toBe('empty_ids')
+  expect(mine(h, 'nein, so meinte ich das nicht').failed).toBe('kept_phrase_only')
   await mainTask($, h)
   await done($, 'x')
   expect(h.trace(h.learns()[1]!).feedback).toBe(undefined)

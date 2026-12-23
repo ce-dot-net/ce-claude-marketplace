@@ -27,11 +27,12 @@ export async function lateInject($: any, L: Load, s: Sess, key: string): Promise
   const st = await readState($, s, key)
   if (!st || await disabled($, s)) return null
   const t0 = await $.clock.now()
+  const after = (L.tools.get(key) ?? []).length  // the carrying step is recorded; taken before the search, a parallel tool finishing meanwhile is a LATER step
   const tsid: string = st.task_session_id
   const sr = await search($, s, query, tsid, DOMAIN_MS, tsid, await searchOrigin($, L, s), L)
   if (!sr.resp) { await logSubagentError($, s, sr); return null }
   const r = await subagentRender($, L, s, sr, query, st.agent_type ?? 'unknown', tsid, t0, st.parent_task_id, { late: true })
-  await updateState($, L, s, key, { ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: shownScoresOf(r), renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', rendered: r.rendered, ...armState(r),
+  await updateState($, L, s, key, { after, ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: shownScoresOf(r), renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', rendered: r.rendered, ...armState(r),
     contents: injectedContents(r.patterns, r.ids) })
   return r.context
 }
@@ -60,6 +61,7 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
     const query = redact(basenameQuery(file))  // a secret-looking token in a file name never leaves in the query
     if (!query || redactedEmpty(basenameQuery(file), query)) return null  // a hashed / secret-only file name: nothing to search for
     const t1 = await $.clock.now()
+    const after = (L.tools.get(key) ?? []).length  // as in lateInject: the steps done now, before the search
     const state = await readState($, s, key)
     const tsid: string = state?.task_session_id ?? uuid()
     let cached = await reuseGet($, L, s, 'domain', query, key)
@@ -90,7 +92,7 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
         const cur = await readState($, s, key)
         if (state?.task_session_id && cur?.task_session_id && cur.task_session_id !== tsid) return { rd, fresh, total, short: false }
         // F-080: merge the injected ids + log ids; keep the task's FIRST retrieval_id.
-        await updateState($, L, s, key, { ids: rd.ids, rlog: rd.rlog, shown: shownUpdate(sr.resp.retrieval_id, rd, sr.engine === 'cache'), scores: shownScoresOf(rd), tsid, retrievalId: state?.retrieval_id ? undefined : sr.resp.retrieval_id || undefined,
+        await updateState($, L, s, key, { after, ids: rd.ids, rlog: rd.rlog, shown: shownUpdate(sr.resp.retrieval_id, rd, sr.engine === 'cache'), scores: shownScoresOf(rd), tsid, retrievalId: state?.retrieval_id ? undefined : sr.resp.retrieval_id || undefined,
           contents: injectedContents(rd.patterns, rd.ids) })
       }
       return { rd, fresh, total, short: false }

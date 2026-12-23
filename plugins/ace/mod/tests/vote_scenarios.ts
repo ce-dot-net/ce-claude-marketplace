@@ -93,7 +93,8 @@ export const SCENARIOS: Record<string, Sc> = {
   sink_phrase_down: { reply: 'das ist falsch', env: { ACE_TRACE_SINK: 'file:/home/u/sink' } },
 }
 const VOTE_FILES = ['pending-downvote.json', 'pending-upvote.json', 'last-downvoted-task']
-const norm = (r: any) => { const { timestamp, model_ms, ...x } = r; return { ...x, model_ms: model_ms === undefined ? undefined : typeof model_ms } }
+// 8.4.23: shown_count, evidenced_count, vote_scope (rejection_check), kept_past_taskless (upvote_check) postdate the frozen 8.4.2 rows
+const norm = (r: any) => { const { timestamp, model_ms, shown_count, evidenced_count, vote_scope, kept_past_taskless, ...x } = r; return { ...x, model_ms: model_ms === undefined ? undefined : typeof model_ms } }
 export const lma = (h: any) => { const t = h.files.get(`${SDIR}/last-main-applied.json`); if (t === undefined) return null; const { retrieval_id, shown_ids, ...x } = JSON.parse(t); return x }
 // task ids are random: each distinct uuid becomes U<n> in order of first appearance (its 8-char prefix U<n>.8)
 const canon = (o: any) => {
