@@ -4,7 +4,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { REJECTION_SYSTEM } from '../lib/rejection.ts'
+import { APPROVAL_SYSTEM, REJECTION_SYSTEM } from '../lib/rejection.ts'
+import { num, pyLoads } from '../lib/pyjson.ts'
 import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
 import { PRJ, ROOT, SDIR, done, host, mainTask, st8a, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
@@ -12,7 +13,7 @@ import { flushRejections } from '../handlers/prompt.ts'
 const REC = `${SDIR}/last-main-applied.json`
 const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o })
 const settle = async (h: any) => { await h.clock.advance(1); await flushRejections() }
-const rec = (h: any) => JSON.parse(h.files.get(REC)!)
+const rec = (h: any) => pyLoads(h.files.get(REC)!)  // like the product's readJson: a fractional number is a PyFloat
 const checks = (h: any, chars: number) => h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === chars).pop()
 const NEUTRAL = 'could you look at the second file again please'
 const ans = (reject: boolean, confidence: number) => ({ isAnswered: true, text: JSON.stringify({ label: reject ? 'reject' : 'neutral', confidence }) })
@@ -54,13 +55,13 @@ test('a real new main task still replaces the record (no kept flag)', async ($, 
   expect('kept_past_taskless' in after).toBe(false)
 })
 
-test('rejection_check row values with evidenced ids: evidenced_count 1, shown_count 0 (no shown set stored), vote_scope false (not consulted)', async ($, on) => {
+test('rejection_check row values with evidenced ids: evidenced_count 1, shown_count 0 (no shown set stored), vote_scope null (not consulted)', async ($, on) => {
   const h = host(on, base())
   const r0 = await afterTask($, h)
   await submit($, 'das ist falsch')
   const r = checks(h, 'das ist falsch'.length)
   expect([r0.applied_log_ids.length, r0.shown_ids]).toEqual([1, undefined])
-  expect([r.evidenced_count, r.shown_count, r.vote_scope]).toEqual([1, 0, false])
+  expect([r.evidenced_count, r.shown_count, r.vote_scope]).toEqual([1, 0, null])
 })
 
 test('rejection_check row: no evidenced ids -> shown_count counts the shown ids, vote_scope is the advertised capability', async ($, on) => {
@@ -123,4 +124,84 @@ test('no kept flag (fresh task record): the model path runs and sees the answer 
   expect(calls.length).toBe(1)
   expect(before.answer_tail.length).toBeGreaterThan(0)
   expect(String(calls[0].prompt)).toContain('<assistant_previous_answer_tail>\n' + before.answer_tail + '\n</assistant_previous_answer_tail>')
+})
+
+// ---- Round 3 ----
+const HOUR = 3600 * 1000
+const EDIT = { tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }
+
+test('fractional clock (production): the kept record keeps a numeric `at`, and the vote still carries the task ids', async ($, on) => {
+  const { log } = st8a()
+  const h = host(on, base())
+  await h.clock.advance(123)   // at = (T0 + 123) / 1000: a fractional number, a PyFloat after readJson
+  const before = await afterTask($, h)
+  expect(num(before.at)).toBeGreaterThan(0)
+  expect(Number.isInteger(num(before.at))).toBe(false)
+  await taskless($)
+  expect(h.files.get(REC)).not.toContain('"v"')
+  expect(num(rec(h).at)).toBe(num(before.at))
+  await submit($, 'Perfekt, danke!')
+  expect((await nextTrace($, h)).feedback).toEqual({ kind: 'upvote', applied_log_ids: [log], detect_source: 'phrase' })
+})
+
+test('a previous record with task_session_id null is NOT kept', async ($, on) => {
+  const h = host(on, base({ files: { [REC]: JSON.stringify({ task_session_id: null, applied_log_ids: [5], at: 1_800_000_000 - 60, answer_tail: 'old', retrieval_id: null }) } }))
+  await taskless($)
+  expect(rec(h)).toMatchObject({ task_session_id: null, applied_log_ids: [], answer_tail: 'weil darum' })
+  expect('kept_past_taskless' in rec(h)).toBe(false)
+})
+
+test('kept record: a model neutral + approve casts no upvote (the approval judge is not even asked)', async ($, on) => {
+  const h = host(on, base({ model: (r: any) => r.system === APPROVAL_SYSTEM && String(r.prompt).includes(NEUTRAL) ? { isAnswered: true, text: JSON.stringify({ label: 'approve', confidence: 0.99 }) } : ans(false, 0.9) }))
+  await afterTask($, h)
+  await taskless($)
+  await submit($, NEUTRAL)
+  await settle(h)
+  expect(h.modelCalls.filter((c: any) => c.system === APPROVAL_SYSTEM && String(c.prompt).includes(NEUTRAL)).length).toBe(0)
+  expect((await nextTrace($, h)).feedback).toBe(undefined)
+})
+
+test('`at` stays the task\'s: task-less answers do not extend the 6 h window', async ($, on) => {
+  const h = host(on, base())
+  const before = await afterTask($, h)
+  await h.clock.advance(5 * HOUR)
+  await taskless($)
+  expect(num(rec(h).at)).toBe(num(before.at))
+  await h.clock.advance(1.2 * HOUR)   // 6.2 h after the task
+  await submit($, 'Perfekt, danke!')
+  await settle(h)
+  expect(h.rows().filter((x: any) => x.event === 'upvote_check').pop().failed).toBe('prev_stale')
+  expect((await nextTrace($, h)).feedback).toBe(undefined)
+})
+
+test('one feedback per task: a second vote on a kept record is task_voted; rows carry kept_past_taskless', async ($, on) => {
+  const h = host(on, base())
+  await afterTask($, h)
+  await taskless($)
+  await submit($, 'Perfekt, danke!')
+  await submit($, 'Perfekt, danke!')
+  const ups = h.rows().filter((x: any) => x.event === 'upvote_check')
+  expect(ups.map((x: any) => [x.failed, x.kept_past_taskless])).toEqual([[null, true], ['task_voted', true]])
+  expect(h.rows().filter((x: any) => x.event === 'vote_cast').map((x: any) => x.kept_past_taskless)).toEqual([true])
+})
+
+test('a vote on a real (unflagged) record logs kept_past_taskless false', async ($, on) => {
+  const h = host(on, base())
+  await afterTask($, h)
+  await submit($, 'Perfekt, danke!')
+  expect(h.rows().filter((x: any) => x.event === 'upvote_check').pop().kept_past_taskless).toBe(false)
+  expect(h.rows().filter((x: any) => x.event === 'vote_cast').pop().kept_past_taskless).toBe(false)
+})
+
+test('a machine turn (peer origin) leaves the kept record and its flag untouched', async ($, on) => {
+  const h = host(on, base())
+  await afterTask($, h)
+  await taskless($)
+  const kept = h.files.get(REC)
+  const text = '<cross-session-message from="bridge:session_x" from-name="Peer">please probe the nuc over ssh and fix the broken unit file there</cross-session-message>'
+  await submit($, text, 'peer')
+  await $.turn.start({ text, turnId: 't7' } as any)
+  await $.tool.call(EDIT as any)
+  await $.turn.complete({ answer: 'finished', durationMs: 5, isAborted: false, turnId: 't7', reason: 'answer' } as any)
+  expect(h.files.get(REC)).toBe(kept)
 })
