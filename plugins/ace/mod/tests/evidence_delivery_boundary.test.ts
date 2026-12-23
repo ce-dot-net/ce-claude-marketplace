@@ -40,11 +40,14 @@ test('(c) a lesson of the task start: every step counts, step 0 included (golden
   expect(t.applied_log_ids).toEqual([1073])
 })
 
-test('(d) mixed: the start lesson is credited by step 0, the late one only by a later step', async ($, on) => {
-  const one = await run($, on, [read(LATE, START), edit])
-  expect(one.t.applied_log_ids).toEqual([1073])
-  const two = await run($, on, [read(LATE, START), bash(LATE), edit])
-  expect([...two.t.applied_log_ids].sort()).toEqual([1002, 1073])
+test('(d) mixed: the start lesson is credited by step 0, the late one (named in the same step) is not', async ($, on) => {
+  const { t } = await run($, on, [read(LATE, START), edit])
+  expect(t.applied_log_ids).toEqual([1073])
+})
+
+test('(d2) mixed: a later step naming both credits both', async ($, on) => {
+  const { t } = await run($, on, [read(LATE, START), bash(LATE), edit])
+  expect([...t.applied_log_ids].sort()).toEqual([1002, 1073])
 })
 
 test('(e) the boundary is in the state file and survives a restart even as a float (readJson boxes 1.0): rewritten with pyDumps, fractional kept', async ($, on) => {
@@ -61,12 +64,15 @@ test('(e) the boundary is in the state file and survives a restart even as a flo
   expect(t.applied_log_ids).toEqual([])
 })
 
-test('(f) the Haiku self-eval cannot credit a late lesson for the step that carried it (its ACE_USED is filtered); a later step lets it through', async ($, on) => {
-  const model = () => ({ isAnswered: true, text: `ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${LATE}`, usage: {} })
-  const one = await run($, on, [read(LATE), edit], undefined, { selfEval: true, model })
-  expect(one.t.applied_log_ids).toEqual([])
-  const two = await run($, on, [read(LATE), bash('x'), edit], undefined, { selfEval: true, model })
-  expect(two.t.applied_log_ids).toEqual([1002])
+const model = () => ({ isAnswered: true, text: `ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${LATE}`, usage: {} })
+test('(f) the Haiku self-eval cannot credit a late lesson when no step follows its delivery (its ACE_USED is filtered)', async ($, on) => {
+  const { t } = await run($, on, [edit, read(LATE)], undefined, { selfEval: true, model })
+  expect(t.applied_log_ids).toEqual([])
+})
+
+test('(f2) ... a step after the delivery lets its ACE_USED through', async ($, on) => {
+  const { t } = await run($, on, [read(LATE), edit], undefined, { selfEval: true, model })
+  expect(t.applied_log_ids).toEqual([1002])
 })
 
 test('(g) the self-eval prompt numbers the tool calls and says after which one a lesson was delivered; unchanged without a boundary', () => {

@@ -8,7 +8,7 @@ import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io
 import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
-import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds } from '../lib/evidence'
+import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf } from '../lib/evidence'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { appliedProfile, safeComponent as safe } from '../lib/state'
@@ -116,7 +116,10 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const legacy = typeof state.render_variant === 'string' ? state.render_variant.trim().toLowerCase() : ''
   const variant = legacy === 'full' ? 'full' : legacy === 'compact' ? undefined : stored ?? normalizeVariant(arm?.arm)
   const controlPct = typeof state.render_control_pct === 'number' ? state.render_control_pct : arm ? arm.controlPct : appliedControlPct(await cohortEnv($, s))
-  const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, usedText, recs.map(r => r.hay).filter(Boolean).join('\n'))
+  // 8.4.23: a lesson delivered with a tool result is judged by the tool steps AFTER that one (state delivered_after); a lesson of the task start by all (as before)
+  const hays = new Map<number, string>()
+  const hayOf = (id: string) => { const n = Math.ceil(afterOf(state.delivered_after, id)); if (!hays.has(n)) hays.set(n, recs.slice(n).map(r => r.hay).filter(Boolean).join('\n')); return hays.get(n)! }
+  const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, usedText, hayOf)
   const tsid: string | undefined = state.task_session_id ?? undefined
   const effort = effortEvent || await $.env.get('CLAUDE_EFFORT') || 'normal'
   // Lock BEFORE anything async (session.end keeps the dir); state and tools are captured, so reap now: a new prompt may
@@ -139,7 +142,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     later ? BUDGET_MS : BUDGET_WAITED_MS).then(r => (staleDone = r))
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
-    const m = new Set(modelUsed ?? []), tk = new Set(tokenUsed)
+    const m = new Set((modelUsed ?? []).filter(id => Math.ceil(afterOf(state.delivered_after, id)) < recs.length || !afterOf(state.delivered_after, id))), tk = new Set(tokenUsed)  // 8.4.23: no later step, no model credit for a late lesson
     const used = playbook.filter(id => m.has(id) || tk.has(id))  // item H: H1 ∪ H2, injected set, injected order
     const usedIds = used.filter(isValidPatternId).slice(0, 20)  // log row: valid shape only; absent when none is left
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
@@ -289,7 +292,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       return sending = dispatch(ids).finally(() => L.pendingLearns.delete(p))
     }
     L.pendingLearns.add(p)
-    void selfEval($, s, gateText, answer, playbook, state.pattern_contents ?? {}, recs, p.ctl.signal).catch(() => null)
+    void selfEval($, s, gateText, answer, playbook, state.pattern_contents ?? {}, recs, p.ctl.signal, state.delivered_after).catch(() => null)
       .then(async m => {
         if (!(await once(m?.ids ?? null))) return
         const rv = m?.review
@@ -303,8 +306,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // 8.4.5: the band's vote row redraws on a write
 export const SELF_EVAL_MS = 15_000
 export async function selfEval($: any, s: Sess, task: string, answer: string, ids: string[], contents: Record<string, string>, recs: ToolRec[],
-  signal?: AbortSignal): Promise<{ ids: string[]; review: any } | null> {
-  const r = await $.model.complete({ model: 'haiku', effort: 'low', timeoutMs: SELF_EVAL_MS, prompt: selfEvalPrompt({ task, answer, ids, contents, tools: recs }) }, { signal })
+  signal?: AbortSignal, after?: unknown): Promise<{ ids: string[]; review: any } | null> {
+  const r = await $.model.complete({ model: 'haiku', effort: 'low', timeoutMs: SELF_EVAL_MS, prompt: selfEvalPrompt({ task, answer, ids, contents, tools: recs, after }) }, { signal })
   if (!r?.isAnswered || typeof r.text !== 'string') return null
   const review = parseAceReview(r.text)
   if (review && await logsSafe($, s, 'ace-review-result.json')) await $.fs.write(`${s.logs}/ace-review-result.json`, pyDumps(review))
