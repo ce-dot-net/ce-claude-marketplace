@@ -1,9 +1,11 @@
 """engine/origin.js: the whitelist of the search body's origin fields (8.4.25: /ace-test sends origin 'test')."""
 import json
+import os
 import subprocess
 from pathlib import Path
 
-ORIGIN = Path(__file__).resolve().parent.parent / "engine" / "origin.js"
+# ORIGIN_JS_UNDER_TEST (test-only) runs the same cases against another copy, e.g. the whitelist extracted from the old engine/search.js
+ORIGIN = Path(os.environ.get("ORIGIN_JS_UNDER_TEST") or Path(__file__).resolve().parent.parent / "engine" / "origin.js")
 
 
 def fields(inp):
