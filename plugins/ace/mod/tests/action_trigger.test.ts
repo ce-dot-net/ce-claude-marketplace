@@ -377,3 +377,82 @@ test('(p3) a control-arm session spends the claim too: one search per task', asy
   await $.tool.call(EDIT as any)
   expect(acts(h).length).toBe(1)
 })
+
+// ---- round 4 ----
+for (const [name, f] of [['file:// URL', 'file:///Users/me/.ssh/x'], ['https URL', 'https://example.com/a/secret.txt'], ['\\\\?\\ extended path', '\\\\?\\C:\\Users\\me\\x.txt'], ['percent-encoded', 'src/%2e%2e/%2fetc/passwd'], ['colon in a relative name', 'a:b/secret.txt'], ['dot-dot as a bare name', '..']] as const)
+test(`(r) privacy allow-list: ${name} is not sent`, async () => {
+  const q = actionQuery({ tool: 'Read', file_path: f }, CWD, HUMAN)!
+  expect(q).toContain(HUMAN.slice(0, 30))
+  expect(q).not.toMatch(/Users|ssh|example|secret|passwd|%|:|\\/)
+})
+test('(r2) the allow-list keeps ordinary project paths (dirs, dots, dashes, spaces, @, unicode letters)', async () => {
+  for (const p of ['src/deep/foo.py', 'a-b/c_d/.eslintrc.js', 'docs/My File.md', '@scope/pkg/index.ts', 'src/Größe/ü.py'])
+    expect(actionQuery({ tool: 'Read', file_path: `${CWD}/${p}` }, CWD, HUMAN)).toContain(p)
+})
+
+test('(s) the row caps: lesson_ids at most 50, each id and the retrieval_id at most 64 chars', async ($, on) => {
+  const many = JSON.stringify({ retrieval_id: 'r'.repeat(200), count: 80, similar_patterns: Array.from({ length: 80 }, (_, k) => ({ id: `ctx-${1000000000 + k}-aaaa`, content: `p${k}`, section: 's', confidence: 0.5, match_factors: { bandit_rank: k + 1, semantic_score: 0.5, retrieval_log_id: 500 + k } })).concat([{ id: 'x'.repeat(300) } as any]) })
+  const { h } = await setup($, on, { env: { ACE_AB_CONTROL_PCT: '100' }, engine: eng(() => ({ stdout: many })) })
+  await $.tool.call(READ as any)
+  const row = rowOf(h)[0]
+  expect(row.lesson_ids.length).toBeLessThanOrEqual(50)
+  expect(row.lesson_ids.length).toBeGreaterThan(0)
+  for (const id of row.lesson_ids) expect(id.length).toBeLessThanOrEqual(64)
+  expect((row.retrieval_id ?? '').length).toBeLessThanOrEqual(64)
+})
+
+test('(t) a failed tool (isError): no search result is shown, one row ok false, shown false, timed_out false, tool_failed true', async ($, on) => {
+  const { h } = await setup($, on, { toolResult: (e: any) => e.tool === 'Read' ? { result: { error: 'boom' }, isError: true, text: 'boom' } : undefined })
+  const r: any = await $.tool.call(READ as any)
+  expect(ctx(r)).toBe('')
+  const rows = rowOf(h)
+  expect(rows.length).toBe(1)
+  expect([rows[0].ok, rows[0].shown, rows[0].timed_out, rows[0].tool_failed]).toEqual([false, false, false, true])
+  expect(rows[0].patterns_injected).toBe(0)
+})
+test('(t2) a denied tool: the same row, denied true', async ($, on) => {
+  const { h } = await setup($, on, { toolResult: (e: any) => e.tool === 'Read' ? { deny: 'Permission to use Read has been denied.' } : undefined })
+  await $.tool.call(READ as any)
+  const rows = rowOf(h)
+  expect(rows.length).toBe(1)
+  expect([rows[0].ok, rows[0].shown, rows[0].tool_failed, rows[0].denied]).toEqual([false, false, true, true])
+})
+test('(t3) a throw while delivering still leaves one row ok false, and the tool result is untouched', async ($, on) => {
+  let boom = false
+  const { h } = await setup($, on, { beforeWrite: async (p: string) => { if (boom && p.includes('patterns-used-main')) throw new Error('disk full') },
+    engine: eng(() => { boom = true; return { stdout: S8 } }) })
+  const r: any = await $.tool.call(READ as any)
+  expect(ctx(r)).toBe('')
+  const rows = rowOf(h)
+  expect(rows.length).toBe(1)
+  expect([rows[0].ok, rows[0].shown]).toEqual([false, false])
+})
+
+test('(u) control arm + a slow answer (> 750 ms): timed_out true, nothing shown, no lesson ids', async ($, on) => {
+  const { h } = await setup($, on, { env: { ACE_AB_CONTROL_PCT: '100' }, engine: eng(() => ({ stdout: S8, advanceMs: 2000 })) })
+  const r: any = await $.tool.call(READ as any)
+  expect(ctx(r)).toBe('')
+  const row = rowOf(h)[0]
+  expect([row.arm, row.shown, row.ok, row.timed_out]).toEqual(['control', false, false, true])
+  expect(row.lesson_ids).toBeUndefined()
+})
+test('(u2) control arm: no shown_searches entry and no new cache / reuse file', async ($, on) => {
+  const { h } = await setup($, on, { env: { ACE_AB_CONTROL_PCT: '100' } })
+  const keys = new Set(h.files.keys())
+  await $.tool.call(READ as any)
+  expect(h.state()!.shown_searches ?? []).toEqual([])
+  const added = [...h.files.keys()].filter(k => !keys.has(k))
+  expect(added.filter(k => /cache|reuse|shown/i.test(k))).toEqual([])
+})
+
+test('(v) the claim memory is bounded: a long run of tasks keeps one entry', async ($, on) => {
+  const { h } = await setup($, on)
+  await $.tool.call(READ as any)
+  for (let i = 0; i < 3; i++) {
+    await done($)
+    await submit($, `task number ${i} please refactor module ${i} thoroughly`)
+    await $.turn.start({ text: `task number ${i} please refactor module ${i} thoroughly`, turnId: `u${i}` } as any)
+    await $.tool.call(READ as any)
+  }
+  expect(acts(h).length).toBe(4)  // one per task still
+})
