@@ -141,7 +141,8 @@ function hasToken(hay: string, t: string): boolean {
 // 8.4.23: the tool steps done when a lesson was delivered with a tool result (state delivered_after; 0 = the task start). Its evidence is the steps from index ceil(n) on.
 export const afterOf = (m: unknown, id: string): number => { const n = num((m as any)?.[id]); return n !== undefined && n > 0 && Number.isFinite(n) ? n : 0 }
 // haystack: one for all ids, or per id (the later steps of that lesson only)
-export function usedPatternIds(ids: string[], contents: Record<string, string>, message: string | undefined, hayOrFn: string | ((id: string) => string) = ''): string[] {
+export function usedPatternIds(ids: string[], contents: Record<string, string>, message: string | undefined, hayOrFn: string | ((id: string) => string) = '',
+  o: { msgOk?: (id: string) => boolean; touch?: boolean } = {}): string[] {  // msgOk: false = the final message does not count for that id; touch: the weak test (one non-generic token is enough, no message)
   const msg = cpSlice(normWs(message), USED_MESSAGE_CAP)
   const list = (ids ?? []).filter(id => typeof id === 'string' && id)
   const toks = new Map(list.map(id => [id, evidenceTokens(contents?.[id])] as const))
@@ -150,9 +151,10 @@ export function usedPatternIds(ids: string[], contents: Record<string, string>, 
   const generic = new Set([...df].filter(([, n]) => n > 1 && n > 0.3 * list.length).map(([t]) => t))
   return list.filter(id => {
     const haystack = typeof hayOrFn === 'function' ? hayOrFn(id) : hayOrFn
-    if (msg.includes(id) || haystack.includes(id.toLowerCase())) return true
+    if ((!o.touch && msg.includes(id) && (o.msgOk?.(id) ?? true)) || haystack.includes(id.toLowerCase())) return true
     if (!haystack) return false
     const hits = [...toks.get(id)!].filter(([t]) => !generic.has(t) && hasToken(haystack, t))
+    if (o.touch) return hits.length >= 1
     return hits.length >= 3 || (hits.length >= 2 && hits.some(([, strong]) => strong)) ||
       hits.some(([t, strong]) => strong && t.includes(' ') && !UNIVERSAL.has(t.split(' ')[0]!))
   })

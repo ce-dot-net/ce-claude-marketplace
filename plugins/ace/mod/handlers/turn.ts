@@ -119,7 +119,12 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // 8.4.23: a lesson delivered with a tool result is judged by the tool steps AFTER that one (state delivered_after); a lesson of the task start by all (as before)
   const hays = new Map<number, string>()
   const hayOf = (id: string) => { const n = Math.ceil(afterOf(state.delivered_after, id)); if (!hays.has(n)) hays.set(n, recs.slice(n).map(r => r.hay).filter(Boolean).join('\n')); return hays.get(n)! }
-  const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, usedText, hayOf)
+  const late = (id: string) => afterOf(state.delivered_after, id) > 0
+  const laterStep = (id: string) => !late(id) || Math.ceil(afterOf(state.delivered_after, id)) < recs.length  // a tool step follows its delivery
+  // the final message names an id only counts for a late lesson when a later step exists (no step after the delivery = nothing it could have been used in)
+  const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, usedText, hayOf, { msgOk: laterStep })
+  // the model (self-eval) credit of a late lesson is accepted only when the LATER steps touch it (its id or one non-generic evidence token); the rest is advisory
+  const touched = new Set(usedPatternIds(playbook, state.pattern_contents ?? {}, undefined, hayOf, { touch: true }).filter(late))
   const tsid: string | undefined = state.task_session_id ?? undefined
   const effort = effortEvent || await $.env.get('CLAUDE_EFFORT') || 'normal'
   // Lock BEFORE anything async (session.end keeps the dir); state and tools are captured, so reap now: a new prompt may
@@ -142,7 +147,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     later ? BUDGET_MS : BUDGET_WAITED_MS).then(r => (staleDone = r))
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
-    const m = new Set((modelUsed ?? []).filter(id => Math.ceil(afterOf(state.delivered_after, id)) < recs.length || !afterOf(state.delivered_after, id))), tk = new Set(tokenUsed)  // 8.4.23: no later step, no model credit for a late lesson
+    const m = new Set((modelUsed ?? []).filter(id => !late(id) || touched.has(id))), tk = new Set(tokenUsed)  // 8.4.23
     const used = playbook.filter(id => m.has(id) || tk.has(id))  // item H: H1 ∪ H2, injected set, injected order
     const usedIds = used.filter(isValidPatternId).slice(0, 20)  // log row: valid shape only; absent when none is left
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
