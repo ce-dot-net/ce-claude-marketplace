@@ -59,8 +59,8 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   // 8.4.5: no evidenced ids but a fresh shown set (the injected patterns of that answer): the vote goes to the shown set with vote_scope 'shown',
   // only while the server advertises vote_scope (voteScopeEnabled; no env knob). Evidenced ids stay primary.
   const shown = fresh && !evidenced.length ? ints(prev.shown_ids) : []
-  const scopeOn = await voteScopeEnabled($, s)  // 8.4.23: logged in rejection_check (boolean)
-  const useShown = shown.length > 0 && scopeOn
+  const scopeOn = shown.length > 0 && await voteScopeEnabled($, s)  // lazy as in 8.4.22; logged as vote_scope (false = not consulted: evidenced ids or no shown set)
+  const useShown = scopeOn
   const ids: number[] = useShown ? shown : evidenced
   const on = tooLong ? undefined : await downvoteEnabled($, s)
   // 8.4.3 unresolved (server capability feedback_unresolved, read only when 8.4.2 would stop at prev_stale / empty_ids): the vote is
@@ -81,7 +81,9 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   // 8.4.3 (prod finding: an untargeted vote books nothing): unresolved rows say whether the vote carries a target and why not. The target
   // is fixed here (the pending file); takeVote only re-checks the UUID, so this is what is sent. 'other' is not reachable from here.
   const targetLog: Record<string, unknown> = !unresolved ? {} : target ? { target: true } : { target: false, no_target_reason: prev === undefined ? 'no_prev_record' : 'no_prev_retrieval' }
-  const modelWanted = gate === null && !matched && !upPhrase && await modelOk()
+  // 8.4.23: a record kept past a task-less answer (kept_past_taskless) is judged by PHRASE only: no model call, no model downvote / upvote
+  const keptSkip = gate === null && !matched && !upPhrase && prev?.kept_past_taskless === true && await modelOk()
+  const modelWanted = gate === null && !matched && !upPhrase && prev?.kept_past_taskless !== true && await modelOk()
   // the judges (down and up) read at most REJECTION_PROMPT_MAX code points of the head: a longer first line would be judged as if the cut were the whole message, so it is not judged
   const headTooLong = cps(messageHead(text)).length > REJECTION_PROMPT_MAX
   const modelCandidate = modelWanted && !headTooLong
@@ -116,7 +118,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     return null
   }
   if (!useModel) {
-    const failed = gate ?? (matched ? null : upPhrase ? 'upvote_phrase' : noTarget && modelCandidate ? (prev === undefined ? 'no_prev_record' : 'no_target_record') : modelWanted && headTooLong ? 'too_long_for_judge' : 'no_phrase')  // only when the model would have run
+    const failed = gate ?? (matched ? null : upPhrase ? 'upvote_phrase' : keptSkip ? 'kept_phrase_only' : noTarget && modelCandidate ? (prev === undefined ? 'no_prev_record' : 'no_target_record') : modelWanted && headTooLong ? 'too_long_for_judge' : 'no_phrase')  // only when the model would have run
     const skipped = failed === null ? await write('downvote', { detect_source: 'phrase' }) : failed
     await relLog($, s, row(skipped, {}, await nowIso($)))
     if (matched) await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', matched, downvote_sent: skipped === null,

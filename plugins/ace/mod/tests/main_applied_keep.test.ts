@@ -94,7 +94,7 @@ test('repeated task-less answers: the record stays the task\'s, at unchanged, an
 })
 
 test('kept record: a model-path rejection is skipped (no model call, failed kept_phrase_only), no vote', async ($, on) => {
-  const h = host(on, base({ model: () => ans(true, 0.95) }))
+  const h = host(on, base({ model: (r: any) => ans(String(r.prompt).includes('<user_message>\n' + NEUTRAL + '\n'), 0.95) }))  // rejects only the NEUTRAL reply
   await afterTask($, h)
   await taskless($)
   await submit($, NEUTRAL)

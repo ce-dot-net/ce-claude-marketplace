@@ -390,13 +390,16 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       // 8.4.3: a human turn ends the old follow-up target before anything branches (only this turn's final record may set a new one)
       if ((human || e.reason !== 'answer' || e.isAborted || running) && await $.fs.exists(followupTargetFile(s)).catch(() => false))  // no rm process when there is none
         await rm($, followupTargetFile(s)).catch(() => {})
-      // 8.4.23: a task-less answer does NOT replace a FRESH (< 6 h) record of a real main task: the whole record (ids, shown_ids, retrieval_id, answer_tail)
-      // stays the task's, so the next approval / rejection still votes on it (it was dropped as empty_ids). Stale or task-less records are replaced as before.
+      // 8.4.23: a task-less answer does NOT replace a FRESH (< 6 h from the task's own `at`) record of a real main task: ids, shown_ids, retrieval_id,
+      // task_session_id and `at` stay the task's, so the next approval / rejection still votes on it (it was dropped as empty_ids). Only answer_tail
+      // follows the latest answer (the rejection model judges the reply against the answer it reacts to), and kept_past_taskless marks the record:
+      // handlers/prompt.ts then lets only a PHRASE downvote. Stale or task-less records are replaced as before; a real task's record has no flag.
       const keep = !anchor && human ? await readJson($, `${s.sdir}/last-main-applied.json`) : undefined
       const keepAt = num(keep?.at)
       const keepIt = typeof keep?.task_session_id === 'string' && keep.task_session_id !== '' && keepAt !== undefined && await $.clock.now() / 1000 - keepAt < REJECTION_PREV_MAX_AGE_S
-      if (!anchor && human && e.reason === 'answer' && !e.isAborted && !keepIt)
-        await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(e.answer), retrieval_id: null })).catch(() => {})
+      if (!anchor && human && e.reason === 'answer' && !e.isAborted)
+        await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify(keepIt ? { ...keep, answer_tail: answerTail(e.answer), kept_past_taskless: true }
+          : { task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(e.answer), retrieval_id: null })).catch(() => {})
       if (!anchor || (state && state.task_session_id !== anchor)) {
         if (anchor && state) {
           // 8.4.19: a turn anchored to ANOTHER task than the state's (the notification turn of a deferred task a promoted prompt overtook) is not the state task's
