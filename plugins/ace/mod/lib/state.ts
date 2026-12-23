@@ -6,6 +6,7 @@ import { redact } from './redact'
 import { shapeTask } from './paste'
 import { isValidPatternId, STATE_CAP } from './render'
 import { CONTENT_CAP } from './evidence'
+import { num } from './pyjson'
 
 // ---------- plugin_data_dir ----------
 export const safeComponent = (c: string | undefined | null): string => {
@@ -73,10 +74,12 @@ export type StateUpdate = { shown?: ShownSearch; scores?: ShownScore[]; rendered
   forkOf?: string
   promptAt?: string  // 8.4.22: when the task's prompt was submitted (ISO 8601 UTC) -> trace.timestamp
   taskAnswerEnd?: string  // 8.4.22: the last visible answer paragraph before the task's prompt (redacted, taken at typing, only with the gate open) -> trace.task_answer_end
+  after?: number  // 8.4.23: the tool steps of the task done when ids were delivered WITH a tool result (the step that carried them counts as done): a NEW id is credited by later steps only; absent = the task start
   startHead?: string; promptId?: string; taskOrigin?: string }  // 8.4.6 promptId: Claude Code's prompt_id of the task (the Python Stop's rebind anchor)  // 8.4.6: HEAD at task start ('' = none): the base of git.session_commits  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
 export function mergeState(prior: any, u: StateUpdate): any {
   const p = prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : {}
   const ids: string[] = Array.isArray(p.pattern_ids) ? [...p.pattern_ids] : Array.isArray(prior) ? [...prior] : []
+  const was = new Set(ids)
   const have = new Set(ids)  // a set, not includes(): a very large update must not make the merge quadratic
   for (const id of u.ids ?? []) if (isValidPatternId(id) && !have.has(id)) { have.add(id); ids.push(id) }
   const state: any = {
@@ -128,6 +131,13 @@ export function mergeState(prior: any, u: StateUpdate): any {
     else ss.push({ retrieval_id: u.shown.retrieval_id, log_ids: [...u.shown.log_ids], ...(u.shown.cached ? { cached: true as const } : {}) })
   }
   if (ss.length) state.shown_searches = ss
+  // 8.4.23 (mod-only): delivered_after = { lesson id: tool steps done at its delivery } for a lesson that arrived with a tool result; the evidence looks at later steps only.
+  // The first delivery wins; ids of the task start (and already known ones) have none. Values are kept as read (a pyLoads float stays a float; pyDumps writes it back).
+  const da: Record<string, unknown> = {}
+  if (p.delivered_after && typeof p.delivered_after === 'object' && !Array.isArray(p.delivered_after))
+    for (const [k, v] of Object.entries(p.delivered_after)) { const n = num(v); if (n !== undefined && n > 0 && Number.isFinite(n)) da[k] = v }
+  if (typeof u.after === 'number' && u.after > 0) for (const id of u.ids ?? []) if (isValidPatternId(id) && !was.has(id) && !(id in da)) da[id] = u.after
+  if (Object.keys(da).length) state.delivered_after = da
   const rs = u.renderedShown !== undefined ? (u.renderedShown.length && state.retrieval_id ? { retrieval_id: state.retrieval_id, log_ids: u.renderedShown, ...(u.renderedCached ? { cached: true as const } : {}) } : undefined) : p.rendered_shown
   if (rs) state.rendered_shown = rs
   const at = u.agentType ?? p.agent_type // mod-only: its turn.complete carries no agent type; Python ignores the key
