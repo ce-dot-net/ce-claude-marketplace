@@ -1,6 +1,6 @@
 // The show receipt: on every context delivery (and on "nothing shown": control arm, fully filtered, no rows) ONE small queue entry per retrieval_id, sent by io/receipt_queue.ts.
 // Independent of the learn trace. Never throws, never waits for the send.
-import { drainReceipts, receiptDir, receiptFile, receiptNames, receiptRow, RECEIPT_MAX } from '../io/receipt_queue'
+import { drainReceipts, receiptDir, receiptFile, receiptNames, receiptRow, RECEIPT_HARD_MAX, RECEIPT_MAX } from '../io/receipt_queue'
 import { readJson, writePrivate } from '../io/fs'
 import { type Load, type Sess, disabled, enqueue, showReceiptAnnounced } from '../io/state'
 import { pyDumps } from '../lib/pyjson'
@@ -15,7 +15,7 @@ export async function noteReceipt($: any, L: Load, s: Sess, a: { rid: unknown; o
     if (typeof a.rid !== 'string' || !a.rid) return  // a failed search has none
     if (!isUuid(a.rid)) { await receiptRow($, s, 'skipped', { reason: 'no_uuid', origin: a.origin }); return }  // the server answers 422 to anything else: never sent
     const delivered = a.delivered ?? a.ids?.length ?? 0
-    const ids = [...new Set((a.logIds ?? logIdsOf(a.ids ?? [], a.rlog ?? {})).filter((x): x is number => Number.isInteger(x)))].slice(0, delivered)  // integers only, never more than delivered
+    const ids = [...new Set((a.logIds ?? logIdsOf(a.ids ?? [], a.rlog ?? {})).filter((x): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x > 0))].slice(0, delivered)  // positive safe integers only (a bad id is dropped, not the receipt), never more than delivered
     if (delivered > 0 && !ids.length) { await receiptRow($, s, 'skipped', { reason: 'no_log_ids', origin: a.origin }); return }  // shown, but no exact ids: no false "nothing shown"
     const rid = a.rid
     await enqueue(L, `receipt:${s.root}`, async () => {
@@ -29,9 +29,16 @@ export async function noteReceipt($: any, L: Load, s: Sess, a: { rid: unknown; o
         for (const n of earlier) for (const x of (await readJson($, `${receiptDir(s)}/${n}`))?.shown_log_ids ?? []) have.add(Number(x))
         if (ids.every(x => have.has(x))) return
       }
-      if (names.length >= RECEIPT_MAX) { await receiptRow($, s, 'dropped', { reason: 'queue_full', origin: a.origin }); return }
+      let full = names.length >= RECEIPT_HARD_MAX
+      if (!full && names.length >= RECEIPT_MAX) {  // only PENDING entries count toward the bound (sent / dead tombstones do not)
+        let pending = 0
+        for (const n of names) if ((await readJson($, `${receiptDir(s)}/${n}`))?.state === 'pending') pending++
+        full = pending >= RECEIPT_MAX
+      }
+      if (full) { await receiptRow($, s, 'dropped', { reason: 'queue_full', origin: a.origin }); return }
       await writePrivate($, file, pyDumps({ v: 1, retrieval_id: rid, shown_log_ids: ids, nothing_shown: !ids.length, origin: a.origin, ...(a.tsid ? { session_id: a.tsid } : {}),
         org: s.org ?? null, project: s.project, state: 'pending', attempts: 0, next_at: 0, created_at: await $.clock.now() }))
+      L.receiptIdle = false
       await receiptRow($, s, 'enqueued', { origin: a.origin, ids: ids.length, nothing_shown: !ids.length })
     })
     void drainReceipts($, L, s)  // not awaited: a send never delays the prompt or the tool

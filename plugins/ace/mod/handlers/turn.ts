@@ -6,7 +6,7 @@ import { SINK_WRITE_SH } from '../lib/sh'
 import { endRow, logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, combineAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
+import { type Load, type Sess, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
 import { APPLIED_LOG_IDS_CAP, REJECTION_PREV_MAX_AGE_S, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf } from '../lib/evidence'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
@@ -19,7 +19,7 @@ import { enqueueVerified, settleVote } from '../io/vote'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
-import { doubleBookedFile, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
+import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
 export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
@@ -51,7 +51,7 @@ async function userMessagesRow($: any, s: Sess, typed: (NonNullable<Taken> & { q
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop', effortEvent: string | undefined,
   legacySummaryCap = 2000, usedText = answer, anchorId: string | null = null,
   partial?: { follow: { text: string; truncated: boolean; ts: string; answer_end?: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null },
-  deferred?: { answer?: string; evalOk?: boolean }): Promise<boolean | 'later'> {  // 8.4.25 deferred: the task was delegated; answer = its stored ORIGINAL answer (evalOk: a partial trace may self-eval)  // anchorId: the turn anchor, the task id a missing / unreadable state cannot give
+  deferred?: { answer?: string; evalOk?: boolean; onUnsent?: () => Promise<void> }): Promise<boolean | 'later'> {  // 8.4.25 deferred: the task was delegated; answer = its stored ORIGINAL answer (evalOk: a partial trace may self-eval)  // anchorId: the turn anchor, the task id a missing / unreadable state cannot give
   const t0 = await $.clock.now()
   const agentId = key === 'main' ? undefined : key
   const recs = await takeTools($, L, s, key)
@@ -123,7 +123,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const late = (id: string) => afterOf(state.delivered_after, id) > 0
   const laterStep = (id: string) => !late(id) || Math.ceil(afterOf(state.delivered_after, id)) < recs.length  // a tool step follows its delivery
   // the final message names an id only counts for a late lesson when a later step exists (no step after the delivery = nothing it could have been used in)
-  const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, combineAnswers(deferred?.answer, usedText), hayOf, { msgOk: laterStep })
+  const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, joinAnswers(deferred?.answer, usedText), hayOf, { msgOk: laterStep })
   // the model (self-eval) credit of a late lesson is accepted only when the LATER steps touch it (its id or one non-generic evidence token); the rest is advisory
   const touched = new Set(usedPatternIds(playbook, state.pattern_contents ?? {}, undefined, hayOf, { touch: true }).filter(late))
   const tsid: string | undefined = state.task_session_id ?? undefined
@@ -291,16 +291,16 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   if (later) {
     // item 1b: session.end flushes a still-pending chain with H2 ids; whichever comes first dispatches, once.
     // the entry stays until the learn is out: a session end after the self-eval answered waits for that send, not for the check
-    let sending: Promise<boolean> | undefined
+    let sending: Promise<boolean> | undefined, dispatched: boolean | undefined
     const p = { ctl: new AbortController(), flush: () => { leave(); return sending ?? once(null) } }
     const once = (ids: string[] | null): Promise<boolean> => {
       if (sending) return Promise.resolve(false)
-      return sending = dispatch(ids).finally(() => L.pendingLearns.delete(p))
+      return sending = dispatch(ids).then(r => { dispatched = r; return r }).finally(() => L.pendingLearns.delete(p))
     }
     L.pendingLearns.add(p)
     void selfEval($, s, gateText, combineAnswers(deferred?.answer, answer), playbook, state.pattern_contents ?? {}, recs, p.ctl.signal, state.delivered_after).catch(() => null)
       .then(async m => {
-        if (!(await once(m?.ids ?? null))) return
+        if (!(await once(m?.ids ?? null))) { if (dispatched === false && deferred?.onUnsent) await deferred.onUnsent().catch(() => {}); return }  // a delayed partial dispatch that failed gives the typed follow-up back
         const rv = m?.review
         $.ui.log(learnLine(rv && Number(rv.quality_pct) > 0 ? rv : { time_saved: rv?.time_saved }))
       })
@@ -430,7 +430,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification
         L.deferred = anchor
         await $.fs.write(deferFile(s), anchor)
-        await storeDeferAnswer($, s, anchor, e.answer)  // 8.4.25: the original answer, for the learn at the notification
+        if (!(await readDeferAnswer($, s, anchor).catch(() => undefined))) await storeDeferAnswer($, s, anchor, e.answer)  // 8.4.25: the ORIGINAL answer, once: a re-delegating turn never overwrites it
         const types: Record<string, number> = {}
         for (const t of running) types[t] = (types[t] ?? 0) + 1
         await relLog($, s, { timestamp: await nowIso($), event: 'learn_deferred', hook: 'Stop', session_id: s.sessionId, types, task_session_id: anchor, source: 'mod' })
@@ -465,7 +465,7 @@ export async function partialDeferred($: any, L: Load, s: Sess, text: string, ne
   await clearDeferred($, L, s)
   const follow = await shapeFollowUp($, L, s, text)
   if (follow) await writeDoubleBooked($, s, newTsid, anchor)
-  const ok = await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', anchor, { follow }, { answer: stored, evalOk: L.interactive !== false })
+  const ok = await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', anchor, { follow }, { answer: stored, evalOk: L.interactive !== false, onUnsent: async () => { if (follow) { await queueOwnText($, L, s, text, newTsid); await rm($, doubleBookedFile(s)) } } })
   if (ok === false && follow) await rm($, doubleBookedFile(s))  // nothing was sent: the next task is not double booked ('later' = the self-eval is pending, the follow-up goes with that trace)
   return ok !== false && !!follow
 }
@@ -475,7 +475,7 @@ export async function partialDeferred($: any, L: Load, s: Sess, text: string, ne
 // hook that was cut off leaves it for the next session start of the SAME project (recoverDeferred). Typed texts are not stored with it (counted as unsent at end).
 export const deferredDir = (s: Sess) => `${s.pdir}/deferred-partial`
 export async function endDeferred($: any, L: Load, s: Sess): Promise<void> {
-  if (await partialTracesGate($, L, s)) return
+  if (await partialTracesGate($, L, s)) { await rm($, deferAnswerFile(s)).catch(() => {}); return }  // the stored original answer must not linger (the deferral marker stays: the end row counts it)
   const anchor = await deferredAnchor($, L, s)
   const state = anchor ? await readState($, s, 'main') : undefined
   if (!anchor || !state) return

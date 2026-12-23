@@ -198,8 +198,9 @@ def _deferred_text(m) -> str:
 
 def _partial_text(m) -> str:
     """the partial-trace sentence of a report line (empty without partial tasks)"""
+    # ONE denominator for the partial share, here and in the 'main used (partial traces ...)' line: partial executions with a known used count
     return "partial: %d, used %s, used unknown for the self-eval part · main used incl. partial %s" % (
-        m["partial_tasks"], _share(m["partial_used_tasks"], m["partial_tasks"]), _share(m["incl_used_tasks"], m["incl_with_exec"] - m["incl_used_unknown"]))
+        m["partial_tasks"], _share(m["partial_used_tasks"], m["partial_with_exec"] - m["partial_used_unknown"]), _share(m["incl_used_tasks"], m["incl_with_exec"] - m["incl_used_unknown"]))
 
 
 def _main_core(tl) -> dict:
@@ -299,7 +300,7 @@ def analyze_relevance(entries: List[Dict[str, Any]], splits=None) -> dict:
                     e[f] = None
         clean.append(e)
     rows = sorted(clean, key=lambda e: (_when(e) or floor, rank(e), ident(e)))
-    fresh = lambda: {"partial": False, "deferred": False, "search": None, "exec": None, "real": False, "out": set(), "sidx": None, "eidx": None, "tmin": None}
+    fresh = lambda: {"partial": False, "deferred": False, "execs": [], "search": None, "exec": None, "real": False, "out": set(), "sidx": None, "eidx": None, "tmin": None}
     tasks: Dict[str, dict] = {}
     by_sess: Dict[Any, List[str]] = defaultdict(list)
     for i, e in enumerate(rows):  # pass 1: main prompt searches open a task
@@ -340,16 +341,26 @@ def analyze_relevance(entries: List[Dict[str, Any]], splits=None) -> dict:
         t = tasks.setdefault(k, fresh())
         t["eidx"] = i if t["eidx"] is None else min(t["eidx"], i)
         t["exec"] = _better_exec(t["exec"], e)
-        if e.get("partial") is True:
-            t["partial"] = True
+        t["execs"].append(e)  # time order (rows are sorted): the LAST one decides partial, below
         if e.get("deferred") is True:
             t["deferred"] = True
         _touch(t, e)
-    for e in rows:  # 8.4.25: older rows carry no partial field: the partial_trace_taken event of the same task marks it
+    taken_at: Dict[str, list] = defaultdict(list)
+    for e in rows:  # 8.4.25: older rows carry no partial field: the partial_trace_taken event of the same task marks the execution row that follows it
         if ev_of(e) == "partial_trace_taken" and _sid(e.get("task_session_id")) in tasks:
-            tasks[_sid(e.get("task_session_id"))]["partial"] = True
+            taken_at[_sid(e.get("task_session_id"))].append(_when(e))
         if ev_of(e) == "learn_deferred" and _sid(e.get("task_session_id")) in tasks:  # 8.4.25: older rows carry no deferred field
             tasks[_sid(e.get("task_session_id"))]["deferred"] = True
+    # a task is PARTIAL when its LAST execution row is partial (field), or is a field-less old row within 5 minutes of a partial_trace_taken event of the task (the event is logged right before its row); a later full row makes it full.
+    # A task known only by the event (no execution row in scope) is partial too.
+    for k, t in tasks.items():
+        ex = t["execs"]
+        if ex:
+            last = ex[-1]
+            lw = _when(last)
+            t["partial"] = last.get("partial") is True or ("partial" not in last and any(w is not None and lw is not None and abs((w - lw).total_seconds()) <= 300 for w in taken_at.get(k, [])))
+        else:
+            t["partial"] = k in taken_at
     unlinked = 0
     sub_unlinked = 0
     by_task_sess: Dict[Any, List[str]] = defaultdict(list)  # EVERY task with a search or an execution row in scope (an execution-only task too), by first row

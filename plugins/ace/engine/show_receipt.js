@@ -33,6 +33,7 @@ async function observe(url, init) {
   await client.request('/retrieval/' + input.retrieval_id + '/shown', 'POST', { shown_log_ids: ids });
   process.exit(0);
 })().catch((e) => {
+  if (last !== null && last >= 200 && last < 300) process.exit(0);  // the POST was answered 2xx; the SDK only failed to read the body
   const st = last ?? (typeof e?.status === 'number' ? e.status : typeof e?.statusCode === 'number' ? e.statusCode : null);
   if (st !== null) say(st);
   process.stderr.write(errText(e) + '\n');

@@ -34,7 +34,7 @@ def preflight():
     node = shutil.which('node')
     if not node:
         return None, 'no node on PATH'
-    missing = [f for f in ('search.js', 'learn.js', 'resolve.js') if not (ENGINE_DIR / f).is_file()]
+    missing = [f for f in ('search.js', 'learn.js', 'resolve.js', 'origin.js') if not (ENGINE_DIR / f).is_file()]
     if missing:  # node would exit 1 on these, which learn must read as "may have sent"
         return None, 'engine file missing: %s' % ','.join(missing)
     if any(d.is_dir() for d in PLUGIN_LOCAL_CORES):  # DESIGN §23: no ace-cli needed

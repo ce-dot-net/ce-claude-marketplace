@@ -123,6 +123,8 @@ export type Load = {
   acctHome?: string                              // 8.4.21: the OS account home (io/usermsg.ts), resolved once per load
   mainTurn?: string                              // 8.4.21: the main turn in flight (turn.start .. turn.complete): the turn a mid-turn text can be delivered into (io/usermsg.ts)
   umWait?: boolean                               // 8.4.21: this load holds a typed text still waiting for its delivery (tool.call looks at the buffer only then)
+  receiptAt?: number                             // 8.4.25: when the last receipt drain started (throttle)
+  receiptIdle?: boolean                          // 8.4.25: the last drain left nothing pending and nothing was enqueued since
   receiptDrain?: Promise<void>                   // 8.4.25: the show receipt drain in flight (single flight; session.end awaits it)
   ended?: Map<string, number>                    // 8.4.18: task id -> rank of the end row already written in this load (io/log.ts endRow)
 }
@@ -503,6 +505,8 @@ export async function readDeferAnswer($: any, s: Sess, tsid: string): Promise<st
   return d && d.task_session_id === tsid && typeof d.answer === 'string' && d.answer ? cpSlice(d.answer, DEFER_ANSWER_MAX) : undefined
 }
 // original answer first; the later answer fills what is left of the limit (cut first)
+// the whole text for the token evidence (usedPatternIds caps it itself): original, then the later answer, no cut
+export const joinAnswers = (orig: string | undefined, later: string): string => orig ? (later ? orig + '\n' + later : orig) : later
 export function combineAnswers(orig: string | undefined, later: string, max = DEFER_ANSWER_MAX): string {
   if (!orig) return later
   const o = cpSlice(orig, max), room = max - [...o].length - 1

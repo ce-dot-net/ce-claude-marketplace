@@ -48,3 +48,7 @@ def pytest_sessionfinish(session, exitstatus):
     if REAL_LOG_WRITES:
         print('\nFAIL: the plugin-local suite wrote to the real %s' % REAL_LOG)
         session.exitstatus = 1
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "real_ace_cli: run with the real ace-cli (the root conftest opts the hermetic fake out); registered here so this directory's runs do not warn")

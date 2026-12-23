@@ -39,7 +39,7 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
   try { await $.session.version() } catch (err) {
     if (err instanceof TypeError && L.sess) await relLog($, L.sess, { timestamp: await nowIso($), event: 'mod_feature_unavailable', feature: 'tool.judge', note: 'permission_gate trace unavailable on this Claude Code version', session_id: L.sess.sessionId, source: 'mod' }).catch(() => undefined)
   }
-  if (L.sess) void drainReceipts($, L, L.sess)  // 8.4.25: show receipts an earlier session could not send (not awaited)
+  if (L.sess) void drainReceipts($, L, L.sess, { force: true })  // 8.4.25: show receipts an earlier session could not send (not awaited)
   try { autoUpdate($, L) } catch { /* round 4: below client_policy min, non-interactive only; never blocks the start */ }
   // 8.4.12: the trace queue's session start (the old --update-check sweep + --replay rows): the script stays Python (a learn child cannot be a mod), the mod only spawns it
   void python($, 'utils/ace_trace_queue.py', ['--session-start', '--sweep', '--cwd', e.cwd], $.plugin.root, 30_000).catch(() => undefined)
@@ -57,7 +57,6 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
   for (const p of [...L.pendingLearns]) { p.ctl.abort(); await p.flush().catch(() => false) }
   try {
     if (s) {
-      await drainReceipts($, L, s)  // 8.4.25: the show receipts due now (bounded: 5 sends, each <= 15 s)
       await flushVote($, L, s).catch(async () => relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', reason: 'session_end_unflushed', session_id: s.sessionId, source: 'mod' }).catch(() => {}))  // 8.4.5: a pending vote leaves with the session (queued feedback trace), before the dir goes
       await endDeferred($, L, s).catch(() => {})  // 8.4.21: a deferred task is learned as a partial trace (stored for the next start if it fails)
       await countUnsent($, s).catch(() => {})  // 8.4.21: typed texts that never travelled are counted
@@ -88,6 +87,8 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
       if (!busy) await rm($, s.sdir)
     }
   } catch { /* never block the exit */ }
+  // 8.4.25: the show receipts due now, LAST and bounded: at most 2 sends, raced against a 4 s deadline (a hung send never holds the exit; the rest waits for the next start)
+  try { if (s) { const deadline = new Promise<void>(r => { $.clock.after(4000, () => r()) }); await Promise.race([drainReceipts($, L, s, { force: true, perRun: 2 }), deadline]) } } catch { /* never block the exit */ }
   L.tools.clear(); L.toolBytes?.clear(); L.toolBudgetFull?.clear(); L.turnAnchor.clear(); L.spawnPrompts.clear(); L.late.clear(); L.agentTypes.clear(); L.earlyStart.clear()
   L.agentEffort.clear(); L.domains = null; L.sess = null
   L.reprobeGen++  // 8.2.4: stops a server_error re-probe chain
