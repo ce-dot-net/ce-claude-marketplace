@@ -13,7 +13,9 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parent.parent / "engine" / "show_receipt.js"
 RID = "11111111-2222-4333-8444-555555555555"
-pytestmark = pytest.mark.skipif(not shutil.which("ace-cli") or not shutil.which("node"), reason="needs node and a global ace-cli (its @ace-sdk/core)")
+# the hermetic conftest puts a fake ace-cli (no core behind it) first on PATH: the real one is looked up without it
+REAL_PATH = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if "fake-bin" not in p)
+pytestmark = [pytest.mark.real_ace_cli, pytest.mark.skipif(not shutil.which("ace-cli", path=REAL_PATH) or not shutil.which("node", path=REAL_PATH), reason="needs node and a global ace-cli (its @ace-sdk/core)")]
 
 
 class Stub:
@@ -50,7 +52,7 @@ class Stub:
 
 
 def send(url, ids=(1, 2), rid=RID, tmp=None):
-    env = {**os.environ, "ACE_SERVER_URL": url, "ACE_API_TOKEN": "ace_user_testtoken", "ACE_CONFIG_PATH": str(Path(tmp or "/tmp") / "nocfg.json")}
+    env = {**os.environ, "PATH": REAL_PATH, "ACE_SERVER_URL": url, "ACE_API_TOKEN": "ace_user_testtoken", "ACE_CONFIG_PATH": str(Path(tmp or "/tmp") / "nocfg.json")}
     return subprocess.run(["node", str(SCRIPT)], input=json.dumps({"retrieval_id": rid, "shown_log_ids": list(ids), "org": "org_x", "project": "prj_x"}),
                           env=env, capture_output=True, text=True, timeout=60)
 
