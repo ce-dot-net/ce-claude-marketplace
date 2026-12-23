@@ -7,6 +7,8 @@ import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor,
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
+import { redact } from '../lib/redact'
+import { cpSlice } from '../lib/text'
 import { type Followup, followupField, fullStepsOn, isUuid, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
 import { type StateUpdate, dataRootFromPluginRoot, mergeState, safeComponent as safe, shedScores, STATE_MAX_BYTES } from '../lib/state'
 import { type Ctx, type Env, type State, exportEnv, globalConfigPath, machineMapPath, readEnv, resolveContext } from '../context/index'
@@ -486,6 +488,26 @@ export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', car
 }
 // §16 P2: the deferral survives a mod reload on disk (tsid only).
 export const deferFile = (s: Sess) => `${s.sdir}/learn-deferred`
+// 8.4.25: the ORIGINAL answer of a delegating task (its first Stop, deferred), kept local (0600, redacted, first 4000 code points) until the task is learned or dropped
+export const deferAnswerFile = (s: Sess) => `${s.sdir}/learn-deferred-answer.json`
+export const DEFER_ANSWER_MAX = 4000
+export async function storeDeferAnswer($: any, s: Sess, tsid: string, answer: string): Promise<void> {
+  try {
+    const text = cpSlice(redact(String(answer ?? '')), DEFER_ANSWER_MAX)
+    if (text.trim()) await writePrivate($, deferAnswerFile(s), pyDumps({ task_session_id: tsid, answer: text, at: await $.clock.now() }))
+  } catch { /* fail-open: the old behaviour */ }
+}
+// the stored answer of THIS task, or undefined (no file, corrupt, another task, wrong shape)
+export async function readDeferAnswer($: any, s: Sess, tsid: string): Promise<string | undefined> {
+  const d = await readJson($, deferAnswerFile(s))
+  return d && d.task_session_id === tsid && typeof d.answer === 'string' && d.answer ? cpSlice(d.answer, DEFER_ANSWER_MAX) : undefined
+}
+// original answer first; the later answer fills what is left of the limit (cut first)
+export function combineAnswers(orig: string | undefined, later: string, max = DEFER_ANSWER_MAX): string {
+  if (!orig) return later
+  const o = cpSlice(orig, max), room = max - [...o].length - 1
+  return room > 0 && later ? o + '\n' + cpSlice(later, room) : o
+}
 export async function deferredAnchor($: any, L: Load, s: Sess): Promise<string | null> {
   const tsid = L.deferred ?? (await readText($, deferFile(s)))?.trim()
   return tsid && (await readState($, s, 'main'))?.task_session_id === tsid ? tsid : null
@@ -493,6 +515,7 @@ export async function deferredAnchor($: any, L: Load, s: Sess): Promise<string |
 export async function clearDeferred($: any, L: Load, s: Sess) {
   L.deferred = undefined
   if (await $.fs.exists(deferFile(s))) await rm($, deferFile(s))
+  if (await $.fs.exists(deferAnswerFile(s)).catch(() => false)) await rm($, deferAnswerFile(s))
 }
 
 export type HookArgs<E extends EventName> = Parameters<Hook<E>>
