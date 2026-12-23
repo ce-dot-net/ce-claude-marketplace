@@ -51,7 +51,7 @@ export function serverFields(resp: any): { empty_reason?: 'no_use' | 'encode_tim
 }
 export async function nowIso($: any) { return new Date(await $.clock.now()).toISOString() } // UTC, trailing Z
 export function relLog($: any, s: Sess, obj: any) {
-  return run($, ['/bin/sh', '-c', APPEND_SH, 'sh', `${s.logs}/ace-relevance.jsonl`, s.logRoot], { stdin: pyDumps(obj) + '\n' })
+  return run($, ['/bin/sh', '-c', APPEND_SH, 'sh', `${s.logs}/ace-relevance.jsonl`, s.logRoot], { stdin: pyDumps(s.pluginVersion ? { ...obj, plugin_version: s.pluginVersion } : obj) + '\n' })
 }
 // 8.4.18: ONE terminal row per task id. Rank (higher wins): 3 a real learn outcome (learn_dispatched / learn_parked / trace_sinked /
 // learn_skipped / learn_lost: written by the learn path itself, which reaps the state, so nothing competes after it), 2 task_replaced /

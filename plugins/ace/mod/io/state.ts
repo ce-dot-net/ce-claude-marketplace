@@ -14,7 +14,7 @@ import { cliRun } from './cli'
 
 export const UNBOUND_RECHECK_MS = 15_000
 export type Sess = { sessionId: string; cwd: string; project: string; org?: string; root: string; pdir: string; sdir: string;
-  logs: string; logRoot: string; minChars: number; extraPrefixes: string[]; clientId: string }
+  logs: string; logRoot: string; minChars: number; extraPrefixes: string[]; clientId: string; pluginVersion?: string }
 export const uuid = (): string => {
   const c: any = (globalThis as any).crypto
   if (c?.randomUUID) return c.randomUUID()
@@ -68,7 +68,8 @@ export async function resolveSession($: any, cwd: string, L?: Load): Promise<Ses
   const manifest = await readJson($, `${$.plugin.root}/.claude-plugin/plugin.json`)
   return { sessionId, cwd, project, org, root, pdir, sdir: `${pdir}/sessions/${safe(sessionId)}`, logs: `${c.root}/.claude/data/logs`, logRoot: c.root,
     minChars: Number.isFinite(minRaw) && minRaw > 0 ? minRaw : 12, extraPrefixes: extra,
-    clientId: `claude-code-plugin/${manifest?.version ?? '0.0.0'}` }
+    clientId: `claude-code-plugin/${manifest?.version ?? '0.0.0'}`,
+    pluginVersion: typeof manifest?.version === 'string' ? manifest.version : undefined }  // 8.4.24: on every relevance row (relLog)
 }
 // Per-load state, created in register (a reload starts over). What a learn needs is on disk: the F-080 state, the tool
 // records, a mid-turn prompt. Lost on a reload: the Stop effort, title, in-flight claims, pending late searches.
