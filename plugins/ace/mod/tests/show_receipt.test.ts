@@ -10,8 +10,10 @@
 //    prompt-time context (origin prompt, main prompt + machine prompts), subagent spawn (agent), late inject of a resumed run (late), domain shift (domain),
 //    trigger at action (action), /ace-search (command). Each also on the control arm (arm does not inject) and when dedupe/filter leaves no row: shown_log_ids [] .
 //    Interactive and headless alike. The post-compaction re-inject re-shows an earlier search: no new receipt (same retrieval_id).
-//  * Dedupe: one entry per retrieval_id (file name = the id); first delivery wins, a later one for the same id (cache hit, re-inject) enqueues nothing; a SENT entry stays
-//    as a tombstone (state 'sent') so a re-delivery after success never sends twice; tombstones/dead entries go after 7 days.
+//  * Dedupe: one entry per PAIR (retrieval_id, delivered id set): file <id>.<8 hex of sha256 of the sorted ids>.json. The same set again enqueues nothing; a later delivery of the same
+//    retrieval_id whose ids are not all covered by its earlier entries is a SECOND receipt with that delivery's full id set (the server unions); an empty set after an earlier entry adds nothing.
+//    A SENT entry stays as a tombstone (state 'sent') so a re-delivery after success never sends twice; tombstones/dead entries go after 7 days.
+//  * receipt_unavailable: the send script exits 3 (gate: no client.request / no engine core): one log row per drain (reason no_request | no_engine), counts only.
 //  * Durability: the entry is written (private 0600, atomic, pyDumps) BEFORE any send, in <root>/show-receipts/<id>.json; a dying process leaves a pending entry the next
 //    session.start / delivery / session.end drain sends. Records that are read and rewritten go through pyDumps (PyFloat trap), never JSON.stringify.
 //  * Send: drain = up to 5 due entries per run, single-flight, started WITHOUT awaiting after an enqueue (never blocks), awaited at session.end; skipped while the token
@@ -206,3 +208,33 @@ test('privacy: entries and the send hold ids and counts only (no prompt text, no
   expect(Object.keys(e).filter(k => !allowed.includes(k))).toEqual([])
   for (const t of [JSON.stringify(e), sends(h)[0].stdin]) for (const bad of [HUMAN.slice(0, 20), CWD + '/', '/home/u', 'ace-cli search', 'Second line']) expect(t).not.toContain(bad)
 })
+
+const slice = (rid: string, n: number) => { const d = JSON.parse(S8); return JSON.stringify({ ...d, retrieval_id: rid, similar_patterns: d.similar_patterns.slice(0, n) }) }
+test('pair tombstone: the same retrieval id with NEW ids is a second receipt with the new delivery\'s full set; the same set never again', async ($, on) => {
+  const seq = [slice(RID, 3), slice(RID, 6), slice(RID, 6)]; let i = 0
+  const h = mk({ on, opts: { search: () => ({ stdout: seq[Math.min(i++, 2)]! }) } }); await start($)
+  await submit($); await submit($, 'a second prompt with a long enough text here'); await submit($, 'a third prompt with yet another long enough text')
+  await until(() => sends(h).length >= 2)
+  await end($)
+  const got = sends(h).map(r => body(r).shown_log_ids)
+  expect(got.length).toBe(2)
+  expect(got[0].length).toBe(3)
+  expect(got[1].every((x: number) => !got[0].includes(x))).toBe(true)  // the second delivery showed only rows not yet visible: its full set
+  expect(entries(h).filter(x => x.e.retrieval_id === RID).length).toBe(2)
+})
+test('pair tombstone: an empty set after an earlier receipt of the same id adds nothing', async ($, on) => {
+  const seq = [slice(RID, 3), slice(RID, 3)]; let i = 0
+  const h = mk({ on, opts: { search: () => ({ stdout: seq[Math.min(i++, 1)]! }) } }); await start($)
+  await submit($); await submit($, 'a second prompt with a long enough text here'); await end($)
+  expect([entries(h).length, sends(h).length]).toEqual([1, 1])
+})
+for (const [err, reason] of [['gate: no client.request', 'no_request'], ['gate: no_cli', 'no_engine']] as const)
+  test(`receipt_unavailable (${reason}): exit 3 gives one counts-only row per drain, entries stay pending`, async ($, on) => {
+    const files: any = {}
+    for (const r of [R2, R3]) files[`${DIR}/${r}.json`] = pyDumps({ v: 1, retrieval_id: r, shown_log_ids: [1], nothing_shown: false, origin: 'prompt', state: 'pending', attempts: 0, next_at: 0, created_at: 1_800_000_000_000, project: PRJ, org: 'org_t' })
+    const h = mk({ on, files, opts: { receipt: () => ({ exitCode: 3, stderr: err }) } }); await start($); await end($)
+    const rows = h.rows().filter((r: any) => r.event === 'receipt_unavailable')
+    expect(rows.length).toBe(1)
+    expect([rows[0].reason, Object.keys(rows[0]).filter(k => !['timestamp', 'event', 'reason', 'retrieval_id', 'session_id', 'source', 'count'].includes(k))]).toEqual([reason, []])
+    expect(entries(h).every(x => x.e.state === 'pending')).toBe(true)
+  })
