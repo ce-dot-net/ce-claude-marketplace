@@ -13,6 +13,7 @@ import { safeComponent as safe, shownScoresOf, shownUpdate } from '../lib/state'
 import { basenameQuery, domainNames, matchDomainToPath } from '../lib/text'
 import { redact, redactedEmpty } from '../lib/redact'
 import { fullStepsOn, toolRec } from '../lib/trace'
+import { noteReceipt } from './show_receipt'
 import { startAction, deliverAction } from './action_trigger'
 import { markDelivered } from '../io/usermsg'
 const FRAMED = '\n' + FRAMING_LINE  // 8.4.5: the framing line after every domain shift block, counted inside the 95,000-char ceiling
@@ -85,6 +86,7 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
       const total = sr.resp ? rowCount(sr.resp) : 0
       const rd = injects(arm) && fresh
         ? renderDomainShift(resp, matched, FRAMED, undefined, sr.resp) : null
+      if (!(cached && rd?.short)) await noteReceipt($, L, s, { rid: sr.resp?.retrieval_id, origin: 'domain', ids: rd?.shown ? rd.ids : [], rlog: rd?.shown ? rd.rlog : {}, tsid })  // control / fully filtered = nothing shown
       // a cached PREFIX that dedupe walked past: nothing was recorded yet, the caller searches afresh (the same result as no cache)
       if (cached && rd?.short) return { rd, fresh, total, short: true }
       if (rd?.shown) {

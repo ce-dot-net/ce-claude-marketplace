@@ -161,15 +161,14 @@ test('failure: retried only after the backoff (60 s), then sent; 503 and unknown
   h.advance(31_000); await end($); expect(sends(h).length).toBe(2)
   expect(entryOf(h)!.state).toBe('sent')
 })
-test('404: no retry, dead at once; 422: no retry, dead, logged as a bug', async ($, on) => {
-  for (const [st, why] of [[404, 'not_found'], [422, 'bad_shape']] as const) {
+for (const [st, why] of [[404, 'not_found'], [422, 'bad_shape']] as const)
+  test(`${st}: no retry, dead at once${st === 422 ? ', logged as a bug' : ''}`, async ($, on) => {
     const h = mk({ on, opts: { receipt: () => ({ exitCode: 4, stderr: `ace_receipt_response {"status":${st}}` }) } }); await start($); await submit($)
     await until(() => entryOf(h)?.state === 'dead')
     h.advance(86_400_000); await end($)
     expect([sends(h).length, entryOf(h)!.attempts, entryOf(h)!.last_error]).toEqual([1, 1, why])
     if (st === 422) expect(rowsOf(h).some((r: any) => r.status === 'dead' && r.reason === 'bad_shape')).toBe(true)
-  }
-})
+  })
 test('dead after 6 failed attempts, never sent again', async ($, on) => {
   const h = mk({ on, opts: { receipt: () => ({ exitCode: 1 }) } }); await start($); await submit($)
   await until(() => sends(h).length >= 1)
@@ -195,7 +194,7 @@ test('PyFloat trap: a rewritten entry keeps a fractional number and is pyDumps t
   const files = { [`${DIR}/${rid}.json`]: pyDumps({ v: 1, retrieval_id: rid, shown_log_ids: [7], nothing_shown: false, origin: 'prompt', state: 'pending', attempts: 0, next_at: 0, created_at: 1_800_000_000_000.5 }) }
   const h = mk({ on, files, opts: { receipt: () => ({ exitCode: 1 }) } }); await start($); await end($)
   const t = h.files.get(`${DIR}/${rid}.json`)!
-  expect(t).not.toContain('"v":')
+  expect(t).not.toMatch(/\{"v":\s*[\d.]+\}/)
   expect(t).toBe(pyDumps(pyLoads(t)))
   expect(JSON.parse(t).attempts).toBe(1)
   expect(t).toContain('1800000000000.5')

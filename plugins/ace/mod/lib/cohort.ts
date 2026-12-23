@@ -120,6 +120,9 @@ export const serverTaskAnswerEnd = (resp: any): boolean | undefined => !resp || 
 // 8.4.24: supports contains "action_trigger": the server answers the extra search at the first relevant tool step (body origin "action"). Same rules as user_messages; no env knob.
 export const ACTION_TRIGGER_FILE = 'action-trigger.json'
 export const serverActionTrigger = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('action_trigger')
+// 8.4.25: supports contains "show_receipt": the server takes POST /retrieval/{id}/shown (rc187). Same rules as action_trigger; no env knob.
+export const SHOW_RECEIPT_FILE = 'show-receipt.json'
+export const serverShowReceipt = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('show_receipt')
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
   : resp.followup_judging === 'shadow' ? 'shadow' : resp.followup_judging === true ? 'live' : 'off'

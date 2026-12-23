@@ -1,0 +1,31 @@
+// The show receipt: on every context delivery (and on "nothing shown": control arm, fully filtered, no rows) ONE small queue entry per retrieval_id, sent by io/receipt_queue.ts.
+// Independent of the learn trace. Never throws, never waits for the send.
+import { drainReceipts, receiptFile, receiptNames, receiptRow, RECEIPT_MAX } from '../io/receipt_queue'
+import { writePrivate } from '../io/fs'
+import { type Load, type Sess, disabled, enqueue, showReceiptAnnounced } from '../io/state'
+import { pyDumps } from '../lib/pyjson'
+import { logIdsOf } from '../lib/state'
+import { isUuid } from '../lib/trace'
+
+export type Origin = 'prompt' | 'agent' | 'late' | 'domain' | 'action' | 'command'
+// ids/rlog: what was DELIVERED (the render's ids and their retrieval_log_ids); none = nothing shown. logIds: the same already as log ids (/ace-search).
+export async function noteReceipt($: any, L: Load, s: Sess, a: { rid: unknown; origin: Origin; ids?: string[]; rlog?: Record<string, number>; logIds?: unknown[]; delivered?: number; tsid?: string }): Promise<void> {
+  try {
+    if (!await showReceiptAnnounced($, s) || await disabled($, s) || (await $.env.get('ACE_TRACE_SINK'))?.trim()) return
+    if (typeof a.rid !== 'string' || !a.rid) return  // a failed search has none
+    if (!isUuid(a.rid)) { await receiptRow($, s, 'skipped', { reason: 'no_uuid', origin: a.origin }); return }  // the server answers 422 to anything else: never sent
+    const delivered = a.delivered ?? a.ids?.length ?? 0
+    const ids = [...new Set((a.logIds ?? logIdsOf(a.ids ?? [], a.rlog ?? {})).filter((x): x is number => Number.isInteger(x)))].slice(0, delivered)  // integers only, never more than delivered
+    if (delivered > 0 && !ids.length) { await receiptRow($, s, 'skipped', { reason: 'no_log_ids', origin: a.origin }); return }  // shown, but no exact ids: no false "nothing shown"
+    const rid = a.rid
+    await enqueue(L, `receipt:${s.root}`, async () => {
+      if (await $.fs.exists(receiptFile(s, rid)).catch(() => false)) return  // one receipt per retrieval_id (a sent one stays as a tombstone)
+      // ponytail: first delivery of an id wins; a later cached re-delivery with other rows is not unioned
+      if ((await receiptNames($, s)).length >= RECEIPT_MAX) { await receiptRow($, s, 'dropped', { reason: 'queue_full', origin: a.origin }); return }
+      await writePrivate($, receiptFile(s, rid), pyDumps({ v: 1, retrieval_id: rid, shown_log_ids: ids, nothing_shown: !ids.length, origin: a.origin, ...(a.tsid ? { session_id: a.tsid } : {}),
+        org: s.org ?? null, project: s.project, state: 'pending', attempts: 0, next_at: 0, created_at: await $.clock.now() }))
+      await receiptRow($, s, 'enqueued', { origin: a.origin, ids: ids.length, nothing_shown: !ids.length })
+    })
+    void drainReceipts($, L, s)  // not awaited: a send never delays the prompt or the tool
+  } catch { /* fail-open */ }
+}
