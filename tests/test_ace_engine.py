@@ -176,13 +176,13 @@ def test_ace_engine_does_not_own_the_cli_spawn_head():
 
 
 @needs_node
-@pytest.mark.parametrize("script", ["search.js", "learn.js", "resolve.js"])
+@pytest.mark.parametrize("script", ["search.js", "learn.js", "resolve.js", "origin.js"])  # 8.4.25: search.js requires ./origin.js
 def test_preflight_rejects_a_partial_engine_dir(env, tmp_path, monkeypatch, script):
     """Node exits 1 on an unloadable script, which learn reads as 'may have sent': never get there."""
     e = env.use(E.make_prefix(tmp_path))
     partial = tmp_path / "engine"
     partial.mkdir()
-    for f in {"search.js", "learn.js", "resolve.js"} - {script}:
+    for f in {"search.js", "learn.js", "resolve.js", "origin.js"} - {script}:
         (partial / f).write_text("")
     monkeypatch.setattr(e.engine, "ENGINE_DIR", partial)
     node, reason = e.engine.preflight()

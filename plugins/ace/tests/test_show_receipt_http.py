@@ -19,8 +19,8 @@ pytestmark = [pytest.mark.real_ace_cli, pytest.mark.skipif(not shutil.which("ace
 
 
 class Stub:
-    def __init__(self, statuses):
-        self.statuses, self.seen = list(statuses), []
+    def __init__(self, statuses, raw=None):
+        self.statuses, self.seen, self.raw = list(statuses), [], raw
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -33,7 +33,7 @@ class Stub:
                     out = {"retrieval_id": RID, "shown": 2} if st == 200 else {"detail": "x"}
                 else:  # the core's config call
                     st, out = 200, {"search_threshold": 0.5, "runtime_settings": {}}
-                data = json.dumps(out).encode()
+                data = outer.raw if (outer.raw is not None and self.path.endswith('/shown')) else json.dumps(out).encode()
                 self.send_response(st)
                 self.send_header("content-type", "application/json")
                 self.send_header("content-length", str(len(data)))
@@ -116,3 +116,13 @@ def test_a_non_uuid_is_never_sent(tmp_path):
     finally:
         st.close()
     assert r.returncode == 4 and st.seen == []
+
+
+def test_a_2xx_whose_body_is_no_json_is_still_done(tmp_path):
+    """the POST returned 200, the SDK may throw on the body: the status is what counts"""
+    st = Stub([200], raw=b"<html>ok</html>")
+    try:
+        r = send(st.url, tmp=tmp_path)
+    finally:
+        st.close()
+    assert len(st.seen) == 1 and r.returncode == 0, r.stderr

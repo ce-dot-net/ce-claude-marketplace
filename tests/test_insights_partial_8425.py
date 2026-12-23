@@ -86,3 +86,34 @@ def test_split_windows_report_both_shares():
     assert (w1['tasks'], w1['used_tasks'], w1['partial_tasks'], w1['partial_used_tasks']) == (1, 0, 1, 1)
     txt = ai.relevance_report(early + late, splits=[cut])
     assert 'main used (full traces)' in txt and 'main used (partial traces, tokens only, no self-eval)' in txt
+
+
+# ---- review round: B5 which rows make a task partial, B6 one denominator ----
+def test_b5_a_task_is_partial_only_if_its_last_execution_row_is_partial():
+    # a partial trace first, then the notification's full learn of the same task: the task is a FULL trace
+    rs = [search('x'), execu('x', 0, partial=True), execu('x', 1)]
+    m = ai.analyze_relevance(rs)['main']
+    assert (m['tasks'], m['used_tasks'], m['partial_tasks']) == (1, 1, 0)
+    # the other way round (a full row, then a partial one): partial
+    rs = [search('y'), execu('y', 1), execu('y', 0, partial=True)]
+    m = ai.analyze_relevance(rs)['main']
+    assert (m['tasks'], m['partial_tasks']) == (0, 1)
+
+
+def test_b5_an_old_row_with_the_event_stays_partial_a_later_full_row_wins():
+    old = [search('p'), taken('p'), execu('p', 0)]                                # event right before its (field-less) row
+    assert ai.analyze_relevance(old)['main']['partial_tasks'] == 1
+    later_full = [search('q'), taken('q'), execu('q', 0), execu('q', 1, partial=False)]
+    assert ai.analyze_relevance(later_full)['main']['partial_tasks'] == 0
+
+
+def test_b6_one_denominator_for_the_partial_used_share():
+    # two partial tasks: one with an execution row (used 1), one known only through its event (no row)
+    rs = [search('p1'), execu('p1', 1, partial=True), search('p2'), taken('p2')]
+    m = ai.analyze_relevance(rs)['main']
+    txt = ai.relevance_report(rs)
+    share = ai._share(m['partial_used_tasks'], m['partial_with_exec'] - m['partial_used_unknown'])
+    assert share == '1/1 (100.0%)'
+    # both places say the same share: the 'partial:' sentence and the line 'main used (partial traces ...)'
+    assert 'main used (partial traces, tokens only, no self-eval) %s' % share in txt
+    assert 'used %s, used unknown for the self-eval part' % share in txt
