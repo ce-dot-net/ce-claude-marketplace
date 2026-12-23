@@ -80,35 +80,37 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
   try {
     s = await ensure($, L)
     if (!s || await disabled($, s)) return null
-    const arm = await conversationArm($, L, s)
+    const S: Sess = s  // narrowed copy: `s` is also read by the catch-path closure, so TS widens it again after awaits
+    const arm = await conversationArm($, L, S)
+    const cohort: string = arm?.arm ?? 'unset'  // read before injects() narrows arm to never in the control branch
     label = !arm ? 'unset' : arm.arm === 'control' ? 'control' : 'treatment'
     if (failed) { await base({ ok: false, timed_out: false, tool_failed: true, denied: failed.denied }); return null }  // the tool failed or was denied: nothing is waited for or shown, still one row
     const r = await p.run
     if (!r.resp) {  // timeout / crash / too slow / rejected: still one row (counts, booleans, ids only)
-      await relLog($, s, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project, ok: false, timed_out: r.timedOut, patterns_injected: 0,
-        retrieval_id: capId(r.rid), query_len: p.query.length, render_cohort: arm?.arm ?? 'unset', arm: label, shown: false, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+      await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: false, timed_out: r.timedOut, patterns_injected: 0,
+        retrieval_id: capId(r.rid), query_len: p.query.length, render_cohort: cohort, arm: label, shown: false, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
       return null
     }
     if (!injects(arm)) {  // control (or an unreadable arm): the search ran, nothing is shown, no state is touched; ids only in the row
-      await relLog($, s, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project, ok: true, arm: label, shown: false, retrieval_id: capId(r.resp.retrieval_id),
-        lesson_ids: (r.resp.similar_patterns ?? []).map((x: any) => x?.id).filter((x: unknown) => isValidPatternId(x) && capId(x)).slice(0, 50), query_len: p.query.length, patterns_injected: 0, render_cohort: arm?.arm ?? 'unset', ...serverFields(r.resp), search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+      await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: true, arm: label, shown: false, retrieval_id: capId(r.resp.retrieval_id),
+        lesson_ids: (r.resp.similar_patterns ?? []).map((x: any) => x?.id).filter((x: unknown) => isValidPatternId(x) && capId(x)).slice(0, 50), query_len: p.query.length, patterns_injected: 0, render_cohort: cohort, ...serverFields(r.resp), search_ms: r.ms, source: 'mod' }).catch(() => undefined)
       return null
     }
-    const out = await enqueue(L, `visible:${s.sdir}:main`, async () => {
-      const cur = await readState($, s, 'main')
+    const out = await enqueue(L, `visible:${S.sdir}:main`, async () => {
+      const cur = await readState($, S, 'main')
       if (cur?.task_session_id !== p.tsid) return null  // the task moved on while the search ran
-      const seen = new Set([...await visibleIds($, s, 'main'), ...await reinjectIds($, L, s)])
+      const seen = new Set([...await visibleIds($, S, 'main'), ...await reinjectIds($, L, S)])
       const resp = withoutIds(r.resp, seen)
       if (!rowCount(resp)) return null
       const rd = renderAction(resp, p.op, FRAMED, undefined, r.resp)
       if (!rd?.shown) return null
-      await noteVisible($, L, s, 'main', rd.ids)
-      await updateState($, L, s, 'main', { after, ids: rd.ids, rlog: rd.rlog, shown: shownUpdate(r.resp.retrieval_id, rd, false), scores: shownScoresOf(rd), tsid: p.tsid, expectTask: p.tsid,
+      await noteVisible($, L, S, 'main', rd.ids)
+      await updateState($, L, S, 'main', { after, ids: rd.ids, rlog: rd.rlog, shown: shownUpdate(r.resp.retrieval_id, rd, false), scores: shownScoresOf(rd), tsid: p.tsid, expectTask: p.tsid,
         retrievalId: cur?.retrieval_id ? undefined : r.resp.retrieval_id || undefined, contents: injectedContents(rd.patterns, rd.ids) })
       return rd
     })
-    await relLog($, s, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project, ok: true, arm: label, shown: !!out, retrieval_id: capId(r.resp.retrieval_id), query_len: p.query.length, patterns_injected: out?.ids.length ?? 0,
-      ...renderStats(out?.context, out?.gate, out?.shown, out?.profile), render_cohort: arm?.arm ?? 'unset', ...serverFields(r.resp), search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+    await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: true, arm: label, shown: !!out, retrieval_id: capId(r.resp.retrieval_id), query_len: p.query.length, patterns_injected: out?.ids.length ?? 0,
+      ...renderStats(out?.context, out?.gate, out?.shown, out?.profile), render_cohort: cohort, ...serverFields(r.resp), search_ms: r.ms, source: 'mod' }).catch(() => undefined)
     return out?.context ?? null
   } catch { if (s) await base({ ok: false, timed_out: false }); return null }  // a throw while delivering: one row, the tool result stays as it was
 }
