@@ -61,7 +61,8 @@ export async function startAction($: any, L: Load, e: any): Promise<Pending | nu
     if (!script) return null
     if (done.get(L) === tsid) return null  // check and set with no await between: parallel first tools claim once
     done.set(L, tsid)
-    const origin = { ...await searchOrigin($, L, s), origin: 'action' } as any
+    const arm0 = await conversationArm($, L, s)  // 8.4.24: the server wants the arm as its own field; unreadable -> omitted
+    const origin = { ...await searchOrigin($, L, s), origin: 'action', ...(arm0 ? { arm: arm0.arm === 'control' ? 'control' : 'treatment' } : {}) } as any
     const t0 = await $.clock.now()
     const run = engineSearch($, s, script, query, tsid, ACTION_MS, origin).then(async (r: any) => {
       const ms = await $.clock.now() - t0

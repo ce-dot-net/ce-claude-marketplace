@@ -30,6 +30,7 @@ const { AceClient, createContext } = loadCoreOrExit();
   if (typeof input.interactive === 'boolean') origin.interactive = input.interactive;
   if (Number.isSafeInteger(input.human_prompt_count) && input.human_prompt_count >= 0) origin.human_prompt_count = input.human_prompt_count;
   if (input.origin === 'action') origin.origin = 'action';  // the trigger at action: the server counts these searches apart (only this value passes)
+  if (origin.origin === 'action' && (input.arm === 'control' || input.arm === 'treatment')) origin.arm = input.arm;  // 8.4.24: the cohort arm of an action search; exactly these two values, only with origin 'action'
   const rawRequest = typeof client.request === 'function' ? client.request.bind(client) : null;
   if (rawRequest) client.request = async (endpoint, method, body, ...rest) => {  // rest: core's opts (signal), passed on untouched
     const isSearch = typeof endpoint === 'string' && endpoint.startsWith('/patterns/search');
