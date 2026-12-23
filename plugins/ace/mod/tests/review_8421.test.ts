@@ -93,12 +93,12 @@ for (const [name, o] of [['user "false" (a string)', { cfg: '{"partialTraces":"f
   ['repo "false" (a string)', { files: { [`${CWD}/.ace/config.json`]: JSON.stringify({ orgId: 'org_t', projectId: PRJ, partialTraces: 'false' }) } }]] as [string, any][])
   both(`(d) partialTraces ${name}: off`, async ($, on) => {
     const h = host(on, mk(o))
-    await deferOnce($, h); await submit($, CI); await wait()
+    await deferOnce($, h); await submit($, CI); await answerNow(); await wait()  // 8.4.25: the partial trace now self-evals: answerNow first
     expect(traces(h).length).toBe(0)
   })
 both('(d) partialTraces true (user and repo) and absent: on', async ($, on) => {
   const h = host(on, mk({ cfg: '{"partialTraces":true}', files: { [`${CWD}/.ace/config.json`]: JSON.stringify({ orgId: 'org_t', projectId: PRJ, partialTraces: true }) } }))
-  await deferOnce($, h); await submit($, CI); await wait()
+  await deferOnce($, h); await submit($, CI); await answerNow(); await wait()  // 8.4.25: the partial trace now self-evals: answerNow first
   expect(traces(h).length).toBe(1)
 })
 // ---------- (e) mv -n exit 0 without a move; stale claims. (f) maximum age ----------

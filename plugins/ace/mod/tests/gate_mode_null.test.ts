@@ -7,7 +7,7 @@ import S8 from './fixtures/search_8.ts'
 import { HUMAN, done, host, mainTask, spawn, submit } from './helpers.ts'
 
 const scored = (rid = JSON.parse(S8).retrieval_id) => { const d = JSON.parse(S8); return JSON.stringify({ ...d, retrieval_id: rid, similar_patterns: d.similar_patterns.map((p: any) => ({ ...p, match_factors: { ...p.match_factors, rerank_score: 0.9 } })) }) }
-const withRid = (rid: string) => JSON.stringify({ ...JSON.parse(S8), retrieval_id: rid })
+const withRid = (rid: string, n = 8) => { const d = JSON.parse(S8); return JSON.stringify({ ...d, retrieval_id: rid, similar_patterns: d.similar_patterns.slice(0, n) }) }
 const searchRows = (h: any, hook = 'UserPromptSubmit') => h.rows().filter((r: any) => r.event === 'search' && r.hook === hook)
 const CONTROL = { ACE_AB_CONTROL_PCT: '100' }
 
@@ -32,10 +32,10 @@ test('zero rows (empty_reason no_use): gate_mode null', async ($, on) => {
   expect([searchRows(h)[0].gate_mode, searchRows(h)[0].rendered_n, searchRows(h)[0].arm]).toEqual([null, 0, 'treatment'])
 })
 test('all rows already visible (dedupe): gate_mode null', async ($, on) => {
-  const seq = [S8, withRid('22222222-2222-4222-8222-222222222222')]; let i = 0
+  const seq = [withRid('11111111-1111-4111-8111-111111111111', 3), withRid('22222222-2222-4222-8222-222222222222', 3)]; let i = 0
   const h = host(on, { env: { ACE_AB_CONTROL_PCT: '0' }, search: () => ({ stdout: seq[Math.min(i++, 1)]! }) })
   await submit($); await submit($, 'a second prompt with a long enough text here')
-  expect(searchRows(h).map((r: any) => r.gate_mode)).toEqual(['cosine_fallback', null])
+  expect(searchRows(h).map((r: any) => [r.gate_mode, r.rendered_n])).toEqual([['cosine_fallback', 3], [null, 0]])
 })
 test('subagent search row names the arm too', async ($, on) => {
   const h = host(on, { env: CONTROL, search: () => ({ stdout: S8 }) })

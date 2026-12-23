@@ -219,11 +219,14 @@ export async function followupNotice($: any, s: Sess, L: Load): Promise<string |
 // 'unset', no render_variant stored). Dedupe with refill (every arm, main prompts only: `seen` = ids still visible since the
 // last compaction): seen ids leave the candidate list BEFORE the render, so the arm packs the next fresh ones in bandit_rank
 // order; nothing fresh -> nothing injected (no empty block).
+// 8.4.25: a render that shows nothing (control / unreadable arm, zero rows, everything already visible) has NO gate mode: it never ran the gate, so it must not claim 'cosine_fallback'
+export type NoGate = Omit<Gate, 'mode'> & { mode: null }
 export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: string, s: Sess, seen?: Set<string>) {
   const a = await conversationArm($, L, s)
   const cohort: Cohort | 'unset' = a?.arm ?? 'unset'
+  const armName: 'control' | 'treatment' | undefined = a ? (injects(a) ? 'treatment' : 'control') : undefined  // 8.4.25: named on the search row; unreadable = absent
   const controlPct = a?.controlPct ?? 0  // 8.4.3: frozen into the task state with the variant (stage c: the share that decided the arm)
-  const nothing = (rendered: string, renderedShown: number[] = [], renderedScores: ShownScore[] = [], renderedCredit: Record<string, number> = {}, renderedContents: Record<string, string> = {}) => ({ cohort, renderedScores, renderedCredit, renderedContents, controlPct, context: null as string | null, gate: { ratio: null, admitted: 0, fallback: false, missing: 0, mode: 'cosine_fallback' } as Gate, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered, renderedShown, profile: undefined as Profile | undefined, shownScores: undefined as Record<string, [number | null, number | null]> | undefined })  // a control / empty render logs no profile
+  const nothing = (rendered: string, renderedShown: number[] = [], renderedScores: ShownScore[] = [], renderedCredit: Record<string, number> = {}, renderedContents: Record<string, string> = {}) => ({ cohort, renderedScores, renderedCredit, renderedContents, controlPct, context: null as string | null, gate: { ratio: null, admitted: 0, fallback: false, missing: 0, mode: null } as NoGate, arm: armName, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered, renderedShown, profile: undefined as Profile | undefined, shownScores: undefined as Record<string, [number | null, number | null]> | undefined })  // a control / empty render logs no profile
   if (!injects(a)) return nothing('')
   // 8.4.12: every injected block ends with the framing line, then the hint line; both count inside the 95,000-char ceiling of the entry
   // (render.ts). A render that shows zero rows yields nothing: no block, no lines, no stored re-inject copy (each render on its own).
@@ -244,7 +247,7 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   // 8.4.12: the same relevance gate for the first block and a later block of a compaction segment, judged over the pool before dedupe
   // (the seen ids only leave the list of rows to show), no SEGMENT_BUDGET.
   const r = budgetRender(resp)
-  return { cohort, controlPct, context: textOf(r), gate: r.gate, ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, renderedShown, renderedScores, renderedCredit, renderedContents, profile: r.profile, shownScores: r.shownScores }
+  return { cohort, controlPct, arm: armName, context: textOf(r), gate: r.gate, ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, renderedShown, renderedScores, renderedCredit, renderedContents, profile: r.profile, shownScores: r.shownScores }
 }
 // the state keys of a render's arm: none when the arm flag was unreadable (the trace then omits render_variant)
 export const armState = (r: { cohort: string; controlPct: number }) => r.cohort === 'unset' ? {} : { renderVariant: r.cohort, renderControlPct: r.controlPct }
@@ -416,7 +419,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await relLog($, s, searchRow({ hook: 'UserPromptSubmit', sessionId: s.sessionId, userPrompt: utext, query, returned, injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType: 'main', cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
     extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped,
-      context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...serverFields(sr.resp), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
+      context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...(r.arm ? { arm: r.arm } : {}), ...serverFields(sr.resp), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
   const processed = summaryRows(sr.resp)  // what the summary and the title read of every row; no strip, no second sort
   $.ui.log(statusLine({ injected: r.patterns.length, returned: returned.length, cohort: r.cohort, domains: topDomains(r.patterns) }))
   $.ui.log(searchSummary(processed), { to: 'debug' })
