@@ -8,7 +8,7 @@ import { dataRoot } from '../io/state'
 import type { AcePending } from '../types/index.d'
 
 const PENDING = { plugin: 'ace', key: 'pending' } as const
-export type Kit = { c: Ctx, args: string, cli: (argv: string[], o?: { stdin?: string, timeoutMs?: number }) => Promise<CliResult>, approved?: boolean, shown?: (rid: unknown, logIds: unknown[], delivered: number) => Promise<void> }  // 8.4.25: /ace-search reports what it displayed (the show receipt)
+export type Kit = { c: Ctx, args: string, cli: (argv: string[], o?: { stdin?: string, timeoutMs?: number }) => Promise<CliResult>, approved?: boolean, sess?: () => Promise<any>, shown?: (rid: unknown, logIds: unknown[], delivered: number) => Promise<void> }  // 8.4.25: /ace-search reports what it displayed (the show receipt)
 export type Cmd = { name: string, md?: string, description: string, argumentHint?: string, bound?: boolean }
 
 export function kitCli($: any, c: Ctx) {

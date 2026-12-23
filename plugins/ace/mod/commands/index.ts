@@ -70,7 +70,7 @@ export async function runCommand($: any, L: Load, cmd: Cmd, args: string, mayApp
   // the read-only tune (no args / show) stays allowed
   const readOnly = cmd.name === 'tune' && /^(show)?$/.test(a.args.trim())
   if (AUTH_GUARDED[cmd.name] && !readOnly && await authHeld($, { root: await dataRoot($) })) return withHint(noAuthLine(AUTH_GUARDED[cmd.name]!))
-  const k: Kit = { c, args: a.args, cli: kitCli($, c), approved: a.approved && mayApprove,
+  const k: Kit = { c, args: a.args, cli: kitCli($, c), approved: a.approved && mayApprove, sess: () => ensure($, L).catch(() => null),
     ...(cmd.name === 'search' ? { shown: async (rid: unknown, logIds: unknown[], delivered: number) => { const s = await ensure($, L).catch(() => null); if (s) await noteReceipt($, L, s, { rid, origin: 'command', logIds, delivered }) } } : {}) }
   const before = ((await $.state.get({ plugin: 'ace', key: 'pending' })) as any).value
   try { return withHint(cap(await approveOrHint($, k, cmd, before, await dispatch($, cmd.name, k), p => bandAction($, L, p)))) } catch (err) { return `ACE ▼ ${cmd.name} failed: ${String(err).slice(0, 300)}` }

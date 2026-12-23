@@ -20,7 +20,7 @@ test('engine: the payload is exactly query/org/project/top_k/origin test', async
   const h = host(on, { files: { ...ENGINE, ...ON }, cli, engine: () => ({ stdout: S8 }) }); await start($)
   const t = await run($)
   expect(bodies(h)).toEqual([{ query: 'ace plugin test', org: 'org_t', project: PRJ, top_k: 1, origin: 'test' }])
-  expect(t.split('\n').map(l => l.slice(0, 22))).toEqual(['[1/3] ace-cli ✓ 4.3.4', '[2/3] status ✓ 7 patt', '[3/3] search ✓ 8 resul'])
+  expect(t.split('\n').map(l => l.slice(0, 22))).toEqual(['[1/3] ace-cli ✓ 4.3.4', '[2/3] status ✓ 7 patte', '[3/3] search ✓ 8 resul'])
   expect(h.searches().length).toBe(0)  // no ace-cli search
 })
 test('engine failure: [3/3] search ✗ with a failLine', async ($, on) => {
