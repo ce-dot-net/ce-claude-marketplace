@@ -3,7 +3,7 @@
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, run, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_FILE, serverActionTrigger, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -14,7 +14,7 @@ import { cliRun } from './cli'
 
 export const UNBOUND_RECHECK_MS = 15_000
 export type Sess = { sessionId: string; cwd: string; project: string; org?: string; root: string; pdir: string; sdir: string;
-  logs: string; logRoot: string; minChars: number; extraPrefixes: string[]; clientId: string }
+  logs: string; logRoot: string; minChars: number; extraPrefixes: string[]; clientId: string; pluginVersion?: string }
 export const uuid = (): string => {
   const c: any = (globalThis as any).crypto
   if (c?.randomUUID) return c.randomUUID()
@@ -68,7 +68,8 @@ export async function resolveSession($: any, cwd: string, L?: Load): Promise<Ses
   const manifest = await readJson($, `${$.plugin.root}/.claude-plugin/plugin.json`)
   return { sessionId, cwd, project, org, root, pdir, sdir: `${pdir}/sessions/${safe(sessionId)}`, logs: `${c.root}/.claude/data/logs`, logRoot: c.root,
     minChars: Number.isFinite(minRaw) && minRaw > 0 ? minRaw : 12, extraPrefixes: extra,
-    clientId: `claude-code-plugin/${manifest?.version ?? '0.0.0'}` }
+    clientId: `claude-code-plugin/${manifest?.version ?? '0.0.0'}`,
+    pluginVersion: typeof manifest?.version === 'string' && /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/.test(manifest.version) ? manifest.version : undefined }  // 8.4.24: on every relevance row (relLog)
 }
 // Per-load state, created in register (a reload starts over). What a learn needs is on disk: the F-080 state, the tool
 // records, a mid-turn prompt. Lost on a reload: the Stop effort, title, in-flight claims, pending late searches.
@@ -145,7 +146,7 @@ export async function readOrigin($: any, s: Sess): Promise<{ promptOrigin?: stri
 }
 // 8.2.3: the same two signals for the POST /patterns/search body (server: headless = interactive===false AND count 0/null).
 // Each only when known, never defaulted: a failed origin read leaves the count out, it never turns into 0.
-export type SearchOrigin = { interactive?: boolean; human_prompt_count?: number }
+export type SearchOrigin = { interactive?: boolean; human_prompt_count?: number; origin?: 'action'; arm?: 'control' | 'treatment' }
 export async function searchOrigin($: any, L: Load, s: Sess): Promise<SearchOrigin> {
   const o: SearchOrigin = {}
   if (typeof L.interactive === 'boolean') o.interactive = L.interactive
@@ -276,7 +277,7 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
   // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
   // followup / unresolved were per binding from their start (8.4.3): their pre-hash global files are never read
-  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE || file === PARTIAL_TRACES_FILE)) return undefined
+  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE || file === PARTIAL_TRACES_FILE || file === ACTION_TRIGGER_FILE)) return undefined
   if (text === undefined) {
     const old = await readText($, `${root}/${file}`)
     if (old === undefined) return undefined
@@ -393,6 +394,8 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (um !== undefined || engine) await writeSwitch($, s, USER_MESSAGES_FILE, { on: um ?? false, at }) } catch { /* keep the old value */ }
   const tae = serverTaskAnswerEnd(resp)  // 8.4.22: same rule again
   try { if (tae !== undefined || engine) await writeSwitch($, s, TASK_ANSWER_END_FILE, { on: tae ?? false, at }) } catch { /* keep the old value */ }
+  const atr = serverActionTrigger(resp)  // same rule again
+  try { if (atr !== undefined || engine) await writeSwitch($, s, ACTION_TRIGGER_FILE, { on: atr ?? false, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
     const v = validClientPolicy(resp.client_policy)
     try {
@@ -423,6 +426,7 @@ export async function voteScopeEnabled($: any, s: Sess): Promise<boolean> { retu
 // 8.4.21: the stored `supports` announcement "user_messages" (server-only; the local off switch is the config key userMessages: io/usermsg.ts userMessagesGate)
 export async function userMessagesAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, USER_MESSAGES_FILE), await $.clock.now()) }
 export async function taskAnswerEndAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, TASK_ANSWER_END_FILE), await $.clock.now()) }  // 8.4.22
+export async function actionTriggerAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, ACTION_TRIGGER_FILE), await $.clock.now()) }  // 8.4.24
 export async function partialTracesAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, PARTIAL_TRACES_FILE), await $.clock.now()) }  // 8.4.21
 // 8.4.3: the stored feedback_unresolved capability (server-only, no env knob)
 export async function unresolvedEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, UNRESOLVED_FILE), await $.clock.now()) }

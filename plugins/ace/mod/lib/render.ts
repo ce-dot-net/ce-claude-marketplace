@@ -404,6 +404,12 @@ function renderCompact(resp: any, pool: any, open: (shown: number, total: number
 export const renderBudget = (resp: any, tag: string, attrs: string, tail = '', ceiling = CEILING, pool: any = resp) =>
   renderCompact(resp, pool, (n, t) => openTag(tag, n, t, attrs), `</${tag}>`, tail, ceiling)
 
+// the trigger-at-action block: own tag, same gate / compact text / ceiling as the domain shift; the attribute comes ONLY from this 3-value set
+export const ACTION_OPS = ['read', 'edit', 'run'] as const
+export function renderAction(resp: any, op: string, tail = '', ceiling = CEILING, pool: any = resp) {
+  const o = (ACTION_OPS as readonly string[]).includes(op) ? op : 'run'
+  return renderCompact(resp, pool, () => `<ace-patterns-action op="${o}">`, '</ace-patterns-action>', tail, ceiling)
+}
 // the domain shift block: same gate, same compact text, same ceiling (`tail` = the mod's framing line, inside the ceiling)
 export function renderDomainShift(resp: any, domain: string, tail = '', ceiling = CEILING, pool: any = resp) {
   const attr = domain.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')

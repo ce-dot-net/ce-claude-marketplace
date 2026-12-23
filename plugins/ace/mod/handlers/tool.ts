@@ -13,6 +13,7 @@ import { safeComponent as safe, shownScoresOf, shownUpdate } from '../lib/state'
 import { basenameQuery, domainNames, matchDomainToPath } from '../lib/text'
 import { redact, redactedEmpty } from '../lib/redact'
 import { fullStepsOn, toolRec } from '../lib/trace'
+import { startAction, deliverAction } from './action_trigger'
 import { markDelivered } from '../io/usermsg'
 const FRAMED = '\n' + FRAMING_LINE  // 8.4.5: the framing line after every domain shift block, counted inside the 95,000-char ceiling
 
@@ -111,6 +112,7 @@ export async function domainShift($: any, L: Load, e: any, key: string): Promise
 
 export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs<'tool.call'>[1], next: HookArgs<'tool.call'>[2]) {
   const t0 = Date.now()
+  const act = await startAction($, L, e)  // BEFORE the tool runs: the search runs beside it
   const r: any = await next(e)
   const key = (e as any).agentId ?? 'main'
   if (key === 'main') { L.mainSeen++; if (L.turnSeen !== undefined) L.turnSeen++ }
@@ -131,6 +133,7 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
   try {
     const late = s && !r.deny ? await lateInject($, L, s, key) : null
     if (late) contexts.push(late)
+    if (act) { const a = await deliverAction($, L, e, act, (L.tools.get(key) ?? []).length, r.deny || r.isError ? { denied: !!r.deny } : undefined); if (a) contexts.push(a) }
     if (!r.deny && !r.isError && ['Read', 'Glob', 'Grep'].includes(e.tool)) {
       const shift = await domainShift($, L, e, key)
       if (shift) contexts.push(shift)

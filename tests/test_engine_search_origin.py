@@ -58,3 +58,30 @@ def test_unknown_or_invalid_fields_are_omitted(tmp_path, monkeypatch, extra):
     body = _search_body(tmp_path, monkeypatch, extra)
     assert "interactive" not in body
     assert "human_prompt_count" not in body
+
+
+@needs_node
+@pytest.mark.parametrize("arm", ["control", "treatment"])
+def test_arm_passes_only_with_origin_action(tmp_path, monkeypatch, arm):
+    body = _search_body(tmp_path, monkeypatch, {"origin": "action", "arm": arm})
+    assert body["origin"] == "action" and body["arm"] == arm
+
+
+@needs_node
+@pytest.mark.parametrize("arm", ["x", ["control"], {"a": 1}, "c" * 500, "control ", "Control", "", None, 1, True])
+def test_arm_other_values_are_dropped(tmp_path, monkeypatch, arm):
+    body = _search_body(tmp_path, monkeypatch, {"origin": "action", "arm": arm})
+    assert "arm" not in body
+
+
+@needs_node
+@pytest.mark.parametrize("extra", [{"arm": "control"}, {"origin": "other", "arm": "treatment"}, {"origin": "prompt", "arm": "control"}])
+def test_arm_without_origin_action_is_dropped(tmp_path, monkeypatch, extra):
+    body = _search_body(tmp_path, monkeypatch, extra)
+    assert "arm" not in body
+
+
+@needs_node
+def test_action_without_arm_omits_the_field(tmp_path, monkeypatch):
+    body = _search_body(tmp_path, monkeypatch, {"origin": "action"})
+    assert body["origin"] == "action" and "arm" not in body
