@@ -5,7 +5,7 @@ import { run } from './fs'
 import { aceEnv } from './spawn'
 import type { Sess } from './state'
 
-export type SendResult = 'ok' | 'retry' | { permanent: 'not_found' | 'bad_shape' | 'rejected' }
+export type SendResult = 'ok' | 'retry' | { unavailable: 'no_request' | 'no_engine' } | { permanent: 'not_found' | 'bad_shape' | 'rejected' }
 export type ReceiptSend = { retrieval_id: string; shown_log_ids: number[]; org?: string; project: string }
 export async function sendReceipt($: any, s: Sess, p: ReceiptSend): Promise<SendResult> {
   const env = aceEnv({ ...s, org: p.org, project: p.project })
@@ -16,5 +16,6 @@ export async function sendReceipt($: any, s: Sess, p: ReceiptSend): Promise<Send
     const st = Number(/ace_receipt_response \{"status":(\d+)/.exec(String(r.stderr ?? ''))?.[1])
     return { permanent: st === 404 ? 'not_found' : st === 422 ? 'bad_shape' : 'rejected' }
   }
+  if (r.exitCode === 3) return { unavailable: /no client\.request/.test(String(r.stderr ?? '')) ? 'no_request' : 'no_engine' }  // the engine gate: nothing was sent
   return 'retry'
 }
