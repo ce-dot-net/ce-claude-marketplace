@@ -1,58 +1,126 @@
 // A task-less human main answer ("warum?") must not overwrite the record of the last real main task: the next approval / rejection
 // still carries that task's ids, shown set and retrieval id. A real new main task still replaces the record.
+// Round 2: the kept record follows the latest answer's tail, flags kept_past_taskless, and then only a PHRASE can downvote (no model call).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, SDIR, done, host, mainTask, st8a, submit } from './helpers.ts'
+import { REJECTION_SYSTEM } from '../lib/rejection.ts'
+import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
+import { PRJ, ROOT, SDIR, done, host, mainTask, st8a, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 
 const REC = `${SDIR}/last-main-applied.json`
-const base = () => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' } })
+const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o })
 const settle = async (h: any) => { await h.clock.advance(1); await flushRejections() }
-async function taskless($: any, text = 'warum?') {
+const rec = (h: any) => JSON.parse(h.files.get(REC)!)
+const checks = (h: any, chars: number) => h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === chars).pop()
+const NEUTRAL = 'could you look at the second file again please'
+const ans = (reject: boolean, confidence: number) => ({ isAnswered: true, text: JSON.stringify({ label: reject ? 'reject' : 'neutral', confidence }) })
+const rejCalls = (h: any) => h.modelCalls.filter((c: any) => c.system === REJECTION_SYSTEM)
+async function taskless($: any, text = 'warum?', answer = 'weil darum') {
   await submit($, text)
   await $.turn.start({ text, turnId: 't9' } as any)
-  await $.turn.complete({ answer: 'weil darum', durationMs: 5, isAborted: false, turnId: 't9', reason: 'answer' } as any)
+  await $.turn.complete({ answer, durationMs: 5, isAborted: false, turnId: 't9', reason: 'answer' } as any)
 }
-
-test('task -> task-less human answer -> approval: the vote carries the main task ids, the record is kept', async ($, on) => {
-  const { a, log } = st8a()
-  const h = host(on, base())
+async function afterTask($: any, h: any) {
+  const { a } = st8a()
   await mainTask($, h)
   await done($, 'applied ' + a)
-  const before = JSON.parse(h.files.get(REC)!)
+  return rec(h)
+}
+const nextTrace = async ($: any, h: any) => { await settle(h); await mainTask($, h); await done($, 'did something else'); return h.trace(h.learns()[1]!) }
+
+test('task -> task-less human answer -> approval: the vote carries the main task ids; the record keeps ids/task/at, follows the tail, is flagged', async ($, on) => {
+  const { log } = st8a()
+  const h = host(on, base())
+  const before = await afterTask($, h)
   expect(before.applied_log_ids).toEqual([log])
   await taskless($)
-  expect(JSON.parse(h.files.get(REC)!)).toEqual(before)
+  const kept = rec(h)
+  expect(kept).toEqual({ ...before, answer_tail: 'weil darum', kept_past_taskless: true })
   await submit($, 'Perfekt, danke!')
-  await settle(h)
-  await mainTask($, h)
-  await done($, 'did something else')
-  expect(h.trace(h.learns()[1]!).feedback).toEqual({ kind: 'upvote', applied_log_ids: [log], detect_source: 'phrase' })
+  expect((await nextTrace($, h)).feedback).toEqual({ kind: 'upvote', applied_log_ids: [log], detect_source: 'phrase' })
 })
 
-test('a real new main task still replaces the record', async ($, on) => {
-  const { a } = st8a()
+test('a real new main task still replaces the record (no kept flag)', async ($, on) => {
   const h = host(on, base())
-  await mainTask($, h)
-  await done($, 'applied ' + a)
-  const before = JSON.parse(h.files.get(REC)!)
+  const before = await afterTask($, h)
   await taskless($)
   await mainTask($, h)
   await done($, 'second task answer')
-  const after = JSON.parse(h.files.get(REC)!)
+  const after = rec(h)
   expect(after.task_session_id).not.toBe(before.task_session_id)
   expect(after.answer_tail).toContain('second task answer')
+  expect('kept_past_taskless' in after).toBe(false)
 })
 
-test('rejection_check row carries shown_count, evidenced_count (numbers) and vote_scope (boolean), no ids', async ($, on) => {
-  const { a } = st8a()
+test('rejection_check row values with evidenced ids: evidenced_count 1, shown_count 0 (no shown set stored), vote_scope false (not consulted)', async ($, on) => {
   const h = host(on, base())
-  await mainTask($, h)
-  await done($, 'applied ' + a)
+  const r0 = await afterTask($, h)
   await submit($, 'das ist falsch')
-  const r = h.rows().filter((x: any) => x.event === 'rejection_check' && x.matched === 'das ist falsch').pop()
-  expect(r.evidenced_count).toBe(1)
-  expect(Number.isInteger(r.shown_count)).toBe(true)
-  expect(typeof r.vote_scope).toBe('boolean')
+  const r = checks(h, 'das ist falsch'.length)
+  expect([r0.applied_log_ids.length, r0.shown_ids]).toEqual([1, undefined])
+  expect([r.evidenced_count, r.shown_count, r.vote_scope]).toEqual([1, 0, false])
+})
+
+test('rejection_check row: no evidenced ids -> shown_count counts the shown ids, vote_scope is the advertised capability', async ($, on) => {
+  const files = { [`${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }
+  const h = host(on, base({ files, search: () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['vote_scope'] }) }) }))
+  await mainTask($, h)
+  await done($, 'no pattern named here')
+  const r0 = rec(h)
+  await submit($, 'das ist falsch')
+  const r = checks(h, 'das ist falsch'.length)
+  expect([r0.applied_log_ids, r0.shown_ids.length > 0]).toEqual([[], true])
+  expect([r.evidenced_count, r.shown_count, r.vote_scope]).toEqual([0, r0.shown_ids.length, true])
+})
+
+test('older than 6 h: the task-less answer replaces the record as before', async ($, on) => {
+  const h = host(on, base())
+  await afterTask($, h)
+  await h.clock.advance(6 * 3600 * 1000 + 1000)
+  await taskless($)
+  expect(rec(h)).toMatchObject({ task_session_id: null, applied_log_ids: [], answer_tail: 'weil darum', retrieval_id: null })
+  expect('kept_past_taskless' in rec(h)).toBe(false)
+})
+
+test('repeated task-less answers: the record stays the task\'s, at unchanged, answer_tail follows the latest', async ($, on) => {
+  const h = host(on, base())
+  const before = await afterTask($, h)
+  await taskless($, 'warum?', 'erste antwort')
+  await h.clock.advance(1000)
+  await taskless($, 'und wieso?', 'zweite antwort')
+  expect(rec(h)).toEqual({ ...before, answer_tail: 'zweite antwort', kept_past_taskless: true })
+})
+
+test('kept record: a model-path rejection is skipped (no model call, failed kept_phrase_only), no vote', async ($, on) => {
+  const h = host(on, base({ model: () => ans(true, 0.95) }))
+  await afterTask($, h)
+  await taskless($)
+  await submit($, NEUTRAL)
+  await settle(h)
+  expect(rejCalls(h).filter((c: any) => String(c.prompt).includes(NEUTRAL)).length).toBe(0)
+  expect(checks(h, NEUTRAL.length).failed).toBe('kept_phrase_only')
+  expect((await nextTrace($, h)).feedback).toBe(undefined)
+})
+
+test('kept record: a PHRASE rejection still downvotes with the task\'s ids', async ($, on) => {
+  const { log } = st8a()
+  const h = host(on, base({ model: () => ans(false, 0.9) }))
+  await afterTask($, h)
+  await taskless($)
+  await submit($, 'das ist falsch')
+  const t = await nextTrace($, h)
+  expect(t.feedback).toEqual({ kind: 'downvote', applied_log_ids: [log], detect_source: 'phrase' })
+})
+
+test('no kept flag (fresh task record): the model path runs and sees the answer tail of that record', async ($, on) => {
+  const h = host(on, base({ model: () => ans(true, 0.95) }))
+  const before = await afterTask($, h)
+  await submit($, NEUTRAL)
+  await settle(h)
+  const calls = rejCalls(h).filter((c: any) => String(c.prompt).includes(NEUTRAL))
+  expect(calls.length).toBe(1)
+  expect(before.answer_tail.length).toBeGreaterThan(0)
+  expect(String(calls[0].prompt)).toContain('<assistant_previous_answer_tail>\n' + before.answer_tail + '\n</assistant_previous_answer_tail>')
 })

@@ -242,7 +242,7 @@ test('fixture split is seeded and frozen: rank-based per language, HARD held-out
   expect(HELD.filter(e => e.kind.startsWith('dev-')).length).toBe(0)
 })
 
-test('S1 (changed 8.4.23): a short no-task turn between the task and the reply keeps the task record: the reply votes on the earlier task', async ($, on) => {
+test('S1 (8.4.23): a short no-task turn keeps the task record but flags it: the model path is skipped (phrase-only), no downvote', async ($, on) => {
   const h = host(on, base({ model: stubBy(u => u.startsWith('nein, so meinte') ? ans(true, 0.95) : ans(false, 0.9)) }))
   const { a } = st8a()
   await mainTask($, h)
@@ -252,10 +252,11 @@ test('S1 (changed 8.4.23): a short no-task turn between the task and the reply k
   await done($, 'weil das so ist')
   await submit($, 'nein, so meinte ich das nicht')
   await settle(h)
-  expect(mine(h, 'nein, so meinte ich das nicht').failed).not.toBe('empty_ids')
+  expect(rejModelCalls(h, 'nein, so meinte ich das nicht').length).toBe(0)
+  expect(mine(h, 'nein, so meinte ich das nicht').failed).toBe('kept_phrase_only')
   await mainTask($, h)
   await done($, 'x')
-  expect(h.trace(h.learns()[1]!).feedback?.kind).toBe('downvote')
+  expect(h.trace(h.learns()[1]!).feedback).toBe(undefined)
 })
 test('S1: a task-notification turn (no human prompt) keeps the record; the 8.2.9 behaviour stays', async ($, on) => {
   const h = host(on, base({ model: stubBy(() => ans(true, 0.95)) }))
