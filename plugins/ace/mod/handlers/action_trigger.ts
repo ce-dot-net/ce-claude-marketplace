@@ -26,8 +26,10 @@ export function actionQuery(e: any, cwd: string, task: string): string | null {
     const f = e.file_path ?? e.notebook_path
     if (typeof f !== 'string' || !f) return null
     op = tool === 'Read' ? 'read' : tool === 'Write' ? 'write' : 'edit'
-    const base = cwd.replace(/\/+$/, '') + '/'
-    rel = f.startsWith(base) ? f.slice(base.length) : f.startsWith('/') || f.startsWith('~') ? '' : f
+    const root = cwd.replace(/\/+$/, '')
+    rel = root && f.startsWith(root + '/') ? f.slice(root.length + 1) : f.startsWith('/') || f.startsWith('~') ? '' : f
+    // never send: a path that climbs out (../), a Windows drive or UNC path, a backslash path; an empty cwd or '/' cannot tell project from outside
+    if (!root || /(^|[\\/])\.\.([\\/]|$)/.test(rel) || /^[A-Za-z]:|^\\\\|\\/.test(rel)) rel = ''
   } else if (tool === 'Bash') {
     const c = typeof e.command === 'string' ? e.command : ''
     if (!c.trim() || LISTING.test(c)) return null
@@ -39,7 +41,7 @@ export function actionQuery(e: any, cwd: string, task: string): string | null {
   return q.slice(0, QUERY_MAX)
 }
 
-export type Pending = { tsid: string; query: string; run: Promise<{ resp: any; ms: number; engine: string } | null> }
+export type Pending = { tsid: string; query: string; run: Promise<{ resp: any | null; ms: number; timedOut: boolean; rid?: string }> }
 // before next(e): claim and start. Never throws.
 export async function startAction($: any, L: Load, e: any): Promise<Pending | null> {
   try {
@@ -51,18 +53,20 @@ export async function startAction($: any, L: Load, e: any): Promise<Pending | nu
     if (!tsid || st.task_origin) return null  // no task yet, or a machine task
     const query = actionQuery(e, s.cwd, st.user_prompt ?? '')
     if (!query) return null
-    const claims = done.get(L) ?? done.set(L, new Set()).get(L)!
-    if (claims.has(tsid)) return null
-    claims.add(tsid)
-    if (!injects(await conversationArm($, L, s)) || await authHeld($, s)) return null
+    if (!injects(await conversationArm($, L, s)) || await authHeld($, s)) return null  // before the claim: a session that cannot search does not spend it
     const script = await engineScript($, 'search.js')
     if (!script) return null
+    const claims = done.get(L) ?? done.set(L, new Set()).get(L)!
+    if (claims.has(tsid)) return null  // check and add with no await between: parallel first tools claim once
+    claims.add(tsid)
     const origin = { ...await searchOrigin($, L, s), origin: 'action' } as any
     const t0 = await $.clock.now()
     const run = engineSearch($, s, script, query, tsid, ACTION_MS, origin).then(async (r: any) => {
       const ms = await $.clock.now() - t0
-      return 'resp' in r && ms <= ACTION_MS ? { resp: r.resp, ms, engine: 'lib' } : null
-    }).catch(() => null)
+      const rid = typeof r?.resp?.retrieval_id === 'string' ? r.resp.retrieval_id : undefined
+      const slow = ms > ACTION_MS
+      return { resp: 'resp' in r && !slow ? r.resp : null, ms, timedOut: slow || 'timeout' in r, rid }
+    }).catch(async () => ({ resp: null, ms: await $.clock.now() - t0, timedOut: false }))
     return { tsid, query, run }
   } catch { return null }
 }
@@ -71,10 +75,14 @@ export async function startAction($: any, L: Load, e: any): Promise<Pending | nu
 export async function deliverAction($: any, L: Load, e: any, p: Pending, after: number): Promise<string | null> {
   try {
     const r = await p.run
-    if (!r) return null
     const s = await ensure($, L)
     if (!s || await disabled($, s)) return null
     const arm = await conversationArm($, L, s)
+    if (!r.resp) {  // timeout / crash / too slow / rejected: still one row (counts, booleans, ids only)
+      await relLog($, s, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project, ok: false, timed_out: r.timedOut, patterns_injected: 0,
+        retrieval_id: r.rid, query_len: p.query.length, render_cohort: arm?.arm ?? 'unset', search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+      return null
+    }
     const out = await enqueue(L, `visible:${s.sdir}:main`, async () => {
       const cur = await readState($, s, 'main')
       if (cur?.task_session_id !== p.tsid) return null  // the task moved on while the search ran
@@ -88,7 +96,7 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
         retrievalId: cur?.retrieval_id ? undefined : r.resp.retrieval_id || undefined, contents: injectedContents(rd.patterns, rd.ids) })
       return rd
     })
-    await relLog($, s, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project, patterns_injected: out?.ids.length ?? 0,
+    await relLog($, s, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project, ok: true, retrieval_id: r.resp.retrieval_id ?? undefined, query_len: p.query.length, patterns_injected: out?.ids.length ?? 0,
       ...renderStats(out?.context, out?.gate, out?.shown, out?.profile), render_cohort: arm?.arm ?? 'unset', ...serverFields(r.resp), search_ms: r.ms, source: 'mod' }).catch(() => undefined)
     return out?.context ?? null
   } catch { return null }

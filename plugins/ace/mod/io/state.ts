@@ -393,8 +393,8 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (um !== undefined || engine) await writeSwitch($, s, USER_MESSAGES_FILE, { on: um ?? false, at }) } catch { /* keep the old value */ }
   const tae = serverTaskAnswerEnd(resp)  // 8.4.22: same rule again
   try { if (tae !== undefined || engine) await writeSwitch($, s, TASK_ANSWER_END_FILE, { on: tae ?? false, at }) } catch { /* keep the old value */ }
-  const at2 = serverActionTrigger(resp)  // same rule again
-  try { if (at2 !== undefined || engine) await writeSwitch($, s, ACTION_TRIGGER_FILE, { on: at2 ?? false, at }) } catch { /* keep the old value */ }
+  const atr = serverActionTrigger(resp)  // same rule again
+  try { if (atr !== undefined || engine) await writeSwitch($, s, ACTION_TRIGGER_FILE, { on: atr ?? false, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
     const v = validClientPolicy(resp.client_policy)
     try {
