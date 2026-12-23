@@ -175,6 +175,24 @@ def _withheld(e):
 
 
 def _main_stats(tl) -> dict:
+    """8.4.25: the headline numbers are over FULL traces only. A partial task (execution row partial: true, or joined through partial_trace_taken) has no
+    self-eval, so its used count is tokens only and systematically low: it is counted apart (partial_*), and the old combined numbers stay as incl_*."""
+    full = [t for t in tl if not t.get("partial")]
+    part = [t for t in tl if t.get("partial")]
+    m = _main_core(full)
+    p, a = _main_core(part), _main_core(tl)
+    m.update({"partial_tasks": p["tasks"], "partial_with_exec": p["with_exec"], "partial_used_tasks": p["used_tasks"], "partial_used_unknown": p["used_unknown"],
+              "incl_tasks": a["tasks"], "incl_with_exec": a["with_exec"], "incl_used_unknown": a["used_unknown"], "incl_used_tasks": a["used_tasks"]})
+    return m
+
+
+def _partial_text(m) -> str:
+    """the partial-trace sentence of a report line (empty without partial tasks)"""
+    return "partial: %d, used %s, used unknown for the self-eval part · main used incl. partial %s" % (
+        m["partial_tasks"], _share(m["partial_used_tasks"], m["partial_tasks"]), _share(m["incl_used_tasks"], m["incl_with_exec"] - m["incl_used_unknown"]))
+
+
+def _main_core(tl) -> dict:
     """Used / shown counts over main tasks (a task is a search and / or an execution row, one task_session_id).
     Queued prompts (_queued) are counted apart in m["queued"] and left out of everything else."""
     from collections import Counter
@@ -271,7 +289,7 @@ def analyze_relevance(entries: List[Dict[str, Any]], splits=None) -> dict:
                     e[f] = None
         clean.append(e)
     rows = sorted(clean, key=lambda e: (_when(e) or floor, rank(e), ident(e)))
-    fresh = lambda: {"search": None, "exec": None, "real": False, "out": set(), "sidx": None, "eidx": None, "tmin": None}
+    fresh = lambda: {"partial": False, "search": None, "exec": None, "real": False, "out": set(), "sidx": None, "eidx": None, "tmin": None}
     tasks: Dict[str, dict] = {}
     by_sess: Dict[Any, List[str]] = defaultdict(list)
     for i, e in enumerate(rows):  # pass 1: main prompt searches open a task
@@ -312,7 +330,12 @@ def analyze_relevance(entries: List[Dict[str, Any]], splits=None) -> dict:
         t = tasks.setdefault(k, fresh())
         t["eidx"] = i if t["eidx"] is None else min(t["eidx"], i)
         t["exec"] = _better_exec(t["exec"], e)
+        if e.get("partial") is True:
+            t["partial"] = True
         _touch(t, e)
+    for e in rows:  # 8.4.25: older rows carry no partial field: the partial_trace_taken event of the same task marks it
+        if ev_of(e) == "partial_trace_taken" and _sid(e.get("task_session_id")) in tasks:
+            tasks[_sid(e.get("task_session_id"))]["partial"] = True
     unlinked = 0
     sub_unlinked = 0
     by_task_sess: Dict[Any, List[str]] = defaultdict(list)  # EVERY task with a search or an execution row in scope (an execution-only task too), by first row
@@ -485,8 +508,12 @@ def _window_lines(windows, splits, no_ts=None) -> list:
     out = ["", "Used per window (a task belongs to the window of its earliest row; x/y = tasks with >= 1 used lesson / tasks with an execution row):"]
     for nm, w in zip(names, windows):
         m, s = w["main"], w["sub"]
-        out.append("  [%s] main used %s · main tasks %d, without execution %d, used / all main tasks %s · shown %d used %d · withheld %d · subagents used %s of executions, %d starts, shown %d used %d" % (
-            nm, _share(m["used_tasks"], m["with_exec"] - m["used_unknown"]), m["tasks"], m["no_execution"], _share(m["used_tasks"], m["tasks"]),
+        lead = "main used %s" % _share(m["used_tasks"], m["with_exec"] - m["used_unknown"])
+        if m["partial_tasks"]:
+            lead = "main used (full traces) %s · main used (partial traces, tokens only, no self-eval) %s · %s" % (
+                _share(m["used_tasks"], m["with_exec"] - m["used_unknown"]), _share(m["partial_used_tasks"], m["partial_with_exec"] - m["partial_used_unknown"]), _partial_text(m))
+        out.append(("  [%s] " + lead.replace("%", "%%") + " · main tasks %d, without execution %d, used / all main tasks %s · shown %d used %d · withheld %d · subagents used %s of executions, %d starts, shown %d used %d") % (
+            nm, m["tasks"], m["no_execution"], _share(m["used_tasks"], m["tasks"]),
             m["shown_total"], m["used_total"], m["withheld_total"], _share(s["used_tasks"], s["executions"] - s["used_unknown"]), s["starts"], s["shown_total"], s["used_total"]))
     if no_ts:
         out.append("  [no_timestamp: never in a window] main tasks %d (used %d) · subagent units %d (used %d)" % (
@@ -516,6 +543,8 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None) -> str:
         _share(m["used_tasks"], known), _share(m["used_tasks"], n), m["no_execution"], n,
         _share(s["used_tasks"], s["executions"] - s["used_unknown"]), s["starts"], _share(s["used_tasks"], s["starts"]),
         _share(learned, n), ("%s (%d)" % (loss[0][1], loss[0][0])) if loss else "keiner")
+    if m["partial_tasks"]:
+        head += " · %s" % _partial_text(m)
     if n < 30:
         head += " · TOO SMALL (%d Aufgaben, unter 30)" % n
     f = lambda v: "n/a" if v is None else ("%.1f" % v)
@@ -525,6 +554,8 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None) -> str:
            "  of tasks with shown > 0: %s · used unknown (no count): %d · no execution row: %d · used_source of used tasks: %s" % (
                _share(m["used_of_shown_tasks"], m["shown_tasks"]), m["used_unknown"], m["no_execution"],
                ", ".join("%s %d" % kv for kv in sorted(m["sources"].items())) or "none"),
+           ] + (["  Partial traces (tokens only, no self-eval; NOT in the shares above): main used (full traces) %s · main used (partial traces, tokens only, no self-eval) %s · %s" % (
+               _share(m["used_tasks"], known), _share(m["partial_used_tasks"], m["partial_with_exec"] - m["partial_used_unknown"]), _partial_text(m))] if m["partial_tasks"] else []) + [
            "  queued into a running turn: %d, no own task (not in the counts above)" % m["queued"],
            "  nothing fitting found (server empty_reason no_use): %d · nothing shown (no reason given): %d · server had no time: search timed out (empty_reason encode_timeout) %d · scorer saw too few candidates (empty_reason scored_too_few) %d · unjudged (scorer gave no complete reply) %d · zero used because (executions with used 0): shown but not used %d · nothing fitting found %d · nothing shown %d · search timed out %d · scorer saw too few %d · shown unknown %d · unjudged (scorer gave no complete reply) %d" % (
                m["nothing_fitting"], m["nothing_shown"], m["search_timeout"], m["scored_too_few"], m["unjudged"], m["zero_used_because"].get("shown_not_used", 0), m["zero_used_because"].get("nothing_fitting", 0), m["zero_used_because"].get("nothing_shown", 0), m["zero_used_because"].get("search_timeout", 0), m["zero_used_because"].get("scored_too_few", 0), m["zero_used_because"].get("unknown", 0), m["zero_used_because"].get("unjudged", 0)),

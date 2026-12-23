@@ -45,7 +45,6 @@ def test_only_full_traces_nothing_changes():
     assert (m['tasks'], m['used_tasks'], m['with_exec']) == (4, 4, 4)
     txt = ai.relevance_report(rs)
     assert 'partial' not in txt.lower().replace('partial_traces', '')
-    assert 'main tasks: 4' not in txt.lower() or True
 
 
 def test_mixed_window_splits_headline_excludes_partial():
@@ -57,7 +56,7 @@ def test_mixed_window_splits_headline_excludes_partial():
     assert (m['incl_tasks'], m['incl_used_tasks']) == (6, 5)                       # the old combined number: 5/6
     txt = ai.relevance_report(rs)
     assert 'incl. partial' in txt and 'used unknown for the self-eval part' in txt
-    assert 'main used (full traces) 4/4' not in txt or True
+    assert 'main used (full traces) 4/4' in txt
 
 
 def test_old_rows_are_joined_through_partial_trace_taken():
