@@ -133,7 +133,7 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
   try {
     const late = s && !r.deny ? await lateInject($, L, s, key) : null
     if (late) contexts.push(late)
-    if (act && !r.deny && !r.isError) { const a = await deliverAction($, L, e, act, (L.tools.get(key) ?? []).length); if (a) contexts.push(a) }
+    if (act) { const a = await deliverAction($, L, e, act, (L.tools.get(key) ?? []).length, r.deny || r.isError ? { denied: !!r.deny } : undefined); if (a) contexts.push(a) }
     if (!r.deny && !r.isError && ['Read', 'Glob', 'Grep'].includes(e.tool)) {
       const shift = await domainShift($, L, e, key)
       if (shift) contexts.push(shift)
