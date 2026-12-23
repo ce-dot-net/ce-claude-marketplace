@@ -1,11 +1,10 @@
 // /ace-test searches through the ENGINE with origin 'test' (server: no exposure, no learning/holdout, no receipt). PLAN: payload {query, org, project, top_k 1, origin 'test'} only
 // (no arm, no interactive / human_prompt_count, no session_id); engine/origin.js is the whitelist: exactly 'action' and 'test' pass for origin, arm only with 'action';
-// output lines unchanged ([3/3] search ✓ N result / ✗ + failLine); no engine script -> the old unmarked ace-cli path (connectivity test stays usable);
+// (the whitelist itself is tested in tests/test_engine_origin.py: the engine is CommonJS); output lines unchanged ([3/3] search ✓ N result / ✗ + failLine); no engine script -> the old unmarked ace-cli path (connectivity test stays usable);
 // a /ace-test search never enqueues a show receipt and is no delivery (no state, no shown_searches).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import * as O from '../../engine/origin.js'
 import * as C from '../lib/cohort.ts'
 import { CWD, PRJ, PROOT, ROOT, host } from './helpers.ts'
 
@@ -43,12 +42,4 @@ test('a /ace-test search enqueues no show receipt and is no delivery', async ($,
   await run($)
   expect([...h.files.keys()].filter(k => k.includes('/show-receipts/'))).toEqual([])
   expect(h.state()).toBeUndefined()
-})
-test('whitelist: only exactly "action" and "test" pass for origin; arm only with action', () => {
-  const f = (O as any).originFields
-  expect(f({ origin: 'test', arm: 'control' })).toEqual({ origin: 'test' })
-  expect(f({ origin: 'action', arm: 'control' })).toEqual({ origin: 'action', arm: 'control' })
-  expect(f({ origin: 'action', arm: 'x' })).toEqual({ origin: 'action' })
-  for (const bad of ['Test', 'test ', ' test', 'ACTION', ['test'], { a: 1 }, 'test'.repeat(30), '', null, 7]) expect(f({ origin: bad })).toEqual({})
-  expect(f({ interactive: false, human_prompt_count: 0 })).toEqual({ interactive: false, human_prompt_count: 0 })
 })
