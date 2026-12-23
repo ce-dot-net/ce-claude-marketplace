@@ -5,7 +5,8 @@ import { flagHint, stripApproved } from '../lib/approved'
 import { parseBootstrapArgs } from '../lib/bootstrap_args'
 import { refreshUnbound } from '../handlers/context'
 import { localState, problemLine } from '../context/index'
-import { type Load, dataRoot, resolveContextOnce } from '../io/state'
+import { type Load, dataRoot, ensure, resolveContextOnce } from '../io/state'
+import { noteReceipt } from '../handlers/show_receipt'
 import { search, searchCmd } from './search'
 import { patterns, patternsCmd } from './patterns'
 import { top, topCmd } from './top'
@@ -69,7 +70,8 @@ export async function runCommand($: any, L: Load, cmd: Cmd, args: string, mayApp
   // the read-only tune (no args / show) stays allowed
   const readOnly = cmd.name === 'tune' && /^(show)?$/.test(a.args.trim())
   if (AUTH_GUARDED[cmd.name] && !readOnly && await authHeld($, { root: await dataRoot($) })) return withHint(noAuthLine(AUTH_GUARDED[cmd.name]!))
-  const k: Kit = { c, args: a.args, cli: kitCli($, c), approved: a.approved && mayApprove }
+  const k: Kit = { c, args: a.args, cli: kitCli($, c), approved: a.approved && mayApprove, sess: () => ensure($, L).catch(() => null),
+    ...(cmd.name === 'search' ? { shown: async (rid: unknown, logIds: unknown[], delivered: number) => { const s = await ensure($, L).catch(() => null); if (s) await noteReceipt($, L, s, { rid, origin: 'command', logIds, delivered }) } } : {}) }
   const before = ((await $.state.get({ plugin: 'ace', key: 'pending' })) as any).value
   try { return withHint(cap(await approveOrHint($, k, cmd, before, await dispatch($, cmd.name, k), p => bandAction($, L, p)))) } catch (err) { return `ACE ▼ ${cmd.name} failed: ${String(err).slice(0, 300)}` }
 }

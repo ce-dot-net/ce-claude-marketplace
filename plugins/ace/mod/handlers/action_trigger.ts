@@ -6,6 +6,7 @@ import { authHeld } from '../io/auth'
 import { nowIso, relLog, renderStats, serverFields } from '../io/log'
 import { type Load, type Sess, conversationArm, enqueue, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, actionTriggerAnnounced } from '../io/state'
 import { reinjectIds } from './compose'
+import { noteReceipt } from './show_receipt'
 import { FRAMING_LINE, injectedContents } from '../lib/evidence'
 import { isValidPatternId, renderAction, rowCount, withoutIds } from '../lib/render'
 import { shownScoresOf, shownUpdate } from '../lib/state'
@@ -95,6 +96,7 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
     if (!injects(arm)) {  // control (or an unreadable arm): the search ran, nothing is shown, no state is touched; ids only in the row
       await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: true, arm: label, shown: false, retrieval_id: capId(r.resp.retrieval_id),
         lesson_ids: (r.resp.similar_patterns ?? []).map((x: any) => x?.id).filter((x: unknown) => isValidPatternId(x) && capId(x)).slice(0, 50), query_len: p.query.length, patterns_injected: 0, render_cohort: cohort, ...serverFields(r.resp), search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+      await noteReceipt($, L, S, { rid: r.resp.retrieval_id, origin: 'action', tsid: p.tsid })  // nothing shown
       return null
     }
     const out = await enqueue(L, `visible:${S.sdir}:main`, async () => {
@@ -110,6 +112,7 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
         retrievalId: cur?.retrieval_id ? undefined : r.resp.retrieval_id || undefined, contents: injectedContents(rd.patterns, rd.ids) })
       return rd
     })
+    await noteReceipt($, L, S, { rid: r.resp.retrieval_id, origin: 'action', ids: out?.shown ? out.ids : [], rlog: out?.shown ? out.rlog : {}, tsid: p.tsid })
     await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: true, arm: label, shown: !!out, retrieval_id: capId(r.resp.retrieval_id), query_len: p.query.length, patterns_injected: out?.ids.length ?? 0,
       ...renderStats(out?.context, out?.gate, out?.shown, out?.profile), render_cohort: cohort, ...serverFields(r.resp), search_ms: r.ms, source: 'mod' }).catch(() => undefined)
     return out?.context ?? null

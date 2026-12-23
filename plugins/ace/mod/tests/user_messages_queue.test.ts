@@ -167,7 +167,7 @@ both('(q) a partial trace carries the queue too', async ($, on) => {
   const h = host(on, mk({ partial: true }))
   await submit($, OPUS)
   await mainTask($, h); await $.classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] } as any); await done($, 'waiting')
-  await submit($, CI)
+  await submit($, CI); await answerNow()  // 8.4.25: the partial trace now self-evals
   const t = h.trace(h.learns()[0]!)
   expect([t.partial_deferred, t.user_messages.map((m: any) => m.text)]).toEqual([true, [OPUS, CI]])
 })

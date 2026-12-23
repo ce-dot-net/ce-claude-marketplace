@@ -3,10 +3,12 @@
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, run, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_FILE, serverActionTrigger, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_FILE, serverActionTrigger, SHOW_RECEIPT_FILE, serverShowReceipt, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
+import { redact } from '../lib/redact'
+import { cpSlice } from '../lib/text'
 import { type Followup, followupField, fullStepsOn, isUuid, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
 import { type StateUpdate, dataRootFromPluginRoot, mergeState, safeComponent as safe, shedScores, STATE_MAX_BYTES } from '../lib/state'
 import { type Ctx, type Env, type State, exportEnv, globalConfigPath, machineMapPath, readEnv, resolveContext } from '../context/index'
@@ -121,6 +123,9 @@ export type Load = {
   acctHome?: string                              // 8.4.21: the OS account home (io/usermsg.ts), resolved once per load
   mainTurn?: string                              // 8.4.21: the main turn in flight (turn.start .. turn.complete): the turn a mid-turn text can be delivered into (io/usermsg.ts)
   umWait?: boolean                               // 8.4.21: this load holds a typed text still waiting for its delivery (tool.call looks at the buffer only then)
+  receiptAt?: number                             // 8.4.25: when the last receipt drain started (throttle)
+  receiptIdle?: boolean                          // 8.4.25: the last drain left nothing pending and nothing was enqueued since
+  receiptDrain?: Promise<void>                   // 8.4.25: the show receipt drain in flight (single flight; session.end awaits it)
   ended?: Map<string, number>                    // 8.4.18: task id -> rank of the end row already written in this load (io/log.ts endRow)
 }
 export async function ensure($: any, L: Load): Promise<Sess | null> {
@@ -146,7 +151,7 @@ export async function readOrigin($: any, s: Sess): Promise<{ promptOrigin?: stri
 }
 // 8.2.3: the same two signals for the POST /patterns/search body (server: headless = interactive===false AND count 0/null).
 // Each only when known, never defaulted: a failed origin read leaves the count out, it never turns into 0.
-export type SearchOrigin = { interactive?: boolean; human_prompt_count?: number; origin?: 'action'; arm?: 'control' | 'treatment' }
+export type SearchOrigin = { interactive?: boolean; human_prompt_count?: number; origin?: 'action' | 'test'; top_k?: number; arm?: 'control' | 'treatment' }
 export async function searchOrigin($: any, L: Load, s: Sess): Promise<SearchOrigin> {
   const o: SearchOrigin = {}
   if (typeof L.interactive === 'boolean') o.interactive = L.interactive
@@ -277,7 +282,7 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
   // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
   // followup / unresolved were per binding from their start (8.4.3): their pre-hash global files are never read
-  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE || file === PARTIAL_TRACES_FILE || file === ACTION_TRIGGER_FILE)) return undefined
+  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE || file === PARTIAL_TRACES_FILE || file === ACTION_TRIGGER_FILE || file === SHOW_RECEIPT_FILE)) return undefined
   if (text === undefined) {
     const old = await readText($, `${root}/${file}`)
     if (old === undefined) return undefined
@@ -396,6 +401,8 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (tae !== undefined || engine) await writeSwitch($, s, TASK_ANSWER_END_FILE, { on: tae ?? false, at }) } catch { /* keep the old value */ }
   const atr = serverActionTrigger(resp)  // same rule again
   try { if (atr !== undefined || engine) await writeSwitch($, s, ACTION_TRIGGER_FILE, { on: atr ?? false, at }) } catch { /* keep the old value */ }
+  const sr = serverShowReceipt(resp)  // 8.4.25: same rule again
+  try { if (sr !== undefined || engine) await writeSwitch($, s, SHOW_RECEIPT_FILE, { on: sr ?? false, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
     const v = validClientPolicy(resp.client_policy)
     try {
@@ -427,6 +434,7 @@ export async function voteScopeEnabled($: any, s: Sess): Promise<boolean> { retu
 export async function userMessagesAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, USER_MESSAGES_FILE), await $.clock.now()) }
 export async function taskAnswerEndAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, TASK_ANSWER_END_FILE), await $.clock.now()) }  // 8.4.22
 export async function actionTriggerAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, ACTION_TRIGGER_FILE), await $.clock.now()) }  // 8.4.24
+export async function showReceiptAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, SHOW_RECEIPT_FILE), await $.clock.now()) }  // 8.4.25
 export async function partialTracesAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, PARTIAL_TRACES_FILE), await $.clock.now()) }  // 8.4.21
 // 8.4.3: the stored feedback_unresolved capability (server-only, no env knob)
 export async function unresolvedEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, UNRESOLVED_FILE), await $.clock.now()) }
@@ -482,6 +490,28 @@ export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', car
 }
 // §16 P2: the deferral survives a mod reload on disk (tsid only).
 export const deferFile = (s: Sess) => `${s.sdir}/learn-deferred`
+// 8.4.25: the ORIGINAL answer of a delegating task (its first Stop, deferred), kept local (0600, redacted, first 4000 code points) until the task is learned or dropped
+export const deferAnswerFile = (s: Sess) => `${s.sdir}/learn-deferred-answer.json`
+export const DEFER_ANSWER_MAX = 4000
+export async function storeDeferAnswer($: any, s: Sess, tsid: string, answer: string): Promise<void> {
+  try {
+    const text = cpSlice(redact(String(answer ?? '')), DEFER_ANSWER_MAX)
+    if (text.trim()) await writePrivate($, deferAnswerFile(s), pyDumps({ task_session_id: tsid, answer: text, at: await $.clock.now() }))
+  } catch { /* fail-open: the old behaviour */ }
+}
+// the stored answer of THIS task, or undefined (no file, corrupt, another task, wrong shape)
+export async function readDeferAnswer($: any, s: Sess, tsid: string): Promise<string | undefined> {
+  const d = await readJson($, deferAnswerFile(s))
+  return d && d.task_session_id === tsid && typeof d.answer === 'string' && d.answer ? cpSlice(d.answer, DEFER_ANSWER_MAX) : undefined
+}
+// original answer first; the later answer fills what is left of the limit (cut first)
+// the whole text for the token evidence (usedPatternIds caps it itself): original, then the later answer, no cut
+export const joinAnswers = (orig: string | undefined, later: string): string => orig ? (later ? orig + '\n' + later : orig) : later
+export function combineAnswers(orig: string | undefined, later: string, max = DEFER_ANSWER_MAX): string {
+  if (!orig) return later
+  const o = cpSlice(orig, max), room = max - [...o].length - 1
+  return room > 0 && later ? o + '\n' + cpSlice(later, room) : o
+}
 export async function deferredAnchor($: any, L: Load, s: Sess): Promise<string | null> {
   const tsid = L.deferred ?? (await readText($, deferFile(s)))?.trim()
   return tsid && (await readState($, s, 'main'))?.task_session_id === tsid ? tsid : null
@@ -489,6 +519,7 @@ export async function deferredAnchor($: any, L: Load, s: Sess): Promise<string |
 export async function clearDeferred($: any, L: Load, s: Sess) {
   L.deferred = undefined
   if (await $.fs.exists(deferFile(s))) await rm($, deferFile(s))
+  if (await $.fs.exists(deferAnswerFile(s)).catch(() => false)) await rm($, deferAnswerFile(s))
 }
 
 export type HookArgs<E extends EventName> = Parameters<Hook<E>>

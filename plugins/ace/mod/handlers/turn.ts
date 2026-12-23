@@ -6,7 +6,7 @@ import { SINK_WRITE_SH } from '../lib/sh'
 import { endRow, logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
+import { type Load, type Sess, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
 import { APPLIED_LOG_IDS_CAP, REJECTION_PREV_MAX_AGE_S, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf } from '../lib/evidence'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
@@ -19,7 +19,7 @@ import { enqueueVerified, settleVote } from '../io/vote'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
-import { doubleBookedFile, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
+import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
 export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
@@ -50,7 +50,8 @@ async function userMessagesRow($: any, s: Sess, typed: (NonNullable<Taken> & { q
 // true = a learn was dispatched (the detached launcher started); 'later' = it goes out after the self-eval, which logs the line
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop', effortEvent: string | undefined,
   legacySummaryCap = 2000, usedText = answer, anchorId: string | null = null,
-  partial?: { follow: { text: string; truncated: boolean; ts: string; answer_end?: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null }): Promise<boolean | 'later'> {  // anchorId: the turn anchor, the task id a missing / unreadable state cannot give
+  partial?: { follow: { text: string; truncated: boolean; ts: string; answer_end?: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null },
+  deferred?: { answer?: string; evalOk?: boolean; onUnsent?: () => Promise<void> }): Promise<boolean | 'later'> {  // 8.4.25 deferred: the task was delegated; answer = its stored ORIGINAL answer (evalOk: a partial trace may self-eval)  // anchorId: the turn anchor, the task id a missing / unreadable state cannot give
   const t0 = await $.clock.now()
   const agentId = key === 'main' ? undefined : key
   const recs = await takeTools($, L, s, key)
@@ -122,7 +123,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const late = (id: string) => afterOf(state.delivered_after, id) > 0
   const laterStep = (id: string) => !late(id) || Math.ceil(afterOf(state.delivered_after, id)) < recs.length  // a tool step follows its delivery
   // the final message names an id only counts for a late lesson when a later step exists (no step after the delivery = nothing it could have been used in)
-  const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, usedText, hayOf, { msgOk: laterStep })
+  const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, joinAnswers(deferred?.answer, usedText), hayOf, { msgOk: laterStep })
   // the model (self-eval) credit of a late lesson is accepted only when the LATER steps touch it (its id or one non-generic evidence token); the rest is advisory
   const touched = new Set(usedPatternIds(playbook, state.pattern_contents ?? {}, undefined, hayOf, { touch: true }).filter(late))
   const tsid: string | undefined = state.task_session_id ?? undefined
@@ -140,7 +141,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const parentHead = main && state.parent_task_id && main.task_session_id === state.parent_task_id ? main.start_head : undefined
   const headFrom = state.start_head ? 'task' : parentHead ? 'parent' : 'learn'
   // item D / H1: main agent, patterns injected -> the self-eval path, which nobody waits for (see below)
-  const later = !partial && !park && !machine && hook === 'Stop' && !!playbook.length && L.interactive !== false && (await $.env.get('ACE_SELF_EVAL')) !== '0'  // a rejecting call falls back too
+  const later = (!partial || (!!deferred?.answer && !!deferred.evalOk)) && !park && !machine && hook === 'Stop' && !!playbook.length && L.interactive !== false && (await $.env.get('ACE_SELF_EVAL')) !== '0'  // a rejecting call falls back too
   let staleDone: object | undefined, leave!: () => void
   const left = new Promise<void>(r => { leave = r })  // session end: the learn stops waiting for the check
   const stale = staleCheck($, L, s.cwd, state.start_head || parentHead || git?.commit_hash, playbook, state.pattern_contents ?? {}, headFrom,
@@ -220,7 +221,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       project_id: s.project, agent_type: agentType, patterns_used_count: playbook.length, pattern_ids: playbook.slice(0, 20), /* log-row size bound (not a relevance rule; the server's 20-id rule is APPLIED_LOG_IDS_CAP) */
       tools_executed: recs.length, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
       success: success ?? null, failed_steps, outcome_rule: OUTCOME_RULE, execution_time_seconds: Math.round((await $.clock.now() - t0) / 10) / 100, learning_sent: sent,
-      used_ids_count: used.length, ...(usedIds.length ? { used_ids: usedIds } : {}) /* ids only; log-row size bound like pattern_ids */, used_source: source, ...(capped ? { used_ids_capped: true } : {}),
+      used_ids_count: used.length, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), ...(usedIds.length ? { used_ids: usedIds } : {}) /* ids only; log-row size bound like pattern_ids */, used_source: source, ...(capped ? { used_ids_capped: true } : {}),
       source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant : null })  // 8.1.0 audit
     const log = `${s.logs}/ace-relevance.jsonl`
     const python = (await interpreter($, s.root)) ?? ''
@@ -290,16 +291,16 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   if (later) {
     // item 1b: session.end flushes a still-pending chain with H2 ids; whichever comes first dispatches, once.
     // the entry stays until the learn is out: a session end after the self-eval answered waits for that send, not for the check
-    let sending: Promise<boolean> | undefined
+    let sending: Promise<boolean> | undefined, dispatched: boolean | undefined
     const p = { ctl: new AbortController(), flush: () => { leave(); return sending ?? once(null) } }
     const once = (ids: string[] | null): Promise<boolean> => {
       if (sending) return Promise.resolve(false)
-      return sending = dispatch(ids).finally(() => L.pendingLearns.delete(p))
+      return sending = dispatch(ids).then(r => { dispatched = r; return r }).finally(() => L.pendingLearns.delete(p))
     }
     L.pendingLearns.add(p)
-    void selfEval($, s, gateText, answer, playbook, state.pattern_contents ?? {}, recs, p.ctl.signal, state.delivered_after).catch(() => null)
+    void selfEval($, s, gateText, combineAnswers(deferred?.answer, answer), playbook, state.pattern_contents ?? {}, recs, p.ctl.signal, state.delivered_after).catch(() => null)
       .then(async m => {
-        if (!(await once(m?.ids ?? null))) return
+        if (!(await once(m?.ids ?? null))) { if (dispatched === false && deferred?.onUnsent) await deferred.onUnsent().catch(() => {}); return }  // a delayed partial dispatch that failed gives the typed follow-up back
         const rv = m?.review
         $.ui.log(learnLine(rv && Number(rv.quality_pct) > 0 ? rv : { time_saved: rv?.time_saved }))
       })
@@ -429,12 +430,15 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification
         L.deferred = anchor
         await $.fs.write(deferFile(s), anchor)
+        if (!(await readDeferAnswer($, s, anchor).catch(() => undefined))) await storeDeferAnswer($, s, anchor, e.answer)  // 8.4.25: the ORIGINAL answer, once: a re-delegating turn never overwrites it
         const types: Record<string, number> = {}
         for (const t of running) types[t] = (types[t] ?? 0) + 1
         await relLog($, s, { timestamp: await nowIso($), event: 'learn_deferred', hook: 'Stop', session_id: s.sessionId, types, task_session_id: anchor, source: 'mod' })
       } else {
+        const wasDeferred = !!anchor && (await deferredAnchor($, L, s)) === anchor
+        const stored = wasDeferred ? await readDeferAnswer($, s, anchor!).catch(() => undefined) : undefined
         await clearDeferred($, L, s)
-        if ((await learn($, L, s, 'main', e.answer, 'Stop', effort, undefined, undefined, anchor ?? null)) === true) line = learnLine(review)
+        if ((await learn($, L, s, 'main', e.answer, 'Stop', effort, undefined, undefined, anchor ?? null, undefined, wasDeferred ? { answer: stored } : undefined)) === true) line = learnLine(review)
       }
     } else {
       const effort = L.agentEffort.get(agentId)
@@ -457,12 +461,13 @@ export async function partialDeferred($: any, L: Load, s: Sess, text: string, ne
   if (await partialTracesGate($, L, s)) return false
   const anchor = await deferredAnchor($, L, s)
   if (!anchor) return false
+  const stored = await readDeferAnswer($, s, anchor).catch(() => undefined)  // before the deferral is cleared (it removes the file)
   await clearDeferred($, L, s)
   const follow = await shapeFollowUp($, L, s, text)
   if (follow) await writeDoubleBooked($, s, newTsid, anchor)
-  const ok = await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', anchor, { follow })
-  if (ok !== true && follow) await rm($, doubleBookedFile(s))  // nothing was sent: the next task is not double booked
-  return ok === true && !!follow
+  const ok = await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', anchor, { follow }, { answer: stored, evalOk: L.interactive !== false, onUnsent: async () => { if (follow) { await queueOwnText($, L, s, text, newTsid); await rm($, doubleBookedFile(s)) } } })
+  if (ok === false && follow) await rm($, doubleBookedFile(s))  // nothing was sent: the next task is not double booked ('later' = the self-eval is pending, the follow-up goes with that trace)
+  return ok !== false && !!follow
 }
 
 // 8.4.21 C516: a session that ends with a deferred task. The task is first STORED (0600, in the project's data dir: the state and tool records the learn needs, what the
@@ -470,15 +475,16 @@ export async function partialDeferred($: any, L: Load, s: Sess, text: string, ne
 // hook that was cut off leaves it for the next session start of the SAME project (recoverDeferred). Typed texts are not stored with it (counted as unsent at end).
 export const deferredDir = (s: Sess) => `${s.pdir}/deferred-partial`
 export async function endDeferred($: any, L: Load, s: Sess): Promise<void> {
-  if (await partialTracesGate($, L, s)) return
+  if (await partialTracesGate($, L, s)) { await rm($, deferAnswerFile(s)).catch(() => {}); return }  // the stored original answer must not linger (the deferral marker stays: the end row counts it)
   const anchor = await deferredAnchor($, L, s)
   const state = anchor ? await readState($, s, 'main') : undefined
   if (!anchor || !state) return
   const file = `${deferredDir(s)}/${safe(anchor)}.json`
-  await writePrivate($, file, pyDumps({ org: s.org ?? null, project: s.project, session_id: s.sessionId, task: anchor, state, at: await $.clock.now(), tools: await takeTools($, L, s, 'main'), typed: await snapshotTyped($, L, s, anchor) }))
+  const stored = await readDeferAnswer($, s, anchor).catch(() => undefined)
+  await writePrivate($, file, pyDumps({ org: s.org ?? null, project: s.project, session_id: s.sessionId, task: anchor, state, ...(stored ? { answer: stored } : {}), at: await $.clock.now(), tools: await takeTools($, L, s, 'main'), typed: await snapshotTyped($, L, s, anchor) }))
   await clearDeferred($, L, s)
   try {
-    await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', anchor, { follow: null })
+    await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', anchor, { follow: null }, { answer: stored })  // session end: token evidence only, no model wait
     await run($, ['/bin/rm', '-f', file])
   } catch (err) {
     await relLog($, s, { timestamp: await nowIso($), event: 'deferred_partial_stored', session_id: s.sessionId, task_session_id: anchor, count: 1, source: 'mod' }).catch(() => {})
@@ -518,7 +524,8 @@ export async function recoverDeferred($: any, L: Load, s: Sess): Promise<void> {
       await writePrivate($, toolsFile(s, 'main'), d.tools.map((r: unknown) => pyDumps(r)).join('\n'))
       await restoreTyped($, L, s, d.typed)
       const from = typeof d.session_id === 'string' && d.session_id ? d.session_id : s.sessionId
-      await learn($, L, { ...s, sessionId: from }, 'main', '', 'Stop', undefined, undefined, '', d.task, { follow: null })
+      const stored = typeof d.answer === 'string' && d.answer ? cpSlice(d.answer, 4000) : undefined
+      await learn($, L, { ...s, sessionId: from }, 'main', '', 'Stop', undefined, undefined, '', d.task, { follow: null }, { answer: stored })
       await run($, ['/bin/rm', '-f', claim])
     } catch (err) {
       await run($, ['/bin/mv', '-n', claim, file])

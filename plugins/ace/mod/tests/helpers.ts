@@ -74,6 +74,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   readText?: (path: string) => string  // round 5: the Read tool's model-facing (line-numbered) text
   notExec?: string[]  // round 4b: files that exist but are not executable (IS_EXEC_SH answers 1)
   toolResult?: (e: any) => any  // 8.4.12: the core's tool.call answer for a call (a failed / interrupted / denied tool); undefined = the default stub
+  receipt?: (stdin?: string) => SearchAnswer | Promise<SearchAnswer>  // 8.4.25: engine/show_receipt.js answers (the show receipt send); default exit 0
   spawn?: (argv: string[]) => AsyncGenerator<{ stream: 'stdout' | 'stderr', text: string }, { code: number | null, signal: string | null }> }  // $.process.spawn (the streamed device login)
 export type Run = { argv: string[]; stdin?: string; env?: Record<string, string>; timeoutMs?: number; files: Set<string> }
 
@@ -159,6 +160,11 @@ export function host(on: any, o: Opts = {}) {
       if (a.killed) throw new Error('ace: $.process.run(ace-cli) aborted: still running after timeoutMs')
       return res(a.exitCode ?? 0, a.stdout ?? '', a.stderr ?? '')
     }
+    if (argv[0] === 'node' && argv[1] === `${PROOT}/engine/show_receipt.js`)
+      return Promise.resolve(o.receipt?.(init.stdin)).then((a: SearchAnswer = {}) => {  // may be a promise that never settles (a hung transport)
+        if (a.killed) throw new Error('ace: $.process.run(node) aborted: still running after timeoutMs')
+        return res(a.exitCode ?? 0, a.stdout ?? '', a.stderr ?? '')
+      })
     if (argv[0] === 'sleep') { now += Number(argv[1]) * 1000; return res(0, '') }
     if (o.cli && cliOf(argv)) { const a = o.cli(cliOf(argv)!, init.stdin); if (a) { now += a.advanceMs ?? 0; if (a.killed) throw new Error('ace: $.process.run aborted: still running after timeoutMs'); return res(a.exitCode ?? 0, a.stdout ?? '', a.stderr ?? '') } }
     if (argv.some(a => a.endsWith('/ace_trace_queue.py')) && argv.includes('--auth-held')) return res(0, o.authHeld?.(argv) ?? '')

@@ -7,6 +7,7 @@ import { nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '.
 import { SEARCH_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
 import { type Load, type Sess, readState, searchOrigin, updateState, uuid, type HookArgs, disabled, ensure } from '../io/state'
 import { injectedContents } from '../lib/evidence'
+import { noteReceipt } from './show_receipt'
 import { type StateUpdate, shownScoresOf, shownUpdate } from '../lib/state'
 import { skipReason, subagentBrief, subagentQuery } from '../lib/text'
 import { redact, redactedEmpty } from '../lib/redact'
@@ -17,10 +18,11 @@ export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: s
   const attr = `agent-type="${String(agentType).replace(/"/g, '&quot;')}"`
   // stage c: no dedupe here: a subagent starts with its own, empty context (the main conversation's injections are not in it)
   const r = await renderArm($, L, sr.resp, 'ace-patterns-subagent', attr, s)
+  await noteReceipt($, L, s, { rid: sr.resp.retrieval_id, origin: extra?.late ? 'late' : 'agent', ids: (r as any).ids ?? [], rlog: (r as any).rlog ?? {}, tsid })
   await relLog($, s, searchRow({ hook: 'SubagentStart', sessionId: s.sessionId, userPrompt: query, query, returned: returnedOf(sr.resp), injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType, cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
     extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...serverFields(sr.resp),
-      task_session_id: tsid, parent_task_id: parent ?? null, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod', ...extra } }))
+      ...((r as any).arm ? { arm: (r as any).arm } : {}), task_session_id: tsid, parent_task_id: parent ?? null, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod', ...extra } }))
   return r
 }
 // A run whose prompt no hook can rewrite (a resume, a wake, a workflow placeholder): its own task, a fresh pin (§12),

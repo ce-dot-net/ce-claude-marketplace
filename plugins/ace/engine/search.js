@@ -6,6 +6,7 @@
 // for its retrieval-log stamp, sessions.db is never opened.
 const fs = require('fs');
 const { loadCoreOrExit, clientHeaders, errText } = require('./resolve.js');
+const { originFields } = require('./origin.js');
 
 const { AceClient, createContext } = loadCoreOrExit();
 
@@ -26,11 +27,7 @@ const { AceClient, createContext } = loadCoreOrExit();
   const switches = {};
   // 8.2.3: the headless signal for the server (headless = interactive === false AND human_prompt_count 0/null).
   // Each only when valid, never defaulted; the core has no parameter for them, so they join its body here.
-  const origin = {};
-  if (typeof input.interactive === 'boolean') origin.interactive = input.interactive;
-  if (Number.isSafeInteger(input.human_prompt_count) && input.human_prompt_count >= 0) origin.human_prompt_count = input.human_prompt_count;
-  if (input.origin === 'action') origin.origin = 'action';  // the trigger at action: the server counts these searches apart (only this value passes)
-  if (origin.origin === 'action' && (input.arm === 'control' || input.arm === 'treatment')) origin.arm = input.arm;  // 8.4.24: the cohort arm of an action search; exactly these two values, only with origin 'action'
+  const origin = originFields(input);
   const rawRequest = typeof client.request === 'function' ? client.request.bind(client) : null;
   if (rawRequest) client.request = async (endpoint, method, body, ...rest) => {  // rest: core's opts (signal), passed on untouched
     const isSearch = typeof endpoint === 'string' && endpoint.startsWith('/patterns/search');
