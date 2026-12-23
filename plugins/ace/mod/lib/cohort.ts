@@ -117,6 +117,9 @@ export const serverUserMessages = (resp: any): boolean | undefined => !resp || t
 // 8.4.22: supports contains "task_answer_end": the server reads trace.task_answer_end. Same rules as user_messages (and it needs that gate too).
 export const TASK_ANSWER_END_FILE = 'task-answer-end.json'
 export const serverTaskAnswerEnd = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('task_answer_end')
+// 8.4.24: supports contains "action_trigger": the server answers the extra search at the first relevant tool step (body origin "action"). Same rules as user_messages; no env knob.
+export const ACTION_TRIGGER_FILE = 'action-trigger.json'
+export const serverActionTrigger = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('action_trigger')
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
   : resp.followup_judging === 'shadow' ? 'shadow' : resp.followup_judging === true ? 'live' : 'off'

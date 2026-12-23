@@ -32,9 +32,10 @@ const LS = { tool: 'Bash', command: 'ls -la' }
 const bash = (...ids: string[]) => ({ tool: 'Bash', command: `echo ${ids.join(' ')}` })
 
 // the engine stub: the action search is the engine call whose body says origin 'action'; every other engine call (prompt, domain shift) answers like the CLI stub did
-const eng = (act: (b: any) => any = () => ({ stdout: S8 })) => (stdin?: string) => { const b = JSON.parse(stdin ?? '{}'); return b.origin === 'action' ? act(b) : { stdout: String(b.query).startsWith(HUMAN.slice(0, 20)) ? S100 : S8 } }
+const withCap = (a: any) => { if (typeof a.stdout !== 'string' || !a.stdout.startsWith('{')) return a; const d = JSON.parse(a.stdout); return { ...a, stdout: JSON.stringify({ ...d, supports: ['action_trigger'] }) } }  // an engine answer without `supports` would store the switch as OFF
+const eng = (act: (b: any) => any = () => ({ stdout: S8 }), cap = true) => (stdin?: string) => { const b = JSON.parse(stdin ?? '{}'); const a = b.origin === 'action' ? act(b) : { stdout: String(b.query).startsWith(HUMAN.slice(0, 20)) ? S100 : S8 }; return cap ? withCap(a) : a }
 const setup = async ($: any, on: any, o: any = {}) => {
-  const h = host(on, { ...o, engine: o.engine ?? eng(), files: { ...ENGINE, ...(o.noCap ? {} : ON), ...(o.files ?? {}) } })
+  const h = host(on, { ...o, engine: o.engine ?? eng(undefined, !o.noCap), files: { ...ENGINE, ...(o.noCap ? {} : ON), ...(o.files ?? {}) } })
   await $.session.start({ cwd: CWD, surface: null, isInteractive: o.interactive ?? true } as any)
   await submit($)
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
@@ -128,11 +129,11 @@ test('(f) lessons already shown to the task (prompt search) are removed from the
   expect(delivered.length).toBeGreaterThan(0)
 })
 
-test('(f2) everything the search returns is already shown (the domain shift of the same Read delivered it): the lesson text arrives once', async ($, on) => {
+test('(f2) everything the search returns is already shown (the domain shift of the same Read delivered it): one block arrives', async ($, on) => {
   const { h, n0 } = await setup($, on)
   const r: any = await $.tool.call({ tool: 'Read', file_path: `${CWD}/ace-cli/a.md` } as any)
   expect(extra(h, n0).length).toBe(1)  // the action search (the shift's own search is a separate engine call)
-  expect(ctx(r).split('Use `ace-cli search --stdin`').length - 1).toBe(1)
+  expect(ctx(r).split('<ace-patterns-domain-shift').length - 1).toBe(1)  // one block: the shift finds nothing fresh after the action delivery
 })
 
 test('(g) delivered lessons carry `after` = tool steps done INCLUDING the carrying step: delivered_after is 1 for a first-step Read, as a number', async ($, on) => {
@@ -141,17 +142,19 @@ test('(g) delivered lessons carry `after` = tool steps done INCLUDING the carryi
   expect(h.state()!.delivered_after?.[LATE]).toBe(1)
 })
 
-test('(g2) the carrying step earns no credit even if it names the lesson; a later step that names it does', async ($, on) => {
-  const run = async (steps: any[]) => {
-    const { h } = await setup($, on)
-    for (const t of steps) await $.tool.call(t as any)
-    expect(h.state()!.pattern_ids).toContain(LATE)  // the action search delivered it
-    await done($)
-    await settle(h)
-    return h.trace(h.learns()[0]!)
-  }
-  expect((await run([{ tool: 'Read', file_path: `${CWD}/src/${LATE}.py` }, EDIT])).applied_log_ids).toEqual([])
-  expect((await run([READ, bash(LATE), EDIT])).applied_log_ids).toEqual([1002])
+const credit = async ($: any, on: any, steps: any[]) => {
+  const { h } = await setup($, on)
+  for (const t of steps) await $.tool.call(t as any)
+  expect(h.state()!.pattern_ids).toContain(LATE)  // the action search delivered it
+  await done($)
+  await settle(h)
+  return h.trace(h.learns()[0]!).applied_log_ids
+}
+test('(g2) the carrying step earns no credit even if it names the lesson', async ($, on) => {
+  expect(await credit($, on, [{ tool: 'Read', file_path: `${CWD}/src/${LATE}.py` }, EDIT])).toEqual([])
+})
+test('(g2b) a later step that names the lesson credits it', async ($, on) => {
+  expect(await credit($, on, [READ, bash(LATE), EDIT])).toEqual([1002])
 })
 
 test('(g3) a fractional boundary read back from the state is rewritten as written (pyDumps, 1.0 stays 1.0, 1.5 stays 1.5)', async ($) => {
@@ -171,15 +174,14 @@ test('(h) a sub-agent triggers nothing (first version: main only); main still ge
   expect(acts(h).length).toBe(1)
 })
 
-test('(i) fail-open: an engine that fails or answers garbage leaves the tool result as it was; no ace-cli fallback, no retry', async ($, on) => {
-  for (const bad of [{ stdout: 'not json' }, { exitCode: 1, stderr: 'boom' }, { exitCode: 3 }, { stdout: '{"similar_patterns": 5}' }]) {
-    const { h } = await setup($, on, { engine: eng(() => bad) })
-    const r: any = await $.tool.call(READ as any)
-    expect(r.isError).toBeFalsy()
-    expect(ctx(r)).toBe('')
-    expect(acts(h).length).toBe(1)  // no retry
-    expect(h.searches().filter((x: any) => /fix the domain shift|^read\b/i.test(x.stdin ?? '') && x.stdin !== HUMAN && !x.argv.includes('--pin-session')).length).toBe(0)  // no ace-cli run for the action
-  }
+for (const [name, bad] of [['garbage', { stdout: 'not json' }], ['exit 1', { exitCode: 1, stderr: 'boom' }], ['gate exit 3', { exitCode: 3 }], ['no list', { stdout: '{"similar_patterns": 5}' }]] as const)
+test(`(i) fail-open (${name}): the tool result is as it was; no ace-cli fallback, no retry`, async ($, on) => {
+  const { h } = await setup($, on, { engine: eng(() => bad) })
+  const r: any = await $.tool.call(READ as any)
+  expect(r.isError).toBeFalsy()
+  expect(ctx(r)).toBe('')
+  expect(acts(h).length).toBe(1)  // no retry
+  expect(h.searches().filter((x: any) => !x.argv.includes('--pin-session') && String(x.stdin ?? '').startsWith('read')).length).toBe(0)  // no ace-cli run for the action
 })
 
 test('(i2) the body is origin "action" with the plain query and no extra fields (no top_k, no intended_operation, no touched_paths)', async ($, on) => {

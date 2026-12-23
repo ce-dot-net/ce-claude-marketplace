@@ -1,0 +1,95 @@
+// Trigger at action: ONE extra search at the first relevant Read / Edit / Write / Bash of a task (interactive MAIN agent only), started BEFORE the tool
+// runs (handlers/tool.ts), awaited after it, delivered with the tool result. Engine only, own 750 ms budget, no retry, no ace-cli fallback, fail-open.
+// Gate: the server's `supports` "action_trigger" (io/state.ts actionTriggerAnnounced); without it nothing happens.
+import { engineScript, engineSearch } from '../io/spawn'
+import { authHeld } from '../io/auth'
+import { nowIso, relLog, renderStats, serverFields } from '../io/log'
+import { type Load, type Sess, conversationArm, enqueue, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, actionTriggerAnnounced } from '../io/state'
+import { reinjectIds } from './compose'
+import { FRAMING_LINE, injectedContents } from '../lib/evidence'
+import { renderDomainShift, rowCount, withoutIds } from '../lib/render'
+import { shownScoresOf, shownUpdate } from '../lib/state'
+import { sanitizeResp, pyLoads } from '../lib/pyjson'
+import { redact } from '../lib/redact'
+
+export const ACTION_MS = 750, QUERY_MAX = 400
+const FRAMED = '\n' + FRAMING_LINE
+const done = new WeakMap<Load, Set<string>>()  // the claims: task session id, once per task (main only)
+const LISTING = /^\s*(ls|ll|la|tree|pwd)(\s|$)/
+const FILE_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']
+
+// the query: operation, project-relative path (a path outside the project is left out), task excerpt; redacted, <= 400 chars
+export function actionQuery(e: any, cwd: string, task: string): string | null {
+  const tool = String(e.tool)
+  let op: string, rel = ''
+  if (FILE_TOOLS.includes(tool)) {
+    const f = e.file_path ?? e.notebook_path
+    if (typeof f !== 'string' || !f) return null
+    op = tool === 'Read' ? 'read' : tool === 'Write' ? 'write' : 'edit'
+    const base = cwd.replace(/\/+$/, '') + '/'
+    rel = f.startsWith(base) ? f.slice(base.length) : f.startsWith('/') || f.startsWith('~') ? '' : f
+  } else if (tool === 'Bash') {
+    const c = typeof e.command === 'string' ? e.command : ''
+    if (!c.trim() || LISTING.test(c)) return null
+    const w = /^\s*([a-z][\w.-]*)/.exec(c)?.[1]
+    op = w ? 'run ' + w : 'run'
+  } else return null
+  const head = redact([op, rel].filter(Boolean).join(' '))
+  const q = `${head} ${redact(String(task ?? '').replace(/\s+/g, ' ').trim())}`.trim()
+  return q.slice(0, QUERY_MAX)
+}
+
+export type Pending = { tsid: string; query: string; run: Promise<{ resp: any; ms: number; engine: string } | null> }
+// before next(e): claim and start. Never throws.
+export async function startAction($: any, L: Load, e: any): Promise<Pending | null> {
+  try {
+    if ((e as any).agentId || L.interactive === false) return null
+    const s = await ensure($, L)
+    if (!s || await disabled($, s) || !await actionTriggerAnnounced($, s)) return null
+    const st = await readState($, s, 'main')
+    const tsid: string | undefined = st?.task_session_id
+    if (!tsid || st.task_origin) return null  // no task yet, or a machine task
+    const query = actionQuery(e, s.cwd, st.user_prompt ?? '')
+    if (!query) return null
+    const claims = done.get(L) ?? done.set(L, new Set()).get(L)!
+    if (claims.has(tsid)) return null
+    claims.add(tsid)
+    if (!injects(await conversationArm($, L, s)) || await authHeld($, s)) return null
+    const script = await engineScript($, 'search.js')
+    if (!script) return null
+    const origin = { ...await searchOrigin($, L, s), origin: 'action' } as any
+    const t0 = await $.clock.now()
+    const run = engineSearch($, s, script, query, tsid, ACTION_MS, origin).then(async (r: any) => {
+      const ms = await $.clock.now() - t0
+      return 'resp' in r && ms <= ACTION_MS ? { resp: r.resp, ms, engine: 'lib' } : null
+    }).catch(() => null)
+    return { tsid, query, run }
+  } catch { return null }
+}
+
+// after next(e): the context to add (or null). `after` = tool steps done incl. the carrying step. Never throws.
+export async function deliverAction($: any, L: Load, e: any, p: Pending, after: number): Promise<string | null> {
+  try {
+    const r = await p.run
+    if (!r) return null
+    const s = await ensure($, L)
+    if (!s || await disabled($, s)) return null
+    const arm = await conversationArm($, L, s)
+    const out = await enqueue(L, `visible:${s.sdir}:main`, async () => {
+      const cur = await readState($, s, 'main')
+      if (cur?.task_session_id !== p.tsid) return null  // the task moved on while the search ran
+      const seen = new Set([...await visibleIds($, s, 'main'), ...await reinjectIds($, L, s)])
+      const resp = withoutIds(r.resp, seen)
+      if (!rowCount(resp)) return null
+      const rd = renderDomainShift(resp, 'action', FRAMED, undefined, r.resp)
+      if (!rd?.shown) return null
+      await noteVisible($, L, s, 'main', rd.ids)
+      await updateState($, L, s, 'main', { after, ids: rd.ids, rlog: rd.rlog, shown: shownUpdate(r.resp.retrieval_id, rd, false), scores: shownScoresOf(rd), tsid: p.tsid, expectTask: p.tsid,
+        retrievalId: cur?.retrieval_id ? undefined : r.resp.retrieval_id || undefined, contents: injectedContents(rd.patterns, rd.ids) })
+      return rd
+    })
+    await relLog($, s, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s.sessionId, project_id: s.project, patterns_injected: out?.ids.length ?? 0,
+      ...renderStats(out?.context, out?.gate, out?.shown, out?.profile), render_cohort: arm?.arm ?? 'unset', ...serverFields(r.resp), search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+    return out?.context ?? null
+  } catch { return null }
+}
