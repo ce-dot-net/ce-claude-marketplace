@@ -57,17 +57,14 @@ test('(a4) partial path with a self-eval (interactive human prompt): the self-ev
   expect(seen.some(p => p.includes(MARK))).toBe(true)
 })
 const finalAnswer = (p: string) => /<final_answer>\n([\s\S]*)\n<\/final_answer>/.exec(p)![1]!
-test('(b) self-eval: original first, the notification part is cut first to fit 4000; an original over 4000 leaves no room for it', async ($, on) => {
-  for (const [origLen, wantNotif] of [[3900, true], [5000, false]] as const) {
-    const seen: string[] = []
-    const h = host(on, mk({ selfEval: true, model: (e: any) => { seen.push(String(e.prompt)); return { isAnswered: true, text: 'ACE_REVIEW: 70% | 1m saved | ok\nACE_USED:' } } }))
-    await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
-    await delegate($, h, () => MARK + 'o'.repeat(origLen - MARK.length)); await notify($, 'NOTIF' + 'n'.repeat(600)); await settle(h)
-    const fa = finalAnswer(seen.at(-1)!)
-    expect([fa.length <= 4000, fa.startsWith(MARK), fa.includes('NOTIF')]).toEqual([true, true, wantNotif])
-    if (wantNotif) expect(fa.indexOf(MARK + 'o'.repeat(origLen - MARK.length))).toBe(0)
-    break  // one host per test (the harness registers hooks once); the second case is its own test below
-  }
+test('(b) self-eval: original first, the notification part is cut first to fit 4000', async ($, on) => {
+  const seen: string[] = []
+  const h = host(on, mk({ selfEval: true, model: (e: any) => { seen.push(String(e.prompt)); return { isAnswered: true, text: 'ACE_REVIEW: 70% | 1m saved | ok\nACE_USED:' } } }))
+  await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
+  const orig = MARK + 'o'.repeat(3900 - MARK.length)
+  await delegate($, h, () => orig); await notify($, 'NOTIF' + 'n'.repeat(600)); await settle(h)
+  const fa = finalAnswer(seen.at(-1)!)
+  expect([fa.length <= 4000, fa.startsWith(orig), fa.includes('NOTIF')]).toEqual([true, true, true])
 })
 test('(b2) an original answer over 4000: no room left for the notification part', async ($, on) => {
   const seen: string[] = []
@@ -106,6 +103,4 @@ test('(f) the stored answer is in no trace and no log row (the traces carry what
   const h = host(on, mk()); await delegate($, h, ORIG); await notify($); await settle(h)
   expect(JSON.stringify(h.trace(h.learns()[0]!))).not.toContain(MARK)
   expect(JSON.stringify(h.rows())).not.toContain(MARK)
-  const h2 = host(on, mk())
-  void h2
 })
