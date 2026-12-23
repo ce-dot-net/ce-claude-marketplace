@@ -30,3 +30,12 @@ test('a non-string version is left out', async ($, on) => {
   expect(h.rows().length).toBeGreaterThan(0)
   for (const r of h.rows()) expect('plugin_version' in r).toBe(false)
 })
+
+for (const bad of ['1.2.3\\nX', '\\u001b[31m1.2.3', '9'.repeat(100), 'v1.2.3', '1.2', '1.2.3-rc1']) {
+  test(`a manifest version that is not strictly N.N.N is left out: ${bad.slice(0, 12)}`, async ($, on) => {
+    const h = host(on, { search: () => ({ stdout: S8 }), files: { [MANIFEST]: `{"version":"${bad}"}` } })
+    await mainTask($, h)
+    expect(h.rows().length).toBeGreaterThan(0)
+    for (const r of h.rows()) expect('plugin_version' in r).toBe(false)
+  })
+}
