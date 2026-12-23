@@ -101,7 +101,7 @@ async function sweepClaims($: any, s: Sess): Promise<void> {
         const v = await readJson($, dst), rec = await readJson($, `${root}/${d.name}/last-main-applied.json`)
         const rid = v && !isUuid(v.retrieval_id) && typeof v.task_session_id === 'string' && v.task_session_id && rec?.task_session_id === v.task_session_id
           && typeof rec.retrieval_id === 'string' && rec.retrieval_id ? rec.retrieval_id : undefined
-        if (rid) await writePrivate($, dst, JSON.stringify({ ...v, retrieval_id: rid }))
+        if (rid) await writePrivate($, dst, pyDumps({ ...v, retrieval_id: rid }))
       } catch { /* the vote still goes, without the link */ }
       await relLog($, s, { timestamp: await nowIso($), event: 'vote_reclaimed', kind: m[1], session_id: s.sessionId, source: 'mod' }).catch(() => {})
     }
@@ -136,7 +136,7 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
     // durable: the next flush retries. The retrieval id travels inside the file; a taken slot never loses the vote (own slot name)
     let moved = false
     try {
-      if (rid && kept && !kept.retrieval_id) await writePrivate($, claimed, JSON.stringify({ ...kept, retrieval_id: rid })).catch(() => {})
+      if (rid && kept && !kept.retrieval_id) await writePrivate($, claimed, pyDumps({ ...kept, retrieval_id: rid })).catch(() => {})
       const slot = await $.fs.exists(unsentVote(s, kind)).catch(() => false) ? `${s.pdir}/unsent-vote-${kind}-${uuid()}.json` : unsentVote(s, kind)
       const mv = await run($, ['mv', '-n', claimed, slot])
       moved = !!mv && mv.exitCode === 0 && !(await $.fs.exists(claimed).catch(() => false))
