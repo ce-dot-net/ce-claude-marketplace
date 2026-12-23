@@ -191,7 +191,7 @@ test('(i2) the body is origin "action" with the plain query and no extra fields 
   await $.tool.call(READ as any)
   const b = bodyOf(acts(h)[0]!)
   expect(b.origin).toBe('action')
-  expect(Object.keys(b).sort()).toEqual(['human_prompt_count', 'interactive', 'org', 'origin', 'project', 'query', 'session_id'].filter(k => k in b).sort())
+  expect(Object.keys(b).sort()).toEqual(['arm', 'human_prompt_count', 'interactive', 'org', 'origin', 'project', 'query', 'session_id'].filter(k => k in b).sort())
   expect(b).not.toHaveProperty('intended_operation'); expect(b).not.toHaveProperty('touched_paths'); expect(b).not.toHaveProperty('top_k')
 })
 
@@ -455,4 +455,32 @@ test('(v) the claim memory is bounded: a long run of tasks keeps one entry', asy
     await $.tool.call(READ as any)
   }
   expect(acts(h).length).toBe(4)  // one per task still
+})
+
+// 8.4.24: the server wants the arm as its own field of the action search, only for origin 'action'
+test('(arm1) treatment arm: the action search body carries arm "treatment"', async ($, on) => {
+  const { h } = await setup($, on, { env: { ACE_AB_CONTROL_PCT: '0' } })
+  await $.tool.call(READ as any)
+  expect(bodyOf(acts(h)[0]!).arm).toBe('treatment')
+})
+
+test('(arm2) control arm: the action search body carries arm "control"', async ($, on) => {
+  const { h } = await setup($, on, { env: { ACE_AB_CONTROL_PCT: '100' } })
+  await $.tool.call(READ as any)
+  expect(bodyOf(acts(h)[0]!).arm).toBe('control')
+})
+
+test('(arm3) the prompt (non-action) search never carries arm', async ($, on) => {
+  const { h } = await setup($, on, { env: { ACE_AB_CONTROL_PCT: '100' } })
+  await $.tool.call(READ as any)
+  const others = h.runs.filter((r: any) => r.argv[1] === `${PROOT}/engine/search.js` && bodyOf(r).origin !== 'action')
+  expect(others.length).toBeGreaterThan(0)
+  for (const r of others) expect('arm' in bodyOf(r)).toBe(false)
+})
+
+test('(arm4) unreadable arm: the search still runs, the arm field is omitted', async ($, on) => {
+  const { h } = await setup($, on, { env: { ACE_AB_CONTROL_PCT: '0' }, files: { [`${SDIR}/render-arm.json`]: '{"arm":"x"}' } })
+  await $.tool.call(READ as any)
+  expect(acts(h).length).toBe(1)
+  expect('arm' in bodyOf(acts(h)[0]!)).toBe(false)
 })
