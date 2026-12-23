@@ -69,7 +69,7 @@ export async function resolveSession($: any, cwd: string, L?: Load): Promise<Ses
   return { sessionId, cwd, project, org, root, pdir, sdir: `${pdir}/sessions/${safe(sessionId)}`, logs: `${c.root}/.claude/data/logs`, logRoot: c.root,
     minChars: Number.isFinite(minRaw) && minRaw > 0 ? minRaw : 12, extraPrefixes: extra,
     clientId: `claude-code-plugin/${manifest?.version ?? '0.0.0'}`,
-    pluginVersion: typeof manifest?.version === 'string' ? manifest.version : undefined }  // 8.4.24: on every relevance row (relLog)
+    pluginVersion: typeof manifest?.version === 'string' && /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/.test(manifest.version) ? manifest.version : undefined }  // 8.4.24: on every relevance row (relLog)
 }
 // Per-load state, created in register (a reload starts over). What a learn needs is on disk: the F-080 state, the tool
 // records, a mid-turn prompt. Lost on a reload: the Stop effort, title, in-flight claims, pending late searches.
