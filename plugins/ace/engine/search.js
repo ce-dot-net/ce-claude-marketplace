@@ -29,6 +29,7 @@ const { AceClient, createContext } = loadCoreOrExit();
   const origin = {};
   if (typeof input.interactive === 'boolean') origin.interactive = input.interactive;
   if (Number.isSafeInteger(input.human_prompt_count) && input.human_prompt_count >= 0) origin.human_prompt_count = input.human_prompt_count;
+  if (input.origin === 'action') origin.origin = 'action';  // the trigger at action: the server counts these searches apart (only this value passes)
   const rawRequest = typeof client.request === 'function' ? client.request.bind(client) : null;
   if (rawRequest) client.request = async (endpoint, method, body, ...rest) => {  // rest: core's opts (signal), passed on untouched
     const isSearch = typeof endpoint === 'string' && endpoint.startsWith('/patterns/search');
