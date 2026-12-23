@@ -5,6 +5,29 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.24] - 2026-12-23
+
+### Added
+- `action_trigger` capability (`mod/handlers/action_trigger.ts`). OFF until the server announces `action_trigger` in `supports` (announced from server 5.15.187). Without the announcement nothing runs.
+  - Search: origin `action`, engine only (no ace-cli fallback, no retry), 750 ms budget, once per task, main agent only, fail-open, path allow-list.
+  - The search payload carries `arm: 'control'|'treatment'` as its own field, only for origin `action` (omitted when the arm is unreadable). `engine/search.js` passes exactly those two values and only together with origin `action`; anything else (other strings, arrays, `'control '`, long strings) is dropped.
+  - Treatment arm: shows `<ace-patterns-action op="read|edit|run">` with the retrieved lessons. Its retrieval_id is kept as before.
+  - Control arm: runs the same search (counterfactual), shows nothing, logs `retrieval_id` and the lesson ids.
+  - `startAction` now reads the conversation arm before the tool runs, so `render-arm.json` may be written earlier (same draw as before).
+  - Log row: `event: action_trigger` through relLog, counts and ids only (fields: arm, shown, retrieval_id, query_len, patterns_injected, ok, timed_out).
+- `plugin_version` in every relLog row (`ace-relevance.jsonl`) and a strict line in the analyzer (`shared-hooks/utils/ace_insights_analyzer.py`). The golden normalizer (`tests/vote_scenarios.ts`) strips it for `event` rows.
+
+### Fixed
+- 6 TypeScript errors in `mod/handlers/action_trigger.ts` (`Sess | null` passed to relLog; `arm` narrowed to never). `claude plugin validate --strict` failed on them, and so did `tests/e2e/test_mod_claude_cli.py::test_validate_strict_is_clean_and_lists_the_mod_hooks`. This type-narrowing fix has no behaviour change.
+
+### Tests
+- New: `mod/tests/action_trigger.test.ts`, `mod/tests/plugin_version_row.test.ts`, `tests/test_insights_plugin_version_8424.py`.
+
+### Known gaps
+- Rows not written via relLog carry no `plugin_version`: contextLog, permission gate, learn child (`lib/trace.ts`), update launcher.
+- The 750 ms kill is pinned only through `timeoutMs` (no test observes the actual kill).
+- Server-side effect of control-arm retrievals on success-eval and bandit is unchecked.
+
 ## [8.4.23] - 2026-12-23
 
 ### Fixed / Changed
