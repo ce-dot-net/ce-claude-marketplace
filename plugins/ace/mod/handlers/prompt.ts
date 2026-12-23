@@ -59,8 +59,8 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   // 8.4.5: no evidenced ids but a fresh shown set (the injected patterns of that answer): the vote goes to the shown set with vote_scope 'shown',
   // only while the server advertises vote_scope (voteScopeEnabled; no env knob). Evidenced ids stay primary.
   const shown = fresh && !evidenced.length ? ints(prev.shown_ids) : []
-  const scopeOn = shown.length > 0 && await voteScopeEnabled($, s)  // lazy as in 8.4.22; logged as vote_scope (false = not consulted: evidenced ids or no shown set)
-  const useShown = scopeOn
+  const scopeOn: boolean | null = shown.length > 0 ? await voteScopeEnabled($, s) : null  // lazy as in 8.4.22; logged as vote_scope (null = not consulted: no shown set to vote on)
+  const useShown = scopeOn === true
   const ids: number[] = useShown ? shown : evidenced
   const on = tooLong ? undefined : await downvoteEnabled($, s)
   // 8.4.3 unresolved (server capability feedback_unresolved, read only when 8.4.2 would stop at prev_stale / empty_ids): the vote is
@@ -82,8 +82,10 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   // is fixed here (the pending file); takeVote only re-checks the UUID, so this is what is sent. 'other' is not reachable from here.
   const targetLog: Record<string, unknown> = !unresolved ? {} : target ? { target: true } : { target: false, no_target_reason: prev === undefined ? 'no_prev_record' : 'no_prev_retrieval' }
   // 8.4.23: a record kept past a task-less answer (kept_past_taskless) is judged by PHRASE only: no model call, no model downvote / upvote
-  const keptSkip = gate === null && !matched && !upPhrase && prev?.kept_past_taskless === true && await modelOk()
-  const modelWanted = gate === null && !matched && !upPhrase && prev?.kept_past_taskless !== true && await modelOk()
+  const kept = prev?.kept_past_taskless === true
+  const modelOpen = gate === null && !matched && !upPhrase && await modelOk()
+  const keptSkip = modelOpen && kept
+  const modelWanted = modelOpen && !kept
   // the judges (down and up) read at most REJECTION_PROMPT_MAX code points of the head: a longer first line would be judged as if the cut were the whole message, so it is not judged
   const headTooLong = cps(messageHead(text)).length > REJECTION_PROMPT_MAX
   const modelCandidate = modelWanted && !headTooLong
@@ -93,7 +95,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     detect_source: matched ? 'phrase' : useModel ? 'model' : null, model_reject: null, model_conf: null, model_ms: null, model_label: null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...extra, source: 'mod' })
   const upRow = async (failed: string | null, extra: Record<string, unknown> = {}) => relLog($, s, { timestamp: await nowIso($), event: 'upvote_check',
     matched: up.matched, blocked: up.blocked, chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS),
-    prev_ids: ids.length, session_id: s.sessionId, detect_source: upPhrase ? 'phrase' : null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...extra, source: 'mod' })
+    prev_ids: ids.length, session_id: s.sessionId, kept_past_taskless: kept, detect_source: upPhrase ? 'phrase' : null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...extra, source: 'mod' })
   const tsid: string | null = typeof prev?.task_session_id === 'string' && prev.task_session_id ? prev.task_session_id : null
   // 8.4.6 F-P2: the judged task's retrieval id, stored in the pending vote at write time: the carrying task overwrites last-main-applied.json
   // before it claims the vote, so a crash-recovered vote could no longer find it there (io/vote.ts: the stored value wins)
@@ -114,7 +116,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     await writePrivate($, pendingVoteFile(s, kind), JSON.stringify({ applied_log_ids: ids, ...(useShown ? { vote_scope: 'shown' } : {}), at: await $.clock.now() / 1000, task_session_id: tsid, ...(judgedRid ? { retrieval_id: judgedRid } : {}), ...meta,
       ...(unresolved ? { unresolved: true, ...(target ? { target_retrieval_id: target } : {}) } : {}) }))
     if (lockKey) await writePrivate($, doneFile, lockKey)
-    await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind, detect_source: meta.detect_source, scope: useShown ? 'shown' : 'evidenced', ids: ids.length, ...(unresolved ? { unresolved: true } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})
+    await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind, detect_source: meta.detect_source, kept_past_taskless: kept, scope: useShown ? 'shown' : 'evidenced', ids: ids.length, ...(unresolved ? { unresolved: true } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})
     return null
   }
   if (!useModel) {

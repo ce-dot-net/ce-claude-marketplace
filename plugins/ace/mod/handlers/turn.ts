@@ -394,12 +394,13 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       // task_session_id and `at` stay the task's, so the next approval / rejection still votes on it (it was dropped as empty_ids). Only answer_tail
       // follows the latest answer (the rejection model judges the reply against the answer it reacts to), and kept_past_taskless marks the record:
       // handlers/prompt.ts then lets only a PHRASE downvote. Stale or task-less records are replaced as before; a real task's record has no flag.
-      const keep = !anchor && human ? await readJson($, `${s.sdir}/last-main-applied.json`) : undefined
-      const keepAt = num(keep?.at)
-      const keepIt = typeof keep?.task_session_id === 'string' && keep.task_session_id !== '' && keepAt !== undefined && await $.clock.now() / 1000 - keepAt < REJECTION_PREV_MAX_AGE_S
-      if (!anchor && human && e.reason === 'answer' && !e.isAborted)
-        await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify(keepIt ? { ...keep, answer_tail: answerTail(e.answer), kept_past_taskless: true }
-          : { task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(e.answer), retrieval_id: null })).catch(() => {})
+      if (!anchor && human && e.reason === 'answer' && !e.isAborted) {
+        const keep = await readJson($, `${s.sdir}/last-main-applied.json`)
+        const keepAt = num(keep?.at)  // a fractional `at` reads back as a PyFloat: num() it, and write the kept record with pyDumps (JSON.stringify would make it {"v":..})
+        const keepIt = typeof keep?.task_session_id === 'string' && keep.task_session_id !== '' && keepAt !== undefined && await $.clock.now() / 1000 - keepAt < REJECTION_PREV_MAX_AGE_S
+        await writePrivate($, `${s.sdir}/last-main-applied.json`, keepIt ? pyDumps({ ...keep, answer_tail: answerTail(e.answer), kept_past_taskless: true })
+          : JSON.stringify({ task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(e.answer), retrieval_id: null })).catch(() => {})
+      }
       if (!anchor || (state && state.task_session_id !== anchor)) {
         if (anchor && state) {
           // 8.4.19: a turn anchored to ANOTHER task than the state's (the notification turn of a deferred task a promoted prompt overtook) is not the state task's
