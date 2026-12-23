@@ -8,13 +8,14 @@
 //  * delivered lessons: withoutIds(visible + task pattern_ids), then updateState({ after: tools done incl. the carrying step, ids, rlog, shown, ... })
 //    exactly like lateInject / domainShift, so they are credited from strictly later steps only (delivered_after, written with pyDumps).
 //  * fail-open (any throw/error: tool result unchanged), control arm / machine task / headless (interactive === false) / no capability: no search.
-//  * gate: the server-announced capability. OPEN QUESTION (see report): no `supports` name exists for it yet; this file pins `action_trigger`
-//    as the stored switch file `action-trigger.json` ({on, at, org, project}, read like user-messages.json). Rename in ONE place (ON below).
+//  * gate: the server's `supports` announcement "action_trigger", stored like user_messages (action-trigger.json {on, at, org, project}); off without it.
+//  * ENGINE ONLY (engine/search.js, body `origin: 'action'`, plain query, no new fields), own 750 ms budget, no retry, no ace-cli fallback.
+//  * first version: interactive MAIN agent only; a sub-agent triggers nothing.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import S100 from './fixtures/search_100.ts'
-import { CWD, HUMAN, PRJ, ROOT, SDIR, done, host, settle, spawn, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, done, host, settle, spawn, submit } from './helpers.ts'
 import { switchFileFor } from '../lib/cohort.ts'
 import { mergeState } from '../lib/state.ts'
 import { pyDumps, pyLoads } from '../lib/pyjson.ts'
@@ -24,21 +25,26 @@ const SW = `${ROOT}/${switchFileFor('action-trigger.json', 'org_t', PRJ)}`
 const ON = { [SW]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) }
 const LATE = 'f30b94fa-8252-4e86-beac-7eb7dc38f519'   // in S8 (log id 1002): what the action search brings
 const START = '83acfb7e-b596-41d2-9b5c-56d34e3d4d0f'  // in S100 (log id 1073): the prompt search's lesson
+const ENGINE = { [`${PROOT}/engine/search.js`]: '' }
 const READ = { tool: 'Read', file_path: `${CWD}/src/deep/foo.py` }
 const EDIT = { tool: 'Edit', file_path: `${CWD}/src/deep/foo.py`, old_string: 'a', new_string: 'b' }
 const LS = { tool: 'Bash', command: 'ls -la' }
 const bash = (...ids: string[]) => ({ tool: 'Bash', command: `echo ${ids.join(' ')}` })
 
+// the engine stub: the action search is the engine call whose body says origin 'action'; every other engine call (prompt, domain shift) answers like the CLI stub did
+const eng = (act: (b: any) => any = () => ({ stdout: S8 })) => (stdin?: string) => { const b = JSON.parse(stdin ?? '{}'); return b.origin === 'action' ? act(b) : { stdout: String(b.query).startsWith(HUMAN.slice(0, 20)) ? S100 : S8 } }
 const setup = async ($: any, on: any, o: any = {}) => {
-  const h = host(on, { ...o, files: { ...(o.noCap ? {} : ON), ...(o.files ?? {}) } })
+  const h = host(on, { ...o, engine: o.engine ?? eng(), files: { ...ENGINE, ...(o.noCap ? {} : ON), ...(o.files ?? {}) } })
   await $.session.start({ cwd: CWD, surface: null, isInteractive: o.interactive ?? true } as any)
   await submit($)
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
-  return { h, n0: h.searches().length }
+  return { h, n0: 0 }
 }
-// the action searches: every search after the task's prompt search
-const extra = (h: any, n0: number) => h.searches().slice(n0)
-const queryOf = (r: any) => String(r.stdin ?? '')
+// the action searches: engine runs whose body carries origin 'action'
+const bodyOf = (r: any) => JSON.parse(r.stdin ?? '{}')
+const acts = (h: any) => h.runs.filter((r: any) => r.argv[1] === `${PROOT}/engine/search.js` && bodyOf(r).origin === 'action')
+const extra = (h: any, _n0: number) => acts(h)
+const queryOf = (r: any) => String(bodyOf(r).query ?? '')
 const ctx = (r: any) => (r?.context ?? []).join('\n')
 
 test('(a) the first relevant action (a Read) triggers exactly one search, started before the tool result, delivered with it', async ($, on) => {
@@ -93,10 +99,10 @@ test('(d2) a home / absolute path outside the project is not sent either; a long
 })
 
 test('(e) deadline: the search process gets at most 750 ms; an answer that took longer is dropped and the tool result carries nothing', async ($, on) => {
-  const { h, n0 } = await setup($, on, { search: (_a: string[], stdin?: string) => ({ stdout: S8, advanceMs: 2000 }) })
+  const { h, n0 } = await setup($, on, { engine: eng(() => ({ stdout: S8, advanceMs: 2000 })) })
   const t0 = h.now()
   const r: any = await $.tool.call(READ as any)
-  const run = h.runs.filter((x: any) => x.argv.includes('search')).slice(n0)[0]!
+  const run = extra(h, n0)[0]!
   expect(run.timeoutMs).toBeLessThanOrEqual(750)
   expect(ctx(r)).toBe('')
   expect(h.state()!.pattern_ids).not.toContain(LATE)
@@ -104,7 +110,7 @@ test('(e) deadline: the search process gets at most 750 ms; an answer that took 
 })
 
 test('(e2) a killed (timed out) search leaves the tool result untouched and is not retried by the next action', async ($, on) => {
-  const { h, n0 } = await setup($, on, { search: (a: string[]) => a.includes('--pin-session') ? { stdout: S100 } : { killed: true } })
+  const { h, n0 } = await setup($, on, { engine: eng(() => ({ killed: true })) })
   const r: any = await $.tool.call(READ as any)
   expect(ctx(r)).toBe('')
   await $.tool.call(EDIT as any)
@@ -125,7 +131,7 @@ test('(f) lessons already shown to the task (prompt search) are removed from the
 test('(f2) everything the search returns is already shown (the domain shift of the same Read delivered it): the lesson text arrives once', async ($, on) => {
   const { h, n0 } = await setup($, on)
   const r: any = await $.tool.call({ tool: 'Read', file_path: `${CWD}/ace-cli/a.md` } as any)
-  expect(extra(h, n0).length).toBe(2)  // the shift's search and the action search
+  expect(extra(h, n0).length).toBe(1)  // the action search (the shift's own search is a separate engine call)
   expect(ctx(r).split('Use `ace-cli search --stdin`').length - 1).toBe(1)
 })
 
@@ -155,24 +161,34 @@ test('(g3) a fractional boundary read back from the state is rewritten as writte
   expect(text).toContain('"x-2": 1.5')
 })
 
-test('(h) a sub-agent is keyed separately: main and the agent each get their one action search', async ($, on) => {
-  const { h, n0 } = await setup($, on)
+test('(h) a sub-agent triggers nothing (first version: main only); main still gets its one', async ($, on) => {
+  const { h } = await setup($, on)
   await spawn($, 'check the x module please', {})
-  const n1 = h.searches().length
-  await $.tool.call(READ as any)
   await $.tool.call({ ...READ, agentId: 'agent-1' } as any)
   await $.tool.call({ ...EDIT, agentId: 'agent-1' } as any)
-  const mine = h.searches().length - n1
-  expect(mine).toBe(2)
+  expect(acts(h).length).toBe(0)
+  await $.tool.call(READ as any)
+  expect(acts(h).length).toBe(1)
 })
 
-test('(i) fail-open: a search that throws or answers garbage leaves the tool result as it was', async ($, on) => {
-  for (const bad of [{ stdout: 'not json' }, { exitCode: 1, stderr: 'boom' }, { stdout: '{"similar_patterns": 5}' }]) {
-    const { h } = await setup($, on, { search: (a: string[]) => a.includes('--pin-session') ? { stdout: S100 } : bad })
+test('(i) fail-open: an engine that fails or answers garbage leaves the tool result as it was; no ace-cli fallback, no retry', async ($, on) => {
+  for (const bad of [{ stdout: 'not json' }, { exitCode: 1, stderr: 'boom' }, { exitCode: 3 }, { stdout: '{"similar_patterns": 5}' }]) {
+    const { h } = await setup($, on, { engine: eng(() => bad) })
     const r: any = await $.tool.call(READ as any)
     expect(r.isError).toBeFalsy()
     expect(ctx(r)).toBe('')
+    expect(acts(h).length).toBe(1)  // no retry
+    expect(h.searches().filter((x: any) => /fix the domain shift|^read\b/i.test(x.stdin ?? '') && x.stdin !== HUMAN && !x.argv.includes('--pin-session')).length).toBe(0)  // no ace-cli run for the action
   }
+})
+
+test('(i2) the body is origin "action" with the plain query and no extra fields (no top_k, no intended_operation, no touched_paths)', async ($, on) => {
+  const { h } = await setup($, on)
+  await $.tool.call(READ as any)
+  const b = bodyOf(acts(h)[0]!)
+  expect(b.origin).toBe('action')
+  expect(Object.keys(b).sort()).toEqual(['human_prompt_count', 'interactive', 'org', 'origin', 'project', 'query', 'session_id'].filter(k => k in b).sort())
+  expect(b).not.toHaveProperty('intended_operation'); expect(b).not.toHaveProperty('touched_paths'); expect(b).not.toHaveProperty('top_k')
 })
 
 test('(j) capability not announced / switched off: no search at all', async ($, on) => {
@@ -194,7 +210,7 @@ test('(k) headless (isInteractive false): no search', async ($, on) => {
 })
 
 test('(k2) a machine-origin task (peer message): no search', async ($, on) => {
-  const h = host(on, { files: ON })
+  const h = host(on, { engine: eng(), files: { ...ENGINE, ...ON } })
   await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
   const text = '<cross-session-message from="bridge:session_x" from-name="Peer">please probe the nuc over ssh and fix the unit</cross-session-message>'
   await submit($, text, 'peer')
@@ -217,9 +233,9 @@ test('(l) a new task starts afresh: its first action searches again', async ($, 
   await done($)
   await submit($, 'now please refactor the other module thoroughly')
   await $.turn.start({ text: 'now please refactor the other module thoroughly', turnId: 't2' } as any)
-  const n1 = h.searches().length
+  expect(acts(h).length).toBe(1)
   await $.tool.call(READ as any)
-  expect(h.searches().length - n1).toBe(1)
+  expect(acts(h).length).toBe(2)
 })
 
 test('(m) the action search is attributed through shown_searches (its own retrieval_id with the delivered log ids)', async ($, on) => {
