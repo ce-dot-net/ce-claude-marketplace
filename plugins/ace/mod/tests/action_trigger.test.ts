@@ -17,6 +17,7 @@ import S8 from './fixtures/search_8.ts'
 import S100 from './fixtures/search_100.ts'
 import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, done, host, settle, spawn, submit } from './helpers.ts'
 import { switchFileFor } from '../lib/cohort.ts'
+import { actionQuery } from '../handlers/action_trigger.ts'
 import { mergeState } from '../lib/state.ts'
 import { pyDumps, pyLoads } from '../lib/pyjson.ts'
 
@@ -36,7 +37,7 @@ const withCap = (a: any) => { if (typeof a.stdout !== 'string' || !a.stdout.star
 const eng = (act: (b: any) => any = () => ({ stdout: S8 }), cap = true) => (stdin?: string) => { const b = JSON.parse(stdin ?? '{}'); const a = b.origin === 'action' ? act(b) : { stdout: String(b.query).startsWith(HUMAN.slice(0, 20)) ? S100 : S8 }; return cap ? withCap(a) : a }
 const setup = async ($: any, on: any, o: any = {}) => {
   const h = host(on, { ...o, engine: o.engine ?? eng(undefined, !o.noCap), files: { ...ENGINE, ...(o.noCap ? {} : ON), ...(o.files ?? {}) } })
-  await $.session.start({ cwd: CWD, surface: null, isInteractive: o.interactive ?? true } as any)
+  await $.session.start({ cwd: o.startCwd ?? CWD, surface: null, isInteractive: o.interactive ?? true } as any)
   await submit($)
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   return { h, n0: 0 }
@@ -245,4 +246,85 @@ test('(m) the action search is attributed through shown_searches (its own retrie
   await $.tool.call(READ as any)
   const ss = h.state()!.shown_searches as { retrieval_id: string; log_ids: number[] }[]
   expect(ss.some(e => e.log_ids.includes(1002))).toBe(true)
+})
+
+// ---- round 2: privacy of the path, the log row, claims ----
+const bare = async ($: any, on: any, o: any, call: any) => {
+  const { h } = await setup($, on, o)
+  await $.tool.call(call as any)
+  return queryOf(acts(h)[0] ?? { stdin: '{}' })
+}
+for (const [name, call, forbidden] of [
+  ['Windows drive path', { tool: 'Read', file_path: 'C:\\Users\\bob\\secret.txt' }, /bob|secret|Users|C:/],
+  ['UNC path', { tool: 'Read', file_path: '\\\\fileserver\\share\\secret.txt' }, /fileserver|share|secret/],
+  ['relative path out of the project', { tool: 'Read', file_path: '../../other/secret.txt' }, /other|secret|\.\./],
+  ['relative path out of the project, nested', { tool: 'Edit', file_path: 'src/../../../x/secret.txt', old_string: 'a', new_string: 'b' }, /secret|\.\./],
+] as const) test(`(n) privacy: ${name} is not sent (the search still runs)`, async ($, on) => {
+  const q = await bare($, on, {}, call)
+  expect(q).toContain(HUMAN.slice(0, 30))
+  expect(q).not.toMatch(forbidden)
+})
+test('(n2) privacy: with cwd empty or "/" an absolute path is never "project-relative" (the query builder itself)', async () => {
+  for (const cwd of ['', '/']) {
+    const q = actionQuery({ tool: 'Read', file_path: '/Users/name/private/x.py' }, cwd, HUMAN)!
+    expect(q).toContain(HUMAN.slice(0, 30))
+    expect(q).not.toMatch(/Users|name|private|x\.py/)
+  }
+  expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN)).toContain('src/a.py')  // the normal case stays
+})
+
+const rowOf = (h: any) => h.rows().filter((r: any) => r.event === 'action_trigger')
+test('(o) the log row on success: injected count, ok true, retrieval_id, query_len (numbers/ids only)', async ($, on) => {
+  const { h } = await setup($, on)
+  await $.tool.call(READ as any)
+  const rows = rowOf(h)
+  expect(rows.length).toBe(1)
+  expect(rows[0].ok).toBe(true)
+  expect(rows[0].patterns_injected).toBeGreaterThan(0)
+  expect(typeof rows[0].retrieval_id).toBe('string')
+  expect(rows[0].query_len).toBe(queryOf(acts(h)[0]!).length)
+  expect(JSON.stringify(rows[0])).not.toContain('src/deep')  // no text
+})
+test('(o2) the log row on a killed search: ok false, timed_out true, 0 injected, query_len a number', async ($, on) => {
+  const { h } = await setup($, on, { engine: eng(() => ({ killed: true })) })
+  await $.tool.call(READ as any)
+  const rows = rowOf(h)
+  expect(rows.length).toBe(1)
+  expect([rows[0].ok, rows[0].timed_out, rows[0].patterns_injected]).toEqual([false, true, 0])
+  expect(typeof rows[0].query_len).toBe('number')
+  expect(JSON.stringify(rows[0])).not.toContain('src/deep')
+})
+test('(o3) the log row on a too-slow answer: ok false, timed_out true, the retrieval_id kept when the answer carried one', async ($, on) => {
+  const { h } = await setup($, on, { engine: eng(() => ({ stdout: S8, advanceMs: 2000 })) })
+  await $.tool.call(READ as any)
+  const rows = rowOf(h)
+  expect([rows[0].ok, rows[0].timed_out, rows[0].patterns_injected]).toEqual([false, true, 0])
+  expect(typeof rows[0].retrieval_id).toBe('string')
+})
+test('(o4) the log row on an engine failure: ok false, timed_out not claimed', async ($, on) => {
+  const { h } = await setup($, on, { engine: eng(() => ({ exitCode: 1, stderr: 'boom' })) })
+  await $.tool.call(READ as any)
+  const rows = rowOf(h)
+  expect([rows[0].ok, rows[0].patterns_injected]).toEqual([false, 0])
+  expect(rows[0].timed_out).not.toBe(true)
+})
+
+test('(p) two concurrent first tools claim once', async ($, on) => {
+  const { h } = await setup($, on)
+  await Promise.all([$.tool.call(READ as any), $.tool.call(EDIT as any)])
+  expect(acts(h).length).toBe(1)
+})
+test('(p2) a denied first tool spends the claim (accepted, pinned): the next action does not search', async ($, on) => {
+  const { h } = await setup($, on, { toolResult: (e: any) => e.tool === 'Read' ? { deny: 'Permission to use Read has been denied.' } : undefined })
+  await $.tool.call(READ as any)
+  await $.tool.call(EDIT as any)
+  expect(acts(h).length).toBe(1)
+})
+test('(p3) a control-arm session does not spend the claim', async ($, on) => {
+  const { h } = await setup($, on, { env: { ACE_AB_CONTROL_PCT: '100' } })
+  await $.tool.call(READ as any)
+  expect(acts(h).length).toBe(0)
+  // the claim set is per load: a second action of the same task is also silent, nothing was claimed or sent
+  await $.tool.call(EDIT as any)
+  expect(acts(h).length).toBe(0)
 })
