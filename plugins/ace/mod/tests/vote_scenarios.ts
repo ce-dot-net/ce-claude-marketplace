@@ -156,6 +156,7 @@ const dropStale = (v: any): any => {
   if (Array.isArray(v)) return v.map(dropStale)
   if (!v || typeof v !== 'object') return v
   const o: any = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dropStale(x)]))
+  if (typeof o.event === 'string') delete o.plugin_version  // 8.4.24: every relevance row carries it; pinned in plugin_version_row.test.ts
   if (o.trajectory) delete o.timestamp  // 8.4.22: the prompt's time, a new trace field; pinned in trace_timestamp.test.ts (a git block's own timestamp stays: it has no trajectory)
   if (o.trajectory) delete o.shown_by_retrieval  // 8.4.12: a new top-level trace field the 8.4.2 golden cannot have; pinned in shown_by_retrieval.test.ts
   if (o.trajectory && o.metadata?.stale_check) { delete o.metadata.stale_check; if (!Object.keys(o.metadata).length) delete o.metadata }

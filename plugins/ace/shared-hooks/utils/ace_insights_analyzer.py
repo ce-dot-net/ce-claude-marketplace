@@ -552,6 +552,21 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None) -> str:
            + " · outcome rows without a run: %d" % s["outcomes_unlinked"],
            "  Berechtigungs-Traces: sinked %d, lost %d, skipped %d (permission gate, not a task's learning)" % (
                d["permission"].get("sinked", 0), d["permission"].get("lost", 0), d["permission"].get("skipped", 0)), ""]
+    # 8.4.24: rows carry plugin_version; one count line, only when a row has it (older rows have none)
+    # a value is printed only when it is a strict N.N.N; anything else (and versions past the first 10) counts as 'other'
+    pv, other = {}, 0
+    for e in entries:
+        v = e.get("plugin_version")
+        if v is None:
+            continue
+        if isinstance(v, str) and re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", v):
+            pv[v] = pv.get(v, 0) + 1
+        else:
+            other += 1
+    top = sorted(pv.items())[:10]
+    other += sum(c for _, c in sorted(pv.items())[10:])
+    if top or other:
+        out.insert(-1, "rows by plugin_version: " + ", ".join(["%s %d" % kv for kv in top] + (["other %d" % other] if other else [])))
     return "\n".join(out + _WHAT_CHANGED)
 
 
