@@ -59,7 +59,8 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   // 8.4.5: no evidenced ids but a fresh shown set (the injected patterns of that answer): the vote goes to the shown set with vote_scope 'shown',
   // only while the server advertises vote_scope (voteScopeEnabled; no env knob). Evidenced ids stay primary.
   const shown = fresh && !evidenced.length ? ints(prev.shown_ids) : []
-  const useShown = shown.length > 0 && await voteScopeEnabled($, s)
+  const scopeOn = await voteScopeEnabled($, s)  // 8.4.23: logged in rejection_check (boolean)
+  const useShown = shown.length > 0 && scopeOn
   const ids: number[] = useShown ? shown : evidenced
   const on = tooLong ? undefined : await downvoteEnabled($, s)
   // 8.4.3 unresolved (server capability feedback_unresolved, read only when 8.4.2 would stop at prev_stale / empty_ids): the vote is
@@ -86,7 +87,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   const modelCandidate = modelWanted && !headTooLong
   const useModel = modelCandidate && !noTarget
   const row = (failed: string | null, extra: Record<string, unknown>, nowIsoStr: string) => ({ timestamp: nowIsoStr, event: 'rejection_check', matched, blocked,
-    chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS), prev_ids: ids.length, session_id: s.sessionId,
+    chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS), prev_ids: ids.length, session_id: s.sessionId, shown_count: fresh ? ints(prev.shown_ids).length : 0, evidenced_count: evidenced.length, vote_scope: scopeOn,
     detect_source: matched ? 'phrase' : useModel ? 'model' : null, model_reject: null, model_conf: null, model_ms: null, model_label: null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...extra, source: 'mod' })
   const upRow = async (failed: string | null, extra: Record<string, unknown> = {}) => relLog($, s, { timestamp: await nowIso($), event: 'upvote_check',
     matched: up.matched, blocked: up.blocked, chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS),

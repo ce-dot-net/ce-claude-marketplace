@@ -44,3 +44,15 @@ test('a real new main task still replaces the record', async ($, on) => {
   expect(after.task_session_id).not.toBe(before.task_session_id)
   expect(after.answer_tail).toContain('second task answer')
 })
+
+test('rejection_check row carries shown_count, evidenced_count (numbers) and vote_scope (boolean), no ids', async ($, on) => {
+  const { a } = st8a()
+  const h = host(on, base())
+  await mainTask($, h)
+  await done($, 'applied ' + a)
+  await submit($, 'das ist falsch')
+  const r = h.rows().filter((x: any) => x.event === 'rejection_check' && x.matched === 'das ist falsch').pop()
+  expect(r.evidenced_count).toBe(1)
+  expect(Number.isInteger(r.shown_count)).toBe(true)
+  expect(typeof r.vote_scope).toBe('boolean')
+})
