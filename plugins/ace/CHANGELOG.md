@@ -5,6 +5,31 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.25] - 2026-12-23
+
+### Added
+- Show receipt per server contract rc187. After a render the plugin tells the server which lessons were shown: `POST /retrieval/{id}/shown`, body exactly `{"shown_log_ids":[int]}` (`[]` = nothing shown).
+  - `engine/show_receipt.js` sends it through the SDK's internal `client.request` behind a gate; exit 3 when that is unavailable.
+  - `mod/io/receipt_queue.ts`, `mod/io/receipt_transport.ts`, `mod/handlers/show_receipt.ts`: own queue (independent of the learn trace), tombstone per (retrieval_id, id set), backoff 60/300/1800/7200/43200 s, dead after 6 tries, bound 200 pending files (hard stop 2000).
+  - Drain is throttled to once per 60 s per load. At session end it runs last, with a 4 s deadline and at most 2 sends. Row `receipt_unavailable` when the transport is unusable.
+  - Capability `show_receipt` under `supports`: OFF until the server announces it (server release 187). Before that nothing is queued or sent.
+- `/ace-test` searches through the engine with `origin: 'test'` (`engine/origin.js` whitelist: only `action` and `test`; `arm` only together with `action`). It never enqueues a receipt. Falls back to the unmarked ace-cli search when the engine is unusable.
+
+### Fixed
+- Delegating tasks: a deferred task keeps its ORIGINAL answer (redacted, first 4000 code points, mode 0600, `learn-deferred-answer.json`, stored only at the first deferral, removed when learned or dropped). The self-eval and the token evidence of the notification Stop and of the partial trace now see it. The partial trace on a human prompt self-evals when interactive (up to 15 s delay). Execution rows carry `partial: true` / `deferred: true`.
+- A render that shows nothing (control arm, zero rows, all deduplicated) logs `gate_mode: null` instead of an invented `cosine_fallback`. Search rows carry `arm: 'control'|'treatment'`.
+- Analyzer: the "main used" headline counts full traces only. Partial and deferred tasks are reported separately; "incl. partial" is kept. One denominator for the shares.
+
+### Tests
+- New: `mod/tests/show_receipt.test.ts`, `ace_test_origin.test.ts`, `deferred_answer.test.ts`, `execution_partial.test.ts`, `gate_mode_null.test.ts`, `review_round.test.ts`; `tests/test_insights_partial_8425.py`, `test_insights_deferred_8425.py`, `test_insights_gate_null_8425.py`; the engine HTTP stub tests run against the real ace-cli (skipped on CI).
+- Release branch: mod 3725 pass / 0 fail (125 files); Python `rstest` 1286 passed, 166 skipped, 53 deselected; `claude plugin validate plugins/ace --strict` passes.
+
+### Known gaps
+- The receipt relies on the SDK's private `request`; a public `reportShown` will replace it later.
+- The throttle means a burst is sent within the next 60 s window or at session end.
+- The A6 test is weak.
+- The analyzer keeps a 5-minute heuristic for old rows without the new fields.
+
 ## [8.4.24] - 2026-12-23
 
 ### Added
