@@ -42,11 +42,12 @@ def qdir(tmp_path, monkeypatch):
     return tmp_path / "data" / "trace-queue"
 
 
-def switch(qdir, on=True, age=HOUR, org="org_t", project="prj_t", text=None):
-    h = hashlib.sha256(("%s\0%s" % (org, project)).encode()).hexdigest()[:16]
-    f = qdir.parent / ("weak-rejection-%s.json" % h)
+def switch(qdir, on=True, age=HOUR, org="org_t", project="prj_t", text=None, body_org="same", body_project="same", meta=None):
+    """The file of the binding (org, project) of the entry; body_* put another binding INSIDE the file (the content check)."""
+    f = qdir.parent / Q.weak_rejection_file((meta or META).get("org"), (meta or META).get("project"))
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(text if text is not None else json.dumps({"on": on, "at": NOW - age, "org": org, "project": project}))
+    f.write_text(text if text is not None else json.dumps({"on": on, "at": NOW - age, "org": org if body_org == "same" else body_org,
+                                                           "project": project if body_project == "same" else body_project}))
 
 
 def queued(qdir, t, n=1):
@@ -62,7 +63,7 @@ def replay(qdir):
 
 
 def test_weak_vote_only_entry_is_dropped_unsent_when_the_switch_is_off_or_missing(qdir):
-    for setup in (lambda: None, lambda: switch(qdir, on=False), lambda: switch(qdir, text="not json"), lambda: switch(qdir, org="other")):
+    for setup in (lambda: None, lambda: switch(qdir, on=False), lambda: switch(qdir, text="not json"), lambda: switch(qdir, body_org="other"), lambda: switch(qdir, body_project="prj_other")):
         p = queued(qdir, vote_only())
         setup()
         got, rows = replay(qdir)
@@ -106,3 +107,28 @@ def test_strong_feedback_is_never_touched(qdir, src):
         queued(qdir, t)
         got, rows = replay(qdir)  # no switch file at all
         assert [g["trace"] for g in got] == [t] and [r["event"] for r in rows] == ["learn_replayed"]
+
+
+def test_the_switch_file_name_is_pinned_for_both_sides():
+    """The mod (weak_rejection.test.ts, switchFileFor) pins the same two names: they cannot drift apart."""
+    assert Q.weak_rejection_file("ce-dot-net", "prj_abc123") == "weak-rejection-11871ef80686a38c.json"
+    assert Q.weak_rejection_file(None, "prj_x") == "weak-rejection-47dcb6487adee9ac.json"
+    assert Q.weak_rejection_file("", "prj_x") == Q.weak_rejection_file(None, "prj_x")
+
+
+def test_org_none_matches_a_stored_null_and_an_empty_org_behaves_like_none(qdir):
+    for org_meta, stored in ((None, None), ("", None), (None, "")):
+        meta = dict(META, org=org_meta)
+        qdir.parent.mkdir(parents=True, exist_ok=True)
+        (qdir.parent / Q.weak_rejection_file(org_meta, "prj_t")).write_text(json.dumps({"on": True, "at": NOW - HOUR, "org": stored, "project": "prj_t"}))
+        assert Q.weak_rejection_on(qdir.parent, meta, NOW) is True
+
+
+def test_an_at_in_the_future_beyond_the_skew_is_off(qdir):
+    queued(qdir, vote_only())
+    switch(qdir, on=True, age=-3600)  # an hour ahead
+    assert replay(qdir)[0] == []
+    qdir2 = qdir
+    switch(qdir2, on=True, age=-100)  # inside the 5 min skew
+    queued(qdir, vote_only(), n=2)
+    assert len(replay(qdir)[0]) == 1

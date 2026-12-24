@@ -158,7 +158,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
           const mine = !!lockKey && (await readText($, doneFile))?.trim() === lockKey
           if (!mine && await readJson($, pendingVoteFile(s, 'downvote')) !== undefined) weak = 'pending_other'
           else {
-            const w = await write('downvote', { detect_source: 'model_weak', model_conf: Math.floor(v.conf * 100 + 1e-9) / 100 }, declared)  // floored: 0.799 is 0.79, never the strong gate's 0.8
+            const w = await write('downvote', { detect_source: 'model_weak', model_conf: Math.min(Math.floor(v.conf * 100 + 1e-9) / 100, Math.round((Math.round(minConf * 100) / 100 - 0.01) * 100) / 100) }, declared)  // floored and kept at least 0.01 under the gate: never the strong gate's own value
             weak = w === null ? 'sent' : w === 'task_downvoted' || w === 'task_voted' ? 'voted' : w
           }
         }

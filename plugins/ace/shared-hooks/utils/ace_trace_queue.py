@@ -295,14 +295,19 @@ WEAK_MAX_AGE = 6 * 3600
 WEAK_SKEW = 300
 
 
+def weak_rejection_file(org, project):
+    """The mod's switch file of a binding (mod lib/cohort.ts switchFileFor: sha256 of org NUL project, 16 hex); no org = ''."""
+    h = hashlib.sha256(("%s\0%s" % (org or "", project)).encode("utf-8")).hexdigest()[:16]
+    return "weak-rejection-%s.json" % h
+
+
 def weak_rejection_on(root, meta, now):
     try:
         org, project = meta.get("org"), meta.get("project")
-        h = hashlib.sha256(("%s\0%s" % (org or "", project)).encode("utf-8")).hexdigest()[:16]
-        with open(os.path.join(str(root), "weak-rejection-%s.json" % h), "r", encoding="utf-8") as f:
+        with open(os.path.join(str(root), weak_rejection_file(org, project)), "r", encoding="utf-8") as f:
             d = json.load(f)
         at = d.get("at")
-        return (d.get("on") is True and d.get("org") == (org or None) and d.get("project") == project
+        return (d.get("on") is True and (d.get("org") or None) == (org or None) and d.get("project") == project
                 and _num(at) and -WEAK_SKEW < now - at < WEAK_MAX_AGE)
     except Exception:
         return False

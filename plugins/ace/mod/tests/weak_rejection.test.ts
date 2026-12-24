@@ -6,7 +6,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import G from './fixtures/golden.ts'
-import { APPLIED_EVIDENCE_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE } from '../lib/cohort.ts'
+import { APPLIED_EVIDENCE_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE, switchFileFor } from '../lib/cohort.ts'
 import { feedbackDetect } from '../lib/trace.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { SDIR, SID, SW, done, host, submit } from './helpers.ts'
@@ -231,4 +231,68 @@ test('a previous record of shown scope (no evidenced ids): no_declared', async (
   const h = host(on, base({ model: ans(0.65), files: { ...BOTH, ...capFile(VOTE_SCOPE_FILE) } }))
   const { pending } = await flow($, h, undefined, () => { const r = JSON.parse(h.files.get(REC)!); r.shown_ids = r.applied_log_ids; r.applied_log_ids = []; delete r.applied_evidence; h.files.set(REC, JSON.stringify(r)) })
   expect([pending, checks(h).weak]).toEqual([undefined, 'no_declared'])
+})
+
+// ---- review round 3
+test('parity: the switch file name of a binding (the Python queue test pins the same two names)', () => {
+  expect(switchFileFor(WEAK_REJECTION_FILE, 'ce-dot-net', 'prj_abc123')).toBe('weak-rejection-11871ef80686a38c.json')
+  expect(switchFileFor(WEAK_REJECTION_FILE, null, 'prj_x')).toBe('weak-rejection-47dcb6487adee9ac.json')
+})
+test('L-d: a conf a hair below the gate is never sent as the gate (0.8 -> at most 0.79; env gate 0.6 -> at most 0.59)', async ($, on) => {
+  const a = host(on, base({ model: ans(0.79999999999999), files: BOTH }))
+  expect((await flow($, a)).pending.model_conf).toBe(0.79)
+})
+test('L-d: env gate 0.6, conf 0.59999999999999 -> 0.59', async ($, on) => {
+  const h = host(on, base({ model: ans(0.59999999999999), files: BOTH, env: { ACE_FEEDBACK_DOWNVOTE: '1', ACE_REJECTION_MIN_CONF: '0.6' } }))
+  expect((await flow($, h)).pending.model_conf).toBe(0.59)
+})
+test('L-a: supersede moves a file that turned out to be a strong vote of the task: it is moved back, lock and claim untouched', async ($, on) => {
+  const strong = JSON.stringify({ applied_log_ids: [1003], at: T0S, task_session_id: 'T', detect_source: 'ui', marker: 'first-writer' })
+  let reads = 0, tsid = ''
+  const h = host(on, base({ model: ans(0.65), files: BOTH, afterRead: (path: string, files: Map<string, string>) => {
+    if (path === PD && tsid && ++reads === 2) files.set(PD, JSON.stringify({ ...JSON.parse(strong), task_session_id: tsid }))  // a strong writer replaced it after the weak check
+  } }))
+  await task($, h); await settle(h)
+  await submit($, NEUTRAL); await settle(h)
+  tsid = rec(h).task_session_id
+  const claim = `${SDIR}/vote-claim-${tsid}`
+  await $.command.run({ command: 'ace-down', args: '' })
+  const d = JSON.parse(h.files.get(PD)!)
+  expect([d.detect_source, d.marker, h.files.get(LOCK)]).toEqual(['ui', 'first-writer', tsid])  // the first writer's file, untouched
+  expect([...h.files.keys()].some(k => k.includes('.superseded-'))).toBe(false)
+  void claim
+})
+test('L-b: the lock and the claim go before the moved file; the leftover is named for the sweep', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  await task($, h); await settle(h)
+  await submit($, NEUTRAL); await settle(h)
+  await $.command.run({ command: 'ace-down', args: '' })
+  const rms = h.runs.filter((r: any) => r.argv[0] === 'rm').map((r: any) => r.argv.slice(2).join(' '))
+  const iLock = rms.findIndex((x: string) => x.includes('last-downvoted-task')), iClaim = rms.findIndex((x: string) => x.includes('vote-claim-')), iMoved = rms.findIndex((x: string) => x.includes('.superseded-'))
+  expect([iLock >= 0, iClaim >= 0, iMoved >= 0]).toEqual([true, true, true])
+  expect([iLock < iMoved, iClaim < iMoved]).toEqual([true, true])
+})
+test('upvote phrase replaces a pending weak downvote', async ($, on) => {
+  const h = host(on, base({ model: (r: any) => String(r.prompt).includes(NEUTRAL) ? ans(0.65)() : ans(0.1, 'neutral')(), files: BOTH }))
+  await task($, h); await settle(h)
+  await submit($, NEUTRAL); await settle(h)
+  expect(JSON.parse(h.files.get(PD)!).detect_source).toBe('model_weak')
+  await submit($, 'Perfekt, danke!'); await settle(h)
+  expect([h.files.get(PD), JSON.parse(h.files.get(`${SDIR}/pending-upvote.json`)!).detect_source]).toEqual([undefined, 'phrase'])
+})
+test('the same task: a second weak verdict answers voted, not pending_other', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  await task($, h); await settle(h)
+  await submit($, NEUTRAL); await settle(h)
+  await submit($, 'could you also recheck the third file again please, thanks'); await settle(h)
+  const last = h.rows().filter((x: any) => x.event === 'rejection_check').pop()
+  expect(last.weak).toBe('voted')
+})
+test('L-b: a stale .superseded- leftover is swept at the next flush and is never sent', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  await task($, h); await settle(h)
+  const left = `${SDIR}/pending-downvote.json.superseded-1-abc`
+  h.files.set(left, JSON.stringify({ applied_log_ids: [1], at: T0S, task_session_id: 'x', detect_source: 'model_weak' }))
+  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
+  expect([h.files.has(left), h.rows().some((x: any) => x.event === 'vote_reclaimed')]).toEqual([false, false])
 })

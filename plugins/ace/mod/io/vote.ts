@@ -50,12 +50,16 @@ async function weakPending($: any, s: Sess, tsid: string): Promise<boolean> {
 // Replaces it: the file is claimed by an atomic rename (a learn that takes it meanwhile wins, then the task counts as voted), removed with its lock and claim dir.
 export async function supersedeWeak($: any, s: Sess, tsid: string | null | undefined): Promise<boolean> {
   if (!tsid || !(await weakPending($, s, tsid))) return false
-  const f = pendingVoteFile(s, 'downvote'), t = `${f}.superseded-${uuid()}`
+  // the name is one the claim sweep knows (sweepClaims): a leftover of a crash is removed there once stale
+  const f = pendingVoteFile(s, 'downvote'), t = `${f}.superseded-${Math.floor(await $.clock.now())}-${uuid()}`
   const mv = await run($, ['mv', '-n', f, t])
   if (!mv || mv.exitCode !== 0 || await $.fs.exists(f).catch(() => true)) return false
-  await rm($, t)
+  const d = await readJson($, t)
+  if (d?.detect_source !== 'model_weak' || d.task_session_id !== tsid) { await run($, ['mv', '-n', t, f]); return false }  // not what the check saw (another writer's strong vote): put back untouched
+  // lock and claim first: a crash after this leaves a vote-less task that can vote again, never a locked one
   if ((await readText($, voteLock(s)))?.trim() === tsid) await rm($, voteLock(s))
   await rm($, `${s.sdir}/vote-claim-${safeComponent(tsid)}`)
+  await rm($, t)
   await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: 'downvote', reason: 'superseded_by_strong', detect_source: 'model_weak', session_id: s.sessionId, source: 'mod' }).catch(() => {})
   return true
 }
@@ -108,6 +112,8 @@ async function sweepClaims($: any, s: Sess): Promise<void> {
   const now = await $.clock.now(), root = `${s.pdir}/sessions`
   for (const d of await $.fs.list(root).catch(() => []) as any[])
     for (const e of await $.fs.list(`${root}/${d.name}`).catch(() => []) as any[]) {
+      const sup = /^pending-(?:downvote|upvote)\.json\.superseded-(\d+)-/.exec(e.name)  // a replaced weak vote whose remover died: gone once stale, never sent
+      if (sup && now - Number(sup[1]) >= CLAIM_STALE_MS) { await rm($, `${root}/${d.name}/${e.name}`); continue }
       const m = /^pending-(downvote|upvote)\.json\.claim-(?:(\d+)-)?(.*)$/.exec(e.name)
       if (!m || !(now - (m[2] ? Number(m[2]) : e.mtimeMs ?? now) >= CLAIM_STALE_MS)) continue
       const src = `${root}/${d.name}/${e.name}`, dst = `${s.pdir}/unsent-vote-${m[1]}-${uuid()}.json`
