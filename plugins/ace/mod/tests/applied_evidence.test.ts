@@ -3,24 +3,31 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { buildTrace } from '../lib/trace.ts'
-import { declaredIds, usedPatternIds } from '../lib/evidence.ts'
-import { done, execRow, host, settle, submit } from './helpers.ts'
+import { buildTrace, toolRec } from '../lib/trace.ts'
+import { declaredIds, evidenceByLogId, usedPatternIds } from '../lib/evidence.ts'
+import { APPLIED_EVIDENCE_FILE, serverAppliedEvidence } from '../lib/cohort.ts'
+import { pyDumps } from '../lib/pyjson.ts'
+import { PROOT, SDIR, SW, done, execRow, host, settle, submit } from './helpers.ts'
 
 const ID = (k: number) => `ctx-${2000000000 + k}-q${String(k).padStart(3, '0')}`.slice(0, 20)
 const LOG = (k: number) => 5000 + k
 const tok = (k: number) => [`zmod${k}/zq_${k}.py`, `zq_${k}_helper`]  // two anchored (strong) tokens, unique to pattern k
-const search = (n: number, caps = true) => {
+const search = (n: number, caps = true, content?: (k: number) => string) => {
   const d = JSON.parse(S8), base = d.similar_patterns[0]
-  d.similar_patterns = Array.from({ length: n }, (_, k) => ({ ...base, id: ID(k), content: `Use \`${tok(k)[0]}\` and \`${tok(k)[1]}\` for case ${k}.`, match_factors: { ...base.match_factors, retrieval_log_id: LOG(k) } }))
+  d.similar_patterns = Array.from({ length: n }, (_, k) => ({ ...base, id: ID(k), content: content ? content(k) : `Use \`${tok(k)[0]}\` and \`${tok(k)[1]}\` for case ${k}.`, match_factors: { ...base.match_factors, retrieval_log_id: LOG(k) } }))
   if (caps) d.supports = [...(d.supports ?? []), 'applied_evidence']
   return JSON.stringify(d)
 }
 const review = (ids: string[]) => () => ({ isAnswered: true, text: `ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${ids.join(', ')}`, usage: {} })
 const cmd = (...ks: number[]) => ({ tool: 'Bash', command: 'run ' + ks.flatMap(tok).join(' ') })
-async function flow(on: any, $: any, o: { n?: number; caps?: boolean; model?: string[]; answer?: string; tools?: any[]; prompt?: string }) {
-  const h = host(on, { search: () => ({ stdout: search(o.n ?? 8, o.caps ?? true) }), selfEval: true, ...(o.model ? { model: review(o.model) } : {}) })
+async function flow(on: any, $: any, o: { n?: number; caps?: boolean; model?: string[]; answer?: string; tools?: any[]; prompt?: string; content?: (k: number) => string; late?: string[]; files?: Record<string, string> }) {
+  const h = host(on, { search: () => ({ stdout: search(o.n ?? 8, o.caps ?? true, o.content) }), selfEval: true, ...(o.files ? { files: o.files } : {}), ...(o.model ? { model: review(o.model) } : {}) })
   await submit($, o.prompt)
+  if (o.late) {  // these lessons count as delivered after tool step 1 (state delivered_after)
+    const f = `${SDIR}/patterns-used-main.json`, st = JSON.parse(h.files.get(f)!)
+    st.delivered_after = Object.fromEntries(o.late.map(id => [id, 1]))
+    h.files.set(f, JSON.stringify(st))
+  }
   await $.turn.start({ text: 'go', turnId: 't1' } as any)
   for (const t of o.tools ?? [{ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }]) await $.tool.call(t as any)
   await done($, o.answer ?? 'done')
@@ -76,18 +83,36 @@ test('applied_evidence: buildTrace re-slice (25 ids, nothing shown covers them):
 })
 
 // ---- the gate, the control arm, the empty list
-let withCap: any  // set by the "on" test, read by the "off" test right after it (same file, run in order)
-test('applied_evidence: capability on -> the key is there', async ($, on) => {
-  withCap = (await flow(on, $, { caps: true, answer: `Patterns used: ${ID(0)}` })).t
-  expect(withCap.applied_evidence).toEqual({ [LOG(0)]: 'declared' })
+// the trace keys of a one-step task with lessons, as before this feature (the byte-for-byte equality of off traces is held by the 8.4.2 golden suite, vote_scenarios.ts)
+const KEYS = ['task', 'trajectory', 'result', 'playbook_used', 'agent_type', 'chain', 'session_id', 'timestamp', 'render_variant', 'render_path', 'render_control_pct', 'conversation_id', 'prompt_origin', 'human_prompt_count', 'metadata', 'retrieval_id', 'applied_log_ids', 'shown_by_retrieval', 'evidence_source', 'effort_level', 'effort_weight', 'git']
+test('applied_evidence: capability off -> no key; every other key and the used ids and evidence_source are the pre-change ones', async ($, on) => {
+  const { t } = await flow(on, $, { caps: false, answer: `Patterns used: ${ID(0)}` })
+  expect([Object.keys(t), t.applied_log_ids, t.evidence_source]).toEqual([KEYS, [LOG(0)], 'token'])
 })
-test('applied_evidence: capability off -> no key, and the trace is the one with it on minus that key', async ($, on) => {
-  const off = (await flow(on, $, { caps: false, answer: `Patterns used: ${ID(0)}` })).t
-  expect('applied_evidence' in off).toBe(false)
-  const { applied_evidence, ...rest } = withCap  // (timestamps differ between two hosts: the key set and the evidence fields are compared)
-  expect(Object.keys(rest)).toEqual(Object.keys(off))
-  expect([rest.applied_log_ids, rest.evidence_source]).toEqual([off.applied_log_ids, off.evidence_source])
+test('applied_evidence: capability on -> the same keys plus applied_evidence', async ($, on) => {
+  const { t } = await flow(on, $, { caps: true, answer: `Patterns used: ${ID(0)}` })
+  expect([Object.keys(t), t.applied_log_ids, t.evidence_source, t.applied_evidence]).toEqual([[...KEYS, 'applied_evidence'], [LOG(0)], 'token', { [LOG(0)]: 'declared' }])
 })
+test('capability: serverAppliedEvidence reads supports; an engine answer without it stores off', async ($, on) => {
+  expect([serverAppliedEvidence({ supports: ['applied_evidence'] }), serverAppliedEvidence({ supports: ['show_receipt'] }), serverAppliedEvidence({})]).toEqual([true, false, undefined])
+  const T0S = 1_800_000_000, file = SW(APPLIED_EVIDENCE_FILE)
+  const eng = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['show_receipt'] }) })
+  const h = host(on, { engine: eng, files: { [file]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }), [`${PROOT}/engine/search.js`]: '' } })
+  await submit($)
+  expect(JSON.parse(h.files.get(file)!).on).toBe(false)
+})
+test('capability: a stored announcement older than 7 days counts as off', async ($, on) => {
+  const old = JSON.stringify({ on: true, at: 1_800_000_000 - 8 * 86400, org: 'org_t', project: 'prj_t' })
+  const { t } = await flow(on, $, { caps: false, files: { [SW(APPLIED_EVIDENCE_FILE)]: old }, answer: `Patterns used: ${ID(0)}` })
+  expect(t.applied_log_ids.length).toBe(1)
+  expect('applied_evidence' in t).toBe(false)
+})
+test('capability: a fresh stored announcement is on even when this answer says nothing (no engine answer)', async ($, on) => {
+  const fresh = JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: 'prj_t' })
+  const { t } = await flow(on, $, { caps: false, files: { [SW(APPLIED_EVIDENCE_FILE)]: fresh }, answer: `Patterns used: ${ID(0)}` })
+  expect(t.applied_evidence).toEqual({ [LOG(0)]: 'declared' })
+})
+
 test('applied_evidence: nothing used -> key absent', async ($, on) => {
   const { t } = await flow(on, $, {})
   expect([t.applied_log_ids, 'applied_evidence' in t]).toEqual([[], false])
@@ -131,4 +156,60 @@ test('precision (turn): a lesson whose tokens are all in the prompt is not used;
 test('precision (turn): the same lesson set, a lesson whose tokens are not in the prompt is still used', async ($, on) => {
   const r = await flow(on, $, { prompt: PROMPT, tools: [cmd(0), cmd(2)] })
   expect(r.t.applied_evidence).toEqual({ [LOG(2)]: 'token' })
+})
+
+// ---- review round: M1 ReDoS, M2 touch, L1 cap, L2 CRLF, L3 same log id, L4 multi-word, L7b
+test('M1: a 200,000-space line is never scanned; the valid line after it is read, fast', () => {
+  const t0 = performance.now()
+  const msg = ' '.repeat(200_000) + ' patterns used\n' + ' '.repeat(200_000) + `\nPatterns used: ${ID(1)}`
+  expect(declaredIds(msg, SHOWN)).toEqual([ID(1)])
+  expect(declaredIds(' '.repeat(200_000) + ` Patterns used: ${ID(0)}`, SHOWN)).toEqual([])  // one line over 2000 chars: ignored
+  expect(performance.now() - t0).toBeLessThan(200)
+})
+test('L2: CRLF line ends', () => {
+  expect(declaredIds(`done\r\nPatterns used: ${ID(0)}\r\n`, SHOWN)).toEqual([ID(0)])
+})
+test('L3: two lessons on one log id keep the stronger label', () => {
+  const rlog = { a: 7, b: 7, c: 8, d: 8 }, src: Record<string, string> = { a: 'token', b: 'declared', c: 'self_eval', d: 'mentioned' }
+  expect(evidenceByLogId(['a', 'b', 'c', 'd'], rlog, id => src[id]!)).toEqual({ '7': 'declared', '8': 'self_eval' })
+  expect(evidenceByLogId(['b', 'a'], rlog, id => src[id]!)).toEqual({ '7': 'declared' })
+})
+test('L4: a multi-word token is excluded when the prompt has a newline or a double space between the words', async ($, on) => {
+  const content = (k: number) => k === 0 ? 'Use `zspan0/alpha_1.py gamma` here' : `Use \`${tok(k)[0]}\` and \`${tok(k)[1]}\``
+  const r = await flow(on, $, { content, prompt: 'please run zspan0/alpha_1.py\n  gamma on the module now', tools: [{ tool: 'Bash', command: 'run zspan0/alpha_1.py gamma' }] })
+  expect(r.t.applied_log_ids).toEqual([])
+})
+test('L4: the haystack is tested before the prompt (the unit option still works with a normalised prompt)', () => {
+  const c = { 'ctx-a': 'Use `uniq/phrase_x.py run` now' }
+  expect(usedPatternIds(['ctx-a'], c, undefined, 'uniq/phrase_x.py run', { exclude: 'uniq/phrase_x.py run' })).toEqual([])
+  expect(usedPatternIds(['ctx-a'], c, undefined, 'uniq/phrase_x.py run', { exclude: 'other' })).toEqual(['ctx-a'])
+})
+test('M2: the weak touch test ignores the prompt: a late lesson with a self-eval claim whose only token is also in the prompt is still credited', async ($, on) => {
+  const content = (k: number) => k === 0 ? 'Use `zmod0/zq_0.py` for it' : `Use \`${tok(k)[0]}\` and \`${tok(k)[1]}\``
+  const r = await flow(on, $, { content, late: [ID(0)], model: [ID(0)], prompt: 'please look at zmod0/zq_0.py in the module now',
+    tools: [{ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }, { tool: 'Bash', command: 'cat zmod0/zq_0.py' }] })
+  expect(r.t.applied_evidence).toEqual({ [LOG(0)]: 'self_eval' })
+})
+test('L1: applied_evidence is part of the trace size cap; keys still equal the ids', () => {
+  const ids = Array.from({ length: 10 }, (_, k) => 100 + k), ev = Object.fromEntries(ids.map(i => [String(i), 'mentioned']))
+  const tools = [toolRec('Bash', { command: 'echo ' + 'x'.repeat(3000) }, { stdout: 'y'.repeat(3000), stderr: '', interrupted: false }, false, undefined, 0, 1)]
+  const base = { userPrompt: 'p', answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: ids, effort: 'normal', tools } as any
+  const without = buildTrace({ ...base, hardCap: 1_000_000 }), size0 = pyDumps(without.trace).length
+  const cap = size0 + 5
+  expect(buildTrace({ ...base, hardCap: cap }).cap).toBeUndefined()  // fits without the field
+  const r = buildTrace({ ...base, appliedEvidence: ev, hardCap: cap })
+  expect(r.cap).toBeDefined()  // the field counts: something else was cut
+  expect(pyDumps(r.trace).length).toBeLessThanOrEqual(cap)
+  expect(Object.keys(r.trace.applied_evidence).sort()).toEqual(ids.map(String).sort())
+})
+test('L7b: the hard cap drops the covering shown entry: applied falls back to 20 and applied_evidence follows', () => {
+  const applied = Array.from({ length: 25 }, (_, k) => k + 1), ev = Object.fromEntries(applied.map(i => [String(i), 'token']))
+  const searches = [{ retrieval_id: 'old', log_ids: applied }, ...Array.from({ length: 20 }, (_, k) => ({ retrieval_id: `n${k}`, log_ids: [900 + k] }))]
+  const base = { userPrompt: 'p', answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: applied, effort: 'normal', tools: [], shownSearches: searches, appliedEvidence: ev } as any
+  const size0 = pyDumps(buildTrace({ ...base, shownSearches: undefined, hardCap: 1 }).trace).length
+  expect(Object.keys(buildTrace(base).trace.applied_evidence).length).toBe(25)  // covered: nothing cut
+  const t = buildTrace({ ...base, hardCap: size0 + 500 }).trace
+  expect(t.shown_by_retrieval_dropped).toBeGreaterThan(0)
+  expect(t.applied_log_ids.length).toBe(20)
+  expect(Object.keys(t.applied_evidence).sort()).toEqual(t.applied_log_ids.map(String).sort())
 })

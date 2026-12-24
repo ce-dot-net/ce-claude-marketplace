@@ -66,13 +66,26 @@ export function parseUsedIds(text: string, injected: string[]): string[] {
 
 // applied_evidence "declared": the shown ids named on the LAST "Patterns used: ..." line of the final message (bold / bullet / quote prefix and a
 // trailing period tolerated; "none" or nothing = no ids). Only a label: which ids count as used is decided by usedPatternIds.
-export const PATTERNS_USED_LINE = /^\s*(?:[-*>]\s*)?\**\s*patterns used\s*\**\s*:\s*(.*)$/i
+export const PATTERNS_USED_LINE = /^(?:[-*>]\s*)?\**\s*patterns used\s*\**\s*:\s*(.*)$/i
 export function declaredIds(message: string | undefined, shown: string[]): string[] {
-  const lines = String(message ?? '').split('\n').map(l => PATTERNS_USED_LINE.exec(l)).filter((m): m is RegExpExecArray => !!m)
+  // the message is not capped: only a short line that names the phrase is matched (a 200k-space line never reaches the regex)
+  const lines = String(message ?? '').split(/\r?\n/).filter(l => l.length <= 2000 && /patterns used/i.test(l)).map(l => PATTERNS_USED_LINE.exec(l.trimStart())).filter((m): m is RegExpExecArray => !!m)
   const last = lines[lines.length - 1]
   if (!last) return []
   const named = new Set(last[1]!.split(/[\s,;]+/).map(x => x.replace(/^[`'"<\[(*_]+|[`'">\]).*_]+$/g, '')).filter(Boolean))
   return shown.filter(id => named.has(id))
+}
+
+// applied_evidence per log id; two lessons on one log id keep the stronger label (declared > self_eval > mentioned > token)
+const EVIDENCE_RANK = ['declared', 'self_eval', 'mentioned', 'token']
+export function evidenceByLogId(used: string[], rlog: Record<string, number>, srcOf: (id: string) => string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const id of used) {
+    if (!(id in rlog)) continue
+    const k = String(rlog[id]), src = srcOf(id)
+    if (!(k in out) || EVIDENCE_RANK.indexOf(src) < EVIDENCE_RANK.indexOf(out[k]!)) out[k] = src
+  }
+  return out
 }
 
 // §31 / item H2 "actually used" (patterns_used_state.used_pattern_ids): evidence in what the task DID. Its id in the
@@ -165,7 +178,7 @@ export function usedPatternIds(ids: string[], contents: Record<string, string>, 
     if (!o.touch && msg.includes(id) && (o.msgOk?.(id) ?? true)) { o.why?.set(id, 'message'); return true }
     if (haystack.includes(id.toLowerCase())) { o.why?.set(id, 'token'); return true }
     if (!haystack) return false
-    const hits = [...toks.get(id)!].filter(([t]) => !generic.has(t) && !(o.exclude && hasToken(o.exclude, t)) && hasToken(haystack, t))
+    const hits = [...toks.get(id)!].filter(([t]) => !generic.has(t) && hasToken(haystack, t) && !(o.exclude && hasToken(o.exclude, t)))
     const ok = o.touch ? hits.length >= 1 : hits.length >= 3 || (hits.length >= 2 && hits.some(([, strong]) => strong)) ||
       hits.some(([t, strong]) => strong && t.includes(' ') && !UNIVERSAL.has(t.split(' ')[0]!))
     if (ok) o.why?.set(id, 'token')
