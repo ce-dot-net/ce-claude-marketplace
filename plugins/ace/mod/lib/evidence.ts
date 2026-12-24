@@ -66,13 +66,18 @@ export function parseUsedIds(text: string, injected: string[]): string[] {
 
 // applied_evidence "declared": the shown ids named on the LAST "Patterns used: ..." line of the final message (bold / bullet / quote prefix and a
 // trailing period tolerated; "none" or nothing = no ids). Only a label: which ids count as used is decided by usedPatternIds.
-export const PATTERNS_USED_LINE = /^(?:[-*>]\s*)?\**\s*patterns used\s*\**\s*:\s*(.*)$/i
+export const PATTERNS_USED_LINE = /^(?:[-*>] ?)?\** ?patterns used ?\** ?: ?(.*)$/i  // run on a whitespace-collapsed line: no adjacent \s* runs
 export function declaredIds(message: string | undefined, shown: string[]): string[] {
-  // the message is not capped: only a short line that names the phrase is matched (a 200k-space line never reaches the regex)
-  const lines = String(message ?? '').split(/\r?\n/).filter(l => l.length <= 2000 && /patterns used/i.test(l)).map(l => PATTERNS_USED_LINE.exec(l.trimStart())).filter((m): m is RegExpExecArray => !!m)
-  const last = lines[lines.length - 1]
-  if (!last) return []
-  const named = new Set(last[1]!.split(/[\s,;]+/).map(x => x.replace(/^[`'"<\[(*_]+|[`'">\]).*_]+$/g, '')).filter(Boolean))
+  // the message is not capped: from the LAST line backwards, only a short line that names the phrase is matched, and the first match ends the scan
+  const lines = String(message ?? '').split('\n')  // a trailing \r (CRLF) is dropped per candidate line below
+  let rest: string | undefined
+  for (let i = lines.length - 1; i >= 0 && rest === undefined; i--) {
+    const l = lines[i]!.endsWith('\r') ? lines[i]!.slice(0, -1) : lines[i]!
+    if (l.length > 2000 || !l.includes(':') || !l.toLowerCase().includes('patterns used')) continue  // cheap native tests first (a declared line has a colon)
+    rest = PATTERNS_USED_LINE.exec(l.replace(/\s+/g, ' ').trim())?.[1]
+  }
+  if (rest === undefined) return []
+  const named = new Set(rest.split(/[\s,;]+/).map(x => x.replace(/^[`'"<\[(*_]+|[`'">\]).*_]+$/g, '')).filter(Boolean))
   return shown.filter(id => named.has(id))
 }
 

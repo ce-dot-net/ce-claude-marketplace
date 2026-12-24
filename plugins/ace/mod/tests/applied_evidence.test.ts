@@ -166,6 +166,12 @@ test('M1: a 200,000-space line is never scanned; the valid line after it is read
   expect(declaredIds(' '.repeat(200_000) + ` Patterns used: ${ID(0)}`, SHOWN)).toEqual([])  // one line over 2000 chars: ignored
   expect(performance.now() - t0).toBeLessThan(200)
 })
+test('M1b: 5000 lines of "-" + 1900 spaces + "patterns used" without a colon: linear, the valid line is found, none = []', () => {
+  const junk = Array.from({ length: 5000 }, () => '-' + ' '.repeat(1900) + 'patterns used').join('\n'), t0 = performance.now()
+  expect(declaredIds(junk + `\nPatterns used: ${ID(2)}`, SHOWN)).toEqual([ID(2)])
+  expect(declaredIds(junk, SHOWN)).toEqual([])
+  expect(performance.now() - t0).toBeLessThan(1000)
+})
 test('L2: CRLF line ends', () => {
   expect(declaredIds(`done\r\nPatterns used: ${ID(0)}\r\n`, SHOWN)).toEqual([ID(0)])
 })

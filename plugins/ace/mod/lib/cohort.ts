@@ -126,6 +126,9 @@ export const serverShowReceipt = (resp: any): boolean | undefined => !resp || ty
 // supports contains "applied_evidence": the server reads trace.applied_evidence (log id -> declared | mentioned | self_eval | token). Same rules as show_receipt; no env knob.
 export const APPLIED_EVIDENCE_FILE = 'applied-evidence.json'
 export const serverAppliedEvidence = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('applied_evidence')
+// supports contains "weak_rejection": the server takes a downvote with detect_source 'model_weak' (a Haiku reject verdict below the strong gate; declared ids only). Same rules; no env knob.
+export const WEAK_REJECTION_FILE = 'weak-rejection.json'
+export const serverWeakRejection = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('weak_rejection')
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
   : resp.followup_judging === 'shadow' ? 'shadow' : resp.followup_judging === true ? 'live' : 'off'
