@@ -123,6 +123,9 @@ export const serverActionTrigger = (resp: any): boolean | undefined => !resp || 
 // 8.4.25: supports contains "show_receipt": the server takes POST /retrieval/{id}/shown (rc187). Same rules as action_trigger; no env knob.
 export const SHOW_RECEIPT_FILE = 'show-receipt.json'
 export const serverShowReceipt = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('show_receipt')
+// supports contains "applied_evidence": the server reads trace.applied_evidence (log id -> declared | mentioned | self_eval | token). Same rules as show_receipt; no env knob.
+export const APPLIED_EVIDENCE_FILE = 'applied-evidence.json'
+export const serverAppliedEvidence = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('applied_evidence')
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
   : resp.followup_judging === 'shadow' ? 'shadow' : resp.followup_judging === true ? 'live' : 'off'
