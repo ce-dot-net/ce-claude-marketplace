@@ -172,6 +172,12 @@ test('M1b: 5000 lines of "-" + 1900 spaces + "patterns used" without a colon: li
   expect(declaredIds(junk, SHOWN)).toEqual([])
   expect(performance.now() - t0).toBeLessThan(1000)
 })
+test('L2: "Patterns  used:" with a double space, a tab or an NBSP is accepted; an id with a trailing colon or bang counts', () => {
+  expect(declaredIds(`Patterns  used: ${ID(0)}`, SHOWN)).toEqual([ID(0)])
+  expect(declaredIds(`Patterns\tused:\t${ID(1)}`, SHOWN)).toEqual([ID(1)])
+  expect(declaredIds(`Patterns\u00a0used:\u00a0${ID(2)}`, SHOWN)).toEqual([ID(2)])
+  expect(declaredIds(`Patterns used: ${ID(0)}: ${ID(1)}!`, SHOWN)).toEqual([ID(0), ID(1)])
+})
 test('L2: CRLF line ends', () => {
   expect(declaredIds(`done\r\nPatterns used: ${ID(0)}\r\n`, SHOWN)).toEqual([ID(0)])
 })

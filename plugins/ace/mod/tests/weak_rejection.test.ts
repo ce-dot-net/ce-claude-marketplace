@@ -6,10 +6,10 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import G from './fixtures/golden.ts'
-import { APPLIED_EVIDENCE_FILE, WEAK_REJECTION_FILE } from '../lib/cohort.ts'
+import { APPLIED_EVIDENCE_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE } from '../lib/cohort.ts'
 import { feedbackDetect } from '../lib/trace.ts'
 import { pyLoads } from '../lib/pyjson.ts'
-import { SDIR, SW, done, host, submit } from './helpers.ts'
+import { SDIR, SID, SW, done, host, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 
 const st8 = JSON.parse(G.state_main_8), LOG = st8.retrieval_log_ids as Record<string, number>, [A, B, C] = (st8.pattern_ids as string[]).filter(id => id in LOG)  // lessons that have a log id
@@ -17,7 +17,8 @@ const NEUTRAL = 'could you look at the second file again please'
 const T0S = 1_800_000_000
 const REC = `${SDIR}/last-main-applied.json`, PD = `${SDIR}/pending-downvote.json`, LOCK = `${SDIR}/last-downvoted-task`
 const ans = (conf: number, label = 'reject') => () => ({ isAnswered: true, text: JSON.stringify({ label, confidence: conf }) })
-const capFile = (file: string) => ({ [SW(file)]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }) })
+const capFile = (file: string, age = 0) => ({ [SW(file)]: JSON.stringify({ on: true, at: T0S - age, org: 'org_t', project: 'prj_t' }) })
+const H = 3600
 const BOTH = { ...capFile(WEAK_REJECTION_FILE), ...capFile(APPLIED_EVIDENCE_FILE) }
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o, files: { ...(o.files ?? {}) } })
 const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
@@ -128,4 +129,106 @@ test('i. feedbackDetect: model_weak passes with model_conf; an unknown value is 
   expect(feedbackDetect({ detect_source: 'model', model_conf: 0.9 })).toEqual({ detect_source: 'model', model_conf: 0.9 })
   expect(feedbackDetect({ detect_source: 'phrase', model_conf: 0.9 })).toEqual({ detect_source: 'phrase' })
   expect(feedbackDetect({ detect_source: 'model_strong', model_conf: 0.9 })).toEqual({})
+})
+
+// ---- review round 2: freshness of the switch (6 h), rounding, pending votes, strong signals after a weak one, parser, extra contract points
+const weakAt = (age: number) => ({ ...capFile(WEAK_REJECTION_FILE, age), ...capFile(APPLIED_EVIDENCE_FILE) })
+test('M1: a stored announcement of 5 h counts, one of 7 h does not (write time)', async ($, on) => {
+  const a = host(on, base({ model: ans(0.65), files: weakAt(5 * H) }))
+  expect((await flow($, a)).pending.detect_source).toBe('model_weak')
+})
+test('M1: a stored announcement of 7 h: weak off, nothing written', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: weakAt(7 * H) }))
+  const { pending } = await flow($, h)
+  expect([pending, checks(h).weak]).toEqual([undefined, 'off'])
+})
+test('M1: the announcement ages past 6 h between writing and sending: dropped unsent', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: weakAt(5 * H) }))
+  await task($, h); await settle(h)
+  await submit($, NEUTRAL); await settle(h)
+  expect(JSON.parse(h.files.get(PD)!).detect_source).toBe('model_weak')
+  await h.clock.advance(90 * 60 * 1000)  // 6.5 h old switch, the vote itself is 1.5 h old
+  const t = await next($, h)
+  expect([t.feedback, h.rows().some((x: any) => x.event === 'vote_dropped' && x.reason === 'weak_rejection_off')]).toEqual([undefined, true])
+})
+test('L1: 0.799 is sent as 0.79, never as the strong gate 0.8', async ($, on) => {
+  const h = host(on, base({ model: ans(0.799), files: BOTH }))
+  const { trace } = await flow($, h)
+  expect([trace.feedback.detect_source, trace.feedback.model_conf]).toEqual(['model_weak', 0.79])
+})
+test('L4: an existing pending downvote of another task is never overwritten', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  const other = JSON.stringify({ applied_log_ids: [7], at: T0S, task_session_id: 'other-task', detect_source: 'phrase' })
+  await task($, h); await settle(h)
+  h.files.set(PD, other)
+  await submit($, NEUTRAL); await settle(h)
+  expect([h.files.get(PD), checks(h).weak, h.files.get(LOCK)]).toEqual([other, 'pending_other', undefined])
+})
+test('M2: a pending weak vote and then /ace-down: the pending file is the ui vote with the evidenced ids', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  await task($, h); await settle(h)
+  await submit($, NEUTRAL); await settle(h)
+  expect(JSON.parse(h.files.get(PD)!).detect_source).toBe('model_weak')
+  await $.command.run({ command: 'ace-down', args: '' })
+  const d = JSON.parse(h.files.get(PD)!)
+  expect([d.detect_source, d.applied_log_ids, 'vote_scope' in d, d.task_session_id]).toEqual(['ui', [LOG[A], LOG[B], LOG[C]], false, rec(h).task_session_id])
+  expect(JSON.stringify(h.files.get(PD))).not.toContain('model_weak')
+})
+test('M2: a pending weak vote and then a clear phrase rejection: the phrase vote replaces it', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  await task($, h); await settle(h)
+  await submit($, NEUTRAL); await settle(h)
+  await submit($, 'that is wrong'); await settle(h)
+  const d = JSON.parse(h.files.get(PD)!)
+  expect([d.detect_source, d.applied_log_ids]).toEqual(['phrase', [LOG[A], LOG[B], LOG[C]]])
+})
+test('M2: a weak vote already taken: the task counts as voted, /ace-down writes nothing', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  await task($, h); await settle(h)
+  await submit($, NEUTRAL); await settle(h)
+  h.files.delete(PD)  // taken by a learn
+  await $.command.run({ command: 'ace-down', args: '' })
+  expect(h.files.get(PD)).toBeUndefined()
+})
+test('flush at session end drops a model_weak vote when the switch is off', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  await task($, h); await settle(h)
+  await submit($, NEUTRAL); await settle(h)
+  h.files.set(SW(WEAK_REJECTION_FILE), JSON.stringify({ on: false, at: T0S, org: 'org_t', project: 'prj_t' }))
+  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
+  expect(h.rows().some((x: any) => x.event === 'vote_dropped' && x.reason === 'weak_rejection_off')).toBe(true)
+  expect(h.rows().some((x: any) => x.event === 'vote_flushed')).toBe(false)
+})
+test('env gate 0.6: 0.55 is weak, 0.6 is the strong path', async ($, on) => {
+  const w = host(on, base({ model: ans(0.55), files: BOTH, env: { ACE_FEEDBACK_DOWNVOTE: '1', ACE_REJECTION_MIN_CONF: '0.6' } }))
+  expect((await flow($, w)).pending.detect_source).toBe('model_weak')
+})
+test('env gate 0.5: nothing is below it, so there is no weak range (0.49 is model_no without a weak key)', async ($, on) => {
+  const h = host(on, base({ model: ans(0.49), files: BOTH, env: { ACE_FEEDBACK_DOWNVOTE: '1', ACE_REJECTION_MIN_CONF: '0.5' } }))
+  const { pending } = await flow($, h)
+  expect([pending, checks(h).failed, 'weak' in checks(h)]).toEqual([undefined, 'model_no', false])
+})
+test('ACE_REJECTION_MODEL=0: no model call, no weak vote', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH, env: { ACE_FEEDBACK_DOWNVOTE: '1', ACE_REJECTION_MODEL: '0' } }))
+  const { pending } = await flow($, h)
+  expect(pending).toBeUndefined()
+})
+test('kept_past_taskless: the record is judged by phrase only, no weak vote', async ($, on) => {
+  const h = host(on, base({ model: (r: any) => String(r.prompt).includes(NEUTRAL) ? ans(0.65)() : ans(0.1, 'neutral')(), files: BOTH }))
+  await task($, h); await settle(h)
+  await submit($, 'warum?')
+  await $.turn.start({ text: 'warum?', turnId: 't9' } as any)
+  await $.turn.complete({ answer: 'weil darum', durationMs: 5, isAborted: false, turnId: 't9', reason: 'answer' } as any)
+  await submit($, NEUTRAL); await settle(h)
+  expect([h.files.get(PD), checks(h).failed]).toEqual([undefined, 'kept_phrase_only'])
+})
+test('a declared label on an id that is not in applied_log_ids is ignored', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  const { pending } = await flow($, h, undefined, () => { const r = JSON.parse(h.files.get(REC)!); r.applied_evidence['99999'] = 'declared'; h.files.set(REC, JSON.stringify(r)) })
+  expect(pending.applied_log_ids).toEqual([LOG[A], LOG[B]])
+})
+test('a previous record of shown scope (no evidenced ids): no_declared', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: { ...BOTH, ...capFile(VOTE_SCOPE_FILE) } }))
+  const { pending } = await flow($, h, undefined, () => { const r = JSON.parse(h.files.get(REC)!); r.shown_ids = r.applied_log_ids; r.applied_log_ids = []; delete r.applied_evidence; h.files.set(REC, JSON.stringify(r)) })
+  expect([pending, checks(h).weak]).toEqual([undefined, 'no_declared'])
 })

@@ -32,7 +32,7 @@ export async function ballot($: any, L: Load): Promise<Ballot | 'voted' | 'contr
   const ints = (v: unknown): number[] => Array.isArray(v) ? v.filter((x: unknown) => Number.isInteger(x)) : []
   const evidenced = ints(rec.applied_log_ids), ids = evidenced.length ? evidenced : await voteScopeEnabled($, s) ? ints(rec.shown_ids) : []
   if (!ids.length || typeof tsid !== 'string' || !tsid) return null
-  if ((await readText($, voteLock(s)))?.trim() === tsid) return 'voted'
+  if ((await readText($, voteLock(s)))?.trim() === tsid && !(await weakPending($, s, tsid))) return 'voted'  // a still-pending weak vote does not count: a strong signal replaces it
   return { s, ids, scope: evidenced.length ? 'evidenced' : 'shown', tsid, tail: typeof rec.answer_tail === 'string' ? rec.answer_tail : '', ...(isUuid(rec.retrieval_id) ? { rid: rec.retrieval_id } : {}) }
 }
 // ONE feedback per task across EVERY producer (this, and the phrase writers of handlers/prompt.ts): an atomic exclusive claim (mkdir, the
@@ -41,6 +41,23 @@ export async function ballot($: any, L: Load): Promise<Ballot | 'voted' | 'contr
 export async function claimVote($: any, s: Sess, key: string): Promise<boolean> {
   const r = await run($, ['/bin/sh', '-c', UPDATE_LOCK_SH, 'sh', `${s.sdir}/vote-claim-${safeComponent(key)}`])
   return !!r && r.exitCode === 0
+}
+// A STILL-PENDING weak-rejection vote (file not yet taken) of this task: the only vote a strong signal may replace.
+async function weakPending($: any, s: Sess, tsid: string): Promise<boolean> {
+  const d = await readJson($, pendingVoteFile(s, 'downvote'))
+  return d?.detect_source === 'model_weak' && d.task_session_id === tsid
+}
+// Replaces it: the file is claimed by an atomic rename (a learn that takes it meanwhile wins, then the task counts as voted), removed with its lock and claim dir.
+export async function supersedeWeak($: any, s: Sess, tsid: string | null | undefined): Promise<boolean> {
+  if (!tsid || !(await weakPending($, s, tsid))) return false
+  const f = pendingVoteFile(s, 'downvote'), t = `${f}.superseded-${uuid()}`
+  const mv = await run($, ['mv', '-n', f, t])
+  if (!mv || mv.exitCode !== 0 || await $.fs.exists(f).catch(() => true)) return false
+  await rm($, t)
+  if ((await readText($, voteLock(s)))?.trim() === tsid) await rm($, voteLock(s))
+  await rm($, `${s.sdir}/vote-claim-${safeComponent(tsid)}`)
+  await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: 'downvote', reason: 'superseded_by_strong', detect_source: 'model_weak', session_id: s.sessionId, source: 'mod' }).catch(() => {})
+  return true
 }
 // A new vote of one kind replaces a pending vote of the OTHER kind for the same task (one feedback per task: a vote put back by a failed send released its lock).
 export async function dropOpposite($: any, s: Sess, kind: VoteKind, tsid: string | null | undefined): Promise<void> {
@@ -54,6 +71,7 @@ export async function castVote($: any, L: Load, kind: VoteKind, expectTsid?: str
   if (b === 'voted') return 'voted'
   if (!b) return 'none'
   if (expectTsid !== undefined && b.tsid !== expectTsid) return 'stale'
+  await supersedeWeak($, b.s, b.tsid)
   if (!(await claimVote($, b.s, b.tsid))) return 'voted'
   await dropOpposite($, b.s, kind, b.tsid)
   await writePrivate($, pendingVoteFile(b.s, kind), JSON.stringify({ applied_log_ids: b.ids, at: await $.clock.now() / 1000, task_session_id: b.tsid, ...(b.rid ? { retrieval_id: b.rid } : {}), ...(b.scope === 'shown' ? { vote_scope: 'shown' } : {}), detect_source: 'ui' }))

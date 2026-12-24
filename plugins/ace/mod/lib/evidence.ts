@@ -73,11 +73,13 @@ export function declaredIds(message: string | undefined, shown: string[]): strin
   let rest: string | undefined
   for (let i = lines.length - 1; i >= 0 && rest === undefined; i--) {
     const l = lines[i]!.endsWith('\r') ? lines[i]!.slice(0, -1) : lines[i]!
-    if (l.length > 2000 || !l.includes(':') || !l.toLowerCase().includes('patterns used')) continue  // cheap native tests first (a declared line has a colon)
-    rest = PATTERNS_USED_LINE.exec(l.replace(/\s+/g, ' ').trim())?.[1]
+    if (l.length > 2000 || !l.includes(':')) continue  // cheap native tests first (a declared line has a colon)
+    const c = l.replace(/\s+/g, ' ').trim()  // tabs, double spaces and NBSP collapse before the phrase is looked for
+    if (!c.toLowerCase().includes('patterns used')) continue
+    rest = PATTERNS_USED_LINE.exec(c)?.[1]
   }
   if (rest === undefined) return []
-  const named = new Set(rest.split(/[\s,;]+/).map(x => x.replace(/^[`'"<\[(*_]+|[`'">\]).*_]+$/g, '')).filter(Boolean))
+  const named = new Set(rest.split(/[\s,;]+/).map(x => x.replace(/^[`'"<\[(*_]+|[`'">\]).*_:!]+$/g, '')).filter(Boolean))
   return shown.filter(id => named.has(id))
 }
 

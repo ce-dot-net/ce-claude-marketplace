@@ -5,7 +5,7 @@ import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { endRow, nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '../io/log'
 import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { claimVote, dropOpposite } from '../io/vote'
+import { claimVote, dropOpposite, supersedeWeak } from '../io/vote'
 import { type Load, type Sess, appliedEvidenceAnnounced, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
 import { type Cohort } from '../lib/cohort'
 import { FRAMING_LINE, HINT_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
@@ -111,6 +111,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     if (!(await $.fs.exists(s.sdir))) return 'session_gone'
     // 8.4.5: an unresolved vote without a UUID retrieval target books nothing on the server: never written, the drop is logged
     if (noTarget) { await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason: 'no_target', detect_source: meta.detect_source, session_id: s.sessionId, source: 'mod' }); return 'no_target' }
+    if (meta.detect_source !== 'model_weak') await supersedeWeak($, s, tsid)  // a strong vote replaces a still-pending weak one of the same task
     if (lockKey && (await readText($, doneFile))?.trim() === lockKey) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'
     if (lockKey && !(await claimVote($, s, lockKey))) return kind === 'downvote' ? 'task_downvoted' : 'task_voted'  // 8.4.5: atomic across producers (band, /ace-up /ace-down, phrases)
     await dropOpposite($, s, kind, tsid)
@@ -152,7 +153,15 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
       else {
         const ev = prev?.applied_evidence, declared = evidenced.filter(i => ev && typeof ev === 'object' && ev[String(i)] === 'declared')
         if (!declared.length) weak = 'no_declared'
-        else { const w = await write('downvote', { detect_source: 'model_weak', model_conf: Math.round(v.conf * 100) / 100 }, declared); weak = w === null ? 'sent' : w === 'task_downvoted' || w === 'task_voted' ? 'voted' : w }
+        else {
+          // never over an existing pending downvote (another task's, or a vote put back by a failed send): the lock of THIS task answers first ('voted')
+          const mine = !!lockKey && (await readText($, doneFile))?.trim() === lockKey
+          if (!mine && await readJson($, pendingVoteFile(s, 'downvote')) !== undefined) weak = 'pending_other'
+          else {
+            const w = await write('downvote', { detect_source: 'model_weak', model_conf: Math.floor(v.conf * 100 + 1e-9) / 100 }, declared)  // floored: 0.799 is 0.79, never the strong gate's 0.8
+            weak = w === null ? 'sent' : w === 'task_downvoted' || w === 'task_voted' ? 'voted' : w
+          }
+        }
       }
     }
     // 8.4.5 model upvote: only after a NEUTRAL verdict, on open upvote gates (switch, fresh task with ids, no reject phrase, not a bare acknowledgement). A separate

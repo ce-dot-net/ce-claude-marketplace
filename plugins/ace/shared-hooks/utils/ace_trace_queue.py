@@ -285,6 +285,34 @@ def _next_at(cls, attempts, now, output):
     return now + base
 
 
+# ---------- weak rejection ----------
+# feedback.detect_source "model_weak" is booked by the server only while it announces "weak_rejection"; an unknown detect_source is booked at full
+# strength. The mod checks the switch when it takes the vote (io/state.ts takeVote), but a queued trace is replayed up to REPLAY_WINDOW later:
+# replay() is the ONE place every queued trace passes before it is handed to a sender, so it checks again. The switch is the mod's
+# weak-rejection-<hash>.json of the entry's org/project binding ({on: true, org, project, at}), fresh = younger than 6 h (the vote age
+# limit; mod lib/cohort.ts storedWeakRejection). Anything unreadable counts as off (fail closed).
+WEAK_MAX_AGE = 6 * 3600
+WEAK_SKEW = 300
+
+
+def weak_rejection_on(root, meta, now):
+    try:
+        org, project = meta.get("org"), meta.get("project")
+        h = hashlib.sha256(("%s\0%s" % (org or "", project)).encode("utf-8")).hexdigest()[:16]
+        with open(os.path.join(str(root), "weak-rejection-%s.json" % h), "r", encoding="utf-8") as f:
+            d = json.load(f)
+        at = d.get("at")
+        return (d.get("on") is True and d.get("org") == (org or None) and d.get("project") == project
+                and _num(at) and -WEAK_SKEW < now - at < WEAK_MAX_AGE)
+    except Exception:
+        return False
+
+
+def is_weak(trace):
+    fb = trace.get("feedback") if isinstance(trace, dict) else None
+    return isinstance(fb, dict) and fb.get("detect_source") == "model_weak"
+
+
 # ---------- rows ----------
 
 def _row(event, entry_id, meta, attempts, cls=None, reason=None):
@@ -907,6 +935,17 @@ def replay(qdir, send, now=None, limit=PER_RUN, token_mtime=token_mtime):
                 _to_dead(qdir, claimed, e["id"], now, entry=e)
                 rows.append(_row("learn_lost", e["id"], e["meta"], e["attempts"], e.get("last_error"), "gave_up"))
                 continue
+            strip = False
+            if is_weak(e["trace"]) and not weak_rejection_on(os.path.dirname(qdir), e["meta"], now):
+                fb = e["trace"]["feedback"]
+                only = is_feedback_only(e["trace"])
+                r = _row("vote_dropped", e["id"], e["meta"], e["attempts"], reason="weak_rejection_off")
+                r.update(kind=fb.get("kind") or "downvote", ids=len(fb.get("applied_log_ids") or []), feedback_only=only)
+                rows.append(r)
+                if only:  # the vote is all there is: dropped unsent
+                    drop(claimed)
+                    continue
+                strip = True  # the rest is sent without the feedback; the entry itself stays as it is
             e["attempts"] += 1
             sent_before = e["sent_at"]
             e["sent_at"] = now if sent_before is None else sent_before  # a replayer killed mid-send leaves "possibly"
@@ -922,7 +961,7 @@ def replay(qdir, send, now=None, limit=PER_RUN, token_mtime=token_mtime):
                     return "nothing sent: the claim is not writable"
 
             try:
-                res = send(dict(e, never_sent=sent_before is None, going_unkeyed=going_unkeyed))
+                res = send(dict(e, **({"trace": {k: v for k, v in e["trace"].items() if k != "feedback"}} if strip else {}), never_sent=sent_before is None, going_unkeyed=going_unkeyed))
             except Exception as ex:  # a broken sender is a failed attempt, never a lost entry
                 res = (1, "cli_not_found" if isinstance(ex, FileNotFoundError) else "unknown")
             rows.append(_settle_replay(qdir, name, claimed, e, tuple(res), now, sent_before))
