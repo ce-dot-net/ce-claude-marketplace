@@ -8,7 +8,7 @@ import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io
 import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, appliedEvidenceAnnounced, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
-import { APPLIED_LOG_IDS_CAP, REJECTION_PREV_MAX_AGE_S, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, declaredIds, evidenceByLogId, afterOf } from '../lib/evidence'
+import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, declaredIds, evidenceByLogId, afterOf } from '../lib/evidence'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { appliedProfile, safeComponent as safe } from '../lib/state'
@@ -16,6 +16,7 @@ import { isValidPatternId } from '../lib/render'
 import { BUDGET_MS, BUDGET_WAITED_MS, staleCheck } from '../lib/stale'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasSubstantialWork, textCapChars, isTrivialTask, learnArgv, reclaimTrace } from '../lib/trace'
 import { enqueueVerified, settleVote } from '../io/vote'
+import { noteTarget, readTarget } from '../io/reaction'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice, normWs } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
@@ -76,7 +77,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // record further down overwrites it once the evidenced ids are known (after the self-eval).
   const noteMain = async () => {
     if (!partial && key === 'main' && hook === 'Stop' && !state?.task_origin)  // 8.4.7: a machine task never replaces the human task's record
-      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: state?.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state?.retrieval_id ?? null })).catch(() => {})  // 8.4.3: the target of an unresolved vote (the follow-up target has its own file)
+      await noteTarget($, s, { task_session_id: state?.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(answer), retrieval_id: state?.retrieval_id ?? null })  // 8.4.3: the target of an unresolved vote (the follow-up target has its own file)
   }
   if (!state) {
     await clearTools($, L, s, key)
@@ -191,7 +192,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     // the record a later rejection downvotes ([] too: rejecting a task without evidenced ids sends nothing); 8.4.3: its retrieval_id is
     // the target of a later follow-up (server-side judging)
     if (key === 'main' && !park && !machine && !partial) {
-      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: tsid ?? null, applied_log_ids: wire, ...shownField(state, wire), ...recEvidence(evAll, wire), at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null })).catch(() => {})
+      await noteTarget($, s, { task_session_id: tsid ?? null, applied_log_ids: wire, ...shownField(state, wire), ...recEvidence(evAll, wire), answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null })
       // 8.4.5: the band's vote row draws again: with ids it finds this record; without, an empty write clears the previous task's row
       await $.state.set(VOTE_STATE, wire.length || 'shown_ids' in shownField(state, wire) ? `rec:${tsid ?? ''}` : '').catch(() => {})
     }
@@ -416,13 +417,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       // task_session_id and `at` stay the task's, so the next approval / rejection still votes on it (it was dropped as empty_ids). Only answer_tail
       // follows the latest answer (the rejection model judges the reply against the answer it reacts to), and kept_past_taskless marks the record:
       // handlers/prompt.ts then lets only a PHRASE downvote. Stale or task-less records are replaced as before; a real task's record has no flag.
-      if (!anchor && human && e.reason === 'answer' && !e.isAborted) {
-        const keep = await readJson($, `${s.sdir}/last-main-applied.json`)
-        const keepAt = num(keep?.at)  // a fractional `at` reads back as a PyFloat: num() it, and write the kept record with pyDumps (JSON.stringify would make it {"v":..})
-        const keepIt = typeof keep?.task_session_id === 'string' && keep.task_session_id !== '' && keepAt !== undefined && await $.clock.now() / 1000 - keepAt < REJECTION_PREV_MAX_AGE_S
-        await writePrivate($, `${s.sdir}/last-main-applied.json`, keepIt ? pyDumps({ ...keep, answer_tail: answerTail(e.answer), kept_past_taskless: true })
-          : JSON.stringify({ task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(e.answer), retrieval_id: null })).catch(() => {})
-      }
+      if (!anchor && human && e.reason === 'answer' && !e.isAborted) await noteTarget($, s, { taskless: answerTail(e.answer) })
       if (!anchor || (state && state.task_session_id !== anchor)) {
         if (anchor && state) {
           // 8.4.19: a turn anchored to ANOTHER task than the state's (the notification turn of a deferred task a promoted prompt overtook) is not the state task's
@@ -444,6 +439,12 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
         L.deferred = anchor
         await $.fs.write(deferFile(s), anchor)
         if (!(await readDeferAnswer($, s, anchor).catch(() => undefined))) await storeDeferAnswer($, s, anchor, e.answer)  // 8.4.25: the ORIGINAL answer, once: a re-delegating turn never overwrites it
+        // the background window: a reaction now answers THIS task, so its target is written once (a human task only; a re-delegation keeps it). No evidenced
+        // ids yet; the shown ones, this turn's answer tail, the task's retrieval id. Its deferred learn writes the real record over it (noteMain, then the final one).
+        if (!state.task_origin && (await readTarget($, s))?.task_session_id !== anchor) {
+          await noteTarget($, s, { task_session_id: anchor, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(e.answer), retrieval_id: state.retrieval_id ?? null })
+          await $.state.set(VOTE_STATE, 'shown_ids' in shownField(state, []) ? `rec:${anchor}` : '').catch(() => {})
+        }
         const types: Record<string, number> = {}
         for (const t of running) types[t] = (types[t] ?? 0) + 1
         await relLog($, s, { timestamp: await nowIso($), event: 'learn_deferred', hook: 'Stop', session_id: s.sessionId, types, task_session_id: anchor, source: 'mod' })
