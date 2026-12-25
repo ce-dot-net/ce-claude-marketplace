@@ -6,10 +6,10 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import G from './fixtures/golden.ts'
-import { APPLIED_EVIDENCE_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE, switchFileFor } from '../lib/cohort.ts'
+import { APPLIED_EVIDENCE_CLASSES_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE, switchFileFor } from '../lib/cohort.ts'
 import { feedbackDetect } from '../lib/trace.ts'
 import { pyLoads } from '../lib/pyjson.ts'
-import { SDIR, SID, SW, done, host, submit } from './helpers.ts'
+import { ROOT, SDIR, SID, SW, done, host, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 
 const st8 = JSON.parse(G.state_main_8), LOG = st8.retrieval_log_ids as Record<string, number>, [A, B, C] = (st8.pattern_ids as string[]).filter(id => id in LOG)  // lessons that have a log id
@@ -19,7 +19,7 @@ const REC = `${SDIR}/last-main-applied.json`, PD = `${SDIR}/pending-downvote.jso
 const ans = (conf: number, label = 'reject') => () => ({ isAnswered: true, text: JSON.stringify({ label, confidence: conf }) })
 const capFile = (file: string, age = 0) => ({ [SW(file)]: JSON.stringify({ on: true, at: T0S - age, org: 'org_t', project: 'prj_t' }) })
 const H = 3600
-const BOTH = { ...capFile(WEAK_REJECTION_FILE), ...capFile(APPLIED_EVIDENCE_FILE) }
+const BOTH = { ...capFile(WEAK_REJECTION_FILE), ...capFile(APPLIED_EVIDENCE_CLASSES_FILE) }
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o, files: { ...(o.files ?? {}) } })
 const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const checks = (h: any) => h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...NEUTRAL].length).pop()
@@ -60,7 +60,7 @@ test('a. 0.65, both capabilities: a pending downvote of exactly the declared ids
   expect([cast.scope, cast.ids, cast.kind]).toEqual(['shown', 2, 'downvote'])
   expect(JSON.stringify([r, cast]).includes(NEUTRAL)).toBe(false)
 })
-for (const [name, files] of [['only applied_evidence', capFile(APPLIED_EVIDENCE_FILE)], ['only weak_rejection', capFile(WEAK_REJECTION_FILE)]] as const)
+for (const [name, files] of [['only applied_evidence', capFile(APPLIED_EVIDENCE_CLASSES_FILE)], ['only weak_rejection', capFile(WEAK_REJECTION_FILE)]] as const)
   test('b. ' + name + ' announced: nothing written, weak off', async ($, on) => {
     const h = host(on, base({ model: ans(0.65), files }))
     const { pending, trace } = await flow($, h)
@@ -108,6 +108,11 @@ test('f. weak_rejection withdrawn between writing and sending: dropped unsent, n
   const d = h.rows().find((x: any) => x.event === 'vote_dropped' && x.reason === 'weak_rejection_off')
   expect(d.kind).toBe('downvote')
 })
+test('new word: weak_rejection on but only the OLD applied-evidence.json says on: no weak vote (weak off)', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: { ...capFile(WEAK_REJECTION_FILE), [`${ROOT}/${switchFileFor('applied-evidence.json', 'org_t', 'prj_t')}`]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }) } }))
+  const { pending, trace } = await flow($, h)
+  expect([pending, trace.feedback, checks(h).weak]).toEqual([undefined, undefined, 'off'])
+})
 test('g. capabilities off: the pre-change flow (model_no, nothing written; the row only says weak off)', async ($, on) => {
   const h = host(on, base({ model: ans(0.65) }))
   const { pending, trace } = await flow($, h)
@@ -132,7 +137,7 @@ test('i. feedbackDetect: model_weak passes with model_conf; an unknown value is 
 })
 
 // ---- review round 2: freshness of the switch (6 h), rounding, pending votes, strong signals after a weak one, parser, extra contract points
-const weakAt = (age: number) => ({ ...capFile(WEAK_REJECTION_FILE, age), ...capFile(APPLIED_EVIDENCE_FILE) })
+const weakAt = (age: number) => ({ ...capFile(WEAK_REJECTION_FILE, age), ...capFile(APPLIED_EVIDENCE_CLASSES_FILE) })
 test('M1: a stored announcement of 5 h counts, one of 7 h does not (write time)', async ($, on) => {
   const a = host(on, base({ model: ans(0.65), files: weakAt(5 * H) }))
   expect((await flow($, a)).pending.detect_source).toBe('model_weak')

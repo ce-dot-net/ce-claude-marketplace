@@ -5,7 +5,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { APPLIED_EVIDENCE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE, sha256Hex } from '../lib/cohort.ts'
+import { APPLIED_EVIDENCE_CLASSES_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE, sha256Hex } from '../lib/cohort.ts'
 import { APPROVAL_SYSTEM } from '../lib/rejection.ts'
 import { CWD, HOME, PDIR, ROOT, SDIR, SID, SW, cmd, done, host as baseHost, mainTask, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
@@ -44,7 +44,7 @@ const GOLDEN: [string, (hh: any) => any, ($: any, hh: any) => Promise<unknown>, 
     '{"applied_log_ids":[11,12],"at":1800000000.001,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","detect_source":"model","model_conf":0.93}'],
   ['model upvote', () => base({ model: model(['neutral', 0.9], 0.991) }), ($) => submit($, NEUTRAL), UP,
     '{"applied_log_ids":[11,12],"at":1800000000.001,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","detect_source":"model","model_conf":0.99}'],
-  ['model_weak', () => base({ model: model(['reject', 0.65]), files: { ...cap(WEAK_REJECTION_FILE), ...cap(APPLIED_EVIDENCE_FILE) } }), ($) => submit($, NEUTRAL), DOWN,
+  ['model_weak', () => base({ model: model(['reject', 0.65]), files: { ...cap(WEAK_REJECTION_FILE), ...cap(APPLIED_EVIDENCE_CLASSES_FILE) } }), ($) => submit($, NEUTRAL), DOWN,
     '{"applied_log_ids":[11],"vote_scope":"shown","at":1800000000.001,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","detect_source":"model_weak","model_conf":0.65}'],
   ['phrase, shown scope', () => base({ files: cap(VOTE_SCOPE_FILE) }), ($) => submit($, 'das ist falsch'), DOWN,
     '{"applied_log_ids":[21,22],"vote_scope":"shown","at":1800000000,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","detect_source":"phrase"}'],
@@ -84,7 +84,7 @@ test('vote_cast carries path: key, command, phrase, model, model_weak', async ($
   }
 })
 test('vote_cast path model_weak', async ($, on) => {
-  const hh = host(on, base({ model: model(['reject', 0.65]), files: { ...cap(WEAK_REJECTION_FILE), ...cap(APPLIED_EVIDENCE_FILE) } })); await start($); await tick(); seed(hh)
+  const hh = host(on, base({ model: model(['reject', 0.65]), files: { ...cap(WEAK_REJECTION_FILE), ...cap(APPLIED_EVIDENCE_CLASSES_FILE) } })); await start($); await tick(); seed(hh)
   await submit($, NEUTRAL); await settle(hh)
   expect(rows(hh, 'vote_cast').map((r: any) => [r.path, r.detect_source])).toEqual([['model_weak', 'model_weak']])
 })

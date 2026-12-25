@@ -4,7 +4,7 @@
 // A pending answer whose task ended (new task start, new claim, or the state moved on) is shown nowhere: one row task_ended + an empty receipt.
 // Engine only, own 6000 ms budget (a slower answer is dropped), no retry, no ace-cli fallback, fail-open.
 // Session end can take up to about 8 s in the worst case: up to 4 s waiting for a running action search plus the separate 4 s receipt drain.
-// Gate: the server's `supports` "action_trigger" (io/state.ts actionTriggerAnnounced); without it nothing happens.
+// Gate: the server's `supports` "action_trigger_async" (io/state.ts actionTriggerAnnounced; the old word action_trigger is ignored); without it nothing happens.
 import { engineScript, engineSearch } from '../io/spawn'
 import { authHeld } from '../io/auth'
 import { nowIso, relLog, renderStats, serverFields } from '../io/log'

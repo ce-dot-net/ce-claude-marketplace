@@ -6,23 +6,24 @@ import S8 from './fixtures/search_8.ts'
 import { buildTrace, toolRec } from '../lib/trace.ts'
 import { usedPatternIds } from '../lib/evidence.ts'
 import { declaredIds, evidenceByLogId } from '../lib/declare.ts'
-import { APPLIED_EVIDENCE_FILE, serverAppliedEvidence } from '../lib/cohort.ts'
+import { APPLIED_EVIDENCE_CLASSES_FILE, serverAppliedEvidenceClasses, switchFileFor } from '../lib/cohort.ts'
 import { pyDumps } from '../lib/pyjson.ts'
-import { PROOT, SDIR, SW, done, execRow, host, settle, submit } from './helpers.ts'
+import { PRJ, PROOT, ROOT, SDIR, SW, done, execRow, host, settle, submit } from './helpers.ts'
 
 const ID = (k: number) => `ctx-${2000000000 + k}-q${String(k).padStart(3, '0')}`.slice(0, 20)
 const LOG = (k: number) => 5000 + k
 const tok = (k: number) => [`zmod${k}/zq_${k}.py`, `zq_${k}_helper`]  // two anchored (strong) tokens, unique to pattern k
-const search = (n: number, caps = true, content?: (k: number) => string) => {
+const search = (n: number, caps = true, content?: (k: number) => string, oldWord = false) => {
   const d = JSON.parse(S8), base = d.similar_patterns[0]
   d.similar_patterns = Array.from({ length: n }, (_, k) => ({ ...base, id: ID(k), content: content ? content(k) : `Use \`${tok(k)[0]}\` and \`${tok(k)[1]}\` for case ${k}.`, match_factors: { ...base.match_factors, retrieval_log_id: LOG(k) } }))
-  if (caps) d.supports = [...(d.supports ?? []), 'applied_evidence']
+  if (caps) d.supports = [...(d.supports ?? []), 'applied_evidence_classes']
+  if (oldWord) d.supports = [...(d.supports ?? []), 'applied_evidence']  // the OLD word only (an 8.4.28-era answer)
   return JSON.stringify(d)
 }
 const review = (ids: string[]) => () => ({ isAnswered: true, text: `ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${ids.join(', ')}`, usage: {} })
 const cmd = (...ks: number[]) => ({ tool: 'Bash', command: 'run ' + ks.flatMap(tok).join(' ') })
-async function flow(on: any, $: any, o: { n?: number; caps?: boolean; model?: string[]; answer?: string; tools?: any[]; prompt?: string; content?: (k: number) => string; late?: string[]; files?: Record<string, string> }) {
-  const h = host(on, { search: () => ({ stdout: search(o.n ?? 8, o.caps ?? true, o.content) }), selfEval: true, ...(o.files ? { files: o.files } : {}), ...(o.model ? { model: review(o.model) } : {}) })
+async function flow(on: any, $: any, o: { n?: number; caps?: boolean; model?: string[]; answer?: string; tools?: any[]; prompt?: string; content?: (k: number) => string; late?: string[]; files?: Record<string, string>; oldWord?: boolean }) {
+  const h = host(on, { search: () => ({ stdout: search(o.n ?? 8, o.caps ?? true, o.content, o.oldWord) }), selfEval: true, ...(o.files ? { files: o.files } : {}), ...(o.model ? { model: review(o.model) } : {}) })
   await submit($, o.prompt)
   if (o.late) {  // these lessons count as delivered after tool step 1 (state delivered_after)
     const f = `${SDIR}/patterns-used-main.json`, st = JSON.parse(h.files.get(f)!)
@@ -94,9 +95,9 @@ test('applied_evidence: capability on -> the same keys plus applied_evidence', a
   const { t } = await flow(on, $, { caps: true, answer: `Patterns used: ${ID(0)}` })
   expect([Object.keys(t), t.applied_log_ids, t.evidence_source, t.applied_evidence]).toEqual([[...KEYS, 'applied_evidence'], [LOG(0)], 'token', { [LOG(0)]: 'declared_bare' }])
 })
-test('capability: serverAppliedEvidence reads supports; an engine answer without it stores off', async ($, on) => {
-  expect([serverAppliedEvidence({ supports: ['applied_evidence'] }), serverAppliedEvidence({ supports: ['show_receipt'] }), serverAppliedEvidence({})]).toEqual([true, false, undefined])
-  const T0S = 1_800_000_000, file = SW(APPLIED_EVIDENCE_FILE)
+test('capability: serverAppliedEvidenceClasses reads supports (the new word only); an engine answer without it stores off', async ($, on) => {
+  expect([serverAppliedEvidenceClasses({ supports: ['applied_evidence_classes'] }), serverAppliedEvidenceClasses({ supports: ['applied_evidence'] }), serverAppliedEvidenceClasses({ supports: ['show_receipt'] }), serverAppliedEvidenceClasses({})]).toEqual([true, false, false, undefined])
+  const T0S = 1_800_000_000, file = SW(APPLIED_EVIDENCE_CLASSES_FILE)
   const eng = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['show_receipt'] }) })
   const h = host(on, { engine: eng, files: { [file]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }), [`${PROOT}/engine/search.js`]: '' } })
   await submit($)
@@ -104,13 +105,13 @@ test('capability: serverAppliedEvidence reads supports; an engine answer without
 })
 test('capability: a stored announcement older than 7 days counts as off', async ($, on) => {
   const old = JSON.stringify({ on: true, at: 1_800_000_000 - 8 * 86400, org: 'org_t', project: 'prj_t' })
-  const { t } = await flow(on, $, { caps: false, files: { [SW(APPLIED_EVIDENCE_FILE)]: old }, answer: `Patterns used: ${ID(0)}` })
+  const { t } = await flow(on, $, { caps: false, files: { [SW(APPLIED_EVIDENCE_CLASSES_FILE)]: old }, answer: `Patterns used: ${ID(0)}` })
   expect(t.applied_log_ids.length).toBe(1)
   expect('applied_evidence' in t).toBe(false)
 })
 test('capability: a fresh stored announcement is on even when this answer says nothing (no engine answer)', async ($, on) => {
   const fresh = JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: 'prj_t' })
-  const { t } = await flow(on, $, { caps: false, files: { [SW(APPLIED_EVIDENCE_FILE)]: fresh }, answer: `Patterns used: ${ID(0)}` })
+  const { t } = await flow(on, $, { caps: false, files: { [SW(APPLIED_EVIDENCE_CLASSES_FILE)]: fresh }, answer: `Patterns used: ${ID(0)}` })
   expect(t.applied_evidence).toEqual({ [LOG(0)]: 'declared_bare' })
 })
 
@@ -225,4 +226,9 @@ test('L7b: the hard cap drops the covering shown entry: applied falls back to 20
   expect(t.shown_by_retrieval_dropped).toBeGreaterThan(0)
   expect(t.applied_log_ids.length).toBe(20)
   expect(Object.keys(t.applied_evidence).sort()).toEqual(t.applied_log_ids.map(String).sort())
+})
+
+test('new word: an old applied-evidence.json saying on and answers carrying only the OLD word: no applied_evidence map on the trace', async ($, on) => {
+  const { t } = await flow(on, $, { caps: false, files: { [`${ROOT}/${switchFileFor('applied-evidence.json', 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }, answer: `Patterns used: ${ID(0)}`, oldWord: true })
+  expect('applied_evidence' in t).toBe(false)
 })

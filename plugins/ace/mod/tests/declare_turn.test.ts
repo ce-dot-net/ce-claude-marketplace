@@ -12,7 +12,7 @@ const tok = (k: number) => [`zmod${k}/zq_${k}.py`, `zq_${k}_helper`]
 const search = (n: number) => {
   const d = JSON.parse(S8), base = d.similar_patterns[0]
   d.similar_patterns = Array.from({ length: n }, (_, k) => ({ ...base, id: ID(k), content: `Use \`${tok(k)[0]}\` and \`${tok(k)[1]}\` for case ${k}.`, match_factors: { ...base.match_factors, retrieval_log_id: LOG(k) } }))
-  d.supports = [...(d.supports ?? []), 'applied_evidence']
+  d.supports = [...(d.supports ?? []), 'applied_evidence_classes']
   return JSON.stringify(d)
 }
 const review = (ids: string[]) => () => ({ isAnswered: true, text: `ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${ids.join(', ')}`, usage: {} })

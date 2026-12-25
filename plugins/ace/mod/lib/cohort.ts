@@ -117,15 +117,18 @@ export const serverUserMessages = (resp: any): boolean | undefined => !resp || t
 // 8.4.22: supports contains "task_answer_end": the server reads trace.task_answer_end. Same rules as user_messages (and it needs that gate too).
 export const TASK_ANSWER_END_FILE = 'task-answer-end.json'
 export const serverTaskAnswerEnd = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('task_answer_end')
-// 8.4.24: supports contains "action_trigger": the server answers the extra search at the first relevant tool step (body origin "action"). Same rules as user_messages; no env knob.
-export const ACTION_TRIGGER_FILE = 'action-trigger.json'
-export const serverActionTrigger = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('action_trigger')
+// The non-blocking action search (8.4.27+): supports contains "action_trigger_async" (a NEW word: 8.4.24-8.4.26 run a BLOCKING search on the old word
+// `action_trigger`, which this version neither reads nor writes, under any file name). Same rules as user_messages; no env knob.
+export const ACTION_TRIGGER_ASYNC_FILE = 'action-trigger-async.json'
+export const serverActionTriggerAsync = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('action_trigger_async')
 // 8.4.25: supports contains "show_receipt": the server takes POST /retrieval/{id}/shown (rc187). Same rules as action_trigger; no env knob.
 export const SHOW_RECEIPT_FILE = 'show-receipt.json'
 export const serverShowReceipt = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('show_receipt')
-// supports contains "applied_evidence": the server reads trace.applied_evidence (log id -> declared_own | declared_bare | declared_task | self_eval | mentioned | token, lib/declare.ts). Same rules as show_receipt; no env knob.
-export const APPLIED_EVIDENCE_FILE = 'applied-evidence.json'
-export const serverAppliedEvidence = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('applied_evidence')
+// The three-class applied evidence: supports contains "applied_evidence_classes": the server reads trace.applied_evidence (log id -> declared_own |
+// declared_bare | declared_task | self_eval | mentioned | token, lib/declare.ts). A NEW word: 8.4.26/27 send the class `declared` on the old word
+// `applied_evidence`, which this version neither reads nor writes. Same rules as show_receipt; no env knob.
+export const APPLIED_EVIDENCE_CLASSES_FILE = 'applied-evidence-classes.json'
+export const serverAppliedEvidenceClasses = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('applied_evidence_classes')
 // supports contains "weak_rejection": the server takes a downvote with detect_source 'model_weak' (a Haiku reject verdict below the strong gate; declared ids only). Same rules; no env knob.
 export const WEAK_REJECTION_FILE = 'weak-rejection.json'
 export const serverWeakRejection = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('weak_rejection')
@@ -134,6 +137,20 @@ export const WEAK_REJECTION_MAX_AGE_S = 6 * 3600
 export function storedWeakRejection(text: string | undefined, nowMs: number): boolean {
   try { const d = JSON.parse(text as string), age = typeof d?.at === 'number' ? nowMs / 1000 - d.at : NaN; return d?.on === true && age < WEAK_REJECTION_MAX_AGE_S && age > -300 } catch { return false }
 }
+// The rule: a changed client contract gets a NEW capability word, and a new word is a new file by itself (an older plugin of the same project keeps reading
+// its own word and file, so it never acts on a contract it does not implement). One row per `supports` word: the word, its file, what the client sends or
+// does behind it. tests/capability_words.test.ts pins each descriptor's and file's sha256: changing a descriptor means the contract changed, which needs
+// a new word and a new file, not a new hash. A tripwire for the developer, not a proof.
+export const CAPABILITY_CONTRACTS: readonly { word: string; file: string; contract: string }[] = [
+  { word: 'vote_scope', file: VOTE_SCOPE_FILE, contract: 'feedback.vote_scope on evidenced votes; an automatic vote may target the shown set' },
+  { word: 'user_messages', file: USER_MESSAGES_FILE, contract: "trace.user_messages: the main task's delivered mid-turn typed texts, redacted, bounded" },
+  { word: 'partial_traces', file: PARTIAL_TRACES_FILE, contract: 'a trace with partial_deferred true and no result.success for a task learned before its outcome' },
+  { word: 'task_answer_end', file: TASK_ANSWER_END_FILE, contract: "trace.task_answer_end: the last visible answer paragraph before the task's prompt, redacted" },
+  { word: 'action_trigger_async', file: ACTION_TRIGGER_ASYNC_FILE, contract: 'extra search at the first relevant tool step, non-blocking, origin action, result delivered at a later main tool end' },
+  { word: 'show_receipt', file: SHOW_RECEIPT_FILE, contract: 'POST /retrieval/{id}/shown with the log ids the client actually showed' },
+  { word: 'applied_evidence_classes', file: APPLIED_EVIDENCE_CLASSES_FILE, contract: 'trace.applied_evidence: log id -> declared_own | declared_bare | declared_task | self_eval | mentioned | token' },
+  { word: 'weak_rejection', file: WEAK_REJECTION_FILE, contract: 'downvote with detect_source model_weak on declared_own / declared_bare ids only, opened only with applied_evidence_classes' },
+]
 export type FollowupMode = 'off' | 'shadow' | 'live'
 export const serverFollowup = (resp: any): FollowupMode | undefined => !resp || typeof resp !== 'object' || !('followup_judging' in resp) ? undefined
   : resp.followup_judging === 'shadow' ? 'shadow' : resp.followup_judging === true ? 'live' : 'off'
