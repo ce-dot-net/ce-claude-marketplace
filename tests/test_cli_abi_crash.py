@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from test_cli_auto_install import PIN, _FAKE_NPM, _pinned_no_binding, box  # noqa: F401  (box = fixture)
+from test_cli_auto_install import PIN, _FAKE_NPM, _pinned_no_binding, _stamp, box  # noqa: F401  (box = fixture)
 
 BIND = Path("node_modules") / "better-sqlite3" / "build" / "Release" / "better_sqlite3.node"
 
@@ -79,13 +79,25 @@ def test_probe_kind():
     assert i.probe_kind(1, "Could not locate the bindings file") == "broken"
 
 
-def test_abi_mismatch_is_named_in_status_and_no_state_file_is_written(ab):
+def test_abi_mismatch_is_named_in_status_and_no_state_file_is_written(ab, monkeypatch):
     (ab.root / BIND).write_text("115")
-    ab.inst.ensure()
+    spawned = []
+    monkeypatch.setattr(ab.inst, "_spawn", lambda: spawned.append(1))  # a real detached child races status(): it takes the lock, or finishes the repair
+    assert ab.inst.ensure()["state"] == "started" and spawned == [1]
     s = ab.inst.status()["sqlite"]
     assert s.startswith("off (abi mismatch") and "Node v127.0.0" in s and "skips the local client" not in s  # there is no gate: never claim one
     assert "repair starts at the next session" in s
     assert not list(ab.data.glob("sqlite-bad*"))  # nothing persistent: the mod probes by itself
+
+
+def test_a_child_that_took_the_lock_first_is_why_the_status_may_say_repair_running(ab, monkeypatch):
+    """The race the test above removes: ensure() spawns a real child; under load it holds the lock before status() looks."""
+    import time
+    (ab.root / BIND).write_text("115")
+    monkeypatch.setattr(ab.inst, "_spawn", lambda: ab.inst._pdd().cli_install_lock().write_text(
+        json.dumps({"pid": os.getpid(), "at": time.time(), "token": "child"})))
+    assert ab.inst.ensure()["state"] == "started"
+    assert "repair running" in ab.inst.status()["sqlite"] and "repair starts at the next session" not in ab.inst.status()["sqlite"]
 
 
 def test_a_crashing_binding_is_a_crash_exit_139(ab):
@@ -390,8 +402,8 @@ def test_status_texts_are_true(ab, monkeypatch):
 def test_a_network_failure_is_retried_at_the_next_start_not_after_an_hour(ab):
     (ab.root / BIND).write_text("115")
     ab.pb("FAIL", "offline")
-    t0 = __import__("time").time()
     assert ab.inst.run(auto=True)["state"] == "failed"
+    t0 = _stamp(ab)
     assert ab.inst.decide(True, now=t0 + 10)[0] == "failed"      # not a retry storm within the minute
     assert ab.inst.decide(True, now=t0 + 120)[0] == "start"      # a start two minutes later retries: network may be back
     cfg = ab.bin / "pbcfg"
