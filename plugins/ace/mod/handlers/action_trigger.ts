@@ -3,6 +3,7 @@
 // it stays pending on the load (one at most) and comes with the first later MAIN tool end that finds it settled (delivered_step = main tool ends since).
 // A pending answer whose task ended (new task start, new claim, or the state moved on) is shown nowhere: one row task_ended + an empty receipt.
 // Engine only, own 6000 ms budget (a slower answer is dropped), no retry, no ace-cli fallback, fail-open.
+// Session end can take up to about 8 s in the worst case: up to 4 s waiting for a running action search plus the separate 4 s receipt drain.
 // Gate: the server's `supports` "action_trigger" (io/state.ts actionTriggerAnnounced); without it nothing happens.
 import { engineScript, engineSearch } from '../io/spawn'
 import { authHeld } from '../io/auth'
@@ -153,9 +154,12 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
         retrievalId: cur?.retrieval_id ? undefined : r.resp.retrieval_id || undefined, contents: injectedContents(rd.patterns, rd.ids) })
       return rd
     })
-    await noteReceipt($, L, S, { rid: r.resp.retrieval_id, origin: 'action', ids: out?.shown ? out.ids : [], rlog: out?.shown ? out.rlog : {}, tsid: p.tsid })
-    await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: true, arm: label, shown: !!out, retrieval_id: capId(r.resp.retrieval_id), query_len: p.query.length, patterns_injected: out?.ids.length ?? 0,
-      ...renderStats(out?.context, out?.gate, out?.shown, out?.profile), render_cohort: cohort, ...serverFields(r.resp), delivered_step: p.step, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+    // from here the rendered context is returned whatever happens: shown without a receipt or row is the harmless direction, a receipt with ids for text never returned is not
+    try { await noteReceipt($, L, S, { rid: r.resp.retrieval_id, origin: 'action', ids: out?.shown ? out.ids : [], rlog: out?.shown ? out.rlog : {}, tsid: p.tsid }) } catch { /* shown, no receipt */ }
+    try {
+      await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: true, arm: label, shown: !!out, retrieval_id: capId(r.resp.retrieval_id), query_len: p.query.length, patterns_injected: out?.ids.length ?? 0,
+        ...renderStats(out?.context, out?.gate, out?.shown, out?.profile), render_cohort: cohort, ...serverFields(r.resp), delivered_step: p.step, search_ms: r.ms, source: 'mod' })
+    } catch { /* the row (or its arguments) failed: the context still goes out */ }
     return out?.context ?? null
   } catch { if (s) await base({ ok: false, timed_out: false }); return null }  // a throw while delivering: one row, the tool result stays as it was
 }

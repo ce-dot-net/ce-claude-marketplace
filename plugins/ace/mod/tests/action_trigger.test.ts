@@ -676,3 +676,18 @@ test('(nb-m) session end with the search still running: waits at most 4 s, then 
   expect(receipts(h).length).toBe(0)
   expect(rowOf(h).length).toBe(1)
 })
+
+test('(nb-n) the row write throws after the receipt was queued: the lessons still reach the tool result, one receipt with their ids, state recorded', async ($, on) => {
+  let hh: any = null, armed = true, threw = 0
+  const { h, g } = await late($, on, { clockThrow: () => armed && !!hh && receipts(hh).length > 0 ? (threw++, true) : false })  // every clock read after the action receipt (the row's timestamp among them) throws until the tool result is back
+  hh = h
+  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')
+  g.release(ANS()); await tick()
+  const r2: any = await $.tool.call(EDIT as any)
+  armed = false
+  expect(threw).toBeGreaterThan(0)  // the throw really happened
+  expect(blocks(r2)).toBe(1)
+  expect(receipts(h).length).toBe(1)
+  expect(receipts(h)[0].shown_log_ids).toContain(1002)
+  expect(h.state()!.delivered_after?.[LATE]).toBe(2)
+})

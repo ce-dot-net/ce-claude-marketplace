@@ -63,6 +63,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   queueEntryAfterFail?: boolean  // 8.4.5: a failing --enqueue (timeout) that had already written the queue entry
   mvFail?: (argv: string[]) => boolean  // 8.4.5: a `mv -n` that exits 1
   queueDrop?: boolean  // 8.4.5: --enqueue exits 0 but writes no queue entry (queue off, rejected meta)
+  clockThrow?: () => boolean  // $.clock.now throws while this answers true (without the mock clock)
   mockClock?: boolean  // 8.2.0: $.clock timers held on mock.clock (h.clock.advance moves them); clock.now follows it
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
   update?: (argv: string[]) => { exitCode?: number; killed?: boolean } | undefined | Promise<{ exitCode?: number; killed?: boolean } | undefined>  // round 4: `<claude> plugin update ...` answers (never really run); round 5: may resolve later
@@ -110,7 +111,7 @@ export function host(on: any, o: Opts = {}) {
   on('env.get', (_$: any, e: any) => { envAsked.push(e.name); return { value: env[e.name] } })
   on('env.set', (_$: any, e: any) => { if (e.value === undefined) delete env[e.name]; else env[e.name] = e.value; envSet.push([e.name, e.value]); return { value: {} } })
   const clk = o.mockClock ? mock.clock(on, { now: T0 }) : undefined  // timers ($.clock.after) wait until the test advances it
-  if (!clk) on('clock.now', () => ({ value: now }))
+  if (!clk) on('clock.now', () => { if (o.clockThrow?.()) throw new Error('clock failed'); return { value: now } })
   // with the mock clock a $.state key an OLDER version used ('backfill-run', retired in 8.4.12) is held HERE, so a test can seed it and see it dropped
   let marker: any = null, markerV = 0
   if (clk) {
