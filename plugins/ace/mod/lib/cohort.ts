@@ -103,6 +103,14 @@ const bindingHash = (org: string | null | undefined, project: string) => sha256H
 // (io/state.ts readSwitch / writeSwitch), so B's search never changes A's render shares, vote gates or kill switches.
 export const switchFileFor = (file: string, org: string | null | undefined, project: string) => file.replace(/\.json$/, `-${bindingHash(org, project)}.json`)
 export const FOLLOWUP_FILE = 'followup-judging.json', UNRESOLVED_FILE = 'feedback-unresolved.json'
+// A capability whose MEANING depends on the reader's plugin version is stored under a name that carries the WRITER's version and read only under the
+// reader's own (<name>-v<version>-<binding hash>.json): action_trigger (8.4.24-8.4.26 run a blocking action search, the server announces it to >= 8.4.27
+// only) and applied_evidence (8.4.26/27 send the class `declared`, 8.4.28 three declared classes). The old name is written only by old sessions.
+// Named limit: weak_rejection's vote scope changed in 8.4.28 too, but the Python trace queue reads weak-rejection-<hash>.json by that name: left as it is.
+export const VERSIONED_SWITCHES = new Set(['action-trigger.json', 'applied-evidence.json'])
+const SAFE_VERSION = /^[0-9A-Za-z.+-]{1,32}$/
+export const switchName = (file: string, org: string | null | undefined, project: string, version: string | undefined) =>
+  switchFileFor(VERSIONED_SWITCHES.has(file) ? file.replace(/\.json$/, `-v${version && SAFE_VERSION.test(version) ? version : '0.0.0'}.json`) : file, org, project)
 // 8.4.5 vote_scope: the search response's `supports` array lists "vote_scope" when the server reads feedback.vote_scope. Same rules as
 // feedback_unresolved (stored {on, at, org, project} per binding; storedUnresolved reads it). No env knob. An automatic vote on the shown set needs it.
 export const VOTE_SCOPE_FILE = 'vote-scope.json'

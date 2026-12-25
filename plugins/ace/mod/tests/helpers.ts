@@ -10,7 +10,7 @@ import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { renderPatternsDict } from '../lib/render.ts'
-import { renderCohort, switchFileFor } from '../lib/cohort.ts'
+import { renderCohort, switchName } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { FRAMING_LINE, rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { HINT_LINE } from '../lib/declare.ts'
@@ -359,7 +359,8 @@ export const cmd = ($: any, name: string, args: string) =>
 
 
 // 8.4.5: a server switch file of the suite's binding (org_t, PRJ), and a body bound to it (lib/cohort.ts switchFileFor, io/state.ts readSwitch)
-export const SW = (file: string) => `${ROOT}/${switchFileFor(file, 'org_t', PRJ)}`
+// a version-dependent capability (lib/cohort.ts VERSIONED_SWITCHES) is named by the writer's version: here 0.0.0, the version of a host without a readable manifest
+export const SW = (file: string) => `${ROOT}/${switchName(file, 'org_t', PRJ, '0.0.0')}`
 export const bound = (o: object) => JSON.stringify({ ...o, org: 'org_t', project: PRJ })
 export const FULL_PCT = SW('render-full-pct.json')
 

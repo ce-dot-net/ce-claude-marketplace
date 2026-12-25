@@ -3,7 +3,7 @@
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, run, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_FILE, serverActionTrigger, SHOW_RECEIPT_FILE, serverShowReceipt, APPLIED_EVIDENCE_FILE, serverAppliedEvidence, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchName, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_FILE, serverActionTrigger, SHOW_RECEIPT_FILE, serverShowReceipt, APPLIED_EVIDENCE_FILE, serverAppliedEvidence, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -279,10 +279,10 @@ export function clearTools($: any, L: Load, s: Sess, key: string) {
     for (const f of [toolsFile(s, key), toolsFile830(s, key)]) if (await $.fs.exists(f)) await rm($, f)
   })
 }
-// 8.4.5: a server switch of THIS binding (lib/cohort.ts switchFileFor): the text, or undefined when there is none or its stored
+// 8.4.5: a server switch of THIS binding (lib/cohort.ts switchFileFor; a version-dependent one under the reader's own version: switchName): the text, or undefined when there is none or its stored
 // {org, project} is another binding's (a hash collision, a copied file). Writers write only these keyed files.
-export async function readSwitch($: any, root: string, org: string | null | undefined, project: string, file: string): Promise<string | undefined> {
-  const p = `${root}/${switchFileFor(file, org, project)}`, b = { org: org ?? null, project }
+export async function readSwitch($: any, root: string, org: string | null | undefined, project: string, file: string, version?: string): Promise<string | undefined> {
+  const p = `${root}/${switchName(file, org, project, version)}`, b = { org: org ?? null, project }
   let text = await readText($, p)
   // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
   // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
@@ -303,9 +303,12 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   }
   try { const d = JSON.parse(text); return d?.org === b.org && d?.project === b.project ? text : undefined } catch { return undefined }
 }
-export function sw($: any, s: Sess, file: string) { return readSwitch($, s.root, s.org, s.project, file) }
+// the version a versioned capability file is named by (lib/cohort.ts switchName): the plugin version this session runs, from the manifest, the same
+// source as the X-ACE-Client header (s.clientId, '0.0.0' when the manifest is unreadable) and the rows' plugin_version
+export const clientVersion = (s: Sess) => s.clientId.slice(s.clientId.lastIndexOf('/') + 1)
+export function sw($: any, s: Sess, file: string) { return readSwitch($, s.root, s.org, s.project, file, clientVersion(s)) }
 function writeSwitch($: any, s: Sess, file: string, body: object) {
-  return writePrivate($, `${s.root}/${switchFileFor(file, s.org, s.project)}`, JSON.stringify({ ...body, org: s.org ?? null, project: s.project }))
+  return writePrivate($, `${s.root}/${switchName(file, s.org, s.project, clientVersion(s))}`, JSON.stringify({ ...body, org: s.org ?? null, project: s.project }))
 }
 // The render shares of this binding (8.4.5: no full share any more; ACE_RENDER_FULL_PCT / render_full_pct are ignored).
 export async function cohortEnv($: any, s: Sess) {
