@@ -25,6 +25,8 @@ const STATE_CHANGING = ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit']
 export const MIN_RESEARCH_CALLS = 3
 // fix 3: an orchestrating task (delegates with 1-2 own calls) counts too; exact names (TaskList is not a delegation)
 const DELEGATING = new Set(['Agent', 'Workflow', 'Task', 'Skill'])
+// a machine stretch (a woken agent's continuation): at least MIN_RESEARCH_CALLS calls AND one state-changing call
+export const hasStretchWork = (tools: ToolRec[]) => tools.length >= MIN_RESEARCH_CALLS && tools.some(t => STATE_CHANGING.some(s => t.tool.includes(s)))
 export const hasSubstantialWork = (tools: ToolRec[]) =>
   tools.length >= MIN_RESEARCH_CALLS || tools.some(t => DELEGATING.has(t.tool) || STATE_CHANGING.some(s => t.tool.includes(s)))
 
@@ -609,6 +611,7 @@ export function buildTrace(a: {
   staleCheck?: object  // lib/stale.ts: counts and lesson ids only, present only when lessons were injected
   appliedEvidence?: Record<string, string>  // applied_evidence gate open (supports "applied_evidence"): log id -> declared_own | declared_bare | declared_task | mentioned | self_eval | token (lib/declare.ts), for every applied id; cut to the FINAL applied_log_ids here
   evidenceSource?: 'both' | 'model' | 'tokens' | 'none'  // turn.ts dispatch: where the used ids came from (H1 Haiku / H2 tokens)
+  continuationOf?: { task_session_id: string; seq: number }  // wake continuation: the original task id (tsid is then the trace's own fresh id), top-level continuation_of
 }) {
   const rule = a.outcomeRule ?? OUTCOME_RULE
   const outcome = taskOutcome(a.tools, rule)
@@ -627,6 +630,7 @@ export function buildTrace(a: {
     chain: 'mod',  // round 4: which chain built the trace ('mod' | 'python', ace_after_task.py), never omitted
   }
   if (a.tsid) trace.session_id = a.tsid
+  if (a.continuationOf) trace.continuation_of = { task_session_id: a.continuationOf.task_session_id, seq: a.continuationOf.seq }
   Object.assign(trace, timestampField(a.promptAt))
   if (a.renderVariant) { trace.render_variant = a.renderVariant; trace.render_path = 'mod'; trace.render_control_pct = a.renderControlPct ?? 0 } // §31: only when known; 8.2.1: which chain rendered
   if (a.conversationId) trace.conversation_id = a.conversationId.slice(0, 512) // §31: the stable CC session id

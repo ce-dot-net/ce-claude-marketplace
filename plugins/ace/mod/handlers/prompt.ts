@@ -17,12 +17,13 @@ import { noteReceipt } from './show_receipt'
 import { endPending } from './action_trigger'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
 import { redact, redactedEmpty } from '../lib/redact'
-import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
+import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { unknownPasteShape } from '../lib/paste'
 import { deferredHumanPending, noteUserMessage, queueOwnText, taskAnswerEnd } from '../io/usermsg'
 import { partialDeferred } from './turn'
+import { wakeKind } from '../io/continuation'
 import { isUuid } from '../lib/trace'
 import type { FollowupMode } from '../lib/cohort'
 
@@ -332,13 +333,20 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   if (unknownPasteShape(text) && !(await disabled($, s))) await relLog($, s, { timestamp: await nowIso($), event: 'paste_unknown_shape', session_id: s.sessionId, paste_unknown_shape: 1, mid_turn: midTurn, source: 'mod' }).catch(() => {})
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
-    if (!midTurn) L.pendingMain = reason === 'machine_prompt' || reason === 'deferred_task_pending' ? await deferredAnchor($, L, s) : null
+    if (!midTurn) {
+      const anchor = reason === 'machine_prompt' || reason === 'deferred_task_pending' ? await deferredAnchor($, L, s) : null
+      L.pendingMain = anchor
+      // a turn bound to nothing: why, for its turn_end row (a wake no task takes up: no_record; anything else: not_a_wake)
+      L.pendingWhy = anchor ? undefined : reason === 'machine_prompt' && wakeKind(text, e.origin?.kind) !== 'none' ? 'no_record' : 'not_a_wake'
+    }
     // 8.4.21: a short typed decision ('nicht Opus') makes no task: it travels with the next learned trace
     if (reason === 'prompt_too_short' && !midTurn && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, null).catch(() => {})
-    await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, { origin: e.origin?.kind ?? null })
+    // R1: what kind of prompt this skip was, text-free (booleans and closed words): body_reason = the skip rule on the stripped body
+    await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, { origin: e.origin?.kind ?? null, mid_turn: midTurn, is_meta: !!e.isMeta, has_command: !!e.command,
+      machine_kind: machineKind ?? null, body_reason: skipReason(stripMachineWrapper(text), s.minChars, s.extraPrefixes), wrapper: wrapperOf(text) })
     return e
   }
-  if (await disabled($, s)) { if (!midTurn) L.pendingMain = null; return e }
+  if (await disabled($, s)) { if (!midTurn) { L.pendingMain = null; L.pendingWhy = undefined } return e }
   const authHeld = await authHeldNotice($, s, L)
   if (authHeld) $.ui.log(authHeld)
   const sink = await sinkNotice($, s)
@@ -389,6 +397,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
       if (!went) await queueOwnText($, L, s, text, tsid).catch(() => {})
     }
     L.pendingMain = tsid
+    L.pendingWhy = undefined
     L.mainSeen = 0
     await clearDeferred($, L, s)  // accepted edge (CHANGELOG): a new human prompt before the notification drops the deferred learn
     await clearTools($, L, s, 'main')
@@ -432,7 +441,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await relLog($, s, searchRow({ hook: 'UserPromptSubmit', sessionId: s.sessionId, userPrompt: utext, query, returned, injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType: 'main', cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
     extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped,
-      context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...(r.arm ? { arm: r.arm } : {}), ...serverFields(sr.resp), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
+      searched_origin: e.origin?.kind ?? 'composer', context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...(r.arm ? { arm: r.arm } : {}), ...serverFields(sr.resp), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
   const processed = summaryRows(sr.resp)  // what the summary and the title read of every row; no strip, no second sort
   $.ui.log(statusLine({ injected: r.patterns.length, returned: returned.length, cohort: r.cohort, domains: topDomains(r.patterns) }))
   $.ui.log(searchSummary(processed), { to: 'debug' })

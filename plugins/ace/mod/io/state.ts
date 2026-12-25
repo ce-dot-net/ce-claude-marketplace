@@ -126,6 +126,9 @@ export type Load = {
   receiptAt?: number                             // 8.4.25: when the last receipt drain started (throttle)
   receiptIdle?: boolean                          // 8.4.25: the last drain left nothing pending and nothing was enqueued since
   receiptDrain?: Promise<void>                   // 8.4.25: the show receipt drain in flight (single flight; session.end awaits it)
+  pendingWhy?: string                            // wake continuation: why the next main turn.start is bound to nothing (no_record / not_a_wake), for its turn_end row
+  turnWhy?: Map<string, string>                  // main turnId -> that reason (turn.start .. turn.complete)
+  agentTurnSeen?: Map<string, number>            // agentId -> tool.call events of its current turn (the turn_end row's tools)
   ended?: Map<string, number>                    // 8.4.18: task id -> rank of the end row already written in this load (io/log.ts endRow)
 }
 export async function ensure($: any, L: Load): Promise<Sess | null> {

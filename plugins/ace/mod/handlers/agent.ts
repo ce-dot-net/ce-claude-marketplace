@@ -11,6 +11,7 @@ import { noteReceipt } from './show_receipt'
 import { type StateUpdate, shownScoresOf, shownUpdate } from '../lib/state'
 import { skipReason, subagentBrief, subagentQuery } from '../lib/text'
 import { redact, redactedEmpty } from '../lib/redact'
+import { continueTask, wakeKind } from '../io/continuation'
 import { switchOn } from '../lib/switches'
 
 export async function logSubagentError($: any, s: Sess, sr: any) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, source: 'mod' }) }
@@ -39,7 +40,7 @@ export async function anchorRun($: any, L: Load, s: Sess, key: string, text: str
 // reached it: no credit, and a fresh pin so the search stays out of the learn's session. "" says nothing (docs: a run no hook sees).
 export async function checkPlaceholder($: any, L: Load, s: Sess, agentId: string, prompt: string, text: string) {
   const seen = subagentQuery(prompt).slice(0, 200)
-  if (!text || !seen || text.includes(seen)) return
+  if (!text || !seen || text.includes(seen) || wakeKind(text) === 'reminder') return  // a reminder-only line is never a task boundary
   const st = await readState($, s, agentId)
   if (!st) return
   L.placeholders.add(prompt)
@@ -91,7 +92,8 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
       } else if (e.resume) {  // a rewrite of a resume is not applied. Same run with state: same task (§12). Reaped: a new one.
         const key = e.resume.agentId
         L.agentTypes.set(key, e.subagentType)
-        if (!(await readState($, s, key))) {
+        const kind = wakeKind(e.prompt)  // woken by its own notification / a reminder after its task ended: that task continues (io/continuation.ts)
+        if (!(await readState($, s, key)) && !(kind !== 'none' && await continueTask($, L, s, key, e.prompt, kind))) {
           const parent = await readState($, s, e.parentAgentId ?? 'main')
           await anchorRun($, L, s, key, e.prompt, e.description, e.subagentType, parent?.task_session_id ?? undefined)
         }

@@ -19,6 +19,12 @@ export const LEARNED_MACHINE_ORIGINS = new Set(['scheduled-trigger', 'coordinato
 export const stripMachineWrapper = (t: string) => String(t ?? '')
   .replace(/<\/?(?:cross-session-message|agent-message|task-notification)\b[^>]*>/gi, ' ')
   .replace(/^\s*\[system notification[^\]]*\]/i, ' ').trim()
+// the raw text's leading wrapper, a closed word for log rows (never text)
+export const wrapperOf = (t: string): 'agent_message' | 'cross_session' | 'notification' | 'none' => {
+  const l = String(t ?? '').trimStart().toLowerCase()
+  return l.startsWith('<agent-message') ? 'agent_message' : l.startsWith('<cross-session-message') ? 'cross_session'
+    : l.startsWith('<task-notification') || l.startsWith('[system notification') ? 'notification' : 'none'
+}
 export const isMachinePrompt = (t: string, extra: string[] = []) =>
   [...MACHINE_PROMPT_PREFIXES, ...extra].some(p => (t || '').toLowerCase().trimStart().startsWith(p))
 

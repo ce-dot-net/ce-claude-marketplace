@@ -15,12 +15,13 @@ import { answerTail } from '../lib/rejection'
 import { appliedProfile, safeComponent as safe } from '../lib/state'
 import { isValidPatternId } from '../lib/render'
 import { BUDGET_MS, BUDGET_WAITED_MS, staleCheck } from '../lib/stale'
-import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasSubstantialWork, textCapChars, isTrivialTask, learnArgv, reclaimTrace } from '../lib/trace'
+import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasStretchWork, hasSubstantialWork, textCapChars, isTrivialTask, isUuid, learnArgv, reclaimTrace } from '../lib/trace'
 import { enqueueVerified, settleVote } from '../io/vote'
 import { noteTarget, readTarget } from '../io/reaction'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice, normWs } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
+import { continueTask, continuationOf, noteLastTask, readLastTask, wakeKind } from '../io/continuation'
 import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
@@ -29,6 +30,7 @@ export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
   // '' = this task's search rendered nothing: the previous task's copy goes too, so a compaction re-inserts nothing
   if (key === 'main' && state?.rendered_context) await writePrivate($, `${s.sdir}/rendered-main.txt`, state.rendered_context)
   if (key === 'main' && state?.rendered_context === '') await rm($, `${s.sdir}/rendered-main.txt`)
+  await noteLastTask($, L, s, key, state)  // the ONE writer of the last-task record (io/continuation.ts): every task end, learned or skipped
   await rm($, stateFile(s, key))
   await clearTools($, L, s, key)
   L.late.delete(key)
@@ -90,6 +92,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     return false
   }
   // 8.4.21: this task's mid-turn texts, taken out of the buffer now (with the state and the tools): a new prompt may start while a self-eval runs
+  // wake continuation (io/continuation.ts): a machine stretch under its own fresh id. Its task_origin keeps it out of everything a person's task does
+  // (typed texts, votes, follow-up, reaction target, self-eval: the `machine` / task_origin guards below; a sub-agent never does them)
+  const cont = continuationOf(state), contRow = cont ? { continuation_seq: cont.seq } : {}
   const typed: Taken = key === 'main' && !state.task_origin ? await takeUserMessages($, L, s, state.task_session_id).catch(() => undefined) : undefined
   // B1: queued NOW, before the self-eval window: a text that starts its own turn meanwhile is found there (dropPromoted); this task's trace never takes it
   if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step === undefined), 'undelivered', state.task_session_id)
@@ -101,14 +106,21 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const machine: string | undefined = key === 'main' && typeof state.task_origin === 'string' && state.task_origin ? state.task_origin : undefined  // 8.4.7: a machine-origin task: no votes, no rejection record, no self-eval
   const agentType: string = agentId ? state.agent_type ?? 'unknown' : 'main'
   // a sub-agent's task is its whole brief; what counts as trivial is decided on its first 500 characters, as when only those were stored
-  const gateText = agentId ? cpSlice(prompt, SUBAGENT_QUERY_MAX) : prompt
-  const skip = !prompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !hasSubstantialWork(recs) ? 'no_substantial_work' : null
+  // a continuation's trivial gate reads the ORIGINAL task text (its record), never the combined text or the waking text
+  const rec = cont ? await readLastTask($, s, key).catch(() => undefined) : undefined
+  const orig = rec?.task_session_id === cont?.task_session_id ? rec : undefined
+  const gatePrompt = cont ? orig?.user_prompt ?? prompt : prompt
+  const gateText = agentId ? cpSlice(gatePrompt, SUBAGENT_QUERY_MAX) : gatePrompt
+  // a stretch is learned only with >= 3 calls and a state-changing one; its id must be a fresh uuid, never the first task's (a known session id without a
+  // retrieval id would book that session's search rows as shown-not-used): else no trace
+  const skip = !gatePrompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !(cont ? hasStretchWork(recs) : hasSubstantialWork(recs)) ? 'no_substantial_work'
+    : cont && (!isUuid(state.task_session_id) || state.task_session_id === cont.task_session_id) ? 'no_fresh_session_id' : null
   if (skip) {
     await userMessagesRow($, s, typed, state.task_session_id, 0, 0, `learn_skipped:${skip}`)
     if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step !== undefined), `learn_skipped:${skip}`)
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_skipped', session_id: s.sessionId, task_session_id: state.task_session_id ?? null, reason: skip, source: 'mod' }).catch(() => {})
     await reap($, L, s, key, state)
-    await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, source: 'mod' })
+    await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, ...contRow, source: 'mod' })
     return false
   }
   // 8.4.1: a held token (io/auth.ts): nothing goes out. Decided here, before the lock and the Haiku self-eval: no model call, no
@@ -223,11 +235,12 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (key === 'main' && !park && !machine && !partial && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: wire, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
-      tsid, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, appliedEvidence: await appliedEvidenceAnnounced($, s) ? evAll : undefined, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup, userMessages, partialDeferred: !!partial, doubleBookedWith: dbl, userMessagesOmitted: userMessages ? queued?.dropped : undefined,
+      tsid, continuationOf: cont, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, appliedEvidence: await appliedEvidenceAnnounced($, s) ? evAll : undefined, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup, userMessages, partialDeferred: !!partial, doubleBookedWith: dbl, userMessagesOmitted: userMessages ? queued?.dropped : undefined,
       taskAnswerEnd: key === 'main' && !machine && state.task_answer_end && await taskAnswerEndOpen($, L, s) ? state.task_answer_end : undefined,  // 8.4.22: the gates again, now
       renderVariant: variant, renderControlPct: controlPct, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (playbook.length ? { reason: 'exit' } : undefined)),
-      interactive: L.interactive, taskOrigin: machine, promptAt: state.prompt_at, ...await readOrigin($, s), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
+      // a continuation carries the origin fields of the task it continues (its record), never this load's (a reload knows no isInteractive)
+      interactive: cont ? orig?.interactive : L.interactive, taskOrigin: machine ?? (cont ? state.task_origin : undefined), promptAt: state.prompt_at, ...(cont ? { promptOrigin: orig?.prompt_origin, humanPromptCount: orig?.human_prompt_count } : await readOrigin($, s)), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_taken', session_id: s.sessionId, task_session_id: tsid ?? null, steps: recs.length, follow_up: !!follow && !umGate, user_messages: trace.user_messages?.length ?? 0, source: 'mod' }).catch(() => {})
     if (dbl) await relLog($, s, { timestamp: await nowIso($), event: 'double_booked', session_id: s.sessionId, task_session_id: tsid ?? null, with_task_session_id: dbl, source: 'mod' }).catch(() => {})
     if (typedT) await userMessagesRow($, s, { ...typedT, queued: queued?.entries.length ?? 0, complaint: (userMessages ?? []).filter((m: any) => m.kind === 'complaint').length }, tsid, userMessages?.length ? (trace.user_messages?.length ?? 0) : 0, trace.user_messages_omitted ?? 0, umGate, trace.user_messages, trace.user_messages_omitted_chars)
@@ -250,7 +263,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       await rm($, lock).catch(() => {})
       await settle(!error)
       await relLog($, s, { timestamp: await nowIso($), event: 'trace_sinked', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null,
-        trace_id: qid, path, bytes: body.length, steps: trace.trajectory.length, error, source: 'mod' })
+        trace_id: qid, path, bytes: body.length, steps: trace.trajectory.length, error, ...contRow, source: 'mod' })
       return !!partial && !error  // a partial trace that reached the sink took its follow-up with it
     }
     const traceFile = `${s.root}/tmp/ace-trace-${qid}.json`
@@ -260,7 +273,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       tools_executed: recs.length, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
       success: success ?? null, failed_steps, outcome_rule: OUTCOME_RULE, execution_time_seconds: Math.round((await $.clock.now() - t0) / 10) / 100, learning_sent: sent,
       used_ids_count: used.length, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), ...(usedIds.length ? { used_ids: usedIds } : {}) /* ids only; log-row size bound like pattern_ids */, used_source: source, used_evidence: usedEvidence, ...(capped ? { used_ids_capped: true } : {}), ...selfEvalFields(notRun, seAt),
-      source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant : null })  // 8.1.0 audit
+      source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant : null, ...contRow })  // 8.1.0 audit
     const log = `${s.logs}/ace-relevance.jsonl`
     const python = (await interpreter($, s.root)) ?? ''
     const verbosity = await $.env.get('ACE_VERBOSITY') || 'detailed'
@@ -317,7 +330,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_dispatched', hook, session_id: s.sessionId, agent_id: agentId ?? null,
       agent_type: agentType, task_session_id: tsid ?? null, parent_task_id: state.parent_task_id ?? null, retrieval_id: state.retrieval_id ?? null,
       applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success: success ?? null, spawn_exit: spawned?.exitCode ?? null,
-      used_source: source, ...(trace.applied_log_ids.length && state.shown_scores ? { applied_profile: appliedProfile(state.shown_scores, trace.applied_log_ids) } : {}), source: 'mod' })
+      used_source: source, ...(trace.applied_log_ids.length && state.shown_scores ? { applied_profile: appliedProfile(state.shown_scores, trace.applied_log_ids) } : {}), ...contRow, source: 'mod' })
     return partial ? sent : !!spawned && spawned.exitCode === 0  // a queued partial trace will be sent: its follow-up is in it
     })() } catch (e) { await settle(false); throw e } finally { await endTarget() }
   }
@@ -402,17 +415,24 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
         } else anchor = (s && (await readState($, s, 'main'))?.task_session_id) ?? null
       }
       L.turnAnchor.set(e.turnId, anchor as string | null)
+      // a turn bound to nothing: why, for its turn_end row (the prompt said it; a load that never heard the prompt reads the turn's text)
+      if (anchor === null) { const w = L.turnWhy ??= new Map(); if (w.size > 500) w.clear(); w.set(e.turnId, L.pendingWhy ?? (wakeKind(e.text) === 'none' ? 'not_a_wake' : 'no_record')) }
       L.pendingMain = undefined
+      L.pendingWhy = undefined
       if (e.text) { const s0 = await ensure($, L); if (s0) await dropPromoted($, L, s0, e.text, (anchor as string | null) ?? null) }  // a waiting text that IS this turn's text is its task's own
     } else {
+      L.agentTurnSeen?.set(e.agentId, 0)
       const s = await ensure($, L)
       const prompt = L.spawnPrompts.get(e.agentId)
       if (s && prompt !== undefined) {
         L.spawnPrompts.delete(e.agentId)
         await checkPlaceholder($, L, s, e.agentId, prompt, e.text)
       } else if (s && !(await readState($, s, e.agentId))) {
-        const type = L.agentTypes.get(e.agentId)
-        if (type === undefined) L.earlyStart.set(e.agentId, e.text)
+        const kind = wakeKind(e.text), type = L.agentTypes.get(e.agentId)
+        // woken by its own notification or a reminder after its task ended: it continues that task (io/continuation.ts; the agent type comes from the record,
+        // so this works after a reload too). Anything else (an orchestrator's message) stays its own task, as before.
+        if (kind !== 'none' && !(await disabled($, s)) && await continueTask($, L, s, e.agentId, e.text, kind)) { /* continued */ }
+        else if (type === undefined) L.earlyStart.set(e.agentId, e.text)
         else if (e.text && !(await disabled($, s))) {  // a teammate woken by a message: no agent.spawn, and its last run's state is reaped
           const parent = await readState($, s, 'main')
           await anchorRun($, L, s, e.agentId, e.text, undefined, type, parent?.task_session_id ?? undefined)
@@ -427,6 +447,13 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
   const res = await next(e)
   let s: Sess | null = null
   let line: string | undefined  // item 2: shown beneath the answer when this hook dispatched the main learn
+  // the ONE text-free turn_end row of this turn end (written after the branches, also where no other row is written). attached: own (the turn's own task),
+  // deferred (the notification turn of a deferred task), open_state (a task state on disk the turn is not bound to keeps the steps), continuation (a woken
+  // task, io/continuation.ts), cleared (the turn's steps are dropped). reason, only when cleared: no_record (a wake with no last task), not_a_wake (a turn that
+  // opens no task: a short reply, an orchestrator text), disabled, aborted, anchor_mismatch (a turn bound to another task than the one on disk), no_state
+  // (the turn's task state is already gone: reaped, or a sub-agent no hook anchored)
+  let te: { task_session_id: string | null; attached: 'own' | 'deferred' | 'open_state' | 'continuation' | 'cleared'; tools: number; continuation_seq?: number; reason?: string } | undefined
+  const seqOf = (st: any) => { const c = continuationOf(st); return c ? { continuation_seq: c.seq } : {} }
   try {
     s = await ensure($, L)
     if (!s) return res
@@ -450,6 +477,8 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       // 8.3.0 (S1): a main answer to a HUMAN prompt that made no task (a short "warum?") is what a following reply reacts to: it replaces the
       // rejection record (no ids), so that reply cannot downvote the task before. A task-notification turn keeps the record (humanPrompt false).
       const human = L.humanPrompt; L.humanPrompt = false
+      const tools = L.turnSeen ?? 0, why = L.turnWhy?.get(e.turnId)
+      L.turnWhy?.delete(e.turnId)
       // 8.4.3: a human turn ends the old follow-up target before anything branches (only this turn's final record may set a new one)
       if ((human || e.reason !== 'answer' || e.isAborted || running) && await $.fs.exists(followupTargetFile(s)).catch(() => false))  // no rm process when there is none
         await rm($, followupTargetFile(s)).catch(() => {})
@@ -464,7 +493,9 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
           // turn: no turn_dropped for the state's task and, once that task's own turn has started, its tool records stay (the anchored task's own end is its row, once: endRow).
           // Its own turn not started yet (a prompt replaced the state mid-turn): what is recorded now is still this turn's, it goes as before.
           await endRow($, L, s, { event: 'turn_dropped', why: 'anchor_mismatch', task_session_id: anchor })
-          if (![...L.turnAnchor.values()].includes(state.task_session_id)) await clearTools($, L, s, 'main')
+          const keep = [...L.turnAnchor.values()].includes(state.task_session_id)
+          if (!keep) await clearTools($, L, s, 'main')
+          te = keep ? { task_session_id: state.task_session_id, attached: 'open_state', tools, ...seqOf(state) } : { task_session_id: anchor, attached: 'cleared', tools, reason: 'anchor_mismatch' }
         } else {
           // 8.4.17: a turn that is not this task's drops its tools; a state on disk makes it the visible end of that turn (a pure machine turn with no state writes nothing)
           if (typeof state?.task_session_id === 'string' && state.task_session_id)
@@ -472,14 +503,18 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
           // 8.4.18: the tool records are the TASK's (until its learn reaps the state): a turn that is not the task's (a machine turn, a short
           // human "ok") leaves them alone while a task state is on disk
           if (anchor || !state) await clearTools($, L, s, 'main')
+          te = state ? { task_session_id: state.task_session_id ?? null, attached: 'open_state', tools, ...seqOf(state) }
+            : { task_session_id: null, attached: 'cleared', tools, reason: await disabled($, s) ? 'disabled' : why ?? 'not_a_wake' }
         }
       }
       else if (e.reason !== 'answer' || e.isAborted) {
         // an interrupted / refused / failed human task is what a reaction now answers (not the task before it): its target, state aborted (a machine task writes none)
         try { if (state && !state.task_origin) await noteTarget($, s, { task_session_id: state.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(e.answer ?? ''), retrieval_id: state.retrieval_id ?? null, state: 'aborted' }) } catch { /* building the target never skips the turn end */ }
+        te = { task_session_id: anchor ?? null, attached: 'cleared', tools, reason: 'aborted' }
         await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop')
       }
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification
+        te = { task_session_id: anchor, attached: (await deferredAnchor($, L, s)) === anchor ? 'deferred' : continuationOf(state) ? 'continuation' : 'own', tools, ...seqOf(state) }
         L.deferred = anchor
         await $.fs.write(deferFile(s), anchor)
         if (!(await readDeferAnswer($, s, anchor).catch(() => undefined))) await storeDeferAnswer($, s, anchor, e.answer)  // 8.4.25: the ORIGINAL answer, once: a re-delegating turn never overwrites it
@@ -497,19 +532,28 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
         const wasDeferred = !!anchor && (await deferredAnchor($, L, s)) === anchor
         const stored = wasDeferred ? await readDeferAnswer($, s, anchor!).catch(() => undefined) : undefined
         await clearDeferred($, L, s)
+        te = !state ? { task_session_id: anchor ?? null, attached: 'cleared', tools, reason: 'no_state' }
+          : { task_session_id: anchor ?? null, attached: wasDeferred ? 'deferred' : continuationOf(state) ? 'continuation' : 'own', tools, ...seqOf(state) }
         if ((await learn($, L, s, 'main', e.answer, 'Stop', effort, undefined, undefined, anchor ?? null, undefined, wasDeferred ? { answer: stored } : undefined)) === true) line = learnLine(review)
       }
     } else {
       const effort = L.agentEffort.get(agentId)
       const handback = L.handback.get(agentId)  // §16 P1: the delivered report, not the closing line
       L.agentEffort.delete(agentId); L.earlyStart.delete(agentId); L.handback.delete(agentId)
-      if (e.reason !== 'answer' || e.isAborted) await abstain($, L, s, agentId, await readState($, s, agentId), e.reason, 'SubagentStop')
+      const tools = L.agentTurnSeen?.get(agentId) ?? 0, st = await readState($, s, agentId)
+      L.agentTurnSeen?.delete(agentId)
+      const aborted = e.reason !== 'answer' || e.isAborted
+      te = aborted ? { task_session_id: st?.task_session_id ?? null, attached: 'cleared', tools, reason: 'aborted' }
+        : st ? { task_session_id: st.task_session_id ?? null, attached: continuationOf(st) ? 'continuation' : 'own', tools, ...seqOf(st) }
+        : { task_session_id: null, attached: 'cleared', tools, reason: await disabled($, s) ? 'disabled' : 'no_state' }
+      if (aborted) await abstain($, L, s, agentId, st, e.reason, 'SubagentStop')
       else await learn($, L, s, agentId, handback || e.answer, 'SubagentStop', effort, handback ? 4000 : 2000,  // the cap only when full steps are off
         [handback, e.answer].filter(Boolean).join('\n'))  // §31: handback report + closing message, as ace_after_task
     }
   } catch (err) {
     if (s) await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'Stop', location: 'mod.turn.complete', error: String(err).slice(0, 300), source: 'mod' })
   }
+  if (s && te) await relLog($, s, { timestamp: await nowIso($), event: 'turn_end', session_id: s.sessionId, agent_id: ((e as any).agentId as string | undefined) ?? null, ...te, source: 'mod' }).catch(() => {})
   return line ? { ...res, text: line } : res
 }
 

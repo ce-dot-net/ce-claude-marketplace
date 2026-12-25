@@ -162,6 +162,8 @@ for (const [where, opts, budget] of [['a learn the turn waits for', {}, 300], ['
     await done($)
     for (let k = 0; k < 50 && !h.runs.some((r: any) => r.argv.includes('--is-shallow-repository')); k++) await new Promise(r => setTimeout(r, 5))
     expect(h.runs.find((r: any) => r.argv.includes('--is-shallow-repository'))?.timeoutMs).toBe(budget)
+    // the self-eval learn is detached (nobody waits for it): the test waits for its dispatch, or the learn runs on past the test's end and its rows hit a closed host
+    for (let k = 0; k < 400 && !h.rows().some((r: any) => r.event === 'learn_dispatched'); k++) await new Promise(r => setTimeout(r, 10))
   })
 test('staleCheck: the budget is the caller\'s', async () => {
   const f = fake(gitAll, 90)
