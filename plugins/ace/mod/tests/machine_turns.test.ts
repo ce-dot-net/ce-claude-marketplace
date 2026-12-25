@@ -9,8 +9,10 @@ const WRAPPED = `<cross-session-message from="bridge:session_x" from-name="Peer"
 const EDIT = { tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }
 const BASH = { tool: 'Bash', command: 'ssh nuc systemctl status x' }
 
+// P1: the host sets isMeta on a message from another session ("a prompt the person does not see as typed"): every machine case carries it
+const msubmit = ($: any, text: string, kind: string) => $.prompt.submit({ text, wait: false, origin: { kind }, isMeta: true } as any)
 async function machineTurn($: any, tools: any[], text = WRAPPED, kind = 'peer') {
-  await submit($, text, kind)
+  await msubmit($, text, kind)
   await $.turn.start({ text, turnId: 't1' } as any)
   for (const t of tools) await $.tool.call(t as any)
   return done($, 'finished')
@@ -57,7 +59,7 @@ test('8.4.7: a human prompt is unchanged (no task_origin)', async ($, on) => {
 
 test('8.4.7: the wrapper never reaches the query, the state or the trace task', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
-  await submit($, WRAPPED, 'peer')
+  await msubmit($, WRAPPED, 'peer')
   const st = JSON.parse(h.files.get(`${SDIR}/patterns-used-main.json`) ?? '{}')  // read while the task runs (the Stop reaps it)
   expect([st.user_prompt, st.task_origin]).toEqual([INNER, 'peer'])
   await $.turn.start({ text: WRAPPED, turnId: 't1' } as any)
@@ -79,7 +81,7 @@ test('8.4.7: a [SYSTEM NOTIFICATION] marker is stripped', async ($, on) => {
 
 test('8.4.7 / P2: an <agent-message> (a sub-agent hand-back) is not searched; its stretch text is the report without the wrapper', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
-  await submit($, `<agent-message id="1">${INNER}</agent-message>`, 'scheduled-trigger')
+  await msubmit($, `<agent-message id="1">${INNER}</agent-message>`, 'scheduled-trigger')
   expect(h.searches().length).toBe(0)
   expect(/<\/?agent-message/.test(h.state()!.user_prompt)).toBe(false)
   expect(h.state()!.user_prompt).toContain(INNER)
@@ -89,8 +91,8 @@ test('8.4.7: task-notification, unclassified, a short ACK and an empty wrapper s
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await submit($, `<task-notification>${INNER}</task-notification>`, 'task-notification')
   await submit($, INNER, 'unclassified')
-  await submit($, '<cross-session-message from="x">ok</cross-session-message>', 'peer')
-  await submit($, '<cross-session-message from="x"></cross-session-message>', 'peer')
+  await msubmit($, '<cross-session-message from="x">ok</cross-session-message>', 'peer')
+  await msubmit($, '<cross-session-message from="x"></cross-session-message>', 'peer')
   expect(h.searches().length).toBe(0)
 })
 
@@ -115,7 +117,7 @@ test('8.4.7: a machine task leaves the human task\'s last-main-applied record ex
   const before = h.files.get(rec)
   expect(before).toBeTruthy()
   await machineTurn($, [EDIT])  // learned machine task
-  await submit($, WRAPPED, 'peer')
+  await msubmit($, WRAPPED, 'peer')
   await $.turn.start({ text: WRAPPED, turnId: 't2' } as any)
   await $.turn.complete({ answer: 'x', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)  // no tools: skipped
   expect(h.files.get(rec)).toBe(before)

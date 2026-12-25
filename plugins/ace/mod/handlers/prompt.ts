@@ -313,8 +313,9 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const midTurn = e.turnId !== undefined
   // 8.4.7: a machine-origin turn of a learned kind (not mid-turn, no command, not meta) is searched and learned like a task, marked non-human:
   // the wrapper tags are stripped, and it never counts as a human prompt (no rejection check, no votes, no self-eval; see handlers/turn.ts)
-  // a sub-agent's hand-back (<agent-message) is no such task: it is a machine stretch below (P2)
-  const machineKind: string | undefined = !midTurn && !e.command && !e.isMeta && e.origin && LEARNED_MACHINE_ORIGINS.has(e.origin.kind) && wrapperOf(text) !== 'agent_message' ? e.origin.kind : undefined
+  // P1: isMeta is set by the engine on every prompt the person does not see as typed, so also on these: it does not decide. A sub-agent's hand-back
+  // (<agent-message) is no such task: it is a machine stretch below (P2)
+  const machineKind: string | undefined = !midTurn && !e.command && e.origin && LEARNED_MACHINE_ORIGINS.has(e.origin.kind) && wrapperOf(text) !== 'agent_message' ? e.origin.kind : undefined
   const body = machineKind ? stripMachineWrapper(text) : text
   const reason0 = machineKind ? (skipReason(body, s.minChars, s.extraPrefixes) ? 'machine_prompt' : null)
     : e.origin && MACHINE_ORIGINS.has(e.origin.kind) ? 'machine_prompt'
