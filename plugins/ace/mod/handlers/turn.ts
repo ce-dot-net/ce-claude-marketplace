@@ -77,7 +77,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // record further down overwrites it once the evidenced ids are known (after the self-eval).
   const noteMain = async () => {
     if (!partial && key === 'main' && hook === 'Stop' && !state?.task_origin)  // 8.4.7: a machine task never replaces the human task's record
-      await noteTarget($, s, { task_session_id: state?.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(answer), retrieval_id: state?.retrieval_id ?? null })  // 8.4.3: the target of an unresolved vote (the follow-up target has its own file)
+      await noteTarget($, s, { task_session_id: state?.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(answer), retrieval_id: state?.retrieval_id ?? null, state: 'provisional' })  // 8.4.3: the target of an unresolved vote (the follow-up target has its own file)
   }
   if (!state) {
     await clearTools($, L, s, key)
@@ -171,7 +171,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     // one feedback per trace: a pending downvote wins; a pending upvote then waits for the next main trace (within 6 h)
     const uv = key === 'main' && !park && !machine && !partial && !dv ? await takeUpvote($, s, tsid, true) : undefined  // dv: an unresolved downvote has [] ids
     // 8.4.5: the vote taken above stays on disk (claimed) until the send is known: settleVote consumes it on success, puts it back (and releases its claim lock) otherwise
-    const taken = dv ?? uv, settle = async (ok: boolean) => { if (taken) await settleVote($, s, dv ? 'downvote' : 'upvote', taken, ok) }
+    const taken = dv ?? uv, settle = async (ok: boolean) => { if (taken) await settleVote($, s, dv ? 'downvote' : 'upvote', taken, ok, tsid) }
     try { return await (async (): Promise<boolean> => {
     // 8.4.3: the pending follow-up (server-side judging), main only, never while parked
     const followup = key === 'main' && !park && !machine && !partial ? await takeFollowup($, s, state.retrieval_id, L) : undefined
@@ -192,9 +192,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     // the record a later rejection downvotes ([] too: rejecting a task without evidenced ids sends nothing); 8.4.3: its retrieval_id is
     // the target of a later follow-up (server-side judging)
     if (key === 'main' && !park && !machine && !partial) {
-      await noteTarget($, s, { task_session_id: tsid ?? null, applied_log_ids: wire, ...shownField(state, wire), ...recEvidence(evAll, wire), answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null })
-      // 8.4.5: the band's vote row draws again: with ids it finds this record; without, an empty write clears the previous task's row
-      await $.state.set(VOTE_STATE, wire.length || 'shown_ids' in shownField(state, wire) ? `rec:${tsid ?? ''}` : '').catch(() => {})
+      await noteTarget($, s, { task_session_id: tsid ?? null, applied_log_ids: wire, ...shownField(state, wire), ...recEvidence(evAll, wire), answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null, state: 'final' })  // also redraws the band's vote row
     }
     if (key === 'main' && !park && !machine && !partial && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: wire, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
@@ -323,7 +321,6 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   }
   return dispatch(null)
 }
-const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // 8.4.5: the band's vote row redraws on a write
 export const SELF_EVAL_MS = 15_000
 export async function selfEval($: any, s: Sess, task: string, answer: string, ids: string[], contents: Record<string, string>, recs: ToolRec[],
   signal?: AbortSignal, after?: unknown): Promise<{ ids: string[]; review: any } | null> {
@@ -434,17 +431,20 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
           if (anchor || !state) await clearTools($, L, s, 'main')
         }
       }
-      else if (e.reason !== 'answer' || e.isAborted) { await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop') }
+      else if (e.reason !== 'answer' || e.isAborted) {
+        // an interrupted / refused / failed human task is what a reaction now answers (not the task before it): its target, state aborted (a machine task writes none)
+        if (state && !state.task_origin) await noteTarget($, s, { task_session_id: state.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(e.answer ?? ''), retrieval_id: state.retrieval_id ?? null, state: 'aborted' })
+        await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop')
+      }
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification
         L.deferred = anchor
         await $.fs.write(deferFile(s), anchor)
         if (!(await readDeferAnswer($, s, anchor).catch(() => undefined))) await storeDeferAnswer($, s, anchor, e.answer)  // 8.4.25: the ORIGINAL answer, once: a re-delegating turn never overwrites it
-        // the background window: a reaction now answers THIS task, so its target is written once (a human task only; a re-delegation keeps it). No evidenced
-        // ids yet; the shown ones, this turn's answer tail, the task's retrieval id. Its deferred learn writes the real record over it (noteMain, then the final one).
-        if (!state.task_origin && (await readTarget($, s))?.task_session_id !== anchor) {
-          await noteTarget($, s, { task_session_id: anchor, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(e.answer), retrieval_id: state.retrieval_id ?? null })
-          await $.state.set(VOTE_STATE, 'shown_ids' in shownField(state, []) ? `rec:${anchor}` : '').catch(() => {})
-        }
+        // the background window: a reaction now answers THIS task (a human task only), state deferred: no evidenced ids yet; the shown ones, this turn's answer
+        // tail, the task's retrieval id. A re-deferral of the same task moves only answer_tail (ids, retrieval id, `at`, state stay). Its deferred learn writes
+        // the real record over it (provisional, then final).
+        if (!state.task_origin) await noteTarget($, s, (await readTarget($, s))?.task_session_id === anchor ? { tail: answerTail(e.answer) }
+          : { task_session_id: anchor, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(e.answer), retrieval_id: state.retrieval_id ?? null, state: 'deferred' })
         const types: Record<string, number> = {}
         for (const t of running) types[t] = (types[t] ?? 0) + 1
         await relLog($, s, { timestamp: await nowIso($), event: 'learn_deferred', hook: 'Stop', session_id: s.sessionId, types, task_session_id: anchor, source: 'mod' })

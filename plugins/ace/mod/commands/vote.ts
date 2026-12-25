@@ -16,6 +16,6 @@ export async function registerVoteCommands($: any) {
 
 export async function voteCmd($: any, L: Load, kind: VoteKind): Promise<string> {
   // the rule: a command acts on the last COMPLETED answer (the record changes at Stop); while a newer turn runs, that is still the previous one
-  const r = await castReaction($, kind, 'command', { L })
+  const r = await castReaction($, { kind, path: 'command' }, { L })
   return r === 'ok' ? `ACE: Vote noted (${kind === 'upvote' ? 'helpful' : 'not helpful'}) for the last answer.` : refusalText(r)
 }

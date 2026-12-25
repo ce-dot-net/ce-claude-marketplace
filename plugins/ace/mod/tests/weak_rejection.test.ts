@@ -122,7 +122,7 @@ test('h. last-main-applied.json carries applied_evidence; the kept-past-taskless
   await submit($, 'warum?')
   await $.turn.start({ text: 'warum?', turnId: 't9' } as any)
   await $.turn.complete({ answer: 'weil darum', durationMs: 5, isAborted: false, turnId: 't9', reason: 'answer' } as any)
-  expect(rec(h)).toEqual({ ...before, answer_tail: 'weil darum', kept_past_taskless: true })
+  expect(rec(h)).toEqual({ ...before, answer_tail: 'weil darum', kept_past_taskless: true, state: 'kept' })  // state: the record state (io/reaction.ts)
 })
 test('i. feedbackDetect: model_weak passes with model_conf; an unknown value is still dropped', () => {
   expect(feedbackDetect({ detect_source: 'model_weak', model_conf: 0.654 })).toEqual({ detect_source: 'model_weak', model_conf: 0.65 })

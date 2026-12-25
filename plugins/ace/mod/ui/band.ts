@@ -14,7 +14,7 @@ import { CLIENT_POLICY_FILE, clientPolicyBand } from '../lib/cohort'
 import { updateBandLine } from '../lib/update'
 import { switchOff } from '../lib/switches'
 import { clickUpdate } from '../io/update'
-import { type VoteKind, ballot, castReaction, refusalText } from '../io/reaction'
+import { type VoteKind, ballot, castReaction, noteRowShown, refusalText } from '../io/reaction'
 
 const BAND = { plugin: 'ace', key: 'band' } as const
 const PENDING = { plugin: 'ace', key: 'pending' } as const
@@ -167,9 +167,12 @@ async function voteRow($: any, L: Load, e: any, { Box, Text, Button }: any) {
   if (L.interactive === false || p?.hasSurvey || p?.isCollapsed || p?.isWorking) return undefined  // working: the record still names the PREVIOUS task until this one's Stop
   await $.state.get(VOTE_STATE)  // read while drawn: a write of it (a vote, a new record) draws the row again
   const b = await ballot($, L)
-  if (!b || b === 'voted' || b === 'control' || QUESTION.test(b.tail.trim())) return undefined
-  const press = (kind: VoteKind) => async () => { const r = await castReaction($, kind, 'key', { L, expectTsid: b.tsid }); $.ui.toast(r === 'ok' ? 'ACE: Vote noted' : refusalText(r)) }  // the task this row was drawn for
-  return h(Box, null, h(Text, null, b.scope === 'shown' ? 'ACE: patterns shown. ' : 'ACE: patterns used. '),
+  // a deferred task is unfinished (background work runs): no row asks for its one vote; the commands and a typed reaction still work
+  if (!b || b.refusal || b.t.state === 'deferred' || QUESTION.test(b.t.tail.trim())) return undefined
+  await noteRowShown($, b.s, b.t)
+  const tsid = b.t.tsid ?? undefined
+  const press = (kind: VoteKind) => async () => { const r = await castReaction($, { kind, path: 'key' }, { L, expectTsid: tsid }); $.ui.toast(r === 'ok' ? 'ACE: Vote noted' : refusalText(r)) }  // the task this row was drawn for
+  return h(Box, null, h(Text, null, b.t.kind === 'shown' ? 'ACE: patterns shown. ' : 'ACE: patterns used. '),
     h(Button, { key: 'vote-up', plain: true, hotkey: 'u', label: 'helpful', onPress: press('upvote') }), h(Text, null, '  '),
     h(Button, { key: 'vote-down', plain: true, hotkey: 'd', label: 'not helpful', onPress: press('downvote') }), h(Text, null, '  (or /ace-up /ace-down)'))
 }

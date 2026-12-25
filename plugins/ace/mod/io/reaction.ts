@@ -1,8 +1,12 @@
-// The ONE intake of a person's reaction to the previous main task, and the ONE writer / reader of its target record.
-// Five paths: a band key (ui/band.ts), /ace-up /ace-down (commands/vote.ts), a phrase, the model and the weak model verdict (handlers/prompt.ts:
-// detection stays there). castReaction runs the shared steps of all five: session dir, no-target drop, lock, atomic claim, a strong vote replacing a
-// pending weak one, the opposite vote of the same task dropped, the pending vote file, the lock, one log row. takeVote (io/state.ts) hands the file
-// to the next main trace: no new channel. Text-free: ids, a task id, a time; the log rows carry counts, booleans, ids and fixed words only.
+// The ONE intake of a person's reaction to the previous main task, the ONE place that says what its target is, and the ONE writer / reader of the
+// target record (last-main-applied.json). Five paths: a band key (ui/band.ts), /ace-up /ace-down (commands/vote.ts), a phrase, the model and the weak
+// model verdict (handlers/prompt.ts: detection and the per-path gates stay there). resolveTarget turns the record into a target; castReaction runs the
+// shared steps of all five: session dir, no-target drop, lock, atomic claim, a strong vote replacing a pending weak one, the opposite vote of the same
+// task dropped, the pending vote file, the lock, one log row. takeVote (io/state.ts) hands the file to the next main trace: no new channel.
+// followup-target.json (io/state.ts followupTargetFile) is a SECOND, separate target file with its own life (the final record only, removed at every
+// human turn end): it is deliberately not merged here.
+// Text-free: ids, task ids, times; the log rows carry counts, booleans, ids and fixed words only. reaction_id is a LOCAL join key (log rows and the
+// pending file): the trace's feedback is built from named fields only (lib/trace.ts idsFeedback / feedbackDetect), so it never leaves the machine.
 import { REJECTION_PREV_MAX_AGE_S } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { isUuid } from '../lib/trace'
@@ -10,95 +14,149 @@ import { UPDATE_LOCK_SH } from '../lib/sh'
 import { safeComponent } from '../lib/state'
 import { nowIso, relLog } from './log'
 import { readJson, readText, rm, run, writePrivate } from './fs'
-import { type Load, type Sess, ensure, pendingVoteFile, readArm, uuid, voteScopeEnabled } from './state'
+import { type Load, type Sess, ensure, followupMode, pendingVoteFile, readArm, unresolvedEnabled, uuid, voteScopeEnabled, voteTags } from './state'
 
-const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts, handlers/turn.ts)
+const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts)
 export type VoteKind = 'upvote' | 'downvote'
 export type Path = 'key' | 'command' | 'phrase' | 'model' | 'model_weak'
-export type Refusal = 'voted' | 'stale' | 'none' | 'control' | 'session_gone' | 'no_target' | 'claim_failed'
+export type Refusal = 'too_long' | 'switch_off' | 'control' | 'no_record' | 'stale_record' | 'no_ids' | 'no_task_id' | 'no_target' | 'voted' | 'claim_failed'
+  | 'stale_row' | 'session_gone' | 'below_floor'
 export const voteLock = (s: Sess) => `${s.sdir}/last-downvoted-task`  // name kept (8.3.0): it locks up- and downvote alike
 
-// ---------- the target: last-main-applied.json, the previous main task a reaction answers ----------
+// ---------- the target record ----------
+// state: final (the real record after a learn), provisional (the early [] record of a learn, before the self-eval), deferred (the task's Stop was
+// deferred: background work runs), aborted (the turn was interrupted / refused / failed), kept (a task-less answer kept a fresh task's record; the
+// kept_past_taskless flag stays too). A record without the field (written before it existed) reads as final.
+export type RecordState = 'final' | 'provisional' | 'deferred' | 'aborted'
+export type TargetState = RecordState | 'kept' | 'none'
+const STATES: readonly string[] = ['final', 'provisional', 'deferred', 'aborted']
 const targetFile = (s: { sdir: string }) => `${s.sdir}/last-main-applied.json`
 export function readTarget($: any, s: { sdir: string }): Promise<any> { return readJson($, targetFile(s)) }
-export type Target = { task_session_id: unknown; applied_log_ids: number[]; shown_ids?: number[]; applied_evidence?: Record<string, unknown>; answer_tail: string; retrieval_id: unknown }
-// { taskless: <answer tail> } (8.4.23): a task-less answer keeps a FRESH real task's record (only answer_tail follows, marked kept_past_taskless) or
-// replaces it with an empty one. The kept record goes through pyDumps: a fractional `at` reads back as a PyFloat (JSON.stringify would write {"v":..}).
-export async function noteTarget($: any, s: Sess, t: Target | { taskless: string }): Promise<void> {
+export type Target = { task_session_id: unknown; applied_log_ids: number[]; shown_ids?: number[]; applied_evidence?: Record<string, unknown>; answer_tail: string; retrieval_id: unknown; state: RecordState }
+// { taskless: tail } (8.4.23): a task-less answer keeps a FRESH real task's record (only answer_tail follows, kept_past_taskless + state kept) or replaces
+// it with an empty one. { tail }: a re-deferral of the same task, only answer_tail follows. A rewritten record goes through pyDumps (a fractional `at`
+// reads back as a PyFloat: JSON.stringify would write {"v":..}). Every write redraws the band's vote row (VOTE_STATE).
+export async function noteTarget($: any, s: Sess, t: Target | { taskless: string } | { tail: string }): Promise<void> {
   const at = await $.clock.now() / 1000
-  if ('taskless' in t) {
+  let body: string, r: any
+  if ('taskless' in t || 'tail' in t) {
     const keep = await readTarget($, s), keepAt = num(keep?.at)
-    const keepIt = typeof keep?.task_session_id === 'string' && keep.task_session_id !== '' && keepAt !== undefined && at - keepAt < REJECTION_PREV_MAX_AGE_S
-    await writePrivate($, targetFile(s), keepIt ? pyDumps({ ...keep, answer_tail: t.taskless, kept_past_taskless: true })
-      : JSON.stringify({ task_session_id: null, applied_log_ids: [], at, answer_tail: t.taskless, retrieval_id: null })).catch(() => {})
-    return
+    const keepIt = 'tail' in t ? !!keep : typeof keep?.task_session_id === 'string' && keep.task_session_id !== '' && keepAt !== undefined && at - keepAt < REJECTION_PREV_MAX_AGE_S
+    r = 'tail' in t ? { ...keep, answer_tail: t.tail } : keepIt ? { ...keep, answer_tail: t.taskless, kept_past_taskless: true, state: 'kept' }
+      : { task_session_id: null, applied_log_ids: [], at, answer_tail: t.taskless, retrieval_id: null, state: 'final' }
+    body = keepIt ? pyDumps(r) : JSON.stringify(r)
+  } else {
+    const { task_session_id, applied_log_ids, shown_ids, applied_evidence, answer_tail, retrieval_id, state } = t
+    r = { task_session_id, applied_log_ids, ...(shown_ids ? { shown_ids } : {}), ...(applied_evidence ? { applied_evidence } : {}), at, answer_tail, retrieval_id, state }
+    body = JSON.stringify(r)
   }
-  const { task_session_id, applied_log_ids, shown_ids, applied_evidence, answer_tail, retrieval_id } = t
-  await writePrivate($, targetFile(s), JSON.stringify({ task_session_id, applied_log_ids, ...(shown_ids ? { shown_ids } : {}), ...(applied_evidence ? { applied_evidence } : {}), at, answer_tail, retrieval_id })).catch(() => {})
+  await writePrivate($, targetFile(s), body).catch(() => {})
+  const tsid = typeof r.task_session_id === 'string' ? r.task_session_id : '', votable = Array.isArray(r.applied_log_ids) && r.applied_log_ids.length || Array.isArray(r.shown_ids) && r.shown_ids.length
+  await $.state.set(VOTE_STATE, tsid && votable ? `rec:${tsid}:${r.state ?? 'final'}` : '').catch(() => {})
 }
 
-// What a key / command can vote on: the previous main task, younger than 6 h, with a task id, not in the control arm, and ids: the EVIDENCED ones
-// (applied_log_ids, primary), else (8.4.5, only while the server advertises vote_scope (io/state.ts voteScopeEnabled: today's server books every id in
-// feedback.applied_log_ids as applied) the INJECTED set (shown_ids). A task with nothing injected is never voted on. 'voted' = the task already has its one feedback; null = nothing to vote on.
-export type Ballot = { s: Sess; ids: number[]; scope: 'evidenced' | 'shown'; tsid: string; tail: string; rid?: string }
-export async function ballot($: any, L: Load): Promise<Ballot | 'voted' | 'control' | null> {
+// ---------- the ONE target resolver ----------
+// What a reaction can vote on: the record's task, younger than 6 h; the EVIDENCED ids (applied_log_ids, primary), else (8.4.5, only while the server
+// advertises vote_scope: today's server books every id in feedback.applied_log_ids as applied) the INJECTED set (shown_ids, consulted lazily: scopeOn null =
+// not consulted), else (8.4.3, opts.unresolved and the server capability feedback_unresolved) an unresolved vote without ids, aimed at the record's
+// retrieval id (`target`: a UUID, also a stale record's; null = no target). The two callers keep their own rules, by option:
+//   key / command (ballot): unresolved false, taskId 'required' (a vote needs a task id; no unresolved path)
+//   typed (onRejection):    unresolved = the message is not too long, taskId 'optional' (an unresolved vote without a task id locks 'none:<at>')
+export type TargetKind = 'evidenced' | 'shown' | 'unresolved' | 'none'
+export type Resolved = { kind: TargetKind; ids: number[]; tsid: string | null; rid?: string; lockKey: string | null; age_s: number | null; state: TargetState
+  why?: 'no_record' | 'stale_record' | 'no_ids' | 'no_task_id'; target: string | null; at?: number; fresh: boolean; evidenced: number[]; shownCount: number; scopeOn: boolean | null; tail: string }
+export async function resolveTarget($: any, s: Sess, rec: any, o: { unresolved: boolean; taskId: 'required' | 'optional' }): Promise<Resolved> {
+  const ints = (v: unknown): number[] => Array.isArray(v) ? v.filter((x: unknown) => Number.isInteger(x)) : []
+  const at = num(rec?.at)  // a seconds float reads back as a PyFloat: compare its value
+  const age = at !== undefined ? await $.clock.now() / 1000 - at : undefined
+  const fresh = age !== undefined && age < REJECTION_PREV_MAX_AGE_S
+  const evidenced = fresh ? ints(rec.applied_log_ids) : []
+  const shown = fresh && !evidenced.length ? ints(rec.shown_ids) : []
+  const scopeOn: boolean | null = shown.length > 0 ? await voteScopeEnabled($, s) : null
+  const ids = scopeOn === true ? shown : evidenced
+  const tsid: string | null = typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : null
+  const unresolved = o.unresolved && (!fresh || !ids.length) && await unresolvedEnabled($, s)
+  let kind: TargetKind = ids.length ? (scopeOn === true ? 'shown' : 'evidenced') : unresolved ? 'unresolved' : 'none'
+  const why = kind !== 'none' && (o.taskId === 'optional' || tsid) ? undefined : at === undefined ? 'no_record' : !fresh ? 'stale_record' : !ids.length ? 'no_ids' : 'no_task_id'
+  if (why) kind = 'none'
+  return { kind, ids, tsid, ...(tsid && isUuid(rec?.retrieval_id) ? { rid: rec.retrieval_id } : {}), lockKey: tsid ?? (unresolved ? `none:${at ?? 'none'}` : null),
+    age_s: age ?? null, state: rec === undefined ? 'none' : rec?.kept_past_taskless === true ? 'kept' : STATES.includes(rec?.state) ? rec.state : 'final',
+    ...(why ? { why } : {}), target: unresolved && isUuid(rec?.retrieval_id) ? rec.retrieval_id : null, ...(at !== undefined ? { at } : {}),
+    fresh, evidenced, shownCount: fresh ? ints(rec.shown_ids).length : 0, scopeOn, tail: typeof rec?.answer_tail === 'string' ? rec.answer_tail : '' }
+}
+// key / command: the target (resolveTarget with the ballot rule) and why it cannot be voted on (null = it can). 'voted' = the task already has its one feedback.
+export async function ballot($: any, L: Load): Promise<{ s: Sess; t: Resolved; refusal: Refusal | null } | null> {
   const s = await ensure($, L).catch(() => null)
   if (!s) return null
-  if ((await readArm($, s))?.arm === 'control') return 'control'  // 8.4.5: nothing was injected in this conversation: the commands say so, the band shows no row
-  const rec = await readTarget($, s)
-  const at = num(rec?.at), tsid = rec?.task_session_id
-  if (at === undefined || await $.clock.now() / 1000 - at >= REJECTION_PREV_MAX_AGE_S) return null
-  const ints = (v: unknown): number[] => Array.isArray(v) ? v.filter((x: unknown) => Number.isInteger(x)) : []
-  const evidenced = ints(rec.applied_log_ids), ids = evidenced.length ? evidenced : await voteScopeEnabled($, s) ? ints(rec.shown_ids) : []
-  if (!ids.length || typeof tsid !== 'string' || !tsid) return null
-  if ((await readText($, voteLock(s)))?.trim() === tsid && !(await weakPending($, s, tsid))) return 'voted'  // a still-pending weak vote does not count: a strong signal replaces it
-  return { s, ids, scope: evidenced.length ? 'evidenced' : 'shown', tsid, tail: typeof rec.answer_tail === 'string' ? rec.answer_tail : '', ...(isUuid(rec.retrieval_id) ? { rid: rec.retrieval_id } : {}) }
+  const t = await resolveTarget($, s, await readTarget($, s), { unresolved: false, taskId: 'required' })
+  const control = (await readArm($, s))?.arm === 'control'  // 8.4.5: nothing was injected in this conversation: the commands say so, the band shows no row
+  const voted = !control && t.kind !== 'none' && (await readText($, voteLock(s)))?.trim() === t.tsid && !(await weakPending($, s, t.tsid!))  // a still-pending weak vote does not count: a strong signal replaces it
+  return { s, t, refusal: control ? 'control' : t.why ?? (voted ? 'voted' : null) }
 }
 
-// ---------- the intake ----------
-// What a detector found (handlers/prompt.ts): the ids, the judged task, its lock key ('none:<at>' for an unresolved vote without a task id), the judged
-// record's retrieval id (a UUID), the model's confidence; unresolved: the vote goes out without ids, aimed at target (null = no target: refused).
-export type Found = { s: Sess; ids: number[]; scope: 'evidenced' | 'shown'; tsid: string | null; lockKey: string | null; rid?: string; model_conf?: number; unresolved?: { target: string | null }; kept?: boolean }
-// key / command: { L, expectTsid? } (the target is read here; expectTsid = the task the band row was drawn for, a record that moved on since is 'stale').
-// One feedback per task across every producer: the atomic claim (mkdir) is taken BEFORE the pending file is written; it fails closed, never twice.
-export async function castReaction($: any, kind: VoteKind, path: Path, from: { L: Load; expectTsid?: string } | Found): Promise<'ok' | Refusal> {
-  const ui = 'L' in from
-  let f: Found
-  if (ui) {
-    const s0 = await ensure($, from.L).catch(() => null)
-    if (!s0) return 'none'  // no session: nothing to vote on, and nowhere to log
-    const b = await ballot($, from.L)
-    const why: Refusal | null = b === 'control' || b === 'voted' ? b : !b ? 'none' : from.expectTsid !== undefined && b.tsid !== from.expectTsid ? 'stale' : null
-    if (why || !b || typeof b === 'string') return refuse($, s0, kind, path, why ?? 'none')
-    f = { s: b.s, ids: b.ids, scope: b.scope, tsid: b.tsid, lockKey: b.tsid, rid: b.rid }
-  } else f = from
-  const s = f.s
-  if (!(await $.fs.exists(s.sdir))) return refuse($, s, kind, path, 'session_gone')  // session.end removed it while the model answered (the log is in the project's logs dir)
-  if (f.unresolved && !f.unresolved.target) return refuse($, s, kind, path, 'no_target')  // 8.4.5: an unresolved vote without a UUID target books nothing on the server
-  if (path !== 'model_weak') await supersedeWeak($, s, f.tsid)  // a strong vote replaces a still-pending weak one of the same task
-  if (f.lockKey && (await readText($, voteLock(s)))?.trim() === f.lockKey) return refuse($, s, kind, path, 'voted')
-  if (f.lockKey && !(await claimVote($, s, f.lockKey))) return refuse($, s, kind, path, 'claim_failed')
-  await dropOpposite($, s, kind, f.tsid)
-  const at = await $.clock.now() / 1000, shown = f.scope === 'shown' ? { vote_scope: 'shown' } : {}, rid = f.rid ? { retrieval_id: f.rid } : {}
-  // the key order of each path as before this module (golden: tests/reaction.test.ts)
-  await writePrivate($, pendingVoteFile(s, kind), JSON.stringify(ui ? { applied_log_ids: f.ids, at, task_session_id: f.tsid, ...rid, ...shown, detect_source: 'ui' }
-    : { applied_log_ids: f.ids, ...shown, at, task_session_id: f.tsid, ...rid, detect_source: path, ...(f.model_conf !== undefined ? { model_conf: f.model_conf } : {}),
-      ...(f.unresolved ? { unresolved: true, target_retrieval_id: f.unresolved.target } : {}) }))
-  if (f.lockKey) await writePrivate($, voteLock(s), f.lockKey)  // not swallowed: every producer reads this file
-  await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind, path, detect_source: ui ? 'ui' : path, ...(ui ? {} : { kept_past_taskless: !!f.kept }),
-    scope: f.scope, ids: f.ids.length, ...(f.unresolved ? { unresolved: true } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})
-  if (ui) await $.state.set(VOTE_STATE, `voted:${f.tsid}`).catch(() => {})  // the row draws again and finds its lock
-  return 'ok'
+// ---------- the counters ----------
+const tgtFields = (t: Resolved) => ({ target_kind: t.kind, target_state: t.state, task_session_id: t.tsid })
+// one row per reaction chance, before any judge and before any early return
+export async function noteReactionSeen($: any, s: Sess, reactionId: string, path: 'typed' | 'key' | 'command', t: Resolved, mode: string): Promise<void> {
+  await relLog($, s, { timestamp: await nowIso($), event: 'reaction_seen', reaction_id: reactionId, path, target_kind: t.kind, target_state: t.state,
+    target_age_s: t.age_s === null ? null : Math.round(t.age_s), task_session_id: t.tsid, followup_mode: mode, session_id: s.sessionId, source: 'mod' }).catch(() => {})
 }
-async function refuse($: any, s: Sess, kind: VoteKind, path: Path, reason: Refusal): Promise<Refusal> {
-  await relLog($, s, { timestamp: await nowIso($), event: 'vote_refused', kind, path, reason, session_id: s.sessionId, source: 'mod' }).catch(() => {})
+const rowShown = new Set<string>()  // ponytail: per load (module lifetime), the key path's denominator: one row per task the band row is drawn for
+export async function noteRowShown($: any, s: Sess, t: Resolved): Promise<void> {
+  if (!t.tsid || rowShown.has(t.tsid)) return
+  if (rowShown.size > 500) rowShown.clear()
+  rowShown.add(t.tsid)
+  await relLog($, s, { timestamp: await nowIso($), event: 'vote_row_shown', task_session_id: t.tsid, target_kind: t.kind, target_state: t.state, session_id: s.sessionId, source: 'mod' }).catch(() => {})
+}
+// What a detector found: the kind of vote, its path, the reaction chance, the model's confidence; only = the weak rejection's own ids (its declared
+// subset: scope shown, never unresolved).
+export type Detected = { kind: VoteKind; path: Path; reactionId?: string; model_conf?: number; only?: number[] }
+// exactly one vote_refused per refused signed attempt (castReaction for its own refusals; handlers/prompt.ts for the gate refusals that never reach it)
+export async function refuseReaction($: any, s: Sess, d: Detected & { reactionId: string }, t: Resolved, reason: Refusal): Promise<Refusal> {
+  await relLog($, s, { timestamp: await nowIso($), event: 'vote_refused', kind: d.kind, path: d.path, reason, reaction_id: d.reactionId, ...tgtFields(t), session_id: s.sessionId, source: 'mod' }).catch(() => {})
   return reason
 }
 // The words for a refusal, shared by the band toast and the commands.
 export const refusalText = (r: Refusal): string => r === 'control' ? 'ACE: no vote in this session (control group)'
   : r === 'voted' || r === 'claim_failed' ? 'ACE: Already voted on this task.'
-  : r === 'stale' ? 'ACE: This answer is no longer the latest; nothing was voted.'
+  : r === 'stale_row' ? 'ACE: This answer is no longer the latest; nothing was voted.'
   : 'ACE: Nothing to vote on (no recent answer with patterns).'
+
+// ---------- the intake ----------
+// key / command: { L, expectTsid? } (the target is resolved here; expectTsid = the task the band row was drawn for, a record that moved on since is
+// 'stale_row'). typed: { s, t } = resolveTarget's result for the judged record. One feedback per task across every producer: the atomic claim (mkdir)
+// is taken BEFORE the pending file is written; it fails closed, never twice.
+export async function castReaction($: any, d: Detected, from: { L: Load; expectTsid?: string } | { s: Sess; t: Resolved }): Promise<'ok' | Refusal> {
+  const ui = 'L' in from, dd = { ...d, reactionId: d.reactionId ?? uuid() }
+  let s: Sess, t: Resolved
+  if (ui) {
+    const b = await ballot($, from.L)
+    if (!b) return 'no_record'  // no session: nothing to vote on, and nowhere to log
+    ;({ s, t } = b)
+    await noteReactionSeen($, s, dd.reactionId, d.path === 'key' ? 'key' : 'command', t, await followupMode($, s))
+    const why = b.refusal ?? (from.expectTsid !== undefined && t.tsid !== from.expectTsid ? 'stale_row' : null)
+    if (why) return refuseReaction($, s, dd, t, why)
+  } else ({ s, t } = from)
+  const unresolved = t.kind === 'unresolved' && !d.only
+  if (!(await $.fs.exists(s.sdir))) return refuseReaction($, s, dd, t, 'session_gone')  // session.end removed it while the model answered (the log is in the project's logs dir)
+  if (unresolved && !t.target) return refuseReaction($, s, dd, t, 'no_target')  // 8.4.5: an unresolved vote without a UUID target books nothing on the server
+  if (d.path !== 'model_weak') await supersedeWeak($, s, t.tsid)  // a strong vote replaces a still-pending weak one of the same task
+  if (t.lockKey && (await readText($, voteLock(s)))?.trim() === t.lockKey) return refuseReaction($, s, dd, t, 'voted')
+  if (t.lockKey && !(await claimVote($, s, t.lockKey))) return refuseReaction($, s, dd, t, 'claim_failed')
+  await dropOpposite($, s, d.kind, t.tsid)
+  const ids = d.only ?? t.ids, scope = d.only || t.kind === 'shown' ? 'shown' : 'evidenced'
+  const at = await $.clock.now() / 1000, shown = scope === 'shown' ? { vote_scope: 'shown' } : {}, rid = t.rid ? { retrieval_id: t.rid } : {}, tags = { reaction_id: dd.reactionId, path: d.path }
+  // the key order of each path as before this module, then the local join keys (golden: tests/reaction.test.ts)
+  await writePrivate($, pendingVoteFile(s, d.kind), JSON.stringify(ui ? { applied_log_ids: ids, at, task_session_id: t.tsid, ...rid, ...shown, detect_source: 'ui', ...tags }
+    : { applied_log_ids: ids, ...shown, at, task_session_id: t.tsid, ...rid, detect_source: d.path, ...(d.model_conf !== undefined ? { model_conf: d.model_conf } : {}),
+      ...(unresolved ? { unresolved: true, target_retrieval_id: t.target } : {}), ...tags }))
+  if (t.lockKey) await writePrivate($, voteLock(s), t.lockKey)  // not swallowed: every producer reads this file
+  await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind: d.kind, path: d.path, detect_source: ui ? 'ui' : d.path, ...(ui ? {} : { kept_past_taskless: t.state === 'kept' }),
+    scope, ids: ids.length, ...(unresolved ? { unresolved: true } : {}), reaction_id: dd.reactionId, ...tgtFields(t), ...(d.model_conf !== undefined ? { model_conf: d.model_conf } : {}),
+    session_id: s.sessionId, source: 'mod' }).catch(() => {})
+  if (ui) await $.state.set(VOTE_STATE, `voted:${t.tsid}`).catch(() => {})  // the row draws again and finds its lock
+  return 'ok'
+}
 
 // An atomic exclusive claim (mkdir, the repo's UPDATE_LOCK_SH). Exit 0 = this producer holds the task; anything else (held by another, or the spawn failed) = no vote.
 async function claimVote($: any, s: Sess, key: string): Promise<boolean> {
@@ -123,7 +181,7 @@ async function supersedeWeak($: any, s: Sess, tsid: string | null | undefined): 
   if ((await readText($, voteLock(s)))?.trim() === tsid) await rm($, voteLock(s))
   await rm($, `${s.sdir}/vote-claim-${safeComponent(tsid)}`)
   await rm($, t)
-  await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: 'downvote', reason: 'superseded_by_strong', detect_source: 'model_weak', session_id: s.sessionId, source: 'mod' }).catch(() => {})
+  await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: 'downvote', reason: 'superseded_by_strong', detect_source: 'model_weak', ...voteTags(d), session_id: s.sessionId, source: 'mod' }).catch(() => {})
   return true
 }
 // A new vote of one kind replaces a pending vote of the OTHER kind for the same task (one feedback per task: a vote put back by a failed send released its lock).

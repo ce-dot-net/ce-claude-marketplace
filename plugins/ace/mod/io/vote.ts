@@ -8,7 +8,7 @@ import { safeComponent } from '../lib/state'
 import { readJson, readText, rm, run, writePrivate } from './fs'
 import { interpreter } from './python'
 import { type VoteKind, readTarget, voteLock } from './reaction'
-import { type Load, type Sess, readOrigin, pendingVoteFile, takeDownvote, takeUpvote, uuid, voteScopeEnabled } from './state'
+import { type Load, type Sess, readOrigin, pendingVoteFile, takeDownvote, takeUpvote, uuid, voteScopeEnabled, voteTags } from './state'
 
 // session.end: a pending vote must not die with the session dir. It becomes a QUEUED feedback trace through the trace queue the learn
 // already uses (the park path: ace_trace_queue.py --enqueue, replayed by the next good learn of any session): no new channel. The trace
@@ -73,7 +73,7 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   if (dv && await $.fs.exists(pendingVoteFile(s, 'upvote')).catch(() => false)) {
     const w = await readJson($, pendingVoteFile(s, 'upvote'))
     const same = (typeof w?.task_session_id === 'string' && w.task_session_id ? w.task_session_id : undefined) === dv.task_session_id
-    if (same) { await rm($, pendingVoteFile(s, 'upvote')); await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: 'upvote', reason: 'superseded_by_downvote', session_id: s.sessionId, source: 'mod' }) }
+    if (same) { await rm($, pendingVoteFile(s, 'upvote')); await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: 'upvote', reason: 'superseded_by_downvote', ...voteTags(w), session_id: s.sessionId, source: 'mod' }) }
     else await run($, ['mv', '-n', pendingVoteFile(s, 'upvote'), `${s.pdir}/unsent-vote-upvote-${uuid()}.json`])
   }
   const v = dv ?? uv
@@ -92,7 +92,7 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
       // last resort when the project dir refused it: the session's own pending slot (the claimed file stays if even that fails)
       if (!moved) await run($, ['mv', '-n', claimed, pendingVoteFile(s, kind)])
     } catch { /* logged below */ }
-    await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason: 'flush_failed', parked: moved, why, trace_id: qid ?? null, session_id: s.sessionId, source: 'mod' }).catch(() => {})
+    await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason: 'flush_failed', parked: moved, why, trace_id: qid ?? null, ...v.tags, session_id: s.sessionId, source: 'mod' }).catch(() => {})
     return false
   }
   try {
@@ -127,7 +127,7 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
   if (!q.entry) return fail(q.exit0 ? 'no_queue_entry' : 'enqueue_failed', qid)  // exit 0 without an entry (queue off, rejected meta) is no delivery
   await rm($, claimed)
   await relLog($, s, { timestamp: await nowIso($), event: 'vote_flushed', kind, ids: v.ids.length, detect_source: trace.feedback?.detect_source ?? null,
-    queued: true, trace_id: qid, session_id: s.sessionId, source: 'mod' })
+    queued: true, trace_id: qid, ...v.tags, session_id: s.sessionId, source: 'mod' })
   return true
   } catch { return fail('exception') }
 }
@@ -136,10 +136,11 @@ export async function flushVote($: any, L: Load, s: Sess): Promise<boolean> {
 // the queue): the file goes and vote_consumed is logged. Not ok: it goes back to the pending slot (the next send carries it) and the claim lock of
 // its task is released, so a re-vote on that task is possible. A newer pending vote that took the slot meanwhile keeps it, and this one is
 // parked in the project dir under its own name (the session.end flush restores it); it is never deleted (a failed park leaves the claim for the sweep).
-export async function settleVote($: any, s: Sess, kind: VoteKind, v: { claimed?: string; ids: number[]; task_session_id?: string; detect_source?: unknown }, ok: boolean): Promise<void> {
-  const row = async (event: string, x: Record<string, unknown>) => { await relLog($, s, { timestamp: await nowIso($), event, kind, ...x, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
+// carrierTsid: the task of the trace that carried it (carried_by_own_task: the voted task's own trace, e.g. its deferred learn)
+export async function settleVote($: any, s: Sess, kind: VoteKind, v: { claimed?: string; ids: number[]; task_session_id?: string; detect_source?: unknown; tags?: Record<string, unknown> }, ok: boolean, carrierTsid?: string): Promise<void> {
+  const row = async (event: string, x: Record<string, unknown>) => { await relLog($, s, { timestamp: await nowIso($), event, kind, ...x, ...(v.tags ?? {}), session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
   if (!v.claimed) return
-  if (ok) { await rm($, v.claimed); await row('vote_consumed', { ids: v.ids.length, detect_source: v.detect_source ?? null }); return }
+  if (ok) { await rm($, v.claimed); await row('vote_consumed', { ids: v.ids.length, detect_source: v.detect_source ?? null, carried_by_own_task: !!carrierTsid && v.task_session_id === carrierTsid }); return }
   const slot = pendingVoteFile(s, kind)
   let parked = false
   if (await $.fs.exists(slot).catch(() => false)) {
