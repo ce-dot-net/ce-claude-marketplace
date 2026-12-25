@@ -1,0 +1,305 @@
+// ACE mod suite, stage 2: a MAIN turn opened by a task notification (M) or a sub-agent's hand-back (P2) is a machine stretch: its own fresh task id,
+// a machine task_origin, no prompt-time search, a short task text from the job / the report, continuation_of only when the launch record resolves the
+// job to the task that launched it, the machine-stretch gate (>= 3 calls, one state-changing). The launch record (io/continuation.ts): tool_use_id /
+// agent id -> launching task, an entry removed only when its job is final. P1 / P3 (a peer message as a task): ./peer_task.test.ts.
+import { expect } from 'claude-code/testing'
+import { test } from './t.ts'
+import S8 from './fixtures/search_8.ts'
+import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, dsSearches, host, settle, spawn, submit } from './helpers.ts'
+import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
+import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
+import { expectLinear } from './timing.ts'
+
+const LAUNCH = `${SDIR}/launches.json`
+const launches = (h: any) => JSON.parse(h.files.get(LAUNCH) ?? '{}')
+const note = (o: { tu?: string; task?: string; agent?: string; status?: string; summary?: string } = {}) => '<task-notification>\n'
+  + `<task-id>${o.task ?? 'b7x2k9q1'}</task-id>\n` + (o.tu ? `<tool-use-id>${o.tu}</tool-use-id>\n` : '') + (o.agent ? `<agent-id>${o.agent}</agent-id>\n` : '')
+  + '<output-file>/tmp/b7x2k9q1.output</output-file>\n' + `<status>${o.status ?? 'completed'}</status>\n`
+  + `<summary>${o.summary ?? 'Background command "npm test" completed (exit code 0)'}</summary>\n</task-notification>`
+const JOB = 'Background command "npm test" completed (exit code 0) (completed)'
+const INNER = 'please probe the nuc over ssh and fix the broken unit file there'
+const PEER = `<cross-session-message from="bridge:session_x" from-name="Peer">${INNER}</cross-session-message>`
+const REPORT = (from = 'agent-1') => `<agent-message from="${from}">Done: ported the matcher to TypeScript.\nDetails follow on the next lines.</agent-message>`
+const CORR = 'no, use the other file instead please'
+const UM_ON = { [`${ROOT}/${switchFileFor(USER_MESSAGES_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }), '/home/u/.config/ace/config.json': JSON.stringify({ userMessages: true }) }
+const rowsOf = (h: any, ...ev: string[]) => h.rows().filter((r: any) => ev.includes(r.event))
+const turnEnds = (h: any) => rowsOf(h, 'turn_end').filter((r: any) => r.agent_id === null)
+const traces = (h: any) => h.learns().map((l: any) => h.trace(l))
+const mk = (on: any, o: any = {}) => host(on, { search: () => ({ stdout: S8 }), ...o })
+const meta = ($: any, text: string, kind: string, extra: any = {}) => $.prompt.submit({ text, wait: false, origin: { kind }, isMeta: true, ...extra } as any)
+const bash = ($: any, command: string, extra: any = {}) => $.tool.call({ tool: 'Bash', command, ...extra } as any)
+const read = ($: any, file = '/proj/README.md') => $.tool.call({ tool: 'Read', file_path: file } as any)
+const work = async ($: any, tag = 's') => { for (let i = 0; i < 3; i++) await bash($, `${tag} step ${i}`) }
+const complete = ($: any, turnId: string, o: any = {}) => $.turn.complete({ answer: 'checked', durationMs: 5, isAborted: false, turnId, reason: 'answer', ...o } as any)
+// a typed main task that launches a background Bash (tool_use_id toolu_bg1) and is learned
+async function launched($: any, h: any, tu = 'toolu_bg1') {
+  await submit($)
+  const id = h.state()!.task_session_id
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await bash($, 'npm test &', { tool_use_id: tu })
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await done($)
+  await settle(h)
+  return id
+}
+// a second background job of the SAME (already learned) task: its launch entry as a call of that task would have written it
+function launchAgain(h: any, first: string, tu: string) {
+  const d = launches(h)
+  d.tools[tu] = { task_session_id: first, key: 'main', tool: 'Bash' }
+  h.put(LAUNCH, JSON.stringify(d))
+}
+// a notification turn: opened, worked, completed
+async function stretch($: any, text: string, turnId: string, w: ($: any) => Promise<unknown> = work, kind = 'task-notification') {
+  await $.prompt.submit({ text, wait: false, origin: { kind } } as any)
+  await $.turn.start({ text, turnId } as any)
+  await w($)
+  await complete($, turnId)
+}
+
+// ---------- the launch record ----------
+test('L1 the launch record: a background-capable call stores tool_use_id -> launching task; a spawn stores agent id -> launching task; it survives reap', async ($, on) => {
+  const h = mk(on)
+  await submit($)
+  const id = h.state()!.task_session_id
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await bash($, 'npm test &', { tool_use_id: 'toolu_bg1' })
+  await read($)  // a Read launches nothing
+  await spawn($, 'review the domain shift python port for parity bugs')
+  const r = launches(h)
+  expect(r.tools.toolu_bg1).toEqual({ task_session_id: id, key: 'main', tool: 'Bash' })
+  expect(Object.keys(r.tools)).toEqual(['toolu_bg1'])
+  expect(r.agents['agent-1']).toBe(id)
+  await done($); await settle(h)
+  expect(launches(h).tools.toolu_bg1.task_session_id).toBe(id)  // after the task's reap
+  expect(JSON.stringify(r)).not.toContain('npm test')
+})
+
+test('L2 no cap: a job launched before 300 others still resolves', async ($, on) => {
+  const h = mk(on)
+  const first = await launched($, h)
+  await submit($, HUMAN + ' and many more jobs'); await $.turn.start({ text: 'x', turnId: 't2' } as any)
+  for (let i = 0; i < 300; i++) await bash($, 'x', { tool_use_id: `toolu_${i}` })
+  await done($, 'ok'); await settle(h)
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1')
+  expect(traces(h).at(-1).continuation_of).toEqual({ task_session_id: first, seq: 1 })
+})
+
+test('L3 a background shell\'s final notification (a status) removes its entry once consumed: a second one resolves to nothing', async ($, on) => {
+  const h = mk(on)
+  await launched($, h)
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1')
+  expect('toolu_bg1' in launches(h).tools).toBe(false)
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n2')
+  expect(traces(h).at(-1).continuation_of).toBe(undefined)
+})
+
+test('L4 an agent that notifies twice (waiting on its own work, then finished) resolves both times; its entry stays', async ($, on) => {
+  const h = mk(on)
+  await submit($); const id = h.state()!.task_session_id
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await spawn($, 'review the domain shift python port for parity bugs')
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await done($); await settle(h)
+  await stretch($, note({ task: 'agent-1', summary: 'Agent "review" is waiting on its own background work' }), 'n1')
+  await stretch($, note({ task: 'agent-1', summary: 'Agent "review" finished' }), 'n2')
+  expect(traces(h).slice(1).map((t: any) => t.continuation_of)).toEqual([{ task_session_id: id, seq: 1 }, { task_session_id: id, seq: 2 }])
+  expect(launches(h).agents['agent-1']).toBe(id)
+})
+
+// ---------- the notification parser, pinned on the SHAPES of real notifications (every id, path and free text synthetic) ----------
+const PRE = '[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n'
+const SHAPES: [string, string, ReturnType<typeof notificationIds>][] = [
+  ['agent result (preamble, task-id, tool-use-id, status, summary, result)', PRE + '<task-notification>\n<task-id>a0f1e2d3c4b5a6978</task-id>\n<tool-use-id>toolu_01SYNTHAGENT</tool-use-id>\n<output-file>/tmp/syn/agent.output</output-file>\n<status>completed</status>\n<summary>Agent "synthetic review" finished</summary>\n<result>synthetic result</result>\n</task-notification>',
+    { toolUseId: 'toolu_01SYNTHAGENT', taskId: 'a0f1e2d3c4b5a6978', agentId: undefined, status: 'completed' }],
+  ['agent waiting on its own background work (no tool-use id)', '<task-notification>\n<task-id>a0f1e2d3c4b5a6978</task-id>\n<output-file>/tmp/syn/agent.output</output-file>\n<status>completed</status>\n<summary>Agent "synthetic review" is waiting on its own background work</summary>\n</task-notification>',
+    { toolUseId: undefined, taskId: 'a0f1e2d3c4b5a6978', agentId: undefined, status: 'completed' }],
+  ['background shell completed with exit code', '<task-notification>\n<task-id>bsyn0001</task-id>\n<tool-use-id>toolu_01SYNTHSHELL</tool-use-id>\n<output-file>/tmp/syn/shell.output</output-file>\n<status>failed</status>\n<summary>Background command "synthetic cmd" failed with exit code 2</summary>\n</task-notification>',
+    { toolUseId: 'toolu_01SYNTHSHELL', taskId: 'bsyn0001', agentId: undefined, status: 'failed' }],
+  ['monitor event (no status)', '<task-notification>\n<task-id>bmon0001</task-id>\n<summary>Monitor event: "synthetic watch"</summary>\n<event>synthetic line</event>\n</task-notification>',
+    { toolUseId: undefined, taskId: 'bmon0001', agentId: undefined, status: undefined }],
+  ['an agent id tag', '<task-notification>\n<task-id>zz1</task-id>\n<agent-id>a0f1e2d3c4b5a6978</agent-id>\n<status>killed</status>\n<summary>synthetic</summary>\n</task-notification>',
+    { toolUseId: undefined, taskId: 'zz1', agentId: 'a0f1e2d3c4b5a6978', status: 'killed' }],
+  ['a hand-back wrapper (no notification ids)', '<agent-message from="a0f1e2d3c4b5a6978">synthetic report line\nmore</agent-message>', { toolUseId: undefined, taskId: undefined, agentId: undefined, status: undefined }],
+]
+test('parser: the ids and status of each real notification shape', () => {
+  for (const [name, text, want] of SHAPES) expect([name, notificationIds(text)]).toEqual([name, want])
+  expect(agentFrom(SHAPES[5]![1])).toBe('a0f1e2d3c4b5a6978')
+  expect(jobText(SHAPES[0]![1])).toBe('Agent "synthetic review" finished (completed)')
+  expect(jobText(SHAPES[3]![1])).toBe('Monitor event: "synthetic watch"')
+})
+test('parser: garbage, an empty block and a huge text are an unresolved stretch, never a throw, in linear time', () => {
+  for (const t of ['', '<<<task-id>>>', '<task-notification></task-notification>', '<task-id></task-id><tool-use-id> </tool-use-id>', '<summary>' + 'x'.repeat(10)])
+    expect(notificationIds(t)).toEqual({ toolUseId: undefined, taskId: undefined, agentId: undefined, status: undefined })
+  expect(typeof jobText('<summary>' + 'x'.repeat(10))).toBe('string')
+  expectLinear((f: number) => ('<summary><status><task-id><tool-use-id ' + 'y'.repeat(40)).repeat(Math.round(20000 * f)), (t: string) => { notificationIds(t); jobText(t); agentFrom(t) }, 'notification parser')
+})
+
+// ---------- M1 / M2 ----------
+test('M1 a turn opened by a task notification after the last task ended: its OWN machine task (fresh id, no search, the job as text); continuation_of via the tool-use id', async ($, on) => {
+  const h = mk(on, { files: UM_ON })
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+  const first = await launched($, h)
+  const searched = h.searches().length
+  const t1 = traces(h)[0]
+  await $.prompt.submit({ text: note({ tu: 'toolu_bg1' }), wait: false, origin: { kind: 'task-notification' } } as any)
+  const st = h.state()!
+  expect(UUID4.test(st.task_session_id) && st.task_session_id !== first).toBe(true)
+  expect([st.task_origin, st.user_prompt, st.continuation_of, st.continuation_seq, st.retrieval_id, st.pattern_ids]).toEqual(['task-notification', JOB, first, 1, null, []])
+  expect(h.searches().length).toBe(searched)  // no prompt-time search
+  await $.turn.start({ text: note({ tu: 'toolu_bg1' }), turnId: 't2' } as any)
+  h.advance(100)
+  await $.prompt.submit({ text: CORR, wait: false, origin: { kind: 'composer' }, turnId: 't2' } as any)  // a person types into the stretch's turn
+  h.advance(100)
+  await work($)
+  await complete($, 't2')
+  await settle(h, 2)
+  const t = traces(h)[1]
+  expect([t.session_id, t.task, t.task_origin, t.continuation_of]).toEqual([st.task_session_id, 'User request: ' + JOB, 'task-notification', { task_session_id: first, seq: 1 }])
+  expect([t.playbook_used, t.applied_log_ids, t.trajectory.length]).toEqual([[], [], 3])
+  expect([t.interactive, t.human_prompt_count, t.conversation_id, t.agent_type]).toEqual([true, t1.human_prompt_count + 1, SID, 'main'])  // the session's own values (the typed text counted)
+  for (const k of ['retrieval_id', 'shown_by_retrieval', 'applied_evidence', 'feedback', 'followup', 'fork_of', 'user_messages', 'task_answer_end']) expect([k, k in t]).toEqual([k, false])
+  expect(h.files.get(`${SDIR}/user-messages-queue.json`) ?? '').toContain(CORR)  // the typed text is queued for the person's own next task, as for any machine task
+  expect(turnEnds(h).map((r: any) => [r.attached, r.task_session_id, r.continuation_seq])).toEqual([['own', first, undefined], ['machine_stretch', st.task_session_id, 1]])
+})
+
+test('M2 continuation_of only when the job resolves; seq counts per launching task; an agent result resolves by its agent id', async ($, on) => {
+  const h = mk(on)
+  const first = await launched($, h)
+  await stretch($, note({ tu: 'toolu_unknown' }), 'n1')                  // not resolvable: no key
+  await stretch($, note({ tu: 'toolu_bg1', status: 'failed' }), 'n2')    // seq 1 (the shell's final notification)
+  launchAgain(h, first, 'toolu_bg2')
+  await stretch($, note({ tu: 'toolu_bg2' }), 'n3')                      // seq 2: the same launching task
+  await submit($, HUMAN + ' and delegate the review'); const second = h.state()!.task_session_id
+  await $.turn.start({ text: 'x', turnId: 't4' } as any)
+  await spawn($, 'review the domain shift python port for parity bugs')  // agent-1, launched by the second task
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any); await complete($, 't4'); await settle(h)
+  await stretch($, note({ task: 'agent-1', summary: 'Agent "review" completed' }), 'n5')   // the agent's own id in <task-id>
+  await stretch($, note({ task: 'zz', agent: 'agent-1', summary: 'Agent "review" completed' }), 'n6')  // or in <agent-id>
+  const ms = traces(h).filter((t: any) => t.task_origin === 'task-notification')
+  expect(ms.map((t: any) => t.continuation_of ?? null)).toEqual([null, { task_session_id: first, seq: 1 }, { task_session_id: first, seq: 2 },
+    { task_session_id: second, seq: 1 }, { task_session_id: second, seq: 2 }])
+  expect(ms[1].task).toBe('User request: Background command "npm test" completed (exit code 0) (failed)')
+  expect(new Set(ms.map((t: any) => t.session_id)).size).toBe(5)
+})
+
+test('M1 the job text: summary + status, redacted, 300 code points; without them the stripped text (200 code points)', async ($, on) => {
+  const h = mk(on)
+  const SECRET = 'sk-ant-api03-SECRETSECRET1234567890abcdef'
+  await $.prompt.submit({ text: note({ summary: `job failed: key ${SECRET} rejected ` + 'x'.repeat(400) }), wait: false, origin: { kind: 'task-notification' } } as any)
+  const a = h.state()!.user_prompt
+  expect([a.includes(SECRET), a.startsWith('job failed: key'), [...a].length <= 300]).toEqual([false, true, true])
+  await $.turn.start({ text: 'x', turnId: 'n1' } as any); await complete($, 'n1')
+  await $.prompt.submit({ text: '<task-notification>' + 'y'.repeat(500) + '</task-notification>', wait: false, origin: { kind: 'task-notification' } } as any)
+  expect(h.state()!.user_prompt).toBe('y'.repeat(200))
+})
+
+// ---------- M3 ----------
+test('M3 with a deferred task or an open task state: behaviour unchanged, turn_end deferred / open_state', async ($, on) => {
+  const h = mk(on)
+  await submit($); const first = h.state()!.task_session_id
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await bash($, 'npm test &', { tool_use_id: 'toolu_bg1' })
+  await ($ as any).classic.Stop({ session_id: SID, background_tasks: [{ type: 'shell', status: 'running' }, { type: 'subagent', status: 'running' }] })
+  await done($, 'waiting')
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1', async () => {})  // the deferred task's notification: learned as that task
+  await settle(h)
+  expect([traces(h).length, traces(h)[0].session_id, 'continuation_of' in traces(h)[0]]).toEqual([1, first, false])
+  await submit($, HUMAN + ' second'); const second = h.state()!.task_session_id
+  await $.turn.start({ text: 'x', turnId: 't2' } as any)               // its turn never ends: the state stays open
+  await stretch($, note(), 'n2', async () => {})
+  expect(h.state()!.task_session_id).toBe(second)
+  expect(turnEnds(h).map((r: any) => [r.attached, r.task_session_id])).toEqual([['own', first], ['deferred', first], ['open_state', second]])
+})
+
+// ---------- M4 ----------
+test('M4 after a stretch ends last-main-applied.json is byte-identical and a pending vote is still pending', async ($, on) => {
+  const h = mk(on)
+  await launched($, h)
+  const target = `${SDIR}/last-main-applied.json`, vote = `${SDIR}/pending-downvote.json`
+  const before = h.files.get(target)
+  expect(before).toBeTruthy()
+  h.put(vote, '{"applied_log_ids": [7], "at": 1800000000}')
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1')
+  await settle(h, 2)
+  expect(h.learns().length).toBe(2)
+  expect([h.files.get(target) === before, h.files.get(vote)]).toEqual([true, '{"applied_log_ids": [7], "at": 1800000000}'])
+})
+
+// ---------- M5 ----------
+test('M5 sink trace: session_id equals the id the stretch\'s own search ran under; two stretches, two ids', async ($, on) => {
+  const h = mk(on, { env: { ACE_TRACE_SINK: 'file:/sink' } })
+  await launched($, h)  // the main search knows the domains
+  for (const [i, f] of [['n1', '/proj/ace-cli/notes.md'], ['n2', '/proj/claude-plugins/notes.md']] as const)
+    await stretch($, note({ tu: 'toolu_bg1' }), i, async (x: any) => { await read(x, f); await work(x) })
+  const sunk = [...h.files.keys()].filter(k => k.startsWith('/sink/ace-trace-')).map(k => JSON.parse(h.files.get(k)!)).filter((t: any) => t.task_origin === 'task-notification')
+  const ids = dsSearches(h).map((r: any) => h.flag(r.argv, '--session-id'))
+  expect(sunk.length).toBe(2)
+  expect(new Set(sunk.map((t: any) => t.session_id))).toEqual(new Set(ids))
+  expect(new Set(ids).size).toBe(2)
+})
+
+// ---------- M6 ----------
+test('M6 a reminder-only line that opens a turn is no boundary and makes no task', async ($, on) => {
+  const h = mk(on)
+  const R = '<system-reminder>\nThe user opened /proj/x.py.\n</system-reminder>'
+  await meta($, R, 'unclassified')
+  await $.turn.start({ text: R, turnId: 'r1' } as any); await bash($, 'x'); await complete($, 'r1')
+  expect([h.state(), h.learns().length]).toEqual([undefined, 0])
+  await submit($); const st = h.files.get(`${SDIR}/patterns-used-main.json`)
+  await meta($, R, 'unclassified')
+  expect(h.files.get(`${SDIR}/patterns-used-main.json`)).toBe(st)
+  expect(turnEnds(h)[0]).toMatchObject({ attached: 'cleared', reason: 'not_a_wake', task_session_id: null })
+})
+
+// ---------- M7 ----------
+test('M7 the machine-stretch gate applies: 2 calls and 3 read-only calls are skipped, 3 with a state-changing one learned', async ($, on) => {
+  const h = mk(on)
+  await stretch($, note(), 'n1', async (x: any) => { await bash(x, 'a'); await bash(x, 'b') })
+  await stretch($, note(), 'n2', async (x: any) => { await read(x); await read(x); await read(x) })
+  await stretch($, note(), 'n3', async (x: any) => { await read(x); await read(x); await bash(x, 'c') })
+  await settle(h)
+  expect(rowsOf(h, 'learn_skipped').map((r: any) => r.reason)).toEqual(['no_substantial_work', 'no_substantial_work'])
+  expect(h.learns().length).toBe(1)
+})
+
+// ---------- P2 ----------
+test('P2 a sub-agent hand-back that opens a turn: not searched, a machine stretch "Report from <type>: <first line>", continuation_of via the agent id, gate (iii)', async ($, on) => {
+  const h = mk(on, { files: UM_ON })
+  await submit($); const first = h.state()!.task_session_id
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await spawn($, 'review the domain shift python port for parity bugs')
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await done($); await settle(h)
+  const searched = h.searches().length
+  await meta($, REPORT(), 'unclassified')
+  expect(h.searches().length).toBe(searched)
+  const st = h.state()!
+  expect([st.task_origin, st.user_prompt, st.continuation_of, st.continuation_seq]).toEqual(['peer', 'Report from general-purpose: Done: ported the matcher to TypeScript.', first, 1])
+  await $.turn.start({ text: REPORT(), turnId: 't2' } as any)
+  h.advance(100); await $.prompt.submit({ text: CORR, wait: false, origin: { kind: 'composer' }, turnId: 't2' } as any); h.advance(100)
+  await work($); await complete($, 't2'); await settle(h, 2)
+  const t = traces(h).at(-1)
+  expect([t.session_id, t.task_origin, t.continuation_of, 'user_messages' in t]).toEqual([st.task_session_id, 'peer', { task_session_id: first, seq: 1 }, false])
+  expect(h.files.get(`${SDIR}/user-messages-queue.json`) ?? '').toContain(CORR)
+  expect(turnEnds(h).at(-1)).toMatchObject({ attached: 'machine_stretch', task_session_id: st.task_session_id, continuation_seq: 1 })
+  await meta($, REPORT('a0123456789abcdef'), 'unclassified')  // an agent no launch record knows: its id names it, no continuation_of
+  expect([h.state()!.user_prompt, 'continuation_of' in h.state()!]).toEqual(['Report from a0123456789abcdef: Done: ported the matcher to TypeScript.', false])
+  await $.turn.start({ text: 'x', turnId: 't3' } as any); await bash($, 'one'); await bash($, 'two'); await complete($, 't3')
+  expect(rowsOf(h, 'learn_skipped').at(-1)).toMatchObject({ reason: 'no_substantial_work' })
+})
+
+// ---------- a typed prompt is unchanged in every respect ----------
+const GOLD = {"state_keys":["pattern_ids","retrieval_id","retrieval_log_ids","task_session_id","user_prompt","rendered_context","hook_event_name","render_variant","render_control_pct","pattern_contents","start_head","eval_stats","search_org","search_project","prompt_at","shown_searches","rendered_shown","shown_scores","rendered_credit"],"trace":{"task":"User request: please fix the domain shift hook so it injects patterns when reading plugin files","trajectory":[{"step":1,"tool":"Edit","action":"Edited x.py","result":"Success","status":"ok","start_ms":"#","end_ms":"#","duration_ms":"#","tool_input":{"file_path":"/proj/x.py","old_string":"a","new_string":"b"},"tool_response":{"filePath":"/proj/x.py"}},{"step":2,"tool":"Bash","action":"pytest :: pytest -q","result":"ok","status":"ok","start_ms":"#","end_ms":"#","duration_ms":"#","tool_input":{"command":"pytest -q"},"tool_response":{"stdout":"ok","stderr":"","interrupted":false}}],"result":{"success":true,"failed_steps":0,"output":"Executed 2 tool calls","summary":"done","plugin_version":"0.0.0","outcome_rule":"end-outcome-2"},"playbook_used":["44ab6cce-8087-4b6f-b1e1-f6d2ef8acd12","5186ee32-ee8d-4ee9-b703-48a05d300cb9","6e405d93-ffed-4235-a88b-c781ae662675","f30b94fa-8252-4e86-beac-7eb7dc38f519","ctx-3000000000-ab00","8f7d9b78-2a1b-49cd-8697-bbd0e2520e33"],"agent_type":"main","chain":"mod","session_id":"#","timestamp":"#","render_variant":"budget","render_path":"mod","render_control_pct":0,"conversation_id":"#","interactive":true,"prompt_origin":"composer","human_prompt_count":1,"metadata":{"stale_check":{"lessons_checked":6,"names_checked":0,"names_missing":0,"names_gone":0,"ms":"#","gone_ids":[],"missing_ids":[],"capped":false,"head_from":"task","names_missing_strict":0,"missing_strict_ids":[],"unasked_ids":[]}},"retrieval_id":"bc01bfce-6a27-40df-8bf8-754472154e76","applied_log_ids":[],"shown_by_retrieval":[{"retrieval_id":"bc01bfce-6a27-40df-8bf8-754472154e76","shown_log_ids":[1003,1001,1002,1000,1005]}],"evidence_source":"none","effort_level":"normal","effort_weight":1,"git":{"commit_hash":"abc123","commit_is_fix":false,"timestamp":"#","insertions":0,"deletions":0,"files_changed":[]}},"rows":["context","reaction_seen","rejection_check","search","declaration","learn_dispatched","turn_end"]}
+test('a typed prompt is unchanged: state keys, the whole trace and the row sequence equal the golden of the build before stage 2', async ($, on) => {
+  const h = mk(on)
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+  await submit($)
+  const st = h.state()!
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
+  await done($, 'done')
+  await settle(h)
+  const norm = (o: any) => JSON.parse(JSON.stringify(o, (k, v) => ['session_id', 'task_session_id', 'timestamp', 'start_ms', 'end_ms', 'duration_ms', 'ms', 'prompt_at', 'hook_ms', 'search_ms', 'execution_time_seconds', 'conversation_id'].includes(k) ? '#' : v))
+  expect({ state_keys: Object.keys(st), trace: norm(h.trace(h.learns()[0]!)), rows: h.rows().map((r: any) => r.event) }).toEqual(GOLD)
+})

@@ -11,7 +11,7 @@ import { noteReceipt } from './show_receipt'
 import { type StateUpdate, shownScoresOf, shownUpdate } from '../lib/state'
 import { skipReason, subagentBrief, subagentQuery } from '../lib/text'
 import { redact, redactedEmpty } from '../lib/redact'
-import { continueTask, wakeKind } from '../io/continuation'
+import { continueTask, noteLaunch, wakeKind } from '../io/continuation'
 import { switchOn } from '../lib/switches'
 
 export async function logSubagentError($: any, s: Sess, sr: any) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, source: 'mod' }) }
@@ -113,6 +113,7 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
       // teammate and re-anchors the run (second tsid, second search). Unknown type = earlyStart, harmless.
       await updateState($, L, s, key, pending.state)
       L.agentTypes.set(key, (e as any).subagentType)
+      if (pending.state?.parentTaskId) await noteLaunch($, L, s, 'agents', key, pending.state.parentTaskId)  // the launch record: this agent's launching task
       const early = L.earlyStart.get(key)
       L.earlyStart.delete(key)
       if ((e as any).workflow) {

@@ -4,7 +4,7 @@
 // continuation_of and in the record. Its task_origin is the machine kind 'task-notification' (a reminder-only wake too), so handlers/turn.ts treats it as a
 // machine task: no vote taken, no reaction target, no typed texts, no self-evaluation.
 import { readJson, writePrivate } from './fs'
-import { type Load, type Sess, clearTools, readOrigin, updateState, uuid } from './state'
+import { type Load, type Sess, clearTools, enqueue, readOrigin, updateState, uuid } from './state'
 import { nowIso } from './log'
 import { redact } from '../lib/redact'
 import { LEADING_REMINDER, cpSlice, stripMachineWrapper } from '../lib/text'
@@ -44,6 +44,7 @@ export async function readLastTask($: any, s: Sess, key: string): Promise<LastTa
 export async function noteLastTask($: any, L: Load, s: Sess, key: string, state: any): Promise<void> {
   try {
     if (!state || typeof state.task_session_id !== 'string' || !state.task_session_id) return
+    if (key === 'main' && state.machine_stretch) return  // a main stretch is no task to continue: the main record stays the last person's / machine task's
     const ended_at = await nowIso($), c = continuationOf(state)
     if (c) {
       const r = await readLastTask($, s, key)
@@ -70,6 +71,77 @@ export async function continueTask($: any, L: Load, s: Sess, key: string, text: 
   const tsid = uuid()
   await updateState($, L, s, key, { tsid, userPrompt: continuationText(r.user_prompt, text, kind), hook: key === 'main' ? 'UserPromptSubmit' : 'SubagentStart',
     parentTaskId: r.parent_task_id, agentType: r.agent_type, taskOrigin: STRETCH_ORIGIN, renderVariant: r.render_variant, renderControlPct: r.render_control_pct,
-    continuationOf: r.task_session_id, continuationSeq: r.seq + 1 }, true)
+    machineStretch: true, continuationOf: r.task_session_id, continuationSeq: r.seq + 1 }, true)
+  return tsid
+}
+
+// ---------- main machine stretches: the launch record, the job / report text ----------
+// The launch record (launches.json in the session folder, text-free: ids and tool names only; it grows with the session and dies with it, no cap: an
+// entry aged out would change what is learned): tool_use_id -> { task id, agent key, tool } of the task that made a call that can start background work,
+// agent id -> the task that launched the agent, and per launching task the stretches made from it (seq). An entry goes only when its job is FINAL:
+// a background shell (Bash) notifies once, so its notification with a status (completed / failed / killed / stopped) is final once a stretch consumed it.
+// An agent's is never told apart (it notifies "waiting on its own background work" with status completed too, and can be resumed): kept until the session ends.
+export const LAUNCHING_TOOLS = new Set(['Agent', 'Task', 'Workflow', 'Bash'])
+type Launches = { tools: Record<string, { task_session_id: string; key: string; tool: string }>; agents: Record<string, string>; seqs: Record<string, number> }
+export const launchFile = (s: Sess) => `${s.sdir}/launches.json`
+async function readLaunches($: any, s: Sess): Promise<Launches> {
+  const d = await readJson($, launchFile(s))
+  const obj = (x: any) => x && typeof x === 'object' && !Array.isArray(x) ? x : {}
+  return { tools: obj(d?.tools), agents: obj(d?.agents), seqs: obj(d?.seqs) }
+}
+// map 'tools': id = tool_use_id, value { task_session_id, key, tool }; map 'agents': id = agent id, value = the launching task id. Never throws.
+export async function noteLaunch($: any, L: Load, s: Sess, map: 'tools' | 'agents', id: string, value: { task_session_id: string; key: string; tool: string } | string): Promise<void> {
+  if (!id) return
+  await enqueue(L, launchFile(s), async () => {
+    const d = await readLaunches($, s)
+    ;(d[map] as Record<string, unknown>)[id] = value
+    await writePrivate($, launchFile(s), JSON.stringify(d))
+  }).catch(() => {})
+}
+// ponytail: ids, job and report are read from the first PARSE_MAX characters (a real notification is a few hundred): bounded, linear, never a throw
+export const PARSE_MAX = 65_536
+const head = (t: unknown) => String(t ?? '').slice(0, PARSE_MAX)
+const tagOf = (t: string, n: string) => { const i = t.indexOf(`<${n}>`); if (i < 0) return undefined; const j = t.indexOf(`</${n}>`, i); return j < 0 ? undefined : t.slice(i + n.length + 2, j).trim() }
+const idOf = (t: string, n: string) => { const v = tagOf(t, n); return v && v.length <= 200 && !/[\s<>]/.test(v) ? v : undefined }
+// Pure. What a notification names: <tool-use-id>, <task-id> (an agent result names the agent), <agent-id>, <status>.
+export function notificationIds(text: string): { toolUseId?: string; taskId?: string; agentId?: string; status?: string } {
+  const t = head(text)
+  return { toolUseId: idOf(t, 'tool-use-id'), taskId: idOf(t, 'task-id'), agentId: idOf(t, 'agent-id'), status: idOf(t, 'status') }
+}
+// Pure. The wrapper's from= of a sub-agent hand-back: an id (the agent id in real transcripts, a teammate's name for some), never redacted.
+export const agentFrom = (text: string): string | undefined => /^\s*<agent-message\b[^>]{0,400}?\bfrom="([^"]{1,200})"/i.exec(head(text))?.[1]
+export const STRETCH_TEXT_MAX = 300
+// Pure. A notification's job: its <summary> and <status>, else the first 200 code points of the stripped text; redacted, 300 code points.
+export function jobText(text: string): string {
+  const t = head(text), sum = tagOf(t, 'summary'), st = tagOf(t, 'status')
+  const job = sum && st ? `${sum} (${st})` : sum || st || cpSlice(stripMachineWrapper(t), 200)
+  return cpSlice(redact(cpSlice(job, 2 * STRETCH_TEXT_MAX)), STRETCH_TEXT_MAX)
+}
+// Pure. "Report from <agent type or id>: <the report's first line>", the line redacted (the agent's id / type is no text), 300 code points.
+export function reportText(text: string, who: string | undefined): string {
+  const line = stripMachineWrapper(head(text)).split('\n').map(l => l.trim()).find(Boolean) ?? ''
+  const pre = `Report from ${who || 'agent'}: `
+  return cpSlice(pre + redact(cpSlice(line, 2 * STRETCH_TEXT_MAX)), STRETCH_TEXT_MAX)
+}
+const FINAL_STATUS = new Set(['completed', 'failed', 'killed', 'stopped'])
+// A main machine stretch (a turn opened by a task notification or a sub-agent's hand-back): its own task under a fresh id, a machine task_origin, no search;
+// continuation_of only when the launch record resolves the job (seq counts per launching task); a consumed final shell notification removes its entry.
+export async function startStretch($: any, L: Load, s: Sess, origin: 'task-notification' | 'peer', text: string, ids: { toolUseId?: string; taskId?: string; agentId?: string; status?: string }): Promise<string> {
+  let launcher: string | undefined, seq = 0
+  await enqueue(L, launchFile(s), async () => {
+    const d = await readLaunches($, s)
+    const tool = ids.toolUseId ? d.tools[ids.toolUseId] : undefined
+    const t = tool?.task_session_id || (ids.taskId && d.agents[ids.taskId]) || (ids.agentId && d.agents[ids.agentId])
+    if (typeof t !== 'string' || !t) return
+    launcher = t
+    seq = (Number.isInteger(d.seqs[t]) ? d.seqs[t]! : 0) + 1
+    d.seqs[t] = seq
+    if (tool?.tool === 'Bash' && ids.status && FINAL_STATUS.has(ids.status)) delete d.tools[ids.toolUseId!]
+    await writePrivate($, launchFile(s), JSON.stringify(d))
+  }).catch(() => { launcher = undefined })
+  const tsid = uuid()
+  await clearTools($, L, s, 'main')
+  await updateState($, L, s, 'main', { tsid, userPrompt: text, hook: 'UserPromptSubmit', taskOrigin: origin, machineStretch: true,
+    ...(launcher && seq > 0 ? { continuationOf: launcher, continuationSeq: seq } : {}) }, true)
   return tsid
 }

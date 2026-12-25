@@ -6,6 +6,7 @@ import { reinjectIds } from './compose'
 import { readJson, readText } from '../io/fs'
 import { nowIso, relLog, renderStats, serverFields } from '../io/log'
 import { DOMAIN_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
+import { LAUNCHING_TOOLS, noteLaunch } from '../io/continuation'
 import { type Load, type Sess, cohortEnv, conversationArm, enqueue, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, uuid, type HookArgs, recordTool } from '../io/state'
 import { FRAMING_LINE, injectedContents } from '../lib/evidence'
 import { renderDomainShift, rowCount, withoutIds } from '../lib/render'
@@ -130,6 +131,9 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
       // 8.4.21 proof of delivery: this main step ended after a typed text of the SAME turn, so that text was delivered with its result (io/usermsg.ts)
       if (key === 'main' && L.umWait && L.mainTurn !== undefined) await markDelivered($, L, s, await $.clock.now(), (L.tools.get('main') ?? []).length)
     }
+    // the launch record (io/continuation.ts): a call that can start background work names its task, so the job's notification can find it
+    const tu = (e as any).tool_use_id
+    if (s && typeof tu === 'string' && tu && LAUNCHING_TOOLS.has(e.tool as string)) { const tsid = (await readState($, s, key))?.task_session_id; if (typeof tsid === 'string' && tsid) await noteLaunch($, L, s, 'tools', tu, { task_session_id: tsid, key, tool: e.tool as string }) }
     if ((e.tool as string) === HANDBACK_TOOL && key !== 'main' && typeof (e as any).message === 'string') L.handback.set(key, (e as any).message)
   } catch { /* accumulation never breaks a tool call */ void noteSwallowed($, L, 'tool.accumulate') }
   const contexts: string[] = []

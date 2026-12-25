@@ -107,13 +107,14 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const agentType: string = agentId ? state.agent_type ?? 'unknown' : 'main'
   // a sub-agent's task is its whole brief; what counts as trivial is decided on its first 500 characters, as when only those were stored
   // a continuation's trivial gate reads the ORIGINAL task text (its record), never the combined text or the waking text
-  const rec = cont ? await readLastTask($, s, key).catch(() => undefined) : undefined
+  const subCont = cont && agentId ? cont : undefined  // a sub-agent's continuation reads its record; a main stretch is its own task (the session's values)
+  const rec = subCont ? await readLastTask($, s, key).catch(() => undefined) : undefined
   const orig = rec?.task_session_id === cont?.task_session_id ? rec : undefined
-  const gatePrompt = cont ? orig?.user_prompt ?? prompt : prompt
+  const gatePrompt = subCont ? orig?.user_prompt ?? prompt : prompt
   const gateText = agentId ? cpSlice(gatePrompt, SUBAGENT_QUERY_MAX) : gatePrompt
   // a stretch is learned only with >= 3 calls and a state-changing one; its id must be a fresh uuid, never the first task's (a known session id without a
   // retrieval id would book that session's search rows as shown-not-used): else no trace
-  const skip = !gatePrompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !(cont ? hasStretchWork(recs) : hasSubstantialWork(recs)) ? 'no_substantial_work'
+  const skip = !gatePrompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !(state.machine_stretch === true || cont ? hasStretchWork(recs) : hasSubstantialWork(recs)) ? 'no_substantial_work'
     : cont && (!isUuid(state.task_session_id) || state.task_session_id === cont.task_session_id) ? 'no_fresh_session_id' : null
   if (skip) {
     await userMessagesRow($, s, typed, state.task_session_id, 0, 0, `learn_skipped:${skip}`)
@@ -240,7 +241,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       renderVariant: variant, renderControlPct: controlPct, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (playbook.length ? { reason: 'exit' } : undefined)),
       // a continuation carries the origin fields of the task it continues (its record), never this load's (a reload knows no isInteractive)
-      interactive: cont ? orig?.interactive : L.interactive, taskOrigin: machine ?? (cont ? state.task_origin : undefined), promptAt: state.prompt_at, ...(cont ? { promptOrigin: orig?.prompt_origin, humanPromptCount: orig?.human_prompt_count } : await readOrigin($, s)), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
+      interactive: subCont ? orig?.interactive : L.interactive, taskOrigin: machine ?? (cont ? state.task_origin : undefined), promptAt: state.prompt_at, ...(subCont ? { promptOrigin: orig?.prompt_origin, humanPromptCount: orig?.human_prompt_count } : await readOrigin($, s)), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_taken', session_id: s.sessionId, task_session_id: tsid ?? null, steps: recs.length, follow_up: !!follow && !umGate, user_messages: trace.user_messages?.length ?? 0, source: 'mod' }).catch(() => {})
     if (dbl) await relLog($, s, { timestamp: await nowIso($), event: 'double_booked', session_id: s.sessionId, task_session_id: tsid ?? null, with_task_session_id: dbl, source: 'mod' }).catch(() => {})
     if (typedT) await userMessagesRow($, s, { ...typedT, queued: queued?.entries.length ?? 0, complaint: (userMessages ?? []).filter((m: any) => m.kind === 'complaint').length }, tsid, userMessages?.length ? (trace.user_messages?.length ?? 0) : 0, trace.user_messages_omitted ?? 0, umGate, trace.user_messages, trace.user_messages_omitted_chars)
@@ -448,12 +449,15 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
   let s: Sess | null = null
   let line: string | undefined  // item 2: shown beneath the answer when this hook dispatched the main learn
   // the ONE text-free turn_end row of this turn end (written after the branches, also where no other row is written). attached: own (the turn's own task),
-  // deferred (the notification turn of a deferred task), open_state (a task state on disk the turn is not bound to keeps the steps), continuation (a woken
-  // task, io/continuation.ts), cleared (the turn's steps are dropped). reason, only when cleared: no_record (a wake with no last task), not_a_wake (a turn that
-  // opens no task: a short reply, an orchestrator text), disabled, aborted, anchor_mismatch (a turn bound to another task than the one on disk), no_state
-  // (the turn's task state is already gone: reaped, or a sub-agent no hook anchored)
-  let te: { task_session_id: string | null; attached: 'own' | 'deferred' | 'open_state' | 'continuation' | 'cleared'; tools: number; continuation_seq?: number; reason?: string } | undefined
+  // deferred (the notification turn of a deferred task), open_state (a task state on disk the turn is not bound to keeps the steps), machine_stretch (a main
+  // turn opened by a task notification or a sub-agent's hand-back: its own machine task, io/continuation.ts), continuation (a woken sub-agent's stretch),
+  // cleared (the turn's steps are dropped). reason, only when cleared: not_a_wake (a turn that opens no task: a short reply, a reminder-only line),
+  // no_record (a wake whose prompt this load never heard, so no stretch was made), disabled, aborted, anchor_mismatch (a turn bound to another task than the
+  // one on disk), no_state (the turn's task state is already gone: reaped, or a sub-agent no hook anchored)
+  let te: { task_session_id: string | null; attached: 'own' | 'deferred' | 'open_state' | 'machine_stretch' | 'continuation' | 'cleared'; tools: number; continuation_seq?: number; reason?: string } | undefined
   const seqOf = (st: any) => { const c = continuationOf(st); return c ? { continuation_seq: c.seq } : {} }
+  // a task's own turn: a main machine stretch says machine_stretch, a woken sub-agent continuation, anything else own
+  const ownOf = (st: any, main: boolean): 'machine_stretch' | 'continuation' | 'own' => main && st?.machine_stretch ? 'machine_stretch' : continuationOf(st) ? 'continuation' : 'own'
   try {
     s = await ensure($, L)
     if (!s) return res
@@ -514,7 +518,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
         await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop')
       }
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification
-        te = { task_session_id: anchor, attached: (await deferredAnchor($, L, s)) === anchor ? 'deferred' : continuationOf(state) ? 'continuation' : 'own', tools, ...seqOf(state) }
+        te = { task_session_id: anchor, attached: (await deferredAnchor($, L, s)) === anchor ? 'deferred' : ownOf(state, true), tools, ...seqOf(state) }
         L.deferred = anchor
         await $.fs.write(deferFile(s), anchor)
         if (!(await readDeferAnswer($, s, anchor).catch(() => undefined))) await storeDeferAnswer($, s, anchor, e.answer)  // 8.4.25: the ORIGINAL answer, once: a re-delegating turn never overwrites it
@@ -533,7 +537,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
         const stored = wasDeferred ? await readDeferAnswer($, s, anchor!).catch(() => undefined) : undefined
         await clearDeferred($, L, s)
         te = !state ? { task_session_id: anchor ?? null, attached: 'cleared', tools, reason: 'no_state' }
-          : { task_session_id: anchor ?? null, attached: wasDeferred ? 'deferred' : continuationOf(state) ? 'continuation' : 'own', tools, ...seqOf(state) }
+          : { task_session_id: anchor ?? null, attached: wasDeferred ? 'deferred' : ownOf(state, true), tools, ...seqOf(state) }
         if ((await learn($, L, s, 'main', e.answer, 'Stop', effort, undefined, undefined, anchor ?? null, undefined, wasDeferred ? { answer: stored } : undefined)) === true) line = learnLine(review)
       }
     } else {
@@ -544,7 +548,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       L.agentTurnSeen?.delete(agentId)
       const aborted = e.reason !== 'answer' || e.isAborted
       te = aborted ? { task_session_id: st?.task_session_id ?? null, attached: 'cleared', tools, reason: 'aborted' }
-        : st ? { task_session_id: st.task_session_id ?? null, attached: continuationOf(st) ? 'continuation' : 'own', tools, ...seqOf(st) }
+        : st ? { task_session_id: st.task_session_id ?? null, attached: ownOf(st, false), tools, ...seqOf(st) }
         : { task_session_id: null, attached: 'cleared', tools, reason: await disabled($, s) ? 'disabled' : 'no_state' }
       if (aborted) await abstain($, L, s, agentId, st, e.reason, 'SubagentStop')
       else await learn($, L, s, agentId, handback || e.answer, 'SubagentStop', effort, handback ? 4000 : 2000,  // the cap only when full steps are off

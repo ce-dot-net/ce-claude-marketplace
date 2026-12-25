@@ -272,7 +272,7 @@ test('S10 a stretch\'s end leaves last-main-applied.json byte-identical and a pe
 test('S11 exactly one turn_end row per turn end across the branches of turnComplete (a repeated turn key writes none)', async ($, on) => {
   const h = mk(on)
   const complete = (turnId: string, o: any = {}) => $.turn.complete({ answer: 'a', durationMs: 5, isAborted: false, turnId, reason: 'answer', ...o } as any)
-  await submit($, NOTE, 'task-notification'); await $.turn.start({ text: NOTE, turnId: 'n0' } as any); await bash($, 'x', null); await complete('n0')  // cleared no_record
+  await submit($, NOTE, 'task-notification'); await $.turn.start({ text: NOTE, turnId: 'n0' } as any); await bash($, 'x', null); await complete('n0')  // stage 2: a main machine stretch (one call: skipped by its gate)
   await mainTask($, h)                                                      // t1
   await submit($, 'ok'); await $.turn.start({ text: 'ok', turnId: 't1b' } as any); await complete('t1b')  // a short "ok" with the task on disk: open_state
   await ($ as any).classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] })
@@ -286,7 +286,7 @@ test('S11 exactly one turn_end row per turn end across the branches of turnCompl
   await wake($, NOTE); await work($); await done($, 'b', 'agent-1')         // sub-agent: continuation
   await $.turn.start({ text: 'x', turnId: 'z1', agentId: 'agent-9' } as any); await complete('z1', { agentId: 'agent-9' })  // an agent no hook anchored: cleared no_state
   const te = turnEnds(h).map((r: any) => [r.agent_id, r.attached, r.reason])
-  expect(te).toEqual([[null, 'cleared', 'no_record'], [null, 'open_state', undefined], [null, 'own', undefined], [null, 'deferred', undefined],
+  expect(te).toEqual([[null, 'machine_stretch', undefined], [null, 'open_state', undefined], [null, 'own', undefined], [null, 'deferred', undefined],
     [null, 'cleared', 'aborted'], [null, 'cleared', 'not_a_wake'], ['agent-1', 'own', undefined], ['agent-1', 'continuation', undefined], ['agent-9', 'cleared', 'no_state']])
   for (const r of turnEnds(h)) {
     expect(r.session_id).toBe(SID)

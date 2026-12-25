@@ -23,7 +23,7 @@ import { humanPart } from '../lib/humanpart'
 import { unknownPasteShape } from '../lib/paste'
 import { deferredHumanPending, noteUserMessage, queueOwnText, taskAnswerEnd } from '../io/usermsg'
 import { partialDeferred } from './turn'
-import { wakeKind } from '../io/continuation'
+import { agentFrom, jobText, notificationIds, reportText, startStretch } from '../io/continuation'
 import { isUuid } from '../lib/trace'
 import type { FollowupMode } from '../lib/cohort'
 
@@ -313,7 +313,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const midTurn = e.turnId !== undefined
   // 8.4.7: a machine-origin turn of a learned kind (not mid-turn, no command, not meta) is searched and learned like a task, marked non-human:
   // the wrapper tags are stripped, and it never counts as a human prompt (no rejection check, no votes, no self-eval; see handlers/turn.ts)
-  const machineKind: string | undefined = !midTurn && !e.command && !e.isMeta && e.origin && LEARNED_MACHINE_ORIGINS.has(e.origin.kind) ? e.origin.kind : undefined
+  // a sub-agent's hand-back (<agent-message) is no such task: it is a machine stretch below (P2)
+  const machineKind: string | undefined = !midTurn && !e.command && !e.isMeta && e.origin && LEARNED_MACHINE_ORIGINS.has(e.origin.kind) && wrapperOf(text) !== 'agent_message' ? e.origin.kind : undefined
   const body = machineKind ? stripMachineWrapper(text) : text
   const reason0 = machineKind ? (skipReason(body, s.minChars, s.extraPrefixes) ? 'machine_prompt' : null)
     : e.origin && MACHINE_ORIGINS.has(e.origin.kind) ? 'machine_prompt'
@@ -334,10 +335,16 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
     if (!midTurn) {
-      const anchor = reason === 'machine_prompt' || reason === 'deferred_task_pending' ? await deferredAnchor($, L, s) : null
+      let anchor = reason === 'machine_prompt' || reason === 'deferred_task_pending' ? await deferredAnchor($, L, s) : null
+      // a machine stretch (io/continuation.ts): a turn OPENED by a task notification (M1) or a sub-agent's hand-back (P2) with no deferred task and no open
+      // task state is its own machine task: fresh id, no search, the job / report as text, continuation_of when the launch record knows the launching task
+      const notif = e.origin?.kind === 'task-notification', handback = wrapperOf(text) === 'agent_message' && e.origin?.kind !== 'composer'
+      if (!anchor && reason === 'machine_prompt' && !e.command && (notif || handback) && !(await readState($, s, 'main')) && !(await disabled($, s))) {
+        if (notif) anchor = await startStretch($, L, s, 'task-notification', jobText(text), notificationIds(text))
+        else { const from = agentFrom(text); anchor = await startStretch($, L, s, 'peer', reportText(text, from && (L.agentTypes.get(from) ?? from)), { agentId: from }) }
+      }
       L.pendingMain = anchor
-      // a turn bound to nothing: why, for its turn_end row (a wake no task takes up: no_record; anything else: not_a_wake)
-      L.pendingWhy = anchor ? undefined : reason === 'machine_prompt' && wakeKind(text, e.origin?.kind) !== 'none' ? 'no_record' : 'not_a_wake'
+      L.pendingWhy = anchor ? undefined : 'not_a_wake'  // a turn bound to nothing, for its turn_end row
     }
     // 8.4.21: a short typed decision ('nicht Opus') makes no task: it travels with the next learned trace
     if (reason === 'prompt_too_short' && !midTurn && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, null).catch(() => {})

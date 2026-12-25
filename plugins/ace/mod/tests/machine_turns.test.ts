@@ -77,10 +77,12 @@ test('8.4.7: a [SYSTEM NOTIFICATION] marker is stripped', async ($, on) => {
   expect(h.searches()[0]!.stdin).toBe(INNER)
 })
 
-test('8.4.7: an <agent-message> wrapper is stripped', async ($, on) => {
+test('8.4.7 / P2: an <agent-message> (a sub-agent hand-back) is not searched; its stretch text is the report without the wrapper', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
-  await machineTurn($, [EDIT], `<agent-message id="1">${INNER}</agent-message>`, 'scheduled-trigger')
-  expect(h.searches()[0]!.stdin).toBe(INNER)
+  await submit($, `<agent-message id="1">${INNER}</agent-message>`, 'scheduled-trigger')
+  expect(h.searches().length).toBe(0)
+  expect(/<\/?agent-message/.test(h.state()!.user_prompt)).toBe(false)
+  expect(h.state()!.user_prompt).toContain(INNER)
 })
 
 test('8.4.7: task-notification, unclassified, a short ACK and an empty wrapper stay skipped', async ($, on) => {
