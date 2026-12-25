@@ -117,12 +117,12 @@ test('h. last-main-applied.json carries applied_evidence; the kept-past-taskless
   const h = host(on, base({ files: BOTH }))
   await task($, h)
   const before = rec(h)
-  expect(before.applied_evidence).toEqual({ [LOG[A]]: 'declared', [LOG[B]]: 'declared', [LOG[C]]: 'token' })
+  expect(before.applied_evidence).toEqual({ [LOG[A]]: 'declared_bare', [LOG[B]]: 'declared_bare', [LOG[C]]: 'token' })  // declaration intake: 'declared' is now one of three classes
   expect(before.applied_log_ids).toEqual([LOG[A], LOG[B], LOG[C]])
   await submit($, 'warum?')
   await $.turn.start({ text: 'warum?', turnId: 't9' } as any)
   await $.turn.complete({ answer: 'weil darum', durationMs: 5, isAborted: false, turnId: 't9', reason: 'answer' } as any)
-  expect(rec(h)).toEqual({ ...before, answer_tail: 'weil darum', kept_past_taskless: true })
+  expect(rec(h)).toEqual({ ...before, answer_tail: 'weil darum', kept_past_taskless: true, state: 'kept' })  // state: the record state (io/reaction.ts)
 })
 test('i. feedbackDetect: model_weak passes with model_conf; an unknown value is still dropped', () => {
   expect(feedbackDetect({ detect_source: 'model_weak', model_conf: 0.654 })).toEqual({ detect_source: 'model_weak', model_conf: 0.65 })
@@ -226,6 +226,23 @@ test('a declared label on an id that is not in applied_log_ids is ignored', asyn
   const h = host(on, base({ model: ans(0.65), files: BOTH }))
   const { pending } = await flow($, h, undefined, () => { const r = JSON.parse(h.files.get(REC)!); r.applied_evidence['99999'] = 'declared'; h.files.set(REC, JSON.stringify(r)) })
   expect(pending.applied_log_ids).toEqual([LOG[A], LOG[B]])
+})
+// declaration intake: the selection takes declared_own and declared_bare (and an old record's 'declared', the test above), never declared_task
+const relabel = (h: any, ev: Record<string, string>) => () => { const r = JSON.parse(h.files.get(REC)!); r.applied_evidence = ev; h.files.set(REC, JSON.stringify(r)) }
+test('declaration intake: own and bare are downvoted, task is not', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  const { pending } = await flow($, h, undefined, relabel(h, { [LOG[A]]: 'declared_task', [LOG[B]]: 'declared_own', [LOG[C]]: 'declared_bare' }))
+  expect(pending.applied_log_ids).toEqual([LOG[B], LOG[C]])
+})
+test('declaration intake: only declared_task (and token): no_declared', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  const { pending } = await flow($, h, undefined, relabel(h, { [LOG[A]]: 'declared_task', [LOG[B]]: 'declared_task', [LOG[C]]: 'token' }))
+  expect([pending, checks(h).weak]).toEqual([undefined, 'no_declared'])
+})
+test('declaration intake: an old record that still says declared counts as declared_bare', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  const { pending } = await flow($, h, undefined, relabel(h, { [LOG[A]]: 'declared', [LOG[B]]: 'self_eval', [LOG[C]]: 'token' }))
+  expect(pending.applied_log_ids).toEqual([LOG[A]])
 })
 test('a previous record of shown scope (no evidenced ids): no_declared', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: { ...BOTH, ...capFile(VOTE_SCOPE_FILE) } }))

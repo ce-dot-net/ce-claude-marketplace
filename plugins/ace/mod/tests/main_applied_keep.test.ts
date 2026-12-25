@@ -38,7 +38,7 @@ test('task -> task-less human answer -> approval: the vote carries the main task
   expect(before.applied_log_ids).toEqual([log])
   await taskless($)
   const kept = rec(h)
-  expect(kept).toEqual({ ...before, answer_tail: 'weil darum', kept_past_taskless: true })
+  expect(kept).toEqual({ ...before, answer_tail: 'weil darum', kept_past_taskless: true, state: 'kept' })  // state: the record state (io/reaction.ts)
   await submit($, 'Perfekt, danke!')
   expect((await nextTrace($, h)).feedback).toEqual({ kind: 'upvote', applied_log_ids: [log], detect_source: 'phrase' })
 })
@@ -91,7 +91,7 @@ test('repeated task-less answers: the record stays the task\'s, at unchanged, an
   await taskless($, 'warum?', 'erste antwort')
   await h.clock.advance(1000)
   await taskless($, 'und wieso?', 'zweite antwort')
-  expect(rec(h)).toEqual({ ...before, answer_tail: 'zweite antwort', kept_past_taskless: true })
+  expect(rec(h)).toEqual({ ...before, answer_tail: 'zweite antwort', kept_past_taskless: true, state: 'kept' })
 })
 
 test('kept record: a model-path rejection is skipped (no model call, failed kept_phrase_only), no vote', async ($, on) => {

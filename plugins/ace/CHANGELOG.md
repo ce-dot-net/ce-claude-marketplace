@@ -5,6 +5,73 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.28] - 2026-12-25
+
+Two modules in one release: the intake of a person's reaction to the previous task (`mod/io/reaction.ts`) and the intake of the agent's "Patterns used:" declaration (`mod/lib/declare.ts`), plus two test repairs.
+
+Nothing new is sent to the server. The feedback fields of a vote are unchanged, and the new declaration classes travel only while the server lists the capability `applied_evidence`, which today's server does not. What users see: a new hint line under every lesson block, a changed band row, and a message when a vote is refused. No new environment flag.
+
+### Reactions
+
+A reaction is a person's feedback on the previous task: a typed follow-up, a band key (u / d), or `/ace-up` / `/ace-down`.
+
+- One module, `mod/io/reaction.ts`. It is the one reader and writer of the previous task's target record (`last-main-applied.json`), holds the one target resolver, and is the one writer of a pending vote for all five paths (`key`, `command`, `phrase`, `model`, `model_weak`). The duplicated writers are gone.
+- A main turn that ends while background work is still running, or that is aborted, now writes its own target record (state `deferred` / `aborted`).
+  - Before: a reaction in that window was judged against the task BEFORE it, or found no target.
+  - In 30 days of local logs, 27 typed prompts arrived in such a background window and 12 of them were judged against the older task. After an aborted turn there were 5 prompts, 4 of them judged against an older record.
+  - A stale record of this kind (6 h) is cleared as before.
+- The band row appears only for a finished task: not while the task's own evaluation runs, not while the task is deferred, not after an abort.
+  - The row now names `/ace-up` and `/ace-down`, which work from the prompt box. The u / d keys need the row to have focus.
+  - A refused press says why in a toast instead of being silent.
+- If a vote for another target is still waiting to be sent, a new reaction is refused with a message and a log row, and the older vote goes out with the next learn. Before, the new vote silently overwrote the older one.
+  - A waiting vote that would be dropped anyway (6 h old, or a weak vote the server does not take) does not block: it is replaced, with one `vote_dropped` row.
+- A failed write after the claim no longer locks the task and no longer reports "already voted": the claim is released and the refusal says the vote could not be saved.
+- New log rows and fields, all text-free:
+  - `reaction_seen`: one row per reaction chance.
+  - `vote_row_shown`: one row per task the band row is drawn for.
+  - `vote_refused`: one row per refused attempt, with a reason word.
+  - `path`, `reaction_id`, `target_kind`, `target_state` on the vote rows.
+  - `carried_by_own_task` on `vote_consumed`.
+  - The reaction id stays in the local files and the log. It is never sent.
+- Nothing changes in what is sent to the server: the same feedback fields, the same `detect_source` values.
+
+Known limits:
+- A reload in the middle of a task's evaluation hides that task's band row for up to 6 h. The commands still work.
+- The u / d keys over SSH or inside a terminal multiplexer are not verified on a real session.
+- While a vote waits to be sent (auth held, or several skipped tasks in a row), new reactions are refused, each with a `vote_refused` row.
+
+### Declared use
+
+Declared use is the agent's "Patterns used:" line at the end of its answer.
+
+- The hint at the end of every lesson block now asks, per pattern actually applied, for the id and a few words on what was taken from it, and to list none when none was applied. The new text:
+
+  ```
+  Each pattern has an id. If you applied patterns, end with "Patterns used:" and one line per pattern: "<id>: <what you took from it, in a few words>"; list none if you applied none.
+  ```
+- One parser (`mod/lib/declare.ts`) for the old single line and the new per-line form. "none" means none. Prose after the declaration is never read as an item. Only ids that were shown to the agent count.
+- Each declared id gets one of three classes: `declared_own`, `declared_bare` or `declared_task`. The class comes from a lexical rule: whether tokens of the lesson appear in the agent's own steps, counted once with and once without the tokens that are already in the task text.
+  - These classes are COUNTERS, not a quality label. A check against blind judges showed that the lexical rule does not identify real use: on 130 judged showings it found 26 % of the followed lessons, and it misfiled the two lessons that really added something.
+- The three classes replace the single value `declared` in `trace.applied_evidence`. That field is sent ONLY while the server lists the capability `applied_evidence`; today's server does not, so nothing new is sent.
+  - Which ids are sent as applied is unchanged.
+  - The agent's words are never sent and never logged (the log keeps only their length).
+- A declared id whose only evidence sits in the task text (`declared_task`) is no longer a target of a weak rejection.
+- New text-free log row `declaration`: one per learn in which lessons were shown, also when nothing was declared.
+- The execution row now carries the outcome of the main task's self-evaluation: `self_eval` (`answered`, `answered_none`, `unparsable`, `timeout`, `failed`, `flushed`, or one of `not_run_partial`, `not_run_machine`, `not_run_hook`, `not_run_none_shown`, `not_run_headless`, `not_run_switch`), `self_eval_ms`, `self_eval_ids`, `self_eval_model`. The self-evaluation itself behaves as before.
+
+Measured background (24 sub-agent tasks of one day, two blind reads; a small sample, not a production measurement):
+- A declared id is a good sign that the agent did what the lesson says: 79 % of the declared lessons against 25 % of the others.
+- It is almost never a sign that the lesson added something the task text did not already contain: 1 of 33 declared.
+
+Known limits:
+- A parked learn with Python missing logs `self_eval: flushed`.
+- The server cannot recompute the class for a lesson that was delivered after a tool step: that step count is not in the trace.
+
+### Tests
+- Two load-dependent installer tests are now deterministic (`tests/test_cli_auto_install.py`, `tests/test_cli_abi_crash.py`): the failure stamp is read from the state file instead of the wall clock, and the detached child is stubbed. Two sibling tests with the same pattern got the same repair. No product code changed for it.
+- New: `mod/tests/reaction.test.ts`, `mod/tests/declare.test.ts`, `mod/tests/declare_turn.test.ts`, `mod/tests/self_eval_row.test.ts`, `tests/test_declare_classes_twin.py`.
+- Release branch: mod 3938 pass / 0 fail (131 files); Python `rstest` 1305 passed, 166 skipped, 53 deselected; `claude plugin validate plugins/ace --strict` passes.
+
 ## [8.4.27] - 2026-12-25
 
 No change for users until the server announces the capability `action_trigger`. Today's server does not list it under `supports`, so no action search runs yet. No new environment flag.

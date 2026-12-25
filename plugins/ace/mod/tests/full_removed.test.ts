@@ -7,7 +7,8 @@ import S100 from './fixtures/search_100.ts'
 import { renderCohort } from '../lib/cohort.ts'
 import { cpLen } from '../lib/text.ts'
 import { CEILING } from '../lib/render.ts'
-import { FRAMING_LINE, HINT_LINE } from '../lib/evidence.ts'
+import { FRAMING_LINE } from '../lib/evidence.ts'
+import { HINT_LINE } from '../lib/declare.ts'
 import { HUMAN, PDIR, SDIR, SW, bound, done, host, mainTask, settle, spawn, submit } from './helpers.ts'
 
 const DOMAINS = { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }

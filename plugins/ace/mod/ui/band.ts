@@ -14,7 +14,7 @@ import { CLIENT_POLICY_FILE, clientPolicyBand } from '../lib/cohort'
 import { updateBandLine } from '../lib/update'
 import { switchOff } from '../lib/switches'
 import { clickUpdate } from '../io/update'
-import { ballot, castVote, type VoteKind } from '../io/vote'
+import { type VoteKind, ballot, castReaction, noteRowShown, refusalText, rowAllowed } from '../io/reaction'
 
 const BAND = { plugin: 'ace', key: 'band' } as const
 const PENDING = { plugin: 'ace', key: 'pending' } as const
@@ -157,7 +157,7 @@ export async function bandAction($: any, L: Load, p: any): Promise<string> {
 }
 
 // 8.4.5 the vote row, the last thing the band shows (login / bind / update / confirm rows come first and are never displaced). One press
-// = castVote (io/vote.ts, the same as /ace-up /ace-down), a toast, and the row is gone. LETTER hotkeys u / d only: they fire while the band
+// = castReaction (io/reaction.ts, the same as /ace-up /ace-down), a toast (a refusal says why), and the row is gone. The row names the commands: they work from the prompt box. LETTER hotkeys u / d only: they fire while the band
 // holds the focus, never from the composer; a bare digit would answer a numbered menu typed into an empty composer (the platform lets a band
 // Button take it), so none is used. Never while a survey holds the band, while the
 // band is collapsed, headless, or when the answer ended with a question (the person's reply is the next prompt, not a vote).
@@ -167,11 +167,15 @@ async function voteRow($: any, L: Load, e: any, { Box, Text, Button }: any) {
   if (L.interactive === false || p?.hasSurvey || p?.isCollapsed || p?.isWorking) return undefined  // working: the record still names the PREVIOUS task until this one's Stop
   await $.state.get(VOTE_STATE)  // read while drawn: a write of it (a vote, a new record) draws the row again
   const b = await ballot($, L)
-  if (!b || b === 'voted' || b === 'control' || QUESTION.test(b.tail.trim())) return undefined
-  const press = (kind: VoteKind) => async () => { if (await castVote($, L, kind, b.tsid) === 'ok') $.ui.toast('ACE: Vote noted') }  // the task this row was drawn for
-  return h(Box, null, h(Text, null, b.scope === 'shown' ? 'ACE: patterns shown. ' : 'ACE: patterns used. '),
+  // only a finished task's record (final / kept) asks for its one vote: not provisional (no evidenced ids yet), deferred (background work runs), aborted or
+  // unknown; the commands and a typed reaction still work for all of them
+  if (!b || b.refusal || !rowAllowed(b.t) || QUESTION.test(b.t.tail.trim())) return undefined
+  noteRowShown($, b.s, b.t)
+  const tsid = b.t.tsid ?? undefined
+  const press = (kind: VoteKind) => async () => { const r = await castReaction($, { kind, path: 'key' }, { L, expectTsid: tsid }); $.ui.toast(r === 'ok' ? 'ACE: Vote noted' : refusalText(r)) }  // the task this row was drawn for
+  return h(Box, null, h(Text, null, b.t.kind === 'shown' ? 'ACE: patterns shown. ' : 'ACE: patterns used. '),
     h(Button, { key: 'vote-up', plain: true, hotkey: 'u', label: 'helpful', onPress: press('upvote') }), h(Text, null, '  '),
-    h(Button, { key: 'vote-down', plain: true, hotkey: 'd', label: 'not helpful', onPress: press('downvote') }))
+    h(Button, { key: 'vote-down', plain: true, hotkey: 'd', label: 'not helpful', onPress: press('downvote') }), h(Text, null, '  (or /ace-up /ace-down)'))
 }
 
 export async function renderBand($: any, L: Load, e: any, next: any) {

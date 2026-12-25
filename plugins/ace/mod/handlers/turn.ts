@@ -8,7 +8,8 @@ import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io
 import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, appliedEvidenceAnnounced, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
-import { APPLIED_LOG_IDS_CAP, REJECTION_PREV_MAX_AGE_S, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, declaredIds, evidenceByLogId, afterOf } from '../lib/evidence'
+import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf } from '../lib/evidence'
+import { DECLARED_CLASSES, NO_DECLARATION, evidenceByLogId, runIntake } from '../lib/declare'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { appliedProfile, safeComponent as safe } from '../lib/state'
@@ -16,6 +17,7 @@ import { isValidPatternId } from '../lib/render'
 import { BUDGET_MS, BUDGET_WAITED_MS, staleCheck } from '../lib/stale'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasSubstantialWork, textCapChars, isTrivialTask, learnArgv, reclaimTrace } from '../lib/trace'
 import { enqueueVerified, settleVote } from '../io/vote'
+import { noteTarget, readTarget } from '../io/reaction'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice, normWs } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
@@ -34,7 +36,7 @@ export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
 }
 // 8.4.5: the ids INJECTED into the task (state pattern_ids through retrieval_log_ids), recorded as `shown_ids` ONLY when nothing was evidenced:
 // the fallback of the EXPLICIT vote commands (io/vote.ts). With evidenced ids the record is byte-identical to 8.4.5.
-// the vote record's per-id evidence: the labels of exactly the ids in the record (weak rejection: only 'declared' ones are downvoted); omitted when empty
+// the vote record's per-id evidence: the labels of exactly the ids in the record (weak rejection: only declared_own / declared_bare ones are downvoted, lib/declare.ts weakRejectable); omitted when empty
 const recEvidence = (ev: Record<string, string>, ids: number[]) => {
   const o = Object.fromEntries(ids.filter(i => String(i) in ev).map(i => [String(i), ev[String(i)]]))
   return Object.keys(o).length ? { applied_evidence: o } : {}
@@ -74,9 +76,13 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // 8.2.9: every main Stop with a task state first records it with [] ids (skipped tasks stay so; a turn without state, e.g. a
   // task-notification, keeps the previous record): a rejection must hit the task it rejected, never an older one. The real
   // record further down overwrites it once the evidenced ids are known (after the self-eval).
+  // 'provisional' lasts only while this learn runs: endTarget (the ONE finalise step: the finally below noteMain until dispatch takes over, then dispatch's
+  // own finally) marks the record final if it still names this task as provisional (a skip, a throw, a parked learn, a failed final write)
+  let noted = false
+  const endTarget = async () => { if (noted) await noteTarget($, s, { final: state?.task_session_id }) }
   const noteMain = async () => {
-    if (!partial && key === 'main' && hook === 'Stop' && !state?.task_origin)  // 8.4.7: a machine task never replaces the human task's record
-      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: state?.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state?.retrieval_id ?? null })).catch(() => {})  // 8.4.3: the target of an unresolved vote (the follow-up target has its own file)
+    if (!partial && key === 'main' && hook === 'Stop' && !state?.task_origin && (noted = true))  // 8.4.7: a machine task never replaces the human task's record
+      await noteTarget($, s, { task_session_id: state?.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(answer), retrieval_id: state?.retrieval_id ?? null, state: 'provisional' })  // 8.4.3: the target of an unresolved vote (the follow-up target has its own file)
   }
   if (!state) {
     await clearTools($, L, s, key)
@@ -88,6 +94,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // B1: queued NOW, before the self-eval window: a text that starts its own turn meanwhile is found there (dropPromoted); this task's trace never takes it
   if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step === undefined), 'undelivered', state.task_session_id)
   await noteMain()  // before the self-eval window: a quick rejection then finds [] (empty_ids), never an older task's ids
+  // from here to the hand-over to dispatch (which ends the target in its own finally), any end of this learn (a skip, a throw) runs endTarget once
+  let handed = false
+  try {
   const prompt: string = state.user_prompt ?? ''
   const machine: string | undefined = key === 'main' && typeof state.task_origin === 'string' && state.task_origin ? state.task_origin : undefined  // 8.4.7: a machine-origin task: no votes, no rejection record, no self-eval
   const agentType: string = agentId ? state.agent_type ?? 'unknown' : 'main'
@@ -132,7 +141,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const finalMsg = joinAnswers(deferred?.answer, usedText), exclude = normWs(prompt).toLowerCase(), why = new Map<string, 'message' | 'token'>()
   const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, finalMsg, hayOf, { msgOk: laterStep, exclude, why })
   // the model (self-eval) credit of a late lesson is accepted only when the LATER steps touch it (its id or one non-generic evidence token); the rest is advisory
-  const touched = new Set(usedPatternIds(playbook, state.pattern_contents ?? {}, undefined, hayOf, { touch: true }).filter(late))
+  const touchAll = usedPatternIds(playbook, state.pattern_contents ?? {}, undefined, hayOf, { touch: true })  // also the declaration intake's token_any (one pass)
+  const touched = new Set(touchAll.filter(late))
   const tsid: string | undefined = state.task_session_id ?? undefined
   const effort = effortEvent || await $.env.get('CLAUDE_EFFORT') || 'normal'
   // Lock BEFORE anything async (session.end keeps the dir); state and tools are captured, so reap now: a new prompt may
@@ -148,21 +158,38 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const parentHead = main && state.parent_task_id && main.task_session_id === state.parent_task_id ? main.start_head : undefined
   const headFrom = state.start_head ? 'task' : parentHead ? 'parent' : 'learn'
   // item D / H1: main agent, patterns injected -> the self-eval path, which nobody waits for (see below)
-  const later = (!partial || (!!deferred?.answer && !!deferred.evalOk)) && !park && !machine && hook === 'Stop' && !!playbook.length && L.interactive !== false && (await $.env.get('ACE_SELF_EVAL')) !== '0'  // a rejecting call falls back too
+  // the first reason the self-eval is not made, in the order of the `later` condition (null = it is made); the switch is read last, as before
+  // a parked learn (park) has no self-eval either, but it writes no execution row, so it has no word here
+  const notRun: string | null = partial && !(deferred?.answer && deferred.evalOk) ? 'not_run_partial' : park ? null : machine ? 'not_run_machine'
+    : hook !== 'Stop' ? 'not_run_hook' : !playbook.length ? 'not_run_none_shown' : L.interactive === false ? 'not_run_headless'
+    : (await $.env.get('ACE_SELF_EVAL')) === '0' ? 'not_run_switch' : null
+  const later = notRun === null && !park  // a rejecting call falls back too
+  let se: SelfEvalOutcome | undefined  // the self-eval's outcome once it is known; dispatch snapshots it on its first line (unset = the session-end flush sent the learn first)
   let staleDone: object | undefined, leave!: () => void
   const left = new Promise<void>(r => { leave = r })  // session end: the learn stops waiting for the check
   const stale = staleCheck($, L, s.cwd, state.start_head || parentHead || git?.commit_hash, playbook, state.pattern_contents ?? {}, headFrom,
     later ? BUDGET_MS : BUDGET_WAITED_MS).then(r => (staleDone = r))
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
+    const seAt = se  // the row describes what THIS trace is built on: a call settling while it is built changes nothing
     const m = new Set((modelUsed ?? []).filter(id => !late(id) || touched.has(id))), tk = new Set(tokenUsed)  // 8.4.23
     const used = playbook.filter(id => m.has(id) || tk.has(id))  // item H: H1 ∪ H2, injected set, injected order
     const usedIds = used.filter(isValidPatternId).slice(0, 20)  // log row: valid shape only; absent when none is left
-    // applied_evidence: why each used id passed, declared (the last "Patterns used:" line) > self_eval > mentioned (id elsewhere in the final message) > token
-    const decl = new Set(declaredIds(finalMsg, playbook))
-    const srcOf = (id: string) => why.get(id) === 'message' && decl.has(id) ? 'declared' : m.has(id) ? 'self_eval' : why.get(id) === 'message' ? 'mentioned' : 'token'
-    const usedEvidence = { declared: 0, mentioned: 0, self_eval: 0, token: 0 }
-    for (const id of used) usedEvidence[srcOf(id) as keyof typeof usedEvidence]++
+    // applied_evidence: why each used id passed, its declared class (the last "Patterns used:" declaration, lib/declare.ts) > self_eval > mentioned (id elsewhere in the final message) > token.
+    // The class is a counter from the learn's own per-step haystack (r.hay, the token path's), the task text, the final message and the shown lessons; it never
+    // changes which ids are used. Guarded: a throw there is one error row and the learn goes on as if nothing had been declared.
+    const { dc, row: declRow, error: declErr } = playbook.length ? runIntake({ task_text: prompt, steps: recs.map((r, k) => ({ step: k + 1, hay: r.hay ?? '' })), final_message: finalMsg,
+      shown: playbook.map(id => ({ id, content: state.pattern_contents?.[id] ?? '' })), delivered_after: state.delivered_after, touch_any: touchAll, hayOf }, playbook) : { dc: NO_DECLARATION, row: undefined, error: undefined }
+    if (declErr) await relLog($, s, { timestamp: await nowIso($), event: 'error', hook, location: 'mod.declaration', error: declErr, source: 'mod' }).catch(() => {})
+    const decl = new Map<string, string>(dc.ids.map(v => [v.id, v.class]))
+    // a declared_task id the self-evaluation also named goes as self_eval (the stronger fact); declared_own / declared_bare win as 'declared' did
+    const srcOf = (id: string) => { const c = why.get(id) === 'message' ? decl.get(id) : undefined
+      return c && !(c === DECLARED_CLASSES.task && m.has(id)) ? c : m.has(id) ? 'self_eval' : why.get(id) === 'message' ? 'mentioned' : 'token' }
+    const usedEvidence = { declared: 0, mentioned: 0, self_eval: 0, token: 0 }  // the local row keeps one 'declared' count for the three classes
+    for (const id of used) { const k = srcOf(id); usedEvidence[(Object.values(DECLARED_CLASSES) as string[]).includes(k) ? 'declared' : k as keyof typeof usedEvidence]++ }
+    // one `declaration` row per learn with lessons shown (also without a declaration line: no_line): ids, counts, booleans only
+    if (declRow) await relLog($, s, { timestamp: await nowIso($), event: 'declaration', session_id: s.sessionId, task_session_id: tsid ?? null, agent_id: agentId ?? null, agent_type: agentType,
+      ...declRow, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), source: 'mod' }).catch(() => {})
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
     // §31: used only (this agent's own tools, report, self-eval); for the 20-cap Haiku ids first, then H2 ids, injected order
     const dv = key === 'main' && !park && !machine && !partial ? await takeDownvote($, s, tsid, true) : undefined
@@ -170,7 +197,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     // one feedback per trace: a pending downvote wins; a pending upvote then waits for the next main trace (within 6 h)
     const uv = key === 'main' && !park && !machine && !partial && !dv ? await takeUpvote($, s, tsid, true) : undefined  // dv: an unresolved downvote has [] ids
     // 8.4.5: the vote taken above stays on disk (claimed) until the send is known: settleVote consumes it on success, puts it back (and releases its claim lock) otherwise
-    const taken = dv ?? uv, settle = async (ok: boolean) => { if (taken) await settleVote($, s, dv ? 'downvote' : 'upvote', taken, ok) }
+    const taken = dv ?? uv, settle = async (ok: boolean) => { if (taken) await settleVote($, s, dv ? 'downvote' : 'upvote', taken, ok, tsid) }
     try { return await (async (): Promise<boolean> => {
     // 8.4.3: the pending follow-up (server-side judging), main only, never while parked
     const followup = key === 'main' && !park && !machine && !partial ? await takeFollowup($, s, state.retrieval_id, L) : undefined
@@ -191,9 +218,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     // the record a later rejection downvotes ([] too: rejecting a task without evidenced ids sends nothing); 8.4.3: its retrieval_id is
     // the target of a later follow-up (server-side judging)
     if (key === 'main' && !park && !machine && !partial) {
-      await writePrivate($, `${s.sdir}/last-main-applied.json`, JSON.stringify({ task_session_id: tsid ?? null, applied_log_ids: wire, ...shownField(state, wire), ...recEvidence(evAll, wire), at: await $.clock.now() / 1000, answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null })).catch(() => {})
-      // 8.4.5: the band's vote row draws again: with ids it finds this record; without, an empty write clears the previous task's row
-      await $.state.set(VOTE_STATE, wire.length || 'shown_ids' in shownField(state, wire) ? `rec:${tsid ?? ''}` : '').catch(() => {})
+      await noteTarget($, s, { task_session_id: tsid ?? null, applied_log_ids: wire, ...shownField(state, wire), ...recEvidence(evAll, wire), answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null, state: 'final' })  // also redraws the band's vote row
     }
     if (key === 'main' && !park && !machine && !partial && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: wire, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
@@ -234,7 +259,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       project_id: s.project, agent_type: agentType, patterns_used_count: playbook.length, pattern_ids: playbook.slice(0, 20), /* log-row size bound (not a relevance rule; the server's 20-id rule is APPLIED_LOG_IDS_CAP) */
       tools_executed: recs.length, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
       success: success ?? null, failed_steps, outcome_rule: OUTCOME_RULE, execution_time_seconds: Math.round((await $.clock.now() - t0) / 10) / 100, learning_sent: sent,
-      used_ids_count: used.length, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), ...(usedIds.length ? { used_ids: usedIds } : {}) /* ids only; log-row size bound like pattern_ids */, used_source: source, used_evidence: usedEvidence, ...(capped ? { used_ids_capped: true } : {}),
+      used_ids_count: used.length, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), ...(usedIds.length ? { used_ids: usedIds } : {}) /* ids only; log-row size bound like pattern_ids */, used_source: source, used_evidence: usedEvidence, ...(capped ? { used_ids_capped: true } : {}), ...selfEvalFields(notRun, seAt),
       source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant : null })  // 8.1.0 audit
     const log = `${s.logs}/ace-relevance.jsonl`
     const python = (await interpreter($, s.root)) ?? ''
@@ -294,7 +319,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success: success ?? null, spawn_exit: spawned?.exitCode ?? null,
       used_source: source, ...(trace.applied_log_ids.length && state.shown_scores ? { applied_profile: appliedProfile(state.shown_scores, trace.applied_log_ids) } : {}), source: 'mod' })
     return partial ? sent : !!spawned && spawned.exitCode === 0  // a queued partial trace will be sent: its follow-up is in it
-    })() } catch (e) { await settle(false); throw e }
+    })() } catch (e) { await settle(false); throw e } finally { await endTarget() }
   }
 
   // item D / H1: main agent, patterns injected -> a Haiku self-eval (review + evidenced ids) before the learn goes out.
@@ -302,6 +327,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // "learning sent" line goes out once the learn really did, with the review's parts (none at 0% or without one).
   // item 1a: non-interactive (-p, SDK): the process may exit right after this turn, so no wait; H2 only.
   if (later) {
+    handed = true
     // item 1b: session.end flushes a still-pending chain with H2 ids; whichever comes first dispatches, once.
     // the entry stays until the learn is out: a session end after the self-eval answered waits for that send, not for the check
     let sending: Promise<boolean> | undefined, dispatched: boolean | undefined
@@ -313,6 +339,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     L.pendingLearns.add(p)
     void selfEval($, s, gateText, combineAnswers(deferred?.answer, answer), playbook, state.pattern_contents ?? {}, recs, p.ctl.signal, state.delivered_after).catch(() => null)
       .then(async m => {
+        se = m?.outcome ?? { word: 'failed' }  // a throw after the call (review file write) was null before too
         if (!(await once(m?.ids ?? null))) { if (dispatched === false && deferred?.onUnsent) await deferred.onUnsent().catch(() => {}); return }  // a delayed partial dispatch that failed gives the typed follow-up back
         const rv = m?.review
         $.ui.log(learnLine(rv && Number(rv.quality_pct) > 0 ? rv : { time_saved: rv?.time_saved }))
@@ -320,17 +347,31 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       .catch(async err => { await rm($, lock).catch(() => {}); await relLog($, s, { timestamp: await nowIso($), event: 'error', hook, location: 'mod.self_eval', error: String(err).slice(0, 300), source: 'mod' }) })
     return 'later'
   }
+  handed = true
   return dispatch(null)
+  } finally { if (!handed) await endTarget() }
 }
-const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // 8.4.5: the band's vote row redraws on a write
 export const SELF_EVAL_MS = 15_000
+// the self-eval's outcome for the execution row, text-free: a fixed word, the call's wall time, how many shown ids the answer named (before
+// dispatch's late / touched filter), the model id the host reports. timeout = the call resolved 'aborted' (lib/rejection.ts reads it the same way)
+export type SelfEvalOutcome = { word: 'answered' | 'answered_none' | 'unparsable' | 'timeout' | 'failed'; ms?: number; named?: number; model?: string }
+export const selfEvalFields = (notRun: string | null, o: SelfEvalOutcome | undefined) => notRun ? { self_eval: notRun } : !o ? { self_eval: 'flushed' }
+  : { self_eval: o.word, ...(o.ms !== undefined ? { self_eval_ms: o.ms } : {}), ...(o.named !== undefined ? { self_eval_ids: o.named } : {}), ...(o.model ? { self_eval_model: o.model } : {}) }
+// ids: null when the call did not answer (as the null result before: the learn falls back to the token evidence); behaviour unchanged
 export async function selfEval($: any, s: Sess, task: string, answer: string, ids: string[], contents: Record<string, string>, recs: ToolRec[],
-  signal?: AbortSignal, after?: unknown): Promise<{ ids: string[]; review: any } | null> {
-  const r = await $.model.complete({ model: 'haiku', effort: 'low', timeoutMs: SELF_EVAL_MS, prompt: selfEvalPrompt({ task, answer, ids, contents, tools: recs, after }) }, { signal })
-  if (!r?.isAnswered || typeof r.text !== 'string') return null
+  signal?: AbortSignal, after?: unknown): Promise<{ ids: string[] | null; review: any; outcome: SelfEvalOutcome }> {
+  // the row's timing: Date.now (no host call: the model call must start before the first await, inside the hook, as before)
+  const t0 = Date.now(), ms = () => Math.max(0, Date.now() - t0)
+  let r: any
+  try { r = await $.model.complete({ model: 'haiku', effort: 'low', timeoutMs: SELF_EVAL_MS, prompt: selfEvalPrompt({ task, answer, ids, contents, tools: recs, after }) }, { signal }) }
+  catch { return { ids: null, review: undefined, outcome: { word: 'failed', ms: ms() } } }
+  const took = ms()
+  if (!r?.isAnswered || typeof r.text !== 'string') return { ids: null, review: undefined, outcome: { word: r?.reason === 'aborted' ? 'timeout' : 'failed', ms: took } }
+  const used = parseUsedIds(r.text, ids), model = typeof r.model === 'string' && r.model ? r.model.slice(0, 64) : undefined
+  const outcome: SelfEvalOutcome = { word: !/ACE_USED:/.test(r.text) ? 'unparsable' : used.length ? 'answered' : 'answered_none', ms: took, named: used.length, ...(model ? { model } : {}) }
   const review = parseAceReview(r.text)
   if (review && await logsSafe($, s, 'ace-review-result.json')) await $.fs.write(`${s.logs}/ace-review-result.json`, pyDumps(review))
-  return { ids: parseUsedIds(r.text, ids), review }
+  return { ids: used, review, outcome }
 }
 // Interrupted, refused, or ended by an API error (StopFailure in place of Stop): no outcome to credit (v7.1.3 orphan ruling).
 export async function abstain($: any, L: Load, s: Sess, key: string, state: any, reason: string, hook: string) {
@@ -416,13 +457,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       // task_session_id and `at` stay the task's, so the next approval / rejection still votes on it (it was dropped as empty_ids). Only answer_tail
       // follows the latest answer (the rejection model judges the reply against the answer it reacts to), and kept_past_taskless marks the record:
       // handlers/prompt.ts then lets only a PHRASE downvote. Stale or task-less records are replaced as before; a real task's record has no flag.
-      if (!anchor && human && e.reason === 'answer' && !e.isAborted) {
-        const keep = await readJson($, `${s.sdir}/last-main-applied.json`)
-        const keepAt = num(keep?.at)  // a fractional `at` reads back as a PyFloat: num() it, and write the kept record with pyDumps (JSON.stringify would make it {"v":..})
-        const keepIt = typeof keep?.task_session_id === 'string' && keep.task_session_id !== '' && keepAt !== undefined && await $.clock.now() / 1000 - keepAt < REJECTION_PREV_MAX_AGE_S
-        await writePrivate($, `${s.sdir}/last-main-applied.json`, keepIt ? pyDumps({ ...keep, answer_tail: answerTail(e.answer), kept_past_taskless: true })
-          : JSON.stringify({ task_session_id: null, applied_log_ids: [], at: await $.clock.now() / 1000, answer_tail: answerTail(e.answer), retrieval_id: null })).catch(() => {})
-      }
+      if (!anchor && human && e.reason === 'answer' && !e.isAborted) await noteTarget($, s, { taskless: answerTail(e.answer) })
       if (!anchor || (state && state.task_session_id !== anchor)) {
         if (anchor && state) {
           // 8.4.19: a turn anchored to ANOTHER task than the state's (the notification turn of a deferred task a promoted prompt overtook) is not the state task's
@@ -439,11 +474,22 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
           if (anchor || !state) await clearTools($, L, s, 'main')
         }
       }
-      else if (e.reason !== 'answer' || e.isAborted) { await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop') }
+      else if (e.reason !== 'answer' || e.isAborted) {
+        // an interrupted / refused / failed human task is what a reaction now answers (not the task before it): its target, state aborted (a machine task writes none)
+        try { if (state && !state.task_origin) await noteTarget($, s, { task_session_id: state.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(e.answer ?? ''), retrieval_id: state.retrieval_id ?? null, state: 'aborted' }) } catch { /* building the target never skips the turn end */ }
+        await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop')
+      }
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification
         L.deferred = anchor
         await $.fs.write(deferFile(s), anchor)
         if (!(await readDeferAnswer($, s, anchor).catch(() => undefined))) await storeDeferAnswer($, s, anchor, e.answer)  // 8.4.25: the ORIGINAL answer, once: a re-delegating turn never overwrites it
+        // the background window: a reaction now answers THIS task (a human task only), state deferred: no evidenced ids yet; the shown ones, this turn's answer
+        // tail, the task's retrieval id. A re-deferral of the same task moves only answer_tail (ids, retrieval id, `at`, state stay). Its deferred learn writes
+        // the real record over it (provisional, then final).
+        try {
+          if (!state.task_origin) await noteTarget($, s, (await readTarget($, s))?.task_session_id === anchor ? { tail: answerTail(e.answer) }
+            : { task_session_id: anchor, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(e.answer), retrieval_id: state.retrieval_id ?? null, state: 'deferred' })
+        } catch { /* building the target never skips the deferral (its row, the defer file) */ }
         const types: Record<string, number> = {}
         for (const t of running) types[t] = (types[t] ?? 0) + 1
         await relLog($, s, { timestamp: await nowIso($), event: 'learn_deferred', hook: 'Stop', session_id: s.sessionId, types, task_session_id: anchor, source: 'mod' })

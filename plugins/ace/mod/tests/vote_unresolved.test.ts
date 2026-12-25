@@ -350,19 +350,23 @@ for (const name of ['phrase_down', 'phrase_up', 'switch_off', 'too_long', 'revot
     expect(strip(snap)).toEqual(strip((GOLDEN as any)[name]))
   })
 
-// 8.4.5 (no_target): an unresolved vote without a UUID retrieval target books nothing on the server: it is never written, the drop is logged
+// 8.4.5 (no_target): an unresolved vote without a UUID retrieval target books nothing on the server: it is never written. The refusal at write time is
+// the one vote_refused row of io/reaction.ts (was vote_dropped no_target); the drop at take time stays vote_dropped
 const dropped = (h: any) => h.rows().filter((x: any) => x.event === 'vote_dropped')
-test('no_target: a phrase downvote with no record is not written; vote_dropped no_target', async ($, on) => {
+const refused = (h: any) => h.rows().filter((x: any) => x.event === 'vote_refused')
+test('no_target: a phrase downvote with no record is not written; vote_refused no_target', async ($, on) => {
   const h = host(on, base({ files: CAP_ON }))
   await submit($, 'das ist falsch'); await settle(h)
   expect(h.files.has(PD)).toBe(false)
-  expect(dropped(h).map((r: any) => [r.kind, r.reason])).toEqual([['downvote', 'no_target']])
+  expect(refused(h).map((r: any) => [r.kind, r.path, r.reason])).toEqual([['downvote', 'phrase', 'no_target']])
+  expect(dropped(h).length).toBe(0)
 })
-test('no_target: a phrase upvote on a task-less record is not written; vote_dropped no_target', async ($, on) => {
+test('no_target: a phrase upvote on a task-less record is not written; vote_refused no_target', async ($, on) => {
   const h = host(on, base({ files: { ...CAP_ON, [LMA]: JSON.stringify({ task_session_id: null, applied_log_ids: [], at: T0S, answer_tail: 'x', retrieval_id: null }) } }))
   await submit($, 'Perfekt, danke!'); await settle(h)
   expect(h.files.has(PU)).toBe(false)
-  expect(dropped(h).map((r: any) => [r.kind, r.reason])).toEqual([['upvote', 'no_target']])
+  expect(refused(h).map((r: any) => [r.kind, r.path, r.reason])).toEqual([['upvote', 'phrase', 'no_target']])
+  expect(dropped(h).length).toBe(0)
 })
 test('no_target: a pending unresolved file without a UUID target is dropped at take time (vote_dropped no_target), the trace carries no feedback', async ($, on) => {
   const h = host(on, base({ files: { [PD]: pend({ unresolved: true, target_retrieval_id: 'nope', detect_source: 'phrase' }) } }))

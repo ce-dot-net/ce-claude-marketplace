@@ -5,15 +5,16 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import S100 from './fixtures/search_100.ts'
-import { FRAMING_LINE, HINT_LINE } from '../lib/evidence.ts'
+import { FRAMING_LINE } from '../lib/evidence.ts'
+import { HINT_LINE } from '../lib/declare.ts'
 import { HUMAN, PDIR, TINY, done, execRow, host, mainTask, settle, spawn, submit } from './helpers.ts'
 
 const BUDGET = { ACE_RENDER_FULL_PCT: '0' }
 const DOMAINS = { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }
 const ends = (ctx: string) => ctx.trimEnd().endsWith('\n' + FRAMING_LINE + '\n' + HINT_LINE)  // 8.4.5: framing, then hint
 
-test('hint: one factual sentence, no tool, no switch', () => {
-  expect(HINT_LINE).toBe('Each pattern has an id. The ids of the patterns applied in a task can be reported as a final line "Patterns used: <ids>".')
+test('hint: two factual sentences (per applied pattern the id and what was taken; none when none), no tool, no switch', () => {
+  expect(HINT_LINE).toBe('Each pattern has an id. If you applied patterns, end with "Patterns used:" and one line per pattern: "<id>: <what you took from it, in a few words>"; list none if you applied none.')
   expect(/applied_patterns|tool/i.test(HINT_LINE)).toBe(false)
 })
 for (const [arm, env] of [['budget', BUDGET], ['full', { ACE_RENDER_FULL_PCT: '100' }]] as const)

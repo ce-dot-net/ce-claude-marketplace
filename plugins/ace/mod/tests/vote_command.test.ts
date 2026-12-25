@@ -71,7 +71,8 @@ test('the command and the band press write the SAME file (one castVote)', async 
   a.files.delete(DOWN); a.files.delete(LOCK); a.files.delete(`${SDIR}/vote-claim-${TSID}`)
   const ui = await $.ui.mount(BAND)
   await ui.press({ key: 'vote-down' }); await tick()
-  expect(a.files.get(DOWN)).toBe(viaCommand)
+  const local = (t: string | undefined) => t?.replace(/,"reaction_id":"[0-9a-f-]{36}","path":"[a-z_]+"/, '')  // the local join keys differ by path and chance (never sent)
+  expect(local(a.files.get(DOWN))).toBe(local(viaCommand))
   await ui.unmount()
 })
 
@@ -193,5 +194,5 @@ test('/ace-down stores the judged record\'s retrieval_id in the pending vote (a 
 test('/ace-up with a non-UUID record retrieval_id stores none (the vote file shape is unchanged)', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh, { retrieval_id: 'not-a-uuid' })
   await run($, 'ace-up')
-  expect(Object.keys(JSON.parse(hh.files.get(UP)!))).toEqual(['applied_log_ids', 'at', 'task_session_id', 'detect_source'])
+  expect(Object.keys(JSON.parse(hh.files.get(UP)!))).toEqual(['applied_log_ids', 'at', 'task_session_id', 'detect_source', 'reaction_id', 'path'])  // + the local join keys (io/reaction.ts)
 })

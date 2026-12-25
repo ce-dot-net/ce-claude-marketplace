@@ -5,7 +5,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { FRAMING_LINE, HINT_LINE } from '../lib/evidence.ts'
+import { FRAMING_LINE } from '../lib/evidence.ts'
+import { HINT_LINE } from '../lib/declare.ts'
 import { HUMAN, PDIR, done, host, mainTask, settle, spawn, submit } from './helpers.ts'
 
 const IDS: string[] = JSON.parse(S8).similar_patterns.map((p: any) => p.id).filter(Boolean)

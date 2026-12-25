@@ -1,8 +1,8 @@
-// 8.4.5 /ace-up and /ace-down: the typed twins of the band's vote row, the same castVote (io/vote.ts). Registered `immediate` (they run
+// 8.4.5 /ace-up and /ace-down: the typed twins of the band's vote row, the same castReaction (io/reaction.ts). Registered `immediate` (they run
 // while Claude works), model-free, no task (isNoTaskCommand: the prompt hook neither searches nor injects). The short aliases aup / adown
 // are tried first; an engine that refuses them (a name another command holds refuses the whole registration) still gets the primary names.
 import { type Load } from '../io/state'
-import { type VoteKind, castVote } from '../io/vote'
+import { type VoteKind, castReaction, refusalText } from '../io/reaction'
 
 const KIND: Record<string, VoteKind> = { 'ace-up': 'upvote', aup: 'upvote', 'ace-down': 'downvote', adown: 'downvote' }
 export const voteKind = (command: string): VoteKind | undefined => KIND[command]
@@ -15,9 +15,7 @@ export async function registerVoteCommands($: any) {
 }
 
 export async function voteCmd($: any, L: Load, kind: VoteKind): Promise<string> {
-  const r = await castVote($, L, kind)
-  if (r === 'control') return 'ACE: no vote in this session (control group)'
   // the rule: a command acts on the last COMPLETED answer (the record changes at Stop); while a newer turn runs, that is still the previous one
-  return r === 'ok' ? `ACE: Vote noted (${kind === 'upvote' ? 'helpful' : 'not helpful'}) for the last answer.`
-    : r === 'voted' || r === 'stale' ? 'ACE: Already voted on this task.' : 'ACE: Nothing to vote on (no recent answer with patterns).'
+  const r = await castReaction($, { kind, path: 'command' }, { L })
+  return r === 'ok' ? `ACE: Vote noted (${kind === 'upvote' ? 'helpful' : 'not helpful'}) for the last answer.` : refusalText(r)
 }

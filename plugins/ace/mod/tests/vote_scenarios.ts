@@ -93,9 +93,10 @@ export const SCENARIOS: Record<string, Sc> = {
   sink_phrase_down: { reply: 'das ist falsch', env: { ACE_TRACE_SINK: 'file:/home/u/sink' } },
 }
 const VOTE_FILES = ['pending-downvote.json', 'pending-upvote.json', 'last-downvoted-task']
-// 8.4.23: shown_count, evidenced_count, vote_scope (rejection_check), kept_past_taskless (upvote_check) postdate the frozen 8.4.2 rows
-const norm = (r: any) => { const { timestamp, model_ms, shown_count, evidenced_count, vote_scope, kept_past_taskless, ...x } = r; return { ...x, model_ms: model_ms === undefined ? undefined : typeof model_ms } }
-export const lma = (h: any) => { const t = h.files.get(`${SDIR}/last-main-applied.json`); if (t === undefined) return null; const { retrieval_id, shown_ids, ...x } = JSON.parse(t); return x }
+// 8.4.23: shown_count, evidenced_count, vote_scope (rejection_check), kept_past_taskless (upvote_check) postdate the frozen 8.4.2 rows;
+// reaction_id, target_kind, target_state (io/reaction.ts counters, pinned in reaction.test.ts) too
+const norm = (r: any) => { const { timestamp, model_ms, shown_count, evidenced_count, vote_scope, kept_past_taskless, reaction_id, target_kind, target_state, ...x } = r; return { ...x, model_ms: model_ms === undefined ? undefined : typeof model_ms } }
+export const lma = (h: any) => { const t = h.files.get(`${SDIR}/last-main-applied.json`); if (t === undefined) return null; const { retrieval_id, shown_ids, state, ...x } = JSON.parse(t); return x }  // state: the record state (io/reaction.ts), pinned in reaction.test.ts
 // task ids are random: each distinct uuid becomes U<n> in order of first appearance (its 8-char prefix U<n>.8)
 const canon = (o: any) => {
   // tool step times are wall-clock (not the mock clock): their numbers are masked, also inside JSON strings in argv
@@ -108,7 +109,9 @@ const canon = (o: any) => {
 }
 // 8.4.6 (F-P2): a pending vote also stores the judged task's retrieval_id (a UUID, right after task_session_id); the 8.4.2 capture has no such
 // key, so it is cut out textually (every other byte is still compared). Only the feedback-only flush reads it (vote_flush.test.ts pins it).
+// The local join keys reaction_id and path (io/reaction.ts, at the end of the file; never sent) are cut the same way.
 const noRid = (t: string | undefined) => t?.replace(/,"retrieval_id":"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/, '')
+  .replace(/,"reaction_id":"[0-9a-f-]{36}","path":"[a-z_]+"(,"lock_key":"[^"]*")?/, '')
 const voteFiles = (h: any) => Object.fromEntries(VOTE_FILES.map(f => [f, noRid(h.files.get(`${SDIR}/${f}`)) ?? null]))
 
 // respExtra: changes every search answer (e.g. adds followup_judging); none = the plain fixture, as captured on 8.4.2
@@ -154,10 +157,11 @@ const dropStale = (v: any): any => {
   // (plain JSON or escaped inside the launcher script), everything else stays byte-identical
   if (typeof v === 'string') return v.replace(/(?<="used_ids_count\\?": \d+), \\?"used_ids\\?": \[[^\]]*\]/g, '')  // only right after used_ids_count (the row position): a used_ids in the queue meta or the trace still fails the golden
     .replace(/(?<="used_source\\?": \\?"[a-z]+\\?"), \\?"used_evidence\\?": \{[^}]*\}/g, '')  // applied_evidence: the execution row gains used_evidence (counts only; pinned in applied_evidence.test.ts), right after used_source
+    .replace(/, \\?"self_eval(?:_ms|_ids)?\\?": (?:\\?"[a-z_]+\\?"|\d+)/g, '').replace(/, \\?"self_eval_model\\?": \\?"[^"\\]*\\?"/g, '')  // the execution row gains the self-eval outcome (fixed words and numbers; pinned in self_eval_row.test.ts)
   if (Array.isArray(v)) return v.map(dropStale)
   if (!v || typeof v !== 'object') return v
   const o: any = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dropStale(x)]))
-  if (o.event === 'execution') delete o.used_evidence
+  if (o.event === 'execution') { delete o.used_evidence; for (const k of ['self_eval', 'self_eval_ms', 'self_eval_ids', 'self_eval_model']) delete o[k] }
   if (o.event === 'rejection_check') delete o.weak  // weak rejection: a reject verdict in [0.5, 0.8) says weak 'off' while the capabilities are off (pinned in weak_rejection.test.ts)
   if ('answer_tail' in o && 'applied_log_ids' in o) delete o.applied_evidence  // the vote record gains the per-id evidence (weak rejection; pinned in weak_rejection.test.ts)
   if (typeof o.event === 'string') delete o.plugin_version  // 8.4.24: every relevance row carries it; pinned in plugin_version_row.test.ts

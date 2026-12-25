@@ -201,10 +201,22 @@ def test_run_commands_cwd_registry_and_lock_untouched(box):
     assert len(line) == 1 and " ok " in line[0]
 
 
+def _slow_run(box, monkeypatch, secs=1.2):
+    """A run() slowed like a loaded machine: the failure is stamped when run() ENDS, so every `now=` below is measured
+    from that stamp (the state file's `at`), never from a clock read before run() started."""
+    real = box.inst._npm
+    monkeypatch.setattr(box.inst, "_npm", lambda *a, **k: (time.sleep(secs), real(*a, **k))[1])
+
+
+def _stamp(box):
+    return json.loads(box.inst._pdd().cli_install_state().read_text())["at"]
+
+
 def test_failure_is_throttled_per_version_per_hour(box, monkeypatch):
     monkeypatch.setenv("FAKE_NPM_FAIL", "1")
-    t0 = time.time()
+    _slow_run(box, monkeypatch)
     assert box.inst.run(auto=True)["state"] == "failed"
+    t0 = _stamp(box)
     n = len(box.calls())
     s, why = box.inst.decide(True, now=t0 + 60)
     assert s == "failed" and "network" in why
@@ -369,8 +381,9 @@ def test_rebuild_opt_out_and_throttle(box, monkeypatch):
     assert box.inst.decide()[0] == "off" and box.inst.ensure()["state"] == "off" and box.calls() == []
     monkeypatch.setenv("ACE_AUTO_INSTALL", "1")
     monkeypatch.setenv("FAKE_NPM_FAIL", "1")
-    t0 = time.time()
+    _slow_run(box, monkeypatch)
     assert box.inst.run(auto=True)["state"] == "failed"
+    t0 = _stamp(box)
     n = len(box.calls())
     assert box.inst.decide(True, now=t0 + 60)[0] == "failed"
     assert box.inst.ensure(now=t0 + 60)["state"] == "failed" and len(box.calls()) == n
