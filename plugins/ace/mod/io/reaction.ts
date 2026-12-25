@@ -14,7 +14,7 @@ import { UPDATE_LOCK_SH } from '../lib/sh'
 import { safeComponent } from '../lib/state'
 import { nowIso, relLog } from './log'
 import { readJson, readText, rm, run, writePrivate } from './fs'
-import { type Load, type Sess, ensure, followupMode, pendingVoteFile, readArm, unresolvedEnabled, uuid, voteScopeEnabled, voteTags } from './state'
+import { type Load, type Sess, ensure, followupMode, pendingVoteFile, readArm, unresolvedEnabled, uuid, voteScopeEnabled, voteTags, weakRejectionAnnounced } from './state'
 
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts)
 export type VoteKind = 'upvote' | 'downvote'
@@ -53,7 +53,7 @@ export async function noteTarget($: any, s: Sess, t: Target | { taskless: string
       const keep = await readTarget($, s), keepAt = num(keep?.at), obj = !!keep && typeof keep === 'object' && !Array.isArray(keep)
       if ('tail' in t && !obj) return  // a re-deferral whose record is gone: nothing to move
       const fresh = obj && typeof keep.task_session_id === 'string' && keep.task_session_id !== '' && keepAt !== undefined && at - keepAt < REJECTION_PREV_MAX_AGE_S
-      const held = fresh && (keep.state === 'deferred' || keep.state === 'aborted')  // a stale one is replaced by the empty record, as any stale record
+      const held = fresh && ['deferred', 'aborted', 'provisional'].includes(keep.state)  // an unfinished task's record (a provisional one: its learn still runs); a stale one is replaced by the empty record
       const keepIt = 'tail' in t || fresh
       const tail = 'tail' in t ? t.tail : t.taskless
       r = 'tail' in t || held ? { ...keep, answer_tail: tail } : keepIt ? { ...keep, answer_tail: tail, kept_past_taskless: true, state: 'kept' }
@@ -174,8 +174,15 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
   // a still-pending vote of the SAME kind for ANOTHER target is never touched: this reaction is refused (no claim, no lock), the older vote goes out
   // with the next main learn, and then this task can be voted on. A target is its task id; without one, the vote's lock key ('none:<at>'): two votes
   // without a task id are the same target only with the same lock key (null never equals null).
+  // A held vote takeVote would drop anyway (model_weak while weak_rejection is off; `at` 6 h old or more) does not block: it is replaced, with takeVote's row.
   const held = await readJson($, pendingVoteFile(s, d.kind))
-  if (held !== undefined) { const k = targetKey(held); if (k === null || k !== t.lockKey) return refuseReaction($, s, dd, t, 'pending_other') }
+  if (held !== undefined) { const k = targetKey(held); if (k === null || k !== t.lockKey) {
+    const hAt = num(held?.at), drop = held?.detect_source === 'model_weak' && !(await weakRejectionAnnounced($, s)) ? 'weak_rejection_off'
+      : hAt === undefined || await $.clock.now() / 1000 - hAt >= REJECTION_PREV_MAX_AGE_S ? 'expired' : null
+    if (!drop) return refuseReaction($, s, dd, t, 'pending_other')
+    await rm($, pendingVoteFile(s, d.kind))
+    await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: d.kind, reason: drop, displaced_by_reaction: true, ...voteTags(held), session_id: s.sessionId, source: 'mod' }).catch(() => {})
+  } }
   const claim = t.lockKey ? await claimVote($, s, t.lockKey) : 'ok'
   if (claim !== 'ok') return refuseReaction($, s, dd, t, claim === 'held' ? 'claim_failed' : 'claim_error')
   const ids = d.only ?? t.ids, scope = d.only || t.kind === 'shown' ? 'shown' : 'evidenced'

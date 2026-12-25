@@ -75,8 +75,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // 8.2.9: every main Stop with a task state first records it with [] ids (skipped tasks stay so; a turn without state, e.g. a
   // task-notification, keeps the previous record): a rejection must hit the task it rejected, never an older one. The real
   // record further down overwrites it once the evidenced ids are known (after the self-eval).
-  // 'provisional' lasts only while this learn runs: endTarget (the ONE finalise step, run when the learn ends on any path: the skip below, or the end of
-  // dispatch, which every other path goes through) marks the record final if it still names this task as provisional (a skip, a parked learn, a failed final write)
+  // 'provisional' lasts only while this learn runs: endTarget (the ONE finalise step: the finally below noteMain until dispatch takes over, then dispatch's
+  // own finally) marks the record final if it still names this task as provisional (a skip, a throw, a parked learn, a failed final write)
   let noted = false
   const endTarget = async () => { if (noted) await noteTarget($, s, { final: state?.task_session_id }) }
   const noteMain = async () => {
@@ -93,6 +93,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // B1: queued NOW, before the self-eval window: a text that starts its own turn meanwhile is found there (dropPromoted); this task's trace never takes it
   if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step === undefined), 'undelivered', state.task_session_id)
   await noteMain()  // before the self-eval window: a quick rejection then finds [] (empty_ids), never an older task's ids
+  // from here to the hand-over to dispatch (which ends the target in its own finally), any end of this learn (a skip, a throw) runs endTarget once
+  let handed = false
+  try {
   const prompt: string = state.user_prompt ?? ''
   const machine: string | undefined = key === 'main' && typeof state.task_origin === 'string' && state.task_origin ? state.task_origin : undefined  // 8.4.7: a machine-origin task: no votes, no rejection record, no self-eval
   const agentType: string = agentId ? state.agent_type ?? 'unknown' : 'main'
@@ -104,7 +107,6 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step !== undefined), `learn_skipped:${skip}`)
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_skipped', session_id: s.sessionId, task_session_id: state.task_session_id ?? null, reason: skip, source: 'mod' }).catch(() => {})
     await reap($, L, s, key, state)
-    await endTarget()
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, source: 'mod' })
     return false
   }
@@ -306,6 +308,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // "learning sent" line goes out once the learn really did, with the review's parts (none at 0% or without one).
   // item 1a: non-interactive (-p, SDK): the process may exit right after this turn, so no wait; H2 only.
   if (later) {
+    handed = true
     // item 1b: session.end flushes a still-pending chain with H2 ids; whichever comes first dispatches, once.
     // the entry stays until the learn is out: a session end after the self-eval answered waits for that send, not for the check
     let sending: Promise<boolean> | undefined, dispatched: boolean | undefined
@@ -324,7 +327,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       .catch(async err => { await rm($, lock).catch(() => {}); await relLog($, s, { timestamp: await nowIso($), event: 'error', hook, location: 'mod.self_eval', error: String(err).slice(0, 300), source: 'mod' }) })
     return 'later'
   }
+  handed = true
   return dispatch(null)
+  } finally { if (!handed) await endTarget() }
 }
 export const SELF_EVAL_MS = 15_000
 export async function selfEval($: any, s: Sess, task: string, answer: string, ids: string[], contents: Record<string, string>, recs: ToolRec[],

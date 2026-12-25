@@ -434,6 +434,7 @@ test('a stale aborted record (> 6 h) is replaced by the empty task-less record; 
   expect([r.task_session_id, r.applied_log_ids, r.retrieval_id, r.state, 'kept_past_taskless' in r]).toEqual([null, [], null, 'final', false])
   await submit($, 'das ist falsch'); await settle(hh)
   expect(hh.files.has(DOWN)).toBe(false)
+  expect(rows(hh, 'rejection_check').filter((r: any) => r.chars === 14).map((r: any) => r.failed)).toEqual(['no_target'])  // this reply's row: the empty record gives an unresolved vote without a target
 })
 const shownRow = async ($: any) => { const ui = await $.ui.mount(BAND); const t = (await ui.findAll({ type: 'Text' }) as any[]).map(x => x.text).join(''); await ui.unmount(); return /patterns/.test(t) }
 test('a no_substantial_work task (shown ids, vote_scope on) ends final and gets its band row', async ($, on) => {
@@ -474,4 +475,58 @@ test('a failed lock write keeps the same task\'s opposite pending vote', async (
   hh.put(UP, pendingOf(TSID))
   expect(await run($, 'ace-down')).toMatch(/could not be saved/)
   expect([JSON.parse(hh.files.get(UP)!).task_session_id, hh.files.has(DOWN), hh.files.has(`${SDIR}/vote-claim-${TSID}`)]).toEqual([TSID, false, false])
+})
+
+// ---------- third review ----------
+const taskless = async ($: any) => { await submit($, 'warum?'); await $.turn.start({ text: 'warum?', turnId: 't3' } as any)
+  await $.turn.complete({ answer: 'because', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' } as any) }
+test('write_failed catch, taken by a learn: pending write ok, lock write fails, the file is gone -> ok, claim kept, one vote_cast, no vote_refused', async ($, on) => {
+  let hhRef: any
+  const hh = host(on, base({ beforeWrite: (p: string) => { if (p === LOCK) { hhRef.files.delete(DOWN); throw new Error('disk full') } } })); hhRef = hh
+  await start($); await tick(); seed(hh)
+  expect(await run($, 'ace-down')).toMatch(/Vote noted/)
+  expect([hh.files.has(`${SDIR}/vote-claim-${TSID}`), rows(hh, 'vote_cast').length, rows(hh, 'vote_refused').length]).toEqual([true, 1, 0])
+})
+test('an older null-task-id pending file without lock_key is another target: refused pending_other', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh)
+  hh.put(DOWN, pendingOf('', { task_session_id: null, applied_log_ids: [], unresolved: true, target_retrieval_id: RID }))
+  await run($, 'ace-down')
+  expect(rows(hh, 'vote_refused').map((r: any) => r.reason)).toEqual(['pending_other'])
+})
+test('a typed reaction refused this way: rejection_check failed pending_other', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh, { task_session_id: 'task-B' })
+  hh.put(DOWN, pendingOf('task-A'))
+  await submit($, 'das ist falsch'); await settle(hh)
+  expect(rows(hh, 'rejection_check').pop().failed).toBe('pending_other')
+})
+const DISPLACE: [string, string, any, any][] = [
+  ['expired (at >= 6 h)', 'expired', { at: T0S - 6 * 3600 }, {}],
+  ['expired, no task id and no lock_key', 'expired', { at: T0S - 7 * 3600, task_session_id: null }, {}],
+  ['model_weak while weak_rejection is off', 'weak_rejection_off', { detect_source: 'model_weak', vote_scope: 'shown' }, {}],
+]
+for (const [name, reason, o, files] of DISPLACE) test(`a held vote takeVote would drop (${name}) is replaced; one vote_dropped ${reason} displaced_by_reaction`, async ($, on) => {
+  const hh = host(on, base({ files })); await start($); await tick(); seed(hh, { task_session_id: 'task-B' })
+  hh.put(DOWN, pendingOf('task-A', o))
+  expect(await run($, 'ace-down')).toMatch(/Vote noted/)
+  expect(JSON.parse(hh.files.get(DOWN)!).task_session_id).toBe('task-B')
+  const d = rows(hh, 'vote_dropped')
+  expect(d.map((r: any) => [r.kind, r.reason, r.displaced_by_reaction, r.reaction_id])).toEqual([['downvote', reason, true, '99999999-2222-4333-8444-555555555555']])
+  expect(rows(hh, 'vote_refused').length).toBe(0)
+})
+test('a throw after noteMain (before dispatch) still leaves the record final', async ($, on) => {
+  const hh = host(on, base({ files: cap(VOTE_SCOPE_FILE) })); await start($); await tick()
+  await mainTask($, hh)
+  const SF = `${SDIR}/patterns-used-main.json`
+  hh.put(SF, JSON.stringify({ ...JSON.parse(hh.files.get(SF)!), user_prompt: 12345 }))  // the trivial-task gate throws on it, after noteMain
+  await done($, 'done')
+  expect(rows(hh, 'error').length).toBeGreaterThan(0)
+  expect(rec(hh).state).toBe('final')
+})
+test('a provisional record kept past a task-less answer stays provisional (fresh); a stale one is replaced', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh, { state: 'provisional' })
+  await taskless($)
+  expect([rec(hh).state, rec(hh).task_session_id, 'kept_past_taskless' in rec(hh), rec(hh).answer_tail]).toEqual(['provisional', TSID, false, 'because'])
+  seed(hh, { state: 'provisional', at: hh.now() / 1000 - 7 * 3600 })
+  await taskless($)
+  expect([rec(hh).state, rec(hh).task_session_id]).toEqual(['final', null])
 })
