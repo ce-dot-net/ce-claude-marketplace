@@ -433,7 +433,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       }
       else if (e.reason !== 'answer' || e.isAborted) {
         // an interrupted / refused / failed human task is what a reaction now answers (not the task before it): its target, state aborted (a machine task writes none)
-        if (state && !state.task_origin) await noteTarget($, s, { task_session_id: state.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(e.answer ?? ''), retrieval_id: state.retrieval_id ?? null, state: 'aborted' })
+        try { if (state && !state.task_origin) await noteTarget($, s, { task_session_id: state.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(e.answer ?? ''), retrieval_id: state.retrieval_id ?? null, state: 'aborted' }) } catch { /* building the target never skips the turn end */ }
         await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop')
       }
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification
@@ -443,8 +443,10 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
         // the background window: a reaction now answers THIS task (a human task only), state deferred: no evidenced ids yet; the shown ones, this turn's answer
         // tail, the task's retrieval id. A re-deferral of the same task moves only answer_tail (ids, retrieval id, `at`, state stay). Its deferred learn writes
         // the real record over it (provisional, then final).
-        if (!state.task_origin) await noteTarget($, s, (await readTarget($, s))?.task_session_id === anchor ? { tail: answerTail(e.answer) }
-          : { task_session_id: anchor, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(e.answer), retrieval_id: state.retrieval_id ?? null, state: 'deferred' })
+        try {
+          if (!state.task_origin) await noteTarget($, s, (await readTarget($, s))?.task_session_id === anchor ? { tail: answerTail(e.answer) }
+            : { task_session_id: anchor, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(e.answer), retrieval_id: state.retrieval_id ?? null, state: 'deferred' })
+        } catch { /* building the target never skips the deferral (its row, the defer file) */ }
         const types: Record<string, number> = {}
         for (const t of running) types[t] = (types[t] ?? 0) + 1
         await relLog($, s, { timestamp: await nowIso($), event: 'learn_deferred', hook: 'Stop', session_id: s.sessionId, types, task_session_id: anchor, source: 'mod' })

@@ -80,7 +80,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   // is fixed here (the pending file); takeVote only re-checks the UUID, so this is what is sent. 'other' is not reachable from here.
   const targetLog: Record<string, unknown> = !unresolved ? {} : target ? { target: true } : { target: false, no_target_reason: prev === undefined ? 'no_prev_record' : 'no_prev_retrieval' }
   // 8.4.23: a record kept past a task-less answer (kept_past_taskless) is judged by PHRASE only: no model call, no model downvote / upvote
-  const kept = t.state === 'kept'
+  const kept = t.kept  // the record's kept_past_taskless flag (a deferred / aborted record never gets it: its model judge keeps running)
   const seenTags = { reaction_id: reactionId, target_kind: tgt.kind, target_state: tgt.state }
   const modelOpen = gate === null && !matched && !upPhrase && await modelOk()
   const keptSkip = modelOpen && kept
@@ -98,9 +98,9 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   const lockKey = t.lockKey  // the judged task's lock ('none:<at>' for an unresolved vote without a task id: io/reaction.ts resolveTarget)
   // the shared steps (session dir, no target, lock, claim, pending file, row): io/reaction.ts castReaction. null = written, else why it was skipped
   // (the words of the rejection_check / upvote_check rows). only: the weak rejection's own ids (scope shown, never unresolved)
-  const write = async (kind: 'downvote' | 'upvote', path: 'phrase' | 'model' | 'model_weak', model_conf?: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | 'no_target' | null> => {
+  const write = async (kind: 'downvote' | 'upvote', path: 'phrase' | 'model' | 'model_weak', model_conf?: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | 'no_target' | 'write_failed' | 'claim_error' | 'pending_other' | null> => {
     const r = await castReaction($, { kind, path, reactionId, model_conf, only }, { s, t })
-    return r === 'ok' ? null : r === 'session_gone' || r === 'no_target' ? r : kind === 'downvote' ? 'task_downvoted' : 'task_voted'
+    return r === 'ok' ? null : r === 'session_gone' || r === 'no_target' || r === 'write_failed' || r === 'claim_error' || r === 'pending_other' ? r : kind === 'downvote' ? 'task_downvoted' : 'task_voted'
   }
   // a sign (a phrase hit, a model reject / approve) refused by a gate before castReaction: exactly one vote_refused, with the gate's reason
   const refuse = (kind: 'downvote' | 'upvote', path: 'phrase' | 'model', reason: Refusal) => refuseReaction($, s, { kind, path, reactionId }, t, reason)
@@ -167,7 +167,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
       await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', matched: null, downvote_sent: failed === null, detect_source: 'model',
         prev_task: String(prev?.task_session_id ?? '').slice(0, 8) || null, session_id: s.sessionId, ...targetLog, source: 'mod' })
     // a reject verdict under the floor that cast nothing (no weak vote; a weak attempt refused by castReaction wrote its own row)
-    if (v.reject === true && v.failed === 'model_no' && !['sent', 'voted', 'session_gone', 'no_target'].includes(weak ?? '')) await refuse('downvote', 'model', 'below_floor')
+    if (v.reject === true && v.failed === 'model_no' && !['sent', 'voted', 'session_gone', 'no_target', 'write_failed', 'claim_error', 'pending_other'].includes(weak ?? '')) await refuse('downvote', 'model', 'below_floor')
     if (approval && approval.approve !== null) {  // a parsed verdict (model_error / timeout leave no row)
       const upFailed = approval.failed === null ? await write('upvote', 'model', Math.round(approval.conf! * 100) / 100) : approval.failed
       await upRow(upFailed, { detect_source: 'model', model_conf: approval.conf, model_ms: approvalMs, model_label: approval.approve ? 'approve' : 'not_approval' })
