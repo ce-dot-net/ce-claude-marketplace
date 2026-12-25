@@ -111,7 +111,7 @@ const canon = (o: any) => {
 // key, so it is cut out textually (every other byte is still compared). Only the feedback-only flush reads it (vote_flush.test.ts pins it).
 // The local join keys reaction_id and path (io/reaction.ts, at the end of the file; never sent) are cut the same way.
 const noRid = (t: string | undefined) => t?.replace(/,"retrieval_id":"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/, '')
-  .replace(/,"reaction_id":"[0-9a-f-]{36}","path":"[a-z_]+"/, '')
+  .replace(/,"reaction_id":"[0-9a-f-]{36}","path":"[a-z_]+"(,"lock_key":"[^"]*")?/, '')
 const voteFiles = (h: any) => Object.fromEntries(VOTE_FILES.map(f => [f, noRid(h.files.get(`${SDIR}/${f}`)) ?? null]))
 
 // respExtra: changes every search answer (e.g. adds followup_judging); none = the plain fixture, as captured on 8.4.2

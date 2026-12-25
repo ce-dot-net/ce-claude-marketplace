@@ -38,15 +38,23 @@ export type Target = { task_session_id: unknown; applied_log_ids: number[]; show
 // it with an empty one. { tail }: a re-deferral of the same task, only answer_tail follows. A rewritten record goes through pyDumps (a fractional `at`
 // reads back as a PyFloat: JSON.stringify would write {"v":..}). Every write redraws the band's vote row (VOTE_STATE).
 // Never throws (a failure is a missing target, never a skipped turn end).
-export async function noteTarget($: any, s: Sess, t: Target | { taskless: string } | { tail: string }): Promise<void> {
+// { final: task id }: the end of that task's learn (handlers/turn.ts, one step for every path): a record that still names it as provisional becomes final
+// (state only), so a task whose learn skipped, parked or failed its final write is not left without a band row.
+export async function noteTarget($: any, s: Sess, t: Target | { taskless: string } | { tail: string } | { final: string | null }): Promise<void> {
   try {
     const at = await $.clock.now() / 1000
     let body: string, r: any
-    if ('taskless' in t || 'tail' in t) {
+    if ('final' in t) {
+      const cur = await readTarget($, s)
+      if (!cur || typeof cur !== 'object' || cur.task_session_id !== t.final || cur.state !== 'provisional') return
+      r = { ...cur, state: 'final' }
+      body = pyDumps(r)
+    } else if ('taskless' in t || 'tail' in t) {
       const keep = await readTarget($, s), keepAt = num(keep?.at), obj = !!keep && typeof keep === 'object' && !Array.isArray(keep)
       if ('tail' in t && !obj) return  // a re-deferral whose record is gone: nothing to move
-      const held = obj && (keep.state === 'deferred' || keep.state === 'aborted')
-      const keepIt = 'tail' in t || held || obj && typeof keep.task_session_id === 'string' && keep.task_session_id !== '' && keepAt !== undefined && at - keepAt < REJECTION_PREV_MAX_AGE_S
+      const fresh = obj && typeof keep.task_session_id === 'string' && keep.task_session_id !== '' && keepAt !== undefined && at - keepAt < REJECTION_PREV_MAX_AGE_S
+      const held = fresh && (keep.state === 'deferred' || keep.state === 'aborted')  // a stale one is replaced by the empty record, as any stale record
+      const keepIt = 'tail' in t || fresh
       const tail = 'tail' in t ? t.tail : t.taskless
       r = 'tail' in t || held ? { ...keep, answer_tail: tail } : keepIt ? { ...keep, answer_tail: tail, kept_past_taskless: true, state: 'kept' }
         : { task_session_id: null, applied_log_ids: [], at, answer_tail: tail, retrieval_id: null, state: 'final' }
@@ -163,26 +171,34 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
   if (unresolved && !t.target) return refuseReaction($, s, dd, t, 'no_target')  // 8.4.5: an unresolved vote without a UUID target books nothing on the server
   if (d.path !== 'model_weak') await supersedeWeak($, s, t.tsid)  // a strong vote replaces a still-pending weak one of the same task
   if (t.lockKey && (await readText($, voteLock(s)))?.trim() === t.lockKey) return refuseReaction($, s, dd, t, 'voted')
-  // a still-pending vote of the SAME kind for ANOTHER task is never overwritten: it goes to the project dir's unsent-vote parking, which the
-  // session.end flush (io/vote.ts flushVote) restores and sends later, once, as its own feedback-only trace. Not movable: this reaction is refused.
-  if (!(await parkOther($, s, d.kind, t.tsid))) return refuseReaction($, s, dd, t, 'pending_other')
+  // a still-pending vote of the SAME kind for ANOTHER target is never touched: this reaction is refused (no claim, no lock), the older vote goes out
+  // with the next main learn, and then this task can be voted on. A target is its task id; without one, the vote's lock key ('none:<at>'): two votes
+  // without a task id are the same target only with the same lock key (null never equals null).
+  const held = await readJson($, pendingVoteFile(s, d.kind))
+  if (held !== undefined) { const k = targetKey(held); if (k === null || k !== t.lockKey) return refuseReaction($, s, dd, t, 'pending_other') }
   const claim = t.lockKey ? await claimVote($, s, t.lockKey) : 'ok'
   if (claim !== 'ok') return refuseReaction($, s, dd, t, claim === 'held' ? 'claim_failed' : 'claim_error')
-  await dropOpposite($, s, d.kind, t.tsid)
   const ids = d.only ?? t.ids, scope = d.only || t.kind === 'shown' ? 'shown' : 'evidenced'
-  const at = await $.clock.now() / 1000, shown = scope === 'shown' ? { vote_scope: 'shown' } : {}, rid = t.rid ? { retrieval_id: t.rid } : {}, tags = { reaction_id: dd.reactionId, path: d.path }
+  const at = await $.clock.now() / 1000, shown = scope === 'shown' ? { vote_scope: 'shown' } : {}, rid = t.rid ? { retrieval_id: t.rid } : {}, tags = { reaction_id: dd.reactionId, path: d.path, ...(t.tsid === null && t.lockKey ? { lock_key: t.lockKey } : {}) }
   // the key order of each path as before this module, then the local join keys (golden: tests/reaction.test.ts)
+  let wrote = false
   try {
     await writePrivate($, pendingVoteFile(s, d.kind), JSON.stringify(ui ? { applied_log_ids: ids, at, task_session_id: t.tsid, ...rid, ...shown, detect_source: 'ui', ...tags }
       : { applied_log_ids: ids, ...shown, at, task_session_id: t.tsid, ...rid, detect_source: d.path, ...(d.model_conf !== undefined ? { model_conf: d.model_conf } : {}),
         ...(unresolved ? { unresolved: true, target_retrieval_id: t.target } : {}), ...tags }))
+    wrote = true
     if (t.lockKey) await writePrivate($, voteLock(s), t.lockKey)  // every producer reads this file
   } catch {
-    // never a claimed task without its vote: the claim goes, and a pending file of THIS reaction (written before the lock failed) with it
-    if ((await readJson($, pendingVoteFile(s, d.kind)))?.reaction_id === dd.reactionId) await rm($, pendingVoteFile(s, d.kind))
-    if (t.lockKey) await rm($, `${s.sdir}/vote-claim-${safeComponent(t.lockKey)}`)
-    return refuseReaction($, s, dd, t, 'write_failed')
+    // never a claimed task without its vote: the claim goes, and a pending file of THIS reaction (written before the lock failed) with it. A file this
+    // reaction wrote that is gone was taken by a learn (takeVote is the only remover of a same-kind file of a claimed task): the vote travels, the claim stays
+    const mine = (await readJson($, pendingVoteFile(s, d.kind)))?.reaction_id === dd.reactionId
+    if (!(wrote && !mine)) {
+      if (mine) await rm($, pendingVoteFile(s, d.kind))
+      if (t.lockKey) await rm($, `${s.sdir}/vote-claim-${safeComponent(t.lockKey)}`)
+      return refuseReaction($, s, dd, t, 'write_failed')
+    }
   }
+  await dropOpposite($, s, d.kind, t.tsid)  // only after the vote is on disk: a failed write keeps the other kind's pending vote
   await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind: d.kind, path: d.path, detect_source: ui ? 'ui' : d.path, ...(ui ? {} : { kept_past_taskless: t.kept }),
     scope, ids: ids.length, ...(unresolved ? { unresolved: true } : {}), reaction_id: dd.reactionId, ...tgtFields(t), ...(d.model_conf !== undefined ? { model_conf: d.model_conf } : {}),
     session_id: s.sessionId, source: 'mod' }).catch(() => {})
@@ -195,19 +211,8 @@ async function claimVote($: any, s: Sess, key: string): Promise<'ok' | 'held' | 
   const r = await run($, ['/bin/sh', '-c', UPDATE_LOCK_SH, 'sh', `${s.sdir}/vote-claim-${safeComponent(key)}`])
   return !r ? 'error' : r.exitCode === 0 ? 'ok' : 'held'
 }
-// The pending vote of this kind, when it belongs to ANOTHER task, is moved to its own unsent-vote slot of the project dir (the parking of settleVote /
-// flushVote: restored and sent by a later session.end flush, one per flush, its ids, retrieval id and join keys inside the file). true = the slot is free.
-async function parkOther($: any, s: Sess, kind: VoteKind, tsid: string | null): Promise<boolean> {
-  const f = pendingVoteFile(s, kind), d = await readJson($, f)
-  if (d === undefined) return true
-  const other = typeof d?.task_session_id === 'string' && d.task_session_id ? d.task_session_id : null
-  if (other === tsid) return true  // the same task: replaced as before (a re-vote after a failed send released its lock)
-  const dst = `${s.pdir}/unsent-vote-${kind}-${uuid()}.json`
-  const mv = await run($, ['mv', '-n', f, dst])
-  if (!mv || mv.exitCode !== 0 || await $.fs.exists(f).catch(() => true)) return !(await $.fs.exists(f).catch(() => true))  // taken by a learn meanwhile = free
-  await relLog($, s, { timestamp: await nowIso($), event: 'vote_parked', kind, ...voteTags(d), session_id: s.sessionId, source: 'mod' }).catch(() => {})
-  return true
-}
+// the target a pending vote is for: its task id, else (no task id) its lock key 'none:<at>' (written by castReaction), else null (an older file: unknown)
+const targetKey = (d: any): string | null => typeof d?.task_session_id === 'string' && d.task_session_id ? d.task_session_id : typeof d?.lock_key === 'string' && d.lock_key ? d.lock_key : null
 // A STILL-PENDING weak-rejection vote (file not yet taken) of this task: the only vote a strong signal may replace.
 async function weakPending($: any, s: Sess, tsid: string): Promise<boolean> {
   const d = await readJson($, pendingVoteFile(s, 'downvote'))

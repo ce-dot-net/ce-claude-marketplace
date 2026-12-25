@@ -5,9 +5,9 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { APPLIED_EVIDENCE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE } from '../lib/cohort.ts'
+import { APPLIED_EVIDENCE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE, sha256Hex } from '../lib/cohort.ts'
 import { APPROVAL_SYSTEM } from '../lib/rejection.ts'
-import { CWD, PDIR, SDIR, SID, SW, cmd, done, host as baseHost, mainTask, submit } from './helpers.ts'
+import { CWD, HOME, PDIR, ROOT, SDIR, SID, SW, cmd, done, host as baseHost, mainTask, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { noteTarget } from '../io/reaction.ts'
 
@@ -308,32 +308,8 @@ test('background window: vote_consumed says carried_by_own_task true', async ($,
 // ---------- review fixes ----------
 const end = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
 const parked = (hh: any, kind: string) => [...hh.files.keys()].filter((k: string) => k.startsWith(`${PDIR}/unsent-vote-${kind}-`))
+const B_TEXT = 'a completely different job for you now, thanks a lot'
 const pendingOf = (tsid: string, o: any = {}) => JSON.stringify({ applied_log_ids: [7, 8], at: T0S - 30, task_session_id: tsid, retrieval_id: RID, detect_source: 'phrase', reaction_id: '99999999-2222-4333-8444-555555555555', path: 'phrase', ...o })
-test('a vote for task B never overwrites a pending vote of the same kind for task A: A is parked (vote_parked) and delivered later, exactly once, with its own ids', async ($, on) => {
-  const hh = host(on, base()); await start($); await tick()
-  hh.put(DOWN, pendingOf('task-A')); hh.put(LOCK, 'task-A'); hh.put(`${SDIR}/vote-claim-task-A`, '')
-  seed(hh, { task_session_id: 'task-B' })
-  expect(await run($, 'ace-down')).toMatch(/Vote noted/)
-  expect(JSON.parse(hh.files.get(DOWN)!).task_session_id).toBe('task-B')
-  const p = parked(hh, 'downvote')
-  expect(p.length).toBe(1)
-  expect(JSON.parse(hh.files.get(p[0])!)).toEqual(JSON.parse(pendingOf('task-A')))
-  expect(rows(hh, 'vote_parked').map((r: any) => [r.kind, r.reaction_id, r.path, r.task_session_id])).toEqual([['downvote', '99999999-2222-4333-8444-555555555555', 'phrase', 'task-A']])
-  expect(rows(hh, 'vote_dropped').length).toBe(0)
-  await end($)  // B's pending vote is flushed first (the slot was taken)
-  await start($); await tick(); await end($)  // the next flush restores A's
-  const fb = hh.enqueued.map((q: any) => JSON.parse(q.body).feedback)
-  expect(fb.map((f: any) => f.applied_log_ids)).toEqual([[11, 12], [7, 8]])
-  expect(hh.enqueued.some((q: any) => String(q.body).includes('reaction_id') || String(q.body).includes('99999999-2222'))).toBe(false)
-  expect(parked(hh, 'downvote').length).toBe(0)
-})
-test('a typed reaction for task B parks a same-kind pending vote of task A too', async ($, on) => {
-  const hh = host(on, base()); await start($); await tick()
-  hh.put(UP, pendingOf('task-A')); hh.put(LOCK, 'task-A')
-  seed(hh, { task_session_id: 'task-B' })
-  await submit($, 'Perfekt, danke!'); await settle(hh)
-  expect([JSON.parse(hh.files.get(UP)!).task_session_id, parked(hh, 'upvote').length]).toEqual(['task-B', 1])
-})
 test('the opposite kind across tasks: a pending upvote for A and a new downvote for B both survive', async ($, on) => {
   const hh = host(on, base()); await start($); await tick()
   hh.put(UP, pendingOf('task-A')); hh.put(LOCK, 'task-A')
@@ -351,8 +327,9 @@ test('deferred record, then a task-less answer: the record stays deferred (no ke
   const ui = await $.ui.mount(BAND)
   expect((await ui.findAll({ type: 'Text' }) as any[]).map(t => t.text).join('')).not.toMatch(/patterns/)
   await ui.unmount()
+  const calls = hh.modelCalls.length
   await submit($, NEUTRAL); await settle(hh)
-  expect(hh.modelCalls.length).toBeGreaterThan(0)
+  expect(hh.modelCalls.length).toBeGreaterThan(calls)  // this reply was judged by the model
   expect(rows(hh, 'rejection_check').pop().failed).not.toBe('kept_phrase_only')
   const text = '<task-notification>agent finished</task-notification>'
   await submit($, text, 'task-notification'); await $.turn.start({ text, turnId: 't2' } as any)
@@ -402,4 +379,99 @@ test('the pending write throws after the claim: the claim is released, one vote_
   expect(rows(hh, 'vote_refused').map((r: any) => r.reason)).toEqual(['write_failed'])
   expect([hh.files.has(`${SDIR}/vote-claim-${TSID}`), hh.files.has(DOWN), hh.files.get(LOCK)]).toEqual([false, false, undefined])
   expect(await run($, 'ace-down')).toMatch(/Vote noted/)
+})
+
+// ---------- second review: refuse instead of parking, stale held records, provisional only while the learn runs ----------
+const nextLearn = async ($: any, hh: any) => { await submit($, B_TEXT); await $.turn.start({ text: B_TEXT, turnId: 't9' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/y.py', old_string: 'a', new_string: 'b' } as any)
+  await $.turn.complete({ answer: 'did something else', durationMs: 5, isAborted: false, turnId: 't9', reason: 'answer' } as any); await settle(hh)
+  return hh.trace(hh.learns()[hh.learns().length - 1]!) }
+test('a pending vote for task A blocks a same-kind vote for task B (pending_other, no claim, no lock); the next main learn carries A; then B can be voted on', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick()
+  hh.put(DOWN, pendingOf('task-A')); hh.put(LOCK, 'task-A')
+  seed(hh, { task_session_id: 'task-B' })
+  expect(await run($, 'ace-down')).toBe('ACE: A vote for the previous answer is still waiting to be sent.')
+  expect(rows(hh, 'vote_refused').map((r: any) => [r.reason, r.path, r.task_session_id])).toEqual([['pending_other', 'command', 'task-B']])
+  expect([hh.files.get(DOWN), hh.files.has(`${SDIR}/vote-claim-task-B`), hh.files.get(LOCK)]).toEqual([pendingOf('task-A'), false, 'task-A'])
+  expect(parked(hh, 'downvote').length + rows(hh, 'vote_parked').length).toBe(0)
+  const t = await nextLearn($, hh)
+  expect(t.feedback.applied_log_ids).toEqual([7, 8])
+  seed(hh, { task_session_id: 'task-B' })
+  expect(await run($, 'ace-down')).toMatch(/Vote noted/)
+})
+test('a late model verdict for A while B holds the slot is refused pending_other; B is untouched and goes with the next learn', async ($, on) => {
+  let release = () => {}
+  const gate = new Promise<void>(r => { release = r })
+  const hh = host(on, base({ model: (r: any) => gate.then(() => model(['reject', 0.95])(r)) })); await start($); await tick(); seed(hh, { task_session_id: 'task-A' })
+  await submit($, NEUTRAL); await hh.clock.advance(1)
+  seed(hh, { task_session_id: 'task-B' })
+  await run($, 'ace-down')
+  const b = hh.files.get(DOWN)
+  release(); await settle(hh)
+  expect(rows(hh, 'vote_refused').map((r: any) => [r.reason, r.path, r.task_session_id])).toEqual([['pending_other', 'model', 'task-A']])
+  expect(hh.files.get(DOWN)).toBe(b)
+  expect((await nextLearn($, hh)).feedback.kind).toBe('downvote')
+})
+test('two votes without a task id are the same target only with the same lock key', async ($, on) => {
+  const hh = host(on, base({ files: cap(UNRESOLVED_FILE) })); await start($); await tick()
+  seed(hh, { task_session_id: null, applied_log_ids: [] })
+  const key = `none:${hh.now() / 1000 - 60}`
+  hh.put(DOWN, pendingOf('', { task_session_id: null, applied_log_ids: [], unresolved: true, target_retrieval_id: RID, lock_key: 'none:1799990000' }))
+  await submit($, 'das ist falsch'); await settle(hh)
+  expect(rows(hh, 'vote_refused').map((r: any) => r.reason)).toEqual(['pending_other'])
+  hh.put(DOWN, pendingOf('', { task_session_id: null, applied_log_ids: [], unresolved: true, target_retrieval_id: RID, lock_key: key }))
+  await submit($, 'stimmt nicht'); await settle(hh)
+  const f = JSON.parse(hh.files.get(DOWN)!)
+  expect([rows(hh, 'vote_cast').length, f.lock_key, f.reaction_id !== '99999999-2222-4333-8444-555555555555']).toEqual([1, key, true])
+  expect('lock_key' in ((await nextLearn($, hh)).feedback ?? {})).toBe(false)
+})
+test('a stale aborted record (> 6 h) is replaced by the empty task-less record; a typed rejection then writes no vote', async ($, on) => {
+  const hh = host(on, base({ files: cap(UNRESOLVED_FILE) })); await start($); await tick()
+  seed(hh, { applied_log_ids: [], shown_ids: [21, 22], state: 'aborted', at: hh.now() / 1000 - 7 * 3600 })
+  await submit($, 'warum?'); await $.turn.start({ text: 'warum?', turnId: 't3' } as any)
+  await $.turn.complete({ answer: 'because', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' } as any)
+  const r = rec(hh)
+  expect([r.task_session_id, r.applied_log_ids, r.retrieval_id, r.state, 'kept_past_taskless' in r]).toEqual([null, [], null, 'final', false])
+  await submit($, 'das ist falsch'); await settle(hh)
+  expect(hh.files.has(DOWN)).toBe(false)
+})
+const shownRow = async ($: any) => { const ui = await $.ui.mount(BAND); const t = (await ui.findAll({ type: 'Text' }) as any[]).map(x => x.text).join(''); await ui.unmount(); return /patterns/.test(t) }
+test('a no_substantial_work task (shown ids, vote_scope on) ends final and gets its band row', async ($, on) => {
+  const hh = host(on, base({ files: cap(VOTE_SCOPE_FILE) })); await start($); await tick()
+  await mainTask($, hh, []); await done($, 'nothing to change')
+  expect(rows(hh, 'learn_skipped').map((r: any) => r.reason)).toEqual(['no_substantial_work'])
+  expect(rec(hh).state).toBe('final')
+  expect(await shownRow($)).toBe(true)
+})
+test('a parked learn (auth held) ends final and gets its band row', async ($, on) => {
+  const hh = host(on, base({ files: { ...cap(VOTE_SCOPE_FILE), [`${HOME}/.config/ace/config.json`]: '{}' } })); await start($); await tick()
+  await mainTask($, hh)
+  hh.put(`${ROOT}/auth-rejected`, sha256Hex('{}'))  // the token is held from now on (the search before proved it good)
+  await done($, 'done')
+  expect(rows(hh, 'learn_parked').length).toBe(1)
+  expect(rec(hh).state).toBe('final')
+  expect(await shownRow($)).toBe(true)
+})
+test('no row during the self-eval window (provisional); the row comes back with the final record', async ($, on) => {
+  let release = () => {}
+  const gate = new Promise<void>(r => { release = r })
+  const hh = host(on, base({ files: cap(VOTE_SCOPE_FILE), selfEval: true, model: (req: any) => req.system ? model(['neutral', 0.9])(req) : gate.then(() => ({ isAnswered: true, text: '{"used": []}' })) })); await start($); await tick()
+  await mainTask($, hh); await done($, 'done')
+  expect(rec(hh).state).toBe('provisional')
+  expect(await shownRow($)).toBe(false)
+  release(); await settle(hh)
+  expect(rec(hh).state).toBe('final')
+  expect(await shownRow($)).toBe(true)
+})
+test('a failed final-record write ends final through the same step', async ($, on) => {
+  let n = 0
+  const hh = host(on, base({ files: cap(VOTE_SCOPE_FILE), beforeWrite: (p: string) => { if (p === REC && ++n === 2) throw new Error('disk full') } })); await start($); await tick()
+  await mainTask($, hh); await done($, 'done')  // write 1: provisional, write 2 (final) fails, write 3: the finalise step
+  expect([n, rec(hh).state]).toEqual([3, 'final'])
+})
+test('a failed lock write keeps the same task\'s opposite pending vote', async ($, on) => {
+  const hh = host(on, base({ beforeWrite: (p: string) => { if (p === LOCK) throw new Error('disk full') } })); await start($); await tick(); seed(hh)
+  hh.put(UP, pendingOf(TSID))
+  expect(await run($, 'ace-down')).toMatch(/could not be saved/)
+  expect([JSON.parse(hh.files.get(UP)!).task_session_id, hh.files.has(DOWN), hh.files.has(`${SDIR}/vote-claim-${TSID}`)]).toEqual([TSID, false, false])
 })

@@ -75,8 +75,12 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // 8.2.9: every main Stop with a task state first records it with [] ids (skipped tasks stay so; a turn without state, e.g. a
   // task-notification, keeps the previous record): a rejection must hit the task it rejected, never an older one. The real
   // record further down overwrites it once the evidenced ids are known (after the self-eval).
+  // 'provisional' lasts only while this learn runs: endTarget (the ONE finalise step, run when the learn ends on any path: the skip below, or the end of
+  // dispatch, which every other path goes through) marks the record final if it still names this task as provisional (a skip, a parked learn, a failed final write)
+  let noted = false
+  const endTarget = async () => { if (noted) await noteTarget($, s, { final: state?.task_session_id }) }
   const noteMain = async () => {
-    if (!partial && key === 'main' && hook === 'Stop' && !state?.task_origin)  // 8.4.7: a machine task never replaces the human task's record
+    if (!partial && key === 'main' && hook === 'Stop' && !state?.task_origin && (noted = true))  // 8.4.7: a machine task never replaces the human task's record
       await noteTarget($, s, { task_session_id: state?.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(answer), retrieval_id: state?.retrieval_id ?? null, state: 'provisional' })  // 8.4.3: the target of an unresolved vote (the follow-up target has its own file)
   }
   if (!state) {
@@ -100,6 +104,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step !== undefined), `learn_skipped:${skip}`)
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_skipped', session_id: s.sessionId, task_session_id: state.task_session_id ?? null, reason: skip, source: 'mod' }).catch(() => {})
     await reap($, L, s, key, state)
+    await endTarget()
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, source: 'mod' })
     return false
   }
@@ -293,7 +298,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success: success ?? null, spawn_exit: spawned?.exitCode ?? null,
       used_source: source, ...(trace.applied_log_ids.length && state.shown_scores ? { applied_profile: appliedProfile(state.shown_scores, trace.applied_log_ids) } : {}), source: 'mod' })
     return partial ? sent : !!spawned && spawned.exitCode === 0  // a queued partial trace will be sent: its follow-up is in it
-    })() } catch (e) { await settle(false); throw e }
+    })() } catch (e) { await settle(false); throw e } finally { await endTarget() }
   }
 
   // item D / H1: main agent, patterns injected -> a Haiku self-eval (review + evidenced ids) before the learn goes out.
