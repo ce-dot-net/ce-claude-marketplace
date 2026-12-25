@@ -134,26 +134,64 @@ test('R2-3b a peer message while a typed task\'s state is left open: skipped hum
   expect(h.files.get(`${SDIR}/mod-tools-main.jsonl`) ?? '').toContain('ssh nuc systemctl status x')
   expect(rowsOf(h, 'turn_end').at(-1)).toMatchObject({ attached: 'open_state', task_session_id: typed })
 })
-// today: a machine task's open or deferred state is no person's task, so a learned-kind machine prompt replaces it (task_replaced, a new searched task)
-test('R2-3c a peer message while the OPEN state is itself a machine task: it replaces it (task_replaced), a new searched peer task', async ($, on) => {
-  const h = mk(on)
-  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
-  await $.turn.start({ text: PEER, turnId: 't0' } as any)  // never completed
+// ---------- review round 3: a machine task closed by a peer message is learned as it stands (a partial trace), then the new peer task starts ----------
+let ridN = 0
+const distinct = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), retrieval_id: `aaaaaaaa-0000-4000-8000-${String(++ridN).padStart(12, '0')}` }) })
+const PEER2 = PEER.replace('probe the nuc', 'restart the nuc')
+const closedRows = (h: any) => rowsOf(h, 'machine_task_closed_by_peer')
+test('R3 two peer messages in succession, the first deferred with its sub-agent still running: two traces, the first partial with its own steps and search; its sub-agent later names it', async ($, on) => {
+  const h = mk(on, { files: PT_ON, search: distinct })
+  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id, rid1 = h.state()!.retrieval_id
+  await $.turn.start({ text: PEER, turnId: 't0' } as any)
+  await spawn($, 'review the domain shift python port for parity bugs')   // agent-1, launched by the first peer task
+  await bash($, 'ssh nuc probe the unit')
+  await ($ as any).classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] })
+  await complete($, 't0')
+  expect(h.files.has(`${SDIR}/learn-deferred`)).toBe(true)
   const n = h.searches().length
-  await meta($, PEER.replace('probe the nuc', 'restart the nuc'), 'peer')
-  expect([h.state()!.task_session_id === first, h.state()!.task_origin, h.searches().length]).toEqual([false, 'peer', n + 1])
-  expect(rowsOf(h, 'task_replaced').map((r: any) => [r.by, r.task_session_id])).toEqual([['human_prompt', first]])
+  await meta($, PEER2, 'peer')
+  await settle(h)
+  const second = h.state()!.task_session_id, rid2 = h.state()!.retrieval_id
+  expect([second === first, h.state()!.task_origin, h.searches().length, rid2 === rid1]).toEqual([false, 'peer', n + 1, false])
+  expect(h.learns().length).toBe(1)
+  const a = traces(h)[0]
+  expect([a.session_id, a.partial_deferred, a.retrieval_id, a.task, a.task_origin, a.playbook_used.length > 0]).toEqual([first, true, rid1, 'User request: ' + INNER, 'peer', true])
+  expect('success' in a.result).toBe(false)
+  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.tools])).toEqual([['deferred', first, 1]])
+  expect(rowsOf(h, 'task_replaced').length).toBe(0)
+  await $.turn.start({ text: PEER2, turnId: 't1' } as any)
+  await bash($, 'ssh nuc restart the unit')
+  await complete($, 't1'); await settle(h, 2)
+  const b = traces(h)[1]
+  expect([b.session_id, b.retrieval_id, 'partial_deferred' in b, b.task]).toEqual([second, rid2, false, 'User request: ' + INNER.replace('probe the nuc', 'restart the nuc')])
+  expect([JSON.stringify(a.trajectory).includes('restart'), JSON.stringify(b.trajectory).includes('probe the unit')]).toEqual([false, false])
+  // the first task was sent: its sub-agent's later notification names it
+  await stretch($, note({ task: 'agent-1', summary: 'Agent "review" finished' }), 'n1')
+  await settle(h, 3)
+  expect(traces(h).at(-1).continuation_of).toEqual({ task_session_id: first, seq: 1 })
+  expect(closedRows(h).length).toBe(1)
 })
-test('R2-3c a peer message while a DEFERRED machine task waits: it replaces it, the deferral is dropped (the old task is not learned)', async ($, on) => {
+test('R3 the same for an OPEN machine task state (its turn never ended): learned as a partial trace, was open', async ($, on) => {
+  const h = mk(on, { files: PT_ON, search: distinct })
+  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
+  await $.turn.start({ text: PEER, turnId: 't0' } as any)
+  await bash($, 'ssh nuc probe the unit')  // its turn.complete never comes
+  await meta($, PEER2, 'peer')
+  await settle(h)
+  expect([h.learns().length, traces(h)[0].session_id, traces(h)[0].partial_deferred]).toEqual([1, first, true])
+  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.tools])).toEqual([['open', first, 1]])
+  expect(h.state()!.task_session_id === first).toBe(false)
+})
+// partial-trace capability off: the existing code has no other shape for an unfinished task (a normal trace would claim an outcome), so it is replaced as before; the row still counts it
+test('R3 with the partial-trace capability off: the machine task is replaced as before (nothing sent), the row counts it', async ($, on) => {
   const h = mk(on)
   await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
   await $.turn.start({ text: PEER, turnId: 't0' } as any)
   await bash($, 'ssh nuc systemctl status x')
   await ($ as any).classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] })
   await complete($, 't0')
-  expect(h.files.has(`${SDIR}/learn-deferred`)).toBe(true)
-  await meta($, PEER.replace('probe the nuc', 'restart the nuc'), 'peer')
-  expect([h.state()!.task_session_id === first, h.files.has(`${SDIR}/learn-deferred`)]).toEqual([false, false])
+  await meta($, PEER2, 'peer')
+  expect([h.state()!.task_session_id === first, h.files.has(`${SDIR}/learn-deferred`), h.learns().length]).toEqual([false, false, 0])
   expect(rowsOf(h, 'task_replaced').map((r: any) => r.task_session_id)).toEqual([first])
-  expect(h.learns().length).toBe(0)
+  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id])).toEqual([['deferred', first]])
 })

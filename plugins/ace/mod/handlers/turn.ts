@@ -580,6 +580,23 @@ export async function partialDeferred($: any, L: Load, s: Sess, text: string, ne
   return ok !== false && !!follow
 }
 
+// A message from another session opens a turn while the main state is a MACHINE task (deferred or still open): that task is neither replaced silently nor
+// joined: it is learned as it stands first, through the partial-trace path above (its steps so far, outcome unknown, partial_deferred), then the new task
+// starts. Its sub-agents' later notifications then resolve to that sent task. A person's task never reaches here (handlers/prompt.ts: deferred_task_pending /
+// human_task_open). Partial-trace capability off: the existing code has no other shape for an unfinished task (a normal trace would claim an outcome), so it is
+// replaced as before (nothing sent). One text-free machine_task_closed_by_peer row either way.
+export async function closeMachineTask($: any, L: Load, s: Sess): Promise<void> {
+  const st = await readState($, s, 'main')
+  if (!st?.task_origin || typeof st.task_session_id !== 'string' || !st.task_session_id) return
+  const deferredId = await deferredAnchor($, L, s)
+  await relLog($, s, { timestamp: await nowIso($), event: 'machine_task_closed_by_peer', was: deferredId ? 'deferred' : 'open', task_session_id: st.task_session_id,
+    tools: (await takeTools($, L, s, 'main')).length, session_id: s.sessionId, source: 'mod' }).catch(() => {})
+  if (await partialTracesGate($, L, s)) return
+  const stored = deferredId ? await readDeferAnswer($, s, deferredId).catch(() => undefined) : undefined
+  if (deferredId) await clearDeferred($, L, s)
+  await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', st.task_session_id, { follow: null }, deferredId ? { answer: stored } : undefined)
+}
+
 // 8.4.21 C516: a session that ends with a deferred task. The task is first STORED (0600, in the project's data dir: the state and tool records the learn needs, what the
 // normal pending state holds), then learned at once as a partial trace; the file goes when the learn returned (sent, queued or nothing to send). A learn that failed or a
 // hook that was cut off leaves it for the next session start of the SAME project (recoverDeferred). Typed texts are not stored with it (counted as unsent at end).

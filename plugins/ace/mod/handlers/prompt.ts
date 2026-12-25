@@ -22,7 +22,7 @@ import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } 
 import { humanPart } from '../lib/humanpart'
 import { unknownPasteShape } from '../lib/paste'
 import { noteUserMessage, queueOwnText, taskAnswerEnd } from '../io/usermsg'
-import { partialDeferred } from './turn'
+import { closeMachineTask, partialDeferred } from './turn'
 import { type StretchStart, agentFrom, jobText, notificationIds, reportText, startStretch } from '../io/continuation'
 import { isUuid } from '../lib/trace'
 import type { FollowupMode } from '../lib/cohort'
@@ -406,6 +406,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     return writePrivate($, pendingFile(s), JSON.stringify(pendingHead(text, pyDumps(mergeState(undefined, u)))))
   }
   if (!defer) {
+    // a message from another session closes a MACHINE task that is deferred or still open: learned as it stands first (handlers/turn.ts closeMachineTask)
+    if (!midTurn && machineKind) await closeMachineTask($, L, s).catch(() => {})
     // 8.4.21: a typed human prompt that drops a deferred task takes it as a partial trace first (gated; otherwise nothing changes)
     if (!midTurn && !machineKind && !e.command && !e.isMeta && e.origin?.kind === 'composer') {
       const went = await partialDeferred($, L, s, text, tsid).catch(() => false)
