@@ -87,17 +87,20 @@ export const LAUNCHING_TOOLS = new Set(['Agent', 'Task', 'Workflow', 'Bash'])
 type Launches = { tools: Record<string, { task_session_id: string; key: string; tool: string; n?: number }>; agents: Record<string, string>; seqs: Record<string, number>; sent: Record<string, number>; parents: Record<string, string> }
 export const launchFile = (s: Sess) => `${s.sdir}/launches.json`
 // A missing file is an empty record. One that exists but cannot be read or parsed is told apart (readJson would swallow both): one text-free
-// launch_record_unreadable row per load, an empty record for the lookup, and after a READ error no write (writable false): a transient failure must not wipe
+// launch_record_unreadable row per `why` per load, an empty record for the lookup, and after a READ error no write (writable false): a transient failure must not wipe
 // the record. A file that is not JSON or not of the record's shape may be replaced by a fresh record.
 const MAPS = ['tools', 'agents', 'seqs', 'sent', 'parents'] as const
 async function readLaunches($: any, L: Load, s: Sess): Promise<Launches & { writable: boolean }> {
   const empty = () => ({ tools: {}, agents: {}, seqs: {}, sent: {}, parents: {} })
   const bad = async (why: 'read_error' | 'not_json' | 'bad_shape') => {
-    if (!L.launchUnreadable) { L.launchUnreadable = true; await relLog($, s, { timestamp: await nowIso($), event: 'launch_record_unreadable', why, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
+    const seen = L.launchUnreadable ??= new Set()
+    if (!seen.has(why)) { seen.add(why); await relLog($, s, { timestamp: await nowIso($), event: 'launch_record_unreadable', why, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
     return { ...empty(), writable: why !== 'read_error' }
   }
   const f = launchFile(s)
-  if (!(await $.fs.exists(f).catch(() => false))) return { ...empty(), writable: true }
+  let exists: boolean
+  try { exists = !!(await $.fs.exists(f)) } catch { return bad('read_error') }  // a failing check is no proof the file is missing: never write over it
+  if (!exists) return { ...empty(), writable: true }
   let text: string
   try { text = String(await $.fs.read(f)) } catch { return bad('read_error') }
   let d: any

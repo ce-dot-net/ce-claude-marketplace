@@ -129,7 +129,7 @@ export type Load = {
   pendingWhy?: string                            // wake continuation: why the next main turn.start is bound to nothing (no_record / not_a_wake), for its turn_end row
   turnWhy?: Map<string, string>                  // main turnId -> that reason (turn.start .. turn.complete)
   agentTurnSeen?: Map<string, number>            // agentId -> tool.call events of its current turn (the turn_end row's tools)
-  launchUnreadable?: boolean                      // the one launch_record_unreadable row of this load is written (io/continuation.ts)
+  launchUnreadable?: Set<string>                  // the `why` words of launch_record_unreadable rows already written in this load (one row per why; io/continuation.ts)
   ended?: Map<string, number>                    // 8.4.18: task id -> rank of the end row already written in this load (io/log.ts endRow)
 }
 export async function ensure($: any, L: Load): Promise<Sess | null> {

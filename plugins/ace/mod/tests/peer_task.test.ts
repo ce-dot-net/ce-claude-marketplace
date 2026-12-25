@@ -4,6 +4,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, dsSearches, host, settle, spawn, submit } from './helpers.ts'
+import { sha256Hex } from '../lib/cohort.ts'
 import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
 import { expectLinear } from './timing.ts'
@@ -181,6 +182,7 @@ test('R3 the same for an OPEN machine task state (its turn never ended): learned
   expect([h.learns().length, traces(h)[0].session_id, traces(h)[0].partial_deferred]).toEqual([1, first, true])
   expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.tools, r.sent, r.why])).toEqual([['open', first, 1, true, undefined]])
   expect(h.state()!.task_session_id === first).toBe(false)
+  expect('success' in traces(h)[0].result).toBe(false)  // absent, not null or false: the server reads "outcome unknown" from the missing boolean
 })
 // partial-trace capability off: the existing code has no other shape for an unfinished task (a normal trace would claim an outcome), so it is replaced as before; the row still counts it
 test('R3 with the partial-trace capability off: the machine task is replaced as before (nothing sent), the row counts it', async ($, on) => {
@@ -194,4 +196,104 @@ test('R3 with the partial-trace capability off: the machine task is replaced as 
   expect([h.state()!.task_session_id === first, h.files.has(`${SDIR}/learn-deferred`), h.learns().length]).toEqual([false, false, 0])
   expect(rowsOf(h, 'task_replaced').map((r: any) => r.task_session_id)).toEqual([first])
   expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.sent, r.why])).toEqual([['deferred', first, false, 'not_announced']])  // the gate's own word: the server did not announce partial_traces
+})
+
+// ---------- review round 6: closeMachineTask cases ----------
+test('R6-3a an OPEN machine task with 0 tool calls: not sent to the partial learn, row sent false why no_work, no skip noise', async ($, on) => {
+  const h = mk(on, { files: PT_ON, search: distinct })
+  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
+  await $.turn.start({ text: PEER, turnId: 't0' } as any)  // nothing done yet
+  await meta($, PEER2, 'peer')
+  expect(h.learns().length).toBe(0)
+  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.tools, r.sent, r.why])).toEqual([['open', first, 0, false, 'no_work']])
+  expect(rowsOf(h, 'partial_trace_skipped', 'learn_skipped').length).toBe(0)
+  expect(h.state()!.task_origin).toBe('peer')
+})
+test('R6-3b the partial learn throws: the row is still written (sent false, why error) and the new task starts', async ($, on) => {
+  const h = mk(on, { files: PT_ON, search: distinct, beforeWrite: async (p: string) => { if (p.includes('/tmp/ace-trace-')) throw new Error('disk full') } })
+  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
+  await $.turn.start({ text: PEER, turnId: 't0' } as any)
+  await bash($, 'ssh nuc probe the unit')
+  await meta($, PEER2, 'peer')
+  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.sent, r.why])).toEqual([['open', first, false, 'error']])
+  expect([h.state()!.task_session_id === first, h.state()!.task_origin, h.state()!.user_prompt]).toEqual([false, 'peer', INNER.replace('probe the nuc', 'restart the nuc')])
+})
+test('R6-3c a partial learn that is PARKED (held token) is queued: row sent true why parked, and it is marked sent for the launch record', async ($, on) => {
+  const cfg = JSON.stringify({ partialTraces: true })
+  const h = mk(on, { search: distinct, files: { ...PT_ON, '/home/u/.config/ace/config.json': cfg, [`${ROOT}/auth-rejected`]: sha256Hex(cfg) } })
+  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
+  await $.turn.start({ text: PEER, turnId: 't0' } as any)
+  await bash($, 'ssh nuc probe the unit')
+  await meta($, PEER2, 'peer')
+  expect(rowsOf(h, 'learn_parked').length).toBe(1)
+  expect(closedRows(h).map((r: any) => [r.task_session_id, r.sent, r.why])).toEqual([[first, true, 'parked']])
+  expect(JSON.parse(h.files.get(`${SDIR}/launches.json`) ?? '{}').sent?.[first]).toBe(1)
+})
+test('R6-3c a partial learn that is SKIPPED (no substantial work): row sent false why skipped', async ($, on) => {
+  const h = mk(on, { files: PT_ON, search: distinct })
+  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
+  await $.turn.start({ text: PEER, turnId: 't0' } as any)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/README.md' } as any)
+  await meta($, PEER2, 'peer')
+  expect(closedRows(h).map((r: any) => [r.task_session_id, r.tools, r.sent, r.why])).toEqual([[first, 1, false, 'skipped']])
+})
+test('R6-3d a deferral on disk that names ANOTHER task: no stored answer of that task goes with the learn; row why anchor_mismatch', async ($, on) => {
+  const h = mk(on, { files: PT_ON, search: distinct })
+  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
+  await $.turn.start({ text: PEER, turnId: 't0' } as any)
+  await bash($, 'ssh nuc probe the unit')
+  h.put(`${SDIR}/learn-deferred`, 'aaaaaaaa-0000-4000-8000-0000000000ff')
+  h.put(`${SDIR}/learn-deferred-answer.json`, JSON.stringify({ task_session_id: 'aaaaaaaa-0000-4000-8000-0000000000ff', answer: 'STORED_ANSWER_OF_B', at: 1 }))
+  await meta($, PEER2, 'peer'); await settle(h)
+  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.why])).toEqual([['open', first, 'anchor_mismatch']])
+  expect(JSON.stringify(traces(h)[0])).not.toContain('STORED_ANSWER_OF_B')
+})
+
+// ---------- review round 6: missing tests (expected to pass) ----------
+test('R6-4 a person\'s pending vote, queued typed text and last-main-applied.json are byte-identical after a machine task was closed by a peer', async ($, on) => {
+  const h = mk(on, { search: distinct, files: { ...PT_ON, ...UM_ON, '/home/u/.config/ace/config.json': JSON.stringify({ partialTraces: true, userMessages: true }) } })
+  await submit($); await $.turn.start({ text: HUMAN, turnId: 'tp' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  h.advance(100); await $.prompt.submit({ text: 'no, use the other file instead please', wait: false, origin: { kind: 'composer' }, turnId: 'tp' } as any)
+  await complete($, 'tp'); await settle(h)
+  h.put(`${SDIR}/pending-downvote.json`, '{"applied_log_ids": [7], "at": 1800000000}')
+  const files = [`${SDIR}/pending-downvote.json`, `${SDIR}/user-messages-queue.json`, `${SDIR}/last-main-applied.json`]
+  const before = files.map(f => h.files.get(f))
+  expect(before.every(Boolean)).toBe(true)
+  await meta($, PEER, 'peer'); await $.turn.start({ text: PEER, turnId: 't0' } as any); await bash($, 'ssh nuc probe the unit')
+  await meta($, PEER2, 'peer'); await settle(h, 2)
+  expect(closedRows(h).length).toBe(1)
+  expect(files.map(f => h.files.get(f))).toEqual(before)
+})
+test('R6-4 a mid-turn peer message closes nothing', async ($, on) => {
+  const h = mk(on, { files: PT_ON, search: distinct })
+  await meta($, PEER, 'peer'); const st = h.files.get(`${SDIR}/patterns-used-main.json`)
+  await $.turn.start({ text: PEER, turnId: 't0' } as any); await bash($, 'ssh nuc probe the unit')
+  await meta($, PEER2, 'peer', { turnId: 't0' })
+  expect([closedRows(h).length, h.learns().length, h.files.get(`${SDIR}/patterns-used-main.json`) === st]).toEqual([0, 0, true])
+})
+// today: a machine STRETCH (M1 / P2) is a machine task like any other: closed by a peer, it is learned as it stands (partial, its own gate) with the
+// capability on; with it off it is replaced unlearned (pinned and reported, not changed without a ruling)
+for (const [what, defer] of [['open', false], ['deferred', true]] as const)
+  test(`R6-4 a machine STRETCH state that is ${what} when a peer message opens a turn: learned as a partial trace (capability on)`, async ($, on) => {
+    const h = mk(on, { files: PT_ON, search: distinct })
+    await $.prompt.submit({ text: note(), wait: false, origin: { kind: 'task-notification' } } as any)
+    const stretchId = h.state()!.task_session_id
+    await $.turn.start({ text: note(), turnId: 'n1' } as any)
+    await work($)
+    if (defer) { await ($ as any).classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] }); await complete($, 'n1') }
+    await meta($, PEER2, 'peer'); await settle(h)
+    const t = traces(h)[0]
+    expect([t?.session_id, t?.task_origin, t?.partial_deferred, 'success' in (t?.result ?? {})]).toEqual([stretchId, 'task-notification', true, false])
+    expect(closedRows(h).map((r: any) => [r.was, r.sent])).toEqual([[what, true]])
+  })
+test('R6-4 a machine STRETCH closed by a peer with the capability OFF: replaced unlearned (pinned; reported)', async ($, on) => {
+  const h = mk(on, { search: distinct })
+  await $.prompt.submit({ text: note(), wait: false, origin: { kind: 'task-notification' } } as any)
+  const stretchId = h.state()!.task_session_id
+  await $.turn.start({ text: note(), turnId: 'n1' } as any)
+  await work($)
+  await meta($, PEER2, 'peer')
+  expect([h.learns().length, h.state()!.task_session_id === stretchId]).toEqual([0, false])
+  expect(closedRows(h).map((r: any) => [r.task_session_id, r.sent, r.why])).toEqual([[stretchId, false, 'not_announced']])
 })
