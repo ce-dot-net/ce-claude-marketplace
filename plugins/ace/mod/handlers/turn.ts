@@ -9,7 +9,7 @@ import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, appliedEvidenceAnnounced, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
 import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf } from '../lib/evidence'
-import { DECLARED_CLASSES, classifyDeclaration, declarationFields, evidenceByLogId } from '../lib/declare'
+import { DECLARED_CLASSES, NO_DECLARATION, evidenceByLogId, runIntake } from '../lib/declare'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { appliedProfile, safeComponent as safe } from '../lib/state'
@@ -141,7 +141,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const finalMsg = joinAnswers(deferred?.answer, usedText), exclude = normWs(prompt).toLowerCase(), why = new Map<string, 'message' | 'token'>()
   const tokenUsed = usedPatternIds(playbook, state.pattern_contents ?? {}, finalMsg, hayOf, { msgOk: laterStep, exclude, why })
   // the model (self-eval) credit of a late lesson is accepted only when the LATER steps touch it (its id or one non-generic evidence token); the rest is advisory
-  const touched = new Set(usedPatternIds(playbook, state.pattern_contents ?? {}, undefined, hayOf, { touch: true }).filter(late))
+  const touchAll = usedPatternIds(playbook, state.pattern_contents ?? {}, undefined, hayOf, { touch: true })  // also the declaration intake's token_any (one pass)
+  const touched = new Set(touchAll.filter(late))
   const tsid: string | undefined = state.task_session_id ?? undefined
   const effort = effortEvent || await $.env.get('CLAUDE_EFFORT') || 'normal'
   // Lock BEFORE anything async (session.end keeps the dir); state and tools are captured, so reap now: a new prompt may
@@ -157,7 +158,12 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const parentHead = main && state.parent_task_id && main.task_session_id === state.parent_task_id ? main.start_head : undefined
   const headFrom = state.start_head ? 'task' : parentHead ? 'parent' : 'learn'
   // item D / H1: main agent, patterns injected -> the self-eval path, which nobody waits for (see below)
-  const later = (!partial || (!!deferred?.answer && !!deferred.evalOk)) && !park && !machine && hook === 'Stop' && !!playbook.length && L.interactive !== false && (await $.env.get('ACE_SELF_EVAL')) !== '0'  // a rejecting call falls back too
+  // the first reason the self-eval is not made, in the order of the `later` condition (null = it is made); the switch is read last, as before
+  const notRun: string | null = partial && !(deferred?.answer && deferred.evalOk) ? 'not_run_partial' : park ? 'not_run_parked' : machine ? 'not_run_machine'
+    : hook !== 'Stop' ? 'not_run_hook' : !playbook.length ? 'not_run_none_shown' : L.interactive === false ? 'not_run_headless'
+    : (await $.env.get('ACE_SELF_EVAL')) === '0' ? 'not_run_switch' : null
+  const later = notRun === null  // a rejecting call falls back too
+  let se: SelfEvalOutcome | undefined  // the self-eval's outcome once it is known (unset at dispatch = the session-end flush sent the learn first)
   let staleDone: object | undefined, leave!: () => void
   const left = new Promise<void>(r => { leave = r })  // session end: the learn stops waiting for the check
   const stale = staleCheck($, L, s.cwd, state.start_head || parentHead || git?.commit_hash, playbook, state.pattern_contents ?? {}, headFrom,
@@ -168,16 +174,20 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const used = playbook.filter(id => m.has(id) || tk.has(id))  // item H: H1 ∪ H2, injected set, injected order
     const usedIds = used.filter(isValidPatternId).slice(0, 20)  // log row: valid shape only; absent when none is left
     // applied_evidence: why each used id passed, its declared class (the last "Patterns used:" declaration, lib/declare.ts) > self_eval > mentioned (id elsewhere in the final message) > token.
-    // The class is decided from what the trace carries (the steps' tool_input, the task text, the final message, the shown lessons); it never changes which ids are used
-    const dc = classifyDeclaration({ task_text: prompt, steps: recs.map((r, k) => ({ step: k + 1, tool_input: r.input })), final_message: finalMsg,
-      shown: playbook.map(id => ({ id, content: state.pattern_contents?.[id] ?? '' })), delivered_after: state.delivered_after })
+    // The class is a counter from the learn's own per-step haystack (r.hay, the token path's), the task text, the final message and the shown lessons; it never
+    // changes which ids are used. Guarded: a throw there is one error row and the learn goes on as if nothing had been declared.
+    const { dc, row: declRow, error: declErr } = playbook.length ? runIntake({ task_text: prompt, steps: recs.map((r, k) => ({ step: k + 1, hay: r.hay ?? '' })), final_message: finalMsg,
+      shown: playbook.map(id => ({ id, content: state.pattern_contents?.[id] ?? '' })), delivered_after: state.delivered_after, touch_any: touchAll, hayOf }, playbook) : { dc: NO_DECLARATION, row: undefined, error: undefined }
+    if (declErr) await relLog($, s, { timestamp: await nowIso($), event: 'error', hook, location: 'mod.declaration', error: declErr, source: 'mod' }).catch(() => {})
     const decl = new Map<string, string>(dc.ids.map(v => [v.id, v.class]))
-    const srcOf = (id: string) => why.get(id) === 'message' && decl.has(id) ? decl.get(id)! : m.has(id) ? 'self_eval' : why.get(id) === 'message' ? 'mentioned' : 'token'
+    // a declared_task id the self-evaluation also named goes as self_eval (the stronger fact); declared_own / declared_bare win as 'declared' did
+    const srcOf = (id: string) => { const c = why.get(id) === 'message' ? decl.get(id) : undefined
+      return c && !(c === DECLARED_CLASSES.task && m.has(id)) ? c : m.has(id) ? 'self_eval' : why.get(id) === 'message' ? 'mentioned' : 'token' }
     const usedEvidence = { declared: 0, mentioned: 0, self_eval: 0, token: 0 }  // the local row keeps one 'declared' count for the three classes
     for (const id of used) { const k = srcOf(id); usedEvidence[(Object.values(DECLARED_CLASSES) as string[]).includes(k) ? 'declared' : k as keyof typeof usedEvidence]++ }
     // one `declaration` row per learn with lessons shown (also without a declaration line: no_line): ids, counts, booleans only
-    if (playbook.length) await relLog($, s, { timestamp: await nowIso($), event: 'declaration', session_id: s.sessionId, task_session_id: tsid ?? null, agent_id: agentId ?? null, agent_type: agentType,
-      ...declarationFields(dc, playbook), source: 'mod' }).catch(() => {})
+    if (declRow) await relLog($, s, { timestamp: await nowIso($), event: 'declaration', session_id: s.sessionId, task_session_id: tsid ?? null, agent_id: agentId ?? null, agent_type: agentType,
+      ...declRow, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), source: 'mod' }).catch(() => {})
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
     // §31: used only (this agent's own tools, report, self-eval); for the 20-cap Haiku ids first, then H2 ids, injected order
     const dv = key === 'main' && !park && !machine && !partial ? await takeDownvote($, s, tsid, true) : undefined
@@ -247,7 +257,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       project_id: s.project, agent_type: agentType, patterns_used_count: playbook.length, pattern_ids: playbook.slice(0, 20), /* log-row size bound (not a relevance rule; the server's 20-id rule is APPLIED_LOG_IDS_CAP) */
       tools_executed: recs.length, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
       success: success ?? null, failed_steps, outcome_rule: OUTCOME_RULE, execution_time_seconds: Math.round((await $.clock.now() - t0) / 10) / 100, learning_sent: sent,
-      used_ids_count: used.length, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), ...(usedIds.length ? { used_ids: usedIds } : {}) /* ids only; log-row size bound like pattern_ids */, used_source: source, used_evidence: usedEvidence, ...(capped ? { used_ids_capped: true } : {}),
+      used_ids_count: used.length, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), ...(usedIds.length ? { used_ids: usedIds } : {}) /* ids only; log-row size bound like pattern_ids */, used_source: source, used_evidence: usedEvidence, ...(capped ? { used_ids_capped: true } : {}), ...selfEvalFields(notRun, se),
       source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant : null })  // 8.1.0 audit
     const log = `${s.logs}/ace-relevance.jsonl`
     const python = (await interpreter($, s.root)) ?? ''
@@ -327,6 +337,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     L.pendingLearns.add(p)
     void selfEval($, s, gateText, combineAnswers(deferred?.answer, answer), playbook, state.pattern_contents ?? {}, recs, p.ctl.signal, state.delivered_after).catch(() => null)
       .then(async m => {
+        se = m?.outcome ?? { word: 'failed' }  // a throw after the call (review file write) was null before too
         if (!(await once(m?.ids ?? null))) { if (dispatched === false && deferred?.onUnsent) await deferred.onUnsent().catch(() => {}); return }  // a delayed partial dispatch that failed gives the typed follow-up back
         const rv = m?.review
         $.ui.log(learnLine(rv && Number(rv.quality_pct) > 0 ? rv : { time_saved: rv?.time_saved }))
@@ -339,13 +350,26 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   } finally { if (!handed) await endTarget() }
 }
 export const SELF_EVAL_MS = 15_000
+// the self-eval's outcome for the execution row, text-free: a fixed word, the call's wall time, how many shown ids the answer named (before
+// dispatch's late / touched filter), the model id the host reports. timeout = the call resolved 'aborted' (lib/rejection.ts reads it the same way)
+export type SelfEvalOutcome = { word: 'answered' | 'answered_none' | 'unparsable' | 'timeout' | 'failed'; ms?: number; named?: number; model?: string }
+export const selfEvalFields = (notRun: string | null, o: SelfEvalOutcome | undefined) => notRun ? { self_eval: notRun } : !o ? { self_eval: 'flushed' }
+  : { self_eval: o.word, ...(o.ms !== undefined ? { self_eval_ms: o.ms } : {}), ...(o.named !== undefined ? { self_eval_ids: o.named } : {}), ...(o.model ? { self_eval_model: o.model } : {}) }
+// ids: null when the call did not answer (as the null result before: the learn falls back to the token evidence); behaviour unchanged
 export async function selfEval($: any, s: Sess, task: string, answer: string, ids: string[], contents: Record<string, string>, recs: ToolRec[],
-  signal?: AbortSignal, after?: unknown): Promise<{ ids: string[]; review: any } | null> {
-  const r = await $.model.complete({ model: 'haiku', effort: 'low', timeoutMs: SELF_EVAL_MS, prompt: selfEvalPrompt({ task, answer, ids, contents, tools: recs, after }) }, { signal })
-  if (!r?.isAnswered || typeof r.text !== 'string') return null
+  signal?: AbortSignal, after?: unknown): Promise<{ ids: string[] | null; review: any; outcome: SelfEvalOutcome }> {
+  // the row's timing: Date.now (no host call: the model call must start before the first await, inside the hook, as before)
+  const t0 = Date.now(), ms = () => Math.max(0, Date.now() - t0)
+  let r: any
+  try { r = await $.model.complete({ model: 'haiku', effort: 'low', timeoutMs: SELF_EVAL_MS, prompt: selfEvalPrompt({ task, answer, ids, contents, tools: recs, after }) }, { signal }) }
+  catch { return { ids: null, review: undefined, outcome: { word: 'failed', ms: ms() } } }
+  const took = ms()
+  if (!r?.isAnswered || typeof r.text !== 'string') return { ids: null, review: undefined, outcome: { word: r?.reason === 'aborted' ? 'timeout' : 'failed', ms: took } }
+  const used = parseUsedIds(r.text, ids), model = typeof r.model === 'string' && r.model ? r.model.slice(0, 64) : undefined
+  const outcome: SelfEvalOutcome = { word: !/ACE_USED:/.test(r.text) ? 'unparsable' : used.length ? 'answered' : 'answered_none', ms: took, named: used.length, ...(model ? { model } : {}) }
   const review = parseAceReview(r.text)
   if (review && await logsSafe($, s, 'ace-review-result.json')) await $.fs.write(`${s.logs}/ace-review-result.json`, pyDumps(review))
-  return { ids: parseUsedIds(r.text, ids), review }
+  return { ids: used, review, outcome }
 }
 // Interrupted, refused, or ended by an API error (StopFailure in place of Stop): no outcome to credit (v7.1.3 orphan ruling).
 export async function abstain($: any, L: Load, s: Sess, key: string, state: any, reason: string, hook: string) {

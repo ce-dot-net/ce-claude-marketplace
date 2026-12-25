@@ -4,7 +4,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import FIX_TEXT from './fixtures/declare_classes.ts'  // the twin of fixtures/declare_classes.json (the runner loads code files only)
-import { DECLARED_CLASSES, HINT_LINE, classifyDeclaration, declarationFields, evidenceByLogId, parseDeclaration, weakRejectable } from '../lib/declare.ts'
+import { DECLARED_CLASSES, HINT_LINE, NO_DECLARATION, classifyDeclaration, declarationFields, evidenceByLogId, parseDeclaration, runIntake, weakRejectable } from '../lib/declare.ts'
 import { FRAMING_LINE } from '../lib/evidence.ts'
 import { expectLinear } from './timing.ts'
 
@@ -23,7 +23,7 @@ test('hint: two short factual sentences, the id and what was taken per pattern, 
 
 // ---- the parse
 test('parse: the old single line (ids, no words), commas / spaces / trailing period', () => {
-  expect(P(`done\nPatterns used: ${A}, ${C}.`)).toEqual({ found: true, form: 'single_line', items: [{ id: A, words: '' }, { id: C, words: '' }], not_shown: 0 })
+  expect(P(`done\nPatterns used: ${A}, ${C}.`)).toEqual({ found: true, form: 'single_line', items: [{ id: A, words: '' }, { id: C, words: '' }], not_shown: 0, none: false, items_truncated: false })
   expect(W(`Patterns used: ${C} ${A}`)).toEqual({ [A]: '', [C]: '' })
 })
 test('parse: the per-line forms "<id>: w", "- <id>: w", "<id> - w", "<id> (w)", numbered and bold', () => {
@@ -42,10 +42,10 @@ test('parse: the last declaration wins; the list ends at the first other line; b
   expect(W(`Patterns used:\n${A}: one\nThat is all, see ${B} too.\n${C}: late`)).toEqual({ [A]: 'one' })
 })
 test('parse: unknown ids are ignored and counted; "none", nothing, no line', () => {
-  expect(P(`Patterns used:\n${A}: x\nctx-ghost: y\nctx-ghost (again)\n- 0f0e0d0c-0b0a-4909-8807-060504030201`)).toEqual({ found: true, form: 'per_line', items: [{ id: A, words: 'x' }], not_shown: 2 })
-  expect(P('Patterns used: none')).toEqual({ found: true, form: 'single_line', items: [], not_shown: 0 })
-  expect(P('Patterns used:')).toEqual({ found: true, form: 'single_line', items: [], not_shown: 0 })
-  expect(P(`I applied ${A} here`)).toEqual({ found: false, form: 'single_line', items: [], not_shown: 0 })
+  expect(P(`Patterns used:\n${A}: x\nctx-ghost: y\nctx-ghost (again)\n- 0f0e0d0c-0b0a-4909-8807-060504030201`)).toEqual({ found: true, form: 'per_line', items: [{ id: A, words: 'x' }], not_shown: 2, none: false, items_truncated: false })
+  expect(P('Patterns used: none')).toEqual({ found: true, form: 'single_line', items: [], not_shown: 0, none: true, items_truncated: false })
+  expect(P('Patterns used:')).toEqual({ found: true, form: 'single_line', items: [], not_shown: 0, none: false, items_truncated: false })
+  expect(P(`I applied ${A} here`)).toEqual({ found: false, form: 'single_line', items: [], not_shown: 0, none: false, items_truncated: false })
   expect(P(undefined as any).found).toBe(false)
 })
 test('parse: prefixes (bold / bullet / quote), whitespace forms, CRLF', () => {
@@ -58,6 +58,7 @@ test('parse: caps: a line over 2000 chars is skipped, only 60 lines after the he
   expect(W(`Patterns used:\n${'x'.repeat(2001)}\n${A}: y`)).toEqual({ [A]: 'y' })
   const filler = Array.from({ length: 59 }, () => '').join('\n')
   expect(W(`Patterns used:\n${filler}\n${A}: in\n${B}: out`)).toEqual({ [A]: 'in' })
+  expect([P(`Patterns used:\n${filler}\n${A}: in\n${B}: out`).items_truncated, P(`Patterns used:\n${filler}\n${A}: in`).items_truncated]).toEqual([true, false])
   expect([...W(`Patterns used:\n${A}: ${'ü'.repeat(400)}`)[A]!].length).toBe(300)
 })
 test('parse: a 100 KB final message is linear (no catastrophic regex)', () => {
@@ -67,6 +68,32 @@ test('parse: a 100 KB final message is linear (no catastrophic regex)', () => {
   expect(performance.now() - t0).toBeLessThan(1000)
   expectLinear((f: number) => (`${A}: ${'(-'.repeat(40)} words ${B}, `).repeat(Math.round(1000 * f)) + `\nPatterns used:\n` + (`- ${A}: ${'*'.repeat(500)} ${'('.repeat(500)}\n`).repeat(60),
     (msg: string) => parseDeclaration(msg, SHOWN), 'parseDeclaration')
+  // a long run of an id's closing-punctuation class followed by another character (a backtracking trailing strip is quadratic on it)
+  expectLinear((f: number) => { const run = 'x' + ')'.repeat(Math.round(1900 * f)) + 'y'; return `Patterns used: ${run} ${A}\n` + `- ${run}: w\n`.repeat(60) },
+    (msg: string) => parseDeclaration(msg, SHOWN), 'cleanId trailing run')
+})
+
+// ---- the review probes: prose after a declaration is never read as items
+test('probe a: "none" on the header (none / keine / n/a / -) means no ids and the following lines are not read', () => {
+  for (const n of ['none', 'None.', '**none**', 'keine', 'n/a', '-', '`none`']) expect([n, P(`Patterns used: ${n}\n${B} was not useful`)]).toEqual([n, { found: true, form: 'single_line', items: [], not_shown: 0, none: true, items_truncated: false }])
+  expect(W(`Patterns used: none\n- ${B}: listed anyway`)).toEqual({})
+})
+test('probe b: a blank line ends the list once the header had ids or the list started; blank lines right after an id-less header are skipped', () => {
+  expect(W(`Patterns used: ${A}: did X\n\n${B} was ignored since it conflicts`)).toEqual({ [A]: 'did X' })
+  expect(W(`Patterns used: ${A}: did X\n\n${B}: also`)).toEqual({ [A]: 'did X' })
+  expect(W(`Patterns used:\n${A}: one\n\n${B}: two`)).toEqual({ [A]: 'one' })
+  expect(W(`Patterns used:\n\n\n${A}: one\n${B}: two`)).toEqual({ [A]: 'one', [B]: 'two' })
+})
+test('probe c: a list item is <id> then end of line or ":", " - ", " – ", " — ", "(" (after closing punctuation of the id); an id followed by a sentence is not', () => {
+  expect(W(`Patterns used:\n${A}: x\n${B} was not used`)).toEqual({ [A]: 'x' })
+  expect(W(`Patterns used:\n${A}: x\n${B} is fine too: maybe`)).toEqual({ [A]: 'x' })
+  expect(W(`Patterns used:\n${A}\n\`${B}\`: y\n**${C}** – z`)).toEqual({ [A]: '', [B]: 'y', [C]: 'z' })
+  expect(W(`Patterns used:\n${A} — x\n${B}(y)\n${C}.`)).toEqual({ [A]: 'x', [B]: 'y', [C]: '' })
+})
+test('probe d: on a list line only the first id is declared, other ids are words; the header keeps several ids', () => {
+  expect(W(`Patterns used:\n- ${A}: kept it, unlike ${B}`)).toEqual({ [A]: `kept it, unlike ${B}` })
+  expect(P(`Patterns used:\n- ${A}: unlike ctx-ghost`).not_shown).toBe(0)
+  expect(W(`Patterns used: ${A}: one, ${B} (two)`)).toEqual({ [A]: 'one', [B]: 'two' })
 })
 
 // ---- the classes
@@ -93,6 +120,23 @@ test('class: token_any / token_own cover every shown id, declared or not; words_
   expect(JSON.stringify(r)).not.toContain('prüfen')
 })
 
+test('steps: {step, hay} is used as the haystack (tool_input only when hay is absent); steps_hay counts steps with a non-empty hay', () => {
+  const a = classifyDeclaration({ task_text: 'fix it', steps: [{ step: 1, hay: 'python3 tools/zq_check.py' }, { step: 2, hay: '' }, { step: 3, hay: '', tool_input: { command: 'python3 tools/zr_index.py' } }], final_message: `Patterns used:\n${A}: a\n${B}: b`, shown })
+  expect([a.ids.map(v => v.class), a.steps_hay]).toEqual([[DECLARED_CLASSES.own, DECLARED_CLASSES.bare], 1])
+  const b = classifyDeclaration({ task_text: 'fix it', steps: [step('python3 tools/zq_check.py')], final_message: `Patterns used: ${A}`, shown })
+  expect(b.steps_hay).toBe(1)
+})
+test('precomputed inputs (the learn\'s touch pass and hayOf) give the same result as the stand-alone computation', () => {
+  const steps = [{ step: 1, hay: 'python3 tools/zq_check.py' }, { step: 2, hay: 'python3 tools/zr_index.py' }]
+  const base = { task_text: 'run tools/zq_check.py', steps, final_message: `Patterns used:\n${A}: a\n${B}: b`, shown, delivered_after: { [B]: 1 } }
+  const alone = classifyDeclaration(base)
+  const hays: string[] = []
+  const hayOf = (id: string) => { const n = id === B ? 1 : 0; hays.push(id); return steps.slice(n).map(s => s.hay).join('\n') }
+  const given = classifyDeclaration({ ...base, touch_any: alone.token_any, hayOf })
+  expect(given).toEqual(alone)
+  expect(hays.length).toBe(SHOWN.length)  // one pass only: the exclusion pass (the touch pass came in)
+})
+
 // ---- the server fixture
 const FIX = JSON.parse(FIX_TEXT), cases: any[] = FIX.cases
 test('fixture: declare_classes.json: every case through classifyDeclaration', () => {
@@ -100,7 +144,7 @@ test('fixture: declare_classes.json: every case through classifyDeclaration', ()
   for (const c of cases) {
     const r = classifyDeclaration({ task_text: c.task_text, steps: c.steps, final_message: c.final_message, shown: c.shown, delivered_after: c.delivered_after })
     const got = Object.fromEntries(r.ids.map(v => [v.id, { class: v.class, has_words: v.has_words, token_any: v.token_any, token_own: v.token_own }]))
-    expect([c.name, got, { found: r.found, form: r.form, not_shown: r.not_shown }]).toEqual([c.name, c.expect, c.expect_meta])
+    expect([c.name, got, { found: r.found, form: r.form, not_shown: r.not_shown, none: r.none }]).toEqual([c.name, c.expect, c.expect_meta])
   }
 })
 test('fixture: covers each class, no words + own evidence, the old form, none, not shown, no line, German, CRLF', () => {
@@ -127,16 +171,30 @@ test('row fields: counts, ids, no words; empty; no line', () => {
   const words = 'zebra quartz fjord'
   const r = classifyDeclaration({ task_text: 'fix it', steps: [step('python3 tools/zq_check.py lib/zs_cache.ts')], final_message: `Patterns used:\n${A}: ${words}\n${B}\nctx-ghost: x`, shown })
   const f = declarationFields(r, SHOWN)
-  expect(f).toEqual({ form: 'per_line', declared: 2, own: 1, bare: 1, task: 0, with_words: 1, words_len_total: [...words].length, not_shown: 1, shown: 3, undeclared_token_any: 1, undeclared_token_own: 1,
+  expect(f).toEqual({ form: 'per_line', steps_hay: 1, declared: 2, own: 1, bare: 1, task: 0, with_words: 1, words_len_total: [...words].length, not_shown: 1, shown: 3, undeclared_token_any: 1, undeclared_token_own: 1,
     ids: [{ id: A, class: 'declared_own', has_words: true, words_len: 18, token_any: true, token_own: true }, { id: B, class: 'declared_bare', has_words: false, words_len: 0, token_any: false, token_own: false }] })
   for (const w of words.split(' ')) expect(JSON.stringify(f)).not.toContain(w)
   const e = declarationFields(classifyDeclaration({ task_text: '', steps: [], final_message: 'Patterns used: none', shown }), SHOWN)
-  expect([e.empty, e.declared, (e as any).no_line, e.form]).toEqual([true, 0, undefined, 'single_line'])
+  expect([e.empty, e.none, e.declared, (e as any).no_line, e.form]).toEqual([true, true, 0, undefined, 'single_line'])
+  const em = declarationFields(classifyDeclaration({ task_text: '', steps: [], final_message: 'Patterns used:', shown }), SHOWN)
+  expect([em.empty, 'none' in em]).toEqual([true, false])
   const n = declarationFields(classifyDeclaration({ task_text: 'tools/zq_check.py', steps: [step('python3 tools/zq_check.py lib/zs_cache.ts')], final_message: 'done', shown }), SHOWN)
   expect([n.no_line, n.declared, 'form' in n, n.undeclared_token_any, n.undeclared_token_own]).toEqual([true, 0, false, 2, 1])
 })
 test('row fields: ids capped at 50', () => {
   const many = Array.from({ length: 70 }, (_, k) => ({ id: `ctx-m${k}`, content: '' }))
   const r = classifyDeclaration({ task_text: '', steps: [], final_message: 'Patterns used:\n' + many.map(x => `${x.id}: w`).join('\n'), shown: many })
-  expect([r.ids.length, declarationFields(r, many.map(x => x.id)).ids.length]).toEqual([60, 50])  // 60 lines read after the header
+  const f = declarationFields(r, many.map(x => x.id))
+  expect([r.ids.length, f.ids.length, f.items_truncated]).toEqual([60, 50, true])  // 60 lines read after the header
+})
+
+// ---- the guard (the learn's one call): a throw yields no declaration, no row, one error text; nothing else
+test('guard: runIntake: a throw in the classifier or in the row fields -> NO_DECLARATION, no row, the error cut to 300', () => {
+  const input = { task_text: 'fix it', steps: [step('python3 tools/zq_check.py')], final_message: `Patterns used:\n${A}: ran it`, shown }
+  const boom = () => { throw new Error('boom '.repeat(100)) }
+  const a = runIntake(input, SHOWN, { classify: boom as any, fields: declarationFields })
+  const b = runIntake(input, SHOWN, { classify: classifyDeclaration, fields: boom as any })
+  for (const r of [a, b]) expect([r.dc, r.row, r.error!.length, r.error!.startsWith('Error: boom')]).toEqual([NO_DECLARATION, undefined, 300, true])
+  const ok = runIntake(input, SHOWN)
+  expect([ok.error, ok.dc.ids.map(v => v.class), ok.row!.declared]).toEqual([undefined, [DECLARED_CLASSES.own], 1])
 })

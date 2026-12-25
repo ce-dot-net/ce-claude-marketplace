@@ -17,8 +17,8 @@ const search = (n: number) => {
 }
 const review = (ids: string[]) => () => ({ isAnswered: true, text: `ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${ids.join(', ')}`, usage: {} })
 const cmd = (...ks: number[]) => ({ tool: 'Bash', command: 'run ' + ks.flatMap(tok).join(' ') })
-async function flow(on: any, $: any, o: { n?: number; model?: string[]; answer?: string; tools?: any[]; prompt?: string; late?: string[] }) {
-  const h = host(on, { search: () => ({ stdout: search(o.n ?? 8) }), selfEval: true, ...(o.model ? { model: review(o.model) } : {}) })
+async function flow(on: any, $: any, o: { n?: number; model?: string[]; answer?: string; tools?: any[]; prompt?: string; late?: string[]; env?: Record<string, string> }) {
+  const h = host(on, { search: () => ({ stdout: search(o.n ?? 8) }), selfEval: true, ...(o.model ? { model: review(o.model) } : {}), ...(o.env ? { env: o.env } : {}) })
   await submit($, o.prompt)
   if (o.late) {
     const f = `${SDIR}/patterns-used-main.json`, st = JSON.parse(h.files.get(f)!)
@@ -47,6 +47,10 @@ const CASES: { name: string; o: any; applied: number[]; source: string; ev: Reco
     applied: range(40).map(LOG), source: 'token', ev: Object.fromEntries(range(40).map(k => [LOG(k), 'declared_bare'])) },
   { name: 'CRLF, bold header, bullets; a self-eval id that is declared takes its class', o: { model: [ID(1)], tools: [cmd(2)], answer: 'all done\r\n**Patterns used:**\r\n* ' + ID(1) + ' - took it\r\n* ' + ID(3) + '\r\n' },
     applied: [5001, 5002, 5003], source: 'both', ev: { 5001: 'declared_bare', 5002: 'token', 5003: 'declared_bare' } },
+  { name: 'a declared_task id the self-eval also named is sent as self_eval; declared_own with self_eval stays declared_own', o: { prompt: PROMPT, model: [ID(0), ID(2)], tools: [cmd(0, 2)], answer: `Patterns used:\n${ID(0)}: took the helper\n${ID(2)}: ran the zq_2 path` },
+    applied: [5000, 5002], source: 'both', ev: { 5000: 'self_eval', 5002: 'declared_own' } },
+  { name: 'prose after "none" names an id: mentioned, never declared', o: { tools: [cmd(1)], answer: `Patterns used: none\n${ID(1)} was not useful` },
+    applied: [5001], source: 'token', ev: { 5001: 'mentioned' } },
 ]
 for (const c of CASES) test('golden: ' + c.name, async ($, on) => {
   const { t } = await flow(on, $, c.o)
@@ -70,7 +74,7 @@ test('row: main, per-line declaration: shape, counts, no text', async ($, on) =>
   expect(rows.length).toBe(1)
   const { timestamp, session_id, task_session_id, ...r } = rows[0]
   expect([typeof timestamp, typeof session_id, typeof task_session_id]).toEqual(['string', 'string', 'string'])
-  expect(r).toEqual({ event: 'declaration', agent_id: null, agent_type: 'main', form: 'per_line', declared: 2, own: 1, bare: 1, task: 0, with_words: 1, words_len_total: [...words].length,
+  expect(r).toEqual({ event: 'declaration', agent_id: null, agent_type: 'main', form: 'per_line', steps_hay: 1, declared: 2, own: 1, bare: 1, task: 0, with_words: 1, words_len_total: [...words].length,
     not_shown: 1, shown: 8, undeclared_token_any: 1, undeclared_token_own: 1, source: 'mod',
     ids: [{ id: ID(0), class: 'declared_own', has_words: true, words_len: [...words].length, token_any: true, token_own: true }, { id: ID(1), class: 'declared_bare', has_words: false, words_len: 0, token_any: false, token_own: false }] })
   const all = JSON.stringify(rows[0])
@@ -80,7 +84,7 @@ test('row: a declaration that names no shown id writes declared 0 and empty: tru
   const { h } = await flow(on, $, { answer: 'done\nPatterns used: none' })
   const r = rowOf(h)
   expect(r.length).toBe(1)
-  expect([r[0].declared, r[0].empty, r[0].form, r[0].ids, 'no_line' in r[0]]).toEqual([0, true, 'single_line', [], false])
+  expect([r[0].declared, r[0].empty, r[0].none, r[0].form, r[0].ids, 'no_line' in r[0], 'partial' in r[0], 'deferred' in r[0]]).toEqual([0, true, true, 'single_line', [], false, false, false])
 })
 test('row: no declaration line: declared 0, no_line: true and the undeclared token counts', async ($, on) => {
   const { h } = await flow(on, $, { prompt: PROMPT, tools: [cmd(0, 2)], answer: 'all done' })
@@ -106,4 +110,12 @@ test('row: a sub-agent learn names its agent', async ($, on) => {
   const r = rowOf(h).filter((x: any) => x.agent_id === 'agent-1')
   expect(r.length).toBe(1)
   expect([r[0].agent_type, r[0].declared, r[0].own]).toEqual(['general-purpose', 1, 1])
+})
+
+// ---- full steps off: the class still comes from the learn's own haystack (r.hay), and the row says how many steps had one
+test('full steps off: declared_own from the per-step haystack; steps_hay counts it', async ($, on) => {
+  const { h, t } = await flow(on, $, { env: { ACE_TRACE_FULL_STEPS: '0' }, tools: [cmd(0)], answer: `done\nPatterns used:\n${ID(0)}: ran the zq_0 path` })
+  expect(t.trajectory[0].tool_input).toBeUndefined()
+  expect(t.applied_evidence).toEqual({ [LOG(0)]: 'declared_own' })
+  expect(rowOf(h)[0].steps_hay).toBe(1)
 })

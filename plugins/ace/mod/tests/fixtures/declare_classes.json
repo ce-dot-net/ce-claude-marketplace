@@ -3,12 +3,12 @@
   "what": "Synthetic cases (invented text only) for the declared-class rule of the ACE plugin, lib/declare.ts classifyDeclaration. Run each case through it and compare.",
   "name": "what the case shows",
   "task_text": "the task's own text (trace.task without its 'User request: ' prefix)",
-  "steps": "the task's steps as the trace sends them (trace.trajectory entries; only step and tool_input are read)",
+  "steps": "the task's steps: trace.trajectory entries ({step, tool_input}: the haystack is derived from tool_input) or {step, hay} (the haystack itself: lower-cased, redacted, at most 2000 code points); hay wins when both are given",
   "final_message": "the agent's final message (trace.result.summary)",
   "shown": "every lesson shown to this agent in the task: id and content (the generic-token rule is judged over this set)",
   "delivered_after": "per id: the step count when the lesson was delivered; only steps with a higher step number count for it (absent = 0 = all steps)",
   "expect": "per declared and shown id: class (declared_own | declared_bare | declared_task), has_words, token_any (weak token test without the task-text exclusion), token_own (with it); ids not in expect are not declared",
-  "expect_meta": "found (a 'Patterns used:' line exists), form (single_line | per_line | mixed), not_shown (id-shaped names on the declaration that were not shown)"
+  "expect_meta": "found (a 'Patterns used:' line exists), form (single_line | per_line | mixed), not_shown (id-shaped names on the declaration that were not shown), none (the header says none / keine / n/a / -)"
  },
  "cases": [
   {
@@ -45,7 +45,8 @@
    "expect_meta": {
     "found": true,
     "form": "per_line",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": false
    }
   },
   {
@@ -82,7 +83,8 @@
    "expect_meta": {
     "found": true,
     "form": "per_line",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": false
    }
   },
   {
@@ -119,7 +121,8 @@
    "expect_meta": {
     "found": true,
     "form": "single_line",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": false
    }
   },
   {
@@ -156,7 +159,8 @@
    "expect_meta": {
     "found": true,
     "form": "per_line",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": false
    }
   },
   {
@@ -201,7 +205,8 @@
    "expect_meta": {
     "found": true,
     "form": "per_line",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": false
    }
   },
   {
@@ -253,7 +258,8 @@
    "expect_meta": {
     "found": true,
     "form": "per_line",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": false
    }
   },
   {
@@ -290,7 +296,8 @@
    "expect_meta": {
     "found": true,
     "form": "per_line",
-    "not_shown": 1
+    "not_shown": 1,
+    "none": false
    }
   },
   {
@@ -320,7 +327,8 @@
    "expect_meta": {
     "found": true,
     "form": "single_line",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": true
    }
   },
   {
@@ -350,7 +358,8 @@
    "expect_meta": {
     "found": false,
     "form": "single_line",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": false
    }
   },
   {
@@ -393,7 +402,8 @@
    "expect_meta": {
     "found": true,
     "form": "single_line",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": false
    }
   },
   {
@@ -436,7 +446,8 @@
    "expect_meta": {
     "found": true,
     "form": "per_line",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": false
    }
   },
   {
@@ -473,7 +484,8 @@
    "expect_meta": {
     "found": true,
     "form": "per_line",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": false
    }
   },
   {
@@ -522,7 +534,8 @@
    "expect_meta": {
     "found": true,
     "form": "mixed",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": false
    }
   },
   {
@@ -565,7 +578,257 @@
    "expect_meta": {
     "found": true,
     "form": "per_line",
-    "not_shown": 0
+    "not_shown": 0,
+    "none": false
+   }
+  },
+  {
+   "name": "prose: none on the header ends the declaration; a sentence naming an id after it is not read",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    },
+    {
+     "step": 2,
+     "tool_input": {
+      "command": "python3 tools/zplum_run.py --all"
+     }
+    }
+   ],
+   "final_message": "Patterns used: none\nctx-plum was not useful here",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {},
+   "expect_meta": {
+    "found": true,
+    "form": "single_line",
+    "not_shown": 0,
+    "none": true
+   }
+  },
+  {
+   "name": "prose: a blank line ends the list once the header had ids",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    },
+    {
+     "step": 2,
+     "tool_input": {
+      "command": "python3 tools/zplum_run.py --all"
+     }
+    }
+   ],
+   "final_message": "Patterns used: ctx-lime: ran the zlint check\n\nctx-plum was ignored since it conflicts",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "single_line",
+    "not_shown": 0,
+    "none": false
+   }
+  },
+  {
+   "name": "prose: an id inside another id's words on a list line stays words",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    },
+    {
+     "step": 2,
+     "tool_input": {
+      "command": "python3 tools/zplum_run.py --all"
+     }
+    }
+   ],
+   "final_message": "Patterns used:\n- ctx-lime: ran zlint, unlike ctx-plum",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 0,
+    "none": false
+   }
+  },
+  {
+   "name": "prose: an id followed by a sentence is not a list item",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    },
+    {
+     "step": 2,
+     "tool_input": {
+      "command": "python3 tools/zplum_run.py --all"
+     }
+    }
+   ],
+   "final_message": "Patterns used:\nctx-lime: ran the check\nctx-plum was not needed",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 0,
+    "none": false
+   }
+  },
+  {
+   "name": "prose: blank lines right after an id-less header are skipped",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    },
+    {
+     "step": 2,
+     "tool_input": {
+      "command": "python3 tools/zplum_run.py --all"
+     }
+    }
+   ],
+   "final_message": "Patterns used:\n\n- ctx-lime: ran the zlint check",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 0,
+    "none": false
+   }
+  },
+  {
+   "name": "hay form: steps given as {step, hay} (the lower-cased, redacted haystack) instead of tool_input",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "hay": "python3 tools/zplum_run.py --all"
+    }
+   ],
+   "final_message": "Patterns used:\nctx-plum: rebuilt the index",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-plum": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 0,
+    "none": false
    }
   }
  ]

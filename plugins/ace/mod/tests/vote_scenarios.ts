@@ -157,10 +157,11 @@ const dropStale = (v: any): any => {
   // (plain JSON or escaped inside the launcher script), everything else stays byte-identical
   if (typeof v === 'string') return v.replace(/(?<="used_ids_count\\?": \d+), \\?"used_ids\\?": \[[^\]]*\]/g, '')  // only right after used_ids_count (the row position): a used_ids in the queue meta or the trace still fails the golden
     .replace(/(?<="used_source\\?": \\?"[a-z]+\\?"), \\?"used_evidence\\?": \{[^}]*\}/g, '')  // applied_evidence: the execution row gains used_evidence (counts only; pinned in applied_evidence.test.ts), right after used_source
+    .replace(/, \\?"self_eval(?:_ms|_ids)?\\?": (?:\\?"[a-z_]+\\?"|\d+)/g, '').replace(/, \\?"self_eval_model\\?": \\?"[^"\\]*\\?"/g, '')  // the execution row gains the self-eval outcome (fixed words and numbers; pinned in self_eval_row.test.ts)
   if (Array.isArray(v)) return v.map(dropStale)
   if (!v || typeof v !== 'object') return v
   const o: any = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dropStale(x)]))
-  if (o.event === 'execution') delete o.used_evidence
+  if (o.event === 'execution') { delete o.used_evidence; for (const k of ['self_eval', 'self_eval_ms', 'self_eval_ids', 'self_eval_model']) delete o[k] }
   if (o.event === 'rejection_check') delete o.weak  // weak rejection: a reject verdict in [0.5, 0.8) says weak 'off' while the capabilities are off (pinned in weak_rejection.test.ts)
   if ('answer_tail' in o && 'applied_log_ids' in o) delete o.applied_evidence  // the vote record gains the per-id evidence (weak rejection; pinned in weak_rejection.test.ts)
   if (typeof o.event === 'string') delete o.plugin_version  // 8.4.24: every relevance row carries it; pinned in plugin_version_row.test.ts

@@ -29,10 +29,18 @@ export const weakRejectable = (label: unknown): boolean => label === DECLARED_CL
 export const PATTERNS_USED_LINE = /^(?:[-*>] ?)?\** ?patterns used ?\** ?: ?(.*)$/i
 export const DECLARE_LINE_MAX = 2000, DECLARE_FOLLOW_LINES = 60, DECLARE_WORDS_MAX = 300, STEP_HAY_MAX = 2000
 
-export type Declaration = { found: boolean; form: 'single_line' | 'per_line' | 'mixed'; items: { id: string; words: string }[]; not_shown: number }
+export type Declaration = { found: boolean; form: 'single_line' | 'per_line' | 'mixed'; items: { id: string; words: string }[]; not_shown: number; none: boolean; items_truncated: boolean }
 
 const lineAt = (l: string) => l.endsWith('\r') ? l.slice(0, -1) : l
-const cleanId = (x: string) => x.replace(/^[`'"<\[(*_]+/, '').replace(/[`'">\]).*_:!]+$/, '')
+// an id's opening / closing punctuation (bold, backticks, quotes, brackets, a trailing period, colon or bang), stripped with loops (a
+// backtracking `[...]+$` is quadratic on a long run of these followed by another character)
+const OPEN = new Set(Array.from('`\'"<[(*_')), CLOSE = new Set(Array.from('`\'">]).*_:!'))
+function cleanId(x: string): string {
+  let i = 0, j = x.length
+  while (i < j && OPEN.has(x[i]!)) i++
+  while (j > i && CLOSE.has(x[j - 1]!)) j--
+  return x.slice(i, j)
+}
 const LEAD = new Set(Array.from(' :-–—(,;=>')), TRAIL = new Set(Array.from(' ,;).!:'))
 function trimWords(w: string): string {
   let i = 0, j = w.length
@@ -41,15 +49,25 @@ function trimWords(w: string): string {
   const t = w.slice(i, j).trim()
   return /[\p{L}\p{N}]/u.test(t) ? cpSlice(t, DECLARE_WORDS_MAX) : ''
 }
-// the ids in one (collapsed) text, each with the words up to the next id; atStart: the text begins with an id
-function segments(text: string, shown: Set<string>): { marks: { id: string; words: string }[]; atStart: boolean } {
+const isId = (id: string, shown: Set<string>) => shown.has(id) || isValidPatternId(id)
+// the header line's ids, each with the words up to the next id
+function segments(text: string, shown: Set<string>): { id: string; words: string }[] {
   const pos: { id: string; s: number; e: number }[] = []
   for (const m of text.matchAll(/[^\s,;]+/g)) {
     const id = cleanId(m[0])
-    if (shown.has(id) || isValidPatternId(id)) pos.push({ id, s: m.index!, e: m.index! + m[0].length })
+    if (isId(id, shown)) pos.push({ id, s: m.index!, e: m.index! + m[0].length })
   }
-  const marks = pos.map((p, k) => ({ id: p.id, words: trimWords(text.slice(p.e, k + 1 < pos.length ? pos[k + 1]!.s : text.length)) }))
-  return { marks, atStart: pos.length > 0 && pos[0]!.s === 0 }
+  return pos.map((p, k) => ({ id: p.id, words: trimWords(text.slice(p.e, k + 1 < pos.length ? pos[k + 1]!.s : text.length)) }))
+}
+// a list item: <id> (after optional opening / closing punctuation) then end of line or ':', ' - ', ' – ', ' — ', '('; the rest of the
+// line is its words (other ids in it are words). Anything else (an id followed by a sentence) is no item.
+function listItem(c: string, shown: Set<string>): { id: string; words: string } | null {
+  const tok = /^[^\s:(]+/.exec(c)?.[0]
+  if (!tok) return null
+  const id = cleanId(tok), rest = c.slice(tok.length)
+  if (!isId(id, shown)) return null
+  if (!(rest === '' || /^ ?[:(]/.test(rest) || /^ [-–—](?: |$)/.test(rest))) return null
+  return { id, words: trimWords(rest) }
 }
 // a list item's prefix: "- ", "* ", "+ ", "• ", "> ", "1. ", "2) " (repeated)
 function unprefix(c: string): string {
@@ -59,12 +77,17 @@ function unprefix(c: string): string {
     c = c.slice(n[0].length)
   }
 }
+const NONE_WORDS = new Set(['none', 'keine', 'n/a', '-'])
 
 // The LAST declaration of the final message: a "Patterns used:" line (found from the last line backwards; only a line <= 2000 chars
-// with a colon is collapsed and matched, the first match ends the scan), its ids on the same line ("id1, id2", "id1 (words), id2: words")
-// and the list items right after it, at most 60 lines ("<id>: words", "- <id>: words", "<id> - words", "<id> (words)"; blank lines and
-// lines over 2000 chars are passed over; the first other line ends the list). Only ids shown to this agent count; other id-shaped names
-// are counted in not_shown. "none" or nothing = no ids. Words per id: up to 300 code points, '' when none. Items in shown order.
+// with a colon is collapsed and matched, the first match ends the scan).
+// - the header's rest, cleaned, is none / keine / n/a / -: no ids, nothing after it is read (none: true);
+// - else its ids on the same line ("id1, id2", "id1 (words), id2: words"), and the list items right after it, at most 60 lines
+//   ("<id>: words", "- <id>: words", "<id> - words", "<id> (words)", "<id>"): only the FIRST id of a list line is declared. Blank lines
+//   right after an id-less header are passed over; once the header had ids or the list started, a blank line ends it. Lines over
+//   2000 chars are passed over; any other line ends the list. items_truncated: the 60-line cap stopped a list that still went on.
+// Only ids shown to this agent count; other id-shaped names are counted in not_shown. Words per id: up to 300 code points, '' when
+// none. Items in shown order.
 export function parseDeclaration(message: string | undefined, shown: string[]): Declaration {
   const lines = String(message ?? '').split('\n'), set = new Set(shown)
   let h = -1, rest = ''
@@ -76,41 +99,55 @@ export function parseDeclaration(message: string | undefined, shown: string[]): 
     const m = PATTERNS_USED_LINE.exec(c)
     if (m) { h = i; rest = m[1]! }
   }
-  if (h < 0) return { found: false, form: 'single_line', items: [], not_shown: 0 }
-  const head = segments(rest, set).marks, list: { id: string; words: string }[] = []
-  for (let i = h + 1; i < Math.min(lines.length, h + 1 + DECLARE_FOLLOW_LINES); i++) {
+  const out = (o: Partial<Declaration>): Declaration => ({ found: true, form: 'single_line', items: [], not_shown: 0, none: false, items_truncated: false, ...o })
+  if (h < 0) return out({ found: false })
+  if (NONE_WORDS.has(cleanId(rest.trim()).toLowerCase())) return out({ none: true })
+  const head = segments(rest, set), list: { id: string; words: string }[] = []
+  const end = Math.min(lines.length, h + 1 + DECLARE_FOLLOW_LINES)
+  let started = head.length > 0, i = h + 1
+  for (; i < end; i++) {
     const l = lineAt(lines[i]!)
     if (l.length > DECLARE_LINE_MAX) continue
     const c = unprefix(l.replace(/\s+/g, ' ').trim())
-    if (!c) continue
-    const sg = segments(c, set)
-    if (!sg.atStart) break
-    list.push(...sg.marks)
+    if (!c) { if (started) break; continue }
+    const it = listItem(c, set)
+    if (!it) break
+    list.push(it); started = true
   }
+  const truncated = i === end && end < lines.length && list.length > 0 && !!lines[end]!.trim()
   const words = new Map<string, string>(), unknown = new Set<string>()
   for (const x of [...head, ...list]) {
     if (!set.has(x.id)) { unknown.add(x.id); continue }
     if (!words.get(x.id)) words.set(x.id, x.words)
   }
-  return { found: true, form: head.length && list.length ? 'mixed' : list.length ? 'per_line' : 'single_line',
-    items: shown.filter(id => words.has(id)).map(id => ({ id, words: words.get(id)! })), not_shown: unknown.size }
+  return out({ form: head.length && list.length ? 'mixed' : list.length ? 'per_line' : 'single_line',
+    items: shown.filter(id => words.has(id)).map(id => ({ id, words: words.get(id)! })), not_shown: unknown.size, items_truncated: truncated })
 }
 export const declaredIds = (message: string | undefined, shown: string[]): string[] => parseDeclaration(message, shown).items.map(x => x.id)
 
 export type DeclareInput = {
   task_text: string                         // the task's own text (trace.task without its "User request: " prefix)
-  steps: { step?: number; tool_input?: unknown }[]  // the task's steps as the trace sends them (trace.trajectory)
+  steps: { step?: number; hay?: string; tool_input?: unknown }[]  // the task's steps: {step, hay} (the learn) or trace.trajectory entries {step, tool_input}
   final_message: string                     // the agent's final message (trace.result.summary)
   shown: { id: string; content: string }[]  // every lesson shown to this agent in the task, with its content (trace.playbook_used)
   delivered_after?: Record<string, number>  // per id: the step count at its delivery (0 / absent = the task start)
+  // optional, cost only (each must equal what this function computes itself): the weak touch pass without exclusion over `shown`, and
+  // the per-lesson haystack; given, the function runs ONE token pass (with the exclusion) and builds no haystack of its own
+  touch_any?: string[]
+  hayOf?: (id: string) => string
 }
 export type DeclaredVerdict = { id: string; class: DeclaredClass; has_words: boolean; words_len: number; token_any: boolean; token_own: boolean }
-export type DeclareResult = { found: boolean; form: Declaration['form']; not_shown: number; ids: DeclaredVerdict[]; token_any: string[]; token_own: string[] }
+export type DeclareResult = { found: boolean; form: Declaration['form']; not_shown: number; none: boolean; items_truncated: boolean; steps_hay: number
+  ids: DeclaredVerdict[]; token_any: string[]; token_own: string[] }
+export const NO_DECLARATION: DeclareResult = { found: false, form: 'single_line', not_shown: 0, none: false, items_truncated: false, steps_hay: 0, ids: [], token_any: [], token_own: [] }
 
-// The class of each declared id, reproducible from the trace alone:
-// - haystack per step: toolHaystack([step.tool_input]) (lib/evidence.ts: the string values of command, file_path, path, pattern, glob,
-//   notebook_path, url joined by '\n', cut to 4000 chars, redacted, lower-cased), then cut to 2000 code points; the haystack of a lesson
-//   is the steps whose position (step.step when a positive integer, else index + 1) is > ceil(delivered_after[id]), joined by '\n'.
+// The class of each declared id. Reproducible from a trace that carries tool_input (full steps); without full steps the trace has no
+// step input and the server cannot rerun it (the learn still classifies from its own per-step haystack):
+// - haystack per step: step.hay when it is a string, else toolHaystack([step.tool_input]) (lib/evidence.ts: the string values of command,
+//   file_path, path, pattern, glob, notebook_path, url joined by '\n', cut to 4000 chars, redacted, lower-cased; the learn's own hay is
+//   this formula over the raw input, lib/trace.ts toolRec); either cut to 2000 code points. The haystack of a lesson is the steps whose
+//   position (step.step when a positive integer, else index + 1) is > ceil(delivered_after[id]), joined by '\n'. steps_hay: the steps
+//   with a non-empty haystack (0 = the class had no step evidence to look at).
 // - lesson tokens: evidenceTokens(content) (content cut to 600 code points, backticked spans, paths, identifiers, flags; lower-cased;
 //   universal shell words dropped). Generic: a token in more than one AND more than 30 % of the shown lessons does not count.
 // - token_any: the weak test (usedPatternIds touch: the id itself in the haystack, or one non-generic lesson token as a whole token);
@@ -120,10 +157,14 @@ export type DeclareResult = { found: boolean; form: Declaration['form']; not_sho
 export function classifyDeclaration(a: DeclareInput): DeclareResult {
   const shown = (a.shown ?? []).filter(x => x && typeof x.id === 'string' && x.id), ids = shown.map(x => x.id)
   const contents = Object.fromEntries(shown.map(x => [x.id, String(x.content ?? '')]))
-  const steps = (a.steps ?? []).map((s, k) => ({ at: Number.isInteger(s?.step) && s.step! > 0 ? s.step! : k + 1, hay: cpSlice(toolHaystack([s?.tool_input]), STEP_HAY_MAX) }))
-  const hays = new Map<number, string>()
-  const hayOf = (id: string) => { const n = Math.ceil(afterOf(a.delivered_after, id)); if (!hays.has(n)) hays.set(n, steps.filter(s => s.at > n).map(s => s.hay).filter(Boolean).join('\n')); return hays.get(n)! }
-  const any = usedPatternIds(ids, contents, undefined, hayOf, { touch: true })
+  const cut = (h: string) => h.length > STEP_HAY_MAX ? cpSlice(h, STEP_HAY_MAX) : h  // code points <= code units: a short string needs no cut
+  const steps = (a.steps ?? []).map((s, k) => ({ at: Number.isInteger(s?.step) && s.step! > 0 ? s.step! : k + 1, hay: cut(typeof s?.hay === 'string' ? s.hay : toolHaystack([s?.tool_input])) }))
+  let hayOf = a.hayOf
+  if (!hayOf) {
+    const hays = new Map<number, string>()
+    hayOf = (id: string) => { const n = Math.ceil(afterOf(a.delivered_after, id)); if (!hays.has(n)) hays.set(n, steps.filter(s => s.at > n).map(s => s.hay).filter(Boolean).join('\n')); return hays.get(n)! }
+  }
+  const any = a.touch_any ?? usedPatternIds(ids, contents, undefined, hayOf, { touch: true })
   const own = usedPatternIds(ids, contents, undefined, hayOf, { touch: true, exclude: normWs(a.task_text).toLowerCase() })
   const d = parseDeclaration(a.final_message, ids), A = new Set(any), O = new Set(own)
   const verdicts = d.items.map(({ id, words }) => {
@@ -131,7 +172,8 @@ export function classifyDeclaration(a: DeclareInput): DeclareResult {
     const cls = token_any && !token_own ? DECLARED_CLASSES.task : has_words && token_own ? DECLARED_CLASSES.own : DECLARED_CLASSES.bare
     return { id, class: cls, has_words, words_len: cps(words).length, token_any, token_own }
   })
-  return { found: d.found, form: d.form, not_shown: d.not_shown, ids: verdicts, token_any: any, token_own: own }
+  return { found: d.found, form: d.form, not_shown: d.not_shown, none: d.none, items_truncated: d.items_truncated, steps_hay: steps.filter(s => s.hay).length,
+    ids: verdicts, token_any: any, token_own: own }
 }
 
 // the `declaration` log row's fields (ids, counts, booleans, fixed words; never the words, a lesson or the task): ids of valid shape, at most 50
@@ -139,9 +181,15 @@ export const DECLARATION_ROW_IDS = 50
 export function declarationFields(r: DeclareResult, shown: string[]) {
   const n = (c: DeclaredClass) => r.ids.filter(v => v.class === c).length, decl = new Set(r.ids.map(v => v.id))
   const und = (l: string[]) => l.filter(id => !decl.has(id)).length
-  return { ...(r.found ? { form: r.form } : { no_line: true }), ...(r.found && !r.ids.length ? { empty: true } : {}),
+  return { ...(r.found ? { form: r.form } : { no_line: true }), ...(r.found && !r.ids.length ? { empty: true } : {}), ...(r.none ? { none: true } : {}),
+    ...(r.items_truncated ? { items_truncated: true } : {}), steps_hay: r.steps_hay,
     declared: r.ids.length, own: n(DECLARED_CLASSES.own), bare: n(DECLARED_CLASSES.bare), task: n(DECLARED_CLASSES.task),
     with_words: r.ids.filter(v => v.has_words).length, words_len_total: r.ids.reduce((a, v) => a + v.words_len, 0), not_shown: r.not_shown,
     shown: shown.length, undeclared_token_any: und(r.token_any), undeclared_token_own: und(r.token_own),
     ids: r.ids.filter(v => isValidPatternId(v.id)).slice(0, DECLARATION_ROW_IDS).map(v => ({ id: v.id, class: v.class, has_words: v.has_words, words_len: v.words_len, token_any: v.token_any, token_own: v.token_own })) }
+}
+// the learn's ONE call (handlers/turn.ts): a throw in the classifier or the row fields yields no declaration, no row and the error text
+// (cut to 300) for one error row; the learn then goes on as if nothing had been declared. fns: the two steps (a test passes throwing ones)
+export function runIntake(input: DeclareInput, shown: string[], fns = { classify: classifyDeclaration, fields: declarationFields }): { dc: DeclareResult; row?: ReturnType<typeof declarationFields>; error?: string } {
+  try { const dc = fns.classify(input); return { dc, row: fns.fields(dc, shown) } } catch (e) { return { dc: NO_DECLARATION, error: String(e).slice(0, 300) } }
 }
