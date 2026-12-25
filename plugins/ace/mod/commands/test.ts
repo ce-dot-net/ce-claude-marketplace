@@ -11,7 +11,7 @@ export async function testCmd($: any, { cli, sess }: Kit): Promise<string> {
     // 8.4.25: through the ENGINE with origin 'test' (the server counts no exposure, no learning, no receipt). No engine script: the old ace-cli search, which stays UNMARKED (a connectivity test must keep working).
     const se = await sess?.(), script = se ? await engineScript($, 'search.js') : null
     let q: any, note = ''
-    const e: any = se && script ? await engineSearch($, se, script, 'ace plugin test', undefined, 25_000, { origin: 'test', top_k: 1 }) : null
+    const e: any = se && script ? await engineSearch($, se, script, 'ace plugin test', undefined, 25_000, { origin: 'test', top_k: 1, root_session_id: se.sessionId }) : null
     if (e && 'resp' in e) q = { exitCode: 0, stdout: JSON.stringify(e.resp) }
     else if (e && !/^exit 3\b/.test(String(e.why ?? ''))) q = { exitCode: 'timeout' in e ? 124 : 1, stdout: '', stderr: String(e.why ?? ''), timeout: 'timeout' in e }
     else {  // no engine script, or its gate exited 3 (an unusable core): the old ace-cli search, UNMARKED (a connectivity test must keep working)

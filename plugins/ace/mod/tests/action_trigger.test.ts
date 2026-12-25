@@ -190,7 +190,8 @@ test('(i2) the body is origin "action" with the plain query and no extra fields 
   await $.tool.call(READ as any)
   const b = bodyOf(acts(h)[0]!)
   expect(b.origin).toBe('action')
-  expect(Object.keys(b).sort()).toEqual(['arm', 'human_prompt_count', 'interactive', 'org', 'origin', 'project', 'query', 'session_id'].filter(k => k in b).sort())
+  expect(Object.keys(b).sort()).toEqual(['arm', 'human_prompt_count', 'interactive', 'org', 'origin', 'project', 'query', 'root_session_id', 'session_id'].filter(k => k in b).sort())
+  expect(b.root_session_id).toBe(SID)  // the Claude Code session id (io/state.ts searchOrigin)
   expect(b).not.toHaveProperty('intended_operation'); expect(b).not.toHaveProperty('touched_paths'); expect(b).not.toHaveProperty('top_k')
 })
 

@@ -201,3 +201,13 @@ test('contract 9b: the one allowed difference: the trace count is read at turn e
   expect(t.interactive).toBe(got[0].interactive)
 })
 const SECOND_PROMPT = 'and also make the second change to the trace builder please'
+
+test('root_session_id: every engine search body carries the Claude Code session id (main prompt and sub-agent spawn)', async ($, on) => {
+  const got: any[] = []
+  engineHost(on, got)
+  await start($, true)
+  await submit($)
+  await spawn($, 'review the domain shift python port for parity bugs')
+  expect(got.length).toBe(2)
+  expect(got.map(g => g.root_session_id)).toEqual([SID, SID])
+})

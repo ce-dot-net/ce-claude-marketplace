@@ -83,7 +83,7 @@ export async function engineSearch($: any, s: Sess, script: string, query: strin
 // without the pin, only within what is left of the blocking budget. Every CLI spawn carries --session-id <task session>
 // (cli >= 4.3.1: request field, no sessions.db; capped at 512): `sid` defaults to the pin, domain shift passes it unpinned;
 // the engine stdin carries the same `sid` as session_id. 8.2.3: `origin` (interactive / human_prompt_count) reaches only
-// the engine's request body; the ace-cli path has no flag for it (deliberate: absent = unknown, the server learns normally).
+// the engine's request body; the ace-cli path has no flag for it (deliberate: absent = unknown, the server learns normally). Named limit: the same holds for root_session_id: an ace-cli fallback search carries none.
 // 8.2.4: `L` given, a server answer (engine or CLI, never a cache hit) clears a server_error band (handlers/context.ts).
 export async function search($: any, s: Sess, query: string, pin: string | undefined, budgetMs: number, sid: string | undefined = pin, origin: SearchOrigin = {}, L?: Load) {
   const t0 = await $.clock.now()

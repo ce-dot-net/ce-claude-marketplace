@@ -6,7 +6,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import * as C from '../lib/cohort.ts'
-import { CWD, PRJ, PROOT, ROOT, host } from './helpers.ts'
+import { CWD, PRJ, PROOT, ROOT, SID, host } from './helpers.ts'
 
 const SW = `${ROOT}/${C.switchFileFor('show-receipt.json', 'org_t', PRJ)}`
 const ON = { [SW]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }
@@ -16,10 +16,10 @@ const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteracti
 const bodies = (h: any) => h.runs.filter((r: any) => r.argv[1] === `${PROOT}/engine/search.js`).map((r: any) => JSON.parse(r.stdin))
 const cli = (argv: string[]) => argv.includes('--version') ? { stdout: '4.3.4\n' } : argv.includes('status') ? { stdout: JSON.stringify({ playbook: { total_patterns: 7 } }) } : undefined
 
-test('engine: the payload is exactly query/org/project/top_k/origin test', async ($, on) => {
+test('engine: the payload is exactly query/org/project/top_k/origin test/root_session_id', async ($, on) => {
   const h = host(on, { files: { ...ENGINE, ...ON }, cli, engine: () => ({ stdout: S8 }) }); await start($)
   const t = await run($)
-  expect(bodies(h)).toEqual([{ query: 'ace plugin test', org: 'org_t', project: PRJ, top_k: 1, origin: 'test' }])
+  expect(bodies(h)).toEqual([{ query: 'ace plugin test', org: 'org_t', project: PRJ, top_k: 1, origin: 'test', root_session_id: SID }])
   expect(t.split('\n').map(l => l.slice(0, 22))).toEqual(['[1/3] ace-cli ✓ 4.3.4', '[2/3] status ✓ 7 patte', '[3/3] search ✓ 8 resul'])
   expect(h.searches().length).toBe(0)  // no ace-cli search
 })
