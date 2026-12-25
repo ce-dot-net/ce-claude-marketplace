@@ -5,7 +5,7 @@
 // machine task: no vote taken, no reaction target, no typed texts, no self-evaluation.
 import { readJson, writePrivate } from './fs'
 import { type Load, type Sess, clearTools, enqueue, readOrigin, updateState, uuid } from './state'
-import { nowIso } from './log'
+import { nowIso, relLog } from './log'
 import { redact } from '../lib/redact'
 import { LEADING_REMINDER, cpSlice, stripMachineWrapper } from '../lib/text'
 import { safeComponent as safe } from '../lib/state'
@@ -86,32 +86,53 @@ export async function continueTask($: any, L: Load, s: Sess, key: string, text: 
 export const LAUNCHING_TOOLS = new Set(['Agent', 'Task', 'Workflow', 'Bash'])
 type Launches = { tools: Record<string, { task_session_id: string; key: string; tool: string; n?: number }>; agents: Record<string, string>; seqs: Record<string, number>; sent: Record<string, number>; parents: Record<string, string> }
 export const launchFile = (s: Sess) => `${s.sdir}/launches.json`
-async function readLaunches($: any, s: Sess): Promise<Launches> {
-  const d = await readJson($, launchFile(s))
-  const obj = (x: any) => x && typeof x === 'object' && !Array.isArray(x) ? x : {}
-  return { tools: obj(d?.tools), agents: obj(d?.agents), seqs: obj(d?.seqs), sent: obj(d?.sent), parents: obj(d?.parents) }
+// A missing file is an empty record. One that exists but cannot be read or parsed is told apart (readJson would swallow both): one text-free
+// launch_record_unreadable row per load, an empty record for the lookup, and after a READ error no write (writable false): a transient failure must not wipe
+// the record. A file that is not JSON or not of the record's shape may be replaced by a fresh record.
+const MAPS = ['tools', 'agents', 'seqs', 'sent', 'parents'] as const
+async function readLaunches($: any, L: Load, s: Sess): Promise<Launches & { writable: boolean }> {
+  const empty = () => ({ tools: {}, agents: {}, seqs: {}, sent: {}, parents: {} })
+  const bad = async (why: 'read_error' | 'not_json' | 'bad_shape') => {
+    if (!L.launchUnreadable) { L.launchUnreadable = true; await relLog($, s, { timestamp: await nowIso($), event: 'launch_record_unreadable', why, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
+    return { ...empty(), writable: why !== 'read_error' }
+  }
+  const f = launchFile(s)
+  if (!(await $.fs.exists(f).catch(() => false))) return { ...empty(), writable: true }
+  let text: string
+  try { text = String(await $.fs.read(f)) } catch { return bad('read_error') }
+  let d: any
+  try { d = JSON.parse(text) } catch { return bad('not_json') }
+  const isObj = (x: any) => !!x && typeof x === 'object' && !Array.isArray(x)
+  if (!isObj(d) || MAPS.some(k => k in d && !isObj(d[k]))) return bad('bad_shape')
+  return { tools: d.tools ?? {}, agents: d.agents ?? {}, seqs: d.seqs ?? {}, sent: d.sent ?? {}, parents: d.parents ?? {}, writable: true }
+}
+async function writeLaunches($: any, s: Sess, d: Launches & { writable: boolean }): Promise<void> {
+  if (!d.writable) return
+  const { writable: _w, ...rec } = d
+  await writePrivate($, launchFile(s), JSON.stringify(rec))
 }
 // map 'tools': id = tool_use_id, value { task_session_id, key, tool }; map 'agents': id = agent id, value = the launching task id. Never throws.
 export async function noteLaunch($: any, L: Load, s: Sess, map: 'tools' | 'agents', id: string, value: { task_session_id: string; key: string; tool: string } | string): Promise<void> {
   if (!id) return
   await enqueue(L, launchFile(s), async () => {
-    const d = await readLaunches($, s)
+    const d = await readLaunches($, L, s)
     const had: any = map === 'tools' ? d.tools[id] : undefined
     if (had && typeof had === 'object') had.n = (Number.isInteger(had.n) ? had.n : 1) + 1  // shared id: the first launcher stays, counted
     else (d[map] as Record<string, unknown>)[id] = value
-    await writePrivate($, launchFile(s), JSON.stringify(d))
+    await writeLaunches($, s, d)
   }).catch(() => {})
 }
-// learn: this task's trace went out (dispatched or sunk). Never throws.
+// learn: this task's trace went out. "Sent" means handed to the detached sender or put into the retry queue (or sunk), not proven stored: the server
+// resolves continuation_of at read time and tolerates a target that arrives later or never. Never throws.
 export async function noteSent($: any, L: Load, s: Sess, tsid: string | undefined): Promise<void> {
   if (!tsid) return
   await enqueue(L, launchFile(s), async () => {
-    const d = await readLaunches($, s)
+    const d = await readLaunches($, L, s)
     d.sent[tsid] = 1
-    await writePrivate($, launchFile(s), JSON.stringify(d))
+    await writeLaunches($, s, d)
   }).catch(() => {})
 }
-export async function isSent($: any, s: Sess, tsid: string): Promise<boolean> { return !!(await readLaunches($, s).catch(() => undefined))?.sent[tsid] }
+export async function isSent($: any, L: Load, s: Sess, tsid: string): Promise<boolean> { return !!(await readLaunches($, L, s).catch(() => undefined))?.sent[tsid] }
 // ponytail: ids, job and report are read from the first PARSE_MAX characters (a real notification is a few hundred): bounded, linear, never a throw
 export const PARSE_MAX = 65_536
 const head = (t: unknown) => String(t ?? '').slice(0, PARSE_MAX)
@@ -145,7 +166,7 @@ export async function startStretch($: any, L: Load, s: Sess, origin: 'task-notif
   let launcher: string | undefined, seq = 0, resolved: StretchStart['resolved'] = 'none', shared = false
   const tsid = uuid()
   await enqueue(L, launchFile(s), async () => {
-    const d = await readLaunches($, s)
+    const d = await readLaunches($, L, s)
     const tool = ids.toolUseId ? d.tools[ids.toolUseId] : undefined
     const byTool = tool && typeof tool === 'object' && typeof tool.task_session_id === 'string' ? tool.task_session_id : undefined
     const byAgent = [ids.taskId, ids.agentId].map(k => k ? d.agents[k] : undefined).find(v => typeof v === 'string' && v)
@@ -157,7 +178,7 @@ export async function startStretch($: any, L: Load, s: Sess, origin: 'task-notif
     d.seqs[t] = seq
     d.parents[tsid] = t
     if (tool?.tool === 'Bash' && ids.status && FINAL_STATUS.has(ids.status)) delete d.tools[ids.toolUseId!]
-    await writePrivate($, launchFile(s), JSON.stringify(d))
+    await writeLaunches($, s, d)
   }).catch(() => { launcher = undefined; resolved = 'none'; shared = false })
   await clearTools($, L, s, 'main')
   await updateState($, L, s, 'main', { tsid, userPrompt: text, hook: 'UserPromptSubmit', taskOrigin: origin, machineStretch: true,

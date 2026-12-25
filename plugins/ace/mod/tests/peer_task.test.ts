@@ -120,3 +120,40 @@ test('F2 a peer message while a typed task\'s state is open (its turn never ende
   expect(h.files.get(`${SDIR}/patterns-used-main.json`)).toBe(before)
   expect(rowsOf(h, 'search_skipped').at(-1)).toMatchObject({ reason: 'human_task_open', origin: 'peer' })
 })
+
+// ---------- review round 2 (accepted limits, pinned) ----------
+test('R2-3b a peer message while a typed task\'s state is left open: skipped human_task_open; its turn\'s tool calls stay with the typed task (open_state)', async ($, on) => {
+  const h = mk(on)
+  await submit($); const typed = h.state()!.task_session_id
+  await $.turn.start({ text: HUMAN, turnId: 't0' } as any)  // never completed
+  await meta($, PEER, 'peer')
+  await $.turn.start({ text: PEER, turnId: 't1' } as any)
+  await bash($, 'ssh nuc systemctl status x')
+  await complete($, 't1')
+  expect(h.state()!.task_session_id).toBe(typed)
+  expect(h.files.get(`${SDIR}/mod-tools-main.jsonl`) ?? '').toContain('ssh nuc systemctl status x')
+  expect(rowsOf(h, 'turn_end').at(-1)).toMatchObject({ attached: 'open_state', task_session_id: typed })
+})
+// today: a machine task's open or deferred state is no person's task, so a learned-kind machine prompt replaces it (task_replaced, a new searched task)
+test('R2-3c a peer message while the OPEN state is itself a machine task: it replaces it (task_replaced), a new searched peer task', async ($, on) => {
+  const h = mk(on)
+  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
+  await $.turn.start({ text: PEER, turnId: 't0' } as any)  // never completed
+  const n = h.searches().length
+  await meta($, PEER.replace('probe the nuc', 'restart the nuc'), 'peer')
+  expect([h.state()!.task_session_id === first, h.state()!.task_origin, h.searches().length]).toEqual([false, 'peer', n + 1])
+  expect(rowsOf(h, 'task_replaced').map((r: any) => [r.by, r.task_session_id])).toEqual([['human_prompt', first]])
+})
+test('R2-3c a peer message while a DEFERRED machine task waits: it replaces it, the deferral is dropped (the old task is not learned)', async ($, on) => {
+  const h = mk(on)
+  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
+  await $.turn.start({ text: PEER, turnId: 't0' } as any)
+  await bash($, 'ssh nuc systemctl status x')
+  await ($ as any).classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] })
+  await complete($, 't0')
+  expect(h.files.has(`${SDIR}/learn-deferred`)).toBe(true)
+  await meta($, PEER.replace('probe the nuc', 'restart the nuc'), 'peer')
+  expect([h.state()!.task_session_id === first, h.files.has(`${SDIR}/learn-deferred`)]).toEqual([false, false])
+  expect(rowsOf(h, 'task_replaced').map((r: any) => r.task_session_id)).toEqual([first])
+  expect(h.learns().length).toBe(0)
+})

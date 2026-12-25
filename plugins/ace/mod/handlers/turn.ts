@@ -236,7 +236,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (key === 'main' && !park && !machine && !partial && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: wire, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
-      tsid, continuationOf: cont && (!subCont || await isSent($, s, cont.task_session_id)) ? cont : undefined /* only a task whose trace was sent */, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, appliedEvidence: await appliedEvidenceAnnounced($, s) ? evAll : undefined, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup, userMessages, partialDeferred: !!partial, doubleBookedWith: dbl, userMessagesOmitted: userMessages ? queued?.dropped : undefined,
+      tsid, continuationOf: cont && (!subCont || await isSent($, L, s, cont.task_session_id)) ? cont : undefined /* only a task whose trace was sent */, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, appliedEvidence: await appliedEvidenceAnnounced($, s) ? evAll : undefined, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup, userMessages, partialDeferred: !!partial, doubleBookedWith: dbl, userMessagesOmitted: userMessages ? queued?.dropped : undefined,
       taskAnswerEnd: key === 'main' && !machine && state.task_answer_end && await taskAnswerEndOpen($, L, s) ? state.task_answer_end : undefined,  // 8.4.22: the gates again, now
       renderVariant: variant, renderControlPct: controlPct, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (playbook.length ? { reason: 'exit' } : undefined)),
@@ -263,7 +263,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       }
       await rm($, lock).catch(() => {})
       await settle(!error)
-      if (!error) await noteSent($, L, s, tsid)
+      if (!error) await noteSent($, L, s, tsid)  // "sent" (io/continuation.ts noteSent): handed over, not proven stored; the server resolves continuation_of at read time
       await relLog($, s, { timestamp: await nowIso($), event: 'trace_sinked', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null,
         trace_id: qid, path, bytes: body.length, steps: trace.trajectory.length, error, ...contRow, source: 'mod' })
       return !!partial && !error  // a partial trace that reached the sink took its follow-up with it
@@ -329,7 +329,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       }
     }
     await settle(sent)
-    if (sent) await noteSent($, L, s, tsid)
+    if (sent) await noteSent($, L, s, tsid)  // "sent": handed to the detached sender or put into the retry queue, not proven stored (io/continuation.ts noteSent)
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_dispatched', hook, session_id: s.sessionId, agent_id: agentId ?? null,
       agent_type: agentType, task_session_id: tsid ?? null, parent_task_id: state.parent_task_id ?? null, retrieval_id: state.retrieval_id ?? null,
       applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success: success ?? null, spawn_exit: spawned?.exitCode ?? null,

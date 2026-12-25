@@ -437,3 +437,59 @@ test('F5d a job launched by a SENT stretch: its later stretch names that stretch
   await settle(h, 3)
   expect(traces(h).at(-1).continuation_of).toEqual({ task_session_id: S1, seq: 1 })
 })
+
+// ---------- review round 2 ----------
+test('R2-1 a launches.json that exists but cannot be read: one launch_record_unreadable row (read_error), the file is never overwritten by later writes', async ($, on) => {
+  let failing = false
+  const h = mk(on, { failRead: (p: string) => failing && p.endsWith('/launches.json') })
+  await launched($, h)
+  const bytes = h.files.get(LAUNCH)
+  failing = true
+  await submit($, HUMAN + ' again'); await $.turn.start({ text: 'x', turnId: 't2' } as any)
+  await bash($, 'npm test', { tool_use_id: 'toolu_bg2', run_in_background: true })  // noteLaunch
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await complete($, 't2'); await settle(h, 2)                                       // noteSent
+  expect(h.files.get(LAUNCH)).toBe(bytes)
+  const rows = rowsOf(h, 'launch_record_unreadable')
+  expect(rows.map((r: any) => [r.why, r.session_id])).toEqual([['read_error', SID]])
+  expect(Object.keys(rows[0]).every(k => ['timestamp', 'event', 'why', 'session_id', 'source', 'plugin_version'].includes(k))).toBe(true)
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1')  // the lookup sees an empty record: unresolved
+  expect('continuation_of' in traces(h).at(-1)).toBe(false)
+  expect(h.files.get(LAUNCH)).toBe(bytes)
+})
+test('R2-1 corrupt JSON: one row not_json, later writes replace it with a fresh record; a missing file writes no row', async ($, on) => {
+  const h = mk(on)
+  await submit($); await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await bash($, 'npm test', { tool_use_id: 'toolu_bg0', run_in_background: true })
+  expect(rowsOf(h, 'launch_record_unreadable').length).toBe(0)  // missing before: no row
+  h.put(LAUNCH, '{not json')
+  await bash($, 'npm test', { tool_use_id: 'toolu_bg1', run_in_background: true })
+  await bash($, 'npm test', { tool_use_id: 'toolu_bg2', run_in_background: true })
+  expect(rowsOf(h, 'launch_record_unreadable').map((r: any) => r.why)).toEqual(['not_json'])
+  expect(Object.keys(launches(h).tools)).toEqual(['toolu_bg1', 'toolu_bg2'])
+})
+test('R2-1 a record of the wrong shape: one row bad_shape, then replaced', async ($, on) => {
+  const h = mk(on)
+  await submit($); await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  h.put(LAUNCH, '[1, 2]')
+  await bash($, 'npm test', { tool_use_id: 'toolu_bg1', run_in_background: true })
+  expect(rowsOf(h, 'launch_record_unreadable').map((r: any) => r.why)).toEqual(['bad_shape'])
+  expect(Object.keys(launches(h).tools)).toEqual(['toolu_bg1'])
+})
+// accepted limit, pinned: a job whose launching task's learn was not dispatched yet (it waits for the self-evaluation) resolves to nothing
+test('R2-3a a notification that opens a turn before the launching typed task\'s learn was dispatched: a stretch without continuation_of', async ($, on) => {
+  let release!: () => void
+  const held = new Promise<void>(r => { release = r })
+  const h = mk(on, { selfEval: true, model: async () => { await held; return { isAnswered: false, reason: 'api-error' } } })
+  await submit($)
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await bash($, 'npm test', { tool_use_id: 'toolu_bg1', run_in_background: true })
+  await done($)  // the learn waits for the self-evaluation: not dispatched yet
+  expect(h.learns().length).toBe(0)
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1')
+  await settle(h, 1)
+  const t = traces(h).find((x: any) => x.task_origin === 'task-notification')
+  expect([!!t, t && 'continuation_of' in t]).toEqual([true, false])
+  release(); await settle(h, 2)
+  expect(h.learns().length).toBe(2)
+})
