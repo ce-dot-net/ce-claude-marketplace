@@ -159,17 +159,19 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const headFrom = state.start_head ? 'task' : parentHead ? 'parent' : 'learn'
   // item D / H1: main agent, patterns injected -> the self-eval path, which nobody waits for (see below)
   // the first reason the self-eval is not made, in the order of the `later` condition (null = it is made); the switch is read last, as before
-  const notRun: string | null = partial && !(deferred?.answer && deferred.evalOk) ? 'not_run_partial' : park ? 'not_run_parked' : machine ? 'not_run_machine'
+  // a parked learn (park) has no self-eval either, but it writes no execution row, so it has no word here
+  const notRun: string | null = partial && !(deferred?.answer && deferred.evalOk) ? 'not_run_partial' : park ? null : machine ? 'not_run_machine'
     : hook !== 'Stop' ? 'not_run_hook' : !playbook.length ? 'not_run_none_shown' : L.interactive === false ? 'not_run_headless'
     : (await $.env.get('ACE_SELF_EVAL')) === '0' ? 'not_run_switch' : null
-  const later = notRun === null  // a rejecting call falls back too
-  let se: SelfEvalOutcome | undefined  // the self-eval's outcome once it is known (unset at dispatch = the session-end flush sent the learn first)
+  const later = notRun === null && !park  // a rejecting call falls back too
+  let se: SelfEvalOutcome | undefined  // the self-eval's outcome once it is known; dispatch snapshots it on its first line (unset = the session-end flush sent the learn first)
   let staleDone: object | undefined, leave!: () => void
   const left = new Promise<void>(r => { leave = r })  // session end: the learn stops waiting for the check
   const stale = staleCheck($, L, s.cwd, state.start_head || parentHead || git?.commit_hash, playbook, state.pattern_contents ?? {}, headFrom,
     later ? BUDGET_MS : BUDGET_WAITED_MS).then(r => (staleDone = r))
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
+    const seAt = se  // the row describes what THIS trace is built on: a call settling while it is built changes nothing
     const m = new Set((modelUsed ?? []).filter(id => !late(id) || touched.has(id))), tk = new Set(tokenUsed)  // 8.4.23
     const used = playbook.filter(id => m.has(id) || tk.has(id))  // item H: H1 ∪ H2, injected set, injected order
     const usedIds = used.filter(isValidPatternId).slice(0, 20)  // log row: valid shape only; absent when none is left
@@ -257,7 +259,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       project_id: s.project, agent_type: agentType, patterns_used_count: playbook.length, pattern_ids: playbook.slice(0, 20), /* log-row size bound (not a relevance rule; the server's 20-id rule is APPLIED_LOG_IDS_CAP) */
       tools_executed: recs.length, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
       success: success ?? null, failed_steps, outcome_rule: OUTCOME_RULE, execution_time_seconds: Math.round((await $.clock.now() - t0) / 10) / 100, learning_sent: sent,
-      used_ids_count: used.length, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), ...(usedIds.length ? { used_ids: usedIds } : {}) /* ids only; log-row size bound like pattern_ids */, used_source: source, used_evidence: usedEvidence, ...(capped ? { used_ids_capped: true } : {}), ...selfEvalFields(notRun, se),
+      used_ids_count: used.length, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), ...(usedIds.length ? { used_ids: usedIds } : {}) /* ids only; log-row size bound like pattern_ids */, used_source: source, used_evidence: usedEvidence, ...(capped ? { used_ids_capped: true } : {}), ...selfEvalFields(notRun, seAt),
       source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant : null })  // 8.1.0 audit
     const log = `${s.logs}/ace-relevance.jsonl`
     const python = (await interpreter($, s.root)) ?? ''

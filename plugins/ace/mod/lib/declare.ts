@@ -41,7 +41,7 @@ function cleanId(x: string): string {
   while (j > i && CLOSE.has(x[j - 1]!)) j--
   return x.slice(i, j)
 }
-const LEAD = new Set(Array.from(' :-–—(,;=>')), TRAIL = new Set(Array.from(' ,;).!:'))
+const LEAD = new Set(Array.from(' :-–—(,;=>*`')), TRAIL = new Set(Array.from(' ,;).!:'))  // LEAD: * and ` close a bold / code id ("**<id>:** words")
 function trimWords(w: string): string {
   let i = 0, j = w.length
   while (i < j && LEAD.has(w[i]!)) i++
@@ -114,7 +114,7 @@ export function parseDeclaration(message: string | undefined, shown: string[]): 
     if (!it) break
     list.push(it); started = true
   }
-  const truncated = i === end && end < lines.length && list.length > 0 && !!lines[end]!.trim()
+  const truncated = i === end && end < lines.length && list.length > 0 && lineAt(lines[end]!).length <= DECLARE_LINE_MAX && !!listItem(unprefix(lineAt(lines[end]!).replace(/\s+/g, ' ').trim()), set)
   const words = new Map<string, string>(), unknown = new Set<string>()
   for (const x of [...head, ...list]) {
     if (!set.has(x.id)) { unknown.add(x.id); continue }
@@ -136,7 +136,7 @@ export type DeclareInput = {
   touch_any?: string[]
   hayOf?: (id: string) => string
 }
-export type DeclaredVerdict = { id: string; class: DeclaredClass; has_words: boolean; words_len: number; token_any: boolean; token_own: boolean }
+export type DeclaredVerdict = { id: string; class: DeclaredClass; has_words: boolean; words_len: number; token_any: boolean; token_own: boolean; no_hay: boolean }  // no_hay: the lesson's own haystack is empty (nothing to look at)
 export type DeclareResult = { found: boolean; form: Declaration['form']; not_shown: number; none: boolean; items_truncated: boolean; steps_hay: number
   ids: DeclaredVerdict[]; token_any: string[]; token_own: string[] }
 export const NO_DECLARATION: DeclareResult = { found: false, form: 'single_line', not_shown: 0, none: false, items_truncated: false, steps_hay: 0, ids: [], token_any: [], token_own: [] }
@@ -170,7 +170,7 @@ export function classifyDeclaration(a: DeclareInput): DeclareResult {
   const verdicts = d.items.map(({ id, words }) => {
     const token_any = A.has(id), token_own = O.has(id), has_words = !!words
     const cls = token_any && !token_own ? DECLARED_CLASSES.task : has_words && token_own ? DECLARED_CLASSES.own : DECLARED_CLASSES.bare
-    return { id, class: cls, has_words, words_len: cps(words).length, token_any, token_own }
+    return { id, class: cls, has_words, words_len: cps(words).length, token_any, token_own, no_hay: !hayOf!(id) }
   })
   return { found: d.found, form: d.form, not_shown: d.not_shown, none: d.none, items_truncated: d.items_truncated, steps_hay: steps.filter(s => s.hay).length,
     ids: verdicts, token_any: any, token_own: own }
@@ -186,7 +186,7 @@ export function declarationFields(r: DeclareResult, shown: string[]) {
     declared: r.ids.length, own: n(DECLARED_CLASSES.own), bare: n(DECLARED_CLASSES.bare), task: n(DECLARED_CLASSES.task),
     with_words: r.ids.filter(v => v.has_words).length, words_len_total: r.ids.reduce((a, v) => a + v.words_len, 0), not_shown: r.not_shown,
     shown: shown.length, undeclared_token_any: und(r.token_any), undeclared_token_own: und(r.token_own),
-    ids: r.ids.filter(v => isValidPatternId(v.id)).slice(0, DECLARATION_ROW_IDS).map(v => ({ id: v.id, class: v.class, has_words: v.has_words, words_len: v.words_len, token_any: v.token_any, token_own: v.token_own })) }
+    ids: r.ids.filter(v => isValidPatternId(v.id)).slice(0, DECLARATION_ROW_IDS).map(v => ({ id: v.id, class: v.class, has_words: v.has_words, words_len: v.words_len, token_any: v.token_any, token_own: v.token_own, ...(v.no_hay ? { no_hay: true } : {}) })) }
 }
 // the learn's ONE call (handlers/turn.ts): a throw in the classifier or the row fields yields no declaration, no row and the error text
 // (cut to 300) for one error row; the learn then goes on as if nothing had been declared. fns: the two steps (a test passes throwing ones)

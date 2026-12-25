@@ -58,7 +58,7 @@ test('parse: caps: a line over 2000 chars is skipped, only 60 lines after the he
   expect(W(`Patterns used:\n${'x'.repeat(2001)}\n${A}: y`)).toEqual({ [A]: 'y' })
   const filler = Array.from({ length: 59 }, () => '').join('\n')
   expect(W(`Patterns used:\n${filler}\n${A}: in\n${B}: out`)).toEqual({ [A]: 'in' })
-  expect([P(`Patterns used:\n${filler}\n${A}: in\n${B}: out`).items_truncated, P(`Patterns used:\n${filler}\n${A}: in`).items_truncated]).toEqual([true, false])
+  expect([P(`Patterns used:\n${filler}\n${A}: in\n${B}: out`).items_truncated, P(`Patterns used:\n${filler}\n${A}: in`).items_truncated, P(`Patterns used:\n${filler}\n${A}: in\nThat is all.`).items_truncated]).toEqual([true, false, false])
   expect([...W(`Patterns used:\n${A}: ${'ü'.repeat(400)}`)[A]!].length).toBe(300)
 })
 test('parse: a 100 KB final message is linear (no catastrophic regex)', () => {
@@ -90,6 +90,9 @@ test('probe c: a list item is <id> then end of line or ":", " - ", " – ", " �
   expect(W(`Patterns used:\n${A}\n\`${B}\`: y\n**${C}** – z`)).toEqual({ [A]: '', [B]: 'y', [C]: 'z' })
   expect(W(`Patterns used:\n${A} — x\n${B}(y)\n${C}.`)).toEqual({ [A]: 'x', [B]: 'y', [C]: '' })
 })
+test('words: a leading bold or backtick closing the id ("**<id>:** w", "`<id>:` w") is not part of the words', () => {
+  expect(W(`Patterns used:\n**${A}:** took the retry rule\n\`${B}:\` kept the order`)).toEqual({ [A]: 'took the retry rule', [B]: 'kept the order' })
+})
 test('probe d: on a list line only the first id is declared, other ids are words; the header keeps several ids', () => {
   expect(W(`Patterns used:\n- ${A}: kept it, unlike ${B}`)).toEqual({ [A]: `kept it, unlike ${B}` })
   expect(P(`Patterns used:\n- ${A}: unlike ctx-ghost`).not_shown).toBe(0)
@@ -114,9 +117,14 @@ test('class: a lesson delivered after step N is judged on the later steps only; 
   expect(cls({ steps, after: { [A]: 1, [B]: 1 }, msg: `Patterns used:\n${A}: ran it\n${B}: rebuilt it` })).toEqual({ [A]: DECLARED_CLASSES.bare, [B]: DECLARED_CLASSES.own })
   expect(cls({ steps: [step(`echo ${C}`)], msg: `Patterns used:\n${C}: noted` })).toEqual({ [C]: DECLARED_CLASSES.own })
 })
+test('class: no_hay per declared id when its own haystack is empty (delivered after the last step)', () => {
+  const r = classifyDeclaration({ task_text: 'fix it', steps: [step('python3 tools/zq_check.py', 1)], final_message: `Patterns used:\n${A}: a\n${B}: b`, shown, delivered_after: { [B]: 1 } })
+  expect(r.ids.map(v => [v.id, v.no_hay])).toEqual([[A, false], [B, true]])
+  expect(declarationFields(r, SHOWN).ids.map((v: any) => 'no_hay' in v ? v.no_hay : 'absent')).toEqual(['absent', true])
+})
 test('class: token_any / token_own cover every shown id, declared or not; words_len counts code points, words are not returned', () => {
   const r = classifyDeclaration({ task_text: 'fix it', steps: [step('python3 tools/zq_check.py tools/zr_index.py')], final_message: `Patterns used:\n${A}: prüfen`, shown })
-  expect([r.token_any, r.token_own, r.ids]).toEqual([[A, B], [A, B], [{ id: A, class: DECLARED_CLASSES.own, has_words: true, words_len: 6, token_any: true, token_own: true }]])
+  expect([r.token_any, r.token_own, r.ids]).toEqual([[A, B], [A, B], [{ id: A, class: DECLARED_CLASSES.own, has_words: true, words_len: 6, token_any: true, token_own: true, no_hay: false }]])
   expect(JSON.stringify(r)).not.toContain('prüfen')
 })
 
@@ -134,7 +142,7 @@ test('precomputed inputs (the learn\'s touch pass and hayOf) give the same resul
   const hayOf = (id: string) => { const n = id === B ? 1 : 0; hays.push(id); return steps.slice(n).map(s => s.hay).join('\n') }
   const given = classifyDeclaration({ ...base, touch_any: alone.token_any, hayOf })
   expect(given).toEqual(alone)
-  expect(hays.length).toBe(SHOWN.length)  // one pass only: the exclusion pass (the touch pass came in)
+  expect(hays.length).toBe(SHOWN.length + 2)  // one token pass only (the exclusion pass; the touch pass came in), plus one no_hay lookup per declared id (the learn's hayOf caches)
 })
 
 // ---- the server fixture
