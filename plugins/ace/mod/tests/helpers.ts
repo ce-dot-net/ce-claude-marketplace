@@ -48,7 +48,7 @@ export const MIN = 60_000
 
 export type SearchAnswer = { exitCode?: number; stdout?: string; stderr?: string; advanceMs?: number; killed?: boolean }
 export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; env?: Record<string, string>; files?: Record<string, string>
-  engine?: (stdin?: string) => SearchAnswer; links?: string[]; defaultArm?: boolean
+  engine?: (stdin?: string) => SearchAnswer | Promise<SearchAnswer>; links?: string[]; defaultArm?: boolean
   noDedupe?: boolean  // stage c: the visible set (full-injected.json) is never stored, so every task injects its patterns afresh (suites about votes, not dedupe)
   learnExit?: number; early?: (agentId: string) => Promise<unknown>; beforeWrite?: (path: string) => Promise<unknown>; failRead?: (path: string, n: number) => boolean; sid?: () => string; promptId?: () => string
   afterRead?: (path: string, files: Map<string, string>) => void;  selfEval?: boolean; model?: (req: any) => any; compact?: (files: Map<string, string>) => any
@@ -63,6 +63,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   queueEntryAfterFail?: boolean  // 8.4.5: a failing --enqueue (timeout) that had already written the queue entry
   mvFail?: (argv: string[]) => boolean  // 8.4.5: a `mv -n` that exits 1
   queueDrop?: boolean  // 8.4.5: --enqueue exits 0 but writes no queue entry (queue off, rejected meta)
+  clockThrow?: () => boolean  // $.clock.now throws while this answers true (without the mock clock)
   mockClock?: boolean  // 8.2.0: $.clock timers held on mock.clock (h.clock.advance moves them); clock.now follows it
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
   update?: (argv: string[]) => { exitCode?: number; killed?: boolean } | undefined | Promise<{ exitCode?: number; killed?: boolean } | undefined>  // round 4: `<claude> plugin update ...` answers (never really run); round 5: may resolve later
@@ -110,7 +111,7 @@ export function host(on: any, o: Opts = {}) {
   on('env.get', (_$: any, e: any) => { envAsked.push(e.name); return { value: env[e.name] } })
   on('env.set', (_$: any, e: any) => { if (e.value === undefined) delete env[e.name]; else env[e.name] = e.value; envSet.push([e.name, e.value]); return { value: {} } })
   const clk = o.mockClock ? mock.clock(on, { now: T0 }) : undefined  // timers ($.clock.after) wait until the test advances it
-  if (!clk) on('clock.now', () => ({ value: now }))
+  if (!clk) on('clock.now', () => { if (o.clockThrow?.()) throw new Error('clock failed'); return { value: now } })
   // with the mock clock a $.state key an OLDER version used ('backfill-run', retired in 8.4.12) is held HERE, so a test can seed it and see it dropped
   let marker: any = null, markerV = 0
   if (clk) {
@@ -148,10 +149,13 @@ export function host(on: any, o: Opts = {}) {
     if ((o.pyThrow ?? []).includes(argv[0]!)) throw new Error(`ace: $.process.run(${argv[0]}) failed: posix_spawn ENOENT`)  // a removed interpreter THROWS, never exit 127
     runs.push({ argv, stdin: init.stdin, env: init.env, timeoutMs: init.timeoutMs, files: new Set(files.keys()) })
     if (argv[0] === 'node' && argv[1] === `${PROOT}/engine/search.js`) {
-      const a = o.engine ? o.engine(init.stdin) : { exitCode: 3, stderr: 'gate: no_cli' }
-      now += a.advanceMs ?? 0
-      if (a.killed) throw new Error('ace: $.process.run(node) aborted: still running after timeoutMs')
-      return res(a.exitCode ?? 0, a.stdout ?? '', a.stderr ?? '')
+      const a0 = o.engine ? o.engine(init.stdin) : { exitCode: 3, stderr: 'gate: no_cli' }
+      const fin = (a: SearchAnswer) => {
+        now += a.advanceMs ?? 0
+        if (a.killed) throw new Error('ace: $.process.run(node) aborted: still running after timeoutMs')
+        return res(a.exitCode ?? 0, a.stdout ?? '', a.stderr ?? '')
+      }
+      return a0 instanceof Promise ? a0.then(fin) : fin(a0)  // a held answer: the test settles it later (a search still running)
     }
     if (cliOf(argv)?.[0] === 'search') {
       argv = ['ace-cli', ...cliOf(argv)!]

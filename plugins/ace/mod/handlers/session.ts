@@ -18,6 +18,7 @@ import { pyLoads } from '../lib/pyjson'
 import { syncStatusline } from '../io/statusline'
 import { pruneSearchCache } from '../io/spawn'
 import { python } from '../commands/py'
+import { endPendingAtExit } from './action_trigger'
 
 export const LEARN_LOCK_MS = 600_000              // learn timeout 300 s + margin
 
@@ -58,6 +59,7 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
   try {
     if (s) {
       await flushVote($, L, s).catch(async () => relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', reason: 'session_end_unflushed', session_id: s.sessionId, source: 'mod' }).catch(() => {}))  // 8.4.5: a pending vote leaves with the session (queued feedback trace), before the dir goes
+      await endPendingAtExit($, L, 4000).catch(() => {})  // a trigger-at-action answer still pending: its task_ended row + empty receipt (a running search: at most 4 s, as the receipt drain below)
       await endDeferred($, L, s).catch(() => {})  // 8.4.21: a deferred task is learned as a partial trace (stored for the next start if it fails)
       await countUnsent($, s).catch(() => {})  // 8.4.21: typed texts that never travelled are counted
       await markEnded($, L, s)  // a clean end: the next session.start of this project reads it

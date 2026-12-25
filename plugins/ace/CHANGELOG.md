@@ -5,6 +5,38 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.27] - 2026-12-25
+
+No change for users until the server announces the capability `action_trigger`. Today's server does not list it under `supports`, so no action search runs yet. No new environment flag.
+
+The action search is one extra search at the first relevant tool step (Read / Edit / Write / Bash) of an interactive main-agent task. It runs only while the server lists `action_trigger` under `supports`.
+
+### Changed
+- The action search no longer holds back the tool result (`mod/handlers/action_trigger.ts`, `mod/handlers/tool.ts`).
+  - Before: the tool result waited for the search with a 750 ms budget. Real searches take 1.6 s or more, so every answer was discarded.
+  - Now: the search has 6,000 ms and the tool result never waits for it. An answer that is there when the starting tool ends is delivered with it. Otherwise it stays pending (one at most, main agent only) and is delivered with a later successful main tool end of the same task. An answer slower than 6,000 ms is still dropped.
+  - A later main tool that was denied or failed does not carry a pending answer; the answer waits for the next successful main tool. A sub-agent tool end never carries it.
+  - A failed or denied STARTING tool behaves as before: nothing shown, nothing pending, one row `tool_failed`.
+- If the task ends before the answer is delivered (a new prompt starts a new task), nothing is shown. One `action_trigger` row says `task_ended: true`, and the server gets an empty show receipt for that search.
+- Session end finishes a pending answer the same way (`mod/handlers/session.ts`): nothing shown, one `task_ended` row, an empty show receipt. A search that is still running is waited for at most 4 s; if it is still running then, the row is written `timed_out` without a retrieval id and no receipt is sent. A session end can therefore take up to about 8 s in the worst case: that wait plus the existing 4 s receipt drain.
+
+### Added
+- Two fields on the `action_trigger` log row: `delivered_step` (0 = with the starting tool, 1 = the next main tool end, and so on; denied and failed main tool ends are counted) and `task_ended`.
+
+### Fixed
+- A show receipt with lesson ids is sent only when the lessons really went into a tool result that is returned. Once the lessons are rendered they reach the tool result even if queuing the receipt or writing the log row fails.
+
+### Measurements
+- Before the change, over 7 days: 0 of 1,007 action searches answered within 1,500 ms (median 2.5 s).
+- Simulation on 55 typed tasks (not measured in production): delivery with the starting tool in 23 %, with the next tool in 56 %, later in 4 %, never in 17 % (13 points of that are tasks with a single tool step).
+
+### Tests
+- `mod/tests/action_trigger.test.ts`: new cases for the pending answer (late answer, task moved on, control arm, parallel tool ends, sub-agent tool end, denied / failed carrying tool, session end, a failing row write after the receipt).
+- Release branch: mod 3805 pass / 0 fail (127 files); Python `rstest` 1301 passed, 166 skipped, 53 deselected; `claude plugin validate plugins/ace --strict` passes.
+
+### Known gaps
+- A session end while an old task's pending answer is being finished after a new prompt can lose that one `task_ended` row and its empty receipt.
+
 ## [8.4.26] - 2026-12-25
 
 No change for users until the server announces the two new capabilities. Today's server lists neither, so nothing new is sent yet. No new environment flag.

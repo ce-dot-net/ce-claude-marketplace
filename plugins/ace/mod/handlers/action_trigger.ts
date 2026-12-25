@@ -1,5 +1,9 @@
 // Trigger at action: ONE extra search at the first relevant Read / Edit / Write / Bash of a task (interactive MAIN agent only), started BEFORE the tool
-// runs (handlers/tool.ts), awaited after it, delivered with the tool result. Engine only, own 750 ms budget, no retry, no ace-cli fallback, fail-open.
+// runs (handlers/tool.ts). The tool result never waits for it: settled when that tool ends, it is delivered with it (delivered_step 0); still running,
+// it stays pending on the load (one at most) and comes with the first later MAIN tool end that finds it settled (delivered_step = main tool ends since).
+// A pending answer whose task ended (new task start, new claim, or the state moved on) is shown nowhere: one row task_ended + an empty receipt.
+// Engine only, own 6000 ms budget (a slower answer is dropped), no retry, no ace-cli fallback, fail-open.
+// Session end can take up to about 8 s in the worst case: up to 4 s waiting for a running action search plus the separate 4 s receipt drain.
 // Gate: the server's `supports` "action_trigger" (io/state.ts actionTriggerAnnounced); without it nothing happens.
 import { engineScript, engineSearch } from '../io/spawn'
 import { authHeld } from '../io/auth'
@@ -13,9 +17,10 @@ import { shownScoresOf, shownUpdate } from '../lib/state'
 import { sanitizeResp, pyLoads } from '../lib/pyjson'
 import { redact } from '../lib/redact'
 
-export const ACTION_MS = 750, QUERY_MAX = 400
+export const ACTION_MS = 6000, QUERY_MAX = 400
 const FRAMED = '\n' + FRAMING_LINE
 const done = new WeakMap<Load, string>()  // the claim: the task session id last claimed (main only, tasks are sequential), so it never grows
+const waiting = new WeakMap<Load, Pending>()  // the one action whose answer was not there when its tool ended (main only)
 const LISTING = /^\s*(ls|ll|la|tree|pwd)(\s|$)/
 const FILE_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 
@@ -45,7 +50,7 @@ export function actionQuery(e: any, cwd: string, task: string): string | null {
 
 const capId = (x: unknown): string | undefined => typeof x === 'string' && x.length <= 64 ? x : undefined
 export const actionOp = (tool: string) => tool === 'Read' ? 'read' : tool === 'Bash' ? 'run' : 'edit'
-export type Pending = { tsid: string; query: string; op: string; run: Promise<{ resp: any | null; ms: number; timedOut: boolean; rid?: string }> }
+export type Pending = { tsid: string; query: string; op: string; run: Promise<{ resp: any | null; ms: number; timedOut: boolean; rid?: string }>; settled?: boolean; step: number }
 // before next(e): claim and start. Never throws.
 export async function startAction($: any, L: Load, e: any): Promise<Pending | null> {
   try {
@@ -71,12 +76,43 @@ export async function startAction($: any, L: Load, e: any): Promise<Pending | nu
       const slow = ms > ACTION_MS
       return { resp: 'resp' in r && !slow ? r.resp : null, ms, timedOut: slow || 'timeout' in r, rid }
     }).catch(async () => ({ resp: null, ms: await $.clock.now() - t0, timedOut: false }))
-    return { tsid, query, op: actionOp(String(e.tool)), run }
+    const p: Pending = { tsid, query, op: actionOp(String(e.tool)), run, step: 0 }
+    run.finally(() => { p.settled = true }).catch(() => undefined)  // read at tool ends without awaiting the search; set on either path, never an unhandled rejection
+    return p
   } catch { return null }
 }
 
+// at a tool end: deliver the action this tool started, or the pending one (main tool ends only) once settled; never awaits a running search.
+// get, count, check and clear with no await between: parallel tool ends deliver once. Never throws.
+export async function actionAtEnd($: any, L: Load, e: any, key: string, act: Pending | null, after: number, failed?: { denied: boolean }): Promise<string | null> {
+  let p = act
+  if (p && !failed && !p.settled) { endPending($, L); waiting.set(L, p); return null }  // a new claim ends an older pending one (another task)
+  if (!p) {
+    const w = key === 'main' ? waiting.get(L) : undefined
+    if (!w) return null
+    w.step++  // delivered_step counts every main tool end since the start, a skipped denied / failed one too
+    if (!w.settled || failed) return null  // a denied / failed tool never carries it: still pending for the next main tool that succeeded
+    waiting.delete(L); p = w
+  }
+  return deliverAction($, L, e, p, after, failed)
+}
+// a new task starts (handlers/prompt.ts): the pending action of the old one is finished (task_ended row) when its search ends, not waited for here
+export function endPending($: any, L: Load): void {
+  const w = waiting.get(L)
+  if (w) { waiting.delete(L); void deliverAction($, L, {}, w, 0) }
+}
+// session end (handlers/session.ts): the pending action ends with the session (task_ended row + empty receipt). A running search is waited for at most
+// `ms` (the handler's 4 s bound); still running then: the row without retrieval id (timed_out), no receipt.
+export async function endPendingAtExit($: any, L: Load, ms: number): Promise<void> {
+  const w = waiting.get(L)
+  if (!w) return
+  waiting.delete(L)
+  if (!w.settled) await Promise.race([w.run, new Promise<void>(r => { $.clock.after(ms, () => r()) })])
+  await deliverAction($, L, {}, w.settled ? w : { ...w, run: Promise.resolve({ resp: null, ms: undefined as any, timedOut: true }) }, 0, undefined, true)
+}
+
 // after next(e): the context to add (or null). `after` = tool steps done incl. the carrying step. Never throws.
-export async function deliverAction($: any, L: Load, e: any, p: Pending, after: number, failed?: { denied: boolean }): Promise<string | null> {
+export async function deliverAction($: any, L: Load, e: any, p: Pending, after: number, failed?: { denied: boolean }, ended?: boolean): Promise<string | null> {
   let s: Sess | null = null, label = 'unset'
   const base = async (more: object) => relLog($, s!, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s!.sessionId, project_id: s!.project, arm: label, shown: false, patterns_injected: 0, query_len: p.query.length, source: 'mod', ...more }).catch(() => undefined)
   try {
@@ -88,14 +124,20 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
     label = !arm ? 'unset' : arm.arm === 'control' ? 'control' : 'treatment'
     if (failed) { await base({ ok: false, timed_out: false, tool_failed: true, denied: failed.denied }); return null }  // the tool failed or was denied: nothing is waited for or shown, still one row
     const r = await p.run
+    if (ended || (await readState($, S, 'main'))?.task_session_id !== p.tsid) {  // the task (or the session) ended before the answer was delivered: shown nowhere, either arm
+      await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: false, task_ended: true, timed_out: r.timedOut, patterns_injected: 0,
+        retrieval_id: capId(r.rid), query_len: p.query.length, render_cohort: cohort, arm: label, shown: false, delivered_step: p.step, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+      await noteReceipt($, L, S, { rid: r.rid, origin: 'action', tsid: p.tsid })  // nothing shown
+      return null
+    }
     if (!r.resp) {  // timeout / crash / too slow / rejected: still one row (counts, booleans, ids only)
       await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: false, timed_out: r.timedOut, patterns_injected: 0,
-        retrieval_id: capId(r.rid), query_len: p.query.length, render_cohort: cohort, arm: label, shown: false, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+        retrieval_id: capId(r.rid), query_len: p.query.length, render_cohort: cohort, arm: label, shown: false, delivered_step: p.step, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
       return null
     }
     if (!injects(arm)) {  // control (or an unreadable arm): the search ran, nothing is shown, no state is touched; ids only in the row
       await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: true, arm: label, shown: false, retrieval_id: capId(r.resp.retrieval_id),
-        lesson_ids: (r.resp.similar_patterns ?? []).map((x: any) => x?.id).filter((x: unknown) => isValidPatternId(x) && capId(x)).slice(0, 50), query_len: p.query.length, patterns_injected: 0, render_cohort: cohort, ...serverFields(r.resp), search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+        lesson_ids: (r.resp.similar_patterns ?? []).map((x: any) => x?.id).filter((x: unknown) => isValidPatternId(x) && capId(x)).slice(0, 50), query_len: p.query.length, patterns_injected: 0, render_cohort: cohort, ...serverFields(r.resp), delivered_step: p.step, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
       await noteReceipt($, L, S, { rid: r.resp.retrieval_id, origin: 'action', tsid: p.tsid })  // nothing shown
       return null
     }
@@ -112,9 +154,12 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
         retrievalId: cur?.retrieval_id ? undefined : r.resp.retrieval_id || undefined, contents: injectedContents(rd.patterns, rd.ids) })
       return rd
     })
-    await noteReceipt($, L, S, { rid: r.resp.retrieval_id, origin: 'action', ids: out?.shown ? out.ids : [], rlog: out?.shown ? out.rlog : {}, tsid: p.tsid })
-    await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: true, arm: label, shown: !!out, retrieval_id: capId(r.resp.retrieval_id), query_len: p.query.length, patterns_injected: out?.ids.length ?? 0,
-      ...renderStats(out?.context, out?.gate, out?.shown, out?.profile), render_cohort: cohort, ...serverFields(r.resp), search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+    // from here the rendered context is returned whatever happens: shown without a receipt or row is the harmless direction, a receipt with ids for text never returned is not
+    try { await noteReceipt($, L, S, { rid: r.resp.retrieval_id, origin: 'action', ids: out?.shown ? out.ids : [], rlog: out?.shown ? out.rlog : {}, tsid: p.tsid }) } catch { /* shown, no receipt */ }
+    try {
+      await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: true, arm: label, shown: !!out, retrieval_id: capId(r.resp.retrieval_id), query_len: p.query.length, patterns_injected: out?.ids.length ?? 0,
+        ...renderStats(out?.context, out?.gate, out?.shown, out?.profile), render_cohort: cohort, ...serverFields(r.resp), delivered_step: p.step, search_ms: r.ms, source: 'mod' })
+    } catch { /* the row (or its arguments) failed: the context still goes out */ }
     return out?.context ?? null
   } catch { if (s) await base({ ok: false, timed_out: false }); return null }  // a throw while delivering: one row, the tool result stays as it was
 }
