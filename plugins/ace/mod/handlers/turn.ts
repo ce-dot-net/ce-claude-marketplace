@@ -588,13 +588,16 @@ export async function partialDeferred($: any, L: Load, s: Sess, text: string, ne
 export async function closeMachineTask($: any, L: Load, s: Sess): Promise<void> {
   const st = await readState($, s, 'main')
   if (!st?.task_origin || typeof st.task_session_id !== 'string' || !st.task_session_id) return
-  const deferredId = await deferredAnchor($, L, s)
-  await relLog($, s, { timestamp: await nowIso($), event: 'machine_task_closed_by_peer', was: deferredId ? 'deferred' : 'open', task_session_id: st.task_session_id,
-    tools: (await takeTools($, L, s, 'main')).length, session_id: s.sessionId, source: 'mod' }).catch(() => {})
-  if (await partialTracesGate($, L, s)) return
+  const deferredId = await deferredAnchor($, L, s), tools = (await takeTools($, L, s, 'main')).length
+  // sent: the partial learn was dispatched; why (when not): the partial-trace gate's own word (disabled / headless / switch_off / not_announced), or learn_skipped
+  const row = async (sent: boolean, why?: string) => relLog($, s, { timestamp: await nowIso($), event: 'machine_task_closed_by_peer', was: deferredId ? 'deferred' : 'open',
+    task_session_id: st.task_session_id, tools, sent, ...(why ? { why } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})
+  const gate = await partialTracesGate($, L, s)
+  if (gate) { await row(false, gate); return }
   const stored = deferredId ? await readDeferAnswer($, s, deferredId).catch(() => undefined) : undefined
   if (deferredId) await clearDeferred($, L, s)
-  await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', st.task_session_id, { follow: null }, deferredId ? { answer: stored } : undefined)
+  const r = await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', st.task_session_id, { follow: null }, deferredId ? { answer: stored } : undefined)
+  await row(r !== false, r !== false ? undefined : 'learn_skipped')
 }
 
 // 8.4.21 C516: a session that ends with a deferred task. The task is first STORED (0600, in the project's data dir: the state and tool records the learn needs, what the

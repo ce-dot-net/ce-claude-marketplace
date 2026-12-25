@@ -157,7 +157,7 @@ test('R3 two peer messages in succession, the first deferred with its sub-agent 
   const a = traces(h)[0]
   expect([a.session_id, a.partial_deferred, a.retrieval_id, a.task, a.task_origin, a.playbook_used.length > 0]).toEqual([first, true, rid1, 'User request: ' + INNER, 'peer', true])
   expect('success' in a.result).toBe(false)
-  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.tools])).toEqual([['deferred', first, 1]])
+  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.tools, r.sent, r.why])).toEqual([['deferred', first, 1, true, undefined]])
   expect(rowsOf(h, 'task_replaced').length).toBe(0)
   await $.turn.start({ text: PEER2, turnId: 't1' } as any)
   await bash($, 'ssh nuc restart the unit')
@@ -179,7 +179,7 @@ test('R3 the same for an OPEN machine task state (its turn never ended): learned
   await meta($, PEER2, 'peer')
   await settle(h)
   expect([h.learns().length, traces(h)[0].session_id, traces(h)[0].partial_deferred]).toEqual([1, first, true])
-  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.tools])).toEqual([['open', first, 1]])
+  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.tools, r.sent, r.why])).toEqual([['open', first, 1, true, undefined]])
   expect(h.state()!.task_session_id === first).toBe(false)
 })
 // partial-trace capability off: the existing code has no other shape for an unfinished task (a normal trace would claim an outcome), so it is replaced as before; the row still counts it
@@ -193,5 +193,5 @@ test('R3 with the partial-trace capability off: the machine task is replaced as 
   await meta($, PEER2, 'peer')
   expect([h.state()!.task_session_id === first, h.files.has(`${SDIR}/learn-deferred`), h.learns().length]).toEqual([false, false, 0])
   expect(rowsOf(h, 'task_replaced').map((r: any) => r.task_session_id)).toEqual([first])
-  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id])).toEqual([['deferred', first]])
+  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.sent, r.why])).toEqual([['deferred', first, false, 'not_announced']])  // the gate's own word: the server did not announce partial_traces
 })
