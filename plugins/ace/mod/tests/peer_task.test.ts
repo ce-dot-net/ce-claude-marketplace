@@ -336,3 +336,25 @@ test('R7-7 no Python for the launcher: row sent false why no_python', async ($, 
   await meta($, PEER2, 'peer')
   expect(closedRows(h).map((r: any) => [r.task_session_id, r.sent, r.why])).toEqual([[first, false, 'no_python']])
 })
+
+// ---------- review round 8: the closed-by-peer row names the learn's real skip reason ----------
+test('R8 a stretch with 3 calls incl. a Bash but an EMPTY task text closed by a peer message: why is the real reason (trivial_task), not below_gate', async ($, on) => {
+  const h = mk(on, { files: PT_ON, search: distinct })
+  const EMPTY = '<task-notification></task-notification>'  // no summary, no status, nothing left after the wrapper: the stretch has no task text
+  await $.prompt.submit({ text: EMPTY, wait: false, origin: { kind: 'task-notification' } } as any)
+  const stretchId = h.state()!.task_session_id
+  expect(h.state()!.user_prompt ?? '').toBe('')
+  await $.turn.start({ text: EMPTY, turnId: 'n1' } as any)
+  await work($)
+  await meta($, PEER2, 'peer'); await settle(h)
+  expect(h.learns().length).toBe(0)
+  expect(closedRows(h).map((r: any) => [r.task_session_id, r.sent, r.why])).toEqual([[stretchId, false, 'trivial_task']])
+})
+test('R8 a non-stretch machine task skipped at its gate: why skipped plus skip_reason', async ($, on) => {
+  const h = mk(on, { files: PT_ON, search: distinct })
+  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
+  await $.turn.start({ text: PEER, turnId: 't0' } as any)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/README.md' } as any)
+  await meta($, PEER2, 'peer')
+  expect(closedRows(h).map((r: any) => [r.task_session_id, r.sent, r.why, r.skip_reason])).toEqual([[first, false, 'skipped', 'no_substantial_work']])
+})

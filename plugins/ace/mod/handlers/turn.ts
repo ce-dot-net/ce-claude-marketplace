@@ -59,7 +59,7 @@ async function userMessagesRow($: any, s: Sess, typed: (NonNullable<Taken> & { q
 // true = a learn was dispatched (the detached launcher started); 'later' = it goes out after the self-eval, which logs the line
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop', effortEvent: string | undefined,
   legacySummaryCap = 2000, usedText = answer, anchorId: string | null = null,
-  partial?: { follow: { text: string; truncated: boolean; ts: string; answer_end?: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null; outcome?: { why?: string } },  // outcome: why a partial learn sent nothing (skipped / parked / no_python / not_sent)
+  partial?: { follow: { text: string; truncated: boolean; ts: string; answer_end?: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null; outcome?: { why?: string; skip?: string } },  // outcome: why a partial learn sent nothing (skipped / parked / no_python / not_sent); skip: the skip rule's own word
   deferred?: { answer?: string; evalOk?: boolean; onUnsent?: () => Promise<void> }): Promise<boolean | 'later'> {  // 8.4.25 deferred: the task was delegated; answer = its stored ORIGINAL answer (evalOk: a partial trace may self-eval)  // anchorId: the turn anchor, the task id a missing / unreadable state cannot give
   const t0 = await $.clock.now()
   const agentId = key === 'main' ? undefined : key
@@ -119,7 +119,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   if (skip) {
     await userMessagesRow($, s, typed, state.task_session_id, 0, 0, `learn_skipped:${skip}`)
     if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step !== undefined), `learn_skipped:${skip}`)
-    if (partial?.outcome) partial.outcome.why = 'skipped'
+    if (partial?.outcome) { partial.outcome.why = 'skipped'; partial.outcome.skip = skip }
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_skipped', session_id: s.sessionId, task_session_id: state.task_session_id ?? null, reason: skip, source: 'mod' }).catch(() => {})
     await reap($, L, s, key, state)
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, ...contRow, source: 'mod' })
@@ -601,21 +601,22 @@ export async function closeMachineTask($: any, L: Load, s: Sess): Promise<void> 
   const tools = (await takeTools($, L, s, 'main')).length
   // sent: the partial learn was dispatched or queued; why: no_work (an open task that did nothing yet), the partial-trace gate's own word, error (the learn
   // threw), below_gate (a machine stretch under its gate: dropped), skipped / parked / no_python / not_sent (what the learn did)
-  const row = async (sent: boolean, why?: string) => relLog($, s, { timestamp: await nowIso($), event: 'machine_task_closed_by_peer', was: deferredId ? 'deferred' : 'open',
-    task_session_id: st.task_session_id, tools, sent, ...(why ? { why } : {}), ...(mismatch ? { anchor_mismatch: true } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})
+  const row = async (sent: boolean, why?: string, skip_reason?: string) => relLog($, s, { timestamp: await nowIso($), event: 'machine_task_closed_by_peer', was: deferredId ? 'deferred' : 'open',
+    task_session_id: st.task_session_id, tools, sent, ...(why ? { why } : {}), ...(skip_reason ? { skip_reason } : {}), ...(mismatch ? { anchor_mismatch: true } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})
   if (!deferredId && !tools) { await row(false, 'no_work'); return }
   const gate = await partialTracesGate($, L, s)
   if (gate) { await row(false, gate); return }
   const stored = deferredId ? await readDeferAnswer($, s, deferredId).catch(() => undefined) : undefined
   if (deferredId) await clearDeferred($, L, s)
-  const outcome: { why?: string } = {}
+  const outcome: { why?: string; skip?: string } = {}
   let r: boolean | 'later'
   try { r = await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', st.task_session_id, { follow: null, outcome }, deferredId ? { answer: stored } : undefined) }
   catch { await row(false, 'error'); return }
   const sent = r !== false || outcome.why === 'parked'
-  // a machine stretch learned only on its gate (lib/trace.ts hasStretchWork): its skip there is below_gate
-  const why = outcome.why === 'skipped' && st.machine_stretch ? 'below_gate' : outcome.why
-  await row(sent, why === 'parked' ? 'parked' : sent ? undefined : why ?? 'not_sent')
+  // a machine stretch's skip names its rule: below_gate for its work gate (lib/trace.ts hasStretchWork), else the rule's own word (trivial_task,
+  // no_fresh_session_id); any other machine task says skipped, the rule as skip_reason
+  const why = outcome.why === 'skipped' && st.machine_stretch ? (outcome.skip === 'no_substantial_work' ? 'below_gate' : outcome.skip ?? 'skipped') : outcome.why
+  await row(sent, why === 'parked' ? 'parked' : sent ? undefined : why ?? 'not_sent', outcome.why === 'skipped' && !st.machine_stretch ? outcome.skip : undefined)
 }
 
 // 8.4.21 C516: a session that ends with a deferred task. The task is first STORED (0600, in the project's data dir: the state and tool records the learn needs, what the
