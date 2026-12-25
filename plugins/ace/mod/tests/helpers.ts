@@ -48,7 +48,7 @@ export const MIN = 60_000
 
 export type SearchAnswer = { exitCode?: number; stdout?: string; stderr?: string; advanceMs?: number; killed?: boolean }
 export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; env?: Record<string, string>; files?: Record<string, string>
-  engine?: (stdin?: string) => SearchAnswer; links?: string[]; defaultArm?: boolean
+  engine?: (stdin?: string) => SearchAnswer | Promise<SearchAnswer>; links?: string[]; defaultArm?: boolean
   noDedupe?: boolean  // stage c: the visible set (full-injected.json) is never stored, so every task injects its patterns afresh (suites about votes, not dedupe)
   learnExit?: number; early?: (agentId: string) => Promise<unknown>; beforeWrite?: (path: string) => Promise<unknown>; failRead?: (path: string, n: number) => boolean; sid?: () => string; promptId?: () => string
   afterRead?: (path: string, files: Map<string, string>) => void;  selfEval?: boolean; model?: (req: any) => any; compact?: (files: Map<string, string>) => any
@@ -148,10 +148,13 @@ export function host(on: any, o: Opts = {}) {
     if ((o.pyThrow ?? []).includes(argv[0]!)) throw new Error(`ace: $.process.run(${argv[0]}) failed: posix_spawn ENOENT`)  // a removed interpreter THROWS, never exit 127
     runs.push({ argv, stdin: init.stdin, env: init.env, timeoutMs: init.timeoutMs, files: new Set(files.keys()) })
     if (argv[0] === 'node' && argv[1] === `${PROOT}/engine/search.js`) {
-      const a = o.engine ? o.engine(init.stdin) : { exitCode: 3, stderr: 'gate: no_cli' }
-      now += a.advanceMs ?? 0
-      if (a.killed) throw new Error('ace: $.process.run(node) aborted: still running after timeoutMs')
-      return res(a.exitCode ?? 0, a.stdout ?? '', a.stderr ?? '')
+      const a0 = o.engine ? o.engine(init.stdin) : { exitCode: 3, stderr: 'gate: no_cli' }
+      const fin = (a: SearchAnswer) => {
+        now += a.advanceMs ?? 0
+        if (a.killed) throw new Error('ace: $.process.run(node) aborted: still running after timeoutMs')
+        return res(a.exitCode ?? 0, a.stdout ?? '', a.stderr ?? '')
+      }
+      return a0 instanceof Promise ? a0.then(fin) : fin(a0)  // a held answer: the test settles it later (a search still running)
     }
     if (cliOf(argv)?.[0] === 'search') {
       argv = ['ace-cli', ...cliOf(argv)!]
