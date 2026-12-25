@@ -16,7 +16,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import S100 from './fixtures/search_100.ts'
-import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, done, host, settle, spawn, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, host, settle, spawn, submit } from './helpers.ts'
 import { switchFileFor } from '../lib/cohort.ts'
 import { actionQuery } from '../handlers/action_trigger.ts'
 import { mergeState } from '../lib/state.ts'
@@ -629,4 +629,50 @@ test('(nb-j) a failed first tool: one row tool_failed, nothing pending (the next
   expect(blocks(r2)).toBe(0)
   expect(rowOf(h).length).toBe(1)
   expect(rowOf(h)[0].tool_failed).toBe(true)
+})
+
+for (const [name, bad] of [['denied', { deny: 'Permission to use Edit has been denied.' }], ['isError', { result: { error: 'boom' }, isError: true, text: 'boom' }]] as const)
+test(`(nb-k) a settled answer is not carried by a ${name} main tool: it stays pending and comes with the next main tool that succeeded (delivered_step counts the skipped tool)`, async ($, on) => {
+  const { h, g } = await late($, on, { toolResult: (e: any) => e.tool === 'Edit' ? bad : undefined })
+  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')
+  g.release(ANS()); await tick()
+  const r2: any = await $.tool.call(EDIT as any)
+  expect(blocks(r2)).toBe(0)
+  expect(rowOf(h).length).toBe(0)
+  expect(h.state()!.delivered_after?.[LATE]).toBeUndefined()
+  await tick()
+  expect(receipts(h).length).toBe(0)
+  const r3: any = await $.tool.call(bash('x') as any)
+  expect(blocks(r3)).toBe(1)
+  expect(rowOf(h)[0].delivered_step).toBe(2)
+  expect(h.state()!.delivered_after?.[LATE]).toBe(3)
+})
+
+const endSession = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
+test('(nb-l) session end with a settled pending answer: one row task_ended with the retrieval id, an empty receipt, nothing shown', async ($, on) => {
+  const { h, g } = await late($, on)
+  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')
+  g.release(ANS()); await tick()
+  await endSession($)
+  const rows = rowOf(h)
+  expect(rows.length).toBe(1)
+  expect([rows[0].ok, rows[0].shown, rows[0].task_ended, rows[0].retrieval_id]).toEqual([false, false, true, R2])
+  expect(receipts(h)[0]).toMatchObject({ shown_log_ids: [], nothing_shown: true })
+})
+
+test('(nb-m) session end with the search still running: waits at most 4 s, then one row task_ended + timed_out, no retrieval id, no receipt', async ($, on) => {
+  const { h, g } = await late($, on, { mockClock: true })
+  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')
+  let ended = false
+  const end = endSession($).then(() => { ended = true })
+  await tick(50)
+  expect(ended).toBe(false)  // it waits for the search ...
+  await h.clock.advance(4000); await end  // ... only as long as the bound
+  const rows = rowOf(h)
+  expect(rows.length).toBe(1)
+  expect([rows[0].ok, rows[0].shown, rows[0].task_ended, rows[0].timed_out]).toEqual([false, false, true, true])
+  expect(rows[0].retrieval_id).toBeUndefined()
+  g.release(ANS()); await tick()
+  expect(receipts(h).length).toBe(0)
+  expect(rowOf(h).length).toBe(1)
 })

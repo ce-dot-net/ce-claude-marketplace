@@ -76,7 +76,7 @@ export async function startAction($: any, L: Load, e: any): Promise<Pending | nu
       return { resp: 'resp' in r && !slow ? r.resp : null, ms, timedOut: slow || 'timeout' in r, rid }
     }).catch(async () => ({ resp: null, ms: await $.clock.now() - t0, timedOut: false }))
     const p: Pending = { tsid, query, op: actionOp(String(e.tool)), run, step: 0 }
-    void run.then(() => { p.settled = true })  // read at tool ends without awaiting the search
+    run.finally(() => { p.settled = true }).catch(() => undefined)  // read at tool ends without awaiting the search; set on either path, never an unhandled rejection
     return p
   } catch { return null }
 }
@@ -89,8 +89,8 @@ export async function actionAtEnd($: any, L: Load, e: any, key: string, act: Pen
   if (!p) {
     const w = key === 'main' ? waiting.get(L) : undefined
     if (!w) return null
-    w.step++
-    if (!w.settled) return null
+    w.step++  // delivered_step counts every main tool end since the start, a skipped denied / failed one too
+    if (!w.settled || failed) return null  // a denied / failed tool never carries it: still pending for the next main tool that succeeded
     waiting.delete(L); p = w
   }
   return deliverAction($, L, e, p, after, failed)
@@ -100,9 +100,18 @@ export function endPending($: any, L: Load): void {
   const w = waiting.get(L)
   if (w) { waiting.delete(L); void deliverAction($, L, {}, w, 0) }
 }
+// session end (handlers/session.ts): the pending action ends with the session (task_ended row + empty receipt). A running search is waited for at most
+// `ms` (the handler's 4 s bound); still running then: the row without retrieval id (timed_out), no receipt.
+export async function endPendingAtExit($: any, L: Load, ms: number): Promise<void> {
+  const w = waiting.get(L)
+  if (!w) return
+  waiting.delete(L)
+  if (!w.settled) await Promise.race([w.run, new Promise<void>(r => { $.clock.after(ms, () => r()) })])
+  await deliverAction($, L, {}, w.settled ? w : { ...w, run: Promise.resolve({ resp: null, ms: undefined as any, timedOut: true }) }, 0, undefined, true)
+}
 
 // after next(e): the context to add (or null). `after` = tool steps done incl. the carrying step. Never throws.
-export async function deliverAction($: any, L: Load, e: any, p: Pending, after: number, failed?: { denied: boolean }): Promise<string | null> {
+export async function deliverAction($: any, L: Load, e: any, p: Pending, after: number, failed?: { denied: boolean }, ended?: boolean): Promise<string | null> {
   let s: Sess | null = null, label = 'unset'
   const base = async (more: object) => relLog($, s!, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s!.sessionId, project_id: s!.project, arm: label, shown: false, patterns_injected: 0, query_len: p.query.length, source: 'mod', ...more }).catch(() => undefined)
   try {
@@ -114,7 +123,7 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
     label = !arm ? 'unset' : arm.arm === 'control' ? 'control' : 'treatment'
     if (failed) { await base({ ok: false, timed_out: false, tool_failed: true, denied: failed.denied }); return null }  // the tool failed or was denied: nothing is waited for or shown, still one row
     const r = await p.run
-    if ((await readState($, S, 'main'))?.task_session_id !== p.tsid) {  // the task ended before the answer was delivered: shown nowhere, either arm
+    if (ended || (await readState($, S, 'main'))?.task_session_id !== p.tsid) {  // the task (or the session) ended before the answer was delivered: shown nowhere, either arm
       await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: false, task_ended: true, timed_out: r.timedOut, patterns_injected: 0,
         retrieval_id: capId(r.rid), query_len: p.query.length, render_cohort: cohort, arm: label, shown: false, delivered_step: p.step, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
       await noteReceipt($, L, S, { rid: r.rid, origin: 'action', tsid: p.tsid })  // nothing shown
