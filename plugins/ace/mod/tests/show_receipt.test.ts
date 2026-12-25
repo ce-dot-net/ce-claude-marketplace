@@ -129,7 +129,7 @@ test('other delivery points: agent spawn, domain shift', async ($, on) => {
   expect(entries(h).map(x => x.e.origin).sort()).toEqual(['agent', 'domain'])
 })
 test('trigger at action: receipt origin action, also on the control arm (nothing shown)', async ($, on) => {
-  const ACT = `${ROOT}/${C.switchName('action-trigger.json', 'org_t', PRJ, '0.0.0')}`  // versioned (lib/cohort.ts VERSIONED_SWITCHES)
+  const ACT = `${ROOT}/${C.switchFileFor('action-trigger.json', 'org_t', PRJ)}`
   const eng = (stdin?: string) => { const b = JSON.parse(stdin ?? '{}'); const d = JSON.parse(b.origin === 'action' ? withRid(R2) : S100); return { stdout: JSON.stringify({ ...d, supports: ['action_trigger', 'show_receipt'] }) } }
   const h = host(on, { engine: eng, env: { ACE_AB_CONTROL_PCT: '100' }, files: { ...ON, [ACT]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }), [`${PROOT}/engine/search.js`]: '' } })
   await start($); await submit($); await $.turn.start({ text: HUMAN, turnId: 't1' } as any)

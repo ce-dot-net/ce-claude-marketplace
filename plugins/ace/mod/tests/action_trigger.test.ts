@@ -17,13 +17,13 @@ import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import S100 from './fixtures/search_100.ts'
 import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, host, settle, spawn, submit } from './helpers.ts'
-import { switchFileFor, switchName } from '../lib/cohort.ts'
+import { switchFileFor } from '../lib/cohort.ts'
 import { actionQuery } from '../handlers/action_trigger.ts'
 import { mergeState } from '../lib/state.ts'
 import { pyDumps, pyLoads } from '../lib/pyjson.ts'
 
 const T0S = 1_800_000_000
-const SW = `${ROOT}/${switchName('action-trigger.json', 'org_t', PRJ, '0.0.0')}`  // versioned by the writer (lib/cohort.ts VERSIONED_SWITCHES); 0.0.0 = this host's version
+const SW = `${ROOT}/${switchFileFor('action-trigger.json', 'org_t', PRJ)}`
 const ON = { [SW]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) }
 const LATE = 'f30b94fa-8252-4e86-beac-7eb7dc38f519'   // in S8 (log id 1002): what the action search brings
 const START = '83acfb7e-b596-41d2-9b5c-56d34e3d4d0f'  // in S100 (log id 1073): the prompt search's lesson
