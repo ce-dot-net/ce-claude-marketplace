@@ -4,7 +4,8 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { buildTrace, toolRec } from '../lib/trace.ts'
-import { declaredIds, evidenceByLogId, usedPatternIds } from '../lib/evidence.ts'
+import { usedPatternIds } from '../lib/evidence.ts'
+import { declaredIds, evidenceByLogId } from '../lib/declare.ts'
 import { APPLIED_EVIDENCE_FILE, serverAppliedEvidence } from '../lib/cohort.ts'
 import { pyDumps } from '../lib/pyjson.ts'
 import { PROOT, SDIR, SW, done, execRow, host, settle, submit } from './helpers.ts'
@@ -60,7 +61,7 @@ test('declaredIds: two such lines -> the last wins; an id only in body text is n
 test('applied_evidence: declared / token / self_eval / mentioned and the precedences', async ($, on) => {
   const answer = `I also looked at ${ID(5)} and ${ID(6)} earlier.\nPatterns used: ${ID(0)}, ${ID(3)}`
   const { t } = await flow(on, $, { model: [ID(2), ID(4)], answer, tools: [cmd(1, 3, 4, 6)] })
-  expect(t.applied_evidence).toEqual({ [LOG(0)]: 'declared', [LOG(1)]: 'token', [LOG(2)]: 'self_eval', [LOG(3)]: 'declared', [LOG(4)]: 'self_eval', [LOG(5)]: 'mentioned', [LOG(6)]: 'mentioned' })
+  expect(t.applied_evidence).toEqual({ [LOG(0)]: 'declared_bare', [LOG(1)]: 'token', [LOG(2)]: 'self_eval', [LOG(3)]: 'declared_bare', [LOG(4)]: 'self_eval', [LOG(5)]: 'mentioned', [LOG(6)]: 'mentioned' })
   expect(Object.keys(t.applied_evidence).sort()).toEqual(t.applied_log_ids.map(String).sort())
 })
 test('applied_evidence: self_eval beats mentioned', async ($, on) => {
@@ -91,7 +92,7 @@ test('applied_evidence: capability off -> no key; every other key and the used i
 })
 test('applied_evidence: capability on -> the same keys plus applied_evidence', async ($, on) => {
   const { t } = await flow(on, $, { caps: true, answer: `Patterns used: ${ID(0)}` })
-  expect([Object.keys(t), t.applied_log_ids, t.evidence_source, t.applied_evidence]).toEqual([[...KEYS, 'applied_evidence'], [LOG(0)], 'token', { [LOG(0)]: 'declared' }])
+  expect([Object.keys(t), t.applied_log_ids, t.evidence_source, t.applied_evidence]).toEqual([[...KEYS, 'applied_evidence'], [LOG(0)], 'token', { [LOG(0)]: 'declared_bare' }])
 })
 test('capability: serverAppliedEvidence reads supports; an engine answer without it stores off', async ($, on) => {
   expect([serverAppliedEvidence({ supports: ['applied_evidence'] }), serverAppliedEvidence({ supports: ['show_receipt'] }), serverAppliedEvidence({})]).toEqual([true, false, undefined])
@@ -110,7 +111,7 @@ test('capability: a stored announcement older than 7 days counts as off', async 
 test('capability: a fresh stored announcement is on even when this answer says nothing (no engine answer)', async ($, on) => {
   const fresh = JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: 'prj_t' })
   const { t } = await flow(on, $, { caps: false, files: { [SW(APPLIED_EVIDENCE_FILE)]: fresh }, answer: `Patterns used: ${ID(0)}` })
-  expect(t.applied_evidence).toEqual({ [LOG(0)]: 'declared' })
+  expect(t.applied_evidence).toEqual({ [LOG(0)]: 'declared_bare' })
 })
 
 test('applied_evidence: nothing used -> key absent', async ($, on) => {
@@ -151,7 +152,7 @@ test('precision: the id in the message or in the tool haystack is not affected b
 const PROMPT = `please change ${tok(0).join(' ')} and ${tok(1).join(' ')}`
 test('precision (turn): a lesson whose tokens are all in the prompt is not used; a declared one still is', async ($, on) => {
   const r = await flow(on, $, { prompt: PROMPT, tools: [cmd(0)], answer: `Patterns used: ${ID(1)}` })
-  expect(r.t.applied_evidence).toEqual({ [LOG(1)]: 'declared' })
+  expect(r.t.applied_evidence).toEqual({ [LOG(1)]: 'declared_bare' })
 })
 test('precision (turn): the same lesson set, a lesson whose tokens are not in the prompt is still used', async ($, on) => {
   const r = await flow(on, $, { prompt: PROMPT, tools: [cmd(0), cmd(2)] })
@@ -182,9 +183,9 @@ test('L2: CRLF line ends', () => {
   expect(declaredIds(`done\r\nPatterns used: ${ID(0)}\r\n`, SHOWN)).toEqual([ID(0)])
 })
 test('L3: two lessons on one log id keep the stronger label', () => {
-  const rlog = { a: 7, b: 7, c: 8, d: 8 }, src: Record<string, string> = { a: 'token', b: 'declared', c: 'self_eval', d: 'mentioned' }
-  expect(evidenceByLogId(['a', 'b', 'c', 'd'], rlog, id => src[id]!)).toEqual({ '7': 'declared', '8': 'self_eval' })
-  expect(evidenceByLogId(['b', 'a'], rlog, id => src[id]!)).toEqual({ '7': 'declared' })
+  const rlog = { a: 7, b: 7, c: 8, d: 8 }, src: Record<string, string> = { a: 'token', b: 'declared_own', c: 'self_eval', d: 'mentioned' }
+  expect(evidenceByLogId(['a', 'b', 'c', 'd'], rlog, id => src[id]!)).toEqual({ '7': 'declared_own', '8': 'self_eval' })
+  expect(evidenceByLogId(['b', 'a'], rlog, id => src[id]!)).toEqual({ '7': 'declared_own' })
 })
 test('L4: a multi-word token is excluded when the prompt has a newline or a double space between the words', async ($, on) => {
   const content = (k: number) => k === 0 ? 'Use `zspan0/alpha_1.py gamma` here' : `Use \`${tok(k)[0]}\` and \`${tok(k)[1]}\``

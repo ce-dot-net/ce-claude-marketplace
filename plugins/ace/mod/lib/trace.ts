@@ -607,7 +607,7 @@ export function buildTrace(a: {
   outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one)
   modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
   staleCheck?: object  // lib/stale.ts: counts and lesson ids only, present only when lessons were injected
-  appliedEvidence?: Record<string, string>  // applied_evidence gate open (supports "applied_evidence"): log id -> declared | mentioned | self_eval | token, for every applied id; cut to the FINAL applied_log_ids here
+  appliedEvidence?: Record<string, string>  // applied_evidence gate open (supports "applied_evidence"): log id -> declared_own | declared_bare | declared_task | mentioned | self_eval | token (lib/declare.ts), for every applied id; cut to the FINAL applied_log_ids here
   evidenceSource?: 'both' | 'model' | 'tokens' | 'none'  // turn.ts dispatch: where the used ids came from (H1 Haiku / H2 tokens)
 }) {
   const rule = a.outcomeRule ?? OUTCOME_RULE

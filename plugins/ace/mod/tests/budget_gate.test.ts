@@ -6,7 +6,8 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import * as R from '../lib/render.ts'
 import { CEILING, renderBudget, renderDomainShift } from '../lib/render.ts'
-import { FRAMING_LINE, HINT_LINE, injectedContents, usedPatternIds } from '../lib/evidence.ts'
+import { FRAMING_LINE, injectedContents, usedPatternIds } from '../lib/evidence.ts'
+import { HINT_LINE } from '../lib/declare.ts'
 import { HUMAN, PDIR, SDIR, TAIL, host, submit } from './helpers.ts'
 
 const id = (i: number) => `ctx-${1000000000 + i}-aaaa`
@@ -145,7 +146,7 @@ test('compact: the lesson id stays in the text; the stored contents still hold t
   const c = injectedContents(r.patterns, r.ids)
   expect(c[id(1)]).toBe(GOLD.content)
   expect(HINT_LINE).toContain('Each pattern has an id')
-  expect(HINT_LINE).toContain('Patterns used: <ids>')
+  expect(HINT_LINE).toContain('"<id>: <what you took from it, in a few words>"')
 })
 test('parsers keep working on the compact text: an id of the block named in the final message is credited, tokens of the stored content match', () => {
   const r = render([GOLD, pat(2, 0.8)]), ids = blockIds(r.context)

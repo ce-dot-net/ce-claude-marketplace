@@ -8,7 +8,8 @@ import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io
 import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Load, type Sess, appliedEvidenceAnnounced, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
-import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, declaredIds, evidenceByLogId, afterOf } from '../lib/evidence'
+import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf } from '../lib/evidence'
+import { DECLARED_CLASSES, classifyDeclaration, declarationFields, evidenceByLogId } from '../lib/declare'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
 import { appliedProfile, safeComponent as safe } from '../lib/state'
@@ -35,7 +36,7 @@ export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
 }
 // 8.4.5: the ids INJECTED into the task (state pattern_ids through retrieval_log_ids), recorded as `shown_ids` ONLY when nothing was evidenced:
 // the fallback of the EXPLICIT vote commands (io/vote.ts). With evidenced ids the record is byte-identical to 8.4.5.
-// the vote record's per-id evidence: the labels of exactly the ids in the record (weak rejection: only 'declared' ones are downvoted); omitted when empty
+// the vote record's per-id evidence: the labels of exactly the ids in the record (weak rejection: only declared_own / declared_bare ones are downvoted, lib/declare.ts weakRejectable); omitted when empty
 const recEvidence = (ev: Record<string, string>, ids: number[]) => {
   const o = Object.fromEntries(ids.filter(i => String(i) in ev).map(i => [String(i), ev[String(i)]]))
   return Object.keys(o).length ? { applied_evidence: o } : {}
@@ -166,11 +167,17 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const m = new Set((modelUsed ?? []).filter(id => !late(id) || touched.has(id))), tk = new Set(tokenUsed)  // 8.4.23
     const used = playbook.filter(id => m.has(id) || tk.has(id))  // item H: H1 ∪ H2, injected set, injected order
     const usedIds = used.filter(isValidPatternId).slice(0, 20)  // log row: valid shape only; absent when none is left
-    // applied_evidence: why each used id passed, declared (the last "Patterns used:" line) > self_eval > mentioned (id elsewhere in the final message) > token
-    const decl = new Set(declaredIds(finalMsg, playbook))
-    const srcOf = (id: string) => why.get(id) === 'message' && decl.has(id) ? 'declared' : m.has(id) ? 'self_eval' : why.get(id) === 'message' ? 'mentioned' : 'token'
-    const usedEvidence = { declared: 0, mentioned: 0, self_eval: 0, token: 0 }
-    for (const id of used) usedEvidence[srcOf(id) as keyof typeof usedEvidence]++
+    // applied_evidence: why each used id passed, its declared class (the last "Patterns used:" declaration, lib/declare.ts) > self_eval > mentioned (id elsewhere in the final message) > token.
+    // The class is decided from what the trace carries (the steps' tool_input, the task text, the final message, the shown lessons); it never changes which ids are used
+    const dc = classifyDeclaration({ task_text: prompt, steps: recs.map((r, k) => ({ step: k + 1, tool_input: r.input })), final_message: finalMsg,
+      shown: playbook.map(id => ({ id, content: state.pattern_contents?.[id] ?? '' })), delivered_after: state.delivered_after })
+    const decl = new Map<string, string>(dc.ids.map(v => [v.id, v.class]))
+    const srcOf = (id: string) => why.get(id) === 'message' && decl.has(id) ? decl.get(id)! : m.has(id) ? 'self_eval' : why.get(id) === 'message' ? 'mentioned' : 'token'
+    const usedEvidence = { declared: 0, mentioned: 0, self_eval: 0, token: 0 }  // the local row keeps one 'declared' count for the three classes
+    for (const id of used) { const k = srcOf(id); usedEvidence[(Object.values(DECLARED_CLASSES) as string[]).includes(k) ? 'declared' : k as keyof typeof usedEvidence]++ }
+    // one `declaration` row per learn with lessons shown (also without a declaration line: no_line): ids, counts, booleans only
+    if (playbook.length) await relLog($, s, { timestamp: await nowIso($), event: 'declaration', session_id: s.sessionId, task_session_id: tsid ?? null, agent_id: agentId ?? null, agent_type: agentType,
+      ...declarationFields(dc, playbook), source: 'mod' }).catch(() => {})
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
     // §31: used only (this agent's own tools, report, self-eval); for the 20-cap Haiku ids first, then H2 ids, injected order
     const dv = key === 'main' && !park && !machine && !partial ? await takeDownvote($, s, tsid, true) : undefined

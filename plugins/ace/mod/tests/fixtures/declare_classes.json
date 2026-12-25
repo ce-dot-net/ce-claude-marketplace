@@ -1,0 +1,572 @@
+{
+ "_doc": {
+  "what": "Synthetic cases (invented text only) for the declared-class rule of the ACE plugin, lib/declare.ts classifyDeclaration. Run each case through it and compare.",
+  "name": "what the case shows",
+  "task_text": "the task's own text (trace.task without its 'User request: ' prefix)",
+  "steps": "the task's steps as the trace sends them (trace.trajectory entries; only step and tool_input are read)",
+  "final_message": "the agent's final message (trace.result.summary)",
+  "shown": "every lesson shown to this agent in the task: id and content (the generic-token rule is judged over this set)",
+  "delivered_after": "per id: the step count when the lesson was delivered; only steps with a higher step number count for it (absent = 0 = all steps)",
+  "expect": "per declared and shown id: class (declared_own | declared_bare | declared_task), has_words, token_any (weak token test without the task-text exclusion), token_own (with it); ids not in expect are not declared",
+  "expect_meta": "found (a 'Patterns used:' line exists), form (single_line | per_line | mixed), not_shown (id-shaped names on the declaration that were not shown)"
+ },
+ "cases": [
+  {
+   "name": "own: words and a lesson token in the steps that is not in the task text",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    }
+   ],
+   "final_message": "Done.\nPatterns used:\nctx-lime: ran the zlint check script",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 0
+   }
+  },
+  {
+   "name": "task: words given, but every matching token is in the task text",
+   "task_text": "Run tools/zlint_check.py on src/app and fix what it reports.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    }
+   ],
+   "final_message": "Patterns used:\n- ctx-lime: ran the zlint check",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_task",
+     "has_words": true,
+     "token_any": true,
+     "token_own": false
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 0
+   }
+  },
+  {
+   "name": "bare: no words, own token evidence",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    }
+   ],
+   "final_message": "Patterns used: ctx-lime",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_bare",
+     "has_words": false,
+     "token_any": true,
+     "token_own": true
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "single_line",
+    "not_shown": 0
+   }
+  },
+  {
+   "name": "bare: words, no token evidence at all",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "cat README.md"
+     }
+    }
+   ],
+   "final_message": "Patterns used:\nctx-lime (followed it closely)",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_bare",
+     "has_words": true,
+     "token_any": false,
+     "token_own": false
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 0
+   }
+  },
+  {
+   "name": "generic: a token shared by most shown lessons does not count",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "cat config/shared_env.yaml"
+     }
+    }
+   ],
+   "final_message": "Patterns used:\nctx-lime: loaded the shared env file",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Load `config/shared_env.yaml` then `tools/zlint_check.py`."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Load `config/shared_env.yaml` then `tools/zplum_run.py`."
+    },
+    {
+     "id": "ctx-fig",
+     "content": "Load `config/shared_env.yaml` then `tools/zfig_make.py`."
+    },
+    {
+     "id": "ctx-kiwi",
+     "content": "Load `config/shared_env.yaml` then `tools/zkiwi_sync.py`."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_bare",
+     "has_words": true,
+     "token_any": false,
+     "token_own": false
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 0
+   }
+  },
+  {
+   "name": "delivered after step 1: only later steps count",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    },
+    {
+     "step": 2,
+     "tool_input": {
+      "command": "python3 tools/zplum_run.py --all"
+     }
+    }
+   ],
+   "final_message": "Patterns used:\nctx-lime: ran the zlint check\nctx-plum: rebuilt the index",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {
+    "ctx-lime": 1,
+    "ctx-plum": 1
+   },
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_bare",
+     "has_words": true,
+     "token_any": false,
+     "token_own": false
+    },
+    "ctx-plum": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 0
+   }
+  },
+  {
+   "name": "an id named but not shown is ignored and counted",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    }
+   ],
+   "final_message": "Patterns used:\nctx-lime: ran the zlint check\nctx-ghost: never shown here",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 1
+   }
+  },
+  {
+   "name": "none: a declaration that names no id",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    }
+   ],
+   "final_message": "All fixed.\nPatterns used: none",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {},
+   "expect_meta": {
+    "found": true,
+    "form": "single_line",
+    "not_shown": 0
+   }
+  },
+  {
+   "name": "no declaration line at all",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    }
+   ],
+   "final_message": "All fixed, ctx-lime helped.",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {},
+   "expect_meta": {
+    "found": false,
+    "form": "single_line",
+    "not_shown": 0
+   }
+  },
+  {
+   "name": "the old single-line form: ids without words",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    }
+   ],
+   "final_message": "Done.\nPatterns used: ctx-lime, ctx-plum",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_bare",
+     "has_words": false,
+     "token_any": true,
+     "token_own": true
+    },
+    "ctx-plum": {
+     "class": "declared_bare",
+     "has_words": false,
+     "token_any": false,
+     "token_own": false
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "single_line",
+    "not_shown": 0
+   }
+  },
+  {
+   "name": "CRLF, bold header, bullet items with a dash",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    }
+   ],
+   "final_message": "Fertig.\r\n**Patterns used:**\r\n* ctx-lime - ran the zlint script\r\n* ctx-plum\r\n",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    },
+    "ctx-plum": {
+     "class": "declared_bare",
+     "has_words": false,
+     "token_any": false,
+     "token_own": false
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 0
+   }
+  },
+  {
+   "name": "a German message",
+   "task_text": "Bitte den Parser in src/app reparieren.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    }
+   ],
+   "final_message": "Erledigt, alles grün.\nPatterns used:\nctx-lime: Prüfskript zlint vor dem Commit ausgeführt",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 0
+   }
+  },
+  {
+   "name": "mixed: words on the header line and list items after it",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    },
+    {
+     "step": 2,
+     "tool_input": {
+      "command": "python3 tools/zplum_run.py --all"
+     }
+    }
+   ],
+   "final_message": "Patterns used: ctx-lime (ran the zlint check)\n- ctx-plum: rebuilt the index",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-lime": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    },
+    "ctx-plum": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "mixed",
+    "not_shown": 0
+   }
+  },
+  {
+   "name": "the last declaration wins",
+   "task_text": "Fix the parser in src/app.",
+   "steps": [
+    {
+     "step": 1,
+     "tool_input": {
+      "command": "python3 tools/zlint_check.py src/app"
+     }
+    },
+    {
+     "step": 2,
+     "tool_input": {
+      "command": "python3 tools/zplum_run.py --all"
+     }
+    }
+   ],
+   "final_message": "Patterns used: ctx-lime\nmore work\nPatterns used:\nctx-plum: rebuilt the index",
+   "shown": [
+    {
+     "id": "ctx-lime",
+     "content": "Run `tools/zlint_check.py` before every commit."
+    },
+    {
+     "id": "ctx-plum",
+     "content": "Call `tools/zplum_run.py` to rebuild the index."
+    }
+   ],
+   "delivered_after": {},
+   "expect": {
+    "ctx-plum": {
+     "class": "declared_own",
+     "has_words": true,
+     "token_any": true,
+     "token_own": true
+    }
+   },
+   "expect_meta": {
+    "found": true,
+    "form": "per_line",
+    "not_shown": 0
+   }
+  }
+ ]
+}
