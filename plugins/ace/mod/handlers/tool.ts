@@ -133,7 +133,8 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
     }
     // the launch record (io/continuation.ts): a call that can start background work names its task, so the job's notification can find it
     const tu = (e as any).tool_use_id
-    if (s && typeof tu === 'string' && tu && LAUNCHING_TOOLS.has(e.tool as string)) { const tsid = (await readState($, s, key))?.task_session_id; if (typeof tsid === 'string' && tsid) await noteLaunch($, L, s, 'tools', tu, { task_session_id: tsid, key, tool: e.tool as string }) }
+    // a Bash only when it runs in the background (a foreground shell starts no job and would grow the record with every call)
+    if (s && typeof tu === 'string' && tu && LAUNCHING_TOOLS.has(e.tool as string) && (e.tool !== 'Bash' || (e as any).run_in_background === true)) { const tsid = (await readState($, s, key))?.task_session_id; if (typeof tsid === 'string' && tsid) await noteLaunch($, L, s, 'tools', tu, { task_session_id: tsid, key, tool: e.tool as string }) }
     if ((e.tool as string) === HANDBACK_TOOL && key !== 'main' && typeof (e as any).message === 'string') L.handback.set(key, (e as any).message)
   } catch { /* accumulation never breaks a tool call */ void noteSwallowed($, L, 'tool.accumulate') }
   const contexts: string[] = []

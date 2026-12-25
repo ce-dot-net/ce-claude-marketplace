@@ -21,9 +21,9 @@ import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, domainNames, 
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { unknownPasteShape } from '../lib/paste'
-import { deferredHumanPending, noteUserMessage, queueOwnText, taskAnswerEnd } from '../io/usermsg'
+import { noteUserMessage, queueOwnText, taskAnswerEnd } from '../io/usermsg'
 import { partialDeferred } from './turn'
-import { agentFrom, jobText, notificationIds, reportText, startStretch } from '../io/continuation'
+import { type StretchStart, agentFrom, jobText, notificationIds, reportText, startStretch } from '../io/continuation'
 import { isUuid } from '../lib/trace'
 import type { FollowupMode } from '../lib/cohort'
 
@@ -315,7 +315,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // the wrapper tags are stripped, and it never counts as a human prompt (no rejection check, no votes, no self-eval; see handlers/turn.ts)
   // P1: isMeta is set by the engine on every prompt the person does not see as typed, so also on these: it does not decide. A sub-agent's hand-back
   // (<agent-message) is no such task: it is a machine stretch below (P2)
-  const machineKind: string | undefined = !midTurn && !e.command && e.origin && LEARNED_MACHINE_ORIGINS.has(e.origin.kind) && wrapperOf(text) !== 'agent_message' ? e.origin.kind : undefined
+  const machineKind: string | undefined = !midTurn && !e.command && e.origin && LEARNED_MACHINE_ORIGINS.has(e.origin.kind) && !(e.isMeta === true && wrapperOf(text) === 'agent_message') ? e.origin.kind : undefined
   const body = machineKind ? stripMachineWrapper(text) : text
   const reason0 = machineKind ? (skipReason(body, s.minChars, s.extraPrefixes) ? 'machine_prompt' : null)
     : e.origin && MACHINE_ORIGINS.has(e.origin.kind) ? 'machine_prompt'
@@ -323,8 +323,10 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     : skipReason(text, s.minChars, s.extraPrefixes)
   // the skip rules read the raw text; a text that redacts to markers only is not searched (it would send only markers)
   const reason1 = reason0 ?? (redactedEmpty(body, redact(body)) ? 'redacted_empty' : null)
-  // 8.4.21: while the partial trace is on, a learned-kind machine prompt (peer ...) never replaces a deferred typed task: it is skipped as a task (its turn's work joins the deferred task)
-  const reason = reason1 ?? (machineKind && await deferredHumanPending($, L, s, await deferredAnchor($, L, s)) ? 'deferred_task_pending' : null)
+  // a learned-kind machine prompt (peer ...) never replaces a person's task, whatever the partial-trace gate says: a deferred one stays the task its turn's work
+  // joins (deferred_task_pending); a person's task whose state is still open (its turn never ended: a reload, a crash) is not overwritten (human_task_open)
+  const humanOpen = machineKind ? (st => !!st && !st.task_origin)(await readState($, s, 'main')) : false
+  const reason = reason1 ?? (humanOpen ? ((await deferredAnchor($, L, s)) ? 'deferred_task_pending' : 'human_task_open') : null)
   if (!midTurn && !e.command) L.humanPrompt = !machineKind && (reason === null || reason === 'redacted_empty') || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
   if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short' || reason === 'redacted_empty') && !(await disabled($, s)))
     try { await onRejection($, s, text, L, e.origin?.kind) } catch { /* never break the prompt */ }
@@ -335,14 +337,18 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   if (unknownPasteShape(text) && !(await disabled($, s))) await relLog($, s, { timestamp: await nowIso($), event: 'paste_unknown_shape', session_id: s.sessionId, paste_unknown_shape: 1, mid_turn: midTurn, source: 'mod' }).catch(() => {})
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
+    let stretch: StretchStart | undefined
     if (!midTurn) {
       let anchor = reason === 'machine_prompt' || reason === 'deferred_task_pending' ? await deferredAnchor($, L, s) : null
       // a machine stretch (io/continuation.ts): a turn OPENED by a task notification (M1) or a sub-agent's hand-back (P2) with no deferred task and no open
       // task state is its own machine task: fresh id, no search, the job / report as text, continuation_of when the launch record knows the launching task
-      const notif = e.origin?.kind === 'task-notification', handback = wrapperOf(text) === 'agent_message' && e.origin?.kind !== 'composer'
+      // a hand-back needs isMeta (the host sets it on every prompt the person did not type) and wins over the notification route (a hand-back delivered as a notification)
+      const notif = e.origin?.kind === 'task-notification', handback = wrapperOf(text) === 'agent_message' && e.isMeta === true
       if (!anchor && reason === 'machine_prompt' && !e.command && (notif || handback) && !(await readState($, s, 'main')) && !(await disabled($, s))) {
-        if (notif) anchor = await startStretch($, L, s, 'task-notification', jobText(text), notificationIds(text))
-        else { const from = agentFrom(text); anchor = await startStretch($, L, s, 'peer', reportText(text, from && (L.agentTypes.get(from) ?? from)), { agentId: from }) }
+        const from = handback ? agentFrom(text) : undefined
+        stretch = handback ? await startStretch($, L, s, 'peer', reportText(text, from && (L.agentTypes.get(from) ?? from)), { agentId: from })
+          : await startStretch($, L, s, 'task-notification', jobText(text), notificationIds(text))
+        anchor = stretch.tsid
       }
       L.pendingMain = anchor
       L.pendingWhy = anchor ? undefined : 'not_a_wake'  // a turn bound to nothing, for its turn_end row
@@ -351,7 +357,9 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     if (reason === 'prompt_too_short' && !midTurn && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, null).catch(() => {})
     // R1: what kind of prompt this skip was, text-free (booleans and closed words): body_reason = the skip rule on the stripped body
     await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, { origin: e.origin?.kind ?? null, mid_turn: midTurn, is_meta: !!e.isMeta, has_command: !!e.command,
-      machine_kind: machineKind ?? null, body_reason: skipReason(stripMachineWrapper(text), s.minChars, s.extraPrefixes), wrapper: wrapperOf(text) })
+      machine_kind: machineKind ?? null, body_reason: skipReason(stripMachineWrapper(text), s.minChars, s.extraPrefixes), wrapper: wrapperOf(text),
+      ...(e.origin?.kind === 'task-notification' ? { tool_use_id_present: !!notificationIds(text).toolUseId } : {}),
+      ...(stretch ? { stretch_task_session_id: stretch.tsid, launch_resolved: stretch.resolved, shared: stretch.shared } : e.origin?.kind === 'task-notification' ? { launch_resolved: 'none' } : {}) })
     return e
   }
   if (await disabled($, s)) { if (!midTurn) { L.pendingMain = null; L.pendingWhy = undefined } return e }
@@ -449,7 +457,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await relLog($, s, searchRow({ hook: 'UserPromptSubmit', sessionId: s.sessionId, userPrompt: utext, query, returned, injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType: 'main', cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
     extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped,
-      searched_origin: e.origin?.kind ?? 'composer', context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...(r.arm ? { arm: r.arm } : {}), ...serverFields(sr.resp), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
+      searched_origin: e.origin?.kind ?? 'composer', origin: e.origin?.kind ?? null, context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...(r.arm ? { arm: r.arm } : {}), ...serverFields(sr.resp), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
   const processed = summaryRows(sr.resp)  // what the summary and the title read of every row; no strip, no second sort
   $.ui.log(statusLine({ injected: r.patterns.length, returned: returned.length, cohort: r.cohort, domains: topDomains(r.patterns) }))
   $.ui.log(searchSummary(processed), { to: 'debug' })

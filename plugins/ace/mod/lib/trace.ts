@@ -26,7 +26,9 @@ export const MIN_RESEARCH_CALLS = 3
 // fix 3: an orchestrating task (delegates with 1-2 own calls) counts too; exact names (TaskList is not a delegation)
 const DELEGATING = new Set(['Agent', 'Workflow', 'Task', 'Skill'])
 // a machine stretch (a woken agent's continuation): at least MIN_RESEARCH_CALLS calls AND one state-changing call
-export const hasStretchWork = (tools: ToolRec[]) => tools.length >= MIN_RESEARCH_CALLS && tools.some(t => STATE_CHANGING.some(s => t.tool.includes(s)))
+// exact names (a BashOutput / TaskOutput only reads), plus the mcp__ prefix; hasSubstantialWork keeps its substring rule
+const STRETCH_CHANGING = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash'])
+export const hasStretchWork = (tools: ToolRec[]) => tools.length >= MIN_RESEARCH_CALLS && tools.some(t => STRETCH_CHANGING.has(t.tool) || t.tool.startsWith('mcp__'))
 export const hasSubstantialWork = (tools: ToolRec[]) =>
   tools.length >= MIN_RESEARCH_CALLS || tools.some(t => DELEGATING.has(t.tool) || STATE_CHANGING.some(s => t.tool.includes(s)))
 

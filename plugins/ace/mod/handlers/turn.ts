@@ -21,7 +21,7 @@ import { noteTarget, readTarget } from '../io/reaction'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice, normWs } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
-import { continueTask, continuationOf, noteLastTask, readLastTask, wakeKind } from '../io/continuation'
+import { continueTask, continuationOf, isSent, noteLastTask, noteSent, readLastTask, wakeKind } from '../io/continuation'
 import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
@@ -236,7 +236,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (key === 'main' && !park && !machine && !partial && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: wire, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
-      tsid, continuationOf: cont, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, appliedEvidence: await appliedEvidenceAnnounced($, s) ? evAll : undefined, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup, userMessages, partialDeferred: !!partial, doubleBookedWith: dbl, userMessagesOmitted: userMessages ? queued?.dropped : undefined,
+      tsid, continuationOf: cont && (!subCont || await isSent($, s, cont.task_session_id)) ? cont : undefined /* only a task whose trace was sent */, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, appliedEvidence: await appliedEvidenceAnnounced($, s) ? evAll : undefined, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup, userMessages, partialDeferred: !!partial, doubleBookedWith: dbl, userMessagesOmitted: userMessages ? queued?.dropped : undefined,
       taskAnswerEnd: key === 'main' && !machine && state.task_answer_end && await taskAnswerEndOpen($, L, s) ? state.task_answer_end : undefined,  // 8.4.22: the gates again, now
       renderVariant: variant, renderControlPct: controlPct, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (playbook.length ? { reason: 'exit' } : undefined)),
@@ -263,6 +263,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       }
       await rm($, lock).catch(() => {})
       await settle(!error)
+      if (!error) await noteSent($, L, s, tsid)
       await relLog($, s, { timestamp: await nowIso($), event: 'trace_sinked', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null,
         trace_id: qid, path, bytes: body.length, steps: trace.trajectory.length, error, ...contRow, source: 'mod' })
       return !!partial && !error  // a partial trace that reached the sink took its follow-up with it
@@ -328,6 +329,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       }
     }
     await settle(sent)
+    if (sent) await noteSent($, L, s, tsid)
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_dispatched', hook, session_id: s.sessionId, agent_id: agentId ?? null,
       agent_type: agentType, task_session_id: tsid ?? null, parent_task_id: state.parent_task_id ?? null, retrieval_id: state.retrieval_id ?? null,
       applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success: success ?? null, spawn_exit: spawned?.exitCode ?? null,
@@ -453,7 +455,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
   // turn opened by a task notification or a sub-agent's hand-back: its own machine task, io/continuation.ts), continuation (a woken sub-agent's stretch),
   // cleared (the turn's steps are dropped). reason, only when cleared: not_a_wake (a turn that opens no task: a short reply, a reminder-only line),
   // no_record (a wake whose prompt this load never heard, so no stretch was made), disabled, aborted, anchor_mismatch (a turn bound to another task than the
-  // one on disk), no_state (the turn's task state is already gone: reaped, or a sub-agent no hook anchored)
+  // one on disk), no_state (the turn's task state is already gone: reaped, or a sub-agent no hook anchored), error (the hook threw before its row was set)
   let te: { task_session_id: string | null; attached: 'own' | 'deferred' | 'open_state' | 'machine_stretch' | 'continuation' | 'cleared'; tools: number; continuation_seq?: number; reason?: string } | undefined
   const seqOf = (st: any) => { const c = continuationOf(st); return c ? { continuation_seq: c.seq } : {} }
   // a task's own turn: a main machine stretch says machine_stretch, a woken sub-agent continuation, anything else own
@@ -555,7 +557,8 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
         [handback, e.answer].filter(Boolean).join('\n'))  // §31: handback report + closing message, as ace_after_task
     }
   } catch (err) {
-    if (s) await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'Stop', location: 'mod.turn.complete', error: String(err).slice(0, 300), source: 'mod' })
+    te ??= { task_session_id: null, attached: 'cleared', tools: 0, reason: 'error' }  // thrown before its row was set: still exactly one turn_end
+    if (s) await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'Stop', location: 'mod.turn.complete', error: String(err).slice(0, 300), source: 'mod' }).catch(() => {})
   }
   if (s && te) await relLog($, s, { timestamp: await nowIso($), event: 'turn_end', session_id: s.sessionId, agent_id: ((e as any).agentId as string | undefined) ?? null, ...te, source: 'mod' }).catch(() => {})
   return line ? { ...res, text: line } : res

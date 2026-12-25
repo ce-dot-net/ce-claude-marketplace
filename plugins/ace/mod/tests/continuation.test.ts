@@ -4,7 +4,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { continuationOf, continuationText, wakeKind } from '../io/continuation.ts'
-import { SDIR, done, host, spawn } from './helpers.ts'
+import { SDIR, done, host, spawn, submit } from './helpers.ts'
 
 const BRIEF = 'review the domain shift python port for parity bugs'
 const NOTE = '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command "npm test" completed (exit code 0)</summary>\n</task-notification>'
@@ -124,4 +124,14 @@ test('record: the end of a continuation keeps the ORIGINAL id and text and only 
   await $.tool.call({ tool: 'Bash', command: 'npm test', agentId: 'agent-1' } as any)
   await done($, 'second', 'agent-1')
   expect([rec(h).task_session_id, rec(h).user_prompt, rec(h).seq]).toEqual([first, BRIEF, 1])
+})
+
+test('F5a a main task end writes no last-task record (nobody reads it); a sub-agent\'s does', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await submit($)
+  await $.turn.start({ text: 'x', turnId: 't1' } as any)
+  await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z' } as any)
+  await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' } as any)
+  expect(h.learns().length).toBe(1)
+  expect(rec(h, 'main')).toBe(undefined)
 })

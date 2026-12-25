@@ -311,3 +311,28 @@ test('S12 the trivial gate uses the original brief: a real brief + a trivial not
   expect(rowsOf(h, 'learn_skipped').map((r: any) => [r.agent_id, r.reason, r.continuation_seq])).toEqual([['agent-2', 'trivial_task', undefined], ['agent-2', 'trivial_task', 1]])
   expect(h.learns().length).toBe(2)
 })
+
+// ---------- review round 1 ----------
+test('F5c a turnComplete that throws before its turn_end row is set still writes exactly one, attached cleared reason error', async ($, on) => {
+  let arm = false
+  const h = mk(on, { clockThrow: () => { if (!arm) return false; arm = false; return true } })
+  await submit($)
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await submit($, 'ok'); await $.turn.start({ text: 'ok', turnId: 't2' } as any)  // a turn not bound to the task on disk: its end writes turn_dropped first
+  arm = true  // that row's clock call throws
+  await $.turn.complete({ answer: 'a', durationMs: 5, isAborted: false, turnId: 't2', reason: 'refusal' } as any)
+  expect(rowsOf(h, 'error').some((r: any) => r.location === 'mod.turn.complete')).toBe(true)
+  expect(turnEnds(h).map((r: any) => [r.attached, r.reason, r.agent_id])).toEqual([['cleared', 'error', null]])
+})
+test('F5d a sub-agent whose first task was never sent (skipped): its stretch trace carries no continuation_of', async ($, on) => {
+  const h = mk(on)
+  await spawn($, BRIEF)
+  await done($, 'nothing done', 'agent-1')  // no tool: no_substantial_work, nothing sent
+  await wake($, NOTE)
+  expect(h.state('agent-1')!.continuation_seq).toBe(1)
+  await work($)
+  await done($, 'second', 'agent-1')
+  expect(h.learns().length).toBe(1)
+  expect('continuation_of' in traces(h)[0]).toBe(false)
+  expect(traces(h)[0].task_origin).toBe('task-notification')
+})

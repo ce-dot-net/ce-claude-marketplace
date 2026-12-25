@@ -36,7 +36,7 @@ async function launched($: any, h: any, tu = 'toolu_bg1') {
   await submit($)
   const id = h.state()!.task_session_id
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
-  await bash($, 'npm test &', { tool_use_id: tu })
+  await bash($, 'npm test', { tool_use_id: tu, run_in_background: true })
   await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
   await done($)
   await settle(h)
@@ -62,11 +62,12 @@ test('L1 the launch record: a background-capable call stores tool_use_id -> laun
   await submit($)
   const id = h.state()!.task_session_id
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
-  await bash($, 'npm test &', { tool_use_id: 'toolu_bg1' })
+  await bash($, 'npm test', { tool_use_id: 'toolu_bg1', run_in_background: true })
+  await bash($, 'ls', { tool_use_id: 'toolu_fg1' })  // a foreground Bash launches nothing
   await read($)  // a Read launches nothing
   await spawn($, 'review the domain shift python port for parity bugs')
   const r = launches(h)
-  expect(r.tools.toolu_bg1).toEqual({ task_session_id: id, key: 'main', tool: 'Bash' })
+  expect(r.tools.toolu_bg1).toMatchObject({ task_session_id: id, key: 'main', tool: 'Bash' })
   expect(Object.keys(r.tools)).toEqual(['toolu_bg1'])
   expect(r.agents['agent-1']).toBe(id)
   await done($); await settle(h)
@@ -78,7 +79,7 @@ test('L2 no cap: a job launched before 300 others still resolves', async ($, on)
   const h = mk(on)
   const first = await launched($, h)
   await submit($, HUMAN + ' and many more jobs'); await $.turn.start({ text: 'x', turnId: 't2' } as any)
-  for (let i = 0; i < 300; i++) await bash($, 'x', { tool_use_id: `toolu_${i}` })
+  for (let i = 0; i < 300; i++) await bash($, 'x', { tool_use_id: `toolu_${i}`, run_in_background: true })
   await done($, 'ok'); await settle(h)
   await stretch($, note({ tu: 'toolu_bg1' }), 'n1')
   expect(traces(h).at(-1).continuation_of).toEqual({ task_session_id: first, seq: 1 })
@@ -198,7 +199,7 @@ test('M3 with a deferred task or an open task state: behaviour unchanged, turn_e
   const h = mk(on)
   await submit($); const first = h.state()!.task_session_id
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
-  await bash($, 'npm test &', { tool_use_id: 'toolu_bg1' })
+  await bash($, 'npm test', { tool_use_id: 'toolu_bg1', run_in_background: true })
   await ($ as any).classic.Stop({ session_id: SID, background_tasks: [{ type: 'shell', status: 'running' }, { type: 'subagent', status: 'running' }] })
   await done($, 'waiting')
   await stretch($, note({ tu: 'toolu_bg1' }), 'n1', async () => {})  // the deferred task's notification: learned as that task
@@ -289,17 +290,150 @@ test('P2 a sub-agent hand-back that opens a turn: not searched, a machine stretc
 })
 
 // ---------- a typed prompt is unchanged in every respect ----------
-const GOLD = {"state_keys":["pattern_ids","retrieval_id","retrieval_log_ids","task_session_id","user_prompt","rendered_context","hook_event_name","render_variant","render_control_pct","pattern_contents","start_head","eval_stats","search_org","search_project","prompt_at","shown_searches","rendered_shown","shown_scores","rendered_credit"],"trace":{"task":"User request: please fix the domain shift hook so it injects patterns when reading plugin files","trajectory":[{"step":1,"tool":"Edit","action":"Edited x.py","result":"Success","status":"ok","start_ms":"#","end_ms":"#","duration_ms":"#","tool_input":{"file_path":"/proj/x.py","old_string":"a","new_string":"b"},"tool_response":{"filePath":"/proj/x.py"}},{"step":2,"tool":"Bash","action":"pytest :: pytest -q","result":"ok","status":"ok","start_ms":"#","end_ms":"#","duration_ms":"#","tool_input":{"command":"pytest -q"},"tool_response":{"stdout":"ok","stderr":"","interrupted":false}}],"result":{"success":true,"failed_steps":0,"output":"Executed 2 tool calls","summary":"done","plugin_version":"0.0.0","outcome_rule":"end-outcome-2"},"playbook_used":["44ab6cce-8087-4b6f-b1e1-f6d2ef8acd12","5186ee32-ee8d-4ee9-b703-48a05d300cb9","6e405d93-ffed-4235-a88b-c781ae662675","f30b94fa-8252-4e86-beac-7eb7dc38f519","ctx-3000000000-ab00","8f7d9b78-2a1b-49cd-8697-bbd0e2520e33"],"agent_type":"main","chain":"mod","session_id":"#","timestamp":"#","render_variant":"budget","render_path":"mod","render_control_pct":0,"conversation_id":"#","interactive":true,"prompt_origin":"composer","human_prompt_count":1,"metadata":{"stale_check":{"lessons_checked":6,"names_checked":0,"names_missing":0,"names_gone":0,"ms":"#","gone_ids":[],"missing_ids":[],"capped":false,"head_from":"task","names_missing_strict":0,"missing_strict_ids":[],"unasked_ids":[]}},"retrieval_id":"bc01bfce-6a27-40df-8bf8-754472154e76","applied_log_ids":[],"shown_by_retrieval":[{"retrieval_id":"bc01bfce-6a27-40df-8bf8-754472154e76","shown_log_ids":[1003,1001,1002,1000,1005]}],"evidence_source":"none","effort_level":"normal","effort_weight":1,"git":{"commit_hash":"abc123","commit_is_fix":false,"timestamp":"#","insertions":0,"deletions":0,"files_changed":[]}},"rows":["context","reaction_seen","rejection_check","search","declaration","learn_dispatched","turn_end"]}
-test('a typed prompt is unchanged: state keys, the whole trace and the row sequence equal the golden of the build before stage 2', async ($, on) => {
+// captured from e346e28e itself (git archive into the scratchpad), calls WITH tool_use_ids; the only addition allowed since: the turn_end row
+const GOLD = {"state_keys":["pattern_ids","retrieval_id","retrieval_log_ids","task_session_id","user_prompt","rendered_context","hook_event_name","render_variant","render_control_pct","pattern_contents","start_head","eval_stats","search_org","search_project","prompt_at","shown_searches","rendered_shown","shown_scores","rendered_credit"],"trace":{"task":"User request: please fix the domain shift hook so it injects patterns when reading plugin files","trajectory":[{"step":1,"tool":"Edit","action":"Edited x.py","result":"Success","status":"ok","start_ms":"#","end_ms":"#","duration_ms":"#","tool_input":{"file_path":"/proj/x.py","old_string":"a","new_string":"b"},"tool_response":{"filePath":"/proj/x.py"}},{"step":2,"tool":"Bash","action":"pytest :: pytest -q","result":"ok","status":"ok","start_ms":"#","end_ms":"#","duration_ms":"#","tool_input":{"command":"pytest -q"},"tool_response":{"stdout":"ok","stderr":"","interrupted":false}},{"step":3,"tool":"Bash","action":"npm run :: npm run watch","result":"ok","status":"ok","start_ms":"#","end_ms":"#","duration_ms":"#","tool_input":{"command":"npm run watch","run_in_background":true},"tool_response":{"stdout":"ok","stderr":"","interrupted":false}}],"result":{"success":true,"failed_steps":0,"output":"Executed 3 tool calls","summary":"done","plugin_version":"0.0.0","outcome_rule":"end-outcome-2"},"playbook_used":["44ab6cce-8087-4b6f-b1e1-f6d2ef8acd12","5186ee32-ee8d-4ee9-b703-48a05d300cb9","6e405d93-ffed-4235-a88b-c781ae662675","f30b94fa-8252-4e86-beac-7eb7dc38f519","ctx-3000000000-ab00","8f7d9b78-2a1b-49cd-8697-bbd0e2520e33"],"agent_type":"main","chain":"mod","session_id":"#","timestamp":"#","render_variant":"budget","render_path":"mod","render_control_pct":0,"conversation_id":"#","interactive":true,"prompt_origin":"composer","human_prompt_count":1,"metadata":{"stale_check":{"lessons_checked":6,"names_checked":0,"names_missing":0,"names_gone":0,"ms":"#","gone_ids":[],"missing_ids":[],"capped":false,"head_from":"task","names_missing_strict":0,"missing_strict_ids":[],"unasked_ids":[]}},"retrieval_id":"bc01bfce-6a27-40df-8bf8-754472154e76","applied_log_ids":[],"shown_by_retrieval":[{"retrieval_id":"bc01bfce-6a27-40df-8bf8-754472154e76","shown_log_ids":[1003,1001,1002,1000,1005]}],"evidence_source":"none","effort_level":"normal","effort_weight":1,"git":{"commit_hash":"abc123","commit_is_fix":false,"timestamp":"#","insertions":0,"deletions":0,"files_changed":[]}},"rows":["context","reaction_seen","rejection_check","search","declaration","learn_dispatched"]}
+test('a typed prompt is unchanged: state keys and the whole trace equal the golden of e346e28e; rows only gain turn_end', async ($, on) => {
   const h = mk(on)
   await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
   await submit($)
   const st = h.state()!
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
-  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
-  await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b', tool_use_id: 'toolu_g1' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'pytest -q', tool_use_id: 'toolu_g2' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'npm run watch', run_in_background: true, tool_use_id: 'toolu_g3' } as any)
   await done($, 'done')
   await settle(h)
   const norm = (o: any) => JSON.parse(JSON.stringify(o, (k, v) => ['session_id', 'task_session_id', 'timestamp', 'start_ms', 'end_ms', 'duration_ms', 'ms', 'prompt_at', 'hook_ms', 'search_ms', 'execution_time_seconds', 'conversation_id'].includes(k) ? '#' : v))
-  expect({ state_keys: Object.keys(st), trace: norm(h.trace(h.learns()[0]!)), rows: h.rows().map((r: any) => r.event) }).toEqual(GOLD)
+  expect({ state_keys: Object.keys(st), trace: norm(h.trace(h.learns()[0]!)), rows: h.rows().map((r: any) => r.event) }).toEqual({ ...GOLD, rows: [...GOLD.rows, 'turn_end'] })
+  const sr = h.rows().find((r: any) => r.event === 'search')
+  expect([sr.searched_origin, sr.origin]).toEqual(['composer', 'composer'])  // the named additions on the search row
+})
+
+// ---------- review round 1 ----------
+const ANOTE = (agent: string) => note({ task: agent, summary: 'Agent "review" finished' })
+const skipRows = (h: any) => rowsOf(h, 'search_skipped').filter((r: any) => r.hook === 'UserPromptSubmit')
+test('F1 a foreground Bash with a tool_use_id writes no launch file and no entry; a background one does and resolves', async ($, on) => {
+  const h = mk(on)
+  await submit($); await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  for (let i = 0; i < 5; i++) await bash($, 'ls', { tool_use_id: `toolu_fg${i}` })
+  expect(h.files.has(LAUNCH)).toBe(false)
+  await bash($, 'npm test', { tool_use_id: 'toolu_bg9', run_in_background: true })
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  const id = h.state()!.task_session_id
+  await done($); await settle(h)
+  expect(Object.keys(launches(h).tools)).toEqual(['toolu_bg9'])
+  await stretch($, note({ tu: 'toolu_bg9' }), 'n1')
+  expect(traces(h).at(-1).continuation_of).toEqual({ task_session_id: id, seq: 1 })
+})
+for (const [what, bad] of [['not JSON', 'not json'], ['non-object maps', '{"tools": [1, 2], "agents": "x", "seqs": null, "sent": 7}'], ['an array', '[1]']] as const)
+  test(`F1 a corrupt launches.json (${what}) throws nowhere: the stretch is unresolved`, async ($, on) => {
+    const h = mk(on)
+    await launched($, h)
+    h.put(LAUNCH, bad)
+    await bash($, 'x', { tool_use_id: 'toolu_bg7', run_in_background: true })  // tool.call with a corrupt file: no throw
+    h.put(LAUNCH, bad)
+    await stretch($, note({ tu: 'toolu_bg1' }), 'n1')
+    expect(h.state()?.continuation_of ?? traces(h).at(-1).continuation_of).toBe(undefined)
+    expect(rowsOf(h, 'error').filter((r: any) => /prompt|tool|turn/.test(r.location ?? '')).length).toBe(0)
+  })
+test('F1 a launch write that rejects throws neither out of tool.call nor out of the prompt hook: unresolved', async ($, on) => {
+  const h = mk(on, { beforeWrite: async (p: string) => { if (p.endsWith('/launches.json')) throw new Error('disk full') } })
+  const first = await launched($, h)
+  expect(h.files.has(LAUNCH)).toBe(false)
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1')
+  expect(traces(h).at(-1)).toMatchObject({ task_origin: 'task-notification' })
+  expect('continuation_of' in traces(h).at(-1)).toBe(false)
+  expect(first).toBeTruthy()
+})
+test('F1 an empty tool_use_id is not noted and throws nowhere; a shared id keeps its first launcher, counts, and the stretch row says shared', async ($, on) => {
+  const h = mk(on)
+  await submit($); const first = h.state()!.task_session_id
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await $.tool.call({ tool: 'Agent', prompt: 'x', tool_use_id: '' } as any)
+  expect(h.files.has(LAUNCH)).toBe(false)
+  await $.tool.call({ tool: 'Workflow', tool_use_id: 'toolu_wf' } as any)
+  await $.tool.call({ tool: 'Workflow', tool_use_id: 'toolu_wf' } as any)
+  expect(launches(h).tools.toolu_wf).toMatchObject({ task_session_id: first, n: 2 })
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await done($); await settle(h)
+  await stretch($, note({ tu: 'toolu_wf' }), 'n1')
+  expect(skipRows(h).at(-1)).toMatchObject({ origin: 'task-notification', tool_use_id_present: true, launch_resolved: 'tool', shared: true })
+  expect(traces(h).at(-1).continuation_of).toEqual({ task_session_id: first, seq: 1 })
+})
+test('rows: a stretch prompt\'s row says origin, tool_use_id_present and launch_resolved (tool / agent / none); a task\'s search row its origin as given', async ($, on) => {
+  const h = mk(on)
+  await launched($, h)
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1')
+  await stretch($, note(), 'n2')
+  await submit($, HUMAN + ' delegate'); await $.turn.start({ text: 'x', turnId: 't3' } as any)
+  await spawn($, 'review the domain shift python port for parity bugs')
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any); await complete($, 't3'); await settle(h)
+  await stretch($, ANOTE('agent-1'), 'n3')
+  await $.prompt.submit({ text: HUMAN + ' without an origin', wait: false } as any)
+  const st = skipRows(h).filter((r: any) => r.origin === 'task-notification')
+  expect(st.map((r: any) => [r.tool_use_id_present, r.launch_resolved, r.shared])).toEqual([[true, 'tool', false], [false, 'none', false], [false, 'agent', false]])
+  expect(rowsOf(h, 'search').filter((r: any) => r.hook === 'UserPromptSubmit').map((r: any) => r.origin)).toEqual(['composer', 'composer', null])
+})
+// F3: the hand-back route needs isMeta (the host sets it on every prompt the person did not type)
+for (const [what, extra] of [['no origin', {}], ['origin bridge', { origin: { kind: 'bridge' } }], ['origin composer', { origin: { kind: 'composer' } }]] as const)
+  test(`F3 a hand-back text without isMeta (${what}) is no stretch: behaviour as at e346e28e (no task, no search)`, async ($, on) => {
+    const h = mk(on)
+    await $.prompt.submit({ text: REPORT(), wait: false, ...extra } as any)
+    expect([h.state(), h.searches().length]).toEqual([undefined, 0])
+  })
+test('F3 a hand-back delivered as a task notification (isMeta) still gets the report text and the agent id', async ($, on) => {
+  const h = mk(on)
+  await submit($); const first = h.state()!.task_session_id
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await spawn($, 'review the domain shift python port for parity bugs')
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await done($); await settle(h)
+  await meta($, REPORT(), 'task-notification')
+  expect([h.state()!.user_prompt, h.state()!.task_origin, h.state()!.continuation_of]).toEqual(['Report from general-purpose: Done: ported the matcher to TypeScript.', 'peer', first])
+})
+// F4: the stretch gate counts exact state-changing names
+test('F4 the stretch gate: BashOutput / TaskOutput / Read are not state-changing (skipped); two reads and one Bash are learned', async ($, on) => {
+  const h = mk(on)
+  await stretch($, note(), 'n1', async (x: any) => { await x.tool.call({ tool: 'BashOutput', bash_id: 'b1' }); await x.tool.call({ tool: 'TaskOutput', task_id: 'b1' }); await read(x) })
+  await stretch($, note(), 'n2', async (x: any) => { await read(x); await read(x); await bash(x, 'c') })
+  await settle(h)
+  expect(rowsOf(h, 'learn_skipped').map((r: any) => r.reason)).toEqual(['no_substantial_work'])
+  expect(h.learns().length).toBe(1)
+})
+// F5d: continuation_of names only an id of a trace the client SENT
+test('F5d a job launched in a gated-out stretch whose own launcher A was sent: its later stretch names A', async ($, on) => {
+  const h = mk(on)
+  const A = await launched($, h)
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1', async (x: any) => { await bash(x, 'npm run e2e', { tool_use_id: 'toolu_bg2', run_in_background: true }); await read(x) })  // 2 calls: gated out
+  expect(h.learns().length).toBe(1)
+  await stretch($, note({ tu: 'toolu_bg2' }), 'n2')
+  expect(traces(h).at(-1).continuation_of).toEqual({ task_session_id: A, seq: 2 })
+})
+test('F5d the same with no resolved launcher: no continuation_of', async ($, on) => {
+  const h = mk(on)
+  await stretch($, note({ tu: 'toolu_unknown' }), 'n1', async (x: any) => { await bash(x, 'npm run e2e', { tool_use_id: 'toolu_bg2', run_in_background: true }); await read(x) })
+  await stretch($, note({ tu: 'toolu_bg2' }), 'n2')
+  await settle(h)
+  expect(traces(h).length).toBe(1)
+  expect('continuation_of' in traces(h)[0]).toBe(false)
+})
+test('F5d a job launched by a typed task that was skipped (trivial): no continuation_of', async ($, on) => {
+  const h = mk(on)
+  await submit($, 'list the files in the parser directory'); await $.turn.start({ text: 'x', turnId: 't1' } as any)
+  await bash($, 'npm test', { tool_use_id: 'toolu_bg1', run_in_background: true })
+  await done($); await settle(h)
+  expect(rowsOf(h, 'learn_skipped').map((r: any) => r.reason)).toEqual(['trivial_task'])
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1')
+  await settle(h)
+  expect('continuation_of' in traces(h).at(-1)).toBe(false)
+})
+test('F5d a job launched by a SENT stretch: its later stretch names that stretch', async ($, on) => {
+  const h = mk(on)
+  await launched($, h)
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1', async (x: any) => { await bash(x, 'npm run e2e', { tool_use_id: 'toolu_bg2', run_in_background: true }); await work(x) })
+  await settle(h, 2)
+  const S1 = traces(h)[1].session_id
+  await stretch($, note({ tu: 'toolu_bg2' }), 'n2')
+  await settle(h, 3)
+  expect(traces(h).at(-1).continuation_of).toEqual({ task_session_id: S1, seq: 1 })
 })

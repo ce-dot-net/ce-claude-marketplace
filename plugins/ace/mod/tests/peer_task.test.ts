@@ -4,7 +4,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, dsSearches, host, settle, spawn, submit } from './helpers.ts'
-import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
+import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
 import { expectLinear } from './timing.ts'
 
@@ -88,3 +88,35 @@ test('P3 a mid-turn peer message changes nothing: still counted, binds nothing',
   expect(rowsOf(h, 'user_message_check').length).toBe(1)
 })
 
+
+// ---------- F2: a learned-kind machine prompt never replaces a person's task ----------
+const PT_ON = { [`${ROOT}/${switchFileFor(PARTIAL_TRACES_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }), '/home/u/.config/ace/config.json': JSON.stringify({ partialTraces: true }) }
+for (const [gate, files] of [['open', PT_ON], ['closed', {}]] as const)
+  test(`F2 a peer message (isMeta) while a typed task is deferred, partial-trace gate ${gate}: the typed task's state is untouched and is the one learned`, async ($, on) => {
+    const h = mk(on, { files })
+    await submit($); const typed = h.state()!.task_session_id
+    await $.turn.start({ text: HUMAN, turnId: 't0' } as any)
+    await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+    await ($ as any).classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] })
+    await complete($, 't0')
+    const before = h.files.get(`${SDIR}/patterns-used-main.json`)
+    const searched = h.searches().length
+    await meta($, PEER, 'peer')
+    expect([h.files.get(`${SDIR}/patterns-used-main.json`) === before, h.searches().length]).toEqual([true, searched])
+    expect(rowsOf(h, 'search_skipped').at(-1)).toMatchObject({ reason: 'deferred_task_pending', origin: 'peer' })
+    await $.turn.start({ text: PEER, turnId: 't1' } as any)
+    await bash($, 'ssh nuc systemctl status x')
+    await complete($, 't1'); await settle(h)
+    expect(h.learns().length).toBe(1)
+    const t = traces(h)[0]
+    expect([t.session_id, t.task, 'task_origin' in t]).toEqual([typed, 'User request: ' + HUMAN, false])
+  })
+test('F2 a peer message while a typed task\'s state is open (its turn never ended): not overwritten, skipped human_task_open', async ($, on) => {
+  const h = mk(on)
+  await submit($)
+  await $.turn.start({ text: HUMAN, turnId: 't0' } as any)  // its turn.complete never comes (a reload, a crash)
+  const before = h.files.get(`${SDIR}/patterns-used-main.json`)
+  await meta($, PEER, 'peer')
+  expect(h.files.get(`${SDIR}/patterns-used-main.json`)).toBe(before)
+  expect(rowsOf(h, 'search_skipped').at(-1)).toMatchObject({ reason: 'human_task_open', origin: 'peer' })
+})

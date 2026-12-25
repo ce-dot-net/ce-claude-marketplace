@@ -44,7 +44,7 @@ export async function readLastTask($: any, s: Sess, key: string): Promise<LastTa
 export async function noteLastTask($: any, L: Load, s: Sess, key: string, state: any): Promise<void> {
   try {
     if (!state || typeof state.task_session_id !== 'string' || !state.task_session_id) return
-    if (key === 'main' && state.machine_stretch) return  // a main stretch is no task to continue: the main record stays the last person's / machine task's
+    if (key === 'main') return  // only a sub-agent's record is read (its wake continues its brief); a main turn's wake is its own stretch
     const ended_at = await nowIso($), c = continuationOf(state)
     if (c) {
       const r = await readLastTask($, s, key)
@@ -78,26 +78,40 @@ export async function continueTask($: any, L: Load, s: Sess, key: string, text: 
 // ---------- main machine stretches: the launch record, the job / report text ----------
 // The launch record (launches.json in the session folder, text-free: ids and tool names only; it grows with the session and dies with it, no cap: an
 // entry aged out would change what is learned): tool_use_id -> { task id, agent key, tool } of the task that made a call that can start background work,
-// agent id -> the task that launched the agent, and per launching task the stretches made from it (seq). An entry goes only when its job is FINAL:
+// agent id -> the task that launched the agent, per launching task the stretches made from it (seq), the tasks whose trace was SENT (dispatched or sunk), and
+// per stretch the sent launcher it resolved to (parents). continuation_of only ever names a SENT task: a launcher never sent falls back to its own sent
+// launcher (a stretch's parent), else to none. A tool_use_id several launches share (a workflow) keeps its first launcher and counts (n). An entry goes only when its job is FINAL:
 // a background shell (Bash) notifies once, so its notification with a status (completed / failed / killed / stopped) is final once a stretch consumed it.
 // An agent's is never told apart (it notifies "waiting on its own background work" with status completed too, and can be resumed): kept until the session ends.
 export const LAUNCHING_TOOLS = new Set(['Agent', 'Task', 'Workflow', 'Bash'])
-type Launches = { tools: Record<string, { task_session_id: string; key: string; tool: string }>; agents: Record<string, string>; seqs: Record<string, number> }
+type Launches = { tools: Record<string, { task_session_id: string; key: string; tool: string; n?: number }>; agents: Record<string, string>; seqs: Record<string, number>; sent: Record<string, number>; parents: Record<string, string> }
 export const launchFile = (s: Sess) => `${s.sdir}/launches.json`
 async function readLaunches($: any, s: Sess): Promise<Launches> {
   const d = await readJson($, launchFile(s))
   const obj = (x: any) => x && typeof x === 'object' && !Array.isArray(x) ? x : {}
-  return { tools: obj(d?.tools), agents: obj(d?.agents), seqs: obj(d?.seqs) }
+  return { tools: obj(d?.tools), agents: obj(d?.agents), seqs: obj(d?.seqs), sent: obj(d?.sent), parents: obj(d?.parents) }
 }
 // map 'tools': id = tool_use_id, value { task_session_id, key, tool }; map 'agents': id = agent id, value = the launching task id. Never throws.
 export async function noteLaunch($: any, L: Load, s: Sess, map: 'tools' | 'agents', id: string, value: { task_session_id: string; key: string; tool: string } | string): Promise<void> {
   if (!id) return
   await enqueue(L, launchFile(s), async () => {
     const d = await readLaunches($, s)
-    ;(d[map] as Record<string, unknown>)[id] = value
+    const had: any = map === 'tools' ? d.tools[id] : undefined
+    if (had && typeof had === 'object') had.n = (Number.isInteger(had.n) ? had.n : 1) + 1  // shared id: the first launcher stays, counted
+    else (d[map] as Record<string, unknown>)[id] = value
     await writePrivate($, launchFile(s), JSON.stringify(d))
   }).catch(() => {})
 }
+// learn: this task's trace went out (dispatched or sunk). Never throws.
+export async function noteSent($: any, L: Load, s: Sess, tsid: string | undefined): Promise<void> {
+  if (!tsid) return
+  await enqueue(L, launchFile(s), async () => {
+    const d = await readLaunches($, s)
+    d.sent[tsid] = 1
+    await writePrivate($, launchFile(s), JSON.stringify(d))
+  }).catch(() => {})
+}
+export async function isSent($: any, s: Sess, tsid: string): Promise<boolean> { return !!(await readLaunches($, s).catch(() => undefined))?.sent[tsid] }
 // ponytail: ids, job and report are read from the first PARSE_MAX characters (a real notification is a few hundred): bounded, linear, never a throw
 export const PARSE_MAX = 65_536
 const head = (t: unknown) => String(t ?? '').slice(0, PARSE_MAX)
@@ -126,22 +140,27 @@ export function reportText(text: string, who: string | undefined): string {
 const FINAL_STATUS = new Set(['completed', 'failed', 'killed', 'stopped'])
 // A main machine stretch (a turn opened by a task notification or a sub-agent's hand-back): its own task under a fresh id, a machine task_origin, no search;
 // continuation_of only when the launch record resolves the job (seq counts per launching task); a consumed final shell notification removes its entry.
-export async function startStretch($: any, L: Load, s: Sess, origin: 'task-notification' | 'peer', text: string, ids: { toolUseId?: string; taskId?: string; agentId?: string; status?: string }): Promise<string> {
-  let launcher: string | undefined, seq = 0
+export type StretchStart = { tsid: string; resolved: 'tool' | 'agent' | 'none'; shared: boolean }
+export async function startStretch($: any, L: Load, s: Sess, origin: 'task-notification' | 'peer', text: string, ids: { toolUseId?: string; taskId?: string; agentId?: string; status?: string }): Promise<StretchStart> {
+  let launcher: string | undefined, seq = 0, resolved: StretchStart['resolved'] = 'none', shared = false
+  const tsid = uuid()
   await enqueue(L, launchFile(s), async () => {
     const d = await readLaunches($, s)
     const tool = ids.toolUseId ? d.tools[ids.toolUseId] : undefined
-    const t = tool?.task_session_id || (ids.taskId && d.agents[ids.taskId]) || (ids.agentId && d.agents[ids.agentId])
-    if (typeof t !== 'string' || !t) return
-    launcher = t
+    const byTool = tool && typeof tool === 'object' && typeof tool.task_session_id === 'string' ? tool.task_session_id : undefined
+    const byAgent = [ids.taskId, ids.agentId].map(k => k ? d.agents[k] : undefined).find(v => typeof v === 'string' && v)
+    let t = byTool || byAgent
+    for (let i = 0; t && !d.sent[t] && i < 64; i++) t = typeof d.parents[t] === 'string' ? d.parents[t] : undefined  // a launcher never sent: its own sent launcher
+    if (!t || !d.sent[t]) return
+    launcher = t; resolved = byTool ? 'tool' : 'agent'; shared = !!byTool && Number.isInteger(tool!.n) && tool!.n! > 1
     seq = (Number.isInteger(d.seqs[t]) ? d.seqs[t]! : 0) + 1
     d.seqs[t] = seq
+    d.parents[tsid] = t
     if (tool?.tool === 'Bash' && ids.status && FINAL_STATUS.has(ids.status)) delete d.tools[ids.toolUseId!]
     await writePrivate($, launchFile(s), JSON.stringify(d))
-  }).catch(() => { launcher = undefined })
-  const tsid = uuid()
+  }).catch(() => { launcher = undefined; resolved = 'none'; shared = false })
   await clearTools($, L, s, 'main')
   await updateState($, L, s, 'main', { tsid, userPrompt: text, hook: 'UserPromptSubmit', taskOrigin: origin, machineStretch: true,
     ...(launcher && seq > 0 ? { continuationOf: launcher, continuationSeq: seq } : {}) }, true)
-  return tsid
+  return { tsid, resolved, shared }
 }
