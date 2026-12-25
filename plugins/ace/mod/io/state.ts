@@ -3,7 +3,7 @@
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, run, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_FILE, serverActionTrigger, SHOW_RECEIPT_FILE, serverShowReceipt, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_FILE, serverActionTrigger, SHOW_RECEIPT_FILE, serverShowReceipt, APPLIED_EVIDENCE_FILE, serverAppliedEvidence, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -282,7 +282,7 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
   // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
   // followup / unresolved were per binding from their start (8.4.3): their pre-hash global files are never read
-  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE || file === PARTIAL_TRACES_FILE || file === ACTION_TRIGGER_FILE || file === SHOW_RECEIPT_FILE)) return undefined
+  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE || file === PARTIAL_TRACES_FILE || file === ACTION_TRIGGER_FILE || file === SHOW_RECEIPT_FILE || file === APPLIED_EVIDENCE_FILE || file === WEAK_REJECTION_FILE)) return undefined
   if (text === undefined) {
     const old = await readText($, `${root}/${file}`)
     if (old === undefined) return undefined
@@ -403,6 +403,10 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (atr !== undefined || engine) await writeSwitch($, s, ACTION_TRIGGER_FILE, { on: atr ?? false, at }) } catch { /* keep the old value */ }
   const sr = serverShowReceipt(resp)  // 8.4.25: same rule again
   try { if (sr !== undefined || engine) await writeSwitch($, s, SHOW_RECEIPT_FILE, { on: sr ?? false, at }) } catch { /* keep the old value */ }
+  const ae = serverAppliedEvidence(resp)  // same rule again
+  try { if (ae !== undefined || engine) await writeSwitch($, s, APPLIED_EVIDENCE_FILE, { on: ae ?? false, at }) } catch { /* keep the old value */ }
+  const wr = serverWeakRejection(resp)  // same rule again
+  try { if (wr !== undefined || engine) await writeSwitch($, s, WEAK_REJECTION_FILE, { on: wr ?? false, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
     const v = validClientPolicy(resp.client_policy)
     try {
@@ -435,6 +439,8 @@ export async function userMessagesAnnounced($: any, s: Sess): Promise<boolean> {
 export async function taskAnswerEndAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, TASK_ANSWER_END_FILE), await $.clock.now()) }  // 8.4.22
 export async function actionTriggerAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, ACTION_TRIGGER_FILE), await $.clock.now()) }  // 8.4.24
 export async function showReceiptAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, SHOW_RECEIPT_FILE), await $.clock.now()) }  // 8.4.25
+export async function appliedEvidenceAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, APPLIED_EVIDENCE_FILE), await $.clock.now()) }
+export async function weakRejectionAnnounced($: any, s: Sess): Promise<boolean> { return storedWeakRejection(await sw($, s, WEAK_REJECTION_FILE), await $.clock.now()) }  // 6 h, write time and send time alike
 export async function partialTracesAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, PARTIAL_TRACES_FILE), await $.clock.now()) }  // 8.4.21
 // 8.4.3: the stored feedback_unresolved capability (server-only, no env knob)
 export async function unresolvedEnabled($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, UNRESOLVED_FILE), await $.clock.now()) }
@@ -477,6 +483,8 @@ export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', car
   const row = async (event: string, x: Record<string, unknown>) => { await relLog($, s, { timestamp: await nowIso($), event, kind, ...x, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
   const mv = await run($, ['mv', '-n', f, claimed])
   if (!mv || mv.exitCode !== 0) { await row('vote_dropped', { reason: 'claimed_by_other' }); return undefined }
+  // a weak-rejection vote goes only while the server still announces "weak_rejection": else it is dropped unsent (never sent as another detect_source)
+  if (d?.detect_source === 'model_weak' && !(await weakRejectionAnnounced($, s))) { await rm($, claimed); await row('vote_dropped', { reason: 'weak_rejection_off' }); return undefined }
   const dAt = num(d?.at)
   const done = () => keep ? claimed : undefined
   const idsOk = Array.isArray(d?.applied_log_ids) && (d.applied_log_ids.length || unres)

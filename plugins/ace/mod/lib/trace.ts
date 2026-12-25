@@ -607,6 +607,7 @@ export function buildTrace(a: {
   outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one)
   modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
   staleCheck?: object  // lib/stale.ts: counts and lesson ids only, present only when lessons were injected
+  appliedEvidence?: Record<string, string>  // applied_evidence gate open (supports "applied_evidence"): log id -> declared | mentioned | self_eval | token, for every applied id; cut to the FINAL applied_log_ids here
   evidenceSource?: 'both' | 'model' | 'tokens' | 'none'  // turn.ts dispatch: where the used ids came from (H1 Haiku / H2 tokens)
 }) {
   const rule = a.outcomeRule ?? OUTCOME_RULE
@@ -665,11 +666,26 @@ export function buildTrace(a: {
   if (typeof a.git?.commit_hash === 'string' && a.git.commit_hash) trace.git = a.git
   if (a.answer) trace.result.summary = a.fullSteps === false ? cpSlice(redact(a.answer), a.legacySummaryCap ?? 2000)
     : capText('summary', redact(a.answer), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)  // the WHOLE answer / report
+  // trace.applied_evidence: exactly the ids of the FINAL applied_log_ids (every cut is done), never in the control arm or for an empty list.
+  // Set before capTrace (the size cap counts it), pruned again after the last re-slice
+  const evidenceField = () => {
+    const ev = a.appliedEvidence, ids: number[] = trace.applied_log_ids
+    if (!ev || a.renderVariant === 'control' || !ids.length) return
+    trace.applied_evidence = Object.fromEntries(ids.filter(i => String(i) in ev).map(i => [String(i), ev[String(i)]]))
+  }
+  const pruneEvidence = () => {
+    if (!trace.applied_evidence) return
+    const ids = new Set<string>((trace.applied_log_ids as number[]).map(String))
+    for (const k of Object.keys(trace.applied_evidence)) if (!ids.has(k)) delete trace.applied_evidence[k]
+    if (!Object.keys(trace.applied_evidence).length) delete trace.applied_evidence
+  }
   // round 5 C4: off = the complete 8.3.0 behaviour (summaries, 2000 / 4000 text caps, trace_truncate's 50-step rule and 2 MiB fallback)
-  if (a.fullSteps === false) return { trace: legacyTruncate(trace), success, failed_steps, cap: undefined, textCaps }
+  if (a.fullSteps === false) { evidenceField(); return { trace: legacyTruncate(trace), success, failed_steps, cap: undefined, textCaps } }
+  evidenceField()
   const cap = capTrace(trace, a.tools.map(t => t.failed), a.hardCap ?? TRACE_HARD_CAP_BYTES)
   // entries dropped by the hard cap: the applied ids the remaining ones no longer cover fall back to the cap
   if (trace.shown_by_retrieval_dropped && trace.applied_log_ids.length > APPLIED_LOG_IDS_CAP && !coveredBy(trace.applied_log_ids, shownUnion(trace.shown_by_retrieval ?? []))) trace.applied_log_ids = trace.applied_log_ids.slice(0, APPLIED_LOG_IDS_CAP)
+  pruneEvidence()
   return { trace, success, failed_steps, cap, textCaps }
 }
 
@@ -742,16 +758,16 @@ function idsFeedback(kind: 'downvote' | 'upvote', ids: number[], d: { vote_scope
 }
 // The detect_source values a feedback may carry: ONE constant. 8.4.5 'ui' = a vote cast from the band row or /ace-up /ace-down.
 // If the server does not take 'ui', drop it HERE and a ui vote is sent as {kind, applied_log_ids} without detect_source.
-export const FEEDBACK_DETECT_SOURCES = ['phrase', 'model', 'ui'] as const
+export const FEEDBACK_DETECT_SOURCES = ['phrase', 'model', 'model_weak', 'ui'] as const
 export type FeedbackDetectSource = typeof FEEDBACK_DETECT_SOURCES[number]
-// feedback.detect_source (FEEDBACK_DETECT_SOURCES); feedback.model_conf (only with 'model') finite 0..1, 2 decimals; anything else is left out
+// feedback.detect_source (FEEDBACK_DETECT_SOURCES); feedback.model_conf (only with 'model' / 'model_weak') finite 0..1, 2 decimals; anything else is left out
 // (a legacy pending file from the Python path carries neither: the feedback stays {kind, applied_log_ids}).
 export function feedbackDetect(d: { detect_source?: unknown; model_conf?: unknown } | undefined): { detect_source?: FeedbackDetectSource; model_conf?: number } {
   const raw = d?.detect_source
   if (!FEEDBACK_DETECT_SOURCES.includes(raw as FeedbackDetectSource)) return {}
   const src = raw as FeedbackDetectSource
   const c = d?.model_conf
-  return src === 'model' && typeof c === 'number' && Number.isFinite(c) && c >= 0 && c <= 1 ? { detect_source: src, model_conf: Math.round(c * 100) / 100 } : { detect_source: src }
+  return (src === 'model' || src === 'model_weak') && typeof c === 'number' && Number.isFinite(c) && c >= 0 && c <= 1 ? { detect_source: src, model_conf: Math.round(c * 100) / 100 } : { detect_source: src }
 }
 
 // git_utils.parse_diff_stat

@@ -191,6 +191,35 @@ def test_learn_caps_applied_log_ids_at_20(fake_core, tmp_path):
     assert [x for x in E.read_jsonl(log) if x["op"] == "learn"][0]["trace"]["applied_log_ids"] == list(range(20))
 
 
+def _posted(fake_core, tmp_path, trace_extra, args):
+    bin_dir, log = fake_core
+    p = tmp_path / "ae.json"
+    p.write_text(json.dumps(dict(json.loads(_trace(tmp_path).read_text()), **trace_extra)))
+    r = _learn_js(bin_dir, ["--transcript", str(p), "--json"] + args, ACE_FAKE_CORE_LOG=str(log))
+    assert r.returncode == 0, r.stderr
+    return [x for x in E.read_jsonl(log) if x["op"] == "learn"][0]["trace"]
+
+
+def test_learn_prunes_applied_evidence_to_the_posted_ids(fake_core, tmp_path):
+    """trace.applied_evidence names exactly the applied_log_ids that are POSTED: a key outside them is dropped before the request."""
+    ev = {"101": "declared", "102": "token", "999": "mentioned"}
+    t = _posted(fake_core, tmp_path, {"applied_evidence": ev}, ["--applied-log-ids", "101,102"])
+    assert t["applied_log_ids"] == [101, 102]
+    assert t["applied_evidence"] == {"101": "declared", "102": "token"}
+
+
+def test_learn_applied_evidence_follows_the_20_cut(fake_core, tmp_path):
+    ev = {str(i): "token" for i in range(1, 26)}
+    t = _posted(fake_core, tmp_path, {"applied_evidence": ev}, ["--applied-log-ids", ",".join(str(i) for i in range(1, 26))])
+    assert t["applied_log_ids"] == list(range(1, 21))
+    assert sorted(t["applied_evidence"], key=int) == [str(i) for i in range(1, 21)]
+
+
+def test_learn_without_applied_evidence_posts_none(fake_core, tmp_path):
+    t = _posted(fake_core, tmp_path, {}, ["--applied-log-ids", "101"])
+    assert "applied_evidence" not in t
+
+
 def test_learn_forwards_unknown_top_level_trace_fields(fake_core, tmp_path):
     """The trace body goes to the server verbatim (render_variant, conversation_id, the per-source counters)."""
     bin_dir, log = fake_core

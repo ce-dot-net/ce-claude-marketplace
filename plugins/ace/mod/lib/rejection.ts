@@ -6,6 +6,7 @@ import { redact } from './redact'
 export const REJECTION_MODEL_MS = 8000
 // 0.8 (round 3): haiku's confidences are coarse (0.5/0.6/0.7/0.8/0.9). The user's two real rejections reach 0.8-0.85 in 20/20 runs and 0.9 in 0/20, so 0.8 is the
 // highest threshold that still catches them; precision first (a false downvote costs more than a missed one). Evidence: the round-3 report.
+export const WEAK_REJECTION_MIN_CONF = 0.5  // the floor of a weak rejection (a reject verdict below the strong gate; lib/../handlers/prompt.ts)
 export const REJECTION_MIN_CONF = 0.8          // overridable by env ACE_REJECTION_MIN_CONF (0..1)
 // 8.4.5 model upvote: strictly above the downvote threshold (an upvote is a reward signal: precision first). Defined once, here; no env knob.
 export const REJECTION_UPVOTE_MARGIN = 0.1

@@ -64,6 +64,37 @@ export function parseUsedIds(text: string, injected: string[]): string[] {
   return injected.filter(id => named.has(id))
 }
 
+// applied_evidence "declared": the shown ids named on the LAST "Patterns used: ..." line of the final message (bold / bullet / quote prefix and a
+// trailing period tolerated; "none" or nothing = no ids). Only a label: which ids count as used is decided by usedPatternIds.
+export const PATTERNS_USED_LINE = /^(?:[-*>] ?)?\** ?patterns used ?\** ?: ?(.*)$/i  // run on a whitespace-collapsed line: no adjacent \s* runs
+export function declaredIds(message: string | undefined, shown: string[]): string[] {
+  // the message is not capped: from the LAST line backwards, only a short line that names the phrase is matched, and the first match ends the scan
+  const lines = String(message ?? '').split('\n')  // a trailing \r (CRLF) is dropped per candidate line below
+  let rest: string | undefined
+  for (let i = lines.length - 1; i >= 0 && rest === undefined; i--) {
+    const l = lines[i]!.endsWith('\r') ? lines[i]!.slice(0, -1) : lines[i]!
+    if (l.length > 2000 || !l.includes(':')) continue  // cheap native tests first (a declared line has a colon)
+    const c = l.replace(/\s+/g, ' ').trim()  // tabs, double spaces and NBSP collapse before the phrase is looked for
+    if (!c.toLowerCase().includes('patterns used')) continue
+    rest = PATTERNS_USED_LINE.exec(c)?.[1]
+  }
+  if (rest === undefined) return []
+  const named = new Set(rest.split(/[\s,;]+/).map(x => x.replace(/^[`'"<\[(*_]+|[`'">\]).*_:!]+$/g, '')).filter(Boolean))
+  return shown.filter(id => named.has(id))
+}
+
+// applied_evidence per log id; two lessons on one log id keep the stronger label (declared > self_eval > mentioned > token)
+const EVIDENCE_RANK = ['declared', 'self_eval', 'mentioned', 'token']
+export function evidenceByLogId(used: string[], rlog: Record<string, number>, srcOf: (id: string) => string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const id of used) {
+    if (!(id in rlog)) continue
+    const k = String(rlog[id]), src = srcOf(id)
+    if (!(k in out) || EVIDENCE_RANK.indexOf(src) < EVIDENCE_RANK.indexOf(out[k]!)) out[k] = src
+  }
+  return out
+}
+
 // §31 / item H2 "actually used" (patterns_used_state.used_pattern_ids): evidence in what the task DID. Its id in the
 // final message / report or the tool inputs, or its evidence tokens as whole tokens in the tool-call inputs: >= 3, or
 // >= 2 with one strong (a path / identifier / multi-word span), or one multi-word span whose command is not universal
@@ -142,7 +173,7 @@ function hasToken(hay: string, t: string): boolean {
 export const afterOf = (m: unknown, id: string): number => { const n = num((m as any)?.[id]); return n !== undefined && n > 0 && Number.isFinite(n) ? n : 0 }
 // haystack: one for all ids, or per id (the later steps of that lesson only)
 export function usedPatternIds(ids: string[], contents: Record<string, string>, message: string | undefined, hayOrFn: string | ((id: string) => string) = '',
-  o: { msgOk?: (id: string) => boolean; touch?: boolean } = {}): string[] {  // msgOk: false = the final message does not count for that id; touch: the weak test (one non-generic token is enough, no message)
+  o: { msgOk?: (id: string) => boolean; touch?: boolean; exclude?: string; why?: Map<string, 'message' | 'token'> } = {}): string[] {  // exclude: the task's own prompt, lower-cased: a token in it is no evidence; why (out): per used id 'message' (id in the final message) or 'token'; msgOk: false = the final message does not count for that id; touch: the weak test (one non-generic token is enough, no message)
   const msg = cpSlice(normWs(message), USED_MESSAGE_CAP)
   const list = (ids ?? []).filter(id => typeof id === 'string' && id)
   const toks = new Map(list.map(id => [id, evidenceTokens(contents?.[id])] as const))
@@ -151,12 +182,14 @@ export function usedPatternIds(ids: string[], contents: Record<string, string>, 
   const generic = new Set([...df].filter(([, n]) => n > 1 && n > 0.3 * list.length).map(([t]) => t))
   return list.filter(id => {
     const haystack = typeof hayOrFn === 'function' ? hayOrFn(id) : hayOrFn
-    if ((!o.touch && msg.includes(id) && (o.msgOk?.(id) ?? true)) || haystack.includes(id.toLowerCase())) return true
+    if (!o.touch && msg.includes(id) && (o.msgOk?.(id) ?? true)) { o.why?.set(id, 'message'); return true }
+    if (haystack.includes(id.toLowerCase())) { o.why?.set(id, 'token'); return true }
     if (!haystack) return false
-    const hits = [...toks.get(id)!].filter(([t]) => !generic.has(t) && hasToken(haystack, t))
-    if (o.touch) return hits.length >= 1
-    return hits.length >= 3 || (hits.length >= 2 && hits.some(([, strong]) => strong)) ||
+    const hits = [...toks.get(id)!].filter(([t]) => !generic.has(t) && hasToken(haystack, t) && !(o.exclude && hasToken(o.exclude, t)))
+    const ok = o.touch ? hits.length >= 1 : hits.length >= 3 || (hits.length >= 2 && hits.some(([, strong]) => strong)) ||
       hits.some(([t, strong]) => strong && t.includes(' ') && !UNIVERSAL.has(t.split(' ')[0]!))
+    if (ok) o.why?.set(id, 'token')
+    return ok
   })
 }
 export function injectedContents(patterns: any[], ids: string[]): Record<string, string> {

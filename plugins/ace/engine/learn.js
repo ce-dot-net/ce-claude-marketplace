@@ -73,6 +73,10 @@ function errLine(e) {  // the ace-cli shape (core classifyError, plugin side): a
   const shown = new Set((Array.isArray(trace.shown_by_retrieval) ? trace.shown_by_retrieval : []).filter(okEntry).flatMap((e) => e.shown_log_ids));
   const covered = shown.size > 0 && trace.applied_log_ids.every((x) => shown.has(x));
   if (!covered) trace.applied_log_ids = trace.applied_log_ids.slice(0, APPLIED_CAP);
+  if (trace.applied_evidence && typeof trace.applied_evidence === 'object') {  // applied_evidence names exactly the ids finally posted
+    const keep = new Set(trace.applied_log_ids.map(String));
+    for (const k of Object.keys(trace.applied_evidence)) if (!keep.has(k)) delete trace.applied_evidence[k];
+  }
   const ctx = await createContext({ org: opt('--org'), project: opt('--project') });  // 8.1.0: the core's ids, as ace-cli gets them
   const client = new AceClient(ctx, { customHeaders: clientHeaders(), logger, fetchFn: observe });
   try {
