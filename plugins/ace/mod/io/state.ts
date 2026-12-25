@@ -493,7 +493,8 @@ export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', car
   const mv = await run($, ['mv', '-n', f, claimed])
   if (!mv || mv.exitCode !== 0) { await row('vote_dropped', { reason: 'claimed_by_other' }); return undefined }
   // a weak-rejection vote goes only while the server still announces "weak_rejection": else it is dropped unsent (never sent as another detect_source)
-  if (d?.detect_source === 'model_weak' && !(await weakRejectionAnnounced($, s))) { await rm($, claimed); await row('vote_dropped', { reason: 'weak_rejection_off' }); return undefined }
+  // the same double condition as at cast time (handlers/prompt.ts): weak_rejection AND applied_evidence_classes, both still announced now
+  if (d?.detect_source === 'model_weak' && !(await weakRejectionAnnounced($, s) && await appliedEvidenceAnnounced($, s))) { await rm($, claimed); await row('vote_dropped', { reason: 'weak_rejection_off' }); return undefined }
   const dAt = num(d?.at)
   const done = () => keep ? claimed : undefined
   const idsOk = Array.isArray(d?.applied_log_ids) && (d.applied_log_ids.length || unres)

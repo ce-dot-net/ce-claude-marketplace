@@ -503,6 +503,7 @@ const DISPLACE: [string, string, any, any][] = [
   ['expired (at >= 6 h)', 'expired', { at: T0S - 6 * 3600 }, {}],
   ['expired, no task id and no lock_key', 'expired', { at: T0S - 7 * 3600, task_session_id: null }, {}],
   ['model_weak while weak_rejection is off', 'weak_rejection_off', { detect_source: 'model_weak', vote_scope: 'shown' }, {}],
+  ['model_weak while weak_rejection is on but applied_evidence_classes is off', 'weak_rejection_off', { detect_source: 'model_weak', vote_scope: 'shown' }, { ...cap(WEAK_REJECTION_FILE) }],
 ]
 for (const [name, reason, o, files] of DISPLACE) test(`a held vote takeVote would drop (${name}) is replaced; one vote_dropped ${reason} displaced_by_reaction`, async ($, on) => {
   const hh = host(on, base({ files })); await start($); await tick(); seed(hh, { task_session_id: 'task-B' })

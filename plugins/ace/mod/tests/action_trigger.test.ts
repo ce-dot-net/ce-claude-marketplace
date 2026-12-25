@@ -693,9 +693,10 @@ test('(nb-n) the row write throws after the receipt was queued: the lessons stil
   expect(h.state()!.delivered_after?.[LATE]).toBe(2)
 })
 
-test('new word: an old action-trigger.json saying on (an 8.4.28 neighbour) and answers carrying only the OLD word: no action search', async ($, on) => {
-  const old = (stdin?: string) => { const b = JSON.parse(stdin ?? '{}'); return b.origin === 'action' ? { stdout: S8 } : { stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['action_trigger'] }) } }
-  const { h, n0 } = await setup($, on, { noCap: true, engine: old, files: { [`${ROOT}/${switchFileFor('action-trigger.json', 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) } })
-  await $.tool.call(READ as any)
-  expect(extra(h, n0).length).toBe(0)
-})
+for (const [what, word, oldFile, n] of [['answers with the NEW word', 'action_trigger_async', false, 1], ['an old action-trigger.json saying on (an 8.4.28 neighbour) and answers with only the OLD word', 'action_trigger', true, 0]] as const)
+  test(`new word: ${what}: the same Read triggers ${n} action search(es)`, async ($, on) => {
+    const answer = (stdin?: string) => { const b = JSON.parse(stdin ?? '{}'); return b.origin === 'action' ? { stdout: S8 } : { stdout: JSON.stringify({ ...JSON.parse(S8), supports: [word] }) } }
+    const { h, n0 } = await setup($, on, { noCap: true, engine: answer, files: oldFile ? { [`${ROOT}/${switchFileFor('action-trigger.json', 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) } : {} })
+    await $.tool.call(READ as any)
+    expect(extra(h, n0).length).toBe(n)
+  })

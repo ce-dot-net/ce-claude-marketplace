@@ -303,8 +303,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       const enqueued = q.exit0
       await rm($, lock, traceFile)
       await settle(enqueued)
-      if (enqueued) await noteSent($, L, s, tsid)  // queued = "sent" (handed over, not proven stored), as for any learn
-      if (partial?.outcome) partial.outcome.why = enqueued ? 'parked' : 'not_sent'
+      // the proof of a queued trace is its entry (exit 0 also when the queue is off, the meta invalid or the result maybe_sent), as on the non-park path
+      if (q.entry) await noteSent($, L, s, tsid)  // queued = "sent" (handed over, not proven stored), as for any learn
+      if (partial?.outcome) partial.outcome.why = q.entry ? 'parked' : 'not_sent'
       await relLog($, s, { timestamp: await nowIso($), event: 'learn_parked', reason: 'auth_held', hook, session_id: s.sessionId, agent_id: agentId ?? null,
         agent_type: agentType, task_session_id: tsid ?? null, trace_id: qid, enqueued, used_source: source, source: 'mod' })
       if (!enqueued) await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'enqueue_failed',
@@ -593,14 +594,15 @@ export async function partialDeferred($: any, L: Load, s: Sess, text: string, ne
 export async function closeMachineTask($: any, L: Load, s: Sess): Promise<void> {
   const st = await readState($, s, 'main')
   if (!st?.task_origin || typeof st.task_session_id !== 'string' || !st.task_session_id) return
-  // the deferral must be THIS task's: a deferral on disk that names another task hands over no stored answer and is not cleared here (anchor_mismatch)
+  // the deferral must be THIS task's: a deferral on disk that names another task hands over no stored answer and is not cleared by this function
+  // (anchor_mismatch: true on the row); the new prompt's path right after clears every deferral (handlers/prompt.ts clearDeferred), as it did before
   const rawDefer = L.deferred ?? (await readText($, deferFile(s)).catch(() => undefined))?.trim()
   const deferredId = await deferredAnchor($, L, s), mismatch = !!rawDefer && !deferredId
   const tools = (await takeTools($, L, s, 'main')).length
   // sent: the partial learn was dispatched or queued; why: no_work (an open task that did nothing yet), the partial-trace gate's own word, error (the learn
-  // threw), skipped / parked / no_python / not_sent (what the learn did), anchor_mismatch (the deferral on disk named another task)
+  // threw), below_gate (a machine stretch under its gate: dropped), skipped / parked / no_python / not_sent (what the learn did)
   const row = async (sent: boolean, why?: string) => relLog($, s, { timestamp: await nowIso($), event: 'machine_task_closed_by_peer', was: deferredId ? 'deferred' : 'open',
-    task_session_id: st.task_session_id, tools, sent, ...(why ? { why } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})
+    task_session_id: st.task_session_id, tools, sent, ...(why ? { why } : {}), ...(mismatch ? { anchor_mismatch: true } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})
   if (!deferredId && !tools) { await row(false, 'no_work'); return }
   const gate = await partialTracesGate($, L, s)
   if (gate) { await row(false, gate); return }
@@ -611,7 +613,9 @@ export async function closeMachineTask($: any, L: Load, s: Sess): Promise<void> 
   try { r = await learn($, L, s, 'main', '', 'Stop', undefined, undefined, '', st.task_session_id, { follow: null, outcome }, deferredId ? { answer: stored } : undefined) }
   catch { await row(false, 'error'); return }
   const sent = r !== false || outcome.why === 'parked'
-  await row(sent, mismatch ? 'anchor_mismatch' : outcome.why === 'parked' ? 'parked' : sent ? undefined : outcome.why ?? 'not_sent')
+  // a machine stretch learned only on its gate (lib/trace.ts hasStretchWork): its skip there is below_gate
+  const why = outcome.why === 'skipped' && st.machine_stretch ? 'below_gate' : outcome.why
+  await row(sent, why === 'parked' ? 'parked' : sent ? undefined : why ?? 'not_sent')
 }
 
 // 8.4.21 C516: a session that ends with a deferred task. The task is first STORED (0600, in the project's data dir: the state and tool records the learn needs, what the

@@ -35,7 +35,8 @@ const PINS: Record<string, [string, string]> = {
   weak_rejection: ['7c8bd70ed1dda28475d5caacf5886ad05ce52043f5118413d26c3d79d43e57f6', '82c29e43e5f9c4ae2f2feaddadf04ed751e73be3a5820ac38401ecd6daf45e1c'],
 }
 test('CAPABILITY_CONTRACTS: each word\'s descriptor and file are pinned; words and files distinct; the old words are not in it', () => {
-  const T: { word: string; file: string; contract: string }[] = (C as any).CAPABILITY_CONTRACTS ?? []
+  const table: Record<string, { file: string; contract: string }> = (C as any).CAPABILITY_CONTRACTS ?? {}
+  const T = Object.entries(table).map(([word, x]) => ({ word, ...x }))
   expect(T.map(x => x.word).sort()).toEqual(Object.keys(PINS).sort())
   for (const x of T) expect([x.word, C.sha256Hex(x.contract), C.sha256Hex(x.file)]).toEqual([x.word, ...PINS[x.word]!])
   expect([new Set(T.map(x => x.word)).size, new Set(T.map(x => x.file)).size]).toEqual([T.length, T.length])
@@ -62,4 +63,19 @@ test('an old-name file saying on (an 8.4.28 neighbour) is never read; an old fil
   expect(await announced($)).toEqual([false, false])
   await St.storeFullPct($, S, { similar_patterns: [], supports: [] }, true)
   expect([files.get(F('action-trigger.json')), files.get(F('applied-evidence.json'))]).toEqual([on, on])
+})
+
+// grep-style over lib/cohort.ts: the test host gives no file access, so every exported function's own source text (Function.prototype.toString) is
+// searched: no function may name a capability word as a string literal; the readers take their word from the table
+test('every capability word is read through the table: no exported function of lib/cohort.ts names a word literally; files come from the table', () => {
+  const table: Record<string, { file: string }> = (C as any).CAPABILITY_CONTRACTS ?? {}
+  const words = [...Object.keys(table), 'action_trigger', 'applied_evidence']
+  expect(Object.keys(table).length).toBe(8)
+  for (const [name, f] of Object.entries(C)) if (typeof f === 'function') for (const w of words)
+    expect([name, w, (f as any).toString().includes(`'${w}'`) || (f as any).toString().includes(`"${w}"`)]).toEqual([name, w, false])
+  expect([C.VOTE_SCOPE_FILE, C.USER_MESSAGES_FILE, C.PARTIAL_TRACES_FILE, C.TASK_ANSWER_END_FILE, C.ACTION_TRIGGER_ASYNC_FILE, C.SHOW_RECEIPT_FILE, C.APPLIED_EVIDENCE_CLASSES_FILE, C.WEAK_REJECTION_FILE])
+    .toEqual(['vote_scope', 'user_messages', 'partial_traces', 'task_answer_end', 'action_trigger_async', 'show_receipt', 'applied_evidence_classes', 'weak_rejection'].map(w => table[w]?.file))
+  for (const [w, fn] of [['vote_scope', C.serverVoteScope], ['user_messages', C.serverUserMessages], ['partial_traces', C.serverPartialTraces], ['task_answer_end', C.serverTaskAnswerEnd],
+    ['action_trigger_async', C.serverActionTriggerAsync], ['show_receipt', C.serverShowReceipt], ['applied_evidence_classes', C.serverAppliedEvidenceClasses], ['weak_rejection', C.serverWeakRejection]] as const)
+    expect([w, fn({ supports: [w] }), fn({ supports: [] }), fn({})]).toEqual([w, true, false, undefined])
 })

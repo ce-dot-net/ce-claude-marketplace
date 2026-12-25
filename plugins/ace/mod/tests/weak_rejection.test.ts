@@ -1,6 +1,6 @@
 // "Weak rejection": a Haiku reject verdict with 0.5 <= conf < the strong gate (0.8) downvotes ONLY the lessons the previous answer DECLARED
 // ("Patterns used:" line), as feedback {kind, applied_log_ids, vote_scope 'shown', detect_source 'model_weak', model_conf}. Sent only while the
-// server announces BOTH "weak_rejection" and "applied_evidence" (stored like show_receipt, 7 days); off = exactly the pre-change behaviour.
+// server announces BOTH "weak_rejection" and "applied_evidence_classes" (stored like show_receipt, 7 days); off = exactly the pre-change behaviour.
 // The local record last-main-applied.json carries the task's applied_evidence (always, local). Synthetic strings only.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -112,6 +112,16 @@ test('new word: weak_rejection on but only the OLD applied-evidence.json says on
   const h = host(on, base({ model: ans(0.65), files: { ...capFile(WEAK_REJECTION_FILE), [`${ROOT}/${switchFileFor('applied-evidence.json', 'org_t', 'prj_t')}`]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }) } }))
   const { pending, trace } = await flow($, h)
   expect([pending, trace.feedback, checks(h).weak]).toEqual([undefined, undefined, 'off'])
+})
+test('R7-4 send time: a written weak vote is dropped weak_rejection_off when applied_evidence_classes went off (weak_rejection still on)', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+  await task($, h); await settle(h)
+  await submit($, NEUTRAL); await settle(h)
+  expect(JSON.parse(h.files.get(PD)!).detect_source).toBe('model_weak')
+  h.files.set(SW(APPLIED_EVIDENCE_CLASSES_FILE), JSON.stringify({ on: false, at: T0S, org: 'org_t', project: 'prj_t' }))
+  const t = await next($, h)
+  expect([t.feedback, h.files.get(PD)]).toEqual([undefined, undefined])
+  expect(h.rows().find((x: any) => x.event === 'vote_dropped' && x.reason === 'weak_rejection_off')?.kind).toBe('downvote')
 })
 test('g. capabilities off: the pre-change flow (model_no, nothing written; the row only says weak off)', async ($, on) => {
   const h = host(on, base({ model: ans(0.65) }))

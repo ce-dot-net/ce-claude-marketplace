@@ -14,7 +14,7 @@ import { UPDATE_LOCK_SH } from '../lib/sh'
 import { safeComponent } from '../lib/state'
 import { nowIso, relLog } from './log'
 import { readJson, readText, rm, run, writePrivate } from './fs'
-import { type Load, type Sess, ensure, followupMode, pendingVoteFile, readArm, unresolvedEnabled, uuid, voteScopeEnabled, voteTags, weakRejectionAnnounced } from './state'
+import { type Load, type Sess, ensure, followupMode, pendingVoteFile, readArm, unresolvedEnabled, uuid, voteScopeEnabled, voteTags, weakRejectionAnnounced, appliedEvidenceAnnounced } from './state'
 
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts)
 export type VoteKind = 'upvote' | 'downvote'
@@ -177,7 +177,7 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
   // A held vote takeVote would drop anyway (model_weak while weak_rejection is off; `at` 6 h old or more) does not block: it is replaced, with takeVote's row.
   const held = await readJson($, pendingVoteFile(s, d.kind))
   if (held !== undefined) { const k = targetKey(held); if (k === null || k !== t.lockKey) {
-    const hAt = num(held?.at), drop = held?.detect_source === 'model_weak' && !(await weakRejectionAnnounced($, s)) ? 'weak_rejection_off'
+    const hAt = num(held?.at), drop = held?.detect_source === 'model_weak' && !(await weakRejectionAnnounced($, s) && await appliedEvidenceAnnounced($, s)) ? 'weak_rejection_off'
       : hAt === undefined || await $.clock.now() / 1000 - hAt >= REJECTION_PREV_MAX_AGE_S ? 'expired' : null
     if (!drop) return refuseReaction($, s, dd, t, 'pending_other')
     await rm($, pendingVoteFile(s, d.kind))

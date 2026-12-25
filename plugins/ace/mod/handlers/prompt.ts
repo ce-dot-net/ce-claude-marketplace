@@ -136,7 +136,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     let failed: string | null = v.failed
     if (failed === null) failed = await write('downvote', 'model', Math.round(v.conf! * 100) / 100)
     // weak rejection: a reject verdict with 0.5 <= conf < the strong gate downvotes only the lessons the previous answer DECLARED, and only while the
-    // server announces both "weak_rejection" and "applied_evidence". Nothing else changes: the row keeps failed 'model_no'.
+    // server announces both "weak_rejection" and "applied_evidence_classes". Nothing else changes: the row keeps failed 'model_no'.
     let weak: string | undefined
     if (v.reject === true && v.conf !== null && v.conf >= WEAK_REJECTION_MIN_CONF && v.conf < minConf && v.failed === 'model_no') {
       if (!(await weakRejectionAnnounced($, s)) || !(await appliedEvidenceAnnounced($, s))) weak = 'off'

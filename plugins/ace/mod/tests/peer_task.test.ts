@@ -245,8 +245,10 @@ test('R6-3d a deferral on disk that names ANOTHER task: no stored answer of that
   h.put(`${SDIR}/learn-deferred`, 'aaaaaaaa-0000-4000-8000-0000000000ff')
   h.put(`${SDIR}/learn-deferred-answer.json`, JSON.stringify({ task_session_id: 'aaaaaaaa-0000-4000-8000-0000000000ff', answer: 'STORED_ANSWER_OF_B', at: 1 }))
   await meta($, PEER2, 'peer'); await settle(h)
-  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.why])).toEqual([['open', first, 'anchor_mismatch']])
+  expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.sent, r.why, r.anchor_mismatch])).toEqual([['open', first, true, undefined, true]])  // why = the learn's real outcome
   expect(JSON.stringify(traces(h)[0])).not.toContain('STORED_ANSWER_OF_B')
+  // closeMachineTask leaves that other deferral; the new prompt's path then clears every deferral (handlers/prompt.ts clearDeferred), as before
+  expect([h.files.has(`${SDIR}/learn-deferred`), h.files.has(`${SDIR}/learn-deferred-answer.json`)]).toEqual([false, false])
 })
 
 // ---------- review round 6: missing tests (expected to pass) ----------
@@ -296,4 +298,41 @@ test('R6-4 a machine STRETCH closed by a peer with the capability OFF: replaced 
   await meta($, PEER2, 'peer')
   expect([h.learns().length, h.state()!.task_session_id === stretchId]).toEqual([0, false])
   expect(closedRows(h).map((r: any) => [r.task_session_id, r.sent, r.why])).toEqual([[stretchId, false, 'not_announced']])
+})
+
+// ---------- review round 7 ----------
+test('R7-1 a one-call machine STRETCH closed by a peer message: no trace, row sent false why below_gate', async ($, on) => {
+  const h = mk(on, { files: PT_ON, search: distinct })
+  await $.prompt.submit({ text: note(), wait: false, origin: { kind: 'task-notification' } } as any)
+  const stretchId = h.state()!.task_session_id
+  await $.turn.start({ text: note(), turnId: 'n1' } as any)
+  await bash($, 'one call')
+  await meta($, PEER2, 'peer'); await settle(h)
+  expect(h.learns().length).toBe(0)
+  expect(closedRows(h).map((r: any) => [r.task_session_id, r.sent, r.why])).toEqual([[stretchId, false, 'below_gate']])
+})
+test('R7-1 a stretch with 3 calls incl. one Bash closed by a peer message: a partial trace, sent true', async ($, on) => {
+  const h = mk(on, { files: PT_ON, search: distinct })
+  await $.prompt.submit({ text: note(), wait: false, origin: { kind: 'task-notification' } } as any)
+  await $.turn.start({ text: note(), turnId: 'n1' } as any)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/a' } as any); await $.tool.call({ tool: 'Read', file_path: '/proj/b' } as any); await bash($, 'fix it')
+  await meta($, PEER2, 'peer'); await settle(h)
+  expect([h.learns().length, traces(h)[0].partial_deferred]).toEqual([1, true])
+  expect(closedRows(h).map((r: any) => [r.sent, r.why])).toEqual([[true, undefined]])
+})
+const HELD_FILES = () => { const cfg = JSON.stringify({ partialTraces: true }); return { ...PT_ON, '/home/u/.config/ace/config.json': cfg, [`${ROOT}/auth-rejected`]: sha256Hex(cfg) } }
+test('R7-2 auth held and the queue writes NO entry (exit 0): not marked sent, row why not_sent', async ($, on) => {
+  const h = mk(on, { search: distinct, files: HELD_FILES(), queueDrop: true })
+  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
+  await $.turn.start({ text: PEER, turnId: 't0' } as any); await bash($, 'ssh nuc probe the unit')
+  await meta($, PEER2, 'peer')
+  expect(closedRows(h).map((r: any) => [r.task_session_id, r.sent, r.why])).toEqual([[first, false, 'not_sent']])
+  expect(JSON.parse(h.files.get(`${SDIR}/launches.json`) ?? '{}').sent?.[first]).toBe(undefined)
+})
+test('R7-7 no Python for the launcher: row sent false why no_python', async ($, on) => {
+  const h = mk(on, { files: PT_ON, search: distinct, noPython: true })
+  await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
+  await $.turn.start({ text: PEER, turnId: 't0' } as any); await bash($, 'ssh nuc probe the unit')
+  await meta($, PEER2, 'peer')
+  expect(closedRows(h).map((r: any) => [r.task_session_id, r.sent, r.why])).toEqual([[first, false, 'no_python']])
 })
