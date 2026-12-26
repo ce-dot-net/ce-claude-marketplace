@@ -148,9 +148,17 @@ export async function deadLines($: any, root: string): Promise<string> {
 }
 
 // 8.4.12: retention of old session dirs, the port of ace_install_cli.sweep_orphans (P-13): every project's sessions/<dir> untouched for 7 days
-// (a crashed or locked-out session.end), never the current session (known, as the Python sweep had it: the age is the DIRECTORY's mtime, so a session idle for 7+ days that is
-// still resumable could be swept), at most 200 per start, one rm. Best-effort; counts nothing, logs nothing.
+// (a crashed or locked-out session.end), never the current session, at most 200 per start, one rm. Best-effort; counts nothing, logs nothing.
+// 8.4.29: the age is $.fs.stat's (a listing gives a directory mtimeMs 0, so every other session's folder was deleted); a stat that rejects or
+// answers no positive time keeps the folder; a folder whose mod-alive / mod-registered marker was touched within 7 days is kept too (a folder's
+// own mtime moves only when an entry is added or removed, not when a file in it is rewritten). Known: a session idle 7+ days can still be swept.
 export const ORPHAN_MS = 7 * 86_400_000, ORPHAN_MAX = 200
+async function isOrphan($: any, dir: string, cutoff: number): Promise<boolean> {
+  const t = Number((await $.fs.stat(dir).catch(() => null))?.mtimeMs)
+  if (!Number.isFinite(t) || t <= 0 || t >= cutoff) return false
+  const ents: any[] | null = await $.fs.list(dir).catch(() => null)  // file entries carry their own mtimeMs; an unreadable folder is kept
+  return !!ents && !ents.some(f => (f.name === ALIVE || f.name === REGISTERED) && !(Number(f.mtimeMs) < cutoff))
+}
 export async function sweepOrphans($: any, s: Sess) {
   try {
     const cutoff = await $.clock.now() - ORPHAN_MS, cur = s.sdir.slice(s.sdir.lastIndexOf('/') + 1), old: string[] = []
@@ -159,7 +167,8 @@ export async function sweepOrphans($: any, s: Sess) {
       try { dirs = await $.fs.list(`${s.root}/projects/${p.name}/sessions`) } catch { continue }
       for (const d of dirs) {
         if (old.length >= ORPHAN_MAX) break
-        if (d.kind === 'dir' && !d.isLink && d.name !== cur && Number(d.mtimeMs) < cutoff) old.push(`${s.root}/projects/${p.name}/sessions/${d.name}`)
+        const dir = `${s.root}/projects/${p.name}/sessions/${d.name}`
+        if (d.kind === 'dir' && !d.isLink && d.name !== cur && await isOrphan($, dir, cutoff)) old.push(dir)
       }
     }
     if (old.length) await run($, ['rm', '-rf', ...old])

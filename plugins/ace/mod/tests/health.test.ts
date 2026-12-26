@@ -1,8 +1,8 @@
 // Mod crash detection: registration marker, stale-session suspicion, .catch per hook, mod_health in the trace and doctor. Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { CWD, HUMAN, MIN, PDIR, SDIR, SID, host, submit } from './helpers.ts'
-import { caught, healthMeta, healthLines, noteHookFailed, noteSwallowed, register } from '../io/health.ts'
+import { CWD, HUMAN, MIN, PDIR, ROOT, SDIR, SID, host, submit } from './helpers.ts'
+import { ALIVE, REGISTERED, caught, healthMeta, healthLines, noteHookFailed, noteSwallowed, register, sweepOrphans } from '../io/health.ts'
 import { newLoad } from '../io/state.ts'
 import { buildTrace } from '../lib/trace.ts'
 
@@ -254,4 +254,82 @@ test('(8b) the sweep removes at most 200 dirs per start, in one rm call', async 
   await start($)
   expect([...new Set([...h.files.keys()].filter(k => /\/sessions\/o\d+\//.test(k)).map(k => k.split('/sessions/')[1]!.split('/')[0]))].length).toBe(5)
   expect(h.runs.filter((r: any) => r.argv[0] === 'rm' && r.argv.some((a: string) => /sessions\/o\d+$/.test(a))).length).toBe(1)
+})
+
+// 8.4.29: the host's $.fs.list gives a directory mtimeMs 0 (only a regular file carries its own): the sweep takes a folder's age from
+// $.fs.stat and keeps a folder whose mod-alive / mod-registered marker is fresh. Before, every start deleted every other session's folder.
+// the kit's `$` has no fs: capture the host's own handlers and call them as a handler's `$` would
+const direct = (on: any, o: any = {}) => {
+  const hs: Record<string, any> = {}
+  const h = host(((ev: string, ...a: any[]) => { hs[ev] = a[a.length - 1]; return on(ev, ...a) }) as any, o)
+  const call = async (ev: string, e: any) => (await hs[ev](null, e)).value
+  const $ = { clock: { now: async () => h.now() }, fs: { list: (path: string) => call('fs.list', { path }), stat: (path: string) => call('fs.stat', { path }) },
+    process: { run: (argv: string[], init: any) => call('process.run', { argv, init }) } }
+  return { h, $ }
+}
+const snap = (h: any, dir: string) => new Map([...h.files].filter(([k]) => k.startsWith(dir + '/')))
+const liveAndOld = (h: any, pdir: string, tag: string) => {
+  const old = `${pdir}/sessions/old-${tag}`
+  h.put(`${old}/last-main-applied.json`, '{}')  // written now: the caller advances the clock 8 days after
+  return { old, young: `${pdir}/sessions/young-${tag}`, empty: `${pdir}/sessions/empty-${tag}` }
+}
+const youngFiles = (h: any, d: { young: string, empty: string }) => {
+  h.put(`${d.young}/last-main-applied.json`, JSON.stringify({ applied_log_ids: [7, 8] }))
+  h.put(`${d.young}/pending-downvote.json`, JSON.stringify({ applied_log_ids: [7], at: h.now() / 1000 }))
+  h.put(`${d.empty}/.keep`, '')  // the fake fs has no empty directories: one file that is no marker stands for one
+}
+test('(8c) session.start keeps sibling session folders that are minutes old (files byte-identical); only the 8-day-old one goes', async ($, on) => {
+  const h = host(on)
+  const d = liveAndOld(h, PDIR, 'a')
+  h.advance(8 * DAY); youngFiles(h, d); h.advance(5 * MIN)
+  const y = snap(h, d.young), e = snap(h, d.empty)
+  await start($)
+  expect(snap(h, d.young)).toEqual(y); expect(snap(h, d.empty)).toEqual(e)
+  expect(snap(h, d.old).size).toBe(0)
+})
+test('(8d) the same across two projects under the data root', async ($, on) => {
+  const h = host(on)
+  const a = liveAndOld(h, PDIR, 'a'), b = liveAndOld(h, `${ROOT}/projects/other`, 'b')
+  h.advance(8 * DAY); youngFiles(h, a); youngFiles(h, b); h.advance(5 * MIN)
+  const keep = [a.young, a.empty, b.young, b.empty].map(k => [k, snap(h, k)] as const)
+  await start($)
+  for (const [k, v] of keep) expect(snap(h, k)).toEqual(v)
+  expect(snap(h, a.old).size + snap(h, b.old).size).toBe(0)
+})
+test('(8e) a folder whose own mtime is old but whose mod-alive or mod-registered marker is fresh is kept (a live session)', async ($, on) => {
+  const h = host(on)
+  const dirs = [ALIVE, REGISTERED].map(m => ({ m, dir: `${PDIR}/sessions/live-${m}` }))
+  for (const { dir } of dirs) h.put(`${dir}/patterns-used-main.json`, '{}')
+  h.advance(8 * DAY)
+  for (const { m, dir } of dirs) { h.put(`${dir}/${m}`, '1'); h.mtime.set(dir, h.now() - 8 * DAY) }  // a rewrite does not move the folder's own mtime
+  await start($)
+  for (const { m, dir } of dirs) { expect(h.files.has(`${dir}/patterns-used-main.json`)).toBe(true); expect(h.files.has(`${dir}/${m}`)).toBe(true) }
+})
+test('(8f) a stat that rejects keeps that folder (never delete on doubt) and the start does not fail', async ($, on) => {
+  const bad = `${PDIR}/sessions/unstatable`, old = `${PDIR}/sessions/old-x`
+  const h = host(on, { statFail: (p: string) => p === bad ? 'EACCES: stat ' + p : undefined })
+  h.put(`${bad}/x`, '1'); h.put(`${old}/x`, '1')
+  h.advance(8 * DAY)
+  await start($)
+  expect(h.files.has(`${bad}/x`)).toBe(true)
+  expect(h.files.has(`${old}/x`)).toBe(false)
+  expect(h.files.has(`${SDIR}/${REGISTERED}`)).toBe(true)  // the start went on
+})
+test('(8g) the current session\'s own folder is never removed, whatever its age (no fresh marker in it)', async (_$, on) => {
+  const { h, $ } = direct(on)
+  h.put(`${PDIR}/sessions/old-y/x`, '1')
+  h.put(`${SDIR}/patterns-used-main.json`, '{}')
+  h.advance(30 * DAY); h.mtime.set(SDIR, h.now() - 30 * DAY)
+  await sweepOrphans($, { root: ROOT, sdir: SDIR, pdir: PDIR } as any)
+  expect(h.files.has(`${SDIR}/patterns-used-main.json`)).toBe(true)
+  expect(h.files.has(`${PDIR}/sessions/old-y/x`)).toBe(false)  // the same sweep did run: an old sibling went
+})
+test('(8h) the fake host keeps the real contract: $.fs.list gives a directory mtimeMs 0 and size 0, $.fs.stat gives its time', async (_$, on) => {
+  const { h, $ } = direct(on)
+  h.put(`${PDIR}/sessions/s1/x`, 'abc')
+  const ent = (await $.fs.list(`${PDIR}/sessions`)).find((d: any) => d.name === 's1')!
+  expect(ent.kind).toBe('dir'); expect(ent.mtimeMs).toBe(0); expect(ent.size).toBe(0)
+  expect((await $.fs.list(`${PDIR}/sessions/s1`))[0]!.mtimeMs).toBe(h.now())  // a regular file keeps its own
+  const st = await $.fs.stat(`${PDIR}/sessions/s1`)
+  expect(st.kind).toBe('dir'); expect(st.mtimeMs).toBe(h.now())
 })
