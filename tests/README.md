@@ -31,4 +31,4 @@ Applied before collection, for every test:
 
 8.4.12: the Python hooks and their hook-routing harness are gone (the mod is the only chain). What stays: `test_e2e_trace_delivery.py` (the real
 `@ace-sdk/core` against a localhost fake server: the engine learn, the queue replay, the mod's detached learn), `test_mod_claude_cli.py` (the release
-gates: `claude plugin validate --strict` and `claude plugin test`) and the committed goldens under `fixtures/mod`.
+gate `claude plugin validate --strict`; the mod suite, `claude plugin test`, is its own CI step) and the committed goldens under `fixtures/mod`.
