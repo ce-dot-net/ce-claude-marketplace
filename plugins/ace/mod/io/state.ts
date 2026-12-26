@@ -483,22 +483,17 @@ export const pendingVoteFile = (s: Sess, kind: 'downvote' | 'upvote') => `${s.sd
 // the LOCAL join keys of a pending vote (io/reaction.ts writes reaction_id and path): for log rows only, never for a trace
 export const voteTags = (d: any): { reaction_id?: string; path?: string; task_session_id?: string } => ({ ...(typeof d?.reaction_id === 'string' && d.reaction_id ? { reaction_id: d.reaction_id } : {}),
   ...(typeof d?.path === 'string' && d.path ? { path: d.path } : {}), ...(typeof d?.task_session_id === 'string' && d.task_session_id ? { task_session_id: d.task_session_id } : {}) })
-// At the next main trace: the pending downvote's ids (and how the rejection was found), consumed once.
-export function takeDownvote($: any, s: Sess, carryingTsid?: string | null, keep = false) { return takeVote($, s, 'downvote', carryingTsid, keep) }
-export function takeUpvote($: any, s: Sess, carryingTsid?: string | null, keep = false) { return takeVote($, s, 'upvote', carryingTsid, keep) }
+// The pending vote's ids (and how the reaction was found), for its feedback-only trace (io/vote.ts flushVote), consumed once.
 // 8.4.3 unresolved (feedback_unresolved): a pending vote with [] ids counts only with unresolved exactly true while the capability is
-// still on; its target_retrieval_id is passed on only when it is a UUID. An unresolved vote on the carrying task itself (same
-// task_session_id: written in the self-eval window) stays pending for the next main learn.
-export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', carryingTsid?: string | null, keep = false): Promise<{ claimed?: string; ids: number[]; vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: true; target_retrieval_id?: string; task_session_id?: string; tags: ReturnType<typeof voteTags> } | undefined> {
+// still on; its target_retrieval_id is passed on only when it is a UUID.
+export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote'): Promise<{ claimed: string; ids: number[]; vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: true; target_retrieval_id?: string; task_session_id?: string; tags: ReturnType<typeof voteTags> } | undefined> {
   const f = pendingVoteFile(s, kind), d = await readJson($, f)
   if (d === undefined) return undefined
   const unres = Array.isArray(d?.applied_log_ids) && !d.applied_log_ids.length && d.unresolved === true
-  if (unres && carryingTsid && d.task_session_id === carryingTsid) return undefined
-  // 8.4.5: the consumer CLAIMS the file by an atomic rename (a second consumer, a learn and a session.end flush, finds nothing): one delivery.
-  // keep: the claimed file stays (its path is returned) until the caller has verified the delivery; else it goes at once.
-  // 8.4.6: the claim time in the name (mv keeps the vote's mtime): io/vote.ts sweepClaims
+  // 8.4.5: the consumer CLAIMS the file by an atomic rename (a second flush finds nothing): one delivery. The claimed file stays (its path is
+  // returned) until the caller has verified the delivery. 8.4.6: the claim time in the name (mv keeps the vote's mtime): io/vote.ts sweepClaims
   const claimed = `${f}.claim-${Math.floor(await $.clock.now())}-${uuid()}`
-  // the funnel is countable: every vote that is taken but not sent says why (vote_dropped), one that a learn attaches says so (vote_consumed)
+  // the funnel is countable: every vote that is taken but not sent says why (vote_dropped), one that is queued says so (vote_flushed)
   const tags = voteTags(d)  // log rows only: the caller passes the rest of this object to buildTrace, which reads named fields (never tags)
   const row = async (event: string, x: Record<string, unknown>) => { await relLog($, s, { timestamp: await nowIso($), event, kind, ...x, ...tags, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
   const mv = await run($, ['mv', '-n', f, claimed])
@@ -507,15 +502,13 @@ export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', car
   // the same condition as at cast time (handlers/prompt.ts): weak_rejection still announced now
   if (d?.detect_source === 'model_weak' && !(await weakRejectionAnnounced($, s))) { await rm($, claimed); await row('vote_dropped', { reason: 'weak_rejection_off' }); return undefined }
   const dAt = num(d?.at)
-  const done = () => keep ? claimed : undefined
   const idsOk = Array.isArray(d?.applied_log_ids) && (d.applied_log_ids.length || unres)
   if (!(idsOk && dAt !== undefined && await $.clock.now() / 1000 - dAt < REJECTION_PREV_MAX_AGE_S)) { await rm($, claimed); await row('vote_dropped', { reason: idsOk ? 'expired' : 'no_ids' }); return undefined }
-  if (!keep) await rm($, claimed)
   const task_session_id = typeof d.task_session_id === 'string' && d.task_session_id ? d.task_session_id : undefined  // 8.4.5: which task the vote is for (session.end flush)
-  if (!unres) { return { claimed: done(), ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, tags } }
+  if (!unres) { return { claimed, ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, tags } }
   if (!isUuid(d.target_retrieval_id)) { await rm($, claimed); await row('vote_dropped', { reason: 'no_target' }); return undefined }  // 8.4.5: a target-less vote books nothing
-  if (!(await unresolvedEnabled($, s))) { if (keep) await rm($, claimed); await row('vote_dropped', { reason: 'unresolved_off' }); return undefined }
-  return { claimed: done(), ids: [], detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, tags, unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) }
+  if (!(await unresolvedEnabled($, s))) { await rm($, claimed); await row('vote_dropped', { reason: 'unresolved_off' }); return undefined }
+  return { claimed, ids: [], detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, tags, unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) }
 }
 // §16 P2: the deferral survives a mod reload on disk (tsid only).
 export const deferFile = (s: Sess) => `${s.sdir}/learn-deferred`

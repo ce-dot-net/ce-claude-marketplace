@@ -95,7 +95,8 @@ export const SCENARIOS: Record<string, Sc> = {
 const VOTE_FILES = ['pending-downvote.json', 'pending-upvote.json', 'last-downvoted-task']
 // 8.4.23: shown_count, evidenced_count, vote_scope (rejection_check), kept_past_taskless (upvote_check) postdate the frozen 8.4.2 rows;
 // reaction_id, target_kind, target_state (io/reaction.ts counters, pinned in reaction.test.ts) too
-const norm = (r: any) => { const { timestamp, model_ms, shown_count, evidenced_count, vote_scope, kept_past_taskless, reaction_id, target_kind, target_state, ...x } = r; return { ...x, model_ms: model_ms === undefined ? undefined : typeof model_ms } }
+// interactive (rejection_check / upvote_check, pinned in vote_direct.test.ts) too
+const norm = (r: any) => { const { timestamp, model_ms, shown_count, evidenced_count, vote_scope, kept_past_taskless, reaction_id, target_kind, target_state, interactive, ...x } = r; return { ...x, model_ms: model_ms === undefined ? undefined : typeof model_ms } }
 export const lma = (h: any) => { const t = h.files.get(`${SDIR}/last-main-applied.json`); if (t === undefined) return null; const { retrieval_id, shown_ids, state, ...x } = JSON.parse(t); return x }  // state: the record state (io/reaction.ts), pinned in reaction.test.ts
 // task ids are random: each distinct uuid becomes U<n> in order of first appearance (its 8-char prefix U<n>.8)
 const canon = (o: any) => {
@@ -137,14 +138,24 @@ export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<strin
     await settle()
   }
   const rows = h.rows().filter((x: any) => ['rejection_check', 'rejection_detected', 'upvote_check'].includes(x.event)).map(norm)
-  return { h, snap: canon(dropStale(dropStatus({ afterReply, rows, end: { files: voteFiles(h), lma: lma(h) },
+  return { h, snap: canon(dropStale(dropStatus(noVote({ afterReply, rows, end: { files: voteFiles(h), lma: lma(h) },
     feedback: h.learns().map((r: any) => h.trace(r).feedback ?? null), enqueued: h.enqueued.map((q: any) => JSON.parse(q.body ?? '{}').feedback ?? null),
     model: h.modelCalls.filter((c: any) => c.system !== APPROVAL_SYSTEM).map((c: any) => c.system === REJECTION_SYSTEM ? 'rejection' : 'other'),
     // review S3: the whole sent traces, the learn argv (incl. the launcher meta) and the sink files
     full: { traces: h.learns().map((r: any) => h.trace(r)), argv: h.learns().map((r: any) => r.argv), parked: h.enqueued.map((q: any) => ({ argv: q.argv, body: JSON.parse(q.body ?? 'null') })),
       sink: [...h.files.keys()].filter((k: string) => k.startsWith('/home/u/sink/')).map((k: string) => JSON.parse(h.files.get(k)!))
-        .sort((a: any, b: any) => String(a.result?.summary).localeCompare(String(b.result?.summary))) } }))) }
+        .sort((a: any, b: any) => String(a.result?.summary).localeCompare(String(b.result?.summary))) } })))) }
 }
+// Every vote is sent at once on its own feedback-only trace now (io/vote.ts flushVote; pinned in vote_direct.test.ts): the 8.4.2 capture carried it
+// in the next learn trace. Both sides are compared WITHOUT the vote's way out: the learn traces' feedback (the actual one has none), the pending vote
+// files, and the queued feedback-only traces. Every other byte (rows, the lock, the record, the traces, argv, model calls) is still compared.
+const isVoteOnly = (b: any) => !!b && b.feedback !== undefined && Array.isArray(b.trajectory) && !b.trajectory.length
+const noFb = (t: any) => { if (!t || typeof t !== 'object') return t; const { feedback, ...x } = t; return x }
+const noVoteFiles = (f: any) => f && { ...f, 'pending-downvote.json': null, 'pending-upvote.json': null }
+export const noVote = (v: any): any => ({ ...v,
+  ...(v.afterReply ? { afterReply: { ...v.afterReply, files: noVoteFiles(v.afterReply.files) } } : {}), end: { ...v.end, files: noVoteFiles(v.end.files) },
+  feedback: v.feedback.map(() => null), enqueued: v.enqueued.filter((f: any) => f === null),
+  full: { ...v.full, traces: v.full.traces.map(noFb), parked: v.full.parked.filter((q: any) => !isVoteOnly(q.body)), sink: v.full.sink.map(noFb) } })
 
 // every trajectory step of a sent trace now carries `status` (ok | failed | denied | interrupted | unknown); the 8.4.2 golden has none, so the
 // ACTUAL snapshot is compared without that key on trajectory steps (an object with both `step` and `tool`); everything else stays byte-identical.
@@ -193,4 +204,5 @@ const CHILD_HEAD = 'import json,os,re,subprocess,sys,time\n'
 const maskChild = (v: any): any => typeof v === 'string'
   ? (v.startsWith(CHILD_HEAD) ? '<LEARN_CHILD>' : v.replace(/"import json,os,re,subprocess,sys,time\\n(?:[^"\\]|\\.)*"/g, '"<LEARN_CHILD>"'))
   : Array.isArray(v) ? v.map(maskChild) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskChild(x)])) : v
-export const GOLDEN: any = maskChild({ ...G845, sink_phrase_down: sink845(G845.sink_phrase_down) })
+const G846: any = maskChild({ ...G845, sink_phrase_down: sink845(G845.sink_phrase_down) })
+export const GOLDEN: any = Object.fromEntries(Object.entries(G846).map(([k, v]) => [k, noVote(v)]))

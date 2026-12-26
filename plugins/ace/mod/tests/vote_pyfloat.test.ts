@@ -17,7 +17,7 @@ const DEAD = `${PDIR}/sessions/dead-session`
 const traces = (hh: any) => hh.enqueued.map((q: any) => JSON.parse(q.body))
 const FRAC = 1800.5, CONF = 0.87
 
-test('orphan sweep: the rewritten vote keeps a fractional at / model_conf and is re-sent (not dropped as expired)', async ($, on) => {
+test('orphan sweep: the recovered vote keeps a fractional at / model_conf and is re-sent (not dropped as expired), no retrieval id added', async ($, on) => {
   const hh = host(on, base()); await start($); await tick()
   const at = hh.now() / 1000 - FRAC
   hh.put(`${DEAD}/last-main-applied.json`, JSON.stringify({ task_session_id: 'task-dead', applied_log_ids: [7, 8], at, retrieval_id: RID }))
@@ -25,10 +25,10 @@ test('orphan sweep: the rewritten vote keeps a fractional at / model_conf and is
     JSON.stringify({ applied_log_ids: [7, 8], at, task_session_id: 'task-dead', detect_source: 'model', model_conf: CONF }))
   await end($)
   expect([...hh.files.values()].some((t: string) => t.includes('"v"'))).toBe(false)
-  expect(traces(hh).map((t: any) => [t.feedback.kind, t.feedback.applied_log_ids, t.feedback.retrieval_id, 'timestamp' in t])).toEqual([['upvote', [7, 8], RID, false]])  // no trace timestamp
+  expect(traces(hh).map((t: any) => [t.feedback.kind, t.feedback.applied_log_ids, 'retrieval_id' in t.feedback, 'timestamp' in t])).toEqual([['upvote', [7, 8], false, false]])  // no trace timestamp
 })
 
-test('flushVote fail(): the parked vote keeps a fractional at / model_conf (the retrieval id is added from the record)', async ($, on) => {
+test('flushVote fail(): the parked vote keeps a fractional at / model_conf (moved as it is: no retrieval id added)', async ($, on) => {
   const hh = host(on, base({ queueExit: 1 })); await start($); await tick()
   const at = hh.now() / 1000 - FRAC
   hh.put(`${SDIR}/last-main-applied.json`, JSON.stringify({ task_session_id: 'task-1', applied_log_ids: [11, 12], at, answer_tail: 'x', retrieval_id: RID }))
@@ -39,7 +39,7 @@ test('flushVote fail(): the parked vote keeps a fractional at / model_conf (the 
   expect(text).toBeDefined()
   expect(text).not.toContain('"v"')
   const v = pyLoads(text)
-  expect([num(v.at), num(v.model_conf), v.retrieval_id, v.applied_log_ids]).toEqual([at, CONF, RID, [11, 12]])
+  expect([num(v.at), num(v.model_conf), v.retrieval_id, v.applied_log_ids]).toEqual([at, CONF, undefined, [11, 12]])
 })
 
 test('rejection and upvote paths leave an unflagged record without kept_past_taskless', async ($, on) => {

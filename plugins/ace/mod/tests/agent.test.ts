@@ -202,9 +202,9 @@ test('ACE_FORK_RETRIEVAL_ID=1: the MAIN trace never carries fork_of; a non-fork 
   await done($)
   expect(h.learns().map((l: any) => 'fork_of' in h.trace(l))).toEqual([false, false])
 })
-// feedback (up- and downvote) lives ONLY in the main trace: a fork / subagent trace never carries it and never consumes the pending marker
+// no learn trace carries a vote (fork, subagent or main): every vote leaves on its own feedback-only trace; a pending marker is left for that flush
 for (const kind of ['downvote', 'upvote'])
-  test(`ACE_FORK_RETRIEVAL_ID=1: a fork trace with a pending ${kind} has no feedback and leaves the marker for the main trace; fork_of is exactly {parent_retrieval_id}`, async ($, on) => {
+  test(`ACE_FORK_RETRIEVAL_ID=1: a fork trace with a pending ${kind} has no feedback and leaves the marker (the main trace takes none either); fork_of is exactly {parent_retrieval_id}`, async ($, on) => {
     const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_FORK_RETRIEVAL_ID: '1' } })
     await submit($)
     const rid = h.state()!.retrieval_id
@@ -220,7 +220,7 @@ for (const kind of ['downvote', 'upvote'])
     await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
     await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
     await done($)
-    expect(h.trace(h.learns()[1]!).feedback).toEqual({ kind, applied_log_ids: [4242], detect_source: 'phrase' })
+    expect(['feedback' in h.trace(h.learns()[1]!), h.files.has(f)]).toEqual([false, true])
   })
 test('§16 P7 ACE_SUBAGENT_INJECT_FORKS=1 restores the fork search', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_SUBAGENT_INJECT_FORKS: '1' } })

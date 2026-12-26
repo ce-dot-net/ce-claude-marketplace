@@ -14,7 +14,7 @@ import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, bound, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct } from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, bound, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, voteTrace, withPct } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
 // 8.4.5: the full arm and its render_full_pct switch are gone (tests/full_removed.test.ts pins that they have no effect).
@@ -23,7 +23,7 @@ test('rejection phrases: the shared fixture cases (parity with ace_feedback.reje
   for (const c of REJECTION_CASES as any[]) expect([c.text, rejectionProbe(c.text).matched]).toEqual([c.text, c.match])
 })
 
-test('rejection + previous evidenced ids + gate on -> feedback downvote on the next main trace, once', async ($, on) => {
+test('rejection + previous evidenced ids + gate on -> feedback downvote on its own queued trace, once', async ($, on) => {
   const { a, log } = st8a()
   const h = host(on, { defaultArm: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' } })
   const t2 = await rejectFlow($, h, 'applied ' + a, () => submit($, 'falsch'))
@@ -58,7 +58,8 @@ test('rejection: gate off (default) -> nothing; the server gate in a search resp
   await submit($, 'das ist falsch')
   await mainTask($, h)
   await done($, 'x')
-  expect(h.trace(h.learns()[3]!).feedback?.kind).toBe('downvote')
+  expect(h.trace(h.learns()[3]!).feedback).toBe(undefined)
+  expect(voteTrace(h).feedback?.kind).toBe('downvote')
 })
 
 test('rejection: no previous evidenced ids, a negated phrase, a machine prompt or a slash command -> nothing', async ($, on) => {
@@ -159,5 +160,6 @@ test('8.2.9 a main Stop without task state (e.g. a task-notification turn) keeps
   await submit($, 'falsch')
   await mainTask($, h)
   await done($, 'x')
-  expect(h.trace(h.learns()[1]!).feedback).toEqual({ kind: 'downvote', applied_log_ids: [log], detect_source: 'phrase' })
+  expect(h.trace(h.learns()[1]!).feedback).toBe(undefined)
+  expect(voteTrace(h).feedback).toEqual({ kind: 'downvote', applied_log_ids: [log], detect_source: 'phrase' })
 })

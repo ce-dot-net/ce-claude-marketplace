@@ -21,14 +21,14 @@ test('a pending upvote at session.end -> ONE queued feedback trace {kind, ids, d
   await end($)
   expect(hh.enqueued.length).toBe(1)
   const t = traces(hh)[0]
-  expect(t.feedback).toEqual({ kind: 'upvote', applied_log_ids: [11, 12], retrieval_id: RID, detect_source: 'ui' })
+  expect(t.feedback).toEqual({ kind: 'upvote', applied_log_ids: [11, 12], detect_source: 'ui' })  // the named ids are the vote: no retrieval_id (it would win over them)
   // server ruling (feedback-only early exit): nothing that could link the trace to the voted task's search or trace
   for (const k of ['retrieval_id', 'session_id', 'task_session_id', 'conversation_id', 'agent_id', 'parent_agent_id', 'fork_of', 'render_variant', 'render_path', 'render_control_pct', 'render_layout'])
     expect(k in t).toBe(false)
   expect([t.applied_log_ids, t.playbook_used, t.trajectory]).toEqual([[], [], []])
   expect('timestamp' in t).toBe(false)  // the client sends no trace timestamp
   expect('git' in t).toBe(false)  // a vote-only trace carries no git (with git the server counts it as a task trace)
-  expect(JSON.stringify(t).split(RID).length - 1).toBe(1)  // the retrieval id appears once: inside feedback
+  expect(JSON.stringify(t).includes(RID)).toBe(false)  // the retrieval id appears nowhere
   expect(hh.files.has(UP)).toBe(false)
   const job = JSON.parse(hh.enqueued[0].argv[hh.enqueued[0].argv.length - 1])
   expect([job.meta.retrieval_id, job.meta.applied_log_ids, job.meta.session_id]).toEqual([null, [], SID])  // the replay passes meta.retrieval_id as a flag: never set
@@ -37,7 +37,7 @@ test('a pending upvote at session.end -> ONE queued feedback trace {kind, ids, d
 test('a phrase vote is flushed too (any detect_source), with its own source kept', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); rec(hh); vote(hh, 'down', { detect_source: 'phrase' })
   await end($)
-  expect(traces(hh)[0].feedback).toEqual({ kind: 'downvote', applied_log_ids: [11, 12], retrieval_id: RID, detect_source: 'phrase' })
+  expect(traces(hh)[0].feedback).toEqual({ kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'phrase' })
 })
 
 test('downvote beats a waiting upvote: one feedback per trace', async ($, on) => {
@@ -66,15 +66,16 @@ test('no pending vote: nothing queued (a plain session.end is unchanged)', async
   expect(hh.enqueued.length).toBe(0)
 })
 
-test('no double delivery: a vote the next main learn already took is not flushed again', async ($, on) => {
+test('a vote left in the pending slot is never carried by the next main learn; the session-end flush sends it once', async ($, on) => {
   const hh = host(on, base()); const { a, log } = st8a()
   await start($); await tick()
   await mainTask($, hh); await done($, 'applied ' + a)
   hh.put(UP, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: null, detect_source: 'ui' }))
   await mainTask($, hh); await done($, 'next')
-  expect(hh.trace(hh.learns()[1]!).feedback.kind).toBe('upvote')
+  expect(hh.trace(hh.learns()[1]!).feedback).toBeUndefined()
   await end($)
-  expect(hh.enqueued.length).toBe(0)
+  expect(traces(hh).map((t: any) => t.feedback.kind)).toEqual(['upvote'])
+  expect(hh.rows().filter((x: any) => x.event === 'vote_flushed').map((x: any) => x.when)).toEqual(['session_end'])
 })
 
 test('text-free: the flushed trace carries no answer text and no prompt', async ($, on) => {
@@ -153,18 +154,17 @@ test('a second vote of the same kind that also fails to queue is not lost: it ge
   expect(hh.rows().filter((x: any) => x.event === 'vote_flushed' && x.queued).length).toBe(2)
 })
 
-test('a vote parked in one session and restored in a later one still sends feedback.retrieval_id (inside feedback only)', async ($, on) => {
+test('a vote parked in one session and restored in a later one names its ids only: no retrieval_id anywhere; its row says restore', async ($, on) => {
   let code = 1
   const hh = host(on, base({ queueExit: () => code })); await start($); await tick(); rec(hh); vote(hh, 'up')
   await end($)
-  expect(JSON.parse(hh.files.get(unsent)!).retrieval_id).toBe(RID)
+  expect('retrieval_id' in JSON.parse(hh.files.get(unsent)!)).toBe(false)  // parked as it was (a plain mv)
   code = 0
-  hh.files.delete(REC)  // the later session has no (matching) last record
   await start($); await tick(); await end($)
   const t = traces(hh).filter((x: any) => x.feedback).pop()
-  expect(t.feedback.retrieval_id).toBe(RID)
-  expect('retrieval_id' in t).toBe(false)
-  expect(JSON.stringify(t).split(RID).length - 1).toBe(1)
+  expect(t.feedback).toEqual({ kind: 'upvote', applied_log_ids: [11, 12], detect_source: 'ui' })
+  expect(JSON.stringify(t).includes(RID)).toBe(false)
+  expect(hh.rows().filter((x: any) => x.event === 'vote_flushed').map((x: any) => x.when)).toEqual(['restore'])
 })
 
 // ---- 8.4.5 flush carries the session's real headless-gate fields; the shared idsFeedback builder; the funnel is countable from the log
@@ -180,12 +180,10 @@ test('the flush trace carries the session\'s REAL interactive flag and human_pro
   expect([t.interactive, t.human_prompt_count]).toEqual([true, 3])
 })
 
-test('headless session (isInteractive false, no human prompt): interactive false, no human_prompt_count (never defaulted)', async ($, on) => {
+test('headless session (isInteractive false): the session-end flush queues nothing (a headless session sends no vote)', async ($, on) => {
   const hh = host(on, base()); await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any); await tick(); rec(hh); vote(hh, 'up')
   await end($)
-  const t = traces(hh)[0]
-  expect(t.interactive).toBe(false)
-  expect('human_prompt_count' in t).toBe(false)
+  expect(hh.enqueued.length).toBe(0)
 })
 
 test('vote_scope goes through the one idsFeedback builder: shown always, evidenced only with the capability', async ($, on) => {
@@ -228,15 +226,6 @@ test('log: a waiting upvote beaten by a downvote is logged superseded_by_downvot
   const f = host(on, base()); await start($); await tick(); rec(f); vote(f, 'up'); vote(f, 'down')
   await end($)
   expect(rowsOf(f, 'vote_dropped').map((r: any) => [r.kind, r.reason])).toEqual([['upvote', 'superseded_by_downvote']])
-})
-
-test('log: vote_consumed when a normal learn attaches the vote', async ($, on) => {
-  const hh = host(on, base()); const { a, log } = st8a()
-  await start($); await tick()
-  await mainTask($, hh); await done($, 'applied ' + a)
-  hh.put(UP, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: null, detect_source: 'ui' }))
-  await mainTask($, hh); await done($, 'next')
-  expect(rowsOf(hh, 'vote_consumed').map((r: any) => [r.kind, r.ids])).toEqual([['upvote', 1]])
 })
 
 test('flush: enqueue timed out after the entry was written -> sent (the entry exists), not parked', async ($, on) => {
@@ -315,10 +304,9 @@ test('every feedback-only trace of the session.end flush (first, restored, recov
   for (const t of fb) expect([typeof t.task, t.task]).toEqual(['string', 'User request: '])  // ace_trace_queue.is_feedback_only takes this exact body
 })
 
-// 8.4.6: the server links a feedback-only vote -> feedback.retrieval_id -> the judged task's stored trace (and its git.session_commits).
-// End to end, no seeded record: a real task (search, learn), a real phrase vote on it, a session.end flush that cannot queue (parked),
-// and the restore + flush of the next session: every flushed body names the judged task's own search, inside feedback only.
-test('a vote flushed on its own (session end, then parked and restored) carries the retrieval_id of the search it judges', async ($, on) => {
+// End to end, no seeded record: a real task (search, learn), a real phrase vote on it, a send at cast and a session.end flush that cannot queue
+// (parked), and the restore + flush of the next session: no flushed body names any search (the named ids are the vote).
+test('a vote sent on its own (at cast, then parked and restored) carries no retrieval_id, top-level or in feedback', async ($, on) => {
   let code = 1
   const hh = host(on, base({ queueExit: () => code })); const { a } = st8a()
   await start($); await tick()
@@ -327,32 +315,31 @@ test('a vote flushed on its own (session end, then parked and restored) carries 
   expect(typeof judged.retrieval_id).toBe('string')
   expect(judged.conversation_id).toBe(SID)
   await $.prompt.submit({ text: 'das ist falsch', wait: false, origin: { kind: 'composer' } } as any); await tick()
-  await end($)  // the flush cannot queue: the vote is parked in the project dir
   const parked = `${'/home/u/.claude/plugins/data/ace-inline/projects/prj_t'}/unsent-vote-downvote.json`
-  expect(JSON.parse(hh.files.get(parked)!).retrieval_id).toBe(judged.retrieval_id)
+  expect(hh.files.has(parked)).toBe(true)  // the send at cast could not queue: parked in the project dir
+  await end($)  // the session-end flush restores it and cannot queue either: parked again
   code = 0
   await start($); await tick(); await end($)  // restored into the next session and flushed
   const bodies = traces(hh).filter((t: any) => t.feedback)
-  expect(bodies.length).toBe(2)  // the failed attempt and the one that left
+  expect(bodies.length).toBe(3)  // two failed attempts and the one that left
   for (const t of bodies) {
-    expect([t.feedback.kind, t.feedback.retrieval_id]).toEqual(['downvote', judged.retrieval_id])
-    expect('retrieval_id' in t).toBe(false)  // feedback only (server ruling: no top-level link)
+    expect(t.feedback.kind).toBe('downvote')
+    expect(JSON.stringify(t).includes(judged.retrieval_id)).toBe(false)  // no link to the judged search, top-level or in feedback
     expect('git' in t).toBe(false)  // first flush and restored flush alike: no git key at all
   }
   expect(hh.files.has(parked)).toBe(false)
 })
 
-// F2: a recovered orphan carries feedback.retrieval_id from its ORIGINATING session's record (matched by task_session_id, the normal
-// rule); the claim itself holds ids + task_session_id only, and the restoring session has no record of that task.
+// a recovered orphan names its ids only: no retrieval_id is taken from any record (its originating session's either)
 const orphanBare = (hh: any) => { const f = claimFile(hh, 20 * 60_000); hh.put(f, JSON.stringify({ applied_log_ids: [7, 8], at: hh.now() / 1000 - 60 * 30, task_session_id: 'task-dead', detect_source: 'ui' })); return f }
-test('orphan sweep: the recovered vote takes retrieval_id from the originating session record (task_session_id match)', async ($, on) => {
+test('orphan sweep: the recovered vote takes no retrieval_id, also from a matching originating record', async ($, on) => {
   const hh = host(on, base()); await start($); await tick()
   hh.put(`${DEAD}/last-main-applied.json`, JSON.stringify({ task_session_id: 'task-dead', applied_log_ids: [7, 8], at: hh.now() / 1000 - 60 * 30, retrieval_id: RID }))
   orphanBare(hh)
   await end($)
   const t = traces(hh)[0]
-  expect([t.feedback.applied_log_ids, t.feedback.retrieval_id]).toEqual([[7, 8], RID])
-  expect('retrieval_id' in t).toBe(false)
+  expect(t.feedback.applied_log_ids).toEqual([7, 8])
+  expect(JSON.stringify(t).includes(RID)).toBe(false)
 })
 test('orphan sweep: an originating record of ANOTHER task lends no retrieval_id', async ($, on) => {
   const hh = host(on, base()); await start($); await tick()
@@ -362,68 +349,31 @@ test('orphan sweep: an originating record of ANOTHER task lends no retrieval_id'
   expect('retrieval_id' in traces(hh)[0].feedback).toBe(false)
 })
 
-// F1: a holder that launched the task trace carrying the vote, then died before settling: the sweep re-sends the vote once, as its own
-// feedback-only trace under a FRESH queue id (Idempotency-Key): the key is never reused, so that vote can be booked twice (CHANGELOG 8.4.6 Known limits).
-test('orphan sweep: a vote already sent with its task trace is re-sent once, under a fresh key', async ($, on) => {
+// F1: a flush that handed the vote over, then died before removing its claim: the sweep re-sends the vote once, as its own feedback-only
+// trace under a FRESH queue id (Idempotency-Key): the key is never reused, so that vote can be booked twice (CHANGELOG 8.4.6 Known limits).
+test('orphan sweep: a vote already handed over at cast whose claim was left behind is re-sent once, under a fresh key', async ($, on) => {
   let snap: [string, string] | undefined
   const hh: any = host(on, base({ beforeWrite: async (p: string) => {
     if (snap || !p.includes('/tmp/ace-trace-')) return
     const k = [...hh.files.keys()].find((x: string) => x.startsWith(`${UP}.claim-`))
     if (k) snap = [k, hh.files.get(k)!]
-  } })); const { a, log } = st8a()
-  await start($); await tick()
-  await mainTask($, hh); await done($, 'applied ' + a)
-  hh.put(UP, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: 'task-v', detect_source: 'ui' }))
-  await mainTask($, hh); await done($, 'next')
-  const sent = hh.learns()[1]!
-  expect(hh.trace(sent).feedback.kind).toBe('upvote')
-  const key = /ace-trace-([0-9a-f-]+)\.json$/.exec(hh.flag(hh.learnArgv(sent), '--transcript'))![1]
+  } }))
+  await start($); await tick(); rec(hh)
+  await $.command.run({ command: 'ace-up', args: '' })
+  const first = hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback)
+  expect(first.length).toBe(1)
+  const key = jobOf(first[0]).id
   expect(snap).toBeDefined()
-  hh.put(snap![0], snap![1])  // the crash: settle never ran, the claim stays behind
+  hh.put(snap![0], snap![1])  // the crash: the claim stays behind
   await hh.clock.advance(20 * 60_000)
   await end($)
   const fb = hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback)
-  expect(fb.length).toBe(1)
-  expect(JSON.parse(fb[0].argv[fb[0].argv.length - 1]).id).not.toBe(key)
+  expect(fb.length).toBe(2)
+  expect(jobOf(fb[1]).id).not.toBe(key)
 })
 
 const K = '12345678-9abc-4def-8123-456789abcdef'
 const jobOf = (q: any) => JSON.parse(q.argv[q.argv.length - 1])
-
-// F-P2: the producer stores the judged task's retrieval_id in the pending vote. The carrying task Y overwrites last-main-applied.json
-// BEFORE it claims the vote; after a crash past the claim the originating session's record is Y's, so only the stored value keeps the link.
-// No seeding: a real task X (search X), a real phrase downvote on it, a real task Y (search Y) whose learn claims the vote, the crash
-// (the claim stays, the session dir is left behind as a dead session), and the sweep + flush of a later session.
-test('a recovered orphan vote keeps the retrieval_id of the task it judged, not the carrying task\'s', async ($, on) => {
-  const RID_Y = '99999999-8888-4777-8666-555555555555'
-  let stdout = S8, snap: [string, string] | undefined
-  const hh: any = host(on, base({ search: () => ({ stdout }), beforeWrite: async (p: string) => {
-    if (snap || !p.includes('/tmp/ace-trace-')) return
-    const k = [...hh.files.keys()].find((x: string) => x.startsWith(`${DOWN}.claim-`))
-    if (k) snap = [k, hh.files.get(k)!]
-  } })); const { a } = st8a()
-  await start($); await tick()
-  await mainTask($, hh); await done($, 'applied ' + a)
-  const ridX = hh.trace(hh.learns()[0]!).retrieval_id
-  expect(ridX).toBe('bc01bfce-6a27-40df-8bf8-754472154e76')
-  await $.prompt.submit({ text: 'das ist falsch', wait: false, origin: { kind: 'composer' } } as any); await tick()
-  expect(hh.files.has(DOWN)).toBe(true)
-  stdout = S8.split(ridX).join(RID_Y)  // task Y has its own search
-  await mainTask($, hh); await done($, 'task Y')
-  const y = hh.trace(hh.learns()[1]!)
-  expect([y.retrieval_id, y.feedback?.kind]).toEqual([RID_Y, 'downvote'])
-  expect(snap).toBeDefined()
-  hh.put(snap![0], snap![1])  // the crash: settle never ran, the claim stays behind
-  for (const k of [...hh.files.keys()].filter((x: string) => x.startsWith(`${SDIR}/`))) {  // the crashed session's dir, as a later session finds it
-    hh.put(k.replace(SDIR, DEAD), hh.files.get(k)!); hh.files.delete(k)
-  }
-  expect(JSON.parse(hh.files.get(`${DEAD}/last-main-applied.json`)!).retrieval_id).toBe(RID_Y)  // the record moved on to task Y
-  await hh.clock.advance(20 * 60_000)
-  await start($); await tick(); await end($)
-  const fb = traces(hh).filter((t: any) => t.feedback?.kind === 'downvote' && !t.retrieval_id)
-  expect(fb.length).toBe(1)
-  expect(fb[0].feedback.retrieval_id).toBe(ridX)
-})
 
 // The restore race: a fresh vote B lands in the pending slot between the restore's empty-slot check and its `mv -n` (which then leaves the
 // parked vote A in place and still exits 0). The restore owns nothing then: A stays parked, B is not touched. Both survive, neither is

@@ -81,7 +81,7 @@ test('unload part 2b: a typed reaction after the reload finds the surviving targ
   await start($)
   const text = (await $.command.run({ command: 'ace-down', args: '' })).text as string
   expect(text).toMatch(/Vote noted/)
-  expect(JSON.parse(h.files.get(DOWN)!).task_session_id).toBe(JSON.parse(keptB[REC]!).task_session_id)
+  expect(JSON.parse(h.wrote.get(DOWN)!).task_session_id).toBe(JSON.parse(keptB[REC]!).task_session_id)  // as written (it was sent at once)
 })
 test('unload: a re-enable more than 10 minutes later is no crash (the unload marked this load ended; the next load starts a fresh run)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), files: kept })

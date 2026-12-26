@@ -2,7 +2,8 @@
 // target record (last-main-applied.json). Five paths: a band key (ui/band.ts), /ace-up /ace-down (commands/vote.ts), a phrase, the model and the weak
 // model verdict (handlers/prompt.ts: detection and the per-path gates stay there). resolveTarget turns the record into a target; castReaction runs the
 // shared steps of all five: session dir, no-target drop, lock, atomic claim, a strong vote replacing a pending weak one, the opposite vote of the same
-// task dropped, the pending vote file, the lock, one log row. takeVote (io/state.ts) hands the file to the next main trace: no new channel.
+// task dropped, the pending vote file, the lock, one log row, and the send at once: io/vote.ts flushVote queues the vote as its own feedback-only
+// trace (the session-end path; no learn trace carries a vote).
 // followup-target.json (io/state.ts followupTargetFile) is a SECOND, separate target file with its own life (the final record only, removed at every
 // human turn end): it is deliberately not merged here.
 // Text-free: ids, task ids, times; the log rows carry counts, booleans, ids and fixed words only. reaction_id is a LOCAL join key (log rows and the
@@ -14,6 +15,7 @@ import { UPDATE_LOCK_SH } from '../lib/sh'
 import { safeComponent } from '../lib/state'
 import { nowIso, relLog } from './log'
 import { readJson, readText, rm, run, writePrivate } from './fs'
+import { flushVote } from './vote'
 import { type Load, type Sess, ensure, followupMode, pendingVoteFile, readArm, unresolvedEnabled, uuid, voteScopeEnabled, voteTags, weakRejectionAnnounced } from './state'
 
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts)
@@ -119,9 +121,10 @@ export async function ballot($: any, L: Load): Promise<{ s: Sess; t: Resolved; r
 // ---------- the counters ----------
 const tgtFields = (t: Resolved) => ({ target_kind: t.kind, target_state: t.state, task_session_id: t.tsid })
 // one row per reaction chance, before any judge and before any early return
-export async function noteReactionSeen($: any, s: Sess, reactionId: string, path: 'typed' | 'key' | 'command', t: Resolved, mode: string): Promise<void> {
+// interactive: session.start's isInteractive (null = unknown), so headless chances are counted apart
+export async function noteReactionSeen($: any, s: Sess, reactionId: string, path: 'typed' | 'key' | 'command', t: Resolved, mode: string, interactive: boolean | undefined): Promise<void> {
   await relLog($, s, { timestamp: await nowIso($), event: 'reaction_seen', reaction_id: reactionId, path, target_kind: t.kind, target_state: t.state,
-    target_age_s: t.age_s === null ? null : Math.round(t.age_s), task_session_id: t.tsid, followup_mode: mode, session_id: s.sessionId, source: 'mod' }).catch(() => {})
+    target_age_s: t.age_s === null ? null : Math.round(t.age_s), task_session_id: t.tsid, followup_mode: mode, interactive: interactive ?? null, session_id: s.sessionId, source: 'mod' }).catch(() => {})
 }
 // The key path's denominator: one vote_row_shown per task the band row is drawn for, per load. A reload or the 500-entry reset can repeat a row:
 // readers count one per task_session_id. Fire and forget (no spawn awaited inside the render); the id joins the set once the row was handed to the logger.
@@ -153,16 +156,17 @@ export const refusalText = (r: Refusal): string => r === 'control' ? 'ACE: no vo
 
 // ---------- the intake ----------
 // key / command: { L, expectTsid? } (the target is resolved here; expectTsid = the task the band row was drawn for, a record that moved on since is
-// 'stale_row'). typed: { s, t } = resolveTarget's result for the judged record. One feedback per task across every producer: the atomic claim (mkdir)
-// is taken BEFORE the pending file is written; it fails closed, never twice.
-export async function castReaction($: any, d: Detected, from: { L: Load; expectTsid?: string } | { s: Sess; t: Resolved }): Promise<'ok' | Refusal> {
-  const ui = 'L' in from, dd = { ...d, reactionId: d.reactionId ?? uuid() }
+// 'stale_row'). typed: { s, t, L } = resolveTarget's result for the judged record. One feedback per task across every producer: the atomic claim (mkdir)
+// is taken BEFORE the pending file is written; it fails closed, never twice. Then the vote is sent at once (flushVote 'cast'); a hand-over that fails
+// parks it for the session-end flush (its own row there), the lock stays: the task counts as voted.
+export async function castReaction($: any, d: Detected, from: { L: Load; expectTsid?: string } | { s: Sess; t: Resolved; L?: Load }): Promise<'ok' | Refusal> {
+  const ui = !('t' in from), dd = { ...d, reactionId: d.reactionId ?? uuid() }  // typed: { s, t, L? }
   let s: Sess, t: Resolved
-  if (ui) {
+  if (!('t' in from)) {
     const b = await ballot($, from.L)
     if (!b) return 'no_record'  // no session: nothing to vote on, and nowhere to log
     ;({ s, t } = b)
-    await noteReactionSeen($, s, dd.reactionId, d.path === 'key' ? 'key' : 'command', t, await followupMode($, s))
+    await noteReactionSeen($, s, dd.reactionId, d.path === 'key' ? 'key' : 'command', t, await followupMode($, s), from.L.interactive)
     const why = b.refusal ?? (from.expectTsid !== undefined && t.tsid !== from.expectTsid ? 'stale_row' : null)
     if (why) return refuseReaction($, s, dd, t, why)
   } else ({ s, t } = from)
@@ -171,8 +175,8 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
   if (unresolved && !t.target) return refuseReaction($, s, dd, t, 'no_target')  // 8.4.5: an unresolved vote without a UUID target books nothing on the server
   if (d.path !== 'model_weak') await supersedeWeak($, s, t.tsid)  // a strong vote replaces a still-pending weak one of the same task
   if (t.lockKey && (await readText($, voteLock(s)))?.trim() === t.lockKey) return refuseReaction($, s, dd, t, 'voted')
-  // a still-pending vote of the SAME kind for ANOTHER target is never touched: this reaction is refused (no claim, no lock), the older vote goes out
-  // with the next main learn, and then this task can be voted on. A target is its task id; without one, the vote's lock key ('none:<at>'): two votes
+  // a still-pending vote of the SAME kind for ANOTHER target (its send at once is in flight, or its hand-over failed and it fell back to the slot) is
+  // never touched: this reaction is refused (no claim, no lock), the older vote goes out first, and then this task can be voted on. A target is its task id; without one, the vote's lock key ('none:<at>'): two votes
   // without a task id are the same target only with the same lock key (null never equals null).
   // A held vote takeVote would drop anyway (model_weak while weak_rejection is off; `at` 6 h old or more) does not block: it is replaced, with takeVote's row.
   const held = await readJson($, pendingVoteFile(s, d.kind))
@@ -197,7 +201,7 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
     if (t.lockKey) await writePrivate($, voteLock(s), t.lockKey)  // every producer reads this file
   } catch {
     // never a claimed task without its vote: the claim goes, and a pending file of THIS reaction (written before the lock failed) with it. A file this
-    // reaction wrote that is gone was taken by a learn (takeVote is the only remover of a same-kind file of a claimed task): the vote travels, the claim stays
+    // reaction wrote that is gone was taken by a flush (takeVote is the only remover of a same-kind file of a claimed task): the vote travels, the claim stays
     const mine = (await readJson($, pendingVoteFile(s, d.kind)))?.reaction_id === dd.reactionId
     if (!(wrote && !mine)) {
       if (mine) await rm($, pendingVoteFile(s, d.kind))
@@ -210,6 +214,7 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
     scope, ids: ids.length, ...(unresolved ? { unresolved: true } : {}), reaction_id: dd.reactionId, ...tgtFields(t), ...(d.model_conf !== undefined ? { model_conf: d.model_conf } : {}),
     session_id: s.sessionId, source: 'mod' }).catch(() => {})
   if (ui) await $.state.set(VOTE_STATE, `voted:${t.tsid}`).catch(() => {})  // the row draws again and finds its lock
+  if (from.L) await flushVote($, from.L, s, { when: 'cast', kind: d.kind }).catch(() => false)  // the send at once (gates inside: headless, sink, weak_rejection, 6 h)
   return 'ok'
 }
 

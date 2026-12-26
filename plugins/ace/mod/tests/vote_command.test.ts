@@ -4,7 +4,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
-import { CWD, PRJ, ROOT, SDIR, cmd, done, host as baseHost, floorHost, isFloorLoadError, probeSessionInfo, mainTask, st8a, submit } from './helpers.ts'
+import { CWD, PRJ, ROOT, SDIR, cmd, done, host as baseHost, floorHost, isFloorLoadError, probeSessionInfo, mainTask, st8a, submit, voteTrace } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { isNoTaskCommand } from '../lib/text.ts'
 
@@ -49,30 +49,30 @@ test('/ace-up writes the pending upvote like the band: ids, task id, detect_sour
   const hh = host(on, base()); await start($); await tick(); seed(hh)
   const t = await run($, 'ace-up')
   expect(t).toMatch(/Vote noted.*last (completed )?answer/)  // the rule: a command acts on the last COMPLETED answer (the record changes at Stop)
-  const f = JSON.parse(hh.files.get(UP)!)
+  const f = JSON.parse(hh.wrote.get(UP)!)
   expect([f.applied_log_ids, f.task_session_id, f.detect_source]).toEqual([[11, 12], TSID, 'ui'])
   expect(hh.files.get(LOCK)?.trim()).toBe(TSID)
-  expect(hh.files.has(DOWN)).toBe(false)
+  expect(hh.wrote.has(DOWN)).toBe(false)
 })
 
 test('/ace-down writes the pending downvote; a second vote on the task is refused', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
   expect(await run($, 'ace-down')).toMatch(/Vote noted/)
-  expect(JSON.parse(hh.files.get(DOWN)!).detect_source).toBe('ui')
+  expect(JSON.parse(hh.wrote.get(DOWN)!).detect_source).toBe('ui')
   const again = await run($, 'ace-up')
   expect(again).toMatch(/already/i)
-  expect(hh.files.has(UP)).toBe(false)
+  expect(hh.wrote.has(UP)).toBe(false)
 })
 
 test('the command and the band press write the SAME file (one castVote)', async ($, on) => {
   const a = host(on, base()); await start($); await tick(); seed(a)
   await run($, 'ace-down')
-  const viaCommand = a.files.get(DOWN)
-  a.files.delete(DOWN); a.files.delete(LOCK); a.files.delete(`${SDIR}/vote-claim-${TSID}`)
+  const viaCommand = a.wrote.get(DOWN)
+  a.files.delete(LOCK); a.files.delete(`${SDIR}/vote-claim-${TSID}`)
   const ui = await $.ui.mount(BAND)
   await ui.press({ key: 'vote-down' }); await tick()
   const local = (t: string | undefined) => t?.replace(/,"reaction_id":"[0-9a-f-]{36}","path":"[a-z_]+"/, '')  // the local join keys differ by path and chance (never sent)
-  expect(local(a.files.get(DOWN))).toBe(local(viaCommand))
+  expect(local(a.wrote.get(DOWN))).toBe(local(viaCommand))
   await ui.unmount()
 })
 
@@ -86,7 +86,7 @@ for (const [name, mutate] of NOTHING) test(`nothing to vote on: ${name} -> a neu
   const hh = host(on, base()); await start($); await tick(); seed(hh); await mutate(hh)
   const t = await run($, 'ace-up')
   expect(t).toMatch(/nothing to vote on/i)
-  expect(hh.files.has(UP) || hh.files.has(DOWN) || hh.files.has(LOCK)).toBe(false)
+  expect(hh.wrote.has(UP) || hh.wrote.has(DOWN) || hh.files.has(LOCK)).toBe(false)
   expect(t).not.toContain('SECRET')
 })
 
@@ -94,13 +94,13 @@ test('control arm: a one-line answer says why there is no vote (also when nothin
   const hh = host(on, base({ defaultArm: false })); await start($); await tick(); seed(hh, { applied_log_ids: [] })
   hh.put(`${SDIR}/render-arm.json`, JSON.stringify({ arm: 'control', controlPct: 100 }))
   for (const c of ['ace-up', 'ace-down']) expect(await run($, c)).toBe('ACE: no vote in this session (control group)')
-  expect([hh.files.has(UP), hh.files.has(DOWN)]).toEqual([false, false])
+  expect([hh.wrote.has(UP), hh.wrote.has(DOWN)]).toEqual([false, false])
 })
 test('control arm with ids in the record: same answer, no vote', async ($, on) => {
   const hh = host(on, base({ defaultArm: false })); await start($); await tick(); seed(hh)
   hh.put(`${SDIR}/render-arm.json`, JSON.stringify({ arm: 'control', controlPct: 100 }))
   expect(await run($, 'ace-up')).toBe('ACE: no vote in this session (control group)')
-  expect(hh.files.has(UP)).toBe(false)
+  expect(hh.wrote.has(UP)).toBe(false)
 })
 
 test('no-task commands: the prompt hook neither searches nor injects for them', async ($, on) => {
@@ -116,7 +116,7 @@ test('no-task commands: the prompt hook neither searches nor injects for them', 
 test('an alias typed (command name aup) answers like ace-up', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
   expect(await run($, 'aup')).toMatch(/Vote noted/)
-  expect(hh.files.has(UP)).toBe(true)
+  expect(hh.wrote.has(UP)).toBe(true)
 })
 
 test('the overview lists both commands', async ($, on) => {
@@ -130,7 +130,7 @@ test('the overview lists both commands', async ($, on) => {
 test('capability on, no evidenced ids, a fresh shown set -> /ace-down votes on the shown ids', async ($, on) => {
   const hh = host(on, base({ files: CAP, search: capSearch })); await start($); await tick(); seed(hh, { applied_log_ids: [], shown_ids: [21, 22] })
   expect(await run($, 'ace-down')).toMatch(/Vote noted/)
-  const f = JSON.parse(hh.files.get(DOWN)!)
+  const f = JSON.parse(hh.wrote.get(DOWN)!)
   expect([f.applied_log_ids, f.task_session_id, f.detect_source]).toEqual([[21, 22], TSID, 'ui'])
   expect(hh.files.get(LOCK)?.trim()).toBe(TSID)
 })
@@ -138,7 +138,7 @@ test('capability on, no evidenced ids, a fresh shown set -> /ace-down votes on t
 test('explicit fallback: evidenced ids stay primary (the shown set is ignored)', async ($, on) => {
   const hh = host(on, base({ files: CAP, search: capSearch })); await start($); await tick(); seed(hh, { shown_ids: [21, 22] })
   await run($, 'ace-up')
-  expect(JSON.parse(hh.files.get(UP)!).applied_log_ids).toEqual([11, 12])
+  expect(JSON.parse(hh.wrote.get(UP)!).applied_log_ids).toEqual([11, 12])
 })
 
 test('explicit fallback: a stale shown set (> 6 h) or one without a task id -> nothing to vote on', async ($, on) => {
@@ -146,13 +146,13 @@ test('explicit fallback: a stale shown set (> 6 h) or one without a task id -> n
   expect(await run($, 'ace-up')).toMatch(/nothing to vote on/i)
   seed(hh, { applied_log_ids: [], shown_ids: [21], task_session_id: null })
   expect(await run($, 'ace-up')).toMatch(/nothing to vote on/i)
-  expect(hh.files.has(UP) || hh.files.has(LOCK)).toBe(false)
+  expect(hh.wrote.has(UP) || hh.files.has(LOCK)).toBe(false)
 })
 
 test('no capability: a shown set alone is never voted on (today\'s server would book every id as applied)', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh, { applied_log_ids: [], shown_ids: [21, 22] })
   expect(await run($, 'ace-down')).toMatch(/nothing to vote on/i)
-  expect(hh.files.has(DOWN) || hh.files.has(LOCK)).toBe(false)
+  expect(hh.wrote.has(DOWN) || hh.files.has(LOCK)).toBe(false)
 })
 
 test('real flow: a task that evidenced nothing records the injected ids as shown_ids, applied_log_ids stays []', async ($, on) => {
@@ -162,9 +162,10 @@ test('real flow: a task that evidenced nothing records the injected ids as shown
   expect(rec.applied_log_ids).toEqual([])
   expect(rec.shown_ids).toContain(log)
   expect(await run($, 'ace-up')).toMatch(/Vote noted/)
-  expect(JSON.parse(hh.files.get(UP)!).applied_log_ids).toEqual(rec.shown_ids)
+  expect(JSON.parse(hh.wrote.get(UP)!).applied_log_ids).toEqual(rec.shown_ids)
   await mainTask($, hh); await done($, 'next'); await tick()
-  expect(hh.trace(hh.learns()[1]!).feedback.applied_log_ids).toEqual(rec.shown_ids)
+  expect(hh.trace(hh.learns()[1]!).feedback).toBeUndefined()  // no learn trace carries a vote
+  expect(voteTrace(hh).feedback.applied_log_ids).toEqual(rec.shown_ids)  // sent at once on its own trace
   expect(hh.trace(hh.learns()[0]!).applied_log_ids ?? []).toEqual([])  // the top-level trace ids are never filled from the shown set
 })
 
@@ -189,10 +190,10 @@ test('/ace-down stores the judged record\'s retrieval_id in the pending vote (a 
   const RID = '11111111-2222-4333-8444-555555555555'
   const hh = host(on, base()); await start($); await tick(); seed(hh, { retrieval_id: RID })
   await run($, 'ace-down')
-  expect(JSON.parse(hh.files.get(DOWN)!).retrieval_id).toBe(RID)
+  expect(JSON.parse(hh.wrote.get(DOWN)!).retrieval_id).toBe(RID)
 })
 test('/ace-up with a non-UUID record retrieval_id stores none (the vote file shape is unchanged)', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh, { retrieval_id: 'not-a-uuid' })
   await run($, 'ace-up')
-  expect(Object.keys(JSON.parse(hh.files.get(UP)!))).toEqual(['applied_log_ids', 'at', 'task_session_id', 'detect_source', 'reaction_id', 'path'])  // + the local join keys (io/reaction.ts)
+  expect(Object.keys(JSON.parse(hh.wrote.get(UP)!))).toEqual(['applied_log_ids', 'at', 'task_session_id', 'detect_source', 'reaction_id', 'path'])  // + the local join keys (io/reaction.ts)
 })

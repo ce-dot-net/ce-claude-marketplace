@@ -89,6 +89,7 @@ export function host(on: any, o: Opts = {}) {
   if (!o.noSettings) put(`${CWD}/.claude/settings.json`, JSON.stringify({ env: { ACE_PROJECT_ID: PRJ, ACE_ORG_ID: 'org_t' } }))
   for (const [k, v] of Object.entries(o.files ?? {})) put(k, v)
   const enqueued: { argv: string[], body?: string }[] = []
+  const wrote = new Map<string, string>()  // the last content every private write gave a path, kept after the file is gone (a vote file sent at once)
   const reads: string[] = []   // every fs.read / fs.list path (tests assert what was never touched)
   const debug: string[] = [], registered: string[] = [], regSpecs: any[] = [], runs: Run[] = [], logs: string[] = [], statuses: (string | undefined)[] = [], toasts: string[] = [], envAsked: string[] = [], envSet: [string, string | undefined][] = []
   // §31 default is ACE_RENDER_FULL_PCT=50 (50/50 split); this suite pins the full arm unless defaultArm (its own tests below)
@@ -199,6 +200,7 @@ export function host(on: any, o: Opts = {}) {
     if (argv[0] === '/bin/sh' && argv[2] === SINK_WRITE_SH) { if (o.sinkFail) return res(1, ''); put(argv[4], init.stdin ?? ''); return res(0, '') }  // F9 (real sh: tests/test_python_sink_round5.py)
     if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_APPEND_SH) { put(argv[4], (files.get(argv[4]) ?? '') + (init.stdin ?? '')); return res(0, '') }  // umask 077 + O_APPEND (real sh: scratchpad check)
     if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_WRITE_SH && o.noDedupe && argv[4].endsWith('/full-injected.json')) return res(0, '')
+    if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_WRITE_SH) wrote.set(argv[4], init.stdin ?? '')
     if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_WRITE_SH) { if (o.beforeWrite) return Promise.resolve(o.beforeWrite(argv[4])).then(() => { put(argv[4], init.stdin ?? ''); return res(0, '') }); put(argv[4], init.stdin ?? ''); return res(0, '') }  // umask 077 + rename
     if (o.git && (argv[0] === 'git' || argv[0].endsWith('/git'))) { const a: any = o.git(argv); if (a?.then) return a.then((x: any) => typeof x === 'number' ? res(x, '') : res(0, x)); if (typeof a === 'number') return res(a, ''); if (a !== undefined) return res(0, a) }  // 8.2.0: answers for the bootstrap facts (throws = a spawn failure)
     if ((argv[0] === 'git' || argv[0].endsWith('/git')) && argv.includes('check-ignore')) return res(o.ignored && !files.has(`${argv[2]}/.gitignore-fixed`) ? 0 : 1, '')
@@ -271,7 +273,7 @@ export function host(on: any, o: Opts = {}) {
   return { files, mtime, reads, runs, spawns, logs, statuses, toasts, clock: clk!, marker: () => marker, setMarker: (v: any) => { marker = v; markerV++ }, envAsked, envSet, env, registered, regSpecs, debug,
     band: () => { const l = [...debug].reverse().find(x => x.startsWith('ace band ')); return l ? JSON.parse(l.slice(9)) : null },
     pending: () => { const l = [...debug].reverse().find(x => x.startsWith('ace pending ')); return l ? JSON.parse(l.slice(12)) : null }, searches, learns, rows, state, pin, learnArgv, flag, trace, modelCalls,
-    advance: (ms: number) => { now += ms }, now: () => now, put, enqueued }
+    advance: (ms: number) => { now += ms }, now: () => now, put, enqueued, wrote }
 }
 
 // Claude Code 2.1.311 (the manifest floor) has no `session.info` event (nor spec `aliases` on command.register): a hooks module that
@@ -366,13 +368,18 @@ export const FULL_PCT = SW('render-full-pct.json')
 export const withPct = (pct: unknown) => { const o = JSON.parse(S8); o.render_full_pct = pct; return JSON.stringify(o) }
 
 
+// the last queued feedback-only trace: every cast vote leaves at once on its own (io/vote.ts flushVote); {} when none left
+export const voteTrace = (h: any) => h.enqueued.map((q: any) => JSON.parse(q.body)).filter((t: any) => t.feedback).pop() ?? {}
+// a task, a reply to it, the next task: the vote's own trace (the next task's learn trace carries none)
 export async function rejectFlow($: any, h: any, prevAnswer: string, reply: () => Promise<unknown>) {
   await mainTask($, h)
   await done($, prevAnswer)
   await reply()
+  const v = voteTrace(h)  // taken now: the next task's own prompt is a reaction chance too
   await mainTask($, h)
   await done($, 'did something else')
-  return h.trace(h.learns()[1]!)
+  expect(h.trace(h.learns()[1]!).feedback).toBeUndefined()  // no learn trace carries a vote
+  return v
 }
 
 export const st8a = () => { const st8 = JSON.parse(G.state_main_8), a = Object.keys(st8.retrieval_log_ids)[0]; return { a, log: st8.retrieval_log_ids[a] } }

@@ -6,7 +6,7 @@ import { SINK_WRITE_SH } from '../lib/sh'
 import { endRow, logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeDownvote, takeFollowup, takeTools, takeUpvote, followupTargetFile, followupMode, voteScopeEnabled, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
+import { type Load, type Sess, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeFollowup, takeTools, followupTargetFile, followupMode, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
 import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf } from '../lib/evidence'
 import { DECLARED_CLASSES, NO_DECLARATION, evidenceByLogId, runIntake, weakRejectable } from '../lib/declare'
@@ -16,7 +16,7 @@ import { appliedProfile, safeComponent as safe } from '../lib/state'
 import { isValidPatternId } from '../lib/render'
 import { BUDGET_MS, BUDGET_WAITED_MS, staleCheck } from '../lib/stale'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasStretchWork, hasSubstantialWork, textCapChars, isTrivialTask, isUuid, learnArgv, reclaimTrace } from '../lib/trace'
-import { enqueueVerified, expireVotes, settleVote } from '../io/vote'
+import { enqueueVerified, expireVotes } from '../io/vote'
 import { noteTarget, readTarget } from '../io/reaction'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice, isDeclaredRelay, normWs } from '../lib/text'
@@ -209,12 +209,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       ...declRow, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), source: 'mod' }).catch(() => {})
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
     // §31: used only (this agent's own tools, report, self-eval); for the 20-cap Haiku ids first, then H2 ids, injected order
-    const dv = key === 'main' && !park && !machine && !partial ? await takeDownvote($, s, tsid, true) : undefined
-    const downvote = dv?.ids
-    // one feedback per trace: a pending downvote wins; a pending upvote then waits for the next main trace (within 6 h)
-    const uv = key === 'main' && !park && !machine && !partial && !dv ? await takeUpvote($, s, tsid, true) : undefined  // dv: an unresolved downvote has [] ids
-    // 8.4.5: the vote taken above stays on disk (claimed) until the send is known: settleVote consumes it on success, puts it back (and releases its claim lock) otherwise
-    const taken = dv ?? uv, settle = async (ok: boolean) => { if (taken) await settleVote($, s, dv ? 'downvote' : 'upvote', taken, ok, tsid) }
+    // no learn trace carries a vote: every vote leaves on its own feedback-only trace (io/vote.ts flushVote, sent at once by io/reaction.ts castReaction)
     try { return await (async (): Promise<boolean> => {
     // 8.4.3: the pending follow-up (server-side judging), main only, never while parked
     const followup = key === 'main' && !park && !machine && !partial ? await takeFollowup($, s, state.retrieval_id, L) : undefined
@@ -240,7 +235,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (key === 'main' && !park && !machine && !partial && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: wire, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
     const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
-      tsid, continuationOf: cont && (!subCont || await isSent($, L, s, cont.task_session_id)) ? cont : undefined /* only a task whose trace was sent */, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, shownSearches: state.shown_searches, evidenceSource: source, downvote, downvoteDetect: dv, upvote: uv?.ids, upvoteDetect: uv, voteScopeOn: dv || uv ? await voteScopeEnabled($, s) : undefined, followup, userMessages, partialDeferred: !!partial, doubleBookedWith: dbl, userMessagesOmitted: userMessages ? queued?.dropped : undefined,
+      tsid, continuationOf: cont && (!subCont || await isSent($, L, s, cont.task_session_id)) ? cont : undefined /* only a task whose trace was sent */, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, shownSearches: state.shown_searches, evidenceSource: source, followup, userMessages, partialDeferred: !!partial, doubleBookedWith: dbl, userMessagesOmitted: userMessages ? queued?.dropped : undefined,
       taskAnswerEnd: key === 'main' && !machine && state.task_answer_end && await taskAnswerEndOpen($, L, s) ? state.task_answer_end : undefined,  // 8.4.22: the gates again, now
       renderVariant: variant, renderControlPct: controlPct, conversationId: s.sessionId, effort, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (playbook.length ? { reason: 'exit' } : undefined)),
@@ -266,7 +261,6 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
         if (!r || r.exitCode !== 0) error = 'write_failed'
       }
       await rm($, lock).catch(() => {})
-      await settle(!error)
       if (!error) await noteSent($, L, s, tsid)  // "sent" (io/continuation.ts noteSent): handed over, not proven stored; the server resolves continuation_of at read time
       await relLog($, s, { timestamp: await nowIso($), event: 'trace_sinked', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null,
         trace_id: qid, path, bytes: body.length, steps: trace.trajectory.length, error, ...contRow, source: 'mod' })
@@ -295,7 +289,6 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (!python.trim()) {  // no Python >= 3.10: the launcher and the queue both need it, so nothing is spawned and nothing can be queued
       await rm($, lock, traceFile)  // no child will clean up
       if (partial?.outcome) partial.outcome.why = 'no_python'
-      await settle(false)
       await relLog($, s, await row(false))
       await relLog($, s, { timestamp: await nowIso($), event: 'learn_lost', reason: 'no_python', error_class: 'not_sent', attempts: 0, trace_id: qid, task_session_id: tsid ?? null,
         agent_type: agentType, hook, project_id: s.project, session_id: s.sessionId, source: 'mod' })
@@ -305,7 +298,6 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       const q = await enqueueVerified($, s, python, utils, traceFile, queue, qid)
       const enqueued = q.exit0
       await rm($, lock, traceFile)
-      await settle(enqueued)
       // the proof of a queued trace is its entry (exit 0 also when the queue is off, the meta invalid or the result maybe_sent), as on the non-park path
       if (q.entry) await noteSent($, L, s, tsid)  // queued = "sent" (handed over, not proven stored), as for any learn
       if (partial?.outcome) partial.outcome.why = q.entry ? 'parked' : 'not_sent'
@@ -336,7 +328,6 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
           error_class: 'not_sent', attempts: 1, trace_id: qid, task_session_id: tsid ?? null, agent_type: agentType, hook, project_id: s.project, session_id: s.sessionId, source: 'mod' })
       }
     }
-    await settle(sent)
     if (sent) await noteSent($, L, s, tsid)  // "sent": handed to the detached sender or put into the retry queue, not proven stored (io/continuation.ts noteSent)
     else if (partial?.outcome) partial.outcome.why = 'not_sent'
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_dispatched', hook, session_id: s.sessionId, agent_id: agentId ?? null,
@@ -344,7 +335,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success: success ?? null, spawn_exit: spawned?.exitCode ?? null,
       used_source: source, ...(trace.applied_log_ids.length && state.shown_scores ? { applied_profile: appliedProfile(state.shown_scores, trace.applied_log_ids) } : {}), ...contRow, source: 'mod' })
     return partial ? sent : !!spawned && spawned.exitCode === 0  // a queued partial trace will be sent: its follow-up is in it
-    })() } catch (e) { await settle(false); throw e } finally { await endTarget() }
+    })() } finally { await endTarget() }
   }
 
   // item D / H1: main agent, patterns injected -> a Haiku self-eval (review + evidenced ids) before the learn goes out.

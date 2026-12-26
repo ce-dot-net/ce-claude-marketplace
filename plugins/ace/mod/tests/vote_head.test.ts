@@ -4,7 +4,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, SDIR, done, host, mainTask, st8a, submit } from './helpers.ts'
+import { CWD, SDIR, done, host, mainTask, st8a, submit, voteTrace } from './helpers.ts'
 import { NEUTRAL, ans } from './vote_scenarios.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence.ts'
@@ -15,8 +15,10 @@ const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: tr
 async function flow($: any, h: any, reply: string) {
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   await submit($, reply); await settle(h)
+  const v = voteTrace(h)  // the reply's vote, sent at once on its own trace (taken now: the next task's prompt is a reaction chance too)
   await mainTask($, h); await done($, 'did something else'); await settle(h)
-  return h.trace(h.learns()[1]!)
+  expect(h.trace(h.learns()[1]!).feedback).toBeUndefined()  // no learn trace carries a vote
+  return v
 }
 
 test('messageHead: the whole first line, no sentence cut', () => {
@@ -139,13 +141,13 @@ test('model upvote: origin composer still judged and booked', async ($, on) => {
   const h = host(on, base({ model: judge(() => ({ label: 'approve', confidence: 0.95 })) }))
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   await submit($, POSITIVE, 'composer'); await settle(h)
-  expect([approvalCalls(h, POSITIVE).length, h.files.has(`${SDIR}/pending-upvote.json`)]).toEqual([1, true])
+  expect([approvalCalls(h, POSITIVE).length, voteTrace(h).feedback?.kind]).toEqual([1, 'upvote'])
 })
 test('a phrase upvote from a channel origin still works (phrase paths unchanged)', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   await submit($, 'Perfekt, danke!', 'channel'); await settle(h)
-  expect(h.files.has(`${SDIR}/pending-upvote.json`)).toBe(true)
+  expect(voteTrace(h).feedback?.kind).toBe('upvote')
 })
 
 test('an env-lowered ACE_REJECTION_MIN_CONF cannot open the upvote: threshold = max(floor, min_conf + margin)', async ($, on) => {

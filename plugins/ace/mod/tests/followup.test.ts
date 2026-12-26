@@ -5,7 +5,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HOME, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, st8a, submit } from './helpers.ts'
+import { CWD, HOME, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, st8a, submit, voteTrace } from './helpers.ts'
 import { FOLLOWUP_FILE, GOLDEN, NEUTRAL, SCENARIOS, T0S, ans, snapshot } from './vote_scenarios.ts'
 import { FOLLOWUP_LINE_LIVE, FOLLOWUP_LINE_SHADOW, FOLLOWUP_LINE_SINK, flushRejections } from '../handlers/prompt.ts'
 import { APPEND_SH, PRIVATE_WRITE_SH, SINK_WRITE_SH } from '../lib/sh.ts'
@@ -36,9 +36,11 @@ async function flow($: any, h: any, reply: string, prev = 'applied ' + st8a().a)
   await mainTask($, h); await done($, prev); await settle(h)
   const target = tfRid(h)
   await submit($, reply); await settle(h)
-  const pending = h.files.get(PF)
+  const pending = h.files.get(PF), vote = voteTrace(h)  // the reply's vote, sent at once on its own trace
   await mainTask($, h); await done($, 'did something else'); await settle(h)
-  return { target, pending, trace: h.learns().length > 1 ? h.trace(h.learns()[h.learns().length - 1]!) : undefined }
+  const learn = h.learns().length > 1 ? h.trace(h.learns()[h.learns().length - 1]!) : undefined
+  if (learn?.feedback !== undefined) throw new Error('a learn trace carried a vote')
+  return { target, pending, trace: learn && { ...learn, feedback: vote.feedback } }
 }
 
 // ---------- the capability: exact-match tri-state ----------
@@ -64,7 +66,7 @@ test('another project\'s stored switch is off here (no followup, vote path as 8.
   await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
   h.put(FOLLOWUP_FILE, ON('live', T0S, 'prj_other')[FOLLOWUP_FILE]!)   // this project's file with another project's content: off
   await submit($, 'das ist falsch'); await settle(h)
-  expect([h.files.has(PF), h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([false, true])
+  expect([h.files.has(PF), h.wrote.has(`${SDIR}/pending-downvote.json`)]).toEqual([false, true])
 })
 test('capture (engine answer): stores {mode, at, org, project}; an invalid or ABSENT key stores off (a withdrawal stops at once)', async ($, on) => {
   let v: unknown = 'shadow'
@@ -449,6 +451,7 @@ for (const [cmd, kind] of [['ace-up', 'upvote'], ['ace-down', 'downvote']] as co
     const h = host(on, base({ mode: 'live' }))
     await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
     expect((await $.command.run({ command: cmd, args: '' })).text).toMatch(/Vote noted/)
+    expect(voteTrace(h).feedback).toEqual({ kind, applied_log_ids: [st8a().log], detect_source: 'ui' })
     await mainTask($, h); await done($, 'x'); await settle(h)
-    expect(h.trace(h.learns()[h.learns().length - 1]!).feedback).toEqual({ kind, applied_log_ids: [st8a().log], detect_source: 'ui' })
+    expect(h.trace(h.learns()[h.learns().length - 1]!).feedback).toBeUndefined()
   })

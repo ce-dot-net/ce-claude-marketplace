@@ -52,7 +52,7 @@ test('an interactive other part 2: the process restarted under the same id; a ty
   const h = host(on, { search: () => ({ stdout: S8 }), files: kept, env: { ACE_FEEDBACK_DOWNVOTE: '1' } })
   await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
   expect((await $.command.run({ command: 'ace-down', args: '' })).text).toMatch(/Vote noted/)
-  expect(JSON.parse(h.files.get(DOWN)!).task_session_id).toBe(JSON.parse(kept[REC]!).task_session_id)
+  expect(JSON.parse(h.wrote.get(DOWN)!).task_session_id).toBe(JSON.parse(kept[REC]!).task_session_id)  // as written (it was sent at once)
 })
 
 // ---------- the folder's life leaves rows: who created it, whether it existed, whether this end removed it ----------

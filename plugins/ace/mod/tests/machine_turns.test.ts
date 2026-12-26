@@ -139,7 +139,7 @@ test('8.4.7: a machine task leaves a pending downvote, upvote and follow-up exac
   expect(['feedback' in t, 'followup' in t]).toEqual([false, false])
 })
 
-test('8.4.7 control: the same seeds ARE consumed by a human task (so the machine test above proves something)', async ($, on) => {
+test('8.4.7 control: the follow-up seed IS consumed by a human task (so the machine test above proves something); no learn takes a vote any more', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), selfEval: true, files: { ...SEEDS } })
   await submit($)
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
@@ -147,5 +147,6 @@ test('8.4.7 control: the same seeds ARE consumed by a human task (so the machine
   await done($, 'human done')
   await settle(h)
   expect(h.files.has(PF)).toBe(false)  // the human Stop consumes the follow-up
-  expect(h.files.has(PD) && h.files.has(PU)).toBe(false)  // and the vote it takes (one of them goes into the trace, the other waits or is gone)
+  expect([h.files.get(PD), h.files.get(PU)]).toEqual([SEEDS[PD], SEEDS[PU]])  // the votes wait for their own feedback-only trace (the session-end flush)
+  expect('feedback' in h.trace(h.learns()[0]!)).toBe(false)
 })

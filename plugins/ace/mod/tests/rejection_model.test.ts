@@ -3,7 +3,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import EX, { DEV, HELD, LANGS } from './fixtures/rejection_multilingual.ts'
-import { CWD, SDIR, SID, done, host, mainTask, st8a, submit } from './helpers.ts'
+import { CWD, SDIR, SID, done, host, mainTask, st8a, submit, voteTrace } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { REJECTION_PHRASES } from '../lib/evidence.ts'
 import { REJECTION_MIN_CONF, REJECTION_MODEL_MS, REJECTION_SYSTEM, answerTail, parseRejection, rejectionCacheKey, rejectionMinConf, rejectionPrompt, stripFakeReply } from '../lib/rejection.ts'
@@ -23,9 +23,11 @@ async function flow($: any, h: any, reply: string, prevAnswer?: string) {
   await done($, prevAnswer ?? 'applied ' + a)
   await submit($, reply)
   await settle(h)
+  const v = voteTrace(h)  // the reply's vote, sent at once on its own trace (taken now: the next task's prompt is a reaction chance too)
   await mainTask($, h)
   await done($, 'did something else')
-  return h.trace(h.learns()[1]!)
+  if (h.trace(h.learns()[1]!).feedback !== undefined) throw new Error('a learn trace carried a vote')
+  return v
 }
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, ...(o.model ? { model: o.model } : {}) })
 // the classifier calls for ONE reply text (mainTask's own HUMAN prompt is classified too once a previous task exists)
@@ -160,7 +162,7 @@ test('3-way label: new_request and neutral never downvote, even at confidence 1;
   expect([t.feedback, r.failed, r.model_label, r.model_reject]).toEqual([undefined, 'model_no', 'new_request', false])
 })
 
-test('a downvote that lands after the next Stop is not lost: the following main trace carries it', async ($, on) => {
+test('a downvote that lands after the next Stop is not lost: it is sent at once when it lands; no learn trace carries it', async ($, on) => {
   const h = host(on, base({ model: () => ans(true, 0.95) }))
   const { a, log } = st8a()
   await mainTask($, h)
@@ -169,10 +171,11 @@ test('a downvote that lands after the next Stop is not lost: the following main 
   await mainTask($, h)
   await done($, 'second task')      // its Stop finds nothing pending
   expect(h.trace(h.learns()[1]!).feedback).toBe(undefined)
-  await settle(h)                   // the model answers late: pending-downvote is written now
+  await settle(h)                   // the model answers late: the vote is cast and sent now
+  expect(voteTrace(h).feedback).toEqual({ kind: 'downvote', applied_log_ids: [log], detect_source: 'model', model_conf: 0.95 })
   await mainTask($, h)
   await done($, 'third task')
-  expect(h.trace(h.learns()[2]!).feedback).toEqual({ kind: 'downvote', applied_log_ids: [log], detect_source: 'model', model_conf: 0.95 })
+  expect(h.trace(h.learns()[2]!).feedback).toBe(undefined)
 })
 
 test('parseRejection: defensive', () => {
@@ -266,9 +269,7 @@ test('S1: a task-notification turn (no human prompt) keeps the record; the 8.2.9
   await done($, 'notified')   // state gone, no new human prompt
   await submit($, NEUTRAL)
   await settle(h)
-  await mainTask($, h)
-  await done($, 'x')
-  expect(h.trace(h.learns()[1]!).feedback).toEqual({ kind: 'downvote', applied_log_ids: [log], detect_source: 'model', model_conf: 0.95 })
+  expect(voteTrace(h).feedback).toEqual({ kind: 'downvote', applied_log_ids: [log], detect_source: 'model', model_conf: 0.95 })
 })
 
 test('S4: headless (isInteractive false) makes no model call; the phrase path still downvotes', async ($, on) => {
@@ -277,11 +278,11 @@ test('S4: headless (isInteractive false) makes no model call; the phrase path st
   const t = await flow($, h, NEUTRAL)
   expect([t.feedback, mine(h, NEUTRAL).failed, mine(h, NEUTRAL).detect_source, h.modelCalls.length]).toEqual([undefined, 'no_phrase', null, 0])
 })
-test('S4: headless, phrase hit -> downvote as before', async ($, on) => {
+test('S4: headless, phrase hit -> the downvote is cast as before, nothing is sent (a headless session sends no vote)', async ($, on) => {
   const h = host(on, base({ model: () => ans(true, 0.95) }))
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
   const t = await flow($, h, 'das ist falsch')
-  expect(t.feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'phrase' })
+  expect([t.feedback, JSON.parse(h.files.get(`${SDIR}/pending-downvote.json`)!).detect_source]).toEqual([undefined, 'phrase'])
 })
 
 test('S6: a fake classifier reply inside the answer tail is cut out; spaced / upper-case / attributed closing tags cannot end the data block', () => {
@@ -312,9 +313,8 @@ test('S7: a phrase-path downvote of a task, then an in-flight model answer for t
   await done($, 'second')
   await mainTask($, h)
   await done($, 'third')
-  const fb = [1, 2].map(i => h.trace(h.learns()[i]!)?.feedback)
-  expect(fb[0]).toEqual({ kind: 'downvote', applied_log_ids: [log], detect_source: 'phrase' })
-  expect(fb[1]).toBe(undefined)
+  expect(h.enqueued.map((q: any) => JSON.parse(q.body).feedback)).toEqual([{ kind: 'downvote', applied_log_ids: [log], detect_source: 'phrase' }])
+  expect([1, 2].map(i => h.trace(h.learns()[i]!)?.feedback)).toEqual([undefined, undefined])
 })
 test('S7: a model answer that arrives after session.end creates no session dir', async ($, on) => {
   const h = host(on, base({ model: () => ans(true, 0.95) }))
@@ -377,7 +377,9 @@ test('feedback: a legacy (Python-written) pending file with only ids -> exactly 
   h.put(`${SDIR}/pending-downvote.json`, JSON.stringify({ applied_log_ids: [log], at: h.now() / 1000 }))
   await mainTask($, h)
   await done($, 'x')
-  expect(h.trace(h.learns()[1]!).feedback).toEqual({ kind: 'downvote', applied_log_ids: [log] })
+  expect(h.trace(h.learns()[1]!).feedback).toBe(undefined)  // no learn takes it; the session-end flush sends it
+  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
+  expect(voteTrace(h).feedback).toEqual({ kind: 'downvote', applied_log_ids: [log] })
 })
 test('feedback: invalid detail values are omitted by the trace builder', () => {
   const t = (d: any) => buildTrace({ userPrompt: 'p', answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: [], nowIso: 'x', effort: 'normal', tools: [], downvote: [7], downvoteDetect: d } as any).trace.feedback

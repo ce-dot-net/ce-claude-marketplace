@@ -7,7 +7,7 @@ import S8 from './fixtures/search_8.ts'
 import { APPROVAL_SYSTEM, REJECTION_SYSTEM } from '../lib/rejection.ts'
 import { num, pyLoads } from '../lib/pyjson.ts'
 import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
-import { PRJ, ROOT, SDIR, done, host, mainTask, st8a, submit } from './helpers.ts'
+import { PRJ, ROOT, SDIR, done, host, mainTask, st8a, submit, voteTrace } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 
 const REC = `${SDIR}/last-main-applied.json`
@@ -29,7 +29,9 @@ async function afterTask($: any, h: any) {
   await done($, 'applied ' + a)
   return rec(h)
 }
-const nextTrace = async ($: any, h: any) => { await settle(h); await mainTask($, h); await done($, 'did something else'); return h.trace(h.learns()[1]!) }
+// the next main trace, whose feedback is the reply's vote (sent at once on its own trace: the learn trace carries none)
+const nextTrace = async ($: any, h: any) => { await settle(h); const v = voteTrace(h); await mainTask($, h); await done($, 'did something else')
+  const t = h.trace(h.learns()[1]!); if (t.feedback !== undefined) throw new Error('a learn trace carried a vote'); return { ...t, feedback: v.feedback } }
 
 test('task -> task-less human answer -> approval: the vote carries the main task ids; the record keeps ids/task/at, follows the tail, is flagged', async ($, on) => {
   const { log } = st8a()

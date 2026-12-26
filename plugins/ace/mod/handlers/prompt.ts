@@ -56,7 +56,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   // the target: io/reaction.ts resolveTarget with this path's rule (unresolved votes allowed unless the message is too long; a null task id allowed)
   const rec = await readTarget($, s)
   const tgt = await resolveTarget($, s, rec, { unresolved: !tooLong, taskId: 'optional' })
-  await noteReactionSeen($, s, reactionId, 'typed', tgt, mode)  // before any judge and before any early return (follow-up mode live)
+  await noteReactionSeen($, s, reactionId, 'typed', tgt, mode, L?.interactive)  // before any judge and before any early return (follow-up mode live)
   if (mode !== 'off') { await queueFollowup($, s, text, L, mode).catch(() => false); if (mode === 'live') return }  // never throws into the vote path
   const up = upvoteProbe(text)
   // 8.2.9 rows: a too-long message is never matched against the record (its row fields stay empty, no capability is read for it)
@@ -93,15 +93,15 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   const useModel = modelCandidate && !noTarget
   const row = (failed: string | null, extra: Record<string, unknown>, nowIsoStr: string) => ({ timestamp: nowIsoStr, event: 'rejection_check', matched, blocked,
     chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS), prev_ids: ids.length, session_id: s.sessionId, shown_count: t.shownCount, evidenced_count: evidenced.length, vote_scope: scopeOn,
-    detect_source: matched ? 'phrase' : useModel ? 'model' : null, model_reject: null, model_conf: null, model_ms: null, model_label: null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, ...extra, source: 'mod' })
+    detect_source: matched ? 'phrase' : useModel ? 'model' : null, model_reject: null, model_conf: null, model_ms: null, model_label: null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, interactive: L?.interactive ?? null, ...extra, source: 'mod' })
   const upRow = async (failed: string | null, extra: Record<string, unknown> = {}) => relLog($, s, { timestamp: await nowIso($), event: 'upvote_check',
     matched: up.matched, blocked: up.blocked, chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS),
-    prev_ids: ids.length, session_id: s.sessionId, kept_past_taskless: kept, detect_source: upPhrase ? 'phrase' : null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, ...extra, source: 'mod' })
+    prev_ids: ids.length, session_id: s.sessionId, kept_past_taskless: kept, detect_source: upPhrase ? 'phrase' : null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, interactive: L?.interactive ?? null, ...extra, source: 'mod' })
   const lockKey = t.lockKey  // the judged task's lock ('none:<at>' for an unresolved vote without a task id: io/reaction.ts resolveTarget)
   // the shared steps (session dir, no target, lock, claim, pending file, row): io/reaction.ts castReaction. null = written, else why it was skipped
   // (the words of the rejection_check / upvote_check rows). only: the weak rejection's own ids (scope shown, never unresolved)
   const write = async (kind: 'downvote' | 'upvote', path: 'phrase' | 'model' | 'model_weak', model_conf?: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | 'no_target' | 'write_failed' | 'claim_error' | 'pending_other' | null> => {
-    const r = await castReaction($, { kind, path, reactionId, model_conf, only }, { s, t })
+    const r = await castReaction($, { kind, path, reactionId, model_conf, only }, { s, t, L })
     return r === 'ok' ? null : r === 'session_gone' || r === 'no_target' || r === 'write_failed' || r === 'claim_error' || r === 'pending_other' ? r : kind === 'downvote' ? 'task_downvoted' : 'task_voted'
   }
   // a sign (a phrase hit, a model reject / approve) refused by a gate before castReaction: exactly one vote_refused, with the gate's reason
@@ -122,8 +122,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   }
   if (!useModel) return
   // $.clock.after: the native way to run work after the hook returned (the call is no part of this dispatch, so an
-  // abandoned dispatch cannot abort it); bounded by REJECTION_MODEL_MS, fails safe. A vote written after the next
-  // Stop is not lost: takeDownvote consumes the file at the following main learn (within 6 h).
+  // abandoned dispatch cannot abort it); bounded by REJECTION_MODEL_MS, fails safe. Its vote is sent at once, like every vote (io/reaction.ts castReaction).
   const work = async () => {
     const key = rejectionCacheKey(s.sessionId, prev?.task_session_id, text)
     const t0 = await $.clock.now()

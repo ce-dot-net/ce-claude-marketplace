@@ -6,7 +6,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { PRJ, ROOT, SDIR, done, host, mainTask, st8a, submit } from './helpers.ts'
+import { PRJ, ROOT, SDIR, done, host, mainTask, st8a, submit, voteTrace } from './helpers.ts'
 import { T0S } from './vote_scenarios.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { VOTE_SCOPE_FILE, serverVoteScope, switchFileFor } from '../lib/cohort.ts'
@@ -22,9 +22,10 @@ async function flow($: any, h: any, evid: boolean, vote: (h: any) => Promise<unk
   const { a } = st8a()
   await mainTask($, h); await done($, evid ? 'applied ' + a : 'done'); await settle(h)
   await vote(h); await settle(h)
-  const pending = JSON.parse(h.files.get(PD) ?? h.files.get(PU) ?? 'null')
+  const pending = JSON.parse(h.wrote.get(PD) ?? h.wrote.get(PU) ?? 'null'), fb = voteTrace(h).feedback  // the vote as written, and its own trace (sent at once)
   await mainTask($, h); await done($, 'did something else'); await settle(h)
-  return { pending, fb: h.trace(h.learns()[h.learns().length - 1]!).feedback }
+  if (h.trace(h.learns()[h.learns().length - 1]!).feedback !== undefined) throw new Error('a learn trace carried a vote')
+  return { pending, fb }
 }
 const manual = ($: any) => async () => { await $.command.run({ command: 'ace-down', args: '' }) }
 const auto = ($: any) => async () => { await submit($, 'das ist falsch') }
