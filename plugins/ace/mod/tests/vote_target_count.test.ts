@@ -7,7 +7,9 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, PRJ, ROOT, SDIR, done, host as baseHost, settle as learned, st8a, submit, voteTrace } from './helpers.ts'
+import { HUMAN, PRJ, ROOT, SDIR, SID, done, host as baseHost, settle as learned, st8a, submit, voteTrace } from './helpers.ts'
+import { FOLLOWUP_FILE } from './vote_scenarios.ts'
+import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { APPROVAL_SYSTEM, REJECTION_SYSTEM } from '../lib/rejection.ts'
@@ -376,4 +378,150 @@ test('a sub-agent answer is never counted', async ($, on) => {
   await $.turn.start({ text: 'sub', turnId: 'ta', agentId: 'agent-1' } as any)
   await $.turn.complete({ answer: 'sub done', durationMs: 5, isAborted: false, turnId: 'ta', reason: 'answer', agentId: 'agent-1' } as any)
   expect(JSON.parse(hh.files.get(COUNT)!).answers.map((a: any) => a.by)).toEqual(['person'])
+})
+
+// ---------- second read (S1-S6, R6) ----------
+const HOUR = 3600 * 1000
+// a task of the person with lessons that launches background shells; wait = its learn is awaited (false: a learn that is skipped or still in its self-evaluation)
+async function launching($: any, hh: any, launch: string[], o: { text?: string; wait?: boolean } = {}) {
+  const text = o.text ?? HUMAN
+  await submit($, text)
+  const tsid = hh.state()!.task_session_id as string, id = turn()
+  await $.turn.start({ text, turnId: id } as any)
+  for (const tu of launch) await $.tool.call({ tool: 'Bash', command: 'npm test', tool_use_id: tu, run_in_background: true } as any)
+  await $.tool.call(EDIT as any)
+  const n0 = hh.learns().length
+  await $.turn.complete({ answer: 'applied ' + st8a().a, durationMs: 5, isAborted: false, turnId: id, reason: 'answer' } as any)
+  if (o.wait !== false) await learned(hh, n0 + 1)
+  await settle(hh)
+  return tsid
+}
+// a notification stretch that itself launches another background shell
+async function launchingStretch($: any, hh: any, tu: string, next: string) {
+  const text = note(tu), id = turn()
+  await $.prompt.submit({ text, wait: false, origin: { kind: 'task-notification' } } as any)
+  await $.turn.start({ text, turnId: id } as any)
+  await $.tool.call({ tool: 'Bash', command: 'npm run e2e', tool_use_id: next, run_in_background: true } as any)
+  for (let i = 0; i < 3; i++) await $.tool.call({ tool: 'Bash', command: `step ${i}` } as any)
+  const n0 = hh.learns().length
+  await $.turn.complete({ answer: 'first stretch started the e2e run', durationMs: 5, isAborted: false, turnId: id, reason: 'answer' } as any)
+  await learned(hh, n0 + 1); await settle(hh)
+}
+// the self-evaluation waits on a gate (its learn is not dispatched, so not sent, until release); the judges answer neutral
+const gated = () => { let release = () => {}; const gate = new Promise<void>(r => { release = r })
+  return { release: () => release(), model: (req: any) => req.system ? { isAnswered: true, text: JSON.stringify({ label: req.system === APPROVAL_SYSTEM ? 'not_approval' : 'neutral', confidence: 0.9 }) } : gate.then(() => ({ isAnswered: true, text: '{"used": []}' })) } }
+const bys = (hh: any) => JSON.parse(hh.files.get(COUNT)!).answers.map((a: any) => a.by)
+
+test('a stretch of a stretch of the person\'s task is not a further answer', async ($, on) => {
+  const hh = host(on, base())
+  const launcher = await launching($, hh, ['toolu_bg1'])
+  await launchingStretch($, hh, 'toolu_bg1', 'toolu_bg2')
+  await stretch($, hh, 'toolu_bg2', 'second stretch')
+  expect([bys(hh), rec(hh).task_session_id, rec(hh).answer_tail]).toEqual([['person'], launcher, 'second stretch'])
+  await submit($, PHRASE); await settle(hh)
+  expect(casts(hh).map((x: any) => x.task_session_id)).toEqual([launcher])
+})
+test('a stretch whose launcher\'s learn was skipped is not a further answer', async ($, on) => {
+  const hh = host(on, base())
+  const launcher = await launching($, hh, ['toolu_bg1'], { text: 'show the build logs of the nightly job for me', wait: false })  // trivial_task: its learn is skipped, never sent
+  expect(hh.rows().some((r: any) => r.event === 'learn_skipped' && r.reason === 'trivial_task')).toBe(true)
+  await stretch($, hh, 'toolu_bg1')
+  expect([bys(hh), rec(hh).task_session_id, rec(hh).answer_tail, rec(hh).stretch]).toEqual([['person'], launcher, 'the stretch found the flaky test', true])
+})
+test('a stretch whose launcher is not sent yet is not a further answer', async ($, on) => {
+  const g = gated(), hh = host(on, base({ selfEval: true, model: g.model }))
+  const launcher = await launching($, hh, ['toolu_bg1'], { wait: false })  // its self-evaluation still runs: not sent
+  await stretch($, hh, 'toolu_bg1')
+  expect([bys(hh), rec(hh).task_session_id, rec(hh).answer_tail]).toEqual([['person'], launcher, 'the stretch found the flaky test'])
+  g.release(); await learned(hh, 2); await settle(hh)
+})
+test('a late final write of the launcher keeps the stretch\'s tail', async ($, on) => {
+  const g = gated(), hh = host(on, base({ selfEval: true, model: g.model }))
+  const launcher = await launching($, hh, ['toolu_bg1'], { wait: false })
+  await stretch($, hh, 'toolu_bg1')
+  g.release(); await learned(hh, 2); await settle(hh)  // the stretch's own learn, then the launcher's
+  expect([rec(hh).task_session_id, rec(hh).state, rec(hh).answer_tail, rec(hh).stretch, rec(hh).applied_log_ids]).toEqual([launcher, 'final', 'the stretch found the flaky test', true, [st8a().log]])
+})
+test('a late final write of an older task does not overwrite a newer record', async ($, on) => {
+  const g = gated(), hh = host(on, base({ selfEval: true, model: g.model }))
+  await launching($, hh, [], { wait: false })                   // T1: provisional, its self-evaluation waits
+  const t2 = await launching($, hh, [], { text: HUMAN + ' and the second hook', wait: false })  // T2: provisional over it
+  g.release(); await learned(hh, 2); await settle(hh)
+  expect([rec(hh).task_session_id, rec(hh).state]).toEqual([t2, 'final'])
+})
+const FU = { [FOLLOWUP_FILE]: JSON.stringify({ mode: 'shadow', at: 1_800_000_000, org: 'org_t', project: 'prj_t' }) }
+const fuSearch = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), followup_judging: 'shadow' }) })
+const TF = `${SDIR}/followup-target.json`
+for (const [what, o] of [['aborted', { aborted: true }], ['deferred', { defer: true }]] as const)
+  test(`a ${what} stretch leaves the follow-up target`, async ($, on) => {
+    const hh = host(on, base({ files: FU, search: fuSearch }))
+    await launching($, hh, ['toolu_bg1'])
+    const tf = hh.files.get(TF)
+    expect(tf).toBeTruthy()
+    const text = note('toolu_bg1'), id = turn()
+    await $.prompt.submit({ text, wait: false, origin: { kind: 'task-notification' } } as any)
+    await $.turn.start({ text, turnId: id } as any)
+    for (let i = 0; i < 3; i++) await $.tool.call({ tool: 'Bash', command: `step ${i}` } as any)
+    if ('defer' in o) await ($ as any).classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] })
+    await $.turn.complete({ answer: 'half', durationMs: 5, isAborted: 'aborted' in o, turnId: id, reason: 'aborted' in o ? 'aborted' : 'answer' } as any)
+    await settle(hh)
+    expect(hh.files.get(TF)).toBe(tf)
+  })
+test('a snapshot record keeps the launcher\'s time: older than six hours stays stale', async ($, on) => {
+  const hh = host(on, base({ files: SCOPE, search: scoped }))
+  await launching($, hh, ['toolu_bg1'])
+  hh.files.delete(REC)
+  await hh.clock.advance(6 * HOUR + 1000)
+  await stretch($, hh, 'toolu_bg1')
+  await submit($, PHRASE); await settle(hh)
+  expect([casts(hh).length, hh.rows().filter((x: any) => x.event === 'rejection_check').pop().failed]).toEqual([0, 'prev_stale'])
+})
+test('the tail move does not revive a stale record', async ($, on) => {
+  const hh = host(on, base())
+  const launcher = await launching($, hh, ['toolu_bg1'])
+  const at = rec(hh).at
+  await hh.clock.advance(6 * HOUR + 1000)
+  await stretch($, hh, 'toolu_bg1')
+  expect([rec(hh).task_session_id, rec(hh).at]).toEqual([launcher, at])
+  await submit($, PHRASE); await settle(hh)
+  expect([casts(hh).length, hh.rows().filter((x: any) => x.event === 'rejection_check').pop().failed]).toEqual([0, 'prev_stale'])
+})
+// a turn that starts without a prompt of its own (here: none submitted for it)
+async function bareTurn($: any, hh: any) { const id = turn(); await $.turn.start({ text: 'x', turnId: id } as any); await $.turn.complete({ answer: 'y', durationMs: 5, isAborted: false, turnId: id, reason: 'answer' } as any); await settle(hh) }
+test('a vote command leaves no opener behind', async ($, on) => {
+  const hh = host(on, base())
+  await personTask($, hh)
+  await $.prompt.submit({ text: '/ace-down', wait: false, origin: { kind: 'composer' }, command: { name: 'ace-down', args: '' } } as any)  // starts no turn
+  await bareTurn($, hh)
+  expect(bys(hh)).toEqual(['person', 'other'])
+})
+test('the answer to a typed command without a task counts and does not reset', async ($, on) => {
+  const hh = host(on, base())
+  await personTask($, hh)
+  await $.prompt.submit({ text: '/compact', wait: false, origin: { kind: 'composer' }, command: { name: 'compact', args: '' } } as any)
+  await bareTurn($, hh)
+  expect(bys(hh)).toEqual(['person', 'other'])
+})
+test('a short text typed mid-turn that the host runs as its own turn starts the count (empty; its own task-less turn is not counted)', async ($, on) => {
+  const hh = host(on, base())
+  await submit($)
+  const task = hh.state()!.task_session_id, id = turn()
+  await $.turn.start({ text: HUMAN, turnId: id } as any); await $.tool.call(EDIT as any)
+  await $.prompt.submit({ text: 'ja', wait: false, origin: { kind: 'composer' }, turnId: id } as any)   // too short for a waiting task file
+  const n0 = hh.learns().length
+  await $.turn.complete({ answer: 'applied ' + st8a().a, durationMs: 5, isAborted: false, turnId: id, reason: 'answer' } as any); await learned(hh, n0 + 1); await settle(hh)
+  const id2 = turn()
+  await $.turn.start({ text: 'ja', turnId: id2 } as any)
+  await $.turn.complete({ answer: 'gut', durationMs: 5, isAborted: false, turnId: id2, reason: 'answer' } as any); await settle(hh)
+  expect(bys(hh)).toEqual([])
+  await submit($, PHRASE); await settle(hh)
+  expect(casts(hh).map((x: any) => x.task_session_id)).toEqual([task])
+})
+test('an already empty count file is not rewritten', async ($, on) => {
+  const hh = host(on, base())
+  await submit($, PHRASE); await settle(hh)                    // the first person prompt writes the empty count
+  expect(JSON.parse(hh.files.get(COUNT)!)).toEqual({ answers: [] })
+  const w0 = hh.runs.filter((r: any) => r.argv[2] === PRIVATE_WRITE_SH && r.argv[4] === COUNT).length
+  await submit($, PHRASE + ' wirklich'); await settle(hh)
+  expect(hh.runs.filter((r: any) => r.argv[2] === PRIVATE_WRITE_SH && r.argv[4] === COUNT).length).toBe(w0)
 })
