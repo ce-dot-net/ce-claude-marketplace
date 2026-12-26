@@ -161,12 +161,13 @@ test('a younger pending vote stays at a turn end', async ($, on) => {
   await $.turn.complete({ answer: 'a', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' } as any)
   expect([h.files.has(DOWN), rowsOf(h, 'vote_dropped').length]).toEqual([true, 0])
 })
-test('a pending vote left in a folder that a session end removes: one vote_dropped folder_removed (after the failed hand-over row)', async ($, on) => {
+test('a pending vote left in a folder that a session end removes: one vote_dropped folder_removed (after the non-terminal vote_parked)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), queueExit: 1, mvFail: (argv: string[]) => String(argv[3]).includes('/unsent-vote-') })  // the flush cannot hand it over and the project dir refuses it: it is left in the folder
   await submit($)
   h.put(DOWN, vote())
   await end($, 'prompt_input_exit')  // a final end: the folder goes
-  expect(rowsOf(h, 'vote_dropped').map((r: any) => [r.kind, r.reason, r.reaction_id])).toEqual([['downvote', 'flush_failed', 'r-1'], ['downvote', 'folder_removed', 'r-1']])
+  expect(rowsOf(h, 'vote_parked').map((r: any) => [r.kind, r.where, r.reaction_id])).toEqual([['downvote', 'slot', 'r-1']])
+  expect(rowsOf(h, 'vote_dropped').map((r: any) => [r.kind, r.reason, r.reaction_id])).toEqual([['downvote', 'folder_removed', 'r-1']])
 })
 test('a pending vote in an old session folder the start-up sweep removes: one vote_dropped orphaned', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })

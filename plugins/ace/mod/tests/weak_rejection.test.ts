@@ -201,14 +201,14 @@ test('M2: a pending weak vote and then a clear phrase rejection: the phrase vote
   const d = JSON.parse(h.files.get(PD)!)
   expect([d.detect_source, d.applied_log_ids]).toEqual(['phrase', [LOG[A], LOG[B], LOG[C]]])
 })
-test('M2: a weak vote already sent: the task counts as voted, /ace-down writes nothing', async ($, on) => {
+test('M2: a weak vote already sent: the person\'s own /ace-down is still taken (a weak vote never blocks a strong one); a second /ace-down is refused', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: BOTH }))
   await task($, h); await settle(h)
   await submit($, NEUTRAL); await settle(h)
   expect(h.files.get(PD)).toBeUndefined()  // sent at once
-  const n = h.wrote.size
+  expect((await $.command.run({ command: 'ace-down', args: '' })).text).toMatch(/Vote noted/)
+  expect(JSON.parse(h.wrote.get(PD)!).detect_source).toBe('ui')
   expect((await $.command.run({ command: 'ace-down', args: '' })).text).toMatch(/Already voted/)
-  expect([h.files.get(PD), h.wrote.size]).toEqual([undefined, n])
 })
 test('flush at session end drops a model_weak vote when the switch is off', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: BOTH, ...STUCK }))  // the send at cast failed: the vote waits in the slot
@@ -282,7 +282,8 @@ test('L-a: supersede moves a file that turned out to be a strong vote of the tas
   const strong = JSON.stringify({ applied_log_ids: [1003], at: T0S, task_session_id: 'T', detect_source: 'ui', marker: 'first-writer' })
   let reads = 0, tsid = ''
   const h = host(on, base({ model: ans(0.65), files: BOTH, ...STUCK, afterRead: (path: string, files: Map<string, string>) => {
-    if (path === PD && tsid && ++reads === 2) files.set(PD, JSON.stringify({ ...JSON.parse(strong), task_session_id: tsid }))  // a strong writer replaced it after the weak check
+    // the first read of the /ace-down is supersedeWeak's check (the ballot no longer reads the file): a strong writer replaces file and lock right after it
+    if (path === PD && tsid && ++reads === 1) { files.set(PD, JSON.stringify({ ...JSON.parse(strong), task_session_id: tsid })); files.set(LOCK, tsid) }
   } }))
   await task($, h); await settle(h)
   await submit($, NEUTRAL); await settle(h)

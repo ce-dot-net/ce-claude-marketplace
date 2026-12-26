@@ -161,7 +161,7 @@ test('real flow: a task that evidenced nothing records the injected ids as shown
   const rec = JSON.parse(hh.files.get(REC)!)
   expect(rec.applied_log_ids).toEqual([])
   expect(rec.shown_ids).toContain(log)
-  expect(await run($, 'ace-up')).toMatch(/Vote noted/)
+  expect(await run($, 'ace-up')).toMatch(/Vote noted/); await hh.clock.advance(1); await flushRejections()  // the detached send runs
   expect(JSON.parse(hh.wrote.get(UP)!).applied_log_ids).toEqual(rec.shown_ids)
   await mainTask($, hh); await done($, 'next'); await tick()
   expect(hh.trace(hh.learns()[1]!).feedback).toBeUndefined()  // no learn trace carries a vote

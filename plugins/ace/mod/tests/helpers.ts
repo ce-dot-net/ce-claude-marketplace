@@ -16,6 +16,7 @@ import { FRAMING_LINE, rejectionProbe, evalStats, usedPatternIds, toolHaystack }
 import { HINT_LINE } from '../lib/declare.ts'
 import { ACCT_HOME_SH, IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH, CLAIM_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
+import { flushSends } from '../io/reaction.ts'
 
 // ACE v8.0.0 production mod - `claude plugin test plugins/ace` suite (DESIGN §13.1, §12, §9 G9, §4/C1).
 //
@@ -375,6 +376,7 @@ export async function rejectFlow($: any, h: any, prevAnswer: string, reply: () =
   await mainTask($, h)
   await done($, prevAnswer)
   await reply()
+  if (h.clock) { await h.clock.advance(1); await flushSends() }  // the detached cast-time send (mock clock hosts; without it no timer fires)
   const v = voteTrace(h)  // taken now: the next task's own prompt is a reaction chance too
   await mainTask($, h)
   await done($, 'did something else')

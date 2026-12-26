@@ -143,7 +143,7 @@ test('a final end whose rm fails: session_folder_kept rm_failed and NO vote_drop
   h.put(`${SDIR}/pending-downvote.json`, VOTE)
   pyThrow.push('rm')
   await end($, 'prompt_input_exit')
-  expect([rowsOf(h, 'session_folder_kept').map((r: any) => r.why), rowsOf(h, 'vote_dropped').map((r: any) => [r.reason, r.parked]), h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([['rm_failed'], [['flush_failed', false]], true])
+  expect([rowsOf(h, 'session_folder_kept').map((r: any) => r.why), rowsOf(h, 'vote_dropped').length, rowsOf(h, 'vote_parked').map((r: any) => r.where), h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([['rm_failed'], 0, ['slot'], true])
 })
 test('a final end whose rm succeeds: vote_dropped folder_removed after session_end and before session_folder_removed', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), queueExit: 1, mvFail: (argv: string[]) => String(argv[3]).includes('/unsent-vote-') })  // left in the folder (see above)

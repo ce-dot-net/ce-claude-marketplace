@@ -5,7 +5,7 @@ import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { endRow, nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '../io/log'
 import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { type Refusal, castReaction, noteReactionSeen, readTarget, refuseReaction, resolveTarget, voteLock } from '../io/reaction'
+import { type Refusal, castReaction, noteReactionSeen, readTarget, refuseReaction, resolveTarget, voteLock, weakKey, flushSends } from '../io/reaction'
 import { type Load, type Sess, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
 import { type Cohort } from '../lib/cohort'
 import { FRAMING_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
@@ -37,7 +37,7 @@ import type { FollowupMode } from '../lib/cohort'
 // pending downvote is written when it answers; a late one is consumed by the following main learn). ACE_REJECTION_MODEL=0 = phrases only.
 // `source` stays 'mod' (the log origin on every row); the detector is `detect_source`.
 const inflight = new Set<Promise<void>>()  // ponytail: module-level (a reload drops them); the tests wait on it
-export const flushRejections = () => Promise.all([...inflight]).then(() => undefined)
+export const flushRejections = () => Promise.all([...inflight]).then(() => flushSends())  // also the detached vote sends (io/reaction.ts later)
 const approved = new Map<string, Awaited<ReturnType<typeof classifyApproval>>>()  // 8.4.5: the same prompt twice in a session: one upvote judgment
 const classified = new Map<string, { reject: boolean; confidence: number; label: string | null }>()  // same prompt twice in a session: one call
 // Upvote (mod-only), PHRASE ONLY: the same gates (<= 300 chars, previous task < 6 h with ids), its own switch (upvoteEnabled) and
@@ -144,7 +144,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
         if (!declared.length) weak = 'no_declared'
         else {
           // never over an existing pending downvote (another task's, or a vote put back by a failed send): the lock of THIS task answers first ('voted')
-          const mine = !!lockKey && (await readText($, voteLock(s)))?.trim() === lockKey
+          const lk = lockKey ? (await readText($, voteLock(s)))?.trim() : undefined, mine = !!lockKey && (lk === lockKey || lk === weakKey(lockKey))
           if (!mine && await readJson($, pendingVoteFile(s, 'downvote')) !== undefined) weak = 'pending_other'
           else {
             const w = await write('downvote', 'model_weak', Math.min(Math.floor(v.conf * 100 + 1e-9) / 100, Math.round((Math.round(minConf * 100) / 100 - 0.01) * 100) / 100), declared)  // floored and kept at least 0.01 under the gate: never the strong gate's own value

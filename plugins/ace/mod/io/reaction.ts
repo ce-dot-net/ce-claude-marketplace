@@ -24,6 +24,17 @@ export type Path = 'key' | 'command' | 'phrase' | 'model' | 'model_weak'
 export type Refusal = 'too_long' | 'switch_off' | 'control' | 'no_record' | 'stale_record' | 'no_ids' | 'no_task_id' | 'no_target' | 'voted' | 'claim_failed'
   | 'stale_row' | 'session_gone' | 'below_floor' | 'claim_error' | 'write_failed' | 'pending_other'
 export const voteLock = (s: Sess) => `${s.sdir}/last-downvoted-task`  // name kept (8.3.0): it locks up- and downvote alike
+// A weak vote (model_weak, machine-judged) locks its task only weakly: the lock reads 'weak:<key>' and its claim dir is its own, so the person's own
+// (strong) vote of that task is still taken; a second weak vote, or a weak vote after a strong one, is refused 'voted'.
+export const weakKey = (key: string) => `weak:${key}`
+const claimDir = (s: Sess, key: string, weak: boolean) => `${s.sdir}/vote-claim-${weak ? 'weak-' : ''}${safeComponent(key)}`
+// The cast-time send runs detached ($.clock.after, as the model judge): the prompt, the command answer and the key toast never wait for the queue.
+// The pending file is durable: a process that dies before the send leaves it to the session-end flush and the 6 h net.
+const sends = new Set<Promise<void>>()  // ponytail: module-level (a reload drops them; the file stays); the tests wait on it
+export const flushSends = () => Promise.all([...sends]).then(() => undefined)
+export function later($: any, work: () => Promise<unknown>): void {
+  $.clock.after(1, () => { const p: Promise<void> = work().then(() => undefined, () => undefined).finally(() => { sends.delete(p) }); sends.add(p) })
+}
 
 // ---------- the target record ----------
 // state: final (the real record after a learn), provisional (the early [] record of a learn, before the self-eval), deferred (the task's Stop was
@@ -114,7 +125,7 @@ export async function ballot($: any, L: Load): Promise<{ s: Sess; t: Resolved; r
   if (!s) return null
   const t = await resolveTarget($, s, await readTarget($, s), { unresolved: false, taskId: 'required' })
   const control = (await readArm($, s))?.arm === 'control'  // 8.4.5: nothing was injected in this conversation: the commands say so, the band shows no row
-  const voted = !control && t.kind !== 'none' && (await readText($, voteLock(s)))?.trim() === t.tsid && !(await weakPending($, s, t.tsid!))  // a still-pending weak vote does not count: a strong signal replaces it
+  const voted = !control && t.kind !== 'none' && (await readText($, voteLock(s)))?.trim() === t.tsid  // a weak lock ('weak:<task>') does not count: the person's vote is taken
   return { s, t, refusal: control ? 'control' : t.why ?? (voted ? 'voted' : null) }
 }
 
@@ -157,8 +168,8 @@ export const refusalText = (r: Refusal): string => r === 'control' ? 'ACE: no vo
 // ---------- the intake ----------
 // key / command: { L, expectTsid? } (the target is resolved here; expectTsid = the task the band row was drawn for, a record that moved on since is
 // 'stale_row'). typed: { s, t, L } = resolveTarget's result for the judged record. One feedback per task across every producer: the atomic claim (mkdir)
-// is taken BEFORE the pending file is written; it fails closed, never twice. Then the vote is sent at once (flushVote 'cast'); a hand-over that fails
-// parks it for the session-end flush (its own row there), the lock stays: the task counts as voted.
+// is taken BEFORE the pending file is written; it fails closed, never twice. Then the vote is sent at once (flushVote 'cast', detached; the model paths
+// already run detached and send in line); a hand-over that fails parks it for the session-end flush (vote_parked), the lock stays: the task counts as voted.
 export async function castReaction($: any, d: Detected, from: { L: Load; expectTsid?: string } | { s: Sess; t: Resolved; L?: Load }): Promise<'ok' | Refusal> {
   const ui = !('t' in from), dd = { ...d, reactionId: d.reactionId ?? uuid() }  // typed: { s, t, L? }
   let s: Sess, t: Resolved
@@ -174,9 +185,10 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
   if (!(await $.fs.exists(s.sdir))) return refuseReaction($, s, dd, t, 'session_gone')  // session.end removed it while the model answered (the log is in the project's logs dir)
   if (unresolved && !t.target) return refuseReaction($, s, dd, t, 'no_target')  // 8.4.5: an unresolved vote without a UUID target books nothing on the server
   if (d.path !== 'model_weak') await supersedeWeak($, s, t.tsid)  // a strong vote replaces a still-pending weak one of the same task
-  if (t.lockKey && (await readText($, voteLock(s)))?.trim() === t.lockKey) return refuseReaction($, s, dd, t, 'voted')
-  // a still-pending vote of the SAME kind for ANOTHER target (its send at once is in flight, or its hand-over failed and it fell back to the slot) is
-  // never touched: this reaction is refused (no claim, no lock), the older vote goes out first, and then this task can be voted on. A target is its task id; without one, the vote's lock key ('none:<at>'): two votes
+  const weak = d.path === 'model_weak', lock = t.lockKey ? (await readText($, voteLock(s)))?.trim() : undefined
+  if (t.lockKey && (lock === t.lockKey || weak && lock === weakKey(t.lockKey))) return refuseReaction($, s, dd, t, 'voted')
+  // a still-pending vote of the SAME kind for ANOTHER target (in the moment between its cast and its detached send, or after its hand-over failed and it
+  // fell back to the slot) is never touched: this reaction is refused (no claim, no lock), the older vote goes out first, and then this task can be voted on. A target is its task id; without one, the vote's lock key ('none:<at>'): two votes
   // without a task id are the same target only with the same lock key (null never equals null).
   // A held vote takeVote would drop anyway (model_weak while weak_rejection is off; `at` 6 h old or more) does not block: it is replaced, with takeVote's row.
   const held = await readJson($, pendingVoteFile(s, d.kind))
@@ -187,7 +199,7 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
     await rm($, pendingVoteFile(s, d.kind))
     await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: d.kind, reason: drop, displaced_by_reaction: true, ...voteTags(held), session_id: s.sessionId, source: 'mod' }).catch(() => {})
   } }
-  const claim = t.lockKey ? await claimVote($, s, t.lockKey) : 'ok'
+  const claim = t.lockKey ? await claimVote($, claimDir(s, t.lockKey, weak)) : 'ok'
   if (claim !== 'ok') return refuseReaction($, s, dd, t, claim === 'held' ? 'claim_failed' : 'claim_error')
   const ids = d.only ?? t.ids, scope = d.only || t.kind === 'shown' ? 'shown' : 'evidenced'
   const at = await $.clock.now() / 1000, shown = scope === 'shown' ? { vote_scope: 'shown' } : {}, rid = t.rid ? { retrieval_id: t.rid } : {}, tags = { reaction_id: dd.reactionId, path: d.path, ...(t.tsid === null && t.lockKey ? { lock_key: t.lockKey } : {}) }
@@ -198,14 +210,14 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
       : { applied_log_ids: ids, ...shown, at, task_session_id: t.tsid, ...rid, detect_source: d.path, ...(d.model_conf !== undefined ? { model_conf: d.model_conf } : {}),
         ...(unresolved ? { unresolved: true, target_retrieval_id: t.target } : {}), ...tags }))
     wrote = true
-    if (t.lockKey) await writePrivate($, voteLock(s), t.lockKey)  // every producer reads this file
+    if (t.lockKey) await writePrivate($, voteLock(s), weak ? weakKey(t.lockKey) : t.lockKey)  // every producer reads this file
   } catch {
     // never a claimed task without its vote: the claim goes, and a pending file of THIS reaction (written before the lock failed) with it. A file this
     // reaction wrote that is gone was taken by a flush (takeVote is the only remover of a same-kind file of a claimed task): the vote travels, the claim stays
     const mine = (await readJson($, pendingVoteFile(s, d.kind)))?.reaction_id === dd.reactionId
     if (!(wrote && !mine)) {
       if (mine) await rm($, pendingVoteFile(s, d.kind))
-      if (t.lockKey) await rm($, `${s.sdir}/vote-claim-${safeComponent(t.lockKey)}`)
+      if (t.lockKey) await rm($, claimDir(s, t.lockKey, weak))
       return refuseReaction($, s, dd, t, 'write_failed')
     }
   }
@@ -214,13 +226,15 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
     scope, ids: ids.length, ...(unresolved ? { unresolved: true } : {}), reaction_id: dd.reactionId, ...tgtFields(t), ...(d.model_conf !== undefined ? { model_conf: d.model_conf } : {}),
     session_id: s.sessionId, source: 'mod' }).catch(() => {})
   if (ui) await $.state.set(VOTE_STATE, `voted:${t.tsid}`).catch(() => {})  // the row draws again and finds its lock
-  if (from.L) await flushVote($, from.L, s, { when: 'cast', kind: d.kind }).catch(() => false)  // the send at once (gates inside: headless, sink, weak_rejection, 6 h)
+  const L = from.L
+  if (L) { const send = () => flushVote($, L, s, { when: 'cast', kind: d.kind }).catch(() => false)  // the send at once (gates inside: headless, sink, weak_rejection, 6 h)
+    if (d.path === 'model' || weak) await send(); else later($, send) }
   return 'ok'
 }
 
 // An atomic exclusive claim (mkdir, the repo's UPDATE_LOCK_SH). ok = this producer holds the task; held = another holds it; error = the spawn failed (no vote, not "already voted").
-async function claimVote($: any, s: Sess, key: string): Promise<'ok' | 'held' | 'error'> {
-  const r = await run($, ['/bin/sh', '-c', UPDATE_LOCK_SH, 'sh', `${s.sdir}/vote-claim-${safeComponent(key)}`])
+async function claimVote($: any, dir: string): Promise<'ok' | 'held' | 'error'> {
+  const r = await run($, ['/bin/sh', '-c', UPDATE_LOCK_SH, 'sh', dir])
   return !r ? 'error' : r.exitCode === 0 ? 'ok' : 'held'
 }
 // the target a pending vote is for: its task id, else (no task id) its lock key 'none:<at>' (written by castReaction), else null (an older file: unknown)
@@ -240,8 +254,8 @@ async function supersedeWeak($: any, s: Sess, tsid: string | null | undefined): 
   const d = await readJson($, t)
   if (d?.detect_source !== 'model_weak' || d.task_session_id !== tsid) { await run($, ['mv', '-n', t, f]); return false }  // not what the check saw (another writer's strong vote): put back untouched
   // lock and claim first: a crash after this leaves a vote-less task that can vote again, never a locked one
-  if ((await readText($, voteLock(s)))?.trim() === tsid) await rm($, voteLock(s))
-  await rm($, `${s.sdir}/vote-claim-${safeComponent(tsid)}`)
+  if ((await readText($, voteLock(s)))?.trim() === weakKey(tsid)) await rm($, voteLock(s))
+  await rm($, claimDir(s, tsid, true))
   await rm($, t)
   await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: 'downvote', reason: 'superseded_by_strong', detect_source: 'model_weak', ...voteTags(d), session_id: s.sessionId, source: 'mod' }).catch(() => {})
   return true

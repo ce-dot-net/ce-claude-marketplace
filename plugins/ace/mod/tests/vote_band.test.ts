@@ -18,6 +18,7 @@ const TSID = 'task-1', RID = '11111111-2222-4333-8444-555555555555'
 const seed = (hh: any, o: any = {}) => hh.put(REC, JSON.stringify({ task_session_id: TSID, applied_log_ids: [11, 12], at: hh.now() / 1000 - 60, answer_tail: 'it is fixed', retrieval_id: RID, ...o }))
 const rowText = async (ui: any) => ((await ui.findAll({ type: 'Text' })) as any[]).map(t => t.text).join(' ')
 const shown = async (ui: any) => /patterns used/.test(await rowText(ui))
+const sent = async (hh: any) => { await hh.clock.advance(1); await flushRejections() }  // the detached cast-time send runs
 const json = (hh: any, p: string) => JSON.parse(hh.wrote.get(p)!)  // the vote as written (it leaves at once: the file is gone after the send)
 const CAP = { [`${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }  // the server advertised vote_scope (8.4.5)
 const capSearch = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['vote_scope'] }) })  // a real answer decides the stored capability
@@ -91,6 +92,7 @@ test('press 2: pending-downvote.json; a second press is a no-op (one feedback pe
   await ui.press({ key: 'vote-up' }).catch(() => undefined); await tick()  // the row is gone: nothing to press, nothing written
   expect(hh.wrote.has(UP)).toBe(false)
   expect(hh.wrote.get(DOWN)).toBe(before)
+  await sent(hh)
   expect(hh.enqueued.length).toBe(1)
   await ui.unmount()
 })
@@ -126,7 +128,7 @@ test('the real flow: press 1 after a task -> feedback {upvote, ids, detect_sourc
   await mainTask($, hh); await done($, 'applied ' + a)
   const ui = await $.ui.mount(BAND())
   expect(await shown(ui)).toBe(true)
-  await ui.press({ key: 'vote-up' }); await tick()
+  await ui.press({ key: 'vote-up' }); await tick(); await sent(hh)
   expect(voteTrace(hh).feedback).toEqual({ kind: 'upvote', applied_log_ids: [log], detect_source: 'ui' })
   await mainTask($, hh); await done($, 'did something else')
   expect(hh.trace(hh.learns()[1]!).feedback).toBeUndefined()
@@ -168,6 +170,7 @@ test('text-free: neither the vote files nor the row carry the answer or prompt t
   expect(await rowText(ui)).not.toContain('SECRET')
   await ui.press({ key: 'vote-down' }); await tick()
   expect(hh.wrote.get(DOWN)).not.toContain('SECRET')
+  await sent(hh)
   expect(hh.enqueued[0].body).not.toContain('SECRET')
   expect(hh.files.get(LOCK)).not.toContain('SECRET')
   await ui.unmount()

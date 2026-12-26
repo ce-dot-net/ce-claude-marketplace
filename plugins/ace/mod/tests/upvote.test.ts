@@ -166,7 +166,7 @@ test('the upvote leaves at once, whatever the following turns are (no tool work,
   const { a } = st8a()
   await mainTask($, h)
   await done($, 'applied ' + a)
-  await submit($, 'perfekt')
+  await submit($, 'perfekt'); await settle(h)  // the detached send runs
   expect(voteTrace(h).feedback).toEqual(UPVOTE)
   await mainTask($, h, [])                          // no substantial work: no trace
   await done($, 'talk')

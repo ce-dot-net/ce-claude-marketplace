@@ -5,6 +5,8 @@ import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
 import { CWD, PRJ, ROOT, SDIR, SID, done, host, mainTask, st8a } from './helpers.ts'
+import { flushSends } from '../io/reaction.ts'
+const sent = async (hh: any) => { await hh.clock.advance(1); await flushSends() }  // the detached cast-time send
 
 const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
@@ -100,8 +102,9 @@ test('enqueue fails (Python missing / timeout): the vote is NOT destroyed, it is
   await end($)
   expect(hh.files.has(unsent)).toBe(true)
   expect(JSON.parse(hh.files.get(unsent)!).applied_log_ids).toEqual([11, 12])
-  const r = hh.rows().find((x: any) => x.event === 'vote_dropped')
-  expect([r.reason, r.parked, r.why]).toEqual(['flush_failed', true, 'enqueue_failed'])
+  const r = hh.rows().find((x: any) => x.event === 'vote_parked')
+  expect([r.why, r.where, r.failure]).toEqual(['flush_failed', 'parked', 'enqueue_failed'])
+  expect(hh.rows().filter((x: any) => x.event === 'vote_dropped').length).toBe(0)  // the vote is alive: no terminal row
   expect(JSON.stringify(r)).not.toContain('SECRET')
 })
 
@@ -109,7 +112,7 @@ test('exit 0 but no queue entry (ACE_TRACE_QUEUE=0 style): not counted as queued
   const hh = host(on, base({ queueDrop: true })); await start($); await tick(); rec(hh); vote(hh, 'up')
   await end($)
   expect(hh.files.has(unsent)).toBe(true)
-  expect(hh.rows().find((x: any) => x.event === 'vote_dropped').why).toBe('no_queue_entry')
+  expect(hh.rows().find((x: any) => x.event === 'vote_parked').failure).toBe('no_queue_entry')
 })
 
 test('a kept vote is retried at the next session end and then leaves once', async ($, on) => {
@@ -230,10 +233,11 @@ test('log: vote_dropped expired', async ($, on) => {
   await end($)
   expect(rowsOf(x, 'vote_dropped').map((r: any) => [r.kind, r.reason])).toEqual([['downvote', 'expired']])
 })
-test('log: vote_dropped flush_failed (parked)', async ($, on) => {
+test('log: vote_parked flush_failed (parked), never vote_dropped', async ($, on) => {
   const f = host(on, base({ queueExit: 1 })); await start($); await tick(); rec(f); vote(f, 'up')
   await end($)
-  expect(rowsOf(f, 'vote_dropped').map((r: any) => [r.reason, r.why])).toEqual([['flush_failed', 'enqueue_failed']])
+  expect(rowsOf(f, 'vote_parked').map((r: any) => [r.why, r.where, r.failure])).toEqual([['flush_failed', 'parked', 'enqueue_failed']])
+  expect(rowsOf(f, 'vote_dropped').length).toBe(0)
 })
 test('log: a waiting upvote beaten by a downvote is logged superseded_by_downvote', async ($, on) => {
   const f = host(on, base()); await start($); await tick(); rec(f); vote(f, 'up'); vote(f, 'down')
@@ -253,13 +257,14 @@ test('exception after the claim (the trace build throws): the vote is parked, no
   Object.defineProperty(hh.env, 'CLAUDE_EFFORT', { get() { throw new Error('boom') }, configurable: true })
   await end($)
   expect(hh.files.has(unsent)).toBe(true)
-  expect(rowsOf(hh, 'vote_dropped').map((x: any) => [x.reason, x.why, x.parked])).toEqual([['flush_failed', 'exception', true]])
+  expect(rowsOf(hh, 'vote_parked').map((x: any) => [x.why, x.failure, x.where])).toEqual([['flush_failed', 'exception', 'parked']])
 })
-test('mv to the project dir fails: parked false is logged (the vote goes back to the session slot as a last resort)', async ($, on) => {
+test('mv to the project dir fails: vote_parked where slot is logged (the vote goes back to the session slot as a last resort)', async ($, on) => {
   const hh = host(on, base({ queueExit: 1, mvFail: (argv: string[]) => String(argv[3]).includes('/unsent-vote-') })); await start($); await tick(); rec(hh); vote(hh, 'up')
   await end($)
   // the vote went back to the session slot; an end with reason other keeps the folder (handlers/session.ts FINAL_END), so the vote waits there for the next load
-  expect(rowsOf(hh, 'vote_dropped').map((x: any) => [x.reason, x.parked])).toEqual([['flush_failed', false]])
+  expect(rowsOf(hh, 'vote_parked').map((x: any) => [x.why, x.where])).toEqual([['flush_failed', 'slot']])
+  expect(rowsOf(hh, 'vote_dropped').length).toBe(0)
   expect(hh.files.has(unsent)).toBe(false)
 })
 
@@ -327,7 +332,7 @@ test('a vote sent on its own (at cast, then parked and restored) carries no retr
   const judged = hh.trace(hh.learns()[0]!)
   expect(typeof judged.retrieval_id).toBe('string')
   expect(judged.conversation_id).toBe(SID)
-  await $.prompt.submit({ text: 'das ist falsch', wait: false, origin: { kind: 'composer' } } as any); await tick()
+  await $.prompt.submit({ text: 'das ist falsch', wait: false, origin: { kind: 'composer' } } as any); await tick(); await sent(hh)
   const parked = `${'/home/u/.claude/plugins/data/ace-inline/projects/prj_t'}/unsent-vote-downvote.json`
   expect(hh.files.has(parked)).toBe(true)  // the send at cast could not queue: parked in the project dir
   await end($)  // the session-end flush restores it and cannot queue either: parked again
@@ -372,7 +377,7 @@ test('orphan sweep: a vote already handed over at cast whose claim was left behi
     if (k) snap = [k, hh.files.get(k)!]
   } }))
   await start($); await tick(); rec(hh)
-  await $.command.run({ command: 'ace-up', args: '' })
+  await $.command.run({ command: 'ace-up', args: '' }); await sent(hh)
   const first = hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback)
   expect(first.length).toBe(1)
   const key = jobOf(first[0]).id

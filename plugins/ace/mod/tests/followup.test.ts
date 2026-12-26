@@ -450,7 +450,7 @@ for (const [cmd, kind] of [['ace-up', 'upvote'], ['ace-down', 'downvote']] as co
   test(`live: an explicit /${cmd} is booked (detect_source ui), not swallowed by the follow-up mode`, async ($, on) => {
     const h = host(on, base({ mode: 'live' }))
     await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
-    expect((await $.command.run({ command: cmd, args: '' })).text).toMatch(/Vote noted/)
+    expect((await $.command.run({ command: cmd, args: '' })).text).toMatch(/Vote noted/); await settle(h)  // the detached send runs
     expect(voteTrace(h).feedback).toEqual({ kind, applied_log_ids: [st8a().log], detect_source: 'ui' })
     await mainTask($, h); await done($, 'x'); await settle(h)
     expect(h.trace(h.learns()[h.learns().length - 1]!).feedback).toBeUndefined()
