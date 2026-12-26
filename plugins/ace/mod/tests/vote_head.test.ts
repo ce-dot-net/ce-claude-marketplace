@@ -130,7 +130,7 @@ test('the phrase path is unchanged for that long first line', async ($, on) => {
   expect(t.feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'phrase' })
 })
 
-// the MODEL upvote only for text a human typed (origin composer); a channel / bridge / sdk message can come from a third party. Phrase paths are unchanged.
+// the voter rule (lib/text.ts voterOrigin): only composer and bridge text is read as a reaction; a channel / sdk message can come from a third party (tests/voter_origin.test.ts).
 test('model upvote: origin channel is not judged for an upvote', async ($, on) => {
   const h = host(on, base({ model: judge(() => ({ label: 'approve', confidence: 0.95 })) }))
   await mainTask($, h); await done($, 'applied ' + st8a().a)
@@ -143,11 +143,11 @@ test('model upvote: origin composer still judged and booked', async ($, on) => {
   await submit($, POSITIVE, 'composer'); await settle(h)
   expect([approvalCalls(h, POSITIVE).length, voteTrace(h).feedback?.kind]).toEqual([1, 'upvote'])
 })
-test('a phrase upvote from a channel origin still works (phrase paths unchanged)', async ($, on) => {
+test('a phrase upvote from a channel origin: no vote (the voter rule), one reaction_skipped row', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   await submit($, 'Perfekt, danke!', 'channel'); await settle(h)
-  expect(voteTrace(h).feedback?.kind).toBe('upvote')
+  expect([voteTrace(h).feedback?.kind, h.rows().filter((r: any) => r.event === 'reaction_skipped').map((r: any) => r.origin_kind)]).toEqual([undefined, ['channel']])
 })
 
 test('an env-lowered ACE_REJECTION_MIN_CONF cannot open the upvote: threshold = max(floor, min_conf + margin)', async ($, on) => {
