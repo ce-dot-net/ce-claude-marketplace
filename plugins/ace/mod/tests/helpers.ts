@@ -65,6 +65,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   queueEntryAfterFail?: boolean  // 8.4.5: a failing --enqueue (timeout) that had already written the queue entry
   mvFail?: (argv: string[]) => boolean  // 8.4.5: a `mv -n` that exits 1
   queueDrop?: boolean  // 8.4.5: --enqueue exits 0 but writes no queue entry (queue off, rejected meta)
+  queueReason?: string  // with queueDrop: the queue's learn_lost row (this reason) on stdout, as ace_trace_queue.py _enqueue prints it
   clockThrow?: () => boolean  // $.clock.now throws while this answers true (without the mock clock)
   mockClock?: boolean  // 8.2.0: $.clock timers held on mock.clock (h.clock.advance moves them); clock.now follows it
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
@@ -184,6 +185,7 @@ export function host(on: any, o: Opts = {}) {
       const qx = typeof o.queueExit === 'function' ? o.queueExit() : o.queueExit
       if (qx) { if (o.queueEntryAfterFail) put(`${job.root}/trace-queue/${job.id}.json`, ''); return res(qx, '', 'x') }
       if (!o.queueDrop) put(`${job.root}/trace-queue/${job.id}.json`, '')
+      else if (o.queueReason) return res(0, JSON.stringify({ event: 'learn_lost', reason: o.queueReason, trace_id: job.id }) + '\n')  // the queue's own row on stdout
     }
     if (argv[0] === 'head' && argv[1] === '-c') return files.has(argv[3]!) ? res(0, files.get(argv[3]!)!.slice(0, Number(argv[2]))) : res(1, '')  // 8.4.1: the dead/ entry head
     if (o.installer && argv.some(a => a.endsWith('/ace_cli_installer.py'))) return res(0, JSON.stringify(o.installer(argv.slice(argv.findIndex(a => a.endsWith('/ace_cli_installer.py')) + 1))) + '\n')
