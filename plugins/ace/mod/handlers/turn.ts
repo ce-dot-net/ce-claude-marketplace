@@ -466,6 +466,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
   let te: { task_session_id: string | null; attached: 'own' | 'deferred' | 'open_state' | 'machine_stretch' | 'continuation' | 'cleared'; tools: number; continuation_seq?: number; reason?: string } | undefined
   const seqOf = (st: any) => { const c = continuationOf(st); return c ? { continuation_seq: c.seq } : {} }
   // a task's own turn: a main machine stretch says machine_stretch, a woken sub-agent continuation, anything else own
+  let relayTurn = false
   const ownOf = (st: any, main: boolean): 'machine_stretch' | 'continuation' | 'own' => main && st?.machine_stretch ? 'machine_stretch' : continuationOf(st) ? 'continuation' : 'own'
   try {
     s = await ensure($, L)
@@ -491,6 +492,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       // 8.3.0 (S1): a main answer to a HUMAN prompt that made no task (a short "warum?") is what a following reply reacts to: it replaces the
       // rejection record (no ids), so that reply cannot downvote the task before. A task-notification turn keeps the record (humanPrompt false).
       const human = L.humanPrompt; L.humanPrompt = false
+      relayTurn = !!L.declaredMachine; L.declaredMachine = false  // a relay message opened this turn: its turn_end row says declared_machine
       const tools = L.turnSeen ?? 0, why = L.turnWhy?.get(e.turnId)
       L.turnWhy?.delete(e.turnId)
       // 8.4.3: a human turn ends the old follow-up target before anything branches (only this turn's final record may set a new one)
@@ -568,7 +570,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
     te ??= { task_session_id: null, attached: 'cleared', tools: 0, reason: 'error' }  // thrown before its row was set: still exactly one turn_end
     if (s) await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'Stop', location: 'mod.turn.complete', error: String(err).slice(0, 300), source: 'mod' }).catch(() => {})
   }
-  if (s && te) await relLog($, s, { timestamp: await nowIso($), event: 'turn_end', session_id: s.sessionId, agent_id: ((e as any).agentId as string | undefined) ?? null, ...te, source: 'mod' }).catch(() => {})
+  if (s && te) await relLog($, s, { timestamp: await nowIso($), event: 'turn_end', session_id: s.sessionId, agent_id: ((e as any).agentId as string | undefined) ?? null, ...te, ...(relayTurn ? { declared_machine: true } : {}), source: 'mod' }).catch(() => {})
   return line ? { ...res, text: line } : res
 }
 

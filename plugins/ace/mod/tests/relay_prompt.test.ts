@@ -1,0 +1,131 @@
+// A prompt whose text opens with an opener the project DECLARED (ACE_MACHINE_PROMPT_PREFIXES) is a relay message: automation typed it into the
+// terminal, so the host says origin composer and isMeta false. A turn-start relay prompt is a learned machine task (task_origin relay, searched_origin
+// relay), never a person's: no human count, no reaction judging, no vote target, no self-eval. The built-in machine prefixes keep their behaviour.
+// Invented openers only. Harness: ./helpers.ts.
+import { expect } from 'claude-code/testing'
+import { test } from './t.ts'
+import S8 from './fixtures/search_8.ts'
+import { CWD, HUMAN, SDIR, SID, done, host, settle, submit } from './helpers.ts'
+
+const OPENER = 'relay note:'
+const RELAY = 'relay note: please rebuild the docs index and run the link checker'
+const REC = `${SDIR}/last-main-applied.json`, ORIGIN = `${SDIR}/prompt-origin.json`
+const ENV = { ACE_MACHINE_PROMPT_PREFIXES: OPENER, ACE_FEEDBACK_DOWNVOTE: '1', ACE_FEEDBACK_UPVOTE: '1' }
+const mk = (on: any, env: Record<string, string> = ENV) => host(on, { search: () => ({ stdout: S8 }), env, selfEval: true })
+const rowsOf = (h: any, ...ev: string[]) => h.rows().filter((r: any) => ev.includes(r.event))
+const humans = (h: any) => JSON.parse(h.files.get(ORIGIN) ?? '{}').humanPrompts
+const typed = ($: any, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, isMeta: false } as any)
+const execOf = (h: any, i: number) => JSON.parse(h.learns()[i]!.argv.find((x: string) => x.includes('"event": "execution"') && x.includes('"learning_sent": true')))
+const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+async function work($: any, turnId: string, text: string, answer = 'done') {
+  await $.turn.start({ text, turnId } as any)
+  await $.tool.call({ tool: 'Bash', command: 'make docs' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await $.turn.complete({ answer, durationMs: 5, isAborted: false, turnId, reason: 'answer' } as any)
+}
+// a learned typed task first: its record is what a reaction would judge and vote on
+async function personTask($: any, h: any, n = 1) {
+  await typed($, HUMAN); await work($, `p${n}`, HUMAN); await settle(h, n)
+}
+
+test('a turn-start relay prompt (origin composer, isMeta false): a machine task with task_origin relay, no human count, no rejection check, the record untouched, no self-eval', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  await personTask($, h)
+  const rec0 = h.files.get(REC), checks0 = rowsOf(h, 'rejection_check', 'reaction_seen').length
+  expect([typeof rec0, humans(h)]).toEqual(['string', 1])
+  await typed($, RELAY)
+  expect([h.state()!.task_origin, h.state()!.user_prompt]).toEqual(['relay', RELAY])
+  const sr = rowsOf(h, 'search').at(-1)
+  expect([sr.searched_origin, sr.declared_machine]).toEqual(['relay', true])
+  expect([humans(h), rowsOf(h, 'rejection_check', 'reaction_seen').length]).toEqual([1, checks0])
+  await work($, 'r1', RELAY); await settle(h, 2)
+  const t = h.trace(h.learns()[1]!)
+  expect([t.task_origin, t.human_prompt_count, 'user_messages' in t, 'feedback' in t, 'followup' in t]).toEqual(['relay', 1, false, false, false])
+  expect(execOf(h, 1).self_eval).toBe('not_run_machine')
+  expect(h.files.get(REC)).toBe(rec0)  // never a vote target
+  const ends = rowsOf(h, 'turn_end').filter((r: any) => r.agent_id === null)
+  expect(ends.map((r: any) => 'declared_machine' in r ? r.declared_machine : null)).toEqual([null, true])
+  expect(['pending-downvote.json', 'pending-upvote.json'].map(f => h.files.has(`${SDIR}/${f}`))).toEqual([false, false])
+})
+test('the same text WITHOUT the setting: today\'s typed task (counted, no task_origin, no declared_machine)', async ($, on) => {
+  const h = mk(on, { ACE_FEEDBACK_DOWNVOTE: '1' })
+  await start($)
+  await typed($, RELAY)
+  const sr = rowsOf(h, 'search').at(-1)
+  expect(['task_origin' in h.state()!, humans(h), sr.searched_origin, 'declared_machine' in sr]).toEqual([false, 1, 'composer', false])
+})
+for (const [name, text] of [['upper case', 'RELAY NOTE: please rebuild the docs index now'], ['leading whitespace', '   \n Relay Note: please rebuild the docs index now'],
+  ['after a leading reminder', '<system-reminder>a reminder</system-reminder>\nrelay note: please rebuild the docs index now']] as const)
+  test(`an opener in ${name} is a relay message`, async ($, on) => {
+    const h = mk(on)
+    await start($)
+    await typed($, text)
+    expect([h.state()!.task_origin, humans(h)]).toEqual(['relay', 0])
+  })
+test('an opener only in the middle of the text is no relay message: a typed task', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  await typed($, 'please read the relay note: and fix the docs index')
+  expect(['task_origin' in h.state()!, humans(h)]).toEqual([false, 1])
+})
+test('a relay prompt that is too short or opens with an ace command after the opener is skipped (machine_prompt, declared_machine), never searched', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  const searched = h.searches().length
+  await typed($, 'relay note:')  // the opener alone: the remaining skip rules run on the text with the opener in place
+  expect(h.searches().length).toBe(searched)
+  const sk = rowsOf(h, 'search_skipped').at(-1)
+  expect([sk.reason, sk.declared_machine, humans(h)]).toEqual(['machine_prompt', true, 0])
+})
+test('the built-in machine prefixes keep today\'s behaviour (skipped machine_prompt, counted when composer, no declared_machine)', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  await typed($, '<local-command-stdout>ran the docs build</local-command-stdout>')
+  const sk = rowsOf(h, 'search_skipped').at(-1)
+  expect([sk.reason, 'declared_machine' in sk, humans(h), !!h.state()]).toEqual(['machine_prompt', false, 1, false])
+})
+test('a typed prompt right after a relay prompt is a normal typed task: counted, judged as a reaction, no task_origin', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  await personTask($, h)
+  await typed($, RELAY); await work($, 'r1', RELAY); await settle(h, 2)
+  const checks0 = rowsOf(h, 'rejection_check').length
+  await typed($, 'now please also update the changelog wording for the docs')
+  expect(['task_origin' in h.state()!, humans(h), rowsOf(h, 'rejection_check').length > checks0]).toEqual([false, 2, true])
+  expect('declared_machine' in rowsOf(h, 'search').at(-1)).toBe(false)
+})
+test('human_prompt_count across a mix (person, relay, person) is 2; the origin word stays the first seen', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  await typed($, HUMAN); await typed($, RELAY); await typed($, 'and one more typed request about the docs index')
+  expect(JSON.parse(h.files.get(ORIGIN)!)).toEqual({ origin: 'composer', humanPrompts: 2 })
+})
+test('a relay prompt while a typed task is deferred does not replace the deferred task', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  await typed($, HUMAN)
+  const id = h.state()!.task_session_id
+  await $.turn.start({ text: HUMAN, turnId: 'p1' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await ($ as any).classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] })
+  await done($, 'waiting')
+  await typed($, RELAY)
+  const sk = rowsOf(h, 'search_skipped').at(-1)
+  expect([h.state()!.task_session_id, 'task_origin' in h.state()!, sk.reason, sk.declared_machine]).toEqual([id, false, 'deferred_task_pending', true])
+})
+// nothing mid-turn is judged today; this fails if mid-turn judging is ever added without the relay guard
+test('a mid-turn relay message (even one that reads like a rejection) stays out of user_messages, is never judged and moves no vote target', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  await personTask($, h)
+  const rec0 = h.files.get(REC)
+  await typed($, HUMAN + ' second'); await $.turn.start({ text: HUMAN + ' second', turnId: 'p2' } as any)
+  const checks0 = rowsOf(h, 'rejection_check', 'reaction_seen').length
+  await $.prompt.submit({ text: 'relay note: that is wrong, undo it', wait: false, origin: { kind: 'composer' }, isMeta: false, turnId: 'p2' } as any)
+  expect(rowsOf(h, 'rejection_check', 'reaction_seen').length).toBe(checks0)
+  expect(rowsOf(h, 'user_message_check').at(-1).reason).toBe('machine_text')
+  expect(['pending-downvote.json', 'pending-upvote.json'].map(f => h.files.has(`${SDIR}/${f}`))).toEqual([false, false])
+  expect(h.files.get(REC)).toBe(rec0)
+  expect(humans(h)).toBe(2)  // the two typed prompts; the relay message is not counted
+})

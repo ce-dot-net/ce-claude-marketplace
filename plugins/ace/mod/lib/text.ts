@@ -40,6 +40,14 @@ export function skipReason(prompt: string, minChars = 12, extra: string[] = []):
   return null
 }
 
+// a relay message: the text (trimmed, after the leading reminders skipReason strips, case ignored) opens with an opener the project DECLARED
+// (ACE_MACHINE_PROMPT_PREFIXES, Sess.extraPrefixes). Automation typing into a terminal arrives as origin composer and isMeta false, so only the
+// declared opener tells it apart from a person. The built-in MACHINE_PROMPT_PREFIXES are not part of this test (they keep their own rules).
+export function isDeclaredRelay(prompt: unknown, declared: string[]): boolean {
+  const t = String(prompt ?? '').trim().replace(LEADING_REMINDER, '').trim().toLowerCase()
+  return declared.some(p => !!p && t.startsWith(p.toLowerCase()))
+}
+
 // mod-only: slash commands that carry no task of their own (ACE's, and session built-ins whose arguments are not work).
 const NO_TASK_COMMANDS = new Set(['compact', 'clear', 'model', 'config', 'help', 'status', 'memory', 'resume', 'mcp', 'hooks',
   'cost', 'context', 'login', 'logout', 'exit', 'quit', 'plugin', 'reload-plugins', 'effort', 'permissions', 'agents', 'rename'])

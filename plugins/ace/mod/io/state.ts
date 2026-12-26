@@ -117,6 +117,7 @@ export type Load = {
   claims: Set<string>                           // ponytail: in-process only (one mod instance per session)
   queues: Map<string, Promise<unknown>>         // per state file: parallel hooks read-merge-write in turn
   humanPrompt: boolean                           // 8.3.0: the last main prompt was a human one (a Stop without task state then still moves the rejection record on)
+  declaredMachine?: boolean                      // the last main turn-start prompt was a relay message (lib/text.ts isDeclaredRelay): its turn_end row says so
   interactive: boolean | undefined              // item 1a: session.start isInteractive (false: -p / SDK, no Haiku wait); undefined = unknown
   pendingLearns: Set<{ ctl: AbortController; flush: () => Promise<boolean> }>  // item 1b: self-evals session.end must not lose
   turnSeen?: number                              // 8.4.18: main tool.call events of the current main turn (the skip row's `tools`; the record itself is the whole task's)
@@ -155,11 +156,11 @@ export async function noteFolder($: any, L: Load, s: Sess): Promise<void> {
 // 8.2.2: the conversation's origin fields, on disk under the CC session dir (never the task pin): a reload or resume
 // keeps them, a /clear (new session id) starts over. Removed with the session dir at session.end.
 export const originFile = (s: Sess) => `${s.sdir}/prompt-origin.json`
-export async function notePrompt($: any, s: Sess, kind: string | undefined) {
+export async function notePrompt($: any, s: Sess, kind: string | undefined, relay = false) {
   try {
     const o = await readJson($, originFile(s))
     const origin = typeof o?.origin === 'string' ? o.origin : kind || 'unclassified'  // the first ever seen, never overwritten
-    const human = (num(o?.humanPrompts) ?? 0) + (kind === 'composer' || kind === 'bridge' ? 1 : 0)
+    const human = (num(o?.humanPrompts) ?? 0) + ((kind === 'composer' || kind === 'bridge') && !relay ? 1 : 0)  // a relay message (lib/text.ts isDeclaredRelay) is no person's
     await writePrivate($, originFile(s), JSON.stringify({ origin, humanPrompts: human }))
   } catch { /* never break the prompt */ }
 }
