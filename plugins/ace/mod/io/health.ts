@@ -159,7 +159,8 @@ async function isOrphan($: any, dir: string, cutoff: number): Promise<boolean> {
   const ents: any[] | null = await $.fs.list(dir).catch(() => null)  // file entries carry their own mtimeMs; an unreadable folder is kept
   return !!ents && !ents.some(f => (f.name === ALIVE || f.name === REGISTERED) && !(Number(f.mtimeMs) < cutoff))
 }
-export async function sweepOrphans($: any, s: Sess) {
+// onDir: called for each folder before it goes (handlers/session.ts: a pending vote in it gets its vote_dropped row)
+export async function sweepOrphans($: any, s: Sess, onDir?: (dir: string) => Promise<void>) {
   try {
     const cutoff = await $.clock.now() - ORPHAN_MS, cur = s.sdir.slice(s.sdir.lastIndexOf('/') + 1), old: string[] = []
     for (const p of (await $.fs.list(`${s.root}/projects`)).filter((d: any) => d.kind === 'dir')) {
@@ -171,6 +172,7 @@ export async function sweepOrphans($: any, s: Sess) {
         if (d.kind === 'dir' && !d.isLink && d.name !== cur && await isOrphan($, dir, cutoff)) old.push(dir)
       }
     }
+    if (onDir) for (const d of old) await onDir(d).catch(() => {})
     if (old.length) await run($, ['rm', '-rf', ...old])
   } catch { /* the sweep never blocks the start */ }
 }

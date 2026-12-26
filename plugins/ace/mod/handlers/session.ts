@@ -11,7 +11,7 @@ import { autoUpdate } from '../io/update'
 import { enter, markEnded, noteSwallowed, sweepOrphans } from '../io/health'
 import { crashNotice } from '../io/life'
 import { drainReceipts } from '../io/receipt_queue'
-import { flushVote } from '../io/vote'
+import { expireVotes, flushVote, noteVotesInFolder } from '../io/vote'
 import { endRow, nowIso, relLog } from '../io/log'
 import { readJson } from '../io/fs'
 import { pyLoads } from '../lib/pyjson'
@@ -30,7 +30,8 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
     if (L.sess) {
       await enter($, L, L.sess)
       await crashNotice($, L, L.sess)  // 8.4.12: an earlier session that never ended: one line, a counter
-      await sweepOrphans($, L.sess)  // 8.4.12: orphan session dirs: 7 days, 200 per start
+      const s0 = L.sess
+      await sweepOrphans($, s0, dir => noteVotesInFolder($, s0, dir, 'orphaned'))  // 8.4.12: orphan session dirs: 7 days, 200 per start (a vote left in one: its row)
       await syncStatusline($, L.sess)  // 8.4.12: an installed statusline copy follows the plugin's script (the deleted ace_install_cli.py did it)
       await pruneSearchCache($, L.sess)  // 8.4.12: entries past the 15-min TTL and orphan .used-* files
     }
@@ -52,17 +53,27 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
   return r
 }
 
+// reason `unload` (host type file SessionEndReason: this plugin alone was turned off, reloaded, updated or uninstalled, "and the session goes on without
+// it"; a fresh load fires session.start again in the same session): only THIS LOAD ends, the conversation and its folder go on. Each step says which it is.
 export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: HookArgs<'session.end'>[1], next: HookArgs<'session.end'>[2]) {
   const s = L.sess ?? await ensure($, L).catch(() => null)
+  const unload = (e as any).reason === 'unload'
   // item 1b: the process exits after this; a self-eval still waiting would take its learn with it. Stop waiting, send H2.
+  // LOAD (also at unload): these promises live in this load's memory and die with it
   for (const p of [...L.pendingLearns]) { p.ctl.abort(); await p.flush().catch(() => false) }
   try {
     if (s) {
-      await flushVote($, L, s).catch(async () => relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', reason: 'session_end_unflushed', session_id: s.sessionId, source: 'mod' }).catch(() => {}))  // 8.4.5: a pending vote leaves with the session (queued feedback trace), before the dir goes
+      // SESSION (not at unload): the vote keeps waiting for its trace in the folder the next load reads
+      if (!unload) await flushVote($, L, s).catch(async () => relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', reason: 'session_end_unflushed', session_id: s.sessionId, source: 'mod' }).catch(() => {}))  // 8.4.5: a pending vote leaves with the session (queued feedback trace), before the dir goes
+      // LOAD (also at unload): the pending action answer is held in this load's memory only
       await endPendingAtExit($, L, 4000).catch(() => {})  // a trigger-at-action answer still pending: its task_ended row + empty receipt (a running search: at most 4 s, as the receipt drain below)
-      await endDeferred($, L, s).catch(() => {})  // 8.4.21: a deferred task is learned as a partial trace (stored for the next start if it fails)
-      await countUnsent($, s).catch(() => {})  // 8.4.21: typed texts that never travelled are counted
+      // SESSION (not at unload): a deferred task is not finished because the plugin reloads; its deferral is on disk
+      if (!unload) await endDeferred($, L, s).catch(() => {})  // 8.4.21: a deferred task is learned as a partial trace (stored for the next start if it fails)
+      // SESSION (not at unload): the typed texts stay in their buffer for a later task of this conversation
+      if (!unload) await countUnsent($, s).catch(() => {})  // 8.4.21: typed texts that never travelled are counted
+      // LOAD (also at unload): mod-ended says this load ended cleanly (no false crash notice for a re-enable after 10 min); the next load's register() resets it
       await markEnded($, L, s)  // a clean end: the next session.start of this project reads it
+      if (!unload) {  // SESSION from here: the end rows and the folder removal
       // A detached learn may still run (it owns its lock): keep the dir until the lock is stale, as ace_session_end.py.
       // 8.4.17: a main task still on disk (and a learn-deferred file) when the session goes ends here: one row per session end (rows only)
       const left = await readState($, s, 'main').catch(() => null)
@@ -86,11 +97,14 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
         const st = await $.fs.stat(`${s.sdir}/${f.name}`).catch(() => null)
         if (st && now - st.mtimeMs < LEARN_LOCK_MS) busy = true
       }
-      if (!busy) await rm($, s.sdir)
+      if (!busy) { await noteVotesInFolder($, s, s.sdir, 'folder_removed'); await rm($, s.sdir) }  // a vote still in the folder ends with a row
+      }
     }
   } catch { /* never block the exit */ }
+  // LOAD (also at unload): bounded sends of receipts due now; what is left stays on disk for the next load or session
   // 8.4.25: the show receipts due now, LAST and bounded: at most 2 sends, raced against a 4 s deadline (a hung send never holds the exit; the rest waits for the next start)
   try { if (s) { const deadline = new Promise<void>(r => { $.clock.after(4000, () => r()) }); await Promise.race([drainReceipts($, L, s, { force: true, perRun: 2 }), deadline]) } } catch { /* never block the exit */ }
+  // LOAD (also at unload): this load's memory
   L.tools.clear(); L.toolBytes?.clear(); L.toolBudgetFull?.clear(); L.turnAnchor.clear(); L.spawnPrompts.clear(); L.late.clear(); L.agentTypes.clear(); L.earlyStart.clear()
   L.agentEffort.clear(); L.domains = null; L.sess = null
   L.reprobeGen++  // 8.2.4: stops a server_error re-probe chain

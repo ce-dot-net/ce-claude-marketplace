@@ -16,7 +16,7 @@ import { appliedProfile, safeComponent as safe } from '../lib/state'
 import { isValidPatternId } from '../lib/render'
 import { BUDGET_MS, BUDGET_WAITED_MS, staleCheck } from '../lib/stale'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasStretchWork, hasSubstantialWork, textCapChars, isTrivialTask, isUuid, learnArgv, reclaimTrace } from '../lib/trace'
-import { enqueueVerified, settleVote } from '../io/vote'
+import { enqueueVerified, expireVotes, settleVote } from '../io/vote'
 import { noteTarget, readTarget } from '../io/reaction'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice, normWs } from '../lib/text'
@@ -476,6 +476,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
     const turnKey = e.turnId === undefined ? undefined : `${agentId ?? 'main'}:${e.turnId}`
     if (turnKey !== undefined) { if (L.learnedTurns.has(turnKey)) return res; if (L.learnedTurns.size > 500) L.learnedTurns.clear(); L.learnedTurns.add(turnKey) }
     if (agentId === undefined) {
+      await expireVotes($, s).catch(() => {})  // a pending vote never ends without a row: 6 h old at any main turn end (dispatched, skipped, deferred, machine)
       const review = parseAceReview(e.answer)
       if (review && await logsSafe($, s, 'ace-review-result.json')) await $.fs.write(`${s.logs}/ace-review-result.json`, pyDumps(review))
       const state = await readState($, s, 'main')
