@@ -69,6 +69,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   queueTakenTo?: 'inflight' | 'dead'  // the entry is moved there right after it was written (another session's replay took it before the mod's check)
   queueSilent?: boolean  // the hand-over's stdout row is missing (unreadable): the mod falls back to the file check
   clockThrow?: () => boolean  // $.clock.now throws while this answers true (without the mock clock)
+  clockSleepRefused?: boolean  // $.clock.sleep is refused by a hook: the bounded phrase wait cannot be set
   mockClock?: boolean  // 8.2.0: $.clock timers held on mock.clock (h.clock.advance moves them); clock.now follows it
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
   update?: (argv: string[]) => { exitCode?: number; killed?: boolean } | undefined | Promise<{ exitCode?: number; killed?: boolean } | undefined>  // round 4: `<claude> plugin update ...` answers (never really run); round 5: may resolve later
@@ -238,7 +239,8 @@ export function host(on: any, o: Opts = {}) {
     spawns.push([...e.argv])
     return { value: o.spawn ? yield* o.spawn([...e.argv]) : { code: 0, signal: null } }
   } as any)
-  if (!clk) on('clock.after', () => ({ value: { cancel() {} } }))  // timers never fire without the mock clock  // timers never fire without the mock clock
+  if (!clk) on('clock.after', () => ({ value: { cancel() {} } }))  // timers never fire without the mock clock
+  if (!clk) on('clock.sleep', () => o.clockSleepRefused ? (() => { throw new Error('sleep refused') })() : new Promise(() => {}))  // like the timers: a sleep never ends without the mock clock; clockSleepRefused: the bounded phrase wait cannot be set
   on('ui.log', (_$: any, e: any) => { if (e.to !== 'debug') logs.push(e.text); else debug.push(e.text); return { value: undefined } })
   on('ui.status', (_$: any, e: any) => { statuses.push(e.text); return { value: undefined } })
   on('ui.toast', (_$: any, e: any) => { toasts.push(e.text); return { value: undefined } })

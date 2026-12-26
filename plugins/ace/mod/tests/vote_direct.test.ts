@@ -12,6 +12,7 @@ import { APPROVAL_SYSTEM } from '../lib/rejection.ts'
 import { CWD, HOME, PDIR, ROOT, SDIR, SID, SW, done, host as baseHost, mainTask, st8a, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { dropText } from '../io/vote.ts'
+import { boundedWait } from '../io/reaction.ts'
 
 declare const h: any
 const host = (on: any, o: any = {}) => { on('ui.render', async (x: any, e: any, next: any) => { try { return await next(e) } catch (err) { if (!/no implementation for ui\.render/.test(String(err))) throw err; return h(x.ui.resolve(e).Box, null) } }); return baseHost(on, o) }
@@ -638,4 +639,39 @@ test('key and command are not bounded: a slow hand-over is waited for, then note
   expect(text).toBe('')
   hold.release(); await p
   expect([text.includes('Vote noted'), entries(hh).length]).toEqual([true, 1])
+})
+
+// the phrase wait never fails open: a timer that cannot be set (throws, refused, or a rejecting promise) means no wait at all
+test('clock.sleep refused: prompt.submit returns without waiting for the queue (vote_pending); the entry and vote_queued come when the hand-over completes; exactly one entry', async ($, on) => {
+  const hold: any = {}
+  const hh = host(on, { defaultArm: true, noDedupe: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, clockSleepRefused: true, ...slow(hold) })
+  await start($); await tick(); seed(hh)
+  await submit($, 'das ist falsch')  // returns although the hand-over is held
+  expect([rows(hh, 'rejection_check').pop().failed, entries(hh).length, voteRows(hh)]).toEqual(['vote_pending', 0, []])
+  hold.release(); await tick()
+  expect([entries(hh).length, voteRows(hh), queued(hh).length]).toEqual([1, ['vote_cast', 'vote_queued'], 1])
+})
+type Clk = { clock: { sleep: (ms: number) => any } }
+for (const [name, $f] of [
+  ['throws', { clock: { sleep() { throw new Error('refused') } } }],
+  ['returns a rejecting promise', { clock: { sleep() { return Promise.reject(new Error('refused later')) } } }],
+  ['returns no promise', { clock: { sleep() { return undefined } } }],
+] as [string, Clk][])
+  test(`boundedWait: a timer that ${name} -> pending at once, the work goes on alone, no unhandled rejection`, async () => {
+    let release!: (v: string) => void, failWork!: (e: Error) => void
+    const work = new Promise<string>((ok, no) => { release = ok; failWork = no })
+    const t0 = Date.now()
+    expect(await boundedWait($f, work, 1000)).toBe('pending')
+    expect(Date.now() - t0 < 500).toBe(true)
+    release('ok'); expect(await work).toBe('ok')
+    const failing = new Promise<string>((_ok, no) => { failWork = no })
+    expect(await boundedWait($f, failing, 1000)).toBe('pending')
+    failWork(new Error('later failure')); await tick()  // handled inside: the test process sees no unhandled rejection
+  })
+test('boundedWait: a working timer waits for fast work and ends at the bound for slow work', async () => {
+  let fire: any
+  const $f = { clock: { sleep(_ms: number) { return new Promise<void>(r => { fire = r }) } } }
+  expect(await boundedWait($f, Promise.resolve('ok'), 1000)).toBe('ok')
+  const p = boundedWait($f, new Promise<string>(() => {}), 1000)
+  fire(); expect(await p).toBe('pending')
 })

@@ -224,13 +224,19 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
     return 'ok'
   }
   if (d.path !== 'phrase') return go()
-  const hand = go()
-  hand.catch(() => {})  // past the bound it ends alone: never an unhandled rejection
-  let timer: any
-  const bound = new Promise<'pending'>(r => { try { timer = $.clock.after(PHRASE_WAIT_MS, () => r('pending')) } catch { /* no timer: wait for the hand-over */ } })
-  const r = await Promise.race([hand, bound])
-  try { timer?.cancel?.() } catch { /* fires later and finds the race decided */ }
-  return r
+  return boundedWait($, go(), PHRASE_WAIT_MS)
+}
+// work, or 'pending' once ms passed on $.clock; the work then goes on alone to its normal end. Never fails open: the bound is $.clock.sleep (a promise:
+// a refusing hook rejects it, where a refused $.clock.after only never fires), and a wait that cannot be set (the call throws, answers no promise, or
+// rejects) means no wait at all ('pending' at once). Never an unhandled rejection.
+export async function boundedWait<T>($: any, work: Promise<T>, ms: number): Promise<T | 'pending'> {
+  work.catch(() => {})
+  let bound: Promise<'pending'>
+  try {
+    const p: any = $.clock.sleep(ms)
+    bound = p && typeof p.then === 'function' ? Promise.resolve(p).then(() => 'pending' as const, () => 'pending' as const) : Promise.resolve('pending' as const)
+  } catch { bound = Promise.resolve('pending' as const) }
+  return Promise.race([work, bound])
 }
 
 // An atomic exclusive claim (mkdir, the repo's UPDATE_LOCK_SH). ok = this producer holds the task; held = another holds it; error = the spawn failed (no vote, not "already voted").
