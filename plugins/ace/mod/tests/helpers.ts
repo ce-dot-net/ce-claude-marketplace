@@ -128,19 +128,22 @@ export function host(on: any, o: Opts = {}) {
     put(e.path, e.text); ver.set(e.path, v + 1)  // like Claude Code 2.1.332: { ifVersion } is ignored, a plain write that answers nothing
     return { value: undefined }
   })
+  // a directory's own time (the fake has no real directories): an explicit mtime.set(dir, t) if a test set one, else its newest descendant's
+  const dirTime = (d: string) => mtime.get(d) ?? Math.max(0, ...[...files.keys()].filter(k => k.startsWith(d + '/')).map(k => mtime.get(k) ?? 0))
   on('fs.list', (_$: any, e: any) => {
     reads.push(e.path)
     const by = new Map<string, any>()  // one entry per name; a symlink wins over a file, a file over a synthesised dir
     const base = e.path + '/'
+    // the host contract: size and mtimeMs are a regular file's own and 0 for every other kind (a dir, a link = `other` with isLink); $.fs.stat has those
     for (const k of files.keys()) if (k.startsWith(base)) { const rest = k.slice(base.length); const n = rest.split('/')[0]!
       if (!rest.includes('/')) by.set(n, { name: n, kind: 'file', size: files.get(k)!.length, mtimeMs: mtime.get(k), isLink: false })
-      else if (!by.has(n)) by.set(n, { name: n, kind: 'dir', size: 0, mtimeMs: now, isLink: false }) }
-    for (const k of files.keys()) if (k.startsWith(base) && k.slice(base.length).includes('/')) { const d = by.get(k.slice(base.length).split('/')[0]!); if (d?.kind === 'dir' && (d.stamp ?? 0) < (mtime.get(k) ?? 0)) { d.stamp = mtime.get(k); d.mtimeMs = mtime.get(k) } }  // 8.4.12: a dir's mtime is its newest descendant's
-    for (const l of (o.links ?? [])) if (l.slice(0, l.lastIndexOf('/')) === e.path) { const n = l.slice(l.lastIndexOf('/') + 1); by.set(n, { name: n, kind: 'file', size: 0, mtimeMs: now, isLink: true }) }
+      else if (!by.has(n)) by.set(n, { name: n, kind: 'dir', size: 0, mtimeMs: 0, isLink: false }) }
+    for (const l of (o.links ?? [])) if (l.slice(0, l.lastIndexOf('/')) === e.path) { const n = l.slice(l.lastIndexOf('/') + 1); by.set(n, { name: n, kind: 'other', size: 0, mtimeMs: 0, isLink: true }) }
     return { value: [...by.values()] }
   })
   on('fs.stat', (_$: any, e: any) => {
     const bad = o.statFail?.(e.path); if (bad) throw new Error(bad)
+    if (!files.has(e.path) && [...files.keys()].some(k => k.startsWith(e.path + '/'))) return { value: { kind: 'dir', size: 0, mtimeMs: dirTime(e.path), isLink: false, version: 1 } }
     if (!files.has(e.path)) throw new Error('ENOENT: ' + e.path)
     return { value: { kind: 'file', size: files.get(e.path)!.length, mtimeMs: mtime.get(e.path), isLink: false, version: ver.get(e.path) ?? 1 } }
   })

@@ -5,6 +5,35 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.29] - 2026-12-26
+
+One fix. Since 8.4.12 every session start removed the plugin's session folders of all other sessions on the same machine, in every project, live ones included. Nothing was sent wrongly; the loss is local and silent. No new environment flag.
+
+### Fixed
+- The start-up clean-up of session folders "untouched for 7 days" read a folder's age from a directory listing. Claude Code reports 0 as a folder's time in a listing, so every folder looked older than 7 days and was removed.
+  - Now each folder's own time is read with a stat call.
+  - A folder is kept on any doubt (its time cannot be read, or reads as 0).
+  - A session whose alive / registered marker was touched within 7 days is never removed.
+
+### What was lost while the bug was present (8.4.12 to 8.4.28)
+
+Whenever another session started on the machine (a second terminal, a scheduled or headless `claude -p` run):
+
+- The record a reaction (thumbs, `/ace-up`, `/ace-down`, a typed rejection or approval) votes on, and any vote still waiting to be sent. So reactions mostly found nothing to vote on.
+- The state of a task running in another session. On one developer machine over 7 days, 41 tasks were running while another session started: 37 of them were neither learned nor logged, and 4 sub-agent tasks were learned, possibly without their earlier steps. Otherwise 3 of 1,329 tasks were lost.
+- A deferred task's deferral.
+
+Not affected: `/ace-cleanup` (it removes named log files only).
+
+### Recommendation
+- Update and reload every running session. The fix takes effect for a machine once every session that starts on it runs 8.4.29: an older session starting still removes the others' folders.
+
+Known limit, unchanged by design:
+- A session folder with no activity for 7 days and no running plugin is still removed.
+
+### Tests
+- The test host now reports a folder's time in a listing as 0, as Claude Code does. The test host had reported a real time there, which is what had hidden the bug.
+
 ## [8.4.28] - 2026-12-25
 
 Two modules in one release: the intake of a person's reaction to the previous task (`mod/io/reaction.ts`) and the intake of the agent's "Patterns used:" declaration (`mod/lib/declare.ts`), plus two test repairs.
