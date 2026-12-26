@@ -2,14 +2,14 @@
 // patterns-used / mod-tools / pending / deferral files (queued read-merge-write), cohort env and server switches.
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
-import { appendPrivate, readJson, readText, rm, run, writePrivate } from './fs'
+import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
 import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_ASYNC_FILE, serverActionTriggerAsync, SHOW_RECEIPT_FILE, serverShowReceipt, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { redact } from '../lib/redact'
 import { cpSlice } from '../lib/text'
-import { type Followup, followupField, fullStepsOn, isUuid, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
+import { type Followup, followupField, fullStepsOn, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
 import { type StateUpdate, dataRootFromPluginRoot, mergeState, safeComponent as safe, shedScores, STATE_MAX_BYTES } from '../lib/state'
 import { type Ctx, type Env, type State, exportEnv, globalConfigPath, machineMapPath, readEnv, resolveContext } from '../context/index'
 import { cliRun } from './cli'
@@ -478,37 +478,6 @@ export async function takeFollowup($: any, s: Sess, carryingRid: string | null |
   if (tAt === undefined || now / 1000 - tAt >= REJECTION_PREV_MAX_AGE_S) return undefined
   if ((await followupMode($, s)) === 'off') return undefined
   return followupField(d)
-}
-export const pendingVoteFile = (s: Sess, kind: 'downvote' | 'upvote') => `${s.sdir}/pending-${kind}.json`
-// the LOCAL join keys of a pending vote (io/reaction.ts writes reaction_id and path): for log rows only, never for a trace
-export const voteTags = (d: any): { reaction_id?: string; path?: string; task_session_id?: string } => ({ ...(typeof d?.reaction_id === 'string' && d.reaction_id ? { reaction_id: d.reaction_id } : {}),
-  ...(typeof d?.path === 'string' && d.path ? { path: d.path } : {}), ...(typeof d?.task_session_id === 'string' && d.task_session_id ? { task_session_id: d.task_session_id } : {}) })
-// The pending vote's ids (and how the reaction was found), for its feedback-only trace (io/vote.ts flushVote), consumed once.
-// 8.4.3 unresolved (feedback_unresolved): a pending vote with [] ids counts only with unresolved exactly true while the capability is
-// still on; its target_retrieval_id is passed on only when it is a UUID.
-export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote'): Promise<{ claimed: string; ids: number[]; vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: true; target_retrieval_id?: string; task_session_id?: string; tags: ReturnType<typeof voteTags> } | undefined> {
-  const f = pendingVoteFile(s, kind), d = await readJson($, f)
-  if (d === undefined) return undefined
-  const unres = Array.isArray(d?.applied_log_ids) && !d.applied_log_ids.length && d.unresolved === true
-  // 8.4.5: the consumer CLAIMS the file by an atomic rename (a second flush finds nothing): one delivery. The claimed file stays (its path is
-  // returned) until the caller has verified the delivery. 8.4.6: the claim time in the name (mv keeps the vote's mtime): io/vote.ts sweepClaims
-  const claimed = `${f}.claim-${Math.floor(await $.clock.now())}-${uuid()}`
-  // the funnel is countable: every vote that is taken but not sent says why (vote_dropped), one that is queued says so (vote_flushed)
-  const tags = voteTags(d)  // log rows only: the caller passes the rest of this object to buildTrace, which reads named fields (never tags)
-  const row = async (event: string, x: Record<string, unknown>) => { await relLog($, s, { timestamp: await nowIso($), event, kind, ...x, ...tags, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
-  const mv = await run($, ['mv', '-n', f, claimed])
-  if (!mv || mv.exitCode !== 0) { await row('vote_claim_lost', {}); return undefined }  // the winner delivers it: never a terminal row here
-  // a weak-rejection vote goes only while the server still announces "weak_rejection": else it is dropped unsent (never sent as another detect_source)
-  // the same condition as at cast time (handlers/prompt.ts): weak_rejection still announced now
-  if (d?.detect_source === 'model_weak' && !(await weakRejectionAnnounced($, s))) { await rm($, claimed); await row('vote_dropped', { reason: 'weak_rejection_off' }); return undefined }
-  const dAt = num(d?.at)
-  const idsOk = Array.isArray(d?.applied_log_ids) && (d.applied_log_ids.length || unres)
-  if (!(idsOk && dAt !== undefined && await $.clock.now() / 1000 - dAt < REJECTION_PREV_MAX_AGE_S)) { await rm($, claimed); await row('vote_dropped', { reason: idsOk ? 'expired' : 'no_ids' }); return undefined }
-  const task_session_id = typeof d.task_session_id === 'string' && d.task_session_id ? d.task_session_id : undefined  // 8.4.5: which task the vote is for (session.end flush)
-  if (!unres) { return { claimed, ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, tags } }
-  if (!isUuid(d.target_retrieval_id)) { await rm($, claimed); await row('vote_dropped', { reason: 'no_target' }); return undefined }  // 8.4.5: a target-less vote books nothing
-  if (!(await unresolvedEnabled($, s))) { await rm($, claimed); await row('vote_dropped', { reason: 'unresolved_off' }); return undefined }
-  return { claimed, ids: [], detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, tags, unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) }
 }
 // §16 P2: the deferral survives a mod reload on disk (tsid only).
 export const deferFile = (s: Sess) => `${s.sdir}/learn-deferred`

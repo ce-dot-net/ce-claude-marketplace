@@ -16,7 +16,7 @@ import { appliedProfile, safeComponent as safe } from '../lib/state'
 import { isValidPatternId } from '../lib/render'
 import { BUDGET_MS, BUDGET_WAITED_MS, staleCheck } from '../lib/stale'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasStretchWork, hasSubstantialWork, textCapChars, isTrivialTask, isUuid, learnArgv, reclaimTrace } from '../lib/trace'
-import { enqueueVerified, expireVotes } from '../io/vote'
+import { enqueueVerified } from '../io/vote'
 import { noteTarget, readTarget } from '../io/reaction'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice, isDeclaredRelay, normWs } from '../lib/text'
@@ -209,7 +209,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       ...declRow, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), source: 'mod' }).catch(() => {})
     const source = m.size && tk.size ? 'both' : m.size ? 'model' : tk.size ? 'tokens' : 'none'
     // §31: used only (this agent's own tools, report, self-eval); for the 20-cap Haiku ids first, then H2 ids, injected order
-    // no learn trace carries a vote: every vote leaves on its own feedback-only trace (io/vote.ts flushVote, sent at once by io/reaction.ts castReaction)
+    // no learn trace carries a vote: every vote leaves on its own feedback-only trace (io/vote.ts queueVote, straight from io/reaction.ts castReaction)
     try { return await (async (): Promise<boolean> => {
     // 8.4.3: the pending follow-up (server-side judging), main only, never while parked
     const followup = key === 'main' && !park && !machine && !partial ? await takeFollowup($, s, state.retrieval_id, L) : undefined
@@ -471,7 +471,6 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
     const turnKey = e.turnId === undefined ? undefined : `${agentId ?? 'main'}:${e.turnId}`
     if (turnKey !== undefined) { if (L.learnedTurns.has(turnKey)) return res; if (L.learnedTurns.size > 500) L.learnedTurns.clear(); L.learnedTurns.add(turnKey) }
     if (agentId === undefined) {
-      await expireVotes($, s).catch(() => {})  // a pending vote never ends without a row: 6 h old at any main turn end (dispatched, skipped, deferred, machine)
       const review = parseAceReview(e.answer)
       if (review && await logsSafe($, s, 'ace-review-result.json')) await $.fs.write(`${s.logs}/ace-review-result.json`, pyDumps(review))
       const state = await readState($, s, 'main')

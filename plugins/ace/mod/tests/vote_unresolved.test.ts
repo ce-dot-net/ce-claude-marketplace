@@ -6,7 +6,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HOME, PRJ, ROOT, SDIR, SID, done, host, mainTask, st8a, submit, voteTrace } from './helpers.ts'
+import { CWD, HOME, PRJ, ROOT, SDIR, SID, done, host, mainTask, queuedVote, st8a, submit, voteTrace } from './helpers.ts'
 import { GOLDEN, NEUTRAL, SCENARIOS, T0S, ans, snapshot } from './vote_scenarios.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { UNRESOLVED_FILE as UJ, serverUnresolved, storedUnresolved, sha256Hex, switchFileFor } from '../lib/cohort.ts'
@@ -24,11 +24,11 @@ const checks = (h: any, text: string) => h.rows().filter((x: any) => x.event ===
 const CAP_ON = { [CAP_FILE]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) }
 const LMA = `${SDIR}/last-main-applied.json`, PD = `${SDIR}/pending-downvote.json`, PU = `${SDIR}/pending-upvote.json`
 // a previous task WITHOUT evidenced ids ('done' names no pattern), the reply, the next main task: its trace, whose feedback is the reply's vote
-// (sent at once on its own trace: the learn trace itself carries none)
+// (queued at once on its own trace: the learn trace itself carries none)
 async function flow($: any, h: any, reply: string, prev = 'done') {
   await mainTask($, h); await done($, prev); await settle(h)
   await submit($, reply); await settle(h)
-  const pending = { down: h.wrote.get(PD), up: h.wrote.get(PU) }, vote = voteTrace(h)
+  const pending = { down: queuedVote(h, 'downvote'), up: queuedVote(h, 'upvote') }, vote = voteTrace(h)
   await mainTask($, h); await done($, 'did something else'); await settle(h)
   const learn = h.trace(h.learns()[h.learns().length - 1]!)
   expect(learn.feedback).toBeUndefined()
@@ -80,7 +80,7 @@ test('another project\'s file is never written by this project\'s answers; a leg
 test('empty_ids + phrase reject -> unresolved downvote {kind, unresolved, target_retrieval_id, detect_label, detect_source}; no ids, no retrieval_id in feedback', async ($, on) => {
   const h = host(on, base())
   const { pending, trace } = await flow($, h, 'das ist falsch')
-  expect(JSON.parse(pending.down)).toEqual(expect.objectContaining({ applied_log_ids: [], unresolved: true, target_retrieval_id: RID, detect_source: 'phrase' }))
+  expect(pending.down).toEqual(expect.objectContaining({ unresolved: true, target_retrieval_id: RID, detect_source: 'phrase' }))
   expect(trace.feedback).toEqual(DOWN())
   expect(Object.keys(trace.feedback)).toEqual(['kind', 'unresolved', 'target_retrieval_id', 'detect_label', 'detect_source'])
   expect(Array.isArray(trace.applied_log_ids)).toBe(true)                // the trace's own applied_log_ids are untouched
@@ -99,11 +99,11 @@ test('empty_ids + upvote phrase -> unresolved upvote {kind upvote, unresolved, t
   const h = host(on, base())
   expect((await flow($, h, 'perfekt')).trace.feedback).toEqual({ kind: 'upvote', unresolved: true, target_retrieval_id: RID, detect_source: 'phrase' })
 })
-test('headless: the phrase path casts an unresolved downvote, nothing is sent (headless sends no vote), the model is never asked', async ($, on) => {
+test('headless: the phrase path casts an unresolved downvote that ends vote_dropped headless (headless sends no vote), the model is never asked', async ($, on) => {
   const h = host(on, base({ model: ans('reject', 1) }))
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
   const { trace, pending } = await flow($, h, 'das ist falsch')
-  expect([JSON.parse(pending.down).unresolved, trace.feedback, h.modelCalls.length]).toEqual([true, undefined, 0])
+  expect([dropped(h).map((r: any) => r.reason), pending.down, trace.feedback, h.modelCalls.length]).toEqual([['headless'], undefined, undefined, 0])
 })
 
 // ---------- prev_stale ----------
@@ -279,46 +279,16 @@ test('followup_judging shadow -> the unresolved vote AND the followup', async ($
   expect([trace.followup?.text, trace.followup?.target_retrieval_id]).toEqual(['das ist falsch', '00000000-0000-4000-8000-000000000001'])
 })
 
-// ---------- take time ----------
-const pend = (o: any) => JSON.stringify({ at: T0S, task_session_id: null, applied_log_ids: [], ...o })
-// a vote file in the slot: no learn takes it; the session-end flush (takeVote's rules) sends it or drops it
-async function nextTrace($: any, h: any) {
-  await mainTask($, h); await done($, 'x'); await settle(h)
-  expect(h.trace(h.learns()[0]!).feedback).toBeUndefined()
-  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
-  return voteTrace(h)
-}
-for (const [name, file, cap, fb] of [
-  ['ids [] without unresolved (8.4.2 shape)', {}, true, undefined],
-  ['unresolved, a non-UUID target -> never sent (no target, no vote)', { unresolved: true, target_retrieval_id: 'nope', detect_source: 'phrase' }, true, undefined],
-  ['unresolved "true" string', { unresolved: 'true', target_retrieval_id: RID }, true, undefined],
-  ['unresolved, the capability withdrawn since', { unresolved: true, target_retrieval_id: RID, detect_source: 'phrase' }, false, undefined],
-  ['unresolved, older than 6 h', { unresolved: true, target_retrieval_id: RID, at: T0S - 6 * 3600 }, true, undefined],
-  ['unresolved, valid', { unresolved: true, target_retrieval_id: RID, detect_source: 'phrase' }, true, DOWN()],
-] as [string, any, boolean, any][])
-  test('takeVote: ' + name, async ($, on) => {
-    const h = host(on, base({ files: { [PD]: pend(file) }, ...(cap ? {} : { search: () => ({ stdout: S8 }) }) }))
-    expect((await nextTrace($, h)).feedback).toEqual(fb)
-    expect(h.files.has(PD)).toBe(false)
-  })
-// the session-end flush: one feedback per trace and per task (both files name no task: the same target), the downvote wins
-test('precedence: a pending RESOLVED downvote wins over a pending unresolved upvote of the same target (the upvote is dropped)', async ($, on) => {
-  const h = host(on, base({ files: { [PD]: pend({ applied_log_ids: [7] }), [PU]: pend({ unresolved: true, target_retrieval_id: RID, detect_source: 'phrase' }) } }))
-  expect((await nextTrace($, h)).feedback).toEqual({ kind: 'downvote', applied_log_ids: [7] })
-  expect([h.files.has(PU), dropped(h).map((r: any) => r.reason)]).toEqual([false, ['superseded_by_downvote']])
-})
-test('precedence: a pending unresolved downvote beats the upvote too (one feedback per trace)', async ($, on) => {
-  const h = host(on, base({ files: { [PD]: pend({ unresolved: true, target_retrieval_id: RID, detect_source: 'phrase' }), [PU]: pend({ applied_log_ids: [8] }) } }))
-  expect((await nextTrace($, h)).feedback).toEqual(DOWN())
-  expect(h.enqueued.filter((q: any) => JSON.parse(q.body).feedback).length).toBe(1)
-})
-test('held login (8.4.1): a parked learn does not take an unresolved vote; nothing parked carries feedback', async ($, on) => {
+test('held login (8.4.1): a parked learn carries no vote; the unresolved vote is its own queue entry (the queue holds it while the login is held)', async ($, on) => {
   const CFG = `${HOME}/.config/ace/config.json`
-  const h = host(on, base({ files: { [CFG]: '{}', [PD]: pend({ unresolved: true, target_retrieval_id: RID, detect_source: 'phrase' }) } }))
+  const h = host(on, base({ files: { [CFG]: '{}' } }))
+  await mainTask($, h); await done($, 'done'); await settle(h)
   h.put(`${ROOT}/auth-rejected`, sha256Hex('{}'))
+  await submit($, 'das ist falsch'); await settle(h)
   await mainTask($, h); await done($, 'x'); await settle(h)
-  expect(h.files.has(PD)).toBe(true)
-  expect(h.enqueued.length > 0 && h.enqueued.every((q: any) => !('feedback' in JSON.parse(q.body)))).toBe(true)
+  const bodies = h.enqueued.map((q: any) => JSON.parse(q.body))
+  expect(bodies.filter((b: any) => b.trajectory?.length).every((b: any) => !('feedback' in b))).toBe(true)
+  expect(bodies.filter((b: any) => b.feedback).map((b: any) => b.feedback)).toEqual([DOWN()])
 })
 test('ACE_TRACE_SINK: a sink session sends no vote: no sinked trace carries feedback, nothing queued', async ($, on) => {
   const h = host(on, base({ env: { ACE_TRACE_SINK: 'file:/home/u/sink' } }))
@@ -366,13 +336,4 @@ test('no_target: a phrase upvote on a task-less record is not written; vote_refu
   expect(h.files.has(PU)).toBe(false)
   expect(refused(h).map((r: any) => [r.kind, r.path, r.reason])).toEqual([['upvote', 'phrase', 'no_target']])
   expect(dropped(h).length).toBe(0)
-})
-test('no_target: a pending unresolved file without a UUID target is dropped at take time (vote_dropped no_target), the trace carries no feedback', async ($, on) => {
-  const h = host(on, base({ files: { [PD]: pend({ unresolved: true, target_retrieval_id: 'nope', detect_source: 'phrase' }) } }))
-  expect((await nextTrace($, h)).feedback).toBeUndefined()
-  expect(dropped(h).map((r: any) => r.reason)).toEqual(['no_target'])
-})
-test('no_target: a vote WITH ids is unchanged (needs no target)', async ($, on) => {
-  const h = host(on, base({ files: { [PD]: pend({ applied_log_ids: [1003], detect_source: 'phrase' }) } }))
-  expect((await nextTrace($, h)).feedback).toEqual(expect.objectContaining({ kind: 'downvote', applied_log_ids: [1003] }))
 })

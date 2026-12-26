@@ -14,7 +14,8 @@ import { CLIENT_POLICY_FILE, clientPolicyBand } from '../lib/cohort'
 import { updateBandLine } from '../lib/update'
 import { switchOff } from '../lib/switches'
 import { clickUpdate } from '../io/update'
-import { type VoteKind, ballot, castReaction, noteRowShown, refusalText, rowAllowed } from '../io/reaction'
+import { type Refusal, type VoteKind, ballot, castReaction, noteRowShown, refusalText, rowAllowed } from '../io/reaction'
+import { dropText } from '../io/vote'
 
 const BAND = { plugin: 'ace', key: 'band' } as const
 const PENDING = { plugin: 'ace', key: 'pending' } as const
@@ -172,7 +173,8 @@ async function voteRow($: any, L: Load, e: any, { Box, Text, Button }: any) {
   if (!b || b.refusal || !rowAllowed(b.t) || QUESTION.test(b.t.tail.trim())) return undefined
   noteRowShown($, b.s, b.t)
   const tsid = b.t.tsid ?? undefined
-  const press = (kind: VoteKind) => async () => { const r = await castReaction($, { kind, path: 'key' }, { L, expectTsid: tsid }); $.ui.toast(r === 'ok' ? 'ACE: Vote noted' : refusalText(r)) }  // the task this row was drawn for
+  // the task this row was drawn for; the toast waits for the queue: "noted" only once the entry exists, else why not
+  const press = (kind: VoteKind) => async () => { const r = await castReaction($, { kind, path: 'key' }, { L, expectTsid: tsid }); $.ui.toast(r === 'ok' ? 'ACE: Vote noted' : r.startsWith('dropped:') ? dropText(r.slice(8)) : refusalText(r as Refusal)) }
   return h(Box, null, h(Text, null, b.t.kind === 'shown' ? 'ACE: patterns shown. ' : 'ACE: patterns used. '),
     h(Button, { key: 'vote-up', plain: true, hotkey: 'u', label: 'helpful', onPress: press('upvote') }), h(Text, null, '  '),
     h(Button, { key: 'vote-down', plain: true, hotkey: 'd', label: 'not helpful', onPress: press('downvote') }), h(Text, null, '  (or /ace-up /ace-down)'))

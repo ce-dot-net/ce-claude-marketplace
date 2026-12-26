@@ -262,6 +262,16 @@ def learn_once(trace, *, retrieval_id=None, applied_log_ids=None, org=None, proj
     return code, out, keyed
 
 
+def _vote_delivered(trace, result, keyed):
+    """A feedback-only trace whose non-zero exit the queue classifies as vote_delivered (ace_trace_queue.classify)."""
+    try:
+        import ace_trace_queue as Q
+        out = _text(result.stdout) + '\n' + _text(result.stderr)
+        return Q.is_feedback_only(trace) and Q.classify(result.returncode, out, keyed=keyed, feedback_only=True) == ("ok", "vote_delivered")
+    except Exception:
+        return False
+
+
 def _learn(trace, *, retrieval_id, applied_log_ids, org, project, verbosity, timeout, hook_event_name, idempotency_key,
            on_unkeyed=None):
     """(parsed_or_None, ms, exit_code_or_None, output, keyed) of one send; keyed = the engine sent it with
@@ -309,7 +319,8 @@ def _learn(trace, *, retrieval_id, applied_log_ids, org, project, verbosity, tim
                 _log_engine("lib", reason, hook_event_name, ok=False, ms=_ms(t0))
             else:
                 ok = result.returncode == 0
-                _log_engine("lib", "ok" if ok else _failure_reason(result), hook_event_name, ok=ok, ms=_ms(t0))
+                voted = not ok and _vote_delivered(trace, result, keyed)  # exit 6 (202 stored:false) on a vote: the vote is booked, no failure
+                _log_engine("lib", "ok" if ok else "vote_delivered" if voted else _failure_reason(result), hook_event_name, ok=ok or voted, ms=_ms(t0))
                 if result.returncode == 3:
                     reason = "lib failed: " + _failure_reason(result)
                     result = None
@@ -322,8 +333,9 @@ def _learn(trace, *, retrieval_id, applied_log_ids, org, project, verbosity, tim
             result = spawn(None, timeout)
         out = _text(result.stdout) + '\n' + _text(result.stderr)
         if result.returncode != 0:
-            _log_cli_error("ace_cli_learn_nonzero_exit", result.returncode, _text(result.stdout),
-                           clean_stderr(_text(result.stderr)), project_id=project, hook_event_name=hook_event_name)
+            if not _vote_delivered(trace, result, keyed):  # a delivered vote is no failure: no error row (the queue writes vote_delivered)
+                _log_cli_error("ace_cli_learn_nonzero_exit", result.returncode, _text(result.stdout),
+                               clean_stderr(_text(result.stderr)), project_id=project, hook_event_name=hook_event_name)
             return None, _ms(t0), result.returncode, out, keyed
         try:
             parsed = json.loads(result.stdout)

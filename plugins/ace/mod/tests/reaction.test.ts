@@ -1,6 +1,6 @@
 // io/reaction.ts: the ONE intake of a reaction to the previous main task (band key, /ace-up /ace-down, phrase, model, model_weak) and the
-// ONE writer / reader of its target record (last-main-applied.json). Golden: the pending vote file of every path is byte-identical to the
-// code before the module (values taken from that code). New: a target in the background window (learn_deferred), vote_cast.path,
+// ONE writer / reader of its target record (last-main-applied.json). Golden: the queued feedback of every path (the values the pending vote
+// file carried before the vote went straight into the queue). New: a target in the background window (learn_deferred), vote_cast.path,
 // one text-free vote_refused row per refused attempt, a refused band press toasts why, the band row names /ace-up /ace-down.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -17,7 +17,7 @@ const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', pro
 const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
 const settle = async (hh: any) => { await hh.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
-const REC = `${SDIR}/last-main-applied.json`, LOCK = `${SDIR}/last-downvoted-task`, UP = `${SDIR}/pending-upvote.json`, DOWN = `${SDIR}/pending-downvote.json`
+const REC = `${SDIR}/last-main-applied.json`, CLAIM = `${SDIR}/vote-claim-task-1`, UP = `${SDIR}/pending-upvote.json`, DOWN = `${SDIR}/pending-downvote.json`
 const TSID = 'task-1', RID = '11111111-2222-4333-8444-555555555555', T0S = 1_800_000_000
 const NEUTRAL = 'could you look at the second file again please'
 const cap = (f: string) => ({ [SW(f)]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }) })
@@ -30,37 +30,24 @@ const run = async ($: any, name: string) => (await $.command.run({ command: name
 const press = async ($: any, key: 'vote-up' | 'vote-down') => { const ui = await $.ui.mount(BAND); await ui.press({ key }); await tick(); await ui.unmount() }
 const rows = (hh: any, ev: string) => hh.rows().filter((x: any) => x.event === ev)
 
-// ---------- golden: the pending file of every path, bytes as written by the code before io/reaction.ts ----------
-// every vote is sent at once now: a failing hand-over (queueExit 1) parks the file unchanged (a plain mv) in the project dir, where it is read
-const GOLDEN: [string, (hh: any) => any, ($: any, hh: any) => Promise<unknown>, string, string][] = [
-  ['key (band press), evidenced', () => base(), ($) => press($, 'vote-up'), UP,
-    '{"applied_log_ids":[11,12],"at":1800000000,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","detect_source":"ui"}'],
-  ['command, shown scope', () => base({ files: cap(VOTE_SCOPE_FILE) }), ($) => run($, 'ace-down'), DOWN,
-    '{"applied_log_ids":[21,22],"at":1800000000,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","vote_scope":"shown","detect_source":"ui"}'],
-  ['phrase downvote', () => base(), ($) => submit($, 'das ist falsch'), DOWN,
-    '{"applied_log_ids":[11,12],"at":1800000000,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","detect_source":"phrase"}'],
-  ['phrase upvote', () => base(), ($) => submit($, 'Perfekt, danke!'), UP,
-    '{"applied_log_ids":[11,12],"at":1800000000,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","detect_source":"phrase"}'],
-  ['model downvote', () => base({ model: model(['reject', 0.934]) }), ($) => submit($, NEUTRAL), DOWN,
-    '{"applied_log_ids":[11,12],"at":1800000000.001,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","detect_source":"model","model_conf":0.93}'],
-  ['model upvote', () => base({ model: model(['neutral', 0.9], 0.991) }), ($) => submit($, NEUTRAL), UP,
-    '{"applied_log_ids":[11,12],"at":1800000000.001,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","detect_source":"model","model_conf":0.99}'],
-  ['model_weak', () => base({ model: model(['reject', 0.65]), files: { ...cap(WEAK_REJECTION_FILE) } }), ($) => submit($, NEUTRAL), DOWN,
-    '{"applied_log_ids":[11],"vote_scope":"shown","at":1800000000.001,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","detect_source":"model_weak","model_conf":0.65}'],
-  ['phrase, shown scope', () => base({ files: cap(VOTE_SCOPE_FILE) }), ($) => submit($, 'das ist falsch'), DOWN,
-    '{"applied_log_ids":[21,22],"vote_scope":"shown","at":1800000000,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","detect_source":"phrase"}'],
-  ['phrase, unresolved with a target', () => base({ files: cap(UNRESOLVED_FILE) }), ($) => submit($, 'das ist falsch'), DOWN,
-    '{"applied_log_ids":[],"at":1800000000,"task_session_id":"task-1","retrieval_id":"11111111-2222-4333-8444-555555555555","detect_source":"phrase","unresolved":true,"target_retrieval_id":"11111111-2222-4333-8444-555555555555"}'],
+// ---------- golden: the queued feedback of every path (the vote goes straight into the queue: no pending file) ----------
+const GOLDEN: [string, () => any, ($: any) => Promise<unknown>, any][] = [
+  ['key (band press), evidenced', () => base(), ($) => press($, 'vote-up'), { kind: 'upvote', applied_log_ids: [11, 12], detect_source: 'ui' }],
+  ['command, shown scope', () => base({ files: cap(VOTE_SCOPE_FILE) }), ($) => run($, 'ace-down'), { kind: 'downvote', applied_log_ids: [21, 22], vote_scope: 'shown', detect_source: 'ui' }],
+  ['phrase downvote', () => base(), ($) => submit($, 'das ist falsch'), { kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'phrase' }],
+  ['phrase upvote', () => base(), ($) => submit($, 'Perfekt, danke!'), { kind: 'upvote', applied_log_ids: [11, 12], detect_source: 'phrase' }],
+  ['model downvote', () => base({ model: model(['reject', 0.934]) }), ($) => submit($, NEUTRAL), { kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'model', model_conf: 0.93 }],
+  ['model upvote', () => base({ model: model(['neutral', 0.9], 0.991) }), ($) => submit($, NEUTRAL), { kind: 'upvote', applied_log_ids: [11, 12], detect_source: 'model', model_conf: 0.99 }],
+  ['model_weak', () => base({ model: model(['reject', 0.65]), files: { ...cap(WEAK_REJECTION_FILE) } }), ($) => submit($, NEUTRAL), { kind: 'downvote', applied_log_ids: [11], vote_scope: 'shown', detect_source: 'model_weak', model_conf: 0.65 }],
+  ['phrase, shown scope', () => base({ files: cap(VOTE_SCOPE_FILE) }), ($) => submit($, 'das ist falsch'), { kind: 'downvote', applied_log_ids: [21, 22], vote_scope: 'shown', detect_source: 'phrase' }],
+  ['phrase, unresolved with a target', () => base({ files: cap(UNRESOLVED_FILE) }), ($) => submit($, 'das ist falsch'), { kind: 'downvote', unresolved: true, target_retrieval_id: RID, detect_label: 'reject', detect_source: 'phrase' }],
 ]
-// the ruling of 2026-12-25 adds two local join keys at the END of the file (reaction_id, path): every byte before them is today's
-const PATH_OF = (name: string) => /^key/.test(name) ? 'key' : /^command/.test(name) ? 'command' : /^model_weak/.test(name) ? 'model_weak' : /^model/.test(name) ? 'model' : 'phrase'
-const maskRid = (t: string | undefined) => t?.replace(/"reaction_id":"[0-9a-f-]{36}"/, '"reaction_id":"R"')
-for (const [name, opts, act, file, golden] of GOLDEN) test(`golden pending file: ${name}`, async ($, on) => {
-  const hh = host(on, { ...opts(null), queueExit: 1 }); await start($); await tick()
+for (const [name, opts, act, golden] of GOLDEN) test(`golden queued feedback: ${name}`, async ($, on) => {
+  const hh = host(on, opts()); await start($); await tick()
   const shownOnly = /shown|unresolved/.test(name)
   seed(hh, shownOnly ? { applied_log_ids: [], ...(/shown/.test(name) ? { shown_ids: [21, 22] } : {}) } : {})
-    await act($, hh); await settle(hh)
-  expect(maskRid(hh.files.get(`${PDIR}/unsent-vote-${file === UP ? 'upvote' : 'downvote'}.json`))).toBe(golden.slice(0, -1) + `,"reaction_id":"R","path":"${PATH_OF(name)}"}`)
+  await act($); await settle(hh)
+  expect(hh.enqueued.map((q: any) => JSON.parse(q.body).feedback).filter(Boolean)).toEqual([golden])
 })
 
 // ---------- vote_cast.path and vote_refused ----------
@@ -77,7 +64,7 @@ test('vote_cast carries path: key, command, phrase, model, model_weak', async ($
   await start($); await tick()
   for (const [path, o, act] of cases) {
     cur = o.model
-    for (const f of [UP, DOWN, LOCK, `${SDIR}/vote-claim-${TSID}`]) hh.files.delete(f)
+    hh.files.delete(CLAIM)
     seed(hh)
     await act($); await settle(hh)
     const r = rows(hh, 'vote_cast').pop()
@@ -91,10 +78,10 @@ test('vote_cast path model_weak', async ($, on) => {
 })
 
 const REFUSALS: [string, string, string, string, (hh: any) => void, ($: any) => Promise<unknown>, any?][] = [
-  ['key, already voted', 'key', 'upvote', 'voted', hh => hh.put(LOCK, TSID), $ => press($, 'vote-up')],
-  ['command, already voted', 'command', 'downvote', 'voted', hh => hh.put(LOCK, TSID), $ => run($, 'ace-down')],
+  ['key, already voted', 'key', 'upvote', 'voted', hh => hh.put(CLAIM, ''), $ => press($, 'vote-up')],
+  ['command, already voted', 'command', 'downvote', 'voted', hh => hh.put(CLAIM, ''), $ => run($, 'ace-down')],
   ['command, no record', 'command', 'upvote', 'no_record', hh => hh.files.delete(REC), $ => run($, 'ace-up')],
-  ['command, claim held by another producer', 'command', 'upvote', 'claim_failed', hh => hh.put(`${SDIR}/vote-claim-${TSID}`, ''), $ => run($, 'ace-up')],
+  ['command, claim held by another producer', 'command', 'upvote', 'voted', hh => hh.put(CLAIM, ''), $ => run($, 'ace-up')],
   ['command, control arm', 'command', 'upvote', 'control', hh => hh.put(`${SDIR}/render-arm.json`, JSON.stringify({ arm: 'control', controlPct: 100 })), $ => run($, 'ace-up')],
   ['command, stale record', 'command', 'upvote', 'stale_record', hh => seed(hh, { at: hh.now() / 1000 - 7 * 3600 }), $ => run($, 'ace-up')],
   ['command, no ids', 'command', 'upvote', 'no_ids', hh => seed(hh, { applied_log_ids: [] }), $ => run($, 'ace-up')],
@@ -104,9 +91,9 @@ const REFUSALS: [string, string, string, string, (hh: any) => void, ($: any) => 
   ['phrase upvote with no ids', 'phrase', 'upvote', 'no_ids', hh => seed(hh, { applied_log_ids: [] }), $ => submit($, 'Perfekt, danke!')],
   ['model reject under the floor', 'model', 'downvote', 'below_floor', () => {}, $ => submit($, NEUTRAL), { model: model(['reject', 0.7]) }],
   ['model approve under the floor', 'model', 'upvote', 'below_floor', () => {}, $ => submit($, NEUTRAL), { model: model(['neutral', 0.9], 0.85) }],
-  ['phrase, already voted', 'phrase', 'downvote', 'voted', hh => hh.put(LOCK, TSID), $ => submit($, 'das ist falsch')],
+  ['phrase, already voted', 'phrase', 'downvote', 'voted', hh => hh.put(CLAIM, ''), $ => submit($, 'das ist falsch')],
   ['phrase, unresolved without a target', 'phrase', 'downvote', 'no_target', hh => seed(hh, { applied_log_ids: [], retrieval_id: null }), $ => submit($, 'das ist falsch'), { files: cap(UNRESOLVED_FILE) }],
-  ['model upvote, already voted', 'model', 'upvote', 'voted', hh => hh.put(LOCK, TSID), $ => submit($, NEUTRAL), { model: model(['neutral', 0.9], 0.99) }],
+  ['model upvote, already voted', 'model', 'upvote', 'voted', hh => hh.put(CLAIM, ''), $ => submit($, NEUTRAL), { model: model(['neutral', 0.9], 0.99) }],
 ]
 for (const [name, path, kind, reason, prep, act, o] of REFUSALS) test(`vote_refused: ${name} -> exactly one row {kind, path, reason}`, async ($, on) => {
   const hh = host(on, base(o ?? {})); await start($); await tick(); seed(hh)
@@ -184,11 +171,11 @@ for (const [name, o, react, kind, src] of DEFER) test(`background window: a ${na
   await react($); await settle(hh)
   const cast = rows(hh, 'vote_cast')
   expect(cast.map((r: any) => [r.kind, r.detect_source])).toEqual([[kind, src]])
-  expect(rows(hh, 'vote_flushed').map((r: any) => [r.kind, r.task_session_id, r.when])).toEqual([[kind, tsid, 'cast']])
+  expect(rows(hh, 'vote_queued').map((r: any) => [r.kind, r.task_session_id, r.when])).toEqual([[kind, tsid, 'cast']])
   await notify($); await settle(hh)
   expect(hh.learns().length).toBe(1)  // the deferred task's own learn, nothing else
   expect(hh.learns().map((r: any) => hh.trace(r).feedback?.kind ?? null)).toEqual([null])
-  expect(rows(hh, 'vote_flushed').length).toBe(1)
+  expect(rows(hh, 'vote_queued').length).toBe(1)
   expect(hh.files.has(UP) || hh.files.has(DOWN)).toBe(false)
 })
 test('background window: no record for a machine task (task_origin)', async ($, on) => {
@@ -228,7 +215,7 @@ test('an aborted main turn writes the record (state aborted): a reaction then ta
   const r = rec(hh)
   expect([r.task_session_id, r.applied_log_ids, r.shown_ids.length > 0, r.state, r.answer_tail]).toEqual([tsid, [], true, 'aborted', 'half done'])
   expect(await run($, 'ace-down')).toMatch(/Vote noted/); await settle(hh)
-  expect(rows(hh, 'vote_flushed').map((x: any) => x.task_session_id)).toEqual([tsid])
+  expect(rows(hh, 'vote_queued').map((x: any) => x.task_session_id)).toEqual([tsid])
   expect(rows(hh, 'vote_cast').map((x: any) => x.target_state)).toEqual(['aborted'])
 })
 test('an aborted machine task writes no record', async ($, on) => {
@@ -281,45 +268,26 @@ test('reaction_seen for key and command; the typed rows share one reaction_id (s
   await submit($, 'das ist falsch'); await settle(hh)
   const id = rows(hh, 'reaction_seen')[0].reaction_id
   const chk = rows(hh, 'rejection_check')[0]
-  expect([chk.reaction_id, chk.target_kind, chk.target_state, rows(hh, 'vote_cast')[0].reaction_id, rows(hh, 'vote_flushed')[0].reaction_id]).toEqual([id, 'evidenced', 'final', id, id])
-  for (const f of [DOWN, LOCK, `${SDIR}/vote-claim-${TSID}`]) hh.files.delete(f)
-  await press($, 'vote-up')  // the row is drawn: the downvote was removed with its lock
+  expect([chk.reaction_id, chk.target_kind, chk.target_state, rows(hh, 'vote_cast')[0].reaction_id, rows(hh, 'vote_queued')[0].reaction_id]).toEqual([id, 'evidenced', 'final', id, id])
+  hh.files.delete(CLAIM)
+  await press($, 'vote-up')  // the row is drawn: the claim was removed
   await run($, 'ace-up')     // refused (voted), still a chance
   expect(rows(hh, 'reaction_seen').map((r: any) => r.path)).toEqual(['typed', 'key', 'command'])
   expect(rows(hh, 'vote_refused').map((r: any) => [r.path, r.reason])).toEqual([['command', 'voted']])
 })
-test('the sent feedback carries no reaction_id; vote_flushed has reaction_id, path, task_session_id', async ($, on) => {
+test('the sent feedback carries no reaction_id; vote_queued has reaction_id, path, task_session_id', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
   await submit($, 'das ist falsch'); await settle(hh)
   const id = rows(hh, 'vote_cast')[0].reaction_id
   const body = hh.enqueued[0].body as string, t = JSON.parse(body)
   expect(t.feedback.kind).toBe('downvote')
   expect(body.includes(id) || 'reaction_id' in t.feedback || 'path' in t.feedback).toBe(false)
-  expect(rows(hh, 'vote_flushed').map((r: any) => [r.reaction_id, r.path, r.task_session_id, r.when])).toEqual([[id, 'phrase', TSID, 'cast']])
+  expect(rows(hh, 'vote_queued').map((r: any) => [r.reaction_id, r.path, r.task_session_id, r.when])).toEqual([[id, 'phrase', TSID, 'cast']])
 })
 
 
 // ---------- review fixes ----------
-const end = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
-const parked = (hh: any, kind: string) => [...hh.files.keys()].filter((k: string) => k.startsWith(`${PDIR}/unsent-vote-${kind}-`))
 const B_TEXT = 'a completely different job for you now, thanks a lot'
-const pendingOf = (tsid: string, o: any = {}) => JSON.stringify({ applied_log_ids: [7, 8], at: T0S - 30, task_session_id: tsid, retrieval_id: RID, detect_source: 'phrase', reaction_id: '99999999-2222-4333-8444-555555555555', path: 'phrase', ...o })
-test('the opposite kind across tasks: a pending upvote for A stays untouched, the new downvote for B is sent at once', async ($, on) => {
-  const hh = host(on, base()); await start($); await tick()
-  hh.put(UP, pendingOf('task-A')); hh.put(LOCK, 'task-A')
-  seed(hh, { task_session_id: 'task-B' })
-  await run($, 'ace-down'); await settle(hh)
-  expect([JSON.parse(hh.files.get(UP)!).task_session_id, hh.files.has(DOWN), parked(hh, 'upvote').length]).toEqual(['task-A', false, 0])
-  expect(rows(hh, 'vote_flushed').map((r: any) => [r.kind, r.task_session_id])).toEqual([['downvote', 'task-B']])
-})
-// a vote put back in the slot (a hand-over that fell back there) holds no lock: a re-vote of the OTHER kind on that task replaces it (one feedback per task)
-test('opposite-kind re-vote on a task whose vote is back in the slot replaces it, and only the new vote is sent', async ($, on) => {
-  const hh = host(on, base()); await start($); await tick(); seed(hh)
-  hh.put(UP, pendingOf(TSID))
-  expect(await run($, 'ace-down')).toMatch(/Vote noted/); await settle(hh)
-  expect([hh.files.has(UP), hh.files.has(DOWN)]).toEqual([false, false])
-  expect(hh.enqueued.map((q: any) => JSON.parse(q.body).feedback.kind)).toEqual(['downvote'])
-})
 test('deferred record, then a task-less answer: the record stays deferred (no kept flag), no band row, the model judge still runs; a re-deferral keeps deferred', async ($, on) => {
   const hh = host(on, base({ files: cap(VOTE_SCOPE_FILE), model: model(['neutral', 0.9]) })); await start($); await tick()
   await deferTask($, hh)
@@ -375,34 +343,11 @@ test('a throw while building the target (deferral) does not skip the learn_defer
   await bg($); await done($, 'waiting')
   expect(rows(hh, 'learn_deferred').length).toBe(1)
 })
-test('the pending write throws after the claim: the claim is released, one vote_refused write_failed, a second attempt votes', async ($, on) => {
-  let fail = true
-  const hh = host(on, base({ beforeWrite: (p: string) => { if (fail && p === DOWN) { fail = false; throw new Error('disk full') } } })); await start($); await tick(); seed(hh)
-  expect(await run($, 'ace-down')).toMatch(/could not be saved/)
-  expect(rows(hh, 'vote_refused').map((r: any) => r.reason)).toEqual(['write_failed'])
-  expect([hh.files.has(`${SDIR}/vote-claim-${TSID}`), hh.files.has(DOWN), hh.files.get(LOCK)]).toEqual([false, false, undefined])
-  expect(await run($, 'ace-down')).toMatch(/Vote noted/)
-})
-
 // ---------- second review: refuse instead of parking, stale held records, provisional only while the learn runs ----------
 const nextLearn = async ($: any, hh: any) => { await submit($, B_TEXT); await $.turn.start({ text: B_TEXT, turnId: 't9' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/y.py', old_string: 'a', new_string: 'b' } as any)
   await $.turn.complete({ answer: 'did something else', durationMs: 5, isAborted: false, turnId: 't9', reason: 'answer' } as any); await settle(hh)
   return hh.trace(hh.learns()[hh.learns().length - 1]!) }
-test('a pending vote for task A (a hand-over that fell back to the slot) blocks a same-kind vote for task B (pending_other, no claim, no lock); the session-end flush sends A; then B can be voted on', async ($, on) => {
-  const hh = host(on, base()); await start($); await tick()
-  hh.put(DOWN, pendingOf('task-A')); hh.put(LOCK, 'task-A')
-  seed(hh, { task_session_id: 'task-B' })
-  expect(await run($, 'ace-down')).toBe('ACE: A vote for the previous answer is still waiting to be sent.')
-  expect(rows(hh, 'vote_refused').map((r: any) => [r.reason, r.path, r.task_session_id])).toEqual([['pending_other', 'command', 'task-B']])
-  expect([hh.files.get(DOWN), hh.files.has(`${SDIR}/vote-claim-task-B`), hh.files.get(LOCK)]).toEqual([pendingOf('task-A'), false, 'task-A'])
-  expect(parked(hh, 'downvote').length + rows(hh, 'vote_parked').length).toBe(0)
-  expect((await nextLearn($, hh)).feedback).toBeUndefined()  // no learn carries it
-  await end($); await start($); await tick()
-  expect(JSON.parse(hh.enqueued[0].body).feedback.applied_log_ids).toEqual([7, 8])
-  seed(hh, { task_session_id: 'task-B' })
-  expect(await run($, 'ace-down')).toMatch(/Vote noted/)
-})
 test('a late model verdict for A after the vote for B was sent at once is cast and sent too (no pending_other)', async ($, on) => {
   let release = () => {}
   const gate = new Promise<void>(r => { release = r })
@@ -412,21 +357,20 @@ test('a late model verdict for A after the vote for B was sent at once is cast a
   await run($, 'ace-down'); await settle(hh)  // B's detached send runs
   release(); await settle(hh)
   expect(rows(hh, 'vote_refused').length).toBe(0)
-  expect(rows(hh, 'vote_flushed').map((r: any) => [r.path, r.task_session_id])).toEqual([['command', 'task-B'], ['model', 'task-A']])
+  expect(rows(hh, 'vote_queued').map((r: any) => [r.path, r.task_session_id])).toEqual([['command', 'task-B'], ['model', 'task-A']])
   expect((await nextLearn($, hh)).feedback).toBeUndefined()
 })
-test('two votes without a task id are the same target only with the same lock key', async ($, on) => {
-  const hh = host(on, base({ files: cap(UNRESOLVED_FILE), queueExit: 1 })); await start($); await tick()  // the hand-over fails: the cast file is parked as written
+test('two votes without a task id are the same target only with the same lock key (their claim dir none:<at>)', async ($, on) => {
+  const hh = host(on, base({ files: cap(UNRESOLVED_FILE) })); await start($); await tick()
   seed(hh, { task_session_id: null, applied_log_ids: [] })
   const key = `none:${hh.now() / 1000 - 60}`
-  hh.put(DOWN, pendingOf('', { task_session_id: null, applied_log_ids: [], unresolved: true, target_retrieval_id: RID, lock_key: 'none:1799990000' }))
   await submit($, 'das ist falsch'); await settle(hh)
-  expect(rows(hh, 'vote_refused').map((r: any) => r.reason)).toEqual(['pending_other'])
-  hh.put(DOWN, pendingOf('', { task_session_id: null, applied_log_ids: [], unresolved: true, target_retrieval_id: RID, lock_key: key }))
-  await submit($, 'stimmt nicht'); await settle(hh)
-  const f = JSON.parse(hh.files.get(`${PDIR}/unsent-vote-downvote.json`)!)
-  expect([rows(hh, 'vote_cast').length, f.lock_key, f.reaction_id !== '99999999-2222-4333-8444-555555555555']).toEqual([1, key, true])
-  expect(hh.enqueued.map((q: any) => 'lock_key' in (JSON.parse(q.body).feedback ?? {}))).toEqual([false])  // the local join key never reaches the trace
+  await submit($, 'stimmt nicht'); await settle(hh)  // the same record: the same lock key
+  expect([rows(hh, 'vote_queued').map((r: any) => r.lock_key), rows(hh, 'vote_refused').map((r: any) => r.reason), [...hh.files.keys()].filter((k: string) => k.startsWith(`${SDIR}/vote-claim-none`)).length]).toEqual([[key], ['voted'], 1])
+  seed(hh, { task_session_id: null, applied_log_ids: [], at: hh.now() / 1000 - 30 })  // another record: another lock key
+  await submit($, 'das ist falsch'); await settle(hh)
+  expect(rows(hh, 'vote_queued').length).toBe(2)
+  expect(hh.enqueued.map((q: any) => JSON.stringify(JSON.parse(q.body)).includes('none:'))).toEqual([false, false])  // the local join key never reaches the trace
 })
 test('a stale aborted record (> 6 h) is replaced by the empty task-less record; a typed rejection then writes no vote', async ($, on) => {
   const hh = host(on, base({ files: cap(UNRESOLVED_FILE) })); await start($); await tick()
@@ -473,49 +417,9 @@ test('a failed final-record write ends final through the same step', async ($, o
   await mainTask($, hh); await done($, 'done')  // write 1: provisional, write 2 (final) fails, write 3: the finalise step
   expect([n, rec(hh).state]).toEqual([3, 'final'])
 })
-test('a failed lock write keeps the same task\'s opposite pending vote', async ($, on) => {
-  const hh = host(on, base({ beforeWrite: (p: string) => { if (p === LOCK) throw new Error('disk full') } })); await start($); await tick(); seed(hh)
-  hh.put(UP, pendingOf(TSID))
-  expect(await run($, 'ace-down')).toMatch(/could not be saved/)
-  expect([JSON.parse(hh.files.get(UP)!).task_session_id, hh.files.has(DOWN), hh.files.has(`${SDIR}/vote-claim-${TSID}`)]).toEqual([TSID, false, false])
-})
-
 // ---------- third review ----------
 const taskless = async ($: any) => { await submit($, 'warum?'); await $.turn.start({ text: 'warum?', turnId: 't3' } as any)
   await $.turn.complete({ answer: 'because', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' } as any) }
-test('write_failed catch, taken by a flush: pending write ok, lock write fails, the file is gone -> ok, claim kept, one vote_cast, no vote_refused', async ($, on) => {
-  let hhRef: any
-  const hh = host(on, base({ beforeWrite: (p: string) => { if (p === LOCK) { hhRef.files.delete(DOWN); throw new Error('disk full') } } })); hhRef = hh
-  await start($); await tick(); seed(hh)
-  expect(await run($, 'ace-down')).toMatch(/Vote noted/)
-  expect([hh.files.has(`${SDIR}/vote-claim-${TSID}`), rows(hh, 'vote_cast').length, rows(hh, 'vote_refused').length]).toEqual([true, 1, 0])
-})
-test('an older null-task-id pending file without lock_key is another target: refused pending_other', async ($, on) => {
-  const hh = host(on, base()); await start($); await tick(); seed(hh)
-  hh.put(DOWN, pendingOf('', { task_session_id: null, applied_log_ids: [], unresolved: true, target_retrieval_id: RID }))
-  await run($, 'ace-down')
-  expect(rows(hh, 'vote_refused').map((r: any) => r.reason)).toEqual(['pending_other'])
-})
-test('a typed reaction refused this way: rejection_check failed pending_other', async ($, on) => {
-  const hh = host(on, base()); await start($); await tick(); seed(hh, { task_session_id: 'task-B' })
-  hh.put(DOWN, pendingOf('task-A'))
-  await submit($, 'das ist falsch'); await settle(hh)
-  expect(rows(hh, 'rejection_check').pop().failed).toBe('pending_other')
-})
-const DISPLACE: [string, string, any, any][] = [
-  ['expired (at >= 6 h)', 'expired', { at: T0S - 6 * 3600 }, {}],
-  ['expired, no task id and no lock_key', 'expired', { at: T0S - 7 * 3600, task_session_id: null }, {}],
-  ['model_weak while weak_rejection is off', 'weak_rejection_off', { detect_source: 'model_weak', vote_scope: 'shown' }, {}],
-]
-for (const [name, reason, o, files] of DISPLACE) test(`a held vote takeVote would drop (${name}) is replaced; one vote_dropped ${reason} displaced_by_reaction`, async ($, on) => {
-  const hh = host(on, base({ files })); await start($); await tick(); seed(hh, { task_session_id: 'task-B' })
-  hh.put(DOWN, pendingOf('task-A', o))
-  expect(await run($, 'ace-down')).toMatch(/Vote noted/); await settle(hh)
-  expect(rows(hh, 'vote_flushed').map((r: any) => r.task_session_id)).toEqual(['task-B'])
-  const d = rows(hh, 'vote_dropped')
-  expect(d.map((r: any) => [r.kind, r.reason, r.displaced_by_reaction, r.reaction_id])).toEqual([['downvote', reason, true, '99999999-2222-4333-8444-555555555555']])
-  expect(rows(hh, 'vote_refused').length).toBe(0)
-})
 test('a throw after noteMain (before dispatch) still leaves the record final', async ($, on) => {
   const hh = host(on, base({ files: cap(VOTE_SCOPE_FILE) })); await start($); await tick()
   await mainTask($, hh)

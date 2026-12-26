@@ -154,11 +154,11 @@ test('one feedback per task: a downvote, then an approval of the same task -> on
   await done($, 'second')
   expect(h.trace(h.learns()[1]!).feedback).toBeUndefined()
 })
-test('headless: the phrase upvote is cast, nothing is sent (a headless session sends no vote)', async ($, on) => {
+test('headless: the phrase upvote is cast and dropped headless at cast, nothing is sent (a headless session sends no vote)', async ($, on) => {
   const h = host(on, base())
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
   expect((await flow($, h, 'perfekt')).feedback).toBeUndefined()
-  expect([JSON.parse(h.wrote.get(`${SDIR}/pending-upvote.json`)!).detect_source, h.files.has(`${SDIR}/pending-upvote.json`)]).toEqual(['phrase', false])
+  expect([h.rows().filter((x: any) => x.event === 'vote_dropped').map((x: any) => x.detect_source), h.enqueued.length]).toEqual([['phrase'], 0])
   expect(h.rows().filter((x: any) => x.event === 'vote_dropped').map((x: any) => [x.kind, x.reason])).toEqual([['upvote', 'headless']])
 })
 test('the upvote leaves at once, whatever the following turns are (no tool work, a task with tools): no learn trace carries a vote', async ($, on) => {

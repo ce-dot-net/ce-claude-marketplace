@@ -52,7 +52,7 @@ test('learn: a held token sends nothing (no launcher, engine, ace-cli) but PARKS
   expect(h.rows().some((x: any) => x.event === 'learn_parked' && x.reason === 'auth_held' && x.enqueued === true)).toBe(true)
   expect([...h.files.keys()].some(k => /learn-inflight-main\.lock$/.test(k) || /\/tmp\/ace-trace-/.test(k))).toBe(false)
 })
-test('learn: held -> no Haiku self-eval and the pending votes survive (no learn takes a vote; the session-end flush sends them)', async ($, on) => {
+test('learn: held -> no Haiku self-eval; vote files an older version left are untouched (no learn takes a vote, nothing reads them)', async ($, on) => {
   const h = host(on, { files: { ...HELD, [`${SDIR}/pending-downvote.json`]: '{"applied_log_ids": [7], "at": 1800000000}', [`${SDIR}/pending-upvote.json`]: '{"applied_log_ids": [8], "at": 1800000000}' },
     search: () => ({ stdout: S8 }), selfEval: true })
   await mainTask($, h)

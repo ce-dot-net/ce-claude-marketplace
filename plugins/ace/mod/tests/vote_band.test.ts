@@ -1,11 +1,11 @@
-// 8.4.5 vote surface, R1: the band row "[1] helpful [2] not helpful" above the prompt. It is another way to write the SAME pending
-// vote file the phrase path writes (detect_source 'ui'); it is sent at once on its own feedback-only trace (io/vote.ts flushVote), as every vote.
+// 8.4.5 vote surface, R1: the band row "[1] helpful [2] not helpful" above the prompt. It is another way to cast the SAME vote the phrase path
+// casts (detect_source 'ui'); it goes straight into the trace queue on its own feedback-only trace (io/vote.ts queueVote), as every vote.
 // The row shows only for a fresh (< 6 h) previous main task that had injected ids, not yet voted, interactive, no survey, no question.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
-import { CWD, PRJ, ROOT, SDIR, SID, done, host as baseHost, mainTask, st8a, submit, voteTrace } from './helpers.ts'
+import { CWD, PRJ, ROOT, SDIR, SID, done, host as baseHost, mainTask, queuedVote, st8a, submit, voteTrace } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 
 declare const h: any
@@ -13,13 +13,12 @@ const host = (on: any, o: any = {}) => { on('ui.render', async (x: any, e: any, 
 const BAND = (props: any = {}) => ({ plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, bodyRows: 10, bodyColumns: 120, ...props } }) as any
 const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const start = ($: any, isInteractive = true) => $.session.start({ cwd: CWD, surface: null, isInteractive } as any)
-const REC = `${SDIR}/last-main-applied.json`, LOCK = `${SDIR}/last-downvoted-task`, UP = `${SDIR}/pending-upvote.json`, DOWN = `${SDIR}/pending-downvote.json`
-const TSID = 'task-1', RID = '11111111-2222-4333-8444-555555555555'
+const REC = `${SDIR}/last-main-applied.json`
+const TSID = 'task-1', CLAIM = `${SDIR}/vote-claim-${TSID}`, RID = '11111111-2222-4333-8444-555555555555'
 const seed = (hh: any, o: any = {}) => hh.put(REC, JSON.stringify({ task_session_id: TSID, applied_log_ids: [11, 12], at: hh.now() / 1000 - 60, answer_tail: 'it is fixed', retrieval_id: RID, ...o }))
 const rowText = async (ui: any) => ((await ui.findAll({ type: 'Text' })) as any[]).map(t => t.text).join(' ')
 const shown = async (ui: any) => /patterns used/.test(await rowText(ui))
 const sent = async (hh: any) => { await hh.clock.advance(1); await flushRejections() }  // the detached cast-time send runs
-const json = (hh: any, p: string) => JSON.parse(hh.wrote.get(p)!)  // the vote as written (it leaves at once: the file is gone after the send)
 const CAP = { [`${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }  // the server advertised vote_scope (8.4.5)
 const capSearch = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['vote_scope'] }) })  // a real answer decides the stored capability
 const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, ...o })
@@ -35,7 +34,7 @@ test('shown for a fresh record with ids, unvoted, interactive: the row and its t
 })
 
 const HIDDEN: [string, (hh: any, $: any) => any, any?][] = [
-  ['voted already (the task lock)', hh => hh.put(LOCK, TSID)],
+  ['voted already (the task lock)', hh => hh.put(CLAIM, '')],
   ['stale record (> 6 h)', hh => hh.clock.advance(6 * 3600_000 + 1000)],
   ['no injected ids', hh => seed(hh, { applied_log_ids: [] })],
   ['a turn is running (isWorking): the row would target the previous task', () => {}, { isWorking: true }],
@@ -69,29 +68,27 @@ test('hidden: control arm (nothing was injected, nothing to vote on)', async ($,
   await ui.unmount()
 })
 
-test('press 1: pending-upvote.json with ids + task id, detect_source ui, the task lock, a toast, and the row is gone', async ($, on) => {
+test('press 1: the queued upvote with ids + task id, detect_source ui, the task claim, a toast, and the row is gone', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
   const ui = await $.ui.mount(BAND())
   await ui.press({ key: 'vote-up' }); await tick()
-  const f = json(hh, UP)
-  expect([f.applied_log_ids, f.task_session_id, f.detect_source, typeof f.at]).toEqual([[11, 12], TSID, 'ui', 'number'])
-  expect(hh.files.get(LOCK)?.trim()).toBe(TSID)
-  expect(hh.files.has(DOWN)).toBe(false)
+  const f = queuedVote(hh, 'upvote')
+  expect([f.applied_log_ids, f.task_session_id, f.detect_source]).toEqual([[11, 12], TSID, 'ui'])
+  expect(hh.files.has(CLAIM)).toBe(true)
+  expect(queuedVote(hh, 'downvote')).toBe(undefined)
   expect(hh.toasts.some((t: string) => /Vote noted/.test(t))).toBe(true)
   expect(await shown(await $.ui.mount(BAND()))).toBe(false)
   await ui.unmount()
 })
 
-test('press 2: pending-downvote.json; a second press is a no-op (one feedback per task)', async ($, on) => {
+test('press 2: the queued downvote; a second press is a no-op (one feedback per task)', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
   const ui = await $.ui.mount(BAND())
   await ui.press({ key: 'vote-down' }); await tick()
-  const f = json(hh, DOWN)
+  const f = queuedVote(hh, 'downvote')
   expect([f.applied_log_ids, f.task_session_id, f.detect_source]).toEqual([[11, 12], TSID, 'ui'])
-  const before = hh.wrote.get(DOWN)
-  await ui.press({ key: 'vote-up' }).catch(() => undefined); await tick()  // the row is gone: nothing to press, nothing written
-  expect(hh.wrote.has(UP)).toBe(false)
-  expect(hh.wrote.get(DOWN)).toBe(before)
+  await ui.press({ key: 'vote-up' }).catch(() => undefined); await tick()  // the row is gone: nothing to press, nothing queued
+  expect(queuedVote(hh, 'upvote')).toBe(undefined)
   await sent(hh)
   expect(hh.enqueued.length).toBe(1)
   await ui.unmount()
@@ -107,7 +104,7 @@ test('task A with ids -> row; task B without evidenced ids but injected patterns
   const t = await rowText(ui)
   expect([/patterns shown/.test(t), /patterns used/.test(t)]).toEqual([true, false])
   expect(String((await $.command.run({ command: 'ace-up', args: '' })).text)).toMatch(/Vote noted/)
-  expect(JSON.parse(hh.wrote.get(UP)!).task_session_id).toBe(JSON.parse(hh.files.get(REC)!).task_session_id)  // the record is B's
+  expect(queuedVote(hh, 'upvote').task_session_id).toBe(JSON.parse(hh.files.get(REC)!).task_session_id)  // the record is B's
   await ui.unmount()
 })
 
@@ -122,7 +119,7 @@ test('without the vote_scope capability: task B (injected, nothing evidenced) ha
   await ui.unmount()
 })
 
-test('the real flow: press 1 after a task -> feedback {upvote, ids, detect_source ui} is sent at once; the next main trace carries none', async ($, on) => {
+test('the real flow: press 1 after a task -> feedback {upvote, ids, detect_source ui} is queued at once; the next main trace carries none', async ($, on) => {
   const hh = host(on, base()); const { a, log } = st8a()
   await start($); await tick()
   await mainTask($, hh); await done($, 'applied ' + a)
@@ -133,18 +130,6 @@ test('the real flow: press 1 after a task -> feedback {upvote, ids, detect_sourc
   await mainTask($, hh); await done($, 'did something else')
   expect(hh.trace(hh.learns()[1]!).feedback).toBeUndefined()
   await ui.unmount()
-})
-
-test('a downvote beats a waiting upvote of the same target at the session-end flush; no learn carries either', async ($, on) => {
-  const hh = host(on, base()); const { a, log } = st8a()
-  await start($); await tick()
-  await mainTask($, hh); await done($, 'applied ' + a)
-  hh.put(UP, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: null, detect_source: 'ui' }))
-  hh.put(DOWN, JSON.stringify({ applied_log_ids: [log], at: hh.now() / 1000, task_session_id: null, detect_source: 'ui' }))
-  await mainTask($, hh); await done($, 'next')
-  expect(hh.trace(hh.learns()[1]!).feedback).toBeUndefined()
-  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
-  expect(hh.enqueued.map((q: any) => JSON.parse(q.body).feedback)).toEqual([{ kind: 'downvote', applied_log_ids: [log], detect_source: 'ui' }])
 })
 
 test('does not displace the login band: not_logged_in shows its own row, no vote row', async ($, on) => {
@@ -164,15 +149,14 @@ test('does not displace a pending confirm either', async ($, on) => {
   await ui.unmount()
 })
 
-test('text-free: neither the vote files nor the row carry the answer or prompt text', async ($, on) => {
+test('text-free: neither the queued vote, its rows nor the band row carry the answer or prompt text', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh, { answer_tail: 'SECRET-ANSWER-TEXT' })
   const ui = await $.ui.mount(BAND())
   expect(await rowText(ui)).not.toContain('SECRET')
   await ui.press({ key: 'vote-down' }); await tick()
-  expect(hh.wrote.get(DOWN)).not.toContain('SECRET')
   await sent(hh)
   expect(hh.enqueued[0].body).not.toContain('SECRET')
-  expect(hh.files.get(LOCK)).not.toContain('SECRET')
+  expect(JSON.stringify(hh.rows().filter((r: any) => /^vote_/.test(r.event)))).not.toContain('SECRET')
   await ui.unmount()
 })
 
@@ -199,20 +183,20 @@ test('stale target: the record changes (next task) after the row was drawn; the 
   const ui = await $.ui.mount(BAND())
   seed(hh, { task_session_id: 'task-2', applied_log_ids: [21] })  // no redraw: the old closure still holds task-1
   await ui.press({ key: 'vote-up' }); await tick()
-  expect(hh.wrote.has(UP) || hh.wrote.has(DOWN) || hh.files.has(LOCK)).toBe(false)
+  expect([hh.enqueued.length, hh.files.has(CLAIM)]).toEqual([0, false])
   await ui.unmount()
 })
 
-test('two concurrent producers (down + up castVote): exactly one pending file, one claim', async ($, on) => {
+test('two concurrent producers (down + up castReaction): exactly one queued vote, one claim', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
   await Promise.all([$.command.run({ command: 'ace-down', args: '' }), $.command.run({ command: 'ace-up', args: '' })])
-  expect([hh.wrote.has(UP), hh.wrote.has(DOWN)].filter(Boolean).length).toBe(1)
+  expect(hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback).length).toBe(1)
 })
 
-test('a band press racing a phrase upvote: exactly one pending file', async ($, on) => {
+test('a band press racing a phrase upvote: exactly one queued vote', async ($, on) => {
   const hh = host(on, base({ env: { ACE_FEEDBACK_DOWNVOTE: '1', ACE_FEEDBACK_UPVOTE: '1' } })); await start($); await tick(); seed(hh)
   const ui = await $.ui.mount(BAND())
   await Promise.all([ui.press({ key: 'vote-down' }), submit($, 'Perfekt, danke!')]); await tick(); await hh.clock.advance(1); await flushRejections()
-  expect([hh.wrote.has(UP), hh.wrote.has(DOWN)].filter(Boolean).length).toBe(1)
+  expect(hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback).length).toBe(1)
   await ui.unmount()
 })

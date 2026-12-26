@@ -99,13 +99,13 @@ test('a classifier denial during a task: no timestamp', async ($, on) => {
   expect([sent(h).agent_type, ...gone(sent(h))]).toEqual(['permission_gate', ...NONE])
 })
 
-test('a vote flushed at session end (feedback-only trace): no timestamp', async ($, on) => {
+test('a queued vote (feedback-only trace): no timestamp', async ($, on) => {
   const h = host(on, mk({ mockClock: true }))
   await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
   for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2))
-  h.put(`${SDIR}/pending-upvote.json`, JSON.stringify({ applied_log_ids: [1], at: T0 / 1000, task_session_id: 'task-0', detect_source: 'ui' }))
+  h.put(`${SDIR}/last-main-applied.json`, JSON.stringify({ task_session_id: 'task-0', applied_log_ids: [1], at: T0 / 1000, answer_tail: 'x', retrieval_id: null }))
   await h.clock.advance(HOUR)
-  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
+  await $.command.run({ command: 'ace-up', args: '' })
   expect(h.enqueued.map((q: any) => gone(JSON.parse(q.body)))).toEqual([NONE])
 })
 

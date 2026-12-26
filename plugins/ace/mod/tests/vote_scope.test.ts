@@ -16,13 +16,12 @@ const CAP_ON = { [CAP_FILE]: JSON.stringify({ on: true, at: T0S, org: 'org_t', p
 const base = (cap: boolean, o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: cap ? JSON.stringify({ ...JSON.parse(S8), supports: ['vote_scope'] }) : S8 }),
   env: { ACE_FEEDBACK_DOWNVOTE: '1', ACE_FEEDBACK_UPVOTE: '1', ...(o.env ?? {}) }, files: cap ? CAP_ON : {} })
 const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
-const PD = `${SDIR}/pending-downvote.json`, PU = `${SDIR}/pending-upvote.json`
 // previous task (evidenced: 'applied <pattern>' | shown only: 'done'), a manual or automatic vote, the next main task: its trace
 async function flow($: any, h: any, evid: boolean, vote: (h: any) => Promise<unknown>) {
   const { a } = st8a()
   await mainTask($, h); await done($, evid ? 'applied ' + a : 'done'); await settle(h)
   await vote(h); await settle(h)
-  const pending = JSON.parse(h.wrote.get(PD) ?? h.wrote.get(PU) ?? 'null'), fb = voteTrace(h).feedback  // the vote as written, and its own trace (sent at once)
+  const pending = h.rows().filter((r: any) => r.event === 'vote_queued').pop() ?? null, fb = voteTrace(h).feedback  // the vote's step row (its scope), and its own trace (queued at once)
   await mainTask($, h); await done($, 'did something else'); await settle(h)
   if (h.trace(h.learns()[h.learns().length - 1]!).feedback !== undefined) throw new Error('a learn trace carried a vote')
   return { pending, fb }
@@ -37,19 +36,19 @@ test('serverVoteScope: supports includes "vote_scope"; absent key -> undefined; 
 })
 
 for (const cap of [false, true]) {
-  test(`manual, shown only, capability ${cap}: ${cap ? 'voted on the shown set, pending + wire carry vote_scope shown' : 'nothing to vote on, no file, no feedback'}`, async ($, on) => {
+  test(`manual, shown only, capability ${cap}: ${cap ? 'voted on the shown set, the row and the wire carry scope shown' : 'nothing to vote on, nothing queued, no feedback'}`, async ($, on) => {
     const h = host(on, base(cap)); await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
     const { log } = st8a()
     const { pending, fb } = await flow($, h, false, manual($))
     if (!cap) return void expect([pending, fb]).toEqual([null, undefined])
-    expect(pending.vote_scope).toBe('shown')
+    expect(pending.scope).toBe('shown')
     expect(fb).toEqual({ kind: 'downvote', applied_log_ids: expect.arrayContaining([log]), vote_scope: 'shown', detect_source: 'ui' })
   })
   test(`manual, evidenced, capability ${cap}: ids evidenced; marker on the wire only with the capability`, async ($, on) => {
     const h = host(on, base(cap)); await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
     const { log } = st8a()
     const { pending, fb } = await flow($, h, true, manual($))
-    expect(pending.vote_scope).toBe(undefined)
+    expect(pending.scope).toBe('evidenced')
     expect(fb).toEqual({ kind: 'downvote', applied_log_ids: [log], ...(cap ? { vote_scope: 'evidenced' } : {}), detect_source: 'ui' })
   })
   test(`automatic phrase, evidenced, capability ${cap}: marker only with the capability`, async ($, on) => {
@@ -63,7 +62,7 @@ for (const cap of [false, true]) {
     const { log } = st8a()
     const { pending, fb } = await flow($, h, false, auto($))
     if (!cap) return void expect([pending, fb]).toEqual([null, undefined])
-    expect(pending.vote_scope).toBe('shown')
+    expect(pending.scope).toBe('shown')
     expect(fb).toEqual({ kind: 'downvote', applied_log_ids: expect.arrayContaining([log]), vote_scope: 'shown', detect_source: 'phrase' })
   })
   test(`automatic upvote phrase, shown only, capability ${cap}`, async ($, on) => {

@@ -66,7 +66,7 @@ test('another project\'s stored switch is off here (no followup, vote path as 8.
   await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
   h.put(FOLLOWUP_FILE, ON('live', T0S, 'prj_other')[FOLLOWUP_FILE]!)   // this project's file with another project's content: off
   await submit($, 'das ist falsch'); await settle(h)
-  expect([h.files.has(PF), h.wrote.has(`${SDIR}/pending-downvote.json`)]).toEqual([false, true])
+  expect([h.files.has(PF), h.rows().filter((r: any) => r.event === 'vote_queued').map((r: any) => r.kind)]).toEqual([false, ['downvote']])
 })
 test('capture (engine answer): stores {mode, at, org, project}; an invalid or ABSENT key stores off (a withdrawal stops at once)', async ($, on) => {
   let v: unknown = 'shadow'
@@ -106,7 +106,7 @@ test('live: the next MAIN trace carries trace.followup {text, target_retrieval_i
   expect(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(trace.followup.ts)).toBe(true)
   expect([target, trace.retrieval_id !== target, trace.feedback]).toEqual([ridN(1), true, undefined])
   expect(rejCalls(h, 'das ist falsch, mach das anders').length).toBe(0)
-  expect([h.files.has(`${SDIR}/pending-downvote.json`), h.files.has(PF)]).toEqual([false, false])
+  expect([([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped')), h.files.has(PF)]).toEqual([false, false])
   expect(h.rows().some((x: any) => x.event === 'rejection_check' && x.chars === 'das ist falsch, mach das anders'.length)).toBe(false)
   expect(fuRows(h).map((r: any) => r.failed)).toEqual(['no_target', null, 'task_sent'])   // the first prompt (no task yet); the reply; the next prompt to the same task
   const r = fuRows(h)[1]
@@ -187,7 +187,7 @@ test('live + ACE_REJECTION_MODEL=0: no follow-up text leaves the machine AND no 
   const h = host(on, base({ mode: 'live', env: { ACE_REJECTION_MODEL: '0' } }))
   const { trace } = await flow($, h, 'das ist falsch')
   expect([trace.followup, trace.feedback]).toEqual([undefined, undefined])
-  expect([h.files.has(PF), h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([false, false])
+  expect([h.files.has(PF), ([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped'))]).toEqual([false, false])
 })
 test('shadow + ACE_REJECTION_MODEL=0: no followup, the client phrase vote as in 8.4.2', async ($, on) => {
   const h = host(on, base({ mode: 'shadow', env: { ACE_REJECTION_MODEL: '0' } }))

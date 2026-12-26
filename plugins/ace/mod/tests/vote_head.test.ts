@@ -52,7 +52,7 @@ test('flow: a long message whose phrase comes later -> no vote, too_long, no mod
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   const reply = 'Bitte schau dir das an\n' + LONG + 'das ist falsch'
   await submit($, reply); await settle(h)
-  expect([h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...reply].length).map((x: any) => x.failed), h.modelCalls.length, h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([['too_long'], 0, false])
+  expect([h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...reply].length).map((x: any) => x.failed), h.modelCalls.length, ([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped'))]).toEqual([['too_long'], 0, false])
 })
 
 // the model upvote judge is its OWN call: it sees the user's message alone (never the assistant's answer tail or tool output), the text is declared untrusted
@@ -135,7 +135,7 @@ test('model upvote: origin channel is not judged for an upvote', async ($, on) =
   const h = host(on, base({ model: judge(() => ({ label: 'approve', confidence: 0.95 })) }))
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   await submit($, POSITIVE, 'channel'); await settle(h)
-  expect([approvalCalls(h, POSITIVE).length, h.files.has(`${SDIR}/pending-upvote.json`)]).toEqual([0, false])
+  expect([approvalCalls(h, POSITIVE).length, ([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped'))]).toEqual([0, false])
 })
 test('model upvote: origin composer still judged and booked', async ($, on) => {
   const h = host(on, base({ model: judge(() => ({ label: 'approve', confidence: 0.95 })) }))

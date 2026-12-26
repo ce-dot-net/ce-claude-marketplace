@@ -371,7 +371,14 @@ export const FULL_PCT = SW('render-full-pct.json')
 export const withPct = (pct: unknown) => { const o = JSON.parse(S8); o.render_full_pct = pct; return JSON.stringify(o) }
 
 
-// the last queued feedback-only trace: every cast vote leaves at once on its own (io/vote.ts flushVote); {} when none left
+// the last queued vote (of a kind): its feedback, with the local fields its vote_queued row joins to it (task_session_id, reaction_id, path); undefined when none
+export const queuedVote = (h: any, kind?: string): any => {
+  const q = h.rows().filter((r: any) => r.event === 'vote_queued' && (!kind || r.kind === kind)).pop()
+  const e = q && h.enqueued.find((x: any) => JSON.parse(x.argv[x.argv.length - 1]).id === q.trace_id)
+  const fb = e ? JSON.parse(e.body).feedback : undefined
+  return fb && { ...fb, task_session_id: q.task_session_id, reaction_id: q.reaction_id, path: q.path }
+}
+// the last queued feedback-only trace: every cast vote goes straight into the queue on its own (io/vote.ts queueVote); {} when none
 export const voteTrace = (h: any) => h.enqueued.map((q: any) => JSON.parse(q.body)).filter((t: any) => t.feedback).pop() ?? {}
 // a task, a reply to it, the next task: the vote's own trace (the next task's learn trace carries none)
 export async function rejectFlow($: any, h: any, prevAnswer: string, reply: () => Promise<unknown>) {

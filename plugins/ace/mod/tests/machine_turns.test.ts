@@ -147,6 +147,6 @@ test('8.4.7 control: the follow-up seed IS consumed by a human task (so the mach
   await done($, 'human done')
   await settle(h)
   expect(h.files.has(PF)).toBe(false)  // the human Stop consumes the follow-up
-  expect([h.files.get(PD), h.files.get(PU)]).toEqual([SEEDS[PD], SEEDS[PU]])  // the votes wait for their own feedback-only trace (the session-end flush)
+  expect([h.files.get(PD), h.files.get(PU)]).toEqual([SEEDS[PD], SEEDS[PU]])  // leftovers of an older version: never read, never taken (a vote goes straight into the queue)
   expect('feedback' in h.trace(h.learns()[0]!)).toBe(false)
 })

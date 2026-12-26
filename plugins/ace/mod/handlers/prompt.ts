@@ -5,8 +5,8 @@ import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { endRow, nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '../io/log'
 import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { type Refusal, castReaction, noteReactionSeen, readTarget, refuseReaction, resolveTarget, voteLock, weakKey, flushSends } from '../io/reaction'
-import { type Load, type Sess, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
+import { type Refusal, castReaction, noteReactionSeen, readTarget, refuseReaction, resolveTarget, flushSends } from '../io/reaction'
+import { type Load, type Sess, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
 import { type Cohort } from '../lib/cohort'
 import { FRAMING_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
 import { HINT_LINE } from '../lib/declare'
@@ -27,14 +27,14 @@ import { type StretchStart, agentFrom, jobText, notificationIds, reportText, sta
 import { isUuid } from '../lib/trace'
 import type { FollowupMode } from '../lib/cohort'
 
-// ace_feedback.on_human_prompt: a rejection of the previous main task -> a pending downvote with its evidenced ids.
+// ace_feedback.on_human_prompt: a rejection of the previous main task -> a downvote of its evidenced ids (straight into the trace queue).
 // 8.2.9: every human main prompt also logs one text-free row `rejection_check` for the server team's detection measurement:
 // {matched phrase | null, blocked phrase (a guard dropped it) | null, chars, failed: the first failing condition in the cheap-first
 // order too_long, prev_stale (no record or >= 6 h), empty_ids, switch_off, no_phrase; null = the downvote was queued}.
 // 8.3.0: language-independent. All gates run first (so no model call when the result could never be queued); then a phrase hit
 // is the free fast-path (detect_source 'phrase'), else one haiku classification (detect_source 'model', failed model_no /
 // model_error / model_timeout, never a downvote on doubt). The model call runs from a $.clock.after timer (the prompt is never delayed; the
-// pending downvote is written when it answers; a late one is consumed by the following main learn). ACE_REJECTION_MODEL=0 = phrases only.
+// downvote is cast when it answers, from that detached work). ACE_REJECTION_MODEL=0 = phrases only.
 // `source` stays 'mod' (the log origin on every row); the detector is `detect_source`.
 const inflight = new Set<Promise<void>>()  // ponytail: module-level (a reload drops them); the tests wait on it
 export const flushRejections = () => Promise.all([...inflight]).then(() => flushSends())  // also the detached vote sends (io/reaction.ts later)
@@ -44,7 +44,7 @@ const classified = new Map<string, { reject: boolean; confidence: number; label:
 // evidence.upvoteProbe (the message is nothing but an approval). No model upvote: real haiku found no real approval the phrase missed,
 // and a shared prompt cost downvote precision, so the classifier stays the 8.3.0 one. A rejection phrase, a bare acknowledgement
 // (also emoji-only) or a phrase hit blocked by other words never upvotes; an upvote phrase hit skips the downvote model
-// (rejection_check failed 'upvote_phrase'). last-downvoted-task locks BOTH directions: one feedback per task. One text-free
+// (rejection_check failed 'upvote_phrase'). The per-task claim (io/reaction.ts claimDir) covers BOTH directions: one feedback per task. One text-free
 // `upvote_check` row whenever an upvote phrase was seen.
 export async function onRejection($: any, s: Sess, text: string, L?: Load, originKind?: string) {
   // 8.4.3 server-side follow-up judging: 'shadow' queues the follow-up and keeps the client vote below unchanged; 'live' queues it and,
@@ -79,7 +79,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   // has a target); no record / a record without one: the phrase path only (its unresolved vote then has no target)
   const noTarget = unresolved && !target
   // 8.4.3 (prod finding: an untargeted vote books nothing): unresolved rows say whether the vote carries a target and why not. The target
-  // is fixed here (the pending file); takeVote only re-checks the UUID, so this is what is sent. 'other' is not reachable from here.
+  // is fixed here (castReaction queues it as it is). 'other' is not reachable from here.
   const targetLog: Record<string, unknown> = !unresolved ? {} : target ? { target: true } : { target: false, no_target_reason: prev === undefined ? 'no_prev_record' : 'no_prev_retrieval' }
   // 8.4.23: a record kept past a task-less answer (kept_past_taskless) is judged by PHRASE only: no model call, no model downvote / upvote
   const kept = t.kept  // the record's kept_past_taskless flag (a deferred / aborted record never gets it: its model judge keeps running)
@@ -97,12 +97,12 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   const upRow = async (failed: string | null, extra: Record<string, unknown> = {}) => relLog($, s, { timestamp: await nowIso($), event: 'upvote_check',
     matched: up.matched, blocked: up.blocked, chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS),
     prev_ids: ids.length, session_id: s.sessionId, kept_past_taskless: kept, detect_source: upPhrase ? 'phrase' : null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, interactive: L?.interactive ?? null, ...extra, source: 'mod' })
-  const lockKey = t.lockKey  // the judged task's lock ('none:<at>' for an unresolved vote without a task id: io/reaction.ts resolveTarget)
-  // the shared steps (session dir, no target, lock, claim, pending file, row): io/reaction.ts castReaction. null = written, else why it was skipped
-  // (the words of the rejection_check / upvote_check rows). only: the weak rejection's own ids (scope shown, never unresolved)
-  const write = async (kind: 'downvote' | 'upvote', path: 'phrase' | 'model' | 'model_weak', model_conf?: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | 'no_target' | 'write_failed' | 'claim_error' | 'pending_other' | null> => {
+  // the shared steps (session dir, no target, claim, gates, the queue): io/reaction.ts castReaction. null = cast (queued, scheduled, or dropped by a
+  // gate or a failure with its own vote_dropped row), else why it was refused (the words of the rejection_check / upvote_check rows).
+  // only: the weak rejection's own ids (scope shown, never unresolved)
+  const write = async (kind: 'downvote' | 'upvote', path: 'phrase' | 'model' | 'model_weak', model_conf?: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | 'no_target' | 'claim_error' | null> => {
     const r = await castReaction($, { kind, path, reactionId, model_conf, only }, { s, t, L })
-    return r === 'ok' ? null : r === 'session_gone' || r === 'no_target' || r === 'write_failed' || r === 'claim_error' || r === 'pending_other' ? r : kind === 'downvote' ? 'task_downvoted' : 'task_voted'
+    return r === 'ok' || r.startsWith('dropped:') ? null : r === 'session_gone' || r === 'no_target' || r === 'claim_error' ? r : kind === 'downvote' ? 'task_downvoted' : 'task_voted'
   }
   // a sign (a phrase hit, a model reject / approve) refused by a gate before castReaction: exactly one vote_refused, with the gate's reason
   const refuse = (kind: 'downvote' | 'upvote', path: 'phrase' | 'model', reason: Refusal) => refuseReaction($, s, { kind, path, reactionId }, t, reason)
@@ -143,13 +143,8 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
         const dIds = Array.isArray(prev?.declared_ids) ? prev.declared_ids : [], declared = evidenced.filter(i => dIds.includes(i))
         if (!declared.length) weak = 'no_declared'
         else {
-          // never over an existing pending downvote (another task's, or a vote put back by a failed send): the lock of THIS task answers first ('voted')
-          const lk = lockKey ? (await readText($, voteLock(s)))?.trim() : undefined, mine = !!lockKey && (lk === lockKey || lk === weakKey(lockKey))
-          if (!mine && await readJson($, pendingVoteFile(s, 'downvote')) !== undefined) weak = 'pending_other'
-          else {
-            const w = await write('downvote', 'model_weak', Math.min(Math.floor(v.conf * 100 + 1e-9) / 100, Math.round((Math.round(minConf * 100) / 100 - 0.01) * 100) / 100), declared)  // floored and kept at least 0.01 under the gate: never the strong gate's own value
-            weak = w === null ? 'sent' : w === 'task_downvoted' || w === 'task_voted' ? 'voted' : w
-          }
+          const w = await write('downvote', 'model_weak', Math.min(Math.floor(v.conf * 100 + 1e-9) / 100, Math.round((Math.round(minConf * 100) / 100 - 0.01) * 100) / 100), declared)  // floored and kept at least 0.01 under the gate: never the strong gate's own value
+          weak = w === null ? 'sent' : w === 'task_downvoted' || w === 'task_voted' ? 'voted' : w
         }
       }
     }
@@ -168,7 +163,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
       await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', matched: null, downvote_sent: failed === null, detect_source: 'model',
         prev_task: String(prev?.task_session_id ?? '').slice(0, 8) || null, session_id: s.sessionId, ...targetLog, source: 'mod' })
     // a reject verdict under the floor that cast nothing (no weak vote; a weak attempt refused by castReaction wrote its own row)
-    if (v.reject === true && v.failed === 'model_no' && !['sent', 'voted', 'session_gone', 'no_target', 'write_failed', 'claim_error', 'pending_other'].includes(weak ?? '')) await refuse('downvote', 'model', 'below_floor')
+    if (v.reject === true && v.failed === 'model_no' && !['sent', 'voted', 'session_gone', 'no_target', 'claim_error'].includes(weak ?? '')) await refuse('downvote', 'model', 'below_floor')
     if (approval && approval.approve !== null) {  // a parsed verdict (model_error / timeout leave no row)
       const upFailed = approval.failed === null ? await write('upvote', 'model', Math.round(approval.conf! * 100) / 100) : approval.failed
       await upRow(upFailed, { detect_source: 'model', model_conf: approval.conf, model_ms: approvalMs, model_label: approval.approve ? 'approve' : 'not_approval' })

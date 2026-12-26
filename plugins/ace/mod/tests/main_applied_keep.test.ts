@@ -180,8 +180,8 @@ test('one feedback per task: a second vote on a kept record is task_voted; rows 
   const h = host(on, base())
   await afterTask($, h)
   await taskless($)
-  await submit($, 'Perfekt, danke!')
-  await submit($, 'Perfekt, danke!')
+  await submit($, 'Perfekt, danke!'); await settle(h)  // the phrase vote's hand-over runs detached
+  await submit($, 'Perfekt, danke!'); await settle(h)
   const ups = h.rows().filter((x: any) => x.event === 'upvote_check')
   expect(ups.map((x: any) => [x.failed, x.kept_past_taskless])).toEqual([[null, true], ['task_voted', true]])
   expect(h.rows().filter((x: any) => x.event === 'vote_cast').map((x: any) => x.kept_past_taskless)).toEqual([true])
@@ -190,7 +190,7 @@ test('one feedback per task: a second vote on a kept record is task_voted; rows 
 test('a vote on a real (unflagged) record logs kept_past_taskless false', async ($, on) => {
   const h = host(on, base())
   await afterTask($, h)
-  await submit($, 'Perfekt, danke!')
+  await submit($, 'Perfekt, danke!'); await settle(h)  // the phrase vote's hand-over runs detached
   expect(h.rows().filter((x: any) => x.event === 'upvote_check').pop().kept_past_taskless).toBe(false)
   expect(h.rows().filter((x: any) => x.event === 'vote_cast').pop().kept_past_taskless).toBe(false)
 })

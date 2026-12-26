@@ -5,11 +5,11 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, PDIR, ROOT, SDIR, SID, done, host, settle, submit } from './helpers.ts'
+import { CWD, HUMAN, PDIR, ROOT, SDIR, SID, done, host, queuedVote, settle, submit } from './helpers.ts'
 import { sessionEnd } from '../handlers/session.ts'
 import { newLoad } from '../io/state.ts'
 
-const REC = `${SDIR}/last-main-applied.json`, DOWN = `${SDIR}/pending-downvote.json`
+const REC = `${SDIR}/last-main-applied.json`
 const rowsOf = (h: any, ev: string) => h.rows().filter((r: any) => r.event === ev)
 const end = ($: any, reason: string) => $.session.end({ reason, sessionId: SID, resume: {} } as any)
 const folderKept = (h: any) => h.files.has(`${SDIR}/patterns-used-main.json`)
@@ -52,7 +52,7 @@ test('an interactive other part 2: the process restarted under the same id; a ty
   const h = host(on, { search: () => ({ stdout: S8 }), files: kept, env: { ACE_FEEDBACK_DOWNVOTE: '1' } })
   await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
   expect((await $.command.run({ command: 'ace-down', args: '' })).text).toMatch(/Vote noted/)
-  expect(JSON.parse(h.wrote.get(DOWN)!).task_session_id).toBe(JSON.parse(kept[REC]!).task_session_id)  // as written (it was sent at once)
+  expect(queuedVote(h, 'downvote').task_session_id).toBe(JSON.parse(kept[REC]!).task_session_id)  // queued at once
 })
 
 // ---------- the folder's life leaves rows: who created it, whether it existed, whether this end removed it ----------
@@ -133,27 +133,6 @@ test('the start-up sweep removes a seen marker with the same 7-day rule as the f
   expect([h.files.has(`${PDIR}/seen-old-session`), h.files.has(SEEN)]).toEqual([false, true])
 })
 
-// a pending vote in a folder a final end removes: its vote_dropped folder_removed row is written only once the rm exited 0
-const VOTE = JSON.stringify({ applied_log_ids: [7], at: 1_800_000_000, task_session_id: 'task-0', reaction_id: 'r-1', path: 'phrase', detect_source: 'phrase' })
-test('a final end whose rm fails: session_folder_kept rm_failed and NO vote_dropped folder_removed; the pending vote file stays', async ($, on) => {
-  const pyThrow: string[] = []
-  const h = host(on, { search: () => ({ stdout: S8 }), pyThrow, queueExit: 1, mvFail: (argv: string[]) => String(argv[3]).includes('/unsent-vote-') })  // the flush cannot hand it over and the project dir refuses it: it is left in the folder
-  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
-  await submit($)
-  h.put(`${SDIR}/pending-downvote.json`, VOTE)
-  pyThrow.push('rm')
-  await end($, 'prompt_input_exit')
-  expect([rowsOf(h, 'session_folder_kept').map((r: any) => r.why), rowsOf(h, 'vote_dropped').length, rowsOf(h, 'vote_parked').map((r: any) => r.where), h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([['rm_failed'], 0, ['slot'], true])
-})
-test('a final end whose rm succeeds: vote_dropped folder_removed after session_end and before session_folder_removed', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }), queueExit: 1, mvFail: (argv: string[]) => String(argv[3]).includes('/unsent-vote-') })  // left in the folder (see above)
-  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
-  await submit($)
-  h.put(`${SDIR}/pending-downvote.json`, VOTE)
-  await end($, 'prompt_input_exit')
-  const ev = h.rows().map((r: any) => r.event === 'vote_dropped' ? `vote_dropped:${r.reason}` : r.event).filter((x: string) => ['session_end', 'vote_dropped:folder_removed', 'session_folder_removed'].includes(x))
-  expect(ev).toEqual(['session_end', 'vote_dropped:folder_removed', 'session_folder_removed'])
-})
 // the handler called directly with a lenient fake `$` (every call resolves; rows are the shell appends' stdin) and a pending learn whose abort throws
 test('a throwing abort of a pending learn: the outcome row (session_folder_kept error) is still written and next(e) still runs', async () => {
   const rows: any[] = []

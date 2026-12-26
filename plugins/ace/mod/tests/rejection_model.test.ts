@@ -278,11 +278,11 @@ test('S4: headless (isInteractive false) makes no model call; the phrase path st
   const t = await flow($, h, NEUTRAL)
   expect([t.feedback, mine(h, NEUTRAL).failed, mine(h, NEUTRAL).detect_source, h.modelCalls.length]).toEqual([undefined, 'no_phrase', null, 0])
 })
-test('S4: headless, phrase hit -> the downvote is cast as before, nothing is sent (a headless session sends no vote)', async ($, on) => {
+test('S4: headless, phrase hit -> the downvote is cast as before and dropped headless at cast, nothing is sent (a headless session sends no vote)', async ($, on) => {
   const h = host(on, base({ model: () => ans(true, 0.95) }))
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
   const t = await flow($, h, 'das ist falsch')
-  expect([t.feedback, JSON.parse(h.wrote.get(`${SDIR}/pending-downvote.json`)!).detect_source, h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([undefined, 'phrase', false])
+  expect([t.feedback, h.rows().filter((x: any) => x.event === 'vote_dropped').map((x: any) => x.detect_source), h.enqueued.length]).toEqual([undefined, ['phrase'], 0])
   expect(h.rows().filter((x: any) => x.event === 'vote_dropped').map((x: any) => x.reason)).toEqual(['headless'])
 })
 
@@ -369,18 +369,6 @@ test('feedback: phrase case carries detect_source only', async ($, on) => {
   const h = host(on, base())
   const t = await flow($, h, 'das ist falsch')
   expect(t.feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'phrase' })
-})
-test('feedback: a legacy (Python-written) pending file with only ids -> exactly {kind, applied_log_ids}', async ($, on) => {
-  const h = host(on, base({ model: () => ans(false, 0.9) }))
-  const { a, log } = st8a()
-  await mainTask($, h)
-  await done($, 'applied ' + a)
-  h.put(`${SDIR}/pending-downvote.json`, JSON.stringify({ applied_log_ids: [log], at: h.now() / 1000 }))
-  await mainTask($, h)
-  await done($, 'x')
-  expect(h.trace(h.learns()[1]!).feedback).toBe(undefined)  // no learn takes it; the session-end flush sends it
-  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
-  expect(voteTrace(h).feedback).toEqual({ kind: 'downvote', applied_log_ids: [log] })
 })
 test('feedback: invalid detail values are omitted by the trace builder', () => {
   const t = (d: any) => buildTrace({ userPrompt: 'p', answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: [], nowIso: 'x', effort: 'normal', tools: [], downvote: [7], downvoteDetect: d } as any).trace.feedback

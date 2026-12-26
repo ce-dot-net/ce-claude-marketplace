@@ -113,7 +113,15 @@ const canon = (o: any) => {
 // The local join keys reaction_id and path (io/reaction.ts, at the end of the file; never sent) are cut the same way.
 const noRid = (t: string | undefined) => t?.replace(/,"retrieval_id":"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/, '')
   .replace(/,"reaction_id":"[0-9a-f-]{36}","path":"[a-z_]+"(,"lock_key":"[^"]*")?/, '')
-const voteFiles = (h: any) => Object.fromEntries(VOTE_FILES.map(f => [f, noRid(h.files.get(`${SDIR}/${f}`)) ?? null]))
+// The lock file is gone (a vote goes straight into the queue; the per-task claim dir says the task is voted): the 8.4.2 lock value is compared with
+// the NEWEST claim dir's task ('weak:<task>' for a weak one), the value that lock would have held.
+const claimLock = (h: any): string | null => {
+  const c = [...h.files.keys()].filter((k: string) => k.startsWith(`${SDIR}/vote-claim-`)).pop()
+  if (!c) return null
+  const n = c.slice(`${SDIR}/vote-claim-`.length)
+  return n.startsWith('weak-') ? `weak:${n.slice(5)}` : n
+}
+const voteFiles = (h: any) => Object.fromEntries(VOTE_FILES.map(f => [f, f === 'last-downvoted-task' ? claimLock(h) : noRid(h.files.get(`${SDIR}/${f}`)) ?? null]))
 
 // respExtra: changes every search answer (e.g. adds followup_judging); none = the plain fixture, as captured on 8.4.2
 export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<string, string> = {}, extraEnv: Record<string, string> = {}, respExtra?: (o: any) => void) {
@@ -146,9 +154,9 @@ export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<strin
       sink: [...h.files.keys()].filter((k: string) => k.startsWith('/home/u/sink/')).map((k: string) => JSON.parse(h.files.get(k)!))
         .sort((a: any, b: any) => String(a.result?.summary).localeCompare(String(b.result?.summary))) } })))) }
 }
-// Every vote is sent at once on its own feedback-only trace now (io/vote.ts flushVote; pinned in vote_direct.test.ts): the 8.4.2 capture carried it
-// in the next learn trace. Both sides are compared WITHOUT the vote's way out: the learn traces' feedback (the actual one has none), the pending vote
-// files, and the queued feedback-only traces. Every other byte (rows, the lock, the record, the traces, argv, model calls) is still compared.
+// Every vote goes straight into the queue on its own feedback-only trace now (io/vote.ts queueVote; pinned in vote_direct.test.ts): the 8.4.2 capture
+// carried it in the next learn trace. Both sides are compared WITHOUT the vote's way out: the learn traces' feedback (the actual one has none), the
+// pending vote files, and the queued feedback-only traces. Every other byte (rows, the lock = the claim, the record, the traces, argv, model calls) is still compared.
 const isVoteOnly = (b: any) => !!b && b.feedback !== undefined && Array.isArray(b.trajectory) && !b.trajectory.length
 const noFb = (t: any) => { if (!t || typeof t !== 'object') return t; const { feedback, ...x } = t; return x }
 const noVoteFiles = (f: any) => f && { ...f, 'pending-downvote.json': null, 'pending-upvote.json': null }

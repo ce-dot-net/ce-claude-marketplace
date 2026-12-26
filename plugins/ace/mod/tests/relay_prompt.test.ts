@@ -47,7 +47,7 @@ test('a turn-start relay prompt (origin composer, isMeta false): a machine task 
   expect(h.files.get(REC)).toBe(rec0)  // never a vote target
   const ends = rowsOf(h, 'turn_end').filter((r: any) => r.agent_id === null)
   expect(ends.map((r: any) => 'declared_machine' in r ? r.declared_machine : null)).toEqual([null, true])
-  expect(['pending-downvote.json', 'pending-upvote.json'].map(f => h.files.has(`${SDIR}/${f}`))).toEqual([false, false])
+  expect(([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped'))).toBe(false)
 })
 test('the same text WITHOUT the setting: today\'s typed task (counted, no task_origin, no declared_machine)', async ($, on) => {
   const h = mk(on, { ACE_FEEDBACK_DOWNVOTE: '1' })
@@ -126,7 +126,7 @@ test('a mid-turn relay message (even one that reads like a rejection) stays out 
   await $.prompt.submit({ text: 'relay note: that is wrong, undo it', wait: false, origin: { kind: 'composer' }, isMeta: false, turnId: 'p2' } as any)
   expect(rowsOf(h, 'rejection_check', 'reaction_seen').length).toBe(checks0)
   expect(rowsOf(h, 'user_message_check').at(-1).reason).toBe('machine_text')
-  expect(['pending-downvote.json', 'pending-upvote.json'].map(f => h.files.has(`${SDIR}/${f}`))).toEqual([false, false])
+  expect(([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped'))).toBe(false)
   expect(h.files.get(REC)).toBe(rec0)
   expect(humans(h)).toBe(2)  // the two typed prompts; the relay message is not counted
 })

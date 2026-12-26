@@ -152,15 +152,14 @@ export async function deadLines($: any, root: string): Promise<string> {
 // 8.4.29: the age is $.fs.stat's (a listing gives a directory mtimeMs 0, so every other session's folder was deleted); a stat that rejects or
 // answers no positive time keeps the folder; a folder whose mod-alive / mod-registered marker was touched within 7 days is kept too (a folder's
 // own mtime moves only when an entry is added or removed, not when a file in it is rewritten). Known: a session idle 7+ days can still be swept.
-export const ORPHAN_MS = 7 * 86_400_000, ORPHAN_MAX = 200, ON_DIR_BUDGET_MS = 2000  // round 11: one $.clock budget for the whole onDir phase (checked between calls)
+export const ORPHAN_MS = 7 * 86_400_000, ORPHAN_MAX = 200
 async function isOrphan($: any, dir: string, cutoff: number): Promise<boolean> {
   const t = Number((await $.fs.stat(dir).catch(() => null))?.mtimeMs)
   if (!Number.isFinite(t) || t <= 0 || t >= cutoff) return false
   const ents: any[] | null = await $.fs.list(dir).catch(() => null)  // file entries carry their own mtimeMs; an unreadable folder is kept
   return !!ents && !ents.some(f => (f.name === ALIVE || f.name === REGISTERED) && !(Number(f.mtimeMs) < cutoff))
 }
-// onDir: called for each folder before it goes (handlers/session.ts: a pending vote in it gets its vote_dropped row), within ON_DIR_BUDGET_MS
-export async function sweepOrphans($: any, s: Sess, onDir?: (dir: string) => Promise<void>) {
+export async function sweepOrphans($: any, s: Sess) {
   try {
     const cutoff = await $.clock.now() - ORPHAN_MS, cur = s.sdir.slice(s.sdir.lastIndexOf('/') + 1), old: string[] = []
     for (const p of (await $.fs.list(`${s.root}/projects`)).filter((d: any) => d.kind === 'dir')) {
@@ -172,10 +171,6 @@ export async function sweepOrphans($: any, s: Sess, onDir?: (dir: string) => Pro
         if (d.kind === 'dir' && !d.isLink && d.name !== cur && await isOrphan($, dir, cutoff)) old.push(dir)
       }
     }
-    // known limit: onDir (the vote_dropped orphaned rows) runs before the rm, the only chance to read the files; a failed rm leaves rows for folders that stay
-    // past the budget no more onDir calls (a missing vote_dropped row is the smaller harm than a slow start); the rm below still takes every orphan
-    const t0 = await $.clock.now()
-    if (onDir) for (const d of old) { if (await $.clock.now() - t0 >= ON_DIR_BUDGET_MS) break; try { await onDir(d) } catch { /* one folder's row, never the rm */ } }
     if (old.length) await run($, ['rm', '-rf', ...old])
   } catch { /* the sweep never blocks the start */ }
 }

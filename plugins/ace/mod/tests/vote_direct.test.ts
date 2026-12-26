@@ -24,7 +24,7 @@ const TSID = 'task-1', RID = '11111111-2222-4333-8444-555555555555', T0S = 1_800
 const NEUTRAL = 'could you look at the second file again please'
 const cap = (f: string) => ({ [SW(f)]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }) })
 const seed = (hh: any, o: any = {}) => hh.put(REC, JSON.stringify({ task_session_id: TSID, applied_log_ids: [11, 12], at: hh.now() / 1000 - 60, answer_tail: 'it is fixed', retrieval_id: RID, declared_ids: [11], ...o }))
-const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, ...o, files: { ...(o.files ?? {}) } })
+const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), ...o, env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, files: { ...(o.files ?? {}) } })
 const model = (reject: [string, number], approve?: number) => (r: any) => r.system === APPROVAL_SYSTEM
   ? { isAnswered: true, text: JSON.stringify({ label: approve !== undefined ? 'approve' : 'not_approval', confidence: approve ?? 0.9 }) }
   : { isAnswered: true, text: JSON.stringify({ label: reject[0], confidence: reject[1] }) }
@@ -332,7 +332,7 @@ test('weak in flight, then strong: both leave, no refusal', async ($, on) => {
 test('a pending or parked vote file an older version left is not read and not sent; no row', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
   const old = JSON.stringify({ applied_log_ids: [11, 12], at: hh.now() / 1000 - 30, task_session_id: TSID, detect_source: 'ui' })
-  for (const f of [`${SDIR}/pending-upvote.json`, `${SDIR}/pending-downvote.json.claim-1-x`, `${PDIR}/unsent-vote-upvote.json`]) hh.put(f, old)
+  for (const f of [`${SDIR}/pending-upvote.json`, `${SDIR}/pending-downvote.json.claim-1-x`, `${SDIR}/pending-downvote.json.superseded-1-abc`, `${PDIR}/unsent-vote-upvote.json`]) hh.put(f, old)
   hh.put(`${SDIR}/last-downvoted-task`, TSID)
   await mainTask($, hh); await done($, 'x'); await settle(hh)
   await end($); await start($); await tick(); await end($, 'prompt_input_exit')
@@ -467,4 +467,41 @@ test('a phrase vote racing the session end: exactly one entry', async ($, on) =>
   await Promise.all([end($), settle(hh)])
   await settle(hh)
   expect([queued(hh).length, rows(hh, 'vote_queued').length, rows(hh, 'vote_dropped').length]).toEqual([1, 1, 0])
+})
+
+// ---------- the body (moved here from vote_flush.test.ts with the session-end flush) ----------
+test('the queued trace is text-free: task EXACTLY "User request: " (ace_trace_queue.is_feedback_only), no answer, no prompt', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh, { answer_tail: 'SECRET answer' })
+  await run($, 'ace-up')
+  const body = hh.enqueued.find((q: any) => JSON.parse(q.body).feedback).body as string
+  expect(body).not.toContain('SECRET')
+  expect([JSON.parse(body).task, JSON.parse(body).trajectory]).toEqual(['User request: ', []])
+})
+test('the queued trace carries the session\'s REAL interactive flag and human_prompt_count (the server headless gate also runs on the feedback-only path)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh)
+  hh.put(`${SDIR}/prompt-origin.json`, JSON.stringify({ origin: 'composer', humanPrompts: 3 }))
+  await run($, 'ace-up')
+  const t = queued(hh)[0]
+  expect([t.interactive, t.human_prompt_count]).toEqual([true, 3])
+})
+test('evidenced vote_scope: the marker only while the server advertises the capability (lib/trace.ts idsFeedback)', async ($, on) => {
+  const hh = host(on, base({ files: cap(VOTE_SCOPE_FILE) })); await start($); await tick(); seed(hh)
+  await run($, 'ace-up')
+  expect(queued(hh)[0].feedback.vote_scope).toBe('evidenced')
+})
+test('evidenced vote without the capability: no vote_scope on the wire', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh)
+  await run($, 'ace-up')
+  expect('vote_scope' in queued(hh)[0].feedback).toBe(false)
+})
+test('an enqueue that timed out after the entry was written counts: noted, queued, no drop', async ($, on) => {
+  const hh = host(on, base({ queueExit: 1, queueEntryAfterFail: true })); await start($); await tick(); seed(hh)
+  expect(await run($, 'ace-up')).toMatch(/Vote noted/)
+  expect(voteRows(hh)).toEqual(['vote_cast', 'vote_queued'])
+})
+test('an exception after the claim (the trace build throws): ONE vote_dropped exception, the claim released', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh)
+  Object.defineProperty(hh.env, 'CLAUDE_EFFORT', { get() { throw new Error('boom') }, configurable: true })
+  expect(await run($, 'ace-up')).toMatch(/could not be noted \(try again\)/)
+  expect([voteRows(hh), hh.files.has(claimDir())]).toEqual([['vote_dropped:exception'], false])
 })
