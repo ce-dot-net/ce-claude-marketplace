@@ -599,9 +599,9 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None, sink=None
     rec_by = {r["tsid"]: r for r in recs if r["tsid"] and r["kind"] == "main"}
     out += ["New rows (counts only, every version of the rows read; no shares):"]
     for blk in (evidence_block(rows, rec_by), vote_block(rows, modes), action_block(rows), turn_end_block(rows, rec_by), session_end_block(rows),
-                peer_block(rows), skip_block(rows)):
+                peer_block(rows), skip_block(rows), midturn_block(rows), offer_block(rows), receipt_block(rows)):
         out += blk
-    out += [""] + repeat_block(recs, era) + [""] + unknown_events_line(entries)
+    out += [""] + shown_block(recs) + [""] + repeat_block(recs, era) + [""] + unknown_events_line(entries)
     pv = _version_rows_line(entries)
     return "\n".join(out + ([pv] if pv else []) + [""] + _what_changed())
 
@@ -1376,7 +1376,84 @@ _KNOWN_EVENTS = {"search", "execution", "domain_shift", "learn_dispatched", "tra
                  "session_end_pending", "turn_dropped", "learn_skipped", "partial_trace_taken", "error", "native_crash_after_answer", "search_skipped",
                  "search_cache_hit", "search_cache_miss", "search_cache_store", "search_cache_store_failed", "context", "learn_retry", "learn_parked",
                  "rejection_detected", "declaration", "reaction_seen", "rejection_check", "upvote_check", "learn_requeued", "learn_expired", "action_trigger",
-                 "turn_end", "session_end", "session_folder_removed", "session_folder_kept", "machine_task_closed_by_peer"} | set(_VOTE_EVENTS)
+                 "turn_end", "session_end", "session_folder_removed", "session_folder_kept", "machine_task_closed_by_peer",
+                 "user_message_check", "vote_row_shown", "show_receipt"} | set(_VOTE_EVENTS)
+
+
+def midturn_block(rows) -> list:
+    """what happens to words typed into a running turn (user_message_check, 8.4.21+): counts and closed words only, never the text"""
+    from collections import Counter
+    um = [e for e in rows if e.get("event") == "user_message_check"]
+    if not um:
+        return ["Mid-turn words (user_message_check rows): none in this log"]
+    kept = [e for e in um if e.get("kept") is True]
+    tr = [e for e in kept if e.get("truncated") is True]
+    rs = Counter("none" if e.get("reason") is None else _word(e.get("reason")) for e in um if e.get("kept") is not True)
+    ok = Counter("none" if e.get("origin_kind") is None else _word(e.get("origin_kind")) for e in um)
+    return ["Mid-turn words (user_message_check rows): %d · kept %d (truncated %d, %d chars cut) · not kept %d by reason: %s · by origin_kind: %s" % (
+        len(um), len(kept), len(tr), sum(_int(e.get("truncated_chars")) or 0 for e in tr), sum(rs.values()), _kv(rs), _kv(ok))]
+
+
+def offer_block(rows) -> list:
+    """vote offers (vote_row_shown, one per task: a reload can repeat the row) against the votes after them (vote_cast / vote_queued)"""
+    from collections import Counter
+    first, kinds = {}, Counter()
+    for i, e in enumerate(rows):
+        t = _sid(e.get("task_session_id"))
+        if e.get("event") == "vote_row_shown" and t and t not in first:
+            first[t] = (i, _sid(e.get("session_id")))
+            kinds["%s/%s" % (_word(e.get("target_kind")), _word(e.get("target_state")))] += 1
+    if not first:
+        return ["Vote offers (vote_row_shown): none in this log"]
+    votes = [(i, _sid(e.get("task_session_id")), _sid(e.get("session_id"))) for i, e in enumerate(rows) if e.get("event") in ("vote_cast", "vote_queued")]
+    task = sess = 0
+    for t, (i, sid) in first.items():
+        if any(j > i and vt == t for j, vt, _ in votes):
+            task += 1
+        elif any(j > i and sid and vs == sid for j, _, vs in votes):
+            sess += 1
+    return ["Vote offers (vote_row_shown, one per task): %d (%s) · followed by a vote of the same task %d · of the same session only %d · by none %d" % (
+        len(first), _kv(kinds), task, sess, len(first) - task - sess)]
+
+
+def receipt_block(rows) -> list:
+    """show receipts (8.4.25+, only while the server announces show_receipt): counts by status, origin and failure word"""
+    from collections import Counter
+    sr = [e for e in rows if e.get("event") == "show_receipt"]
+    if not sr:
+        return ["Show receipts (show_receipt rows): none in this log"]
+    fail = Counter(_word(e.get("reason")) if e.get("reason") is not None else _word(e.get("status")) for e in sr if e.get("status") in ("dead", "skipped", "dropped", "failed"))
+    enq = [e for e in sr if e.get("status") == "enqueued"]
+    ps = sum(1 for e in rows if _is_main_search(e) and ((_int(e.get("rendered_n")) or 0) > 0 or (e.get("rendered_n") is None and (_int(e.get("patterns_injected")) or 0) > 0)))
+    acts = sum(1 for e in rows if e.get("event") == "action_trigger" and e.get("ok") is True and e.get("shown") is True)
+    return ["Show receipts (show_receipt rows): %d · by status: %s · by origin: %s · with a failure word: %s · enqueued with lessons %d, with nothing shown %d" % (
+                len(sr), _kv(Counter(_word(e.get("status")) for e in sr)), _kv(Counter(_word(e.get("origin")) for e in sr)), _kv(fail),
+                sum(1 for e in enq if (_int(e.get("ids")) or 0) > 0), sum(1 for e in enq if e.get("nothing_shown") is True)),
+            "  showings that need a receipt: prompt searches %d, action searches %d · no join by retrieval id: show_receipt rows and prompt search rows carry none, so 'with / without receipt' is not countable per showing" % (ps, acts)]
+
+
+def shown_block(recs) -> list:
+    """lessons shown per task (median, p90) and the share of tasks where nothing shown was counted used, next to 'at least one used':
+    per plugin version (break lines between) and origin group; over countable tasks only"""
+    head = ["era", "group", "tasks", "shown > 0", "at least one used", "nothing used", "shown median", "shown p90"]
+    f = lambda v: "n/a" if v is None else ("%g" % v)
+    rows, prev, first = [], None, True
+    for v in sorted({r["version"] for r in recs if r["countable"]}, key=_vkey):
+        if not first and v != prev:
+            ln = _break_line(prev, v)
+            if ln:
+                rows.append(ln)
+        for g in GROUPS:
+            ok = [r for r in recs if r["countable"] and r["version"] == v and r["group"] == g]
+            if not ok:
+                continue
+            sh = [r for r in ok if r["shown"] > 0]
+            one = sum(1 for r in sh if r["used"] >= 1)
+            rows.append([_vlabel(v), g, str(len(ok)), str(len(sh)), _share(one, len(sh)), _share(len(sh) - one, len(sh)), f(_median([r["shown"] for r in ok])), f(_p90([r["shown"] for r in ok]))])
+        prev, first = v, False
+    if not rows:
+        return ["Shown per task and nothing used: none in this log"]
+    return ["Shown per task and nothing used (countable tasks; 'at least one used' + 'nothing used' = tasks with shown > 0; per version, never across a break):"] + _table(head, rows)
 
 
 def unknown_events_line(entries) -> list:
