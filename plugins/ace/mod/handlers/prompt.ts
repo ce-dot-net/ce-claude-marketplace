@@ -327,7 +327,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const reason0 = machineKind ? (skipReason(body, s.minChars, relay ? [] : s.extraPrefixes) ? 'machine_prompt' : null)
     : e.origin && MACHINE_ORIGINS.has(e.origin.kind) ? 'machine_prompt'
     : e.isMeta ? 'machine_prompt' : e.command && isNoTaskCommand(e.command.name) ? (/^ace([:-]|$)/i.test(e.command.name) ? 'ace_command' : 'no_task_command')
-    : skipReason(text, s.minChars, relayEligible(e.origin) && !e.command ? [] : s.extraPrefixes)  // an eligible prompt with a declared opener is relay above; a near miss ("relayout") is typed
+    : relay ? 'machine_prompt'  // a real relay message that is no machine task (reached only mid-turn): skipped as before
+    : skipReason(text, s.minChars, relayEligible(e.origin) && !e.command ? [] : s.extraPrefixes)  // eligible: the declared openers are decided by relay above (word boundary); a near miss ("relayout") is typed
   // the skip rules read the raw text; a text that redacts to markers only is not searched (it would send only markers)
   const reason1 = reason0 ?? (redactedEmpty(body, redact(body)) ? 'redacted_empty' : null)
   // a learned-kind machine prompt (peer ...) never replaces a person's task, whatever the partial-trace gate says: a deferred one stays the task its turn's work

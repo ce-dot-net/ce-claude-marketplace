@@ -19,7 +19,7 @@ import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapByte
 import { enqueueVerified, expireVotes, settleVote } from '../io/vote'
 import { noteTarget, readTarget } from '../io/reaction'
 import { learnLine } from '../ui/status'
-import { SUBAGENT_QUERY_MAX, cpSlice, normWs } from '../lib/text'
+import { SUBAGENT_QUERY_MAX, cpSlice, isDeclaredRelay, normWs } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
 import { continueTask, continuationOf, isSent, noteLastTask, noteSent, readLastTask, wakeKind } from '../io/continuation'
 import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
@@ -115,7 +115,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const gateText = agentId ? cpSlice(gatePrompt, SUBAGENT_QUERY_MAX) : gatePrompt
   // a stretch is learned only with >= 3 calls and a state-changing one; its id must be a fresh uuid, never the first task's (a known session id without a
   // retrieval id would book that session's search rows as shown-not-used): else no trace
-  const skip = !gatePrompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !(state.machine_stretch === true || cont ? hasStretchWork(recs) : hasSubstantialWork(recs)) ? 'no_substantial_work'
+  const skip = !gatePrompt || (!machine && (isTrivialTask(gateText) || isDeclaredRelay(gateText, s.extraPrefixes))) ? 'trivial_task' : !(state.machine_stretch === true || cont ? hasStretchWork(recs) : hasSubstantialWork(recs)) ? 'no_substantial_work'
     : cont && (!isUuid(state.task_session_id) || state.task_session_id === cont.task_session_id) ? 'no_fresh_session_id' : null
   if (skip) {
     await userMessagesRow($, s, typed, state.task_session_id, 0, 0, `learn_skipped:${skip}`)

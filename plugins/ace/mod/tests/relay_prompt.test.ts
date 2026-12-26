@@ -5,7 +5,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, SDIR, SID, done, host, settle, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, settle, submit } from './helpers.ts'
+import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 
 const OPENER = 'relay note:'
 const RELAY = 'relay note: please rebuild the docs index and run the link checker'
@@ -197,3 +198,36 @@ for (const [opener, text, isRelay] of [['relay', 'relayout the css grid of the d
     expect([!!row.declared_machine, humans(h), isRelay || h.state()?.task_origin === undefined]).toEqual([isRelay, isRelay ? 0 : 1, true])
     if (!isRelay) expect([row.event, !!h.state()]).toEqual(['search', true])  // searched as a person's task
   })
+
+// a REAL relay message mid-turn is skipped (never searched, no pending task); a near miss ("relayout" for the opener "relay") is the person's text everywhere
+const UM_ON = { [`${ROOT}/${switchFileFor(USER_MESSAGES_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }), '/home/u/.config/ace/config.json': JSON.stringify({ userMessages: true }) }
+const PENDING = `${SDIR}/mod-pending-main.v2.json`
+const NEAR = 'relayout the css grid of the docs page'
+async function midTurn($: any, h: any, text: string) {
+  await typed($, HUMAN); await $.turn.start({ text: HUMAN, turnId: 'p1' } as any)
+  const searched = h.searches().length, rows = rowsOf(h, 'search').length
+  await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, isMeta: false, turnId: 'p1' } as any)
+  return { searched: h.searches().length - searched, rows: rowsOf(h, 'search').length - rows }
+}
+test('a mid-turn relay message is skipped: no search, no search row, no pending task; search_skipped machine_prompt with declared_machine; machine_text', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), env: ENV, files: UM_ON })
+  await start($)
+  const d = await midTurn($, h, RELAY)
+  const sk = rowsOf(h, 'search_skipped').at(-1)
+  expect([d.searched, d.rows, h.files.has(PENDING), sk.reason, sk.declared_machine, rowsOf(h, 'user_message_check').at(-1).reason]).toEqual([0, 0, false, 'machine_prompt', true, 'machine_text'])
+})
+test('a mid-turn near miss ("relayout" for the opener "relay") behaves like any mid-turn typed text: searched, kept in user_messages', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), env: { ...ENV, ACE_MACHINE_PROMPT_PREFIXES: 'relay' }, files: UM_ON })
+  await start($)
+  const d = await midTurn($, h, NEAR)
+  const um = rowsOf(h, 'user_message_check').at(-1)
+  expect([d.searched, d.rows, um.kept, um.reason, 'declared_machine' in rowsOf(h, 'search').at(-1)]).toEqual([1, 1, true, null, false])
+})
+test('a near miss typed at turn start with real work is learned as the person\'s task (not trivial_task)', async ($, on) => {
+  const h = mk(on, { ...ENV, ACE_MACHINE_PROMPT_PREFIXES: 'relay' })
+  await start($)
+  await typed($, NEAR); await work($, 'n1', NEAR); await settle(h)
+  expect(h.learns().length).toBe(1)
+  const t = h.trace(h.learns()[0]!)
+  expect([t.task, 'task_origin' in t]).toEqual(['User request: ' + NEAR, false])
+})

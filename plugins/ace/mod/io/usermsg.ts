@@ -18,7 +18,7 @@ import { acctHome, ACCT_HOME_SH } from '../lib/sh'
 import { type Load, type Sess, disabled, fullStepsEnabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, taskAnswerEndAnnounced, userMessagesAnnounced } from './state'
 import { redact, redactedEmpty } from '../lib/redact'
 import { type Shaped, shapeText } from '../lib/paste'
-import { cps, skipReason } from '../lib/text'
+import { cps, isDeclaredRelay, skipReason } from '../lib/text'
 import { USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
 import { rejectionProbe } from '../lib/evidence'
 import { classifyRejection, rejectionMinConf } from '../lib/rejection'
@@ -169,7 +169,7 @@ export async function noteUserMessage($: any, L: Load, s: Sess, e: any): Promise
     : kind === undefined ? 'origin_unknown'
     : kind !== 'composer' ? 'not_human'
     : e.command ? 'command' : e.isMeta ? 'meta'
-    : skipReason(raw, 0, s.extraPrefixes) === 'machine_prompt' ? 'machine_text'  // extra safety: a machine wrapper stays out even with origin composer
+    : skipReason(raw, 0) === 'machine_prompt' || isDeclaredRelay(raw, s.extraPrefixes) ? 'machine_text'  // extra safety: a machine wrapper or a relay message (declared opener, word boundary) stays out even with origin composer
     : null
   const gate = await userMessagesGate($, L, s)
   if (!reason && gate) reason = gate
