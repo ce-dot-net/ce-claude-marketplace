@@ -118,6 +118,7 @@ export type Load = {
   queues: Map<string, Promise<unknown>>         // per state file: parallel hooks read-merge-write in turn
   humanPrompt: boolean                           // 8.3.0: the last main prompt was a human one (a Stop without task state then still moves the rejection record on)
   declaredMachine?: boolean                      // the last main turn-start prompt was a relay message (lib/text.ts isDeclaredRelay): its turn_end row says so
+  waitingTyped?: { head: string; n: number }[]   // the person's texts typed while a turn ran, text-free heads (handlers/prompt.ts): a later turn with that text is the person's
   turnOpener?: string                            // the last main turn-start prompt's opener word ('person', a task_origin / origin kind word): its turn end counts the answer (io/reaction.ts)
   nonVoter?: boolean                             // the last main turn-start prompt may not vote (lib/text.ts voterOrigin): its turn end moves no vote target (task-less, follow-up)
   interactive: boolean | undefined              // item 1a: session.start isInteractive (false: -p / SDK, no Haiku wait); undefined = unknown

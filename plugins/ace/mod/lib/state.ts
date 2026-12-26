@@ -76,6 +76,7 @@ export type StateUpdate = { shown?: ShownSearch; scores?: ShownScore[]; rendered
   after?: number  // 8.4.23: the tool steps of the task done when ids were delivered WITH a tool result (the step that carried them counts as done): a NEW id is credited by later steps only; absent = the task start
   continuationOf?: string; continuationSeq?: number  // wake continuation (io/continuation.ts): the original task id and this continuation's number
   machineStretch?: boolean  // a machine stretch (io/continuation.ts): learned only with >= 3 calls and a state-changing one
+  stretchOf?: string  // a main stretch: the task that made its launching call, sent or not (io/reaction.ts answer count; never in a trace)
   nonVoter?: boolean  // the task's prompt may not vote (lib/text.ts voterOrigin: sdk, channel, slack-ping, ...): its turn never moves the vote target
   startHead?: string; promptId?: string; taskOrigin?: string }  // 8.4.6 promptId: Claude Code's prompt_id of the task (the Python Stop's rebind anchor)  // 8.4.6: HEAD at task start ('' = none): the base of git.session_commits  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
 export function mergeState(prior: any, u: StateUpdate): any {
@@ -173,6 +174,8 @@ export function mergeState(prior: any, u: StateUpdate): any {
   const co = u.continuationOf ?? p.continuation_of, cs = u.continuationSeq ?? p.continuation_seq  // mod-only, last: a continuation state's marker (io/continuation.ts)
   if (typeof co === 'string' && co && Number.isInteger(cs) && cs > 0) { state.continuation_of = co; state.continuation_seq = cs }
   if (u.machineStretch ?? p.machine_stretch) state.machine_stretch = true
+  const so = u.stretchOf ?? p.stretch_of
+  if (typeof so === 'string' && so) state.stretch_of = so  // mod-only, last, only on a stretch
   if (u.nonVoter ?? p.non_voter) state.non_voter = true  // mod-only, last, only when true: a voter's state is byte-identical to before
   return state
 }

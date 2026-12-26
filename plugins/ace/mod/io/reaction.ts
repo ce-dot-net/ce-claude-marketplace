@@ -42,7 +42,7 @@ export type TargetState = RecordState | 'kept' | 'none'
 const targetFile = (s: { sdir: string }) => `${s.sdir}/last-main-applied.json`
 export function readTarget($: any, s: { sdir: string }): Promise<any> { return readJson($, targetFile(s)) }
 export type Target = { task_session_id: unknown; applied_log_ids: number[]; shown_ids?: number[]; declared_ids?: number[]; answer_tail: string; retrieval_id: unknown; state: RecordState
-  task_origin?: string; stretch?: true }  // task_origin: a machine turn's own record; stretch: a stretch's record of its launching task (its shown ids, the stretch's tail)
+  task_origin?: string; stretch?: true; at?: number }  // at: a time other than now (a stretch's snapshot record keeps its launcher's answer time); task_origin: a machine turn's own record; stretch: a stretch's record of its launching task (its shown ids, the stretch's tail)
 // { taskless: tail } (8.4.23): a task-less answer keeps a FRESH real task's record (only answer_tail follows, kept_past_taskless + state kept) or replaces
 // it with an empty one. { tail }: a re-deferral of the same task, only answer_tail follows. A rewritten record goes through pyDumps (a fractional `at`
 // reads back as a PyFloat: JSON.stringify would write {"v":..}). Every write redraws the band's vote row (VOTE_STATE).
@@ -71,7 +71,7 @@ export async function noteTarget($: any, s: Sess, t: Target | { taskless: string
       body = keepIt ? pyDumps(r) : JSON.stringify(r)
     } else {
       const { task_session_id, applied_log_ids, shown_ids, declared_ids, answer_tail, retrieval_id, state, task_origin, stretch } = t
-      r = { task_session_id, applied_log_ids, ...(shown_ids ? { shown_ids } : {}), ...(declared_ids ? { declared_ids } : {}), at, answer_tail, retrieval_id, state,
+      r = { task_session_id, applied_log_ids, ...(shown_ids ? { shown_ids } : {}), ...(declared_ids ? { declared_ids } : {}), at: t.at ?? at, answer_tail, retrieval_id, state,
         ...(task_origin ? { task_origin } : {}), ...(stretch ? { stretch } : {}) }  // declared_ids: local only (weak rejection); a person's record is byte-identical to before
       body = JSON.stringify(r)
     }
@@ -89,26 +89,44 @@ export async function noteTarget($: any, s: Sess, t: Target | { taskless: string
 // Not counted: a sub-agent's answer; the person's own turn when it was aborted or made no task (count 0 = exactly as before: aborted / kept record); a
 // second answer of a task already counted (its deferred notification turn, a re-deferral); a notification / hand-back STRETCH of a counted task (below).
 // No file (no person prompt in this session yet): as before, no count rule.
-export type Answer = { by: string; task: string | null; lessons: boolean; rec: boolean; shown?: number[] }
+// at: when the answer ended (seconds; a stretch's snapshot record keeps it). aliases: stretch task id -> the counted task it continues (a stretch of that
+// stretch resolves through it: a chain of stretches of one counted task is one answer).
+export type Answer = { by: string; task: string | null; lessons: boolean; rec: boolean; shown?: number[]; at?: number }
+export type Count = { answers: Answer[]; aliases: Record<string, string> }
 const answersFile = (s: { sdir: string }) => `${s.sdir}/answers-since-prompt.json`
 export const ANSWERS_MAX = 50  // ponytail: a bound for the file; past it the oldest go (any count >= 2 already votes nothing)
-export async function readAnswers($: any, s: { sdir: string }): Promise<Answer[] | undefined> {
+export async function readCount($: any, s: { sdir: string }): Promise<Count | undefined> {
   const r = await readJson($, answersFile(s))
-  return r && Array.isArray(r.answers) ? r.answers.filter((a: any) => a && typeof a.by === 'string') : undefined
+  if (!r || !Array.isArray(r.answers)) return undefined
+  const al = r.aliases && typeof r.aliases === 'object' && !Array.isArray(r.aliases) ? Object.fromEntries(Object.entries(r.aliases).filter(([, v]) => typeof v === 'string')) as Record<string, string> : {}
+  return { answers: r.answers.filter((a: any) => a && typeof a.by === 'string'), aliases: al }
 }
-// the count starts again, empty. No write when the file already holds no answers (no spawn on every person prompt).
+export async function readAnswers($: any, s: { sdir: string }): Promise<Answer[] | undefined> { return (await readCount($, s))?.answers }
+async function writeCount($: any, s: Sess, c: Count): Promise<void> {  // a declaration: the loader follows $ only into function declarations
+  await writePrivate($, answersFile(s), JSON.stringify({ answers: c.answers.slice(-ANSWERS_MAX), ...(Object.keys(c.aliases).length ? { aliases: c.aliases } : {}) }))
+}
+// the count starts again, empty. No write when the file already holds no answers and no aliases (no spawn on every person prompt).
 export async function resetAnswers($: any, L: Load, s: Sess): Promise<void> {
   await enqueue(L, answersFile(s), async () => {
-    if ((await readAnswers($, s))?.length === 0) return
-    await writePrivate($, answersFile(s), JSON.stringify({ answers: [] }))
+    const c = await readCount($, s)
+    if (c && !c.answers.length && !Object.keys(c.aliases).length) return
+    await writeCount($, s, { answers: [], aliases: {} })
   }).catch(() => {})
 }
 // one ended answer: appended, unless its task is already counted. Never throws.
 export async function countAnswer($: any, L: Load, s: Sess, a: Answer): Promise<void> {
   await enqueue(L, answersFile(s), async () => {
-    const cur = (await readAnswers($, s)) ?? []
-    if (a.task && cur.some(x => x.task === a.task)) return
-    await writePrivate($, answersFile(s), JSON.stringify({ answers: [...cur, a].slice(-ANSWERS_MAX) }))
+    const cur = (await readCount($, s)) ?? { answers: [], aliases: {} }
+    if (a.task && cur.answers.some(x => x.task === a.task)) return
+    await writeCount($, s, { answers: [...cur.answers, a], aliases: cur.aliases })
+  }).catch(() => {})
+}
+// a stretch that continues a counted task: remembered, so a stretch it launches continues the same task. Never throws.
+export async function countAlias($: any, L: Load, s: Sess, stretch: string, task: string): Promise<void> {
+  await enqueue(L, answersFile(s), async () => {
+    const cur = (await readCount($, s)) ?? { answers: [], aliases: {} }
+    if (cur.aliases[stretch] === task) return
+    await writeCount($, s, { answers: cur.answers, aliases: { ...cur.aliases, [stretch]: task } })
   }).catch(() => {})
 }
 // an opener word for a row: the closed origin set, 'person', 'relay', else 'other' (never free text)

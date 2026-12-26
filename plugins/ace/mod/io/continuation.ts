@@ -166,7 +166,7 @@ const FINAL_STATUS = new Set(['completed', 'failed', 'killed', 'stopped'])
 // continuation_of only when the launch record resolves the job (seq counts per launching task); a consumed final shell notification removes its entry.
 export type StretchStart = { tsid: string; resolved: 'tool' | 'agent' | 'none'; shared: boolean }
 export async function startStretch($: any, L: Load, s: Sess, origin: 'task-notification' | 'peer', text: string, ids: { toolUseId?: string; taskId?: string; agentId?: string; status?: string }): Promise<StretchStart> {
-  let launcher: string | undefined, seq = 0, resolved: StretchStart['resolved'] = 'none', shared = false
+  let launcher: string | undefined, raw: string | undefined, seq = 0, resolved: StretchStart['resolved'] = 'none', shared = false
   const tsid = uuid()
   await enqueue(L, launchFile(s), async () => {
     const d = await readLaunches($, L, s)
@@ -174,6 +174,7 @@ export async function startStretch($: any, L: Load, s: Sess, origin: 'task-notif
     const byTool = tool && typeof tool === 'object' && typeof tool.task_session_id === 'string' ? tool.task_session_id : undefined
     const byAgent = [ids.taskId, ids.agentId].map(k => k ? d.agents[k] : undefined).find(v => typeof v === 'string' && v)
     let t = byTool || byAgent
+    raw = t  // the task that made the launching call, sent or not (the answer count resolves through it; continuation_of stays sent-only)
     for (let i = 0; t && !d.sent[t] && i < 64; i++) t = typeof d.parents[t] === 'string' ? d.parents[t] : undefined  // a launcher never sent: its own sent launcher
     if (!t || !d.sent[t]) return
     launcher = t; resolved = byTool ? 'tool' : 'agent'; shared = !!byTool && Number.isInteger(tool!.n) && tool!.n! > 1
@@ -182,9 +183,9 @@ export async function startStretch($: any, L: Load, s: Sess, origin: 'task-notif
     d.parents[tsid] = t
     if (tool?.tool === 'Bash' && ids.status && FINAL_STATUS.has(ids.status)) delete d.tools[ids.toolUseId!]
     await writeLaunches($, s, d)
-  }).catch(() => { launcher = undefined; resolved = 'none'; shared = false })
+  }).catch(() => { launcher = undefined; raw = undefined; resolved = 'none'; shared = false })
   await clearTools($, L, s, 'main')
   await updateState($, L, s, 'main', { tsid, userPrompt: text, hook: 'UserPromptSubmit', taskOrigin: origin, machineStretch: true,
-    ...(launcher && seq > 0 ? { continuationOf: launcher, continuationSeq: seq } : {}) }, true)
+    ...(launcher && seq > 0 ? { continuationOf: launcher, continuationSeq: seq } : {}), ...(raw ? { stretchOf: raw } : {}) }, true)
   return { tsid, resolved, shared }
 }

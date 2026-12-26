@@ -17,7 +17,7 @@ import { isValidPatternId } from '../lib/render'
 import { BUDGET_MS, BUDGET_WAITED_MS, staleCheck } from '../lib/stale'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasStretchWork, hasSubstantialWork, textCapChars, isTrivialTask, isUuid, learnArgv, reclaimTrace } from '../lib/trace'
 import { enqueueVerified } from '../io/vote'
-import { countAnswer, noteTarget, readAnswers, readTarget, resetAnswers } from '../io/reaction'
+import { countAlias, countAnswer, noteTarget, readCount, readTarget, resetAnswers } from '../io/reaction'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice, isDeclaredRelay, normWs } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
@@ -241,8 +241,10 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     // its learn wrote), never over a newer task's
     if (key === 'main' && !park && (!machine || machineRecord(state)) && !partial && !nonVoter) {
       const cur = await readTarget($, s)
+      // a stretch of this task moved the tail while this learn ran (its self-evaluation window): the newer tail and the stretch mark stay
+      const st = !!cur && typeof cur === 'object' && cur.stretch === true && typeof cur.answer_tail === 'string'
       if (!cur || typeof cur !== 'object' || cur.task_session_id === (tsid ?? null))
-        await noteTarget($, s, { task_session_id: tsid ?? null, applied_log_ids: wire, ...shownField(state, wire), ...declaredField(evAll, wire), answer_tail: answerTail(answer), retrieval_id: state.retrieval_id ?? null, state: 'final', ...originField(state) })  // also redraws the band's vote row
+        await noteTarget($, s, { task_session_id: tsid ?? null, applied_log_ids: wire, ...shownField(state, wire), ...declaredField(evAll, wire), answer_tail: st ? cur.answer_tail : answerTail(answer), retrieval_id: state.retrieval_id ?? null, state: 'final', ...originField(state), ...(st ? { stretch: true as const } : {}) })  // also redraws the band's vote row
     }
     if (key === 'main' && !park && !machine && !partial && !nonVoter && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: wire, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
@@ -432,6 +434,11 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
           // (non_voter), a relay or a machine origin (task_origin) never resets.
           if (anchor && !pst?.non_voter && !pst?.task_origin) { L.turnOpener = 'person'; await resetAnswers($, L, s) }
         } else anchor = (s && (await readState($, s, 'main'))?.task_session_id) ?? null
+        // a SHORT text of the person typed while a turn ran (too short for a waiting task file: prompt.ts keeps its text-free head in L.waitingTyped) that the
+        // host now runs as its OWN turn: this turn's text is that text, so this moment is the person's last typed prompt, as above. In memory only: after
+        // a reload it is not seen (no reset; the turn's opener word is then 'other', never a machine word).
+        const w = L.waitingTyped?.findIndex(x => pendingMatches(x, e.text)) ?? -1
+        if (s && w >= 0) { L.waitingTyped!.splice(w, 1); L.turnOpener = 'person'; await resetAnswers($, L, s) }
       }
       L.turnAnchor.set(e.turnId, anchor as string | null)
       // a turn bound to nothing: why, for its turn_end row (the prompt said it; a load that never heard the prompt reads the turn's text)
@@ -473,13 +480,18 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
 async function countTurn($: any, L: Load, s: Sess, e: any, anchor: string | null | undefined, state: any): Promise<void> {
   const opener = L.turnOpener; L.turnOpener = undefined
   const own = anchor && state?.task_session_id === anchor ? state : undefined
-  const by: string = own?.task_origin || opener || (own && !own.non_voter ? 'person' : 'unclassified')
+  const by: string = own?.task_origin || opener || (own && !own.non_voter ? 'person' : 'other')
   const ended = e.reason === 'answer' && !e.isAborted
   if (by === 'person' && (!ended || !anchor)) return
-  const cont = own?.machine_stretch ? continuationOf(own) : undefined
-  if (cont) {
-    const answers = (await readAnswers($, s)) ?? [], li = answers.findIndex(a => a.task === cont.task_session_id), launcher = answers[li]
+  // the stretch's launching task for the COUNT: the task that made its launching call (state stretch_of, sent or not: a launcher whose learn was skipped or
+  // whose trace is not sent yet still counts), else continuation_of; a launcher that is itself a stretch of a counted task resolves through its alias
+  const lid = own?.machine_stretch ? (typeof own.stretch_of === 'string' && own.stretch_of ? own.stretch_of : continuationOf(own)?.task_session_id) : undefined
+  if (lid) {
+    const c = await readCount($, s), answers = c?.answers ?? []
+    const root = answers.some(a => a.task === lid) ? lid : c?.aliases[lid]
+    const li = root ? answers.findIndex(a => a.task === root) : -1, launcher = answers[li]
     if (launcher) {
+      if (typeof own.task_session_id === 'string' && own.task_session_id) await countAlias($, L, s, own.task_session_id, launcher.task!)
       // only a launcher whose lessons are a vote target: the person's task or a machine task with its own record (never a prompt that may not vote, never a
       // launcher without lessons). Its own record stays as it is (ids, declared ids, retrieval id, state, time): only the tail follows, plus the stretch mark.
       // No record names it any more (replaced or never written): one from its count entry (shown ids, scope shown, no retrieval id), unless the record is a
@@ -489,13 +501,13 @@ async function countTurn($: any, L: Load, s: Sess, e: any, anchor: string | null
         if (curTask === launcher.task) await noteTarget($, s, { tail: answerTail(e.answer ?? ''), stretch: true })
         else if (!answers.slice(li + 1).some(a => !!a.task && a.task === curTask))
           await noteTarget($, s, { task_session_id: launcher.task, applied_log_ids: [], ...(launcher.shown?.length ? { shown_ids: launcher.shown } : {}),
-            answer_tail: answerTail(e.answer ?? ''), retrieval_id: null, state: 'final', task_origin: own.task_origin, stretch: true })
+            answer_tail: answerTail(e.answer ?? ''), retrieval_id: null, state: 'final', task_origin: own.task_origin, stretch: true, ...(launcher.at !== undefined ? { at: launcher.at } : {}) })  // the launcher's answer time: a stale launcher stays stale
       }
       return
     }
   }
   const shown = own ? appliedLogIds(own.pattern_ids ?? [], own.retrieval_log_ids ?? {}).ids : []
-  const a = { by, task: anchor ?? null, lessons: !!own && hasLessons(own), rec: !!own && machineRecord(own) && !own.non_voter, ...(shown.length ? { shown } : {}) }
+  const a = { by, task: anchor ?? null, lessons: !!own && hasLessons(own), rec: !!own && machineRecord(own) && !own.non_voter, ...(shown.length ? { shown } : {}), at: await $.clock.now() / 1000 }
   await countAnswer($, L, s, a)
 }
 
@@ -539,12 +551,16 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       const human = L.humanPrompt; L.humanPrompt = false
       // a turn whose prompt may not vote (lib/text.ts voterOrigin; the task's state says non_voter): it moves, empties or replaces neither target
       const nonVoter = !!L.nonVoter || (!!anchor && state?.task_session_id === anchor && state?.non_voter === true); L.nonVoter = false
+      // the person's own turn (read before countTurn takes the opener): only it removes or replaces the follow-up target; a machine turn, a stretch and a
+      // non-voter's turn never touch it. After a reload (no opener) a task of the person's own (no task_origin, no non_voter) is the person's.
+      const ownSt = anchor && state?.task_session_id === anchor ? state : undefined
+      const personTurn = L.turnOpener === 'person' || (L.turnOpener === undefined && !!ownSt && !ownSt.task_origin && !ownSt.non_voter)
       try { await countTurn($, L, s, e, anchor, state) } catch { /* the count never skips the turn end */ }
       relayTurn = !!L.declaredMachine; L.declaredMachine = false  // a relay message opened this turn: its turn_end row says declared_machine
       const tools = L.turnSeen ?? 0, why = L.turnWhy?.get(e.turnId)
       L.turnWhy?.delete(e.turnId)
       // 8.4.3: a human turn ends the old follow-up target before anything branches (only this turn's final record may set a new one)
-      if (!nonVoter && (human || e.reason !== 'answer' || e.isAborted || running) && await $.fs.exists(followupTargetFile(s)).catch(() => false))  // no rm process when there is none
+      if (personTurn && !nonVoter && (human || e.reason !== 'answer' || e.isAborted || running) && await $.fs.exists(followupTargetFile(s)).catch(() => false))  // no rm process when there is none
         await rm($, followupTargetFile(s)).catch(() => {})
       // 8.4.23: a task-less answer does NOT replace a FRESH (< 6 h from the task's own `at`) record of a real main task: ids, shown_ids, retrieval_id,
       // task_session_id and `at` stay the task's, so the next approval / rejection still votes on it (it was dropped as empty_ids). Only answer_tail
