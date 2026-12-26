@@ -284,8 +284,9 @@ test('a command from a non-voter origin that opens a task stays a non-voter turn
   await cmd($, hh, 'sdk')
   expect([hh.files.get(REC) === before, JSON.parse(hh.files.get(COUNT)!).answers.map((a: any) => a.by)]).toEqual([true, ['person', 'sdk']])
 })
-// R4: a text typed while a turn runs resets the count only when it opens its OWN turn (the answer of the turn it was typed in still counts)
-test('a text typed while the turn runs that opens its own turn: the count runs from it and keeps the running turn\'s answer (two answers, both person)', async ($, on) => {
+// R4 (ruling): a text of the person typed while a turn runs that opens its OWN turn is the person's last typed prompt: the count restarts EMPTY at that turn's
+// start, so its own answer is the one answer. A text delivered INTO the running turn is no reset.
+test('a text typed mid-turn that opens its own turn, then falsch = one vote on that turn\'s task', async ($, on) => {
   const hh = host(on, base())
   await submit($)
   const id = turn()
@@ -295,9 +296,11 @@ test('a text typed while the turn runs that opens its own turn: the count runs f
   await $.turn.complete({ answer: 'applied ' + st8a().a, durationMs: 5, isAborted: false, turnId: id, reason: 'answer' } as any); await settle(hh)
   const id2 = turn()
   await $.turn.start({ text: second, turnId: id2 } as any); await $.tool.call(EDIT as any)   // it opens its own turn
+  const task = hh.state()!.task_session_id
   await $.turn.complete({ answer: 'applied ' + st8a().a, durationMs: 5, isAborted: false, turnId: id2, reason: 'answer' } as any); await settle(hh)
+  expect(JSON.parse(hh.files.get(COUNT)!).answers.map((a: any) => [a.by, a.task])).toEqual([['person', task]])
   await submit($, PHRASE); await settle(hh)
-  expect([casts(hh).length, skips(hh)]).toEqual([0, [['several_answers', 2, ['person', 'person']]]])
+  expect([casts(hh).map((x: any) => x.task_session_id), skips(hh)]).toEqual([[task], []])
 })
 test('a text delivered INTO the running turn (no own turn) is no reset: one answer, the vote is on the task', async ($, on) => {
   const hh = host(on, base())
