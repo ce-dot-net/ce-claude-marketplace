@@ -113,7 +113,7 @@ def test_b6_one_denominator_for_the_partial_used_share():
     m = ai.analyze_relevance(rs)['main']
     txt = ai.relevance_report(rs)
     share = ai._share(m['partial_used_tasks'], m['partial_with_exec'] - m['partial_used_unknown'])
-    assert share == '1/1 (100.0%)'
+    assert share == '1/1 (n < 20)'
     # both places say the same share: the 'partial:' sentence and the line 'main used (partial traces ...)'
     assert 'main used (partial traces, tokens only, no self-eval) %s' % share in txt
     assert 'used %s, used unknown for the self-eval part' % share in txt
