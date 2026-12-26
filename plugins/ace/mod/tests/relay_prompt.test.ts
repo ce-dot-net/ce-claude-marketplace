@@ -5,7 +5,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, settle, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, settle, spawn, submit } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 
 const OPENER = 'relay note:'
@@ -173,12 +173,17 @@ for (const kind of ['sdk', 'channel', 'slack-ping'])
     const sk = rowsOf(h, 'search_skipped').at(-1)
     expect([h.searches().length - searched, !!h.state(), sk.reason, 'declared_machine' in sk]).toEqual([0, false, 'machine_prompt', false])
   })
-test('isMeta true with origin composer and the opener: a relay task', async ($, on) => {
-  const h = mk(on)
-  await start($)
-  await $.prompt.submit({ text: RELAY, wait: false, origin: { kind: 'composer' }, isMeta: true } as any)
-  expect(h.state()?.task_origin).toBe('relay')
-})
+// a relay message needs isMeta false (injected keystrokes); a prompt the host marks as not typed keeps the earlier handling whatever it starts with
+for (const [name, origin, text, opener] of [['composer and the opener', { kind: 'composer' }, RELAY, OPENER], ['no origin and the opener', undefined, RELAY, OPENER],
+  ['composer and a near miss', { kind: 'composer' }, 'relayout the css grid of the docs page', 'relay']] as const)
+  test(`isMeta true with ${name}: skipped machine_prompt as before, no task, no declared_machine, counted as before`, async ($, on) => {
+    const h = mk(on, { ...ENV, ACE_MACHINE_PROMPT_PREFIXES: opener })
+    await start($)
+    const searched = h.searches().length
+    await $.prompt.submit({ text, wait: false, ...(origin ? { origin } : {}), isMeta: true } as any)
+    const sk = rowsOf(h, 'search_skipped').at(-1)
+    expect([h.searches().length - searched, !!h.state(), sk.reason, 'declared_machine' in sk, humans(h)]).toEqual([0, false, 'machine_prompt', false, origin ? 1 : 0])
+  })
 test('a command whose args start with the opener is no relay message (the command handling as before, no declared_machine)', async ($, on) => {
   const h = mk(on)
   await start($)
@@ -231,3 +236,53 @@ test('a near miss typed at turn start with real work is learned as the person\'s
   const t = h.trace(h.learns()[0]!)
   expect([t.task, 'task_origin' in t]).toEqual(['User request: ' + NEAR, false])
 })
+
+// sub-agents are outside the relay scope: a brief that opens with a declared opener (or a near miss of it) is skipped at search and trivial at learn
+for (const brief of ['relayout the css grid of the docs page and report back', 'relay: rebuild the docs index and report back'])
+  test(`a sub-agent brief "${brief.slice(0, 12)}...": search skipped and trivial at learn (plain prefix rule)`, async ($, on) => {
+    const h = mk(on, { ...ENV, ACE_MACHINE_PROMPT_PREFIXES: 'relay' })
+    await start($)
+    const searched = h.searches().length
+    await spawn($, brief)
+    await $.tool.call({ tool: 'Bash', command: 'make docs', agentId: 'agent-1' } as any)
+    await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b', agentId: 'agent-1' } as any)
+    await done($, 'report', 'agent-1')
+    for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 5))
+    expect([h.searches().length - searched, h.learns().length, rowsOf(h, 'learn_skipped').map((r: any) => r.reason)]).toEqual([0, 0, ['trivial_task']])
+  })
+test('a command turn after a relay turn whose turn end never ran: its turn_end row has no declared_machine', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  await typed($, RELAY)  // a relay turn start; its turn.complete never comes
+  await $.prompt.submit({ text: '/review the docs index', command: { name: 'review', args: 'the docs index please' }, wait: false, origin: { kind: 'composer' }, isMeta: false } as any)
+  await $.turn.start({ text: '/review the docs index', turnId: 'c1' } as any)
+  await $.turn.complete({ answer: 'reviewed', durationMs: 5, isAborted: false, turnId: 'c1', reason: 'answer' } as any)
+  const te = rowsOf(h, 'turn_end').filter((r: any) => r.agent_id === null).at(-1)
+  expect('declared_machine' in te).toBe(false)
+})
+// pins: the earlier handling
+for (const kind of ['sdk', 'peer'])
+  test(`a near miss with origin ${kind}: skipped as before (plain prefix with the declared list)`, async ($, on) => {
+    const h = mk(on, { ...ENV, ACE_MACHINE_PROMPT_PREFIXES: 'relay' })
+    await start($)
+    await $.prompt.submit({ text: 'relayout the css grid of the docs page', wait: false, origin: { kind }, isMeta: kind === 'peer' } as any)
+    const sk = rowsOf(h, 'search_skipped').at(-1)
+    expect([!!h.state(), sk.reason, 'declared_machine' in sk]).toEqual([false, 'machine_prompt', false])
+  })
+test('a command whose args start with a near miss: skipped machine_prompt as before', async ($, on) => {
+  const h = mk(on, { ...ENV, ACE_MACHINE_PROMPT_PREFIXES: 'relay' })
+  await start($)
+  await $.prompt.submit({ text: '/review relayout the css grid', command: { name: 'review', args: 'relayout the css grid of the docs page' }, wait: false, origin: { kind: 'composer' }, isMeta: false } as any)
+  const sk = rowsOf(h, 'search_skipped').at(-1)
+  expect([!!h.state(), sk.reason, sk.has_command, 'declared_machine' in sk]).toEqual([false, 'machine_prompt', true, false])
+})
+for (const [name, origin] of [['bridge', { kind: 'bridge' }], ['no origin', undefined]] as const)
+  test(`a mid-turn real opener with ${name}: skipped with declared_machine`, async ($, on) => {
+    const h = mk(on)
+    await start($)
+    await typed($, HUMAN); await $.turn.start({ text: HUMAN, turnId: 'p1' } as any)
+    const searched = h.searches().length
+    await $.prompt.submit({ text: RELAY, wait: false, ...(origin ? { origin } : {}), isMeta: false, turnId: 'p1' } as any)
+    const sk = rowsOf(h, 'search_skipped').at(-1)
+    expect([h.searches().length - searched, sk.reason, sk.declared_machine]).toEqual([0, 'machine_prompt', true])
+  })
