@@ -1,0 +1,215 @@
+// Every cast vote is sent AT ONCE, on its own: right after castReaction wrote it, the feedback-only trace of io/vote.ts flushVote goes into the trace
+// queue (the session-end path). No learn trace (full, partial, deferred, parked, machine) ever carries a vote. A vote that names ids carries no
+// feedback.retrieval_id (the server lets a retrieval id win over the named ids). Session end and the restore of a parked vote stay as safety nets.
+import { expect } from 'claude-code/testing'
+import { test } from './t.ts'
+import S8 from './fixtures/search_8.ts'
+import { UNRESOLVED_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE } from '../lib/cohort.ts'
+import { APPROVAL_SYSTEM } from '../lib/rejection.ts'
+import { CWD, PDIR, SDIR, SID, SW, done, host as baseHost, mainTask, submit } from './helpers.ts'
+import { flushRejections } from '../handlers/prompt.ts'
+
+declare const h: any
+const host = (on: any, o: any = {}) => { on('ui.render', async (x: any, e: any, next: any) => { try { return await next(e) } catch (err) { if (!/no implementation for ui\.render/.test(String(err))) throw err; return h(x.ui.resolve(e).Box, null) } }); return baseHost(on, o) }
+const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
+const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
+const start = ($: any, interactive = true) => $.session.start({ cwd: CWD, surface: null, isInteractive: interactive } as any)
+const end = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
+const settle = async (hh: any) => { await hh.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
+const REC = `${SDIR}/last-main-applied.json`, UP = `${SDIR}/pending-upvote.json`, DOWN = `${SDIR}/pending-downvote.json`
+const TSID = 'task-1', RID = '11111111-2222-4333-8444-555555555555', T0S = 1_800_000_000
+const NEUTRAL = 'could you look at the second file again please'
+const cap = (f: string) => ({ [SW(f)]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }) })
+const seed = (hh: any, o: any = {}) => hh.put(REC, JSON.stringify({ task_session_id: TSID, applied_log_ids: [11, 12], at: hh.now() / 1000 - 60, answer_tail: 'it is fixed', retrieval_id: RID, declared_ids: [11], ...o }))
+const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, ...o, files: { ...(o.files ?? {}) } })
+const model = (reject: [string, number], approve?: number) => (r: any) => r.system === APPROVAL_SYSTEM
+  ? { isAnswered: true, text: JSON.stringify({ label: approve !== undefined ? 'approve' : 'not_approval', confidence: approve ?? 0.9 }) }
+  : { isAnswered: true, text: JSON.stringify({ label: reject[0], confidence: reject[1] }) }
+const run = async ($: any, name: string) => (await $.command.run({ command: name, args: '' })).text as string
+const press = async ($: any, key: 'vote-up' | 'vote-down') => { const ui = await $.ui.mount(BAND); await ui.press({ key }); await tick(); await ui.unmount() }
+const rows = (hh: any, ev: string) => hh.rows().filter((x: any) => x.event === ev)
+const queued = (hh: any) => hh.enqueued.map((q: any) => JSON.parse(q.body)).filter((t: any) => t.feedback)
+const learnFeedback = (hh: any) => hh.learns().map((r: any) => hh.trace(r).feedback ?? null)
+
+// the five paths (and the shown scope), each with the feedback its vote must carry on the feedback-only trace
+type Case = [string, any, ($: any) => Promise<unknown>, 'upvote' | 'downvote', any, any?]
+const PATHS: Case[] = [
+  ['key', base(), $ => press($, 'vote-up'), 'upvote', { kind: 'upvote', applied_log_ids: [11, 12], detect_source: 'ui' }],
+  ['command', base(), $ => run($, 'ace-down'), 'downvote', { kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'ui' }],
+  ['phrase', base(), $ => submit($, 'das ist falsch'), 'downvote', { kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'phrase' }],
+  ['model', base({ model: model(['reject', 0.934]) }), $ => submit($, NEUTRAL), 'downvote', { kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'model', model_conf: 0.93 }],
+  ['model_weak', base({ model: model(['reject', 0.65]), files: cap(WEAK_REJECTION_FILE) }), $ => submit($, NEUTRAL), 'downvote',
+    { kind: 'downvote', applied_log_ids: [11], vote_scope: 'shown', detect_source: 'model_weak', model_conf: 0.65 }],
+  ['command, shown scope', base({ files: cap(VOTE_SCOPE_FILE) }), $ => run($, 'ace-up'), 'upvote', { kind: 'upvote', applied_log_ids: [21, 22], vote_scope: 'shown', detect_source: 'ui' },
+    { applied_log_ids: [], shown_ids: [21, 22] }],
+]
+
+for (const [name, o, act, kind, fb, rec] of PATHS) {
+  test(`${name}: the cast vote is queued at once as ONE feedback-only trace, without feedback.retrieval_id`, async ($, on) => {
+    const hh = host(on, o); await start($); await tick(); seed(hh, rec)
+    await act($); await settle(hh)
+    const q = queued(hh)
+    expect(q.length).toBe(1)
+    expect(q[0].feedback).toEqual(fb)
+    expect('retrieval_id' in q[0].feedback).toBe(false)
+    expect([q[0].trajectory, q[0].applied_log_ids]).toEqual([[], []])
+    expect(hh.files.has(kind === 'upvote' ? UP : DOWN)).toBe(false)
+    expect(rows(hh, 'vote_flushed').map((r: any) => [r.kind, r.when, r.queued])).toEqual([[kind, 'cast', true]])
+    expect(rows(hh, 'vote_dropped').length + rows(hh, 'vote_consumed').length).toBe(0)
+    expect(hh.learns().length).toBe(0)  // no turn ran: nothing but the vote left
+  })
+
+  test(`${name}: a following human main learn trace carries no feedback; the vote left once`, async ($, on) => {
+    const hh = host(on, o); await start($); await tick(); seed(hh, rec)
+    await act($); await settle(hh)
+    await mainTask($, hh); await done($, 'did something else'); await settle(hh)
+    expect(hh.learns().length).toBe(1)
+    expect(learnFeedback(hh)).toEqual([null])
+    expect(queued(hh).length).toBe(1)
+    expect(rows(hh, 'vote_flushed').length).toBe(1)
+  })
+
+  test(`${name}: a second vote for ANOTHER task right after is accepted (no pending_other) and sent at once too`, async ($, on) => {
+    const hh = host(on, o); await start($); await tick(); seed(hh, rec)
+    await act($); await settle(hh)
+    seed(hh, { ...rec, task_session_id: 'task-2' })
+    await act($); await settle(hh)
+    expect(rows(hh, 'vote_refused').map((r: any) => r.reason)).toEqual([])
+    expect(rows(hh, 'vote_cast').map((r: any) => r.task_session_id)).toEqual([TSID, 'task-2'])
+    expect(queued(hh).map((t: any) => t.feedback.kind)).toEqual([kind, kind])
+    expect(rows(hh, 'vote_flushed').map((r: any) => [r.task_session_id, r.when])).toEqual([[TSID, 'cast'], ['task-2', 'cast']])
+  })
+
+  test(`${name}: a second vote for the SAME task is refused voted, nothing more is queued`, async ($, on) => {
+    const hh = host(on, o); await start($); await tick(); seed(hh, rec)
+    await act($); await settle(hh)
+    if (name === 'key') await run($, 'ace-down'); else await act($)
+    await settle(hh)
+    expect(rows(hh, 'vote_refused').map((r: any) => r.reason)).toEqual(['voted'])
+    expect(queued(hh).length).toBe(1)
+  })
+}
+
+// ---------- turn ends that are no learn ----------
+const bg = ($: any, running = true) => $.classic.Stop({ session_id: SID, background_tasks: running ? [{ type: 'subagent', status: 'running' }] : [] })
+test('a deferred turn end after the cast changes nothing for the vote: it already left, the deferred learn carries none', async ($, on) => {
+  const hh = host(on, base({ files: cap(VOTE_SCOPE_FILE) })); await start($); await tick(); seed(hh)
+  await run($, 'ace-down')
+  expect(queued(hh).length).toBe(1)
+  await mainTask($, hh); await bg($); await done($, 'started the agent'); await settle(hh)
+  expect(rows(hh, 'learn_deferred').length).toBe(1)
+  const text = '<task-notification>agent finished</task-notification>'
+  await submit($, text, 'task-notification'); await $.turn.start({ text, turnId: 't2' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'echo checked' } as any); await bg($, false)
+  await $.turn.complete({ answer: 'all merged', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any); await settle(hh)
+  expect(learnFeedback(hh).every((f: any) => f === null)).toBe(true)
+  expect([queued(hh).length, rows(hh, 'vote_flushed').length]).toEqual([1, 1])
+})
+test('a vote cast in the background window of a deferred task is sent at once; the deferred learn carries none', async ($, on) => {
+  const hh = host(on, base({ files: cap(VOTE_SCOPE_FILE) })); await start($); await tick()
+  await mainTask($, hh); const tsid = hh.state()!.task_session_id; await bg($); await done($, 'started the agent, it is fixed')
+  await run($, 'ace-down'); await settle(hh)
+  expect(rows(hh, 'vote_flushed').map((r: any) => [r.task_session_id, r.when])).toEqual([[tsid, 'cast']])
+  const text = '<task-notification>agent finished</task-notification>'
+  await submit($, text, 'task-notification'); await $.turn.start({ text, turnId: 't2' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'echo checked' } as any); await bg($, false)
+  await $.turn.complete({ answer: 'all merged', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any); await settle(hh)
+  expect(hh.learns().length).toBe(1)
+  expect(learnFeedback(hh)).toEqual([null])
+  expect(queued(hh).length).toBe(1)
+})
+test('a skipped turn end after the cast changes nothing for the vote', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh)
+  await run($, 'ace-up')
+  await submit($, 'ok'); await $.turn.start({ text: 'ok', turnId: 't3' } as any)
+  await $.turn.complete({ answer: 'fine', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' } as any); await settle(hh)
+  expect([queued(hh).length, rows(hh, 'vote_flushed').length, hh.files.has(UP)]).toEqual([1, 1, false])
+})
+
+// ---------- gates ----------
+test('headless: a phrase vote queues nothing, at cast and at session end', async ($, on) => {
+  const hh = host(on, base()); await start($, false); await tick(); seed(hh)
+  await submit($, 'das ist falsch'); await settle(hh)
+  expect(hh.enqueued.length).toBe(0)
+  await end($)
+  expect(hh.enqueued.length).toBe(0)
+})
+test('sink session: a vote queues nothing, and the sinked learn trace carries no feedback', async ($, on) => {
+  const hh = host(on, base({ env: { ACE_TRACE_SINK: 'file:/sink' } })); await start($); await tick(); seed(hh)
+  await run($, 'ace-down'); await settle(hh)
+  expect(hh.enqueued.length).toBe(0)
+  await mainTask($, hh); await done($, 'did something else'); await settle(hh)
+  const sinked = [...hh.files.keys()].filter((k: string) => k.startsWith('/sink/ace-trace-')).map((k: string) => JSON.parse(hh.files.get(k)!))
+  expect(sinked.length).toBe(1)
+  expect(sinked.map((t: any) => t.feedback ?? null)).toEqual([null])
+  expect(hh.enqueued.length).toBe(0)
+})
+
+// ---------- a failed hand-over ----------
+const parked = (hh: any, kind: string) => [...hh.files.keys()].filter((k: string) => k.startsWith(`${PDIR}/unsent-vote-${kind}`))
+test('a failed hand-over at cast parks the vote (one failure row); the session-end flush sends it exactly once', async ($, on) => {
+  let code = 1
+  const hh = host(on, base({ queueExit: () => code })); await start($); await tick(); seed(hh)
+  expect(await run($, 'ace-up')).toMatch(/Vote noted/)
+  expect(parked(hh, 'upvote').length).toBe(1)
+  expect(rows(hh, 'vote_dropped').map((r: any) => [r.reason, r.parked])).toEqual([['flush_failed', true]])
+  expect(rows(hh, 'vote_flushed').length).toBe(0)
+  await mainTask($, hh); await done($, 'did something else'); await settle(hh)
+  expect(learnFeedback(hh)).toEqual([null])
+  code = 0
+  await end($)
+  const fl = rows(hh, 'vote_flushed')
+  expect(fl.map((r: any) => [r.kind, r.when, r.queued])).toEqual([['upvote', 'restore', true]])
+  expect(parked(hh, 'upvote').length).toBe(0)
+  const keys = hh.enqueued.map((q: any) => JSON.parse(q.argv[q.argv.length - 1]).id)
+  expect(new Set(keys).size).toBe(keys.length)  // every hand-over its own queue id (= Idempotency-Key), as before
+  await start($); await tick(); await end($)
+  expect(rows(hh, 'vote_flushed').length).toBe(1)  // never twice
+})
+test('a failed hand-over: a vote for ANOTHER task right after is accepted', async ($, on) => {
+  const hh = host(on, base({ queueExit: 1 })); await start($); await tick(); seed(hh)
+  await run($, 'ace-up')
+  seed(hh, { task_session_id: 'task-2' })
+  expect(await run($, 'ace-up')).toMatch(/Vote noted/)
+  expect(rows(hh, 'vote_refused').length).toBe(0)
+})
+test('a weak vote whose weak_rejection is withdrawn between the cast and its restore is dropped with one row, never sent', async ($, on) => {
+  let code = 1
+  const hh = host(on, base({ model: model(['reject', 0.65]), files: cap(WEAK_REJECTION_FILE), queueExit: () => code })); await start($); await tick(); seed(hh)
+  await submit($, NEUTRAL); await settle(hh)
+  expect(parked(hh, 'downvote').length).toBe(1)
+  hh.files.delete(SW(WEAK_REJECTION_FILE))
+  code = 0
+  const before = hh.enqueued.length
+  await end($)
+  expect(hh.enqueued.length).toBe(before)
+  expect(rows(hh, 'vote_dropped').filter((r: any) => r.reason === 'weak_rejection_off').length).toBe(1)
+  expect(rows(hh, 'vote_flushed').length).toBe(0)
+})
+
+// ---------- the unresolved vote keeps its contract ----------
+test('an unresolved vote is sent at once with unresolved + target_retrieval_id, no ids, no retrieval_id', async ($, on) => {
+  const hh = host(on, base({ files: cap(UNRESOLVED_FILE) })); await start($); await tick(); seed(hh, { applied_log_ids: [] })
+  await submit($, 'das ist falsch'); await settle(hh)
+  const q = queued(hh)
+  expect(q.map((t: any) => t.feedback)).toEqual([{ kind: 'downvote', unresolved: true, target_retrieval_id: RID, detect_label: 'reject', detect_source: 'phrase' }])
+  expect(rows(hh, 'vote_flushed').map((r: any) => r.when)).toEqual(['cast'])
+})
+
+// ---------- rows: interactive ----------
+test('reaction_seen, rejection_check and upvote_check carry interactive', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh)
+  await submit($, 'das ist falsch'); await settle(hh)
+  seed(hh, { task_session_id: 'task-2' })
+  await submit($, 'Perfekt, danke!'); await settle(hh)
+  seed(hh, { task_session_id: 'task-3' })
+  await run($, 'ace-up')
+  expect(rows(hh, 'reaction_seen').map((r: any) => [r.path, r.interactive])).toEqual([['typed', true], ['typed', true], ['command', true]])
+  expect(rows(hh, 'rejection_check').map((r: any) => r.interactive)).toEqual([true, true])
+  expect(rows(hh, 'upvote_check').map((r: any) => r.interactive)).toEqual([true])
+})
+test('headless rows say interactive false', async ($, on) => {
+  const hh = host(on, base()); await start($, false); await tick(); seed(hh)
+  await submit($, 'das ist falsch'); await settle(hh)
+  expect([rows(hh, 'reaction_seen')[0]?.interactive, rows(hh, 'rejection_check')[0]?.interactive]).toEqual([false, false])
+})
