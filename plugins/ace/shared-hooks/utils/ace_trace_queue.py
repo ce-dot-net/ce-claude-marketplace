@@ -1132,12 +1132,25 @@ def spawn_replay(cwd=None, data_root=None):
         pass
 
 
-def _enqueue(path, job_text):
-    """The mod launcher's parent took the trace back (no child got it, nothing was sent): queue it, log the rows."""
+def _enqueue(path, job_text, due_now=False):
+    """The mod launcher's parent took the trace back (no child got it, nothing was sent): queue it, log the rows.
+    due_now (--due-now, the mod's vote hand-over): nothing was tried, so the entry is due at once (no backoff) and its row says handed_over."""
     job = json.loads(job_text)
     body = _read_raw(path)
     rows = settle(os.path.join(job["root"], "trace-queue"), job["id"], body, job["meta"], None,
                   "nothing sent: launcher failed", on=job.get("on", True))
+    if due_now:
+        p = os.path.join(job["root"], "trace-queue", job["id"] + ".json")
+        e = _read_raw(p)
+        if isinstance(e, dict) and _num(e.get("created_at")):
+            e["next_at"] = e["created_at"]  # not signed; _dump writes the matching "unsent" proof
+            try:
+                _write(p, _dump(e))
+            except OSError:
+                pass
+        for r in rows:
+            if r.get("event") == "learn_requeued" and r.get("reason") == "send_failed":
+                r["reason"] = "handed_over"
     at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     text = "".join(json.dumps(dict(timestamp=at, **r, session_id=job["meta"].get("session_id"), source="mod")) + "\n"
                    for r in rows)
@@ -1178,6 +1191,9 @@ def _main(argv):
     if argv[:1] == ["--enqueue"] and len(argv) == 3:
         _enqueue(argv[1], argv[2])
         return
+    if argv[:2] == ["--enqueue", "--due-now"] and len(argv) == 4:
+        _enqueue(argv[2], argv[3], due_now=True)
+        return
     if argv[:1] == ["--auth-held"]:
         root = argv[argv.index("--data-root") + 1] if "--data-root" in argv[1:] and argv.index("--data-root") + 1 < len(argv) else None
         if root is None:
@@ -1204,7 +1220,7 @@ def _main(argv):
         spawn_replay(cwd=os.getcwd())
         return
     if "--replay" not in argv:
-        sys.exit("usage: ace_trace_queue.py --replay [--cwd DIR] | --session-start [--sweep] [--cwd DIR] | --enqueue FILE JOB | --auth-held [--data-root DIR]")
+        sys.exit("usage: ace_trace_queue.py --replay [--cwd DIR] | --session-start [--sweep] [--cwd DIR] | --enqueue [--due-now] FILE JOB | --auth-held [--data-root DIR]")
     if (os.environ.get("ACE_TRACE_SINK") or "").strip():  # round 5 C5: with a sink nothing is sent, the queue stays untouched
         return
     if "--cwd" in argv:

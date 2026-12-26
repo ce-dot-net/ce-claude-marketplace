@@ -282,8 +282,8 @@ test('L-a: supersede moves a file that turned out to be a strong vote of the tas
   const strong = JSON.stringify({ applied_log_ids: [1003], at: T0S, task_session_id: 'T', detect_source: 'ui', marker: 'first-writer' })
   let reads = 0, tsid = ''
   const h = host(on, base({ model: ans(0.65), files: BOTH, ...STUCK, afterRead: (path: string, files: Map<string, string>) => {
-    // the first read of the /ace-down is supersedeWeak's check (the ballot no longer reads the file): a strong writer replaces file and lock right after it
-    if (path === PD && tsid && ++reads === 1) { files.set(PD, JSON.stringify({ ...JSON.parse(strong), task_session_id: tsid })); files.set(LOCK, tsid) }
+    // right after the /ace-down's first read of the slot a strong writer takes the task: its claim dir, its file, its lock
+    if (path === PD && tsid && ++reads === 1) { files.set(`${SDIR}/vote-claim-${tsid}`, ''); files.set(PD, JSON.stringify({ ...JSON.parse(strong), task_session_id: tsid })); files.set(LOCK, tsid) }
   } }))
   await task($, h); await settle(h)
   await submit($, NEUTRAL); await settle(h)

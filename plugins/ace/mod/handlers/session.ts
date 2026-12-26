@@ -11,7 +11,8 @@ import { autoUpdate } from '../io/update'
 import { ORPHAN_MS, enter, markEnded, noteSwallowed, sweepOrphans } from '../io/health'
 import { crashNotice } from '../io/life'
 import { drainReceipts } from '../io/receipt_queue'
-import { expireVotes, flushVote, noteVotes, noteVotesInFolder, votesInFolder } from '../io/vote'
+import { expireVotes, flushVote, noteVotes, noteVotesInFolder, parkAtEnd, votesInFolder } from '../io/vote'
+import { cancelSends } from '../io/reaction'
 import { endRow, nowIso, relLog } from '../io/log'
 import { readJson } from '../io/fs'
 import { pyLoads } from '../lib/pyjson'
@@ -85,12 +86,19 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
     had_folder: await $.fs.exists(s.sdir).catch(() => false), interactive: L.interactive ?? null, created_here: createdHere, session_id: s.sessionId, source: 'mod' }).catch(() => {})
   let removed = false, keptWhy = 'error'
   try { try {
+  // SESSION, FIRST vote step (plain moves): on a final end every vote of this session leaves the folder for the project dir (io/vote.ts parkAtEnd)
+  if (s && removes) await parkAtEnd($, L, s).catch(() => {})
   // item 1b: the process exits after this; a self-eval still waiting would take its learn with it. Stop waiting, send H2.
   // LOAD (also at unload): these promises live in this load's memory and die with it. Inside the guard: a throw here still leaves the outcome row and next(e)
   for (const p of [...L.pendingLearns]) { p.ctl.abort(); await p.flush().catch(() => false) }
     if (s) {
       // SESSION (not at unload): the vote keeps waiting for its trace in the folder the next load reads
-      if (!unload) await flushVote($, L, s).catch(async () => relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', reason: 'session_end_unflushed', session_id: s.sessionId, source: 'mod' }).catch(() => {}))  // 8.4.5: a pending vote leaves with the session (queued feedback trace), before the dir goes
+      // LOAD: a cast-time send not yet started is cancelled (the flush below takes its vote); nothing is waited for (the host bounds this whole end)
+      cancelSends()
+      // the hand-over only with enough of the host's bound left (next.budget; Infinity where nothing meters): else every vote stays parked or in its slot
+      const left = (next as any)?.budget?.remainingMs, room = !(typeof left === 'number' && left < 500)
+      // a flush that throws may have left the vote alive (claimed, parked or in the slot): non-terminal, its kind unknown here
+      if (!unload && room) await flushVote($, L, s).catch(async () => relLog($, s, { timestamp: await nowIso($), event: 'vote_parked', why: 'session_end_unflushed', where: 'unknown', session_id: s.sessionId, source: 'mod' }).catch(() => {}))  // 8.4.5: a pending vote leaves with the session (queued feedback trace), before the dir goes
       // LOAD (also at unload): the pending action answer is held in this load's memory only
       await endPendingAtExit($, L, 4000).catch(() => {})  // a trigger-at-action answer still pending: its task_ended row + empty receipt (a running search: at most 4 s, as the receipt drain below)
       // SESSION (not at unload): a deferred task is not finished because the plugin reloads; its deferral is on disk

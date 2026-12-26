@@ -179,7 +179,7 @@ export function host(on: any, o: Opts = {}) {
     if (o.cli && cliOf(argv)) { const a = o.cli(cliOf(argv)!, init.stdin); if (a) { now += a.advanceMs ?? 0; if (a.killed) throw new Error('ace: $.process.run aborted: still running after timeoutMs'); return res(a.exitCode ?? 0, a.stdout ?? '', a.stderr ?? '') } }
     if (argv.some(a => a.endsWith('/ace_trace_queue.py')) && argv.includes('--auth-held')) return res(0, o.authHeld?.(argv) ?? '')
     if (argv.some(a => a.endsWith('/ace_trace_queue.py')) && argv.includes('--enqueue')) {  // 8.4.1: what was parked; 8.4.5: the queue entry exists afterwards (the real script writes it) unless queueDrop; queueExit = a failing run
-      enqueued.push({ argv, body: files.get(argv[argv.indexOf('--enqueue') + 1]!) })
+      enqueued.push({ argv, body: files.get(argv[argv.indexOf('--enqueue') + (argv.includes('--due-now') ? 2 : 1)]!) })  // --due-now: a vote's hand-over
       const job = JSON.parse(argv[argv.length - 1]!)
       const qx = typeof o.queueExit === 'function' ? o.queueExit() : o.queueExit
       if (qx) { if (o.queueEntryAfterFail) put(`${job.root}/trace-queue/${job.id}.json`, ''); return res(qx, '', 'x') }
@@ -229,7 +229,7 @@ export function host(on: any, o: Opts = {}) {
     spawns.push([...e.argv])
     return { value: o.spawn ? yield* o.spawn([...e.argv]) : { code: 0, signal: null } }
   } as any)
-  if (!clk) on('clock.after', () => ({ value: { cancel() {} } }))  // timers never fire without the mock clock
+  if (!clk) on('clock.after', () => ({ value: { cancel() {} } }))  // timers never fire without the mock clock  // timers never fire without the mock clock
   on('ui.log', (_$: any, e: any) => { if (e.to !== 'debug') logs.push(e.text); else debug.push(e.text); return { value: undefined } })
   on('ui.status', (_$: any, e: any) => { statuses.push(e.text); return { value: undefined } })
   on('ui.toast', (_$: any, e: any) => { toasts.push(e.text); return { value: undefined } })

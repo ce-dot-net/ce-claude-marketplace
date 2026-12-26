@@ -706,6 +706,37 @@ def queued_vote(qdir, n=1):
     return rows
 
 
+def _enqueue_vote(tmp_path, due_now):
+    """The mod's hand-over (`--enqueue [--due-now] FILE JOB`, mod io/vote.ts enqueueVerified), through the script's own argv entry."""
+    root, proj = tmp_path / "data", tmp_path / "proj"
+    proj.mkdir()
+    body = tmp_path / "trace.json"
+    body.write_text(json.dumps(vote_trace()))
+    job = {"id": qid(9), "root": str(root), "meta": dict(VOTE_META, hook="VoteCast"), "log": str(proj / ".claude/data/logs/ace-relevance.jsonl"),
+           "cwd": str(proj), "on": True}
+    Q._main(["--enqueue"] + (["--due-now"] if due_now else []) + [str(body), json.dumps(job)])
+    rows = [json.loads(l) for l in (proj / ".claude/data/logs/ace-relevance.jsonl").read_text().splitlines()]
+    return root / "trace-queue", rows
+
+
+def test_vote_enqueued_due_now_is_taken_by_the_next_replay_at_once(tmp_path, monkeypatch):
+    monkeypatch.delenv("ACE_TRACE_QUEUE", raising=False)
+    q, rows = _enqueue_vote(tmp_path, True)
+    assert [(r["event"], r["reason"], r["error_class"], r["attempts"]) for r in rows] == [("learn_requeued", "handed_over", "not_sent", 1)], rows
+    calls = []
+    out = Q.replay(q, lambda e: (calls.append(e["id"]), (6, LIVE_202, True))[1])  # now: no backoff
+    assert calls == [qid(9)] and [r["event"] for r in out] == ["vote_delivered"] and entries(q) == [], out
+
+
+def test_vote_enqueued_without_the_flag_waits_its_backoff_as_before(tmp_path, monkeypatch):
+    monkeypatch.delenv("ACE_TRACE_QUEUE", raising=False)
+    q, rows = _enqueue_vote(tmp_path, False)
+    assert [(r["event"], r["reason"]) for r in rows] == [("learn_requeued", "send_failed")], rows
+    calls = []
+    assert Q.replay(q, lambda e: (calls.append(e["id"]), (6, LIVE_202, True))[1]) == [] and calls == []
+    assert entries(q) == [qid(9) + ".json"]
+
+
 @pytest.mark.parametrize("out", [LIVE_202, R(202, stored=False, feedback_only=True), R(200, stored=False)])
 def test_feedback_only_202_stored_false_replay_is_delivered_and_removed(qdir, out):
     queued_vote(qdir)

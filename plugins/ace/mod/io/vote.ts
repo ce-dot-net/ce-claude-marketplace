@@ -6,10 +6,9 @@ import { REJECTION_PREV_MAX_AGE_S } from '../lib/evidence'
 import { buildTrace } from '../lib/trace'
 import { healthMeta } from './health'
 import { nowIso, relLog } from './log'
-import { safeComponent } from '../lib/state'
 import { readJson, readText, rm, run, writePrivate } from './fs'
 import { interpreter } from './python'
-import { type VoteKind, voteLock } from './reaction'
+import { type VoteKind, claimDir, voteLock, weakKey } from './reaction'
 import { type Load, type Sess, readOrigin, pendingVoteFile, takeVote, uuid, voteScopeEnabled, voteTags } from './state'
 
 // A pending vote becomes a QUEUED feedback trace through the trace queue the learn already uses (the park path: ace_trace_queue.py --enqueue,
@@ -23,9 +22,11 @@ import { type Load, type Sess, readOrigin, pendingVoteFile, takeVote, uuid, vote
 // ONE hand-over to the trace queue for every producer (the learn's park and launcher-reclaim paths, the session.end flush): run `--enqueue` and VERIFY that
 // the entry file exists. The script exits 0 also when it queued nothing (queue off, invalid meta, maybe_sent); it can time out after the entry was written
 // (then the entry counts: no double send). exit0 = the script's own verdict (callers keep their learn_lost rows on it), entry = what counts as sent.
-export async function enqueueVerified($: any, s: Sess, python: string, utils: string, file: string, queue: string, qid: string): Promise<{ exit0: boolean; entry: boolean }> {
+// dueNow (a vote's hand-over: nothing was tried): `--due-now`, the entry is due at once (no backoff) for the replay started right after it.
+// The queue dir comes from the job's own root; CLAUDE_PLUGIN_DATA = the mod's root anyway (as io/python.ts refreshInterpreter), so no Python side resolves another.
+export async function enqueueVerified($: any, s: Sess, python: string, utils: string, file: string, queue: string, qid: string, dueNow = false): Promise<{ exit0: boolean; entry: boolean }> {
   if (!python.trim()) return { exit0: false, entry: false }  // no Python >= 3.10: nothing can be queued (the caller logs learn_lost)
-  const q = await run($, [python.trim(), '-I', `${utils}/ace_trace_queue.py`, '--enqueue', file, queue], { timeoutMs: 5000 })
+  const q = await run($, [python.trim(), '-I', `${utils}/ace_trace_queue.py`, '--enqueue', ...(dueNow ? ['--due-now'] : []), file, queue], { timeoutMs: 5000, env: { CLAUDE_PLUGIN_DATA: s.root } })
   const entry = await $.fs.exists(`${s.root}/trace-queue/${qid}.json`).catch(() => false)
   return { exit0: !!q && q.exitCode === 0, entry }
 }
@@ -124,13 +125,14 @@ export async function flushVote($: any, L: Load, s: Sess, o: { when: 'cast' | 's
     meta: { org: s.org ?? null, project: s.project, retrieval_id: null,  // the replay passes meta.retrieval_id as a flag: never set
       applied_log_ids: [], hook: o.when === 'cast' ? 'VoteCast' : 'SessionEnd', agent_type: 'main', session_id: s.sessionId } })  // the queue's rows only (ace_trace_queue.py _row)
   if (!python.trim()) { await rm($, traceFile); return fail('no_python', qid) }  // no interpreter: nothing can be queued; the vote stays parked by `fail`
-  const q = await enqueueVerified($, s, python, utils, traceFile, queue, qid)
+  const q = await enqueueVerified($, s, python, utils, traceFile, queue, qid, true)
   await rm($, traceFile)
   if (!q.entry) return fail(q.exit0 ? 'no_queue_entry' : 'enqueue_failed', qid)  // exit 0 without an entry (queue off, rejected meta) is no delivery
   await rm($, claimed)
-  // the vote leaves now, not at the next good learn: the same detached replay the learn child starts after a good send (ace_trace_queue.spawn_replay,
-  // through its --session-start entry without --sweep: it returns at once; a held login or an empty queue sends nothing)
-  await run($, [python.trim(), '-I', `${utils}/ace_trace_queue.py`, '--session-start', '--cwd', s.logRoot], { timeoutMs: 5000 }).catch(() => null)
+  // the vote is sent now, not at the next good learn: the entry is due at once (--due-now) and this starts the same detached replay the learn child
+  // starts after a good send (ace_trace_queue.spawn_replay, through its --session-start entry without --sweep: it returns at once; a held login, the
+  // queue switched off or a sink sends nothing), on the mod's own queue root
+  await run($, [python.trim(), '-I', `${utils}/ace_trace_queue.py`, '--session-start', '--cwd', s.logRoot], { timeoutMs: 5000, env: { CLAUDE_PLUGIN_DATA: s.root } }).catch(() => null)
   await relLog($, s, { timestamp: await nowIso($), event: 'vote_flushed', kind, ids: v.ids.length, detect_source: trace.feedback?.detect_source ?? null,
     queued: true, when: restored.has(kind) ? 'restore' : o.when, trace_id: qid, ...v.tags, session_id: s.sessionId, source: 'mod' })
   return true
@@ -156,9 +158,9 @@ export async function expireVotes($: any, s: Sess): Promise<void> {
         await run($, ['mv', '-n', claimed, f])
         if (await $.fs.exists(claimed).catch(() => false)) {  // the slot took a newer cast meanwhile: the newest vote wins, this one is dropped with its row
           await rm($, claimed)
-          const tsid = typeof d?.task_session_id === 'string' && d.task_session_id ? d.task_session_id : undefined
-          if (tsid && (await readText($, voteLock(s)))?.trim() === tsid) await rm($, voteLock(s))
-          if (tsid) await rm($, `${s.sdir}/vote-claim-${safeComponent(tsid)}`)
+          const tsid = typeof d?.task_session_id === 'string' && d.task_session_id ? d.task_session_id : undefined, weak = d?.detect_source === 'model_weak'
+          if (tsid && (await readText($, voteLock(s)))?.trim() === (weak ? weakKey(tsid) : tsid)) await rm($, voteLock(s))
+          if (tsid) await rm($, claimDir(s, tsid, weak))
           await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason: 'displaced', ...voteTags(d), session_id: s.sessionId, source: 'mod' }).catch(() => {})
         }
         continue
@@ -168,12 +170,34 @@ export async function expireVotes($: any, s: Sess): Promise<void> {
     } catch { /* never breaks a turn end */ }
   }
 }
+// session end, a folder that goes: the FIRST vote step (plain moves, before anything slow). Every vote file of this session still in the folder, a
+// pending one or the claim of a send in flight, is parked in the project dir (the existing names; a flush restores and sends it): one non-terminal
+// vote_parked {why: session_end, where: parked}; a move that fails leaves it in the folder, whose removal (rm exit 0) ends it with its one vote_dropped
+// folder_removed (votesInFolder reads claim files too). Headless and sink sessions: none (their
+// flush ends each vote with its own row, without a queue call).
+// ponytail: a send in flight that then succeeds was parked too: that vote can go twice (fresh key), as in the orphan sweep's case.
+export async function parkAtEnd($: any, L: Load, s: Sess): Promise<void> {
+  if (L.interactive === false || (await $.env.get('ACE_TRACE_SINK'))?.trim()) return
+  for (const e of await $.fs.list(s.sdir).catch(() => []) as any[]) {
+    const m = /^pending-(downvote|upvote)\.json(?:\.claim-.*)?$/.exec(String(e.name))
+    if (!m) continue
+    try {
+      const src = `${s.sdir}/${e.name}`, d = await readJson($, src), mv = await run($, ['mv', '-n', src, `${s.pdir}/unsent-vote-${m[1]}-${uuid()}.json`])
+      if (mv?.exitCode === 0 && !(await $.fs.exists(src).catch(() => true)))
+        await relLog($, s, { timestamp: await nowIso($), event: 'vote_parked', kind: m[1], why: 'session_end', where: 'parked', ...voteTags(d), session_id: s.sessionId, source: 'mod' }).catch(() => {})
+    } catch { /* the end goes on */ }
+  }
+}
 // a session folder about to be removed (session end: folder_removed; the start-up sweep of old folders: orphaned): one vote_dropped row per pending
 // vote file still in it. votesInFolder reads them (before the rm: they go with the folder), noteVotes writes the rows (session end: only once the rm
 // exited 0). Never throws.
 export async function votesInFolder($: any, dir: string): Promise<{ kind: VoteKind; d: any }[]> {
   const out: { kind: VoteKind; d: any }[] = []
   for (const kind of ['downvote', 'upvote'] as const) { const d = await readJson($, `${dir}/pending-${kind}.json`).catch(() => undefined); if (d !== undefined) out.push({ kind, d }) }
+  for (const e of await $.fs.list(dir).catch(() => []) as any[]) {  // a claim of a send that never finished: a vote too
+    const m = /^pending-(downvote|upvote)\.json\.claim-/.exec(String(e.name))
+    if (m) out.push({ kind: m[1] as VoteKind, d: await readJson($, `${dir}/${e.name}`).catch(() => undefined) })
+  }
   return out
 }
 export async function noteVotes($: any, s: Sess, votes: { kind: VoteKind; d: any }[], reason: 'folder_removed' | 'orphaned'): Promise<void> {

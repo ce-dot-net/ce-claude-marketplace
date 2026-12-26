@@ -27,13 +27,27 @@ export const voteLock = (s: Sess) => `${s.sdir}/last-downvoted-task`  // name ke
 // A weak vote (model_weak, machine-judged) locks its task only weakly: the lock reads 'weak:<key>' and its claim dir is its own, so the person's own
 // (strong) vote of that task is still taken; a second weak vote, or a weak vote after a strong one, is refused 'voted'.
 export const weakKey = (key: string) => `weak:${key}`
-const claimDir = (s: Sess, key: string, weak: boolean) => `${s.sdir}/vote-claim-${weak ? 'weak-' : ''}${safeComponent(key)}`
+export const claimDir = (s: { sdir: string }, key: string, weak: boolean) => `${s.sdir}/vote-claim-${weak ? 'weak-' : ''}${safeComponent(key)}`
 // The cast-time send runs detached ($.clock.after, as the model judge): the prompt, the command answer and the key toast never wait for the queue.
-// The pending file is durable: a process that dies before the send leaves it to the session-end flush and the 6 h net.
-const sends = new Set<Promise<void>>()  // ponytail: module-level (a reload drops them; the file stays); the tests wait on it
-export const flushSends = () => Promise.all([...sends]).then(() => undefined)
-export function later($: any, work: () => Promise<unknown>): void {
-  $.clock.after(1, () => { const p: Promise<void> = work().then(() => undefined, () => undefined).finally(() => { sends.delete(p) }); sends.add(p) })
+// The pending file is durable: a process that dies before the send leaves it to the session-end flush and the 6 h net. A send is tracked from the
+// moment it is scheduled; scheduling that throws sends in line instead.
+type Send = { timer?: { cancel?: () => void }; run?: Promise<void> }
+const sends = new Set<Send>()  // ponytail: module-level (a reload drops them; the file stays)
+export const flushSends = () => Promise.all([...sends].map(x => x.run)).then(() => undefined)  // the started ones (the tests wait on it)
+export async function later($: any, work: () => Promise<unknown>): Promise<void> {
+  const x: Send = {}
+  const fire = () => { if (x.run) return; x.timer = undefined; x.run = work().then(() => undefined, () => undefined).finally(() => { sends.delete(x) }) }
+  sends.add(x)
+  try {
+    const r: any = $.clock.after(1, fire)
+    x.timer = r
+    if (r && typeof r.then === 'function') r.then(undefined, fire)  // a timer refused after the call: sent in line all the same
+  } catch { fire(); await x.run }  // scheduling refused: sent in line
+}
+// session end (bounded by the host: no wait here): a send not yet started is cancelled (the session-end steps take its vote: the pending file is still
+// there); one already running goes on (its claim file is parked if the folder goes). A timer that cannot be cancelled fires later and finds nothing.
+export function cancelSends(): void {
+  for (const x of [...sends]) if (!x.run) { try { x.timer?.cancel?.() } catch { /* fires later and finds nothing */ } sends.delete(x) }
 }
 
 // ---------- the target record ----------
@@ -184,9 +198,10 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
   const unresolved = t.kind === 'unresolved' && !d.only
   if (!(await $.fs.exists(s.sdir))) return refuseReaction($, s, dd, t, 'session_gone')  // session.end removed it while the model answered (the log is in the project's logs dir)
   if (unresolved && !t.target) return refuseReaction($, s, dd, t, 'no_target')  // 8.4.5: an unresolved vote without a UUID target books nothing on the server
-  if (d.path !== 'model_weak') await supersedeWeak($, s, t.tsid)  // a strong vote replaces a still-pending weak one of the same task
   const weak = d.path === 'model_weak', lock = t.lockKey ? (await readText($, voteLock(s)))?.trim() : undefined
   if (t.lockKey && (lock === t.lockKey || weak && lock === weakKey(t.lockKey))) return refuseReaction($, s, dd, t, 'voted')
+  // the one lock file names the LAST voted task: a weak vote also reads the task's strong claim dir (another task's vote may have overwritten the lock)
+  if (t.lockKey && weak && await $.fs.exists(claimDir(s, t.lockKey, false)).catch(() => false)) return refuseReaction($, s, dd, t, 'voted')
   // a still-pending vote of the SAME kind for ANOTHER target (in the moment between its cast and its detached send, or after its hand-over failed and it
   // fell back to the slot) is never touched: this reaction is refused (no claim, no lock), the older vote goes out first, and then this task can be voted on. A target is its task id; without one, the vote's lock key ('none:<at>'): two votes
   // without a task id are the same target only with the same lock key (null never equals null).
@@ -201,6 +216,7 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
   } }
   const claim = t.lockKey ? await claimVote($, claimDir(s, t.lockKey, weak)) : 'ok'
   if (claim !== 'ok') return refuseReaction($, s, dd, t, claim === 'held' ? 'claim_failed' : 'claim_error')
+  if (!weak) await supersedeWeak($, s, t.tsid)  // only once the strong vote holds its claim: a strong vote refused above never drops the weak one
   const ids = d.only ?? t.ids, scope = d.only || t.kind === 'shown' ? 'shown' : 'evidenced'
   const at = await $.clock.now() / 1000, shown = scope === 'shown' ? { vote_scope: 'shown' } : {}, rid = t.rid ? { retrieval_id: t.rid } : {}, tags = { reaction_id: dd.reactionId, path: d.path, ...(t.tsid === null && t.lockKey ? { lock_key: t.lockKey } : {}) }
   // the key order of each path as before this module, then the local join keys (golden: tests/reaction.test.ts)
@@ -228,7 +244,7 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
   if (ui) await $.state.set(VOTE_STATE, `voted:${t.tsid}`).catch(() => {})  // the row draws again and finds its lock
   const L = from.L
   if (L) { const send = () => flushVote($, L, s, { when: 'cast', kind: d.kind }).catch(() => false)  // the send at once (gates inside: headless, sink, weak_rejection, 6 h)
-    if (d.path === 'model' || weak) await send(); else later($, send) }
+    if (d.path === 'model' || weak) await send(); else await later($, send) }
   return 'ok'
 }
 
@@ -244,11 +260,20 @@ async function weakPending($: any, s: Sess, tsid: string): Promise<boolean> {
   const d = await readJson($, pendingVoteFile(s, 'downvote'))
   return d?.detect_source === 'model_weak' && d.task_session_id === tsid
 }
-// Replaces it: the file is claimed by an atomic rename (a learn that takes it meanwhile wins, then the task counts as voted), removed with its lock and claim dir.
+// Replaces it: the file is claimed by an atomic rename (a send that takes it meanwhile wins: then the weak vote has left, the strong one follows), removed
+// with its lock and claim dir. A weak vote parked in the project dir after a failed hand-over is replaced the same way.
 async function supersedeWeak($: any, s: Sess, tsid: string | null | undefined): Promise<boolean> {
-  if (!tsid || !(await weakPending($, s, tsid))) return false
+  if (!tsid) return false
+  let f = pendingVoteFile(s, 'downvote')
+  if (!(await weakPending($, s, tsid))) {
+    const names = ((await $.fs.list(s.pdir).catch(() => [])) as any[]).map(e => e.name as string).filter(n => n === 'unsent-vote-downvote.json' || n.startsWith('unsent-vote-downvote-') && n.endsWith('.json'))
+    let hit: string | undefined
+    for (const n of names) { const d = await readJson($, `${s.pdir}/${n}`); if (d?.detect_source === 'model_weak' && d.task_session_id === tsid) { hit = n; break } }
+    if (!hit) return false
+    f = `${s.pdir}/${hit}`
+  }
   // the name is one the claim sweep knows (io/vote.ts sweepClaims): a leftover of a crash is removed there once stale
-  const f = pendingVoteFile(s, 'downvote'), t = `${f}.superseded-${Math.floor(await $.clock.now())}-${uuid()}`
+  const t = `${f}.superseded-${Math.floor(await $.clock.now())}-${uuid()}`
   const mv = await run($, ['mv', '-n', f, t])
   if (!mv || mv.exitCode !== 0 || await $.fs.exists(f).catch(() => true)) return false
   const d = await readJson($, t)

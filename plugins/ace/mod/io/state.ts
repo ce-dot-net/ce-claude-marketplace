@@ -497,7 +497,7 @@ export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote'): Pr
   const tags = voteTags(d)  // log rows only: the caller passes the rest of this object to buildTrace, which reads named fields (never tags)
   const row = async (event: string, x: Record<string, unknown>) => { await relLog($, s, { timestamp: await nowIso($), event, kind, ...x, ...tags, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
   const mv = await run($, ['mv', '-n', f, claimed])
-  if (!mv || mv.exitCode !== 0) { await row('vote_dropped', { reason: 'claimed_by_other' }); return undefined }
+  if (!mv || mv.exitCode !== 0) { await row('vote_claim_lost', {}); return undefined }  // the winner delivers it: never a terminal row here
   // a weak-rejection vote goes only while the server still announces "weak_rejection": else it is dropped unsent (never sent as another detect_source)
   // the same condition as at cast time (handlers/prompt.ts): weak_rejection still announced now
   if (d?.detect_source === 'model_weak' && !(await weakRejectionAnnounced($, s))) { await rm($, claimed); await row('vote_dropped', { reason: 'weak_rejection_off' }); return undefined }
