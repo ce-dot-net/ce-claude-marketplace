@@ -77,10 +77,13 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
   const unload = reason === 'unload'
   const createdHere = !!s && L.folderCreated === s.sdir
   const removes = FINAL_END.has(reason) || (reason === 'other' && L.interactive === false && createdHere)
-  // the session_end row says what happened (round 11): written once after the work, in a finally. The input names no process or loop (SessionEndInput: reason,
-  // sessionId, resume only); interactive (session.start's isInteractive) and created_here are what this load knows about itself
-  const hadFolder = s ? await $.fs.exists(s.sdir).catch(() => false) : false
-  let removed = false, keptWhy = removes ? 'error' : reason === 'other' && L.interactive === false ? 'not_created_here' : 'reason'
+  // FIRST, before any step that can run into the host's bound: which end this is and what it intends (will_remove; kept_why only when it keeps the folder).
+  // The input names no process or loop (SessionEndInput: reason, sessionId, resume only); interactive (session.start's isInteractive) and created_here
+  // are what this load knows about itself. A final end's outcome is its own row, in the finally below.
+  if (s) await relLog($, s, { timestamp: await nowIso($), event: 'session_end', reason, will_remove: removes,
+    ...(removes ? {} : { kept_why: reason === 'other' && L.interactive === false ? 'not_created_here' : 'reason' }),
+    had_folder: await $.fs.exists(s.sdir).catch(() => false), interactive: L.interactive ?? null, created_here: createdHere, session_id: s.sessionId, source: 'mod' }).catch(() => {})
+  let removed = false, keptWhy = 'error'
   // item 1b: the process exits after this; a self-eval still waiting would take its learn with it. Stop waiting, send H2.
   // LOAD (also at unload): these promises live in this load's memory and die with it
   for (const p of [...L.pendingLearns]) { p.ctl.abort(); await p.flush().catch(() => false) }
@@ -120,14 +123,14 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
         const st = await $.fs.stat(`${s.sdir}/${f.name}`).catch(() => null)
         if (st && now - st.mtimeMs < LEARN_LOCK_MS) busy = true
       }
-      // the folder goes only on a final end (FINAL_END, a headless other this load created); its removal is a row of its own (the session_end row follows, in the finally)
-      if (busy && removes) keptWhy = 'busy'
-      if (!busy && removes) { await noteVotesInFolder($, s, s.sdir, 'folder_removed'); await relLog($, s, { timestamp: await nowIso($), event: 'session_folder_removed', reason, session_id: s.sessionId, source: 'mod' }).catch(() => {}); removed = (await rm($, s.sdir))?.exitCode === 0 }
+      // the folder goes only on a final end (FINAL_END, a headless other this load created); the outcome row is written in the finally
+      if (busy) keptWhy = 'busy'
+      else if (removes) { await noteVotesInFolder($, s, s.sdir, 'folder_removed'); keptWhy = 'rm_failed'; removed = (await rm($, s.sdir))?.exitCode === 0 }
       }
     }
-  } finally {
-    if (s) await relLog($, s, { timestamp: await nowIso($).catch(() => null), event: 'session_end', reason, kept: !removed, ...(removed ? {} : { kept_why: keptWhy }), had_folder: hadFolder,
-      interactive: L.interactive ?? null, created_here: createdHere, session_id: s.sessionId, source: 'mod' }).catch(() => {})
+  } finally {  // a final end's outcome, exactly one row: removed (rm exit 0) or kept with why busy | error | rm_failed
+    if (s && removes) await relLog($, s, { timestamp: await nowIso($).catch(() => null), reason, ...(removed ? { event: 'session_folder_removed' } : { event: 'session_folder_kept', why: keptWhy }),
+      session_id: s.sessionId, source: 'mod' }).catch(() => {})
   } } catch { /* never block the exit */ }
   // LOAD (also at unload): bounded sends of receipts due now; what is left stays on disk for the next load or session
   // 8.4.25: the show receipts due now, LAST and bounded: at most 2 sends, raced against a 4 s deadline (a hung send never holds the exit; the rest waits for the next start)
