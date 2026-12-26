@@ -161,3 +161,39 @@ for (const [name, origin] of [['composer', { kind: 'composer' }], ['bridge', { k
     await $.prompt.submit({ text: RELAY, wait: false, ...(origin ? { origin } : {}), isMeta: false } as any)
     expect([h.state()?.task_origin, rowsOf(h, 'search').at(-1).declared_machine]).toEqual(['relay', true])
   })
+
+// the opener reclassifies only composer, bridge and origin-less prompts; every other kind keeps the pre-branch handling (skipped through the declared list)
+for (const kind of ['sdk', 'channel', 'slack-ping'])
+  test(`a declared opener with origin ${kind}: skipped machine_prompt as before, no search, no task, no declared_machine`, async ($, on) => {
+    const h = mk(on)
+    await start($)
+    const searched = h.searches().length
+    await $.prompt.submit({ text: RELAY, wait: false, origin: { kind }, isMeta: false } as any)
+    const sk = rowsOf(h, 'search_skipped').at(-1)
+    expect([h.searches().length - searched, !!h.state(), sk.reason, 'declared_machine' in sk]).toEqual([0, false, 'machine_prompt', false])
+  })
+test('isMeta true with origin composer and the opener: a relay task', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  await $.prompt.submit({ text: RELAY, wait: false, origin: { kind: 'composer' }, isMeta: true } as any)
+  expect(h.state()?.task_origin).toBe('relay')
+})
+test('a command whose args start with the opener is no relay message (the command handling as before, no declared_machine)', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  await $.prompt.submit({ text: '/review ' + RELAY, command: { name: 'review', args: RELAY }, wait: false, origin: { kind: 'composer' }, isMeta: false } as any)
+  const sk = rowsOf(h, 'search_skipped').at(-1)
+  expect([h.state()?.task_origin, sk.reason, sk.has_command, 'declared_machine' in sk, humans(h)]).toEqual([undefined, 'machine_prompt', true, false, 1])
+})
+// word boundary: an opener that ends in a letter or digit must be followed by the end of the text or a character that is neither
+const WORD = { ...ENV, ACE_MACHINE_PROMPT_PREFIXES: 'relay' }
+for (const [opener, text, isRelay] of [['relay', 'relayout the css grid of the docs page', false], ['relay', 'relay: rebuild the docs index now', true],
+  ['relay', 'relay rebuild the docs index now', true], ['relay', 'relay', true], ['relay note:', 'relay note:rebuild the docs index now', true]] as const)
+  test(`opener "${opener}" and "${text}": ${isRelay ? 'a relay message' : 'a typed task'}`, async ($, on) => {
+    const h = mk(on, { ...WORD, ACE_MACHINE_PROMPT_PREFIXES: opener })
+    await start($)
+    await typed($, text)
+    const row = rowsOf(h, 'search', 'search_skipped').at(-1)
+    expect([!!row.declared_machine, humans(h), isRelay || h.state()?.task_origin === undefined]).toEqual([isRelay, isRelay ? 0 : 1, true])
+    if (!isRelay) expect([row.event, !!h.state()]).toEqual(['search', true])  // searched as a person's task
+  })

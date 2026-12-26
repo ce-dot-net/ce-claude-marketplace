@@ -43,10 +43,17 @@ export function skipReason(prompt: string, minChars = 12, extra: string[] = []):
 // a relay message: the text (trimmed, after the leading reminders skipReason strips, case ignored) opens with an opener the project DECLARED
 // (ACE_MACHINE_PROMPT_PREFIXES, Sess.extraPrefixes). Automation typing into a terminal arrives as origin composer and isMeta false, so only the
 // declared opener tells it apart from a person. The built-in MACHINE_PROMPT_PREFIXES are not part of this test (they keep their own rules).
+// Word boundary: an opener that ends in a letter or digit counts only before the end of the text or a character that is neither ("relay" is no "relayout").
 export function isDeclaredRelay(prompt: unknown, declared: string[]): boolean {
   const t = String(prompt ?? '').trim().replace(LEADING_REMINDER, '').trim().toLowerCase()
-  return declared.some(p => !!p && t.startsWith(p.toLowerCase()))
+  return declared.some(p => {
+    const o = p.toLowerCase()
+    return !!o && t.startsWith(o) && (!/[\p{L}\p{N}]$/u.test(o) || !/^[\p{L}\p{N}]/u.test(t.slice(o.length)))
+  })
 }
+// the origins whose prompt a declared opener may reclassify: those the host treats as typed by the person (no origin object, composer, bridge).
+// Every other kind keeps its own handling (sdk, channel, slack-ping: a declared opener skips them as machine_prompt; a machine origin stays authoritative).
+export const relayEligible = (origin: { kind?: string } | undefined | null) => !origin || origin.kind === 'composer' || origin.kind === 'bridge'
 
 // mod-only: slash commands that carry no task of their own (ACE's, and session built-ins whose arguments are not work).
 const NO_TASK_COMMANDS = new Set(['compact', 'clear', 'model', 'config', 'help', 'status', 'memory', 'resume', 'mcp', 'hooks',

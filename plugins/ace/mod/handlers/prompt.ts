@@ -17,7 +17,7 @@ import { noteReceipt } from './show_receipt'
 import { endPending } from './action_trigger'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
 import { redact, redactedEmpty } from '../lib/redact'
-import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, domainNames, expandAbbreviations, isDeclaredRelay, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
+import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, domainNames, expandAbbreviations, isDeclaredRelay, isNoTaskCommand, relayEligible, skipReason, stripMachineWrapper } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { unknownPasteShape } from '../lib/paste'
@@ -318,8 +318,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // a relay message (a declared opener, lib/text.ts isDeclaredRelay): automation typed it into a prompt the host would treat as typed (isMeta does not matter). At turn start it is a learned
   // machine task of kind 'relay' (the peer path); its remaining skip rules (too short, a built-in machine prefix, an ace command) read the text with the
   // opener in place but without the declared list (its own opener must not skip it). Mid-turn it stays a machine text (io/usermsg.ts), never judged.
-  // only a prompt that would otherwise go the typed path (no origin, or one that is no machine origin): a host-set machine origin stays authoritative
-  const relay = !e.command && !(e.origin && MACHINE_ORIGINS.has(e.origin.kind)) && isDeclaredRelay(text, s.extraPrefixes)
+  // only a prompt the host treats as typed (no origin, composer, bridge: lib/text.ts relayEligible); every other origin keeps its own handling
+  const relay = !e.command && relayEligible(e.origin) && isDeclaredRelay(text, s.extraPrefixes)
   if (!midTurn && !e.command) L.declaredMachine = relay
   const machineKind: string | undefined = midTurn || e.command ? undefined : relay ? 'relay'
     : e.origin && LEARNED_MACHINE_ORIGINS.has(e.origin.kind) && !(e.isMeta === true && wrapperOf(text) === 'agent_message') ? e.origin.kind : undefined
@@ -327,7 +327,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const reason0 = machineKind ? (skipReason(body, s.minChars, relay ? [] : s.extraPrefixes) ? 'machine_prompt' : null)
     : e.origin && MACHINE_ORIGINS.has(e.origin.kind) ? 'machine_prompt'
     : e.isMeta ? 'machine_prompt' : e.command && isNoTaskCommand(e.command.name) ? (/^ace([:-]|$)/i.test(e.command.name) ? 'ace_command' : 'no_task_command')
-    : skipReason(text, s.minChars, s.extraPrefixes)
+    : skipReason(text, s.minChars, relayEligible(e.origin) && !e.command ? [] : s.extraPrefixes)  // an eligible prompt with a declared opener is relay above; a near miss ("relayout") is typed
   // the skip rules read the raw text; a text that redacts to markers only is not searched (it would send only markers)
   const reason1 = reason0 ?? (redactedEmpty(body, redact(body)) ? 'redacted_empty' : null)
   // a learned-kind machine prompt (peer ...) never replaces a person's task, whatever the partial-trace gate says: a deferred one stays the task its turn's work
@@ -476,7 +476,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
 export async function promptSubmit($: HookArgs<'prompt.submit'>[0], L: Load, e: HookArgs<'prompt.submit'>[1], next: HookArgs<'prompt.submit'>[2]) {
   // 8.2.2 trace origin fields: every prompt counts (machine ones too), before any skip or error
   const s0 = await ensure($, L).catch(() => null)
-  if (s0) await notePrompt($, s0, e.origin?.kind, !e.command && !(e.origin && MACHINE_ORIGINS.has(e.origin.kind)) && isDeclaredRelay(e.text, s0.extraPrefixes))
+  if (s0) await notePrompt($, s0, e.origin?.kind, !e.command && relayEligible(e.origin) && isDeclaredRelay(e.text, s0.extraPrefixes))
   if (L.compacted) L.compacted = false
   L.learnedTurns.clear()  // a new prompt begins a new turn: its turn.complete learns once (handlers/turn.ts)
   let out: any = e
