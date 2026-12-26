@@ -12,16 +12,16 @@ const rowsOf = (h: any, ev: string) => h.rows().filter((r: any) => r.event === e
 const end = ($: any, reason: string) => $.session.end({ reason, sessionId: SID, resume: {} } as any)
 const folderKept = (h: any) => h.files.has(`${SDIR}/patterns-used-main.json`)
 
-for (const [reason, word, kept] of [['clear', 'clear', false], ['resume', 'resume', false], ['logout', 'logout', false], ['prompt_input_exit', 'prompt_input_exit', false],
-  ['other', 'other', true], ['unload', 'unload', true], ['frobnicate', 'unknown', true]] as const)
-  test(`session end ${reason}: one session_end row (reason ${word}, kept ${kept}); the folder ${kept ? 'stays' : 'goes'}`, async ($, on) => {
+for (const [reason, word, kept, why] of [['clear', 'clear', false, undefined], ['resume', 'resume', false, undefined], ['logout', 'logout', false, undefined], ['prompt_input_exit', 'prompt_input_exit', false, undefined],
+  ['other', 'other', true, 'reason'], ['unload', 'unload', true, 'reason'], ['frobnicate', 'unknown', true, 'reason']] as const)
+  test(`session end ${reason}: one session_end row (reason ${word}, kept ${kept}, kept_why ${why}); the folder ${kept ? 'stays' : 'goes'}`, async ($, on) => {
     const h = host(on, { search: () => ({ stdout: S8 }) })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
     await submit($)  // a task state on disk, no learn (no learn lock keeps the folder)
     await end($, reason)
     const r = rowsOf(h, 'session_end')
-    expect(r.map((x: any) => [x.reason, x.kept, x.session_id])).toEqual([[word, kept, SID]])
-    expect(Object.keys(r[0]).every(k => ['timestamp', 'event', 'reason', 'kept', 'had_folder', 'interactive', 'created_here', 'session_id', 'source', 'plugin_version'].includes(k))).toBe(true)
+    expect(r.map((x: any) => [x.reason, x.kept, x.kept_why, x.session_id])).toEqual([[word, kept, why, SID]])
+    expect(Object.keys(r[0]).every(k => ['timestamp', 'event', 'reason', 'kept', 'kept_why', 'had_folder', 'interactive', 'created_here', 'session_id', 'source', 'plugin_version'].includes(k))).toBe(true)
     expect(folderKept(h)).toBe(kept)
   })
 
@@ -30,7 +30,7 @@ test('a HEADLESS session end other (a finished -p run): kept false, the folder g
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
   await submit($)
   await end($, 'other')
-  expect(rowsOf(h, 'session_end').map((x: any) => [x.reason, x.kept])).toEqual([['other', false]])
+  expect(rowsOf(h, 'session_end').map((x: any) => [x.reason, x.kept, 'kept_why' in x])).toEqual([['other', false, false]])
   expect(folderKept(h)).toBe(false)
 })
 
@@ -82,8 +82,30 @@ test('a HEADLESS other in a process that did NOT create the folder (a -p child r
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
   await submit($)
   await end($, 'other')
-  expect(rowsOf(h, 'session_end').map((r: any) => [r.reason, r.kept, r.created_here])).toEqual([['other', true, false]])
+  expect(rowsOf(h, 'session_end').map((r: any) => [r.reason, r.kept, r.kept_why, r.created_here])).toEqual([['other', true, 'not_created_here', false]])
   expect(folderKept(h)).toBe(true)
+})
+// round 11: the row says what happened, not the intent: a final end whose folder a fresh learn lock or an exception keeps says kept true and why
+test('a final end while a learn lock is fresh: one session_end row kept true, kept_why busy; the folder stays, no session_folder_removed', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+  await submit($)
+  h.put(`${SDIR}/learn-inflight-x.lock`, '')  // a detached learn still runs
+  await end($, 'prompt_input_exit')
+  expect(rowsOf(h, 'session_end').map((r: any) => [r.reason, r.kept, r.kept_why])).toEqual([['prompt_input_exit', true, 'busy']])
+  expect([rowsOf(h, 'session_folder_removed').length, folderKept(h)]).toEqual([0, true])
+})
+test('a final end that runs into an exception before the removal: one session_end row kept true, kept_why error; the folder stays', async ($, on) => {
+  let armed = false, boom = false
+  const h = host(on, { search: () => ({ stdout: S8 }), clockThrow: () => boom && !(boom = false),  // one clock failure, right after the queued-prompt read
+    afterRead: (p: string) => { if (armed && p === `${SDIR}/mod-pending-main.v2.json`) { armed = false; boom = true } } })
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+  await submit($)
+  h.put(`${SDIR}/mod-pending-main.v2.json`, '{}')
+  armed = true
+  await end($, 'prompt_input_exit')
+  expect(rowsOf(h, 'session_end').map((r: any) => [r.reason, r.kept, r.kept_why])).toEqual([['prompt_input_exit', true, 'error']])
+  expect([rowsOf(h, 'session_folder_removed').length, folderKept(h)]).toEqual([0, true])
 })
 test('the start-up sweep removes a seen marker with the same 7-day rule as the folders', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })

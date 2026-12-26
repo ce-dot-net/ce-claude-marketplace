@@ -113,6 +113,35 @@ test('a pending vote aged 6 h at a deferred Stop: vote_dropped expired with its 
   expect(h.files.has(DOWN)).toBe(false)
   expect(rowsOf(h, 'vote_dropped').map((r: any) => [r.kind, r.reason, r.reaction_id, r.path, r.task_session_id])).toEqual([['downvote', 'expired', 'r-1', 'phrase', 'task-0']])
 })
+// round 11: expireVotes CLAIMS (mv -n) before it removes: what it drops is what it judged, one row per vote really dropped
+const claims = (h: any) => [...h.files.keys()].filter((k: string) => k.startsWith(DOWN + '.claim'))
+async function deferredStop($: any) {
+  await submit($); await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await $.classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] })
+  await done($, 'waiting')
+}
+test('an expired vote is claimed, then dropped: exactly one vote_dropped expired, no claim file left', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  h.put(DOWN, vote(T0S - 6 * H))
+  await deferredStop($)
+  expect([h.files.has(DOWN), claims(h), rowsOf(h, 'vote_dropped').map((r: any) => r.reason)]).toEqual([false, [], ['expired']])
+})
+test('a fresh cast that replaces an expired vote between the read and the removal is put back, no row', async ($, on) => {
+  const fresh = vote(T0S, { reaction_id: 'r-2' })
+  const h = host(on, { search: () => ({ stdout: S8 }),
+    afterRead: (p: string, f: Map<string, string>) => { if (p === DOWN && JSON.parse(f.get(p)!).reaction_id === 'r-1') f.set(p, fresh) } })
+  h.put(DOWN, vote(T0S - 6 * H))
+  await deferredStop($)
+  expect([h.files.get(DOWN), claims(h), rowsOf(h, 'vote_dropped').length]).toEqual([fresh, [], 0])
+})
+test('an expired vote another consumer claims between the read and the removal: no row from the expiry', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }),
+    afterRead: (p: string, f: Map<string, string>) => { if (p === DOWN) { f.set(`${SDIR}/taken-by-other`, f.get(p)!); f.delete(p) } } })
+  h.put(DOWN, vote(T0S - 6 * H))
+  await deferredStop($)
+  expect([h.files.has(`${SDIR}/taken-by-other`), rowsOf(h, 'vote_dropped').length]).toEqual([true, 0])
+})
 test('a younger pending vote stays at a turn end', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   h.put(DOWN, vote(T0S - 5 * H))

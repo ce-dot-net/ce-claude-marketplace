@@ -333,3 +333,44 @@ test('(8h) the fake host keeps the real contract: $.fs.list gives a directory mt
   const st = await $.fs.stat(`${PDIR}/sessions/s1`)
   expect(st.kind).toBe('dir'); expect(st.mtimeMs).toBe(h.now())
 })
+
+// round 11: the onDir callback (a pending vote's vote_dropped orphaned row) sees ONLY folders the sweep removes (the 8.4.29 bug class), a throwing
+// callback never stops the rm, and the whole onDir phase has one 2000 ms budget on $.clock (the rm of every orphan still runs)
+const S = `${PDIR}/sessions`
+const sweepWith = async ($: any, onDir: (d: string) => any) => sweepOrphans($, { root: ROOT, sdir: SDIR, pdir: PDIR } as any, onDir as any)
+test('(8i) onDir is never called for the current session folder, a fresh-marker sibling, an unstatable or timeless sibling, or a young sibling', async (_$, on) => {
+  const { h, $ } = direct(on, { statFail: (p: string) => p === `${S}/unstatable` ? 'EACCES: stat ' + p : undefined })
+  for (const n of ['old', 'alive', 'registered', 'unstatable', 'timeless']) h.put(`${S}/${n}/x`, '1')
+  h.put(`${SDIR}/patterns-used-main.json`, '{}')
+  h.advance(8 * DAY)
+  h.mtime.set(SDIR, h.now() - 8 * DAY)
+  for (const [n, m] of [['alive', ALIVE], ['registered', REGISTERED]]) { h.put(`${S}/${n}/${m}`, '1'); h.mtime.set(`${S}/${n}`, h.now() - 8 * DAY) }
+  h.put(`${S}/young/x`, '1')  // the listing gives it mtimeMs 0 like every directory
+  const stat = $.fs.stat
+  $.fs.stat = async (p: string) => p === `${S}/timeless` ? { ...(await stat(p)), mtimeMs: 0 } : stat(p)
+  const seen: string[] = []
+  await sweepWith($, async (d: string) => { seen.push(d) })
+  expect(seen).toEqual([`${S}/old`])
+  expect(h.files.has(`${S}/old/x`)).toBe(false)
+  for (const n of ['alive', 'registered', 'unstatable', 'timeless', 'young']) expect(h.files.has(`${S}/${n}/x`)).toBe(true)
+  expect(h.files.has(`${SDIR}/patterns-used-main.json`)).toBe(true)
+})
+test('(8j) an onDir that throws (synchronously or by rejecting) does not stop the rm of the orphans', async (_$, on) => {
+  const { h, $ } = direct(on)
+  for (const n of ['o1', 'o2', 'o3']) h.put(`${S}/${n}/x`, '1')
+  h.advance(8 * DAY)
+  let n = 0
+  await sweepWith($, (d: string) => { n++; if (d.endsWith('/o1')) throw new Error('sync'); return Promise.reject(new Error('async')) })
+  expect(n).toBe(3)
+  for (const o of ['o1', 'o2', 'o3']) expect(h.files.has(`${S}/${o}/x`)).toBe(false)
+})
+test('(8k) the onDir phase stops calling after its 2000 ms budget; the one rm still removes every orphan', async (_$, on) => {
+  const { h, $ } = direct(on)
+  for (const n of ['o1', 'o2', 'o3', 'o4']) h.put(`${S}/${n}/x`, '1')
+  h.advance(8 * DAY)
+  const seen: string[] = []
+  await sweepWith($, async (d: string) => { seen.push(d); h.advance(1500) })  // each call costs 1.5 s
+  expect(seen.length).toBe(2)  // at 0 ms and 1500 ms; at 3000 ms the budget is used up
+  for (const o of ['o1', 'o2', 'o3', 'o4']) expect(h.files.has(`${S}/${o}/x`)).toBe(false)
+  expect(h.runs.filter((r: any) => r.argv[0] === 'rm' && r.argv.some((a: string) => /sessions\/o\d$/.test(a))).length).toBe(1)
+})

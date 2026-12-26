@@ -155,12 +155,24 @@ export async function settleVote($: any, s: Sess, kind: VoteKind, v: { claimed?:
 
 // A pending vote never ends without a row. expireVotes (every main turn end): a vote 6 h old or more is removed with vote_dropped reason expired (takeVote
 // would drop it at the next learn, but a session whose turns are deferred or skipped may never learn). Never throws.
+// round 11: it CLAIMS first (`mv -n` to a claim name, as takeVote): the claimed content decides; a younger one (a fresh cast slipped in) goes back, no row;
+// a failed claim (another consumer took it) writes no row. One expired row per vote really dropped.
+async function isOld($: any, d: any): Promise<boolean> { const at = num(d?.at); return d !== undefined && at !== undefined && await $.clock.now() / 1000 - at >= REJECTION_PREV_MAX_AGE_S }
 export async function expireVotes($: any, s: Sess): Promise<void> {
   for (const kind of ['downvote', 'upvote'] as const) {
     try {
-      const f = pendingVoteFile(s, kind), d = await readJson($, f), at = num(d?.at)
-      if (d === undefined || at === undefined || await $.clock.now() / 1000 - at < REJECTION_PREV_MAX_AGE_S) continue
-      await rm($, f)
+      const f = pendingVoteFile(s, kind)
+      if (!await isOld($, await readJson($, f))) continue
+      const claimed = `${f}.claim-${Math.floor(await $.clock.now())}-${uuid()}`
+      const mv = await run($, ['mv', '-n', f, claimed])
+      if (!mv || mv.exitCode !== 0 || !await $.fs.exists(claimed).catch(() => false)) continue
+      const d = await readJson($, claimed)
+      if (!await isOld($, d)) {
+        await run($, ['mv', '-n', claimed, f])
+        if (await $.fs.exists(claimed).catch(() => false)) await rm($, claimed)  // ponytail: the slot took a newer cast meanwhile: the newest vote wins
+        continue
+      }
+      await rm($, claimed)
       await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason: 'expired', ...voteTags(d), session_id: s.sessionId, source: 'mod' }).catch(() => {})
     } catch { /* never breaks a turn end */ }
   }
