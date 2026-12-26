@@ -427,9 +427,10 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
           L.mainSeen = 0
           const pst = pyLoads(pend.state), tsid = pst?.task_session_id
           anchor = typeof tsid === 'string' && tsid ? tsid : null  // never store undefined: undefined means "this load never heard the turn"
-          // the person's text typed while a turn ran opened its OWN turn: the count runs from it, keeping the answer of the turn it was typed in (that answer
-          // ended after it). A text delivered INTO the running turn never gets here: no reset. A non-voter's pending prompt is no person prompt.
-          if (anchor && !pst?.non_voter && !pst?.task_origin) { L.turnOpener = 'person'; await resetAnswers($, L, s, L.lastAnswer ? [L.lastAnswer] : []) }
+          // the person's text typed while a turn ran opened its OWN turn: this moment is the person's last typed prompt, the count restarts EMPTY (the reaction
+          // belongs to the answer to their own words). A text delivered INTO the running turn never gets here: no reset. A waiting prompt of a non-voter
+          // (non_voter), a relay or a machine origin (task_origin) never resets.
+          if (anchor && !pst?.non_voter && !pst?.task_origin) { L.turnOpener = 'person'; await resetAnswers($, L, s) }
         } else anchor = (s && (await readState($, s, 'main'))?.task_session_id) ?? null
       }
       L.turnAnchor.set(e.turnId, anchor as string | null)
@@ -474,13 +475,11 @@ async function countTurn($: any, L: Load, s: Sess, e: any, anchor: string | null
   const own = anchor && state?.task_session_id === anchor ? state : undefined
   const by: string = own?.task_origin || opener || (own && !own.non_voter ? 'person' : 'unclassified')
   const ended = e.reason === 'answer' && !e.isAborted
-  L.lastAnswer = null
   if (by === 'person' && (!ended || !anchor)) return
   const cont = own?.machine_stretch ? continuationOf(own) : undefined
   if (cont) {
     const answers = (await readAnswers($, s)) ?? [], li = answers.findIndex(a => a.task === cont.task_session_id), launcher = answers[li]
     if (launcher) {
-      L.lastAnswer = launcher
       // only a launcher whose lessons are a vote target: the person's task or a machine task with its own record (never a prompt that may not vote, never a
       // launcher without lessons). Its own record stays as it is (ids, declared ids, retrieval id, state, time): only the tail follows, plus the stretch mark.
       // No record names it any more (replaced or never written): one from its count entry (shown ids, scope shown, no retrieval id), unless the record is a
@@ -497,7 +496,6 @@ async function countTurn($: any, L: Load, s: Sess, e: any, anchor: string | null
   }
   const shown = own ? appliedLogIds(own.pattern_ids ?? [], own.retrieval_log_ids ?? {}).ids : []
   const a = { by, task: anchor ?? null, lessons: !!own && hasLessons(own), rec: !!own && machineRecord(own) && !own.non_voter, ...(shown.length ? { shown } : {}) }
-  L.lastAnswer = a
   await countAnswer($, L, s, a)
 }
 

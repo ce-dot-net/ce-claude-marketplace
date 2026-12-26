@@ -96,13 +96,11 @@ export async function readAnswers($: any, s: { sdir: string }): Promise<Answer[]
   const r = await readJson($, answersFile(s))
   return r && Array.isArray(r.answers) ? r.answers.filter((a: any) => a && typeof a.by === 'string') : undefined
 }
-// keep: the answers that still count from this prompt on (a text typed while a turn ran that opens its own turn: the running turn's answer ended after it).
-// No write when the file already holds exactly that (no spawn on every person prompt).
-export async function resetAnswers($: any, L: Load, s: Sess, keep: Answer[] = []): Promise<void> {
+// the count starts again, empty. No write when the file already holds no answers (no spawn on every person prompt).
+export async function resetAnswers($: any, L: Load, s: Sess): Promise<void> {
   await enqueue(L, answersFile(s), async () => {
-    const cur = await readAnswers($, s)
-    if (cur && JSON.stringify(cur) === JSON.stringify(keep)) return
-    await writePrivate($, answersFile(s), JSON.stringify({ answers: keep }))
+    if ((await readAnswers($, s))?.length === 0) return
+    await writePrivate($, answersFile(s), JSON.stringify({ answers: [] }))
   }).catch(() => {})
 }
 // one ended answer: appended, unless its task is already counted. Never throws.
