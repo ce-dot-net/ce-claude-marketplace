@@ -106,7 +106,8 @@ for (const kind of ['projects-relay', 'observer', 'observer-activity']) {
   })
 }
 
-test('8.4.7: a machine task leaves the human task\'s last-main-applied record exactly as it was (also when it is skipped for no work)', async ($, on) => {
+// the vote target count (vote_target_count.test.ts): a machine task WITH lessons writes its own record (task_origin); one without lessons leaves it as it was
+test('a machine task with lessons writes its own last-main-applied record (task_origin peer); a machine turn without lessons leaves it exactly as it was', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const rec = `${SDIR}/last-main-applied.json`
   await submit($)
@@ -116,11 +117,15 @@ test('8.4.7: a machine task leaves the human task\'s last-main-applied record ex
   await settle(h)
   const before = h.files.get(rec)
   expect(before).toBeTruthy()
-  await machineTurn($, [EDIT])  // learned machine task
-  await msubmit($, WRAPPED, 'peer')
-  await $.turn.start({ text: WRAPPED, turnId: 't2' } as any)
-  await $.turn.complete({ answer: 'x', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)  // no tools: skipped
-  expect(h.files.get(rec)).toBe(before)
+  await machineTurn($, [EDIT])  // learned machine task (searched: it has lessons)
+  const peer = JSON.parse(h.files.get(rec)!)
+  expect([peer.task_origin, peer.task_session_id !== JSON.parse(before!).task_session_id, peer.state]).toEqual(['peer', true, 'final'])
+  const after = h.files.get(rec)
+  const short = '<cross-session-message from="x">ok</cross-session-message>'  // skipped (too short): no search, no lessons
+  await msubmit($, short, 'peer')
+  await $.turn.start({ text: short, turnId: 't2' } as any)
+  await $.turn.complete({ answer: 'x', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
+  expect(h.files.get(rec)).toBe(after)
 })
 
 // ---- pending votes and follow-up: a machine task neither takes, claims nor consumes them ----

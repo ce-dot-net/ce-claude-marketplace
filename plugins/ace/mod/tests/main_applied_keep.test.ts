@@ -195,7 +195,8 @@ test('a vote on a real (unflagged) record logs kept_past_taskless false', async 
   expect(h.rows().filter((x: any) => x.event === 'vote_cast').pop().kept_past_taskless).toBe(false)
 })
 
-test('a machine turn (peer origin) leaves the kept record and its flag untouched', async ($, on) => {
+// the vote target count (vote_target_count.test.ts): a machine turn with lessons (a peer task is searched) writes its own record over the kept one
+test('a machine turn (peer origin) with lessons replaces the kept record with its own (task_origin peer, no kept flag)', async ($, on) => {
   const h = host(on, base())
   await afterTask($, h)
   await taskless($)
@@ -205,5 +206,6 @@ test('a machine turn (peer origin) leaves the kept record and its flag untouched
   await $.turn.start({ text, turnId: 't7' } as any)
   await $.tool.call(EDIT as any)
   await $.turn.complete({ answer: 'finished', durationMs: 5, isAborted: false, turnId: 't7', reason: 'answer' } as any)
-  expect(h.files.get(REC)).toBe(kept)
+  const r = rec(h)
+  expect([r.task_session_id !== JSON.parse(kept!).task_session_id, r.task_origin, 'kept_past_taskless' in r]).toEqual([true, 'peer', false])
 })

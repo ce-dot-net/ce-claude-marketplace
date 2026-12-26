@@ -29,7 +29,8 @@ async function personTask($: any, h: any, n = 1) {
   await typed($, HUMAN); await work($, `p${n}`, HUMAN); await settle(h, n)
 }
 
-test('a turn-start relay prompt (origin composer, isMeta false): a machine task with task_origin relay, no human count, no rejection check, the record untouched, no self-eval', async ($, on) => {
+// the vote target count (vote_target_count.test.ts): the relay task has lessons (it is searched), so it writes its own record (task_origin relay)
+test('a turn-start relay prompt (origin composer, isMeta false): a machine task with task_origin relay, no human count, no rejection check, its own record (task_origin relay), no self-eval', async ($, on) => {
   const h = mk(on)
   await start($)
   await personTask($, h)
@@ -37,6 +38,7 @@ test('a turn-start relay prompt (origin composer, isMeta false): a machine task 
   expect([typeof rec0, humans(h)]).toEqual(['string', 1])
   await typed($, RELAY)
   expect([h.state()!.task_origin, h.state()!.user_prompt]).toEqual(['relay', RELAY])
+  const relayId = h.state()!.task_session_id
   const sr = rowsOf(h, 'search').at(-1)
   expect([sr.searched_origin, sr.declared_machine]).toEqual(['relay', true])
   expect([humans(h), rowsOf(h, 'rejection_check', 'reaction_seen').length]).toEqual([1, checks0])
@@ -44,7 +46,7 @@ test('a turn-start relay prompt (origin composer, isMeta false): a machine task 
   const t = h.trace(h.learns()[1]!)
   expect([t.task_origin, t.human_prompt_count, 'user_messages' in t, 'feedback' in t, 'followup' in t]).toEqual(['relay', 1, false, false, false])
   expect(execOf(h, 1).self_eval).toBe('not_run_machine')
-  expect(h.files.get(REC)).toBe(rec0)  // never a vote target
+  expect([JSON.parse(h.files.get(REC)!).task_session_id, JSON.parse(h.files.get(REC)!).task_origin, relayId !== JSON.parse(rec0!).task_session_id]).toEqual([relayId, 'relay', true])  // its own record now
   const ends = rowsOf(h, 'turn_end').filter((r: any) => r.agent_id === null)
   expect(ends.map((r: any) => 'declared_machine' in r ? r.declared_machine : null)).toEqual([null, true])
   expect(([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped'))).toBe(false)
@@ -86,14 +88,17 @@ test('the built-in machine prefixes keep today\'s behaviour (skipped machine_pro
   const sk = rowsOf(h, 'search_skipped').at(-1)
   expect([sk.reason, 'declared_machine' in sk, humans(h), !!h.state()]).toEqual(['machine_prompt', false, 1, false])
 })
-test('a typed prompt right after a relay prompt is a normal typed task: counted, judged as a reaction, no task_origin', async ($, on) => {
+// the vote target count (vote_target_count.test.ts): the person's task and the relay task are two answers since the person's last prompt, so the typed
+// prompt's reaction check ends in one several_answers row (no rejection_check)
+test('a typed prompt right after a relay prompt is a normal typed task: counted, its reaction check sees two answers (several_answers), no task_origin', async ($, on) => {
   const h = mk(on)
   await start($)
   await personTask($, h)
   await typed($, RELAY); await work($, 'r1', RELAY); await settle(h, 2)
   const checks0 = rowsOf(h, 'rejection_check').length
   await typed($, 'now please also update the changelog wording for the docs')
-  expect(['task_origin' in h.state()!, humans(h), rowsOf(h, 'rejection_check').length > checks0]).toEqual([false, 2, true])
+  expect(['task_origin' in h.state()!, humans(h), rowsOf(h, 'rejection_check').length - checks0]).toEqual([false, 2, 0])
+  expect(rowsOf(h, 'reaction_skipped').map((r: any) => [r.reason, r.count, r.openers])).toEqual([['several_answers', 2, ['person', 'relay']]])
   expect('declared_machine' in rowsOf(h, 'search').at(-1)).toBe(false)
 })
 test('human_prompt_count across a mix (person, relay, person) is 2; the origin word stays the first seen', async ($, on) => {

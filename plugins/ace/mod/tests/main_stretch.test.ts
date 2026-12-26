@@ -213,7 +213,8 @@ test('M3 with a deferred task or an open task state: behaviour unchanged, turn_e
 })
 
 // ---------- M4 ----------
-test('M4 after a stretch ends last-main-applied.json is byte-identical and a pending vote is still pending', async ($, on) => {
+// the vote target count (vote_target_count.test.ts): a stretch of a counted launcher continues it: the launcher's record stays, only the tail follows (plus the stretch mark)
+test('M4 after a stretch ends last-main-applied.json is the launcher\'s record with only the tail moved (stretch mark) and a pending vote is still pending', async ($, on) => {
   const h = mk(on)
   await launched($, h)
   const target = `${SDIR}/last-main-applied.json`, vote = `${SDIR}/pending-downvote.json`
@@ -223,7 +224,7 @@ test('M4 after a stretch ends last-main-applied.json is byte-identical and a pen
   await stretch($, note({ tu: 'toolu_bg1' }), 'n1')
   await settle(h, 2)
   expect(h.learns().length).toBe(2)
-  expect([h.files.get(target) === before, h.files.get(vote)]).toEqual([true, '{"applied_log_ids": [7], "at": 1800000000}'])
+  expect([JSON.parse(h.files.get(target)!), h.files.get(vote)]).toEqual([{ ...JSON.parse(before!), answer_tail: 'checked', stretch: true }, '{"applied_log_ids": [7], "at": 1800000000}'])
 })
 
 // ---------- M5 ----------

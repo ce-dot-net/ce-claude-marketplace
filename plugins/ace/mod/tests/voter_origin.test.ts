@@ -5,7 +5,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, SDIR, host as baseHost } from './helpers.ts'
+import { CWD, PRJ, ROOT, SDIR, host as baseHost } from './helpers.ts'
+import { FOLLOWUP_FILE, UNRESOLVED_FILE, WEAK_REJECTION_FILE, switchFileFor } from '../lib/cohort.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { APPROVAL_SYSTEM, REJECTION_SYSTEM } from '../lib/rejection.ts'
 import { PROMPT_ORIGIN_KINDS, originKindWord, voterOrigin } from '../lib/text.ts'
@@ -132,3 +133,78 @@ test('band key: votes as today, no reaction_skipped', async ($, on) => {
   const ui = await $.ui.mount(BAND); await ui.press({ key: 'vote-up' }); await tick(); await ui.unmount()
   expect([votes(hh).map((f: any) => f.kind), hh.rows().filter((r: any) => r.event === 'reaction_skipped').length]).toEqual([['upvote'], 0])
 })
+
+// ---------- B: the allow list on the remaining paths (green at 208e55b2; a red one is a finding) ----------
+const FU_SWITCH = (mode: string) => ({ [`${ROOT}/${switchFileFor(FOLLOWUP_FILE, 'org_t', PRJ)}`]: JSON.stringify({ mode, at: 1_800_000_000, org: 'org_t', project: PRJ }) })
+const CAP = (file: string) => ({ [`${ROOT}/${switchFileFor(file, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) })
+const TF = `${SDIR}/followup-target.json`, PF = `${SDIR}/pending-followup.json`
+// one reply under extra host options and a seeded target
+async function replyWith($: any, on: any, text: string, kind: string | undefined, o: any, seedFn: (hh: any) => void = seed, interactive = true) {
+  const hh = host(on, base(o)); await $.session.start({ cwd: CWD, surface: null, isInteractive: interactive } as any); await tick(); seedFn(hh)
+  const r0 = hh.rows().length, m0 = hh.modelCalls.length
+  await send($, text, kind); await settle(hh)
+  const rows = hh.rows().slice(r0)
+  return { hh, rows, reaction: rows.filter((r: any) => REACTION.has(r.event)).map((r: any) => r.event), skipped: rows.filter((r: any) => r.event === 'reaction_skipped'), votes: votes(hh), judged: judged(hh, m0) }
+}
+for (const mode of ['shadow', 'live']) {
+  const fu = (hh: any) => { seed(hh); hh.put(TF, JSON.stringify({ target_retrieval_id: RID, applied_log_ids: [11, 12], task_session_id: 'task-1', at: hh.now() / 1000 - 60 })) }
+  const searchFu = () => { const x = JSON.parse(S8); x.followup_judging = mode === 'live' ? true : 'shadow'; return { stdout: JSON.stringify(x) } }
+  test(`follow-up ${mode}, control: a composer reply queues the follow-up`, async ($, on) => {
+    const x = await replyWith($, on, NEUTRAL, 'composer', { files: FU_SWITCH(mode), search: searchFu, model: judge(['neutral', 0.9]) }, fu)
+    expect(JSON.parse(x.hh.files.get(PF)!).target_retrieval_id).toBe(RID)
+  })
+  for (const kind of ['sdk', 'channel', 'slack-ping'])
+    test(`follow-up ${mode}: a ${kind} reply queues nothing (no pending follow-up, no followup_check), one reaction_skipped`, async ($, on) => {
+      const x = await replyWith($, on, NEUTRAL, kind, { files: FU_SWITCH(mode), search: searchFu, model: judge(['reject', 0.95]) }, fu)
+      expect([x.hh.files.has(PF), x.rows.filter((r: any) => r.event === 'followup_check').length, x.votes, x.judged, x.skipped.length]).toEqual([false, 0, [], 0, 1])
+    })
+}
+// the weak rejection: a judge reject below the strong gate downvotes only the declared ids, while the server announces weak_rejection
+for (const kind of ['composer', 'sdk', 'channel'])
+  test(`weak rejection, origin ${kind}: ${kind === 'composer' ? 'a model_weak vote (control)' : 'no judge, no vote, one reaction_skipped'}`, async ($, on) => {
+    const x = await replyWith($, on, NEUTRAL, kind, { files: CAP(WEAK_REJECTION_FILE), model: judge(['reject', 0.6]) })
+    if (kind === 'composer') expect(x.votes.map((f: any) => [f.detect_source, f.applied_log_ids])).toEqual([['model_weak', [11]]])
+    else expect([x.reaction, x.votes, x.judged, x.skipped.map((r: any) => r.origin_kind)]).toEqual([[], [], 0, [kind]])
+  })
+// the unresolved vote: a record without ids but with a UUID retrieval id, while the server announces feedback_unresolved
+const noIds = (hh: any) => hh.put(REC, JSON.stringify({ task_session_id: 'task-1', applied_log_ids: [], at: hh.now() / 1000 - 60, answer_tail: 'it is fixed', retrieval_id: RID }))
+const searchUnres = () => { const x = JSON.parse(S8); x.feedback_unresolved = true; return { stdout: JSON.stringify(x) } }
+for (const kind of ['composer', 'sdk', 'slack-ping'])
+  test(`unresolved vote, origin ${kind}: ${kind === 'composer' ? 'an unresolved downvote (control)' : 'no vote, one reaction_skipped'}`, async ($, on) => {
+    const x = await replyWith($, on, PHRASE, kind, { files: CAP(UNRESOLVED_FILE), search: searchUnres }, noIds)
+    if (kind === 'composer') expect(x.votes.map((f: any) => [f.kind, f.unresolved, f.target_retrieval_id])).toEqual([['downvote', true, RID]])
+    else expect([x.reaction, x.votes, x.skipped.map((r: any) => r.origin_kind)]).toEqual([[], [], [kind]])
+  })
+// headless: the row says interactive false
+test('headless (isInteractive false): an sdk phrase writes one reaction_skipped with interactive false, no vote', async ($, on) => {
+  const x = await replyWith($, on, PHRASE, 'sdk', {}, seed, false)
+  expect([x.votes, x.skipped.map((r: any) => [r.origin_kind, r.path, r.interactive])]).toEqual([[], [['sdk', 'typed', false]]])
+})
+// isMeta with a composer origin: skipped earlier as a machine prompt (search_skipped reason machine_prompt), never a reaction
+test('isMeta true with origin composer: no reaction rows, no reaction_skipped, no vote; the one row is search_skipped (machine_prompt)', async ($, on) => {
+  const hh = host(on, base()); await start($); await tick(); seed(hh)
+  const r0 = hh.rows().length
+  await $.prompt.submit({ text: PHRASE, wait: false, origin: { kind: 'composer' }, isMeta: true } as any); await settle(hh)
+  const rows = hh.rows().slice(r0)
+  expect([rows.filter((r: any) => REACTION.has(r.event) || r.event === 'reaction_skipped').length, votes(hh)]).toEqual([0, []])
+  expect(rows.filter((r: any) => r.event === 'search_skipped').map((r: any) => [r.reason, r.origin, r.is_meta])).toEqual([['machine_prompt', 'composer', true]])
+})
+// the command path: every registered name, bridge, a null origin, observer and projects-relay
+for (const name of ['ace-down', 'aup', 'adown'])
+  test(`/${name} from sdk: no vote, the refusal text, one reaction_skipped (command)`, async ($, on) => {
+    const hh = host(on, base()); await start($); await tick(); seed(hh)
+    expect(await run($, name, { kind: 'sdk' })).toBe(NOT_VOTER_TEXT)
+    expect([votes(hh), hh.rows().filter((r: any) => r.event === 'reaction_skipped').map((r: any) => [r.origin_kind, r.path])]).toEqual([[], [['sdk', 'command']]])
+  })
+for (const name of ['ace-up', 'aup'])
+  test(`/${name} from bridge: votes as today`, async ($, on) => {
+    const hh = host(on, base()); await start($); await tick(); seed(hh)
+    expect(await run($, name, { kind: 'bridge' })).toMatch(/Vote noted/)
+    expect([votes(hh).map((f: any) => f.kind), hh.rows().filter((r: any) => r.event === 'reaction_skipped').length]).toEqual([['upvote'], 0])
+  })
+for (const [what, origin, word] of [['a null origin', null, 'other'], ['observer', { kind: 'observer' }, 'observer'], ['projects-relay', { kind: 'projects-relay' }, 'projects-relay']] as const)
+  test(`/ace-down from ${what}: refused (present, not composer / bridge), one reaction_skipped (${word})`, async ($, on) => {
+    const hh = host(on, base()); await start($); await tick(); seed(hh)
+    expect(await run($, 'ace-down', origin)).toBe(NOT_VOTER_TEXT)
+    expect([votes(hh), hh.rows().filter((r: any) => r.event === 'reaction_skipped').map((r: any) => [r.origin_kind, r.path])]).toEqual([[], [[word, 'command']]])
+  })
