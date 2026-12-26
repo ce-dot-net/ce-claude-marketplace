@@ -124,7 +124,7 @@ test('a pending vote left in a folder that a session end removes: one vote_dropp
   const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_TRACE_SINK: 'file:/sink' } })  // the sink sends no vote: it is left in the folder
   await submit($)
   h.put(DOWN, vote())
-  await end($, 'other')
+  await end($, 'prompt_input_exit')  // a final end: the folder goes
   expect(rowsOf(h, 'vote_dropped').map((r: any) => [r.kind, r.reason, r.reaction_id])).toEqual([['downvote', 'folder_removed', 'r-1']])
 })
 test('a pending vote in an old session folder the start-up sweep removes: one vote_dropped orphaned', async ($, on) => {

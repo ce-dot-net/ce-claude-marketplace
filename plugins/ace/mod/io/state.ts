@@ -129,14 +129,28 @@ export type Load = {
   pendingWhy?: string                            // wake continuation: why the next main turn.start is bound to nothing (no_record / not_a_wake), for its turn_end row
   turnWhy?: Map<string, string>                  // main turnId -> that reason (turn.start .. turn.complete)
   agentTurnSeen?: Map<string, number>            // agentId -> tool.call events of its current turn (the turn_end row's tools)
+  folderCreated?: string                         // the session folder this load created (noteFolder): a headless end removes only a folder it made
   launchUnreadable?: Set<string>                  // the `why` words of launch_record_unreadable rows already written in this load (one row per why; io/continuation.ts)
   ended?: Map<string, number>                    // 8.4.18: task id -> rank of the end row already written in this load (io/log.ts endRow)
 }
 export async function ensure($: any, L: Load): Promise<Sess | null> {
-  if (L.sess && L.sess.sessionId === await $.session.id()) return L.sess
+  if (L.sess && L.sess.sessionId === await $.session.id()) { await noteFolder($, L, L.sess); return L.sess }
   L.sess = await resolveSession($, await $.session.root(), L)  // the session cwd can move to a subdir; the project cannot
-  if (L.sess) await enter($, L, L.sess)  // /clear, /resume, a reload without session.start: a new identity is registered here
+  if (L.sess) { await noteFolder($, L, L.sess); await enter($, L, L.sess) }  // /clear, /resume, a reload without session.start: a new identity is registered here
   return L.sess
+}
+// The session folder's birth leaves a row: when it does not exist, this load creates it (one empty mod-created file) and writes session_folder_created;
+// first = false when a marker OUTSIDE the folder (<pdir>/seen-<session id>, empty, aged out by the start-up sweep's 7-day rule) shows this session id
+// had a folder before: a live conversation whose folder was removed. Never throws.
+export async function noteFolder($: any, L: Load, s: Sess): Promise<void> {
+  try {
+    if (await $.fs.exists(s.sdir).catch(() => true)) return
+    const seen = `${s.pdir}/seen-${safe(s.sessionId)}`, first = !(await $.fs.exists(seen).catch(() => false))
+    if (first) await writePrivate($, seen, '').catch(() => {})
+    await writePrivate($, `${s.sdir}/mod-created`, '').catch(() => {})
+    L.folderCreated = s.sdir
+    await relLog($, s, { timestamp: await nowIso($), event: 'session_folder_created', session_id: s.sessionId, first, source: 'mod' }).catch(() => {})
+  } catch { /* evidence only */ }
 }
 // 8.2.2: the conversation's origin fields, on disk under the CC session dir (never the task pin): a reload or resume
 // keeps them, a /clear (new session id) starts over. Removed with the session dir at session.end.

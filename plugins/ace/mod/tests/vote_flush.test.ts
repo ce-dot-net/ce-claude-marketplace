@@ -256,8 +256,8 @@ test('exception after the claim (the trace build throws): the vote is parked, no
 test('mv to the project dir fails: parked false is logged (the vote goes back to the session slot as a last resort)', async ($, on) => {
   const hh = host(on, base({ queueExit: 1, mvFail: (argv: string[]) => String(argv[3]).includes('/unsent-vote-') })); await start($); await tick(); rec(hh); vote(hh, 'up')
   await end($)
-  // the vote went back to the session slot; the session folder is then removed, and the vote ends with its row (folder_removed)
-  expect(rowsOf(hh, 'vote_dropped').map((x: any) => [x.reason, x.parked])).toEqual([['flush_failed', false], ['folder_removed', undefined]])
+  // the vote went back to the session slot; an end with reason other keeps the folder (handlers/session.ts FINAL_END), so the vote waits there for the next load
+  expect(rowsOf(hh, 'vote_dropped').map((x: any) => [x.reason, x.parked])).toEqual([['flush_failed', false]])
   expect(hh.files.has(unsent)).toBe(false)
 })
 

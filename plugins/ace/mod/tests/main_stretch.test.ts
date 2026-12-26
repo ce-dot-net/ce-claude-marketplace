@@ -304,7 +304,7 @@ test('a typed prompt is unchanged: state keys and the whole trace equal the gold
   await done($, 'done')
   await settle(h)
   const norm = (o: any) => JSON.parse(JSON.stringify(o, (k, v) => ['session_id', 'task_session_id', 'timestamp', 'start_ms', 'end_ms', 'duration_ms', 'ms', 'prompt_at', 'hook_ms', 'search_ms', 'execution_time_seconds', 'conversation_id'].includes(k) ? '#' : v))
-  expect({ state_keys: Object.keys(st), trace: norm(h.trace(h.learns()[0]!)), rows: h.rows().map((r: any) => r.event) }).toEqual({ ...GOLD, rows: [...GOLD.rows, 'turn_end'] })
+  expect({ state_keys: Object.keys(st), trace: norm(h.trace(h.learns()[0]!)), rows: h.rows().map((r: any) => r.event) }).toEqual({ ...GOLD, rows: ['session_folder_created', ...GOLD.rows, 'turn_end'] })  // the named additions: the folder's birth row, the turn_end row
   const sr = h.rows().find((r: any) => r.event === 'search')
   expect([sr.searched_origin, sr.origin]).toEqual(['composer', 'composer'])  // the named additions on the search row
 })

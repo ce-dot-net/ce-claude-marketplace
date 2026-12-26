@@ -3,12 +3,12 @@ import { endDeferred, recoverDeferred } from './turn'
 // and the session dir is removed unless a detached learn still holds its lock.
 import { countUnsent } from '../io/usermsg'
 import { rm } from '../io/fs'
-import { type HookArgs, type Load, deferFile, ensure, pendingFile, pendingFile830, readState, resolveSession } from '../io/state'
+import { type HookArgs, type Load, deferFile, ensure, noteFolder, pendingFile, pendingFile830, readState, resolveSession } from '../io/state'
 import { startContext } from './context'
 import { registerCommands } from '../commands/index'
 import { dropRetired } from '../io/retired'
 import { autoUpdate } from '../io/update'
-import { enter, markEnded, noteSwallowed, sweepOrphans } from '../io/health'
+import { ORPHAN_MS, enter, markEnded, noteSwallowed, sweepOrphans } from '../io/health'
 import { crashNotice } from '../io/life'
 import { drainReceipts } from '../io/receipt_queue'
 import { expireVotes, flushVote, noteVotesInFolder } from '../io/vote'
@@ -28,10 +28,12 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
   try {
     L.sess = await resolveSession($, e.cwd, L)
     if (L.sess) {
+      await noteFolder($, L, L.sess)
       await enter($, L, L.sess)
       await crashNotice($, L, L.sess)  // 8.4.12: an earlier session that never ended: one line, a counter
       const s0 = L.sess
       await sweepOrphans($, s0, dir => noteVotesInFolder($, s0, dir, 'orphaned'))  // 8.4.12: orphan session dirs: 7 days, 200 per start (a vote left in one: its row)
+      await sweepSeen($, s0)
       await syncStatusline($, L.sess)  // 8.4.12: an installed statusline copy follows the plugin's script (the deleted ace_install_cli.py did it)
       await pruneSearchCache($, L.sess)  // 8.4.12: entries past the 15-min TTL and orphan .used-* files
     }
@@ -55,9 +57,30 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
 
 // reason `unload` (host type file SessionEndReason: this plugin alone was turned off, reloaded, updated or uninstalled, "and the session goes on without
 // it"; a fresh load fires session.start again in the same session): only THIS LOAD ends, the conversation and its folder go on. Each step says which it is.
+// the host's words (type file: ExitReason of the classic SessionEnd, plus unload); anything else is written as 'unknown'
+export const KNOWN_END_REASONS = ['clear', 'resume', 'logout', 'prompt_input_exit', 'other', 'unload'] as const
+// the folder goes only where the conversation ends for good or moves to another id; on `other` (a finished -p run, a signal, or Claude Code restarting
+// itself under the same id) only for a HEADLESS session and only when this load created the folder (a -p child resuming a live id never removes it):
+// thousands of finished -p runs a day would otherwise pile up for the 7-day sweep. Kept on unload, an interactive `other` and an unknown word.
+const FINAL_END = new Set(['clear', 'resume', 'logout', 'prompt_input_exit'])
+// the marker of a session id seen before (state.ts noteFolder) ages out with the folders' 7-day rule; a file, so its own mtime counts
+async function sweepSeen($: any, s: { root: string; pdir: string; sessionId: string }) {
+  try {
+    const cutoff = await $.clock.now() - ORPHAN_MS
+    const old = ((await $.fs.list(s.pdir).catch(() => [])) as any[]).filter(f => f.kind === 'file' && /^seen-/.test(f.name) && f.name !== `seen-${s.sessionId}` && Number(f.mtimeMs) > 0 && Number(f.mtimeMs) < cutoff)
+    for (const f of old) await rm($, `${s.pdir}/${f.name}`)  // one call per file: the loader takes no spread argument beside $
+  } catch { /* the sweep never blocks the start */ }
+}
 export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: HookArgs<'session.end'>[1], next: HookArgs<'session.end'>[2]) {
   const s = L.sess ?? await ensure($, L).catch(() => null)
-  const unload = (e as any).reason === 'unload'
+  const reason: string = (KNOWN_END_REASONS as readonly string[]).includes((e as any).reason) ? (e as any).reason : 'unknown'
+  const unload = reason === 'unload'
+  const createdHere = !!s && L.folderCreated === s.sdir
+  const removes = FINAL_END.has(reason) || (reason === 'other' && L.interactive === false && createdHere)
+  // FIRST, before any step that can run into the host's bound: which end this is. The input names no process or loop (SessionEndInput: reason,
+  // sessionId, resume only); interactive (session.start's isInteractive) and created_here are what this load knows about itself
+  if (s) await relLog($, s, { timestamp: await nowIso($), event: 'session_end', reason, kept: !removes, had_folder: await $.fs.exists(s.sdir).catch(() => false),
+    interactive: L.interactive ?? null, created_here: createdHere, session_id: s.sessionId, source: 'mod' }).catch(() => {})
   // item 1b: the process exits after this; a self-eval still waiting would take its learn with it. Stop waiting, send H2.
   // LOAD (also at unload): these promises live in this load's memory and die with it
   for (const p of [...L.pendingLearns]) { p.ctl.abort(); await p.flush().catch(() => false) }
@@ -97,7 +120,8 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
         const st = await $.fs.stat(`${s.sdir}/${f.name}`).catch(() => null)
         if (st && now - st.mtimeMs < LEARN_LOCK_MS) busy = true
       }
-      if (!busy) { await noteVotesInFolder($, s, s.sdir, 'folder_removed'); await rm($, s.sdir) }  // a vote still in the folder ends with a row
+      // the folder goes only on a final end (FINAL_END, a headless other this load created); its removal is a row of its own (the session_end row is written before)
+      if (!busy && removes) { await noteVotesInFolder($, s, s.sdir, 'folder_removed'); await relLog($, s, { timestamp: await nowIso($), event: 'session_folder_removed', reason, session_id: s.sessionId, source: 'mod' }).catch(() => {}); await rm($, s.sdir) }
       }
     }
   } catch { /* never block the exit */ }
