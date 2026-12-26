@@ -16,8 +16,8 @@ def test_1a_mid_turn_words_by_kept_reason_origin_and_truncation():
             ev('user_message_check', kept=False, reason='no_running_task', origin_kind='composer'),
             ev('user_message_check', kept=False, reason='SECRETMARK x', origin_kind=None)]
     t = ai.relevance_report(rows)
-    assert ('Mid-turn words (user_message_check rows): 5 · kept 2 (truncated 1, 40 chars cut) · not kept 3 by reason: no_running_task 1, not_human 1, other 1'
-            ' · by origin_kind: composer 3, none 1, peer 1') in t
+    assert ('Texts typed or delivered mid-turn (user_message_check rows): 5 · by origin_kind: composer 3, none 1, peer 1 · kept 2 (truncated 1, 40 chars cut)'
+            ' · not kept 3 by reason: no_running_task 1, not_human 1, other 1') in t
     assert 'SECRETMARK' not in t and 'secretmark' not in t
     assert 'user_message_check' not in t.split('rows not read by this tool:')[1].split('\n')[0]
 
@@ -41,15 +41,16 @@ def test_1c_show_receipts_counted_join_not_possible():
             ev('show_receipt', status='sent', origin='prompt', ids=3, attempts=1), ev('show_receipt', status='dead', origin='action', reason='max_attempts', attempts=6),
             ev('show_receipt', status='skipped', origin='prompt', reason='no_log_ids')]
     t = ai.relevance_report(rows)
-    assert ('Show receipts (show_receipt rows): 5 · by status: enqueued 2, dead 1, sent 1, skipped 1 · by origin: prompt 4, action 1 · '
-            'with a failure word: max_attempts 1, no_log_ids 1 · enqueued with lessons 1, with nothing shown 1') in t
+    assert ('Show receipts (one receipt = one enqueued, skipped or dropped row; the rows carry no receipt id): 3 · by origin: prompt 3 · '
+            'enqueued with lessons 1, with nothing shown 1') in t
+    assert '  rows: 5 by status: enqueued 2, dead 1, sent 1, skipped 1 · with a failure word: max_attempts 1, no_log_ids 1' in t
     assert 'showings that need a receipt: prompt searches 1, action searches 1' in t
     assert 'no join by retrieval id: show_receipt rows and prompt search rows carry none' in t
 
 
 def test_1_none_in_this_log():
     t = ai.relevance_report([search('only', 1)])
-    for k in ('Mid-turn words (user_message_check rows): none in this log', 'Vote offers (vote_row_shown): none in this log',
+    for k in ('Texts typed or delivered mid-turn (user_message_check rows): none in this log', 'Vote offers (vote_row_shown): none in this log',
               'Show receipts (show_receipt rows): none in this log'):
         assert k in t, k
 
@@ -65,8 +66,8 @@ def test_2_shown_per_task_and_nothing_used_next_to_at_least_one_used():
     rows = _tasks('p', [(2, 1), (4, 0), (6, 0), (0, 0), (10, 3)]) + sub('sa', 5, 0) + sub('sb', 3, 1)
     lines = block(ai.relevance_report(rows), 'Shown per task and nothing used')
     tab = [cells(x) for x in lines[2:]]
-    assert tab[0] == ['before 8.4.24 / unknown', 'person (typed)', '5', '4', '2/4 (n < 20)', '2/4 (n < 20)', '4', '10']
-    assert tab[1] == ['before 8.4.24 / unknown', 'sub-agent', '2', '2', '1/2 (n < 20)', '1/2 (n < 20)', '4', '5']
+    assert tab[0] == ['before 8.4.24 / unknown', 'person (typed)', '5', '4', '2/4 (n < 20)', '2/4 (n < 20)', '4 (n < 20)', '-']
+    assert tab[1] == ['before 8.4.24 / unknown', 'sub-agent', '2', '2', '1/2 (n < 20)', '1/2 (n < 20)', '4 (n < 20)', '-']
 
 
 def test_2_split_by_era_and_shares_at_20():

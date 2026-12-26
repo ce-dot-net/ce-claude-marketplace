@@ -151,9 +151,14 @@ def _touch(unit, row):
 
 
 def _better_exec(old, new):
-    """Duplicates of one execution (same task / run) that disagree: the one with the MAX used count wins (an unknown count loses); a tie goes to the larger shown count, then the later row."""
+    """Two execution rows of one task / run: the LATER row wins (rows come in time order: a partial trace's row, then the final learn's row).
+    Only rows of the same moment (equal or unreadable time: the same learn written twice) keep the old rule: the MAX used count wins
+    (an unknown count loses), then the larger shown count, then the later row in the sort order."""
     if old is None:
         return new
+    to, tn = _when(old), _when(new)
+    if to is not None and tn is not None and tn != to:
+        return new if tn > to else old
     uo, un = _used_of(old), _used_of(new)
     if uo != un:
         return old if (uo is not None and (un is None or uo > un)) else new
@@ -585,15 +590,17 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None, sink=None
     the older detail lines (headline versions only) > the newer rows' blocks > repeated showing > rows not read > What changed"""
     entries = list(entries)
     recs, rows, modes = _records(entries, sink)
-    era = _headline_era(recs)
+    era, why = _headline_era(recs)
     eras = {r["era"] for r in recs}
     detail = entries
+    row_era = _row_eras(entries, recs, rows)
+    rj = [e for e in rows if e.get("event") == "rejection_check" and row_era.get(id(e)) == era]
+    hint = (sum(1 for e in rj if e.get("failed") == "too_long_for_judge"), len(rj))
     out = project_table(recs)
     out += [""] if out else []
-    out += headline_block(recs, era) + [""] + version_table(recs) + [""] + mode_table(recs, era) + [""]
-    if len(eras) > 1:
-        row_era = _row_eras(entries, recs, rows)
-        detail = [e for e in entries if isinstance(e, dict) and row_era.get(id(e)) == era]
+    out += headline_block(recs, era, why, hint) + [""] + version_table(recs) + [""] + mode_table(recs, era) + [""]
+    if len(eras) > 1 or era is None:  # era None: private builds only, never the detail lines either
+        detail = [e for e in entries if isinstance(e, dict) and row_era.get(id(e)) == era] if era is not None else []
         out.append("Detail lines below: versions of the headline block only (%d rows of other versions are counted in 'By plugin version')." % (len(entries) - len(detail)))
     out += _detail_lines(detail, splits)
     rec_by = {r["tsid"]: r for r in recs if r["tsid"] and r["kind"] == "main"}
@@ -602,6 +609,9 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None, sink=None
                 peer_block(rows), skip_block(rows), midturn_block(rows), offer_block(rows), receipt_block(rows)):
         out += blk
     out += [""] + shown_block(recs) + [""] + repeat_block(recs, era) + [""] + unknown_events_line(entries)
+    nid = sum(1 for e in rows if e.get("event") == "execution" and not _is_sub(e) and not _sid(e.get("task_session_id")))
+    if nid:
+        out.append("execution rows without a task id (old rows; attached to the latest earlier task of their session without one, else their own task): %d" % nid)
     pv = _version_rows_line(entries)
     return "\n".join(out + ([pv] if pv else []) + [""] + _what_changed())
 
@@ -721,7 +731,7 @@ def generate_text_report(entries, hours: int = 12, splits=None, sink=None) -> st
         k = _sid(e.get("task_session_id"))
         if k:
             tasks.setdefault(k, {}).update({"search": e} if e.get("event") == "search" else {"exec": e})
-    out = ["[ACE Recap] Last %dh: Tasks: %d · Main searches: %d" % (hours, len(tasks), len(searches))]
+    out = ["[ACE Recap] Last %dh: Tasks: %d (all versions, incl. queued prompts) · Main searches: %d" % (hours, len(tasks), len(searches))]
     out.append(relevance_report(recent, splits=splits, sink=sink))
     try:
         last = analyze_relevance(recent)["last_task"]
@@ -782,14 +792,18 @@ def _word(v) -> str:
 
 G_PERSON, G_MACHINE, G_RELAY, G_SUB, G_PARTIAL, G_OTHER = ("person (typed)", "peer or notification", "relay", "sub-agent", "partial trace (main)",
                                                           "main, origin other or not logged")
-GROUPS = (G_PERSON, G_MACHINE, G_RELAY, G_SUB, G_PARTIAL, G_OTHER)
+# released rows name no origin: a learned main task whose self_eval word (8.4.28+) or sink trace says "no machine origin" is only THAT, never "typed by a person"
+G_INFER = "not a machine origin, learned (person, sdk, channel, or automation typing)"
+GROUPS = (G_PERSON, G_INFER, G_MACHINE, G_RELAY, G_SUB, G_PARTIAL, G_OTHER)
+INFER_LEGEND = "automation that types into a terminal, and sdk or channel messages, look like a person in released rows"
 _PERSON_KINDS = {"composer", "bridge"}
 _MACHINE_KINDS = {"peer", "peer-send-message", "coordinator", "scheduled-trigger", "task-notification", "hand-back"}
 # 8.4.28+: the execution row's self_eval word; any word but not_run_machine / not_run_partial is a person's main task (machine tasks never self-evaluate)
 _SELF_EVAL_PERSON = {"answered", "answered_none", "unparsable", "timeout", "failed", "flushed", "not_run_hook", "not_run_none_shown", "not_run_headless", "not_run_switch"}
 _SINK_EVIDENCE = {"self_eval": "self_eval", "token": "token", "both": "both"}
 FIXED_USED_LINE = ("used means the answer followed the lesson, not that the lesson made the difference "
-                   "(measured on 2026-12-26: declared lessons FOLLOWED 70 %, ADDED 1 of 33)")
+                   "(measured on 2026-12-26: declared lessons FOLLOWED 70 %, ADDED 1 of 33) "
+                   "(measured 2026-12-26 on 24 sub-agent tasks of one day, 33 declared pairs, two blind readers, read without the declaration line; with the line: 79 %)")
 _VER_RE = re.compile(r"([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})\Z")
 
 # definition breaks: versions from which a count MEANS something else (one plain line each; used by the era split and by "What changed")
@@ -799,8 +813,10 @@ _BREAKS = (
     ((8, 4, 25), "8.4.25: a task that waits for background work is judged with its original answer, and unfinished traces are marked: their used counts break."),
     ((8, 4, 26), "8.4.26: token evidence no longer counts tokens already in the task brief, so used shares are not comparable across it."),
     ((8, 4, 27), "8.4.27: once the server announces action_trigger, lessons delivered with a later tool step count as shown: shown counts can rise."),
-    ((8, 4, 28), "8.4.28: reactions run through one module (reaction_seen, vote_refused; a waiting vote blocks a new one): vote counts break."),
-    ((8, 4, 29), "8.4.29: before it a session start deleted other sessions' folders, so tasks vanished without a row: task counts before it are low."),
+    ((8, 4, 28), "8.4.28: reactions run through one module (reaction_seen, vote_refused; a waiting vote blocks a new one): vote counts break; the hint text "
+                 "changed (it asks for a \"Patterns used:\" line per applied lesson), so declared, mentioned and used counts break there too."),
+    ((8, 4, 29), "8.4.29: before it a session start deleted other sessions' folders, so tasks vanished without a row: task counts before it are low; rows of 8.4.29 "
+                 "are still affected on a machine where sessions of an older version start."),
 )
 _UNRELEASED_LINE = ("  unreleased (this branch; local builds numbered 8.4.90 and up, such as 8.4.99, 8.4.101): relay messages and machine stretches "
                     "(task notification, sub-agent hand-back) are machine tasks, not a person's, and search rows carry searched_origin: person task counts break.")
@@ -841,7 +857,21 @@ def _sink_rec(tr) -> dict:
     return {"shown": len(pb) if isinstance(pb, list) else None, "shown_ids": _ids(pb), "used": len(al) if isinstance(al, list) else None,
             "evidence": _SINK_EVIDENCE.get(tr.get("evidence_source")) if isinstance(tr.get("evidence_source"), str) else None,
             "origin": (_word(to) if to is not None else None), "interactive": tr.get("interactive") if isinstance(tr.get("interactive"), bool) else None,
-            "partial": tr.get("partial_deferred") is True}
+            "partial": tr.get("partial_deferred") is True,
+            "prompt_origin": _word(tr.get("prompt_origin")) if tr.get("prompt_origin") is not None else None,
+            "human_prompt_count": _int(tr.get("human_prompt_count")), "lesson_ev": _lesson_ev(tr.get("applied_evidence"))}
+
+
+def _lesson_ev(v):
+    """a trace's per-lesson evidence (applied_evidence: log id -> label), as counts in the report's classes; None when absent"""
+    if not isinstance(v, dict) or not v:
+        return None
+    from collections import Counter
+    c = Counter()
+    for lab in v.values():
+        lab = lab if isinstance(lab, str) else ""
+        c["declared" if lab.startswith("declared") else lab if lab in ("self_eval", "token", "mentioned") else "unknown"] += 1
+    return c
 
 
 _TRACE_NAME = re.compile(r"ace-trace-([A-Za-z0-9_-]{1,100})\.json\Z")
@@ -889,8 +919,8 @@ def _ev_split(ex, used) -> dict:
     if isinstance(ue, dict) and any(_int(ue.get(k)) for k in ("declared", "self_eval", "token", "mentioned")):
         for k in ("declared", "self_eval", "token", "mentioned"):
             c[k] += _int(ue.get(k)) or 0
-    elif used:
-        c[{"model": "self_eval", "tokens": "token"}.get(ex.get("used_source") if isinstance(ex.get("used_source"), str) else "", "both")] += used
+    elif used:  # older rows: one task-level word; a missing / unknown word is 'unknown evidence', never 'both'
+        c[{"model": "self_eval", "tokens": "token", "both": "both"}.get(ex.get("used_source") if isinstance(ex.get("used_source"), str) else "", "unknown")] += used
     return c
 
 
@@ -905,8 +935,10 @@ def _counts(ex, srec, cls, shown_hint):
         r["used_ids"] = set() if u == 0 else ui if (ui is not None and uc is not None and len(ui) >= uc) else None
     elif srec is not None and srec["shown"] is not None and srec["used"] is not None:
         r.update(countable=True, shown=srec["shown"], used=srec["used"])
-        if srec["used"]:
-            r["ev"][srec["evidence"] or "both"] += srec["used"]
+        if srec["lesson_ev"]:
+            r["ev"].update(srec["lesson_ev"])
+        elif srec["used"]:
+            r["ev"][srec["evidence"] or "unknown"] += srec["used"]
         r["used_ids"] = set() if srec["used"] == 0 else None  # log ids, not lesson ids
     else:
         r["reason"] = {"sinked": "sinked without counts", "dispatched": "learned, no execution row"}.get(cls, cls) if ex is None else "used unknown"
@@ -960,10 +992,11 @@ def _records(entries, sink=None):
     def common(tsid, first, extra_rows):
         sid = _sid(first.get("session_id")) if isinstance(first, dict) else None
         vrows = by_tsid.get(tsid, []) if tsid else []
-        v = next((_ver(x.get("plugin_version")) for x in list(extra_rows) + vrows if _ver(x.get("plugin_version"))), None) or sess_ver.get(sid)
+        vs = [_ver(x.get("plugin_version")) for x in vrows + list(extra_rows) if _ver(x.get("plugin_version"))]  # vrows are in time order
+        v = (vs[0] if vs else None) or sess_ver.get(sid)
         proj = next((x["_ace_project"] for x in list(extra_rows) + vrows if isinstance(x.get("_ace_project"), str)), None)
         m = sess_mode.get(sid)
-        return {"session": sid, "version": v, "era": _era(v), "project": proj, "mode": m if isinstance(m, bool) else None}
+        return {"session": sid, "version": v, "era": _era(v), "project": proj, "mode": m if isinstance(m, bool) else None, "crossing": len(set(vs)) > 1}
 
     recs = []
     for k in sorted(tasks, key=lambda k: tasks[k]["idx"]):
@@ -982,20 +1015,26 @@ def _records(entries, sink=None):
             g = G_MACHINE
         elif isinstance(se, dict) and (se.get("declared_machine") is True or so == "relay"):
             g = G_RELAY
-        elif isinstance(so, str):
+        elif isinstance(so, str):  # the row carries the origin: sdk, channel, slack-ping and any unknown word are never 'person'
             g = G_PERSON if so in _PERSON_KINDS else G_MACHINE if so in _MACHINE_KINDS else G_OTHER
+        elif srec is not None and srec["origin"] is not None:
+            g = G_RELAY if srec["origin"] == "relay" else G_MACHINE if srec["origin"] in _MACHINE_KINDS else G_OTHER
+        elif srec is not None and srec["prompt_origin"] is not None:  # the conversation's first prompt origin, when the task's own is absent
+            po = srec["prompt_origin"]
+            g = G_PERSON if po in _PERSON_KINDS else G_MACHINE if po in _MACHINE_KINDS else G_OTHER
         elif srec is not None:
-            g = G_PERSON if srec["origin"] is None else G_RELAY if srec["origin"] == "relay" else G_MACHINE if srec["origin"] in _MACHINE_KINDS else G_OTHER
+            g = G_INFER
         elif sev == "not_run_machine" or (tsid in closed):
             g = G_MACHINE
         elif isinstance(sev, str) and sev in _SELF_EVAL_PERSON:
-            g = G_PERSON
+            g = G_INFER
         else:
             g = G_OTHER
         hint = _ids(se.get("shown_ids")) if isinstance(se, dict) else None
         if hint is None and isinstance(se, dict) and (_int(se.get("rendered_n")) == 0 or (se.get("rendered_n") is None and _int(se.get("patterns_injected")) == 0)):
             hint = set()
-        rec = {"kind": "main", "group": g, "tmin": t["tmin"], "cls": t["cls"]}
+        rec = {"kind": "main", "group": g, "tmin": t["tmin"], "cls": t["cls"], "no_learn": ex is None and srec is None and g == G_OTHER and so is None and not t["stretch"],
+               "context": ("main", _sid(first.get("session_id")))}
         rec.update(common(tsid, first, [x for x in (se, ex, t["row0"]) if isinstance(x, dict)]))
         rec.update(_counts(ex, srec, t["cls"], hint))
         if rec["mode"] is None and srec is not None:
@@ -1008,7 +1047,7 @@ def _records(entries, sink=None):
         st, ex = u["start"], u["exec"]
         srec = srec_of(tsid)
         hint = _ids(st.get("shown_ids")) if isinstance(st, dict) else None
-        rec = {"kind": "sub", "group": G_SUB, "tmin": u["tmin"], "cls": _classify(u["out"])}
+        rec = {"kind": "sub", "group": G_SUB, "tmin": u["tmin"], "cls": _classify(u["out"]), "no_learn": False, "context": ("sub", u["sid"], u["k"])}
         rec.update(common(tsid, st or ex or {}, [x for x in (st, ex) if isinstance(x, dict)]))
         rec.update(_counts(ex, srec, rec["cls"], hint))
         if rec["mode"] is None and srec is not None:
@@ -1018,7 +1057,7 @@ def _records(entries, sink=None):
     return recs, rows, sess_mode
 
 
-_COLS = ["tasks", "speaks for", "shown", "used", "declared", "self-eval", "token", "mentioned", "both", "nothing shown", "the rest mainly"]
+_COLS = ["tasks", "speaks for", "shown", "used", "declared", "self-eval", "token", "mentioned", "both", "unknown evidence", "nothing shown", "the rest mainly"]
 
 
 def _cols(rs) -> list:
@@ -1030,8 +1069,9 @@ def _cols(rs) -> list:
         ev.update(r["ev"])
     rest = Counter(r["reason"] or "other" for r in rs if not r["countable"])
     top = sorted(rest.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
-    return [str(len(rs)), _share(len(ok), len(rs)), str(sum(r["shown"] for r in ok)), str(sum(r["used"] for r in ok)),
-            str(ev["declared"]), str(ev["self_eval"]), str(ev["token"]), str(ev["mentioned"]), str(ev["both"]),
+    speaks = ("%d by construction" % len(ok)) if rs and all(r["group"] == G_INFER for r in rs) else _share(len(ok), len(rs))  # learned = in the group
+    return [str(len(rs)), speaks, str(sum(r["shown"] for r in ok)), str(sum(r["used"] for r in ok)),
+            str(ev["declared"]), str(ev["self_eval"]), str(ev["token"]), str(ev["mentioned"]), str(ev["both"]), str(ev["unknown"]),
             str(sum(1 for r in ok if r["shown"] == 0)), ", ".join("%s %d" % kv for kv in top) or "-"]
 
 
@@ -1058,28 +1098,54 @@ def _era_versions(recs, era) -> str:
 
 
 def _headline_era(recs):
-    """the era of the newest task (by its earliest row); a task without a time counts only when no task has one"""
-    timed = [r for r in recs if r["tmin"] is not None]
-    if timed:
-        return max(timed, key=lambda r: (r["tmin"], _vkey(r["version"])))["era"]
-    return max((r["era"] for r in recs), default=(0,))
+    """the headline's era and why: the newest RELEASED era (patch below 90; rows without a version count as the oldest) with at least 20 tasks;
+    if none has 20, the released era with the most tasks (a tie: the newer); private builds never take the headline"""
+    from collections import Counter
+    n = Counter(r["era"] for r in recs if r["era"][0] != 2)
+    if not n:
+        return None, "no released version in this log: private builds only, see below"
+    big = [e for e, c in n.items() if c >= 20]
+    if big:
+        return max(big), "the newest released version with at least 20 tasks"
+    e = max(n, key=lambda x: (n[x], x))
+    return e, "no released version has 20 tasks: the one with the most (%d)" % n[e]
 
 
-def headline_block(recs, era) -> list:
+def headline_block(recs, era, why="", hint=None) -> list:
     title = "Brachten die Suchergebnisse etwas?"
-    rs = [r for r in recs if r["era"] == era]
+    rs = [r for r in recs if r["era"] == era] if era is not None else []
+    out = []
     if not rs:
-        return [title + " none in this log"]
-    others = sorted({r["era"] for r in recs} - {era})
-    out = [title + " (versions: %s%s)" % (_era_versions(recs, era), "; tasks of other versions: see 'By plugin version', never added across a definition break" if others else "")]
-    out += _table(["group"] + _COLS, _group_table(rs))
-    out.append("  legend: speaks for = tasks with a known shown and used count / tasks; shown, used and nothing shown are over those tasks only; used = lessons the plugin "
-               "counted as used by its own evidence: declared (the answer's \"Patterns used:\" line), self-eval, token (lesson tokens in the steps), mentioned (the id named "
-               "elsewhere in the answer), both (older rows: self-eval and token, not split per lesson); n < 20 = counts only.")
-    out.append(FIXED_USED_LINE)
-    unk = sum(1 for r in rs if not r["countable"] and r["reason"] == "sinked without counts")
-    if unk:
-        out.append("  sinked tasks with unknown counts: %d (the trace_sinked row carries no counts; give --sink-dir DIR to read the sink's trace files)" % unk)
+        out.append(title + " none in this log" + ((" (%s)" % why) if why and recs else ""))
+    else:
+        others = sorted({r["era"] for r in recs} - {era})
+        out.append(title + " (versions: %s, chosen as %s%s)" % (_era_versions(recs, era), why,
+                   "; tasks of other versions: see 'By plugin version', never added across a definition break" if others else ""))
+        out += _table(["group"] + _COLS, _group_table(rs))
+        nl = [r for r in rs if r["kind"] == "main" and r["no_learn"]]
+        if nl:
+            from collections import Counter
+            c = Counter(("skipped as no substantial work" if r["cls"] == "skipped:no_substantial_work" else r["cls"]) for r in nl)
+            out.append("  main tasks without a learn row: %d (person or machine unknown): %s" % (len(nl), _kv(c)))
+        if hint is not None and any(r["group"] == G_INFER for r in rs):
+            out.append("  next to '%s': long typed prompts (often automation or pasted briefs): %s of the judge rows (rejection_check failed too_long_for_judge) of these versions"
+                       % (G_INFER, _share(hint[0], hint[1])))
+        out.append("  legend: speaks for = tasks with a known shown and used count / tasks ('by construction': the group is defined by having a learn row); shown, used and "
+                   "nothing shown are over those tasks only; used = lessons the plugin counted as used by its own evidence: declared (the answer's \"Patterns used:\" line), "
+                   "self-eval, token (lesson tokens in the steps), mentioned (the id named elsewhere in the answer), both (older rows: self-eval and token, not split per "
+                   "lesson), unknown evidence (no word on the row); n < 20 = counts only; 'person (typed)' only where the row itself says composer or bridge.")
+        out.append("  legend: " + INFER_LEGEND)
+        out.append(FIXED_USED_LINE)
+        unk = sum(1 for r in rs if not r["countable"] and r["reason"] == "sinked without counts")
+        if unk:
+            out.append("  sinked tasks with unknown counts: %d (the trace_sinked row carries no counts; give --sink-dir DIR to read the sink's trace files)" % unk)
+    priv = sorted({r["version"] for r in recs if r["era"][0] == 2}, key=_vkey)
+    if priv:
+        out.append("private builds (never the headline; their own rows):")
+        out += _table(["version", "group"] + _COLS, [x for v in priv for x in _group_table([r for r in recs if r["version"] == v], lead=[_vlabel(v)])])
+        unk = sum(1 for r in recs if r["era"][0] == 2 and not r["countable"] and r["reason"] == "sinked without counts")
+        if unk:  # sink sessions run on private builds: their unknown counts are said here too
+            out.append("  sinked tasks with unknown counts: %d (the trace_sinked row carries no counts; give --sink-dir DIR to read the sink's trace files)" % unk)
     return out
 
 
@@ -1098,15 +1164,19 @@ def version_table(recs) -> list:
     if not recs:
         return ["By plugin version: none in this log"]
     out = ["By plugin version (a task takes the version of its rows, else of its session; groups side by side, no total over versions):"]
-    rows, prev, first = [], None, True
+    rows, prev, first, said = [], None, True, False
     for v in sorted({r["version"] for r in recs}, key=_vkey):
         if not first and v != prev:
             ln = _break_line(prev, v)
             if ln:
                 rows.append(ln)
+        if v is not None and (8, 4, 24) <= v <= (8, 4, 27) and not said:
+            rows.append("  8.4.24 to 8.4.27: the rows do not say who opened a main task")
+            said = True
         rows += _group_table([r for r in recs if r["version"] == v], lead=[_vlabel(v)])
         prev, first = v, False
-    return out + _table(["version", "group"] + _COLS, rows)
+    return out + _table(["version", "group"] + _COLS, rows) + [
+        "  tasks crossing a version change: %d (listed once, under their first version)" % sum(1 for r in recs if r.get("crossing"))]
 
 
 def mode_table(recs, era) -> list:
@@ -1132,55 +1202,82 @@ def project_table(recs) -> list:
         _table(["project", "versions", "group"] + _COLS, rows)
 
 
+def _chains(items):
+    """items: (tmin, rec) sorted by time -> parts split where two showings are more than 24 h apart"""
+    parts, cur = [], []
+    for x in items:
+        if cur and (x[0] - cur[-1][0]).total_seconds() > 24 * 3600:
+            parts.append(cur)
+            cur = []
+        cur.append(x)
+    return parts + ([cur] if cur else [])
+
+
 def repeat_stats(recs) -> dict:
-    """h: lessons shown again within 24 h in the same session / project without being counted used in any of those tasks (ids are counted, never printed)"""
-    shows = [r for r in recs if r["shown_ids"]]
-    out = {"tasks_with_shown": sum(1 for r in recs if (r["shown"] or 0) > 0 or r["shown_ids"]), "ids_known": len(shows),
-           "used_known": sum(1 for r in shows if r["used_ids"] is not None), "distinct": len({i for r in shows for i in r["shown_ids"]}),
-           "showings": sum(len(r["shown_ids"]) for r in shows), "untimed": sum(1 for r in shows if r["tmin"] is None)}
-    for scope in ("session", "project"):
-        chains = defaultdict(list)
+    """h: lessons shown again within 24 h without being counted used in any task of that chain; ids are counted, never printed.
+    Contexts: the main agent of a session is one context, each sub-agent run its own (sub-agents carry their parent's session id).
+    - in_context: repeats inside one context; a sub-agent run is ONE record here (its start search, its action / domain lessons joined), so
+      only main-agent chains can repeat within a context;
+    - across_subs: the same lesson shown to another sub-agent of the session;
+    - across_sessions: the same lesson shown again in the project in another session.
+    Shares: over all showings (one lesson in one task or run = one showing)."""
+    shows = [r for r in recs if r["shown_ids"] and r["tmin"] is not None]
+    out = {"tasks_with_shown": sum(1 for r in recs if (r["shown"] or 0) > 0 or r["shown_ids"]), "ids_known": sum(1 for r in recs if r["shown_ids"]),
+           "used_known": sum(1 for r in recs if r["shown_ids"] and r["used_ids"] is not None), "distinct": len({i for r in recs if r["shown_ids"] for i in r["shown_ids"]}),
+           "showings": sum(len(r["shown_ids"]) for r in recs if r["shown_ids"]), "untimed": sum(1 for r in recs if r["shown_ids"] and r["tmin"] is None)}
+
+    def count(key_of, repeat_of):
+        groups = defaultdict(list)
         for r in shows:
-            if r["tmin"] is None:
+            k = key_of(r)
+            if k is None:
                 continue
             for i in r["shown_ids"]:
-                chains[(r[scope], i)].append(r)
+                groups[(k, i)].append((r["tmin"], r))
         never = unknown = 0
-        for key in sorted(chains, key=lambda k: (str(k[0]), k[1])):
-            seq = sorted(chains[key], key=lambda r: r["tmin"])
-            parts, cur = [], [seq[0]]
-            for a, b in zip(seq, seq[1:]):
-                if (b["tmin"] - a["tmin"]).total_seconds() > 24 * 3600:
-                    parts.append(cur)
-                    cur = []
-                cur.append(b)
-            parts.append(cur)
-            for c in parts:
-                if len(c) < 2 or any(r["used_ids"] is not None and key[1] in r["used_ids"] for r in c):
+        for key in sorted(groups, key=lambda k: (repr(k[0]), k[1])):
+            for c in _chains(sorted(groups[key], key=lambda x: (x[0], repr(x[1]["context"])))):
+                rs_ = [x[1] for x in c]
+                n = repeat_of(rs_)
+                if not n or any(x["used_ids"] is not None and key[1] in x["used_ids"] for x in rs_):
                     continue
-                if all(r["used_ids"] is not None for r in c):
-                    never += len(c) - 1
+                if all(x["used_ids"] is not None for x in rs_):
+                    never += n
                 else:
-                    unknown += len(c) - 1
-        out[scope] = {"never": never, "unknown": unknown}
+                    unknown += n
+        return {"never": never, "unknown": unknown}
+    out["in_context"] = count(lambda r: r["context"] if r["kind"] == "main" else None, lambda rs_: len(rs_) - 1)
+    out["across_subs"] = count(lambda r: r["session"] if r["kind"] == "sub" else None, lambda rs_: len(rs_) - 1)
+
+    def cross_sess(rs_):
+        seen, n = set(), 0
+        for x in rs_:
+            if seen and x["session"] not in seen:
+                n += 1
+            seen.add(x["session"])
+        return n
+    out["across_sessions"] = count(lambda r: r["project"] or "-", cross_sess)  # one log without a project tag is one project
     return out
 
 
 def repeat_block(recs, era) -> list:
-    rs = [r for r in recs if r["era"] == era]
-    head = "Repeated showing without use (versions of the headline block; a showing counts as repeated when the same lesson was shown within the 24 h before, never used in any of those tasks):"
+    rs = [r for r in recs if r["era"] == era] if era is not None else []
     if not any(r["shown_ids"] for r in rs):
         return ["Repeated showing without use: none in this log (no shown ids: search rows carry shown_ids since 8.4.22, execution rows pattern_ids)"]
+    head = ("Repeated showing without use (versions of the headline block; a repeat = the same lesson shown again within 24 h, never counted used in any "
+            "task of that chain; share = of all showings, one lesson in one task or run = one showing):")
     projs = sorted({r["project"] for r in rs if r["project"]})
     rows = []
     for name, sub in ([(p, [r for r in rs if r["project"] == p]) for p in projs] if len(projs) > 1 else []) + [("total", rs)]:
-        s = repeat_stats(sub)
-        rows.append([name, str(s["distinct"]), str(s["showings"]), str(s["session"]["never"]), _share(s["session"]["never"], s["showings"]),
-                     str(s["project"]["never"]), _share(s["project"]["never"], s["showings"]), str(s["session"]["unknown"] + s["project"]["unknown"]),
-                     "%d/%d" % (s["ids_known"], s["tasks_with_shown"]), "%d/%d" % (s["used_known"], s["ids_known"])])
-    return [head] + _table(["project", "lessons", "showings", "again in session", "share", "again in project", "share", "use unknown",
-                            "shown ids known", "used ids known"], rows) + [
-        "  used ids: execution rows carry used_ids since 8.4.20 (ids only, at most 20); a sink trace carries log ids, not lesson ids, so a sinked task with used > 0 is 'use unknown'."]
+        s_ = repeat_stats(sub)
+        n = s_["showings"]
+        rows.append([name, str(s_["distinct"]), str(n), _share(s_["in_context"]["never"], n), _share(s_["across_subs"]["never"], n),
+                     _share(s_["across_sessions"]["never"], n), str(s_["in_context"]["unknown"] + s_["across_subs"]["unknown"] + s_["across_sessions"]["unknown"]),
+                     "%d/%d" % (s_["ids_known"], s_["tasks_with_shown"]), "%d/%d" % (s_["used_known"], s_["ids_known"])])
+    return [head] + _table(["project", "lessons", "showings", "again in one context (main agent)", "the same lesson shown to another sub-agent of the session",
+                            "again in the project, another session", "use unknown", "shown ids known", "used ids known"], rows) + [
+        "  a sub-agent run is one record (its start search with its action / domain lessons), so it adds no repeat within its own context; "
+        "used ids: execution rows carry used_ids since 8.4.20 (at most 20); a sink trace carries log ids, not lesson ids, so a sinked task with used > 0 is 'use unknown'."]
 
 
 # ---------- e: the newer rows, each its own block, counts only ----------
@@ -1291,11 +1388,15 @@ def _p90(v):
     return v[max(0, math.ceil(0.9 * len(v)) - 1)] if v else None
 
 
-def action_block(rows) -> list:
+def _med_p90(v) -> tuple:
+    """median and p90 with the sample rules: '(n < 20)' below 20 values, no p90 below 10"""
+    f = lambda x: "n/a" if x is None else ("%g" % x)
+    mark = " (n < 20)" if len(v) < 20 else ""
+    return f(_median(v)) + (mark if v else ""), ("-" if len(v) < 10 else f(_p90(v)) + mark)
+
+
+def _action_lines(at) -> list:
     from collections import Counter
-    at = [e for e in rows if e.get("event") == "action_trigger"]
-    if not at:
-        return ["Action search (action_trigger rows): none in this log"]
     c, steps = Counter(), Counter()
     for e in at:
         if e.get("task_ended") is True:
@@ -1304,8 +1405,8 @@ def action_block(rows) -> list:
             c["control"] += 1
         elif e.get("ok") is True and e.get("shown") is True:
             c["delivered"] += 1
-            s = _int(e.get("delivered_step"))
-            steps["step %s" % ("unknown" if s is None else s if s < 6 else "6+")] += 1
+            s_ = _int(e.get("delivered_step"))
+            steps["step %s" % ("unknown" if s_ is None else s_ if s_ < 6 else "6+")] += 1
         elif e.get("tool_failed") is True:
             c["never:tool_failed"] += 1
         elif e.get("timed_out") is True:
@@ -1316,11 +1417,24 @@ def action_block(rows) -> list:
             c["never:other"] += 1
     ms = [x for x in (_int(e.get("search_ms")) for e in at) if x is not None]
     nev = Counter({k.split(":")[1]: v for k, v in c.items() if k.startswith("never:")})
-    f = lambda v: "n/a" if v is None else ("%g" % v)
-    return ["Action search (action_trigger rows; delivered_step = main tool ends between start and delivery):",
-            "  started %d · delivered %d (%s) · task ended before delivery %d · never delivered %d (%s) · control arm (search only, nothing shown by design) %d" % (
+    med, p90 = _med_p90(ms)
+    return ["started %d · delivered %d (%s) · task ended before delivery %d · never delivered %d (%s) · control arm (search only, nothing shown by design) %d" % (
                 len(at), c["delivered"], _kv(steps), c["ended"], sum(nev.values()), _kv(nev), c["control"]),
-            "  search_ms median %s · p90 %s (over %d rows with a time)" % (f(_median(ms)), f(_p90(ms)), len(ms))]
+            "search_ms median %s · p90 %s (over %d rows with a time)" % (med, p90, len(ms))]
+
+
+def action_block(rows) -> list:
+    """split at 8.4.27 (before: the tool result waited up to 750 ms; from it: the answer is delivered with a later tool end); rows without a version go before"""
+    at = [e for e in rows if e.get("event") == "action_trigger"]
+    if not at:
+        return ["Action search (action_trigger rows): none in this log"]
+    old = [e for e in at if (_ver(e.get("plugin_version")) or (0, 0, 0)) < (8, 4, 27)]
+    new = [e for e in at if (_ver(e.get("plugin_version")) or (0, 0, 0)) >= (8, 4, 27)]
+    out = ["Action search (action_trigger rows; delivered_step = main tool ends between start and delivery; split at the 8.4.27 break, never added):"]
+    for name, part in (("before 8.4.27 (blocking, 750 ms; rows without a version too)", old), ("8.4.27 and later (non-blocking, 6 s)", new)):
+        if part:
+            out += ["  %s: %s" % (name, x) if i == 0 else "    " + x for i, x in enumerate(_action_lines(part))]
+    return out
 
 
 def turn_end_block(rows, rec_by) -> list:
@@ -1385,13 +1499,13 @@ def midturn_block(rows) -> list:
     from collections import Counter
     um = [e for e in rows if e.get("event") == "user_message_check"]
     if not um:
-        return ["Mid-turn words (user_message_check rows): none in this log"]
+        return ["Texts typed or delivered mid-turn (user_message_check rows): none in this log"]
     kept = [e for e in um if e.get("kept") is True]
     tr = [e for e in kept if e.get("truncated") is True]
     rs = Counter("none" if e.get("reason") is None else _word(e.get("reason")) for e in um if e.get("kept") is not True)
     ok = Counter("none" if e.get("origin_kind") is None else _word(e.get("origin_kind")) for e in um)
-    return ["Mid-turn words (user_message_check rows): %d · kept %d (truncated %d, %d chars cut) · not kept %d by reason: %s · by origin_kind: %s" % (
-        len(um), len(kept), len(tr), sum(_int(e.get("truncated_chars")) or 0 for e in tr), sum(rs.values()), _kv(rs), _kv(ok))]
+    return ["Texts typed or delivered mid-turn (user_message_check rows): %d · by origin_kind: %s · kept %d (truncated %d, %d chars cut) · not kept %d by reason: %s" % (
+        len(um), _kv(ok), len(kept), len(tr), sum(_int(e.get("truncated_chars")) or 0 for e in tr), sum(rs.values()), _kv(rs))]
 
 
 def offer_block(rows) -> list:
@@ -1417,18 +1531,20 @@ def offer_block(rows) -> list:
 
 
 def receipt_block(rows) -> list:
-    """show receipts (8.4.25+, only while the server announces show_receipt): counts by status, origin and failure word"""
+    """show receipts (8.4.25+, only while the server announces show_receipt). The rows carry no receipt id: one receipt = one enqueued, skipped or
+    dropped row (sent / failed / dead are later rows of an enqueued receipt); rows are counted apart"""
     from collections import Counter
     sr = [e for e in rows if e.get("event") == "show_receipt"]
     if not sr:
         return ["Show receipts (show_receipt rows): none in this log"]
+    rec = [e for e in sr if e.get("status") in ("enqueued", "skipped", "dropped")]
     fail = Counter(_word(e.get("reason")) if e.get("reason") is not None else _word(e.get("status")) for e in sr if e.get("status") in ("dead", "skipped", "dropped", "failed"))
     enq = [e for e in sr if e.get("status") == "enqueued"]
     ps = sum(1 for e in rows if _is_main_search(e) and ((_int(e.get("rendered_n")) or 0) > 0 or (e.get("rendered_n") is None and (_int(e.get("patterns_injected")) or 0) > 0)))
     acts = sum(1 for e in rows if e.get("event") == "action_trigger" and e.get("ok") is True and e.get("shown") is True)
-    return ["Show receipts (show_receipt rows): %d · by status: %s · by origin: %s · with a failure word: %s · enqueued with lessons %d, with nothing shown %d" % (
-                len(sr), _kv(Counter(_word(e.get("status")) for e in sr)), _kv(Counter(_word(e.get("origin")) for e in sr)), _kv(fail),
-                sum(1 for e in enq if (_int(e.get("ids")) or 0) > 0), sum(1 for e in enq if e.get("nothing_shown") is True)),
+    return ["Show receipts (one receipt = one enqueued, skipped or dropped row; the rows carry no receipt id): %d · by origin: %s · enqueued with lessons %d, with nothing shown %d" % (
+                len(rec), _kv(Counter(_word(e.get("origin")) for e in rec)), sum(1 for e in enq if (_int(e.get("ids")) or 0) > 0), sum(1 for e in enq if e.get("nothing_shown") is True)),
+            "  rows: %d by status: %s · with a failure word: %s" % (len(sr), _kv(Counter(_word(e.get("status")) for e in sr)), _kv(fail)),
             "  showings that need a receipt: prompt searches %d, action searches %d · no join by retrieval id: show_receipt rows and prompt search rows carry none, so 'with / without receipt' is not countable per showing" % (ps, acts)]
 
 
@@ -1436,7 +1552,6 @@ def shown_block(recs) -> list:
     """lessons shown per task (median, p90) and the share of tasks where nothing shown was counted used, next to 'at least one used':
     per plugin version (break lines between) and origin group; over countable tasks only"""
     head = ["era", "group", "tasks", "shown > 0", "at least one used", "nothing used", "shown median", "shown p90"]
-    f = lambda v: "n/a" if v is None else ("%g" % v)
     rows, prev, first = [], None, True
     for v in sorted({r["version"] for r in recs if r["countable"]}, key=_vkey):
         if not first and v != prev:
@@ -1449,7 +1564,7 @@ def shown_block(recs) -> list:
                 continue
             sh = [r for r in ok if r["shown"] > 0]
             one = sum(1 for r in sh if r["used"] >= 1)
-            rows.append([_vlabel(v), g, str(len(ok)), str(len(sh)), _share(one, len(sh)), _share(len(sh) - one, len(sh)), f(_median([r["shown"] for r in ok])), f(_p90([r["shown"] for r in ok]))])
+            rows.append([_vlabel(v), g, str(len(ok)), str(len(sh)), _share(one, len(sh)), _share(len(sh) - one, len(sh))] + list(_med_p90([r["shown"] for r in ok])))
         prev, first = v, False
     if not rows:
         return ["Shown per task and nothing used: none in this log"]
@@ -1570,6 +1685,9 @@ def project_of(path) -> tuple:
     tail = os.sep + os.path.join(".claude", "data", "logs")
     proj = d[: -len(tail)] if d.endswith(tail) else d
     parts = [x for x in proj.split(os.sep) if x]
+    home = os.path.basename(os.path.expanduser("~").rstrip(os.sep))
+    if len(parts) >= 2 and home and parts[-2] == home:  # <home>/<project>: the user's name is not printed
+        parts = parts[-1:]
     return proj, "/".join(parts[-2:]) or "/"
 
 

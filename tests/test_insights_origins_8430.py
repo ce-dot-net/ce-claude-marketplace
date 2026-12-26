@@ -97,7 +97,7 @@ def origin_rows():
 
 def test_a1_every_task_has_one_origin_group():
     g = {r['tsid']: r['group'] for r in ai.task_records(origin_rows())}
-    assert g == {'p1': 'person (typed)', 'u3': 'person (typed)', 'm1': 'peer or notification', 'm2': 'peer or notification',
+    assert g == {'p1': 'person (typed)', 'u3': ai.G_INFER, 'm1': 'peer or notification', 'm2': 'peer or notification',
                  'st1': 'peer or notification', 'st2': 'peer or notification', 'u2': 'peer or notification', 'r1': 'relay',
                  'pa': 'partial trace (main)', 'u1': 'main, origin other or not logged', 'sa': 'sub-agent'}
 
@@ -105,9 +105,10 @@ def test_a1_every_task_has_one_origin_group():
 def test_a2_headline_rows_per_group_person_first():
     t = ai.relevance_report(origin_rows())
     groups = [cells(x)[0] for x in headline(t)[2:] if cells(x)[0] in ai.GROUPS]
-    assert groups == ['person (typed)', 'peer or notification', 'relay', 'sub-agent', 'partial trace (main)', 'main, origin other or not logged']
-    assert hrow(t, 'person (typed)') == ['person (typed)', '2', '2/2 (n < 20)', '3', '2', '0', '2', '0', '0', '0', '0', '-']
-    assert hrow(t, 'peer or notification') == ['peer or notification', '5', '3/5 (n < 20)', '4', '0', '0', '0', '0', '0', '0', '1',
+    assert groups == ['person (typed)', ai.G_INFER, 'peer or notification', 'relay', 'sub-agent', 'partial trace (main)', 'main, origin other or not logged']
+    assert hrow(t, 'person (typed)') == ['person (typed)', '1', '1/1 (n < 20)', '2', '1', '0', '1', '0', '0', '0', '0', '0', '-']
+    assert hrow(t, ai.G_INFER) == [ai.G_INFER, '1', '1 by construction', '1', '1', '0', '1', '0', '0', '0', '0', '0', '-']
+    assert hrow(t, 'peer or notification') == ['peer or notification', '5', '3/5 (n < 20)', '4', '0', '0', '0', '0', '0', '0', '0', '1',
                                                'sinked without counts 1, skipped:no_substantial_work 1']
     assert hrow(t, 'sub-agent')[:5] == ['sub-agent', '1', '1/1 (n < 20)', '4', '2']
 
@@ -202,9 +203,9 @@ def version_rows():
 def test_c1_per_version_table_private_builds_apart_breaks_named():
     t = ai.relevance_report(version_rows())
     tab = block(t, 'By plugin version')
-    rows = [cells(x) for x in tab[2:] if not x.strip().startswith('----')]
+    rows = [cells(x) for x in tab[2:] if len(cells(x)) > 2]
     assert [(r[0], r[1]) for r in rows] == [('before 8.4.24 / unknown', 'main, origin other or not logged'), ('8.4.25', 'main, origin other or not logged'),
-                                           ('8.4.28', 'person (typed)'), ('8.4.99 (private build)', 'person (typed)')]
+                                           ('8.4.28', ai.G_INFER), ('8.4.99 (private build)', 'person (typed)')]
     txt = '\n'.join(tab)
     assert "'before 8.4.24 / unknown' holds rows of every older version" in txt
     assert 'definition break 8.4.26, 8.4.27, 8.4.28 between 8.4.25 and 8.4.28: not comparable, not added' in txt
@@ -214,8 +215,8 @@ def test_c1_per_version_table_private_builds_apart_breaks_named():
 
 def test_c2_no_share_across_a_break_headline_and_detail_are_the_newest_era():
     t = ai.relevance_report(version_rows())
-    assert headline(t)[0].startswith('Brachten die Suchergebnisse etwas? (versions: 8.4.28;')
-    assert [cells(x)[0] for x in headline(t)[2:-2] if cells(x)[0] in ai.GROUPS] == ['person (typed)']
+    assert headline(t)[0].startswith('Brachten die Suchergebnisse etwas? (versions: 8.4.28, chosen as no released version has 20 tasks')
+    assert [cells(x)[0] for x in headline(t)[2:-2] if cells(x)[0] in ai.GROUPS] == [ai.G_INFER]
     assert 'Detail lines below: versions of the headline block only' in t
     assert 'Main tasks: 1 · with execution 1' in t
     one = ai.relevance_report([search('x', 1, ver='8.4.28'), execu('x', 1, 1)])
@@ -249,7 +250,7 @@ def test_e1_evidence_counters_and_declaration_rows_per_group():
     t = ai.relevance_report(rows)
     assert 'used_evidence on execution rows, person (typed): rows 2 · declared 1 · self_eval 1 · token 0 · mentioned 0' in t
     assert 'declaration rows, person (typed): rows 2 · lessons shown 3 · declared ids 2 (own 1, bare 1, task 0) · no_line 1 · empty 0 · none 0 · declared but not shown 0' in t
-    assert hrow(t, 'person (typed)') == ['person (typed)', '2', '2/2 (n < 20)', '3', '2', '1', '1', '0', '0', '0', '0', '-']
+    assert hrow(t, 'person (typed)') == ['person (typed)', '2', '2/2 (n < 20)', '3', '2', '1', '1', '0', '0', '0', '0', '0', '-']
 
 
 def vote_rows():
@@ -288,7 +289,7 @@ def test_e3_action_search():
     t = ai.relevance_report(rows)
     assert ('started 6 · delivered 2 (step 0 1, step 2 1) · task ended before delivery 1 · never delivered 2 (timed_out 1, tool_failed 1) · '
             'control arm (search only, nothing shown by design) 1') in t
-    assert 'search_ms median 2000 · p90 6000 (over 5 rows with a time)' in t
+    assert 'search_ms median 2000 (n < 20) · p90 - (over 5 rows with a time)' in t
 
 
 def test_e4_turn_ends_by_attached_word_and_group():
@@ -406,10 +407,12 @@ def test_g_headline_title_header_legend_and_the_one_fixed_line():
     t = ai.relevance_report(origin_rows())
     h = headline(t)
     assert ai.FIXED_USED_LINE == ('used means the answer followed the lesson, not that the lesson made the difference '
-                                  '(measured on 2026-12-26: declared lessons FOLLOWED 70 %, ADDED 1 of 33)')
+                                  '(measured on 2026-12-26: declared lessons FOLLOWED 70 %, ADDED 1 of 33) '
+                                  '(measured 2026-12-26 on 24 sub-agent tasks of one day, 33 declared pairs, two blind readers, read without the declaration line; with the line: 79 %)')
     assert t.count(ai.FIXED_USED_LINE) == 1 and h[-1] == ai.FIXED_USED_LINE
-    assert cells(h[1]) == ['group', 'tasks', 'speaks for', 'shown', 'used', 'declared', 'self-eval', 'token', 'mentioned', 'both', 'nothing shown', 'the rest mainly']
+    assert cells(h[1]) == ['group', 'tasks', 'speaks for', 'shown', 'used', 'declared', 'self-eval', 'token', 'mentioned', 'both', 'unknown evidence', 'nothing shown', 'the rest mainly']
     assert any(x.strip().startswith('legend:') for x in h)
+    assert '  legend: automation that types into a terminal, and sdk or channel messages, look like a person in released rows' in h
     assert ai.relevance_report([]).splitlines()[0] == 'Brachten die Suchergebnisse etwas? none in this log'
 
 
@@ -431,11 +434,11 @@ def repeat_rows():
 
 def test_h_repeated_showing_without_use_ids_counted_never_printed():
     s = ai.repeat_stats(ai.task_records(repeat_rows()))
-    assert (s['session']['never'], s['project']['never'], s['showings'], s['distinct']) == (1, 2, 7, 2)
+    assert (s['in_context']['never'], s['across_subs']['never'], s['across_sessions']['never'], s['showings'], s['distinct']) == (1, 0, 1, 7, 2)
     assert (s['ids_known'], s['used_known'], s['tasks_with_shown']) == (5, 4, 5)
     t = ai.relevance_report(repeat_rows())
-    tab = [cells(x) for x in block(t, 'Repeated showing without use')[2:] if not x.strip().startswith('used ids:')]
-    assert tab == [['total', '2', '7', '1', '1/7 (n < 20)', '2', '2/7 (n < 20)', '0', '5/5', '4/5']]
+    tab = [cells(x) for x in block(t, 'Repeated showing without use')[2:] if not x.strip().startswith('a sub-agent run')]
+    assert tab == [['total', '2', '7', '1/7 (n < 20)', '0/7 (n < 20)', '1/7 (n < 20)', '0', '5/5', '4/5']]
     assert 'lessonid-' not in t
 
 
