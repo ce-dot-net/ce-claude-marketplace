@@ -240,7 +240,17 @@ export function host(on: any, o: Opts = {}) {
     return { value: o.spawn ? yield* o.spawn([...e.argv]) : { code: 0, signal: null } }
   } as any)
   if (!clk) on('clock.after', () => ({ value: { cancel() {} } }))  // timers never fire without the mock clock
-  if (!clk) on('clock.sleep', () => o.clockSleepRefused ? (() => { throw new Error('sleep refused') })() : new Promise(() => {}))  // like the timers: a sleep never ends without the mock clock; clockSleepRefused: the bounded phrase wait cannot be set
+  // without the mock clock a sleep behaves like the real one: it ends after its ms (wall clock) or rejects when its signal aborts; clockSleepRefused: a
+  // hook refuses it (the bounded phrase wait cannot be set)
+  if (!clk) on('clock.sleep', (_$: any, e: any) => {
+    if (o.clockSleepRefused) throw new Error('sleep refused')
+    return new Promise<{ value: undefined }>((ok, no) => {
+      const sig = e?.options?.signal ?? e?.signal
+      if (sig?.aborted) return no(new Error('aborted'))
+      const t = setTimeout(() => ok({ value: undefined }), Math.max(0, Number(e?.ms) || 0))
+      sig?.addEventListener?.('abort', () => { clearTimeout(t); no(new Error('aborted')) })
+    })
+  })
   on('ui.log', (_$: any, e: any) => { if (e.to !== 'debug') logs.push(e.text); else debug.push(e.text); return { value: undefined } })
   on('ui.status', (_$: any, e: any) => { statuses.push(e.text); return { value: undefined } })
   on('ui.toast', (_$: any, e: any) => { toasts.push(e.text); return { value: undefined } })
