@@ -1,12 +1,12 @@
 // "Weak rejection": a Haiku reject verdict with 0.5 <= conf < the strong gate (0.8) downvotes ONLY the lessons the previous answer DECLARED
 // ("Patterns used:" line), as feedback {kind, applied_log_ids, vote_scope 'shown', detect_source 'model_weak', model_conf}. Sent only while the
-// server announces BOTH "weak_rejection" and "applied_evidence_classes" (stored like show_receipt, 7 days); off = exactly the pre-change behaviour.
-// The local record last-main-applied.json carries the task's applied_evidence (always, local). Synthetic strings only.
+// server announces "weak_rejection" (its own word alone, 6 h; checked at cast time and again at send time); off = exactly the pre-change behaviour.
+// The local record last-main-applied.json carries declared_ids (the declared_own / declared_bare log ids; local only, never in a trace). Synthetic strings only.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import G from './fixtures/golden.ts'
-import { APPLIED_EVIDENCE_CLASSES_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE, switchFileFor } from '../lib/cohort.ts'
+import { VOTE_SCOPE_FILE, WEAK_REJECTION_FILE, switchFileFor } from '../lib/cohort.ts'
 import { feedbackDetect } from '../lib/trace.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { ROOT, SDIR, SID, SW, done, host, submit } from './helpers.ts'
@@ -19,7 +19,8 @@ const REC = `${SDIR}/last-main-applied.json`, PD = `${SDIR}/pending-downvote.jso
 const ans = (conf: number, label = 'reject') => () => ({ isAnswered: true, text: JSON.stringify({ label, confidence: conf }) })
 const capFile = (file: string, age = 0) => ({ [SW(file)]: JSON.stringify({ on: true, at: T0S - age, org: 'org_t', project: 'prj_t' }) })
 const H = 3600
-const BOTH = { ...capFile(WEAK_REJECTION_FILE), ...capFile(APPLIED_EVIDENCE_CLASSES_FILE) }
+const BOTH = capFile(WEAK_REJECTION_FILE)  // weak_rejection alone opens the weak vote
+const OLD_AE = { [SW('applied-evidence-classes.json')]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }) }  // a file this version never reads
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o, files: { ...(o.files ?? {}) } })
 const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const checks = (h: any) => h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...NEUTRAL].length).pop()
@@ -49,9 +50,12 @@ async function flow($: any, h: any, answer?: string, prep?: () => void) {
 }
 const FB = { kind: 'downvote', applied_log_ids: [LOG[A], LOG[B]], vote_scope: 'shown', detect_source: 'model_weak', model_conf: 0.65 }
 
-test('a. 0.65, both capabilities: a pending downvote of exactly the declared ids; the next main trace carries the feedback', async ($, on) => {
+test('a. 0.65, weak_rejection announced alone: a pending downvote of exactly the declared ids; the next main trace carries the feedback', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: BOTH }))
   const { pending, trace } = await flow($, h)
+  // declared_ids is local: no trace, queue entry or request body carries it, nor applied_evidence
+  const bodies = [...h.learns().map((l: any) => JSON.stringify(h.trace(l))), ...h.enqueued.map((q: any) => q.body ?? ''), ...h.runs.filter((r: any) => r.argv[0] !== '/bin/sh').map((r: any) => String(r.stdin ?? ''))]
+  expect(bodies.some(b => b.includes('declared_ids') || b.includes('applied_evidence'))).toBe(false)  // the record's declared_ids: test h
   expect([pending.applied_log_ids, pending.vote_scope, pending.detect_source, pending.model_conf]).toEqual([[LOG[A], LOG[B]], 'shown', 'model_weak', 0.65])
   expect(trace.feedback).toEqual(FB)
   const r = checks(h)
@@ -60,12 +64,11 @@ test('a. 0.65, both capabilities: a pending downvote of exactly the declared ids
   expect([cast.scope, cast.ids, cast.kind]).toEqual(['shown', 2, 'downvote'])
   expect(JSON.stringify([r, cast]).includes(NEUTRAL)).toBe(false)
 })
-for (const [name, files] of [['only applied_evidence', capFile(APPLIED_EVIDENCE_CLASSES_FILE)], ['only weak_rejection', capFile(WEAK_REJECTION_FILE)]] as const)
-  test('b. ' + name + ' announced: nothing written, weak off', async ($, on) => {
-    const h = host(on, base({ model: ans(0.65), files }))
-    const { pending, trace } = await flow($, h)
-    expect([pending, trace.feedback, h.files.get(LOCK), checks(h).weak, checks(h).failed]).toEqual([undefined, undefined, undefined, 'off', 'model_no'])
-  })
+test('b. weak_rejection not announced (an old applied-evidence-classes.json on): nothing written, weak off', async ($, on) => {
+  const h = host(on, base({ model: ans(0.65), files: OLD_AE }))
+  const { pending, trace } = await flow($, h)
+  expect([pending, trace.feedback, h.files.get(LOCK), checks(h).weak, checks(h).failed]).toEqual([undefined, undefined, undefined, 'off', 'model_no'])
+})
 test('c. no declared id (token / mentioned only): nothing written, no lock, weak no_declared; a later /ace-down still works', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: BOTH }))
   await task($, h, `applied ${A} only`); await settle(h)
@@ -74,9 +77,9 @@ test('c. no declared id (token / mentioned only): nothing written, no lock, weak
   await $.command.run({ command: 'ace-down', args: '' })
   expect(JSON.parse(h.files.get(PD)!).detect_source).toBe('ui')
 })
-test('c. a record written before this change (no applied_evidence): nothing written, weak no_declared', async ($, on) => {
+test('c. a record without declared_ids (one written before this change carries applied_evidence instead): nothing written, weak no_declared', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: BOTH }))
-  const { pending } = await flow($, h, undefined, () => { const r = JSON.parse(h.files.get(REC)!); delete r.applied_evidence; h.files.set(REC, JSON.stringify(r)) }).catch(() => ({ pending: 'x' }))
+  const { pending } = await flow($, h, undefined, () => { const r = JSON.parse(h.files.get(REC)!); delete r.declared_ids; r.applied_evidence = { [LOG[A]]: 'declared_own' }; h.files.set(REC, JSON.stringify(r)) }).catch(() => ({ pending: 'x' }))
   expect(pending).toBeUndefined()
   expect(checks(h).weak).toBe('no_declared')
 })
@@ -105,34 +108,25 @@ test('f. weak_rejection withdrawn between writing and sending: dropped unsent, n
   h.files.set(SW(WEAK_REJECTION_FILE), JSON.stringify({ on: false, at: T0S, org: 'org_t', project: 'prj_t' }))
   const t = await next($, h)
   expect([t.feedback, h.files.get(PD)]).toEqual([undefined, undefined])
-  const d = h.rows().find((x: any) => x.event === 'vote_dropped' && x.reason === 'weak_rejection_off')
-  expect(d.kind).toBe('downvote')
+  const d = h.rows().filter((x: any) => x.event === 'vote_dropped' && x.reason === 'weak_rejection_off')
+  expect(d.map((x: any) => x.kind)).toEqual(['downvote'])  // exactly once
 })
-test('new word: weak_rejection on but only the OLD applied-evidence.json says on: no weak vote (weak off)', async ($, on) => {
-  const h = host(on, base({ model: ans(0.65), files: { ...capFile(WEAK_REJECTION_FILE), [`${ROOT}/${switchFileFor('applied-evidence.json', 'org_t', 'prj_t')}`]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }) } }))
+test('old files: weak_rejection on, the old applied-evidence(-classes) files off: the weak vote is cast and sent (those files are never read)', async ($, on) => {
+  const off = JSON.stringify({ on: false, at: T0S, org: 'org_t', project: 'prj_t' })
+  const h = host(on, base({ model: ans(0.65), files: { ...capFile(WEAK_REJECTION_FILE), [`${ROOT}/${switchFileFor('applied-evidence.json', 'org_t', 'prj_t')}`]: off, [SW('applied-evidence-classes.json')]: off } }))
   const { pending, trace } = await flow($, h)
-  expect([pending, trace.feedback, checks(h).weak]).toEqual([undefined, undefined, 'off'])
-})
-test('R7-4 send time: a written weak vote is dropped weak_rejection_off when applied_evidence_classes went off (weak_rejection still on)', async ($, on) => {
-  const h = host(on, base({ model: ans(0.65), files: BOTH }))
-  await task($, h); await settle(h)
-  await submit($, NEUTRAL); await settle(h)
-  expect(JSON.parse(h.files.get(PD)!).detect_source).toBe('model_weak')
-  h.files.set(SW(APPLIED_EVIDENCE_CLASSES_FILE), JSON.stringify({ on: false, at: T0S, org: 'org_t', project: 'prj_t' }))
-  const t = await next($, h)
-  expect([t.feedback, h.files.get(PD)]).toEqual([undefined, undefined])
-  expect(h.rows().find((x: any) => x.event === 'vote_dropped' && x.reason === 'weak_rejection_off')?.kind).toBe('downvote')
+  expect([pending.detect_source, trace.feedback?.detect_source, checks(h).weak]).toEqual(['model_weak', 'model_weak', 'sent'])
 })
 test('g. capabilities off: the pre-change flow (model_no, nothing written; the row only says weak off)', async ($, on) => {
   const h = host(on, base({ model: ans(0.65) }))
   const { pending, trace } = await flow($, h)
   expect([pending, trace.feedback, h.files.get(LOCK), checks(h).failed, checks(h).weak]).toEqual([undefined, undefined, undefined, 'model_no', 'off'])
 })
-test('h. last-main-applied.json carries applied_evidence; the kept-past-taskless rewrite keeps it', async ($, on) => {
+test('h. last-main-applied.json carries declared_ids; the kept-past-taskless rewrite keeps it', async ($, on) => {
   const h = host(on, base({ files: BOTH }))
   await task($, h)
   const before = rec(h)
-  expect(before.applied_evidence).toEqual({ [LOG[A]]: 'declared_bare', [LOG[B]]: 'declared_bare', [LOG[C]]: 'token' })  // declaration intake: 'declared' is now one of three classes
+  expect([before.declared_ids, 'applied_evidence' in before]).toEqual([[LOG[A], LOG[B]], false])  // the declared ids (own / bare), not C (token)
   expect(before.applied_log_ids).toEqual([LOG[A], LOG[B], LOG[C]])
   await submit($, 'warum?')
   await $.turn.start({ text: 'warum?', turnId: 't9' } as any)
@@ -147,7 +141,7 @@ test('i. feedbackDetect: model_weak passes with model_conf; an unknown value is 
 })
 
 // ---- review round 2: freshness of the switch (6 h), rounding, pending votes, strong signals after a weak one, parser, extra contract points
-const weakAt = (age: number) => ({ ...capFile(WEAK_REJECTION_FILE, age), ...capFile(APPLIED_EVIDENCE_CLASSES_FILE) })
+const weakAt = (age: number) => capFile(WEAK_REJECTION_FILE, age)
 test('M1: a stored announcement of 5 h counts, one of 7 h does not (write time)', async ($, on) => {
   const a = host(on, base({ model: ans(0.65), files: weakAt(5 * H) }))
   expect((await flow($, a)).pending.detect_source).toBe('model_weak')
@@ -237,31 +231,26 @@ test('kept_past_taskless: the record is judged by phrase only, no weak vote', as
   await submit($, NEUTRAL); await settle(h)
   expect([h.files.get(PD), checks(h).failed]).toEqual([undefined, 'kept_phrase_only'])
 })
-test('a declared label on an id that is not in applied_log_ids is ignored', async ($, on) => {
+test('a declared id that is not in applied_log_ids is ignored', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: BOTH }))
-  const { pending } = await flow($, h, undefined, () => { const r = JSON.parse(h.files.get(REC)!); r.applied_evidence['99999'] = 'declared'; h.files.set(REC, JSON.stringify(r)) })
+  const { pending } = await flow($, h, undefined, () => { const r = JSON.parse(h.files.get(REC)!); r.declared_ids.push(99999); h.files.set(REC, JSON.stringify(r)) })
   expect(pending.applied_log_ids).toEqual([LOG[A], LOG[B]])
 })
-// declaration intake: the selection takes declared_own and declared_bare (and an old record's 'declared', the test above), never declared_task
-const relabel = (h: any, ev: Record<string, string>) => () => { const r = JSON.parse(h.files.get(REC)!); r.applied_evidence = ev; h.files.set(REC, JSON.stringify(r)) }
-test('declaration intake: own and bare are downvoted, task is not', async ($, on) => {
+// the selection is the record's declared_ids (the turn writes only declared_own / declared_bare there: ./declare_turn.test.ts), never every shown id
+const redeclare = (h: any, ids: number[]) => () => { const r = JSON.parse(h.files.get(REC)!); r.declared_ids = ids; h.files.set(REC, JSON.stringify(r)) }
+test('declared ids only: the weak vote names exactly the record\'s declared_ids', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: BOTH }))
-  const { pending } = await flow($, h, undefined, relabel(h, { [LOG[A]]: 'declared_task', [LOG[B]]: 'declared_own', [LOG[C]]: 'declared_bare' }))
+  const { pending } = await flow($, h, undefined, redeclare(h, [LOG[B], LOG[C]]))
   expect(pending.applied_log_ids).toEqual([LOG[B], LOG[C]])
 })
-test('declaration intake: only declared_task (and token): no_declared', async ($, on) => {
+test('declared ids only: an empty declared_ids casts no weak vote (no_declared), never all shown ids', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: BOTH }))
-  const { pending } = await flow($, h, undefined, relabel(h, { [LOG[A]]: 'declared_task', [LOG[B]]: 'declared_task', [LOG[C]]: 'token' }))
+  const { pending } = await flow($, h, undefined, redeclare(h, []))
   expect([pending, checks(h).weak]).toEqual([undefined, 'no_declared'])
-})
-test('declaration intake: an old record that still says declared counts as declared_bare', async ($, on) => {
-  const h = host(on, base({ model: ans(0.65), files: BOTH }))
-  const { pending } = await flow($, h, undefined, relabel(h, { [LOG[A]]: 'declared', [LOG[B]]: 'self_eval', [LOG[C]]: 'token' }))
-  expect(pending.applied_log_ids).toEqual([LOG[A]])
 })
 test('a previous record of shown scope (no evidenced ids): no_declared', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: { ...BOTH, ...capFile(VOTE_SCOPE_FILE) } }))
-  const { pending } = await flow($, h, undefined, () => { const r = JSON.parse(h.files.get(REC)!); r.shown_ids = r.applied_log_ids; r.applied_log_ids = []; delete r.applied_evidence; h.files.set(REC, JSON.stringify(r)) })
+  const { pending } = await flow($, h, undefined, () => { const r = JSON.parse(h.files.get(REC)!); r.shown_ids = r.applied_log_ids; r.applied_log_ids = []; delete r.declared_ids; h.files.set(REC, JSON.stringify(r)) })
   expect([pending, checks(h).weak]).toEqual([undefined, 'no_declared'])
 })
 

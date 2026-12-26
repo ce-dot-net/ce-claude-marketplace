@@ -355,7 +355,7 @@ test('trace parity with ace_after_task.py: fields, effort from classic.Stop, git
   expect(t.result.output).toBe('Executed 2 tool calls')
   expect(t.result.summary).toBe('all done')
   expect(t.playbook_used).toEqual(JSON.parse(G.state_main_8).pattern_ids)
-  expect(new Date(t.timestamp).toISOString()).toBe(t.timestamp)  // 8.4.22: the prompt's time (server 5.15.183 orders task statements by it)
+  expect(['timestamp' in t, 'applied_evidence' in t]).toEqual([false, false])  // the client sends neither
   expect(t.agent_type).toBe('main')
   expect(t.session_id).toBe(tsid)
   expect(t.render_variant).toBe('budget')

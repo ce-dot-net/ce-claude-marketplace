@@ -1,5 +1,5 @@
-// 8.4.22: trace.timestamp = when the task's prompt was submitted (ISO 8601 with zone), never the send time. The server (5.15.183)
-// orders the person's task statement by it; no zone / not a string / over 64 characters = absent there.
+// The client sends no top-level trace `timestamp` and no per-lesson `applied_evidence` on any path (full, partial, deferred, parked, queued, sub-agent,
+// permission, feedback-only; the machine stretch: ./main_stretch.test.ts). An old applied-evidence-classes.json saying on changes nothing (never read).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
@@ -9,35 +9,38 @@ import { buildTrace } from '../lib/trace.ts'
 import { sha256Hex } from '../lib/cohort.ts'
 
 const CFG = '/home/u/.config/ace/config.json'
-const T0 = 1_800_000_000_000, AT = new Date(T0).toISOString(), HOUR = 3_600_000
+const T0 = 1_800_000_000_000, HOUR = 3_600_000
 const mk = (o: any = {}) => ({ search: () => ({ stdout: S8 }), ...o,
-  files: { [`${ROOT}/${switchFileFor(PARTIAL_TRACES_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: T0 / 1000, org: 'org_t', project: PRJ }), ...(o.files ?? {}) } })
+  files: { [`${ROOT}/${switchFileFor(PARTIAL_TRACES_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: T0 / 1000, org: 'org_t', project: PRJ }),
+    [`${ROOT}/${switchFileFor('applied-evidence-classes.json', 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: T0 / 1000, org: 'org_t', project: PRJ }), ...(o.files ?? {}) } })
 const sent = (h: any, i = 0) => h.trace(h.learns()[i]!)
+const gone = (t: any) => ['timestamp' in t, 'applied_evidence' in t]
+const NONE = [false, false]
 const bg = ($: any) => $.classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] })
 
-test('a normal trace carries the submit time of its prompt, not the send time', async ($, on) => {
+test('a normal trace: no timestamp, no applied_evidence', async ($, on) => {
   const h = host(on, mk())
   await mainTask($, h)
   h.advance(HOUR)
-  await done($)
-  expect(sent(h).timestamp).toBe(AT)
+  await done($, `done\nPatterns used: ${JSON.parse(S8).similar_patterns[0].id}`)
+  expect(gone(sent(h))).toEqual(NONE)
 })
 
-test('a partial trace keeps the original time; the prompt that dropped it has its own', async ($, on) => {
+test('a partial trace and the trace of the prompt that dropped it: neither carries timestamp or applied_evidence', async ($, on) => {
   const h = host(on, mk())
   await mainTask($, h); await bg($); await done($, 'waiting')
   h.advance(HOUR)
   await submit($, HUMAN + ' and now something else')
-  expect([sent(h).partial_deferred, sent(h).timestamp]).toEqual([true, AT])
+  expect([sent(h).partial_deferred, ...gone(sent(h))]).toEqual([true, ...NONE])
   await $.turn.start({ text: HUMAN + ' and now something else', turnId: 't2' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
   h.advance(HOUR)
   await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
   await new Promise(r => setTimeout(r, 50))
-  expect(sent(h, 1).timestamp).toBe(new Date(T0 + HOUR).toISOString())
+  expect(gone(sent(h, 1))).toEqual(NONE)
 })
 
-test('a deferred task stored at session end and sent at the next start keeps the original time', async ($, on) => {
+test('a deferred task stored at session end and sent at the next start: no timestamp', async ($, on) => {
   let fail = false, sid = SID
   const h = host(on, mk({ sid: () => sid, beforeWrite: async (p: string) => { if (fail && p.includes('/tmp/ace-trace-')) throw new Error('disk full') } }))
   await mainTask($, h); await bg($); await done($, 'waiting')
@@ -45,18 +48,18 @@ test('a deferred task stored at session end and sent at the next start keeps the
   await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
   fail = false; sid = 'sess-2'; h.advance(HOUR)
   await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
-  expect(sent(h).timestamp).toBe(AT)
+  expect(gone(sent(h))).toEqual(NONE)
 })
 
-test('a parked trace (held token: queued, replayed later) carries the original time', async ($, on) => {
+test('a parked trace (held token: queued, replayed later): no timestamp', async ($, on) => {
   const h = host(on, mk({ files: { [CFG]: '{}', [`${ROOT}/auth-rejected`]: sha256Hex('{}') } }))
   await mainTask($, h)
   h.advance(60_000)
   await done($)
-  expect(h.enqueued.map((q: any) => JSON.parse(q.body).timestamp)).toEqual([AT])
+  expect(h.enqueued.map((q: any) => gone(JSON.parse(q.body)))).toEqual([NONE])
 })
 
-test('a queued mid-turn prompt that runs later keeps the time it was submitted', async ($, on) => {
+test('a queued mid-turn prompt that runs later: neither trace carries a timestamp', async ($, on) => {
   const h = host(on, mk())
   await mainTask($, h)
   h.advance(60_000)
@@ -69,10 +72,10 @@ test('a queued mid-turn prompt that runs later keeps the time it was submitted',
   h.advance(HOUR)
   await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
   await new Promise(r => setTimeout(r, 50))
-  expect([sent(h, 0).timestamp, sent(h, 1).timestamp]).toEqual([AT, new Date(T0 + 60_000).toISOString()])
+  expect([gone(sent(h, 0)), gone(sent(h, 1))]).toEqual([NONE, NONE])
 })
 
-test('a subagent trace carries the time its own prompt was given (the spawn)', async ($, on) => {
+test('a subagent trace: no timestamp', async ($, on) => {
   const h = host(on, mk())
   await mainTask($, h)
   h.advance(60_000)
@@ -82,10 +85,10 @@ test('a subagent trace carries the time its own prompt was given (the spawn)', a
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b', agentId: 'agent-1' } as any)
   await done($, 'done', 'agent-1')
   await new Promise(r => setTimeout(r, 50))
-  expect(sent(h).timestamp).toBe(new Date(T0 + 60_000).toISOString())
+  expect(gone(sent(h))).toEqual(NONE)
 })
 
-test('a classifier denial during a task carries that task\'s prompt time', async ($, on) => {
+test('a classifier denial during a task: no timestamp', async ($, on) => {
   if (typeof ($ as any).tool?.judge !== 'function') return  // Claude Code 2.1.311 (floor) has no tool.judge; naming it in on() would refuse the module
   const h = host(on, mk())
   on('tool.judge', () => ({ decision: 'deny', reason: '[Rule] blocked' }) as any)
@@ -93,22 +96,21 @@ test('a classifier denial during a task carries that task\'s prompt time', async
   h.advance(HOUR)
   await ($ as any).tool.judge({ tool: 'Bash', input: { command: 'rm x' }, tool_use_id: 'tu-1' })
   await new Promise(r => setTimeout(r, 50))
-  expect([sent(h).agent_type, sent(h).timestamp]).toEqual(['permission_gate', AT])
+  expect([sent(h).agent_type, ...gone(sent(h))]).toEqual(['permission_gate', ...NONE])
 })
 
-test('a vote flushed at session end carries the time the person voted', async ($, on) => {
+test('a vote flushed at session end (feedback-only trace): no timestamp', async ($, on) => {
   const h = host(on, mk({ mockClock: true }))
   await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
   for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2))
   h.put(`${SDIR}/pending-upvote.json`, JSON.stringify({ applied_log_ids: [1], at: T0 / 1000, task_session_id: 'task-0', detect_source: 'ui' }))
   await h.clock.advance(HOUR)
   await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
-  expect(h.enqueued.map((q: any) => JSON.parse(q.body).timestamp)).toEqual([AT])
+  expect(h.enqueued.map((q: any) => gone(JSON.parse(q.body)))).toEqual([NONE])
 })
 
-test('only an ISO 8601 string with a zone, at most 64 characters, is sent', () => {
-  const of = (promptAt: unknown) => buildTrace({ userPrompt: 'x', tools: [], answer: '', playbookUsed: [], agentType: 'main', appliedLogIds: [], effort: 'normal', promptAt: promptAt as any }).trace
-  expect(of('2026-12-21T17:05:00.000Z').timestamp).toBe('2026-12-21T17:05:00.000Z')
-  expect(of('2026-12-21T19:05:00+02:00').timestamp).toBe('2026-12-21T19:05:00+02:00')
-  for (const bad of [undefined, '', 1_800_000_000, '2026-12-21T17:05:00', `2026-12-21T17:05:00.${'0'.repeat(60)}Z`]) expect([bad, 'timestamp' in of(bad)]).toEqual([bad, false])
+test('buildTrace has no timestamp and no applied_evidence input: a caller passing them gets neither key', () => {
+  const t = buildTrace({ userPrompt: 'x', tools: [], answer: '', playbookUsed: [], agentType: 'main', appliedLogIds: [7], effort: 'normal',
+    promptAt: '2026-12-21T17:05:00.000Z', appliedEvidence: { 7: 'declared_own' } } as any).trace
+  expect([t.applied_log_ids, ...gone(t)]).toEqual([[7], ...NONE])
 })

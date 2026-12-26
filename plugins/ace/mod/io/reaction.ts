@@ -14,7 +14,7 @@ import { UPDATE_LOCK_SH } from '../lib/sh'
 import { safeComponent } from '../lib/state'
 import { nowIso, relLog } from './log'
 import { readJson, readText, rm, run, writePrivate } from './fs'
-import { type Load, type Sess, ensure, followupMode, pendingVoteFile, readArm, unresolvedEnabled, uuid, voteScopeEnabled, voteTags, weakRejectionAnnounced, appliedEvidenceAnnounced } from './state'
+import { type Load, type Sess, ensure, followupMode, pendingVoteFile, readArm, unresolvedEnabled, uuid, voteScopeEnabled, voteTags, weakRejectionAnnounced } from './state'
 
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts)
 export type VoteKind = 'upvote' | 'downvote'
@@ -33,7 +33,7 @@ export type RecordState = 'final' | 'provisional' | 'deferred' | 'aborted'
 export type TargetState = RecordState | 'kept' | 'none'
 const targetFile = (s: { sdir: string }) => `${s.sdir}/last-main-applied.json`
 export function readTarget($: any, s: { sdir: string }): Promise<any> { return readJson($, targetFile(s)) }
-export type Target = { task_session_id: unknown; applied_log_ids: number[]; shown_ids?: number[]; applied_evidence?: Record<string, unknown>; answer_tail: string; retrieval_id: unknown; state: RecordState }
+export type Target = { task_session_id: unknown; applied_log_ids: number[]; shown_ids?: number[]; declared_ids?: number[]; answer_tail: string; retrieval_id: unknown; state: RecordState }
 // { taskless: tail } (8.4.23): a task-less answer keeps a FRESH real task's record (only answer_tail follows, kept_past_taskless + state kept) or replaces
 // it with an empty one. { tail }: a re-deferral of the same task, only answer_tail follows. A rewritten record goes through pyDumps (a fractional `at`
 // reads back as a PyFloat: JSON.stringify would write {"v":..}). Every write redraws the band's vote row (VOTE_STATE).
@@ -60,8 +60,8 @@ export async function noteTarget($: any, s: Sess, t: Target | { taskless: string
         : { task_session_id: null, applied_log_ids: [], at, answer_tail: tail, retrieval_id: null, state: 'final' }
       body = keepIt ? pyDumps(r) : JSON.stringify(r)
     } else {
-      const { task_session_id, applied_log_ids, shown_ids, applied_evidence, answer_tail, retrieval_id, state } = t
-      r = { task_session_id, applied_log_ids, ...(shown_ids ? { shown_ids } : {}), ...(applied_evidence ? { applied_evidence } : {}), at, answer_tail, retrieval_id, state }
+      const { task_session_id, applied_log_ids, shown_ids, declared_ids, answer_tail, retrieval_id, state } = t
+      r = { task_session_id, applied_log_ids, ...(shown_ids ? { shown_ids } : {}), ...(declared_ids ? { declared_ids } : {}), at, answer_tail, retrieval_id, state }  // declared_ids: local only (weak rejection)
       body = JSON.stringify(r)
     }
     await writePrivate($, targetFile(s), body).catch(() => {})
@@ -177,7 +177,7 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
   // A held vote takeVote would drop anyway (model_weak while weak_rejection is off; `at` 6 h old or more) does not block: it is replaced, with takeVote's row.
   const held = await readJson($, pendingVoteFile(s, d.kind))
   if (held !== undefined) { const k = targetKey(held); if (k === null || k !== t.lockKey) {
-    const hAt = num(held?.at), drop = held?.detect_source === 'model_weak' && !(await weakRejectionAnnounced($, s) && await appliedEvidenceAnnounced($, s)) ? 'weak_rejection_off'
+    const hAt = num(held?.at), drop = held?.detect_source === 'model_weak' && !(await weakRejectionAnnounced($, s)) ? 'weak_rejection_off'
       : hAt === undefined || await $.clock.now() / 1000 - hAt >= REJECTION_PREV_MAX_AGE_S ? 'expired' : null
     if (!drop) return refuseReaction($, s, dd, t, 'pending_other')
     await rm($, pendingVoteFile(s, d.kind))

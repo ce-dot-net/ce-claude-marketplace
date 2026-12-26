@@ -109,8 +109,8 @@ export const FOLLOWUP_FILE = 'followup-judging.json', UNRESOLVED_FILE = 'feedbac
 // tests/capability_words.test.ts pins each descriptor's and file's sha256: changing a descriptor means the contract changed, which needs a new word and a
 // new file, not a new hash. A tripwire for the developer, not a proof. The test cannot see a behaviour change behind an unchanged descriptor. A new word
 // must be added to this table to be readable at all.
-// Retired words, never read or written: action_trigger (8.4.24-8.4.26 run a BLOCKING action search on it) and applied_evidence (8.4.26/27 send the class
-// `declared` on it); an 8.4.24-8.4.28 neighbour of the same project keeps their files.
+// Retired words, never read or written: action_trigger (8.4.24-8.4.26 run a BLOCKING action search on it), applied_evidence (8.4.26/27 send the class
+// `declared` on it) and applied_evidence_classes (the server never reads per-lesson evidence); a neighbour of the same project keeps their files.
 export const CAPABILITY_CONTRACTS = {
   vote_scope: { file: 'vote-scope.json', contract: 'feedback.vote_scope on evidenced votes; an automatic vote may target the shown set' },
   user_messages: { file: 'user-messages.json', contract: "trace.user_messages: the main task's delivered mid-turn typed texts, redacted, bounded" },
@@ -118,8 +118,7 @@ export const CAPABILITY_CONTRACTS = {
   task_answer_end: { file: 'task-answer-end.json', contract: "trace.task_answer_end: the last visible answer paragraph before the task's prompt, redacted" },
   action_trigger_async: { file: 'action-trigger-async.json', contract: 'extra search at the first relevant tool step, non-blocking, origin action, result delivered at a later main tool end' },
   show_receipt: { file: 'show-receipt.json', contract: 'POST /retrieval/{id}/shown with the log ids the client actually showed' },
-  applied_evidence_classes: { file: 'applied-evidence-classes.json', contract: 'trace.applied_evidence: log id -> declared_own | declared_bare | declared_task | self_eval | mentioned | token' },
-  weak_rejection: { file: 'weak-rejection.json', contract: 'downvote with detect_source model_weak on declared_own / declared_bare ids only, opened only with applied_evidence_classes' },
+  weak_rejection: { file: 'weak-rejection.json', contract: 'downvote with detect_source model_weak on declared_own / declared_bare ids only' },
 } as const
 export type CapabilityWord = keyof typeof CAPABILITY_CONTRACTS
 // the table's words as values (CAP.x === 'x'), so a reader names its word only through the table
@@ -144,11 +143,8 @@ export const serverActionTriggerAsync = supported(CAP.action_trigger_async)
 // 8.4.25: show_receipt: the server takes POST /retrieval/{id}/shown (rc187). Same rules; no env knob.
 export const SHOW_RECEIPT_FILE = CAPABILITY_CONTRACTS.show_receipt.file
 export const serverShowReceipt = supported(CAP.show_receipt)
-// applied_evidence_classes: the server reads trace.applied_evidence with the three declared classes (lib/declare.ts). Same rules; no env knob.
-export const APPLIED_EVIDENCE_CLASSES_FILE = CAPABILITY_CONTRACTS.applied_evidence_classes.file
-export const serverAppliedEvidenceClasses = supported(CAP.applied_evidence_classes)
 // weak_rejection: the server takes a downvote with detect_source 'model_weak' (a Haiku reject verdict below the strong gate; declared_own / declared_bare
-// ids only), opened only together with applied_evidence_classes. Same rules; no env knob.
+// ids only, the vote record's local declared_ids), opened by this word alone. Same rules; no env knob.
 export const WEAK_REJECTION_FILE = CAPABILITY_CONTRACTS.weak_rejection.file
 export const serverWeakRejection = supported(CAP.weak_rejection)
 // weak_rejection is a vote switch: it counts only while younger than the vote age limit (6 h), not the 7 days of the other switches (a stale announcement must not let a weak vote go out)

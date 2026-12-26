@@ -163,9 +163,8 @@ const dropStale = (v: any): any => {
   const o: any = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dropStale(x)]))
   if (o.event === 'execution') { delete o.used_evidence; for (const k of ['self_eval', 'self_eval_ms', 'self_eval_ids', 'self_eval_model']) delete o[k] }
   if (o.event === 'rejection_check') delete o.weak  // weak rejection: a reject verdict in [0.5, 0.8) says weak 'off' while the capabilities are off (pinned in weak_rejection.test.ts)
-  if ('answer_tail' in o && 'applied_log_ids' in o) delete o.applied_evidence  // the vote record gains the per-id evidence (weak rejection; pinned in weak_rejection.test.ts)
+  if ('answer_tail' in o && 'applied_log_ids' in o) delete o.declared_ids  // the vote record gains the declared ids (weak rejection, local; pinned in weak_rejection.test.ts)
   if (typeof o.event === 'string') delete o.plugin_version  // 8.4.24: every relevance row carries it; pinned in plugin_version_row.test.ts
-  if (o.trajectory) delete o.timestamp  // 8.4.22: the prompt's time, a new trace field; pinned in trace_timestamp.test.ts (a git block's own timestamp stays: it has no trajectory)
   if (o.trajectory) delete o.shown_by_retrieval  // 8.4.12: a new top-level trace field the 8.4.2 golden cannot have; pinned in shown_by_retrieval.test.ts
   if (o.trajectory && o.metadata?.stale_check) { delete o.metadata.stale_check; if (!Object.keys(o.metadata).length) delete o.metadata }
   return o

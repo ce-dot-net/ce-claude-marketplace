@@ -25,7 +25,7 @@ test('orphan sweep: the rewritten vote keeps a fractional at / model_conf and is
     JSON.stringify({ applied_log_ids: [7, 8], at, task_session_id: 'task-dead', detect_source: 'model', model_conf: CONF }))
   await end($)
   expect([...hh.files.values()].some((t: string) => t.includes('"v"'))).toBe(false)
-  expect(traces(hh).map((t: any) => [t.feedback.kind, t.feedback.applied_log_ids, t.feedback.retrieval_id, t.timestamp])).toEqual([['upvote', [7, 8], RID, new Date(at * 1000).toISOString()]])
+  expect(traces(hh).map((t: any) => [t.feedback.kind, t.feedback.applied_log_ids, t.feedback.retrieval_id, 'timestamp' in t])).toEqual([['upvote', [7, 8], RID, false]])  // no trace timestamp
 })
 
 test('flushVote fail(): the parked vote keeps a fractional at / model_conf (the retrieval id is added from the record)', async ($, on) => {

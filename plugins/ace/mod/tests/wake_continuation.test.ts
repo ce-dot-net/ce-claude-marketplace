@@ -70,7 +70,7 @@ test('S1 sub-agent woken by a notification (turn.start): ONE fresh id in state, 
   const gone = ['retrieval_id', 'shown_by_retrieval', 'metadata']
   expect(gone.every(k => k in t1) && !('task_origin' in t1)).toBe(true)
   expect(Object.keys(t2).sort()).toEqual([...Object.keys(t1).filter(k => !gone.includes(k)), 'continuation_of', 'task_origin'].sort())
-  for (const k of ['retrieval_id', 'shown_by_retrieval', 'applied_evidence', 'feedback', 'followup', 'fork_of']) expect(k in t2).toBe(false)
+  for (const k of ['retrieval_id', 'shown_by_retrieval', 'applied_evidence', 'timestamp', 'feedback', 'followup', 'fork_of']) expect(k in t2).toBe(false)
   expect(rowsOf(h, 'learn_dispatched').map((r: any) => [r.task_session_id, r.continuation_seq])).toEqual([[first, undefined], [fresh, 1]])
   expect(turnEnds(h).filter((r: any) => r.agent_id === 'agent-1').map((r: any) => [r.attached, r.task_session_id, r.tools, r.continuation_seq])).toEqual([['own', first, 1, undefined], ['continuation', fresh, 3, 1]])
   expect(JSON.stringify(h.rows())).not.toContain(`"continuation_of"`)  // the first id travels in the trace and the record only

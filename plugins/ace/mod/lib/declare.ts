@@ -7,11 +7,11 @@ import { cpSlice, cps, normWs } from './text'
 // 8.4.5: the last line of every injected block (main, SubagentStart, re-inject copy; not the domain shift), after FRAMING_LINE (lib/evidence.ts)
 export const HINT_LINE = 'Each pattern has an id. If you applied patterns, end with "Patterns used:" and one line per pattern: "<id>: <what you took from it, in a few words>"; list none if you applied none.'
 
-// the ONLY spelling of the three classes (trace.applied_evidence values); records written before them say LEGACY_DECLARED
+// the ONLY spelling of the three classes (local only: the vote record's declared_ids, the declaration row); an 8.4.26/27 label says LEGACY_DECLARED
 export const DECLARED_CLASSES = { own: 'declared_own', bare: 'declared_bare', task: 'declared_task' } as const
 export type DeclaredClass = typeof DECLARED_CLASSES[keyof typeof DECLARED_CLASSES]
 export const LEGACY_DECLARED = 'declared'
-// applied_evidence per log id; two lessons on one log id keep the stronger label (declared_own > self_eval > mentioned > declared_bare > token > declared_task)
+// the local evidence label per log id; two lessons on one log id keep the stronger label (declared_own > self_eval > mentioned > declared_bare > token > declared_task)
 const EVIDENCE_RANK: string[] = [DECLARED_CLASSES.own, 'self_eval', 'mentioned', DECLARED_CLASSES.bare, 'token', DECLARED_CLASSES.task]
 export function evidenceByLogId(used: string[], rlog: Record<string, number>, srcOf: (id: string) => string): Record<string, string> {
   const out: Record<string, string> = {}

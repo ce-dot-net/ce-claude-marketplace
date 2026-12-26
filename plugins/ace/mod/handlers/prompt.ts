@@ -6,10 +6,10 @@ import { endRow, nowIso, relLog, renderStats, searchRow, serverFields, skipLog }
 import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
 import { type Refusal, castReaction, noteReactionSeen, readTarget, refuseReaction, resolveTarget, voteLock } from '../io/reaction'
-import { type Load, type Sess, appliedEvidenceAnnounced, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
+import { type Load, type Sess, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
 import { type Cohort } from '../lib/cohort'
 import { FRAMING_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
-import { HINT_LINE, weakRejectable } from '../lib/declare'
+import { HINT_LINE } from '../lib/declare'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { WEAK_REJECTION_MIN_CONF, type ModelVerdict, classifyApproval, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
 import { type Gate, type Profile, domainsSummary, renderBudget, rowCount, summaryRows, withoutIds } from '../lib/render'
@@ -135,13 +135,13 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     const ms = hit ? 0 : Math.round(await $.clock.now() - t0)
     let failed: string | null = v.failed
     if (failed === null) failed = await write('downvote', 'model', Math.round(v.conf! * 100) / 100)
-    // weak rejection: a reject verdict with 0.5 <= conf < the strong gate downvotes only the lessons the previous answer DECLARED, and only while the
-    // server announces both "weak_rejection" and "applied_evidence_classes". Nothing else changes: the row keeps failed 'model_no'.
+    // weak rejection: a reject verdict with 0.5 <= conf < the strong gate downvotes only the lessons the previous answer DECLARED (the record's local
+    // declared_ids), and only while the server announces "weak_rejection". Nothing else changes: the row keeps failed 'model_no'.
     let weak: string | undefined
     if (v.reject === true && v.conf !== null && v.conf >= WEAK_REJECTION_MIN_CONF && v.conf < minConf && v.failed === 'model_no') {
-      if (!(await weakRejectionAnnounced($, s)) || !(await appliedEvidenceAnnounced($, s))) weak = 'off'
+      if (!(await weakRejectionAnnounced($, s))) weak = 'off'
       else {
-        const ev = prev?.applied_evidence, declared = evidenced.filter(i => ev && typeof ev === 'object' && weakRejectable(ev[String(i)]))
+        const dIds = Array.isArray(prev?.declared_ids) ? prev.declared_ids : [], declared = evidenced.filter(i => dIds.includes(i))
         if (!declared.length) weak = 'no_declared'
         else {
           // never over an existing pending downvote (another task's, or a vote put back by a failed send): the lock of THIS task answers first ('voted')
@@ -391,8 +391,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // 8.4.17: the visible end of a task that is replaced before its learn (rows only; one row per replaced task: the state / the pending slot it ends is overwritten right after)
   const replaced = (by: string, id: unknown, queued?: boolean) => endRow($, L, s, { event: 'task_replaced', by, task_session_id: id, ...(queued ? { queued: true } : {}) })
   const slotId = (pend: any) => { try { return pyLoads(pend?.state)?.task_session_id } catch { return null } }
-  const save = async (update: StateUpdate) => {
-    const u = { ...update, promptAt: new Date(t0).toISOString() }  // 8.4.22: submit time, also for a queued prompt that runs later
+  const save = async (u: StateUpdate) => {
     if (!defer) {
       const old = (await readState($, s, 'main'))?.task_session_id
       await updateState($, L, s, 'main', u, true)

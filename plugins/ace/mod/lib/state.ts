@@ -72,7 +72,6 @@ export type StateUpdate = { shown?: ShownSearch; scores?: ShownScore[]; rendered
   contents?: Record<string, string>; evalStats?: { avg_relevance: number; domains: number }
   searchOrg?: string; searchProject?: string
   forkOf?: string
-  promptAt?: string  // 8.4.22: when the task's prompt was submitted (ISO 8601 UTC) -> trace.timestamp
   taskAnswerEnd?: string  // 8.4.22: the last visible answer paragraph before the task's prompt (redacted, taken at typing, only with the gate open) -> trace.task_answer_end
   after?: number  // 8.4.23: the tool steps of the task done when ids were delivered WITH a tool result (the step that carried them counts as done): a NEW id is credited by later steps only; absent = the task start
   continuationOf?: string; continuationSeq?: number  // wake continuation (io/continuation.ts): the original task id and this continuation's number
@@ -121,8 +120,6 @@ export function mergeState(prior: any, u: StateUpdate): any {
   if (typeof pi === 'string' && pi) state.prompt_id = pi
   const fo = u.forkOf ?? p.fork_of_retrieval_id  // mod-only (after the Python keys): the fork marker's parent retrieval
   if (fo) state.fork_of_retrieval_id = fo
-  const pa = u.promptAt ?? p.prompt_at  // 8.4.22 (mod-only): the prompt's own time
-  if (typeof pa === 'string' && pa) state.prompt_at = pa
   const tae = u.taskAnswerEnd ?? p.task_answer_end  // 8.4.22 (mod-only)
   if (typeof tae === 'string' && tae) state.task_answer_end = tae
   // 8.4.12 (mod-only, last): shown_searches = per search what it showed; the same retrieval_id twice = union, order kept. Absent when nothing was shown.

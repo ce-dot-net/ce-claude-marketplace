@@ -580,10 +580,6 @@ export function trimPayloads(recs: ToolRec[], budget: number, bytes: number): Bu
   return { bytes_before: before, bytes_after: bytes, records: recs.length, outputs_truncated: outputs, hay_dropped: hay }
 }
 
-// ISO 8601 with a zone, at most 64 characters (server 5.15.183; anything else counts as absent there, so it is not sent)
-const ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
-export const timestampField = (at: unknown): { timestamp?: string } => typeof at === 'string' && at.length <= 64 && ZONED.test(at) ? { timestamp: at } : {}
-
 const EVIDENCE_SOURCE = { none: 'none', model: 'self_eval', tokens: 'token', both: 'both' } as const
 export function buildTrace(a: {
   userPrompt: string; tools: ToolRec[]; answer: string; playbookUsed: string[]; agentType: string; tsid?: string; agentId?: string
@@ -601,7 +597,6 @@ export function buildTrace(a: {
   legacySummaryCap?: number  // fullSteps false: the 8.3.0 summary cap (2000; 4000 for a SubagentHandback report)
   fullSteps?: boolean  // false = ACE_TRACE_FULL_STEPS=0: 8.3.0 steps (action/result summaries only, no tool_input / tool_response)
   hardCap?: number  // full steps: the hard byte cap (hardCapBytes(env ACE_TRACE_HARD_CAP_BYTES)), default TRACE_HARD_CAP_BYTES
-  promptAt?: unknown  // 8.4.22: when the task's prompt was submitted -> trace.timestamp (the server orders task statements by it)
   followup?: unknown  // 8.4.3: the pending follow-up taken at this main learn (io/state.ts takeFollowup)
   partialDeferred?: boolean  // 8.4.21: a deferred task learned before its notification: partial_deferred true, the outcome stays UNKNOWN (no result.success)
   doubleBookedWith?: string  // 8.4.21: this task's text already travelled in the partial trace of that task (user_messages_double_booked_with)
@@ -611,7 +606,6 @@ export function buildTrace(a: {
   outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one)
   modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
   staleCheck?: object  // lib/stale.ts: counts and lesson ids only, present only when lessons were injected
-  appliedEvidence?: Record<string, string>  // applied_evidence gate open (supports "applied_evidence_classes"): log id -> declared_own | declared_bare | declared_task | mentioned | self_eval | token (lib/declare.ts), for every applied id; cut to the FINAL applied_log_ids here
   evidenceSource?: 'both' | 'model' | 'tokens' | 'none'  // turn.ts dispatch: where the used ids came from (H1 Haiku / H2 tokens)
   continuationOf?: { task_session_id: string; seq: number }  // wake continuation: the original task id (tsid is then the trace's own fresh id), top-level continuation_of
 }) {
@@ -633,7 +627,6 @@ export function buildTrace(a: {
   }
   if (a.tsid) trace.session_id = a.tsid
   if (a.continuationOf) trace.continuation_of = { task_session_id: a.continuationOf.task_session_id, seq: a.continuationOf.seq }
-  Object.assign(trace, timestampField(a.promptAt))
   if (a.renderVariant) { trace.render_variant = a.renderVariant; trace.render_path = 'mod'; trace.render_control_pct = a.renderControlPct ?? 0 } // §31: only when known; 8.2.1: which chain rendered
   if (a.conversationId) trace.conversation_id = a.conversationId.slice(0, 512) // §31: the stable CC session id
   if (a.interactive !== undefined) trace.interactive = a.interactive  // 8.2.2: session.start isInteractive, never defaulted
@@ -672,26 +665,11 @@ export function buildTrace(a: {
   if (typeof a.git?.commit_hash === 'string' && a.git.commit_hash) trace.git = a.git
   if (a.answer) trace.result.summary = a.fullSteps === false ? cpSlice(redact(a.answer), a.legacySummaryCap ?? 2000)
     : capText('summary', redact(a.answer), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)  // the WHOLE answer / report
-  // trace.applied_evidence: exactly the ids of the FINAL applied_log_ids (every cut is done), never in the control arm or for an empty list.
-  // Set before capTrace (the size cap counts it), pruned again after the last re-slice
-  const evidenceField = () => {
-    const ev = a.appliedEvidence, ids: number[] = trace.applied_log_ids
-    if (!ev || a.renderVariant === 'control' || !ids.length) return
-    trace.applied_evidence = Object.fromEntries(ids.filter(i => String(i) in ev).map(i => [String(i), ev[String(i)]]))
-  }
-  const pruneEvidence = () => {
-    if (!trace.applied_evidence) return
-    const ids = new Set<string>((trace.applied_log_ids as number[]).map(String))
-    for (const k of Object.keys(trace.applied_evidence)) if (!ids.has(k)) delete trace.applied_evidence[k]
-    if (!Object.keys(trace.applied_evidence).length) delete trace.applied_evidence
-  }
   // round 5 C4: off = the complete 8.3.0 behaviour (summaries, 2000 / 4000 text caps, trace_truncate's 50-step rule and 2 MiB fallback)
-  if (a.fullSteps === false) { evidenceField(); return { trace: legacyTruncate(trace), success, failed_steps, cap: undefined, textCaps } }
-  evidenceField()
+  if (a.fullSteps === false) return { trace: legacyTruncate(trace), success, failed_steps, cap: undefined, textCaps }
   const cap = capTrace(trace, a.tools.map(t => t.failed), a.hardCap ?? TRACE_HARD_CAP_BYTES)
   // entries dropped by the hard cap: the applied ids the remaining ones no longer cover fall back to the cap
   if (trace.shown_by_retrieval_dropped && trace.applied_log_ids.length > APPLIED_LOG_IDS_CAP && !coveredBy(trace.applied_log_ids, shownUnion(trace.shown_by_retrieval ?? []))) trace.applied_log_ids = trace.applied_log_ids.slice(0, APPLIED_LOG_IDS_CAP)
-  pruneEvidence()
   return { trace, success, failed_steps, cap, textCaps }
 }
 

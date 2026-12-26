@@ -1,14 +1,13 @@
-// ACE mod suite: trace.applied_evidence (log id -> declared | mentioned | self_eval | token), the "Patterns used:" parser, the used_evidence
-// counts of the execution row, and the precision fix (a token already in the task's own prompt is no token evidence). Synthetic strings only.
+// ACE mod suite: the per-lesson evidence (declared | mentioned | self_eval | token) is LOCAL only: the used_evidence counts of the execution row and the
+// vote record's declared_ids; the trace carries no applied_evidence. The "Patterns used:" parser and the precision fix (a token already in the task's
+// own prompt is no token evidence). Synthetic strings only.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { buildTrace, toolRec } from '../lib/trace.ts'
 import { usedPatternIds } from '../lib/evidence.ts'
 import { declaredIds, evidenceByLogId } from '../lib/declare.ts'
-import { APPLIED_EVIDENCE_CLASSES_FILE, serverAppliedEvidenceClasses, switchFileFor } from '../lib/cohort.ts'
-import { pyDumps } from '../lib/pyjson.ts'
-import { PRJ, PROOT, ROOT, SDIR, SW, done, execRow, host, settle, submit } from './helpers.ts'
+import { switchFileFor } from '../lib/cohort.ts'
+import { PRJ, ROOT, SDIR, done, execRow, host, settle, submit } from './helpers.ts'
 
 const ID = (k: number) => `ctx-${2000000000 + k}-q${String(k).padStart(3, '0')}`.slice(0, 20)
 const LOG = (k: number) => 5000 + k
@@ -59,71 +58,29 @@ test('declaredIds: two such lines -> the last wins; an id only in body text is n
 })
 
 // ---- per-lesson source in the trace
-test('applied_evidence: declared / token / self_eval / mentioned and the precedences', async ($, on) => {
+test('evidence (local): declared / token / self_eval / mentioned and the precedences; the trace has no applied_evidence', async ($, on) => {
   const answer = `I also looked at ${ID(5)} and ${ID(6)} earlier.\nPatterns used: ${ID(0)}, ${ID(3)}`
-  const { t } = await flow(on, $, { model: [ID(2), ID(4)], answer, tools: [cmd(1, 3, 4, 6)] })
-  expect(t.applied_evidence).toEqual({ [LOG(0)]: 'declared_bare', [LOG(1)]: 'token', [LOG(2)]: 'self_eval', [LOG(3)]: 'declared_bare', [LOG(4)]: 'self_eval', [LOG(5)]: 'mentioned', [LOG(6)]: 'mentioned' })
-  expect(Object.keys(t.applied_evidence).sort()).toEqual(t.applied_log_ids.map(String).sort())
+  const { h, t } = await flow(on, $, { model: [ID(2), ID(4)], answer, tools: [cmd(1, 3, 4, 6)] })
+  expect([t.applied_log_ids.length, 'applied_evidence' in t]).toEqual([7, false])
+  expect(execRow(h).used_evidence).toEqual({ declared: 2, mentioned: 2, self_eval: 2, token: 1 })
+  expect(JSON.parse(h.files.get(`${SDIR}/last-main-applied.json`)!).declared_ids.sort()).toEqual([LOG(0), LOG(3)])
 })
-test('applied_evidence: self_eval beats mentioned', async ($, on) => {
-  const { t } = await flow(on, $, { model: [ID(5)], answer: `saw ${ID(5)} once` })
-  expect(t.applied_evidence).toEqual({ [LOG(5)]: 'self_eval' })
-})
-test('applied_evidence: key set = final applied_log_ids with many used ids (turn level)', async ($, on) => {
-  const ids = Array.from({ length: 40 }, (_, k) => ID(k))
-  const { t } = await flow(on, $, { n: 40, answer: 'Patterns used: ' + ids.join(' ') })
-  expect(t.applied_log_ids.length > 0).toBe(true)
-  expect(Object.keys(t.applied_evidence).sort()).toEqual(t.applied_log_ids.map(String).sort())
-})
-test('applied_evidence: buildTrace re-slice (25 ids, nothing shown covers them): 20 keys = the 20 ids; covered: 25 keys', () => {
-  const ids = Array.from({ length: 25 }, (_, k) => 100 + k), ev = Object.fromEntries(ids.map(i => [String(i), 'token']))
-  const base = { userPrompt: 'p', answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: ids, effort: 'normal', tools: [], appliedEvidence: ev } as any
-  const cut = buildTrace(base).trace
-  expect([cut.applied_log_ids.length, Object.keys(cut.applied_evidence).sort()]).toEqual([20, cut.applied_log_ids.map(String).sort()])
-  const all = buildTrace({ ...base, shownSearches: [{ retrieval_id: 'r1', log_ids: ids }] }).trace
-  expect([all.applied_log_ids.length, Object.keys(all.applied_evidence).length]).toEqual([25, 25])
+test('evidence (local): self_eval beats mentioned', async ($, on) => {
+  const { h } = await flow(on, $, { model: [ID(5)], answer: `saw ${ID(5)} once` })
+  expect(execRow(h).used_evidence).toEqual({ declared: 0, mentioned: 0, self_eval: 1, token: 0 })
 })
 
 // ---- the gate, the control arm, the empty list
 // the trace keys of a one-step task with lessons, as before this feature (the byte-for-byte equality of off traces is held by the 8.4.2 golden suite, vote_scenarios.ts)
-const KEYS = ['task', 'trajectory', 'result', 'playbook_used', 'agent_type', 'chain', 'session_id', 'timestamp', 'render_variant', 'render_path', 'render_control_pct', 'conversation_id', 'prompt_origin', 'human_prompt_count', 'metadata', 'retrieval_id', 'applied_log_ids', 'shown_by_retrieval', 'evidence_source', 'effort_level', 'effort_weight', 'git']
-test('applied_evidence: capability off -> no key; every other key and the used ids and evidence_source are the pre-change ones', async ($, on) => {
-  const { t } = await flow(on, $, { caps: false, answer: `Patterns used: ${ID(0)}` })
+const KEYS = ['task', 'trajectory', 'result', 'playbook_used', 'agent_type', 'chain', 'session_id', 'render_variant', 'render_path', 'render_control_pct', 'conversation_id', 'prompt_origin', 'human_prompt_count', 'metadata', 'retrieval_id', 'applied_log_ids', 'shown_by_retrieval', 'evidence_source', 'effort_level', 'effort_weight', 'git']
+for (const caps of [false, true]) test(`trace keys: an answer ${caps ? 'naming' : 'without'} applied_evidence_classes -> the same keys (no applied_evidence, no timestamp)`, async ($, on) => {
+  const { t } = await flow(on, $, { caps, answer: `Patterns used: ${ID(0)}` })
   expect([Object.keys(t), t.applied_log_ids, t.evidence_source]).toEqual([KEYS, [LOG(0)], 'token'])
-})
-test('applied_evidence: capability on -> the same keys plus applied_evidence', async ($, on) => {
-  const { t } = await flow(on, $, { caps: true, answer: `Patterns used: ${ID(0)}` })
-  expect([Object.keys(t), t.applied_log_ids, t.evidence_source, t.applied_evidence]).toEqual([[...KEYS, 'applied_evidence'], [LOG(0)], 'token', { [LOG(0)]: 'declared_bare' }])
-})
-test('capability: serverAppliedEvidenceClasses reads supports (the new word only); an engine answer without it stores off', async ($, on) => {
-  expect([serverAppliedEvidenceClasses({ supports: ['applied_evidence_classes'] }), serverAppliedEvidenceClasses({ supports: ['applied_evidence'] }), serverAppliedEvidenceClasses({ supports: ['show_receipt'] }), serverAppliedEvidenceClasses({})]).toEqual([true, false, false, undefined])
-  const T0S = 1_800_000_000, file = SW(APPLIED_EVIDENCE_CLASSES_FILE)
-  const eng = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['show_receipt'] }) })
-  const h = host(on, { engine: eng, files: { [file]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }), [`${PROOT}/engine/search.js`]: '' } })
-  await submit($)
-  expect(JSON.parse(h.files.get(file)!).on).toBe(false)
-})
-test('capability: a stored announcement older than 7 days counts as off', async ($, on) => {
-  const old = JSON.stringify({ on: true, at: 1_800_000_000 - 8 * 86400, org: 'org_t', project: 'prj_t' })
-  const { t } = await flow(on, $, { caps: false, files: { [SW(APPLIED_EVIDENCE_CLASSES_FILE)]: old }, answer: `Patterns used: ${ID(0)}` })
-  expect(t.applied_log_ids.length).toBe(1)
-  expect('applied_evidence' in t).toBe(false)
-})
-test('capability: a fresh stored announcement is on even when this answer says nothing (no engine answer)', async ($, on) => {
-  const fresh = JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: 'prj_t' })
-  const { t } = await flow(on, $, { caps: false, files: { [SW(APPLIED_EVIDENCE_CLASSES_FILE)]: fresh }, answer: `Patterns used: ${ID(0)}` })
-  expect(t.applied_evidence).toEqual({ [LOG(0)]: 'declared_bare' })
 })
 
 test('applied_evidence: nothing used -> key absent', async ($, on) => {
   const { t } = await flow(on, $, {})
   expect([t.applied_log_ids, 'applied_evidence' in t]).toEqual([[], false])
-})
-test('applied_evidence: buildTrace omits it for the control arm and for an empty list', () => {
-  const b = { userPrompt: 'p', answer: 'a', playbookUsed: [], agentType: 'main', effort: 'normal', tools: [] } as any
-  expect('applied_evidence' in buildTrace({ ...b, appliedLogIds: [], appliedEvidence: {} }).trace).toBe(false)
-  expect('applied_evidence' in buildTrace({ ...b, appliedLogIds: [7], appliedEvidence: { 7: 'token' }, renderVariant: 'control' }).trace).toBe(false)
-  expect(buildTrace({ ...b, appliedLogIds: [7], appliedEvidence: { 7: 'token' } }).trace.applied_evidence).toEqual({ '7': 'token' })
 })
 
 // ---- the local row
@@ -153,11 +110,11 @@ test('precision: the id in the message or in the tool haystack is not affected b
 const PROMPT = `please change ${tok(0).join(' ')} and ${tok(1).join(' ')}`
 test('precision (turn): a lesson whose tokens are all in the prompt is not used; a declared one still is', async ($, on) => {
   const r = await flow(on, $, { prompt: PROMPT, tools: [cmd(0)], answer: `Patterns used: ${ID(1)}` })
-  expect(r.t.applied_evidence).toEqual({ [LOG(1)]: 'declared_bare' })
+  expect([r.t.applied_log_ids, execRow(r.h).used_evidence]).toEqual([[LOG(1)], { declared: 1, mentioned: 0, self_eval: 0, token: 0 }])
 })
 test('precision (turn): the same lesson set, a lesson whose tokens are not in the prompt is still used', async ($, on) => {
   const r = await flow(on, $, { prompt: PROMPT, tools: [cmd(0), cmd(2)] })
-  expect(r.t.applied_evidence).toEqual({ [LOG(2)]: 'token' })
+  expect([r.t.applied_log_ids, execRow(r.h).used_evidence]).toEqual([[LOG(2)], { declared: 0, mentioned: 0, self_eval: 0, token: 1 }])
 })
 
 // ---- review round: M1 ReDoS, M2 touch, L1 cap, L2 CRLF, L3 same log id, L4 multi-word, L7b
@@ -202,30 +159,7 @@ test('M2: the weak touch test ignores the prompt: a late lesson with a self-eval
   const content = (k: number) => k === 0 ? 'Use `zmod0/zq_0.py` for it' : `Use \`${tok(k)[0]}\` and \`${tok(k)[1]}\``
   const r = await flow(on, $, { content, late: [ID(0)], model: [ID(0)], prompt: 'please look at zmod0/zq_0.py in the module now',
     tools: [{ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }, { tool: 'Bash', command: 'cat zmod0/zq_0.py' }] })
-  expect(r.t.applied_evidence).toEqual({ [LOG(0)]: 'self_eval' })
-})
-test('L1: applied_evidence is part of the trace size cap; keys still equal the ids', () => {
-  const ids = Array.from({ length: 10 }, (_, k) => 100 + k), ev = Object.fromEntries(ids.map(i => [String(i), 'mentioned']))
-  const tools = [toolRec('Bash', { command: 'echo ' + 'x'.repeat(3000) }, { stdout: 'y'.repeat(3000), stderr: '', interrupted: false }, false, undefined, 0, 1)]
-  const base = { userPrompt: 'p', answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: ids, effort: 'normal', tools } as any
-  const without = buildTrace({ ...base, hardCap: 1_000_000 }), size0 = pyDumps(without.trace).length
-  const cap = size0 + 5
-  expect(buildTrace({ ...base, hardCap: cap }).cap).toBeUndefined()  // fits without the field
-  const r = buildTrace({ ...base, appliedEvidence: ev, hardCap: cap })
-  expect(r.cap).toBeDefined()  // the field counts: something else was cut
-  expect(pyDumps(r.trace).length).toBeLessThanOrEqual(cap)
-  expect(Object.keys(r.trace.applied_evidence).sort()).toEqual(ids.map(String).sort())
-})
-test('L7b: the hard cap drops the covering shown entry: applied falls back to 20 and applied_evidence follows', () => {
-  const applied = Array.from({ length: 25 }, (_, k) => k + 1), ev = Object.fromEntries(applied.map(i => [String(i), 'token']))
-  const searches = [{ retrieval_id: 'old', log_ids: applied }, ...Array.from({ length: 20 }, (_, k) => ({ retrieval_id: `n${k}`, log_ids: [900 + k] }))]
-  const base = { userPrompt: 'p', answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: applied, effort: 'normal', tools: [], shownSearches: searches, appliedEvidence: ev } as any
-  const size0 = pyDumps(buildTrace({ ...base, shownSearches: undefined, hardCap: 1 }).trace).length
-  expect(Object.keys(buildTrace(base).trace.applied_evidence).length).toBe(25)  // covered: nothing cut
-  const t = buildTrace({ ...base, hardCap: size0 + 500 }).trace
-  expect(t.shown_by_retrieval_dropped).toBeGreaterThan(0)
-  expect(t.applied_log_ids.length).toBe(20)
-  expect(Object.keys(t.applied_evidence).sort()).toEqual(t.applied_log_ids.map(String).sort())
+  expect([r.t.applied_log_ids, execRow(r.h).used_evidence.self_eval]).toEqual([[LOG(0)], 1])
 })
 
 test('new word: an old applied-evidence.json saying on and answers carrying only the OLD word: no applied_evidence map on the trace', async ($, on) => {

@@ -1,6 +1,6 @@
 // The rule: a changed client contract gets a NEW capability word, and a new word is a new file by itself. The non-blocking action search answers
-// `action_trigger_async` (file action-trigger-async.json), the three-class applied evidence `applied_evidence_classes` (applied-evidence-classes.json);
-// this version never reads or writes the old words `action_trigger` / `applied_evidence` or their files (an 8.4.24-8.4.28 neighbour keeps them).
+// `action_trigger_async` (file action-trigger-async.json), the only new word for an old one; this version never reads or writes the old words
+// `action_trigger` / `applied_evidence` / `applied_evidence_classes` or their files (the server never reads per-lesson evidence; a neighbour keeps its files).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import * as C from '../lib/cohort.ts'
@@ -20,7 +20,8 @@ const S: any = { sessionId: 's', cwd: CWD, project: 'prj_a', org: 'org_a', root:
   logs: `${CWD}/.claude/data/logs`, logRoot: CWD, minChars: 12, extraPrefixes: [], clientId: 'claude-code-plugin/8.4.29' }
 const F = (name: string) => `${ROOT}/${C.switchFileFor(name, 'org_a', 'prj_a')}`
 const on = JSON.stringify({ on: true, at: T0S, org: 'org_a', project: 'prj_a' })
-const announced = async ($: any) => [await St.actionTriggerAnnounced($, S), await St.appliedEvidenceAnnounced($, S)]
+const announced = async ($: any) => [await St.actionTriggerAnnounced($, S)]
+const OLD_WORDS = ['action_trigger', 'applied_evidence', 'applied_evidence_classes'], OLD_FILES = ['action-trigger.json', 'applied-evidence.json', 'applied-evidence-classes.json']
 
 // ---------- the tripwire table ----------
 // a developer's tripwire, not a proof: a changed descriptor means the contract changed, and that needs a NEW word and a NEW file, not a new hash here
@@ -31,8 +32,8 @@ const PINS: Record<string, [string, string]> = {
   task_answer_end: ['c6548b38063fddc3eeec9951bb229f6691af363b8d69d8d0b799b935d0f9729f', 'd61512b2032eb3396b1b7ba41e0aa5c6a0755b8d8e623c4caaad043918e38476'],
   action_trigger_async: ['3b8f187546a300324cbbe504e8be0575dc3be1dbb7a5a8fef020fd8b39153fe4', '946e4c3d16ddb91eb2094b4faff2638edd3caa89da84094b125c7dbddadd9817'],
   show_receipt: ['074b72cd2c786ff1bb79d89b30ff5d47f4bb6de30630f6548790de4512c46a3b', 'efe9c0b70018e29bc39551f5130d377ef16594511e705377b657a8c547d932c7'],
-  applied_evidence_classes: ['d59566e94c08605010cfd0f28d89b11f57819cfd7a62a294a9665f0d75d14d6a', '8d956ebc7943a4636656ce6bc56118f7f949c42d339b60a6a4c5ea82ef52a37c'],
-  weak_rejection: ['7c8bd70ed1dda28475d5caacf5886ad05ce52043f5118413d26c3d79d43e57f6', '82c29e43e5f9c4ae2f2feaddadf04ed751e73be3a5820ac38401ecd6daf45e1c'],
+  weak_rejection: ['be2b86567be3284b6e987c09c171a088abbd41413cd6d0b65669b904c3b6018b',  // unreleased word: its descriptor dropped 'opened only with applied_evidence_classes'
+    '82c29e43e5f9c4ae2f2feaddadf04ed751e73be3a5820ac38401ecd6daf45e1c'],
 }
 test('CAPABILITY_CONTRACTS: each word\'s descriptor and file are pinned; words and files distinct; the old words are not in it', () => {
   const table: Record<string, { file: string; contract: string }> = (C as any).CAPABILITY_CONTRACTS ?? {}
@@ -40,42 +41,42 @@ test('CAPABILITY_CONTRACTS: each word\'s descriptor and file are pinned; words a
   expect(T.map(x => x.word).sort()).toEqual(Object.keys(PINS).sort())
   for (const x of T) expect([x.word, C.sha256Hex(x.contract), C.sha256Hex(x.file)]).toEqual([x.word, ...PINS[x.word]!])
   expect([new Set(T.map(x => x.word)).size, new Set(T.map(x => x.file)).size]).toEqual([T.length, T.length])
-  for (const old of ['action_trigger', 'applied_evidence']) expect(T.some(x => x.word === old)).toBe(false)
-  for (const old of ['action-trigger.json', 'applied-evidence.json']) expect(T.some(x => x.file === old)).toBe(false)
+  for (const old of OLD_WORDS) expect([old, T.some(x => x.word === old)]).toEqual([old, false])
+  for (const old of OLD_FILES) expect([old, T.some(x => x.file === old)]).toEqual([old, false])
 })
 
 // ---------- the store and the read ----------
-test('an answer with only the OLD words leaves both capabilities off and writes neither old file', async () => {
+test('an answer with only the OLD words leaves action_trigger_async off and writes no old file', async () => {
   const { $, files } = fake()
-  await St.storeFullPct($, S, { similar_patterns: [], supports: ['action_trigger', 'applied_evidence'] }, true)
-  expect(await announced($)).toEqual([false, false])
-  expect([files.has(F('action-trigger.json')), files.has(F('applied-evidence.json'))]).toEqual([false, false])
+  await St.storeFullPct($, S, { similar_patterns: [], supports: OLD_WORDS }, true)
+  expect(await announced($)).toEqual([false])
+  expect(OLD_FILES.map(f => files.has(F(f)))).toEqual([false, false, false])
 })
-test('an answer with the NEW words turns both on under the new file names', async () => {
+test('an answer with action_trigger_async (and the retired applied_evidence_classes) turns it on; no evidence file is written', async () => {
   const { $, files } = fake()
   await St.storeFullPct($, S, { similar_patterns: [], supports: ['action_trigger_async', 'applied_evidence_classes'] }, true)
-  expect(await announced($)).toEqual([true, true])
-  expect([JSON.parse(files.get(F('action-trigger-async.json'))!).on, JSON.parse(files.get(F('applied-evidence-classes.json'))!).on]).toEqual([true, true])
-  expect([files.has(F('action-trigger.json')), files.has(F('applied-evidence.json'))]).toEqual([false, false])
+  expect(await announced($)).toEqual([true])
+  expect(JSON.parse(files.get(F('action-trigger-async.json'))!).on).toBe(true)
+  expect(OLD_FILES.map(f => files.has(F(f)))).toEqual([false, false, false])
 })
-test('an old-name file saying on (an 8.4.28 neighbour) is never read; an old file is left alone by an answer', async () => {
-  const { $, files } = fake({ [F('action-trigger.json')]: on, [F('applied-evidence.json')]: on })
-  expect(await announced($)).toEqual([false, false])
+test('an old-name file saying on (a neighbour) is never read; an old file is left alone by an answer', async () => {
+  const { $, files } = fake(Object.fromEntries(OLD_FILES.map(f => [F(f), on])))
+  expect(await announced($)).toEqual([false])
   await St.storeFullPct($, S, { similar_patterns: [], supports: [] }, true)
-  expect([files.get(F('action-trigger.json')), files.get(F('applied-evidence.json'))]).toEqual([on, on])
+  expect(OLD_FILES.map(f => files.get(F(f)))).toEqual([on, on, on])
 })
 
 // grep-style over lib/cohort.ts: the test host gives no file access, so every exported function's own source text (Function.prototype.toString) is
 // searched: no function may name a capability word as a string literal; the readers take their word from the table
 test('every capability word is read through the table: no exported function of lib/cohort.ts names a word literally; files come from the table', () => {
   const table: Record<string, { file: string }> = (C as any).CAPABILITY_CONTRACTS ?? {}
-  const words = [...Object.keys(table), 'action_trigger', 'applied_evidence']
-  expect(Object.keys(table).length).toBe(8)
+  const words = [...Object.keys(table), ...OLD_WORDS]
+  expect(Object.keys(table).length).toBe(7)
   for (const [name, f] of Object.entries(C)) if (typeof f === 'function') for (const w of words)
     expect([name, w, (f as any).toString().includes(`'${w}'`) || (f as any).toString().includes(`"${w}"`)]).toEqual([name, w, false])
-  expect([C.VOTE_SCOPE_FILE, C.USER_MESSAGES_FILE, C.PARTIAL_TRACES_FILE, C.TASK_ANSWER_END_FILE, C.ACTION_TRIGGER_ASYNC_FILE, C.SHOW_RECEIPT_FILE, C.APPLIED_EVIDENCE_CLASSES_FILE, C.WEAK_REJECTION_FILE])
-    .toEqual(['vote_scope', 'user_messages', 'partial_traces', 'task_answer_end', 'action_trigger_async', 'show_receipt', 'applied_evidence_classes', 'weak_rejection'].map(w => table[w]?.file))
+  expect([C.VOTE_SCOPE_FILE, C.USER_MESSAGES_FILE, C.PARTIAL_TRACES_FILE, C.TASK_ANSWER_END_FILE, C.ACTION_TRIGGER_ASYNC_FILE, C.SHOW_RECEIPT_FILE, C.WEAK_REJECTION_FILE])
+    .toEqual(['vote_scope', 'user_messages', 'partial_traces', 'task_answer_end', 'action_trigger_async', 'show_receipt', 'weak_rejection'].map(w => table[w]?.file))
   for (const [w, fn] of [['vote_scope', C.serverVoteScope], ['user_messages', C.serverUserMessages], ['partial_traces', C.serverPartialTraces], ['task_answer_end', C.serverTaskAnswerEnd],
-    ['action_trigger_async', C.serverActionTriggerAsync], ['show_receipt', C.serverShowReceipt], ['applied_evidence_classes', C.serverAppliedEvidenceClasses], ['weak_rejection', C.serverWeakRejection]] as const)
+    ['action_trigger_async', C.serverActionTriggerAsync], ['show_receipt', C.serverShowReceipt], ['weak_rejection', C.serverWeakRejection]] as const)
     expect([w, fn({ supports: [w] }), fn({ supports: [] }), fn({})]).toEqual([w, true, false, undefined])
 })
