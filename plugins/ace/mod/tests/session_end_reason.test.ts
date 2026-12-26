@@ -137,16 +137,16 @@ test('the start-up sweep removes a seen marker with the same 7-day rule as the f
 const VOTE = JSON.stringify({ applied_log_ids: [7], at: 1_800_000_000, task_session_id: 'task-0', reaction_id: 'r-1', path: 'phrase', detect_source: 'phrase' })
 test('a final end whose rm fails: session_folder_kept rm_failed and NO vote_dropped folder_removed; the pending vote file stays', async ($, on) => {
   const pyThrow: string[] = []
-  const h = host(on, { search: () => ({ stdout: S8 }), pyThrow, env: { ACE_TRACE_SINK: 'file:/sink' } })  // the sink sends no vote: it is left in the folder
+  const h = host(on, { search: () => ({ stdout: S8 }), pyThrow, queueExit: 1, mvFail: (argv: string[]) => String(argv[3]).includes('/unsent-vote-') })  // the flush cannot hand it over and the project dir refuses it: it is left in the folder
   await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
   await submit($)
   h.put(`${SDIR}/pending-downvote.json`, VOTE)
   pyThrow.push('rm')
   await end($, 'prompt_input_exit')
-  expect([rowsOf(h, 'session_folder_kept').map((r: any) => r.why), rowsOf(h, 'vote_dropped').length, h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([['rm_failed'], 0, true])
+  expect([rowsOf(h, 'session_folder_kept').map((r: any) => r.why), rowsOf(h, 'vote_dropped').map((r: any) => [r.reason, r.parked]), h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([['rm_failed'], [['flush_failed', false]], true])
 })
 test('a final end whose rm succeeds: vote_dropped folder_removed after session_end and before session_folder_removed', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_TRACE_SINK: 'file:/sink' } })
+  const h = host(on, { search: () => ({ stdout: S8 }), queueExit: 1, mvFail: (argv: string[]) => String(argv[3]).includes('/unsent-vote-') })  // left in the folder (see above)
   await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
   await submit($)
   h.put(`${SDIR}/pending-downvote.json`, VOTE)

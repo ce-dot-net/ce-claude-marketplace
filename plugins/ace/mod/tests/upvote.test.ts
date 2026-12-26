@@ -158,7 +158,8 @@ test('headless: the phrase upvote is cast, nothing is sent (a headless session s
   const h = host(on, base())
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
   expect((await flow($, h, 'perfekt')).feedback).toBeUndefined()
-  expect(JSON.parse(h.files.get(`${SDIR}/pending-upvote.json`)!).detect_source).toBe('phrase')
+  expect([JSON.parse(h.wrote.get(`${SDIR}/pending-upvote.json`)!).detect_source, h.files.has(`${SDIR}/pending-upvote.json`)]).toEqual(['phrase', false])
+  expect(h.rows().filter((x: any) => x.event === 'vote_dropped').map((x: any) => [x.kind, x.reason])).toEqual([['upvote', 'headless']])
 })
 test('the upvote leaves at once, whatever the following turns are (no tool work, a task with tools): no learn trace carries a vote', async ($, on) => {
   const h = host(on, base())

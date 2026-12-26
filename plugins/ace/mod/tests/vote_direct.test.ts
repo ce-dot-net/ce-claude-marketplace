@@ -133,6 +133,7 @@ test('headless: a phrase vote queues nothing, at cast and at session end', async
   expect(hh.enqueued.length).toBe(0)
   await end($)
   expect(hh.enqueued.length).toBe(0)
+  expect(rows(hh, 'vote_dropped').map((r: any) => r.reason)).toEqual(['headless'])
 })
 test('sink session: a vote queues nothing, and the sinked learn trace carries no feedback', async ($, on) => {
   const hh = host(on, base({ env: { ACE_TRACE_SINK: 'file:/sink' } })); await start($); await tick(); seed(hh)
@@ -143,6 +144,53 @@ test('sink session: a vote queues nothing, and the sinked learn trace carries no
   expect(sinked.length).toBe(1)
   expect(sinked.map((t: any) => t.feedback ?? null)).toEqual([null])
   expect(hh.enqueued.length).toBe(0)
+})
+
+// ---------- a vote that cannot be sent says why: one terminal row at cast, nothing later ----------
+const LOCK = `${SDIR}/last-downvoted-task`
+const dropped = (hh: any) => rows(hh, 'vote_dropped').map((r: any) => [r.kind, r.reason, r.task_session_id, typeof r.reaction_id])
+const voteEvents = (hh: any) => hh.rows().filter((r: any) => ['vote_cast', 'vote_dropped', 'vote_flushed'].includes(r.event)).map((r: any) => r.event === 'vote_dropped' ? `vote_dropped:${r.reason}` : r.event)
+test('headless: a cast vote is terminal at cast: vote_cast, then ONE vote_dropped headless; nothing queued, no file, the lock kept; no further row at session end or expiry', async ($, on) => {
+  const hh = host(on, base()); await start($, false); await tick(); seed(hh)
+  await submit($, 'das ist falsch'); await settle(hh)
+  expect(voteEvents(hh)).toEqual(['vote_cast', 'vote_dropped:headless'])
+  expect(dropped(hh)).toEqual([['downvote', 'headless', TSID, 'string']])
+  expect([hh.enqueued.length, hh.files.has(DOWN), hh.files.get(LOCK)?.trim()]).toEqual([0, false, TSID])
+  expect(await run($, 'ace-down')).toMatch(/Already voted/)  // the task counts as voted
+  await hh.clock.advance(6 * 3600_000 + 1000)
+  await mainTask($, hh); await done($, 'did something else'); await settle(hh)  // a main turn end: expireVotes finds nothing
+  await end($)
+  expect(voteEvents(hh)).toEqual(['vote_cast', 'vote_dropped:headless'])
+  expect(hh.enqueued.length).toBe(0)
+})
+test('headless, a final end that removes the folder: no folder_removed row for a vote that already ended', async ($, on) => {
+  const hh = host(on, base()); await start($, false); await tick(); seed(hh)
+  await run($, 'ace-up')
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: SID, resume: {} } as any)
+  expect(voteEvents(hh)).toEqual(['vote_cast', 'vote_dropped:headless'])
+})
+test('sink: a cast vote is terminal at cast: vote_cast, then ONE vote_dropped sink; nothing queued, no file, nothing written to the sink for it, the lock kept', async ($, on) => {
+  const hh = host(on, base({ env: { ACE_TRACE_SINK: 'file:/sink' } })); await start($); await tick(); seed(hh)
+  await run($, 'ace-down')
+  expect(voteEvents(hh)).toEqual(['vote_cast', 'vote_dropped:sink'])
+  expect(dropped(hh)).toEqual([['downvote', 'sink', TSID, 'string']])
+  expect([hh.enqueued.length, hh.files.has(DOWN), hh.files.get(LOCK)?.trim(), [...hh.files.keys()].some((k: string) => k.startsWith('/sink/'))]).toEqual([0, false, TSID, false])
+  await end($)
+  expect(voteEvents(hh)).toEqual(['vote_cast', 'vote_dropped:sink'])
+})
+test('headless session end: a vote an older version left in the slot ends with ONE row headless, not folder_removed', async ($, on) => {
+  const hh = host(on, base()); await start($, false); await tick(); seed(hh)
+  hh.put(UP, JSON.stringify({ applied_log_ids: [11, 12], at: hh.now() / 1000 - 30, task_session_id: TSID, detect_source: 'ui', reaction_id: '99999999-2222-4333-8444-555555555555', path: 'command' }))
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: SID, resume: {} } as any)
+  expect(rows(hh, 'vote_dropped').map((r: any) => [r.kind, r.reason, r.reaction_id])).toEqual([['upvote', 'headless', '99999999-2222-4333-8444-555555555555']])
+  expect(hh.enqueued.length).toBe(0)
+})
+test('interactive unknown (null: no isInteractive at session start): the vote is sent at once, as in an interactive session', async ($, on) => {
+  const hh = host(on, base()); await $.session.start({ cwd: CWD, surface: null } as any); await tick(); seed(hh)
+  await run($, 'ace-up')
+  expect(rows(hh, 'reaction_seen').map((r: any) => r.interactive)).toEqual([null])
+  expect(voteEvents(hh)).toEqual(['vote_cast', 'vote_flushed'])
+  expect(queued(hh).length).toBe(1)
 })
 
 // ---------- a failed hand-over ----------

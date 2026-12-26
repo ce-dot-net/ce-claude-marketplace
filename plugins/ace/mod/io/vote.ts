@@ -19,7 +19,7 @@ import { type Load, type Sess, readOrigin, pendingVoteFile, takeVote, uuid, vote
 // one feedback per trace (a downvote wins and a waiting upvote of the same task is dropped).
 // The claimed file is the durable artifact: it is deleted only after the queue entry is seen to exist (the script exits 0 also when it only
 // logged learn_lost, e.g. ACE_TRACE_QUEUE=0). On any failure it is moved to the project dir (outlives the session dir) and the next flush
-// retries it while it is still < 6 h; the log row names the failure class only. ACE_TRACE_SINK set: nothing is sent anywhere, no flush.
+// retries it while it is still < 6 h; the log row names the failure class only. ACE_TRACE_SINK set or headless: nothing is sent, the vote ends with vote_dropped sink | headless.
 // ONE hand-over to the trace queue for every producer (the learn's park and launcher-reclaim paths, the session.end flush): run `--enqueue` and VERIFY that
 // the entry file exists. The script exits 0 also when it queued nothing (queue off, invalid meta, maybe_sent); it can time out after the entry was written
 // (then the entry counts: no double send). exit0 = the script's own verdict (callers keep their learn_lost rows on it), entry = what counts as sent.
@@ -51,7 +51,17 @@ async function sweepClaims($: any, s: Sess): Promise<void> {
     }
 }
 export async function flushVote($: any, L: Load, s: Sess, o: { when: 'cast' | 'session_end'; kind?: VoteKind } = { when: 'session_end' }): Promise<boolean> {
-  if (L.interactive === false || (await $.env.get('ACE_TRACE_SINK'))?.trim()) return false  // headless and sink sessions send nothing
+  // headless and sink sessions send nothing (a vote from there cannot be booked): each pending vote ends here, at cast or at the session end (also one an
+  // older version left), with ONE row that says why, so it never reads as a lost vote. takeVote's own drops (expired, weak_rejection_off...) keep their
+  // row instead. The task's lock stays (it counts as voted); parked votes of other sessions are left for an interactive one.
+  const gate = L.interactive === false ? 'headless' : (await $.env.get('ACE_TRACE_SINK'))?.trim() ? 'sink' : null
+  if (gate) {
+    for (const k of ['downvote', 'upvote'] as const) if (!o.kind || o.kind === k) {
+      const d = await takeVote($, s, k)
+      if (d) { await rm($, d.claimed); await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind: k, reason: gate, ...d.tags, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
+    }
+    return false
+  }
   const restored = new Set<VoteKind>()
   if (o.when === 'session_end') await sweepClaims($, s)
   const parked: any[] = o.when === 'session_end' ? await $.fs.list(s.pdir).catch(() => []) : []

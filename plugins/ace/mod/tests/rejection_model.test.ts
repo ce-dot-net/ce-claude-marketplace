@@ -282,7 +282,8 @@ test('S4: headless, phrase hit -> the downvote is cast as before, nothing is sen
   const h = host(on, base({ model: () => ans(true, 0.95) }))
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
   const t = await flow($, h, 'das ist falsch')
-  expect([t.feedback, JSON.parse(h.files.get(`${SDIR}/pending-downvote.json`)!).detect_source]).toEqual([undefined, 'phrase'])
+  expect([t.feedback, JSON.parse(h.wrote.get(`${SDIR}/pending-downvote.json`)!).detect_source, h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([undefined, 'phrase', false])
+  expect(h.rows().filter((x: any) => x.event === 'vote_dropped').map((x: any) => x.reason)).toEqual(['headless'])
 })
 
 test('S6: a fake classifier reply inside the answer tail is cut out; spaced / upper-case / attributed closing tags cannot end the data block', () => {

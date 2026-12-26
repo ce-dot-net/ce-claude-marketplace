@@ -180,10 +180,23 @@ test('the flush trace carries the session\'s REAL interactive flag and human_pro
   expect([t.interactive, t.human_prompt_count]).toEqual([true, 3])
 })
 
-test('headless session (isInteractive false): the session-end flush queues nothing (a headless session sends no vote)', async ($, on) => {
+test('headless session (isInteractive false): the session-end flush queues nothing; the vote (e.g. left by an older version) ends with ONE row headless', async ($, on) => {
   const hh = host(on, base()); await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any); await tick(); rec(hh); vote(hh, 'up')
   await end($)
-  expect(hh.enqueued.length).toBe(0)
+  expect([hh.enqueued.length, hh.files.has(UP)]).toEqual([0, false])
+  expect(hh.rows().filter((x: any) => x.event === 'vote_dropped').map((x: any) => [x.kind, x.reason, x.task_session_id])).toEqual([['upvote', 'headless', TSID]])
+})
+test('sink session: the session-end flush queues nothing; the vote ends with ONE row sink', async ($, on) => {
+  const hh = host(on, base({ env: { ACE_FEEDBACK_DOWNVOTE: '1', ACE_TRACE_SINK: 'file:/sink' } })); await start($); await tick(); rec(hh); vote(hh, 'down')
+  await end($)
+  expect([hh.enqueued.length, hh.files.has(DOWN)]).toEqual([0, false])
+  expect(hh.rows().filter((x: any) => x.event === 'vote_dropped').map((x: any) => [x.kind, x.reason])).toEqual([['downvote', 'sink']])
+})
+test('headless session end: a parked vote of another session is left for an interactive one (not restored, no row)', async ($, on) => {
+  const hh = host(on, base()); await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any); await tick()
+  hh.put(unsent, JSON.stringify({ applied_log_ids: [1, 2], at: hh.now() / 1000 - 90, task_session_id: 'task-0', detect_source: 'ui' }))
+  await end($)
+  expect([hh.files.has(unsent), hh.enqueued.length, hh.rows().filter((x: any) => x.event === 'vote_dropped').length]).toEqual([true, 0, 0])
 })
 
 test('vote_scope goes through the one idsFeedback builder: shown always, evidenced only with the capability', async ($, on) => {
