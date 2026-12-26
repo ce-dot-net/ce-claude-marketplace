@@ -11,7 +11,7 @@ import { autoUpdate } from '../io/update'
 import { ORPHAN_MS, enter, markEnded, noteSwallowed, sweepOrphans } from '../io/health'
 import { crashNotice } from '../io/life'
 import { drainReceipts } from '../io/receipt_queue'
-import { expireVotes, flushVote, noteVotesInFolder } from '../io/vote'
+import { expireVotes, flushVote, noteVotes, noteVotesInFolder, votesInFolder } from '../io/vote'
 import { endRow, nowIso, relLog } from '../io/log'
 import { readJson } from '../io/fs'
 import { pyLoads } from '../lib/pyjson'
@@ -84,10 +84,10 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
     ...(removes ? {} : { kept_why: reason === 'other' && L.interactive === false ? 'not_created_here' : 'reason' }),
     had_folder: await $.fs.exists(s.sdir).catch(() => false), interactive: L.interactive ?? null, created_here: createdHere, session_id: s.sessionId, source: 'mod' }).catch(() => {})
   let removed = false, keptWhy = 'error'
-  // item 1b: the process exits after this; a self-eval still waiting would take its learn with it. Stop waiting, send H2.
-  // LOAD (also at unload): these promises live in this load's memory and die with it
-  for (const p of [...L.pendingLearns]) { p.ctl.abort(); await p.flush().catch(() => false) }
   try { try {
+  // item 1b: the process exits after this; a self-eval still waiting would take its learn with it. Stop waiting, send H2.
+  // LOAD (also at unload): these promises live in this load's memory and die with it. Inside the guard: a throw here still leaves the outcome row and next(e)
+  for (const p of [...L.pendingLearns]) { p.ctl.abort(); await p.flush().catch(() => false) }
     if (s) {
       // SESSION (not at unload): the vote keeps waiting for its trace in the folder the next load reads
       if (!unload) await flushVote($, L, s).catch(async () => relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', reason: 'session_end_unflushed', session_id: s.sessionId, source: 'mod' }).catch(() => {}))  // 8.4.5: a pending vote leaves with the session (queued feedback trace), before the dir goes
@@ -125,7 +125,11 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
       }
       // the folder goes only on a final end (FINAL_END, a headless other this load created); the outcome row is written in the finally
       if (busy) keptWhy = 'busy'
-      else if (removes) { await noteVotesInFolder($, s, s.sdir, 'folder_removed'); keptWhy = 'rm_failed'; removed = (await rm($, s.sdir))?.exitCode === 0 }
+      else if (removes) {  // the votes are read before the rm (they go with the folder), their rows written only once it exited 0
+        const votes = await votesInFolder($, s.sdir).catch(() => [])
+        keptWhy = 'rm_failed'; removed = (await rm($, s.sdir))?.exitCode === 0
+        if (removed) await noteVotes($, s, votes, 'folder_removed')
+      }
       }
     }
   } finally {  // a final end's outcome, exactly one row: removed (rm exit 0) or kept with why busy | error | rm_failed

@@ -129,3 +129,35 @@ test('a mid-turn relay message (even one that reads like a rejection) stays out 
   expect(h.files.get(REC)).toBe(rec0)
   expect(humans(h)).toBe(2)  // the two typed prompts; the relay message is not counted
 })
+
+// the host-set origin stays authoritative: the opener reclassifies only a prompt that would otherwise go the typed path (no origin, or an origin that is no
+// machine origin: composer, bridge ...); a machine origin keeps exactly today's handling whatever the text starts with
+for (const kind of ['projects-relay', 'observer', 'observer-activity'])
+  test(`a declared opener with the never-learned origin ${kind}: skipped machine_prompt, no search, no task, no declared_machine`, async ($, on) => {
+    const h = mk(on)
+    await start($)
+    const searched = h.searches().length
+    await $.prompt.submit({ text: RELAY, wait: false, origin: { kind }, isMeta: false } as any)
+    const sk = rowsOf(h, 'search_skipped').at(-1)
+    expect([h.searches().length - searched, !!h.state(), sk.reason, 'declared_machine' in sk]).toEqual([0, false, 'machine_prompt', false])
+  })
+test('a declared opener with origin peer keeps today\'s peer handling (the peer path skips a body the declared list matches): never relay, no declared_machine', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  await $.prompt.submit({ text: RELAY, wait: false, origin: { kind: 'peer' }, isMeta: true } as any)
+  const sk = rowsOf(h, 'search_skipped').at(-1)
+  expect([!!h.state(), sk.reason, sk.machine_kind, 'declared_machine' in sk]).toEqual([false, 'machine_prompt', 'peer', false])
+})
+test('a peer message without the opener is still a peer task (task_origin peer)', async ($, on) => {
+  const h = mk(on)
+  await start($)
+  await $.prompt.submit({ text: 'please rebuild the docs index and run the link checker', wait: false, origin: { kind: 'peer' }, isMeta: true } as any)
+  expect([h.state()?.task_origin, 'declared_machine' in rowsOf(h, 'search').at(-1)]).toEqual(['peer', false])
+})
+for (const [name, origin] of [['composer', { kind: 'composer' }], ['bridge', { kind: 'bridge' }], ['no origin object', undefined]] as const)
+  test(`a declared opener with ${name}: a relay task`, async ($, on) => {
+    const h = mk(on)
+    await start($)
+    await $.prompt.submit({ text: RELAY, wait: false, ...(origin ? { origin } : {}), isMeta: false } as any)
+    expect([h.state()?.task_origin, rowsOf(h, 'search').at(-1).declared_machine]).toEqual(['relay', true])
+  })

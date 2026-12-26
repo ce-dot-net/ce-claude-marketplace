@@ -155,7 +155,8 @@ export async function settleVote($: any, s: Sess, kind: VoteKind, v: { claimed?:
 // A pending vote never ends without a row. expireVotes (every main turn end): a vote 6 h old or more is removed with vote_dropped reason expired (takeVote
 // would drop it at the next learn, but a session whose turns are deferred or skipped may never learn). Never throws.
 // round 11: it CLAIMS first (`mv -n` to a claim name, as takeVote): the claimed content decides; a younger one (a fresh cast slipped in) goes back, no row;
-// a failed claim (another consumer took it) writes no row. One expired row per vote really dropped.
+// a failed claim (another consumer took it) writes no row. One expired row per vote really dropped. A younger one that cannot go back (a second cast took
+// the slot meanwhile) is dropped as displaced: one row, and its task's vote lock and claim are released (as settleVote does), so that task can vote again.
 async function isOld($: any, d: any): Promise<boolean> { const at = num(d?.at); return d !== undefined && at !== undefined && await $.clock.now() / 1000 - at >= REJECTION_PREV_MAX_AGE_S }
 export async function expireVotes($: any, s: Sess): Promise<void> {
   for (const kind of ['downvote', 'upvote'] as const) {
@@ -168,7 +169,13 @@ export async function expireVotes($: any, s: Sess): Promise<void> {
       const d = await readJson($, claimed)
       if (!await isOld($, d)) {
         await run($, ['mv', '-n', claimed, f])
-        if (await $.fs.exists(claimed).catch(() => false)) await rm($, claimed)  // ponytail: the slot took a newer cast meanwhile: the newest vote wins
+        if (await $.fs.exists(claimed).catch(() => false)) {  // the slot took a newer cast meanwhile: the newest vote wins, this one is dropped with its row
+          await rm($, claimed)
+          const tsid = typeof d?.task_session_id === 'string' && d.task_session_id ? d.task_session_id : undefined
+          if (tsid && (await readText($, voteLock(s)))?.trim() === tsid) await rm($, voteLock(s))
+          if (tsid) await rm($, `${s.sdir}/vote-claim-${safeComponent(tsid)}`)
+          await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason: 'displaced', ...voteTags(d), session_id: s.sessionId, source: 'mod' }).catch(() => {})
+        }
         continue
       }
       await rm($, claimed)
@@ -177,13 +184,17 @@ export async function expireVotes($: any, s: Sess): Promise<void> {
   }
 }
 // a session folder about to be removed (session end: folder_removed; the start-up sweep of old folders: orphaned): one vote_dropped row per pending
-// vote file still in it. Never throws.
+// vote file still in it. votesInFolder reads them (before the rm: they go with the folder), noteVotes writes the rows (session end: only once the rm
+// exited 0). Never throws.
+export async function votesInFolder($: any, dir: string): Promise<{ kind: VoteKind; d: any }[]> {
+  const out: { kind: VoteKind; d: any }[] = []
+  for (const kind of ['downvote', 'upvote'] as const) { const d = await readJson($, `${dir}/pending-${kind}.json`).catch(() => undefined); if (d !== undefined) out.push({ kind, d }) }
+  return out
+}
+export async function noteVotes($: any, s: Sess, votes: { kind: VoteKind; d: any }[], reason: 'folder_removed' | 'orphaned'): Promise<void> {
+  for (const { kind, d } of votes)
+    try { await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason, ...voteTags(d), session_id: s.sessionId, source: 'mod' }).catch(() => {}) } catch { /* the removal goes on */ }
+}
 export async function noteVotesInFolder($: any, s: Sess, dir: string, reason: 'folder_removed' | 'orphaned'): Promise<void> {
-  for (const kind of ['downvote', 'upvote'] as const) {
-    try {
-      const d = await readJson($, `${dir}/pending-${kind}.json`)
-      if (d === undefined) continue
-      await relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', kind, reason, ...voteTags(d), session_id: s.sessionId, source: 'mod' }).catch(() => {})
-    } catch { /* the removal goes on */ }
-  }
+  await noteVotes($, s, await votesInFolder($, dir).catch(() => []), reason)
 }

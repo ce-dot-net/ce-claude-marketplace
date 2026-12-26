@@ -315,10 +315,11 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // the wrapper tags are stripped, and it never counts as a human prompt (no rejection check, no votes, no self-eval; see handlers/turn.ts)
   // P1: isMeta is set by the engine on every prompt the person does not see as typed, so also on these: it does not decide. A sub-agent's hand-back
   // (<agent-message) is no such task: it is a machine stretch below (P2)
-  // a relay message (a declared opener, lib/text.ts isDeclaredRelay): automation typed it, whatever origin.kind and isMeta say. At turn start it is a learned
+  // a relay message (a declared opener, lib/text.ts isDeclaredRelay): automation typed it into a prompt the host would treat as typed (isMeta does not matter). At turn start it is a learned
   // machine task of kind 'relay' (the peer path); its remaining skip rules (too short, a built-in machine prefix, an ace command) read the text with the
   // opener in place but without the declared list (its own opener must not skip it). Mid-turn it stays a machine text (io/usermsg.ts), never judged.
-  const relay = !e.command && isDeclaredRelay(text, s.extraPrefixes)
+  // only a prompt that would otherwise go the typed path (no origin, or one that is no machine origin): a host-set machine origin stays authoritative
+  const relay = !e.command && !(e.origin && MACHINE_ORIGINS.has(e.origin.kind)) && isDeclaredRelay(text, s.extraPrefixes)
   if (!midTurn && !e.command) L.declaredMachine = relay
   const machineKind: string | undefined = midTurn || e.command ? undefined : relay ? 'relay'
     : e.origin && LEARNED_MACHINE_ORIGINS.has(e.origin.kind) && !(e.isMeta === true && wrapperOf(text) === 'agent_message') ? e.origin.kind : undefined
@@ -475,7 +476,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
 export async function promptSubmit($: HookArgs<'prompt.submit'>[0], L: Load, e: HookArgs<'prompt.submit'>[1], next: HookArgs<'prompt.submit'>[2]) {
   // 8.2.2 trace origin fields: every prompt counts (machine ones too), before any skip or error
   const s0 = await ensure($, L).catch(() => null)
-  if (s0) await notePrompt($, s0, e.origin?.kind, !e.command && isDeclaredRelay(e.text, s0.extraPrefixes))
+  if (s0) await notePrompt($, s0, e.origin?.kind, !e.command && !(e.origin && MACHINE_ORIGINS.has(e.origin.kind)) && isDeclaredRelay(e.text, s0.extraPrefixes))
   if (L.compacted) L.compacted = false
   L.learnedTurns.clear()  // a new prompt begins a new turn: its turn.complete learns once (handlers/turn.ts)
   let out: any = e

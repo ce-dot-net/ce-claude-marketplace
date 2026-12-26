@@ -172,6 +172,7 @@ export async function sweepOrphans($: any, s: Sess, onDir?: (dir: string) => Pro
         if (d.kind === 'dir' && !d.isLink && d.name !== cur && await isOrphan($, dir, cutoff)) old.push(dir)
       }
     }
+    // known limit: onDir (the vote_dropped orphaned rows) runs before the rm, the only chance to read the files; a failed rm leaves rows for folders that stay
     // past the budget no more onDir calls (a missing vote_dropped row is the smaller harm than a slow start); the rm below still takes every orphan
     const t0 = await $.clock.now()
     if (onDir) for (const d of old) { if (await $.clock.now() - t0 >= ON_DIR_BUDGET_MS) break; try { await onDir(d) } catch { /* one folder's row, never the rm */ } }

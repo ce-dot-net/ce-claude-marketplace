@@ -135,6 +135,18 @@ test('a fresh cast that replaces an expired vote between the read and the remova
   await deferredStop($)
   expect([h.files.get(DOWN), claims(h), rowsOf(h, 'vote_dropped').length]).toEqual([fresh, [], 0])
 })
+test('a young vote put back while a second cast retook the slot: one vote_dropped displaced, its task lock freed, the newer vote untouched', async ($, on) => {
+  const young = vote(T0S, { reaction_id: 'r-2', task_session_id: 'task-2' }), newer = vote(T0S, { reaction_id: 'r-3', task_session_id: 'task-3' })
+  const h = host(on, { search: () => ({ stdout: S8 }), afterRead: (p: string, f: Map<string, string>) => {
+    if (p === DOWN && JSON.parse(f.get(p)!).reaction_id === 'r-1') f.set(p, young)  // a fresh cast between the read and the claim
+    else if (p.startsWith(DOWN + '.claim-')) f.set(DOWN, newer)  // a second cast between the claim and the put-back
+  } })
+  h.put(DOWN, vote(T0S - 6 * H))
+  h.put(`${SDIR}/last-downvoted-task`, 'task-2'); h.put(`${SDIR}/vote-claim-task-2`, '')
+  await deferredStop($)
+  expect(rowsOf(h, 'vote_dropped').map((r: any) => [r.kind, r.reason, r.reaction_id, r.task_session_id])).toEqual([['downvote', 'displaced', 'r-2', 'task-2']])
+  expect([h.files.has(`${SDIR}/last-downvoted-task`), h.files.has(`${SDIR}/vote-claim-task-2`), h.files.get(DOWN), claims(h)]).toEqual([false, false, newer, []])
+})
 test('an expired vote another consumer claims between the read and the removal: no row from the expiry', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }),
     afterRead: (p: string, f: Map<string, string>) => { if (p === DOWN) { f.set(`${SDIR}/taken-by-other`, f.get(p)!); f.delete(p) } } })

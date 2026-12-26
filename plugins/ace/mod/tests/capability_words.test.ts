@@ -32,7 +32,7 @@ const PINS: Record<string, [string, string]> = {
   task_answer_end: ['c6548b38063fddc3eeec9951bb229f6691af363b8d69d8d0b799b935d0f9729f', 'd61512b2032eb3396b1b7ba41e0aa5c6a0755b8d8e623c4caaad043918e38476'],
   action_trigger_async: ['3b8f187546a300324cbbe504e8be0575dc3be1dbb7a5a8fef020fd8b39153fe4', '946e4c3d16ddb91eb2094b4faff2638edd3caa89da84094b125c7dbddadd9817'],
   show_receipt: ['074b72cd2c786ff1bb79d89b30ff5d47f4bb6de30630f6548790de4512c46a3b', 'efe9c0b70018e29bc39551f5130d377ef16594511e705377b657a8c547d932c7'],
-  weak_rejection: ['be2b86567be3284b6e987c09c171a088abbd41413cd6d0b65669b904c3b6018b',  // unreleased word: its descriptor dropped 'opened only with applied_evidence_classes'
+  weak_rejection: ['be2b86567be3284b6e987c09c171a088abbd41413cd6d0b65669b904c3b6018b',  // released since 8.4.26, read there only together with applied_evidence, which the server never announces: their behaviour does not change; this descriptor dropped 'opened only with applied_evidence_classes'
     '82c29e43e5f9c4ae2f2feaddadf04ed751e73be3a5820ac38401ecd6daf45e1c'],
 }
 test('CAPABILITY_CONTRACTS: each word\'s descriptor and file are pinned; words and files distinct; the old words are not in it', () => {

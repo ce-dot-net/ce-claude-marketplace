@@ -5,7 +5,9 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, PDIR, SDIR, SID, done, host, settle, submit } from './helpers.ts'
+import { CWD, HUMAN, PDIR, ROOT, SDIR, SID, done, host, settle, submit } from './helpers.ts'
+import { sessionEnd } from '../handlers/session.ts'
+import { newLoad } from '../io/state.ts'
 
 const REC = `${SDIR}/last-main-applied.json`, DOWN = `${SDIR}/pending-downvote.json`
 const rowsOf = (h: any, ev: string) => h.rows().filter((r: any) => r.event === ev)
@@ -129,4 +131,41 @@ test('the start-up sweep removes a seen marker with the same 7-day rule as the f
   h.advance(8 * 86_400_000)
   await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
   expect([h.files.has(`${PDIR}/seen-old-session`), h.files.has(SEEN)]).toEqual([false, true])
+})
+
+// a pending vote in a folder a final end removes: its vote_dropped folder_removed row is written only once the rm exited 0
+const VOTE = JSON.stringify({ applied_log_ids: [7], at: 1_800_000_000, task_session_id: 'task-0', reaction_id: 'r-1', path: 'phrase', detect_source: 'phrase' })
+test('a final end whose rm fails: session_folder_kept rm_failed and NO vote_dropped folder_removed; the pending vote file stays', async ($, on) => {
+  const pyThrow: string[] = []
+  const h = host(on, { search: () => ({ stdout: S8 }), pyThrow, env: { ACE_TRACE_SINK: 'file:/sink' } })  // the sink sends no vote: it is left in the folder
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+  await submit($)
+  h.put(`${SDIR}/pending-downvote.json`, VOTE)
+  pyThrow.push('rm')
+  await end($, 'prompt_input_exit')
+  expect([rowsOf(h, 'session_folder_kept').map((r: any) => r.why), rowsOf(h, 'vote_dropped').length, h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([['rm_failed'], 0, true])
+})
+test('a final end whose rm succeeds: vote_dropped folder_removed after session_end and before session_folder_removed', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_TRACE_SINK: 'file:/sink' } })
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+  await submit($)
+  h.put(`${SDIR}/pending-downvote.json`, VOTE)
+  await end($, 'prompt_input_exit')
+  const ev = h.rows().map((r: any) => r.event === 'vote_dropped' ? `vote_dropped:${r.reason}` : r.event).filter((x: string) => ['session_end', 'vote_dropped:folder_removed', 'session_folder_removed'].includes(x))
+  expect(ev).toEqual(['session_end', 'vote_dropped:folder_removed', 'session_folder_removed'])
+})
+// the handler called directly with a lenient fake `$` (every call resolves; rows are the shell appends' stdin) and a pending learn whose abort throws
+test('a throwing abort of a pending learn: the outcome row (session_folder_kept error) is still written and next(e) still runs', async () => {
+  const rows: any[] = []
+  const deep: any = new Proxy(async () => undefined, { get: () => deep, apply: async () => undefined })
+  const $: any = new Proxy({}, { get: (_t, k) => k === 'clock' ? { now: async () => 1_800_000_000_000, after: (_ms: number, cb: () => void) => { cb(); return { cancel() {} } } }
+    : k === 'process' ? { run: async (argv: string[], init: any = {}) => { if (argv[0] === '/bin/sh' && init.stdin) for (const l of String(init.stdin).split('\n')) if (l.trim()) rows.push(JSON.parse(l)); return { exitCode: 0, stdout: '', stderr: '' } } }
+    : k === 'fs' ? { exists: async () => true, read: async (p: string) => { throw new Error('ENOENT: ' + p) }, list: async () => [], stat: async () => { throw new Error('ENOENT') }, write: async () => undefined }
+    : k === 'env' ? { get: async () => undefined } : deep })
+  const L = newLoad()
+  L.sess = { sessionId: SID, root: ROOT, pdir: PDIR, sdir: SDIR, logs: `${CWD}/.claude/data/logs`, logRoot: CWD, clientId: 'claude-code-plugin/8.4.29', extraPrefixes: [], minChars: 12 } as any
+  L.pendingLearns.add({ ctl: { abort() { throw new Error('abort failed') } }, flush: async () => true } as any)
+  const r = await sessionEnd($, L, { reason: 'prompt_input_exit', sessionId: SID, resume: {} } as any, (async () => 'next-ran') as any)
+  expect(r).toBe('next-ran')
+  expect(rows.filter(x => x.event === 'session_folder_kept').map(x => x.why)).toEqual(['error'])
 })
