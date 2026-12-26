@@ -5,7 +5,7 @@ import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { endRow, nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '../io/log'
 import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { type Refusal, castReaction, noteReactionSeen, readTarget, refuseReaction, resolveTarget } from '../io/reaction'
+import { type Refusal, castReaction, noteReactionSeen, noteReactionSkipped, readTarget, refuseReaction, resolveTarget } from '../io/reaction'
 import { type Load, type Sess, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
 import { type Cohort } from '../lib/cohort'
 import { FRAMING_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
@@ -17,7 +17,7 @@ import { noteReceipt } from './show_receipt'
 import { endPending } from './action_trigger'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
 import { redact, redactedEmpty } from '../lib/redact'
-import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, domainNames, expandAbbreviations, isDeclaredRelay, isNoTaskCommand, relayEligible, skipReason, stripMachineWrapper } from '../lib/text'
+import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, domainNames, expandAbbreviations, isDeclaredRelay, isNoTaskCommand, relayEligible, skipReason, stripMachineWrapper, voterOrigin } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { unknownPasteShape } from '../lib/paste'
@@ -46,7 +46,8 @@ const classified = new Map<string, { reject: boolean; confidence: number; label:
 // (also emoji-only) or a phrase hit blocked by other words never upvotes; an upvote phrase hit skips the downvote model
 // (rejection_check failed 'upvote_phrase'). The per-task claim (io/reaction.ts claimDir) covers BOTH directions: one feedback per task. One text-free
 // `upvote_check` row whenever an upvote phrase was seen.
-export async function onRejection($: any, s: Sess, text: string, L?: Load, originKind?: string) {
+// origin: the prompt's e.origin; the caller reads a reaction only from a voter origin (lib/text.ts voterOrigin)
+export async function onRejection($: any, s: Sess, text: string, L?: Load, origin?: unknown) {
   // 8.4.3 server-side follow-up judging: 'shadow' queues the follow-up and keeps the client vote below unchanged; 'live' queues it and,
   // when its gates held, skips the client vote (no phrase probe, no Haiku); 'off' (the default) changes nothing (golden test).
   // live always returns here (no client vote, also when a follow-up gate failed: headless / ACE_REJECTION_MODEL=0 get no signal).
@@ -154,7 +155,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     // call that sees the user's message HEAD alone (never the answer tail or tool output: lib/rejection.ts APPROVAL_SYSTEM) and needs conf >= threshold + margin.
     // One text-free upvote_check row when the judge gave a parsed verdict (a vote or model_no).
     let approval: Awaited<ReturnType<typeof classifyApproval>> | null = null, approvalMs = 0
-    if (v.label === 'neutral' && upGate === null && originKind === 'composer') {  // only text a human typed: a channel / bridge / sdk message can come from a third party
+    if (v.label === 'neutral' && upGate === null && origin !== undefined && voterOrigin(origin)) {  // the voter rule (composer, bridge); an origin-less prompt keeps 8.4.5's rule: no model upvote
       const t1 = await $.clock.now()
       approval = approved.get(key) ?? await classifyApproval($, messageHead(text), minConf)
       if (approval.approve !== null) { approved.set(key, approval); if (approved.size > 50) approved.delete(approved.keys().next().value!) }
@@ -334,7 +335,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const reason = reason1 ?? (humanOpen ? ((await deferredAnchor($, L, s)) ? 'deferred_task_pending' : 'human_task_open') : null)
   if (!midTurn && !e.command) L.humanPrompt = !machineKind && (reason === null || reason === 'redacted_empty') || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
   if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short' || reason === 'redacted_empty') && !(await disabled($, s)))
-    try { await onRejection($, s, text, L, e.origin?.kind) } catch { /* never break the prompt */ }
+    // only the person's own words are read as a reaction (lib/text.ts voterOrigin); any other origin: one reaction_skipped row, no check, no judge, no vote
+    try { if (voterOrigin(e.origin)) await onRejection($, s, text, L, e.origin); else await noteReactionSkipped($, s, 'typed', e.origin, L.interactive) } catch { /* never break the prompt */ }
   // 8.4.21 C515: every text typed or delivered into a RUNNING turn is counted here, BEFORE any skip (a short correction is below the 12-character minimum);
   // only a composer text with proof of delivery ever reaches the trace (io/usermsg.ts)
   if (midTurn) try { await noteUserMessage($, L, s, e) } catch { /* never break the prompt */ }

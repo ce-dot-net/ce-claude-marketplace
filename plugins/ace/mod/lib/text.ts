@@ -55,6 +55,21 @@ export function isDeclaredRelay(prompt: unknown, declared: string[]): boolean {
 // Every other kind keeps its own handling (sdk, channel, slack-ping: a declared opener skips them as machine_prompt; a machine origin stays authoritative).
 export const relayEligible = (origin: { kind?: string } | undefined | null) => !origin || origin.kind === 'composer' || origin.kind === 'bridge'
 
+// the closed set of PromptOrigin kinds (host types: PromptOrigin, on prompt.submit and command.run)
+export const PROMPT_ORIGIN_KINDS = new Set(['composer', 'bridge', 'sdk', 'task-notification', 'scheduled-trigger', 'peer', 'peer-send-message',
+  'projects-relay', 'channel', 'coordinator', 'observer', 'observer-activity', 'auto-continuation', 'unclassified', 'slack-ping', 'plugin'])
+// THE voter rule, the one allow list of every reaction path (typed words, /ace-up /ace-down): only the person's own words vote, origin composer or bridge.
+// No origin object at all (undefined) is a host that stamps none: allowed as before. A host that stamps origins always sends one (`origin` is required on
+// prompt.submit and command.run; an unstamped entry arrives as `unclassified`), so undefined cannot be told from "missing" here and stays allowed.
+// Every other kind, an object without a kind, an unknown word, any junk: not the person.
+export const voterOrigin = (origin: unknown): boolean => origin === undefined
+  || (typeof origin === 'object' && origin !== null && ['composer', 'bridge'].includes((origin as { kind?: unknown }).kind as string))
+// an origin's kind for a log row: a word of the closed set, else 'other' (never free text)
+export const originKindWord = (origin: unknown): string => {
+  const k = typeof origin === 'object' && origin !== null ? (origin as { kind?: unknown }).kind : undefined
+  return typeof k === 'string' && PROMPT_ORIGIN_KINDS.has(k) ? k : 'other'
+}
+
 // mod-only: slash commands that carry no task of their own (ACE's, and session built-ins whose arguments are not work).
 const NO_TASK_COMMANDS = new Set(['compact', 'clear', 'model', 'config', 'help', 'status', 'memory', 'resume', 'mcp', 'hooks',
   'cost', 'context', 'login', 'logout', 'exit', 'quit', 'plugin', 'reload-plugins', 'effort', 'permissions', 'agents', 'rename'])

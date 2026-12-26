@@ -10,6 +10,7 @@
 import { REJECTION_PREV_MAX_AGE_S } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { isUuid } from '../lib/trace'
+import { originKindWord } from '../lib/text'
 import { UPDATE_LOCK_SH } from '../lib/sh'
 import { safeComponent } from '../lib/state'
 import { nowIso, relLog } from './log'
@@ -130,6 +131,12 @@ const tgtFields = (t: Resolved) => ({ target_kind: t.kind, target_state: t.state
 export async function noteReactionSeen($: any, s: Sess, reactionId: string, path: 'typed' | 'key' | 'command', t: Resolved, mode: string, interactive: boolean | undefined): Promise<void> {
   await relLog($, s, { timestamp: await nowIso($), event: 'reaction_seen', reaction_id: reactionId, path, target_kind: t.kind, target_state: t.state,
     target_age_s: t.age_s === null ? null : Math.round(t.age_s), task_session_id: t.tsid, followup_mode: mode, interactive: interactive ?? null, session_id: s.sessionId, source: 'mod' }).catch(() => {})
+}
+// a prompt / command whose origin is not the person's (lib/text.ts voterOrigin): one row instead of the reaction check, written only where a check
+// would otherwise have run (never for the machine kinds skipped before it). Text-free: the origin kind is a closed word or 'other'.
+export async function noteReactionSkipped($: any, s: Sess, path: 'typed' | 'command', origin: unknown, interactive: boolean | undefined): Promise<void> {
+  await relLog($, s, { timestamp: await nowIso($), event: 'reaction_skipped', reason: 'origin', origin_kind: originKindWord(origin), path,
+    interactive: interactive ?? null, session_id: s.sessionId, source: 'mod' }).catch(() => {})
 }
 // The key path's denominator: one vote_row_shown per task the band row is drawn for, per load. A reload or the 500-entry reset can repeat a row:
 // readers count one per task_session_id. Fire and forget (no spawn awaited inside the render); the id joins the set once the row was handed to the logger.
