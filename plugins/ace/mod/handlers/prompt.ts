@@ -5,7 +5,7 @@ import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { endRow, nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '../io/log'
 import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { type Refusal, castReaction, noteReactionSeen, readTarget, refuseReaction, resolveTarget, flushSends } from '../io/reaction'
+import { type Refusal, castReaction, noteReactionSeen, readTarget, refuseReaction, resolveTarget } from '../io/reaction'
 import { type Load, type Sess, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
 import { type Cohort } from '../lib/cohort'
 import { FRAMING_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
@@ -37,7 +37,7 @@ import type { FollowupMode } from '../lib/cohort'
 // downvote is cast when it answers, from that detached work). ACE_REJECTION_MODEL=0 = phrases only.
 // `source` stays 'mod' (the log origin on every row); the detector is `detect_source`.
 const inflight = new Set<Promise<void>>()  // ponytail: module-level (a reload drops them); the tests wait on it
-export const flushRejections = () => Promise.all([...inflight]).then(() => flushSends())  // also the detached vote sends (io/reaction.ts later)
+export const flushRejections = () => Promise.all([...inflight]).then(() => undefined)
 const approved = new Map<string, Awaited<ReturnType<typeof classifyApproval>>>()  // 8.4.5: the same prompt twice in a session: one upvote judgment
 const classified = new Map<string, { reject: boolean; confidence: number; label: string | null }>()  // same prompt twice in a session: one call
 // Upvote (mod-only), PHRASE ONLY: the same gates (<= 300 chars, previous task < 6 h with ids), its own switch (upvoteEnabled) and
@@ -97,12 +97,14 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   const upRow = async (failed: string | null, extra: Record<string, unknown> = {}) => relLog($, s, { timestamp: await nowIso($), event: 'upvote_check',
     matched: up.matched, blocked: up.blocked, chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS),
     prev_ids: ids.length, session_id: s.sessionId, kept_past_taskless: kept, detect_source: upPhrase ? 'phrase' : null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, interactive: L?.interactive ?? null, ...extra, source: 'mod' })
-  // the shared steps (session dir, no target, claim, gates, the queue): io/reaction.ts castReaction. null = cast (queued, scheduled, or dropped by a
-  // gate or a failure with its own vote_dropped row), else why it was refused (the words of the rejection_check / upvote_check rows).
+  // the shared steps (session dir, no target, claim, gates, the queue): io/reaction.ts castReaction. The true outcome, in the words of the
+  // rejection_check / upvote_check rows: null = queued; vote_dropped = dropped by a gate or a failure (its own vote_dropped row says why);
+  // vote_pending = a phrase hand-over still running past its bound (its vote_queued or vote_dropped row comes when it ends); else why it was refused.
   // only: the weak rejection's own ids (scope shown, never unresolved)
-  const write = async (kind: 'downvote' | 'upvote', path: 'phrase' | 'model' | 'model_weak', model_conf?: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | 'no_target' | 'claim_error' | null> => {
+  const write = async (kind: 'downvote' | 'upvote', path: 'phrase' | 'model' | 'model_weak', model_conf?: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | 'no_target' | 'claim_error' | 'vote_dropped' | 'vote_pending' | null> => {
     const r = await castReaction($, { kind, path, reactionId, model_conf, only }, { s, t, L })
-    return r === 'ok' || r.startsWith('dropped:') ? null : r === 'session_gone' || r === 'no_target' || r === 'claim_error' ? r : kind === 'downvote' ? 'task_downvoted' : 'task_voted'
+    return r === 'ok' ? null : r === 'pending' ? 'vote_pending' : r.startsWith('dropped:') ? 'vote_dropped'
+      : r === 'session_gone' || r === 'no_target' || r === 'claim_error' ? r : kind === 'downvote' ? 'task_downvoted' : 'task_voted'
   }
   // a sign (a phrase hit, a model reject / approve) refused by a gate before castReaction: exactly one vote_refused, with the gate's reason
   const refuse = (kind: 'downvote' | 'upvote', path: 'phrase' | 'model', reason: Refusal) => refuseReaction($, s, { kind, path, reactionId }, t, reason)
@@ -144,7 +146,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
         if (!declared.length) weak = 'no_declared'
         else {
           const w = await write('downvote', 'model_weak', Math.min(Math.floor(v.conf * 100 + 1e-9) / 100, Math.round((Math.round(minConf * 100) / 100 - 0.01) * 100) / 100), declared)  // floored and kept at least 0.01 under the gate: never the strong gate's own value
-          weak = w === null ? 'sent' : w === 'task_downvoted' || w === 'task_voted' ? 'voted' : w
+          weak = w === null ? 'sent' : w === 'vote_dropped' ? 'dropped' : w === 'task_downvoted' || w === 'task_voted' ? 'voted' : w
         }
       }
     }
@@ -163,7 +165,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
       await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', matched: null, downvote_sent: failed === null, detect_source: 'model',
         prev_task: String(prev?.task_session_id ?? '').slice(0, 8) || null, session_id: s.sessionId, ...targetLog, source: 'mod' })
     // a reject verdict under the floor that cast nothing (no weak vote; a weak attempt refused by castReaction wrote its own row)
-    if (v.reject === true && v.failed === 'model_no' && !['sent', 'voted', 'session_gone', 'no_target', 'claim_error'].includes(weak ?? '')) await refuse('downvote', 'model', 'below_floor')
+    if (v.reject === true && v.failed === 'model_no' && !['sent', 'dropped', 'voted', 'session_gone', 'no_target', 'claim_error'].includes(weak ?? '')) await refuse('downvote', 'model', 'below_floor')
     if (approval && approval.approve !== null) {  // a parsed verdict (model_error / timeout leave no row)
       const upFailed = approval.failed === null ? await write('upvote', 'model', Math.round(approval.conf! * 100) / 100) : approval.failed
       await upRow(upFailed, { detect_source: 'model', model_conf: approval.conf, model_ms: approvalMs, model_label: approval.approve ? 'approve' : 'not_approval' })

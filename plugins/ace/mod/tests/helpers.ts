@@ -16,7 +16,7 @@ import { FRAMING_LINE, rejectionProbe, evalStats, usedPatternIds, toolHaystack }
 import { HINT_LINE } from '../lib/declare.ts'
 import { ACCT_HOME_SH, IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH, CLAIM_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { flushSends } from '../io/reaction.ts'
+import { flushRejections } from '../handlers/prompt.ts'
 
 // ACE v8.0.0 production mod - `claude plugin test plugins/ace` suite (DESIGN §13.1, §12, §9 G9, §4/C1).
 //
@@ -66,6 +66,8 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   mvFail?: (argv: string[]) => boolean  // 8.4.5: a `mv -n` that exits 1
   queueDrop?: boolean  // 8.4.5: --enqueue exits 0 but writes no queue entry (queue off, rejected meta)
   queueReason?: string  // with queueDrop: the queue's learn_lost row (this reason) on stdout, as ace_trace_queue.py _enqueue prints it
+  queueTakenTo?: 'inflight' | 'dead'  // the entry is moved there right after it was written (another session's replay took it before the mod's check)
+  queueSilent?: boolean  // the hand-over's stdout row is missing (unreadable): the mod falls back to the file check
   clockThrow?: () => boolean  // $.clock.now throws while this answers true (without the mock clock)
   mockClock?: boolean  // 8.2.0: $.clock timers held on mock.clock (h.clock.advance moves them); clock.now follows it
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
@@ -184,8 +186,13 @@ export function host(on: any, o: Opts = {}) {
       const job = JSON.parse(argv[argv.length - 1]!)
       const qx = typeof o.queueExit === 'function' ? o.queueExit() : o.queueExit
       if (qx) { if (o.queueEntryAfterFail) put(`${job.root}/trace-queue/${job.id}.json`, ''); return res(qx, '', 'x') }
-      if (!o.queueDrop) put(`${job.root}/trace-queue/${job.id}.json`, '')
-      else if (o.queueReason) return res(0, JSON.stringify({ event: 'learn_lost', reason: o.queueReason, trace_id: job.id }) + '\n')  // the queue's own row on stdout
+      // the queue's own rows on stdout, in the real shape (ace_trace_queue.py _enqueue: timestamp, the _row fields, session_id, source)
+      const qrow = (r: any) => JSON.stringify({ timestamp: '2027-01-15T08:00:00Z', ...r, attempts: 1, trace_id: job.id, agent_type: 'main', hook: job.meta?.hook, project_id: job.meta?.project, session_id: job.meta?.session_id, source: 'mod' }) + '\n'
+      if (o.queueDrop) return res(0, o.queueReason ? qrow({ event: 'learn_lost', reason: o.queueReason, error_class: 'not_sent' }) : '')
+      const entry = `${job.root}/trace-queue/${job.id}.json`
+      put(entry, '')
+      if (o.queueTakenTo) { put(`${job.root}/trace-queue/${o.queueTakenTo}/${job.id}${o.queueTakenTo === 'inflight' ? '.1800000000' : ''}.json`, ''); files.delete(entry) }  // a replay of another session took it before the check
+      if (argv.includes('--due-now') && !o.queueSilent) return res(0, qrow({ event: 'learn_requeued', reason: 'handed_over', error_class: 'not_sent' }))
     }
     if (argv[0] === 'head' && argv[1] === '-c') return files.has(argv[3]!) ? res(0, files.get(argv[3]!)!.slice(0, Number(argv[2]))) : res(1, '')  // 8.4.1: the dead/ entry head
     if (o.installer && argv.some(a => a.endsWith('/ace_cli_installer.py'))) return res(0, JSON.stringify(o.installer(argv.slice(argv.findIndex(a => a.endsWith('/ace_cli_installer.py')) + 1))) + '\n')
@@ -385,7 +392,7 @@ export async function rejectFlow($: any, h: any, prevAnswer: string, reply: () =
   await mainTask($, h)
   await done($, prevAnswer)
   await reply()
-  if (h.clock) { await h.clock.advance(1); await flushSends() }  // the detached cast-time send (mock clock hosts; without it no timer fires)
+  if (h.clock) { await h.clock.advance(1); await flushRejections() }  // the detached model judge (mock clock hosts; without it no timer fires)
   const v = voteTrace(h)  // taken now: the next task's own prompt is a reaction chance too
   await mainTask($, h)
   await done($, 'did something else')

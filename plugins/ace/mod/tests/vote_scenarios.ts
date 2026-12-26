@@ -145,7 +145,11 @@ export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<strin
     await done($, 'did something else')
     await settle()
   }
-  const rows = h.rows().filter((x: any) => ['rejection_check', 'rejection_detected', 'upvote_check'].includes(x.event)).map(norm)
+  // a sink session sends no vote: 8.4.2 wrote failed null / downvote_sent true and sent nothing; the vote now ends vote_dropped sink AT CAST and the
+  // judge rows say so (failed vote_dropped, downvote_sent false: pinned in vote_direct.test.ts). Only for a vote dropped as sink, compared as captured.
+  const sunk = h.rows().some((x: any) => x.event === 'vote_dropped' && x.reason === 'sink')
+  const sink842 = (r: any) => !sunk ? r : r.failed === 'vote_dropped' ? { ...r, failed: null } : r.event === 'rejection_detected' && r.downvote_sent === false ? { ...r, downvote_sent: true } : r
+  const rows = h.rows().filter((x: any) => ['rejection_check', 'rejection_detected', 'upvote_check'].includes(x.event)).map(norm).map(sink842)
   return { h, snap: canon(dropStale(dropStatus(noVote({ afterReply, rows, end: { files: voteFiles(h), lma: lma(h) },
     feedback: h.learns().map((r: any) => h.trace(r).feedback ?? null), enqueued: h.enqueued.map((q: any) => JSON.parse(q.body ?? '{}').feedback ?? null),
     model: h.modelCalls.filter((c: any) => c.system !== APPROVAL_SYSTEM).map((c: any) => c.system === REJECTION_SYSTEM ? 'rejection' : 'other'),

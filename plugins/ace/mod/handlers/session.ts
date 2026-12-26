@@ -11,7 +11,6 @@ import { autoUpdate } from '../io/update'
 import { ORPHAN_MS, enter, markEnded, noteSwallowed, sweepOrphans } from '../io/health'
 import { crashNotice } from '../io/life'
 import { drainReceipts } from '../io/receipt_queue'
-import { startSends } from '../io/reaction'
 import { endRow, nowIso, relLog } from '../io/log'
 import { readJson } from '../io/fs'
 import { pyLoads } from '../lib/pyjson'
@@ -85,10 +84,7 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
     had_folder: await $.fs.exists(s.sdir).catch(() => false), interactive: L.interactive ?? null, created_here: createdHere, session_id: s.sessionId, source: 'mod' }).catch(() => {})
   let removed = false, keptWhy = 'error'
   try { try {
-  // votes: nothing here. A vote is in the trace queue from its cast on (io/vote.ts queueVote); the queue outlives the session. The one exception is
-  // LOAD memory: a phrase vote's hand-over scheduled just before the end and not yet started starts NOW (io/reaction.ts startSends), bounded at 1 s,
-  // so it runs while the process lives through the end (its own rows say how it ended; the timer finds it started)
-  await Promise.race([startSends(), new Promise<void>(r => { try { $.clock.after(1000, () => r()) } catch { r() } })]).catch(() => {})
+  // votes: nothing here, with no exception. A vote is in the trace queue from its cast on (io/vote.ts queueVote); the queue outlives the session
   // item 1b: the process exits after this; a self-eval still waiting would take its learn with it. Stop waiting, send H2.
   // LOAD (also at unload): these promises live in this load's memory and die with it. Inside the guard: a throw here still leaves the outcome row and next(e)
   for (const p of [...L.pendingLearns]) { p.ctl.abort(); await p.flush().catch(() => false) }

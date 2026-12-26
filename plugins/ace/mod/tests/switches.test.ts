@@ -14,7 +14,7 @@ import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { flushSends } from '../io/reaction.ts'
+import { flushRejections } from '../handlers/prompt.ts'
 import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, bound, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, voteTrace, withPct } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
@@ -57,7 +57,7 @@ test('rejection: gate off (default) -> nothing; the server gate in a search resp
   await done($, 'applied ' + a)
   gate = undefined      // missing field keeps it
   await submit($, 'das ist falsch')
-  await h.clock.advance(1); await flushSends()  // the detached send
+  await h.clock.advance(1); await flushRejections()  // the detached send
   await mainTask($, h)
   await done($, 'x')
   expect(h.trace(h.learns()[3]!).feedback).toBe(undefined)
@@ -160,7 +160,7 @@ test('8.2.9 a main Stop without task state (e.g. a task-notification turn) keeps
   await done($, 'applied ' + a)
   await done($, 'notified')  // the state is gone: no new record
   await submit($, 'falsch')
-  await h.clock.advance(1); await flushSends()  // the detached send
+  await h.clock.advance(1); await flushRejections()  // the detached send
   await mainTask($, h)
   await done($, 'x')
   expect(h.trace(h.learns()[1]!).feedback).toBe(undefined)

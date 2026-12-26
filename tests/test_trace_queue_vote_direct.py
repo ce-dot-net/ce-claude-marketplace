@@ -258,8 +258,29 @@ def test_a_vote_that_really_failed_still_writes_its_error_row(cli, tmp_path):
 
 # ---------- the queue's own reason for an exit 0 without an entry reaches the mod (stdout) ----------
 
-def test_a_hand_over_that_queues_nothing_prints_its_row(tmp_path, qdir, capsys, monkeypatch):
+def test_a_due_now_hand_over_that_queues_nothing_prints_its_row_and_does_not_log_it(tmp_path, qdir, capsys, monkeypatch):
+    # the mod writes the ONE terminal row (vote_dropped with this trace_id); the queue's own refusal is only printed for it
     monkeypatch.setattr(Q, "MAX_FILES", 0)
-    hand_over(tmp_path, n=4)
+    _, logged = hand_over(tmp_path, n=4)
     lines = [json.loads(l) for l in capsys.readouterr().out.splitlines() if l.strip()]
-    assert [(r["event"], r["reason"], r["trace_id"]) for r in lines] == [("learn_lost", "queue_full", qid(4))], lines
+    assert [(r["event"], r["reason"], r["trace_id"], r["session_id"], r["source"]) for r in lines] == [("learn_lost", "queue_full", qid(4), "sess-1", "mod")], lines
+    assert logged == [], logged
+
+
+def test_a_due_now_hand_over_prints_and_logs_its_handed_over_row(tmp_path, qdir, capsys):
+    _, logged = hand_over(tmp_path, n=5)
+    lines = [json.loads(l) for l in capsys.readouterr().out.splitlines() if l.strip()]
+    assert [(r["event"], r["reason"], r["trace_id"]) for r in lines] == [("learn_requeued", "handed_over", qid(5))], lines
+    assert [(r["event"], r["reason"]) for r in logged] == [("learn_requeued", "handed_over")]
+
+
+def test_an_enqueue_without_due_now_that_queues_nothing_still_logs_its_row(tmp_path, qdir, monkeypatch):
+    monkeypatch.setattr(Q, "MAX_FILES", 0)
+    root, proj = tmp_path / "ace-data", tmp_path / "proj"
+    proj.mkdir()
+    body = tmp_path / "t.json"
+    body.write_text(json.dumps(vote_trace()))
+    log = proj / "l.jsonl"
+    job = {"id": qid(6), "root": str(root), "meta": dict(LEARN_META, session_id="s"), "log": str(log), "cwd": str(proj), "on": True}
+    Q._main(["--enqueue", str(body), json.dumps(job)])
+    assert [(r["event"], r["reason"]) for r in map(json.loads, log.read_text().splitlines())] == [("learn_lost", "queue_full")]

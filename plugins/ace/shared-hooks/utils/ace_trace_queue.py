@@ -1149,8 +1149,9 @@ def held_votes(qdir):
 
 
 def _enqueue(path, job_text, due_now=False):
-    """The mod launcher's parent took the trace back (no child got it, nothing was sent): queue it, log the rows.
-    due_now (--due-now, the mod's vote hand-over): nothing was tried, so the entry is due at once (no backoff) and its row says handed_over."""
+    """The mod launcher's parent took the trace back (no child got it, nothing was sent): queue it, log the rows (and print them).
+    due_now (--due-now, the mod's vote hand-over): nothing was tried, so the entry is due at once (no backoff) and its row says handed_over;
+    a refused one is printed, not logged. The rewrite cannot race a replay: until it the entry is not due (next_at = now + 60 s)."""
     job = json.loads(job_text)
     body = _read_raw(path)
     rows = settle(os.path.join(job["root"], "trace-queue"), job["id"], body, job["meta"], None,
@@ -1171,7 +1172,9 @@ def _enqueue(path, job_text, due_now=False):
     at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     text = "".join(json.dumps(dict(timestamp=at, **r, session_id=job["meta"].get("session_id"), source="mod")) + "\n"
                    for r in rows)
-    sys.stdout.write(text)  # the mod reads the queue's own reason (learn_lost) from here when no entry was written
+    sys.stdout.write(text)  # the mod reads its proof (learn_requeued handed_over) or the queue's own reason (learn_lost) from here
+    if due_now and not any(r.get("event") == "learn_requeued" for r in rows):
+        return  # a vote the queue refused: the mod writes its ONE terminal row (vote_dropped with this trace_id), so it is printed only
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import plugin_data_dir
     f = plugin_data_dir.open_project_log(job["log"], append=True, base=job.get("cwd") or None)

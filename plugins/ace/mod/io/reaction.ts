@@ -26,28 +26,9 @@ export type Refusal = 'too_long' | 'switch_off' | 'control' | 'no_record' | 'sta
 // A weak vote (model_weak, machine-judged) has a claim dir of its own, so the person's own (strong) vote of that task is still taken; a second weak
 // vote, or a weak vote after a strong one, is refused 'voted'. (The older single lock file last-downvoted-task is never read: a leftover ages out.)
 export const claimDir = (s: { sdir: string }, key: string, weak: boolean) => `${s.sdir}/vote-claim-${weak ? 'weak-' : ''}${safeComponent(key)}`
-// The phrase path's hand-over runs detached ($.clock.after, as the model judge): the prompt never waits for the queue. A send is tracked from the
-// moment it is scheduled; scheduling that throws sends in line instead.
-type Send = { timer?: { cancel?: () => void }; run?: Promise<void> }
-const sends = new Set<Send>()  // ponytail: module-level (a reload drops them; the file stays)
-export const flushSends = () => Promise.all([...sends].map(x => x.run)).then(() => undefined)  // the started ones (the tests wait on it)
-export async function later($: any, work: () => Promise<unknown>): Promise<void> {
-  const x: Send = {}
-  const fire = () => { if (x.run) return; x.timer = undefined; x.run = work().then(() => undefined, () => undefined).finally(() => { sends.delete(x) }) }
-  ;(x as any).fire = fire
-  sends.add(x)
-  try {
-    const r: any = $.clock.after(1, fire)
-    x.timer = r
-    if (r && typeof r.then === 'function') r.then(undefined, fire)  // a timer refused after the call: sent in line all the same
-  } catch { fire(); await x.run }  // scheduling refused: sent in line
-}
-// session end: a scheduled hand-over not yet started (a phrase vote cast just before) is started NOW, so it runs while the process still lives
-// through the end (the caller bounds the wait); its own rows say how it ended. The timer fires later and finds it started: never twice.
-export function startSends(): Promise<void> {
-  for (const x of [...sends]) if (!x.run) { try { x.timer?.cancel?.() } catch { /* fires later and finds it started */ } (x as any).fire?.() }
-  return flushSends()
-}
+// The phrase path waits for its hand-over inside prompt.submit, bounded (a person's prompt never hangs on the queue): past the bound it goes on
+// alone to its normal end, with its own rows. Nothing is scheduled, so the session end has nothing to wait for.
+export const PHRASE_WAIT_MS = 1000
 
 // ---------- the target record ----------
 // state: final (the real record after a learn), provisional (the early [] record of a learn, before the self-eval), deferred (the task's Stop was
@@ -182,8 +163,9 @@ export const refusalText = (r: Refusal): string => r === 'control' ? 'ACE: no vo
 // fails closed, never twice. Order: the refusals (vote_refused), the gates (vote_dropped, nothing written; headless and sink keep the claim: the task
 // counts as voted, as before), the claim, then the vote STRAIGHT into the queue (io/vote.ts queueVote). A failure after the claim releases it with one
 // vote_dropped row (the person can vote again). Key, command and the model paths wait for the queue (the model paths run detached already); the
-// phrase path schedules it (`later`) and returns. Returns 'ok' (queued, or scheduled), a Refusal, or `dropped:<reason>`.
-export type Cast = 'ok' | Refusal | `dropped:${string}`
+// phrase path waits at most PHRASE_WAIT_MS. Returns 'ok' (queued), 'pending' (a phrase hand-over past the bound, still running), a Refusal, or
+// `dropped:<reason>`. Every row after the hand-over is guarded: nothing keeps the outcome from the caller (the person's answer).
+export type Cast = 'ok' | 'pending' | Refusal | `dropped:${string}`
 export async function castReaction($: any, d: Detected, from: { L: Load; expectTsid?: string } | { s: Sess; t: Resolved; L?: Load }): Promise<Cast> {
   const ui = !('t' in from), dd = { ...d, reactionId: d.reactionId ?? uuid() }  // typed: { s, t, L? }
   let s: Sess, t: Resolved
@@ -216,27 +198,39 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
   if (claim !== 'ok') return refuseReaction($, s, dd, t, claim === 'held' ? 'claim_failed' : 'claim_error')
   if (gate) {  // headless / sink: a vote from there cannot be booked; the claim stays (the task counts as voted)
     await dropVote($, s, v, gate)
-    if (ui) await $.state.set(VOTE_STATE, `voted:${t.tsid}`).catch(() => {})
+    if (!weak) await $.state.set(VOTE_STATE, `voted:${t.tsid}`).catch(() => {})
     return `dropped:${gate}`
   }
   const go = async (): Promise<Cast> => {
     const q = await queueVote($, L, s, v)
     if ('failed' in q) {  // nothing was queued: the claim goes, so the task can be voted on again
       if (key) await rm($, claimDir(s, key, weak))
-      await dropVote($, s, v, q.failed)
+      await dropVote($, s, v, q.failed, q.qid)
       return `dropped:${q.failed}`
     }
-    // vote_cast: the person's reaction became a vote, written once its entry exists; vote_queued: the step that joins it to the sender's rows (trace_id)
-    await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind: d.kind, path: d.path, detect_source: v.detect_source, ...(ui ? {} : { kept_past_taskless: t.kept }),
-      scope, ids: ids.length, ...(unresolved ? { unresolved: true } : {}), reaction_id: dd.reactionId, ...tgtFields(t), ...(d.model_conf !== undefined ? { model_conf: d.model_conf } : {}),
-      session_id: s.sessionId, source: 'mod' }).catch(() => {})
-    await relLog($, s, { timestamp: await nowIso($), event: 'vote_queued', when: 'cast', trace_id: q.qid, kind: d.kind, ids: ids.length, scope, detect_source: v.detect_source,
-      ...v.tags, session_id: s.sessionId, source: 'mod' }).catch(() => {})
-    if (ui) await $.state.set(VOTE_STATE, `voted:${t.tsid}`).catch(() => {})  // the row draws again and finds the claim
+    // the vote is in the queue: no row write below may keep 'ok' from the caller (an awaited clock or log call that rejects)
+    try {
+      // vote_cast: the person's reaction became a vote, written once its entry exists; vote_queued: the step that joins it to the sender's rows (trace_id)
+      await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind: d.kind, path: d.path, detect_source: v.detect_source, ...(ui ? {} : { kept_past_taskless: t.kept }),
+        scope, ids: ids.length, ...(unresolved ? { unresolved: true } : {}), reaction_id: dd.reactionId, ...tgtFields(t), ...(d.model_conf !== undefined ? { model_conf: d.model_conf } : {}),
+        session_id: s.sessionId, source: 'mod' })
+    } catch { /* the row only */ }
+    try {
+      await relLog($, s, { timestamp: await nowIso($), event: 'vote_queued', when: 'cast', trace_id: q.qid, kind: d.kind, ids: ids.length, scope, detect_source: v.detect_source,
+        ...v.tags, session_id: s.sessionId, source: 'mod' })
+    } catch { /* the row only */ }
+    // every queued STRONG vote (key, command, phrase, model) redraws the band row, which then finds the claim; a weak one leaves it (the person may still vote)
+    if (!weak) try { await $.state.set(VOTE_STATE, `voted:${t.tsid}`) } catch { /* the redraw only */ }
     return 'ok'
   }
-  if (d.path === 'phrase') { await later($, go); return 'ok' }
-  return go()
+  if (d.path !== 'phrase') return go()
+  const hand = go()
+  hand.catch(() => {})  // past the bound it ends alone: never an unhandled rejection
+  let timer: any
+  const bound = new Promise<'pending'>(r => { try { timer = $.clock.after(PHRASE_WAIT_MS, () => r('pending')) } catch { /* no timer: wait for the hand-over */ } })
+  const r = await Promise.race([hand, bound])
+  try { timer?.cancel?.() } catch { /* fires later and finds the race decided */ }
+  return r
 }
 
 // An atomic exclusive claim (mkdir, the repo's UPDATE_LOCK_SH). ok = this producer holds the task; held = another holds it; error = the spawn failed (no vote, not "already voted").
