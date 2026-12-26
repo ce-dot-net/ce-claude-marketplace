@@ -10,13 +10,13 @@
 import { REJECTION_PREV_MAX_AGE_S } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
 import { isUuid } from '../lib/trace'
-import { originKindWord } from '../lib/text'
+import { PROMPT_ORIGIN_KINDS, originKindWord } from '../lib/text'
 import { UPDATE_LOCK_SH } from '../lib/sh'
 import { safeComponent } from '../lib/state'
 import { nowIso, relLog } from './log'
 import { readJson, rm, run, writePrivate } from './fs'
 import { type Vote, type VoteKind, dropVote, queueVote } from './vote'
-import { type Load, type Sess, ensure, followupMode, readArm, unresolvedEnabled, uuid, voteScopeEnabled, weakRejectionAnnounced } from './state'
+import { type Load, type Sess, enqueue, ensure, followupMode, readArm, unresolvedEnabled, uuid, voteScopeEnabled, weakRejectionAnnounced } from './state'
 
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts)
 export type { VoteKind }
@@ -41,14 +41,16 @@ export type RecordState = 'final' | 'provisional' | 'deferred' | 'aborted'
 export type TargetState = RecordState | 'kept' | 'none'
 const targetFile = (s: { sdir: string }) => `${s.sdir}/last-main-applied.json`
 export function readTarget($: any, s: { sdir: string }): Promise<any> { return readJson($, targetFile(s)) }
-export type Target = { task_session_id: unknown; applied_log_ids: number[]; shown_ids?: number[]; declared_ids?: number[]; answer_tail: string; retrieval_id: unknown; state: RecordState }
+export type Target = { task_session_id: unknown; applied_log_ids: number[]; shown_ids?: number[]; declared_ids?: number[]; answer_tail: string; retrieval_id: unknown; state: RecordState
+  task_origin?: string; stretch?: true }  // task_origin: a machine turn's own record; stretch: a stretch's record of its launching task (its shown ids, the stretch's tail)
 // { taskless: tail } (8.4.23): a task-less answer keeps a FRESH real task's record (only answer_tail follows, kept_past_taskless + state kept) or replaces
 // it with an empty one. { tail }: a re-deferral of the same task, only answer_tail follows. A rewritten record goes through pyDumps (a fractional `at`
 // reads back as a PyFloat: JSON.stringify would write {"v":..}). Every write redraws the band's vote row (VOTE_STATE).
 // Never throws (a failure is a missing target, never a skipped turn end).
 // { final: task id }: the end of that task's learn (handlers/turn.ts, one step for every path): a record that still names it as provisional becomes final
 // (state only), so a task whose learn skipped, parked or failed its final write is not left without a band row.
-export async function noteTarget($: any, s: Sess, t: Target | { taskless: string } | { tail: string } | { final: string | null }): Promise<void> {
+// { tail, stretch }: a notification / hand-back stretch of the record's own task: only answer_tail follows (everything else stays), plus the stretch mark
+export async function noteTarget($: any, s: Sess, t: Target | { taskless: string } | { tail: string; stretch?: true } | { final: string | null }): Promise<void> {
   try {
     const at = await $.clock.now() / 1000
     let body: string, r: any
@@ -64,18 +66,71 @@ export async function noteTarget($: any, s: Sess, t: Target | { taskless: string
       const held = fresh && ['deferred', 'aborted', 'provisional'].includes(keep.state)  // an unfinished task's record (a provisional one: its learn still runs); a stale one is replaced by the empty record
       const keepIt = 'tail' in t || fresh
       const tail = 'tail' in t ? t.tail : t.taskless
-      r = 'tail' in t || held ? { ...keep, answer_tail: tail } : keepIt ? { ...keep, answer_tail: tail, kept_past_taskless: true, state: 'kept' }
+      r = 'tail' in t ? { ...keep, answer_tail: tail, ...(t.stretch ? { stretch: true } : {}) } : held ? { ...keep, answer_tail: tail } : keepIt ? { ...keep, answer_tail: tail, kept_past_taskless: true, state: 'kept' }
         : { task_session_id: null, applied_log_ids: [], at, answer_tail: tail, retrieval_id: null, state: 'final' }
       body = keepIt ? pyDumps(r) : JSON.stringify(r)
     } else {
-      const { task_session_id, applied_log_ids, shown_ids, declared_ids, answer_tail, retrieval_id, state } = t
-      r = { task_session_id, applied_log_ids, ...(shown_ids ? { shown_ids } : {}), ...(declared_ids ? { declared_ids } : {}), at, answer_tail, retrieval_id, state }  // declared_ids: local only (weak rejection)
+      const { task_session_id, applied_log_ids, shown_ids, declared_ids, answer_tail, retrieval_id, state, task_origin, stretch } = t
+      r = { task_session_id, applied_log_ids, ...(shown_ids ? { shown_ids } : {}), ...(declared_ids ? { declared_ids } : {}), at, answer_tail, retrieval_id, state,
+        ...(task_origin ? { task_origin } : {}), ...(stretch ? { stretch } : {}) }  // declared_ids: local only (weak rejection); a person's record is byte-identical to before
       body = JSON.stringify(r)
     }
     await writePrivate($, targetFile(s), body).catch(() => {})
     const tsid = typeof r.task_session_id === 'string' ? r.task_session_id : '', votable = Array.isArray(r.applied_log_ids) && r.applied_log_ids.length || Array.isArray(r.shown_ids) && r.shown_ids.length
     await $.state.set(VOTE_STATE, tsid && votable ? `rec:${tsid}:${r.state ?? 'final'}` : '').catch(() => {})
   } catch { /* no target written */ }
+}
+
+// ---------- the answer count: what words may vote on ----------
+// The MAIN answers that ended since the person's last typed prompt (handlers/prompt.ts resets it: origin composer / bridge / none, not mid-turn, not a
+// command, not isMeta, not a declared relay opener). Kept in the session folder, one entry per answer: by = a closed word for what opened its turn
+// ('person' for the person's own turn, else the task_origin / origin kind word), task = its task id (null: a turn bound to no task), lessons = its turn had
+// a search or shown lessons, rec = it writes its own record (a machine turn with lessons), shown = its shown log ids (the snapshot a stretch of it votes on).
+// Not counted: a sub-agent's answer; the person's own turn when it was aborted or made no task (count 0 = exactly as before: aborted / kept record); a
+// second answer of a task already counted (its deferred notification turn, a re-deferral); a notification / hand-back STRETCH of a counted task (below).
+// No file (no person prompt in this session yet): as before, no count rule.
+export type Answer = { by: string; task: string | null; lessons: boolean; rec: boolean; shown?: number[] }
+const answersFile = (s: { sdir: string }) => `${s.sdir}/answers-since-prompt.json`
+export const ANSWERS_MAX = 50  // ponytail: a bound for the file; past it the oldest go (any count >= 2 already votes nothing)
+export async function readAnswers($: any, s: { sdir: string }): Promise<Answer[] | undefined> {
+  const r = await readJson($, answersFile(s))
+  return r && Array.isArray(r.answers) ? r.answers.filter((a: any) => a && typeof a.by === 'string') : undefined
+}
+// keep: the answers that still count from this prompt on (a text typed while a turn ran that opens its own turn: the running turn's answer ended after it).
+// No write when the file already holds exactly that (no spawn on every person prompt).
+export async function resetAnswers($: any, L: Load, s: Sess, keep: Answer[] = []): Promise<void> {
+  await enqueue(L, answersFile(s), async () => {
+    const cur = await readAnswers($, s)
+    if (cur && JSON.stringify(cur) === JSON.stringify(keep)) return
+    await writePrivate($, answersFile(s), JSON.stringify({ answers: keep }))
+  }).catch(() => {})
+}
+// one ended answer: appended, unless its task is already counted. Never throws.
+export async function countAnswer($: any, L: Load, s: Sess, a: Answer): Promise<void> {
+  await enqueue(L, answersFile(s), async () => {
+    const cur = (await readAnswers($, s)) ?? []
+    if (a.task && cur.some(x => x.task === a.task)) return
+    await writePrivate($, answersFile(s), JSON.stringify({ answers: [...cur, a].slice(-ANSWERS_MAX) }))
+  }).catch(() => {})
+}
+// an opener word for a row: the closed origin set, 'person', 'relay', else 'other' (never free text)
+const openerWord = (w: string) => w === 'person' || w === 'relay' || PROMPT_ORIGIN_KINDS.has(w) ? w : 'other'
+// Pure. Why words may NOT vote now (null = they may, on the record as before): several_answers (two or more answers since the person's last prompt: which
+// one the words mean cannot be told); one answer that is not the person's: no_lessons (its turn had no search and no lessons: no target, the older record
+// is no substitute), no_record (it has lessons but no record of its own: a prompt that may not vote, or a record that names another task now).
+export function answerGate(answers: Answer[] | undefined, rec: any): { reason: 'several_answers' | 'no_lessons' | 'no_record'; count: number; openers: string[] } | null {
+  if (!answers || !answers.length) return null
+  const g = (reason: 'several_answers' | 'no_lessons' | 'no_record') => ({ reason, count: answers.length, openers: answers.map(a => openerWord(a.by)) })
+  if (answers.length > 1) return g('several_answers')
+  const a = answers[0]!
+  if (a.by === 'person') return null
+  if (!a.lessons) return g('no_lessons')
+  return a.rec && a.task && rec?.task_session_id === a.task ? null : g('no_record')
+}
+// the row of a refused word reaction (text-free: the reason, the count, the opener words)
+export async function noteAnswerGate($: any, s: Sess, gate: NonNullable<ReturnType<typeof answerGate>>, interactive: boolean | undefined, reactionId: string): Promise<void> {
+  await relLog($, s, { timestamp: await nowIso($), event: 'reaction_skipped', reason: gate.reason, count: gate.count, openers: gate.openers, path: 'typed', reaction_id: reactionId,
+    interactive: interactive ?? null, session_id: s.sessionId, source: 'mod' }).catch(() => {})
 }
 
 // ---------- the ONE target resolver ----------
@@ -88,7 +143,7 @@ export async function noteTarget($: any, s: Sess, t: Target | { taskless: string
 export type TargetKind = 'evidenced' | 'shown' | 'unresolved' | 'none'
 export type Resolved = { kind: TargetKind; ids: number[]; tsid: string | null; rid?: string; lockKey: string | null; age_s: number | null; state: TargetState
   why?: 'no_record' | 'stale_record' | 'no_ids' | 'no_task_id'; target: string | null; at?: number; fresh: boolean; evidenced: number[]; shownCount: number; scopeOn: boolean | null; tail: string
-  kept: boolean }  // kept: the record's kept_past_taskless flag (8.4.23: then a typed reaction is judged by phrase only)
+  kept: boolean; stretch?: boolean }  // kept: the record's kept_past_taskless flag (8.4.23: then a typed reaction is judged by phrase only); stretch: a stretch's record
 export async function resolveTarget($: any, s: Sess, raw: any, o: { unresolved: boolean; taskId: 'required' | 'optional' }): Promise<Resolved> {
   const rec = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : undefined  // a record that parses but is no object is no record
   const ints = (v: unknown): number[] => Array.isArray(v) ? v.filter((x: unknown) => Number.isInteger(x)) : []
@@ -105,7 +160,7 @@ export async function resolveTarget($: any, s: Sess, raw: any, o: { unresolved: 
   const why = kind !== 'none' && (o.taskId === 'optional' || tsid) ? undefined : at === undefined ? 'no_record' : !fresh ? 'stale_record' : !ids.length ? 'no_ids' : 'no_task_id'
   if (why) kind = 'none'
   return { kind, ids, tsid, ...(tsid && isUuid(rec?.retrieval_id) ? { rid: rec.retrieval_id } : {}), lockKey: tsid ?? (unresolved ? `none:${at ?? 'none'}` : null),
-    age_s: age ?? null, state: stateOf(rec), kept: rec?.kept_past_taskless === true,
+    age_s: age ?? null, state: stateOf(rec), kept: rec?.kept_past_taskless === true, stretch: rec?.stretch === true,
     ...(why ? { why } : {}), target: unresolved && isUuid(rec?.retrieval_id) ? rec.retrieval_id : null, ...(at !== undefined ? { at } : {}),
     fresh, evidenced, shownCount: fresh ? ints(rec.shown_ids).length : 0, scopeOn, tail: typeof rec?.answer_tail === 'string' ? rec.answer_tail : '' }
 }

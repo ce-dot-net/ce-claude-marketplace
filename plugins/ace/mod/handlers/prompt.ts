@@ -5,7 +5,7 @@ import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { endRow, nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '../io/log'
 import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { type Refusal, castReaction, noteReactionSeen, noteReactionSkipped, readTarget, refuseReaction, resolveTarget } from '../io/reaction'
+import { type Answer, type Refusal, answerGate, castReaction, noteAnswerGate, noteReactionSeen, noteReactionSkipped, readAnswers, readTarget, refuseReaction, resetAnswers, resolveTarget } from '../io/reaction'
 import { type Load, type Sess, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
 import { type Cohort } from '../lib/cohort'
 import { FRAMING_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
@@ -17,7 +17,7 @@ import { noteReceipt } from './show_receipt'
 import { endPending } from './action_trigger'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
 import { redact, redactedEmpty } from '../lib/redact'
-import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, domainNames, expandAbbreviations, isDeclaredRelay, isNoTaskCommand, relayEligible, skipReason, stripMachineWrapper, voterOrigin } from '../lib/text'
+import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, domainNames, expandAbbreviations, isDeclaredRelay, isNoTaskCommand, originKindWord, relayEligible, skipReason, stripMachineWrapper, voterOrigin } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { unknownPasteShape } from '../lib/paste'
@@ -47,15 +47,20 @@ const classified = new Map<string, { reject: boolean; confidence: number; label:
 // (rejection_check failed 'upvote_phrase'). The per-task claim (io/reaction.ts claimDir) covers BOTH directions: one feedback per task. One text-free
 // `upvote_check` row whenever an upvote phrase was seen.
 // origin: the prompt's e.origin; the caller reads a reaction only from a voter origin (lib/text.ts voterOrigin)
-export async function onRejection($: any, s: Sess, text: string, L?: Load, origin?: unknown) {
+// answers: the answers that ended since the person's previous prompt (io/reaction.ts answerGate): two or more, or one without its own lessons / record,
+// and the words vote on nothing (no follow-up, no phrase, no judge call, no weak / unresolved vote): one reaction_skipped row. undefined = no count (as before).
+export async function onRejection($: any, s: Sess, text: string, L?: Load, origin?: unknown, answers?: Answer[]) {
   // 8.4.3 server-side follow-up judging: 'shadow' queues the follow-up and keeps the client vote below unchanged; 'live' queues it and,
   // when its gates held, skips the client vote (no phrase probe, no Haiku); 'off' (the default) changes nothing (golden test).
   // live always returns here (no client vote, also when a follow-up gate failed: headless / ACE_REJECTION_MODEL=0 get no signal).
+  const rec = await readTarget($, s)
   const reactionId = uuid()  // one reaction chance: a LOCAL join key of its rows and its pending vote (never sent)
   const mode = await followupMode($, s)
+  const ag = answerGate(answers, rec)
+  // a refused reaction is still a reaction chance: its reaction_seen row first, with target none (words have no target now), then the gate's row
+  if (ag) { await noteReactionSeen($, s, reactionId, 'typed', await resolveTarget($, s, undefined, { unresolved: false, taskId: 'optional' }), mode, L?.interactive); await noteAnswerGate($, s, ag, L?.interactive, reactionId); return }
   const { matched, blocked, tooLong } = rejectionProbe(text)
   // the target: io/reaction.ts resolveTarget with this path's rule (unresolved votes allowed unless the message is too long; a null task id allowed)
-  const rec = await readTarget($, s)
   const tgt = await resolveTarget($, s, rec, { unresolved: !tooLong, taskId: 'optional' })
   await noteReactionSeen($, s, reactionId, 'typed', tgt, mode, L?.interactive)  // before any judge and before any early return (follow-up mode live)
   if (mode !== 'off') { await queueFollowup($, s, text, L, mode).catch(() => false); if (mode === 'live') return }  // never throws into the vote path
@@ -84,7 +89,8 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   const targetLog: Record<string, unknown> = !unresolved ? {} : target ? { target: true } : { target: false, no_target_reason: prev === undefined ? 'no_prev_record' : 'no_prev_retrieval' }
   // 8.4.23: a record kept past a task-less answer (kept_past_taskless) is judged by PHRASE only: no model call, no model downvote / upvote
   const kept = t.kept  // the record's kept_past_taskless flag (a deferred / aborted record never gets it: its model judge keeps running)
-  const seenTags = { reaction_id: reactionId, target_kind: tgt.kind, target_state: tgt.state }
+  // stretch: the record is a stretch's (its launching task's shown ids, scope shown): without vote_scope announced it has no target (vote_scope false in the row)
+  const seenTags = { reaction_id: reactionId, target_kind: tgt.kind, target_state: tgt.state, ...(tgt.stretch ? { stretch: true } : {}) }
   const modelOpen = gate === null && !matched && !upPhrase && await modelOk()
   const keptSkip = modelOpen && kept
   const modelWanted = modelOpen && !kept
@@ -334,9 +340,19 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const humanOpen = machineKind ? (st => !!st && !st.task_origin)(await readState($, s, 'main')) : false
   const reason = reason1 ?? (humanOpen ? ((await deferredAnchor($, L, s)) ? 'deferred_task_pending' : 'human_task_open') : null)
   if (!midTurn && !e.command) L.humanPrompt = !machineKind && (reason === null || reason === 'redacted_empty') || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
+  // a prompt that may not vote never moves, empties or replaces the vote target or the follow-up target (its task state says so too: non_voter, for a deferred learn)
+  // (a machine prompt keeps its own handling: it is told by machineKind / machine_prompt, never by this flag)
+  const nonVoter = !machineKind && reason !== 'machine_prompt' && !voterOrigin(e.origin)
+  if (!midTurn && !e.command) L.nonVoter = nonVoter
+  // the person's typed prompt (io/reaction.ts answer count): its words are judged against the answers that ended since the person's PREVIOUS prompt,
+  // read here, then the count starts again from this prompt. The turn's opener word goes to its turn end (handlers/turn.ts), which counts the answer.
+  const person = !midTurn && !e.command && e.isMeta !== true && !relay && voterOrigin(e.origin)
+  if (!midTurn) L.turnOpener = person ? 'person' : machineKind ?? originKindWord(e.origin)
+  const answers = person ? await readAnswers($, s).catch(() => undefined) : undefined
+  if (person) await resetAnswers($, L, s)
   if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short' || reason === 'redacted_empty') && !(await disabled($, s)))
     // only the person's own words are read as a reaction (lib/text.ts voterOrigin); any other origin: one reaction_skipped row, no check, no judge, no vote
-    try { if (voterOrigin(e.origin)) await onRejection($, s, text, L, e.origin); else await noteReactionSkipped($, s, 'typed', e.origin, L.interactive) } catch { /* never break the prompt */ }
+    try { if (voterOrigin(e.origin)) await onRejection($, s, text, L, e.origin, answers); else await noteReactionSkipped($, s, 'typed', e.origin, L.interactive) } catch { /* never break the prompt */ }
   // 8.4.21 C515: every text typed or delivered into a RUNNING turn is counted here, BEFORE any skip (a short correction is below the 12-character minimum);
   // only a composer text with proof of delivery ever reaches the trace (io/usermsg.ts)
   if (midTurn) try { await noteUserMessage($, L, s, e) } catch { /* never break the prompt */ }
@@ -423,6 +439,9 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     L.pendingMain = tsid
     L.pendingWhy = undefined
     L.mainSeen = 0
+    // a command the PERSON typed that opens a real task (it got this far: not skipped, a task state follows) is the person's prompt: the count starts
+    // again and its answer counts as the person's. Decided by the origin and the task, never by command names (a vote / no-task command never gets here).
+    if (e.command && !midTurn && e.isMeta !== true && voterOrigin(e.origin)) { L.turnOpener = 'person'; await resetAnswers($, L, s) }
     await clearDeferred($, L, s)  // accepted edge (CHANGELOG): a new human prompt before the notification drops the deferred learn
     await clearTools($, L, s, 'main')
     for (const f of [pendingFile(s), pendingFile830(s)]) if (await $.fs.exists(f)) {
@@ -445,7 +464,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const head = headSha($, s.cwd).catch(() => null)  // 8.4.6: HEAD at task start, read while the search runs ('' = none)
   const sr = await search($, s, query, tsid, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {
-    await save({ tsid, userPrompt: utext, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, taskAnswerEnd: answerEnd, rendered: '' })  // nothing rendered: no label (§31 omit); '' = no re-inject copy
+    await save({ tsid, userPrompt: utext, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, nonVoter: nonVoter || undefined, taskAnswerEnd: answerEnd, rendered: '' })  // nothing rendered: no label (§31 omit); '' = no re-inject copy
     await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.search', budget_ms: SEARCH_MS, size_class: sizeClass(L), error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, project_id: s.project, hook_ms: await $.clock.now() - t0, source: 'mod' })
     $.ui.log(searchErrorLine(sr.error, sr.stderr))
     return withEval([])
@@ -453,7 +472,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await contextDropReset($, L, s)  // 8.4.5: a context drop (a compaction session.compact did not report) starts a new segment
   const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'))
   await noteVisible($, L, s, 'main', r.ids)
-  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, taskAnswerEnd: answerEnd,
+  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, nonVoter: nonVoter || undefined, taskAnswerEnd: answerEnd,
     ...armState(r), contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
   await noteReceipt($, L, s, { rid: sr.resp.retrieval_id, origin: 'prompt', ids: (r as any).ids ?? [], rlog: (r as any).rlog ?? {}, tsid })
   const ds = domainsSummary(sr.resp)
