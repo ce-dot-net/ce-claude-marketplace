@@ -18,7 +18,7 @@ import { sanitizeResp, pyLoads } from '../lib/pyjson'
 import { CONTROL_MARK, redactSafe } from '../lib/redact'
 import { cpSlice } from '../lib/text'
 
-export const ACTION_MS = 6000, QUERY_MAX = 400, BASH_TASK_MAX = 80
+export const ACTION_MS = 6000, QUERY_MAX = 400
 const FRAMED = '\n' + FRAMING_LINE
 const done = new WeakMap<Load, string>()  // the claim: the task session id last claimed (main only, tasks are sequential), so it never grows
 const waiting = new WeakMap<Load, Pending>()  // the one action whose answer was not there when its tool ended (main only)
@@ -27,7 +27,7 @@ const FILE_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 
 // the query of a file tool: operation, project-relative path (a path outside the project is left out), task excerpt; redacted, <= 400 chars.
 // a Bash step: full steps on (`full`) = the whole command, redacted before the 400 code-point cut, whitespace kept, no task text;
-// off = `run <first word>` + the first 80 code points of the redacted task (whitespace collapsed); nothing of the command after its first word
+// off = today's text: `run <first word>` + the redacted task (whitespace collapsed), cut at 400; nothing of the command after its first word
 // home rule: a working folder equal to home or above it is no project root (no path at all), and a path with a dot segment (.ssh, .github, .env) is never sent
 // home: the env HOME and the passwd account home (either may be missing); compared without letter case; none known = no path (fail closed)
 export function actionQuery(e: any, cwd: string, task: string, home?: string | (string | undefined)[], full = false): string | null {
@@ -51,8 +51,7 @@ export function actionQuery(e: any, cwd: string, task: string, home?: string | (
     op = w ? 'run ' + w : 'run'
   } else return null
   const head = redactSafe([op, rel].filter(Boolean).join(' '))
-  const t = redactSafe(String(task ?? '')).replace(/\s+/g, ' ').trim()
-  const q = `${head} ${tool === 'Bash' ? cpSlice(t, BASH_TASK_MAX) : t}`.trim()
+  const q = `${head} ${redactSafe(String(task ?? '')).replace(/\s+/g, ' ').trim()}`.trim()
   return q.includes(CONTROL_MARK) ? null : q.slice(0, QUERY_MAX)  // control-hidden text: no search with it
 }
 
