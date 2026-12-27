@@ -37,33 +37,29 @@ test('wakeKind: orchestrator messages, plain text and the empty text are no wake
 })
 
 // ---------- continuationText ----------
-test('continuationText: the original (as stored) and the waking text without wrapper and leading reminders', () => {
+test('continuationText: the original (as stored) and a closed word for the wake (the final status word), never the notification text', () => {
   const t = continuationText(BRIEF, '<system-reminder>r</system-reminder>' + NOTE, 'notification')
-  expect(t.startsWith(`Continuation of: ${BRIEF}\n\nWoken by: `)).toBe(true)
-  const woken = t.slice(t.indexOf('Woken by: ') + 10)
-  expect(woken.startsWith('<task-id>b1</task-id>')).toBe(true)
-  expect(woken).toContain('Background command "npm test" completed (exit code 0)')
-  expect(/task-notification|system-reminder/.test(t)).toBe(false)
-  expect(continuationText(BRIEF, '[SYSTEM NOTIFICATION from bg] job 7 done', 'notification')).toBe(`Continuation of: ${BRIEF}\n\nWoken by: job 7 done`)
+  expect(t).toBe(`Continuation of: ${BRIEF}\n\nWoken by: a notification (completed)`)
+  expect(continuationText(BRIEF, '[SYSTEM NOTIFICATION from bg] job 7 done', 'notification')).toBe(`Continuation of: ${BRIEF}\n\nWoken by: a notification`)
 })
 
 test('continuationText: a reminder-only wake reads "a system reminder"', () => {
   expect(continuationText(BRIEF, '<system-reminder>secret-ish words</system-reminder>', 'reminder')).toBe(`Continuation of: ${BRIEF}\n\nWoken by: a system reminder`)
 })
 
-test('continuationText: the original is cut to 2,000 code points, the waking part to 600 (code points, not UTF-16 units)', () => {
+test('continuationText: the original is cut to 2,000 code points (not UTF-16 units); the wake is a closed word whatever its length', () => {
   const orig = '\u{1F600}'.repeat(2500), wake = '\u{1F680}'.repeat(900)
   const t = continuationText(orig, wake, 'notification')
   const [a, b] = t.split('\n\nWoken by: ')
   expect([...a!.slice('Continuation of: '.length)].length).toBe(2000)
-  expect([...b!].length).toBe(600)
+  expect(b).toBe('a notification')
 })
 
 test('continuationText: the waking part is redacted', () => {
   const SECRET = 'sk-ant-api03-SECRETSECRET1234567890abcdef'
   const t = continuationText(BRIEF, `<task-notification>job failed: key ${SECRET} rejected</task-notification>`, 'notification')
   expect(t.includes(SECRET)).toBe(false)
-  expect(t).toContain('job failed: key')
+  expect(t.includes('job failed')).toBe(false)  // nothing of the notification's text
 })
 
 // ---------- continuationOf ----------

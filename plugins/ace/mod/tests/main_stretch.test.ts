@@ -16,7 +16,7 @@ const note = (o: { tu?: string; task?: string; agent?: string; status?: string; 
   + `<task-id>${o.task ?? 'b7x2k9q1'}</task-id>\n` + (o.tu ? `<tool-use-id>${o.tu}</tool-use-id>\n` : '') + (o.agent ? `<agent-id>${o.agent}</agent-id>\n` : '')
   + '<output-file>/tmp/b7x2k9q1.output</output-file>\n' + `<status>${o.status ?? 'completed'}</status>\n`
   + `<summary>${o.summary ?? 'Background command "npm test" completed (exit code 0)'}</summary>\n</task-notification>`
-const JOB = 'Background command "npm test" completed (exit code 0) (completed)'
+const JOB = 'Woken by: a notification (completed)'  // a closed word, never the summary (was the summary + status)
 const INNER = 'please probe the nuc over ssh and fix the broken unit file there'
 const PEER = `<cross-session-message from="bridge:session_x" from-name="Peer">${INNER}</cross-session-message>`
 const REPORT = (from = 'agent-1') => `<agent-message from="${from}">Done: ported the matcher to TypeScript.\nDetails follow on the next lines.</agent-message>`
@@ -125,8 +125,8 @@ const SHAPES: [string, string, ReturnType<typeof notificationIds>][] = [
 test('parser: the ids and status of each real notification shape', () => {
   for (const [name, text, want] of SHAPES) expect([name, notificationIds(text)]).toEqual([name, want])
   expect(agentFrom(SHAPES[5]![1])).toBe('a0f1e2d3c4b5a6978')
-  expect(jobText(SHAPES[0]![1])).toBe('Agent "synthetic review" finished (completed)')
-  expect(jobText(SHAPES[3]![1])).toBe('Monitor event: "synthetic watch"')
+  expect(jobText(SHAPES[0]![1])).toBe('Woken by: a notification (completed)')  // was the summary + status
+  expect(jobText(SHAPES[3]![1])).toBe('Woken by: a notification')  // no status: the word alone (was the summary)
 })
 test('parser: garbage, an empty block and a huge text are an unresolved stretch, never a throw, in linear time', () => {
   for (const t of ['', '<<<task-id>>>', '<task-notification></task-notification>', '<task-id></task-id><tool-use-id> </tool-use-id>', '<summary>' + 'x'.repeat(10)])
@@ -179,19 +179,19 @@ test('M2 continuation_of only when the job resolves; seq counts per launching ta
   const ms = traces(h).filter((t: any) => t.task_origin === 'task-notification')
   expect(ms.map((t: any) => t.continuation_of ?? null)).toEqual([null, { task_session_id: first, seq: 1 }, { task_session_id: first, seq: 2 },
     { task_session_id: second, seq: 1 }, { task_session_id: second, seq: 2 }])
-  expect(ms[1].task).toBe('User request: Background command "npm test" completed (exit code 0) (failed)')
+  expect(ms[1].task).toBe('User request: Woken by: a notification (failed)')
   expect(new Set(ms.map((t: any) => t.session_id)).size).toBe(5)
 })
 
-test('M1 the job text: summary + status, redacted, 300 code points; without them the stripped text (200 code points)', async ($, on) => {
+test('M1 the job text: a closed word and the final status word, nothing of the summary; without a status the word alone', async ($, on) => {
   const h = mk(on)
   const SECRET = 'sk-ant-api03-SECRETSECRET1234567890abcdef'
   await $.prompt.submit({ text: note({ summary: `job failed: key ${SECRET} rejected ` + 'x'.repeat(400) }), wait: false, origin: { kind: 'task-notification' } } as any)
   const a = h.state()!.user_prompt
-  expect([a.includes(SECRET), a.startsWith('job failed: key'), [...a].length <= 300]).toEqual([false, true, true])
+  expect([a.includes(SECRET), a.includes('job failed'), a]).toEqual([false, false, 'Woken by: a notification (completed)'])
   await $.turn.start({ text: 'x', turnId: 'n1' } as any); await complete($, 'n1')
   await $.prompt.submit({ text: '<task-notification>' + 'y'.repeat(500) + '</task-notification>', wait: false, origin: { kind: 'task-notification' } } as any)
-  expect(h.state()!.user_prompt).toBe('y'.repeat(200))
+  expect(h.state()!.user_prompt).toBe('Woken by: a notification')
 })
 
 // ---------- M3 ----------
@@ -265,7 +265,7 @@ test('M7 the machine-stretch gate applies: 2 calls and 3 read-only calls are ski
 })
 
 // ---------- P2 ----------
-test('P2 a sub-agent hand-back that opens a turn: not searched, a machine stretch "Report from <type>: <first line>", continuation_of via the agent id, gate (iii)', async ($, on) => {
+test('P2 a sub-agent hand-back that opens a turn: not searched, a machine stretch "Woken by: a hand-back from <type>", continuation_of via the agent id, gate (iii)', async ($, on) => {
   const h = mk(on, { files: UM_ON })
   await submit($); const first = h.state()!.task_session_id
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
@@ -276,7 +276,7 @@ test('P2 a sub-agent hand-back that opens a turn: not searched, a machine stretc
   await meta($, REPORT(), 'unclassified')
   expect(h.searches().length).toBe(searched)
   const st = h.state()!
-  expect([st.task_origin, st.user_prompt, st.continuation_of, st.continuation_seq]).toEqual(['peer', 'Report from general-purpose: Done: ported the matcher to TypeScript.', first, 1])
+  expect([st.task_origin, st.user_prompt, st.continuation_of, st.continuation_seq]).toEqual(['peer', 'Woken by: a hand-back from general-purpose', first, 1])  // was 'Report from <type>: <first line>'
   await $.turn.start({ text: REPORT(), turnId: 't2' } as any)
   h.advance(100); await $.prompt.submit({ text: CORR, wait: false, origin: { kind: 'composer' }, turnId: 't2' } as any); h.advance(100)
   await work($); await complete($, 't2'); await settle(h, 2)
@@ -285,7 +285,7 @@ test('P2 a sub-agent hand-back that opens a turn: not searched, a machine stretc
   expect(h.files.get(`${SDIR}/user-messages-queue.json`) ?? '').toContain(CORR)
   expect(turnEnds(h).at(-1)).toMatchObject({ attached: 'machine_stretch', task_session_id: st.task_session_id, continuation_seq: 1 })
   await meta($, REPORT('a0123456789abcdef'), 'unclassified')  // an agent no launch record knows: its id names it, no continuation_of
-  expect([h.state()!.user_prompt, 'continuation_of' in h.state()!]).toEqual(['Report from a0123456789abcdef: Done: ported the matcher to TypeScript.', false])
+  expect([h.state()!.user_prompt, 'continuation_of' in h.state()!]).toEqual(['Woken by: a hand-back from a0123456789abcdef', false])
   await $.turn.start({ text: 'x', turnId: 't3' } as any); await bash($, 'one'); await bash($, 'two'); await complete($, 't3')
   expect(rowsOf(h, 'learn_skipped').at(-1)).toMatchObject({ reason: 'no_substantial_work' })
 })
@@ -390,7 +390,7 @@ test('F3 a hand-back delivered as a task notification (isMeta) still gets the re
   await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
   await done($); await settle(h)
   await meta($, REPORT(), 'task-notification')
-  expect([h.state()!.user_prompt, h.state()!.task_origin, h.state()!.continuation_of]).toEqual(['Report from general-purpose: Done: ported the matcher to TypeScript.', 'peer', first])
+  expect([h.state()!.user_prompt, h.state()!.task_origin, h.state()!.continuation_of]).toEqual(['Woken by: a hand-back from general-purpose', 'peer', first])
 })
 // F4: the stretch gate counts exact state-changing names
 test('F4 the stretch gate: BashOutput / TaskOutput / Read are not state-changing (skipped); two reads and one Bash are learned', async ($, on) => {

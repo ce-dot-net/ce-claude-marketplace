@@ -15,7 +15,7 @@ const note = (o: { tu?: string; task?: string; agent?: string; status?: string; 
   + `<task-id>${o.task ?? 'b7x2k9q1'}</task-id>\n` + (o.tu ? `<tool-use-id>${o.tu}</tool-use-id>\n` : '') + (o.agent ? `<agent-id>${o.agent}</agent-id>\n` : '')
   + '<output-file>/tmp/b7x2k9q1.output</output-file>\n' + `<status>${o.status ?? 'completed'}</status>\n`
   + `<summary>${o.summary ?? 'Background command "npm test" completed (exit code 0)'}</summary>\n</task-notification>`
-const JOB = 'Background command "npm test" completed (exit code 0) (completed)'
+const JOB = 'Woken by: a notification (completed)'  // a closed word, never the summary (was the summary + status)
 const INNER = 'please probe the nuc over ssh and fix the broken unit file there'
 const PEER = `<cross-session-message from="bridge:session_x" from-name="Peer">${INNER}</cross-session-message>`
 const REPORT = (from = 'agent-1') => `<agent-message from="${from}">Done: ported the matcher to TypeScript.\nDetails follow on the next lines.</agent-message>`

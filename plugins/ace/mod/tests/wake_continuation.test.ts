@@ -59,7 +59,7 @@ test('S1 sub-agent woken by a notification (turn.start): ONE fresh id in state, 
   const [t1, t2] = traces(h)
   expect(t2.session_id).toBe(fresh)
   expect(t2.task.startsWith('User request: Continuation of: ' + BRIEF + '\n\nWoken by: ')).toBe(true)
-  expect(t2.task).toContain('Background command "npm test" completed (exit code 0)')
+  expect(t2.task.endsWith('Woken by: a notification (completed)')).toBe(true)  // a closed word (was the notification's summary)
   expect([t2.continuation_of, t2.task_origin]).toEqual([{ task_session_id: first, seq: 1 }, 'task-notification'])
   expect(t2.trajectory.map((x: any) => x.tool)).toEqual(['Bash', 'Bash', 'Bash'])
   expect([t2.playbook_used, t2.applied_log_ids]).toEqual([[], []])
@@ -204,7 +204,7 @@ test('S7 two wakes in a row: two different fresh ids, seq 1 and 2, both name the
   const [, a, b] = traces(h)
   expect([a.continuation_of, b.continuation_of]).toEqual([{ task_session_id: first, seq: 1 }, { task_session_id: first, seq: 2 }])
   for (const t of [a, b]) { expect(t.task.startsWith('User request: Continuation of: ' + BRIEF + '\n\nWoken by: ')).toBe(true); expect(t.task.split('Continuation of:').length).toBe(2) }
-  expect(b.task).toContain('second job finished')
+  expect(b.task.endsWith('Woken by: a notification')).toBe(true)  // a closed word (was the notification's text)
   expect(new Set([first, a.session_id, b.session_id]).size).toBe(3)
 })
 

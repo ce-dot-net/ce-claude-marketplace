@@ -6,14 +6,14 @@
 import { readJson, writePrivate } from './fs'
 import { type Load, type Sess, clearTools, enqueue, readOrigin, updateState, uuid } from './state'
 import { nowIso, relLog } from './log'
-import { redact } from '../lib/redact'
-import { LEADING_REMINDER, cpSlice, stripMachineWrapper } from '../lib/text'
+import { LEADING_REMINDER, cpSlice } from '../lib/text'
 import { safeComponent as safe } from '../lib/state'
 
 export type WakeKind = 'notification' | 'reminder' | 'none'
 export type LastTask = { task_session_id: string; user_prompt: string; parent_task_id?: string; agent_type?: string; task_origin?: string
   render_variant?: string; render_control_pct?: number; interactive?: boolean; prompt_origin?: string; human_prompt_count?: number; ended_at: string; seq: number }
 export const ORIGINAL_MAX = 2000, WOKEN_MAX = 600
+const FINAL_STATUS = new Set(['completed', 'failed', 'killed', 'stopped'])
 
 // Pure. notification: the host's origin kind 'task-notification' when it gives one (main), else the text's start; reminder: nothing but <system-reminder> blocks.
 // Not isMachinePrompt: orchestrator messages (<agent-message, <cross-session-message) stay their own task.
@@ -22,11 +22,17 @@ export function wakeKind(text: string, originKind?: string): WakeKind {
   if (originKind !== undefined ? originKind === 'task-notification' : /^\s*(?:\[system notification|<task-notification)/i.test(t)) return 'notification'
   return t.trim() && !t.replace(LEADING_REMINDER, '') ? 'reminder' : 'none'
 }
-// Pure. The original is used as stored (redacted when stored); the waking part is redacted here (cut 2x first, like log.ts searchRow).
+// Pure. What woke a task, as a CLOSED word: never the notification's own text (its summary names commands and arguments, its output file a path).
+// A notification's status only when it is one of the final words.
+const wokenWord = (text: string, kind: 'notification' | 'reminder' | 'hand-back', who?: string): string => {
+  if (kind === 'reminder') return 'a system reminder'
+  if (kind === 'hand-back') return `a hand-back from ${who || 'agent'}`
+  const st = tagOf(head(text), 'status')
+  return st && FINAL_STATUS.has(st) ? `a notification (${st})` : 'a notification'
+}
+// Pure. The original is used as stored (redacted when stored), cut to 2,000 code points; what woke it is a closed word.
 export function continuationText(original: string, waking: string, kind: 'notification' | 'reminder'): string {
-  const own = stripMachineWrapper(stripMachineWrapper(waking).replace(LEADING_REMINDER, ''))
-  const woken = kind === 'reminder' ? 'a system reminder' : cpSlice(redact(cpSlice(own, 2 * WOKEN_MAX)), WOKEN_MAX)
-  return `Continuation of: ${cpSlice(String(original ?? ''), ORIGINAL_MAX)}\n\nWoken by: ${woken}`
+  return `Continuation of: ${cpSlice(String(original ?? ''), ORIGINAL_MAX)}\n\nWoken by: ${wokenWord(waking, kind)}`
 }
 // Pure. The marker of a continuation state.
 export function continuationOf(state: any): { task_session_id: string; seq: number } | undefined {
@@ -149,19 +155,10 @@ export function notificationIds(text: string): { toolUseId?: string; taskId?: st
 // Pure. The wrapper's from= of a sub-agent hand-back: an id (the agent id in real transcripts, a teammate's name for some), never redacted.
 export const agentFrom = (text: string): string | undefined => /^\s*<agent-message\b[^>]{0,400}?\bfrom="([^"]{1,200})"/i.exec(head(text))?.[1]
 export const STRETCH_TEXT_MAX = 300
-// Pure. A notification's job: its <summary> and <status>, else the first 200 code points of the stripped text; redacted, 300 code points.
-export function jobText(text: string): string {
-  const t = head(text), sum = tagOf(t, 'summary'), st = tagOf(t, 'status')
-  const job = sum && st ? `${sum} (${st})` : sum || st || cpSlice(stripMachineWrapper(t), 200)
-  return cpSlice(redact(cpSlice(job, 2 * STRETCH_TEXT_MAX)), STRETCH_TEXT_MAX)
-}
-// Pure. "Report from <agent type or id>: <the report's first line>", the line redacted (the agent's id / type is no text), 300 code points.
-export function reportText(text: string, who: string | undefined): string {
-  const line = stripMachineWrapper(head(text)).split('\n').map(l => l.trim()).find(Boolean) ?? ''
-  const pre = `Report from ${who || 'agent'}: `
-  return cpSlice(pre + redact(cpSlice(line, 2 * STRETCH_TEXT_MAX)), STRETCH_TEXT_MAX)
-}
-const FINAL_STATUS = new Set(['completed', 'failed', 'killed', 'stopped'])
+// Pure. A main stretch opened by a notification: what woke it, a closed word (and the final status word), never its summary or output file.
+export function jobText(text: string): string { return cpSlice(`Woken by: ${wokenWord(text, 'notification')}`, STRETCH_TEXT_MAX) }
+// Pure. A main stretch opened by a sub-agent's hand-back: "Woken by: a hand-back from <agent type or id>" (the id / type is no text), never the report's text.
+export function reportText(_text: string, who: string | undefined): string { return cpSlice(`Woken by: ${wokenWord('', 'hand-back', who)}`, STRETCH_TEXT_MAX) }
 // A main machine stretch (a turn opened by a task notification or a sub-agent's hand-back): its own task under a fresh id, a machine task_origin, no search;
 // continuation_of only when the launch record resolves the job (seq counts per launching task); a consumed final shell notification removes its entry.
 export type StretchStart = { tsid: string; resolved: 'tool' | 'agent' | 'none'; shared: boolean }
