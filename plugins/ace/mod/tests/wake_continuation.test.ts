@@ -222,31 +222,6 @@ test('S8 the waking part is redacted: a secret in the notification reaches neith
 })
 
 // ---------- S9 a search during the stretch ----------
-test('S9 a lesson shown during the stretch by a domain-shift search: its own retrieval id on the trace; the search ran under the stretch id; two stretches, two ids', async ($, on) => {
-  const DS_RID = '0f0f0f0f-1111-4222-8333-444455556666'
-  const ds = JSON.stringify({ ...JSON.parse(S8), retrieval_id: DS_RID })
-  const h = host(on, { search: (argv) => ({ stdout: argv.includes('--pin-session') ? S8 : ds }) })
-  await submit($)  // the main search knows the domains
-  const first = await firstRun($, h)
-  const sids: string[] = []
-  for (const [i, file] of [['w1', '/proj/ace-cli/notes.md'], ['w2', '/proj/claude-plugins/notes.md']] as const) {
-    await wake($, NOTE, i)
-    await read($, file)
-    expect(h.state('agent-1')!.retrieval_id).toBe(DS_RID)
-    await work($, i)
-    await done($, 'again', 'agent-1')
-    sids.push(h.flag(dsSearches(h).at(-1)!.argv, '--session-id')!)
-  }
-  expect(dsSearches(h).length).toBe(2)
-  const [, a, b] = traces(h)
-  expect([a.session_id, b.session_id]).toEqual(sids)
-  expect(a.session_id === b.session_id).toBe(false)
-  for (const t of [a, b]) {
-    expect([t.retrieval_id, t.continuation_of.task_session_id]).toEqual([DS_RID, first])
-    expect(t.playbook_used.length > 0).toBe(true)
-    expect(t.shown_by_retrieval.map((x: any) => x.retrieval_id)).toEqual([DS_RID])
-  }
-})
 
 // ---------- S10 no vote, no reaction target ----------
 test('S10 a stretch\'s end leaves last-main-applied.json byte-identical and a pending vote pending', async ($, on) => {

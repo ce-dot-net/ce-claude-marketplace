@@ -6,9 +6,11 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { gen } from './fixtures/scale_gen.ts'
 import { PyFloat, pyDumps, pyLoads, sanitizeResp } from '../lib/pyjson.ts'
-import { reduceForCache, renderBudget, renderDomainShift, withoutIds } from '../lib/render.ts'
+import { reduceForCache, renderBudget, renderAction, withoutIds } from '../lib/render.ts'
 import { reuseKey } from '../lib/state.ts'
-import { PRJ, ROOT, PDIR, SDIR, TAIL, HUMAN, host, done, settle, submit } from './helpers.ts'
+import { PRJ, ROOT, PDIR, SDIR, TAIL, HUMAN, host, done, settle, spawn, submit } from './helpers.ts'
+// 8.4.30: the cache's one kind is the sub-agent spawn (the file-name search is removed); a token-free brief is sent (and keyed) as its own first 500
+const SUBP = 'review the domain shift python port for parity bugs'
 import S8 from './fixtures/search_8.ts'
 
 const id = (i: number) => `ctx-${1000000000 + i}-aaaa`
@@ -39,22 +41,22 @@ const schemaCases: [string, (c: any) => void][] = [
 ]
 for (const [name, mut] of schemaCases) {
   test(`cache entry, ${name}: a miss with reason schema, a fresh search, no throw`, async ($, on) => {
-    const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }, search: () => ({ stdout: S8 }) })
-    h.put(`${ROOT}/cache/search/${reuseKey('org_t', PRJ, 'domain', 'notes')}.json`, cacheEntry(mut))
+    const h = host(on, { search: () => ({ stdout: S8 }) })
+    h.put(`${ROOT}/cache/search/${reuseKey('org_t', PRJ, 'subagent', SUBP)}.json`, cacheEntry(mut))
     await submit($)
     const before = h.searches().length
-    await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
+    await spawn($, SUBP)
     expect(h.searches().length).toBe(before + 1)
     expect(h.rows().filter((x: any) => x.event === 'search_cache_miss').map((x: any) => x.reason)).toContain('schema')
-    expect(h.rows().some((x: any) => x.event === 'domain_shift' && x.search_succeeded === true)).toBe(true)
+    expect(h.rows().some((x: any) => x.event === 'search' && x.hook === 'SubagentStart' && x.cache_hit === false)).toBe(true)
   })
 }
 test('cache entry of the current schema is still a hit (the check is not a blanket miss)', async ($, on) => {
-  const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }, search: () => ({ stdout: S8 }) })
-  h.put(`${ROOT}/cache/search/${reuseKey('org_t', PRJ, 'domain', 'notes')}.json`, cacheEntry(() => {}))
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  h.put(`${ROOT}/cache/search/${reuseKey('org_t', PRJ, 'subagent', SUBP)}.json`, cacheEntry(() => {}))
   await submit($)
   const before = h.searches().length
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
+  await spawn($, SUBP)
   expect(h.searches().length).toBe(before)
   expect(h.rows().some((x: any) => x.event === 'search_cache_hit')).toBe(true)
 })
@@ -89,7 +91,7 @@ test('duplicate ids: the credited log id is the one of the first ADMITTED row (f
 test('duplicate ids: same in the cached path', () => {
   const pats = [pat(0, 1.0, { id: id(7), log: 100 }), pat(1, 0.1, { id: id(7), log: 200 }), pat(2, 0.99)]
   const c = viaFile(resp(pats))
-  const r = renderDomainShift(withoutIds(c, new Set()), 'd', '', undefined, c)
+  const r = renderAction(withoutIds(c, new Set()), 'run', '', undefined, c)
   expect([r.ids, r.rlog[id(7)]]).toEqual([[id(7), id(2)], 100])
 })
 test('duplicate ids: the first row is not admitted, the later one is: its own log id', () => {
@@ -101,7 +103,7 @@ test('duplicate ids: the first row is not admitted, the later one is: its own lo
 const same = (pool: any, ceiling?: number, seens: Set<string>[] = [new Set()]) => {
   const c = viaFile(pool)
   for (const seen of seens) {
-    const a = renderDomainShift(withoutIds(pool, seen), 'd', '', ceiling, pool), b = renderDomainShift(withoutIds(c, seen), 'd', '', ceiling, c)
+    const a = renderAction(withoutIds(pool, seen), 'run', '', ceiling, pool), b = renderAction(withoutIds(c, seen), 'run', '', ceiling, c)
     if ((b as any).short) continue
     expect([b.ids, b.context, b.gate, b.profile, b.shownScores]).toEqual([a.ids, a.context, a.gate, a.profile, a.shownScores])
   }
@@ -114,7 +116,7 @@ test('cached profile == fresh: interleaved reranked rows, hidden rows between an
 test('cached profile == fresh: the ceiling truncates the walk (ranks of the shown rows and of the after-window)', () => {
   const pats = Array.from({ length: 40 }, (_, i) => i % 2 === 0 ? pat(i, 0.9, { rr: 0.9 - 0.01 * i, content: 'x'.repeat(300) }) : pat(i, 0.9))  // reranked rows with unreranked (hidden) rows between
   const c = same(resp(pats), 1100, [new Set(), new Set([id(0)])])
-  expect(renderDomainShift(withoutIds(c, new Set()), 'd', '', 1100, c).shown).toBeLessThan(20)
+  expect(renderAction(withoutIds(c, new Set()), 'run', '', 1100, c).shown).toBeLessThan(20)
 })
 test('cached profile == fresh: 10,000 rows, 2 shown, hidden in gaps counted', () => {
   const pats = Array.from({ length: 10000 }, (_, i) => pat(i, i === 0 ? 1.0 : i === 5000 ? 0.97 : 0.1))
@@ -161,7 +163,7 @@ test('oracle: 600 seeded random pools (ranks, interleaved rerank, missing scores
     expect([t, got.ids, got.rlog]).toEqual([t, want.ids, want.log])
     if (rrMode === 'junk') continue  // NaN is not a value the cache file can hold (the fresh path is compared above)
     const c = viaFile(pool)
-    const gc = renderDomainShift(withoutIds(c, new Set()), 'd', '', undefined, c)
+    const gc = renderAction(withoutIds(c, new Set()), 'run', '', undefined, c)
     expect([t, gc.ids, gc.rlog]).toEqual([t, got.ids, got.rlog])
   }
 })
@@ -172,19 +174,4 @@ for (const [name, make] of cells) test(`perf fixtures: a cache hit renders the f
   const pool = sanitizeResp(pyLoads(JSON.stringify(make())))
   const ordered = [...pool.similar_patterns].sort((a: any, b: any) => a.match_factors.bandit_rank - b.match_factors.bandit_rank)
   same(pool, undefined, [new Set<string>(), new Set(ordered.slice(0, 5).map((p: any) => p.id)), new Set(ordered.filter((_: any, i: number) => i % 3 === 0).map((p: any) => p.id))])
-})
-test('a short hit recovers through the real caller: the fresh search is rendered and the marker is written once it is final', async ($, on) => {
-  const rows = Array.from({ length: 300 }, (_, i) => ({ id: id(i), content: `Lesson ${i}: ` + 'x'.repeat(1000), section: 's', domain: 'ace-cli', confidence: 0.5,
-    match_factors: { bandit_rank: i + 1, semantic_score: 0.5, rerank_score: 0.9 - 0.001 * i, retrieval_log_id: 5000 + i } }))
-  const full = JSON.stringify({ retrieval_id: 'ret-short', count: 300, similar_patterns: rows })
-  const cache = reduceForCache(sanitizeResp(pyLoads(full)))
-  const seen = (cache.similar_patterns as any[]).slice(0, cache.similar_patterns.length - 2).map(p => p.id)
-  const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }, search: argv => argv.includes('--pin-session') ? { stdout: S8 } : { stdout: full } })
-  await submit($)
-  h.put(`${SDIR}/full-injected.json`, JSON.stringify(seen))
-  h.put(`${ROOT}/cache/search/${reuseKey('org_t', PRJ, 'domain', 'notes')}.json`, pyDumps(cache))
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const row = h.rows().find((x: any) => x.event === 'domain_shift')
-  expect([row.cache_hit, row.search_succeeded, row.patterns_found > 0]).toEqual([false, true, true])
-  expect(h.files.get(`${SDIR}/domain-last-main.txt`)!.trim()).toBe('ace-cli')
 })

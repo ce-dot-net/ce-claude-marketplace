@@ -31,26 +31,6 @@ const fixLogs = (fx: string): number[] => logsOfRows(rowsOf(fx))
 const shownCountLogs = (ctx: string, fx: string): number => logsOfRows(rowsOf(fx).filter((p: any) => isValidPatternId(p?.id)).slice(0, shownOf(ctx))).length  // 8.4.12: rows whose id fails the shape are not rendered
 const S8LOGS = fixLogs(S8), S100LOGS = fixLogs(S100)
 
-test('(a) prompt search + domain-shift search: two entries, each its own ids; playbook_used the union, retrieval_id the first', async ($, on) => {
-  const h = host(on)
-  const r1: any = await submit($)
-  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
-  const st1 = h.state()!
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const st2 = h.state()!
-  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
-  await done($)
-  await settle(h)
-  const t = h.trace(h.learns()[0]!)
-  expect(t.shown_by_retrieval.length).toBe(2)
-  expect(t.shown_by_retrieval[0]).toEqual({ retrieval_id: RID100, shown_log_ids: S100LOGS.slice(0, shownCountLogs(r1.context[0], S100)) })  // literal: the fixture's first n rows
-  expect(t.shown_by_retrieval[1].retrieval_id).toBe(RID8)
-  expect(t.shown_by_retrieval[1].shown_log_ids.length).toBeGreaterThan(0)
-  expect(t.shown_by_retrieval[1].shown_log_ids.every((x: number) => S8LOGS.includes(x))).toBe(true)  // only rows of THAT search
-  expect(t.playbook_used).toEqual(st2.pattern_ids)  // the union, unchanged
-  expect(t.playbook_used.length).toBeGreaterThan(st1.pattern_ids.length)
-  expect(t.retrieval_id).toBe(RID100)               // the task's FIRST, unchanged
-})
 
 test('(b) late sub-agent search: its entry carries the late retrieval_id and its own ids', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
@@ -64,24 +44,6 @@ test('(b) late sub-agent search: its entry carries the late retrieval_id and its
   expect(t.retrieval_id).toBe(RID8)
 })
 
-test('(c) a search that showed nothing (zero results) adds no entry', async ($, on) => {
-  const empty = JSON.stringify({ retrieval_id: 'rid-empty', count: 0, similar_patterns: [] })
-  let calls = 0  // the first search (the prompt's) shows S100, the second (the domain shift) answers with zero results
-  const returned: number[] = []  // the RAW row count of each answer the host handed out (rendered counts can hide returned rows: gate, dedup, invalid ids)
-  const h = host(on, { search: () => { const out = calls++ === 0 ? S100 : empty; returned.push(JSON.parse(out).similar_patterns.length); return { stdout: out } } })
-  await mainTask($, h, [])
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
-  await done($)
-  await settle(h)
-  const t = h.trace(h.learns()[0]!)
-  expect(h.searches().length).toBe(2)  // the prompt's search AND the domain-shift search both ran
-  const ds = h.rows().find((x: any) => x.event === 'domain_shift')!
-  expect([ds.search_succeeded, ds.patterns_injected]).toEqual([true, 0])  // the second search answered, with zero results: nothing injected
-  expect(returned).toEqual([JSON.parse(S100).similar_patterns.length, 0])  // the second search RETURNED zero rows (the first: all of S100), and both answers were consumed
-  expect([ds.patterns_found, ds.patterns_deduped]).toEqual([0, 0])  // and nothing was RETURNED either (dedup can hide a returned, already visible pattern: injected 0, deduped > 0)
-  expect(t.shown_by_retrieval.map((e: any) => e.retrieval_id)).toEqual([RID100])
-})
 
 test('(d) old state without shown_searches: reads fine, nothing added, the trace omits the field', () => {
   const prior = { pattern_ids: [], retrieval_id: null, retrieval_log_ids: {}, task_session_id: 't' }
@@ -192,20 +154,6 @@ test('control of the cap: the same 25 used ids with NO shown field (control of t
   expect(h.trace(h.learns()[0]!).applied_log_ids.length).toBe(APPLIED_LOG_IDS_CAP)
 })
 
-test('domain shift with a LARGE pool (300 patterns, no top-k): fits the budget or yields no block, never throws', async ($, on) => {
-  const h = host(on, { search: argv => ({ stdout: !argv.includes('--pin-session') ? TINY(300) : S100 }) })
-  await mainTask($, h)
-  const r: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const ds = h.searches().filter((x: any) => !x.argv.includes('--pin-session'))
-  expect(ds.length).toBe(1)
-  expect(ds[0]!.argv.includes('--top-k')).toBe(false)
-  const ctx = (r?.context ?? []).filter((c: string) => c.includes('<ace-patterns-domain-shift'))
-  expect(ctx.length <= 1).toBe(true)
-  for (const c of ctx) expect([...c].length <= 100000).toBe(true)  // the ceiling, framing line included
-  await done($)
-  await settle(h)
-  expect(h.learns().length).toBe(1)
-})
 
 test('(f) control arm (nothing injected): no shown_by_retrieval', async ($, on) => {
   const ctrl = { [SW(RENDER_CONTROL_PCT_FILE)]: bound({ pct: 100, at: 1_800_000_000 }) }
@@ -217,20 +165,6 @@ test('(f) control arm (nothing injected): no shown_by_retrieval', async ($, on) 
   expect([t.render_variant, 'shown_by_retrieval' in t]).toEqual(['control', false])
 })
 
-test('(g) the trace is stored as built: the sink file carries the shown_by_retrieval of the two searches, literal ids', async ($, on) => {
-  const SINK = '/home/u/sink'
-  const h = host(on, { env: { ACE_TRACE_SINK: 'file:' + SINK } })
-  const r1: any = await submit($)
-  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
-  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  await done($)
-  const f = [...h.files.keys()].find(k => k.startsWith(SINK + '/'))!
-  const sent = JSON.parse(h.files.get(f)!)
-  expect(sent.shown_by_retrieval.map((e: any) => e.retrieval_id)).toEqual([RID100, RID8])
-  expect(sent.shown_by_retrieval[0].shown_log_ids).toEqual(S100LOGS.slice(0, shownCountLogs(r1.context[0], S100)))
-  expect(sent.shown_by_retrieval[1].shown_log_ids.every((x: number) => S8LOGS.includes(x))).toBe(true)
-})
 
 test('budget path: its entry and its re-inject copy carry the rows of the render (every path that injects counts)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
@@ -269,19 +203,6 @@ test('compaction replay: the copy re-shows rows of THAT search: union into its e
 const HUMAN2 = 'please fix the domain shift hook so it injects patterns when reading plugin files'
 
 // ---------- the local search-reuse cache: the entry keeps the CACHED search's retrieval_id and says cached: true; fresh = no flag ----------
-test('cache hit (domain shift of another agent): its entry has the cached retrieval_id and cached: true; the fresh one has no flag', async ($, on) => {
-  const h = host(on)
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const fresh = h.state()!.shown_searches.find((e: any) => e.retrieval_id === RID8)
-  expect('cached' in fresh).toBe(false)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)
-  expect(h.searches().filter((x: any) => !x.argv.includes('--pin-session')).length).toBe(1)  // served from the cache
-  const e = h.state('agent-1')!.shown_searches
-  expect(e.length).toBe(1)
-  expect([e[0].retrieval_id, e[0].cached]).toEqual([RID8, true])
-  expect(buildTrace({ ...base, shownSearches: e }).trace.shown_by_retrieval[0].cached).toBe(true)  // the trace builder carries it
-})
 
 test('cache hit (agent.spawn): the second agent carries cached: true under the cached retrieval_id, the first no flag', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
@@ -336,18 +257,3 @@ test('rendered_shown carries cached: a replay of a cache-served search keeps the
   expect(c.shown_searches).toEqual([{ retrieval_id: 'r1', log_ids: [1, 2], cached: true }])
 })
 
-test('a late domain shift of task N never writes into task N+1 (the state moved on while its search ran)', async ($, on) => {
-  const path = `${SDIR}/patterns-used-main.json`
-  let h: any
-  h = host(on, { search: argv => {
-    if (!argv.includes('--pin-session')) {  // the shift's search is answered after a new task took the state
-      const cur = JSON.parse(h.files.get(path)!)
-      h.files.set(path, JSON.stringify({ ...cur, task_session_id: 'task-n-plus-1', pattern_ids: [], retrieval_log_ids: {}, shown_searches: undefined }))
-    }
-    return { stdout: argv.includes('--pin-session') ? S100 : S8 }
-  } })
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const st = h.state()!
-  expect([st.task_session_id, st.pattern_ids, st.retrieval_log_ids, st.shown_searches]).toEqual(['task-n-plus-1', [], {}, undefined])
-})

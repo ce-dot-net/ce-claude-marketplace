@@ -66,15 +66,6 @@ test('8.2.3: the subagent-start search carries the parent conversation\'s values
   expect([got[1].interactive, got[1].human_prompt_count]).toEqual([true, 1])
 })
 
-test('8.2.3: the domain-shift search carries the values (headless false/0 kept)', async ($, on) => {
-  const got: any[] = []
-  engineHost(on, got)
-  await start($, false)
-  await submit($, HUMAN, 'sdk')
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const ds = got.find(g => g.query === 'notes')!
-  expect([ds.interactive, ds.human_prompt_count]).toEqual([false, 0])
-})
 
 test('8.2.3: the ace-cli fallback cannot carry them (deliberate limit): its argv is unchanged', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
@@ -128,16 +119,6 @@ test('contract 4: subagent of a headless run inherits false and 0', async ($, on
   expect(got.map(pair)).toEqual([[false, 0], [false, 0]])
 })
 
-test('contract 5: the domain-shift search sends the same values as the main search of the session', async ($, on) => {
-  const got: any[] = []
-  engineHost(on, got)
-  await start($, true)
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const ds = got.find(g => g.query === 'notes')!
-  expect(pair(ds)).toEqual(pair(got[0]))
-  expect(pair(ds)).toEqual([true, 1])
-})
 
 test('contract 6: prompt-origin.json unreadable (garbage, not rewritable) -> count absent, interactive still set', async ($, on) => {
   const got: any[] = []

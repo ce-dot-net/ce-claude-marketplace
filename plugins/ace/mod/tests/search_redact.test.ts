@@ -1,11 +1,11 @@
-// ACE mod suite: every text sent as a search query is redacted, at all five search sites (main prompt, domain shift, subagent
-// spawn, late inject of a resumed / placeholder run, the typed /ace-search query), and so is what the relevance log and the
-// task state keep of the prompt (and the domain_shift row's file path).
+// ACE mod suite: every text sent as a search query is redacted, at all four search sites (main prompt, subagent spawn, late
+// inject of a resumed / placeholder run, the typed /ace-search query), and so is what the relevance log and the task state
+// keep of the prompt. (The file-name search on a domain change is removed.)
 // A text without a secret or a personal datum is sent byte-identically to before. Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { basenameQuery, expandAbbreviations, subagentQuery } from '../lib/text.ts'
+import { expandAbbreviations, subagentQuery } from '../lib/text.ts'
 import { redact } from '../lib/redact.ts'
 import { reuseKey } from '../lib/state.ts'
 import { subagentSearchText } from '../lib/search_text.ts'
@@ -44,21 +44,6 @@ test('machine-wrapper path: the wrapper is stripped and the inner text redacted'
   expect([q.includes(TOKEN), q.includes(MAIL), q.includes('[redacted')]).toEqual([false, false, true])
 })
 
-// ---------- the domain shift ----------
-const DOMAINS = { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }
-const shiftQueries = (h: any): string[] => h.searches().filter((s: any) => !s.argv.includes('--pin-session')).map((s: any) => s.stdin)
-test('domain shift: a file name holding a secret-looking token is not sent in the query', async ($, on) => {
-  const h = host(on, { files: DOMAINS })
-  await $.tool.call({ tool: 'Read', file_path: `/proj/ace-cli/notes ${TOKEN}.md` } as any)  // a word beside the token: still searched
-  const q = shiftQueries(h)
-  expect(q.length).toBe(1)
-  expect([q[0]!.includes(TOKEN), q[0]!.includes('[redacted'), q[0]!.startsWith('notes')]).toEqual([false, true, true])
-})
-test('domain shift: a normal file name is sent byte-identically (the basename query)', async ($, on) => {
-  const h = host(on, { files: DOMAINS })
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  expect(shiftQueries(h)).toEqual([basenameQuery('/proj/ace-cli/notes.md')])
-})
 
 // ---------- the subagent spawn and the late inject ----------
 const SUB = `review the login flow: token ${TOKEN} fails, ask ${MAIL}`
@@ -125,15 +110,6 @@ test('relevance log: a normal prompt keeps user_prompt byte-identical', async ($
   expect(h.rows().find((x: any) => x.event === 'search')!.user_prompt).toBe(NORMAL.slice(0, 200))
 })
 
-test('relevance log: the domain_shift row redacts a secret-looking path segment; a normal path is byte-identical', async ($, on) => {
-  const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3, 'system-validation-and-testing': 2 }) } })
-  await $.tool.call({ tool: 'Read', file_path: `/proj/ace-cli/${TOKEN}/notes.md` } as any)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/system-validation/b.md' } as any)
-  const rows = h.rows().filter((x: any) => x.event === 'domain_shift')
-  expect([rows[0].file_path.includes(TOKEN), rows[0].file_path.includes('[redacted')]).toEqual([false, true])
-  expect(rows.length).toBe(2)
-  expect(rows[1].file_path).toBe('/proj/system-validation/b.md')
-})
 
 // ---------- the typed /ace-search query ----------
 const cmdSearch = async ($: any, q: string) => {
@@ -194,12 +170,6 @@ test('a token plus real words still searches and the query keeps the words', asy
   const q = h.searches()[0]!.stdin as string
   expect([clean(q), q.includes('rotate'), q.includes('deploy config')]).toEqual([true, true, true])
 })
-test('a hashed file name (chunk-<hash>.js): the shift query is only a marker, no search, no block', async ($, on) => {
-  const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'chunk-loading': 2 }) } })
-  const r: any = await $.tool.call({ tool: 'Read', file_path: '/proj/dist/chunk-5F3K9QZPLM2WXRTV8YBN.js' } as any)
-  expect(h.searches().filter((x: any) => !x.argv.includes('--pin-session')).length).toBe(0)
-  expect((r?.context ?? []).some((c: string) => c.includes('<ace-patterns-domain-shift'))).toBe(false)
-})
 test('a token-only subagent prompt: no search, nothing appended, search_skipped (redacted_empty)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const r: any = await spawn($, TOKEN)
@@ -231,11 +201,6 @@ test('an emoji-only prompt (no redaction) is still searched as before', async ($
   await submit($, emoji)
   expect(h.searches().length).toBe(1)
   expect(h.searches()[0]!.stdin).toBe(expandAbbreviations(emoji))
-})
-test('a file name that is only a token: no shift search is sent', async ($, on) => {
-  const h = host(on, { files: DOMAINS })
-  await $.tool.call({ tool: 'Read', file_path: `/proj/ace-cli/${TOKEN}.md` } as any)
-  expect(shiftQueries(h)).toEqual([])
 })
 
 // ---------- review 2: the haystack is cut (4000) before it is redacted; a PEM block across that cut stays out ----------

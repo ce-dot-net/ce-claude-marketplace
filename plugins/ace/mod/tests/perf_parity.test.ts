@@ -26,6 +26,13 @@ const dedupe = (resp: any, seen: Set<string>) => {
   return f === all ? resp : { ...resp, similar_patterns: f }
 }
 const cnt = (r: any) => (R as any).rowCount ? (R as any).rowCount(r) : (r.similar_patterns || []).length
+// 8.4.30: the domain-shift render is removed from the plugin. The goldens of 7c4b517d include its block, so the test rebuilds it from the SAME
+// compact render (renderCompact through renderAction) with the old tag; the ceiling is shifted by the tag-length difference so the cut is identical.
+const DS_OPEN = '<ace-patterns-domain-shift domain="some-domain">', DS_CLOSE = '</ace-patterns-domain-shift>', AC_OPEN = '<ace-patterns-action op="read">', AC_CLOSE = '</ace-patterns-action>'
+const DS_DELTA = DS_OPEN.length + DS_CLOSE.length - AC_OPEN.length - AC_CLOSE.length
+const renderDomainShift = (resp: any, pool: any) => { const r: any = R.renderAction(resp, 'read', FR, R.CEILING - DS_DELTA, pool); return r && typeof r.context === 'string' ? { ...r, context: r.context.replace(AC_OPEN, DS_OPEN).replace(AC_CLOSE, DS_CLOSE) } : r }
+// the removed domainsSummary (lib/render.ts before 8.4.30), for the golden's summary cell
+const domainsSummary = (resp: any) => { const ds = resp.domains_summary; if (ds && typeof ds === 'object' && Object.keys(ds).length) return ds; const out: Record<string, number> = {}; for (const raw of resp.similar_patterns || []) { const d = J.sanitize(raw.domain); if (d) out[d] = (out[d] || 0) + 1 } return out }
 const summary = (resp: any) => (R as any).summaryRows ? (R as any).summaryRows(resp) : R.renderPatternsDict(resp).dict.similar_patterns
 
 // the hostile answer: an invalid id, a missing score, a null rank, a duplicate id, lone surrogates in a content and a domain, an id without log id
@@ -46,7 +53,7 @@ function view(resp: any, seen: Set<string>, fresh: any) {
   const dd = dedupe(resp, seen)
   const copy = R.renderBudget(resp, 'ace-patterns', 'agent-type="main"', FR)
   const r = cnt(dd) ? R.renderBudget(dd, 'ace-patterns', 'agent-type="main"', FR, undefined, resp) : null
-  const ds = cnt(dd) ? R.renderDomainShift(dd, 'some-domain', FR, undefined, resp) : null
+  const ds = cnt(dd) ? renderDomainShift(dd, resp) : null
   const shown = r ? ST.shownUpdate(fresh.retrieval_id, r, false) : undefined
   const state = r ? J.pyDumps(ST.mergeState(undefined, { ids: r.ids, retrievalId: fresh.retrieval_id, rlog: r.rlog, shown, renderedShown: shown?.log_ids, rendered: copy.context,
     userPrompt: 'fix the thing', contents: EV.injectedContents(r.patterns, r.ids), tsid: 'x', hook: 'UserPromptSubmit' })) : null
@@ -78,21 +85,21 @@ for (const [name, make] of cells) {
     const out: any = {}
     for (const [k, seen] of Object.entries(seenSets(resp))) out[k] = view(resp, seen, resp)
     const proc = summary(resp)
-    out.proc = { line: UI.searchSummary(proc), title: UI.sessionTitle(proc, { time_saved: '3m' }), domains: R.domainsSummary(resp), evalStats: EV.evalStats(out.none.r?.patterns ?? [], resp.similar_patterns || []) }
+    out.proc = { line: UI.searchSummary(proc), title: UI.sessionTitle(proc, { time_saved: '3m' }), domains: domainsSummary(resp), evalStats: EV.evalStats(out.none.r?.patterns ?? [], resp.similar_patterns || []) }
     expect(sha256Hex(canon(out))).toBe((GOLDEN as any)[`fresh_${name}`])
   })
   test(`byte-identical shown result: cache hit, ${name} (a short hit searches afresh = the fresh result)`, async () => {
     const { $ } = memory()
     const L = newLoad(), s: any = SESS
     const resp = parse(JSON.stringify(make()))
-    await reuseStore($, L, s, 'domain', 'q one', 'main', resp)
+    await reuseStore($, L, s, 'subagent', 'q one', 'main', resp)  // the reuse cache's one kind since 8.4.30 (same stored entry)
     L.reuseUsed.clear()
-    const cached = await reuseGet($, L, s, 'domain', 'q one', 'other')
+    const cached = await reuseGet($, L, s, 'subagent', 'q one', 'other')
     expect(cached).not.toBe(null)
     const out: any = {}
     for (const [k, seen] of Object.entries(seenSets(resp))) {
       const c = view(cached, seen, resp)
-      out[k] = (R as any).renderDomainShift && (cached as any)._cache && (R.renderDomainShift(dedupe(cached, seen), 'some-domain', FR, undefined, cached) as any).short ? view(resp, seen, resp) : c
+      out[k] = (cached as any)._cache && (renderDomainShift(dedupe(cached, seen), cached) as any).short ? view(resp, seen, resp) : c
     }
     expect(sha256Hex(canon(out))).toBe((GOLDEN as any)[`cache_${name}`])
   })
@@ -101,7 +108,7 @@ test('the reuse cache stores the reached prefix, not the whole answer (flat 1000
   const { $, files } = memory()
   const L = newLoad(), s: any = SESS
   const resp = parse(JSON.stringify(gen(1000, 'flat')))
-  await reuseStore($, L, s, 'domain', 'q', 'main', resp)
+  await reuseStore($, L, s, 'subagent', 'q', 'main', resp)
   const f = [...files.entries()].find(([k]) => k.includes('/cache/search/'))!
   expect(f[1].length).toBeLessThan(0.4 * JSON.stringify(gen(1000, 'flat')).length)
   expect((R as any).rowCount(JSON.parse(f[1]))).toBe(1000)

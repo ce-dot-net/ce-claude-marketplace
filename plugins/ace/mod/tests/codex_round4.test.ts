@@ -3,10 +3,12 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { pyDumps, pyLoads, sanitizeResp } from '../lib/pyjson.ts'
-import { reduceForCache, renderBudget, renderDomainShift, withoutIds } from '../lib/render.ts'
+import { reduceForCache, renderBudget, renderAction, withoutIds } from '../lib/render.ts'
 import { mergeState } from '../lib/state.ts'
 import { newLoad, updateState } from '../io/state.ts'
-import { PRJ, ROOT, PDIR, SDIR, TAIL, HUMAN, host, done, settle, submit } from './helpers.ts'
+import { PRJ, ROOT, PDIR, SDIR, TAIL, HUMAN, host, done, settle, spawn, submit } from './helpers.ts'
+// 8.4.30: the cache's one kind is the sub-agent spawn (the file-name search is removed); a token-free brief is sent (and keyed) as its own first 500
+const SUBP = 'review the domain shift python port for parity bugs'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import S8 from './fixtures/search_8.ts'
 import { reuseKey } from '../lib/state.ts'
@@ -22,7 +24,7 @@ test('cached duplicate credit: the first admitted occurrence has no log id -> fr
   const pool = resp([pat(0, { id: id(7), log: null }), pat(1, { id: id(7), log: 22 }), pat(2)])
   const a = renderBudget(pool, 'ace-patterns', 'agent-type="main"', TAIL)
   const c = viaFile(pool)
-  const b = renderDomainShift(withoutIds(c, new Set()), 'd', '', undefined, c)
+  const b = renderAction(withoutIds(c, new Set()), 'run', '', undefined, c)
   expect([a.ids, a.rlog]).toEqual([[id(7), id(2)], { [id(2)]: 102 }])
   expect([b.ids, b.rlog]).toEqual([a.ids, a.rlog])
 })
@@ -53,11 +55,11 @@ const bad: [string, number, (c: any) => void, 'rerank' | 'cosine'?][] = [
 ]
 for (const [name, n, mut, mode] of bad) {
   test(`cache entry, ${name}: a miss with reason schema, a fresh search, no throw`, async ($, on) => {
-    const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }, search: () => ({ stdout: S8 }) })
-    h.put(`${ROOT}/cache/search/${reuseKey('org_t', PRJ, 'domain', 'notes')}.json`, entry(n, mut, mode))
+    const h = host(on, { search: () => ({ stdout: S8 }) })
+    h.put(`${ROOT}/cache/search/${reuseKey('org_t', PRJ, 'subagent', SUBP)}.json`, entry(n, mut, mode))
     await submit($)
     const before = h.searches().length
-    await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
+    await spawn($, SUBP)
     expect(h.searches().length).toBe(before + 1)
     expect(h.rows().filter((x: any) => x.event === 'search_cache_miss').map((x: any) => x.reason)).toContain('schema')
   })
@@ -69,11 +71,11 @@ const shapes: [string, any[]][] = [
   ['rerank interleaved with unreranked rows', Array.from({ length: 80 }, (_, i) => i % 3 === 0 ? pat(i) : { ...pat(i), match_factors: { bandit_rank: i + 1, semantic_score: 0.9, retrieval_log_id: 100 + i } })],
 ]
 for (const [name, rows] of shapes) test(`cache entries the producer writes stay hits: ${name}`, async ($, on) => {
-  const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }, search: () => ({ stdout: S8 }) })
-  h.put(`${ROOT}/cache/search/${reuseKey('org_t', PRJ, 'domain', 'notes')}.json`, pyDumps(reduceForCache(sanitizeResp(pyLoads(pyDumps(resp(rows)))))))
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  h.put(`${ROOT}/cache/search/${reuseKey('org_t', PRJ, 'subagent', SUBP)}.json`, pyDumps(reduceForCache(sanitizeResp(pyLoads(pyDumps(resp(rows)))))))
   await submit($)
   const before = h.searches().length
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
+  await spawn($, SUBP)
   expect(h.searches().length).toBe(before)
 })
 

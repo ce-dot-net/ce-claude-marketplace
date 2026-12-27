@@ -346,49 +346,10 @@ test('a turn.start that lands while the spawn state is still being written is no
 
 // ---------- DESIGN §32: hybrid local reuse (domain-shift + agent.spawn) ----------
 
-test('§32 domain shift: a different agent with the same query is served from the cache (no spawn), cache_hit logged', async ($, on) => {
-  const h = host(on)
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const r: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)
-  expect(dsSearches(h).length).toBe(1)
-  expect(r.context[r.context.length - 1].startsWith('<ace-patterns-domain-shift domain="ace-cli">')).toBe(true)
-  expect(h.rows().filter((x: any) => x.event === 'domain_shift').map((x: any) => x.cache_hit)).toEqual([false, true])
-})
 
-test('§32 domain shift: the same agent never gets the same entry twice (server again)', async ($, on) => {
-  const h = host(on)
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  h.files.delete(`${SDIR}/domain-last-main.txt`)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  expect(dsSearches(h).length).toBe(2)
-})
 
-test('§32 domain shift: a stale (> 15 min) entry goes to the server', async ($, on) => {
-  const h = host(on)
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  h.advance(16 * MIN)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)
-  expect(dsSearches(h).length).toBe(2)
-})
 
-test('§32 domain shift: an empty server result is never cached or served', async ($, on) => {
-  const h = host(on, { search: (argv) => ({ stdout: !argv.includes('--pin-session') ? JSON.stringify({ similar_patterns: [], count: 0 }) : S100 }) })
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)
-  expect(dsSearches(h).length).toBe(2)
-})
 
-test('§32 domain shift: a different query goes to the server; ACE_LOCAL_REUSE=subagent turns domain reuse off', async ($, on) => {
-  const h = host(on, { env: { ACE_LOCAL_REUSE: 'subagent' } })
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)
-  expect(dsSearches(h).length).toBe(2)
-})
 
 test('§32 agent.spawn: the same task text for a new agent is served from the cache, keeping the cached retrieval_id', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
@@ -424,15 +385,3 @@ test('8.2.6 mergeState: the search binding only with a retrieval_id, and only as
 })
 
 // ---- Round 10 / T3: a fork's fork_of survives a later state merge (a domain shift inside the fork, then its end) ----
-test('Round 10 / T3: fork_of stays after a domain-shift merge in the fork', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_FORK_RETRIEVAL_ID: '1' } })
-  await submit($)
-  const parentRid = h.state()!.retrieval_id
-  await spawn($, 'fork this context and fix the parser module now', { fork: true, subagentType: 'fork' })
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)   // domain shift -> state merge
-  expect(dsSearches(h).length).toBe(1)
-  await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
-  await done($, 'fork done', 'agent-1')
-  const t = h.trace(h.learns()[0]!)
-  expect([t.fork_of, t.retrieval_id]).toEqual([{ parent_retrieval_id: parentRid }, parentRid])
-})

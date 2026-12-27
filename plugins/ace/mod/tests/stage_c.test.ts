@@ -32,16 +32,6 @@ test('stage c (a): the arm is decided once per conversation and stored; a later 
   expect(JSON.parse(h.files.get(ARM)!).arm).toBe('budget')
 })
 
-test('stage c (a): control arm: the domain shift searches but injects NOTHING and credits nothing', async ($, on) => {
-  const h = host(on, { env: { ACE_AB_CONTROL_PCT: '100' }, files: DOMAINS })
-  const r: any = await $.tool.call(DS())
-  expect(h.searches().filter(s => !s.argv.includes('--pin-session')).length).toBe(1)
-  expect(none(r)).toBe(true)
-  expect(h.state()?.pattern_ids ?? []).toEqual([])
-  const row = h.rows().find((x: any) => x.event === 'domain_shift')!
-  expect(row.search_succeeded).toBe(true)
-  expect(row.patterns_injected).toBe(0)
-})
 
 test('stage c (a): control arm: main, subagent and domain shift all inject nothing; search + anchor still run', async ($, on) => {
   const h = host(on, { env: { ACE_AB_CONTROL_PCT: '100' } })
@@ -125,32 +115,7 @@ test('stage c (b): a compaction resets the visible set: the same ids are injecte
   expect(r3.context[0]).toBe(r1.context[0])
 })
 
-test('stage c (b): main domain shift skips ids the main prompt injected, and its own ids join the visible set', async ($, on) => {
-  const s8 = JSON.parse(S8).similar_patterns
-  const h = host(on, { env: BUDGET, search: (argv) => ({ stdout: !argv.includes('--pin-session') ? S8 : withPats(VALID8.slice(0, 2)) }) })
-  const r1: any = await submit($)
-  const a = idsOf(r1.context[0])
-  expect(a.length).toBe(2)
-  const r2: any = await $.tool.call(DS())
-  const d = dsIds(lastCtx(r2))
-  expect(d.some(id => a.includes(id))).toBe(false)
-  expect(d.length).toBe(s8.filter((p: any) => isValidPatternId(p.id)).length - 2)
-  const seen = JSON.parse(h.files.get(`${SDIR}/full-injected.json`)!)
-  for (const id of d) expect(seen).toContain(id)
-})
 
-test('stage c (b): a subagent starts with its own context: no dedupe against main; its domain shift dedupes against what IT was given', async ($, on) => {
-  const h = host(on, { env: BUDGET, search: (argv) => ({ stdout: !argv.includes('--pin-session') ? S8 : withPats(VALID8.slice(0, 3)) }) })
-  const r1: any = await submit($)
-  const a = idsOf(r1.context[0])
-  const sp: any = await spawn($, 'review the domain shift python port for parity bugs')
-  const block = sp.seenPrompt.slice(sp.seenPrompt.indexOf('<ace-patterns-subagent'))
-  expect(idsOf(block)).toEqual(a)  // the main prompt's ids are not visible to the subagent: injected again
-  const r2: any = await $.tool.call(DS('agent-1'))
-  const d = dsIds(lastCtx(r2))
-  expect(d.some(id => a.includes(id))).toBe(false)
-  expect(d.length).toBe(VALID8.length - 3)
-})
 
 // ---------- review fixes ----------
 test('stage c review: a lost arm file in an established control conversation stays closed (adopts the stored variant, not the new share)', async ($, on) => {
@@ -167,32 +132,7 @@ test('stage c review: a lost arm file with no stored variant but injections on r
   expect(none(await submit($))).toBe(true)
 })
 
-test('stage c review: after a compaction the re-inject copy counts as visible until the next prompt', async ($, on) => {
-  host(on, { env: BUDGET, files: DOMAINS, search: (argv) => ({ stdout: !argv.includes('--pin-session') ? S8 : withPats(VALID8.slice(0, 3)) }) })
-  const r1: any = await submit($)
-  const a = idsOf(r1.context[0])
-  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
-  await done($)
-  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
-  const c: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
-  expect(c.sections.some((x: any) => x.id === 'ace:patterns')).toBe(true)
-  const r2: any = await $.tool.call(DS())
-  expect(dsIds(lastCtx(r2)).some(id => a.includes(id))).toBe(false)
-  const r3: any = await submit($, HUMAN + ' next')  // the section is gone with this prompt: the ids may come again
-  expect(idsOf(r3.context[0])).toEqual(a)
-})
 
-test('stage c review: two parallel domain shifts in the main context never inject the same id twice', async ($, on) => {
-  const h = host(on, { env: BUDGET, files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3, 'system-validation-and-testing': 2 }) }, search: () => ({ stdout: S8 }) })
-  const [x, y]: any[] = await Promise.all([
-    $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/a.md' } as any),
-    $.tool.call({ tool: 'Read', file_path: '/proj/system-validation/b.md' } as any),
-  ])
-  const all = [...(none(x) ? [] : dsIds(lastCtx(x))), ...(none(y) ? [] : dsIds(lastCtx(y)))]
-  expect(h.searches().length).toBe(2)
-  expect(all.length).toBe(new Set(all).size)
-  expect(all.length).toBe(VALID8.length)
-})
 
 // ---------- the trace label: ONE arm path (conversationArm) ----------
 // a skipped spawn ('zebra' < 12 chars) searches nothing: its trace has no stored render_variant, so the label comes from the arm path
