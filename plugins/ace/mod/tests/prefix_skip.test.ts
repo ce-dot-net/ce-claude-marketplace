@@ -4,7 +4,9 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, done, host, settle, spawn } from './helpers.ts'
+import { CWD, HUMAN, SDIR, done, host, settle, spawn, st8a, submit } from './helpers.ts'
+import { flushRejections } from '../handlers/prompt.ts'
+import { REJECTION_SYSTEM, APPROVAL_SYSTEM } from '../lib/rejection.ts'
 
 const TEXT = 'relay note: please rebuild the docs index and run the link checker'
 const rowsOf = (h: any, ...ev: string[]) => h.rows().filter((r: any) => ev.includes(r.event))
@@ -33,4 +35,65 @@ test('a sub-agent brief that begins with a declared machine prefix is skipped (p
   await spawn($, TEXT)
   expect(h.searches().length).toBe(0)
   expect(rowsOf(h, 'search_skipped').some((r: any) => r.hook === 'SubagentStart' && r.reason === 'machine_prompt')).toBe(true)
+})
+
+// ---------- votes: a prompt skipped as machine_prompt (declared prefix) is not the person ----------
+// it casts no vote, makes no judge call, writes no follow-up, does not reset the answer count, and its turn's opener word is its origin kind (composer), not
+// person: its answer counts as one something else opened, without lessons (after A's answer: two answers, several_answers; alone: no_lessons); the key
+// still votes on the last record.
+declare const h: any
+const REC = `${SDIR}/last-main-applied.json`, COUNT = `${SDIR}/answers-since-prompt.json`
+const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
+const vhost = (on: any) => {
+  on('ui.render', async (x: any, e: any, next: any) => { try { return await next(e) } catch (err) { if (!/no implementation for ui\.render/.test(String(err))) throw err; return h(x.ui.resolve(e).Box, null) } })
+  return host(on, { defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_MACHINE_PROMPT_PREFIXES: 'relay note:', ACE_FEEDBACK_DOWNVOTE: '1', ACE_FEEDBACK_UPVOTE: '1' },
+    model: (r: any) => ({ isAnswered: true, text: JSON.stringify(r.system === APPROVAL_SYSTEM ? { label: 'not_approval', confidence: 0.9 } : { label: 'reject', confidence: 0.95 }) }) })
+}
+const flush = async (hh: any) => { await hh.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
+const casts = (hh: any) => hh.rows().filter((r: any) => r.event === 'vote_cast')
+const judged = (hh: any) => hh.modelCalls.filter((c: any) => c.system === REJECTION_SYSTEM || c.system === APPROVAL_SYSTEM).length
+async function taskA($: any, hh: any) {
+  await submit($)
+  const tsid = hh.state()!.task_session_id as string
+  await $.turn.start({ text: HUMAN, turnId: 'ta1' } as any); await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  const n0 = hh.learns().length
+  await $.turn.complete({ answer: 'applied ' + st8a().a, durationMs: 5, isAborted: false, turnId: 'ta1', reason: 'answer' } as any)
+  await settle(hh, n0 + 1); await flush(hh)
+  return tsid
+}
+test('A learned, then a declared-prefix prompt that contains a rejection phrase: no vote, no judge call, the count file untouched', async ($, on) => {
+  const hh = vhost(on)
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+  await taskA($, hh)
+  const count = hh.files.get(COUNT), m0 = judged(hh), r0 = hh.rows().length
+  expect(count).toBeTruthy()
+  await $.prompt.submit({ text: 'relay note: das ist falsch, bitte nochmal', wait: false, origin: { kind: 'composer' }, isMeta: false } as any); await flush(hh)
+  const rows = hh.rows().slice(r0)  // this prompt's rows only (task A's own prompt was a reaction chance too)
+  expect([casts(hh).length, judged(hh) - m0, hh.files.get(COUNT) === count, rows.filter((r: any) => ['rejection_check', 'reaction_seen', 'reaction_skipped', 'followup_check'].includes(r.event)).length]).toEqual([0, 0, true, 0])
+  expect(hh.files.has(`${SDIR}/pending-followup.json`)).toBe(false)
+})
+test('A learned, a neutral declared-prefix prompt and its answer, then a typed rejection: reaction_skipped several_answers [person, composer] (A and the prefix turn\'s answer both count), no vote_cast; the key still votes on A\'s record', async ($, on) => {
+  const hh = vhost(on)
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+  const a = await taskA($, hh)
+  await $.prompt.submit({ text: TEXT, wait: false, origin: { kind: 'composer' }, isMeta: false } as any)
+  await $.turn.start({ text: TEXT, turnId: 'tp1' } as any)
+  await $.turn.complete({ answer: 'rebuilt', durationMs: 5, isAborted: false, turnId: 'tp1', reason: 'answer' } as any); await flush(hh)
+  expect(JSON.parse(hh.files.get(COUNT)!).answers.map((x: any) => [x.by, x.task, x.lessons])).toEqual([['person', a, true], ['composer', null, false]])
+  await submit($, 'das ist falsch'); await flush(hh)
+  expect([casts(hh).length, hh.rows().filter((r: any) => r.event === 'reaction_skipped').map((r: any) => [r.reason, r.count, r.openers])]).toEqual([0, [['several_answers', 2, ['person', 'composer']]]])
+  const ui = await $.ui.mount(BAND); await ui.press({ key: 'vote-up' }); await flush(hh); await ui.unmount()
+  expect(casts(hh).map((r: any) => [r.path, r.task_session_id])).toEqual([['key', a]])
+})
+test('the person\'s own turn aborted, then a neutral declared-prefix prompt and its answer: the one counted answer has no lessons, a typed rejection is reaction_skipped no_lessons [composer]', async ($, on) => {
+  const hh = vhost(on)
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+  await submit($)
+  await $.turn.start({ text: HUMAN, turnId: 'ta1' } as any); await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await $.turn.complete({ answer: 'half', durationMs: 5, isAborted: true, turnId: 'ta1', reason: 'aborted' } as any); await flush(hh)
+  await $.prompt.submit({ text: TEXT, wait: false, origin: { kind: 'composer' }, isMeta: false } as any)
+  await $.turn.start({ text: TEXT, turnId: 'tp1' } as any)
+  await $.turn.complete({ answer: 'rebuilt', durationMs: 5, isAborted: false, turnId: 'tp1', reason: 'answer' } as any); await flush(hh)
+  await submit($, 'das ist falsch'); await flush(hh)
+  expect([casts(hh).length, hh.rows().filter((r: any) => r.event === 'reaction_skipped').map((r: any) => [r.reason, r.count, r.openers])]).toEqual([0, [['no_lessons', 1, ['composer']]]])
 })
