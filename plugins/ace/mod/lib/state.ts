@@ -185,4 +185,4 @@ export const REUSE_TTL_MS = 15 * 60_000
 export const normalizeQuery = (q: string) => String(q ?? '').replace(/<task-id>[\s\S]*?<\/task-id>/gi, ' ').split(/\s+/).filter(Boolean).join(' ').toLowerCase()
 // 8.4.12: the org is part of the key (an entry of another org, or an old key without it, never matches and is pruned at its TTL)
 export const reuseKey = (org: string | undefined, project: string, kind: string, query: string) => sha256Hex([org ?? '', project, kind, normalizeQuery(query)].join('\x1f'))
-export const reuseEnabled = (raw: unknown, kind: string) => (raw == null ? 'domain,subagent' : String(raw)).split(',').map(x => x.trim()).includes(kind)
+export const reuseEnabled = (raw: unknown, kind: string) => (raw == null ? 'subagent' : String(raw)).split(',').map(x => x.trim()).includes(kind)

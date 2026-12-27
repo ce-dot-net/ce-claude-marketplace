@@ -1,4 +1,4 @@
-// Prompt and path text helpers: machine-prompt / skip rules, abbreviations, domain-to-path match, subagent query,
+// Prompt text helpers: machine-prompt / skip rules, abbreviations, subagent query,
 // code-point slicing. Pure: no `$`, no I/O.
 
 import { redact } from './redact'
@@ -6,7 +6,7 @@ export const cps = (s: string) => Array.from(s)
 export const cpLen = (s: string) => { let n = 0; for (const _ of s) n++; return n }
 export const cpSlice = (s: string, n: number) => cps(s).slice(0, n).join('')
 export const normWs = (t: unknown) => String(t ?? '').split(/\s+/).filter(Boolean).join(' ')
-// a text a SEARCH sends (the sub-agent's brief and description, the error search's command and error lines), before it is redacted. A control
+// a text a SEARCH sends (the sub-agent's brief and description), before it is redacted. A control
 // character or an escape sequence can be read two ways: as nothing (its neighbours one token: a secret split by it) or as a separator (what follows
 // its own token: a path or a cue). So, on the WHOLE text (redaction has multi-line rules: a cue above its value, PEM blocks, here-docs):
 //  1. CRLF becomes newline (a lone CR stays a control);
@@ -110,22 +110,6 @@ export function expandAbbreviations(prompt: string): string {
   for (const [a, b] of rep) r = r.split(a).join(b)
   return r.trim()
 }
-
-// ---------- ace_domain_shift.match_domain_to_path ----------
-export function matchDomainToPath(domain: string, path: string): boolean {
-  const words = domain.toLowerCase().split(/[-\s]+/).filter(w => w.length >= 3)
-  for (const seg of path.toLowerCase().split(/[/._\-\s]+/)) {
-    if (seg.length < 3) continue
-    for (const w of words) {
-      let n = 0; while (n < w.length && n < seg.length && w[n] === seg[n]) n++
-      if (seg === w || n >= 4) return true
-    }
-  }
-  return false
-}
-export const domainNames = (domains: Record<string, unknown>) =>
-  [...new Set(Object.keys(domains).map(k => k.split(':')[0]!.toLowerCase()))].sort()
-export const basenameQuery = (p: string) => (p.replace(/\/+$/, '').split('/').pop() || '').replace(/\.[^.]*$/, '')
 
 // ---------- ace_subagent_start ----------
 // Workflow agents get a fixed harness preamble ending in this marker; it would make every query identical.

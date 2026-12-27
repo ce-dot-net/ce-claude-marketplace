@@ -135,7 +135,7 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
   try { if (s) { const deadline = new Promise<void>(r => { $.clock.after(4000, () => r()) }); await Promise.race([drainReceipts($, L, s, { force: true, perRun: 2 }), deadline]) } } catch { /* never block the exit */ }
   // LOAD (also at unload): this load's memory
   L.tools.clear(); L.toolBytes?.clear(); L.toolBudgetFull?.clear(); L.turnAnchor.clear(); L.spawnPrompts.clear(); L.late.clear(); L.agentTypes.clear(); L.earlyStart.clear()
-  L.agentEffort.clear(); L.domains = null; L.sess = null
+  L.agentEffort.clear(); L.sess = null
   L.reprobeGen++  // 8.2.4: stops a server_error re-probe chain
   return next(e)
 }

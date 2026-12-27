@@ -12,12 +12,12 @@ import { FRAMING_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, me
 import { HINT_LINE } from '../lib/declare'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { WEAK_REJECTION_MIN_CONF, type ModelVerdict, classifyApproval, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
-import { type Gate, type Profile, domainsSummary, renderBudget, rowCount, summaryRows, withoutIds } from '../lib/render'
+import { type Gate, type Profile, renderBudget, rowCount, summaryRows, withoutIds } from '../lib/render'
 import { noteReceipt } from './show_receipt'
 import { endPending } from './action_trigger'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
 import { redact, redactedEmpty } from '../lib/redact'
-import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, domainNames, expandAbbreviations, isDeclaredRelay, isNoTaskCommand, originKindWord, relayEligible, skipReason, stripMachineWrapper, voterOrigin } from '../lib/text'
+import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, expandAbbreviations, isDeclaredRelay, isNoTaskCommand, originKindWord, relayEligible, skipReason, stripMachineWrapper, voterOrigin } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { unknownPasteShape } from '../lib/paste'
@@ -477,11 +477,6 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, nonVoter: nonVoter || undefined, taskAnswerEnd: answerEnd,
     ...armState(r), contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
   await noteReceipt($, L, s, { rid: sr.resp.retrieval_id, origin: 'prompt', ids: (r as any).ids ?? [], rlog: (r as any).rlog ?? {}, tsid })
-  const ds = domainsSummary(sr.resp)
-  if (Object.keys(ds).length) {
-    L.domains = domainNames(ds)
-    await $.fs.write(`${s.pdir}/domains.json`, pyDumps(ds))
-  }
   const returned = sr.resp.similar_patterns || []
   await relLog($, s, searchRow({ hook: 'UserPromptSubmit', sessionId: s.sessionId, userPrompt: utext, query, returned, injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType: 'main', cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),

@@ -93,7 +93,6 @@ export type Load = {
   pendingTitle: string | undefined              // classic.UserPromptSubmit answers it
   learnedTurns: Set<string>                     // turn.complete keys already learned: one learn per turn
   stopEffort: string | undefined                // classic.Stop's effort for the turn.complete learn
-  domains: string[] | null
   turnAnchor: Map<string, string | null>        // main turnId -> tsid (null = machine turn)
   tools: Map<string, ToolRec[]>                 // write-through cache of mod-tools-<key>.json; key: 'main' or agentId
   toolBudgetFull?: Set<string>                  // round 9 N5: keys whose records cannot be cut further this task
@@ -105,7 +104,6 @@ export type Load = {
   agentTypes: Map<string, string>               // agents this load saw spawn (a turn.start of one without state is a wake)
   earlyStart: Map<string, string>               // agentId -> turn.start text, heard before its agent.spawn settled
   agentEffort: Map<string, string>              // classic.SubagentStop's effort for that agent's turn.complete
-  lastClaim: Map<string, string>                // key -> newest claimed domain: only that one writes domain-last
   reuseUsed: Set<string>                         // §32: `${entry}\0${agent}` already served to that agent
   mainSeen: number                              // item 4: main tool.call events of the current task (diagnostic: tools_mismatch)
   deadSeen?: number                             // 8.4.1: newest trace-queue/dead entry mtime io/auth.ts noteDeadAuth already read
@@ -114,7 +112,6 @@ export type Load = {
   stopDefer: string[] | null                    // classic.Stop: background task types while delegated work runs (§16 P2)
   deferred: string | undefined                  // tsid of the main task whose learn waits for its delegated work
   handback: Map<string, string>                 // agentId -> last SubagentHandback message (§16 P1)
-  claims: Set<string>                           // ponytail: in-process only (one mod instance per session)
   queues: Map<string, Promise<unknown>>         // per state file: parallel hooks read-merge-write in turn
   humanPrompt: boolean                           // 8.3.0: the last main prompt was a human one (a Stop without task state then still moves the rejection record on)
   declaredMachine?: boolean                      // the last main turn-start prompt was a relay message (lib/text.ts isDeclaredRelay): its turn_end row says so
@@ -518,9 +515,9 @@ export async function clearDeferred($: any, L: Load, s: Sess) {
 export type HookArgs<E extends EventName> = Parameters<Hook<E>>
 // Per-load state, fresh in each register (a reload starts over).
 export function newLoad(): Load {
-  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, learnedTurns: new Set(), domains: null,
+  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, learnedTurns: new Set(),
     turnAnchor: new Map(), tools: new Map(), spawnPrompts: new Map(), placeholders: new Set(), late: new Map(), agentTypes: new Map(),
-    earlyStart: new Map(), agentEffort: new Map(), lastClaim: new Map(), claims: new Set(), queues: new Map(),
+    earlyStart: new Map(), agentEffort: new Map(), queues: new Map(),
     stopDefer: null, deferred: undefined, handback: new Map(), reuseUsed: new Set(), compacted: false, mainSeen: 0,
     humanPrompt: false, interactive: undefined, pendingLearns: new Set() }
 }

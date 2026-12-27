@@ -10,7 +10,7 @@ import { REUSE_TTL_MS, reuseEnabled, reuseKey } from '../lib/state'
 import { parseDiffStat } from '../lib/trace'
 import { serverReachable } from '../handlers/context'
 
-export const SEARCH_MS = 25000, DOMAIN_MS = 17000 // §11 A2: blocking budget per search, retry included
+export const SEARCH_MS = 25000, LATE_MS = 17000 // §11 A2: blocking budget per search, retry included (LATE_MS: a sub-agent's late search at its first tool call)
 // size class of the last server answer in this load (the pattern count the server returned), for a timeout row; 'unknown' before one
 export const sizeClass = (L?: Load) => L?.lastCount === undefined ? 'unknown' : L.lastCount < 10 ? 'small' : L.lastCount < 50 ? 'medium' : 'large'
 export const TRANSIENT_5XX = /\b50[234]\b|bad gateway|service unavailable|gateway time-?out/i
@@ -81,7 +81,7 @@ export async function engineSearch($: any, s: Sess, script: string, query: strin
 }
 // ace_cli.run_search + §11 A1: while pin-backoff is young no pin at all; a locked/empty pinned search is re-run ONCE
 // without the pin, only within what is left of the blocking budget. Every CLI spawn carries --session-id <task session>
-// (cli >= 4.3.1: request field, no sessions.db; capped at 512): `sid` defaults to the pin, domain shift passes it unpinned;
+// (cli >= 4.3.1: request field, no sessions.db; capped at 512): `sid` defaults to the pin;
 // the engine stdin carries the same `sid` as session_id. 8.2.3: `origin` (interactive / human_prompt_count) reaches only
 // the engine's request body; the ace-cli path has no flag for it (deliberate: absent = unknown, the server learns normally). Named limit: the same holds for root_session_id: an ace-cli fallback search carries none.
 // 8.2.4: `L` given, a server answer (engine or CLI, never a cache hit) clears a server_error band (handlers/context.ts).
@@ -154,7 +154,7 @@ export async function search($: any, s: Sess, query: string, pin: string | undef
   if (killedPin && !r.threw && r.exitCode === 0) await $.fs.write(backoffPath, '')
   return { resp, error, ms: await $.clock.now() - t0, pinFailed, pinSkipped, pinMs, stderr: String(r.stderr).slice(0, 300), engine: 'cli', engineWhy }
 }
-// DESIGN §32: hybrid local reuse of ace_search_cache (domain-shift + SubagentStart only; the main prompt search never reads it).
+// DESIGN §32: hybrid local reuse of ace_search_cache (SubagentStart only; the main prompt search never reads it).
 // A hit = same project, exact normalized query, < 15 min, >= 1 pattern, not yet served to this agent. Server results refresh it.
 export const realResp = (r: any) => !!r && !r.error && Array.isArray(r.similar_patterns) && r.similar_patterns.length > 0
 async function cacheLog($: any, s: Sess, event: string, x: Record<string, unknown>) {

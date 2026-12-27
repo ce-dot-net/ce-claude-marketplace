@@ -7,7 +7,7 @@ import { pyDumps } from '../lib/pyjson'
 import { logIdsOf } from '../lib/state'
 import { isUuid } from '../lib/trace'
 
-export type Origin = 'prompt' | 'agent' | 'late' | 'domain' | 'action' | 'command'
+export type Origin = 'prompt' | 'agent' | 'late' | 'action' | 'command'
 // ids/rlog: what was DELIVERED (the render's ids and their retrieval_log_ids); none = nothing shown. logIds: the same already as log ids (/ace-search).
 export async function noteReceipt($: any, L: Load, s: Sess, a: { rid: unknown; origin: Origin; ids?: string[]; rlog?: Record<string, number>; logIds?: unknown[]; delivered?: number; tsid?: string }): Promise<void> {
   try {

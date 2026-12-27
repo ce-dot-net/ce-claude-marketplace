@@ -4,7 +4,7 @@ import { afterOf, toolHaystack, usedPatternIds } from './evidence'
 import { isValidPatternId } from './render'
 import { cpSlice, cps, normWs } from './text'
 
-// 8.4.5: the last line of every injected block (main, SubagentStart, re-inject copy; not the domain shift), after FRAMING_LINE (lib/evidence.ts)
+// 8.4.5: the last line of every injected block (main, SubagentStart, re-inject copy; not the action block), after FRAMING_LINE (lib/evidence.ts)
 export const HINT_LINE = 'Each pattern has an id. If you applied patterns, end with "Patterns used:" and one line per pattern: "<id>: <what you took from it, in a few words>"; list none if you applied none.'
 
 // the ONLY spelling of the three classes (local only: the vote record's declared_ids, the declaration row); an 8.4.26/27 label says LEGACY_DECLARED
