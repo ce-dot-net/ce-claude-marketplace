@@ -3,7 +3,7 @@
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_ASYNC_FILE, serverActionTriggerAsync, SHOW_RECEIPT_FILE, serverShowReceipt, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_ASYNC_FILE, serverActionTriggerAsync, SHOW_RECEIPT_FILE, serverShowReceipt, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, storedDownvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
@@ -394,8 +394,6 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (down !== undefined) await writeSwitch($, s, FEEDBACK_DOWNVOTE_FILE, { on: down, at }) } catch { /* keep the old value */ }
   const cp = serverControlPct(resp)
   try { if (cp !== undefined) await writeSwitch($, s, RENDER_CONTROL_PCT_FILE, { pct: cp, at }) } catch { /* keep the old value */ }
-  const up = serverUpvote(resp)
-  try { if (up !== undefined) await writeSwitch($, s, FEEDBACK_UPVOTE_FILE, { on: up, at }) } catch { /* keep the old value */ }
   const fs = serverFullSteps(resp)  // round 5 kill switch: a bool is stored; a non-bool keeps the stored value, logged without it
   try {
     if (typeof fs === 'boolean') await writeSwitch($, s, FULL_STEPS_FILE, { on: fs, at })
@@ -437,12 +435,6 @@ export async function downvoteEnabled($: any, s: Sess): Promise<boolean> {
   const env = await $.env.get('ACE_FEEDBACK_DOWNVOTE')
   if (env === '1' || env === '0') return env === '1'
   return storedDownvote(await sw($, s, FEEDBACK_DOWNVOTE_FILE), await $.clock.now())
-}
-// env ACE_FEEDBACK_UPVOTE 1/0 > the server's feedback_upvote (when it ever sent one, < 7 days) > the downvote gate.
-export async function upvoteEnabled($: any, s: Sess): Promise<boolean> {
-  const env = await $.env.get('ACE_FEEDBACK_UPVOTE')
-  if (env === '1' || env === '0') return env === '1'
-  return storedUpvote(await sw($, s, FEEDBACK_UPVOTE_FILE), await $.clock.now()) ?? await downvoteEnabled($, s)
 }
 // 8.4.3: the stored follow-up judging mode (server-only, no env knob)
 export async function followupMode($: any, s: Sess): Promise<FollowupMode> { return storedFollowup(await sw($, s, FOLLOWUP_FILE), await $.clock.now()) }

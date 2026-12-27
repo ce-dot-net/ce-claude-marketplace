@@ -180,13 +180,6 @@ export const serverFullSteps = (resp: any): boolean | 'invalid' | undefined =>
 export function storedFullSteps(text: string | undefined, nowMs: number): boolean {
   try { const d = JSON.parse(text as string); return !(d?.on === false && typeof d.at === 'number' && nowMs / 1000 - d.at < SWITCH_MAX_AGE_S) } catch { return true }
 }
-// Upvote gate: search response feedback_upvote (bool) when the server sends one, persisted {on, at}, < 7 days. undefined = the
-// server never sent it (or it is stale): no switch of its own, the upvote then follows the downvote gate (io/state.ts upvoteEnabled).
-export const FEEDBACK_UPVOTE_FILE = 'feedback-upvote.json'
-export const serverUpvote = (resp: any): boolean | undefined => typeof resp?.feedback_upvote === 'boolean' ? resp.feedback_upvote : undefined
-export function storedUpvote(text: string | undefined, nowMs: number): boolean | undefined {
-  try { const d = JSON.parse(text as string); return typeof d?.on === 'boolean' && typeof d.at === 'number' && nowMs / 1000 - d.at < SWITCH_MAX_AGE_S ? d.on : undefined } catch { return undefined }
-}
 
 // 8.1.4 client_policy (DORMANT until the server sends it): plugin_data_dir.valid_client_policy / client_policy_state,
 // same rules (shared cases: tests-fixtures/client-policy). A search response MAY carry a top-level object
