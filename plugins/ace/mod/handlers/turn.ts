@@ -15,7 +15,7 @@ import { answerTail } from '../lib/rejection'
 import { appliedProfile, safeComponent as safe } from '../lib/state'
 import { isValidPatternId } from '../lib/render'
 import { BUDGET_MS, BUDGET_WAITED_MS, staleCheck } from '../lib/stale'
-import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, detachedLearnArgv, hardCapBytes, hasStretchWork, hasSubstantialWork, textCapChars, isTrivialTask, isUuid, learnArgv, reclaimTrace } from '../lib/trace'
+import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, offStep, recStatus, detachedLearnArgv, hardCapBytes, hasStretchWork, hasSubstantialWork, textCapChars, isTrivialTask, isUuid, learnArgv, reclaimTrace } from '../lib/trace'
 import { enqueueVerified } from '../io/vote'
 import { countAlias, countAnswer, noteTarget, readCount, readTarget, resetAnswers } from '../io/reaction'
 import { learnLine } from '../ui/status'
@@ -367,7 +367,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       return sending = dispatch(ids).then(r => { dispatched = r; return r }).finally(() => L.pendingLearns.delete(p))
     }
     L.pendingLearns.add(p)
-    void selfEval($, s, gateText, combineAnswers(deferred?.answer, answer), playbook, state.pattern_contents ?? {}, recs, p.ctl.signal, state.delivered_after).catch(() => null)
+    // full steps off by either switch: the model sees the off-form step labels too (records taken with the env switch on hold the full ones)
+    const evalRecs = await fullStepsEnabled($, s) ? recs : recs.map(r => { const [action, result] = offStep(r.tool, recStatus(r), r.action, r.result); return { ...r, action, result } })
+    void selfEval($, s, gateText, combineAnswers(deferred?.answer, answer), playbook, state.pattern_contents ?? {}, evalRecs, p.ctl.signal, state.delivered_after).catch(() => null)
       .then(async m => {
         se = m?.outcome ?? { word: 'failed' }  // a throw after the call (review file write) was null before too
         if (!(await once(m?.ids ?? null))) { if (dispatched === false && deferred?.onUnsent) await deferred.onUnsent().catch(() => {}); return }  // a delayed partial dispatch that failed gives the typed follow-up back
