@@ -171,7 +171,7 @@ export async function noteAnswerGate($: any, s: Sess, gate: NonNullable<ReturnTy
 // not consulted), else (8.4.3, opts.unresolved and the server capability feedback_unresolved) an unresolved vote without ids, aimed at the record's
 // retrieval id (`target`: a UUID of a FRESH record; a record older than six hours takes no vote by words; null = no target). The two callers keep their own rules, by option:
 //   key / command (ballot): unresolved false, taskId 'required' (a vote needs a task id; no unresolved path)
-//   typed (onRejection):    unresolved true, taskId 'optional' (an unresolved vote without a task id locks 'none:<at>')
+//   typed (onRejection):    unresolved true, taskId 'optional' (a vote without a task id, unresolved or with ids, locks 'none:<at>': ids need a fresh record, so at is set)
 export type TargetKind = 'evidenced' | 'shown' | 'unresolved' | 'none'
 export type Resolved = { kind: TargetKind; ids: number[]; tsid: string | null; rid?: string; lockKey: string | null; age_s: number | null; state: TargetState
   why?: 'no_record' | 'stale_record' | 'no_ids' | 'no_task_id'; target: string | null; at?: number; fresh: boolean; evidenced: number[]; shownCount: number; scopeOn: boolean | null; tail: string
@@ -193,7 +193,7 @@ export async function resolveTarget($: any, s: Sess, raw: any, o: { unresolved: 
   let kind: TargetKind = ids.length ? (scopeOn === true ? 'shown' : 'evidenced') : unresolved ? 'unresolved' : 'none'
   const why = kind !== 'none' && (o.taskId === 'optional' || tsid) ? undefined : at === undefined ? 'no_record' : !fresh ? 'stale_record' : !ids.length ? 'no_ids' : 'no_task_id'
   if (why) kind = 'none'
-  return { kind, ids, tsid, ...(tsid && isUuid(rec?.retrieval_id) ? { rid: rec.retrieval_id } : {}), lockKey: tsid ?? (unresolved ? `none:${at ?? 'none'}` : null),
+  return { kind, ids, tsid, ...(tsid && isUuid(rec?.retrieval_id) ? { rid: rec.retrieval_id } : {}), lockKey: tsid ?? (unresolved || ids.length ? `none:${at ?? 'none'}` : null),
     age_s: age ?? null, state: stateOf(rec), kept: rec?.kept_past_taskless === true, stretch: rec?.stretch === true,
     ...(why ? { why } : {}), target: unresolved && isUuid(rec?.retrieval_id) ? rec.retrieval_id : null, ...(at !== undefined ? { at } : {}),
     fresh, evidenced, shownCount: fresh ? ints(rec.shown_ids).length : 0, scopeOn, tail: typeof rec?.answer_tail === 'string' ? rec.answer_tail : '' }

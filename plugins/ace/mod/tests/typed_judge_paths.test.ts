@@ -30,19 +30,34 @@ const seed = (h: any) => h.put(REC, JSON.stringify({ task_session_id: 'task-1', 
   retrieval_id: '11111111-2222-4333-8444-555555555555' }))
 
 // ---------- a. a Python-written record (old py_record_down / py_record_empty) ----------
-test('Python record with ids: a typed text judged reject at 0.8 casts ONE downvote of its ids; no task id, so no lock key and no claim dir', async ($, on) => {
+test('Python record with ids: a typed text judged reject at 0.8 casts ONE downvote of its ids; no task id, so the record time is the lock key and its claim dir', async ($, on) => {
   const h = host(on, base()); await start($); await tick(); pyRecord(h, [1003])
   await submit($, TEXT); await settle(h)
   expect([judged(h, TEXT), check(h, TEXT)?.failed, check(h, TEXT)?.prev_ids]).toEqual([1, null, 1])
   expect(queued(h)).toEqual([{ kind: 'downvote', applied_log_ids: [1003], detect_source: 'model', model_conf: 0.8 }])
   const q = h.rows().find((r: any) => r.event === 'vote_queued')
-  expect([q.task_session_id, 'lock_key' in q, claims(h)]).toEqual([null, false, []])
+  const at = h.now() / 1000 - 60
+  expect([q.task_session_id, q.lock_key, claims(h)]).toEqual([null, `none:${at}`, [`${SDIR}/vote-claim-none_${at}`]])
 })
 test('Python record with ids: a second typed text judged reject at 0.8 does not vote again', async ($, on) => {
   const h = host(on, base()); await start($); await tick(); pyRecord(h, [1003])
   await submit($, TEXT); await settle(h)
   await submit($, TEXT2); await settle(h)
   expect(queued(h).length).toBe(1)
+})
+// a hand vote needs a task id (ballot): on such a record it is refused, so the record still takes one feedback across hand and judged votes
+test('Python record with ids: /ace-up is refused (no task id), then a typed text judged reject at 0.8 casts the one vote', async ($, on) => {
+  const h = host(on, base()); await start($); await tick(); pyRecord(h, [1003])
+  expect(await run($, 'ace-up')).toMatch(/Nothing to vote on/)
+  await submit($, TEXT); await settle(h)
+  expect(queued(h).map((f: any) => [f.kind, f.detect_source])).toEqual([['downvote', 'model']])
+  expect(h.rows().filter((r: any) => r.event === 'vote_refused').map((r: any) => [r.path, r.reason])).toEqual([['command', 'no_task_id']])
+})
+test('Python record with ids: a typed text judged reject at 0.8 first, then /ace-down: only the judged vote stands', async ($, on) => {
+  const h = host(on, base()); await start($); await tick(); pyRecord(h, [1003])
+  await submit($, TEXT); await settle(h)
+  expect(await run($, 'ace-down')).toMatch(/Nothing to vote on/)
+  expect(queued(h).map((f: any) => [f.kind, f.detect_source])).toEqual([['downvote', 'model']])
 })
 test('Python record without ids: empty_ids, the judge is not called, no vote', async ($, on) => {
   const h = host(on, base()); await start($); await tick(); pyRecord(h, [])
