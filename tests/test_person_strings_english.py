@@ -27,7 +27,7 @@ GERMAN_WORDS = (
     'achtung bestätigen verbinden anmelden wählen installieren installiert aktualisieren aktualisiert leeren senden löschen '
     'unbekannt aufgaben ergebnis erfolgreich zeichen gekürzt brachten suchergebnisse etwas erneut versuchen tippen geändert '
     'exportiert exportieren starten gefunden fertig extrahiert startet sagt entfernen bereinigt neu schreiben unerwartete '
-    'antwort reparieren einstellungen'
+    'antwort reparieren einstellungen nach kompression empfohlen berechtigungs'
 ).split()
 GERMAN = re.compile(r'(?<!\w)(?:' + '|'.join(map(re.escape, GERMAN_WORDS)) + r')(?!\w)', re.I)
 
