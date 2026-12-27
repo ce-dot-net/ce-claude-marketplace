@@ -1,6 +1,6 @@
 // The AbovePrompt band (8.1.0): nothing when ok; a pending write's ONE confirm button; else exactly one action per
-// problem state (unbound -> Bind, login states -> Log in, not_found/no_access -> Choose another,
-// config_refused -> Rewrite cleaned, cli_missing -> Install ace-cli). Every action runs only on its press.
+// problem state (unbound -> Bind, login states -> Log in, not_found/no_access -> Choose another project,
+// config_refused -> Rewrite without secrets, cli_missing -> Install ace-cli). Every action runs only on its press.
 import { refreshUnbound, startContext } from '../handlers/context'
 import { type Ctx, WARN_LINES, bindInit, cliIds, cliInit, repoWrite, writeBinding, WriteRefused } from '../context/index'
 import { REMOVE_SHADOW_SH, REPO_WRITE_WHY } from '../lib/sh'
@@ -227,9 +227,9 @@ export async function renderBand($: any, L: Load, e: any, next: any) {
     case 'not_logged_in': case 'expired':
       return h(Box, null, line, h(Button, { key: 'login', variant: 'primary', label: 'Log in', onPress: () => startLogin($, L) }), close)
     case 'project_not_found': case 'no_access':
-      return h(Box, null, line, h(Button, { key: 'pick', label: 'Choose another', onPress: pick }), close)
+      return h(Box, null, line, h(Button, { key: 'pick', label: 'Choose another project', onPress: pick }), close)
     case 'config_refused':
-      return h(Box, null, line, h(Button, { key: 'clean', label: 'Rewrite cleaned', onPress: () => cleanRewrite($, L) }), close)
+      return h(Box, null, line, h(Button, { key: 'clean', label: 'Rewrite without secrets', onPress: () => cleanRewrite($, L) }), close)
     case 'cli_missing':
       return h(Box, null, line, h(Button, { key: 'install', label: band.retry ? 'Try again' : 'Install ace-cli', onPress: () => install($, L) }), close)
   }

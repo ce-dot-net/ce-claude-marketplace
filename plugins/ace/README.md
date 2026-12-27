@@ -195,7 +195,7 @@ the ace-cli fallback (no engine) got a 5xx or a timeout. Details: docs/technical
 
 Rejected token notice (8.4.0): when traces land in `dead/` because the server rejected the token (401/403, `last_error`
 `auth`) and the newest such entry is under 30 minutes old, the first prompt of a session shows once:
-`ACE: not logged in, traces are NOT sent (N traces waiting/parked). Please run `ace-cli login`.`
+`ACE: not logged in, traces are NOT sent (N traces waiting / set aside). Please run `ace-cli login`.`
 (N = auth entries of the last 24 h). It reads the queue, not the search; after a login no new entry arrives and the line
 is gone 30 minutes later. At most once per conversation.
 A 403 / `no_access` answer is not a login problem: it is retried (backoff, 3 attempts) and only then lands in `dead/` as `no_access`, without that notice.
@@ -223,7 +223,7 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   `ACE_AUTO_ADOPT=0`), and a file-bound remote teaches the per-machine remote map, so a fresh clone binds by itself.
 - **Status only on problems.** One background `ace-cli status` per session; nothing is shown when ok. On a problem:
   `ACE ▼ <state>` in the status area and one band above the prompt with exactly one action (Bind, Log in,
-  Choose another, Rewrite cleaned, Install ace-cli). A device login starts only on the button press (or
+  Choose another project, Rewrite without secrets, Install ace-cli). A device login starts only on the button press (or
   `/ace-login --approved`); it needs no browser (8.2.5): the URL and the code are shown, open them on any device.
   `server not reachable` heals itself (8.2.4): it is checked again in the background (15 s, 30 s, 60 s, then every
   5 min, at most 30 times) and cleared by the first successful search; the other states stay until you act.

@@ -7,7 +7,7 @@ import S8 from './fixtures/search_8.ts'
 import { HUMAN, PDIR, PROOT, ROOT, SDIR, SID, host, submit } from './helpers.ts'
 import { sha256Hex } from '../lib/cohort.ts'
 
-const LINE = (n: number) => `ACE: not logged in, traces are NOT sent (${n} traces waiting/parked). Please run \`ace-cli login\`.`
+const LINE = (n: number) => `ACE: not logged in, traces are NOT sent (${n} traces waiting / set aside). Please run \`ace-cli login\`.`
 const asked = (h: any) => h.runs.filter((r: any) => r.argv.some((a: string) => a.endsWith('/ace_trace_queue.py') && r.argv.includes('--auth-held')))
 const shown = (h: any) => h.logs.filter((l: string) => l.startsWith('ACE: not logged in'))
 

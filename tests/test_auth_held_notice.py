@@ -35,7 +35,7 @@ def test_recent_auth_entries_count(tmp_path):
         put_dead(tmp_path, i, age=(i + 1) * MIN)
     assert Q.auth_held_count(tmp_path, NOW) == 3
     assert Q.auth_held_line(tmp_path, NOW) == (
-        "ACE: not logged in, traces are NOT sent (3 traces waiting/parked). Please run `ace-cli login`.")
+        "ACE: not logged in, traces are NOT sent (3 traces waiting / set aside). Please run `ace-cli login`.")
 
 
 def test_count_includes_the_older_hours_when_one_is_recent(tmp_path):
