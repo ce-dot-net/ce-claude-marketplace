@@ -321,7 +321,7 @@ test('(n2) privacy: with cwd empty or "/" an absolute path is never "project-rel
     expect(q).toContain(HUMAN.slice(0, 30))
     expect(q).not.toMatch(/Users|name|private|x\.py/)
   }
-  expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN)).toContain('src/a.py')  // the normal case stays
+  expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, HOME)).toContain('src/a.py')  // the normal case stays (a home is known)
 })
 
 const rowOf = (h: any) => h.rows().filter((r: any) => r.event === 'action_trigger')
@@ -387,7 +387,7 @@ test(`(r) privacy allow-list: ${name} is not sent`, async () => {
 })
 test('(r2) the allow-list keeps ordinary project paths (dirs, dots in names, dashes, spaces, @, unicode letters)', async () => {
   for (const p of ['src/deep/foo.py', 'a-b/c_d/x.eslintrc.js', 'docs/My File.md', '@scope/pkg/index.ts', 'src/Größe/ü.py'])
-    expect(actionQuery({ tool: 'Read', file_path: `${CWD}/${p}` }, CWD, HUMAN)).toContain(p)
+    expect(actionQuery({ tool: 'Read', file_path: `${CWD}/${p}` }, CWD, HUMAN, HOME)).toContain(p)
 })
 // home rule: the working folder is trusted as the project root only below home; and no path with a dot segment is sent (no folders, no file name)
 const noPath = (q: string | null, ...bits: string[]) => { expect(q).toContain(HUMAN.slice(0, 30)); expect(q!.startsWith('read ' + HUMAN.slice(0, 10))).toBe(true); for (const b of bits) expect(q).not.toContain(b) }
@@ -417,6 +417,42 @@ test('(r7) home rule wired: a session whose working folder is home sends no path
   const q = queryOf(acts(h)[0]!)
   expect(q).toContain(HUMAN.slice(0, 30))
   expect(q).not.toMatch(/aws|credentials/)
+})
+
+// home rule, both sources: the env HOME (a project's settings env can set it) and the passwd account home (read once per load at session start);
+// compared without letter case; no home known at all = no path (fail closed)
+test('(h1) home rule: HOME unset and no account home known: no path is sent', async () => {
+  noPath(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN), 'src/a.py')
+  noPath(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, [undefined, undefined]), 'src/a.py')
+})
+test('(h2) home rule: HOME empty (or only a slash) and no account home: no path is sent', async () => {
+  noPath(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, ['', undefined]), 'src/a.py')
+  noPath(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, ['/']), 'src/a.py')
+})
+test('(h3) home rule: HOME differs from the account home and the working folder is the account home: no path', async () => {
+  noPath(actionQuery({ tool: 'Read', file_path: `${HOME}/notes/plan.md` }, HOME, HUMAN, ['/tmp/elsewhere', HOME]), 'notes', 'plan')
+  noPath(actionQuery({ tool: 'Read', file_path: `${HOME}/notes/plan.md` }, HOME, HUMAN, [HOME, '/tmp/elsewhere']), 'notes', 'plan')
+})
+test('(h4) home rule: a letter-case difference between the working folder and home still withholds the path', async () => {
+  noPath(actionQuery({ tool: 'Read', file_path: '/Home/U/notes/plan.md' }, '/Home/U', HUMAN, ['/home/u']), 'notes', 'plan')
+  noPath(actionQuery({ tool: 'Read', file_path: '/home/u/notes/plan.md' }, '/home', HUMAN, [undefined, '/HOME/U']), 'notes', 'plan')
+})
+test('(h5) home rule: an ordinary project with either home known keeps its relative path', async () => {
+  for (const homes of [[HOME, undefined], [undefined, HOME], ['', HOME], [HOME, HOME]])
+    expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, homes)).toContain('read src/a.py')
+})
+test('(h6) home rule wired: HOME set elsewhere, the working folder is the account home: no path is sent', async ($, on) => {
+  const { h } = await setup($, on, { root: HOME, cwd: HOME, startCwd: HOME, env: { HOME: '/tmp/elsewhere', ACE_PROJECT_ID: PRJ, ACE_ORG_ID: 'org_t' } })
+  await $.tool.call({ tool: 'Read', file_path: `${HOME}/notes/plan.md` } as any)
+  expect(acts(h).length).toBe(1)
+  const q = queryOf(acts(h)[0]!)
+  expect(q).toContain(HUMAN.slice(0, 30))
+  expect(q).not.toMatch(/notes|plan/)
+})
+test('(h7) home rule wired: HOME empty, the account home known, an ordinary project: the path is sent', async ($, on) => {
+  const { h } = await setup($, on, { env: { HOME: '' } })
+  await $.tool.call(READ as any)
+  expect(queryOf(acts(h)[0]!)).toContain('read src/deep/foo.py')
 })
 
 test('(s) the row caps: lesson_ids at most 50, each id and the retrieval_id at most 64 chars', async ($, on) => {
