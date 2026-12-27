@@ -456,17 +456,16 @@ test('(h7) home rule wired: HOME empty, the account home known, an ordinary proj
 })
 
 // the Bash form follows the full-steps switch (io/state.ts fullStepsEnabled, the learn trace's reading): ON = the whole command, redacted BEFORE the
-// 400 code-point cut, whitespace kept, no task text; OFF = `run <first word>` + the first 80 code points of the redacted task (whitespace collapsed)
+// 400 code-point cut, whitespace kept, no task text; OFF = today's text (v8.4.30): `run <first word>` + the redacted task (whitespace collapsed), cut at 400
 const cp = (x: string, n: number) => [...x].slice(0, n).join('')
-const T80 = cp(HUMAN.replace(/\s+/g, ' ').trim(), 80)
+const TASK = HUMAN.replace(/\s+/g, ' ').trim()
 const CMD = 'npm run zebrabuild -- --flag-qux src/okapi'
 test('(b1) Bash, full steps on: the query is the whole command, nothing of the task', async () => {
   expect(actionQuery({ tool: 'Bash', command: CMD }, CWD, HUMAN, HOME, true)).toBe(CMD)
 })
-test('(b2) Bash, full steps off: `run <first word>` + the first 80 characters of the task; nothing of the command after its first word', async () => {
+test('(b2) Bash, full steps off: `run <first word>` + the task, as in v8.4.30; nothing of the command after its first word', async () => {
   const q = actionQuery({ tool: 'Bash', command: CMD }, CWD, HUMAN, HOME, false)!
-  expect(HUMAN.length).toBeGreaterThan(80)
-  expect(q).toBe(`run npm ${T80}`)
+  expect(q).toBe(`run npm ${TASK}`)
   for (const w of ['zebrabuild', 'flag-qux', 'okapi', ' run ', '--']) expect(q.slice('run npm'.length)).not.toContain(w)
   expect(actionQuery({ tool: 'Bash', command: CMD }, CWD, HUMAN, HOME)).toBe(q)  // the default is the form that sends less
 })
@@ -516,10 +515,16 @@ test('(b8) Bash, a multi-line command / heredoc: on = sent as written (newlines 
 })
 test('(b9) Bash, first word is an env assignment or a path: the off-form head is today\'s (`run` alone); the path rule does not apply to the Bash form', async () => {
   for (const c of ['FOO=1 npm test', './run.sh --fast', '/usr/bin/env python3 x.py']) {
-    expect(actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, false)).toBe(`run ${T80}`)
+    expect(actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, false)).toBe(`run ${TASK}`)
     expect(actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, true)).toBe(c)  // on: the whole command, a path in it included
   }
-  expect(actionQuery({ tool: 'Bash', command: 'foo=1 npm test' }, CWD, HUMAN, HOME, false)).toBe(`run foo ${T80}`)  // today's regex stops at '='
+  expect(actionQuery({ tool: 'Bash', command: 'foo=1 npm test' }, CWD, HUMAN, HOME, false)).toBe(`run foo ${TASK}`)  // today's regex stops at '='
+})
+test('(b12) Bash, full steps off: byte-identical to the v8.4.30 actionQuery for the same inputs (frozen from that function), cut at 400', async () => {
+  const task = 'Please   rebuild the okapi index,\n then check the heron log.\t' + 'zebra okapi heron '.repeat(25)
+  const q = actionQuery({ tool: 'Bash', command: 'heronctl rebuild --all --secret-flag' }, CWD, task, HOME, false)
+  expect(q).toBe('run heronctl Please rebuild the okapi index, then check the heron log. zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra')
+  expect(q).not.toMatch(/rebuild --all|secret-flag/)
 })
 const FS = `${ROOT}/${switchFileFor('full-steps.json', 'org_t', PRJ)}`
 test('(b10) wired: full steps on (no server word against them): the action search sends the whole command; the row carries its length only', async ($, on) => {
@@ -533,10 +538,10 @@ test('(b10) wired: full steps on (no server word against them): the action searc
 for (const [name, o] of [
   ['the server switched full steps off', { files: { [FS]: JSON.stringify({ on: false, at: T0S, org: 'org_t', project: PRJ }) } }],
   ['ACE_TRACE_FULL_STEPS=0', { env: { ACE_TRACE_FULL_STEPS: '0' } }],
-] as const) test(`(b11) wired: ${name}: the action search sends \`run <first word>\` + 80 characters of the task`, async ($, on) => {
+] as const) test(`(b11) wired: ${name}: the action search sends \`run <first word>\` + the task, as in v8.4.30`, async ($, on) => {
   const { h } = await setup($, on, o)
   await $.tool.call({ tool: 'Bash', command: CMD } as any)
-  expect(queryOf(acts(h)[0]!)).toBe(`run npm ${T80}`)
+  expect(queryOf(acts(h)[0]!)).toBe(`run npm ${TASK}`)
 })
 
 test('(s) the row caps: lesson_ids at most 50, each id and the retrieval_id at most 64 chars', async ($, on) => {
