@@ -371,7 +371,7 @@ test('trace parity with ace_after_task.py: fields, effort from classic.Stop, git
 // ---------- trivial-task filter ----------
 
 
-test('a task that names a path under plugins/ or /ace- is real work; the commands themselves stay trivial', async ($, on) => {
+test('a task that names a path under plugins/ or /ace-, or mentions a command in a sentence, is real work; the commands themselves stay trivial', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const work = async (text: string, turnId: string) => {
     await submit($, text)
@@ -382,9 +382,14 @@ test('a task that names a path under plugins/ or /ace- is real work; the command
   await work('fix the marker in plugins/ace/mod/register.ts', 'a')
   await work('rename the folder /opt/ace-tools/bin in the docs', 'b')
   expect(h.learns().length).toBe(2)
+  // a command named inside a sentence is a mention, not the task (was trivial before the command-only rule)
   await work('run /ace-status for this project', 'c')
   await work('please run /plugin install now', 'd')
-  expect(h.learns().length).toBe(2)
+  expect(h.learns().length).toBe(4)
+  // the text is nothing but the command (with its arguments): trivial ('/ace-...' typed as text is already skipped before any task: ace_command)
+  await work('/plugin install now', 'e')
+  await work('/ace-status', 'f')
+  expect(h.learns().length).toBe(4)
 })
 
 test('8.1.0 fix: a pending mid-turn state without a task_session_id anchors null (never undefined): no learn, no error row', async ($, on) => {
