@@ -363,7 +363,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
       const notif = e.origin?.kind === 'task-notification', handback = wrapperOf(text) === 'agent_message' && e.isMeta === true
       if (!anchor && reason === 'machine_prompt' && !e.command && (notif || handback) && !(await readState($, s, 'main')) && !(await disabled($, s))) {
         const from = handback ? agentFrom(text) : undefined
-        stretch = handback ? await startStretch($, L, s, 'peer', reportText(text, from && (L.agentTypes.get(from) ?? from)), { agentId: from })
+        stretch = handback ? await startStretch($, L, s, 'peer', reportText(text, from ? L.agentTypes.get(from) : undefined)  /* the known agent type only, never the raw from= */, { agentId: from })
           : await startStretch($, L, s, 'task-notification', jobText(text), notificationIds(text))
         anchor = stretch.tsid
       }

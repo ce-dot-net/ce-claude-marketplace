@@ -374,16 +374,30 @@ export const recStatus = (t: ToolRec): 'ok' | 'failed' | 'interrupted' | 'denied
   !t.seen ? 'unknown' : t.denied ? 'denied' : t.intr ? 'interrupted' : t.failed ? 'failed' : 'ok'
 
 // Full steps OFF: the closed form of one step, from its tool, status and full labels only (the Python replay strip is the twin:
-// ace_trace_queue._off_step; shared cases tests/fixtures/off_form_cases.ts). action: 'Ran <family>' (Bash), the file label with the
+// ace_trace_queue._off_step; shared cases tests/fixtures/off_form_cases.ts). action: 'Ran <program [subcommand]>' or 'Ran a command' (Bash, offCommand), the file label with the
 // base name (Read / Edit / Write), a closed word (Grep, Glob, Agent / Task, TodoWrite, MultiEdit, NotebookEdit), 'Denied <tool>',
 // else 'Called <tool>'. result: the status word, 'exit <n>' for a Bash exit code, '<n> lines' / '<n> files' where the summary
 // counted. No command argument, pattern, brief or output text. Idempotent (an off-form step maps to itself).
 const OFF_WORD: Record<string, string> = { Grep: 'Searched', Glob: 'Listed files', Agent: 'Spawned task', Task: 'Spawned task', TodoWrite: 'Updated todo list', MultiEdit: 'MultiEdit', NotebookEdit: 'NotebookEdit' }
+// The off form's operation word for a Bash call comes from these CLOSED tables and from nothing else (the full form's family holds flag values,
+// branch, file and script names): the first word's base name when it is a known program (exact, lower case), else 'a command'; a subcommand only
+// for a program with a table, only the token right after the program (a flag there: no subcommand). Never a third token. A compound command
+// (`cd x && git push`) is named by its FIRST word ('Ran cd'), never the later text. The Python replay has the same tables (ace_trace_queue.py
+// _OFF_PROGRAMS / _OFF_SUBCOMMANDS; tests/test_off_form_closed.py checks they are equal). One line each: that test reads them as JSON.
+export const OFF_PROGRAMS: string[] = ["awk", "aws", "az", "bash", "bun", "cargo", "cat", "cd", "chmod", "claude", "cmp", "cp", "curl", "cut", "date", "deno", "df", "diff", "docker", "du", "echo", "egrep", "export", "fgrep", "file", "find", "gcloud", "gh", "git", "go", "grep", "head", "jq", "kubectl", "ls", "make", "mkdir", "mv", "node", "npm", "npx", "perl", "pgrep", "pidof", "pip", "pip3", "pnpm", "popd", "printenv", "printf", "ps", "psql", "pushd", "pwd", "pytest", "python", "python3", "read", "rg", "rm", "rstest", "ruby", "scp", "sed", "set", "sh", "sleep", "sort", "sqlite3", "ssh", "stat", "tail", "tar", "terraform", "test", "tr", "tree", "true", "type", "uniq", "uv", "wc", "wget", "which", "yarn"]
+export const OFF_SUBCOMMANDS: Record<string, string[]> = {"git": ["status", "add", "commit", "push", "pull", "fetch", "checkout", "switch", "merge", "rebase", "log", "diff", "show", "branch", "tag", "stash", "reset", "restore", "clone", "grep", "worktree", "cherry-pick", "revert", "remote"], "npm": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "pnpm": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "yarn": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "bun": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "cargo": ["build", "test", "run", "check", "clippy", "fmt"], "go": ["build", "test", "run", "mod", "vet"], "docker": ["build", "run", "compose", "push", "pull", "exec", "ps", "logs"], "kubectl": ["get", "apply", "delete", "describe", "logs", "exec"], "gh": ["pr", "issue", "repo", "run", "api", "release"], "claude": ["plugin"]}
+export function offCommand(cmd: unknown): string {
+  const w = String(cmd ?? '').trim().split(/\s+/)
+  const prog = (w[0] ?? '').split('/').pop() ?? ''
+  if (!OFF_PROGRAMS.includes(prog)) return 'a command'
+  const sub = w[1]
+  return sub && !sub.startsWith('-') && (OFF_SUBCOMMANDS[prog] ?? []).includes(sub) ? `${prog} ${sub}` : prog
+}
 export function offStep(tool: unknown, status: unknown, action: unknown, result: unknown): [string, string] {
   const t = typeof tool === 'string' && tool ? tool : 'unknown', a = typeof action === 'string' ? action : '', r = typeof result === 'string' ? result : ''
   const st = ['ok', 'failed', 'denied', 'interrupted'].includes(status as string) ? status as string : 'unknown'
   const act = st === 'denied' || a === `Denied ${t}` ? `Denied ${t}`
-    : t === 'Bash' ? (a.includes(' :: ') ? `Ran ${a.split(' :: ')[0]}` : /^Ran \S/.test(a) ? a : 'Ran unknown')
+    : t === 'Bash' ? `Ran ${offCommand(a.includes(' :: ') ? a.slice(a.indexOf(' :: ') + 4) : a.startsWith('Ran ') ? a.slice(4) : '')}`  // the command part of the full label, or an off-form step again
     : t === 'Read' || t === 'Edit' || t === 'Write' ? (/^(Read|Edited|Wrote) /.test(a) ? a : t)
     : OFF_WORD[t] ?? `Called ${t}`
   if (st !== 'ok' && st !== 'failed') return [act, st]
@@ -391,7 +405,8 @@ export function offStep(tool: unknown, status: unknown, action: unknown, result:
     : st === 'ok' && t === 'Read' ? /^(?:Read )?(\d+) lines$/.exec(r) : st === 'ok' && (t === 'Grep' || t === 'Glob') ? /^(?:Found )?(\d+) files$/.exec(r) : null
   return [act, !m ? st : t === 'Bash' ? `exit ${m[1]}` : t === 'Read' ? `${m[1]} lines` : `${m[1]} files`]
 }
-// env off (toolRec full = false): the record itself holds the off form, so no command text is stored either
+// env off (toolRec full = false): the record's action / result hold the off form and no input / output is kept; the record still keeps `hay` (the redacted
+// command, path and pattern text, local only, for the used check) and `key` (the recovery key), both deleted with the record at reap, never sent
 const offRec = (r: ToolRec, full: boolean): ToolRec => { if (!full) [r.action, r.result] = offStep(r.tool, recStatus(r), r.action, r.result); return r }
 export function taskOutcome(tools: ToolRec[], rule: typeof OUTCOME_RULES[number] = OUTCOME_RULE): { success?: boolean; failed_steps: number; denied_steps: number; aborted: boolean } {
   const st = tools.map(t => ({ s: t.intr ? 'interrupted' : t.denied ? 'denied' : t.failed ? 'failed' : 'ok', key: t.key ?? t.tool, dec: t.dec ?? DECISIVE_TOOLS.includes(t.tool) }))

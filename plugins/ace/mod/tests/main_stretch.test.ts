@@ -309,7 +309,7 @@ test('P2 a sub-agent hand-back that opens a turn: not searched, a machine stretc
   expect(h.files.get(`${SDIR}/user-messages-queue.json`) ?? '').toContain(CORR)
   expect(turnEnds(h).at(-1)).toMatchObject({ attached: 'machine_stretch', task_session_id: st.task_session_id, continuation_seq: 1 })
   await meta($, REPORT('a0123456789abcdef'), 'unclassified')  // an agent no launch record knows: its id names it, no continuation_of
-  expect([h.state()!.user_prompt, 'continuation_of' in h.state()!]).toEqual(['Woken by: a hand-back from a0123456789abcdef', false])
+  expect([h.state()!.user_prompt, 'continuation_of' in h.state()!]).toEqual(['Woken by: a hand-back from an agent', false])  // an unknown type: never the raw from= id (was the id)
   await $.turn.start({ text: 'x', turnId: 't3' } as any); await bash($, 'one'); await bash($, 'two'); await complete($, 't3')
   expect(rowsOf(h, 'learn_skipped').at(-1)).toMatchObject({ reason: 'no_substantial_work' })
 })

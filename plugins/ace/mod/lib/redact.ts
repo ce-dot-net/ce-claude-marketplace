@@ -925,11 +925,27 @@ function deepWalk(v: any, depth: number, f: Deep): any {
 }
 // The entries of an object: secret keys and name/value pairs drop their value; a PII key (email, mail, iban, phone, tel, telefon, ...)
 // gives its value a kind (Round 13), which also holds for every element and nested value below it (Round 15: arrays, objects).
+// keys repeat (the same few names in every tool result): memoised per reading, ponytail: a cap of 10k keys, then no more caching
+const keyStrCache = new Map<string, string>()
+const keyStr = (f: Deep, k: string): string => {
+  const c = (f === DEEP_FINAL ? 'F' : 'P') + k
+  let r = keyStrCache.get(c)
+  if (r === undefined) { r = f.str(k); if (keyStrCache.size < 10_000) keyStrCache.set(c, r) }
+  return r
+}
+// A KEY is redacted like a string value (an e-mail address or a token used as a key); a redacted key that collides with another gets _2, _3 ...
 function deepObject(v: any, depth: number, inherited: string | undefined, nv: boolean, f: Deep): any {
+  const used = new Set<string>()
+  const outKey = (k: string) => {
+    let r = keyStr(f, k)
+    if (r !== k) for (let i = 2, b = r; used.has(r) || (r !== k && Object.prototype.hasOwnProperty.call(v, r)); i++) r = `${b}_${i}`
+    used.add(r)
+    return r
+  }
   return Object.fromEntries(Object.entries(v).map(([k, x]) => {
-    if (f.key(k) || (nv && k === 'value')) return [k, '[redacted]']
+    if (f.key(k) || (nv && k === 'value')) return [outKey(k), '[redacted]']
     const kind = keyForms(k).map(x => piiKind(x)).find(Boolean) ?? inherited
-    return [k, kind ? kindValue(x, kind, depth + 1, f) : deepWalk(x, depth + 1, f)]
+    return [outKey(k), kind ? kindValue(x, kind, depth + 1, f) : deepWalk(x, depth + 1, f)]
   }))
 }
 function kindValue(x: any, kind: string, depth: number, f: Deep): any {
