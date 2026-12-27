@@ -5,6 +5,14 @@ export const cps = (s: string) => Array.from(s)
 export const cpLen = (s: string) => { let n = 0; for (const _ of s) n++; return n }
 export const cpSlice = (s: string, n: number) => cps(s).slice(0, n).join('')
 export const normWs = (t: unknown) => String(t ?? '').split(/\s+/).filter(Boolean).join(' ')
+// before a text that is SENT is redacted (a sequence or a control inside a secret or between a cue and its colon would hide it from the rules):
+//  1. whole escape sequences go: CSI (ESC [ or 0x9b ... final byte), the string sequences OSC / DCS / SOS / PM / APC (7-bit ESC ] P X ^ _ or 8-bit
+//     0x9d 0x90 0x98 0x9e 0x9f, up to BEL or ST = ESC \ or 0x9c; unterminated: to the end of the line), and the short escapes (ESC, intermediates, final);
+//  2. the controls that SEPARATE become a newline (CRLF, a lone CR, VT, FF, NEL 0x85, NUL): deleting them would glue two tokens and hide a path or a cue;
+//  3. every other C0 / C1 control is deleted; newline and tab stay.
+const ESC_SEQ = /(?:\x1b\[|\x9b)[0-?]*[ -\/]*[@-~]|(?:\x1b[\]PX^_]|[\x90\x98\x9d\x9e\x9f])[^\x07\x1b\x9c\n]*(?:\x07|\x1b\\|\x9c)?|\x1b[ -\/]*[0-~]/g
+export const stripControls = (t: unknown) => String(t ?? '').replace(ESC_SEQ, '').replace(/\r\n/g, '\n').replace(/[\r\x0b\x0c\x85\x00]/g, '\n')
+  .replace(/[\x01-\x08\x0e-\x1f\x80-\x84\x86-\x9f]/g, '')
 
 // ---------- utils/machine_prompts + ace_before_task._skip_reason ----------
 export const MACHINE_PROMPT_PREFIXES = ['<task-notification', '<agent-message', '<cross-session-message',
@@ -115,6 +123,6 @@ export function subagentBrief(prompt: string): string {
   const i = prompt.indexOf(WORKFLOW_MARKER)
   return (i >= 0 ? prompt.slice(i + WORKFLOW_MARKER.length) : prompt).trim()
 }
-// Its first 500 code points: the search query, its reuse key, the skip rules and the learn's trivial gate.
+// Its first 500 code points: the skip rules and the learn's trivial gate (always), and the search text of the form head500 (lib/search_text.ts).
 export const SUBAGENT_QUERY_MAX = 500
 export const subagentQuery = (prompt: string): string => cpSlice(subagentBrief(prompt), SUBAGENT_QUERY_MAX)

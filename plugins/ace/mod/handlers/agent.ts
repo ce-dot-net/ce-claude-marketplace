@@ -9,11 +9,22 @@ import { type Load, type Sess, readState, searchOrigin, updateState, uuid, type 
 import { injectedContents } from '../lib/evidence'
 import { noteReceipt } from './show_receipt'
 import { type StateUpdate, shownScoresOf, shownUpdate } from '../lib/state'
-import { skipReason, subagentBrief, subagentQuery } from '../lib/text'
+import { cpLen, skipReason, subagentBrief, subagentQuery } from '../lib/text'
+import { type SentForm, subagentSearch } from '../lib/search_text'
 import { redact, redactedEmpty } from '../lib/redact'
 import { continueTask, noteLaunch, wakeKind } from '../io/continuation'
 import { switchOn } from '../lib/switches'
 
+// the sub-agent's ONE search text (lib/search_text.ts subagentSearchText, the form SEARCH_TEXT.form; `description` = the parent's short description),
+// redacted AFTER it is built, as the 500 always was; '' (nothing to search for in that form): the head500 text (`fallback` = the redacted 500)
+// every form is built from the brief redacted WHOLE before any cut (lib/search_text.ts); the raw 500 never leaves the machine (skip rules, trivial gate)
+export const searchTextOf = (prompt: string, description: unknown): { text: string; form: SentForm } => {
+  const b = subagentSearch(prompt, typeof description === 'string' ? description : undefined)
+  const t = redact(b.text)
+  return t.trim() || b.form !== 'dense' ? { text: t, form: b.form } : { text: redact(subagentSearch(prompt, undefined, 'head500').text), form: 'head500_fallback' }
+}
+// the search row's text-free fields: the form (closed word: dense | head500 | head500_fallback) and the code points sent
+export const textFields = (q: { text: string; form: SentForm }) => ({ query_form: q.form, query_len: cpLen(q.text) })
 export async function logSubagentError($: any, s: Sess, sr: any) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, source: 'mod' }) }
 export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: string, agentType: string, tsid: string, t0: number, parent: string | undefined, extra: any) {
   const attr = `agent-type="${String(agentType).replace(/"/g, '&quot;')}"`
@@ -33,7 +44,7 @@ export async function anchorRun($: any, L: Load, s: Sess, key: string, text: str
   const query = subagentQuery(text)
   await updateState($, L, s, key, { tsid: uuid(), userPrompt: subagentBrief(text) || fallback, hook: 'SubagentStart', parentTaskId: parent, agentType }, true)
   const skip = query ? skipReason(query, s.minChars, s.extraPrefixes) ?? (redactedEmpty(query, redact(query)) ? 'redacted_empty' : null) : null
-  if (query && !skip) L.late.set(key, redact(query))  // the stored late query is the text sent: redacted (the skip check reads the raw text)
+  if (query && !skip) L.late.set(key, searchTextOf(text, fallback))  // the stored late text is the text sent: redacted (the skip check reads the raw 500); `fallback` is the spawn's description
   else if (skip) await skipLog($, s, L.interactive, 'SubagentStart', skip, { late: true })
 }
 // Workflow placeholder (§13.1): the prompt agent.spawn searched for is not what the agent runs, so its patterns never
@@ -59,14 +70,16 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
     await skipLog($, s, L.interactive, 'SubagentStart', skip)
     return { out: e, state }
   }
-  const cached = await reuseGet($, L, s, 'subagent', query, 'spawn:' + tsid)  // a spawn is a new agent: it has used nothing yet
-  const sr: any = cached ? hitResult(cached) : await search($, s, query, tsid, SEARCH_MS, tsid, await searchOrigin($, L, s), L)
-  if (!cached) await reuseStore($, L, s, 'subagent', query, 'spawn:' + tsid, sr.resp)
+  // the text SENT (the form's, redacted); the reuse key follows it, so an answer to one text is never served for another (head500: the same key as before)
+  const q = searchTextOf(e.prompt, e.description), sent = q.text
+  const cached = await reuseGet($, L, s, 'subagent', sent, 'spawn:' + tsid)  // a spawn is a new agent: it has used nothing yet
+  const sr: any = cached ? hitResult(cached) : await search($, s, sent, tsid, SEARCH_MS, tsid, await searchOrigin($, L, s), L)
+  if (!cached) await reuseStore($, L, s, 'subagent', sent, 'spawn:' + tsid, sr.resp)
   if (!sr.resp) {
     await logSubagentError($, s, sr)
     return { out: e, state }
   }
-  const r = await subagentRender($, L, s, sr, query, e.subagentType, tsid, t0, state.parentTaskId, { workflow: e.workflow?.runId, cache_hit: !!cached })
+  const r = await subagentRender($, L, s, sr, sent, e.subagentType, tsid, t0, state.parentTaskId, { workflow: e.workflow?.runId, cache_hit: !!cached, ...textFields(q) })
   return { out: r.context ? { ...e, prompt: `${e.prompt}\n\n${r.context}` } : e,
     state: { ...state, ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: shownScoresOf(r), renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', rendered: r.rendered, ...armState(r),
       contents: injectedContents(r.patterns, r.ids) } }

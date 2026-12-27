@@ -1,0 +1,55 @@
+// The sub-agent's SEARCH TEXT, built apart from the first 500 code points the skip rules and the learn's trivial gate keep reading (lib/text.ts subagentQuery).
+// Pure: no `$`, no I/O. Its own module because the dense rule needs lib/evidence.ts evidenceTokens, and lib/evidence.ts imports lib/text.ts (no cycle).
+//   head500  the first 500 code points of the brief REDACTED WHOLE first (cut after redaction: a secret straddling code point 500 is never cut in half
+//            and then missed; the raw 500 stays for the local skip rules and the trivial gate only)
+//   dense    the measured winner: a faithful port of queryDense (arya-work/research/measure/declared/query_variants.ts, ruling C571): the parent's short
+//            description, then the brief's sentences that carry the most distinctive tokens, picked by score and emitted in their original order, <= 2,000
+// The caller redacts the text once more (handlers/agent.ts: redaction stays after the build); the reuse key follows the text sent.
+import { SUBAGENT_QUERY_MAX, cps, cpSlice, normWs, stripControls, subagentBrief } from './text'
+import { evidenceTokens } from './evidence'
+import { redact } from './redact'
+
+export type QueryForm = 'head500' | 'dense'
+// THE switch: the form every sub-agent search uses. An internal constant (no env flag, no setting). A holder object only so a test can pin the control
+// form (and put it back); nothing in the plugin writes it.
+export const SEARCH_TEXT: { form: QueryForm } = { form: 'dense' }
+export const SEARCH_TEXT_MAX = 2000
+
+// the brief's distinctive tokens: evidenceTokens over 600-code-point windows (its own content cap), each once in first-seen order, strong ones first
+export function tokensOf(brief: string): string[] {
+  const a = cps(subagentBrief(brief)), strong: string[] = [], weak: string[] = [], seen = new Set<string>()
+  for (let i = 0; i < a.length; i += 600) for (const [t, s] of evidenceTokens(a.slice(i, i + 600).join(''))) { if (seen.has(t)) continue; seen.add(t); (s ? strong : weak).push(t) }
+  return [...strong, ...weak]
+}
+// dense, AS MEASURED (same split, scoring, order rule, joins and cuts; the lengths below are UTF-16 where the study used .length / .slice, code points
+// where it used cps / cpSlice). The first half of the token list (at least one) weighs 2, the rest 1; a sentence's score is its weight sum over
+// sqrt(max(40, length)); sentences under 12 units are dropped; picked best first while they fit, then emitted in brief order.
+export function queryDense(brief: string, description: string | undefined, max = SEARCH_TEXT_MAX): string { return denseParts(brief, description, max).text }
+// the same rule, also saying how many sentences of the brief it took (0 = the text is the description alone)
+export function denseParts(brief: string, description: string | undefined, max = SEARCH_TEXT_MAX): { text: string; taken: number } {
+  const b = subagentBrief(brief), toks = tokensOf(brief), strong = new Set(toks.slice(0, Math.max(1, Math.ceil(toks.length / 2))))
+  const sents = b.split(/(?<=[.!?:;])\s+|\n+/).map(x => normWs(x)).filter(x => x.length >= 12)
+  const score = (x: string) => { const l = x.toLowerCase(); let n = 0; for (const t of toks) if (l.includes(t)) n += strong.has(t) ? 2 : 1; return n / Math.sqrt(Math.max(40, x.length)) }
+  const head = redact(normWs(description ?? '')).slice(0, 200)
+  const order = sents.map((x, i) => ({ i, x, s: score(x) })).filter(o => o.s > 0).sort((p, q) => q.s - p.s || p.i - q.i)
+  const take = new Set<number>(); let n = cps(head).length
+  for (const o of order) { const len = cps(o.x).length + 1; if (n + len > max) continue; take.add(o.i); n += len }
+  const body = sents.filter((_, i) => take.has(i)).map(x => redact(x)).join(' ')
+  return { text: cpSlice([head, body].filter(Boolean).join('. ').replace(/\.\. /g, '. '), max), taken: take.size }
+}
+
+// the closed word of the form a search text was built in: head500_fallback = the dense rule took no sentence of the brief (a brief without distinctive
+// tokens), so today's text is sent rather than the description alone
+export type SentForm = QueryForm | 'head500_fallback'
+// THE function: the sub-agent's ONE search text for its prompt and the parent's short description (agent.spawn `description`; none: an empty head),
+// and the form it was built in. dense that takes no sentence of the brief falls back to the head500 text.
+// dense gets the brief REDACTED WHOLE first: the rule redacts each sentence after its split, and a secret whose cue sits in another line or sentence
+// (a `password:` label above its value) is then no longer recognised (seen: tests/agent_brief.test.ts redaction cases). Safety before byte-equality.
+export function subagentSearch(prompt: string, description?: string, form: QueryForm = SEARCH_TEXT.form): { text: string; form: SentForm } {
+  const red = redact(stripControls(prompt))  // the whole prompt, control characters and escape sequences out, before any cut (the workflow marker survives as plain text)
+  const head500 = cpSlice(subagentBrief(red), SUBAGENT_QUERY_MAX)
+  if (form !== 'dense') return { text: head500, form: 'head500' }
+  const d = denseParts(red, description === undefined ? undefined : stripControls(description))  // the description is sent too (the dense head)
+  return d.taken ? { text: d.text, form: 'dense' } : { text: head500, form: 'head500_fallback' }
+}
+export const subagentSearchText = (prompt: string, description?: string, form: QueryForm = SEARCH_TEXT.form): string => subagentSearch(prompt, description, form).text

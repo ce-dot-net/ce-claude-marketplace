@@ -101,7 +101,7 @@ export type Load = {
   toolBytes?: Map<string, number>               // round 5 F8: running JSON size of tools.get(key)
   spawnPrompts: Map<string, string>             // workflow agentId -> the prompt agent.spawn saw
   placeholders: Set<string>                     // spawn prompts proven to be a workflow's placeholder: no search for them
-  late: Map<string, string>                     // agentId -> query: a run whose prompt no hook can rewrite gets its patterns at its first tool call
+  late: Map<string, { text: string; form: string }>  // agentId -> the search text (redacted) and its form word: a run whose prompt no hook can rewrite gets its patterns at its first tool call
   agentTypes: Map<string, string>               // agents this load saw spawn (a turn.start of one without state is a wake)
   earlyStart: Map<string, string>               // agentId -> turn.start text, heard before its agent.spawn settled
   agentEffort: Map<string, string>              // classic.SubagentStop's effort for that agent's turn.complete

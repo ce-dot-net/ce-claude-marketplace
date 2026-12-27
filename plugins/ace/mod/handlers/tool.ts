@@ -1,6 +1,6 @@
 // tool.call: tool records for the learn, the late subagent inject at a run's first tool call, the domain shift.
 import { noteSwallowed } from '../io/health'
-import { logSubagentError, subagentRender } from './agent'
+import { logSubagentError, subagentRender, textFields } from './agent'
 import { armState } from './prompt'
 import { reinjectIds } from './compose'
 import { readJson, readText } from '../io/fs'
@@ -24,8 +24,9 @@ const FRAMED = '\n' + FRAMING_LINE  // 8.4.5: the framing line after every domai
 // for subagents: matched by name, the input read untyped.
 export const HANDBACK_TOOL = 'SubagentHandback'
 export async function lateInject($: any, L: Load, s: Sess, key: string): Promise<string | null> {
-  const query = L.late.get(key)
-  if (query === undefined) return null
+  const q = L.late.get(key)
+  if (q === undefined) return null
+  const query = q.text
   L.late.delete(key)
   const st = await readState($, s, key)
   if (!st || await disabled($, s)) return null
@@ -34,7 +35,7 @@ export async function lateInject($: any, L: Load, s: Sess, key: string): Promise
   const tsid: string = st.task_session_id
   const sr = await search($, s, query, tsid, DOMAIN_MS, tsid, await searchOrigin($, L, s), L)
   if (!sr.resp) { await logSubagentError($, s, sr); return null }
-  const r = await subagentRender($, L, s, sr, query, st.agent_type ?? 'unknown', tsid, t0, st.parent_task_id, { late: true })
+  const r = await subagentRender($, L, s, sr, query, st.agent_type ?? 'unknown', tsid, t0, st.parent_task_id, { late: true, ...textFields(q as any) })
   await updateState($, L, s, key, { after, ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: shownScoresOf(r), renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', rendered: r.rendered, ...armState(r),
     contents: injectedContents(r.patterns, r.ids) })
   return r.context
