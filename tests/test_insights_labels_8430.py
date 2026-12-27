@@ -72,16 +72,16 @@ def test_headline_is_the_newest_released_version_with_20_tasks_private_builds_ap
     rows = _many('a', 21, '8.4.25', 'a') + _many('b', 25, '8.4.28', 'b') + _many('c', 3, '8.4.29', 'c') + _many('p', 3, '8.4.99', 'p')
     t = ai.relevance_report(rows)
     h = headline(t)
-    assert h[0].startswith('Brachten die Suchergebnisse etwas? (versions: 8.4.28, chosen as the newest released version with at least 20 tasks')
+    assert h[0].startswith('Did the search results help? (versions: 8.4.28, chosen as the newest released version with at least 20 tasks')
     assert hrow(t, 'person (typed)')[1] == '25'
     lines = t.splitlines()
     i = lines.index('private builds (never the headline; their own rows):')
     assert i > lines.index(ai.FIXED_USED_LINE) and cells(lines[i + 2])[:3] == ['8.4.99 (private build)', 'person (typed)', '3']
     # none has 20: the released version with the most tasks; private builds never
     t2 = ai.relevance_report(_many('a', 5, '8.4.25', 'a') + _many('b', 3, '8.4.28', 'b') + _many('p', 9, '8.4.99', 'p'))
-    assert headline(t2)[0].startswith('Brachten die Suchergebnisse etwas? (versions: 8.4.25, chosen as no released version has 20 tasks: the one with the most (5)')
+    assert headline(t2)[0].startswith('Did the search results help? (versions: 8.4.25, chosen as no released version has 20 tasks: the one with the most (5)')
     t3 = ai.relevance_report(_many('p', 4, '8.4.99', 'p'))
-    assert t3.splitlines()[0] == 'Brachten die Suchergebnisse etwas? none in this log (no released version in this log: private builds only, see below)'
+    assert t3.splitlines()[0] == 'Did the search results help? none in this log (no released version in this log: private builds only, see below)'
 
 
 def test_tasks_without_a_learn_row_and_the_long_prompt_hint():

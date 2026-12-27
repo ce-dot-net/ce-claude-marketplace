@@ -499,7 +499,7 @@ def _link(entries, splits=None):
     if last is not None:
         ex = last["exec"]
         tm = _when(ex)
-        last_task = {"time": tm.strftime("%Y-%m-%dT%H:%M:%SZ") if tm else "unbekannt", "tools": _int(ex.get("tools_executed")),
+        last_task = {"time": tm.strftime("%Y-%m-%dT%H:%M:%SZ") if tm else "unknown", "tools": _int(ex.get("tools_executed")),
                      "used": _used_of(ex), "shown": _int(ex.get("patterns_used_count")), "source": _label(ex.get("used_source") or "none"),
                      "success": ex.get("success") if isinstance(ex.get("success"), bool) else None, "learning_sent": ex.get("learning_sent") is True,
                      "outcome": last["cls"]}
@@ -582,7 +582,7 @@ def relevance_report(entries: List[Dict[str, Any]], splits=None, sink=None) -> s
     try:
         return _relevance_report_body(entries, splits, sink)
     except Exception as exc:
-        return "Relevanz-Analyse nicht möglich (Fehlerklasse: %s)" % re.sub(r"[^A-Za-z0-9_]", "", type(exc).__name__)[:60]
+        return "Relevance analysis not possible (error class: %s)" % re.sub(r"[^A-Za-z0-9_]", "", type(exc).__name__)[:60]
 
 
 def _relevance_report_body(entries: List[Dict[str, Any]], splits=None, sink=None) -> str:
@@ -645,18 +645,18 @@ def _detail_lines(entries, splits=None) -> list:
     learned = o.get("dispatched", 0) + o.get("sinked", 0)
     loss = sorted(((c, k) for k, c in o.items() if k not in ("dispatched", "sinked")), key=lambda x: (-x[0], x[1]))
     known = m["with_exec"] - m["used_unknown"]
-    head = ("Alle Hauptagent-Aufgaben (jede Herkunft zusammen; je Herkunft im Kopfblock oben): USED %s der Hauptaufgaben mit Ausführungszeile · über alle Hauptaufgaben %s · "
-            "ohne Ausführungszeile: %d von %d Hauptaufgaben, nicht im Anteil · Subagenten: USED %s der Ausführungen, über alle %d Einheiten (Start oder Ausführung) %s · "
-            "Lernergebnis %s, größter Verlust: %s") % (
+    head = ("All main-agent tasks (every origin together; per origin in the head block above): USED %s of the main tasks with an execution row · over all main tasks %s · "
+            "without an execution row: %d of %d main tasks, not in the share · subagents: USED %s of the executions, over all %d units (start or execution) %s · "
+            "learn outcome %s, biggest loss: %s") % (
         _share(m["used_tasks"], known), _share(m["used_tasks"], n), m["no_execution"], n,
         _share(s["used_tasks"], s["executions"] - s["used_unknown"]), s["starts"], _share(s["used_tasks"], s["starts"]),
-        _share(learned, sum(o.values())), ("%s (%d)" % (loss[0][1], loss[0][0])) if loss else "keiner")  # numerator and denominator: the same task set
+        _share(learned, sum(o.values())), ("%s (%d)" % (loss[0][1], loss[0][0])) if loss else "none")  # numerator and denominator: the same task set
     if m["partial_tasks"]:
         head += " · %s" % _partial_text(m)
     if m["deferred_tasks"]:
         head += " · %s" % _deferred_text(m)
     if n < 30:
-        head += " · TOO SMALL (%d Aufgaben, unter 30)" % n
+        head += " · TOO SMALL (%d tasks, under 30)" % n
     f = lambda v: "n/a" if v is None else ("%.1f" % v)
     out = [head, "", "Used per main task (USED share = tasks with >= 1 used lesson / tasks with an execution; shown is the number shown):",
            "  Main tasks: %d · with execution %d · shown %d (of which executions with known usage %d) · used %d · USED share %s" % (
@@ -691,7 +691,7 @@ def _detail_lines(entries, splits=None) -> list:
            "  rows without a task in the window: %d" % d["outcomes_unlinked"],
            "Subagent learn outcome per run (one class each): " + (", ".join("%s %d" % kv for kv in sorted(s["outcomes"].items())) or "none")
            + " · outcome rows without a run: %d" % s["outcomes_unlinked"],
-           "  Berechtigungs-Traces: sinked %d, lost %d, skipped %d (permission gate, not a task's learning)" % (
+           "  Permission traces: sinked %d, lost %d, skipped %d (permission gate, not a task's learning)" % (
                d["permission"].get("sinked", 0), d["permission"].get("lost", 0), d["permission"].get("skipped", 0)), ""]
     return out
 
@@ -739,9 +739,9 @@ def generate_text_report(entries, hours: int = 12, splits=None, sink=None) -> st
         last = None
     if last:  # counts and labels only: no prompt text
         ok = last["success"]
-        out.append("Last task: %s · tools executed %s · outcome %s" % (last["time"], last["tools"] if last["tools"] is not None else "unbekannt", last["outcome"]))
-        out.append("  used %s/%s (%s) · Ergebnis %s · learning %s" % (last["used"] if last["used"] is not None else 0, last["shown"] or 0, last["source"],
-                   "unbekannt" if ok is None else "erfolgreich" if ok else "fehlgeschlagen", "sent" if last["learning_sent"] else "NOT sent"))
+        out.append("Last task: %s · tools executed %s · outcome %s" % (last["time"], last["tools"] if last["tools"] is not None else "unknown", last["outcome"]))
+        out.append("  used %s/%s (%s) · result %s · learning %s" % (last["used"] if last["used"] is not None else 0, last["shown"] or 0, last["source"],
+                   "unknown" if ok is None else "succeeded" if ok else "failed", "sent" if last["learning_sent"] else "NOT sent"))
     out.append("\nEvidenced use per arm (main tasks):")
     for arm in ("budget", "full", "control", "budget+layout_a", "budget+layout_a+hint", "full+layout_a", "full+layout_a+hint"):  # layout (a) arms: own rows
         rows = [e for e in execs if e.get("render_cohort") == arm]
@@ -1111,7 +1111,7 @@ def _headline_era(recs):
 
 
 def headline_block(recs, era, why="", hint=None) -> list:
-    title = "Brachten die Suchergebnisse etwas?"
+    title = "Did the search results help?"
     rs = [r for r in recs if r["era"] == era] if era is not None else []
     out = []
     if not rs:
@@ -1743,7 +1743,7 @@ def main(argv=None) -> int:
     try:
         print(generate_text_report(events, hours=args.hours, splits=args.split, sink=sink))
     except Exception as exc:
-        print("Relevanz-Analyse nicht möglich (Fehlerklasse: %s)" % re.sub(r"[^A-Za-z0-9_]", "", type(exc).__name__)[:60])
+        print("Relevance analysis not possible (error class: %s)" % re.sub(r"[^A-Za-z0-9_]", "", type(exc).__name__)[:60])
     if sink is not None:
         print("sink dir: %d trace files, %d unreadable%s" % (sink["files"], sink["unreadable"], " (directory not readable)" if sink["dir_missing"] else ""))
     if len(paths) > 1:

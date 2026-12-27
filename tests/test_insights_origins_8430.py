@@ -59,7 +59,7 @@ def cells(line):
 
 def headline(t):
     lines = t.splitlines()
-    i = next(k for k, x in enumerate(lines) if x.startswith('Brachten die Suchergebnisse etwas?'))
+    i = next(k for k, x in enumerate(lines) if x.startswith('Did the search results help?'))
     j = lines.index(ai.FIXED_USED_LINE, i)
     return lines[i:j + 1]
 
@@ -121,7 +121,7 @@ def test_a3_no_share_over_100_percent_numerator_and_denominator_from_one_set():
     for i in range(5):
         rows += [search('p%d' % i, 1, origin='composer'), execu('p%d' % i, 1, 0, partial=True), ev('learn_dispatched', 'p%d' % i)]
     t = ai.relevance_report(rows)
-    assert 'Lernergebnis 8/8 (n < 20)' in t                     # was 'Lernergebnis 8/3': partial tasks in the numerator only
+    assert 'learn outcome 8/8 (n < 20)' in t                     # was 'learn outcome 8/3': partial tasks in the numerator only
     for x in re.findall(r'\((\d+\.\d)%\)', t):
         assert float(x) <= 100.0
     for r in ai.task_records(rows):
@@ -216,7 +216,7 @@ def test_c1_per_version_table_private_builds_apart_breaks_named():
 
 def test_c2_no_share_across_a_break_headline_and_detail_are_the_newest_era():
     t = ai.relevance_report(version_rows())
-    assert headline(t)[0].startswith('Brachten die Suchergebnisse etwas? (versions: 8.4.28, chosen as no released version has 20 tasks')
+    assert headline(t)[0].startswith('Did the search results help? (versions: 8.4.28, chosen as no released version has 20 tasks')
     assert [cells(x)[0] for x in headline(t)[2:-2] if cells(x)[0] in ai.GROUPS] == [ai.G_INFER]
     assert 'Detail lines below: versions of the headline block only' in t
     assert 'Main tasks: 1 · with execution 1' in t
@@ -389,7 +389,7 @@ def test_f2_all_logs_per_project_table_and_the_vote_join_across_files(tmp_path, 
     _w(root / 'b/proj2' / L / 'ace-relevance.jsonl', p2)
     ai.main(['--mode', 'text', '--hours', '24', '--all-logs', str(root)])
     out = capsys.readouterr().out
-    assert out.index('Per project') < out.index('Brachten die Suchergebnisse etwas?')
+    assert out.index('Per project') < out.index('Did the search results help?')
     tab = [cells(x) for x in block(out, 'Per project')[2:]]
     assert [(r[0], r[2], r[3]) for r in tab] == [('a/proj1', 'person (typed)', '2'), ('b/proj2', 'person (typed)', '1')]
     assert 'per vote (1): ended vote_delivered 1' in out
@@ -406,7 +406,7 @@ def test_f3_default_call_of_the_mod_still_works(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(ai, '_resolve_relevance_path', lambda: log)
     assert ai.main(['--mode', 'text', '--hours', '24']) == 0
     out = capsys.readouterr().out
-    assert out.startswith('[ACE Recap] Last 24h:') and 'Brachten die Suchergebnisse etwas?' in out and 'Per project' not in out
+    assert out.startswith('[ACE Recap] Last 24h:') and 'Did the search results help?' in out and 'Per project' not in out
 
 
 # ---------- g. the headline block ----------
@@ -419,7 +419,7 @@ def test_g_headline_title_header_legend_and_the_one_fixed_line():
     assert cells(h[1]) == ['group', 'tasks', 'speaks for', 'shown', 'used', 'declared', 'self-eval', 'token', 'mentioned', 'both', 'unknown evidence', 'nothing shown', 'the rest mainly']
     assert any(x.strip().startswith('legend:') for x in h)
     assert '  legend: automation that types into a terminal, and sdk or channel messages, look like a person in released rows' in h
-    assert ai.relevance_report([]).splitlines()[0] == 'Brachten die Suchergebnisse etwas? none in this log'
+    assert ai.relevance_report([]).splitlines()[0] == 'Did the search results help? none in this log'
 
 
 # ---------- h. repeated showing without use ----------
@@ -472,7 +472,7 @@ def test_text_free_no_free_text_value_is_ever_printed(tmp_path):
     rows = marker_rows()
     for t in (ai.relevance_report(rows, sink=ai.load_sink_dir(str(sink))), ai.generate_text_report(rows, hours=10 ** 6)):
         assert 'SECRETMARK' not in t and 'secretmark' not in t
-        assert 'Relevanz-Analyse nicht möglich' not in t
+        assert 'Relevance analysis not possible' not in t
 
 
 def test_deterministic_same_input_same_output_in_any_order():
@@ -494,5 +494,5 @@ def test_robust_wrong_types_never_raise():
         for bad in BAD:
             rows = [dict(r, **{f: bad}) for r in base]
             t = ai.relevance_report(rows)
-            assert 'Relevanz-Analyse nicht möglich' not in t, (f, bad)
-            assert 'Brachten die Suchergebnisse etwas?' in t
+            assert 'Relevance analysis not possible' not in t, (f, bad)
+            assert 'Did the search results help?' in t
