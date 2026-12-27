@@ -434,11 +434,6 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
           // (non_voter), a relay or a machine origin (task_origin) never resets.
           if (anchor && !pst?.non_voter && !pst?.task_origin) { L.turnOpener = 'person'; await resetAnswers($, L, s) }
         } else anchor = (s && (await readState($, s, 'main'))?.task_session_id) ?? null
-        // a SHORT text of the person typed while a turn ran (too short for a waiting task file: prompt.ts keeps its text-free head in L.waitingTyped) that the
-        // host now runs as its OWN turn: this turn's text is that text, so this moment is the person's last typed prompt, as above. In memory only: after
-        // a reload it is not seen (no reset; the turn's opener word is then 'other', never a machine word).
-        const w = L.waitingTyped?.findIndex(x => pendingMatches(x, e.text)) ?? -1
-        if (s && w >= 0) { L.waitingTyped!.splice(w, 1); L.turnOpener = 'person'; await resetAnswers($, L, s) }
       }
       L.turnAnchor.set(e.turnId, anchor as string | null)
       // a turn bound to nothing: why, for its turn_end row (the prompt said it; a load that never heard the prompt reads the turn's text)
@@ -480,6 +475,7 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
 async function countTurn($: any, L: Load, s: Sess, e: any, anchor: string | null | undefined, state: any): Promise<void> {
   const opener = L.turnOpener; L.turnOpener = undefined
   const own = anchor && state?.task_session_id === anchor ? state : undefined
+  // a turn nothing identified (no prompt event bound to it, e.g. a short text the host runs as its own turn): 'other', never a machine word, counted, no reset
   const by: string = own?.task_origin || opener || (own && !own.non_voter ? 'person' : 'other')
   const ended = e.reason === 'answer' && !e.isAborted
   if (by === 'person' && (!ended || !anchor)) return

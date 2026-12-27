@@ -350,10 +350,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // a command gets its opener only once it opens a task (below): a command that starts no turn (a vote command) leaves none behind for a later turn
   if (!midTurn) L.turnOpener = e.command ? undefined : person ? 'person' : machineKind ?? originKindWord(e.origin)
   const answers = person ? await readAnswers($, s).catch(() => undefined) : undefined
-  if (person) { await resetAnswers($, L, s); L.waitingTyped = [] }
-  // the person's text typed while a turn runs: its text-free head (a hash, as the waiting task file keeps it), so a turn the host later runs with exactly
-  // this text is known as the person's own (handlers/turn.ts turnStart). In memory, the last 20.
-  if (midTurn && !e.command && e.isMeta !== true && !relay && voterOrigin(e.origin)) { const h = pendingHead(text, ''); (L.waitingTyped ??= []).push({ head: h.head, n: h.n }); if (L.waitingTyped.length > 20) L.waitingTyped.shift() }
+  if (person) await resetAnswers($, L, s)
   if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short' || reason === 'redacted_empty') && !(await disabled($, s)))
     // only the person's own words are read as a reaction (lib/text.ts voterOrigin); any other origin: one reaction_skipped row, no check, no judge, no vote
     try { if (voterOrigin(e.origin)) await onRejection($, s, text, L, e.origin, answers); else await noteReactionSkipped($, s, 'typed', e.origin, L.interactive) } catch { /* never break the prompt */ }
@@ -445,7 +442,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     L.mainSeen = 0
     // a command the PERSON typed that opens a real task (it got this far: not skipped, a task state follows) is the person's prompt: the count starts
     // again and its answer counts as the person's. Decided by the origin and the task, never by command names (a vote / no-task command never gets here).
-    if (e.command && !midTurn && e.isMeta !== true && voterOrigin(e.origin)) { L.turnOpener = 'person'; await resetAnswers($, L, s); L.waitingTyped = [] }
+    if (e.command && !midTurn && e.isMeta !== true && voterOrigin(e.origin)) { L.turnOpener = 'person'; await resetAnswers($, L, s) }
     else if (e.command && !midTurn) L.turnOpener = originKindWord(e.origin)  // another origin's command that opens a task: its own word
     await clearDeferred($, L, s)  // accepted edge (CHANGELOG): a new human prompt before the notification drops the deferred learn
     await clearTools($, L, s, 'main')
