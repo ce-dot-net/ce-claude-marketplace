@@ -10,7 +10,7 @@ import S8 from './fixtures/search_8.ts'
 import { HUMAN, PRJ, ROOT, SDIR, SID, done, host as baseHost, settle as learned, st8a, submit, voteTrace } from './helpers.ts'
 import { FOLLOWUP_FILE } from './vote_scenarios.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
-import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
+import { UNRESOLVED_FILE, VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { APPROVAL_SYSTEM, REJECTION_SYSTEM } from '../lib/rejection.ts'
 
@@ -605,3 +605,47 @@ test('the answer count with a real clock: the snapshot record has a numeric at, 
   expect([count.includes('"v"'), JSON.parse(count).answers.length, JSON.parse(count).answers.every((a: any) => typeof a.at === 'number')]).toEqual([false, 4, true])
 })
 
+// ---------- V4: a record older than six hours takes no vote by words, retrieval id or not ----------
+const UNRES = { [`${ROOT}/${switchFileFor(UNRESOLVED_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }
+const unresSearch = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), feedback_unresolved: true }) })
+const S8_RID = JSON.parse(S8).retrieval_id as string
+// the person's task; answer: names a lesson (evidenced ids) or not ('done': no ids, a retrieval id only)
+async function plainTask($: any, hh: any, answer: string) {
+  await submit($)
+  const tsid = hh.state()!.task_session_id as string, id = turn()
+  await $.turn.start({ text: HUMAN, turnId: id } as any); await $.tool.call(EDIT as any)
+  const n0 = hh.learns().length
+  await $.turn.complete({ answer, durationMs: 5, isAborted: false, turnId: id, reason: 'answer' } as any)
+  await learned(hh, n0 + 1); await settle(hh)
+  return tsid
+}
+const lastCheck = (hh: any) => hh.rows().filter((x: any) => x.event === 'rejection_check').pop()
+test('a record older than six hours with a retrieval id, unresolved votes announced, count 1: a typed rejection votes nothing, no judge call, the row says prev_stale', async ($, on) => {
+  const hh = host(on, base({ files: UNRES, search: unresSearch, model: reject }))
+  await plainTask($, hh, 'done')
+  expect(rec(hh).retrieval_id).toBe(S8_RID)
+  await hh.clock.advance(6 * HOUR + 1000)
+  await submit($, PHRASE); await settle(hh)
+  expect([casts(hh).length, voteTrace(hh).feedback, lastCheck(hh).failed]).toEqual([0, undefined, 'prev_stale'])
+  const m0 = judged(hh)
+  await submit($, NEUTRAL); await settle(hh)                     // the judged path: no judge call either
+  expect([judged(hh) - m0, casts(hh).length, lastCheck(hh).failed]).toEqual([0, 0, 'prev_stale'])
+})
+test('a fresh record without ids but with a retrieval id, unresolved votes announced: the typed rejection is the unresolved vote, as today', async ($, on) => {
+  const hh = host(on, base({ files: UNRES, search: unresSearch }))
+  await plainTask($, hh, 'done')
+  await submit($, PHRASE); await settle(hh)
+  expect(voteTrace(hh).feedback).toEqual({ kind: 'downvote', unresolved: true, target_retrieval_id: S8_RID, detect_label: 'reject', detect_source: 'phrase' })
+})
+test('the key and /ace-down on a record older than six hours: as today, nothing to vote on (stale_record), no band row, no vote', async ($, on) => {
+  const hh = host(on, base({ files: UNRES, search: unresSearch }))
+  await start($)
+  const task = await plainTask($, hh, 'applied ' + st8a().a)
+  await hh.clock.advance(6 * HOUR + 1000)
+  const ui = await $.ui.mount(BAND)
+  let drawn = true
+  try { await ui.press({ key: 'vote-up' }) } catch { drawn = false }
+  await ui.unmount()
+  expect((await $.command.run({ command: 'ace-down', args: '', origin: { kind: 'composer' } } as any)).text).toBe('ACE: Nothing to vote on (no recent answer with patterns).')
+  expect([drawn, casts(hh).length, hh.rows().filter((x: any) => x.event === 'vote_refused').map((x: any) => [x.path, x.reason, x.task_session_id])]).toEqual([false, 0, [['command', 'stale_record', task]]])
+})
