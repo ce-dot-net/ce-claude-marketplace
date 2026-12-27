@@ -21,7 +21,7 @@ import { type Load, type Sess, enqueue, ensure, followupMode, readArm, unresolve
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts)
 export type { VoteKind }
 export type Path = 'key' | 'command' | 'model' | 'model_weak'
-export type Refusal = 'switch_off' | 'control' | 'no_record' | 'stale_record' | 'no_ids' | 'no_task_id' | 'no_target' | 'voted' | 'claim_failed'
+export type Refusal = 'control' | 'no_record' | 'stale_record' | 'no_ids' | 'no_task_id' | 'no_target' | 'voted' | 'claim_failed'
   | 'stale_row' | 'session_gone' | 'below_floor' | 'claim_error'
 // ONE feedback per task: the per-task claim dir (an atomic mkdir) is the only vote file the mod writes; it says the task is voted (ballot, castReaction).
 // A weak vote (model_weak, machine-judged) has a claim dir of its own, so the person's own (strong) vote of that task is still taken; a second weak
