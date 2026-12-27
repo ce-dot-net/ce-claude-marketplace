@@ -11,19 +11,22 @@ export const normWs = (t: unknown) => String(t ?? '').split(/\s+/).filter(Boolea
 // its own token: a path or a cue). So, on the WHOLE text (redaction has multi-line rules: a cue above its value, PEM blocks, here-docs):
 //  1. CRLF becomes newline (a lone CR stays a control);
 //  2. no control and no escape sequence: the text as it is (the normal path);
-//  3. else both readings, G = every control and sequence deleted, S = each replaced by one space: redaction changes neither -> S (the normal path);
-//  4. redaction changes either -> blocked: the text is not sent at all (the caller decides what else, if anything, may be searched).
+//  3. else four readings: the text itself (n), RAW = n with only the control BYTES removed (a sequence's printable characters stay: a window title
+//     or a malformed `ESC [` can carry a cue or a value), G = every control and whole sequence deleted, S = each replaced by one space;
+//     redaction changes none of them -> S (the normal path);
+//  4. redaction changes any -> blocked: the text is not sent at all (the caller decides what else, if anything, may be searched).
 // Sequences: CSI (ESC [ or 0x9b ... final byte), the string sequences OSC / DCS / SOS / PM / APC (7-bit ESC ] P X ^ _ or 8-bit 0x9d 0x90 0x98 0x9e 0x9f)
 // up to BEL or ST (ESC \ or 0x9c), bounded to the line, and the short escapes (ESC, intermediates, final byte). Controls: every C0 / C1 character but
 // newline and tab (NUL, CR, VT, FF, NEL included). For search text only (a search can be lost); the trace is a different job.
 const ESC_SEQ = /(?:\x1b\[|\x9b)[0-?]*[ -\/]*[@-~]|(?:\x1b[\]PX^_]|[\x90\x98\x9d\x9e\x9f])[^\x07\x1b\x9c\n]*(?:\x07|\x1b\\|\x9c)?|\x1b[ -\/]*[0-~]/
 const CONTROL = new RegExp(ESC_SEQ.source + '|[\\x00-\\x08\\x0b-\\x1f\\x80-\\x9f]', 'g')
 const HAS_CONTROL = new RegExp(CONTROL.source)
+const CONTROL_BYTE = /[\x00-\x08\x0b-\x1f\x80-\x9f]/g
 export function controlReadings(t: unknown): { text: string; blocked: boolean; controls: boolean } {
   const n = String(t ?? '').replace(/\r\n/g, '\n')
   if (!HAS_CONTROL.test(n)) return { text: n, blocked: false, controls: false }
-  const G = n.replace(CONTROL, ''), S = n.replace(CONTROL, ' ')
-  return redact(G) !== G || redact(S) !== S ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
+  const RAW = n.replace(CONTROL_BYTE, ''), G = n.replace(CONTROL, ''), S = n.replace(CONTROL, ' ')
+  return [n, RAW, G, S].some(x => redact(x) !== x) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
 }
 
 // ---------- utils/machine_prompts + ace_before_task._skip_reason ----------

@@ -244,3 +244,16 @@ test(`spawn: ${name}: neither part reaches the search stdin, and no control char
   for (const piece of ['Q'.repeat(30), 'hunter2hunter2X']) expect([name, piece, q.includes(piece)]).toEqual([name, piece, false])
   expect(/[\x00-\x08\x0b-\x1f\x80-\x9f]/.test(q)).toBe(false)
 })
+
+// ---------- review: an escape sequence's own printable characters are read too (four readings: n, RAW, G, S) ----------
+for (const [name, t] of [
+  ['ESC [ directly followed by password: <value>', `see \x1b[password: ${PW}`],
+  ['an OSC title holding password: with the value after the BEL', `\x1b]0;password: \x07${PW}`],
+  ['an unterminated OSC, the value on the next line', `\x1b]0;password:\n${PW}`],
+] as const)
+  test(`controlReadings: ${name} is blocked`, () => {
+    expect(controlReadings(t).blocked).toBe(true)
+  })
+test('controlReadings: a harmless coloured text still passes, read with spaces', () => {
+  expect(controlReadings('\x1b[1mbuild\x1b[0m ok in 3 s')).toEqual({ text: ' build  ok in 3 s', blocked: false, controls: true })
+})
