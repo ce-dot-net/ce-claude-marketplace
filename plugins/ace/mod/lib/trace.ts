@@ -55,7 +55,7 @@ export function summarizeAction(tool: string, i: any): string {
 // structured result plus isError/deny, so failed and denied calls (which Python only sees via
 // PostToolUseFailure / not at all) are recorded too.
 export function summarizeResult(tool: string, res: any, isError = false, denied?: string, text?: string): string {
-  if (denied) return 'Error: denied'  // round 6: never the reason (hook / policy reasons echo the denied command)
+  if (denied) return 'Error: denied'  // round 6: a tool.call deny (another plugin's function hook) never sends its reason (it can echo the command); a refusal CC reports as a tool error (PreToolUse command hook, settings deny rule, auto-mode check) is isError and keeps its redacted text below
   // 8.1.3: secrets out before any cut
   if (typeof res === 'string') res = redactSafe(res)
   // Round 10 / M2: recursive (nested error / stderr / data objects), before anything is stringified (was: top-level strings only)
@@ -80,8 +80,8 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
 // Exit 1 of these families means "no match / differs / false", never a failure (not even a failed step); exit >= 2 is.
 // 8.1.4: result.outcome_rule is one value of this fixed list (ace_trace_meta.OUTCOME_RULES, parity test): end-outcome-1 =
 // the 8.1.3 end-outcome rule (Stop, SubagentStop, turn.complete), permission-gate-1 = a PermissionDenied trace (Python).
-// 8.4.5 end-outcome-2 = end-outcome-1, except that a step that was only DENIED by a permission rule (the tool.call `deny`: ask / deny rules,
-// blockReadsOutsideWorkingDirectories, a sandbox refusal) is no failure: it neither fails the task nor counts in failed_steps. A real tool error
+// 8.4.5 end-outcome-2 = end-outcome-1, except that a step that was only DENIED (the tool.call `deny`; measured on 8.4.30: another plugin's
+// function hook. A PreToolUse command hook, a settings deny rule and the auto-mode check arrive as isError instead: failed steps) is no failure: it neither fails the task nor counts in failed_steps. A real tool error
 // still does. The Python Stop/SubagentStop stamp it too (8.4.6, one shared fixture).
 // A future rule change bumps the number and adds a value in both lists. The execution row names the same value.
 export const OUTCOME_RULES = ['end-outcome-1', 'end-outcome-2', 'permission-gate-1'] as const

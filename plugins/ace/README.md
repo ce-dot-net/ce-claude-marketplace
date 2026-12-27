@@ -11,9 +11,15 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   for MCP and unknown tools their arguments without Claude Code's event and request fields).
 - **Whole texts.** `task` (your request), `result.summary` (the closing answer or a subagent's handback report) are
   no longer cut to 2,000 / 4,000 characters. The mod does this.
-- **A denied tool call sends none of its input or output and not the deny reason**: the step says `Denied <tool>` /
-  `Error: denied`. The standalone permission-denied trace (`permission_gate`) names the tool and at most the command family
-  (`git push`; `unknown` when a word of it would carry a secret).
+- **What a refused tool call sends depends on who refused it.** A call refused by another plugin's function hook (its
+  `tool.call` deny, with ACE's hook outside it) sends none of its input or output and not the reason: the step says
+  `Denied <tool>` / `Error: denied`. A refusal by a PreToolUse command hook, a settings deny rule, the auto-mode
+  permission check (a refusal or no verdict) or Claude Code's own `Blocked:` reaches ACE as the tool's error: a failed
+  step that carries the command and the redacted text Claude Code gave the model (the hook's script path and reason, the
+  deny sentence with the command, the check's message), as any failed command does. A refusal by the auto-mode check also
+  writes one standalone `permission_gate` trace that names the tool and at most the command family (`git push`;
+  `unknown` when a word of it would carry a secret), never a reason. With full steps off the step's result is a fixed
+  word (`failed`, `exit <n>`, `denied`) and no refusal text is sent.
 - **Redaction before anything leaves the machine**, with one rule set (`mod/lib/redact.ts`): secret-named keys, known
   token prefixes (AWS, Google, GitLab, Stripe, Hugging Face, GitHub, Slack, npm, `sk-` keys, JWTs), PEM private
   keys, `.env`-style lines (also behind a `grep -n`, `cat -n` or YAML `- ` prefix), `user:password@host`, `.netrc`,
@@ -163,8 +169,10 @@ Peer, peer-send-message, coordinator and scheduled-trigger turns with real work 
   commits made by skills, subagents, on dotted branch names, root commits and on a detached HEAD count. Subagent traces
   carry no list (their commits count in the main task's list); the list has no length cap.
 - **No client `trace.timestamp`** (the server stamps the receive time); `git.timestamp` is unchanged.
-- **Permission denials** count in `result.denied_steps` (only when > 0), never as failed steps. The
-  rule `end-outcome-2` applies to task traces (a denial does not fail a task); the standalone PermissionDenied trace
+- **A call refused through the mod's `tool.call` deny** (another plugin's function hook) counts in `result.denied_steps`
+  (only when > 0), never as a failed step, and under rule `end-outcome-2` it does not fail a task. A refusal by a
+  PreToolUse command hook, a settings deny rule, the auto-mode check or Claude Code's own `Blocked:` is a failed step:
+  it counts in `failed_steps` and can fail the task like any failed command. The standalone PermissionDenied trace
   keeps `success: false` and rule `permission-gate-1`.
 - **8.4.12: the mod is the only chain.** The Python hooks, their wrapper scripts, `hooks/hooks.json` and the markdown commands that had a mod twin
   are removed (see the CHANGELOG for the list); there is no fallback and no marker or claim file between two chains. The mod writes the
