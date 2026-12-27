@@ -5,7 +5,7 @@ import { parseBootstrapArgs } from '../lib/bootstrap_args'
 export const bootstrap: Cmd = { name: 'bootstrap', md: 'ace-bootstrap', description: 'Build the playbook from the codebase (preview + confirm)', argumentHint: '[mode] [thoroughness] | --mode X --thoroughness Y', bound: true }
 const DAYS: Record<string, number> = { light: 30, medium: 90, deep: 180 }  // the CLI's git window per level (--days-back overrides)
 
-// Local, read-only facts of the repo for the preview: argv-only git, a failure is "unbekannt", never an error.
+// Local, read-only facts of the repo for the preview: argv-only git, a failure is "unknown", never an error.
 async function gitOut($: any, root: string, ...a: string[]): Promise<string | null> {
   const r = await run($, ['git', '-C', root, ...a], { timeoutMs: 15_000 })
   return r && r.exitCode === 0 ? String(r.stdout ?? '') : null

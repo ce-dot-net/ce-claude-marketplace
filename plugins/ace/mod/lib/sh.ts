@@ -27,7 +27,7 @@ export const REPO_WRITE_SH = 'umask 022; m="$1"; r="$2"; case "/$r/" in */../*|*
   + '[ -L "$m/$r" ] && { rm -f "$t"; exit 3; }; mv -f "$t" "$m/$r" || { rm -f "$t"; exit 5; }'
 export const REPO_WRITE_WHY: Record<number, string> = { 3: 'symlink', 4: 'outside the main checkout', 5: 'io error' }
 
-// The band's [Entfernen] (cli 4.4.1 warning worktree_file_shadows_main): delete ONE worktree-local .ace/config.json,
+// The band's [Remove] (cli 4.4.1 warning worktree_file_shadows_main): delete ONE worktree-local .ace/config.json,
 // nothing else (same rules as ace_project_context.remove_shadow): the path ends in .ace/config.json, neither the file
 // nor .ace is a symlink, it is a regular file, realpath(.ace) is under realpath(worktree root); rm goes through the
 // resolved dir. $1 = file, $2 = worktree root. Exit 0 removed, 3 a symlink, 4 not ours / outside, 5 missing or io.
