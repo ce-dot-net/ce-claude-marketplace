@@ -68,7 +68,7 @@ async function consentOn($: any, L: Load, s: Sess, key: string): Promise<boolean
   try { if (JSON.parse(await $.fs.read(`${home}/.config/ace/config.json`))?.[key] !== true) return false } catch { return false }
   return !(await repoOptedOut($, L, s.cwd, key))
 }
-async function accountHome($: any, L: Load): Promise<string | null> {
+export async function accountHome($: any, L: Load): Promise<string | null> {
   if (L.acctHome !== undefined) return L.acctHome
   const r = await run($, ['/bin/sh', '-c', ACCT_HOME_SH], { timeoutMs: 5000 })  // run() never throws (null on failure)
   const home = r && r.exitCode === 0 ? acctHome(r.stdout) : null

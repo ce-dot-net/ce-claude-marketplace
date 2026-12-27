@@ -26,18 +26,20 @@ const FILE_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 
 // the query: operation, project-relative path (a path outside the project is left out), task excerpt; redacted, <= 400 chars
 // home rule: a working folder equal to home or above it is no project root (no path at all), and a path with a dot segment (.ssh, .github, .env) is never sent
-export function actionQuery(e: any, cwd: string, task: string, home?: string): string | null {
+// home: the env HOME and the passwd account home (either may be missing); compared without letter case; none known = no path (fail closed)
+export function actionQuery(e: any, cwd: string, task: string, home?: string | (string | undefined)[]): string | null {
   const tool = String(e.tool)
   let op: string, rel = ''
   if (FILE_TOOLS.includes(tool)) {
     const f = e.file_path ?? e.notebook_path
     if (typeof f !== 'string' || !f) return null
     op = tool === 'Read' ? 'read' : tool === 'Write' ? 'write' : 'edit'
-    const root = cwd.replace(/\/+$/, ''), h = (home ?? '').replace(/\/+$/, '')
+    const root = cwd.replace(/\/+$/, ''), lr = root.toLowerCase()
+    const homes = [home ?? []].flat().map(h => (h ?? '').replace(/\/+$/, '').toLowerCase()).filter(Boolean)
     rel = root && f.startsWith(root + '/') ? f.slice(root.length + 1) : f.startsWith('/') || f.startsWith('~') ? '' : f
     // never send: a path that climbs out (../), a Windows drive or UNC path, a backslash path; an empty cwd or '/' cannot tell project from outside
     // fail closed: only plain path characters (letters, digits, _ @ . + - space, /) and no segment that begins with a dot (`..`, `.ssh`, `.github`); URLs, drives, UNC, %-escapes, backslashes all fail
-    if (!root || !/^[\p{L}\p{N}_@.+ \/-]+$/u.test(rel) || /(^|\/)\./.test(rel) || (h && (h === root || h.startsWith(root + '/')))) rel = ''
+    if (!root || !/^[\p{L}\p{N}_@.+ \/-]+$/u.test(rel) || /(^|\/)\./.test(rel) || !homes.length || homes.some(h => h === lr || h.startsWith(lr + '/'))) rel = ''
   } else if (tool === 'Bash') {
     const c = typeof e.command === 'string' ? e.command : ''
     if (!c.trim() || LISTING.test(c)) return null
@@ -61,7 +63,7 @@ export async function startAction($: any, L: Load, e: any): Promise<Pending | nu
     const st = await readState($, s, 'main')
     const tsid: string | undefined = st?.task_session_id
     if (!tsid || st.task_origin) return null  // no task yet, or a machine task
-    const query = actionQuery(e, s.cwd, st.user_prompt ?? '', await $.env.get('HOME'))
+    const query = actionQuery(e, s.cwd, st.user_prompt ?? '', [await $.env.get('HOME'), L.acctHome])  // the account home: cached at session start, never looked up here
     if (!query) return null
     if (await authHeld($, s)) return null  // before the claim: a session that cannot search does not spend it (the control arm searches too: counterfactual)
     const script = await engineScript($, 'search.js')

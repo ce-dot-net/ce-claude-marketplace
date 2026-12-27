@@ -1,7 +1,7 @@
 import { endDeferred, recoverDeferred } from './turn'
 // session.start / session.end: the session and its marker at start; at the end the pending self-evals are flushed
 // and the session dir is removed unless a detached learn still holds its lock.
-import { countUnsent } from '../io/usermsg'
+import { accountHome, countUnsent } from '../io/usermsg'
 import { rm } from '../io/fs'
 import { type HookArgs, type Load, deferFile, ensure, noteFolder, pendingFile, pendingFile830, readState, resolveSession } from '../io/state'
 import { startContext } from './context'
@@ -24,6 +24,7 @@ export const LEARN_LOCK_MS = 600_000              // learn timeout 300 s + margi
 export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: HookArgs<'session.start'>[1], next: HookArgs<'session.start'>[2]) {
   const r = await next(e)
   L.interactive = typeof e.isInteractive === 'boolean' ? e.isInteractive : undefined
+  if (L.interactive !== false) void accountHome($, L).catch(() => undefined)  // the action search's home rule reads the cache (L.acctHome), never starts a process itself
   try {
     L.sess = await resolveSession($, e.cwd, L)
     if (L.sess) {
