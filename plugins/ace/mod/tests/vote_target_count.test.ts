@@ -502,10 +502,12 @@ test('the answer to a typed command without a task counts and does not reset', a
   await bareTurn($, hh)
   expect(bys(hh)).toEqual(['person', 'other'])
 })
-test('a short text typed mid-turn that the host runs as its own turn starts the count (empty; its own task-less turn is not counted)', async ($, on) => {
+// S6 (ruling): nothing identifies a short typed text that the host runs as its own turn (no waiting file, no prompt event): no certainty, no reset. The turn
+// is counted with the word other (never a machine word).
+test('a short text typed mid-turn that runs as its own turn counts and does not reset', async ($, on) => {
   const hh = host(on, base())
   await submit($)
-  const task = hh.state()!.task_session_id, id = turn()
+  const id = turn()
   await $.turn.start({ text: HUMAN, turnId: id } as any); await $.tool.call(EDIT as any)
   await $.prompt.submit({ text: 'ja', wait: false, origin: { kind: 'composer' }, turnId: id } as any)   // too short for a waiting task file
   const n0 = hh.learns().length
@@ -513,9 +515,39 @@ test('a short text typed mid-turn that the host runs as its own turn starts the 
   const id2 = turn()
   await $.turn.start({ text: 'ja', turnId: id2 } as any)
   await $.turn.complete({ answer: 'gut', durationMs: 5, isAborted: false, turnId: id2, reason: 'answer' } as any); await settle(hh)
-  expect(bys(hh)).toEqual([])
+  expect(bys(hh)).toEqual(['person', 'other'])
   await submit($, PHRASE); await settle(hh)
-  expect(casts(hh).map((x: any) => x.task_session_id)).toEqual([task])
+  expect([casts(hh).length, skips(hh)]).toEqual([0, [['several_answers', 2, ['person', 'other']]]])
+})
+test('a machine turn whose text equals a text the person typed mid-turn is not the person\'s', async ($, on) => {
+  const hh = host(on, base())
+  await submit($)
+  const id = turn()
+  await $.turn.start({ text: HUMAN, turnId: id } as any); await $.tool.call(EDIT as any)
+  await $.prompt.submit({ text: WRAPPED, wait: false, origin: { kind: 'composer' }, turnId: id } as any)   // the person types the very text mid-turn
+  const n0 = hh.learns().length
+  await $.turn.complete({ answer: 'applied ' + st8a().a, durationMs: 5, isAborted: false, turnId: id, reason: 'answer' } as any); await learned(hh, n0 + 1); await settle(hh)
+  const peer = await peerTurn($, hh)                                   // a peer turn with that same text
+  expect(bys(hh)).toEqual(['person', 'peer'])
+  expect(rec(hh).task_session_id).toBe(peer)
+  await submit($, PHRASE); await settle(hh)
+  expect([casts(hh).length, skips(hh)]).toEqual([0, [['several_answers', 2, ['person', 'peer']]]])
+})
+// the flaw the S6 head match had (containment, no origin): a turn no prompt event bound, whose text CONTAINS a text the person typed mid-turn
+test('a turn no prompt event bound whose text contains a text the person typed mid-turn is not the person\'s: no reset, opener other', async ($, on) => {
+  const hh = host(on, base())
+  await submit($)
+  const id = turn()
+  await $.turn.start({ text: HUMAN, turnId: id } as any); await $.tool.call(EDIT as any)
+  await $.prompt.submit({ text: 'ja weiter', wait: false, origin: { kind: 'composer' }, turnId: id } as any)
+  const n0 = hh.learns().length
+  await $.turn.complete({ answer: 'applied ' + st8a().a, durationMs: 5, isAborted: false, turnId: id, reason: 'answer' } as any); await learned(hh, n0 + 1); await settle(hh)
+  const id2 = turn(), text = '<task-notification>\n<summary>ja weiter</summary>\n<status>completed</status>\n</task-notification>'
+  await $.turn.start({ text, turnId: id2 } as any)
+  await $.turn.complete({ answer: 'noted', durationMs: 5, isAborted: false, turnId: id2, reason: 'answer' } as any); await settle(hh)
+  expect(bys(hh)).toEqual(['person', 'other'])
+  await submit($, PHRASE); await settle(hh)
+  expect([casts(hh).length, skips(hh)]).toEqual([0, [['several_answers', 2, ['person', 'other']]]])
 })
 test('an already empty count file is not rewritten', async ($, on) => {
   const hh = host(on, base())
