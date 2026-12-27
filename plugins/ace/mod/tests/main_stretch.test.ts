@@ -5,7 +5,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, dsSearches, host, settle, spawn, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, host, settle, spawn, submit } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
 import { expectLinear } from './timing.ts'
@@ -228,16 +228,19 @@ test('M4 after a stretch ends last-main-applied.json is the launcher\'s record w
 })
 
 // ---------- M5 ----------
-test('M5 sink trace: session_id equals the id the stretch\'s own search ran under; two stretches, two ids', async ($, on) => {
+// 8.4.30: a notification stretch has no search of its own any more (the file-name search that ran under its id is removed; the action search skips a
+// machine task): what stays is the id the stretch works under, and that is what its trace carries
+test('M5 sink trace: session_id equals the stretch\'s own task id; two stretches, two fresh ids, neither the launching task\'s', async ($, on) => {
   const h = mk(on, { env: { ACE_TRACE_SINK: 'file:/sink' } })
-  await launched($, h)  // the main search knows the domains
+  const first = await launched($, h)
+  const ids: string[] = []
   for (const [i, f] of [['n1', '/proj/ace-cli/notes.md'], ['n2', '/proj/claude-plugins/notes.md']] as const)
-    await stretch($, note({ tu: 'toolu_bg1' }), i, async (x: any) => { await read(x, f); await work(x) })
+    await stretch($, note({ tu: 'toolu_bg1' }), i, async (x: any) => { await read(x, f); await work(x); ids.push(h.state()!.task_session_id) })
   const sunk = [...h.files.keys()].filter(k => k.startsWith('/sink/ace-trace-')).map(k => JSON.parse(h.files.get(k)!)).filter((t: any) => t.task_origin === 'task-notification')
-  const ids = dsSearches(h).map((r: any) => h.flag(r.argv, '--session-id'))
   expect(sunk.length).toBe(2)
   expect(new Set(sunk.map((t: any) => t.session_id))).toEqual(new Set(ids))
   expect(new Set(ids).size).toBe(2)
+  for (const id of ids) expect([UUID4.test(id), id === first]).toEqual([true, false])
 })
 
 // ---------- M6 ----------

@@ -22,8 +22,8 @@ test('env ACE_RENDER_LAYOUT_A_PCT=100 + HINT=1 change nothing: same compact text
   expect(h.rows().find((x: any) => x.event === 'search')!.render_cohort).toBe('budget')
   expect(h.envAsked.some((n: string) => n.startsWith('ACE_RENDER_LAYOUT_A'))).toBe(false)  // nothing even asks for it
 })
-test('domain shift and trace carry no render_layout either; the exec row label is the plain arm', async ($, on) => {
-  const h = host(on, { env: { ACE_RENDER_LAYOUT_A_PCT: '100' }, files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }, search: () => ({ stdout: S8 }) })
+test('the state after a tool step and the trace carry no render_layout either; the exec row label is the plain arm (the domain shift is removed)', async ($, on) => {
+  const h = host(on, { env: { ACE_RENDER_LAYOUT_A_PCT: '100' }, search: () => ({ stdout: S8 }) })
   await submit($)
   h.files.delete(`${SDIR}/full-injected.json`)
   await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)

@@ -85,13 +85,16 @@ test('ace-cli fallback answer without the key keeps the stored mode; another pro
   await submit($)
   expect([JSON.parse(h.files.get(FOLLOWUP_FILE)!).mode, h.files.get(other)]).toEqual(['shadow', otherText])
 })
-test('capture: a local reuse-cache hit (domain shift) never writes the switch', async ($, on) => {
+// 8.4.30: the reuse cache serves sub-agent spawns only (the file-name search is removed); a token-free brief is sent and keyed as its own first 500
+test('capture: a local reuse-cache hit (sub-agent spawn) never writes the switch', async ($, on) => {
   const h = host(on, base({ mode: 'live' }))
   await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)   // a real domain-shift search
+  const brief = 'review the retry handling of the upload client for parity bugs'
+  await spawn($, brief)   // a real sub-agent search (stored in the reuse cache)
   const marker = JSON.stringify({ mode: 'shadow', at: T0S, org: 'org_t', project: PRJ })
   h.put(FOLLOWUP_FILE, marker)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)   // the same query: a reuse hit
+  await spawn($, brief)   // the same text: a reuse hit
+  expect(h.rows().some((x: any) => x.event === 'search_cache_hit')).toBe(true)
   expect(h.files.get(FOLLOWUP_FILE)).toBe(marker)
 })
 
