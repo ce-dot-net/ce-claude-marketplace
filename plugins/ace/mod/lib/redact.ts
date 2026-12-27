@@ -909,7 +909,7 @@ export const secretKey848 = (k: string) => {
 // vocabulary); deepRedact = its union with the additions inside strings and the added key words (a value under a key that is a secret only for the
 // additions, e.g. sort-key or tls.key, is dropped too: a false positive of the additions, never below 8.4.8).
 type Deep = { str: (s: string) => string, key: (k: string) => boolean }
-const DEEP_FINAL: Deep = { str: s => redact(s), key: k => secretKey(k) }  // secretKey (full redact) covers secretKey848 (pass 1 is inside redact)
+const DEEP_FINAL: Deep = { str: s => redactSafe(s), key: k => secretKey(k) }  // secretKey (full redact) covers secretKey848 (pass 1 is inside redact)
 const DEEP_PASS1: Deep = { str: s => redactPass1(s), key: k => secretKey848(k) }
 export function deepRedact(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_FINAL) }
 export function deepRedactPass1(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_PASS1) }
@@ -946,3 +946,22 @@ function kindValue(x: any, kind: string, depth: number, f: Deep): any {
 // searched as before (the skip is a privacy rule, not a content filter).
 export const redactedEmpty = (raw: unknown, red: unknown): boolean => red !== raw
   && !/[\p{L}\p{N}]/u.test(String(red ?? '').replace(/\[redacted(?::[^\]\s]*)?\]/g, ' '))
+
+// redactSafe: redact() for any text from outside (tool output, prompts, answers) before it leaves the machine or reaches a model.
+// A control character or a terminal escape sequence inside a secret (a colour code in a key, a NUL, a lone CR, between a
+// `password` cue and its colon) would hide it from the rules. CRLF is a line end. A text without controls: redact(text), unchanged.
+// Otherwise four readings of the WHOLE text: the text itself, RAW = only the control characters deleted (a sequence's printable
+// part stays: a cue or a secret can sit inside it), G = controls and whole sequences deleted, S = each one replaced by a space.
+// No reading redacts anything: S comes back (readable). Any does: the whole text becomes CONTROL_MARK (fail closed).
+// Sequences are recognised whole: CSI (ESC [ / 0x9b), OSC / DCS / SOS / PM / APC (7- and 8-bit) up to BEL or ST, bounded to the line
+// when unterminated, short escapes ESC + intermediates + final; every other C0 (except tab, newline), DEL and C1 alone.
+export const CONTROL_MARK = '[redacted:control-text]'
+const CTRL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/, CTRL_ALL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
+const CTRL_SEQ = /(?:\x1b\[|\x9b)[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]?|(?:\x1b[\]PX^_]|[\x9d\x90\x98\x9e\x9f])[^\x07\x9c\n]*?(?:\x07|\x1b\\|\x9c|(?=\n)|$)|\x1b[\x20-\x2f]*[\x30-\x7e]?|[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
+export function redactSafe<T>(text: T): T {
+  if (typeof text !== 'string' || !text) return text
+  const t = text.replace(/\r\n/g, '\n')
+  if (!CTRL.test(t)) return redact(t) as any
+  const raw = t.replace(CTRL_ALL, ''), g = t.replace(CTRL_SEQ, ''), s = t.replace(CTRL_SEQ, ' ')
+  return ([t, raw, g, s].every(x => redact(x) === x) ? s : CONTROL_MARK) as any
+}

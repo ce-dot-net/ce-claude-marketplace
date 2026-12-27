@@ -16,7 +16,7 @@ import { type Gate, type Profile, domainsSummary, renderBudget, rowCount, summar
 import { noteReceipt } from './show_receipt'
 import { endPending } from './action_trigger'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
-import { redact, redactedEmpty } from '../lib/redact'
+import { redactSafe, redactedEmpty } from '../lib/redact'
 import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
@@ -319,7 +319,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     : e.isMeta ? 'machine_prompt' : e.command && isNoTaskCommand(e.command.name) ? (/^ace([:-]|$)/i.test(e.command.name) ? 'ace_command' : 'no_task_command')
     : skipReason(text, s.minChars, s.extraPrefixes)
   // the skip rules read the raw text; a text that redacts to markers only is not searched (it would send only markers)
-  const reason1 = reason0 ?? (redactedEmpty(body, redact(body)) ? 'redacted_empty' : null)
+  const reason1 = reason0 ?? (redactedEmpty(body, redactSafe(body)) ? 'redacted_empty' : null)  // a control-hidden secret leaves only the marker: not searched
   // 8.4.21: while the partial trace is on, a learned-kind machine prompt (peer ...) never replaces a deferred typed task: it is skipped as a task (its turn's work joins the deferred task)
   const reason = reason1 ?? (machineKind && await deferredHumanPending($, L, s, await deferredAnchor($, L, s)) ? 'deferred_task_pending' : null)
   if (!midTurn && !e.command) L.humanPrompt = !machineKind && (reason === null || reason === 'redacted_empty') || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
@@ -408,7 +408,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   }
 
   const utext = machineKind ? body : e.text  // the task's own text: the inner text of a machine message
-  const query = expandAbbreviations(redact(body))  // a secret or a personal datum in the prompt never leaves in the search query
+  const query = expandAbbreviations(redactSafe(body))  // a secret or a personal datum in the prompt never leaves in the search query
   const head = headSha($, s.cwd).catch(() => null)  // 8.4.6: HEAD at task start, read while the search runs ('' = none)
   const sr = await search($, s, query, tsid, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {

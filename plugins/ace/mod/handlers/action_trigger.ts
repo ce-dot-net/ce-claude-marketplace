@@ -15,7 +15,7 @@ import { FRAMING_LINE, injectedContents } from '../lib/evidence'
 import { isValidPatternId, renderAction, rowCount, withoutIds } from '../lib/render'
 import { shownScoresOf, shownUpdate } from '../lib/state'
 import { sanitizeResp, pyLoads } from '../lib/pyjson'
-import { redact } from '../lib/redact'
+import { CONTROL_MARK, redactSafe } from '../lib/redact'
 
 export const ACTION_MS = 6000, QUERY_MAX = 400
 const FRAMED = '\n' + FRAMING_LINE
@@ -43,9 +43,9 @@ export function actionQuery(e: any, cwd: string, task: string): string | null {
     const w = /^\s*([a-z][\w.-]*)/.exec(c)?.[1]
     op = w ? 'run ' + w : 'run'
   } else return null
-  const head = redact([op, rel].filter(Boolean).join(' '))
-  const q = `${head} ${redact(String(task ?? '').replace(/\s+/g, ' ').trim())}`.trim()
-  return q.slice(0, QUERY_MAX)
+  const head = redactSafe([op, rel].filter(Boolean).join(' '))
+  const q = `${head} ${redactSafe(String(task ?? '')).replace(/\s+/g, ' ').trim()}`.trim()
+  return q.includes(CONTROL_MARK) ? null : q.slice(0, QUERY_MAX)  // control-hidden text: no search with it
 }
 
 const capId = (x: unknown): string | undefined => typeof x === 'string' && x.length <= 64 ? x : undefined

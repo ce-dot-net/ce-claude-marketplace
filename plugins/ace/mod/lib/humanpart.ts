@@ -5,7 +5,7 @@
 // Cut: head 300 + ' […] ' + tail 300 code points, only when longer than 600.
 // Linear time: every line regex is anchored and sees at most the first LINE_HEAD code units of a line, so no backtracking blow-up.
 // ponytail: line heuristics, not a parser; a machine error that reads like a sentence survives. The server judges what it gets.
-import { redact } from './redact'
+import { redactSafe } from './redact'
 import { cpSlice, cps } from './text'
 import { USER_PROMPT_MAX } from './state'
 
@@ -45,7 +45,7 @@ export function extractHuman(text: unknown): string {
   // capped before the redactor (the same 200k code points the task state keeps): a huge paste costs a bounded amount. A cut drops the
   // last word at the cut too, so no half of a secret that straddles it is left for the rules to miss
   const capped = cpSlice(text.slice(0, 2 * USER_PROMPT_MAX), USER_PROMPT_MAX)
-  for (const raw of redact(capped.length < text.length ? capped.replace(/\S+$/, '') : capped).split('\n')) {
+  for (const raw of redactSafe(capped.length < text.length ? capped.replace(/\S+$/, '') : capped).split('\n')) {
     const t = raw.trim()
     if (t.startsWith('```') || t.startsWith('~~~')) { fence = !fence; continue }
     if (fence) continue

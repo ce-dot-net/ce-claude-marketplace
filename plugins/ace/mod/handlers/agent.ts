@@ -10,11 +10,11 @@ import { injectedContents } from '../lib/evidence'
 import { noteReceipt } from './show_receipt'
 import { type StateUpdate, shownScoresOf, shownUpdate } from '../lib/state'
 import { SUBAGENT_QUERY_MAX, cpSlice, skipReason, subagentBrief, subagentQuery } from '../lib/text'
-import { redact, redactedEmpty } from '../lib/redact'
+import { redactSafe, redactedEmpty } from '../lib/redact'
 import { switchOn } from '../lib/switches'
 
-// the search text SENT for a brief: the whole brief redacted first, then cut: no half of a secret at the cut
-const briefQuery = (prompt: string) => cpSlice(redact(subagentBrief(prompt)), SUBAGENT_QUERY_MAX)
+// the search text SENT for a brief: the whole brief redacted (through control characters) first, then cut: no half of a secret at the cut
+const briefQuery = (prompt: string) => cpSlice(redactSafe(subagentBrief(prompt)), SUBAGENT_QUERY_MAX)
 export async function logSubagentError($: any, s: Sess, sr: any) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, source: 'mod' }) }
 export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: string, agentType: string, tsid: string, t0: number, parent: string | undefined, extra: any) {
   const attr = `agent-type="${String(agentType).replace(/"/g, '&quot;')}"`

@@ -2,7 +2,7 @@
 // reuse-cache keys (ace_search_cache). No `$`, no I/O.
 import { sha256Hex } from './cohort'
 import { cpSlice } from './text'
-import { redact } from './redact'
+import { redactSafe } from './redact'
 import { shapeTask } from './paste'
 import { isValidPatternId, STATE_CAP } from './render'
 import { CONTENT_CAP } from './evidence'
@@ -90,7 +90,7 @@ export function mergeState(prior: any, u: StateUpdate): any {
   }
   // full steps: the whole request (patterns_used_state.USER_PROMPT_MAX, same value); round 5 F14: a NEW prompt is redacted on write
   // a message with a paste tag is shaped by lib/paste.ts HERE, where the raw text still exists; any other is stored as before
-  const up = !u.userPrompt ? p.user_prompt : shapeTask(u.userPrompt, USER_PROMPT_MAX)?.text ?? cpSlice(redact(u.userPrompt), USER_PROMPT_MAX)  // redacted whole, then cut
+  const up = !u.userPrompt ? p.user_prompt : shapeTask(u.userPrompt, USER_PROMPT_MAX)?.text ?? cpSlice(redactSafe(u.userPrompt), USER_PROMPT_MAX)  // redacted whole, then cut
   if (up) state.user_prompt = up
   const rc = u.rendered ?? p.rendered_context
   if (rc !== undefined && rc !== null) state.rendered_context = cpSlice(rc, STATE_CAP)

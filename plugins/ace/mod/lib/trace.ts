@@ -7,7 +7,7 @@ import { APPEND_SH } from './sh'
 import { sha256Hex } from './cohort'
 import { switchOff } from './switches'
 import { shapeTask } from './paste'
-import { deepRedact, redact } from './redact'  // secret redaction: lib/redact.ts (rules: lib/redact_rules.ts)
+import { deepRedact, redact, redactSafe } from './redact'  // secret redaction (redactSafe: also through control characters): lib/redact.ts (rules: lib/redact_rules.ts)
 
 // ---------- ace_after_task ----------
 const TRIVIAL = [/<command-message>ace[:\-]/i, /ace:ace-/i, /(?:^|\s)\/ace-[\w:-]*(?:\s|$)/i, /ace-status/i, /ace-patterns/i, /ace-search/i,
@@ -29,7 +29,7 @@ export const hasSubstantialWork = (tools: ToolRec[]) =>
   tools.length >= MIN_RESEARCH_CALLS || tools.some(t => DELEGATING.has(t.tool) || STATE_CHANGING.some(s => t.tool.includes(s)))
 
 // One trajectory step, summarized when the call settles (results can be huge; Python keeps them in sqlite).
-const base = (p: any) => redact(String(p ?? 'unknown file').replace(/\/+$/, '').split('/').pop() ?? '')
+const base = (p: any) => redactSafe(String(p ?? 'unknown file').replace(/\/+$/, '').split('/').pop() ?? '')
 const cut = (s: string, n: number) => s.length > n ? s.slice(0, n) + '...' : s
 
 export function summarizeAction(tool: string, i: any): string {
@@ -39,9 +39,9 @@ export function summarizeAction(tool: string, i: any): string {
   if (tool === 'Read') return `Read ${base(i.file_path)}`
   if (tool === 'Bash') return bashAction(i.command)  // 8.1.3: '<family> :: <redacted command <= 200>'
   // Round 10 / M1: the pattern / description through redact() before the label is built and cut (ace_after_task.summarize_tool_action)
-  if (tool === 'Grep') return `Searched for: ${cut(redact(String(i.pattern ?? '')), 100)}`
-  if (tool === 'Glob') return `Found files matching: ${cut(redact(String(i.pattern ?? '')), 100)}`
-  if (tool === 'Task' || tool === 'Agent') return `Spawned task: ${cut(redact(String(i.description ?? i.prompt ?? '')), 60)}` // Python names only 'Task'
+  if (tool === 'Grep') return `Searched for: ${cut(redactSafe(String(i.pattern ?? '')), 100)}`
+  if (tool === 'Glob') return `Found files matching: ${cut(redactSafe(String(i.pattern ?? '')), 100)}`
+  if (tool === 'Task' || tool === 'Agent') return `Spawned task: ${cut(redactSafe(String(i.description ?? i.prompt ?? '')), 60)}` // Python names only 'Task'
   if (tool === 'TodoWrite') return 'Updated todo list'
   if (tool.startsWith('mcp__')) return `Called MCP: ${tool}`
   return tool
@@ -53,11 +53,11 @@ export function summarizeAction(tool: string, i: any): string {
 export function summarizeResult(tool: string, res: any, isError = false, denied?: string, text?: string): string {
   if (denied) return 'Error: denied'  // round 6: never the reason (hook / policy reasons echo the denied command)
   // 8.1.3: secrets out before any cut
-  if (typeof res === 'string') res = redact(res)
+  if (typeof res === 'string') res = redactSafe(res)
   // Round 10 / M2: recursive (nested error / stderr / data objects), before anything is stringified (was: top-level strings only)
   else if (res && typeof res === 'object' && !Array.isArray(res)) res = deepRedact(res)
-  else if (Array.isArray(res)) res = redact(JSON.stringify(res))
-  if (isError) return `Error: ${String(typeof text === 'string' ? redact(text) : typeof res === 'string' ? res : JSON.stringify(res)).slice(0, 100)}`
+  else if (Array.isArray(res)) res = redactSafe(JSON.stringify(res))
+  if (isError) return `Error: ${String(typeof text === 'string' ? redactSafe(text) : typeof res === 'string' ? res : JSON.stringify(res)).slice(0, 100)}`
   if (res === null || res === undefined || typeof res !== 'object' || Array.isArray(res))
     return cut(typeof res === 'string' ? res : JSON.stringify(res ?? ''), 100)
   if (res.error) return `Error: ${String(res.error).slice(0, 100)}`
@@ -304,7 +304,7 @@ export function mcpWrites(tool: string): boolean {
 // The family to SEND (ace_after_task.visible_family): from the raw command, kept only if every word is still in the
 // redacted command and holds no secret; else its first word under the same test; else 'unknown'.
 export function visibleFamily(c: string): string {
-  const fam = commandFamily(c), red = redact(c)
+  const fam = commandFamily(c), red = redactSafe(c)
   const ok = (w: string) => red.includes(w) && redact(w) === w && !suspicious(w)
   if (fam && fam.split(' ').every(ok)) return fam
   const first = fam ? fam.split(' ')[0] : ''
@@ -316,7 +316,7 @@ export const ACTION_MAX = 200, FAMILY_MAX = 60
 // the redacted command with whitespace collapsed after it, the whole cut to ACTION_MAX chars; 'unknown' when there is none.
 export function bashAction(cmd: unknown): string {
   const c = typeof cmd === 'string' ? cmd : cmd === null || cmd === undefined ? '' : String(cmd)
-  let body = redact(c).split(/[ \t\n\r\x0b\x0c]+/).filter(Boolean).join(' ')
+  let body = redactSafe(c).split(/[ \t\n\r\x0b\x0c]+/).filter(Boolean).join(' ')
   if (!body) return 'unknown'
   let fam = visibleFamily(c)
   if ([...fam].length > FAMILY_MAX) fam = cpSlice(fam, FAMILY_MAX - 3) + '...'
@@ -354,7 +354,7 @@ function stepStatus(tool: string, input: any, res: any, isError: boolean, denied
 function stepKey(tool: string, input: any): { key: string; dec: boolean } {
   if (tool === 'Bash') { const [, dec, k] = bashStep(input?.command); return { key: `Bash:${k}`, dec } }
   const path = input?.file_path || input?.notebook_path
-  return { key: FILE_TOOLS.includes(tool) && path ? `file:${redact(String(path))}` : tool, dec: DECISIVE_TOOLS.includes(tool) || mcpWrites(tool) }
+  return { key: FILE_TOOLS.includes(tool) && path ? `file:${redactSafe(String(path))}` : tool, dec: DECISIVE_TOOLS.includes(tool) || mcpWrites(tool) }
 }
 
 // success is False only for an unrecovered failed decisive step (a LATER ok step with the same key recovers it) or a
@@ -428,7 +428,7 @@ const stepInput = (tool: string, input: any) => {
   return deepRedact(Object.fromEntries(Object.entries(input).filter(([k]) => allow ? allow.includes(k) : !EVENT_KEYS.has(k))))
 }
 // What the model saw: the result's text when there is one, else the structured result; a denial is its message.
-const stepOutput = (res: any, text?: string) => typeof text === 'string' && text ? redact(text) : deepRedact(res ?? null)  // a denied call never gets here (toolRec)
+const stepOutput = (res: any, text?: string) => typeof text === 'string' && text ? redactSafe(text) : deepRedact(res ?? null)  // a denied call never gets here (toolRec)
 
 // text: the tool.call result's text (a failed Bash call's "Exit code N" first line lives only there).
 export function toolRec(tool: string, input: any, res: any, isError: boolean, denied: string | undefined, t0: number, t1: number, text?: string, full = true): ToolRec {
@@ -480,7 +480,7 @@ export function capText(field: 'task' | 'summary', text: string, max: number, hi
 function taskText(prompt: string, fullSteps: boolean | undefined, textCap: number, hits: TextCapHit[]): string {
   const max = fullSteps === false ? 2000 : textCap
   const x = shapeTask(prompt, max, prompt)
-  if (!x) return fullSteps === false ? cpSlice(redact(prompt), max) : capText('task', redact(prompt), max, hits)
+  if (!x) return fullSteps === false ? cpSlice(redactSafe(prompt), max) : capText('task', redactSafe(prompt), max, hits)
   if (!x.truncated || fullSteps === false) return x.text
   const before = [...x.text].length + x.truncated_chars, out = x.text + `<truncated: ${before} chars>`
   hits.push({ field: 'task', chars_before: before, chars_after: [...out].length })
@@ -687,8 +687,8 @@ export function buildTrace(a: {
   trace.effort_weight = effortWeight(a.effort)
   // server "144": GitContext.commit_hash is REQUIRED (git {} / {session_commits: []} / null hash = 422, the whole trace lost): no hash, no git key
   if (typeof a.git?.commit_hash === 'string' && a.git.commit_hash) trace.git = a.git
-  if (a.answer) trace.result.summary = a.fullSteps === false ? cpSlice(redact(a.answer), a.legacySummaryCap ?? 2000)
-    : capText('summary', redact(a.answer), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)  // the WHOLE answer / report
+  if (a.answer) trace.result.summary = a.fullSteps === false ? cpSlice(redactSafe(a.answer), a.legacySummaryCap ?? 2000)
+    : capText('summary', redactSafe(a.answer), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)  // the WHOLE answer / report
   // trace.applied_evidence: exactly the ids of the FINAL applied_log_ids (every cut is done), never in the control arm or for an empty list.
   // Set before capTrace (the size cap counts it), pruned again after the last re-slice
   const evidenceField = () => {
