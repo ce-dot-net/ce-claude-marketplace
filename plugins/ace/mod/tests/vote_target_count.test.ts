@@ -234,13 +234,39 @@ test('the gate word no_record: one answer, a non-voter task with lessons, after 
   await submit($, PHRASE); await settle(hh)
   expect([casts(hh).length, skips(hh).filter((x: any) => x[0] !== 'origin')]).toEqual([0, [['no_record', 1, ['sdk']]]])
 })
-test('a corrupt count file is count 0: the vote today\'s code casts, nothing more', async ($, on) => {
+// V2: the count never fails towards more votes. A MISSING count file is count 0 (no person prompt yet); one that exists but cannot be read or has the
+// wrong shape is count unknown: words vote on nothing (count_unreadable, after reaction_seen), the key and the commands are unaffected, the next person
+// prompt rewrites the file, a turn end writes its answer after a marker entry (opener unknown).
+const seedRec = (hh: any) => hh.put(REC, JSON.stringify({ task_session_id: 'task-1', applied_log_ids: [11], at: hh.now() / 1000 - 60, answer_tail: 'x', retrieval_id: null }))
+test('a missing count file is count 0: the vote today\'s code casts', async ($, on) => {
   const hh = host(on, base())
-  hh.put(COUNT, '{"answers": [ broken')
-  hh.put(REC, JSON.stringify({ task_session_id: 'task-1', applied_log_ids: [11], at: hh.now() / 1000 - 60, answer_tail: 'x', retrieval_id: null }))
+  seedRec(hh)
   await submit($, PHRASE); await settle(hh)
   expect([casts(hh).map((x: any) => x.task_session_id), voteTrace(hh).feedback, skips(hh)]).toEqual([['task-1'], { kind: 'downvote', applied_log_ids: [11], detect_source: 'phrase' }, []])
   expect(JSON.parse(hh.files.get(COUNT)!)).toEqual({ answers: [] })
+})
+for (const [what, body] of [['garbage', '{"answers": [ broken'], ['a wrong-shaped but parseable file', '{"answers": {"by": "person"}}'], ['a parseable list', '[1, 2]']] as const)
+  test(`${what} in the count file: count unknown, words refused (count_unreadable, after reaction_seen), the key still votes`, async ($, on) => {
+    const hh = host(on, base({ model: reject }))
+    await start($)
+    hh.put(COUNT, body); seedRec(hh)
+    const r0 = hh.rows().length
+    await submit($, PHRASE); await settle(hh)
+    const rows = hh.rows().slice(r0)
+    expect([casts(hh).length, judged(hh), rows.filter((x: any) => x.event === 'reaction_seen').length, skips(hh)]).toEqual([0, 0, 1, [['count_unreadable', null, []]]])
+    expect(JSON.parse(hh.files.get(COUNT)!)).toEqual({ answers: [] })     // the person prompt rewrote it
+    hh.put(COUNT, body)                                                    // unreadable again: the key is unaffected
+    const ui = await $.ui.mount(BAND); await ui.press({ key: 'vote-up' }); await settle(hh); await ui.unmount()
+    expect(casts(hh).map((x: any) => [x.path, x.task_session_id])).toEqual([['key', 'task-1']])
+  })
+test('a turn end on an unreadable count file writes its answer after an unknown marker: the count stays at two', async ($, on) => {
+  const hh = host(on, base())
+  await personTask($, hh)
+  hh.put(COUNT, '{"answers": [ broken')
+  await peerTurn($, hh)
+  expect(bys(hh)).toEqual(['unknown', 'peer'])
+  await submit($, PHRASE); await settle(hh)
+  expect([casts(hh).length, skips(hh)]).toEqual([0, [['several_answers', 2, ['unknown', 'peer']]]])
 })
 test('a refused reaction still has its reaction_seen row (target none), joined to the reaction_skipped row by reaction_id', async ($, on) => {
   const hh = host(on, base())
