@@ -172,12 +172,17 @@ test('controlReadings: CRLF is a newline, a text without controls is unchanged, 
   expect(controlReadings(`the key ${KEY} fails`)).toEqual({ text: `the key ${KEY} fails`, blocked: false, controls: false })  // no control: the normal path (the caller redacts)
   expect(controlReadings('\x1b[32mPASS\x1b[0m 12 tests\nx\x9b31my\x1bPdcs\x1b\\z')).toEqual({ text: ' PASS  12 tests\nx y z', blocked: false, controls: true })
 })
-for (const [name, t] of [['a key split by SGR', `token ${KEY.slice(0, 20)}\x1b[0m${KEY.slice(20)} done`], ['a key after a lone CR', `progress\r${KEY}`],
+for (const [name, t] of [['a key split by SGR', `token ${KEY.slice(0, 20)}\x1b[0m${KEY.slice(20)} done`],
   ['a coloured password label above its value', `\x1b[1mpassword:\x1b[0m\n${PW}`], ['a coloured here-doc line', `cat <<EOF > .env\n\x1b[33mAPI_KEY=${ENVV}\x1b[0m\nEOF`],
   ['ESC ( B between a password cue and its colon', `password\x1b(B: ${PW}`], ['ESC[2K ESC[1G before a key', `progress\x1b[2K\x1b[1G${KEY}`]] as const)
   test(`controlReadings: ${name} is blocked (either reading hides a secret)`, () => {
     expect(controlReadings(t)).toEqual({ text: '', blocked: true, controls: true })
   })
+// a lone CR is a line break (lib/redact.ts controlReadings, step 1): a key after it starts a line and the normal rules redact it (was: blocked)
+test('controlReadings: a key after a lone CR is no control case; the normal rules redact it', () => {
+  expect(controlReadings(`progress\r${KEY}`)).toEqual({ text: `progress\n${KEY}`, blocked: false, controls: false })
+  expect(redact(`progress\n${KEY}`).includes(KEY)).toBe(false)
+})
 const fill = (x: string) => `please check why the deploy fails again\n${x}\nand tell me`
 for (const [name, brief, secret] of [
   ['Password: CRLF, the value on the next line', fill(`the config says\r\nPassword:\r\n${PW}\r\nthanks`), PW],
@@ -205,8 +210,9 @@ for (const [name, brief, secret] of [
   })
 }
 test('the blocked cases above really are blocked (with controls) and the CRLF-only ones are not', () => {
-  expect([fill(`\x1b[1mpassword:\x1b[0m\n${PW}`), fill(`the key fails\r${KEY} again`)].map(b => controlReadings(b).blocked)).toEqual([true, true])
-  expect([fill(`the config says\r\nPassword:\r\n${PW}\r\nthanks`), fill(PEM)].map(b => controlReadings(b).blocked)).toEqual([false, false])
+  expect([fill(`\x1b[1mpassword:\x1b[0m\n${PW}`)].map(b => controlReadings(b).blocked)).toEqual([true])
+  // CRLF-only and lone-CR texts take the normal path (a lone CR is a line break; was blocked)
+  expect([fill(`the config says\r\nPassword:\r\n${PW}\r\nthanks`), fill(PEM), fill(`the key fails\r${KEY} again`)].map(b => controlReadings(b).blocked)).toEqual([false, false, false])
 })
 test('spawn: a harmless coloured brief is searched, readable, with spaces where the controls were', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
