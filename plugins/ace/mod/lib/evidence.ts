@@ -89,9 +89,8 @@ const UNIVERSAL = new Set(('git status diff log add commit checkout push pull sh
 export function toolHaystack(inputs: any[]): string {
   const parts: string[] = []
   for (const ti of inputs ?? []) if (ti && typeof ti === 'object') for (const k of TOOL_INPUT_KEYS) if (typeof ti[k] === 'string' && ti[k]) parts.push(ti[k])
-  // cut to 4000, redacted (before lowercasing: case-sensitive rules), lowercased; the caller keeps 2000 (trace.ts toolRec). The
-  // 4000 margin keeps a secret starting before 2000 whole for the rules; a PEM block across the cut is redacted fail-closed
-  return redact(parts.join('\n').slice(0, 4000)).toLowerCase()
+  // redacted WHOLE (before lowercasing: case-sensitive rules), then cut to 4000 and lowercased; the caller keeps 2000 (trace.ts toolRec)
+  return redact(parts.join('\n')).slice(0, 4000).toLowerCase()
 }
 const qualifies = (w: string) => {
   if (cps(w).length < 4 || TOKEN_STOP.has(w)) return false

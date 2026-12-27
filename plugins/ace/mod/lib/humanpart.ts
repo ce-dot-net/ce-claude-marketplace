@@ -42,8 +42,10 @@ export function extractHuman(text: unknown): string {
   if (typeof text !== 'string' || !text.trim()) return ''
   const out: string[] = []
   let fence = false
-  // capped before the redactor (the same 200k code points the task state keeps): a huge paste costs a bounded amount
-  for (const raw of redact(cpSlice(text.slice(0, 2 * USER_PROMPT_MAX), USER_PROMPT_MAX)).split('\n')) {
+  // capped before the redactor (the same 200k code points the task state keeps): a huge paste costs a bounded amount. A cut drops the
+  // last word at the cut too, so no half of a secret that straddles it is left for the rules to miss
+  const capped = cpSlice(text.slice(0, 2 * USER_PROMPT_MAX), USER_PROMPT_MAX)
+  for (const raw of redact(capped.length < text.length ? capped.replace(/\S+$/, '') : capped).split('\n')) {
     const t = raw.trim()
     if (t.startsWith('```') || t.startsWith('~~~')) { fence = !fence; continue }
     if (fence) continue

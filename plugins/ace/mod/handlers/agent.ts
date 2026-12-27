@@ -9,10 +9,12 @@ import { type Load, type Sess, readState, searchOrigin, updateState, uuid, type 
 import { injectedContents } from '../lib/evidence'
 import { noteReceipt } from './show_receipt'
 import { type StateUpdate, shownScoresOf, shownUpdate } from '../lib/state'
-import { skipReason, subagentBrief, subagentQuery } from '../lib/text'
+import { SUBAGENT_QUERY_MAX, cpSlice, skipReason, subagentBrief, subagentQuery } from '../lib/text'
 import { redact, redactedEmpty } from '../lib/redact'
 import { switchOn } from '../lib/switches'
 
+// the search text SENT for a brief: the whole brief redacted first, then cut: no half of a secret at the cut
+const briefQuery = (prompt: string) => cpSlice(redact(subagentBrief(prompt)), SUBAGENT_QUERY_MAX)
 export async function logSubagentError($: any, s: Sess, sr: any) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, source: 'mod' }) }
 export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: string, agentType: string, tsid: string, t0: number, parent: string | undefined, extra: any) {
   const attr = `agent-type="${String(agentType).replace(/"/g, '&quot;')}"`
@@ -29,10 +31,10 @@ export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: s
 // and the search waits for its first tool call, the first place this run takes context. ace_subagent_start.py: an agent
 // resumed after stopping searches afresh.
 export async function anchorRun($: any, L: Load, s: Sess, key: string, text: string, fallback: string | undefined, agentType: string | undefined, parent: string | undefined) {
-  const query = subagentQuery(text)
+  const query = subagentQuery(text), sent = briefQuery(text)
   await updateState($, L, s, key, { tsid: uuid(), userPrompt: subagentBrief(text) || fallback, hook: 'SubagentStart', parentTaskId: parent, agentType }, true)
-  const skip = query ? skipReason(query, s.minChars, s.extraPrefixes) ?? (redactedEmpty(query, redact(query)) ? 'redacted_empty' : null) : null
-  if (query && !skip) L.late.set(key, redact(query))  // the stored late query is the text sent: redacted (the skip check reads the raw text)
+  const skip = query ? skipReason(query, s.minChars, s.extraPrefixes) ?? (redactedEmpty(query, sent) ? 'redacted_empty' : null) : null
+  if (query && !skip) L.late.set(key, sent)  // the stored late query is the text sent: redacted (the skip check reads the raw text)
   else if (skip) await skipLog($, s, L.interactive, 'SubagentStart', skip, { late: true })
 }
 // Workflow placeholder (§13.1): the prompt agent.spawn searched for is not what the agent runs, so its patterns never
@@ -51,7 +53,7 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
   const t0 = await $.clock.now()
   const tsid = uuid()     // §12: every subagent is its own ACE session; the parent's id is correlation only
   const parent = await readState($, s, e.parentAgentId ?? 'main')
-  const text = subagentQuery(e.prompt), query = redact(text)  // the query sent (and the reuse key) is redacted; the state redacts its own copy (the whole brief)
+  const text = subagentQuery(e.prompt), query = briefQuery(e.prompt)  // the query sent (and the reuse key) is redacted whole, then cut; the state redacts its own copy (the whole brief)
   const state: StateUpdate = { tsid, userPrompt: subagentBrief(e.prompt), hook: 'SubagentStart', parentTaskId: parent?.task_session_id ?? undefined, agentType: e.subagentType, promptAt: new Date(t0).toISOString() }
   const skip = L.placeholders.has(e.prompt) ? 'workflow_placeholder' : (skipReason(text, s.minChars, s.extraPrefixes) ?? (redactedEmpty(text, query) ? 'redacted_empty' : null))  // raw text for the rules
   if (skip) {
