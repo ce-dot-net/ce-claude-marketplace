@@ -9,7 +9,7 @@ import { switchOff, switchOn } from '../lib/switches.ts'
 import { updateGate } from '../lib/update.ts'
 import { pyDumps } from '../lib/pyjson.ts'
 import { mergeState } from '../lib/state.ts'
-import { FULL_STEPS_FILE, serverFullSteps, storedFullSteps } from '../lib/cohort.ts'
+import { FULL_STEPS_FILE, serverFullSteps, storedFullSteps, storedUpvote } from '../lib/cohort.ts'
 import { TEXT_HARD_CAP_CHARS, TRACE_HARD_CAP_BYTES, TRACE_HARD_CAP_MAX, buildTrace, hardCapBytes, textCapChars, toolRec, trimPayloads, utf8Len, summarizeResult } from '../lib/trace.ts'
 import { redact } from '../lib/redact.ts'
 
@@ -536,6 +536,14 @@ test('L2: records of the 8.3.0 file name come first, new ones follow in .jsonl; 
   await done($)
   expect(h.trace(h.learns()[0]!).trajectory.map((s: any) => s.tool)).toEqual(['Edit', 'Write'])
   expect([h.files.has(TOOLS), h.files.has(TOOLS_830)]).toEqual([false, false])
+})
+
+// ---- Round 10 / T2: the stored upvote gate goes stale after 7 days; without one the upvote follows the downvote gate ----
+test('Round 10 / T2: storedUpvote: stale (8 d) or missing at -> undefined (the downvote gate decides); fresh -> its value', () => {
+  const now = 1_800_000_000_000
+  expect([storedUpvote(JSON.stringify({ on: true, at: now / 1000 - 8 * 86400 }), now), storedUpvote(JSON.stringify({ on: false }), now),
+    storedUpvote(JSON.stringify({ on: true, at: now / 1000 - 3600 }), now), storedUpvote(JSON.stringify({ on: false, at: now / 1000 - 3600 }), now)])
+    .toEqual([undefined, undefined, true, false])
 })
 
 // ---- Round 10 / T4: the mod sink fails closed on the same invalid values as the Python chain, and on a failed write ----

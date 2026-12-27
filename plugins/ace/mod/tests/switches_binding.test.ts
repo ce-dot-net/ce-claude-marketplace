@@ -2,9 +2,9 @@
 // The pre-fix global file (<root>/<name>.json) migrates ONCE to the first binding that reads it and is then deleted.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE,
+import { CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE,
   FOLLOWUP_FILE as FJ, UNRESOLVED_FILE as UJ, USER_MESSAGES_FILE as UMF, PARTIAL_TRACES_FILE as PTF, serverPartialTraces, serverUserMessages, sha256Hex, storedClientPolicy, switchFileFor } from '../lib/cohort.ts'
-import { cohortEnv, downvoteEnabled, followupMode, fullStepsEnabled, partialTracesAnnounced, readSwitch, storeFullPct, unresolvedEnabled, userMessagesAnnounced } from '../io/state.ts'
+import { cohortEnv, downvoteEnabled, followupMode, fullStepsEnabled, partialTracesAnnounced, readSwitch, storeFullPct, unresolvedEnabled, upvoteEnabled, userMessagesAnnounced } from '../io/state.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { CWD, HOME, PROOT, ROOT } from './helpers.ts'
 
@@ -24,7 +24,7 @@ const T0S = 1_800_000_000
 const sess = (org: string | undefined, project: string): any => ({ sessionId: 's', cwd: CWD, project, org, root: ROOT, pdir: `${ROOT}/projects/${project}`,
   sdir: `${ROOT}/projects/${project}/sessions/s`, logs: `${CWD}/.claude/data/logs`, logRoot: CWD, minChars: 12, extraPrefixes: [], clientId: 'claude-code-plugin/8.4.4' })
 const A = sess('org_a', 'prj_a'), B = sess('org_b', 'prj_b')
-const ALL = [RENDER_CONTROL_PCT_FILE, FEEDBACK_DOWNVOTE_FILE, FULL_STEPS_FILE, CLIENT_POLICY_FILE]
+const ALL = [RENDER_CONTROL_PCT_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FULL_STEPS_FILE, CLIENT_POLICY_FILE]
 const OFF = { render_full_pct: 0, render_control_pct: 0, feedback_downvote: false, feedback_upvote: false, full_steps: false,
   client_policy: { min_plugin_version: '1.0.0' } }
 const ON = { render_full_pct: 100, render_control_pct: 100, feedback_downvote: true, feedback_upvote: true, full_steps: true,
@@ -33,12 +33,12 @@ const ON = { render_full_pct: 100, render_control_pct: 100, feedback_downvote: t
 async function view($: any, s: any) {
   const e = await cohortEnv($, s)
   const pol = await readSwitch($, s.root, s.org, s.project, CLIENT_POLICY_FILE)
-  return { control: e.ACE_AB_CONTROL_PCT, down: await downvoteEnabled($, s),
+  return { control: e.ACE_AB_CONTROL_PCT, down: await downvoteEnabled($, s), up: await upvoteEnabled($, s),
     steps: await fullStepsEnabled($, s), policy: storedClientPolicy(pol, T0S * 1000)?.min_plugin_version }
 }
-const VIEW_OFF = { control: '0', down: false, steps: false, policy: '1.0.0' }
-const VIEW_ON = { control: '100', down: true, steps: true, policy: '99.0.0' }
-const VIEW_DEFAULT = { control: undefined, down: false, steps: true, policy: undefined }
+const VIEW_OFF = { control: '0', down: false, up: false, steps: false, policy: '1.0.0' }
+const VIEW_ON = { control: '100', down: true, up: true, steps: true, policy: '99.0.0' }
+const VIEW_DEFAULT = { control: undefined, down: false, up: false, steps: true, policy: undefined }
 
 test('two bindings, interleaved: each reads only its own switches, for every switch file; nothing global is written', async () => {
   const { $, files: hf } = fake({ })
@@ -76,20 +76,20 @@ test('env overrides keep precedence over a binding\'s stored switch', async () =
 const OLD = (at: number) => ({
   [`${ROOT}/${RENDER_CONTROL_PCT_FILE}`]: JSON.stringify({ pct: 0, at }),
   [`${ROOT}/${FEEDBACK_DOWNVOTE_FILE}`]: JSON.stringify({ on: true, at }),
-  [`${ROOT}/${FULL_STEPS_FILE}`]: JSON.stringify({ on: false, at }),
+  [`${ROOT}/${FEEDBACK_UPVOTE_FILE}`]: JSON.stringify({ on: false, at }), [`${ROOT}/${FULL_STEPS_FILE}`]: JSON.stringify({ on: false, at }),
   [`${ROOT}/${CLIENT_POLICY_FILE}`]: JSON.stringify({ policy: { min_plugin_version: '1.0.0' }, at }) })
 
 test('migration is one-shot: the first binding to read inherits the old global value (same at), the old file is gone, the second gets the default', async () => {
   const at = T0S - 3600
   const { $, files: hf } = fake({ files: OLD(at) })
-  expect(await view($, A)).toEqual({ control: '0', down: true, steps: false, policy: '1.0.0' })
+  expect(await view($, A)).toEqual({ control: '0', down: true, up: false, steps: false, policy: '1.0.0' })
   for (const f of ALL) {
     expect(hf.has(`${ROOT}/${f}`)).toBe(false)
     const d = JSON.parse(hf.get(`${ROOT}/${switchFileFor(f, 'org_a', 'prj_a')}`)!)
     expect([d.at, d.org, d.project]).toEqual([at, 'org_a', 'prj_a'])
   }
   expect(await view($, B)).toEqual(VIEW_DEFAULT)
-  expect(await view($, A)).toEqual({ control: '0', down: true, steps: false, policy: '1.0.0' })  // A keeps it
+  expect(await view($, A)).toEqual({ control: '0', down: true, up: false, steps: false, policy: '1.0.0' })  // A keeps it
 })
 
 test('a stale (> 7 days) old global file migrates as stale: ignored, keyed file keeps the old at, old file gone', async () => {
@@ -105,7 +105,7 @@ test('a stale (> 7 days) old global file migrates as stale: ignored, keyed file 
 test('a keyed file whose stored binding is another one (collision, copied file) is ignored', async () => {
   const files: Record<string, string> = {}
   for (const f of ALL) files[`${ROOT}/${switchFileFor(f, 'org_a', 'prj_a')}`] = JSON.stringify({ ...JSON.parse(OLD(T0S)[`${ROOT}/${f}`]!), org: 'org_b', project: 'prj_b' })
-  files[`${ROOT}/${switchFileFor(FEEDBACK_DOWNVOTE_FILE, 'org_a', 'prj_a')}`] = JSON.stringify({ on: true, at: T0S, project: 'prj_a' })  // no org field: not org_a
+  files[`${ROOT}/${switchFileFor(FEEDBACK_UPVOTE_FILE, 'org_a', 'prj_a')}`] = JSON.stringify({ on: true, at: T0S, project: 'prj_a' })  // no org field: not org_a
   const { $ } = fake({ files })
   expect(await view($, A)).toEqual(VIEW_DEFAULT)
 })
