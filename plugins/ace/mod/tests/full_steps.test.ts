@@ -256,7 +256,7 @@ for (const v of ['0'])
     await done($)
     const t = h.trace(h.learns()[0]!)
     expect(t.trajectory.map((s: any) => Object.keys(s).sort())).toEqual([0, 1].map(() => ['action', 'duration_ms', 'end_ms', 'result', 'start_ms', 'status', 'step', 'tool']))  // the step status on the legacy path too
-    expect([t.trajectory[0].action, t.trajectory[1].result]).toEqual(['Edited x.py', 'y'.repeat(60) + '...'])
+    expect([t.trajectory[0].action, t.trajectory[1].result]).toEqual(['Edited x.py', 'ok'])  // the off form: no head of the output (was its first 60 chars)
   })
 for (const env of [{}, { ACE_TRACE_FULL_STEPS: '1' }, { ACE_TRACE_FULL_STEPS: 'yes' }])
   test('full steps stay ON by default / for any other value: ' + JSON.stringify(env), async ($, on) => {
@@ -493,7 +493,7 @@ test('I4: 40 tool calls read ACE_TRACE_FULL_STEPS once', async ($, on) => {
 })
 test('I4: toolRec(full=false) builds no tool_input / tool_response at all', () => {
   const r = toolRec('Bash', { command: 'ls' }, { stdout: 'a', stderr: '', interrupted: false }, false, undefined, 0, 1, undefined, false)
-  expect(['input' in r, 'output' in r, r.action]).toEqual([false, false, 'ls :: ls'])
+  expect(['input' in r, 'output' in r, r.action]).toEqual([false, false, 'Ran ls'])  // the off form already in the record (was 'ls :: ls')
 })
 
 // ---- round 9 N5: payloads first, then the oldest records' hay; nothing left to cut -> append without rewrite, logged ONCE per task ----

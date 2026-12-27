@@ -1,6 +1,6 @@
 // F-080 evidence: self-eval prompt + review parse, used-pattern ids (H1/H2), applied log ids, eval stats/injection,
 // user-rejection match (ace_feedback). Pure: no `$`, no I/O.
-import { redact } from './redact'
+import { redactSafe } from './redact'
 import { num, sanitize } from './pyjson'
 import { cps, cpSlice, normWs } from './text'
 
@@ -50,8 +50,8 @@ export function selfEvalPrompt(a: { task: string; answer: string; ids: string[];
     'The tool calls below already ran in the agent\'s session; their output is left out on purpose. Do not call any tool: judge from this text only. ' +
     'A pattern counts as used when the tool calls or the final answer follow its specific advice, whether or not you can verify the outcome; ' +
     'a generic step any task takes (reading a file, running a linter) is not using a pattern.\n' +
-    '<task>\n' + cpSlice(a.task, 2000) + '\n</task>\n<tool_calls>\n' + tools + '\n</tool_calls>\n' +
-    '<patterns>\n' + lines.join('\n') + '\n</patterns>\n<final_answer>\n' + cpSlice(a.answer, 4000) + '\n</final_answer>\n' +
+    '<task>\n' + cpSlice(redactSafe(a.task), 2000) + '\n</task>\n<tool_calls>\n' + tools + '\n</tool_calls>\n' +
+    '<patterns>\n' + lines.join('\n') + '\n</patterns>\n<final_answer>\n' + cpSlice(redactSafe(a.answer), 4000) + '\n</final_answer>\n' +
     'Answer with exactly two lines and nothing else:\n' +
     'ACE_REVIEW: N% | Xm saved | one-line reason   (N = how much the patterns helped; X = minutes a human developer saved)\n' +
     'ACE_USED: the comma-separated ids of the patterns the task DEMONSTRABLY applied (visible in its tool calls or answer), or none'
@@ -89,9 +89,9 @@ const UNIVERSAL = new Set(('git status diff log add commit checkout push pull sh
 export function toolHaystack(inputs: any[]): string {
   const parts: string[] = []
   for (const ti of inputs ?? []) if (ti && typeof ti === 'object') for (const k of TOOL_INPUT_KEYS) if (typeof ti[k] === 'string' && ti[k]) parts.push(ti[k])
-  // cut to 4000, redacted (before lowercasing: case-sensitive rules), lowercased; the caller keeps 2000 (trace.ts toolRec). The
-  // 4000 margin keeps a secret starting before 2000 whole for the rules; a PEM block across the cut is redacted fail-closed
-  return redact(parts.join('\n').slice(0, 4000)).toLowerCase()
+  // redacted WHOLE (before lowercasing: case-sensitive rules; through control characters), then cut to 4000 and lowercased;
+  // the caller keeps 2000 (trace.ts toolRec)
+  return redactSafe(parts.join('\n')).slice(0, 4000).toLowerCase()
 }
 const qualifies = (w: string) => {
   if (cps(w).length < 4 || TOKEN_STOP.has(w)) return false

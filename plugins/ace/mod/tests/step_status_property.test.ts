@@ -6,7 +6,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { CASES, RANDOM } from './fixtures/outcome_cases.ts'
-import { buildTrace, recStatus, taskOutcome, toolRec } from '../lib/trace.ts'
+import { buildTrace, offStep, recStatus, taskOutcome, toolRec } from '../lib/trace.ts'
 import * as F from './frozen_848/trace.ts'
 
 type Step = { args: any[] } | { synth: any }
@@ -55,6 +55,8 @@ const corpus = (): Step[][] => {
   return out
 }
 const recs = (seq: Step[], mk: (...a: any[]) => any) => seq.map(s => 'synth' in s ? { ...s.synth } : (mk as any)(...s.args))
+// a step recorded with full steps off (toolRec full = false) holds the off form now (lib/trace.ts offStep, new on purpose): the frozen record is mapped the same way
+const frozenRecs = (seq: Step[]) => recs(seq, F.toolRec).map((r: any, i: number) => { const s: any = seq[i]; if (s.args?.[8] === false) [r.action, r.result] = offStep(r.tool, recStatus({ ...r, seen: true }), r.action, r.result); return r })
 const noSeen = (r: any) => { const { seen, ...rest } = r; return rest }
 const noStatus = (t: any) => ({ ...t, trajectory: t.trajectory.map((s: any) => { const { status, ...rest } = s; return rest }) })
 const B = (fn: any, tools: any[], extra: any) => fn({ userPrompt: 'fix it', answer: 'done', playbookUsed: [], agentType: 'main', appliedLogIds: [], effort: 'normal', tools, ...extra }).trace
@@ -65,12 +67,14 @@ test('current == frozen 8.4.8 on ToolRec, taskOutcome and the whole trace, excep
   expect([CASES.length + RANDOM.length, seqs.length]).toEqual([522, 1022])
   let steps = 0, withStatus = 0, capDiff = 0, capSame = 0, bad: any[] = []
   for (const seq of seqs) {
-    const c = recs(seq, toolRec), f = recs(seq, F.toolRec)
+    const c = recs(seq, toolRec), f = frozenRecs(seq)
     if (JSON.stringify(c.map(noSeen)) !== JSON.stringify(f)) bad.push(['rec', seq])
     for (const rule of ['end-outcome-1', 'end-outcome-2'] as const)
       if (JSON.stringify(taskOutcome(c, rule)) !== JSON.stringify(seq.length ? F.taskOutcome(f, rule) : { ...F.taskOutcome(f, rule), success: undefined })) bad.push(['outcome', rule, seq])  // 8.4.16: no tool data -> no success key (frozen 8.4.8 said true)
     for (const extra of [{}, { fullSteps: false }, { hardCap: 3_000 }, { outcomeRule: 'end-outcome-1' }]) {
-      const ct = B(buildTrace, recs(seq, toolRec), extra), ft = B(F.buildTrace, recs(seq, F.toolRec), extra)
+      const ct = B(buildTrace, recs(seq, toolRec), extra), ft = B(F.buildTrace, frozenRecs(seq), extra)
+      // full steps off: the off form of every step is new on purpose (lib/trace.ts offStep): the frozen labels are mapped the same way
+      if ('fullSteps' in extra) ft.trajectory.forEach((x: any, i: number) => { if (!x._truncation_marker) [x.action, x.result] = offStep(x.tool, ct.trajectory[i]?.status, x.action, x.result) })
       if (!seq.length) delete ft.result.success  // 8.4.16: the frozen 8.4.8 trace says success true without tool data
       if (!ct.trajectory.every((x: any) => x._truncation_marker || typeof x.status === 'string')) bad.push(['step without status', extra, seq])
       const outc = (t: any) => JSON.stringify([t.result.success, t.result.failed_steps, t.result.denied_steps])

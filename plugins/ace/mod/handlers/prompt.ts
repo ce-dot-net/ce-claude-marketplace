@@ -16,7 +16,7 @@ import { type Gate, type Profile, renderBudget, rowCount, summaryRows, withoutId
 import { noteReceipt } from './show_receipt'
 import { endPending } from './action_trigger'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
-import { redact, redactedEmpty } from '../lib/redact'
+import { redactSafe, redactedEmpty } from '../lib/redact'
 import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, expandAbbreviations, isDeclaredRelay, isNoTaskCommand, originKindWord, relayEligible, skipReason, stripMachineWrapper, voterOrigin } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
@@ -334,7 +334,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     : relay ? 'machine_prompt'  // a real relay message that is no machine task (reached only mid-turn): skipped as before
     : skipReason(text, s.minChars, relayEligible(e.origin) && !e.command ? [] : s.extraPrefixes)  // eligible: the declared openers are decided by relay above (word boundary); a near miss ("relayout") is typed
   // the skip rules read the raw text; a text that redacts to markers only is not searched (it would send only markers)
-  const reason1 = reason0 ?? (redactedEmpty(body, redact(body)) ? 'redacted_empty' : null)
+  const reason1 = reason0 ?? (redactedEmpty(body, redactSafe(body)) ? 'redacted_empty' : null)  // a control-hidden secret leaves only the marker: not searched
   // a learned-kind machine prompt (peer ...) never replaces a person's task, whatever the partial-trace gate says: a deferred one stays the task its turn's work
   // joins (deferred_task_pending); a person's task whose state is still open (its turn never ended: a reload, a crash) is not overwritten (human_task_open)
   const humanOpen = machineKind ? (st => !!st && !st.task_origin)(await readState($, s, 'main')) : false
@@ -462,7 +462,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   }
 
   const utext = machineKind ? body : e.text  // the task's own text: the inner text of a machine message
-  const query = expandAbbreviations(redact(body))  // a secret or a personal datum in the prompt never leaves in the search query
+  const query = expandAbbreviations(redactSafe(body))  // a secret or a personal datum in the prompt never leaves in the search query
   const head = headSha($, s.cwd).catch(() => null)  // 8.4.6: HEAD at task start, read while the search runs ('' = none)
   const sr = await search($, s, query, tsid, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {

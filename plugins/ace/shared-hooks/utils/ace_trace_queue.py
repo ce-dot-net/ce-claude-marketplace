@@ -1183,18 +1183,61 @@ def _enqueue(path, job_text, due_now=False):
             f.write(text)
 
 
+_OFF_WORD = {"Grep": "Searched", "Glob": "Listed files", "Agent": "Spawned task", "Task": "Spawned task", "TodoWrite": "Updated todo list",
+             "MultiEdit": "MultiEdit", "NotebookEdit": "NotebookEdit"}
+_OFF_EXIT = re.compile(r"^(?:(?:Error: )?Exit code |exit )(\d{1,3})(?!\d)")
+_OFF_LINES = re.compile(r"^(?:Read )?(\d+) lines$")
+_OFF_FILES = re.compile(r"^(?:Found )?(\d+) files$")
+
+
+def _off_step(tool, status, action, result):
+    """Full steps OFF: the closed form of one stored step from its tool, status and labels only; the twin of mod lib/trace.ts offStep
+    (shared cases plugins/ace/mod/tests/fixtures/off_form_cases.ts). No command argument, pattern, brief or output text."""
+    t = tool if isinstance(tool, str) and tool else "unknown"
+    a = action if isinstance(action, str) else ""
+    r = result if isinstance(result, str) else ""
+    st = status if status in ("ok", "failed", "denied", "interrupted") else "unknown"
+    if st == "denied" or a == "Denied %s" % t:
+        act = "Denied %s" % t
+    elif t == "Bash":
+        act = "Ran %s" % a.split(" :: ", 1)[0] if " :: " in a else a if re.match(r"^Ran \S", a) else "Ran unknown"
+    elif t in ("Read", "Edit", "Write"):
+        act = a if re.match(r"^(Read|Edited|Wrote) ", a) else t
+    else:
+        act = _OFF_WORD.get(t, "Called %s" % t)
+    if st not in ("ok", "failed"):
+        return act, st
+    m = (_OFF_EXIT.match(r) if t == "Bash" else _OFF_LINES.match(r) if st == "ok" and t == "Read"
+         else _OFF_FILES.match(r) if st == "ok" and t in ("Grep", "Glob") else None)
+    if not m:
+        return act, st
+    return act, "exit %s" % m.group(1) if t == "Bash" else "%s lines" % m.group(1) if t == "Read" else "%s files" % m.group(1)
+
+
+_OFF_USER_MESSAGE_MAX = 2000  # mod io/usermsg.ts textMax with full steps off
+
+
+def _off_message(m):
+    if not isinstance(m, dict) or not isinstance(m.get("text"), str) or len(m["text"]) <= _OFF_USER_MESSAGE_MAX:
+        return m
+    cut = len(m["text"]) - _OFF_USER_MESSAGE_MAX
+    return dict(m, text=m["text"][:_OFF_USER_MESSAGE_MAX], truncated=True, truncated_chars=(m.get("truncated_chars") or 0) + cut)
+
+
 def strip_full_steps(trace):
-    """Round 8 W1 / round 9 N1: a queued trace replayed while full steps are OFF goes out in the live 8.3.0 form: no tool_input /
-    tool_response, task 'User request: ' + 2000, result.summary 2000, then the 8.3.0 truncation (trace_truncate.legacy_truncate_trace
-    = mod legacyTruncate). Byte-identical to the live trace for main tasks. Deliberate deviation: a SubagentHandback report is cut
+    """Round 8 W1 / round 9 N1: a queued trace replayed while full steps are OFF goes out in the live off form: no tool_input /
+    tool_response, every step's action / result in the closed off form (_off_step), typed messages cut to 2,000 code points, task
+    'User request: ' + 2000, result.summary 2000, then the 8.3.0 truncation (trace_truncate.legacy_truncate_trace = mod legacyTruncate).
+    task_answer_end has no off cap of its own (live: 1,000 either way). Byte-identical to the live trace for main tasks. Deliberate deviation: a SubagentHandback report is cut
     to 2000 here (live 4000): the queue entry carries no extra meta field, because an older plugin sharing the data dir (8.3.0
     _valid_meta) would move any entry with an unknown meta key to dead/."""
     if not isinstance(trace, dict):
         return trace
     t = dict(trace)
     if isinstance(t.get("trajectory"), list):
-        t["trajectory"] = [{k: v for k, v in st.items() if k not in ("tool_input", "tool_response")}
-                           if isinstance(st, dict) else st for st in t["trajectory"]]
+        t["trajectory"] = [_off_dict(st) if isinstance(st, dict) else st for st in t["trajectory"]]
+    if isinstance(t.get("user_messages"), list):
+        t["user_messages"] = [_off_message(m) for m in t["user_messages"]]
     pre = "User request: "
     if isinstance(t.get("task"), str) and t["task"].startswith(pre):
         t["task"] = pre + t["task"][len(pre):][:2000]
@@ -1206,6 +1249,13 @@ def strip_full_steps(trace):
     except Exception:
         pass
     return t
+
+
+def _off_dict(st):
+    d = {k: v for k, v in st.items() if k not in ("tool_input", "tool_response")}
+    if not d.get("_truncation_marker"):
+        d["action"], d["result"] = _off_step(d.get("tool"), d.get("status"), d.get("action"), d.get("result"))
+    return d
 
 
 def _main(argv):
@@ -1265,11 +1315,11 @@ def _main(argv):
         return
     import ace_cli
 
-    full = plugin_data_dir.full_steps_enabled()
-
     def send(e):
         m = e["meta"]
-        trace = e["trace"] if full else strip_full_steps(e["trace"])  # round 6: a queued trace obeys today's opt-out / kill switch
+        # round 6: a queued trace obeys today's opt-out and the kill switch the mod stored for ITS org / project
+        full = plugin_data_dir.full_steps_enabled(m.get("org"), m.get("project"))
+        trace = e["trace"] if full else strip_full_steps(e["trace"])
 
         def unkeyed():  # the engine is missing: ace-cli (random key) only for a trace that provably never arrived
             if not e.get("never_sent"):

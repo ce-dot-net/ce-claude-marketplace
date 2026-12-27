@@ -7,7 +7,7 @@ import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor,
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
-import { redact } from '../lib/redact'
+import { redactSafe } from '../lib/redact'
 import { cpSlice } from '../lib/text'
 import { type Followup, followupField, fullStepsOn, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
 import { type StateUpdate, dataRootFromPluginRoot, mergeState, safeComponent as safe, shedScores, STATE_MAX_BYTES } from '../lib/state'
@@ -485,7 +485,7 @@ export const deferAnswerFile = (s: Sess) => `${s.sdir}/learn-deferred-answer.jso
 export const DEFER_ANSWER_MAX = 4000
 export async function storeDeferAnswer($: any, s: Sess, tsid: string, answer: string): Promise<void> {
   try {
-    const text = cpSlice(redact(String(answer ?? '')), DEFER_ANSWER_MAX)
+    const text = cpSlice(redactSafe(String(answer ?? '')), DEFER_ANSWER_MAX)
     if (text.trim()) await writePrivate($, deferAnswerFile(s), pyDumps({ task_session_id: tsid, answer: text, at: await $.clock.now() }))
   } catch { /* fail-open: the old behaviour */ }
 }

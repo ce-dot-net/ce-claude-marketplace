@@ -16,7 +16,7 @@ import { readJson, rm, run, writePrivate } from './fs'
 import { nowIso, relLog } from './log'
 import { acctHome, ACCT_HOME_SH } from '../lib/sh'
 import { type Load, type Sess, disabled, fullStepsEnabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, taskAnswerEndAnnounced, userMessagesAnnounced } from './state'
-import { redact, redactedEmpty } from '../lib/redact'
+import { redactSafe, redactedEmpty } from '../lib/redact'
 import { type Shaped, shapeText } from '../lib/paste'
 import { cps, isDeclaredRelay, skipReason } from '../lib/text'
 import { USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
@@ -304,7 +304,7 @@ export const ANSWER_END_PICK = 400
 export function lastParagraphs(text: string): string | undefined {
   const w = lastChars(String(text ?? ''))
   if (w === null) return undefined
-  const paras = redact(w.win).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean)
+  const paras = redactSafe(w.win).split(/\n\s*\n/).map(x => x.trim()).filter(Boolean)
   const pool = w.cut ? paras.slice(1) : paras
   if (!pool.length) return undefined
   let end = cps(pool.at(-1)!).slice(-ANSWER_END_PICK).join(''), n = cps(end).length

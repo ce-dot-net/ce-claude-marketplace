@@ -11,6 +11,8 @@ from typing import Any
 
 def _step_is_failed(step: dict) -> bool:
     """Heuristic: a step is failed if its result indicates non-zero exit or contains 'error'."""
+    if step.get("status") in ("failed", "denied"):  # the off-form result of such a step is a closed word ('exit 2', 'denied'); mod legacyStepFailed
+        return True
     result = step.get("result")
     if isinstance(result, dict):
         if result.get("exit_code") not in (None, 0, "0"):
