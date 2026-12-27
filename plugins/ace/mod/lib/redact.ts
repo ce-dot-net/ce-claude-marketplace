@@ -909,7 +909,7 @@ export const secretKey848 = (k: string) => {
 // vocabulary); deepRedact = its union with the additions inside strings and the added key words (a value under a key that is a secret only for the
 // additions, e.g. sort-key or tls.key, is dropped too: a false positive of the additions, never below 8.4.8).
 type Deep = { str: (s: string) => string, key: (k: string) => boolean }
-const DEEP_FINAL: Deep = { str: s => redactSafe(s), key: k => secretKey(k) }  // secretKey (full redact) covers secretKey848 (pass 1 is inside redact)
+const DEEP_FINAL: Deep = { str: s => redactSafe(s), key: k => keyForms(k).some(secretKey) }  // secretKey (full redact) covers secretKey848 (pass 1 is inside redact)
 const DEEP_PASS1: Deep = { str: s => redactPass1(s), key: k => secretKey848(k) }
 export function deepRedact(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_FINAL) }
 export function deepRedactPass1(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_PASS1) }
@@ -928,7 +928,7 @@ function deepWalk(v: any, depth: number, f: Deep): any {
 function deepObject(v: any, depth: number, inherited: string | undefined, nv: boolean, f: Deep): any {
   return Object.fromEntries(Object.entries(v).map(([k, x]) => {
     if (f.key(k) || (nv && k === 'value')) return [k, '[redacted]']
-    const kind = piiKind(k) ?? inherited
+    const kind = keyForms(k).map(x => piiKind(x)).find(Boolean) ?? inherited
     return [k, kind ? kindValue(x, kind, depth + 1, f) : deepWalk(x, depth + 1, f)]
   }))
 }
@@ -969,6 +969,11 @@ export function controlReadings(t: unknown): { text: string; blocked: boolean; c
   if (!HAS_CONTROL.test(n)) return { text: n, blocked: false, controls: false }
   const RAW = n.replace(CONTROL_BYTE, ''), G = n.replace(CONTROL, ''), S = n.replace(CONTROL, ' ')
   return [n, RAW, G, S].some(x => redact(x) !== x) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
+}
+// a KEY (deepRedact's key classifier, a {name, value} pair's name, the personal-data key kinds) with a control character: each reading of it is classified
+const keyForms = (k: string): string[] => {
+  const n = String(k).replace(/\r\n?/g, '\n')
+  return HAS_CONTROL.test(n) ? [n, n.replace(CONTROL_BYTE, ''), n.replace(CONTROL, ''), n.replace(CONTROL, ' ')] : [k]
 }
 export function redactSafe<T>(text: T): T {
   if (typeof text !== 'string' || !text) return text

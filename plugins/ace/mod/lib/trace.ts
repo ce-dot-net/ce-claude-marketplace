@@ -60,7 +60,7 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
   if (typeof res === 'string') res = redactSafe(res)
   // Round 10 / M2: recursive (nested error / stderr / data objects), before anything is stringified (was: top-level strings only)
   else if (res && typeof res === 'object' && !Array.isArray(res)) res = deepRedact(res)
-  else if (Array.isArray(res)) res = redactSafe(JSON.stringify(res))
+  else if (Array.isArray(res)) res = redactSafe(JSON.stringify(deepRedact(res)))  // elements first (a control character JSON-encoded is no longer seen), then the whole text
   if (isError) return `Error: ${String(typeof text === 'string' ? redactSafe(text) : typeof res === 'string' ? res : JSON.stringify(res)).slice(0, 100)}`
   if (res === null || res === undefined || typeof res !== 'object' || Array.isArray(res))
     return cut(typeof res === 'string' ? res : JSON.stringify(res ?? ''), 100)
