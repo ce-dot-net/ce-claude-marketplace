@@ -71,7 +71,7 @@ export async function noteTarget($: any, s: Sess, t: Target | { taskless: string
       body = keepIt ? pyDumps(r) : JSON.stringify(r)
     } else {
       const { task_session_id, applied_log_ids, shown_ids, declared_ids, answer_tail, retrieval_id, state, task_origin, stretch } = t
-      r = { task_session_id, applied_log_ids, ...(shown_ids ? { shown_ids } : {}), ...(declared_ids ? { declared_ids } : {}), at: t.at ?? at, answer_tail, retrieval_id, state,
+      r = { task_session_id, applied_log_ids, ...(shown_ids ? { shown_ids } : {}), ...(declared_ids ? { declared_ids } : {}), at: num(t.at) ?? at, answer_tail, retrieval_id, state,
         ...(task_origin ? { task_origin } : {}), ...(stretch ? { stretch } : {}) }  // declared_ids: local only (weak rejection); a person's record is byte-identical to before
       body = JSON.stringify(r)
     }
@@ -99,11 +99,17 @@ export async function readCount($: any, s: { sdir: string }): Promise<Count | un
   const r = await readJson($, answersFile(s))
   if (!r || !Array.isArray(r.answers)) return undefined
   const al = r.aliases && typeof r.aliases === 'object' && !Array.isArray(r.aliases) ? Object.fromEntries(Object.entries(r.aliases).filter(([, v]) => typeof v === 'string')) as Record<string, string> : {}
-  return { answers: r.answers.filter((a: any) => a && typeof a.by === 'string'), aliases: al }
+  return { answers: r.answers.filter((a: any) => a && typeof a.by === 'string').map(atNumber), aliases: al }
+}
+// an entry's `at` as a plain number: readJson reads a fractional number as a PyFloat (num); an entry an older build wrote as {"v": ..} is repaired
+function atNumber(a: any): Answer {
+  const { at: raw, ...rest } = a
+  const at = num(raw) ?? (raw && typeof raw === 'object' && typeof raw.v === 'number' ? raw.v : undefined)
+  return at !== undefined && Number.isFinite(at) ? { ...rest, at } : rest
 }
 export async function readAnswers($: any, s: { sdir: string }): Promise<Answer[] | undefined> { return (await readCount($, s))?.answers }
 async function writeCount($: any, s: Sess, c: Count): Promise<void> {  // a declaration: the loader follows $ only into function declarations
-  await writePrivate($, answersFile(s), JSON.stringify({ answers: c.answers.slice(-ANSWERS_MAX), ...(Object.keys(c.aliases).length ? { aliases: c.aliases } : {}) }))
+  await writePrivate($, answersFile(s), pyDumps({ answers: c.answers.slice(-ANSWERS_MAX), ...(Object.keys(c.aliases).length ? { aliases: c.aliases } : {}) }))  // pyDumps: a fractional `at` stays a number
 }
 // the count starts again, empty. No write when the file already holds no answers and no aliases (no spawn on every person prompt).
 export async function resetAnswers($: any, L: Load, s: Sess): Promise<void> {
