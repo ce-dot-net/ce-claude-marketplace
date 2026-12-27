@@ -469,10 +469,14 @@ for (const [what, o] of [['aborted', { aborted: true }], ['deferred', { defer: t
   })
 test('a snapshot record keeps the launcher\'s time: older than six hours stays stale', async ($, on) => {
   const hh = host(on, base({ files: SCOPE, search: scoped }))
-  await launching($, hh, ['toolu_bg1'])
+  const launcher = await launching($, hh, ['toolu_bg1'])
+  const entryAt = JSON.parse(hh.files.get(COUNT)!).answers.find((a: any) => a.task === launcher).at
   hh.files.delete(REC)
   await hh.clock.advance(6 * HOUR + 1000)
   await stretch($, hh, 'toolu_bg1')
+  // the snapshot record carries the launcher's own answer time (not now): the clock moved 6 h + 1 s past that time above, so the record is stale by time
+  const r = rec(hh)
+  expect([r.task_session_id, r.stretch, r.at]).toEqual([launcher, true, entryAt])
   await submit($, PHRASE); await settle(hh)
   expect([casts(hh).length, hh.rows().filter((x: any) => x.event === 'rejection_check').pop().failed]).toEqual([0, 'prev_stale'])
 })
@@ -557,3 +561,21 @@ test('an already empty count file is not rewritten', async ($, on) => {
   await submit($, PHRASE + ' wirklich'); await settle(hh)
   expect(hh.runs.filter((r: any) => r.argv[2] === PRIVATE_WRITE_SH && r.argv[4] === COUNT).length).toBe(w0)
 })
+
+// ---------- V1: a real (fractional) clock ----------
+test('the answer count with a real clock: the snapshot record has a numeric at, the key votes on it, and every count entry keeps a numeric at', async ($, on) => {
+  const hh = host(on, base({ files: SCOPE, search: scoped }))
+  await start($)
+  await hh.clock.advance(123)                                    // T0 + 0.123 s: every time from here on is fractional, as in production
+  const launcher = await launching($, hh, ['toolu_bg1'])
+  hh.files.delete(REC)                                           // no record names the launcher: the stretch builds the snapshot record
+  await stretch($, hh, 'toolu_bg1')
+  const raw = hh.files.get(REC)!
+  expect([raw.includes('"v"'), typeof JSON.parse(raw).at, Number.isInteger(JSON.parse(raw).at), JSON.parse(raw).task_session_id]).toEqual([false, 'number', false, launcher])
+  const ui = await $.ui.mount(BAND); await ui.press({ key: 'vote-up' }); await settle(hh); await ui.unmount()
+  expect(casts(hh).map((x: any) => [x.path, x.task_session_id, x.scope])).toEqual([['key', launcher, 'shown']])
+  for (let i = 0; i < 3; i++) await peerTurn($, hh)              // three more counted answers: three more writes of the count file
+  const count = hh.files.get(COUNT)!
+  expect([count.includes('"v"'), JSON.parse(count).answers.length, JSON.parse(count).answers.every((a: any) => typeof a.at === 'number')]).toEqual([false, 4, true])
+})
+
