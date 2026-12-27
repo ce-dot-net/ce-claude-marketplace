@@ -38,6 +38,12 @@ test('Python record with ids: a typed text judged reject at 0.8 casts ONE downvo
   const q = h.rows().find((r: any) => r.event === 'vote_queued')
   expect([q.task_session_id, 'lock_key' in q, claims(h)]).toEqual([null, false, []])
 })
+test('Python record with ids: a second typed text judged reject at 0.8 does not vote again', async ($, on) => {
+  const h = host(on, base()); await start($); await tick(); pyRecord(h, [1003])
+  await submit($, TEXT); await settle(h)
+  await submit($, TEXT2); await settle(h)
+  expect(queued(h).length).toBe(1)
+})
 test('Python record without ids: empty_ids, the judge is not called, no vote', async ($, on) => {
   const h = host(on, base()); await start($); await tick(); pyRecord(h, [])
   await submit($, TEXT); await settle(h)
