@@ -1,4 +1,4 @@
-// ACE v8 production mod (DESIGN §13.1): search -> inject -> domain shift -> subagent inject -> detached learn with
+// ACE v8 production mod (DESIGN §13.1): search -> inject -> subagent inject (and the action search) -> detached learn with
 // F-080 credit, in-process. 8.1.0: one binding core (context/), the context band (ui/band.ts), model-free commands. Python is only the learn queue helper and the spawned analyzers.
 // ace-cli is consumed as-is via $.process.run; state lives on disk.
 // Wiring only: one on(event, hook) per event; each hook hands its arguments and the per-load state to its handler.

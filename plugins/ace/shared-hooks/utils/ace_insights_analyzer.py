@@ -323,7 +323,7 @@ def _link(entries, splits=None):
             if k not in by_sess[_sid(e.get("session_id"))]:
                 by_sess[_sid(e.get("session_id"))].append(k)
         elif ev_of(e) == "search_skipped" and _sid(e.get("stretch_task_session_id")) and not _is_sub(e):
-            # unreleased (8.4.99+): a machine stretch (a task notification or a sub-agent's hand-back opened the turn) is its own main task, no search row
+            # 8.4.30: a machine stretch (a task notification or a sub-agent's hand-back opened the turn) is its own main task, no search row
             k = _sid(e.get("stretch_task_session_id"))
             t = tasks.setdefault(k, fresh())
             t["stretch"] = "hand-back" if e.get("wrapper") == "agent_message" else "task-notification"
@@ -617,7 +617,7 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None, sink=None
 
 
 def _what_changed() -> list:
-    return _WHAT_CHANGED_OLD + ["  " + t for _, t in _BREAKS] + [_UNRELEASED_LINE]
+    return _WHAT_CHANGED_OLD + ["  " + t for _, t in _BREAKS]
 
 
 def _version_rows_line(entries):
@@ -802,8 +802,7 @@ _MACHINE_KINDS = {"peer", "peer-send-message", "coordinator", "scheduled-trigger
 _SELF_EVAL_PERSON = {"answered", "answered_none", "unparsable", "timeout", "failed", "flushed", "not_run_hook", "not_run_none_shown", "not_run_headless", "not_run_switch"}
 _SINK_EVIDENCE = {"self_eval": "self_eval", "token": "token", "both": "both"}
 FIXED_USED_LINE = ("used means the answer followed the lesson, not that the lesson made the difference "
-                   "(measured on 2026-12-26: declared lessons FOLLOWED 70 %, ADDED 1 of 33) "
-                   "(measured 2026-12-26 on 24 sub-agent tasks of one day, 33 declared pairs, two blind readers, read without the declaration line; with the line: 79 %)")
+                   "(measured 2026-12-26 on 24 sub-agent tasks: 70 % of declared lessons were followed; 1 of 33 added something the brief did not say)")
 _VER_RE = re.compile(r"([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})\Z")
 
 # definition breaks: versions from which a count MEANS something else (one plain line each; used by the era split and by "What changed")
@@ -817,9 +816,11 @@ _BREAKS = (
                  "changed (it asks for a \"Patterns used:\" line per applied lesson), so declared, mentioned and used counts break there too."),
     ((8, 4, 29), "8.4.29: before it a session start deleted other sessions' folders, so tasks vanished without a row: task counts before it are low; rows of 8.4.29 "
                  "are still affected on a machine where sessions of an older version start."),
+    ((8, 4, 30), "8.4.30: machine stretches (a task notification, a sub-agent's hand-back opened the turn) are machine tasks, not a person's, and "
+                 "search rows carry searched_origin: person task counts break; the file-name search on a "
+                 "domain change and its domain_shift row end; a sub-agent searches with a dense text of its brief instead of its first 500 characters: "
+                 "sub-agent shown and used counts break; with full steps off a trace step carries only the tool, a closed operation word and its status."),
 )
-_UNRELEASED_LINE = ("  unreleased (this branch; local builds numbered 8.4.90 and up, such as 8.4.99, 8.4.101): relay messages and machine stretches "
-                    "(task notification, sub-agent hand-back) are machine tasks, not a person's, and search rows carry searched_origin: person task counts break.")
 
 
 def _ver(v):

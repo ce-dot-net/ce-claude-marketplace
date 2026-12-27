@@ -23,7 +23,6 @@ HUMAN_PROMPT = "please fix the domain shift hook so it injects patterns when rea
 TSID_PLACEHOLDER = "__TSID__"
 FULL_CAP = 95000          # §13.1 100K guard: drop tail patterns until <= 95,000 chars
 STATE_RENDER_CAP = 10000  # C1 rendered_context cap (patterns_used_state.RENDERED_CONTEXT_MAX)
-DOMAIN_CAP = 10000        # the mod domain-shift cap
 
 DOMAINS = ["ace-cli", "claude-plugins", "ace-plugin-release-management", "system-validation-and-testing"]
 SECTIONS = ["strategies_and_hard_rules", "troubleshooting_and_pitfalls", "apis_to_use", "useful_code_snippets"]

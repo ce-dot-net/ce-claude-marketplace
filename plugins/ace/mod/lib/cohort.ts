@@ -128,7 +128,7 @@ const supported = (word: CapabilityWord) => (resp: any): boolean | undefined => 
 // 8.4.5 vote_scope: the server reads feedback.vote_scope. Stored {on, at, org, project} per binding (storedUnresolved reads it). No env knob. An automatic vote on the shown set needs it.
 export const VOTE_SCOPE_FILE = CAPABILITY_CONTRACTS.vote_scope.file
 export const serverVoteScope = supported(CAP.vote_scope)
-// 8.4.21 C515 user_messages: the server reads trace.user_messages. Same rules as vote_scope; the local setting is the key userMessages in .ace/config.json (io/usermsg.ts).
+// 8.4.21 user_messages: the server reads trace.user_messages. Same rules as vote_scope; the local setting is the key userMessages in .ace/config.json (io/usermsg.ts).
 export const USER_MESSAGES_FILE = CAPABILITY_CONTRACTS.user_messages.file
 export const serverUserMessages = supported(CAP.user_messages)
 // 8.4.21: partial_traces: the server takes a trace with partial_deferred: true (outcome unknown). Same rules as vote_scope.
