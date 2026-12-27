@@ -10,15 +10,17 @@ import { shapeTask } from './paste'
 import { deepRedact, redact, redactSafe } from './redact'  // secret redaction (redactSafe: also through control characters): lib/redact.ts (rules: lib/redact_rules.ts)
 
 // ---------- ace_after_task ----------
-const TRIVIAL = [/<command-message>ace[:\-]/i, /ace:ace-/i, /(?:^|\s)\/ace-[\w:-]*(?:\s|$)/i, /ace-status/i, /ace-patterns/i, /ace-search/i,
-  /ace-learn/i, /ace-configure/i, /ace-bootstrap/i, /ace-clear/i, /ace-doctor/i, /ace-export/i, /ace-import/i, /ace-top/i,
+const TRIVIAL = [/<command-message>ace[:\-]/i,
   /^(what|how|why|where|when|can you|could you|would you)\s.*\?$/i, /^(list|show|display|print|view|see)\s/i,
   /^(check|status|version|help|info)\s*$/i, /git\s+(status|log|diff|branch|show)\s*$/i, /^ls\s/i, /^cat\s/i,
   /^head\s/i, /^tail\s/i, /^(hi|hello|hey|thanks|thank you|ok|okay|yes|no|sure)\s*$/i,
-  /caveat:.*messages below were generated/i, /^plugin\s*$/i, /(?:^|\s)\/plugin(?:\s|$)/i]
+  /caveat:.*messages below were generated/i, /^plugin\s*$/i]
+// an ace command (the names isNoTaskCommand calls ace: ace, ace-x, ace:x) or /plugin is trivial only as the WHOLE trimmed text: one line, the slash
+// command first, at most its own arguments; a bare name (ace-status) only alone. A mention in a sentence or a command plus more lines is real work.
+const COMMAND_ONLY = /^(?:\/(?:ace(?:[:-][\w:-]*)?|plugin)(?:[ \t][^\n]*)?|ace[:-][\w:-]+)$/
 // Python re.search without MULTILINE/DOTALL: '.' stops at newlines, '^'/'$' anchor the whole string.
 export const isTrivialTask = (t: string, extra: string[] = []) =>
-  isMachinePrompt(t.toLowerCase(), extra) || TRIVIAL.some(r => r.test(t.toLowerCase()))
+  isMachinePrompt(t.toLowerCase(), extra) || TRIVIAL.some(r => r.test(t.toLowerCase())) || COMMAND_ONLY.test(t.toLowerCase().trim())
 
 const STATE_CHANGING = ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit']
 // v8: a state-changing tool, or a research task of >= MIN_RESEARCH_CALLS calls of any kind (Read/Grep/WebFetch/Agent...)
