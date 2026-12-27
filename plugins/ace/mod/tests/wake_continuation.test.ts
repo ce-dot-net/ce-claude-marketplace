@@ -215,7 +215,7 @@ test('S8 the waking part is redacted: a secret in the notification reaches neith
   await firstRun($, h)
   await wake($, `<task-notification>job failed: key ${SECRET} rejected</task-notification>`)
   expect(h.state('agent-1')!.user_prompt.includes(SECRET)).toBe(false)
-  expect(h.state('agent-1')!.user_prompt).toContain('job failed: key')
+  expect(h.state('agent-1')!.user_prompt.includes('job failed')).toBe(false)  // a closed word for the wake (was: the redacted notification text)
   await work($)
   await done($, 'second', 'agent-1')
   expect(h.files.get(h.flag(h.learnArgv(h.learns()[1]!), '--transcript')!)!.includes(SECRET)).toBe(false)

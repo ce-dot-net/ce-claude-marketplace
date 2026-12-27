@@ -6,7 +6,7 @@
 import { readJson, writePrivate } from './fs'
 import { type Load, type Sess, clearTools, enqueue, readOrigin, updateState, uuid } from './state'
 import { nowIso, relLog } from './log'
-import { LEADING_REMINDER, cpSlice } from '../lib/text'
+import { LEADING_REMINDER, cpSlice, stripMachineWrapper } from '../lib/text'
 import { safeComponent as safe } from '../lib/state'
 
 export type WakeKind = 'notification' | 'reminder' | 'none'
@@ -156,7 +156,8 @@ export function notificationIds(text: string): { toolUseId?: string; taskId?: st
 export const agentFrom = (text: string): string | undefined => /^\s*<agent-message\b[^>]{0,400}?\bfrom="([^"]{1,200})"/i.exec(head(text))?.[1]
 export const STRETCH_TEXT_MAX = 300
 // Pure. A main stretch opened by a notification: what woke it, a closed word (and the final status word), never its summary or output file.
-export function jobText(text: string): string { return cpSlice(`Woken by: ${wokenWord(text, 'notification')}`, STRETCH_TEXT_MAX) }
+// An empty notification (nothing left after the wrapper) gives no task text, as before.
+export function jobText(text: string): string { return stripMachineWrapper(head(text)).trim() ? cpSlice(`Woken by: ${wokenWord(text, 'notification')}`, STRETCH_TEXT_MAX) : '' }
 // Pure. A main stretch opened by a sub-agent's hand-back: "Woken by: a hand-back from <agent type or id>" (the id / type is no text), never the report's text.
 export function reportText(_text: string, who: string | undefined): string { return cpSlice(`Woken by: ${wokenWord('', 'hand-back', who)}`, STRETCH_TEXT_MAX) }
 // A main machine stretch (a turn opened by a task notification or a sub-agent's hand-back): its own task under a fresh id, a machine task_origin, no search;
