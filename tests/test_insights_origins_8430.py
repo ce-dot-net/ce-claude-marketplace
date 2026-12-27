@@ -231,13 +231,19 @@ def test_c3_interactive_and_headless_apart():
     assert [(r[0], r[1], r[2]) for r in tab] == [('interactive', 'person (typed)', '1'), ('headless', 'person (typed)', '1'), ('mode unknown', 'person (typed)', '1')]
 
 
-def test_d_what_changed_runs_to_8429_and_the_unreleased_work():
+def test_d_what_changed_runs_to_8430_and_names_no_private_build():
     t = ai.relevance_report([search('a', 1)])
     assert 'rows carry no plugin version' not in t and 'rows carry plugin_version since 8.4.24' in t
     for k in ('  8.4.17:', '  8.4.18:', '  8.4.23:', '  8.4.25:', '  8.4.26: token evidence no longer counts tokens already in the task brief',
-              '  8.4.27:', '  8.4.28:', "  8.4.29: before it a session start deleted other sessions' folders", '  unreleased (this branch'):
+              '  8.4.27:', '  8.4.28:', "  8.4.29: before it a session start deleted other sessions' folders", '  8.4.30:'):
         assert k in t, k
-    assert t.index('What changed') < t.index('  8.4.17:') < t.index('  8.4.18:') < t.index('  8.4.29:') < t.index('  unreleased (this branch')
+    assert t.index('What changed') < t.index('  8.4.17:') < t.index('  8.4.18:') < t.index('  8.4.29:') < t.index('  8.4.30:')
+    w = t[t.index('What changed'):]
+    for gone in ('unreleased', 'this branch', '8.4.99', '8.4.101', '8.4.90'):
+        assert gone not in w, gone
+    b = dict(ai._BREAKS)[(8, 4, 30)]
+    for k in ('machine stretches', 'person task counts', 'domain_shift', 'sub-agent', 'full steps off'):
+        assert k in b, k
 
 
 # ---------- e. the newer rows ----------
@@ -407,8 +413,7 @@ def test_g_headline_title_header_legend_and_the_one_fixed_line():
     t = ai.relevance_report(origin_rows())
     h = headline(t)
     assert ai.FIXED_USED_LINE == ('used means the answer followed the lesson, not that the lesson made the difference '
-                                  '(measured on 2026-12-26: declared lessons FOLLOWED 70 %, ADDED 1 of 33) '
-                                  '(measured 2026-12-26 on 24 sub-agent tasks of one day, 33 declared pairs, two blind readers, read without the declaration line; with the line: 79 %)')
+                                  '(measured 2026-12-26 on 24 sub-agent tasks: 70 % of declared lessons were followed; 1 of 33 added something the brief did not say)')
     assert t.count(ai.FIXED_USED_LINE) == 1 and h[-1] == ai.FIXED_USED_LINE
     assert cells(h[1]) == ['group', 'tasks', 'speaks for', 'shown', 'used', 'declared', 'self-eval', 'token', 'mentioned', 'both', 'unknown evidence', 'nothing shown', 'the rest mainly']
     assert any(x.strip().startswith('legend:') for x in h)
