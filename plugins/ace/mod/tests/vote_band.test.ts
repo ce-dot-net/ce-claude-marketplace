@@ -1,5 +1,5 @@
-// 8.4.5 vote surface, R1: the band row "[1] helpful [2] not helpful" above the prompt. It is another way to cast the SAME vote the phrase path
-// casts (detect_source 'ui'); it goes straight into the trace queue on its own feedback-only trace (io/vote.ts queueVote), as every vote.
+// 8.4.5 vote surface, R1: the band row "[1] helpful [2] not helpful" above the prompt. It is another way to cast the SAME vote /ace-up /ace-down
+// cast (detect_source 'ui'); it goes straight into the trace queue on its own feedback-only trace (io/vote.ts queueVote), as every vote.
 // The row shows only for a fresh (< 6 h) previous main task that had injected ids, not yet voted, interactive, no survey, no question.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -193,10 +193,10 @@ test('two concurrent producers (down + up castReaction): exactly one queued vote
   expect(hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback).length).toBe(1)
 })
 
-test('a band press racing a phrase upvote: exactly one queued vote', async ($, on) => {
-  const hh = host(on, base({ env: { ACE_FEEDBACK_DOWNVOTE: '1', ACE_FEEDBACK_UPVOTE: '1' } })); await start($); await tick(); seed(hh)
+test('a band press racing a judged rejection: exactly one queued vote', async ($, on) => {
+  const hh = host(on, { ...base({ env: { ACE_FEEDBACK_DOWNVOTE: '1' } }), model: () => ({ isAnswered: true, text: JSON.stringify({ label: 'reject', confidence: 0.95 }) }) }); await start($); await tick(); seed(hh)
   const ui = await $.ui.mount(BAND())
-  await Promise.all([ui.press({ key: 'vote-down' }), submit($, 'Perfekt, danke!')]); await tick(); await hh.clock.advance(1); await flushRejections()
+  await Promise.all([ui.press({ key: 'vote-down' }), submit($, 'plomvar treskel the change')]); await tick(); await hh.clock.advance(1); await flushRejections()
   expect(hh.enqueued.filter((q: any) => JSON.parse(q.body).feedback).length).toBe(1)
   await ui.unmount()
 })

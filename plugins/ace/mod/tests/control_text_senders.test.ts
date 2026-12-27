@@ -11,7 +11,7 @@ import { shapeText } from '../lib/paste.ts'
 import { lastParagraphs } from '../io/usermsg.ts'
 import { humanPart } from '../lib/humanpart.ts'
 import { selfEvalPrompt, toolHaystack } from '../lib/evidence.ts'
-import { answerTail, approvalPrompt, rejectionPrompt } from '../lib/rejection.ts'
+import { answerTail, rejectionPrompt } from '../lib/rejection.ts'
 
 const KA = 'Zq9xT4mW8pL2vK7n', KB = 'R3sB6yH1cF5jD0gA'   // one high-entropy key in two halves
 const HALVES = [KA, KB, 'hunter2secret', 'AKIAQ7ZK', '3M5XW2RT9PLB']
@@ -60,8 +60,7 @@ test('typed messages, answer end, follow-up text: a control-split secret', () =>
 test('local haystack: a control-split secret', () => expect(none(toolHaystack([{ command: SPLIT }]))).toEqual([]))
 
 // ---- model prompts (they go to the model, not to the ACE server) ----
-test('self-evaluation, rejection and approval prompts: a control-split secret', () => {
+test('self-evaluation and rejection prompts: a control-split secret', () => {
   expect(none(selfEvalPrompt({ task: SPLIT, answer: SPLIT, ids: [], contents: {}, tools: [] }))).toEqual([])
   expect(none(rejectionPrompt(SPLIT, answerTail(SPLIT)))).toEqual([])  // the tail is stored through answerTail
-  expect(none(approvalPrompt(SPLIT))).toEqual([])
 })

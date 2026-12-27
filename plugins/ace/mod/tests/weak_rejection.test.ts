@@ -130,7 +130,7 @@ test('h. last-main-applied.json carries declared_ids; the kept-past-taskless rew
 test('i. feedbackDetect: model_weak passes with model_conf; an unknown value is still dropped', () => {
   expect(feedbackDetect({ detect_source: 'model_weak', model_conf: 0.654 })).toEqual({ detect_source: 'model_weak', model_conf: 0.65 })
   expect(feedbackDetect({ detect_source: 'model', model_conf: 0.9 })).toEqual({ detect_source: 'model', model_conf: 0.9 })
-  expect(feedbackDetect({ detect_source: 'phrase', model_conf: 0.9 })).toEqual({ detect_source: 'phrase' })
+  expect(feedbackDetect({ detect_source: 'phrase', model_conf: 0.9 })).toEqual({})  // phrase is no detect source any more
   expect(feedbackDetect({ detect_source: 'model_strong', model_conf: 0.9 })).toEqual({})
 })
 
@@ -157,12 +157,12 @@ test('M2: a weak vote, then /ace-down: two entries, the second the ui vote with 
   await $.command.run({ command: 'ace-down', args: '' })
   expect(fbs(h).map((f: any) => [f.detect_source, f.applied_log_ids, 'vote_scope' in f])).toEqual([['model_weak', [LOG[A], LOG[B]], true], ['ui', [LOG[A], LOG[B], LOG[C]], false]])
 })
-test('M2: a weak vote, then a clear phrase rejection: two entries (weak, then phrase)', async ($, on) => {
-  const h = host(on, base({ model: ans(0.65), files: BOTH }))
+test('M2: a weak vote, then a clear (strong) rejection: two entries (weak, then model)', async ($, on) => {
+  const h = host(on, base({ model: (r: any) => String(r.prompt).includes(NEUTRAL) ? ans(0.65)() : ans(0.95)(), files: BOTH }))
   await task($, h); await settle(h)
   await submit($, NEUTRAL); await settle(h)
-  await submit($, 'that is wrong'); await settle(h)
-  expect(fbs(h).map((f: any) => [f.detect_source, f.applied_log_ids])).toEqual([['model_weak', [LOG[A], LOG[B]]], ['phrase', [LOG[A], LOG[B], LOG[C]]]])
+  await submit($, 'plomvar treskel the change'); await settle(h)
+  expect(fbs(h).map((f: any) => [f.detect_source, f.applied_log_ids])).toEqual([['model_weak', [LOG[A], LOG[B]]], ['model', [LOG[A], LOG[B], LOG[C]]]])
 })
 test('M2: a weak vote already sent: the person\'s own /ace-down is still taken (a weak vote never blocks a strong one); a second /ace-down is refused', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: BOTH }))
@@ -187,14 +187,14 @@ test('ACE_REJECTION_MODEL=0: no model call, no weak vote', async ($, on) => {
   const { pending } = await flow($, h)
   expect(pending).toBeUndefined()
 })
-test('kept_past_taskless: the record is judged by phrase only, no weak vote', async ($, on) => {
+test('kept_past_taskless: the record is not judged, no weak vote', async ($, on) => {
   const h = host(on, base({ model: (r: any) => String(r.prompt).includes(NEUTRAL) ? ans(0.65)() : ans(0.1, 'neutral')(), files: BOTH }))
   await task($, h); await settle(h)
   await submit($, 'warum?')
   await $.turn.start({ text: 'warum?', turnId: 't9' } as any)
   await $.turn.complete({ answer: 'weil darum', durationMs: 5, isAborted: false, turnId: 't9', reason: 'answer' } as any)
   await submit($, NEUTRAL); await settle(h)
-  expect([fbs(h), checks(h).failed]).toEqual([[], 'kept_phrase_only'])
+  expect([fbs(h), checks(h).failed]).toEqual([[], 'kept_record'])
 })
 test('a declared id that is not in applied_log_ids is ignored', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: BOTH }))
@@ -232,12 +232,12 @@ test('L-d: env gate 0.6, conf 0.59999999999999 -> 0.59', async ($, on) => {
   const h = host(on, base({ model: ans(0.59999999999999), files: BOTH, env: { ACE_FEEDBACK_DOWNVOTE: '1', ACE_REJECTION_MIN_CONF: '0.6' } }))
   expect((await flow($, h)).pending.model_conf).toBe(0.59)
 })
-test('upvote phrase after a weak downvote: two entries (weak down, phrase up)', async ($, on) => {
+test('/ace-up after a weak downvote: two entries (weak down, ui up)', async ($, on) => {
   const h = host(on, base({ model: (r: any) => String(r.prompt).includes(NEUTRAL) ? ans(0.65)() : ans(0.1, 'neutral')(), files: BOTH }))
   await task($, h); await settle(h)
   await submit($, NEUTRAL); await settle(h)
-  await submit($, 'Perfekt, danke!'); await settle(h)
-  expect(fbs(h).map((f: any) => [f.kind, f.detect_source])).toEqual([['downvote', 'model_weak'], ['upvote', 'phrase']])
+  await $.command.run({ command: 'ace-up', args: '' }); await settle(h)
+  expect(fbs(h).map((f: any) => [f.kind, f.detect_source])).toEqual([['downvote', 'model_weak'], ['upvote', 'ui']])
 })
 test('the same task: a second weak verdict answers voted, not pending_other', async ($, on) => {
   const h = host(on, base({ model: ans(0.65), files: BOTH }))

@@ -1,7 +1,7 @@
 // The ONE intake of a person's reaction to the previous main task, the ONE place that says what its target is, and the ONE writer / reader of the
-// target record (last-main-applied.json). Five paths: a band key (ui/band.ts), /ace-up /ace-down (commands/vote.ts), a phrase, the model and the weak
+// target record (last-main-applied.json). Four paths: a band key (ui/band.ts), /ace-up /ace-down (commands/vote.ts), the model and the weak
 // model verdict (handlers/prompt.ts: detection and the per-path gates stay there). resolveTarget turns the record into a target; castReaction runs the
-// shared steps of all five: session dir, no-target refusal, the per-task claim, the gates, and the vote STRAIGHT into the trace queue
+// shared steps of all four: session dir, no-target refusal, the per-task claim, the gates, and the vote STRAIGHT into the trace queue
 // (io/vote.ts queueVote: its own feedback-only trace; no learn trace carries a vote). The claim dir is the only vote file the mod writes.
 // followup-target.json (io/state.ts followupTargetFile) is a SECOND, separate target file with its own life (the final record only, removed at every
 // human turn end): it is deliberately not merged here.
@@ -20,23 +20,20 @@ import { type Load, type Sess, enqueue, ensure, followupMode, readArm, unresolve
 
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts)
 export type { VoteKind }
-export type Path = 'key' | 'command' | 'phrase' | 'model' | 'model_weak'
-export type Refusal = 'too_long' | 'switch_off' | 'control' | 'no_record' | 'stale_record' | 'no_ids' | 'no_task_id' | 'no_target' | 'voted' | 'claim_failed'
+export type Path = 'key' | 'command' | 'model' | 'model_weak'
+export type Refusal = 'switch_off' | 'control' | 'no_record' | 'stale_record' | 'no_ids' | 'no_task_id' | 'no_target' | 'voted' | 'claim_failed'
   | 'stale_row' | 'session_gone' | 'below_floor' | 'claim_error'
 // ONE feedback per task: the per-task claim dir (an atomic mkdir) is the only vote file the mod writes; it says the task is voted (ballot, castReaction).
 // A weak vote (model_weak, machine-judged) has a claim dir of its own, so the person's own (strong) vote of that task is still taken; a second weak
 // vote, or a weak vote after a strong one, is refused 'voted'. (The older single lock file last-downvoted-task is never read: a leftover ages out.)
 export const claimDir = (s: { sdir: string }, key: string, weak: boolean) => `${s.sdir}/vote-claim-${weak ? 'weak-' : ''}${safeComponent(key)}`
-// The phrase path waits for its hand-over inside prompt.submit, bounded (a person's prompt never hangs on the queue): past the bound it goes on
-// alone to its normal end, with its own rows. Nothing is scheduled, so the session end has nothing to wait for.
-export const PHRASE_WAIT_MS = 1000
 
 // ---------- the target record ----------
 // state: final (the real record after a learn), provisional (the early [] record of a learn, before the self-eval), deferred (the task's Stop was
 // deferred: background work runs), aborted (the turn was interrupted / refused / failed), kept (a task-less answer kept a fresh task's record; the
 // kept_past_taskless flag stays too). A record without the field (written before it existed) reads as final; an unknown value reads as 'none' (logged so,
 // and the band row shows only for final / kept). A task-less answer over a deferred or aborted record moves only answer_tail: the state stays, and the
-// kept_past_taskless flag (the phrase-only rule of a FINISHED task's record) is not set, so the model judge keeps running for the unfinished task.
+// kept_past_taskless flag (a FINISHED task's record: typed words are not judged on it) is not set, so the model judge keeps running for the unfinished task.
 export type RecordState = 'final' | 'provisional' | 'deferred' | 'aborted'
 export type TargetState = RecordState | 'kept' | 'none'
 const targetFile = (s: { sdir: string }) => `${s.sdir}/last-main-applied.json`
@@ -174,11 +171,11 @@ export async function noteAnswerGate($: any, s: Sess, gate: NonNullable<ReturnTy
 // not consulted), else (8.4.3, opts.unresolved and the server capability feedback_unresolved) an unresolved vote without ids, aimed at the record's
 // retrieval id (`target`: a UUID of a FRESH record; a record older than six hours takes no vote by words; null = no target). The two callers keep their own rules, by option:
 //   key / command (ballot): unresolved false, taskId 'required' (a vote needs a task id; no unresolved path)
-//   typed (onRejection):    unresolved = the message is not too long, taskId 'optional' (an unresolved vote without a task id locks 'none:<at>')
+//   typed (onRejection):    unresolved true, taskId 'optional' (an unresolved vote without a task id locks 'none:<at>')
 export type TargetKind = 'evidenced' | 'shown' | 'unresolved' | 'none'
 export type Resolved = { kind: TargetKind; ids: number[]; tsid: string | null; rid?: string; lockKey: string | null; age_s: number | null; state: TargetState
   why?: 'no_record' | 'stale_record' | 'no_ids' | 'no_task_id'; target: string | null; at?: number; fresh: boolean; evidenced: number[]; shownCount: number; scopeOn: boolean | null; tail: string
-  kept: boolean; stretch?: boolean }  // kept: the record's kept_past_taskless flag (8.4.23: then a typed reaction is judged by phrase only); stretch: a stretch's record
+  kept: boolean; stretch?: boolean }  // kept: the record's kept_past_taskless flag (8.4.23: then a typed reaction is not judged); stretch: a stretch's record
 export async function resolveTarget($: any, s: Sess, raw: any, o: { unresolved: boolean; taskId: 'required' | 'optional' }): Promise<Resolved> {
   const rec = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : undefined  // a record that parses but is no object is no record
   const ints = (v: unknown): number[] => Array.isArray(v) ? v.filter((x: unknown) => Number.isInteger(x)) : []
@@ -190,7 +187,8 @@ export async function resolveTarget($: any, s: Sess, raw: any, o: { unresolved: 
   const scopeOn: boolean | null = shown.length > 0 ? await voteScopeEnabled($, s) : null
   const ids = scopeOn === true ? shown : evidenced
   const tsid: string | null = typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : null
-  // a record older than six hours takes no vote by words, retrieval id or not (prev_stale); with no record at all the unresolved vote has no target anyway
+  // a record older than six hours takes no vote by words, retrieval id or not (prev_stale); with no record at all the unresolved vote has no target, so the
+  // judge is never asked (handlers/prompt.ts no_prev_record): no vote by words without a fresh record
   const unresolved = o.unresolved && (fresh ? !ids.length : rec === undefined) && await unresolvedEnabled($, s)
   let kind: TargetKind = ids.length ? (scopeOn === true ? 'shown' : 'evidenced') : unresolved ? 'unresolved' : 'none'
   const why = kind !== 'none' && (o.taskId === 'optional' || tsid) ? undefined : at === undefined ? 'no_record' : !fresh ? 'stale_record' : !ids.length ? 'no_ids' : 'no_task_id'
@@ -260,10 +258,9 @@ export const refusalText = (r: Refusal): string => r === 'control' ? 'ACE: no vo
 // 'stale_row'). typed: { s, t, L } = resolveTarget's result for the judged record. One feedback per task across every producer: the claim (mkdir)
 // fails closed, never twice. Order: the refusals (vote_refused), the gates (vote_dropped, nothing written; headless and sink keep the claim: the task
 // counts as voted, as before), the claim, then the vote STRAIGHT into the queue (io/vote.ts queueVote). A failure after the claim releases it with one
-// vote_dropped row (the person can vote again). Key, command and the model paths wait for the queue (the model paths run detached already); the
-// phrase path waits at most PHRASE_WAIT_MS. Returns 'ok' (queued), 'pending' (a phrase hand-over past the bound, still running), a Refusal, or
+// vote_dropped row (the person can vote again). Every path waits for the queue (the model paths run detached already). Returns 'ok' (queued), a Refusal, or
 // `dropped:<reason>`. Every row after the hand-over is guarded: nothing keeps the outcome from the caller (the person's answer).
-export type Cast = 'ok' | 'pending' | Refusal | `dropped:${string}`
+export type Cast = 'ok' | Refusal | `dropped:${string}`
 export async function castReaction($: any, d: Detected, from: { L: Load; expectTsid?: string } | { s: Sess; t: Resolved; L?: Load }): Promise<Cast> {
   const ui = !('t' in from), dd = { ...d, reactionId: d.reactionId ?? uuid() }  // typed: { s, t, L? }
   let s: Sess, t: Resolved
@@ -299,44 +296,27 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
     if (!weak) await $.state.set(VOTE_STATE, `voted:${t.tsid}`).catch(() => {})
     return `dropped:${gate}`
   }
-  const go = async (): Promise<Cast> => {
-    const q = await queueVote($, L, s, v)
-    if ('failed' in q) {  // nothing was queued: the claim goes, so the task can be voted on again
-      if (key) await rm($, claimDir(s, key, weak))
-      await dropVote($, s, v, q.failed, q.qid)
-      return `dropped:${q.failed}`
-    }
-    // the vote is in the queue: no row write below may keep 'ok' from the caller (an awaited clock or log call that rejects)
-    try {
-      // vote_cast: the person's reaction became a vote, written once its entry exists; vote_queued: the step that joins it to the sender's rows (trace_id)
-      await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind: d.kind, path: d.path, detect_source: v.detect_source, ...(ui ? {} : { kept_past_taskless: t.kept }),
-        scope, ids: ids.length, ...(unresolved ? { unresolved: true } : {}), reaction_id: dd.reactionId, ...tgtFields(t), ...(d.model_conf !== undefined ? { model_conf: d.model_conf } : {}),
-        session_id: s.sessionId, source: 'mod' })
-    } catch { /* the row only */ }
-    try {
-      await relLog($, s, { timestamp: await nowIso($), event: 'vote_queued', when: 'cast', trace_id: q.qid, kind: d.kind, ids: ids.length, scope, detect_source: v.detect_source,
-        ...v.tags, session_id: s.sessionId, source: 'mod' })
-    } catch { /* the row only */ }
-    // every queued STRONG vote (key, command, phrase, model) redraws the band row, which then finds the claim; a weak one leaves it (the person may still vote)
-    if (!weak) try { await $.state.set(VOTE_STATE, `voted:${t.tsid}`) } catch { /* the redraw only */ }
-    return 'ok'
+  const q = await queueVote($, L, s, v)
+  if ('failed' in q) {  // nothing was queued: the claim goes, so the task can be voted on again
+    if (key) await rm($, claimDir(s, key, weak))
+    await dropVote($, s, v, q.failed, q.qid)
+    return `dropped:${q.failed}`
   }
-  if (d.path !== 'phrase') return go()
-  return boundedWait($, go(), PHRASE_WAIT_MS)
-}
-// work, or 'pending' once ms passed on $.clock; the work then goes on alone to its normal end. Never fails open: the bound is $.clock.sleep (a promise:
-// a refusing hook rejects it, where a refused $.clock.after only never fires), and a wait that cannot be set (the call throws, answers no promise, or
-// rejects) means no wait at all ('pending' at once). Never an unhandled rejection.
-export async function boundedWait<T>($: any, work: Promise<T>, ms: number): Promise<T | 'pending'> {
-  work.catch(() => {})
-  let bound: Promise<'pending'>
+  // the vote is in the queue: no row write below may keep 'ok' from the caller (an awaited clock or log call that rejects)
   try {
-    const p: any = $.clock.sleep(ms)
-    bound = p && typeof p.then === 'function' ? Promise.resolve(p).then(() => 'pending' as const, () => 'pending' as const) : Promise.resolve('pending' as const)
-  } catch { bound = Promise.resolve('pending' as const) }
-  return Promise.race([work, bound])
+    // vote_cast: the person's reaction became a vote, written once its entry exists; vote_queued: the step that joins it to the sender's rows (trace_id)
+    await relLog($, s, { timestamp: await nowIso($), event: 'vote_cast', kind: d.kind, path: d.path, detect_source: v.detect_source, ...(ui ? {} : { kept_past_taskless: t.kept }),
+      scope, ids: ids.length, ...(unresolved ? { unresolved: true } : {}), reaction_id: dd.reactionId, ...tgtFields(t), ...(d.model_conf !== undefined ? { model_conf: d.model_conf } : {}),
+      session_id: s.sessionId, source: 'mod' })
+  } catch { /* the row only */ }
+  try {
+    await relLog($, s, { timestamp: await nowIso($), event: 'vote_queued', when: 'cast', trace_id: q.qid, kind: d.kind, ids: ids.length, scope, detect_source: v.detect_source,
+      ...v.tags, session_id: s.sessionId, source: 'mod' })
+  } catch { /* the row only */ }
+  // every queued STRONG vote (key, command, model) redraws the band row, which then finds the claim; a weak one leaves it (the person may still vote)
+  if (!weak) try { await $.state.set(VOTE_STATE, `voted:${t.tsid}`) } catch { /* the redraw only */ }
+  return 'ok'
 }
-
 // An atomic exclusive claim (mkdir, the repo's UPDATE_LOCK_SH). ok = this producer holds the task; held = another holds it; error = the spawn failed (no vote, not "already voted").
 async function claimVote($: any, dir: string): Promise<'ok' | 'held' | 'error'> {
   const r = await run($, ['/bin/sh', '-c', UPDATE_LOCK_SH, 'sh', dir])

@@ -1,6 +1,6 @@
 // 8.4.5 vote_scope: a vote on the INJECTED set of the last answer ("shown") when nothing was evidenced; evidenced ids stay primary.
 // ONLY while the search answer advertises `supports: [.., "vote_scope"]` (stored per org/project like feedback_unresolved; no env knob),
-// for manual (/ace-up /ace-down, band u/d) and automatic (phrase, upvote phrase, model) votes alike: today's server books EVERY id in
+// for manual (/ace-up /ace-down, band u/d) and automatic (model) votes alike: today's server books EVERY id in
 // feedback.applied_log_ids as applied. Without it: 8.4.5 exactly (evidenced ids only, no marker). With it: shown votes carry
 // vote_scope 'shown' (at most 20 ids, display order), evidenced votes 'evidenced'.
 import { expect } from 'claude-code/testing'
@@ -13,8 +13,10 @@ import { VOTE_SCOPE_FILE, serverVoteScope, switchFileFor } from '../lib/cohort.t
 
 const CAP_FILE = `${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`
 const CAP_ON = { [CAP_FILE]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) }
+// the judge: a reject at 0.95 for a text that begins with 'plomvar' (made-up words), neutral for any other text
+const judge = (r: any) => ({ isAnswered: true, text: JSON.stringify(String(r.prompt).includes('<user_message>\nplomvar') ? { label: 'reject', confidence: 0.95 } : { label: 'neutral', confidence: 0.9 }) })
 const base = (cap: boolean, o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: cap ? JSON.stringify({ ...JSON.parse(S8), supports: ['vote_scope'] }) : S8 }),
-  env: { ACE_FEEDBACK_DOWNVOTE: '1', ACE_FEEDBACK_UPVOTE: '1', ...(o.env ?? {}) }, files: cap ? CAP_ON : {} })
+  env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, files: cap ? CAP_ON : {}, model: judge })
 const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 // previous task (evidenced: 'applied <pattern>' | shown only: 'done'), a manual or automatic vote, the next main task: its trace
 async function flow($: any, h: any, evid: boolean, vote: (h: any) => Promise<unknown>) {
@@ -27,7 +29,7 @@ async function flow($: any, h: any, evid: boolean, vote: (h: any) => Promise<unk
   return { pending, fb }
 }
 const manual = ($: any) => async () => { await $.command.run({ command: 'ace-down', args: '' }) }
-const auto = ($: any) => async () => { await submit($, 'das ist falsch') }
+const auto = ($: any) => async () => { await submit($, 'plomvar treskel the change') }
 
 test('serverVoteScope: supports includes "vote_scope"; absent key -> undefined; anything else false', () => {
   expect(serverVoteScope({ supports: ['x', 'vote_scope'] })).toBe(true)
@@ -51,25 +53,19 @@ for (const cap of [false, true]) {
     expect(pending.scope).toBe('evidenced')
     expect(fb).toEqual({ kind: 'downvote', applied_log_ids: [log], ...(cap ? { vote_scope: 'evidenced' } : {}), detect_source: 'ui' })
   })
-  test(`automatic phrase, evidenced, capability ${cap}: marker only with the capability`, async ($, on) => {
+  test(`automatic (judged), evidenced, capability ${cap}: marker only with the capability`, async ($, on) => {
     const h = host(on, base(cap)); await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
     const { log } = st8a()
     const { fb } = await flow($, h, true, auto($))
-    expect(fb).toEqual({ kind: 'downvote', applied_log_ids: [log], ...(cap ? { vote_scope: 'evidenced' } : {}), detect_source: 'phrase' })
+    expect(fb).toEqual({ kind: 'downvote', applied_log_ids: [log], ...(cap ? { vote_scope: 'evidenced' } : {}), detect_source: 'model', model_conf: 0.95 })
   })
-  test(`automatic phrase, shown only, capability ${cap}: ${cap ? 'downvotes the shown set (vote_scope shown)' : 'nothing (a "nein" never downvotes patterns nobody used)'}`, async ($, on) => {
+  test(`automatic (judged), shown only, capability ${cap}: ${cap ? 'downvotes the shown set (vote_scope shown)' : 'nothing (a "nein" never downvotes patterns nobody used)'}`, async ($, on) => {
     const h = host(on, base(cap)); await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
     const { log } = st8a()
     const { pending, fb } = await flow($, h, false, auto($))
     if (!cap) return void expect([pending, fb]).toEqual([null, undefined])
     expect(pending.scope).toBe('shown')
-    expect(fb).toEqual({ kind: 'downvote', applied_log_ids: expect.arrayContaining([log]), vote_scope: 'shown', detect_source: 'phrase' })
-  })
-  test(`automatic upvote phrase, shown only, capability ${cap}`, async ($, on) => {
-    const h = host(on, base(cap)); await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
-    const { fb } = await flow($, h, false, async () => { await submit($, 'Perfekt, danke!') })
-    if (!cap) expect(fb).toBe(undefined)
-    else expect(fb).toEqual({ kind: 'upvote', applied_log_ids: expect.any(Array), vote_scope: 'shown', detect_source: 'phrase' })
+    expect(fb).toEqual({ kind: 'downvote', applied_log_ids: expect.arrayContaining([log]), vote_scope: 'shown', detect_source: 'model', model_conf: 0.95 })
   })
 }
 

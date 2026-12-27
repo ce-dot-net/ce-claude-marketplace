@@ -15,6 +15,9 @@ import { HUMAN_MARK, humanPart } from '../lib/humanpart.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 
 const T0 = T0S * 1000
+// the default judge: a reject at 0.95 for a text that begins with 'plomvar' (made-up words), neutral for any other text
+const judge = (r: any) => ({ isAnswered: true, text: JSON.stringify(String(r.prompt).includes('<user_message>\nplomvar') ? { label: 'reject', confidence: 0.95 } : { label: 'neutral', confidence: 0.9 }) })
+const SAYS_NO = 'plomvar treskel the change'
 // the stored switch: per org/project (review M1); a real search answer always rewrites it, so the tests' answers carry the key too
 const ON = (mode: string, at = T0S, project = PRJ, org = 'org_t') => ({ [FOLLOWUP_FILE]: JSON.stringify({ mode, at, org, project }) })
 const KEY: Record<string, unknown> = { live: true, shadow: 'shadow' }
@@ -23,7 +26,7 @@ const ridN = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0
 const rotating = (extra: (o: any) => void = () => {}) => { let n = 0; return () => { const o = JSON.parse(S8); o.retrieval_id = ridN(++n); extra(o); return { stdout: JSON.stringify(o) } } }
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true,
   search: o.search ?? rotating(r => { if (o.mode in KEY) r.followup_judging = KEY[o.mode]; o.extra?.(r) }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) },
-  files: { ...(o.mode ? ON(o.mode) : {}), ...(o.files ?? {}) }, ...(o.model ? { model: o.model } : {}), ...(o.selfEval ? { selfEval: true } : {}) })
+  files: { ...(o.mode ? ON(o.mode) : {}), ...(o.files ?? {}) }, model: o.model ?? judge, ...(o.selfEval ? { selfEval: true } : {}) })
 const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const PF = `${SDIR}/pending-followup.json`
 const lmaRid = (h: any) => JSON.parse(h.files.get(`${SDIR}/last-main-applied.json`) ?? '{}').retrieval_id
@@ -65,7 +68,7 @@ test('another project\'s stored switch is off here (no followup, vote path as 8.
   const h = host(on, base({ extra: (r: any) => { r.followup_judging = true } }))
   await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
   h.put(FOLLOWUP_FILE, ON('live', T0S, 'prj_other')[FOLLOWUP_FILE]!)   // this project's file with another project's content: off
-  await submit($, 'das ist falsch'); await settle(h)
+  await submit($, SAYS_NO); await settle(h)
   expect([h.files.has(PF), h.rows().filter((r: any) => r.event === 'vote_queued').map((r: any) => r.kind)]).toEqual([false, ['downvote']])
 })
 test('capture (engine answer): stores {mode, at, org, project}; an invalid or ABSENT key stores off (a withdrawal stops at once)', async ($, on) => {
@@ -101,38 +104,38 @@ test('capture: a local reuse-cache hit (sub-agent spawn) never writes the switch
 // ---------- live ----------
 test('live: the next MAIN trace carries trace.followup {text, target_retrieval_id, applied_log_ids, ts}; no client vote, no model call, no vote row', async ($, on) => {
   const h = host(on, base({ mode: 'live', model: ans('reject', 1) }))
-  const { target, trace } = await flow($, h, 'das ist falsch, mach das anders')
-  expect(trace.followup).toEqual({ text: 'das ist falsch, mach das anders', target_retrieval_id: target, applied_log_ids: [st8a().log], ts: expect.any(String) })
+  const { target, trace } = await flow($, h, 'plomvar treskel, do it the other way')
+  expect(trace.followup).toEqual({ text: 'plomvar treskel, do it the other way', target_retrieval_id: target, applied_log_ids: [st8a().log], ts: expect.any(String) })
   const ms = Date.parse(trace.followup.ts)
   expect(ms >= T0 && ms < T0 + 60_000).toBe(true)              // when the reply was written (mock clock; ISO-8601 UTC, trailing Z)
   expect(Object.keys(trace.followup)).toEqual(['text', 'target_retrieval_id', 'applied_log_ids', 'ts'])
   expect(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(trace.followup.ts)).toBe(true)
   expect([target, trace.retrieval_id !== target, trace.feedback]).toEqual([ridN(1), true, undefined])
-  expect(rejCalls(h, 'das ist falsch, mach das anders').length).toBe(0)
+  expect(rejCalls(h, 'plomvar treskel, do it the other way').length).toBe(0)
   expect([([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped')), h.files.has(PF)]).toEqual([false, false])
-  expect(h.rows().some((x: any) => x.event === 'rejection_check' && x.chars === 'das ist falsch, mach das anders'.length)).toBe(false)
+  expect(h.rows().some((x: any) => x.event === 'rejection_check' && x.chars === 'plomvar treskel, do it the other way'.length)).toBe(false)
   expect(fuRows(h).map((r: any) => r.failed)).toEqual(['no_target', null, 'task_sent'])   // the first prompt (no task yet); the reply; the next prompt to the same task
   const r = fuRows(h)[1]
-  expect([r.mode, r.prev_ids, r.sent_chars, r.source]).toEqual(['live', 1, 'das ist falsch, mach das anders'.length, 'mod'])
-  expect(JSON.stringify(fuRows(h)).includes('falsch')).toBe(false)
+  expect([r.mode, r.prev_ids, r.sent_chars, r.source]).toEqual(['live', 1, 'plomvar treskel, do it the other way'.length, 'mod'])
+  expect(JSON.stringify(fuRows(h)).includes('plomvar')).toBe(false)
 })
 test('live: a previous task without evidenced ids still sends the followup with applied_log_ids []', async ($, on) => {
   const h = host(on, base({ mode: 'live' }))
   const { target, trace } = await flow($, h, 'das passt so nicht', 'done')
   expect([trace.followup.applied_log_ids, trace.followup.target_retrieval_id]).toEqual([[], target])
 })
-test('live: an upvote phrase is not judged on the client either (followup only)', async ($, on) => {
+test('live: a positive text is not judged on the client either (followup only)', async ($, on) => {
   const h = host(on, base({ mode: 'live' }))
-  const { trace } = await flow($, h, 'Perfekt, danke!')
-  expect([trace.feedback, trace.followup.text]).toEqual([undefined, 'Perfekt, danke!'])
+  const { trace } = await flow($, h, 'the second file looks right now')
+  expect([trace.feedback, trace.followup.text]).toEqual([undefined, 'the second file looks right now'])
 })
 
 // ---------- shadow ----------
-test('shadow: the followup is sent AND the client vote path runs unchanged (phrase downvote in trace.feedback)', async ($, on) => {
+test('shadow: the followup is sent AND the client vote path runs unchanged (judged downvote in trace.feedback)', async ($, on) => {
   const h = host(on, base({ mode: 'shadow' }))
-  const { target, trace } = await flow($, h, 'das ist falsch')
-  expect(trace.feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'phrase' })
-  expect([trace.followup.text, trace.followup.target_retrieval_id]).toEqual(['das ist falsch', target])
+  const { target, trace } = await flow($, h, SAYS_NO)
+  expect(trace.feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'model', model_conf: 0.95 })
+  expect([trace.followup.text, trace.followup.target_retrieval_id]).toEqual([SAYS_NO, target])
 })
 test('shadow: model path unchanged too (Haiku asked, downvote with model_conf) plus the followup', async ($, on) => {
   const h = host(on, base({ mode: 'shadow', model: ans('reject', 0.93) }))
@@ -188,26 +191,26 @@ test('builder guards: empty / over 640 code points / non-UUID target / non-int i
 // review S3: in live the client never votes, also when a follow-up gate failed (ACE_REJECTION_MODEL=0 and headless get no feedback signal)
 test('live + ACE_REJECTION_MODEL=0: no follow-up text leaves the machine AND no client vote', async ($, on) => {
   const h = host(on, base({ mode: 'live', env: { ACE_REJECTION_MODEL: '0' } }))
-  const { trace } = await flow($, h, 'das ist falsch')
+  const { trace } = await flow($, h, SAYS_NO)
   expect([trace.followup, trace.feedback]).toEqual([undefined, undefined])
   expect([h.files.has(PF), ([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped'))]).toEqual([false, false])
 })
-test('shadow + ACE_REJECTION_MODEL=0: no followup, the client phrase vote as in 8.4.2', async ($, on) => {
+test('shadow + ACE_REJECTION_MODEL=0: no followup and no client vote (the judge is off)', async ($, on) => {
   const h = host(on, base({ mode: 'shadow', env: { ACE_REJECTION_MODEL: '0' } }))
-  const { trace } = await flow($, h, 'das ist falsch')
-  expect([trace.followup, trace.feedback]).toEqual([undefined, { kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'phrase' }])
+  const { trace } = await flow($, h, SAYS_NO)
+  expect([trace.followup, trace.feedback]).toEqual([undefined, undefined])
 })
 test('headless (isInteractive false): no followup', async ($, on) => {
   const h = host(on, base({ mode: 'live' }))
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
-  const { pending, trace } = await flow($, h, 'das ist falsch')
+  const { pending, trace } = await flow($, h, SAYS_NO)
   expect([pending, trace.followup]).toEqual([undefined, undefined])
 })
 test('machine prompts (task notification) and mid-turn prompts: no followup', async ($, on) => {
   const h = host(on, base({ mode: 'live' }))
   await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
-  await submit($, 'das ist falsch', 'task-notification'); await settle(h)
-  await $.prompt.submit({ text: 'das ist falsch', wait: false, origin: { kind: 'composer' }, turnId: 't1' } as any); await settle(h)
+  await submit($, SAYS_NO, 'task-notification'); await settle(h)
+  await $.prompt.submit({ text: SAYS_NO, wait: false, origin: { kind: 'composer' }, turnId: 't1' } as any); await settle(h)
   expect(h.files.has(PF)).toBe(false)
 })
 test('subagent learns never take the pending followup; the next MAIN learn does', async ($, on) => {
@@ -226,7 +229,7 @@ test('subagent learns never take the pending followup; the next MAIN learn does'
 })
 test('no valid UUID retrieval_id on the previous task -> no followup (live: no client vote either)', async ($, on) => {
   const h = host(on, base({ mode: 'live', extra: (r: any) => { r.retrieval_id = 'not-a-uuid' } }))
-  const { trace } = await flow($, h, 'das ist falsch')
+  const { trace } = await flow($, h, SAYS_NO)
   expect([trace.followup, trace.feedback]).toEqual([undefined, undefined])
 })
 // review S1: the target is the task the reply reacts to, or nothing
@@ -238,7 +241,7 @@ test('an aborted task, then a reply -> no followup (the target file went with th
   await $.turn.complete({ answer: 'stopped', durationMs: 5, isAborted: true, turnId: 't1', reason: 'answer' } as any); await settle(h)
   expect(tfRid(h)).toBe(undefined)
   h.files.delete(PF)   // the aborted / deferred task's own prompt was a reply to the task before: that follow-up is fine
-  await submit($, 'das ist falsch'); await settle(h)
+  await submit($, SAYS_NO); await settle(h)
   expect(h.files.has(PF)).toBe(false)
 })
 test('a deferred Stop (running subagent), then a reply -> no followup', async ($, on) => {
@@ -250,24 +253,24 @@ test('a deferred Stop (running subagent), then a reply -> no followup', async ($
   expect(h.rows().some((x: any) => x.event === 'learn_deferred')).toBe(true)
   expect(tfRid(h)).toBe(undefined)
   h.files.delete(PF)   // the aborted / deferred task's own prompt was a reply to the task before: that follow-up is fine
-  await submit($, 'das ist falsch'); await settle(h)
+  await submit($, SAYS_NO); await settle(h)
   expect(h.files.has(PF)).toBe(false)
 })
 test('no previous record / older than 6 h -> no followup', async ($, on) => {
   const h = host(on, base({ mode: 'live' }))
-  await submit($, 'das ist falsch'); await settle(h)
+  await submit($, SAYS_NO); await settle(h)
   expect(h.files.has(PF)).toBe(false)
   await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
   await h.clock.advance(6 * 3600 * 1000)
-  await submit($, 'das ist falsch'); await settle(h)
+  await submit($, SAYS_NO); await settle(h)
   expect(h.files.has(PF)).toBe(false)
 })
 test('one followup per previous task: a second reply to the same task sends nothing more (row task_sent)', async ($, on) => {
   const h = host(on, base({ mode: 'live' }))
   await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
-  await submit($, 'das ist falsch'); await settle(h)
+  await submit($, SAYS_NO); await settle(h)
   const first = h.files.get(PF)
-  await submit($, 'wirklich falsch, nochmal'); await settle(h)
+  await submit($, 'plomvar again, once more'); await settle(h)
   expect([h.files.get(PF), fuRows(h).pop().failed]).toEqual([first, 'task_sent'])
 })
 
@@ -279,31 +282,31 @@ for (const [name, setup, failed] of [
   test('followup_check failed ' + failed + ' (' + name + ')', async ($, on) => {
     const h = host(on, base({ mode: 'live', env: failed === 'model_off' ? { ACE_REJECTION_MODEL: '0' } : {} }))
     if (setup) await setup($)
-    await flow($, h, 'das ist falsch')
+    await flow($, h, SAYS_NO)
     expect(fuRows(h).map((r: any) => r.failed).every((f: string) => f === failed)).toBe(true)
     expect(fuRows(h).length > 0).toBe(true)
   })
 test('followup_check failed no_target / stale_target / no_uuid', async ($, on) => {
   const h = host(on, base({ mode: 'live' }))
-  await submit($, 'das ist falsch'); await settle(h)                                   // no target file
+  await submit($, SAYS_NO); await settle(h)                                   // no target file
   expect(fuRows(h).pop().failed).toBe('no_target')
   h.put(TF, JSON.stringify({ target_retrieval_id: ridN(9), applied_log_ids: [], task_session_id: 't', at: T0S - 6 * 3600 }))
-  await submit($, 'das ist falsch'); await settle(h)
+  await submit($, SAYS_NO); await settle(h)
   expect(fuRows(h).pop().failed).toBe('stale_target')
   h.put(TF, JSON.stringify({ target_retrieval_id: 'nope', applied_log_ids: [], task_session_id: 't2', at: T0S }))
-  await submit($, 'das ist falsch'); await settle(h)
+  await submit($, SAYS_NO); await settle(h)
   expect(fuRows(h).pop().failed).toBe('no_uuid')
-  expect(JSON.stringify(fuRows(h)).includes('falsch')).toBe(false)
+  expect(JSON.stringify(fuRows(h)).includes('plomvar')).toBe(false)
 })
 test('mode off: no followup_check rows at all', async ($, on) => {
   const h = host(on, base())
-  await flow($, h, 'das ist falsch')
+  await flow($, h, SAYS_NO)
   expect(fuRows(h).length).toBe(0)
 })
 // review S7: with the mode off no target file is written and no rm is spawned for it
 test('mode off: the follow-up target file is never written nor removed (no extra process per turn)', async ($, on) => {
   const h = host(on, base())
-  await flow($, h, 'das ist falsch')
+  await flow($, h, SAYS_NO)
   expect(h.files.has(TF)).toBe(false)
   expect(h.runs.some((r: any) => r.argv.some((a: string) => typeof a === 'string' && a.includes('followup-target.json')))).toBe(false)
 })
@@ -314,16 +317,16 @@ test('mode on: the target file is written with the final record and removed at t
 })
 
 // review (round 6): queueFollowup never throws; a write failure is logged (write_failed) and the shadow vote path still runs
-test('shadow: writing the pending follow-up fails -> followup_check write_failed, the client vote still goes out as in 8.4.2', async ($, on) => {
+test('shadow: writing the pending follow-up fails -> followup_check write_failed, the client vote still goes out', async ($, on) => {
   const h = host(on, { ...base({ mode: 'shadow' }), beforeWrite: (p: string) => p.endsWith('/pending-followup.json') ? Promise.reject(new Error('disk full')) : Promise.resolve() })
-  const { trace } = await flow($, h, 'das ist falsch')
-  expect(trace.feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'phrase' })
+  const { trace } = await flow($, h, SAYS_NO)
+  expect(trace.feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'model', model_conf: 0.95 })
   expect(fuRows(h).some((r: any) => r.failed === 'write_failed')).toBe(true)
-  expect(JSON.stringify(fuRows(h)).includes('falsch')).toBe(false)
+  expect(JSON.stringify(fuRows(h)).includes('plomvar')).toBe(false)
 })
 test('live: writing the pending follow-up fails -> write_failed, still no client vote', async ($, on) => {
   const h = host(on, { ...base({ mode: 'live' }), beforeWrite: (p: string) => p.endsWith('/pending-followup.json') ? Promise.reject(new Error('disk full')) : Promise.resolve() })
-  const { trace } = await flow($, h, 'das ist falsch')
+  const { trace } = await flow($, h, SAYS_NO)
   expect([trace.feedback, trace.followup, fuRows(h).some((r: any) => r.failed === 'write_failed')]).toEqual([undefined, undefined, true])
 })
 
@@ -376,7 +379,7 @@ test('self-eval window: no follow-up target before the real record, so a reply i
   const h = host(on, { ...base({ mode: 'live' }), selfEval: true, model: (req: any) => req.system ? { isAnswered: false, reason: 'api-error' } : gate.then(() => ({ isAnswered: true, text: '{"used": []}' })) })
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   expect([lmaRid(h), tfRid(h)]).toEqual([ridN(1), undefined])   // the vote record names the task (unresolved votes); the follow-up target is not there yet
-  await submit($, 'das ist falsch'); await settle(h)
+  await submit($, SAYS_NO); await settle(h)
   expect(h.files.has(PF)).toBe(false)
   release(); await settle(h); await settle(h)
   expect([lmaRid(h), tfRid(h)]).toEqual([ridN(1), ridN(1)])
@@ -384,10 +387,10 @@ test('self-eval window: no follow-up target before the real record, so a reply i
 test('ACE_TRACE_SINK: the sinked trace carries trace.followup unchanged', async ($, on) => {
   const h = host(on, base({ mode: 'live', env: { ACE_TRACE_SINK: 'file:/home/u/sink' } }))
   await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
-  await submit($, 'das ist falsch'); await settle(h)
+  await submit($, SAYS_NO); await settle(h)
   await mainTask($, h); await done($, 'did something else'); await settle(h)
   const fu = [...h.files.keys()].filter(k => k.startsWith('/home/u/sink/')).map(k => JSON.parse(h.files.get(k)!).followup).filter(Boolean)
-  expect(fu.map((f: any) => [f.text, f.target_retrieval_id, f.applied_log_ids])).toEqual([['das ist falsch', ridN(1), [st8a().log]]])
+  expect(fu.map((f: any) => [f.text, f.target_retrieval_id, f.applied_log_ids])).toEqual([[SAYS_NO, ridN(1), [st8a().log]]])
 })
 
 // ---------- the notice ----------
@@ -399,7 +402,7 @@ for (const [mode, line] of [['live', () => FOLLOWUP_LINE_LIVE], ['shadow', () =>
     expect(line().startsWith('ACE: follow-up text (redacted, about 600 characters) goes to the server for rating')).toBe(true)
   })
 // 8.4.5: ACE_TRACE_SINK on = nothing learn-related leaves the machine. The follow-up rides only in the sinked trace (a file), the
-// notice says so, and the rejection model ($.model.complete) is not asked: the phrase path judges locally. Sink off: unchanged.
+// notice says so, and the rejection model ($.model.complete) is not asked (no client vote by words in a sink session). Sink off: unchanged.
 const SINKD = { ACE_TRACE_SINK: 'file:/home/u/sink' }
 test('sink on: the follow-up notice says it stays in the local sink (never the server line)', async ($, on) => {
   const h = host(on, base({ mode: 'live', env: SINKD }))
@@ -440,14 +443,14 @@ test('session_gone: the session dir vanishes after the target read -> followup_c
   await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
   expect(tfRid(h)).toBe(ridN(1))
   armed = true
-  await submit($, 'das ist falsch, mach das anders'); await settle(h)
+  await submit($, 'plomvar treskel, do it the other way'); await settle(h)
   expect(fuRows(h).at(-1).failed).toBe('session_gone')
   expect(h.files.has(`${SDIR}/last-followup-task`)).toBe(false)   // nothing of the follow-up was written (other handlers' own session files are not its business)
   expect(h.files.has(PF)).toBe(false)
-  expect(JSON.stringify(fuRows(h)).includes('falsch')).toBe(false)   // text-free row
+  expect(JSON.stringify(fuRows(h)).includes('plomvar')).toBe(false)   // text-free row
 })
 
-// 8.4.5: live follow-up judging stops only the AUTOMATIC phrase / model vote (onRejection). An EXPLICIT vote (/ace-up, /ace-down, the band) never goes
+// 8.4.5: live follow-up judging stops only the AUTOMATIC model vote (onRejection). An EXPLICIT vote (/ace-up, /ace-down, the band) never goes
 // through onRejection: it is booked as usual, also in live mode.
 for (const [cmd, kind] of [['ace-up', 'upvote'], ['ace-down', 'downvote']] as const)
   test(`live: an explicit /${cmd} is booked (detect_source ui), not swallowed by the follow-up mode`, async ($, on) => {

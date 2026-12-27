@@ -1,6 +1,6 @@
 // Words vote only when ONE answer ended since the person's last typed prompt (io/reaction.ts answer count). The count runs from the person's last prompt
 // (composer / bridge / no origin, not mid-turn, not a command, not isMeta) and counts every MAIN answer that ended after it, whoever
-// opened its turn (sub-agents never). Count 2 or more: the words (phrase, judge, weak, unresolved, follow-up) vote on nothing and make no judge call, one
+// opened its turn (sub-agents never). Count 2 or more: the words (judge, weak, unresolved, follow-up) vote on nothing and make no judge call, one
 // text-free reaction_skipped row several_answers with the count and the opener words; the band key and /ace-down still vote on the record their row shows.
 // Count 1: the person's own answer as before; a machine turn with lessons writes its own record (task_origin) and is the target; one without lessons is no
 // target (no_lessons). A notification stretch of a counted task continues it: the launcher's shown ids, scope shown, the stretch's tail.
@@ -12,27 +12,29 @@ import { FOLLOWUP_FILE } from './vote_scenarios.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { UNRESOLVED_FILE, VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
 import { flushRejections } from '../handlers/prompt.ts'
-import { APPROVAL_SYSTEM, REJECTION_SYSTEM } from '../lib/rejection.ts'
+import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 
 declare const h: any
 const host = (on: any, o: any = {}) => { on('ui.render', async (x: any, e: any, next: any) => { try { return await next(e) } catch (err) { if (!/no implementation for ui\.render/.test(String(err))) throw err; return h(x.ui.resolve(e).Box, null) } }); return baseHost(on, o) }
 const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
 const REC = `${SDIR}/last-main-applied.json`, COUNT = `${SDIR}/answers-since-prompt.json`
-const PHRASE = 'das ist falsch'
+const PHRASE = 'plomvar treskel the change'  // made-up words the default judge rejects (0.95)
 const NEUTRAL = 'could you look at the second file again please'
 const WRAPPED = '<cross-session-message from="bridge:session_x" from-name="Peer">please probe the nuc over ssh and fix the broken unit file there</cross-session-message>'
 const SHORT_PEER = '<cross-session-message from="bridge:session_x">ok</cross-session-message>'  // skipped (too short): no search, no state, no lessons
 const EDIT = { tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }
 const SCOPE = { [`${ROOT}/${switchFileFor(VOTE_SCOPE_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }
 const scoped = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['vote_scope'] }) })
+// the default judge: a reject at 0.95 for a text that begins with 'plomvar', neutral for any other text
+function judge(r: any) { return { isAnswered: true, text: JSON.stringify(String(r.prompt).includes('<user_message>\nplomvar') ? { label: 'reject', confidence: 0.95 } : { label: 'neutral', confidence: 0.9 }) } }
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true,  // noDedupe: every task injects its lessons (else a later task shows nothing new)
-   search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o })
+   search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, model: judge, ...o })
 const settle = async (hh: any) => { await hh.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
-const reject = (r: any) => r.system === APPROVAL_SYSTEM ? { isAnswered: true, text: JSON.stringify({ label: 'not_approval', confidence: 0.9 }) } : { isAnswered: true, text: JSON.stringify({ label: 'reject', confidence: 0.95 }) }
+const reject = (_r: any) => ({ isAnswered: true, text: JSON.stringify({ label: 'reject', confidence: 0.95 }) })
 const rec = (hh: any) => JSON.parse(hh.files.get(REC)!)
 const casts = (hh: any) => hh.rows().filter((r: any) => r.event === 'vote_cast')
 const skips = (hh: any) => hh.rows().filter((r: any) => r.event === 'reaction_skipped').map((r: any) => [r.reason, r.count, r.openers])
-const judged = (hh: any) => hh.modelCalls.filter((c: any) => c.system === REJECTION_SYSTEM || c.system === APPROVAL_SYSTEM).length
+const judged = (hh: any) => hh.modelCalls.filter((c: any) => c.system === REJECTION_SYSTEM).length
 const start = ($: any) => $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
 let n = 0
 const turn = () => `t${++n}`
@@ -79,7 +81,7 @@ async function tasklessPrompt($: any, hh: any, kind: string) {
   await settle(hh)
 }
 
-test('person asks, answer, peer turn with lessons, falsch', async ($, on) => {
+test('person asks, answer, peer turn with lessons, a rejection', async ($, on) => {
   const hh = host(on, base())
   await personTask($, hh)
   const peer = await peerTurn($, hh)
@@ -130,7 +132,7 @@ test('count 1, a machine turn with lessons after the person\'s aborted own turn:
   const peer = await peerTurn($, hh)
   await submit($, PHRASE); await settle(hh)
   expect(casts(hh).map((r: any) => r.task_session_id)).toEqual([peer])
-  expect(voteTrace(hh).feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'phrase' })
+  expect(voteTrace(hh).feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'model', model_conf: 0.95 })
 })
 test('count 1, a lesson-less machine turn after the person\'s aborted own turn: no vote, row no_lessons (the older record is no substitute)', async ($, on) => {
   const hh = host(on, base())
@@ -144,7 +146,7 @@ test('count 1, a lesson-less machine turn after the person\'s aborted own turn: 
 
 // R1: the launcher's own record stays as it is (evidenced ids, retrieval id, state, time); only the tail follows, plus the stretch mark
 for (const [what, o] of [['vote_scope off', {}], ['vote_scope on', { files: SCOPE, search: scoped }]] as const)
-  test(`own task, a notification stretch, falsch (${what}): the launcher's record keeps its evidenced ids, the tail is the stretch's; the vote is on those ids`, async ($, on) => {
+  test(`own task, a notification stretch, a rejection (${what}): the launcher's record keeps its evidenced ids, the tail is the stretch's; the vote is on those ids`, async ($, on) => {
     const hh = host(on, base(o))
     const launcher = await personTask($, hh, { launch: ['toolu_bg1'] })
     const before = rec(hh)
@@ -152,7 +154,7 @@ for (const [what, o] of [['vote_scope off', {}], ['vote_scope on', { files: SCOP
     expect(rec(hh)).toEqual({ ...before, answer_tail: 'the stretch found the flaky test', stretch: true })
     await submit($, PHRASE); await settle(hh)
     expect(casts(hh).map((x: any) => [x.task_session_id, x.scope])).toEqual([[launcher, 'evidenced']])
-    expect(voteTrace(hh).feedback).toMatchObject({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'phrase' })
+    expect(voteTrace(hh).feedback).toMatchObject({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'model', model_conf: 0.95 })
   })
 test('own task, a notification stretch: the judge reads the stretch\'s answer tail', async ($, on) => {
   const hh = host(on, base({ files: SCOPE, search: scoped, model: reject }))
@@ -174,7 +176,7 @@ test('no record names the launcher: the stretch builds one from the snapshot; wi
   expect([r.task_session_id, r.applied_log_ids, r.shown_ids.length > 0, r.retrieval_id, r.stretch, r.task_origin]).toEqual([launcher, [], true, null, true, 'task-notification'])
   await submit($, PHRASE); await settle(hh)
   expect(casts(hh).map((x: any) => [x.task_session_id, x.scope])).toEqual([[launcher, 'shown']])
-  expect(voteTrace(hh).feedback).toEqual({ kind: 'downvote', applied_log_ids: r.shown_ids, vote_scope: 'shown', detect_source: 'phrase' })
+  expect(voteTrace(hh).feedback).toEqual({ kind: 'downvote', applied_log_ids: r.shown_ids, vote_scope: 'shown', detect_source: 'model', model_conf: 0.95 })
 })
 test('no record names the launcher, vote_scope not announced: no target, the row says stretch and vote_scope false', async ($, on) => {
   const hh = host(on, base())
@@ -242,7 +244,7 @@ test('a missing count file is count 0: the vote today\'s code casts', async ($, 
   const hh = host(on, base())
   seedRec(hh)
   await submit($, PHRASE); await settle(hh)
-  expect([casts(hh).map((x: any) => x.task_session_id), voteTrace(hh).feedback, skips(hh)]).toEqual([['task-1'], { kind: 'downvote', applied_log_ids: [11], detect_source: 'phrase' }, []])
+  expect([casts(hh).map((x: any) => x.task_session_id), voteTrace(hh).feedback, skips(hh)]).toEqual([['task-1'], { kind: 'downvote', applied_log_ids: [11], detect_source: 'model', model_conf: 0.95 }, []])
   expect(JSON.parse(hh.files.get(COUNT)!)).toEqual({ answers: [] })
 })
 for (const [what, body] of [['garbage', '{"answers": [ broken'], ['a wrong-shaped but parseable file', '{"answers": {"by": "person"}}'], ['a parseable list', '[1, 2]']] as const)
@@ -289,7 +291,7 @@ const cmd = async ($: any, hh: any, kind: string) => {
   await learned(hh, n0 + 1); await settle(hh)
   return tsid as string
 }
-test('a typed command that opens a task, answer, falsch', async ($, on) => {
+test('a typed command that opens a task, answer, a rejection', async ($, on) => {
   const hh = host(on, base())
   await personTask($, hh)
   await peerTurn($, hh)
@@ -314,7 +316,7 @@ test('a command from a non-voter origin that opens a task stays a non-voter turn
 })
 // R4 (ruling): a text of the person typed while a turn runs that opens its OWN turn is the person's last typed prompt: the count restarts EMPTY at that turn's
 // start, so its own answer is the one answer. A text delivered INTO the running turn is no reset.
-test('a text typed mid-turn that opens its own turn, then falsch = one vote on that turn\'s task', async ($, on) => {
+test('a text typed mid-turn that opens its own turn, then a rejection = one vote on that turn\'s task', async ($, on) => {
   const hh = host(on, base())
   await submit($)
   const id = turn()
@@ -362,7 +364,7 @@ test('two stretches of one launcher: the first reaction votes, the second is ref
   expect([rec(hh).task_session_id, rec(hh).answer_tail]).toEqual([launcher, 'second stretch'])
   await submit($, PHRASE); await settle(hh)
   expect(casts(hh).map((x: any) => [x.path, x.task_session_id])).toEqual([['command', launcher]])
-  expect(hh.rows().filter((x: any) => x.event === 'vote_refused').map((x: any) => [x.path, x.reason, x.task_session_id])).toEqual([['phrase', 'voted', launcher]])
+  expect(hh.rows().filter((x: any) => x.event === 'vote_refused').map((x: any) => [x.path, x.reason, x.task_session_id])).toEqual([['model', 'voted', launcher]])
 })
 
 test('F1 with the count: a non-voter prompt AFTER the answer does not reset the count, counts as an answer, and moves no record', async ($, on) => {
@@ -435,7 +437,7 @@ async function launchingStretch($: any, hh: any, tu: string, next: string) {
 }
 // the self-evaluation waits on a gate (its learn is not dispatched, so not sent, until release); the judges answer neutral
 const gated = () => { let release = () => {}; const gate = new Promise<void>(r => { release = r })
-  return { release: () => release(), model: (req: any) => req.system ? { isAnswered: true, text: JSON.stringify({ label: req.system === APPROVAL_SYSTEM ? 'not_approval' : 'neutral', confidence: 0.9 }) } : gate.then(() => ({ isAnswered: true, text: '{"used": []}' })) } }
+  return { release: () => release(), model: (req: any) => req.system ? { isAnswered: true, text: JSON.stringify({ label: String(req.prompt).includes('<user_message>\nplomvar') ? 'reject' : 'neutral', confidence: String(req.prompt).includes('<user_message>\nplomvar') ? 0.95 : 0.9 }) } : gate.then(() => ({ isAnswered: true, text: '{"used": []}' })) } }
 const bys = (hh: any) => JSON.parse(hh.files.get(COUNT)!).answers.map((a: any) => a.by)
 
 test('a stretch of a stretch of the person\'s task is not a further answer', async ($, on) => {
@@ -635,7 +637,7 @@ test('a fresh record without ids but with a retrieval id, unresolved votes annou
   const hh = host(on, base({ files: UNRES, search: unresSearch }))
   await plainTask($, hh, 'done')
   await submit($, PHRASE); await settle(hh)
-  expect(voteTrace(hh).feedback).toEqual({ kind: 'downvote', unresolved: true, target_retrieval_id: S8_RID, detect_label: 'reject', detect_source: 'phrase' })
+  expect(voteTrace(hh).feedback).toEqual({ kind: 'downvote', unresolved: true, target_retrieval_id: S8_RID, detect_label: 'reject', detect_source: 'model', model_conf: 0.95 })
 })
 test('the key and /ace-down on a record older than six hours: as today, nothing to vote on (stale_record), no band row, no vote', async ($, on) => {
   const hh = host(on, base({ files: UNRES, search: unresSearch }))

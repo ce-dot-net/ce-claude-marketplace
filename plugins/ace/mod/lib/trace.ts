@@ -780,7 +780,7 @@ function idsFeedback(kind: 'downvote' | 'upvote', ids: number[], d: { vote_scope
 }
 // The detect_source values a feedback may carry: ONE constant. 8.4.5 'ui' = a vote cast from the band row or /ace-up /ace-down.
 // If the server does not take 'ui', drop it HERE and a ui vote is sent as {kind, applied_log_ids} without detect_source.
-export const FEEDBACK_DETECT_SOURCES = ['phrase', 'model', 'model_weak', 'ui'] as const
+export const FEEDBACK_DETECT_SOURCES = ['model', 'model_weak', 'ui'] as const
 export type FeedbackDetectSource = typeof FEEDBACK_DETECT_SOURCES[number]
 // feedback.detect_source (FEEDBACK_DETECT_SOURCES); feedback.model_conf (only with 'model' / 'model_weak') finite 0..1, 2 decimals; anything else is left out
 // (a legacy pending file from the Python path carries neither: the feedback stays {kind, applied_log_ids}).

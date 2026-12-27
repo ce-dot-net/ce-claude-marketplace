@@ -25,12 +25,12 @@ test('a record with a fractional `at` (a PyFloat when read back) is voted: the c
   expect(hh.rows().filter((r: any) => r.event === 'vote_dropped')).toEqual([])
 })
 
-test('rejection and upvote paths leave an unflagged record without kept_past_taskless', async ($, on) => {
+test('typed reactions leave an unflagged record without kept_past_taskless', async ($, on) => {
   const hh = host(on, base())
   const { a } = st8a()
   await mainTask($, hh)
   await done($, 'applied ' + a)
-  for (const t of ['das ist falsch', 'Perfekt, danke!']) {
+  for (const t of ['plomvar treskel the change', 'the second file looks right now']) {
     await submit($, t)
     expect('kept_past_taskless' in JSON.parse(hh.files.get(`${SDIR}/last-main-applied.json`)!)).toBe(false)
   }

@@ -1,4 +1,4 @@
-// io/reaction.ts: the ONE intake of a reaction to the previous main task (band key, /ace-up /ace-down, phrase, model, model_weak) and the
+// io/reaction.ts: the ONE intake of a reaction to the previous main task (band key, /ace-up /ace-down, model, model_weak) and the
 // ONE writer / reader of its target record (last-main-applied.json). Golden: the queued feedback of every path (the values the pending vote
 // file carried before the vote went straight into the queue). New: a target in the background window (learn_deferred), vote_cast.path,
 // one text-free vote_refused row per refused attempt, a refused band press toasts why, the band row names /ace-up /ace-down.
@@ -6,7 +6,6 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE, sha256Hex } from '../lib/cohort.ts'
-import { APPROVAL_SYSTEM } from '../lib/rejection.ts'
 import { CWD, HOME, PDIR, ROOT, SDIR, SID, SW, cmd, done, host as baseHost, mainTask, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { noteTarget } from '../io/reaction.ts'
@@ -22,10 +21,11 @@ const TSID = 'task-1', RID = '11111111-2222-4333-8444-555555555555', T0S = 1_800
 const NEUTRAL = 'could you look at the second file again please'
 const cap = (f: string) => ({ [SW(f)]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }) })
 const seed = (hh: any, o: any = {}) => hh.put(REC, JSON.stringify({ task_session_id: TSID, applied_log_ids: [11, 12], at: hh.now() / 1000 - 60, answer_tail: 'it is fixed', retrieval_id: RID, declared_ids: [11], ...o }))
-const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, ...o, files: { ...(o.files ?? {}) } })
-const model = (reject: [string, number], approve?: number) => (r: any) => r.system === APPROVAL_SYSTEM
-  ? { isAnswered: true, text: JSON.stringify({ label: approve !== undefined ? 'approve' : 'not_approval', confidence: approve ?? 0.9 }) }
-  : { isAnswered: true, text: JSON.stringify({ label: reject[0], confidence: reject[1] }) }
+const model = (reject: [string, number]) => (_r: any) => ({ isAnswered: true, text: JSON.stringify({ label: reject[0], confidence: reject[1] }) })
+// the default judge: a reject at 0.95 for a text that begins with 'plomvar' (made-up words), neutral for any other text
+const SAYS_NO = 'plomvar treskel the change', SAYS_NO_2 = 'plomvar unbarid again'
+const judge = (r: any) => model(String(r.prompt).includes('<user_message>\nplomvar') ? ['reject', 0.95] : ['neutral', 0.9])(r)
+const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), model: judge, env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, ...o, files: { ...(o.files ?? {}) } })
 const run = async ($: any, name: string) => (await $.command.run({ command: name, args: '' })).text as string
 const press = async ($: any, key: 'vote-up' | 'vote-down') => { const ui = await $.ui.mount(BAND); await ui.press({ key }); await tick(); await ui.unmount() }
 const rows = (hh: any, ev: string) => hh.rows().filter((x: any) => x.event === ev)
@@ -34,13 +34,10 @@ const rows = (hh: any, ev: string) => hh.rows().filter((x: any) => x.event === e
 const GOLDEN: [string, () => any, ($: any) => Promise<unknown>, any][] = [
   ['key (band press), evidenced', () => base(), ($) => press($, 'vote-up'), { kind: 'upvote', applied_log_ids: [11, 12], detect_source: 'ui' }],
   ['command, shown scope', () => base({ files: cap(VOTE_SCOPE_FILE) }), ($) => run($, 'ace-down'), { kind: 'downvote', applied_log_ids: [21, 22], vote_scope: 'shown', detect_source: 'ui' }],
-  ['phrase downvote', () => base(), ($) => submit($, 'das ist falsch'), { kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'phrase' }],
-  ['phrase upvote', () => base(), ($) => submit($, 'Perfekt, danke!'), { kind: 'upvote', applied_log_ids: [11, 12], detect_source: 'phrase' }],
   ['model downvote', () => base({ model: model(['reject', 0.934]) }), ($) => submit($, NEUTRAL), { kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'model', model_conf: 0.93 }],
-  ['model upvote', () => base({ model: model(['neutral', 0.9], 0.991) }), ($) => submit($, NEUTRAL), { kind: 'upvote', applied_log_ids: [11, 12], detect_source: 'model', model_conf: 0.99 }],
   ['model_weak', () => base({ model: model(['reject', 0.65]), files: { ...cap(WEAK_REJECTION_FILE) } }), ($) => submit($, NEUTRAL), { kind: 'downvote', applied_log_ids: [11], vote_scope: 'shown', detect_source: 'model_weak', model_conf: 0.65 }],
-  ['phrase, shown scope', () => base({ files: cap(VOTE_SCOPE_FILE) }), ($) => submit($, 'das ist falsch'), { kind: 'downvote', applied_log_ids: [21, 22], vote_scope: 'shown', detect_source: 'phrase' }],
-  ['phrase, unresolved with a target', () => base({ files: cap(UNRESOLVED_FILE) }), ($) => submit($, 'das ist falsch'), { kind: 'downvote', unresolved: true, target_retrieval_id: RID, detect_label: 'reject', detect_source: 'phrase' }],
+  ['model, shown scope', () => base({ files: cap(VOTE_SCOPE_FILE) }), ($) => submit($, SAYS_NO), { kind: 'downvote', applied_log_ids: [21, 22], vote_scope: 'shown', detect_source: 'model', model_conf: 0.95 }],
+  ['model, unresolved with a target', () => base({ files: cap(UNRESOLVED_FILE) }), ($) => submit($, SAYS_NO), { kind: 'downvote', unresolved: true, target_retrieval_id: RID, detect_label: 'reject', detect_source: 'model', model_conf: 0.95 }],
 ]
 for (const [name, opts, act, golden] of GOLDEN) test(`golden queued feedback: ${name}`, async ($, on) => {
   const hh = host(on, opts()); await start($); await tick()
@@ -52,11 +49,10 @@ for (const [name, opts, act, golden] of GOLDEN) test(`golden queued feedback: ${
 
 // ---------- vote_cast.path and vote_refused ----------
 const textFree = (r: any) => Object.values(r).every((v: any) => typeof v !== 'string' || v.length <= 64 && !/\s/.test(v))
-test('vote_cast carries path: key, command, phrase, model, model_weak', async ($, on) => {
+test('vote_cast carries path: key, command, model, model_weak', async ($, on) => {
   const cases: [string, any, ($: any) => Promise<unknown>][] = [
     ['key', base(), $ => press($, 'vote-up')],
     ['command', base(), $ => run($, 'ace-down')],
-    ['phrase', base(), $ => submit($, 'das ist falsch')],
     ['model', base({ model: model(['reject', 0.95]) }), $ => submit($, NEUTRAL)],
   ]
   const hh = host(on, base({ model: (r: any) => cur?.(r) }))
@@ -86,14 +82,8 @@ const REFUSALS: [string, string, string, string, (hh: any) => void, ($: any) => 
   ['command, stale record', 'command', 'upvote', 'stale_record', hh => seed(hh, { at: hh.now() / 1000 - 7 * 3600 }), $ => run($, 'ace-up')],
   ['command, no ids', 'command', 'upvote', 'no_ids', hh => seed(hh, { applied_log_ids: [] }), $ => run($, 'ace-up')],
   ['command, no task id', 'command', 'upvote', 'no_task_id', hh => seed(hh, { task_session_id: null }), $ => run($, 'ace-up')],
-  ['phrase downvote stopped by the switch', 'phrase', 'downvote', 'switch_off', () => {}, $ => submit($, 'das ist falsch'), { env: { ACE_FEEDBACK_DOWNVOTE: '0' } }],
-  ['phrase downvote on a stale record', 'phrase', 'downvote', 'stale_record', hh => seed(hh, { at: hh.now() / 1000 - 7 * 3600 }), $ => submit($, 'das ist falsch')],
-  ['phrase upvote with no ids', 'phrase', 'upvote', 'no_ids', hh => seed(hh, { applied_log_ids: [] }), $ => submit($, 'Perfekt, danke!')],
   ['model reject under the floor', 'model', 'downvote', 'below_floor', () => {}, $ => submit($, NEUTRAL), { model: model(['reject', 0.7]) }],
-  ['model approve under the floor', 'model', 'upvote', 'below_floor', () => {}, $ => submit($, NEUTRAL), { model: model(['neutral', 0.9], 0.85) }],
-  ['phrase, already voted', 'phrase', 'downvote', 'voted', hh => hh.put(CLAIM, ''), $ => submit($, 'das ist falsch')],
-  ['phrase, unresolved without a target', 'phrase', 'downvote', 'no_target', hh => seed(hh, { applied_log_ids: [], retrieval_id: null }), $ => submit($, 'das ist falsch'), { files: cap(UNRESOLVED_FILE) }],
-  ['model upvote, already voted', 'model', 'upvote', 'voted', hh => hh.put(CLAIM, ''), $ => submit($, NEUTRAL), { model: model(['neutral', 0.9], 0.99) }],
+  ['model, already voted', 'model', 'downvote', 'voted', hh => hh.put(CLAIM, ''), $ => submit($, SAYS_NO)],
 ]
 for (const [name, path, kind, reason, prep, act, o] of REFUSALS) test(`vote_refused: ${name} -> exactly one row {kind, path, reason}`, async ($, on) => {
   const hh = host(on, base(o ?? {})); await start($); await tick(); seed(hh)
@@ -159,8 +149,7 @@ async function notify($: any) {
 }
 const DEFER: [string, any, ($: any) => Promise<unknown>, 'upvote' | 'downvote', string][] = [
   ['command', {}, $ => run($, 'ace-down'), 'downvote', 'ui'],
-  ['phrase downvote', {}, $ => submit($, 'falsch!'), 'downvote', 'phrase'],
-  ['model upvote', { model: model(['neutral', 0.9], 0.99) }, $ => submit($, 'läuft schon'), 'upvote', 'model'],
+  ['model downvote', {}, $ => submit($, 'plomvar!'), 'downvote', 'model'],  // under 12 characters: no task of its own (it would drop the deferred one)
 ]
 for (const [name, o, react, kind, src] of DEFER) test(`background window: a ${name} reaction finds the deferred task and casts; it is sent at once, the deferred learn carries none`, async ($, on) => {
   const hh = host(on, base({ ...o, files: cap(VOTE_SCOPE_FILE) })); await start($); await tick()
@@ -258,14 +247,14 @@ test('vote_row_shown: once per task per load, not per render', async ($, on) => 
 test('reaction_seen: one row per typed chance, written also in follow-up mode live (which returns early)', async ($, on) => {
   const live = { [SW(FOLLOWUP_FILE)]: JSON.stringify({ mode: 'live', at: T0S, org: 'org_t', project: 'prj_t' }) }
   const hh = host(on, base({ files: live })); await start($); await tick(); seed(hh)
-  await submit($, 'das ist falsch'); await settle(hh)
+  await submit($, SAYS_NO); await settle(hh)
   const seen = rows(hh, 'reaction_seen')
   expect(seen.map((r: any) => [r.path, r.target_kind, r.target_state, r.task_session_id, r.followup_mode, typeof r.reaction_id, typeof r.target_age_s])).toEqual([['typed', 'evidenced', 'final', TSID, 'live', 'string', 'number']])
   expect(rows(hh, 'rejection_check').length).toBe(0)
 })
 test('reaction_seen for key and command; the typed rows share one reaction_id (seen, check, cast)', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
-  await submit($, 'das ist falsch'); await settle(hh)
+  await submit($, SAYS_NO); await settle(hh)
   const id = rows(hh, 'reaction_seen')[0].reaction_id
   const chk = rows(hh, 'rejection_check')[0]
   expect([chk.reaction_id, chk.target_kind, chk.target_state, rows(hh, 'vote_cast')[0].reaction_id, rows(hh, 'vote_queued')[0].reaction_id]).toEqual([id, 'evidenced', 'final', id, id])
@@ -277,12 +266,12 @@ test('reaction_seen for key and command; the typed rows share one reaction_id (s
 })
 test('the sent feedback carries no reaction_id; vote_queued has reaction_id, path, task_session_id', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
-  await submit($, 'das ist falsch'); await settle(hh)
+  await submit($, SAYS_NO); await settle(hh)
   const id = rows(hh, 'vote_cast')[0].reaction_id
   const body = hh.enqueued[0].body as string, t = JSON.parse(body)
   expect(t.feedback.kind).toBe('downvote')
   expect(body.includes(id) || 'reaction_id' in t.feedback || 'path' in t.feedback).toBe(false)
-  expect(rows(hh, 'vote_queued').map((r: any) => [r.reaction_id, r.path, r.task_session_id, r.when])).toEqual([[id, 'phrase', TSID, 'cast']])
+  expect(rows(hh, 'vote_queued').map((r: any) => [r.reaction_id, r.path, r.task_session_id, r.when])).toEqual([[id, 'model', TSID, 'cast']])
 })
 
 
@@ -301,7 +290,7 @@ test('deferred record, then a task-less answer: the record stays deferred (no ke
   const calls = hh.modelCalls.length
   await submit($, NEUTRAL); await settle(hh)
   expect(hh.modelCalls.length).toBeGreaterThan(calls)  // this reply was judged by the model
-  expect(rows(hh, 'rejection_check').pop().failed).not.toBe('kept_phrase_only')
+  expect(rows(hh, 'rejection_check').pop().failed).not.toBe('kept_record')
   const text = '<task-notification>agent finished</task-notification>'
   await submit($, text, 'task-notification'); await $.turn.start({ text, turnId: 't2' } as any)
   await bg($); await $.turn.complete({ answer: 'started another agent', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
@@ -364,11 +353,11 @@ test('two votes without a task id are the same target only with the same lock ke
   const hh = host(on, base({ files: cap(UNRESOLVED_FILE) })); await start($); await tick()
   seed(hh, { task_session_id: null, applied_log_ids: [] })
   const key = `none:${hh.now() / 1000 - 60}`
-  await submit($, 'das ist falsch'); await settle(hh)
-  await submit($, 'stimmt nicht'); await settle(hh)  // the same record: the same lock key
+  await submit($, SAYS_NO); await settle(hh)
+  await submit($, SAYS_NO_2); await settle(hh)  // the same record: the same lock key
   expect([rows(hh, 'vote_queued').map((r: any) => r.lock_key), rows(hh, 'vote_refused').map((r: any) => r.reason), [...hh.files.keys()].filter((k: string) => k.startsWith(`${SDIR}/vote-claim-none`)).length]).toEqual([[key], ['voted'], 1])
   seed(hh, { task_session_id: null, applied_log_ids: [], at: hh.now() / 1000 - 30 })  // another record: another lock key
-  await submit($, 'das ist falsch'); await settle(hh)
+  await submit($, SAYS_NO); await settle(hh)
   expect(rows(hh, 'vote_queued').length).toBe(2)
   expect(hh.enqueued.map((q: any) => JSON.stringify(JSON.parse(q.body)).includes('none:'))).toEqual([false, false])  // the local join key never reaches the trace
 })
@@ -379,9 +368,9 @@ test('a stale aborted record (> 6 h) is replaced by the empty task-less record; 
   await $.turn.complete({ answer: 'because', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' } as any)
   const r = rec(hh)
   expect([r.task_session_id, r.applied_log_ids, r.retrieval_id, r.state, 'kept_past_taskless' in r]).toEqual([null, [], null, 'final', false])
-  await submit($, 'das ist falsch'); await settle(hh)
+  await submit($, SAYS_NO); await settle(hh)
   expect(hh.files.has(DOWN)).toBe(false)
-  expect(rows(hh, 'rejection_check').filter((r: any) => r.chars === 14).map((r: any) => r.failed)).toEqual(['no_target'])  // this reply's row: the empty record gives an unresolved vote without a target
+  expect(rows(hh, 'rejection_check').filter((r: any) => r.chars === [...SAYS_NO].length).map((r: any) => r.failed)).toEqual(['no_target_record'])  // this reply's row: the empty record has no target, so the judge is not asked
 })
 const shownRow = async ($: any) => { const ui = await $.ui.mount(BAND); const t = (await ui.findAll({ type: 'Text' }) as any[]).map(x => x.text).join(''); await ui.unmount(); return /patterns/.test(t) }
 test('a no_substantial_work task (shown ids, vote_scope on) ends final and gets its band row', async ($, on) => {
