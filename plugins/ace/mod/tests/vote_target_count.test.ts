@@ -1,5 +1,5 @@
 // Words vote only when ONE answer ended since the person's last typed prompt (io/reaction.ts answer count). The count runs from the person's last prompt
-// (composer / bridge / no origin, not mid-turn, not a command, not isMeta, not a relay opener) and counts every MAIN answer that ended after it, whoever
+// (composer / bridge / no origin, not mid-turn, not a command, not isMeta) and counts every MAIN answer that ended after it, whoever
 // opened its turn (sub-agents never). Count 2 or more: the words (phrase, judge, weak, unresolved, follow-up) vote on nothing and make no judge call, one
 // text-free reaction_skipped row several_answers with the count and the opener words; the band key and /ace-down still vote on the record their row shows.
 // Count 1: the person's own answer as before; a machine turn with lessons writes its own record (task_origin) and is the target; one without lessons is no

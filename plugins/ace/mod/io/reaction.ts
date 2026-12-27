@@ -83,7 +83,7 @@ export async function noteTarget($: any, s: Sess, t: Target | { taskless: string
 
 // ---------- the answer count: what words may vote on ----------
 // The MAIN answers that ended since the person's last typed prompt (handlers/prompt.ts resets it: origin composer / bridge / none, not mid-turn, not a
-// command, not isMeta, not a declared relay opener). Kept in the session folder, one entry per answer: by = a closed word for what opened its turn
+// command, not isMeta, not a declared machine prefix). Kept in the session folder, one entry per answer: by = a closed word for what opened its turn
 // ('person' for the person's own turn, else the task_origin / origin kind word), task = its task id (null: a turn bound to no task), lessons = its turn had
 // a search or shown lessons, rec = it writes its own record (a machine turn with lessons), shown = its shown log ids (the snapshot a stretch of it votes on).
 // Not counted: a sub-agent's answer; the person's own turn when it was aborted or made no task (count 0 = exactly as before: aborted / kept record); a
@@ -129,8 +129,8 @@ export async function countAlias($: any, L: Load, s: Sess, stretch: string, task
     await writeCount($, s, { answers: cur.answers, aliases: { ...cur.aliases, [stretch]: task } })
   }).catch(() => {})
 }
-// an opener word for a row: the closed origin set, 'person', 'relay', else 'other' (never free text)
-const openerWord = (w: string) => w === 'person' || w === 'relay' || PROMPT_ORIGIN_KINDS.has(w) ? w : 'other'
+// an opener word for a row: the closed origin set, 'person', else 'other' (never free text)
+const openerWord = (w: string) => w === 'person' || PROMPT_ORIGIN_KINDS.has(w) ? w : 'other'
 // Pure. Why words may NOT vote now (null = they may, on the record as before): several_answers (two or more answers since the person's last prompt: which
 // one the words mean cannot be told); one answer that is not the person's: no_lessons (its turn had no search and no lessons: no target, the older record
 // is no substitute), no_record (it has lessons but no record of its own: a prompt that may not vote, or a record that names another task now).

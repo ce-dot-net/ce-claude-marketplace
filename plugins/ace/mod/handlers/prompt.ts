@@ -17,7 +17,7 @@ import { noteReceipt } from './show_receipt'
 import { endPending } from './action_trigger'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
 import { redactSafe, redactedEmpty } from '../lib/redact'
-import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, expandAbbreviations, isDeclaredRelay, isNoTaskCommand, originKindWord, relayEligible, skipReason, stripMachineWrapper, voterOrigin } from '../lib/text'
+import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, expandAbbreviations, isNoTaskCommand, originKindWord, skipReason, stripMachineWrapper, voterOrigin } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { unknownPasteShape } from '../lib/paste'
@@ -318,21 +318,14 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // the wrapper tags are stripped, and it never counts as a human prompt (no rejection check, no votes, no self-eval; see handlers/turn.ts)
   // P1: isMeta is set by the engine on every prompt the person does not see as typed, so also on these: it does not decide. A sub-agent's hand-back
   // (<agent-message) is no such task: it is a machine stretch below (P2)
-  // a relay message (a declared opener, lib/text.ts isDeclaredRelay): automation typed it into a prompt the host treats as typed (isMeta false: injected keystrokes; an isMeta
-  // prompt keeps its earlier handling whatever it starts with). At turn start it is a learned
-  // machine task of kind 'relay' (the peer path); its remaining skip rules (too short, a built-in machine prefix, an ace command) read the text with the
-  // opener in place but without the declared list (its own opener must not skip it). Mid-turn it stays a machine text (io/usermsg.ts), never judged.
-  // only a prompt the host treats as typed (no origin, composer, bridge: lib/text.ts relayEligible); every other origin keeps its own handling
-  const relay = !e.command && e.isMeta !== true && relayEligible(e.origin) && isDeclaredRelay(text, s.extraPrefixes)
-  if (!midTurn) L.declaredMachine = relay  // every turn start, a command too (relay false): no stale flag from a relay turn whose end never ran
-  const machineKind: string | undefined = midTurn || e.command ? undefined : relay ? 'relay'
+  // a prompt that begins with a declared prefix (ACE_MACHINE_PROMPT_PREFIXES, Sess.extraPrefixes) is skipped as released: skipReason below, every origin
+  const machineKind: string | undefined = midTurn || e.command ? undefined
     : e.origin && LEARNED_MACHINE_ORIGINS.has(e.origin.kind) && !(e.isMeta === true && wrapperOf(text) === 'agent_message') ? e.origin.kind : undefined
   const body = machineKind ? stripMachineWrapper(text) : text
-  const reason0 = machineKind ? (skipReason(body, s.minChars, relay ? [] : s.extraPrefixes) ? 'machine_prompt' : null)
+  const reason0 = machineKind ? (skipReason(body, s.minChars, s.extraPrefixes) ? 'machine_prompt' : null)
     : e.origin && MACHINE_ORIGINS.has(e.origin.kind) ? 'machine_prompt'
     : e.isMeta ? 'machine_prompt' : e.command && isNoTaskCommand(e.command.name) ? (/^ace([:-]|$)/i.test(e.command.name) ? 'ace_command' : 'no_task_command')
-    : relay ? 'machine_prompt'  // a real relay message that is no machine task (reached only mid-turn): skipped as before
-    : skipReason(text, s.minChars, relayEligible(e.origin) && !e.command ? [] : s.extraPrefixes)  // eligible: the declared openers are decided by relay above (word boundary); a near miss ("relayout") is typed
+    : skipReason(text, s.minChars, s.extraPrefixes)
   // the skip rules read the raw text; a text that redacts to markers only is not searched (it would send only markers)
   const reason1 = reason0 ?? (redactedEmpty(body, redactSafe(body)) ? 'redacted_empty' : null)  // a control-hidden secret leaves only the marker: not searched
   // a learned-kind machine prompt (peer ...) never replaces a person's task, whatever the partial-trace gate says: a deferred one stays the task its turn's work
@@ -346,7 +339,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   if (!midTurn && !e.command) L.nonVoter = nonVoter
   // the person's typed prompt (io/reaction.ts answer count): its words are judged against the answers that ended since the person's PREVIOUS prompt,
   // read here, then the count starts again from this prompt. The turn's opener word goes to its turn end (handlers/turn.ts), which counts the answer.
-  const person = !midTurn && !e.command && e.isMeta !== true && !relay && voterOrigin(e.origin)
+  const person = !midTurn && !e.command && e.isMeta !== true && voterOrigin(e.origin)
   // a command gets its opener only once it opens a task (below): a command that starts no turn (a vote command) leaves none behind for a later turn
   if (!midTurn) L.turnOpener = e.command ? undefined : person ? 'person' : machineKind ?? originKindWord(e.origin)
   const answers = person ? await readAnswers($, s).catch(() => undefined) : undefined
@@ -381,7 +374,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     if (reason === 'prompt_too_short' && !midTurn && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, null).catch(() => {})
     // R1: what kind of prompt this skip was, text-free (booleans and closed words): body_reason = the skip rule on the stripped body
     await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, { origin: e.origin?.kind ?? null, mid_turn: midTurn, is_meta: !!e.isMeta, has_command: !!e.command,
-      machine_kind: machineKind ?? null, body_reason: skipReason(stripMachineWrapper(text), s.minChars, s.extraPrefixes), wrapper: wrapperOf(text), ...(relay ? { declared_machine: true } : {}),
+      machine_kind: machineKind ?? null, body_reason: skipReason(stripMachineWrapper(text), s.minChars, s.extraPrefixes), wrapper: wrapperOf(text),
       ...(e.origin?.kind === 'task-notification' ? { tool_use_id_present: !!notificationIds(text).toolUseId } : {}),
       ...(stretch ? { stretch_task_session_id: stretch.tsid, launch_resolved: stretch.resolved, shared: stretch.shared } : e.origin?.kind === 'task-notification' ? { launch_resolved: 'none' } : {}) })
     return e
@@ -481,7 +474,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await relLog($, s, searchRow({ hook: 'UserPromptSubmit', sessionId: s.sessionId, userPrompt: utext, query, returned, injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType: 'main', cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
     extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped,
-      searched_origin: relay && machineKind ? 'relay' : e.origin?.kind ?? 'composer', origin: e.origin?.kind ?? null, ...(relay ? { declared_machine: true } : {}), context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...(r.arm ? { arm: r.arm } : {}), ...serverFields(sr.resp), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
+      searched_origin: e.origin?.kind ?? 'composer', origin: e.origin?.kind ?? null, context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...(r.arm ? { arm: r.arm } : {}), ...serverFields(sr.resp), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
   const processed = summaryRows(sr.resp)  // what the summary and the title read of every row; no strip, no second sort
   $.ui.log(statusLine({ injected: r.patterns.length, returned: returned.length, cohort: r.cohort, domains: topDomains(r.patterns) }))
   $.ui.log(searchSummary(processed), { to: 'debug' })
@@ -492,7 +485,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
 export async function promptSubmit($: HookArgs<'prompt.submit'>[0], L: Load, e: HookArgs<'prompt.submit'>[1], next: HookArgs<'prompt.submit'>[2]) {
   // 8.2.2 trace origin fields: every prompt counts (machine ones too), before any skip or error
   const s0 = await ensure($, L).catch(() => null)
-  if (s0) await notePrompt($, s0, e.origin?.kind, !e.command && e.isMeta !== true && relayEligible(e.origin) && isDeclaredRelay(e.text, s0.extraPrefixes))
+  if (s0) await notePrompt($, s0, e.origin?.kind)
   if (L.compacted) L.compacted = false
   L.learnedTurns.clear()  // a new prompt begins a new turn: its turn.complete learns once (handlers/turn.ts)
   let out: any = e

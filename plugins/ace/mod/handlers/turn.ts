@@ -19,7 +19,7 @@ import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, offStep, recStatus, detachedLe
 import { enqueueVerified } from '../io/vote'
 import { countAlias, countAnswer, noteTarget, readCount, readTarget, resetAnswers } from '../io/reaction'
 import { learnLine } from '../ui/status'
-import { SUBAGENT_QUERY_MAX, cpSlice, isDeclaredRelay, normWs } from '../lib/text'
+import { SUBAGENT_QUERY_MAX, cpSlice, normWs } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
 import { continueTask, continuationOf, isSent, noteLastTask, noteSent, readLastTask, wakeKind } from '../io/continuation'
 import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
@@ -123,9 +123,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   const gateText = agentId ? cpSlice(gatePrompt, SUBAGENT_QUERY_MAX) : gatePrompt
   // a stretch is learned only with >= 3 calls and a state-changing one; its id must be a fresh uuid, never the first task's (a known session id without a
   // retrieval id would book that session's search rows as shown-not-used): else no trace
-  // trivial: a sub-agent keeps the plain-prefix rule with the declared list (handlers/agent.ts skips its search the same way); the main agent decides
-  // the declared openers by the relay rule (word boundary: a near miss is the person's task), the built-in list as before
-  const skip = !gatePrompt || (!machine && (agentId ? isTrivialTask(gateText, s.extraPrefixes) : isTrivialTask(gateText) || isDeclaredRelay(gateText, s.extraPrefixes))) ? 'trivial_task' : !(state.machine_stretch === true || cont ? hasStretchWork(recs) : hasSubstantialWork(recs)) ? 'no_substantial_work'
+  // trivial: the plain-prefix rule with the declared list (ACE_MACHINE_PROMPT_PREFIXES), main and sub-agent alike (as released)
+  const skip = !gatePrompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !(state.machine_stretch === true || cont ? hasStretchWork(recs) : hasSubstantialWork(recs)) ? 'no_substantial_work'
     : cont && (!isUuid(state.task_session_id) || state.task_session_id === cont.task_session_id) ? 'no_fresh_session_id' : null
   if (skip) {
     await userMessagesRow($, s, typed, state.task_session_id, 0, 0, `learn_skipped:${skip}`)
@@ -433,7 +432,7 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
           anchor = typeof tsid === 'string' && tsid ? tsid : null  // never store undefined: undefined means "this load never heard the turn"
           // the person's text typed while a turn ran opened its OWN turn: this moment is the person's last typed prompt, the count restarts EMPTY (the reaction
           // belongs to the answer to their own words). A text delivered INTO the running turn never gets here: no reset. A waiting prompt of a non-voter
-          // (non_voter), a relay or a machine origin (task_origin) never resets.
+          // (non_voter) or a machine origin (task_origin) never resets.
           if (anchor && !pst?.non_voter && !pst?.task_origin) { L.turnOpener = 'person'; await resetAnswers($, L, s) }
         } else anchor = (s && (await readState($, s, 'main'))?.task_session_id) ?? null
       }
@@ -522,7 +521,6 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
   let te: { task_session_id: string | null; attached: 'own' | 'deferred' | 'open_state' | 'machine_stretch' | 'continuation' | 'cleared'; tools: number; continuation_seq?: number; reason?: string } | undefined
   const seqOf = (st: any) => { const c = continuationOf(st); return c ? { continuation_seq: c.seq } : {} }
   // a task's own turn: a main machine stretch says machine_stretch, a woken sub-agent continuation, anything else own
-  let relayTurn = false
   const ownOf = (st: any, main: boolean): 'machine_stretch' | 'continuation' | 'own' => main && st?.machine_stretch ? 'machine_stretch' : continuationOf(st) ? 'continuation' : 'own'
   try {
     s = await ensure($, L)
@@ -554,7 +552,6 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       const ownSt = anchor && state?.task_session_id === anchor ? state : undefined
       const personTurn = L.turnOpener === 'person' || (L.turnOpener === undefined && !!ownSt && !ownSt.task_origin && !ownSt.non_voter)
       try { await countTurn($, L, s, e, anchor, state) } catch { /* the count never skips the turn end */ }
-      relayTurn = !!L.declaredMachine; L.declaredMachine = false  // a relay message opened this turn: its turn_end row says declared_machine
       const tools = L.turnSeen ?? 0, why = L.turnWhy?.get(e.turnId)
       L.turnWhy?.delete(e.turnId)
       // 8.4.3: a human turn ends the old follow-up target before anything branches (only this turn's final record may set a new one)
@@ -632,7 +629,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
     te ??= { task_session_id: null, attached: 'cleared', tools: 0, reason: 'error' }  // thrown before its row was set: still exactly one turn_end
     if (s) await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'Stop', location: 'mod.turn.complete', error: String(err).slice(0, 300), source: 'mod' }).catch(() => {})
   }
-  if (s && te) await relLog($, s, { timestamp: await nowIso($), event: 'turn_end', session_id: s.sessionId, agent_id: ((e as any).agentId as string | undefined) ?? null, ...te, ...(relayTurn ? { declared_machine: true } : {}), source: 'mod' }).catch(() => {})
+  if (s && te) await relLog($, s, { timestamp: await nowIso($), event: 'turn_end', session_id: s.sessionId, agent_id: ((e as any).agentId as string | undefined) ?? null, ...te, source: 'mod' }).catch(() => {})
   return line ? { ...res, text: line } : res
 }
 

@@ -790,11 +790,11 @@ def _word(v) -> str:
     return v if isinstance(v, str) and _WORD_RE.match(v) else "other"
 
 
-G_PERSON, G_MACHINE, G_RELAY, G_SUB, G_PARTIAL, G_OTHER = ("person (typed)", "peer or notification", "relay", "sub-agent", "partial trace (main)",
-                                                          "main, origin other or not logged")
+G_PERSON, G_MACHINE, G_SUB, G_PARTIAL, G_OTHER = ("person (typed)", "peer or notification", "sub-agent", "partial trace (main)",
+                                                 "main, origin other or not logged")
 # released rows name no origin: a learned main task whose self_eval word (8.4.28+) or sink trace says "no machine origin" is only THAT, never "typed by a person"
 G_INFER = "not a machine origin, learned (person, sdk, channel, or automation typing)"
-GROUPS = (G_PERSON, G_INFER, G_MACHINE, G_RELAY, G_SUB, G_PARTIAL, G_OTHER)
+GROUPS = (G_PERSON, G_INFER, G_MACHINE, G_SUB, G_PARTIAL, G_OTHER)
 INFER_LEGEND = "automation that types into a terminal, and sdk or channel messages, look like a person in released rows"
 _PERSON_KINDS = {"composer", "bridge"}
 _MACHINE_KINDS = {"peer", "peer-send-message", "coordinator", "scheduled-trigger", "task-notification", "hand-back"}
@@ -1014,12 +1014,10 @@ def _records(entries, sink=None):
             g = G_PARTIAL
         elif t["stretch"]:
             g = G_MACHINE
-        elif isinstance(se, dict) and (se.get("declared_machine") is True or so == "relay"):
-            g = G_RELAY
         elif isinstance(so, str):  # the row carries the origin: sdk, channel, slack-ping and any unknown word are never 'person'
             g = G_PERSON if so in _PERSON_KINDS else G_MACHINE if so in _MACHINE_KINDS else G_OTHER
         elif srec is not None and srec["origin"] is not None:
-            g = G_RELAY if srec["origin"] == "relay" else G_MACHINE if srec["origin"] in _MACHINE_KINDS else G_OTHER
+            g = G_MACHINE if srec["origin"] in _MACHINE_KINDS else G_OTHER
         elif srec is not None and srec["prompt_origin"] is not None:  # the conversation's first prompt origin, when the task's own is absent
             po = srec["prompt_origin"]
             g = G_PERSON if po in _PERSON_KINDS else G_MACHINE if po in _MACHINE_KINDS else G_OTHER
@@ -1482,9 +1480,9 @@ def skip_block(rows) -> list:
     if not sk:
         return ["Prompt skips (search_skipped): none in this log"]
     b = lambda v: "yes" if v is True else "no" if v is False else "-"
-    c = Counter((_word(e.get("reason")), "-" if e.get("machine_kind") is None else _word(e.get("machine_kind")), b(e.get("is_meta")), b(e.get("declared_machine"))) for e in sk)
+    c = Counter((_word(e.get("reason")), "-" if e.get("machine_kind") is None else _word(e.get("machine_kind")), b(e.get("is_meta"))) for e in sk)
     rows_ = [list(k) + [str(n)] for k, n in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))]
-    return ["Prompt skips (search_skipped rows by reason, machine_kind, is_meta, declared_machine):"] + _table(["reason", "machine_kind", "is_meta", "declared_machine", "rows"], rows_)
+    return ["Prompt skips (search_skipped rows by reason, machine_kind, is_meta):"] + _table(["reason", "machine_kind", "is_meta", "rows"], rows_)
 
 
 _KNOWN_EVENTS = {"search", "execution", "domain_shift", "learn_dispatched", "trace_sinked", "learn_deferred", "learn_deferred_lost", "learn_lost", "task_replaced",
