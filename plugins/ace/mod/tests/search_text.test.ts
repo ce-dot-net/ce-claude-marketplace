@@ -6,7 +6,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { PRJ, ROOT, done, host, spawn } from './helpers.ts'
-import { stripControls, subagentQuery } from '../lib/text.ts'
+import { controlReadings, subagentQuery } from '../lib/text.ts'
 import { SEARCH_TEXT, SEARCH_TEXT_MAX, queryDense, subagentSearch, subagentSearchText, tokensOf, type QueryForm } from '../lib/search_text.ts'
 import { redact } from '../lib/redact.ts'
 import { reuseKey } from '../lib/state.ts'
@@ -163,38 +163,72 @@ test('straddling code point 500, a token-free brief: the fallback text is the fi
 })
 
 // ---------- review: control characters and escape sequences go before redaction (they could split a secret or its cue) ----------
-// stripControls (lib/text.ts): per line, both readings of every control and escape sequence (glued G, separated S); either one redactable -> the whole
-// line is the marker; else S. A line without controls passes unchanged.
-const KEY = 'sk-ant-api03-' + 'Q'.repeat(40), MARK = '[redacted:control-line]'
-test('both readings: a key split by an SGR sequence is the marker', () => {
-  expect(stripControls(`token ${KEY.slice(0, 20)}\x1b[0m${KEY.slice(20)} done`)).toBe(MARK)
+// controlReadings (lib/text.ts) on the WHOLE text: CRLF -> newline; no control: unchanged; else both readings (glued G, separated S): redaction changes
+// neither -> S; either -> blocked (subagentSearch: the description alone, form description_only, or no search with the skip row control_secret)
+const KEY = 'sk-ant-api03-' + 'Q'.repeat(40), PW = 'hunter2hunter2X', ENVV = 'Zq8vN3mT6pR1sW4xY7bC0dF2gH5jK9L'
+const PEM = '-----BEGIN RSA PRIVATE KEY-----\r\nMIIEowIBAAKCAQEAxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdef\r\n-----END RSA PRIVATE KEY-----'
+test('controlReadings: CRLF is a newline, a text without controls is unchanged, a harmless coloured text reads with spaces', () => {
+  expect(controlReadings('a\r\nb\tc')).toEqual({ text: 'a\nb\tc', blocked: false, controls: false })
+  expect(controlReadings(`the key ${KEY} fails`)).toEqual({ text: `the key ${KEY} fails`, blocked: false, controls: false })  // no control: the normal path (the caller redacts)
+  expect(controlReadings('\x1b[32mPASS\x1b[0m 12 tests\nx\x9b31my\x1bPdcs\x1b\\z')).toEqual({ text: ' PASS  12 tests\nx y z', blocked: false, controls: true })
 })
-for (const [name, c] of [['NUL', '\x00'], ['CR', '\r'], ['VT', '\x0b'], ['FF', '\x0c'], ['NEL', '\x85']] as const)
-  test(`both readings: a key split by ${name} is the marker`, () => {
-    expect(stripControls(`token ${KEY.slice(0, 20)}${c}${KEY.slice(20)} done`)).toBe(MARK)
+for (const [name, t] of [['a key split by SGR', `token ${KEY.slice(0, 20)}\x1b[0m${KEY.slice(20)} done`], ['a key after a lone CR', `progress\r${KEY}`],
+  ['a coloured password label above its value', `\x1b[1mpassword:\x1b[0m\n${PW}`], ['a coloured here-doc line', `cat <<EOF > .env\n\x1b[33mAPI_KEY=${ENVV}\x1b[0m\nEOF`],
+  ['ESC ( B between a password cue and its colon', `password\x1b(B: ${PW}`], ['ESC[2K ESC[1G before a key', `progress\x1b[2K\x1b[1G${KEY}`]] as const)
+  test(`controlReadings: ${name} is blocked (either reading hides a secret)`, () => {
+    expect(controlReadings(t)).toEqual({ text: '', blocked: true, controls: true })
   })
-for (const [name, e] of [['ESC ( B', '\x1b(B'], ['ESC M', '\x1bM']] as const)
-  test(`both readings: a password cue separated from its colon by ${name} is the marker`, () => {
-    expect(stripControls(`password${e}: hunter2hunter2X`)).toBe(MARK)
+const fill = (x: string) => `please check why the deploy fails again\n${x}\nand tell me`
+for (const [name, brief, secret] of [
+  ['Password: CRLF, the value on the next line', fill(`the config says\r\nPassword:\r\n${PW}\r\nthanks`), PW],
+  ['a coloured password label above its value', fill(`\x1b[1mpassword:\x1b[0m\n${PW}`), PW],
+  ['a CRLF PEM block', fill(PEM), 'MIIEowIBAAKCAQEA'],
+  ['a coloured here-doc line', fill(`cat <<EOF > .env\n\x1b[33mAPI_KEY=${ENVV}\x1b[0m\nEOF`), ENVV],
+  ['a key split by SGR', fill(`the key ${KEY.slice(0, 20)}\x1b[0m${KEY.slice(20)} fails`), KEY.slice(20)],
+  ['a key after a lone CR', fill(`the key fails\r${KEY} again`), KEY.slice(20)],
+] as const) {
+  test(`spawn, ${name}: the secret is in no search stdin; with controls the brief is not searched at all (description only)`, async ($, on) => {
+    const h = host(on, { search: () => ({ stdout: S8 }) })
+    await spawn($, brief, { description: 'Fix the deploy' })
+    const q = h.searches().map((r: any) => String(r.stdin))
+    for (const x of q) expect([name, x.includes(secret)]).toEqual([name, false])
+    const blocked = controlReadings(brief).blocked
+    expect([name, blocked ? q : 'normal', subRow(h)?.query_form === 'description_only']).toEqual([name, blocked ? ['Fix the deploy'] : 'normal', blocked])
   })
-for (const [name, e] of [['ESC[2K ESC[1G', '\x1b[2K\x1b[1G'], ['ESC E', '\x1bE']] as const)
-  test(`both readings: ${name} directly before a token-shaped secret is the marker`, () => {
-    expect(stripControls(`progress${e}${KEY}`)).toBe(MARK)
+  test(`spawn without a description, ${name}: with controls no search, one skip row control_secret`, async ($, on) => {
+    const h = host(on, { search: () => ({ stdout: S8 }) })
+    await spawn($, brief, { description: '' })
+    const blocked = controlReadings(brief).blocked
+    for (const x of h.searches().map((r: any) => String(r.stdin))) expect([name, x.includes(secret)]).toEqual([name, false])
+    expect([name, blocked ? h.searches().length : 'normal', blocked ? h.rows().filter((x: any) => x.event === 'search_skipped' && x.reason === 'control_secret').length : 'normal'])
+      .toEqual([name, blocked ? 0 : 'normal', blocked ? 1 : 'normal'])
   })
-test('a harmless coloured line comes out readable with spaces; other lines are untouched', () => {
-  expect(stripControls('\x1b[32mPASS\x1b[0m 12 tests\nplain line')).toBe(' PASS  12 tests\nplain line')
-  expect(stripControls('x\x9b31my\x1bPdcs\x1b\\z')).toBe('x y z')  // 8-bit CSI and a string sequence: one space each
+}
+test('the blocked cases above really are blocked (with controls) and the CRLF-only ones are not', () => {
+  expect([fill(`\x1b[1mpassword:\x1b[0m\n${PW}`), fill(`the key fails\r${KEY} again`)].map(b => controlReadings(b).blocked)).toEqual([true, true])
+  expect([fill(`the config says\r\nPassword:\r\n${PW}\r\nthanks`), fill(PEM)].map(b => controlReadings(b).blocked)).toEqual([false, false])
 })
-test('a line without controls is byte-identical (also one holding a secret: the caller redacts it)', () => {
-  for (const t of ['TypeError: cannot read x\tat line 3', `the key ${KEY} fails`, 'ümlaut 😀 text']) expect(stripControls(t)).toBe(t)
+test('spawn: a harmless coloured brief is searched, readable, with spaces where the controls were', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  const b = 'please check why \x1b[32mPASS\x1b[0m 12 tests is printed twice'
+  await spawn($, b, { description: 'Check output' })
+  expect(h.searches().map((r: any) => r.stdin)).toEqual([redact(subagentSearchText('please check why  PASS  12 tests is printed twice', 'Check output'))])
+  expect(String(h.searches()[0]!.stdin)).not.toContain('\x1b')
 })
-test('idempotent: running it twice gives the same text', () => {
-  const t = `a\x1b[31mb\nkey ${KEY.slice(0, 9)}\x00${KEY.slice(9)}\nplain\r\nx\x1b]0;t\x07y`
-  expect(stripControls(stripControls(t))).toBe(stripControls(t))
+test('spawn: a plain CRLF brief without secrets is searched as if it had newlines', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  const b = 'please check why the retry\r\nloop runs twice\r\nin the upload client'
+  await spawn($, b, { description: 'Check retry' })
+  expect(h.searches().map((r: any) => r.stdin)).toEqual([redact(subagentSearchText(b.replace(/\r\n/g, '\n'), 'Check retry'))])
 })
-test('a carriage return directly before an outside path never glues it to the word before', () => {
-  const out = stripControls('failed\r/home/u/private/x.ts')
-  expect(out === MARK || out === 'failed /home/u/private/x.ts').toBe(true)
+test('spawn: a CRLF brief WITH a secret but no other control takes the normal path (the normal rules redact it)', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  const b = `please check why the key\r\n${KEY}\r\nfails at login again`
+  await spawn($, b, { description: 'Check key' })
+  const q = String(h.searches()[0]!.stdin)
+  expect(q).not.toContain(KEY.slice(20))
+  expect(q).toContain('please check why the key')  // the brief itself was searched (not the description alone)
+  expect(subRow(h).query_form).not.toBe('description_only')
 })
 for (const [name, brief] of [
   ['a key split by a colour code (dense)', `Fix \`src/deploy_x.ts\` where the key sk-ant-api03-${'Q'.repeat(10)}\x1b[0m${'Q'.repeat(30)} fails at start.`],

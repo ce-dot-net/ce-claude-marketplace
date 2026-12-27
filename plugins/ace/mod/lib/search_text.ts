@@ -5,7 +5,7 @@
 //   dense    the measured winner: a faithful port of queryDense (arya-work/research/measure/declared/query_variants.ts, ruling C571): the parent's short
 //            description, then the brief's sentences that carry the most distinctive tokens, picked by score and emitted in their original order, <= 2,000
 // The caller redacts the text once more (handlers/agent.ts: redaction stays after the build); the reuse key follows the text sent.
-import { SUBAGENT_QUERY_MAX, cps, cpSlice, normWs, stripControls, subagentBrief } from './text'
+import { SUBAGENT_QUERY_MAX, controlReadings, cps, cpSlice, normWs, subagentBrief } from './text'
 import { evidenceTokens } from './evidence'
 import { redact } from './redact'
 
@@ -39,17 +39,22 @@ export function denseParts(brief: string, description: string | undefined, max =
 }
 
 // the closed word of the form a search text was built in: head500_fallback = the dense rule took no sentence of the brief (a brief without distinctive
-// tokens), so today's text is sent rather than the description alone
-export type SentForm = QueryForm | 'head500_fallback'
+// tokens), so today's text is sent rather than the description alone; description_only = the brief holds control characters or escape sequences and
+// a reading of it hides a secret (lib/text.ts controlReadings), so only the parent's description is sent; control_secret = the same, and no usable
+// description: no search at all (the caller logs the skip)
+export type SentForm = QueryForm | 'head500_fallback' | 'description_only' | 'control_secret'
 // THE function: the sub-agent's ONE search text for its prompt and the parent's short description (agent.spawn `description`; none: an empty head),
-// and the form it was built in. dense that takes no sentence of the brief falls back to the head500 text.
-// dense gets the brief REDACTED WHOLE first: the rule redacts each sentence after its split, and a secret whose cue sits in another line or sentence
-// (a `password:` label above its value) is then no longer recognised (seen: tests/agent_brief.test.ts redaction cases). Safety before byte-equality.
+// and the form it was built in. dense that takes no sentence of the brief falls back to the head500 text. The brief is REDACTED WHOLE before the rule
+// (the rule redacts each sentence after its split, and a secret whose cue sits in another sentence would no longer be recognised).
 export function subagentSearch(prompt: string, description?: string, form: QueryForm = SEARCH_TEXT.form): { text: string; form: SentForm } {
-  const red = redact(stripControls(prompt))  // the whole prompt, control characters and escape sequences out, before any cut (the workflow marker survives as plain text)
+  const c = controlReadings(prompt)
+  const dc = description === undefined ? null : controlReadings(description)
+  const desc = dc && !dc.blocked && !dc.controls && redact(dc.text) === dc.text ? dc.text : undefined  // a description usable on its own: no control, nothing to redact
+  if (c.blocked) return desc && desc.trim() ? { text: desc, form: 'description_only' } : { text: '', form: 'control_secret' }
+  const red = redact(c.text)  // the whole prompt, before any cut (the workflow marker survives as plain text)
   const head500 = cpSlice(subagentBrief(red), SUBAGENT_QUERY_MAX)
   if (form !== 'dense') return { text: head500, form: 'head500' }
-  const d = denseParts(red, description === undefined ? undefined : stripControls(description))  // the description is sent too (the dense head)
+  const d = denseParts(red, dc && !dc.blocked ? dc.text : undefined)  // the description is sent too (the dense head): a blocked one is left out
   return d.taken ? { text: d.text, form: 'dense' } : { text: head500, form: 'head500_fallback' }
 }
 export const subagentSearchText = (prompt: string, description?: string, form: QueryForm = SEARCH_TEXT.form): string => subagentSearch(prompt, description, form).text

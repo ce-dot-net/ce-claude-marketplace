@@ -15,15 +15,16 @@ import { redact, redactedEmpty } from '../lib/redact'
 import { continueTask, noteLaunch, wakeKind } from '../io/continuation'
 import { switchOn } from '../lib/switches'
 
-// the sub-agent's ONE search text (lib/search_text.ts subagentSearchText, the form SEARCH_TEXT.form; `description` = the parent's short description),
-// redacted AFTER it is built, as the 500 always was; '' (nothing to search for in that form): the head500 text (`fallback` = the redacted 500)
-// every form is built from the brief redacted WHOLE before any cut (lib/search_text.ts); the raw 500 never leaves the machine (skip rules, trivial gate)
+// the sub-agent's ONE search text (lib/search_text.ts subagentSearch, the form SEARCH_TEXT.form; `description` = the parent's short description),
+// redacted once more after it is built; every form is built from the brief redacted WHOLE before any cut; the raw 500 never leaves the machine (skip
+// rules, trivial gate). form control_secret: nothing may be sent (text ''): the caller skips the search.
 export const searchTextOf = (prompt: string, description: unknown): { text: string; form: SentForm } => {
   const b = subagentSearch(prompt, typeof description === 'string' ? description : undefined)
+  if (b.form === 'control_secret') return b
   const t = redact(b.text)
   return t.trim() || b.form !== 'dense' ? { text: t, form: b.form } : { text: redact(subagentSearch(prompt, undefined, 'head500').text), form: 'head500_fallback' }
 }
-// the search row's text-free fields: the form (closed word: dense | head500 | head500_fallback) and the code points sent
+// the search row's text-free fields: the form (closed word: dense | head500 | head500_fallback | description_only) and the code points sent
 export const textFields = (q: { text: string; form: SentForm }) => ({ query_form: q.form, query_len: cpLen(q.text) })
 export async function logSubagentError($: any, s: Sess, sr: any) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, source: 'mod' }) }
 export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: string, agentType: string, tsid: string, t0: number, parent: string | undefined, extra: any) {
@@ -44,7 +45,9 @@ export async function anchorRun($: any, L: Load, s: Sess, key: string, text: str
   const query = subagentQuery(text)
   await updateState($, L, s, key, { tsid: uuid(), userPrompt: subagentBrief(text) || fallback, hook: 'SubagentStart', parentTaskId: parent, agentType }, true)
   const skip = query ? skipReason(query, s.minChars, s.extraPrefixes) ?? (redactedEmpty(query, redact(query)) ? 'redacted_empty' : null) : null
-  if (query && !skip) L.late.set(key, searchTextOf(text, fallback))  // the stored late text is the text sent: redacted (the skip check reads the raw 500); `fallback` is the spawn's description
+  const q = query && !skip ? searchTextOf(text, fallback) : null  // `fallback` is the spawn's description
+  if (q && q.form === 'control_secret') await skipLog($, s, L.interactive, 'SubagentStart', 'control_secret', { late: true })  // a reading of the brief hides a secret, no description to search with
+  else if (q) L.late.set(key, q)  // the stored late text is the text sent: redacted (the skip check reads the raw 500)
   else if (skip) await skipLog($, s, L.interactive, 'SubagentStart', skip, { late: true })
 }
 // Workflow placeholder (§13.1): the prompt agent.spawn searched for is not what the agent runs, so its patterns never
@@ -72,6 +75,10 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
   }
   // the text SENT (the form's, redacted); the reuse key follows it, so an answer to one text is never served for another (head500: the same key as before)
   const q = searchTextOf(e.prompt, e.description), sent = q.text
+  if (q.form === 'control_secret') {  // a reading of the brief hides a secret and there is no usable description: no search, the agent starts without lessons
+    await skipLog($, s, L.interactive, 'SubagentStart', 'control_secret')
+    return { out: e, state }
+  }
   const cached = await reuseGet($, L, s, 'subagent', sent, 'spawn:' + tsid)  // a spawn is a new agent: it has used nothing yet
   const sr: any = cached ? hitResult(cached) : await search($, s, sent, tsid, SEARCH_MS, tsid, await searchOrigin($, L, s), L)
   if (!cached) await reuseStore($, L, s, 'subagent', sent, 'spawn:' + tsid, sr.resp)
