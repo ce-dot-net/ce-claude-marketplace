@@ -2,14 +2,14 @@
 // patterns-used / mod-tools / pending / deferral files (queued read-merge-write), cohort env and server switches.
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
-import { appendPrivate, readJson, readText, rm, run, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_FILE, serverActionTrigger, SHOW_RECEIPT_FILE, serverShowReceipt, APPLIED_EVIDENCE_FILE, serverAppliedEvidence, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
+import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_ASYNC_FILE, serverActionTriggerAsync, SHOW_RECEIPT_FILE, serverShowReceipt, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import { num, pyDumps } from '../lib/pyjson'
-import { redact } from '../lib/redact'
+import { redactSafe } from '../lib/redact'
 import { cpSlice } from '../lib/text'
-import { type Followup, followupField, fullStepsOn, isUuid, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
+import { type Followup, followupField, fullStepsOn, hardCapBytes, trimPayloads, utf8Len } from '../lib/trace'
 import { type StateUpdate, dataRootFromPluginRoot, mergeState, safeComponent as safe, shedScores, STATE_MAX_BYTES } from '../lib/state'
 import { type Ctx, type Env, type State, exportEnv, globalConfigPath, machineMapPath, readEnv, resolveContext } from '../context/index'
 import { cliRun } from './cli'
@@ -93,7 +93,6 @@ export type Load = {
   pendingTitle: string | undefined              // classic.UserPromptSubmit answers it
   learnedTurns: Set<string>                     // turn.complete keys already learned: one learn per turn
   stopEffort: string | undefined                // classic.Stop's effort for the turn.complete learn
-  domains: string[] | null
   turnAnchor: Map<string, string | null>        // main turnId -> tsid (null = machine turn)
   tools: Map<string, ToolRec[]>                 // write-through cache of mod-tools-<key>.json; key: 'main' or agentId
   toolBudgetFull?: Set<string>                  // round 9 N5: keys whose records cannot be cut further this task
@@ -101,11 +100,10 @@ export type Load = {
   toolBytes?: Map<string, number>               // round 5 F8: running JSON size of tools.get(key)
   spawnPrompts: Map<string, string>             // workflow agentId -> the prompt agent.spawn saw
   placeholders: Set<string>                     // spawn prompts proven to be a workflow's placeholder: no search for them
-  late: Map<string, string>                     // agentId -> query: a run whose prompt no hook can rewrite gets its patterns at its first tool call
+  late: Map<string, { text: string; form: string }>  // agentId -> the search text (redacted) and its form word: a run whose prompt no hook can rewrite gets its patterns at its first tool call
   agentTypes: Map<string, string>               // agents this load saw spawn (a turn.start of one without state is a wake)
   earlyStart: Map<string, string>               // agentId -> turn.start text, heard before its agent.spawn settled
   agentEffort: Map<string, string>              // classic.SubagentStop's effort for that agent's turn.complete
-  lastClaim: Map<string, string>                // key -> newest claimed domain: only that one writes domain-last
   reuseUsed: Set<string>                         // §32: `${entry}\0${agent}` already served to that agent
   mainSeen: number                              // item 4: main tool.call events of the current task (diagnostic: tools_mismatch)
   deadSeen?: number                             // 8.4.1: newest trace-queue/dead entry mtime io/auth.ts noteDeadAuth already read
@@ -114,9 +112,10 @@ export type Load = {
   stopDefer: string[] | null                    // classic.Stop: background task types while delegated work runs (§16 P2)
   deferred: string | undefined                  // tsid of the main task whose learn waits for its delegated work
   handback: Map<string, string>                 // agentId -> last SubagentHandback message (§16 P1)
-  claims: Set<string>                           // ponytail: in-process only (one mod instance per session)
   queues: Map<string, Promise<unknown>>         // per state file: parallel hooks read-merge-write in turn
   humanPrompt: boolean                           // 8.3.0: the last main prompt was a human one (a Stop without task state then still moves the rejection record on)
+  turnOpener?: string                            // the last main turn-start prompt's opener word ('person', a task_origin / origin kind word): its turn end counts the answer (io/reaction.ts)
+  nonVoter?: boolean                             // the last main turn-start prompt may not vote (lib/text.ts voterOrigin): its turn end moves no vote target (task-less, follow-up)
   interactive: boolean | undefined              // item 1a: session.start isInteractive (false: -p / SDK, no Haiku wait); undefined = unknown
   pendingLearns: Set<{ ctl: AbortController; flush: () => Promise<boolean> }>  // item 1b: self-evals session.end must not lose
   turnSeen?: number                              // 8.4.18: main tool.call events of the current main turn (the skip row's `tools`; the record itself is the whole task's)
@@ -126,13 +125,31 @@ export type Load = {
   receiptAt?: number                             // 8.4.25: when the last receipt drain started (throttle)
   receiptIdle?: boolean                          // 8.4.25: the last drain left nothing pending and nothing was enqueued since
   receiptDrain?: Promise<void>                   // 8.4.25: the show receipt drain in flight (single flight; session.end awaits it)
+  pendingWhy?: string                            // wake continuation: why the next main turn.start is bound to nothing (no_record / not_a_wake), for its turn_end row
+  turnWhy?: Map<string, string>                  // main turnId -> that reason (turn.start .. turn.complete)
+  agentTurnSeen?: Map<string, number>            // agentId -> tool.call events of its current turn (the turn_end row's tools)
+  folderCreated?: string                         // the session folder this load created (noteFolder): a headless end removes only a folder it made
+  launchUnreadable?: Set<string>                  // the `why` words of launch_record_unreadable rows already written in this load (one row per why; io/continuation.ts)
   ended?: Map<string, number>                    // 8.4.18: task id -> rank of the end row already written in this load (io/log.ts endRow)
 }
 export async function ensure($: any, L: Load): Promise<Sess | null> {
-  if (L.sess && L.sess.sessionId === await $.session.id()) return L.sess
+  if (L.sess && L.sess.sessionId === await $.session.id()) { await noteFolder($, L, L.sess); return L.sess }
   L.sess = await resolveSession($, await $.session.root(), L)  // the session cwd can move to a subdir; the project cannot
-  if (L.sess) await enter($, L, L.sess)  // /clear, /resume, a reload without session.start: a new identity is registered here
+  if (L.sess) { await noteFolder($, L, L.sess); await enter($, L, L.sess) }  // /clear, /resume, a reload without session.start: a new identity is registered here
   return L.sess
+}
+// The session folder's birth leaves a row: when it does not exist, this load creates it (one empty mod-created file) and writes session_folder_created;
+// first = false when a marker OUTSIDE the folder (<pdir>/seen-<session id>, empty, aged out by the start-up sweep's 7-day rule) shows this session id
+// had a folder before: a live conversation whose folder was removed. Never throws.
+export async function noteFolder($: any, L: Load, s: Sess): Promise<void> {
+  try {
+    if (await $.fs.exists(s.sdir).catch(() => true)) return
+    const seen = `${s.pdir}/seen-${safe(s.sessionId)}`, first = !(await $.fs.exists(seen).catch(() => false))
+    if (first) await writePrivate($, seen, '').catch(() => {})
+    await writePrivate($, `${s.sdir}/mod-created`, '').catch(() => {})
+    L.folderCreated = s.sdir
+    await relLog($, s, { timestamp: await nowIso($), event: 'session_folder_created', session_id: s.sessionId, first, source: 'mod' }).catch(() => {})
+  } catch { /* evidence only */ }
 }
 // 8.2.2: the conversation's origin fields, on disk under the CC session dir (never the task pin): a reload or resume
 // keeps them, a /clear (new session id) starts over. Removed with the session dir at session.end.
@@ -173,7 +190,6 @@ export function updateState($: any, L: Load, s: Sess, key: string, u: StateUpdat
   const path = stateFile(s, key)
   return enqueue(L, path, async () => {
     const prior = reset ? undefined : await readJson($, path)
-    if (u.userPrompt && !u.promptAt) u = { ...u, promptAt: new Date(await $.clock.now()).toISOString() }
     // a merge anchored to a task (the replay of a re-inject copy) is skipped when the state has moved to another task since it was read
     if (u.expectTask !== undefined && (prior?.task_session_id ?? null) !== u.expectTask) return prior
     const state = mergeState(prior, { searchOrg: s.org, searchProject: s.project, ...u })
@@ -282,7 +298,7 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
   // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
   // followup / unresolved were per binding from their start (8.4.3): their pre-hash global files are never read
-  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE || file === PARTIAL_TRACES_FILE || file === ACTION_TRIGGER_FILE || file === SHOW_RECEIPT_FILE || file === APPLIED_EVIDENCE_FILE || file === WEAK_REJECTION_FILE)) return undefined
+  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE || file === PARTIAL_TRACES_FILE || file === ACTION_TRIGGER_ASYNC_FILE || file === SHOW_RECEIPT_FILE || file === WEAK_REJECTION_FILE)) return undefined
   if (text === undefined) {
     const old = await readText($, `${root}/${file}`)
     if (old === undefined) return undefined
@@ -399,12 +415,10 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (um !== undefined || engine) await writeSwitch($, s, USER_MESSAGES_FILE, { on: um ?? false, at }) } catch { /* keep the old value */ }
   const tae = serverTaskAnswerEnd(resp)  // 8.4.22: same rule again
   try { if (tae !== undefined || engine) await writeSwitch($, s, TASK_ANSWER_END_FILE, { on: tae ?? false, at }) } catch { /* keep the old value */ }
-  const atr = serverActionTrigger(resp)  // same rule again
-  try { if (atr !== undefined || engine) await writeSwitch($, s, ACTION_TRIGGER_FILE, { on: atr ?? false, at }) } catch { /* keep the old value */ }
+  const atr = serverActionTriggerAsync(resp)  // same rule again (the old word action_trigger is ignored: never read, never written)
+  try { if (atr !== undefined || engine) await writeSwitch($, s, ACTION_TRIGGER_ASYNC_FILE, { on: atr ?? false, at }) } catch { /* keep the old value */ }
   const sr = serverShowReceipt(resp)  // 8.4.25: same rule again
   try { if (sr !== undefined || engine) await writeSwitch($, s, SHOW_RECEIPT_FILE, { on: sr ?? false, at }) } catch { /* keep the old value */ }
-  const ae = serverAppliedEvidence(resp)  // same rule again
-  try { if (ae !== undefined || engine) await writeSwitch($, s, APPLIED_EVIDENCE_FILE, { on: ae ?? false, at }) } catch { /* keep the old value */ }
   const wr = serverWeakRejection(resp)  // same rule again
   try { if (wr !== undefined || engine) await writeSwitch($, s, WEAK_REJECTION_FILE, { on: wr ?? false, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
@@ -437,9 +451,8 @@ export async function voteScopeEnabled($: any, s: Sess): Promise<boolean> { retu
 // 8.4.21: the stored `supports` announcement "user_messages" (server-only; the local off switch is the config key userMessages: io/usermsg.ts userMessagesGate)
 export async function userMessagesAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, USER_MESSAGES_FILE), await $.clock.now()) }
 export async function taskAnswerEndAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, TASK_ANSWER_END_FILE), await $.clock.now()) }  // 8.4.22
-export async function actionTriggerAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, ACTION_TRIGGER_FILE), await $.clock.now()) }  // 8.4.24
+export async function actionTriggerAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, ACTION_TRIGGER_ASYNC_FILE), await $.clock.now()) }  // 8.4.24
 export async function showReceiptAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, SHOW_RECEIPT_FILE), await $.clock.now()) }  // 8.4.25
-export async function appliedEvidenceAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, APPLIED_EVIDENCE_FILE), await $.clock.now()) }
 export async function weakRejectionAnnounced($: any, s: Sess): Promise<boolean> { return storedWeakRejection(await sw($, s, WEAK_REJECTION_FILE), await $.clock.now()) }  // 6 h, write time and send time alike
 export async function partialTracesAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, PARTIAL_TRACES_FILE), await $.clock.now()) }  // 8.4.21
 // 8.4.3: the stored feedback_unresolved capability (server-only, no env knob)
@@ -463,43 +476,6 @@ export async function takeFollowup($: any, s: Sess, carryingRid: string | null |
   if ((await followupMode($, s)) === 'off') return undefined
   return followupField(d)
 }
-export const pendingVoteFile = (s: Sess, kind: 'downvote' | 'upvote') => `${s.sdir}/pending-${kind}.json`
-// the LOCAL join keys of a pending vote (io/reaction.ts writes reaction_id and path): for log rows only, never for a trace
-export const voteTags = (d: any): { reaction_id?: string; path?: string; task_session_id?: string } => ({ ...(typeof d?.reaction_id === 'string' && d.reaction_id ? { reaction_id: d.reaction_id } : {}),
-  ...(typeof d?.path === 'string' && d.path ? { path: d.path } : {}), ...(typeof d?.task_session_id === 'string' && d.task_session_id ? { task_session_id: d.task_session_id } : {}) })
-// At the next main trace: the pending downvote's ids (and how the rejection was found), consumed once.
-export function takeDownvote($: any, s: Sess, carryingTsid?: string | null, keep = false) { return takeVote($, s, 'downvote', carryingTsid, keep) }
-export function takeUpvote($: any, s: Sess, carryingTsid?: string | null, keep = false) { return takeVote($, s, 'upvote', carryingTsid, keep) }
-// 8.4.3 unresolved (feedback_unresolved): a pending vote with [] ids counts only with unresolved exactly true while the capability is
-// still on; its target_retrieval_id is passed on only when it is a UUID. An unresolved vote on the carrying task itself (same
-// task_session_id: written in the self-eval window) stays pending for the next main learn.
-export async function takeVote($: any, s: Sess, kind: 'downvote' | 'upvote', carryingTsid?: string | null, keep = false): Promise<{ claimed?: string; ids: number[]; vote_scope?: unknown; detect_source?: unknown; model_conf?: unknown; unresolved?: true; target_retrieval_id?: string; task_session_id?: string; tags: ReturnType<typeof voteTags> } | undefined> {
-  const f = pendingVoteFile(s, kind), d = await readJson($, f)
-  if (d === undefined) return undefined
-  const unres = Array.isArray(d?.applied_log_ids) && !d.applied_log_ids.length && d.unresolved === true
-  if (unres && carryingTsid && d.task_session_id === carryingTsid) return undefined
-  // 8.4.5: the consumer CLAIMS the file by an atomic rename (a second consumer, a learn and a session.end flush, finds nothing): one delivery.
-  // keep: the claimed file stays (its path is returned) until the caller has verified the delivery; else it goes at once.
-  // 8.4.6: the claim time in the name (mv keeps the vote's mtime): io/vote.ts sweepClaims
-  const claimed = `${f}.claim-${Math.floor(await $.clock.now())}-${uuid()}`
-  // the funnel is countable: every vote that is taken but not sent says why (vote_dropped), one that a learn attaches says so (vote_consumed)
-  const tags = voteTags(d)  // log rows only: the caller passes the rest of this object to buildTrace, which reads named fields (never tags)
-  const row = async (event: string, x: Record<string, unknown>) => { await relLog($, s, { timestamp: await nowIso($), event, kind, ...x, ...tags, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
-  const mv = await run($, ['mv', '-n', f, claimed])
-  if (!mv || mv.exitCode !== 0) { await row('vote_dropped', { reason: 'claimed_by_other' }); return undefined }
-  // a weak-rejection vote goes only while the server still announces "weak_rejection": else it is dropped unsent (never sent as another detect_source)
-  if (d?.detect_source === 'model_weak' && !(await weakRejectionAnnounced($, s))) { await rm($, claimed); await row('vote_dropped', { reason: 'weak_rejection_off' }); return undefined }
-  const dAt = num(d?.at)
-  const done = () => keep ? claimed : undefined
-  const idsOk = Array.isArray(d?.applied_log_ids) && (d.applied_log_ids.length || unres)
-  if (!(idsOk && dAt !== undefined && await $.clock.now() / 1000 - dAt < REJECTION_PREV_MAX_AGE_S)) { await rm($, claimed); await row('vote_dropped', { reason: idsOk ? 'expired' : 'no_ids' }); return undefined }
-  if (!keep) await rm($, claimed)
-  const task_session_id = typeof d.task_session_id === 'string' && d.task_session_id ? d.task_session_id : undefined  // 8.4.5: which task the vote is for (session.end flush)
-  if (!unres) { return { claimed: done(), ids: d.applied_log_ids, vote_scope: d.vote_scope, detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, tags } }
-  if (!isUuid(d.target_retrieval_id)) { await rm($, claimed); await row('vote_dropped', { reason: 'no_target' }); return undefined }  // 8.4.5: a target-less vote books nothing
-  if (!(await unresolvedEnabled($, s))) { if (keep) await rm($, claimed); await row('vote_dropped', { reason: 'unresolved_off' }); return undefined }
-  return { claimed: done(), ids: [], detect_source: d.detect_source, model_conf: num(d.model_conf), task_session_id, tags, unresolved: true, ...(isUuid(d.target_retrieval_id) ? { target_retrieval_id: d.target_retrieval_id } : {}) }
-}
 // §16 P2: the deferral survives a mod reload on disk (tsid only).
 export const deferFile = (s: Sess) => `${s.sdir}/learn-deferred`
 // 8.4.25: the ORIGINAL answer of a delegating task (its first Stop, deferred), kept local (0600, redacted, first 4000 code points) until the task is learned or dropped
@@ -507,7 +483,7 @@ export const deferAnswerFile = (s: Sess) => `${s.sdir}/learn-deferred-answer.jso
 export const DEFER_ANSWER_MAX = 4000
 export async function storeDeferAnswer($: any, s: Sess, tsid: string, answer: string): Promise<void> {
   try {
-    const text = cpSlice(redact(String(answer ?? '')), DEFER_ANSWER_MAX)
+    const text = cpSlice(redactSafe(String(answer ?? '')), DEFER_ANSWER_MAX)
     if (text.trim()) await writePrivate($, deferAnswerFile(s), pyDumps({ task_session_id: tsid, answer: text, at: await $.clock.now() }))
   } catch { /* fail-open: the old behaviour */ }
 }
@@ -537,9 +513,9 @@ export async function clearDeferred($: any, L: Load, s: Sess) {
 export type HookArgs<E extends EventName> = Parameters<Hook<E>>
 // Per-load state, fresh in each register (a reload starts over).
 export function newLoad(): Load {
-  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, learnedTurns: new Set(), domains: null,
+  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, learnedTurns: new Set(),
     turnAnchor: new Map(), tools: new Map(), spawnPrompts: new Map(), placeholders: new Set(), late: new Map(), agentTypes: new Map(),
-    earlyStart: new Map(), agentEffort: new Map(), lastClaim: new Map(), claims: new Set(), queues: new Map(),
+    earlyStart: new Map(), agentEffort: new Map(), queues: new Map(),
     stopDefer: null, deferred: undefined, handback: new Map(), reuseUsed: new Set(), compacted: false, mainSeen: 0,
     humanPrompt: false, interactive: undefined, pendingLearns: new Set() }
 }

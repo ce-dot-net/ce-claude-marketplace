@@ -311,7 +311,7 @@ There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hoo
 | session.compact / prompt.compose | `handlers/compact.ts`, `compose.ts` | the task's patterns survive a compaction as section `ace:patterns` |
 | prompt.submit | `handlers/prompt.ts` | search, inject, rejection / vote phrases |
 | agent.spawn | `handlers/agent.ts` | the subagent's search |
-| tool.call | `handlers/tool.ts` | the tool row (success, failed, interrupted, denied), domain shift |
+| tool.call | `handlers/tool.ts` | the tool row (success, failed, interrupted, denied) |
 | tool.judge | `handlers/permission.ts` | the `permission_gate` trace of a classifier deny |
 | turn.complete | `handlers/turn.ts` | **the one learn of a turn** (main and subagent), once per turn |
 | classic.Stop / classic.SubagentStop | `handlers/classic.ts` | effort and the background-task deferral for that learn; not delivered on guarded seats (Team/Enterprise, managed settings) |

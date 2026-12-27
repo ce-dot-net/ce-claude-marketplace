@@ -5,35 +5,36 @@ import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { endRow, nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '../io/log'
 import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { type Refusal, castReaction, noteReactionSeen, readTarget, refuseReaction, resolveTarget, voteLock } from '../io/reaction'
-import { type Load, type Sess, appliedEvidenceAnnounced, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, pendingVoteFile, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
+import { type Answer, type Refusal, answerGate, castReaction, noteAnswerGate, noteReactionSeen, noteReactionSkipped, readAnswers, readTarget, refuseReaction, resetAnswers, resolveTarget } from '../io/reaction'
+import { type Load, type Sess, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
 import { type Cohort } from '../lib/cohort'
 import { FRAMING_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
-import { HINT_LINE, weakRejectable } from '../lib/declare'
+import { HINT_LINE } from '../lib/declare'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { WEAK_REJECTION_MIN_CONF, type ModelVerdict, classifyApproval, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
-import { type Gate, type Profile, domainsSummary, renderBudget, rowCount, summaryRows, withoutIds } from '../lib/render'
+import { type Gate, type Profile, renderBudget, rowCount, summaryRows, withoutIds } from '../lib/render'
 import { noteReceipt } from './show_receipt'
 import { endPending } from './action_trigger'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
-import { redact, redactedEmpty } from '../lib/redact'
-import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, cps, domainNames, expandAbbreviations, isNoTaskCommand, skipReason, stripMachineWrapper } from '../lib/text'
+import { redactSafe, redactedEmpty } from '../lib/redact'
+import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cps, expandAbbreviations, isNoTaskCommand, originKindWord, skipReason, stripMachineWrapper, voterOrigin } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { unknownPasteShape } from '../lib/paste'
-import { deferredHumanPending, noteUserMessage, queueOwnText, taskAnswerEnd } from '../io/usermsg'
-import { partialDeferred } from './turn'
+import { noteUserMessage, queueOwnText, taskAnswerEnd } from '../io/usermsg'
+import { closeMachineTask, partialDeferred } from './turn'
+import { type StretchStart, agentFrom, jobText, notificationIds, reportText, startStretch } from '../io/continuation'
 import { isUuid } from '../lib/trace'
 import type { FollowupMode } from '../lib/cohort'
 
-// ace_feedback.on_human_prompt: a rejection of the previous main task -> a pending downvote with its evidenced ids.
+// ace_feedback.on_human_prompt: a rejection of the previous main task -> a downvote of its evidenced ids (straight into the trace queue).
 // 8.2.9: every human main prompt also logs one text-free row `rejection_check` for the server team's detection measurement:
 // {matched phrase | null, blocked phrase (a guard dropped it) | null, chars, failed: the first failing condition in the cheap-first
 // order too_long, prev_stale (no record or >= 6 h), empty_ids, switch_off, no_phrase; null = the downvote was queued}.
 // 8.3.0: language-independent. All gates run first (so no model call when the result could never be queued); then a phrase hit
 // is the free fast-path (detect_source 'phrase'), else one haiku classification (detect_source 'model', failed model_no /
 // model_error / model_timeout, never a downvote on doubt). The model call runs from a $.clock.after timer (the prompt is never delayed; the
-// pending downvote is written when it answers; a late one is consumed by the following main learn). ACE_REJECTION_MODEL=0 = phrases only.
+// downvote is cast when it answers, from that detached work). ACE_REJECTION_MODEL=0 = phrases only.
 // `source` stays 'mod' (the log origin on every row); the detector is `detect_source`.
 const inflight = new Set<Promise<void>>()  // ponytail: module-level (a reload drops them); the tests wait on it
 export const flushRejections = () => Promise.all([...inflight]).then(() => undefined)
@@ -43,19 +44,25 @@ const classified = new Map<string, { reject: boolean; confidence: number; label:
 // evidence.upvoteProbe (the message is nothing but an approval). No model upvote: real haiku found no real approval the phrase missed,
 // and a shared prompt cost downvote precision, so the classifier stays the 8.3.0 one. A rejection phrase, a bare acknowledgement
 // (also emoji-only) or a phrase hit blocked by other words never upvotes; an upvote phrase hit skips the downvote model
-// (rejection_check failed 'upvote_phrase'). last-downvoted-task locks BOTH directions: one feedback per task. One text-free
+// (rejection_check failed 'upvote_phrase'). The per-task claim (io/reaction.ts claimDir) covers BOTH directions: one feedback per task. One text-free
 // `upvote_check` row whenever an upvote phrase was seen.
-export async function onRejection($: any, s: Sess, text: string, L?: Load, originKind?: string) {
+// origin: the prompt's e.origin; the caller reads a reaction only from a voter origin (lib/text.ts voterOrigin)
+// answers: the answers that ended since the person's previous prompt (io/reaction.ts answerGate): two or more, or one without its own lessons / record,
+// and the words vote on nothing (no follow-up, no phrase, no judge call, no weak / unresolved vote): one reaction_skipped row. undefined = no count (as before).
+export async function onRejection($: any, s: Sess, text: string, L?: Load, origin?: unknown, answers?: Answer[] | 'unreadable') {
   // 8.4.3 server-side follow-up judging: 'shadow' queues the follow-up and keeps the client vote below unchanged; 'live' queues it and,
   // when its gates held, skips the client vote (no phrase probe, no Haiku); 'off' (the default) changes nothing (golden test).
   // live always returns here (no client vote, also when a follow-up gate failed: headless / ACE_REJECTION_MODEL=0 get no signal).
+  const rec = await readTarget($, s)
   const reactionId = uuid()  // one reaction chance: a LOCAL join key of its rows and its pending vote (never sent)
   const mode = await followupMode($, s)
+  const ag = answerGate(answers, rec)
+  // a refused reaction is still a reaction chance: its reaction_seen row first, with target none (words have no target now), then the gate's row
+  if (ag) { await noteReactionSeen($, s, reactionId, 'typed', await resolveTarget($, s, undefined, { unresolved: false, taskId: 'optional' }), mode, L?.interactive); await noteAnswerGate($, s, ag, L?.interactive, reactionId); return }
   const { matched, blocked, tooLong } = rejectionProbe(text)
   // the target: io/reaction.ts resolveTarget with this path's rule (unresolved votes allowed unless the message is too long; a null task id allowed)
-  const rec = await readTarget($, s)
   const tgt = await resolveTarget($, s, rec, { unresolved: !tooLong, taskId: 'optional' })
-  await noteReactionSeen($, s, reactionId, 'typed', tgt, mode)  // before any judge and before any early return (follow-up mode live)
+  await noteReactionSeen($, s, reactionId, 'typed', tgt, mode, L?.interactive)  // before any judge and before any early return (follow-up mode live)
   if (mode !== 'off') { await queueFollowup($, s, text, L, mode).catch(() => false); if (mode === 'live') return }  // never throws into the vote path
   const up = upvoteProbe(text)
   // 8.2.9 rows: a too-long message is never matched against the record (its row fields stay empty, no capability is read for it)
@@ -64,7 +71,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   const ageS = t.age_s ?? undefined, fresh = t.fresh, evidenced = t.evidenced, scopeOn = t.scopeOn, ids = t.ids
   const on = tooLong ? undefined : await downvoteEnabled($, s)
   // 8.4.3 unresolved (server capability feedback_unresolved, read only when 8.4.2 would stop at prev_stale / empty_ids): the vote is
-  // still detected and goes out without ids, aimed at the record's retrieval_id when it is a UUID (also a stale record's), else no target.
+  // still detected and goes out without ids, aimed at the record's retrieval_id when it is a UUID (a fresh record only: a stale one is prev_stale), else no target.
   // too_long and switch_off stay off. Capability off: the 8.4.2 gate order exactly (golden test).
   const unresolved = t.kind === 'unresolved', target = t.target
   const gate = tooLong ? 'too_long' : !fresh && !unresolved ? 'prev_stale' : !ids.length && !unresolved ? 'empty_ids' : !on ? 'switch_off' : null
@@ -78,11 +85,12 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   // has a target); no record / a record without one: the phrase path only (its unresolved vote then has no target)
   const noTarget = unresolved && !target
   // 8.4.3 (prod finding: an untargeted vote books nothing): unresolved rows say whether the vote carries a target and why not. The target
-  // is fixed here (the pending file); takeVote only re-checks the UUID, so this is what is sent. 'other' is not reachable from here.
+  // is fixed here (castReaction queues it as it is). 'other' is not reachable from here.
   const targetLog: Record<string, unknown> = !unresolved ? {} : target ? { target: true } : { target: false, no_target_reason: prev === undefined ? 'no_prev_record' : 'no_prev_retrieval' }
   // 8.4.23: a record kept past a task-less answer (kept_past_taskless) is judged by PHRASE only: no model call, no model downvote / upvote
   const kept = t.kept  // the record's kept_past_taskless flag (a deferred / aborted record never gets it: its model judge keeps running)
-  const seenTags = { reaction_id: reactionId, target_kind: tgt.kind, target_state: tgt.state }
+  // stretch: the record is a stretch's (its launching task's shown ids, scope shown): without vote_scope announced it has no target (vote_scope false in the row)
+  const seenTags = { reaction_id: reactionId, target_kind: tgt.kind, target_state: tgt.state, ...(tgt.stretch ? { stretch: true } : {}) }
   const modelOpen = gate === null && !matched && !upPhrase && await modelOk()
   const keptSkip = modelOpen && kept
   const modelWanted = modelOpen && !kept
@@ -92,16 +100,18 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   const useModel = modelCandidate && !noTarget
   const row = (failed: string | null, extra: Record<string, unknown>, nowIsoStr: string) => ({ timestamp: nowIsoStr, event: 'rejection_check', matched, blocked,
     chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS), prev_ids: ids.length, session_id: s.sessionId, shown_count: t.shownCount, evidenced_count: evidenced.length, vote_scope: scopeOn,
-    detect_source: matched ? 'phrase' : useModel ? 'model' : null, model_reject: null, model_conf: null, model_ms: null, model_label: null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, ...extra, source: 'mod' })
+    detect_source: matched ? 'phrase' : useModel ? 'model' : null, model_reject: null, model_conf: null, model_ms: null, model_label: null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, interactive: L?.interactive ?? null, ...extra, source: 'mod' })
   const upRow = async (failed: string | null, extra: Record<string, unknown> = {}) => relLog($, s, { timestamp: await nowIso($), event: 'upvote_check',
     matched: up.matched, blocked: up.blocked, chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS),
-    prev_ids: ids.length, session_id: s.sessionId, kept_past_taskless: kept, detect_source: upPhrase ? 'phrase' : null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, ...extra, source: 'mod' })
-  const lockKey = t.lockKey  // the judged task's lock ('none:<at>' for an unresolved vote without a task id: io/reaction.ts resolveTarget)
-  // the shared steps (session dir, no target, lock, claim, pending file, row): io/reaction.ts castReaction. null = written, else why it was skipped
-  // (the words of the rejection_check / upvote_check rows). only: the weak rejection's own ids (scope shown, never unresolved)
-  const write = async (kind: 'downvote' | 'upvote', path: 'phrase' | 'model' | 'model_weak', model_conf?: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | 'no_target' | 'write_failed' | 'claim_error' | 'pending_other' | null> => {
-    const r = await castReaction($, { kind, path, reactionId, model_conf, only }, { s, t })
-    return r === 'ok' ? null : r === 'session_gone' || r === 'no_target' || r === 'write_failed' || r === 'claim_error' || r === 'pending_other' ? r : kind === 'downvote' ? 'task_downvoted' : 'task_voted'
+    prev_ids: ids.length, session_id: s.sessionId, kept_past_taskless: kept, detect_source: upPhrase ? 'phrase' : null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, interactive: L?.interactive ?? null, ...extra, source: 'mod' })
+  // the shared steps (session dir, no target, claim, gates, the queue): io/reaction.ts castReaction. The true outcome, in the words of the
+  // rejection_check / upvote_check rows: null = queued; vote_dropped = dropped by a gate or a failure (its own vote_dropped row says why);
+  // vote_pending = a phrase hand-over still running past its bound (its vote_queued or vote_dropped row comes when it ends); else why it was refused.
+  // only: the weak rejection's own ids (scope shown, never unresolved)
+  const write = async (kind: 'downvote' | 'upvote', path: 'phrase' | 'model' | 'model_weak', model_conf?: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | 'no_target' | 'claim_error' | 'vote_dropped' | 'vote_pending' | null> => {
+    const r = await castReaction($, { kind, path, reactionId, model_conf, only }, { s, t, L })
+    return r === 'ok' ? null : r === 'pending' ? 'vote_pending' : r.startsWith('dropped:') ? 'vote_dropped'
+      : r === 'session_gone' || r === 'no_target' || r === 'claim_error' ? r : kind === 'downvote' ? 'task_downvoted' : 'task_voted'
   }
   // a sign (a phrase hit, a model reject / approve) refused by a gate before castReaction: exactly one vote_refused, with the gate's reason
   const refuse = (kind: 'downvote' | 'upvote', path: 'phrase' | 'model', reason: Refusal) => refuseReaction($, s, { kind, path, reactionId }, t, reason)
@@ -121,8 +131,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   }
   if (!useModel) return
   // $.clock.after: the native way to run work after the hook returned (the call is no part of this dispatch, so an
-  // abandoned dispatch cannot abort it); bounded by REJECTION_MODEL_MS, fails safe. A vote written after the next
-  // Stop is not lost: takeDownvote consumes the file at the following main learn (within 6 h).
+  // abandoned dispatch cannot abort it); bounded by REJECTION_MODEL_MS, fails safe. Its vote is sent at once, like every vote (io/reaction.ts castReaction).
   const work = async () => {
     const key = rejectionCacheKey(s.sessionId, prev?.task_session_id, text)
     const t0 = await $.clock.now()
@@ -134,22 +143,17 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     const ms = hit ? 0 : Math.round(await $.clock.now() - t0)
     let failed: string | null = v.failed
     if (failed === null) failed = await write('downvote', 'model', Math.round(v.conf! * 100) / 100)
-    // weak rejection: a reject verdict with 0.5 <= conf < the strong gate downvotes only the lessons the previous answer DECLARED, and only while the
-    // server announces both "weak_rejection" and "applied_evidence". Nothing else changes: the row keeps failed 'model_no'.
+    // weak rejection: a reject verdict with 0.5 <= conf < the strong gate downvotes only the lessons the previous answer DECLARED (the record's local
+    // declared_ids), and only while the server announces "weak_rejection". Nothing else changes: the row keeps failed 'model_no'.
     let weak: string | undefined
     if (v.reject === true && v.conf !== null && v.conf >= WEAK_REJECTION_MIN_CONF && v.conf < minConf && v.failed === 'model_no') {
-      if (!(await weakRejectionAnnounced($, s)) || !(await appliedEvidenceAnnounced($, s))) weak = 'off'
+      if (!(await weakRejectionAnnounced($, s))) weak = 'off'
       else {
-        const ev = prev?.applied_evidence, declared = evidenced.filter(i => ev && typeof ev === 'object' && weakRejectable(ev[String(i)]))
+        const dIds = Array.isArray(prev?.declared_ids) ? prev.declared_ids : [], declared = evidenced.filter(i => dIds.includes(i))
         if (!declared.length) weak = 'no_declared'
         else {
-          // never over an existing pending downvote (another task's, or a vote put back by a failed send): the lock of THIS task answers first ('voted')
-          const mine = !!lockKey && (await readText($, voteLock(s)))?.trim() === lockKey
-          if (!mine && await readJson($, pendingVoteFile(s, 'downvote')) !== undefined) weak = 'pending_other'
-          else {
-            const w = await write('downvote', 'model_weak', Math.min(Math.floor(v.conf * 100 + 1e-9) / 100, Math.round((Math.round(minConf * 100) / 100 - 0.01) * 100) / 100), declared)  // floored and kept at least 0.01 under the gate: never the strong gate's own value
-            weak = w === null ? 'sent' : w === 'task_downvoted' || w === 'task_voted' ? 'voted' : w
-          }
+          const w = await write('downvote', 'model_weak', Math.min(Math.floor(v.conf * 100 + 1e-9) / 100, Math.round((Math.round(minConf * 100) / 100 - 0.01) * 100) / 100), declared)  // floored and kept at least 0.01 under the gate: never the strong gate's own value
+          weak = w === null ? 'sent' : w === 'vote_dropped' ? 'dropped' : w === 'task_downvoted' || w === 'task_voted' ? 'voted' : w
         }
       }
     }
@@ -157,7 +161,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
     // call that sees the user's message HEAD alone (never the answer tail or tool output: lib/rejection.ts APPROVAL_SYSTEM) and needs conf >= threshold + margin.
     // One text-free upvote_check row when the judge gave a parsed verdict (a vote or model_no).
     let approval: Awaited<ReturnType<typeof classifyApproval>> | null = null, approvalMs = 0
-    if (v.label === 'neutral' && upGate === null && originKind === 'composer') {  // only text a human typed: a channel / bridge / sdk message can come from a third party
+    if (v.label === 'neutral' && upGate === null && origin !== undefined && voterOrigin(origin)) {  // the voter rule (composer, bridge); an origin-less prompt keeps 8.4.5's rule: no model upvote
       const t1 = await $.clock.now()
       approval = approved.get(key) ?? await classifyApproval($, messageHead(text), minConf)
       if (approval.approve !== null) { approved.set(key, approval); if (approved.size > 50) approved.delete(approved.keys().next().value!) }
@@ -168,7 +172,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
       await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', matched: null, downvote_sent: failed === null, detect_source: 'model',
         prev_task: String(prev?.task_session_id ?? '').slice(0, 8) || null, session_id: s.sessionId, ...targetLog, source: 'mod' })
     // a reject verdict under the floor that cast nothing (no weak vote; a weak attempt refused by castReaction wrote its own row)
-    if (v.reject === true && v.failed === 'model_no' && !['sent', 'voted', 'session_gone', 'no_target', 'write_failed', 'claim_error', 'pending_other'].includes(weak ?? '')) await refuse('downvote', 'model', 'below_floor')
+    if (v.reject === true && v.failed === 'model_no' && !['sent', 'dropped', 'voted', 'session_gone', 'no_target', 'claim_error'].includes(weak ?? '')) await refuse('downvote', 'model', 'below_floor')
     if (approval && approval.approve !== null) {  // a parsed verdict (model_error / timeout leave no row)
       const upFailed = approval.failed === null ? await write('upvote', 'model', Math.round(approval.conf! * 100) / 100) : approval.failed
       await upRow(upFailed, { detect_source: 'model', model_conf: approval.conf, model_ms: approvalMs, model_label: approval.approve ? 'approve' : 'not_approval' })
@@ -312,19 +316,39 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const midTurn = e.turnId !== undefined
   // 8.4.7: a machine-origin turn of a learned kind (not mid-turn, no command, not meta) is searched and learned like a task, marked non-human:
   // the wrapper tags are stripped, and it never counts as a human prompt (no rejection check, no votes, no self-eval; see handlers/turn.ts)
-  const machineKind: string | undefined = !midTurn && !e.command && !e.isMeta && e.origin && LEARNED_MACHINE_ORIGINS.has(e.origin.kind) ? e.origin.kind : undefined
+  // P1: isMeta is set by the engine on every prompt the person does not see as typed, so also on these: it does not decide. A sub-agent's hand-back
+  // (<agent-message) is no such task: it is a machine stretch below (P2)
+  // a prompt that begins with a declared prefix (ACE_MACHINE_PROMPT_PREFIXES, Sess.extraPrefixes) is skipped as released: skipReason below, every origin
+  const machineKind: string | undefined = midTurn || e.command ? undefined
+    : e.origin && LEARNED_MACHINE_ORIGINS.has(e.origin.kind) && !(e.isMeta === true && wrapperOf(text) === 'agent_message') ? e.origin.kind : undefined
   const body = machineKind ? stripMachineWrapper(text) : text
   const reason0 = machineKind ? (skipReason(body, s.minChars, s.extraPrefixes) ? 'machine_prompt' : null)
     : e.origin && MACHINE_ORIGINS.has(e.origin.kind) ? 'machine_prompt'
     : e.isMeta ? 'machine_prompt' : e.command && isNoTaskCommand(e.command.name) ? (/^ace([:-]|$)/i.test(e.command.name) ? 'ace_command' : 'no_task_command')
     : skipReason(text, s.minChars, s.extraPrefixes)
   // the skip rules read the raw text; a text that redacts to markers only is not searched (it would send only markers)
-  const reason1 = reason0 ?? (redactedEmpty(body, redact(body)) ? 'redacted_empty' : null)
-  // 8.4.21: while the partial trace is on, a learned-kind machine prompt (peer ...) never replaces a deferred typed task: it is skipped as a task (its turn's work joins the deferred task)
-  const reason = reason1 ?? (machineKind && await deferredHumanPending($, L, s, await deferredAnchor($, L, s)) ? 'deferred_task_pending' : null)
+  const reason1 = reason0 ?? (redactedEmpty(body, redactSafe(body)) ? 'redacted_empty' : null)  // a control-hidden secret leaves only the marker: not searched
+  // a learned-kind machine prompt (peer ...) never replaces a person's task, whatever the partial-trace gate says: a deferred one stays the task its turn's work
+  // joins (deferred_task_pending); a person's task whose state is still open (its turn never ended: a reload, a crash) is not overwritten (human_task_open)
+  const humanOpen = machineKind ? (st => !!st && !st.task_origin)(await readState($, s, 'main')) : false
+  const reason = reason1 ?? (humanOpen ? ((await deferredAnchor($, L, s)) ? 'deferred_task_pending' : 'human_task_open') : null)
   if (!midTurn && !e.command) L.humanPrompt = !machineKind && (reason === null || reason === 'redacted_empty') || reason === 'prompt_too_short'  // 8.3.0 (S1): the Stop of this turn moves the rejection record on
+  // a prompt that may not vote never moves, empties or replaces the vote target or the follow-up target (its task state says so too: non_voter, for a deferred learn)
+  // (a machine prompt keeps its own handling: it is told by machineKind / machine_prompt, never by this flag)
+  const nonVoter = !machineKind && reason !== 'machine_prompt' && !voterOrigin(e.origin)
+  if (!midTurn && !e.command) L.nonVoter = nonVoter
+  // the person's typed prompt (io/reaction.ts answer count): its words are judged against the answers that ended since the person's PREVIOUS prompt,
+  // read here, then the count starts again from this prompt. The turn's opener word goes to its turn end (handlers/turn.ts), which counts the answer.
+  // a prompt skipped as machine text (machine_prompt: a declared ACE_MACHINE_PROMPT_PREFIXES opener, a built-in machine prefix) is not the person, whatever its
+  // origin: no reset, its turn's opener is its origin kind word (or other), so its answer counts as one something else opened
+  const person = !midTurn && !e.command && e.isMeta !== true && reason !== 'machine_prompt' && voterOrigin(e.origin)
+  // a command gets its opener only once it opens a task (below): a command that starts no turn (a vote command) leaves none behind for a later turn
+  if (!midTurn) L.turnOpener = e.command ? undefined : person ? 'person' : machineKind ?? originKindWord(e.origin)
+  const answers = person ? await readAnswers($, s).catch(() => 'unreadable' as const) : undefined  // a read that throws: count unknown, never "no count"
+  if (person) await resetAnswers($, L, s)
   if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short' || reason === 'redacted_empty') && !(await disabled($, s)))
-    try { await onRejection($, s, text, L, e.origin?.kind) } catch { /* never break the prompt */ }
+    // only the person's own words are read as a reaction (lib/text.ts voterOrigin); any other origin: one reaction_skipped row, no check, no judge, no vote
+    try { if (voterOrigin(e.origin)) await onRejection($, s, text, L, e.origin, answers); else await noteReactionSkipped($, s, 'typed', e.origin, L.interactive) } catch { /* never break the prompt */ }
   // 8.4.21 C515: every text typed or delivered into a RUNNING turn is counted here, BEFORE any skip (a short correction is below the 12-character minimum);
   // only a composer text with proof of delivery ever reaches the trace (io/usermsg.ts)
   if (midTurn) try { await noteUserMessage($, L, s, e) } catch { /* never break the prompt */ }
@@ -332,13 +356,32 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   if (unknownPasteShape(text) && !(await disabled($, s))) await relLog($, s, { timestamp: await nowIso($), event: 'paste_unknown_shape', session_id: s.sessionId, paste_unknown_shape: 1, mid_turn: midTurn, source: 'mod' }).catch(() => {})
   if (reason) {
     // §16 P2: the <task-notification> of a deferred task continues that task (its turn's tools join its learn)
-    if (!midTurn) L.pendingMain = reason === 'machine_prompt' || reason === 'deferred_task_pending' ? await deferredAnchor($, L, s) : null
+    let stretch: StretchStart | undefined
+    if (!midTurn) {
+      let anchor = reason === 'machine_prompt' || reason === 'deferred_task_pending' ? await deferredAnchor($, L, s) : null
+      // a machine stretch (io/continuation.ts): a turn OPENED by a task notification (M1) or a sub-agent's hand-back (P2) with no deferred task and no open
+      // task state is its own machine task: fresh id, no search, the job / report as text, continuation_of when the launch record knows the launching task
+      // a hand-back needs isMeta (the host sets it on every prompt the person did not type) and wins over the notification route (a hand-back delivered as a notification)
+      const notif = e.origin?.kind === 'task-notification', handback = wrapperOf(text) === 'agent_message' && e.isMeta === true
+      if (!anchor && reason === 'machine_prompt' && !e.command && (notif || handback) && !(await readState($, s, 'main')) && !(await disabled($, s))) {
+        const from = handback ? agentFrom(text) : undefined
+        stretch = handback ? await startStretch($, L, s, 'peer', reportText(text, from ? L.agentTypes.get(from) : undefined)  /* the known agent type only, never the raw from= */, { agentId: from })
+          : await startStretch($, L, s, 'task-notification', jobText(text), notificationIds(text))
+        anchor = stretch.tsid
+      }
+      L.pendingMain = anchor
+      L.pendingWhy = anchor ? undefined : 'not_a_wake'  // a turn bound to nothing, for its turn_end row
+    }
     // 8.4.21: a short typed decision ('nicht Opus') makes no task: it travels with the next learned trace
     if (reason === 'prompt_too_short' && !midTurn && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, null).catch(() => {})
-    await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, { origin: e.origin?.kind ?? null })
+    // R1: what kind of prompt this skip was, text-free (booleans and closed words): body_reason = the skip rule on the stripped body
+    await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, { origin: e.origin?.kind ?? null, mid_turn: midTurn, is_meta: !!e.isMeta, has_command: !!e.command,
+      machine_kind: machineKind ?? null, body_reason: skipReason(stripMachineWrapper(text), s.minChars, s.extraPrefixes), wrapper: wrapperOf(text),
+      ...(e.origin?.kind === 'task-notification' ? { tool_use_id_present: !!notificationIds(text).toolUseId } : {}),
+      ...(stretch ? { stretch_task_session_id: stretch.tsid, launch_resolved: stretch.resolved, shared: stretch.shared } : e.origin?.kind === 'task-notification' ? { launch_resolved: 'none' } : {}) })
     return e
   }
-  if (await disabled($, s)) { if (!midTurn) L.pendingMain = null; return e }
+  if (await disabled($, s)) { if (!midTurn) { L.pendingMain = null; L.pendingWhy = undefined } return e }
   const authHeld = await authHeldNotice($, s, L)
   if (authHeld) $.ui.log(authHeld)
   const sink = await sinkNotice($, s)
@@ -367,8 +410,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   // 8.4.17: the visible end of a task that is replaced before its learn (rows only; one row per replaced task: the state / the pending slot it ends is overwritten right after)
   const replaced = (by: string, id: unknown, queued?: boolean) => endRow($, L, s, { event: 'task_replaced', by, task_session_id: id, ...(queued ? { queued: true } : {}) })
   const slotId = (pend: any) => { try { return pyLoads(pend?.state)?.task_session_id } catch { return null } }
-  const save = async (update: StateUpdate) => {
-    const u = { ...update, promptAt: new Date(t0).toISOString() }  // 8.4.22: submit time, also for a queued prompt that runs later
+  const save = async (u: StateUpdate) => {
     if (!defer) {
       const old = (await readState($, s, 'main'))?.task_session_id
       await updateState($, L, s, 'main', u, true)
@@ -382,6 +424,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     return writePrivate($, pendingFile(s), JSON.stringify(pendingHead(text, pyDumps(mergeState(undefined, u)))))
   }
   if (!defer) {
+    // a message from another session closes a MACHINE task that is deferred or still open: learned as it stands first (handlers/turn.ts closeMachineTask)
+    if (!midTurn && machineKind) await closeMachineTask($, L, s).catch(() => {})
     // 8.4.21: a typed human prompt that drops a deferred task takes it as a partial trace first (gated; otherwise nothing changes)
     if (!midTurn && !machineKind && !e.command && !e.isMeta && e.origin?.kind === 'composer') {
       const went = await partialDeferred($, L, s, text, tsid).catch(() => false)
@@ -389,7 +433,12 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
       if (!went) await queueOwnText($, L, s, text, tsid).catch(() => {})
     }
     L.pendingMain = tsid
+    L.pendingWhy = undefined
     L.mainSeen = 0
+    // a command the PERSON typed that opens a real task (it got this far: not skipped, a task state follows) is the person's prompt: the count starts
+    // again and its answer counts as the person's. Decided by the origin and the task, never by command names (a vote / no-task command never gets here).
+    if (e.command && !midTurn && e.isMeta !== true && voterOrigin(e.origin)) { L.turnOpener = 'person'; await resetAnswers($, L, s) }
+    else if (e.command && !midTurn) L.turnOpener = originKindWord(e.origin)  // another origin's command that opens a task: its own word
     await clearDeferred($, L, s)  // accepted edge (CHANGELOG): a new human prompt before the notification drops the deferred learn
     await clearTools($, L, s, 'main')
     for (const f of [pendingFile(s), pendingFile830(s)]) if (await $.fs.exists(f)) {
@@ -408,11 +457,11 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   }
 
   const utext = machineKind ? body : e.text  // the task's own text: the inner text of a machine message
-  const query = expandAbbreviations(redact(body))  // a secret or a personal datum in the prompt never leaves in the search query
+  const query = expandAbbreviations(redactSafe(body))  // a secret or a personal datum in the prompt never leaves in the search query
   const head = headSha($, s.cwd).catch(() => null)  // 8.4.6: HEAD at task start, read while the search runs ('' = none)
   const sr = await search($, s, query, tsid, SEARCH_MS, tsid, await searchOrigin($, L, s), L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {
-    await save({ tsid, userPrompt: utext, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, taskAnswerEnd: answerEnd, rendered: '' })  // nothing rendered: no label (§31 omit); '' = no re-inject copy
+    await save({ tsid, userPrompt: utext, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, nonVoter: nonVoter || undefined, taskAnswerEnd: answerEnd, rendered: '' })  // nothing rendered: no label (§31 omit); '' = no re-inject copy
     await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.search', budget_ms: SEARCH_MS, size_class: sizeClass(L), error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, project_id: s.project, hook_ms: await $.clock.now() - t0, source: 'mod' })
     $.ui.log(searchErrorLine(sr.error, sr.stderr))
     return withEval([])
@@ -420,19 +469,14 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await contextDropReset($, L, s)  // 8.4.5: a context drop (a compaction session.compact did not report) starts a new segment
   const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'))
   await noteVisible($, L, s, 'main', r.ids)
-  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, taskAnswerEnd: answerEnd,
+  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, nonVoter: nonVoter || undefined, taskAnswerEnd: answerEnd,
     ...armState(r), contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
   await noteReceipt($, L, s, { rid: sr.resp.retrieval_id, origin: 'prompt', ids: (r as any).ids ?? [], rlog: (r as any).rlog ?? {}, tsid })
-  const ds = domainsSummary(sr.resp)
-  if (Object.keys(ds).length) {
-    L.domains = domainNames(ds)
-    await $.fs.write(`${s.pdir}/domains.json`, pyDumps(ds))
-  }
   const returned = sr.resp.similar_patterns || []
   await relLog($, s, searchRow({ hook: 'UserPromptSubmit', sessionId: s.sessionId, userPrompt: utext, query, returned, injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType: 'main', cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
     extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped,
-      context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...(r.arm ? { arm: r.arm } : {}), ...serverFields(sr.resp), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
+      searched_origin: e.origin?.kind ?? 'composer', origin: e.origin?.kind ?? null, context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...(r.arm ? { arm: r.arm } : {}), ...serverFields(sr.resp), task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
   const processed = summaryRows(sr.resp)  // what the summary and the title read of every row; no strip, no second sort
   $.ui.log(statusLine({ injected: r.patterns.length, returned: returned.length, cohort: r.cohort, domains: topDomains(r.patterns) }))
   $.ui.log(searchSummary(processed), { to: 'debug' })

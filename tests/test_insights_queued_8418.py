@@ -48,7 +48,7 @@ def test_report_says_it_in_one_counted_line_and_keeps_the_other_numbers():
     t = ai.relevance_report(rows())
     assert 'queued into a running turn: 2, no own task' in t
     assert 'Main tasks: 2 · with execution 2' in t and 'no execution row: 0' in t
-    assert 'USED share 1/2 (50.0%)' in t
+    assert 'USED share 1/2 (n < 20)' in t
 
 
 def test_a_queued_prompt_with_an_execution_row_is_a_task():

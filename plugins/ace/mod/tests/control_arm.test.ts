@@ -12,7 +12,6 @@ import { HUMAN, PDIR, done, host, mainTask, settle, spawn, submit } from './help
 const IDS: string[] = JSON.parse(S8).similar_patterns.map((p: any) => p.id).filter(Boolean)
 const RID: string = JSON.parse(S8).retrieval_id
 const CONTROL = { ACE_AB_CONTROL_PCT: '100' }
-const DOMAINS = { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }
 const clean = (x: unknown) => { const t = JSON.stringify(x ?? null); return !IDS.some(id => t.includes(id)) && !t.includes(FRAMING_LINE) && !t.includes(HINT_LINE) }
 const dsSearches = (h: any) => h.searches().filter((s: any) => !s.argv.includes('--pin-session')).length
 
@@ -47,14 +46,6 @@ test('control resumed run: the late search at its first tool call runs, nothing 
   const r: any = await $.tool.call({ tool: 'Read', file_path: '/proj/z.py', agentId: 'agent-1' } as any)
   expect([h.searches().length > n, clean(r?.context)]).toEqual([true, true])
 })
-for (const [name, env] of [['plain', CONTROL]] as const)
-  test(`control domain shift (${name}): the --top-k search runs, nothing injected, the log row written`, async ($, on) => {
-    const h = host(on, { env, files: DOMAINS, search: () => ({ stdout: S8 }) })
-    const r: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-    expect([dsSearches(h), clean(r?.context)]).toEqual([1, true])
-    const row = h.rows().find((x: any) => x.event === 'domain_shift')!
-    expect([row.search_succeeded, row.patterns_injected, row.render_cohort]).toEqual([true, 0, 'control'])
-  })
 test('control re-inject: after a compaction no ace:patterns section', async ($, on) => {
   host(on, { env: CONTROL, search: () => ({ stdout: S8 }) })
   await mainTask($, { } as any)

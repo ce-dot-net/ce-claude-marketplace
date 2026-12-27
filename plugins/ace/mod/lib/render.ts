@@ -1,4 +1,4 @@
-// Pattern rendering (ace_pattern_render): allow-list strip, bandit_rank sort, full/budget/compact/domain-shift renders.
+// Pattern rendering (ace_pattern_render): allow-list strip, bandit_rank sort, full/budget/compact renders (prompt, sub-agent, action, error).
 // Pure: no `$`, no I/O.
 import { PyFloat, num, sanitize } from './pyjson'
 import { redact } from './redact'
@@ -69,7 +69,7 @@ export function withoutIds(resp: any, seen: Set<string>): any {
   return r
 }
 
-// ---------- the reduced response of the reuse cache (domain shift + sub-agent searches) ----------
+// ---------- the reduced response of the reuse cache (sub-agent searches) ----------
 // What the cache stores is the rank-ordered PREFIX of rows the gate admits and the ceiling can reach (never the whole answer: a 25,000-row answer was 38 MB
 // on disk) plus what the rest of the rows contribute to the result: their number and ids (the count `of=` and the dedupe), the gate numbers, the log ids of
 // the prefix, and `more` (admitted rows exist beyond the prefix). A hit renders byte-identically to the fresh search, except that dedupe could walk past the
@@ -121,7 +121,7 @@ export const returnedOf = (resp: any): any[] => resp._cache ? ({ length: (resp._
 // How far past the ceiling the stored prefix reaches: TWO ceilings of lessons. A render with nothing deduped breaks inside the first; dedupe of up to a whole
 // earlier block (what a domain shift skips: the ids still visible, themselves at most one ceiling per block) still leaves a full block. Deeper dedupe: `short`.
 const storeReach = () => 2 * CEILING
-const CACHED_FIELDS = ['similar_patterns', 'retrieval_id', 'domains_summary'] as const
+const CACHED_FIELDS = ['similar_patterns', 'retrieval_id'] as const
 export function reduceForCache(resp: any): any {
   const rows = sortedRows(resp)
   const pg = gateRaw(rows)
@@ -147,7 +147,7 @@ export function reduceForCache(resp: any): any {
     if (isPyInt(rl)) rlog[p.id] = rl
   }
   const out: any = {}
-  // only what the plugin reads of a cached answer (the switches are stored from the FRESH answer, never from the cache): the rows, the id, the domains summary
+  // only what the plugin reads of a cached answer (the switches are stored from the FRESH answer, never from the cache): the rows and the id
   for (const key of CACHED_FIELDS) if (key in resp) out[key] = key === 'similar_patterns' ? prefix.map(sanitize) : sanitize(resp[key])
   out._cache = { v: CACHE_SCHEMA, n: rows.length, ids: rows.map(p => typeof p.id === 'string' ? p.id : null), admitted: pg.gate.admitted, missing: pg.gate.missing, fallback: pg.gate.fallback, mode: pg.gate.mode,
     more, rlog, validN: pg.valid.length, ref: pg.ref !== undefined && pg.ref > 0 ? pg.ref : null, prof } as CacheMeta
@@ -173,15 +173,6 @@ export function renderPatternsDict(resp: any): { dict: any; ids: string[]; rlog:
 // what a prompt's summary and title read of EVERY returned row (domain, helpful, confidence, reward, risk), without stripping the rows
 export const summaryRows = (resp: any): any[] => sortedRows(resp).map(p => ({ domain: sanitize(p.domain), helpful: p.helpful, confidence: p.confidence,
   cumulative_v15_reward: p.cumulative_v15_reward, isAtRisk: p.isAtRisk }))
-
-// ace_before_task: domains.json = domains_summary when non-empty, else per-domain counts.
-export function domainsSummary(resp: any): Record<string, any> {
-  const ds = resp.domains_summary
-  if (ds && typeof ds === 'object' && Object.keys(ds).length) return ds
-  const out: Record<string, number> = {}
-  for (const raw of resp.similar_patterns || []) { const d = sanitize(raw.domain); if (d) out[d] = (out[d] || 0) + 1 }
-  return out
-}
 
 // ---------- renderers ----------
 // 8.4.12: no fixed char budget. The old BUDGET 9,500 / SEGMENT_BUDGET 3,000 / DOMAIN_CAP 10,000 came from the 10,000-char limit of the command hooks.
@@ -243,7 +234,7 @@ export function gateFor(pool: any): PoolView {
 }
 
 // ---------- score_profile (LOG ONLY: numbers, never text, never a rule) ----------
-// The relevance log's `search` / `domain_shift` rows say how the scores of the pool fell, to re-derive the rule from the logs. A bounded DIAGNOSTIC window,
+// The relevance log's `search` rows (and the `domain_shift` rows of versions before 8.4.30) say how the scores of the pool fell, to re-derive the rule from the logs. A bounded DIAGNOSTIC window,
 // not a rule: one entry [rank, score / ref (4 decimals, null without a valid score), shown 0/1, rerank 0/1] per SHOWN row, `hidden_in_gaps_n` = the pool rows
 // not shown that lie between the first and the last shown row (counted, not listed), then the next PROFILE_AFTER pool rows after the last shown one.
 // score_ref = the first valid semantic_score (null without one), pool_n = the valid rows.
@@ -404,14 +395,9 @@ function renderCompact(resp: any, pool: any, open: (shown: number, total: number
 export const renderBudget = (resp: any, tag: string, attrs: string, tail = '', ceiling = CEILING, pool: any = resp) =>
   renderCompact(resp, pool, (n, t) => openTag(tag, n, t, attrs), `</${tag}>`, tail, ceiling)
 
-// the trigger-at-action block: own tag, same gate / compact text / ceiling as the domain shift; the attribute comes ONLY from this 3-value set
+// the trigger-at-action block: own tag, same gate / compact text / ceiling as the other compact blocks; the attribute comes ONLY from this 3-value set
 export const ACTION_OPS = ['read', 'edit', 'run'] as const
 export function renderAction(resp: any, op: string, tail = '', ceiling = CEILING, pool: any = resp) {
   const o = (ACTION_OPS as readonly string[]).includes(op) ? op : 'run'
   return renderCompact(resp, pool, () => `<ace-patterns-action op="${o}">`, '</ace-patterns-action>', tail, ceiling)
-}
-// the domain shift block: same gate, same compact text, same ceiling (`tail` = the mod's framing line, inside the ceiling)
-export function renderDomainShift(resp: any, domain: string, tail = '', ceiling = CEILING, pool: any = resp) {
-  const attr = domain.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
-  return renderCompact(resp, pool, () => `<ace-patterns-domain-shift domain="${attr}">`, '</ace-patterns-domain-shift>', tail, ceiling)
 }

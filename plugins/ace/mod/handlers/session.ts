@@ -3,15 +3,14 @@ import { endDeferred, recoverDeferred } from './turn'
 // and the session dir is removed unless a detached learn still holds its lock.
 import { countUnsent } from '../io/usermsg'
 import { rm } from '../io/fs'
-import { type HookArgs, type Load, deferFile, ensure, pendingFile, pendingFile830, readState, resolveSession } from '../io/state'
+import { type HookArgs, type Load, deferFile, ensure, noteFolder, pendingFile, pendingFile830, readState, resolveSession } from '../io/state'
 import { startContext } from './context'
 import { registerCommands } from '../commands/index'
 import { dropRetired } from '../io/retired'
 import { autoUpdate } from '../io/update'
-import { enter, markEnded, noteSwallowed, sweepOrphans } from '../io/health'
+import { ORPHAN_MS, enter, markEnded, noteSwallowed, sweepOrphans } from '../io/health'
 import { crashNotice } from '../io/life'
 import { drainReceipts } from '../io/receipt_queue'
-import { flushVote } from '../io/vote'
 import { endRow, nowIso, relLog } from '../io/log'
 import { readJson } from '../io/fs'
 import { pyLoads } from '../lib/pyjson'
@@ -28,9 +27,12 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
   try {
     L.sess = await resolveSession($, e.cwd, L)
     if (L.sess) {
+      await noteFolder($, L, L.sess)
       await enter($, L, L.sess)
       await crashNotice($, L, L.sess)  // 8.4.12: an earlier session that never ended: one line, a counter
-      await sweepOrphans($, L.sess)  // 8.4.12: orphan session dirs: 7 days, 200 per start
+      const s0 = L.sess
+      await sweepOrphans($, s0)  // 8.4.12: orphan session dirs: 7 days, 200 per start
+      await sweepSeen($, s0)
       await syncStatusline($, L.sess)  // 8.4.12: an installed statusline copy follows the plugin's script (the deleted ace_install_cli.py did it)
       await pruneSearchCache($, L.sess)  // 8.4.12: entries past the 15-min TTL and orphan .used-* files
     }
@@ -52,17 +54,50 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
   return r
 }
 
+// reason `unload` (host type file SessionEndReason: this plugin alone was turned off, reloaded, updated or uninstalled, "and the session goes on without
+// it"; a fresh load fires session.start again in the same session): only THIS LOAD ends, the conversation and its folder go on. Each step says which it is.
+// the host's words (type file: ExitReason of the classic SessionEnd, plus unload); anything else is written as 'unknown'
+export const KNOWN_END_REASONS = ['clear', 'resume', 'logout', 'prompt_input_exit', 'other', 'unload'] as const
+// the folder goes only where the conversation ends for good or moves to another id; on `other` (a finished -p run, a signal, or Claude Code restarting
+// itself under the same id) only for a HEADLESS session and only when this load created the folder (a -p child resuming a live id never removes it):
+// thousands of finished -p runs a day would otherwise pile up for the 7-day sweep. Kept on unload, an interactive `other` and an unknown word.
+const FINAL_END = new Set(['clear', 'resume', 'logout', 'prompt_input_exit'])
+// the marker of a session id seen before (state.ts noteFolder) ages out with the folders' 7-day rule; a file, so its own mtime counts
+async function sweepSeen($: any, s: { root: string; pdir: string; sessionId: string }) {
+  try {
+    const cutoff = await $.clock.now() - ORPHAN_MS
+    const old = ((await $.fs.list(s.pdir).catch(() => [])) as any[]).filter(f => f.kind === 'file' && /^seen-/.test(f.name) && f.name !== `seen-${s.sessionId}` && Number(f.mtimeMs) > 0 && Number(f.mtimeMs) < cutoff)
+    for (const f of old) await rm($, `${s.pdir}/${f.name}`)  // one call per file: the loader takes no spread argument beside $
+  } catch { /* the sweep never blocks the start */ }
+}
 export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: HookArgs<'session.end'>[1], next: HookArgs<'session.end'>[2]) {
   const s = L.sess ?? await ensure($, L).catch(() => null)
+  const reason: string = (KNOWN_END_REASONS as readonly string[]).includes((e as any).reason) ? (e as any).reason : 'unknown'
+  const unload = reason === 'unload'
+  const createdHere = !!s && L.folderCreated === s.sdir
+  const removes = FINAL_END.has(reason) || (reason === 'other' && L.interactive === false && createdHere)
+  // FIRST, before any step that can run into the host's bound: which end this is and what it intends (will_remove; kept_why only when it keeps the folder).
+  // The input names no process or loop (SessionEndInput: reason, sessionId, resume only); interactive (session.start's isInteractive) and created_here
+  // are what this load knows about itself. A final end's outcome is its own row, in the finally below.
+  if (s) await relLog($, s, { timestamp: await nowIso($), event: 'session_end', reason, will_remove: removes,
+    ...(removes ? {} : { kept_why: reason === 'other' && L.interactive === false ? 'not_created_here' : 'reason' }),
+    had_folder: await $.fs.exists(s.sdir).catch(() => false), interactive: L.interactive ?? null, created_here: createdHere, session_id: s.sessionId, source: 'mod' }).catch(() => {})
+  let removed = false, keptWhy = 'error'
+  try { try {
+  // votes: nothing here, with no exception. A vote is in the trace queue from its cast on (io/vote.ts queueVote); the queue outlives the session
   // item 1b: the process exits after this; a self-eval still waiting would take its learn with it. Stop waiting, send H2.
+  // LOAD (also at unload): these promises live in this load's memory and die with it. Inside the guard: a throw here still leaves the outcome row and next(e)
   for (const p of [...L.pendingLearns]) { p.ctl.abort(); await p.flush().catch(() => false) }
-  try {
     if (s) {
-      await flushVote($, L, s).catch(async () => relLog($, s, { timestamp: await nowIso($), event: 'vote_dropped', reason: 'session_end_unflushed', session_id: s.sessionId, source: 'mod' }).catch(() => {}))  // 8.4.5: a pending vote leaves with the session (queued feedback trace), before the dir goes
+      // LOAD (also at unload): the pending action answer is held in this load's memory only
       await endPendingAtExit($, L, 4000).catch(() => {})  // a trigger-at-action answer still pending: its task_ended row + empty receipt (a running search: at most 4 s, as the receipt drain below)
-      await endDeferred($, L, s).catch(() => {})  // 8.4.21: a deferred task is learned as a partial trace (stored for the next start if it fails)
-      await countUnsent($, s).catch(() => {})  // 8.4.21: typed texts that never travelled are counted
+      // SESSION (not at unload): a deferred task is not finished because the plugin reloads; its deferral is on disk
+      if (!unload) await endDeferred($, L, s).catch(() => {})  // 8.4.21: a deferred task is learned as a partial trace (stored for the next start if it fails)
+      // SESSION (not at unload): the typed texts stay in their buffer for a later task of this conversation
+      if (!unload) await countUnsent($, s).catch(() => {})  // 8.4.21: typed texts that never travelled are counted
+      // LOAD (also at unload): mod-ended says this load ended cleanly (no false crash notice for a re-enable after 10 min); the next load's register() resets it
       await markEnded($, L, s)  // a clean end: the next session.start of this project reads it
+      if (!unload) {  // SESSION from here: the end rows and the folder removal
       // A detached learn may still run (it owns its lock): keep the dir until the lock is stale, as ace_session_end.py.
       // 8.4.17: a main task still on disk (and a learn-deferred file) when the session goes ends here: one row per session end (rows only)
       const left = await readState($, s, 'main').catch(() => null)
@@ -86,13 +121,21 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
         const st = await $.fs.stat(`${s.sdir}/${f.name}`).catch(() => null)
         if (st && now - st.mtimeMs < LEARN_LOCK_MS) busy = true
       }
-      if (!busy) await rm($, s.sdir)
+      // the folder goes only on a final end (FINAL_END, a headless other this load created); the outcome row is written in the finally
+      if (busy) keptWhy = 'busy'
+      else if (removes) { keptWhy = 'rm_failed'; removed = (await rm($, s.sdir))?.exitCode === 0 }
+      }
     }
-  } catch { /* never block the exit */ }
+  } finally {  // a final end's outcome, exactly one row: removed (rm exit 0) or kept with why busy | error | rm_failed
+    if (s && removes) await relLog($, s, { timestamp: await nowIso($).catch(() => null), reason, ...(removed ? { event: 'session_folder_removed' } : { event: 'session_folder_kept', why: keptWhy }),
+      session_id: s.sessionId, source: 'mod' }).catch(() => {})
+  } } catch { /* never block the exit */ }
+  // LOAD (also at unload): bounded sends of receipts due now; what is left stays on disk for the next load or session
   // 8.4.25: the show receipts due now, LAST and bounded: at most 2 sends, raced against a 4 s deadline (a hung send never holds the exit; the rest waits for the next start)
   try { if (s) { const deadline = new Promise<void>(r => { $.clock.after(4000, () => r()) }); await Promise.race([drainReceipts($, L, s, { force: true, perRun: 2 }), deadline]) } } catch { /* never block the exit */ }
+  // LOAD (also at unload): this load's memory
   L.tools.clear(); L.toolBytes?.clear(); L.toolBudgetFull?.clear(); L.turnAnchor.clear(); L.spawnPrompts.clear(); L.late.clear(); L.agentTypes.clear(); L.earlyStart.clear()
-  L.agentEffort.clear(); L.domains = null; L.sess = null
+  L.agentEffort.clear(); L.sess = null
   L.reprobeGen++  // 8.2.4: stops a server_error re-probe chain
   return next(e)
 }

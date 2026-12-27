@@ -8,9 +8,11 @@ import { reduceForCache, validCacheMeta } from '../lib/render'
 import { authHeld, holdAuth, isAuthFailure, releaseAuth } from './auth'  // 8.4.1: the guard lives in its own leaf module
 import { REUSE_TTL_MS, reuseEnabled, reuseKey } from '../lib/state'
 import { parseDiffStat } from '../lib/trace'
+import { redactSafe } from '../lib/redact'
+import { cpSlice } from '../lib/text'
 import { serverReachable } from '../handlers/context'
 
-export const SEARCH_MS = 25000, DOMAIN_MS = 17000 // §11 A2: blocking budget per search, retry included
+export const SEARCH_MS = 25000, LATE_MS = 17000 // §11 A2: blocking budget per search, retry included (LATE_MS: a sub-agent's late search at its first tool call)
 // size class of the last server answer in this load (the pattern count the server returned), for a timeout row; 'unknown' before one
 export const sizeClass = (L?: Load) => L?.lastCount === undefined ? 'unknown' : L.lastCount < 10 ? 'small' : L.lastCount < 50 ? 'medium' : 'large'
 export const TRANSIENT_5XX = /\b50[234]\b|bad gateway|service unavailable|gateway time-?out/i
@@ -68,7 +70,7 @@ export async function engineSearch($: any, s: Sess, script: string, query: strin
   for (const [k, v] of Object.entries(origin)) if (v !== undefined && v !== null) payload[k] = v
   let r: any
   try { r = await $.process.run(['node', script], { stdin: JSON.stringify(payload), env: aceEnv(s), timeoutMs: budgetMs }) }
-  catch (err) { noteProcFailure($, err); return /ENOENT|not found/i.test(String(err)) ? { why: 'spawn failed: ' + String(err).slice(0, 200) } : { timeout: true } }
+  catch (err) { noteProcFailure($, err); return /ENOENT|not found/i.test(String(err)) ? { why: 'spawn failed: ' + cpSlice(redactSafe(String(err)), 200) } : { timeout: true } }
   if (r.exitCode === 0) {
     const out = String(r.stdout ?? '').trim()
     for (const text of [out, out.split('\n').pop() ?? '']) {  // a core log line before the JSON (8.1.0 audit): the last line
@@ -77,11 +79,11 @@ export async function engineSearch($: any, s: Sess, script: string, query: strin
     return { why: 'unexpected output (no similar_patterns list)' }
   }
   if (crashed(r)) { const resp = crashedAnswer(r.stdout); return resp ? { resp, crashAfter: crashCode(r) } : { crash: crashCode(r) } }  // 8.4.16: a complete answer is used; else the CLI would die the same way: no fallback
-  return { why: `exit ${r.exitCode}: ${String(r.stderr).trim().slice(0, 200)}` }
+  return { why: `exit ${r.exitCode}: ${cpSlice(redactSafe(String(r.stderr).trim()), 200)}` }  // redacted whole (through control characters), then cut
 }
 // ace_cli.run_search + §11 A1: while pin-backoff is young no pin at all; a locked/empty pinned search is re-run ONCE
 // without the pin, only within what is left of the blocking budget. Every CLI spawn carries --session-id <task session>
-// (cli >= 4.3.1: request field, no sessions.db; capped at 512): `sid` defaults to the pin, domain shift passes it unpinned;
+// (cli >= 4.3.1: request field, no sessions.db; capped at 512): `sid` defaults to the pin;
 // the engine stdin carries the same `sid` as session_id. 8.2.3: `origin` (interactive / human_prompt_count) reaches only
 // the engine's request body; the ace-cli path has no flag for it (deliberate: absent = unknown, the server learns normally).
 // 8.2.4: `L` given, a server answer (engine or CLI, never a cache hit) clears a server_error band (handlers/context.ts).
@@ -152,9 +154,9 @@ export async function search($: any, s: Sess, query: string, pin: string | undef
   // A kill alone may be a slow server. Only a re-run that then answers in less time than the pin was given points
   // at the pin. ponytail: server latency varies, so a false 30-min backoff is possible; a lock probe would need the sqlite path.
   if (killedPin && !r.threw && r.exitCode === 0) await $.fs.write(backoffPath, '')
-  return { resp, error, ms: await $.clock.now() - t0, pinFailed, pinSkipped, pinMs, stderr: String(r.stderr).slice(0, 300), engine: 'cli', engineWhy }
+  return { resp, error, ms: await $.clock.now() - t0, pinFailed, pinSkipped, pinMs, stderr: cpSlice(redactSafe(String(r.stderr)), 300), engine: 'cli', engineWhy }  // the row's stderr_sample: redacted whole, then cut
 }
-// DESIGN §32: hybrid local reuse of ace_search_cache (domain-shift + SubagentStart only; the main prompt search never reads it).
+// DESIGN §32: hybrid local reuse of ace_search_cache (SubagentStart only; the main prompt search never reads it).
 // A hit = same project, exact normalized query, < 15 min, >= 1 pattern, not yet served to this agent. Server results refresh it.
 export const realResp = (r: any) => !!r && !r.error && Array.isArray(r.similar_patterns) && r.similar_patterns.length > 0
 async function cacheLog($: any, s: Sess, event: string, x: Record<string, unknown>) {

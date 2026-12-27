@@ -136,29 +136,34 @@ def errors_log() -> Path:
 RENDER_FULL_PCT_MAX_AGE = 7 * 86400
 
 
-def full_steps_file() -> Path:
-    """Round 5: the server's full-steps kill switch (search response `full_steps`), {"on": bool, "at": <epoch>}."""
-    return data_root() / "full-steps.json"
+def full_steps_file(org, project) -> Path:
+    """Round 5: the server's full-steps kill switch (search response `full_steps`) as the mod stores it PER PROJECT (mod lib/cohort.ts
+    switchFileFor): full-steps-<sha256(org NUL project), 16 hex>.json, {"on": bool, "at": <epoch>, "org", "project"}; no org = ''."""
+    import hashlib
+    h = hashlib.sha256(("%s\0%s" % (org or "", project or "")).encode("utf-8")).hexdigest()[:16]
+    return data_root() / ("full-steps-%s.json" % h)
 
 
-def stored_full_steps() -> bool:
-    """The server may only switch full steps OFF: False only for a stored {"on": false} younger than 7 days; a missing,
-    broken, stale or non-bool file keeps them on (mod lib/cohort.ts storedFullSteps, same rule)."""
+def stored_full_steps(org, project) -> bool:
+    """The server may only switch full steps OFF: False only for a stored {"on": false} of THIS org / project younger than 7 days;
+    a missing, broken, stale, non-bool or other-binding file keeps them on (mod lib/cohort.ts storedFullSteps + io/state.ts readSwitch)."""
     try:
         import json, time
-        d = json.loads(full_steps_file().read_text())
+        d = json.loads(full_steps_file(org, project).read_text())
+        if (d.get("org") or None) != (org or None) or d.get("project") != project:
+            return True
         at = d.get("at")
-        return not (d.get("on") is False and isinstance(at, (int, float)) and time.time() - at < RENDER_FULL_PCT_MAX_AGE)
+        return not (d.get("on") is False and isinstance(at, (int, float)) and not isinstance(at, bool) and time.time() - at < RENDER_FULL_PCT_MAX_AGE)
     except Exception:
         return True
 
 
-def full_steps_enabled() -> bool:
+def full_steps_enabled(org, project) -> bool:
     """Full steps unless ACE_TRACE_FULL_STEPS is 0/false/off/no (any case; mod lib/switches.ts switchOff, always wins) or the
-    server's full_steps:false is stored (stored_full_steps). One reading for the learn and the queue replay."""
+    server's full_steps:false is stored for this org / project (stored_full_steps). The queue replay asks per queued entry."""
     if str(os.environ.get("ACE_TRACE_FULL_STEPS", "")).strip().lower() in ("0", "false", "off", "no"):
         return False
-    return stored_full_steps()
+    return stored_full_steps(org, project)
 
 
 def cli_install_lock() -> Path:

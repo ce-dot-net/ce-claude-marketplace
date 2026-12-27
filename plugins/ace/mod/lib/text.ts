@@ -1,10 +1,13 @@
-// Prompt and path text helpers: machine-prompt / skip rules, abbreviations, domain-to-path match, subagent query,
+// Prompt text helpers: machine-prompt / skip rules, abbreviations, subagent query,
 // code-point slicing. Pure: no `$`, no I/O.
 
 export const cps = (s: string) => Array.from(s)
 export const cpLen = (s: string) => { let n = 0; for (const _ of s) n++; return n }
 export const cpSlice = (s: string, n: number) => cps(s).slice(0, n).join('')
 export const normWs = (t: unknown) => String(t ?? '').split(/\s+/).filter(Boolean).join(' ')
+// a text a SEARCH sends (the sub-agent's brief and description), before it is redacted: the ONE control-character reading is lib/redact.ts
+// controlReadings (four readings of the whole text; blocked = a reading hides a secret, nothing of it may be sent).
+export { controlReadings } from './redact'
 
 // ---------- utils/machine_prompts + ace_before_task._skip_reason ----------
 export const MACHINE_PROMPT_PREFIXES = ['<task-notification', '<agent-message', '<cross-session-message',
@@ -19,6 +22,12 @@ export const LEARNED_MACHINE_ORIGINS = new Set(['scheduled-trigger', 'coordinato
 export const stripMachineWrapper = (t: string) => String(t ?? '')
   .replace(/<\/?(?:cross-session-message|agent-message|task-notification)\b[^>]*>/gi, ' ')
   .replace(/^\s*\[system notification[^\]]*\]/i, ' ').trim()
+// the raw text's leading wrapper, a closed word for log rows (never text)
+export const wrapperOf = (t: string): 'agent_message' | 'cross_session' | 'notification' | 'none' => {
+  const l = String(t ?? '').trimStart().toLowerCase()
+  return l.startsWith('<agent-message') ? 'agent_message' : l.startsWith('<cross-session-message') ? 'cross_session'
+    : l.startsWith('<task-notification') || l.startsWith('[system notification') ? 'notification' : 'none'
+}
 export const isMachinePrompt = (t: string, extra: string[] = []) =>
   [...MACHINE_PROMPT_PREFIXES, ...extra].some(p => (t || '').toLowerCase().trimStart().startsWith(p))
 
@@ -32,6 +41,21 @@ export function skipReason(prompt: string, minChars = 12, extra: string[] = []):
   const low = stripped.toLowerCase()
   if (low.startsWith('/ace-') || low.startsWith('/ace:')) return 'ace_command'
   return null
+}
+
+// the closed set of PromptOrigin kinds (host types: PromptOrigin, on prompt.submit and command.run)
+export const PROMPT_ORIGIN_KINDS = new Set(['composer', 'bridge', 'sdk', 'task-notification', 'scheduled-trigger', 'peer', 'peer-send-message',
+  'projects-relay', 'channel', 'coordinator', 'observer', 'observer-activity', 'auto-continuation', 'unclassified', 'slack-ping', 'plugin'])
+// THE voter rule, the one allow list of every reaction path (typed words, /ace-up /ace-down): only the person's own words vote, origin composer or bridge.
+// No origin object at all (undefined) is a host that stamps none: allowed as before. A host that stamps origins always sends one (`origin` is required on
+// prompt.submit and command.run; an unstamped entry arrives as `unclassified`), so undefined cannot be told from "missing" here and stays allowed.
+// Every other kind, an object without a kind, an unknown word, any junk: not the person.
+export const voterOrigin = (origin: unknown): boolean => origin === undefined
+  || (typeof origin === 'object' && origin !== null && ['composer', 'bridge'].includes((origin as { kind?: unknown }).kind as string))
+// an origin's kind for a log row: a word of the closed set, else 'other' (never free text)
+export const originKindWord = (origin: unknown): string => {
+  const k = typeof origin === 'object' && origin !== null ? (origin as { kind?: unknown }).kind : undefined
+  return typeof k === 'string' && PROMPT_ORIGIN_KINDS.has(k) ? k : 'other'
 }
 
 // mod-only: slash commands that carry no task of their own (ACE's, and session built-ins whose arguments are not work).
@@ -55,22 +79,6 @@ export function expandAbbreviations(prompt: string): string {
   return r.trim()
 }
 
-// ---------- ace_domain_shift.match_domain_to_path ----------
-export function matchDomainToPath(domain: string, path: string): boolean {
-  const words = domain.toLowerCase().split(/[-\s]+/).filter(w => w.length >= 3)
-  for (const seg of path.toLowerCase().split(/[/._\-\s]+/)) {
-    if (seg.length < 3) continue
-    for (const w of words) {
-      let n = 0; while (n < w.length && n < seg.length && w[n] === seg[n]) n++
-      if (seg === w || n >= 4) return true
-    }
-  }
-  return false
-}
-export const domainNames = (domains: Record<string, unknown>) =>
-  [...new Set(Object.keys(domains).map(k => k.split(':')[0]!.toLowerCase()))].sort()
-export const basenameQuery = (p: string) => (p.replace(/\/+$/, '').split('/').pop() || '').replace(/\.[^.]*$/, '')
-
 // ---------- ace_subagent_start ----------
 // Workflow agents get a fixed harness preamble ending in this marker; it would make every query identical.
 const WORKFLOW_MARKER = 'The computed task text follows:'
@@ -79,6 +87,6 @@ export function subagentBrief(prompt: string): string {
   const i = prompt.indexOf(WORKFLOW_MARKER)
   return (i >= 0 ? prompt.slice(i + WORKFLOW_MARKER.length) : prompt).trim()
 }
-// Its first 500 code points: the search query, its reuse key, the skip rules and the learn's trivial gate.
+// Its first 500 code points: the skip rules and the learn's trivial gate (always), and the search text of the form head500 (lib/search_text.ts).
 export const SUBAGENT_QUERY_MAX = 500
 export const subagentQuery = (prompt: string): string => cpSlice(subagentBrief(prompt), SUBAGENT_QUERY_MAX)

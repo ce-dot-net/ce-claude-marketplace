@@ -2,7 +2,7 @@
 // reuse-cache keys (ace_search_cache). No `$`, no I/O.
 import { sha256Hex } from './cohort'
 import { cpSlice } from './text'
-import { redact } from './redact'
+import { redactSafe } from './redact'
 import { shapeTask } from './paste'
 import { isValidPatternId, STATE_CAP } from './render'
 import { CONTENT_CAP } from './evidence'
@@ -72,9 +72,12 @@ export type StateUpdate = { shown?: ShownSearch; scores?: ShownScore[]; rendered
   contents?: Record<string, string>; evalStats?: { avg_relevance: number; domains: number }
   searchOrg?: string; searchProject?: string
   forkOf?: string
-  promptAt?: string  // 8.4.22: when the task's prompt was submitted (ISO 8601 UTC) -> trace.timestamp
   taskAnswerEnd?: string  // 8.4.22: the last visible answer paragraph before the task's prompt (redacted, taken at typing, only with the gate open) -> trace.task_answer_end
   after?: number  // 8.4.23: the tool steps of the task done when ids were delivered WITH a tool result (the step that carried them counts as done): a NEW id is credited by later steps only; absent = the task start
+  continuationOf?: string; continuationSeq?: number  // wake continuation (io/continuation.ts): the original task id and this continuation's number
+  machineStretch?: boolean  // a machine stretch (io/continuation.ts): learned only with >= 3 calls and a state-changing one
+  stretchOf?: string  // a main stretch: the task that made its launching call, sent or not (io/reaction.ts answer count; never in a trace)
+  nonVoter?: boolean  // the task's prompt may not vote (lib/text.ts voterOrigin: sdk, channel, slack-ping, ...): its turn never moves the vote target
   startHead?: string; promptId?: string; taskOrigin?: string }  // 8.4.6 promptId: Claude Code's prompt_id of the task (the Python Stop's rebind anchor)  // 8.4.6: HEAD at task start ('' = none): the base of git.session_commits  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
 export function mergeState(prior: any, u: StateUpdate): any {
   const p = prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : {}
@@ -90,7 +93,7 @@ export function mergeState(prior: any, u: StateUpdate): any {
   }
   // full steps: the whole request (patterns_used_state.USER_PROMPT_MAX, same value); round 5 F14: a NEW prompt is redacted on write
   // a message with a paste tag is shaped by lib/paste.ts HERE, where the raw text still exists; any other is stored as before
-  const up = !u.userPrompt ? p.user_prompt : shapeTask(u.userPrompt, USER_PROMPT_MAX)?.text ?? redact(cpSlice(u.userPrompt, USER_PROMPT_MAX))
+  const up = !u.userPrompt ? p.user_prompt : shapeTask(u.userPrompt, USER_PROMPT_MAX)?.text ?? cpSlice(redactSafe(u.userPrompt), USER_PROMPT_MAX)  // redacted whole, then cut
   if (up) state.user_prompt = up
   const rc = u.rendered ?? p.rendered_context
   if (rc !== undefined && rc !== null) state.rendered_context = cpSlice(rc, STATE_CAP)
@@ -119,8 +122,6 @@ export function mergeState(prior: any, u: StateUpdate): any {
   if (typeof pi === 'string' && pi) state.prompt_id = pi
   const fo = u.forkOf ?? p.fork_of_retrieval_id  // mod-only (after the Python keys): the fork marker's parent retrieval
   if (fo) state.fork_of_retrieval_id = fo
-  const pa = u.promptAt ?? p.prompt_at  // 8.4.22 (mod-only): the prompt's own time
-  if (typeof pa === 'string' && pa) state.prompt_at = pa
   const tae = u.taskAnswerEnd ?? p.task_answer_end  // 8.4.22 (mod-only)
   if (typeof tae === 'string' && tae) state.task_answer_end = tae
   // 8.4.12 (mod-only, last): shown_searches = per search what it showed; the same retrieval_id twice = union, order kept. Absent when nothing was shown.
@@ -170,6 +171,12 @@ export function mergeState(prior: any, u: StateUpdate): any {
   if (u.renderedShown !== undefined) { if (u.renderedShown.length) for (const [id, t] of Object.entries(u.renderedContents ?? {})) { const n = isValidPatternId(id) && typeof t === 'string' ? cpSlice(t, CONTENT_CAP) : ''; if (n && pc[id] !== n) rco[id] = n } }
   else if (p.rendered_contents && typeof p.rendered_contents === 'object' && !Array.isArray(p.rendered_contents)) for (const [id, t] of Object.entries(p.rendered_contents as Record<string, string>)) if (pc[id] !== t) rco[id] = t
   if (Object.keys(rco).length) state.rendered_contents = rco
+  const co = u.continuationOf ?? p.continuation_of, cs = u.continuationSeq ?? p.continuation_seq  // mod-only, last: a continuation state's marker (io/continuation.ts)
+  if (typeof co === 'string' && co && Number.isInteger(cs) && cs > 0) { state.continuation_of = co; state.continuation_seq = cs }
+  if (u.machineStretch ?? p.machine_stretch) state.machine_stretch = true
+  const so = u.stretchOf ?? p.stretch_of
+  if (typeof so === 'string' && so) state.stretch_of = so  // mod-only, last, only on a stretch
+  if (u.nonVoter ?? p.non_voter) state.non_voter = true  // mod-only, last, only when true: a voter's state is byte-identical to before
   return state
 }
 
@@ -178,4 +185,4 @@ export const REUSE_TTL_MS = 15 * 60_000
 export const normalizeQuery = (q: string) => String(q ?? '').replace(/<task-id>[\s\S]*?<\/task-id>/gi, ' ').split(/\s+/).filter(Boolean).join(' ').toLowerCase()
 // 8.4.12: the org is part of the key (an entry of another org, or an old key without it, never matches and is pruned at its TTL)
 export const reuseKey = (org: string | undefined, project: string, kind: string, query: string) => sha256Hex([org ?? '', project, kind, normalizeQuery(query)].join('\x1f'))
-export const reuseEnabled = (raw: unknown, kind: string) => (raw == null ? 'domain,subagent' : String(raw)).split(',').map(x => x.trim()).includes(kind)
+export const reuseEnabled = (raw: unknown, kind: string) => (raw == null ? 'subagent' : String(raw)).split(',').map(x => x.trim()).includes(kind)

@@ -95,7 +95,8 @@ export const SCENARIOS: Record<string, Sc> = {
 const VOTE_FILES = ['pending-downvote.json', 'pending-upvote.json', 'last-downvoted-task']
 // 8.4.23: shown_count, evidenced_count, vote_scope (rejection_check), kept_past_taskless (upvote_check) postdate the frozen 8.4.2 rows;
 // reaction_id, target_kind, target_state (io/reaction.ts counters, pinned in reaction.test.ts) too
-const norm = (r: any) => { const { timestamp, model_ms, shown_count, evidenced_count, vote_scope, kept_past_taskless, reaction_id, target_kind, target_state, ...x } = r; return { ...x, model_ms: model_ms === undefined ? undefined : typeof model_ms } }
+// interactive (rejection_check / upvote_check, pinned in vote_direct.test.ts) too
+const norm = (r: any) => { const { timestamp, model_ms, shown_count, evidenced_count, vote_scope, kept_past_taskless, reaction_id, target_kind, target_state, interactive, ...x } = r; return { ...x, model_ms: model_ms === undefined ? undefined : typeof model_ms } }
 export const lma = (h: any) => { const t = h.files.get(`${SDIR}/last-main-applied.json`); if (t === undefined) return null; const { retrieval_id, shown_ids, state, ...x } = JSON.parse(t); return x }  // state: the record state (io/reaction.ts), pinned in reaction.test.ts
 // task ids are random: each distinct uuid becomes U<n> in order of first appearance (its 8-char prefix U<n>.8)
 const canon = (o: any) => {
@@ -112,7 +113,15 @@ const canon = (o: any) => {
 // The local join keys reaction_id and path (io/reaction.ts, at the end of the file; never sent) are cut the same way.
 const noRid = (t: string | undefined) => t?.replace(/,"retrieval_id":"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/, '')
   .replace(/,"reaction_id":"[0-9a-f-]{36}","path":"[a-z_]+"(,"lock_key":"[^"]*")?/, '')
-const voteFiles = (h: any) => Object.fromEntries(VOTE_FILES.map(f => [f, noRid(h.files.get(`${SDIR}/${f}`)) ?? null]))
+// The lock file is gone (a vote goes straight into the queue; the per-task claim dir says the task is voted): the 8.4.2 lock value is compared with
+// the NEWEST claim dir's task ('weak:<task>' for a weak one), the value that lock would have held.
+const claimLock = (h: any): string | null => {
+  const c = [...h.files.keys()].filter((k: string) => k.startsWith(`${SDIR}/vote-claim-`)).pop()
+  if (!c) return null
+  const n = c.slice(`${SDIR}/vote-claim-`.length)
+  return n.startsWith('weak-') ? `weak:${n.slice(5)}` : n
+}
+const voteFiles = (h: any) => Object.fromEntries(VOTE_FILES.map(f => [f, f === 'last-downvoted-task' ? claimLock(h) : noRid(h.files.get(`${SDIR}/${f}`)) ?? null]))
 
 // respExtra: changes every search answer (e.g. adds followup_judging); none = the plain fixture, as captured on 8.4.2
 export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<string, string> = {}, extraEnv: Record<string, string> = {}, respExtra?: (o: any) => void) {
@@ -136,15 +145,29 @@ export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<strin
     await done($, 'did something else')
     await settle()
   }
-  const rows = h.rows().filter((x: any) => ['rejection_check', 'rejection_detected', 'upvote_check'].includes(x.event)).map(norm)
-  return { h, snap: canon(dropStale(dropStatus({ afterReply, rows, end: { files: voteFiles(h), lma: lma(h) },
+  // a sink session sends no vote: 8.4.2 wrote failed null / downvote_sent true and sent nothing; the vote now ends vote_dropped sink AT CAST and the
+  // judge rows say so (failed vote_dropped, downvote_sent false: pinned in vote_direct.test.ts). Only for a vote dropped as sink, compared as captured.
+  const sunk = h.rows().some((x: any) => x.event === 'vote_dropped' && x.reason === 'sink')
+  const sink842 = (r: any) => !sunk ? r : r.failed === 'vote_dropped' ? { ...r, failed: null } : r.event === 'rejection_detected' && r.downvote_sent === false ? { ...r, downvote_sent: true } : r
+  const rows = h.rows().filter((x: any) => ['rejection_check', 'rejection_detected', 'upvote_check'].includes(x.event)).map(norm).map(sink842)
+  return { h, snap: canon(dropStale(dropStatus(noVote({ afterReply, rows, end: { files: voteFiles(h), lma: lma(h) },
     feedback: h.learns().map((r: any) => h.trace(r).feedback ?? null), enqueued: h.enqueued.map((q: any) => JSON.parse(q.body ?? '{}').feedback ?? null),
     model: h.modelCalls.filter((c: any) => c.system !== APPROVAL_SYSTEM).map((c: any) => c.system === REJECTION_SYSTEM ? 'rejection' : 'other'),
     // review S3: the whole sent traces, the learn argv (incl. the launcher meta) and the sink files
     full: { traces: h.learns().map((r: any) => h.trace(r)), argv: h.learns().map((r: any) => r.argv), parked: h.enqueued.map((q: any) => ({ argv: q.argv, body: JSON.parse(q.body ?? 'null') })),
       sink: [...h.files.keys()].filter((k: string) => k.startsWith('/home/u/sink/')).map((k: string) => JSON.parse(h.files.get(k)!))
-        .sort((a: any, b: any) => String(a.result?.summary).localeCompare(String(b.result?.summary))) } }))) }
+        .sort((a: any, b: any) => String(a.result?.summary).localeCompare(String(b.result?.summary))) } })))) }
 }
+// Every vote goes straight into the queue on its own feedback-only trace now (io/vote.ts queueVote; pinned in vote_direct.test.ts): the 8.4.2 capture
+// carried it in the next learn trace. Both sides are compared WITHOUT the vote's way out: the learn traces' feedback (the actual one has none), the
+// pending vote files, and the queued feedback-only traces. Every other byte (rows, the lock = the claim, the record, the traces, argv, model calls) is still compared.
+const isVoteOnly = (b: any) => !!b && b.feedback !== undefined && Array.isArray(b.trajectory) && !b.trajectory.length
+const noFb = (t: any) => { if (!t || typeof t !== 'object') return t; const { feedback, ...x } = t; return x }
+const noVoteFiles = (f: any) => f && { ...f, 'pending-downvote.json': null, 'pending-upvote.json': null }
+export const noVote = (v: any): any => ({ ...v,
+  ...(v.afterReply ? { afterReply: { ...v.afterReply, files: noVoteFiles(v.afterReply.files) } } : {}), end: { ...v.end, files: noVoteFiles(v.end.files) },
+  feedback: v.feedback.map(() => null), enqueued: v.enqueued.filter((f: any) => f === null),
+  full: { ...v.full, traces: v.full.traces.map(noFb), parked: v.full.parked.filter((q: any) => !isVoteOnly(q.body)), sink: v.full.sink.map(noFb) } })
 
 // every trajectory step of a sent trace now carries `status` (ok | failed | denied | interrupted | unknown); the 8.4.2 golden has none, so the
 // ACTUAL snapshot is compared without that key on trajectory steps (an object with both `step` and `tool`); everything else stays byte-identical.
@@ -163,9 +186,8 @@ const dropStale = (v: any): any => {
   const o: any = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dropStale(x)]))
   if (o.event === 'execution') { delete o.used_evidence; for (const k of ['self_eval', 'self_eval_ms', 'self_eval_ids', 'self_eval_model']) delete o[k] }
   if (o.event === 'rejection_check') delete o.weak  // weak rejection: a reject verdict in [0.5, 0.8) says weak 'off' while the capabilities are off (pinned in weak_rejection.test.ts)
-  if ('answer_tail' in o && 'applied_log_ids' in o) delete o.applied_evidence  // the vote record gains the per-id evidence (weak rejection; pinned in weak_rejection.test.ts)
+  if ('answer_tail' in o && 'applied_log_ids' in o) delete o.declared_ids  // the vote record gains the declared ids (weak rejection, local; pinned in weak_rejection.test.ts)
   if (typeof o.event === 'string') delete o.plugin_version  // 8.4.24: every relevance row carries it; pinned in plugin_version_row.test.ts
-  if (o.trajectory) delete o.timestamp  // 8.4.22: the prompt's time, a new trace field; pinned in trace_timestamp.test.ts (a git block's own timestamp stays: it has no trajectory)
   if (o.trajectory) delete o.shown_by_retrieval  // 8.4.12: a new top-level trace field the 8.4.2 golden cannot have; pinned in shown_by_retrieval.test.ts
   if (o.trajectory && o.metadata?.stale_check) { delete o.metadata.stale_check; if (!Object.keys(o.metadata).length) delete o.metadata }
   return o
@@ -194,4 +216,5 @@ const CHILD_HEAD = 'import json,os,re,subprocess,sys,time\n'
 const maskChild = (v: any): any => typeof v === 'string'
   ? (v.startsWith(CHILD_HEAD) ? '<LEARN_CHILD>' : v.replace(/"import json,os,re,subprocess,sys,time\\n(?:[^"\\]|\\.)*"/g, '"<LEARN_CHILD>"'))
   : Array.isArray(v) ? v.map(maskChild) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskChild(x)])) : v
-export const GOLDEN: any = maskChild({ ...G845, sink_phrase_down: sink845(G845.sink_phrase_down) })
+const G846: any = maskChild({ ...G845, sink_phrase_down: sink845(G845.sink_phrase_down) })
+export const GOLDEN: any = Object.fromEntries(Object.entries(G846).map(([k, v]) => [k, noVote(v)]))

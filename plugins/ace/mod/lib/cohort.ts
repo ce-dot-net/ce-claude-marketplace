@@ -103,32 +103,50 @@ const bindingHash = (org: string | null | undefined, project: string) => sha256H
 // (io/state.ts readSwitch / writeSwitch), so B's search never changes A's render shares, vote gates or kill switches.
 export const switchFileFor = (file: string, org: string | null | undefined, project: string) => file.replace(/\.json$/, `-${bindingHash(org, project)}.json`)
 export const FOLLOWUP_FILE = 'followup-judging.json', UNRESOLVED_FILE = 'feedback-unresolved.json'
-// 8.4.5 vote_scope: the search response's `supports` array lists "vote_scope" when the server reads feedback.vote_scope. Same rules as
-// feedback_unresolved (stored {on, at, org, project} per binding; storedUnresolved reads it). No env knob. An automatic vote on the shown set needs it.
-export const VOTE_SCOPE_FILE = 'vote-scope.json'
-export const serverVoteScope = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('vote_scope')
-// 8.4.21 C515 user_messages: the search response's `supports` array lists "user_messages" when the server reads trace.user_messages. Same rules as
-// vote_scope (stored {on, at, org, project} per binding, read by storedUnresolved). No env knob; the local setting is the key userMessages in .ace/config.json (io/usermsg.ts).
-export const USER_MESSAGES_FILE = 'user-messages.json'
-export const PARTIAL_TRACES_FILE = 'partial-traces.json'
-// 8.4.21: supports contains "partial_traces": the server takes a trace with partial_deferred: true (outcome unknown). Same rules as vote_scope.
-export const serverPartialTraces = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('partial_traces')
-export const serverUserMessages = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('user_messages')
-// 8.4.22: supports contains "task_answer_end": the server reads trace.task_answer_end. Same rules as user_messages (and it needs that gate too).
-export const TASK_ANSWER_END_FILE = 'task-answer-end.json'
-export const serverTaskAnswerEnd = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('task_answer_end')
-// 8.4.24: supports contains "action_trigger": the server answers the extra search at the first relevant tool step (body origin "action"). Same rules as user_messages; no env knob.
-export const ACTION_TRIGGER_FILE = 'action-trigger.json'
-export const serverActionTrigger = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('action_trigger')
-// 8.4.25: supports contains "show_receipt": the server takes POST /retrieval/{id}/shown (rc187). Same rules as action_trigger; no env knob.
-export const SHOW_RECEIPT_FILE = 'show-receipt.json'
-export const serverShowReceipt = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('show_receipt')
-// supports contains "applied_evidence": the server reads trace.applied_evidence (log id -> declared_own | declared_bare | declared_task | self_eval | mentioned | token, lib/declare.ts). Same rules as show_receipt; no env knob.
-export const APPLIED_EVIDENCE_FILE = 'applied-evidence.json'
-export const serverAppliedEvidence = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('applied_evidence')
-// supports contains "weak_rejection": the server takes a downvote with detect_source 'model_weak' (a Haiku reject verdict below the strong gate; declared ids only). Same rules; no env knob.
-export const WEAK_REJECTION_FILE = 'weak-rejection.json'
-export const serverWeakRejection = (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes('weak_rejection')
+// The rule: a changed client contract gets a NEW capability word, and a new word is a new file by itself (an older plugin of the same project keeps reading
+// its own word and file, so it never acts on a contract it does not implement). One entry per `supports` word: its file and what the client sends or does
+// behind it. Every reader and file constant below takes its word and file FROM this table (supported / CAP), so the table cannot drift from what is read.
+// tests/capability_words.test.ts pins each descriptor's and file's sha256: changing a descriptor means the contract changed, which needs a new word and a
+// new file, not a new hash. A tripwire for the developer, not a proof. The test cannot see a behaviour change behind an unchanged descriptor. A new word
+// must be added to this table to be readable at all.
+// Retired words, never read or written: action_trigger (8.4.24-8.4.26 run a BLOCKING action search on it), applied_evidence (8.4.26/27 send the class
+// `declared` on it) and applied_evidence_classes (the server never reads per-lesson evidence); a neighbour of the same project keeps their files.
+export const CAPABILITY_CONTRACTS = {
+  vote_scope: { file: 'vote-scope.json', contract: 'feedback.vote_scope on evidenced votes; an automatic vote may target the shown set' },
+  user_messages: { file: 'user-messages.json', contract: "trace.user_messages: the main task's delivered mid-turn typed texts, redacted, bounded" },
+  partial_traces: { file: 'partial-traces.json', contract: 'a trace with partial_deferred true and no result.success for a task learned before its outcome' },
+  task_answer_end: { file: 'task-answer-end.json', contract: "trace.task_answer_end: the last visible answer paragraph before the task's prompt, redacted" },
+  action_trigger_async: { file: 'action-trigger-async.json', contract: 'extra search at the first relevant tool step, non-blocking, origin action, result delivered at a later main tool end' },
+  show_receipt: { file: 'show-receipt.json', contract: 'POST /retrieval/{id}/shown with the log ids the client actually showed' },
+  weak_rejection: { file: 'weak-rejection.json', contract: 'downvote with detect_source model_weak on declared_own / declared_bare ids only' },
+} as const
+export type CapabilityWord = keyof typeof CAPABILITY_CONTRACTS
+// the table's words as values (CAP.x === 'x'), so a reader names its word only through the table
+const CAP = Object.fromEntries(Object.keys(CAPABILITY_CONTRACTS).map(w => [w, w])) as { [W in CapabilityWord]: W }
+// the one lookup: does this search answer's `supports` list name the word? undefined = the answer carries no `supports` at all
+const supported = (word: CapabilityWord) => (resp: any): boolean | undefined => !resp || typeof resp !== 'object' || !('supports' in resp) ? undefined : Array.isArray(resp.supports) && resp.supports.includes(word)
+// 8.4.5 vote_scope: the server reads feedback.vote_scope. Stored {on, at, org, project} per binding (storedUnresolved reads it). No env knob. An automatic vote on the shown set needs it.
+export const VOTE_SCOPE_FILE = CAPABILITY_CONTRACTS.vote_scope.file
+export const serverVoteScope = supported(CAP.vote_scope)
+// 8.4.21 user_messages: the server reads trace.user_messages. Same rules as vote_scope; the local setting is the key userMessages in .ace/config.json (io/usermsg.ts).
+export const USER_MESSAGES_FILE = CAPABILITY_CONTRACTS.user_messages.file
+export const serverUserMessages = supported(CAP.user_messages)
+// 8.4.21: partial_traces: the server takes a trace with partial_deferred: true (outcome unknown). Same rules as vote_scope.
+export const PARTIAL_TRACES_FILE = CAPABILITY_CONTRACTS.partial_traces.file
+export const serverPartialTraces = supported(CAP.partial_traces)
+// 8.4.22: task_answer_end: the server reads trace.task_answer_end. Same rules as user_messages (and it needs that gate too).
+export const TASK_ANSWER_END_FILE = CAPABILITY_CONTRACTS.task_answer_end.file
+export const serverTaskAnswerEnd = supported(CAP.task_answer_end)
+// action_trigger_async: the non-blocking action search (8.4.27+). Same rules as user_messages; no env knob.
+export const ACTION_TRIGGER_ASYNC_FILE = CAPABILITY_CONTRACTS.action_trigger_async.file
+export const serverActionTriggerAsync = supported(CAP.action_trigger_async)
+// 8.4.25: show_receipt: the server takes POST /retrieval/{id}/shown (rc187). Same rules; no env knob.
+export const SHOW_RECEIPT_FILE = CAPABILITY_CONTRACTS.show_receipt.file
+export const serverShowReceipt = supported(CAP.show_receipt)
+// weak_rejection: the server takes a downvote with detect_source 'model_weak' (a Haiku reject verdict below the strong gate; declared_own / declared_bare
+// ids only, the vote record's local declared_ids), opened by this word alone. Same rules; no env knob.
+export const WEAK_REJECTION_FILE = CAPABILITY_CONTRACTS.weak_rejection.file
+export const serverWeakRejection = supported(CAP.weak_rejection)
 // weak_rejection is a vote switch: it counts only while younger than the vote age limit (6 h), not the 7 days of the other switches (a stale announcement must not let a weak vote go out)
 export const WEAK_REJECTION_MAX_AGE_S = 6 * 3600
 export function storedWeakRejection(text: string | undefined, nowMs: number): boolean {

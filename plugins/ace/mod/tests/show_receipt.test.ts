@@ -120,17 +120,9 @@ test('fully filtered result (everything already visible): nothing shown, sent', 
   await until(() => sends(h).length >= 2)
   expect([entryOf(h, R2)!.shown_log_ids, entryOf(h, R2)!.nothing_shown]).toEqual([[], true])
 })
-test('other delivery points: agent spawn, domain shift', async ($, on) => {
-  const seq = [S8, withRid(R2), withRid(R3)]; let i = 0
-  const h = mk({ on, files: DOMAINS, opts: { search: () => ({ stdout: seq[Math.min(i++, 2)]! }) } }); await start($)
-  await spawn($, 'review the domain shift python port for parity bugs')
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  await until(() => sends(h).length >= 2)
-  expect(entries(h).map(x => x.e.origin).sort()).toEqual(['agent', 'domain'])
-})
 test('trigger at action: receipt origin action, also on the control arm (nothing shown)', async ($, on) => {
-  const ACT = `${ROOT}/${C.switchFileFor('action-trigger.json', 'org_t', PRJ)}`
-  const eng = (stdin?: string) => { const b = JSON.parse(stdin ?? '{}'); const d = JSON.parse(b.origin === 'action' ? withRid(R2) : S100); return { stdout: JSON.stringify({ ...d, supports: ['action_trigger', 'show_receipt'] }) } }
+  const ACT = `${ROOT}/${C.switchFileFor('action-trigger-async.json', 'org_t', PRJ)}`
+  const eng = (stdin?: string) => { const b = JSON.parse(stdin ?? '{}'); const d = JSON.parse(b.origin === 'action' ? withRid(R2) : S100); return { stdout: JSON.stringify({ ...d, supports: ['action_trigger_async', 'show_receipt'] }) } }
   const h = host(on, { engine: eng, env: { ACE_AB_CONTROL_PCT: '100' }, files: { ...ON, [ACT]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }), [`${PROOT}/engine/search.js`]: '' } })
   await start($); await submit($); await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   await $.tool.call({ tool: 'Read', file_path: `${CWD}/src/deep/foo.py` } as any)

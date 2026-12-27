@@ -909,7 +909,7 @@ export const secretKey848 = (k: string) => {
 // vocabulary); deepRedact = its union with the additions inside strings and the added key words (a value under a key that is a secret only for the
 // additions, e.g. sort-key or tls.key, is dropped too: a false positive of the additions, never below 8.4.8).
 type Deep = { str: (s: string) => string, key: (k: string) => boolean }
-const DEEP_FINAL: Deep = { str: s => redact(s), key: k => secretKey(k) }  // secretKey (full redact) covers secretKey848 (pass 1 is inside redact)
+const DEEP_FINAL: Deep = { str: s => redactSafe(s), key: k => keyForms(k).some(secretKey) }  // secretKey (full redact) covers secretKey848 (pass 1 is inside redact)
 const DEEP_PASS1: Deep = { str: s => redactPass1(s), key: k => secretKey848(k) }
 export function deepRedact(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_FINAL) }
 export function deepRedactPass1(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_PASS1) }
@@ -925,11 +925,27 @@ function deepWalk(v: any, depth: number, f: Deep): any {
 }
 // The entries of an object: secret keys and name/value pairs drop their value; a PII key (email, mail, iban, phone, tel, telefon, ...)
 // gives its value a kind (Round 13), which also holds for every element and nested value below it (Round 15: arrays, objects).
+// keys repeat (the same few names in every tool result): memoised per reading, ponytail: a cap of 10k keys, then no more caching
+const keyStrCache = new Map<string, string>()
+const keyStr = (f: Deep, k: string): string => {
+  const c = (f === DEEP_FINAL ? 'F' : 'P') + k
+  let r = keyStrCache.get(c)
+  if (r === undefined) { r = f.str(k); if (keyStrCache.size < 10_000) keyStrCache.set(c, r) }
+  return r
+}
+// A KEY is redacted like a string value (an e-mail address or a token used as a key); a redacted key that collides with another gets _2, _3 ...
 function deepObject(v: any, depth: number, inherited: string | undefined, nv: boolean, f: Deep): any {
+  const used = new Set<string>()
+  const outKey = (k: string) => {
+    let r = keyStr(f, k)
+    if (r !== k) for (let i = 2, b = r; used.has(r) || (r !== k && Object.prototype.hasOwnProperty.call(v, r)); i++) r = `${b}_${i}`
+    used.add(r)
+    return r
+  }
   return Object.fromEntries(Object.entries(v).map(([k, x]) => {
-    if (f.key(k) || (nv && k === 'value')) return [k, '[redacted]']
-    const kind = piiKind(k) ?? inherited
-    return [k, kind ? kindValue(x, kind, depth + 1, f) : deepWalk(x, depth + 1, f)]
+    if (f.key(k) || (nv && k === 'value')) return [outKey(k), '[redacted]']
+    const kind = keyForms(k).map(x => piiKind(x)).find(Boolean) ?? inherited
+    return [outKey(k), kind ? kindValue(x, kind, depth + 1, f) : deepWalk(x, depth + 1, f)]
   }))
 }
 function kindValue(x: any, kind: string, depth: number, f: Deep): any {
@@ -946,3 +962,37 @@ function kindValue(x: any, kind: string, depth: number, f: Deep): any {
 // searched as before (the skip is a privacy rule, not a content filter).
 export const redactedEmpty = (raw: unknown, red: unknown): boolean => red !== raw
   && !/[\p{L}\p{N}]/u.test(String(red ?? '').replace(/\[redacted(?::[^\]\s]*)?\]/g, ' '))
+
+// redactSafe: redact() for any text from outside (tool output, prompts, answers) before it leaves the machine or reaches a model.
+// A control character or a terminal escape sequence inside a secret (a colour code in a key, a NUL, a lone CR, between a
+// `password` cue and its colon) would hide it from the rules. controlReadings is the ONE reading of such text (lib/text.ts re-exports it
+// for the sub-agent search text, lib/search_text.ts):
+//  1. CRLF and a lone CR become newline (a carriage return is a line break: redaction sees what follows it at a line start);
+//  2. no control and no escape sequence: the text as it is, `controls` false (redactSafe: redact(text), unchanged);
+//  3. else four readings of the WHOLE text: the text itself (n), RAW = only the control BYTES removed (a sequence's printable characters stay: a
+//     window title or a malformed `ESC [` can carry a cue or a value), G = every control and whole sequence deleted, S = each replaced by one space;
+//     redaction changes none of them -> S (readable); it changes any -> blocked (redactSafe: CONTROL_MARK for the WHOLE text, fail closed).
+// Sequences: CSI (ESC [ or 0x9b ... final byte), the string sequences OSC / DCS / SOS / PM / APC (7-bit ESC ] P X ^ _ or 8-bit 0x9d 0x90 0x98 0x9e 0x9f)
+// up to BEL or ST (ESC \ or 0x9c), bounded to the line, and the short escapes (ESC, intermediates, final byte). Controls: every C0 / C1 character but
+// newline and tab (NUL, CR, VT, FF, NEL included), and DEL.
+export const CONTROL_MARK = '[redacted:control-text]'
+const ESC_SEQ = /(?:\x1b\[|\x9b)[0-?]*[ -\/]*[@-~]|(?:\x1b[\]PX^_]|[\x90\x98\x9d\x9e\x9f])[^\x07\x1b\x9c\n]*(?:\x07|\x1b\\|\x9c)?|\x1b[ -\/]*[0-~]/
+const CONTROL = new RegExp(ESC_SEQ.source + '|[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]', 'g')
+const HAS_CONTROL = new RegExp(CONTROL.source)
+const CONTROL_BYTE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
+export function controlReadings(t: unknown): { text: string; blocked: boolean; controls: boolean } {
+  const n = String(t ?? '').replace(/\r\n?/g, '\n')
+  if (!HAS_CONTROL.test(n)) return { text: n, blocked: false, controls: false }
+  const RAW = n.replace(CONTROL_BYTE, ''), G = n.replace(CONTROL, ''), S = n.replace(CONTROL, ' ')
+  return [n, RAW, G, S].some(x => redact(x) !== x) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
+}
+// a KEY (deepRedact's key classifier, a {name, value} pair's name, the personal-data key kinds) with a control character: each reading of it is classified
+const keyForms = (k: string): string[] => {
+  const n = String(k).replace(/\r\n?/g, '\n')
+  return HAS_CONTROL.test(n) ? [n, n.replace(CONTROL_BYTE, ''), n.replace(CONTROL, ''), n.replace(CONTROL, ' ')] : [k]
+}
+export function redactSafe<T>(text: T): T {
+  if (typeof text !== 'string' || !text) return text
+  const c = controlReadings(text)
+  return (!c.controls ? redact(c.text) : c.blocked ? CONTROL_MARK : c.text) as any
+}

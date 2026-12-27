@@ -5,7 +5,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import * as R from '../lib/render.ts'
-import { CEILING, renderBudget, renderDomainShift } from '../lib/render.ts'
+import { CEILING, renderBudget, renderAction } from '../lib/render.ts'
 import { FRAMING_LINE, injectedContents, usedPatternIds } from '../lib/evidence.ts'
 import { HINT_LINE } from '../lib/declare.ts'
 import { HUMAN, PDIR, SDIR, TAIL, host, submit } from './helpers.ts'
@@ -174,20 +174,20 @@ test('Ev: the first evidence line stays even when it repeats the content', () =>
   expect(ctx.includes('  Why:')).toBe(false)
 })
 
-// ---------- domain shift: same gate, same ceiling ----------
-test('domain shift: same gate (a steep drop hides nothing), compact text, the tail inside the ceiling', () => {
-  const r = renderDomainShift(resp([pat(0, 1.0), pat(1, 0.96), pat(2, 0.5)]), 'ace-cli', '\n' + FRAMING_LINE)
+// ---------- the action-search block (the compact render the removed domain shift used): same gate, same ceiling ----------
+test('action-search block: same gate (a steep drop hides nothing), compact text, the tail inside the ceiling', () => {
+  const r = renderAction(resp([pat(0, 1.0), pat(1, 0.96), pat(2, 0.5)]), 'run', '\n' + FRAMING_LINE)
   expect(shownIds(r)).toEqual([id(0), id(1), id(2)])
-  expect(r.context.startsWith('<ace-patterns-domain-shift domain="ace-cli">')).toBe(true)
-  expect(r.context.endsWith('</ace-patterns-domain-shift>\n' + FRAMING_LINE)).toBe(true)
+  expect(r.context.startsWith('<ace-patterns-action op="run">')).toBe(true)
+  expect(r.context.endsWith('</ace-patterns-action>\n' + FRAMING_LINE)).toBe(true)
   expect(blockIds(r.context)).toEqual([id(0), id(1), id(2)])
   expect([r.gate.admitted, r.gate.fallback]).toEqual([3, false])
 })
-test('domain shift: no score, no top one: every lesson; 300 lessons bounded by the ceiling with a prefix kept', () => {
-  const f = renderDomainShift(resp([pat(0, undefined), pat(1, undefined)]), 'd', '')
+test('action-search block: no score, no top one: every lesson; 300 lessons bounded by the ceiling with a prefix kept', () => {
+  const f = renderAction(resp([pat(0, undefined), pat(1, undefined)]), 'run', '')
   expect([shownIds(f), f.gate.fallback]).toEqual([[id(0), id(1)], false])
   const pats = Array.from({ length: 300 }, (_, i) => pat(i, 0.8, { content: 'q'.repeat(600) }))
-  const r = renderDomainShift(resp(pats), 'd', '\n' + FRAMING_LINE)
+  const r = renderAction(resp(pats), 'run', '\n' + FRAMING_LINE)
   expect(r.context.length <= CEILING).toBe(true)
   expect(shownIds(r)).toEqual(pats.slice(0, r.shown).map(p => p.id))
   expect(r.context.endsWith(FRAMING_LINE)).toBe(true)
@@ -256,14 +256,4 @@ test('a big search of 300 long lessons through the prompt hook: entry <= the 95,
   expect(r.context[0].length <= CEILING && r.context[0].length > CEILING - 10000).toBe(true)
   expect(h.state()!.rendered_context).toBe(r.context[0])
   expect(h.state()!.pattern_ids).toEqual(blockIds(r.context[0]))
-})
-test('domain shift hook: the block is gated (reranked rows only) and the row logs the same rendered_* / gate fields', async ($, on) => {
-  const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }, search: searchOf([{ ...pat(0, 1.0, { domain: 'ace-cli' }), match_factors: { bandit_rank: 1, semantic_score: 1.0, rerank_score: 0.9, retrieval_log_id: 100 } }, pat(1, 0.1, { domain: 'ace-cli' })]) })
-  await submit($)
-  h.files.delete(`${SDIR}/full-injected.json`)
-  const r: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const ds: string = r.context.find((c: string) => c.startsWith('<ace-patterns-domain-shift'))
-  expect(blockIds(ds)).toEqual([id(0)])
-  const row = h.rows().find((x: any) => x.event === 'domain_shift')
-  expect([row.rendered_n, row.rendered_chars, row.rendered_est_tokens, row.gate_ratio, row.gate_admitted, row.fallback_top1]).toEqual([1, ds.length, Math.floor(ds.length / 3.6), null, 1, false])
 })

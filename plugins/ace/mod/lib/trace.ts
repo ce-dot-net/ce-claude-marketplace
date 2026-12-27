@@ -7,7 +7,7 @@ import { APPEND_SH } from './sh'
 import { sha256Hex } from './cohort'
 import { switchOff } from './switches'
 import { shapeTask } from './paste'
-import { deepRedact, redact } from './redact'  // secret redaction: lib/redact.ts (rules: lib/redact_rules.ts)
+import { deepRedact, redact, redactSafe } from './redact'  // secret redaction (redactSafe: also through control characters): lib/redact.ts (rules: lib/redact_rules.ts)
 
 // ---------- ace_after_task ----------
 const TRIVIAL = [/<command-message>ace[:\-]/i, /ace:ace-/i, /(?:^|\s)\/ace-[\w:-]*(?:\s|$)/i, /ace-status/i, /ace-patterns/i, /ace-search/i,
@@ -25,11 +25,15 @@ const STATE_CHANGING = ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit']
 export const MIN_RESEARCH_CALLS = 3
 // fix 3: an orchestrating task (delegates with 1-2 own calls) counts too; exact names (TaskList is not a delegation)
 const DELEGATING = new Set(['Agent', 'Workflow', 'Task', 'Skill'])
+// a machine stretch (a woken agent's continuation): at least MIN_RESEARCH_CALLS calls AND one state-changing call
+// exact names (a BashOutput / TaskOutput only reads), plus the mcp__ prefix; hasSubstantialWork keeps its substring rule
+const STRETCH_CHANGING = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash'])
+export const hasStretchWork = (tools: ToolRec[]) => tools.length >= MIN_RESEARCH_CALLS && tools.some(t => STRETCH_CHANGING.has(t.tool) || t.tool.startsWith('mcp__'))
 export const hasSubstantialWork = (tools: ToolRec[]) =>
   tools.length >= MIN_RESEARCH_CALLS || tools.some(t => DELEGATING.has(t.tool) || STATE_CHANGING.some(s => t.tool.includes(s)))
 
 // One trajectory step, summarized when the call settles (results can be huge; Python keeps them in sqlite).
-const base = (p: any) => redact(String(p ?? 'unknown file').replace(/\/+$/, '').split('/').pop() ?? '')
+const base = (p: any) => redactSafe(String(p ?? 'unknown file').replace(/\/+$/, '').split('/').pop() ?? '')
 const cut = (s: string, n: number) => s.length > n ? s.slice(0, n) + '...' : s
 
 export function summarizeAction(tool: string, i: any): string {
@@ -39,9 +43,9 @@ export function summarizeAction(tool: string, i: any): string {
   if (tool === 'Read') return `Read ${base(i.file_path)}`
   if (tool === 'Bash') return bashAction(i.command)  // 8.1.3: '<family> :: <redacted command <= 200>'
   // Round 10 / M1: the pattern / description through redact() before the label is built and cut (ace_after_task.summarize_tool_action)
-  if (tool === 'Grep') return `Searched for: ${cut(redact(String(i.pattern ?? '')), 100)}`
-  if (tool === 'Glob') return `Found files matching: ${cut(redact(String(i.pattern ?? '')), 100)}`
-  if (tool === 'Task' || tool === 'Agent') return `Spawned task: ${cut(redact(String(i.description ?? i.prompt ?? '')), 60)}` // Python names only 'Task'
+  if (tool === 'Grep') return `Searched for: ${cut(redactSafe(String(i.pattern ?? '')), 100)}`
+  if (tool === 'Glob') return `Found files matching: ${cut(redactSafe(String(i.pattern ?? '')), 100)}`
+  if (tool === 'Task' || tool === 'Agent') return `Spawned task: ${cut(redactSafe(String(i.description ?? i.prompt ?? '')), 60)}` // Python names only 'Task'
   if (tool === 'TodoWrite') return 'Updated todo list'
   if (tool.startsWith('mcp__')) return `Called MCP: ${tool}`
   return tool
@@ -53,11 +57,11 @@ export function summarizeAction(tool: string, i: any): string {
 export function summarizeResult(tool: string, res: any, isError = false, denied?: string, text?: string): string {
   if (denied) return 'Error: denied'  // round 6: never the reason (hook / policy reasons echo the denied command)
   // 8.1.3: secrets out before any cut
-  if (typeof res === 'string') res = redact(res)
+  if (typeof res === 'string') res = redactSafe(res)
   // Round 10 / M2: recursive (nested error / stderr / data objects), before anything is stringified (was: top-level strings only)
   else if (res && typeof res === 'object' && !Array.isArray(res)) res = deepRedact(res)
-  else if (Array.isArray(res)) res = redact(JSON.stringify(res))
-  if (isError) return `Error: ${String(typeof text === 'string' ? redact(text) : typeof res === 'string' ? res : JSON.stringify(res)).slice(0, 100)}`
+  else if (Array.isArray(res)) res = redactSafe(JSON.stringify(deepRedact(res)))  // elements first (a control character JSON-encoded is no longer seen), then the whole text
+  if (isError) return `Error: ${String(typeof text === 'string' ? redactSafe(text) : typeof res === 'string' ? res : JSON.stringify(res)).slice(0, 100)}`
   if (res === null || res === undefined || typeof res !== 'object' || Array.isArray(res))
     return cut(typeof res === 'string' ? res : JSON.stringify(res ?? ''), 100)
   if (res.error) return `Error: ${String(res.error).slice(0, 100)}`
@@ -304,7 +308,7 @@ export function mcpWrites(tool: string): boolean {
 // The family to SEND (ace_after_task.visible_family): from the raw command, kept only if every word is still in the
 // redacted command and holds no secret; else its first word under the same test; else 'unknown'.
 export function visibleFamily(c: string): string {
-  const fam = commandFamily(c), red = redact(c)
+  const fam = commandFamily(c), red = redactSafe(c)
   const ok = (w: string) => red.includes(w) && redact(w) === w && !suspicious(w)
   if (fam && fam.split(' ').every(ok)) return fam
   const first = fam ? fam.split(' ')[0] : ''
@@ -316,7 +320,7 @@ export const ACTION_MAX = 200, FAMILY_MAX = 60
 // the redacted command with whitespace collapsed after it, the whole cut to ACTION_MAX chars; 'unknown' when there is none.
 export function bashAction(cmd: unknown): string {
   const c = typeof cmd === 'string' ? cmd : cmd === null || cmd === undefined ? '' : String(cmd)
-  let body = redact(c).split(/[ \t\n\r\x0b\x0c]+/).filter(Boolean).join(' ')
+  let body = redactSafe(c).split(/[ \t\n\r\x0b\x0c]+/).filter(Boolean).join(' ')
   if (!body) return 'unknown'
   let fam = visibleFamily(c)
   if ([...fam].length > FAMILY_MAX) fam = cpSlice(fam, FAMILY_MAX - 3) + '...'
@@ -354,7 +358,7 @@ function stepStatus(tool: string, input: any, res: any, isError: boolean, denied
 function stepKey(tool: string, input: any): { key: string; dec: boolean } {
   if (tool === 'Bash') { const [, dec, k] = bashStep(input?.command); return { key: `Bash:${k}`, dec } }
   const path = input?.file_path || input?.notebook_path
-  return { key: FILE_TOOLS.includes(tool) && path ? `file:${redact(String(path))}` : tool, dec: DECISIVE_TOOLS.includes(tool) || mcpWrites(tool) }
+  return { key: FILE_TOOLS.includes(tool) && path ? `file:${redactSafe(String(path))}` : tool, dec: DECISIVE_TOOLS.includes(tool) || mcpWrites(tool) }
 }
 
 // success is False only for an unrecovered failed decisive step (a LATER ok step with the same key recovers it) or a
@@ -368,6 +372,42 @@ function stepKey(tool: string, input: any): { key: string; dec: boolean } {
 // result event, so an empty result is 'ok'.
 export const recStatus = (t: ToolRec): 'ok' | 'failed' | 'interrupted' | 'denied' | 'unknown' =>
   !t.seen ? 'unknown' : t.denied ? 'denied' : t.intr ? 'interrupted' : t.failed ? 'failed' : 'ok'
+
+// Full steps OFF: the closed form of one step, from its tool, status and full labels only (the Python replay strip is the twin:
+// ace_trace_queue._off_step; shared cases tests/fixtures/off_form_cases.ts). action: 'Ran <program [subcommand]>' or 'Ran a command' (Bash, offCommand), the file label with the
+// base name (Read / Edit / Write), a closed word (Grep, Glob, Agent / Task, TodoWrite, MultiEdit, NotebookEdit), 'Denied <tool>',
+// else 'Called <tool>'. result: the status word, 'exit <n>' for a Bash exit code, '<n> lines' / '<n> files' where the summary
+// counted. No command argument, pattern, brief or output text. Idempotent (an off-form step maps to itself).
+const OFF_WORD: Record<string, string> = { Grep: 'Searched', Glob: 'Listed files', Agent: 'Spawned task', Task: 'Spawned task', TodoWrite: 'Updated todo list', MultiEdit: 'MultiEdit', NotebookEdit: 'NotebookEdit' }
+// The off form's operation word for a Bash call comes from these CLOSED tables and from nothing else (the full form's family holds flag values,
+// branch, file and script names): the first word's base name when it is a known program (exact, lower case), else 'a command'; a subcommand only
+// for a program with a table, only the token right after the program (a flag there: no subcommand). Never a third token. A compound command
+// (`cd x && git push`) is named by its FIRST word ('Ran cd'), never the later text. The Python replay has the same tables (ace_trace_queue.py
+// _OFF_PROGRAMS / _OFF_SUBCOMMANDS; tests/test_off_form_closed.py checks they are equal). One line each: that test reads them as JSON.
+export const OFF_PROGRAMS: string[] = ["awk", "aws", "az", "bash", "bun", "cargo", "cat", "cd", "chmod", "claude", "cmp", "cp", "curl", "cut", "date", "deno", "df", "diff", "docker", "du", "echo", "egrep", "export", "fgrep", "file", "find", "gcloud", "gh", "git", "go", "grep", "head", "jq", "kubectl", "ls", "make", "mkdir", "mv", "node", "npm", "npx", "perl", "pgrep", "pidof", "pip", "pip3", "pnpm", "popd", "printenv", "printf", "ps", "psql", "pushd", "pwd", "pytest", "python", "python3", "read", "rg", "rm", "rstest", "ruby", "scp", "sed", "set", "sh", "sleep", "sort", "sqlite3", "ssh", "stat", "tail", "tar", "terraform", "test", "tr", "tree", "true", "type", "uniq", "uv", "wc", "wget", "which", "yarn"]
+export const OFF_SUBCOMMANDS: Record<string, string[]> = {"git": ["status", "add", "commit", "push", "pull", "fetch", "checkout", "switch", "merge", "rebase", "log", "diff", "show", "branch", "tag", "stash", "reset", "restore", "clone", "grep", "worktree", "cherry-pick", "revert", "remote"], "npm": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "pnpm": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "yarn": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "bun": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "cargo": ["build", "test", "run", "check", "clippy", "fmt"], "go": ["build", "test", "run", "mod", "vet"], "docker": ["build", "run", "compose", "push", "pull", "exec", "ps", "logs"], "kubectl": ["get", "apply", "delete", "describe", "logs", "exec"], "gh": ["pr", "issue", "repo", "run", "api", "release"], "claude": ["plugin"]}
+export function offCommand(cmd: unknown): string {
+  const w = String(cmd ?? '').trim().split(/\s+/)
+  const prog = (w[0] ?? '').split('/').pop() ?? ''
+  if (!OFF_PROGRAMS.includes(prog)) return 'a command'
+  const sub = w[1]
+  return sub && !sub.startsWith('-') && (OFF_SUBCOMMANDS[prog] ?? []).includes(sub) ? `${prog} ${sub}` : prog
+}
+export function offStep(tool: unknown, status: unknown, action: unknown, result: unknown): [string, string] {
+  const t = typeof tool === 'string' && tool ? tool : 'unknown', a = typeof action === 'string' ? action : '', r = typeof result === 'string' ? result : ''
+  const st = ['ok', 'failed', 'denied', 'interrupted'].includes(status as string) ? status as string : 'unknown'
+  const act = st === 'denied' || a === `Denied ${t}` ? `Denied ${t}`
+    : t === 'Bash' ? `Ran ${offCommand(a.includes(' :: ') ? a.slice(a.indexOf(' :: ') + 4) : a.startsWith('Ran ') ? a.slice(4) : '')}`  // the command part of the full label, or an off-form step again
+    : t === 'Read' || t === 'Edit' || t === 'Write' ? (/^(Read|Edited|Wrote) /.test(a) ? a : t)
+    : OFF_WORD[t] ?? `Called ${t}`
+  if (st !== 'ok' && st !== 'failed') return [act, st]
+  const m = t === 'Bash' ? /^(?:(?:Error: )?Exit code |exit )(\d{1,3})(?!\d)/.exec(r)
+    : st === 'ok' && t === 'Read' ? /^(?:Read )?(\d+) lines$/.exec(r) : st === 'ok' && (t === 'Grep' || t === 'Glob') ? /^(?:Found )?(\d+) files$/.exec(r) : null
+  return [act, !m ? st : t === 'Bash' ? `exit ${m[1]}` : t === 'Read' ? `${m[1]} lines` : `${m[1]} files`]
+}
+// env off (toolRec full = false): the record's action / result hold the off form and no input / output is kept; the record still keeps `hay` (the redacted
+// command, path and pattern text, local only, for the used check) and `key` (the recovery key), both deleted with the record at reap, never sent
+const offRec = (r: ToolRec, full: boolean): ToolRec => { if (!full) [r.action, r.result] = offStep(r.tool, recStatus(r), r.action, r.result); return r }
 export function taskOutcome(tools: ToolRec[], rule: typeof OUTCOME_RULES[number] = OUTCOME_RULE): { success?: boolean; failed_steps: number; denied_steps: number; aborted: boolean } {
   const st = tools.map(t => ({ s: t.intr ? 'interrupted' : t.denied ? 'denied' : t.failed ? 'failed' : 'ok', key: t.key ?? t.tool, dec: t.dec ?? DECISIVE_TOOLS.includes(t.tool) }))
   const aborted = st.length > 0 && st[st.length - 1]!.s === 'interrupted'
@@ -407,20 +447,20 @@ const stepInput = (tool: string, input: any) => {
   return deepRedact(Object.fromEntries(Object.entries(input).filter(([k]) => allow ? allow.includes(k) : !EVENT_KEYS.has(k))))
 }
 // What the model saw: the result's text when there is one, else the structured result; a denial is its message.
-const stepOutput = (res: any, text?: string) => typeof text === 'string' && text ? redact(text) : deepRedact(res ?? null)  // a denied call never gets here (toolRec)
+const stepOutput = (res: any, text?: string) => typeof text === 'string' && text ? redactSafe(text) : deepRedact(res ?? null)  // a denied call never gets here (toolRec)
 
 // text: the tool.call result's text (a failed Bash call's "Exit code N" first line lives only there).
 export function toolRec(tool: string, input: any, res: any, isError: boolean, denied: string | undefined, t0: number, t1: number, text?: string, full = true): ToolRec {
   const status = stepStatus(tool, input, res, isError, denied, text)
   // round 5 C1: a DENIED call (the user or a policy refused it) sends nothing of its input: no tool_input / tool_response, the
   // action names the tool only, no local haystack (ace_permission_denied.py: never ship the payload of a denied call)
-  if (denied) return { tool, action: `Denied ${tool}`, result: summarizeResult(tool, res, isError, denied, text), failed: false, denied: true, seen: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input) }
+  if (denied) return offRec({ tool, action: `Denied ${tool}`, result: summarizeResult(tool, res, isError, denied, text), failed: false, denied: true, seen: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input) }, full)
   const rec: ToolRec = { tool, action: summarizeAction(tool, input), result: summarizeResult(tool, res, isError, denied, text), failed: status !== 'ok', seen: true,
     start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(full ? { input: stepInput(tool, input), output: stepOutput(res, text) } : {}) }  // round 8 I4: off = no payload work
   if (status === 'interrupted') rec.intr = true
   const hay = cpSlice(toolHaystack([input]), 2000)
   if (hay) rec.hay = hay
-  return rec
+  return offRec(rec, full)
 }
 
 // ---------- ace_after_task + trace_truncate ----------
@@ -459,15 +499,18 @@ export function capText(field: 'task' | 'summary', text: string, max: number, hi
 function taskText(prompt: string, fullSteps: boolean | undefined, textCap: number, hits: TextCapHit[]): string {
   const max = fullSteps === false ? 2000 : textCap
   const x = shapeTask(prompt, max, prompt)
-  if (!x) return fullSteps === false ? cpSlice(redact(prompt), max) : capText('task', redact(prompt), max, hits)
+  if (!x) return fullSteps === false ? cpSlice(redactSafe(prompt), max) : capText('task', redactSafe(prompt), max, hits)
   if (!x.truncated || fullSteps === false) return x.text
   const before = [...x.text].length + x.truncated_chars, out = x.text + `<truncated: ${before} chars>`
   hits.push({ field: 'task', chars_before: before, chars_after: [...out].length })
   return out
 }
 const shrink = (s: string, max: number, what: string) => s.length > max ? `<truncated: ${s.length} bytes — ${what}>` : s
+// a step's action / result: the off form when full steps are off (a record built with full steps on is mapped here)
+const stepLabels = (t: ToolRec, fullSteps: boolean | undefined) => { const [action, result] = fullSteps === false ? offStep(t.tool, recStatus(t), t.action, t.result) : [t.action, t.result]; return { action, result } }
 // The 8.3.0 truncate_trace, word for word (ACE_TRACE_FULL_STEPS off only): last 50 steps + every failed one, then task / summary at 2 MiB.
-const legacyStepFailed = (st: any) => typeof st.result === 'string' && /error|failed/i.test(st.result)
+// the status too: the off-form result of a failed or denied step is a closed word ('exit 2', 'denied') the old text test misses
+const legacyStepFailed = (st: any) => st.status === 'failed' || st.status === 'denied' || (typeof st.result === 'string' && /error|failed/i.test(st.result))
 function legacyTruncate(trace: any): any {
   let truncated = false
   const tr: any[] = trace.trajectory
@@ -576,10 +619,6 @@ export function trimPayloads(recs: ToolRec[], budget: number, bytes: number): Bu
   return { bytes_before: before, bytes_after: bytes, records: recs.length, outputs_truncated: outputs, hay_dropped: hay }
 }
 
-// ISO 8601 with a zone, at most 64 characters (server 5.15.183; anything else counts as absent there, so it is not sent)
-const ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
-export const timestampField = (at: unknown): { timestamp?: string } => typeof at === 'string' && at.length <= 64 && ZONED.test(at) ? { timestamp: at } : {}
-
 const EVIDENCE_SOURCE = { none: 'none', model: 'self_eval', tokens: 'token', both: 'both' } as const
 export function buildTrace(a: {
   userPrompt: string; tools: ToolRec[]; answer: string; playbookUsed: string[]; agentType: string; tsid?: string; agentId?: string
@@ -595,9 +634,8 @@ export function buildTrace(a: {
   interactive?: boolean; promptOrigin?: string; humanPromptCount?: number  // 8.2.2: conversation origin, each only when known
   forkOf?: string  // a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1): top-level fork_of, so the server books it once
   legacySummaryCap?: number  // fullSteps false: the 8.3.0 summary cap (2000; 4000 for a SubagentHandback report)
-  fullSteps?: boolean  // false = ACE_TRACE_FULL_STEPS=0: 8.3.0 steps (action/result summaries only, no tool_input / tool_response)
+  fullSteps?: boolean  // false = full steps off: the closed off form of every step (offStep), no tool_input / tool_response
   hardCap?: number  // full steps: the hard byte cap (hardCapBytes(env ACE_TRACE_HARD_CAP_BYTES)), default TRACE_HARD_CAP_BYTES
-  promptAt?: unknown  // 8.4.22: when the task's prompt was submitted -> trace.timestamp (the server orders task statements by it)
   followup?: unknown  // 8.4.3: the pending follow-up taken at this main learn (io/state.ts takeFollowup)
   partialDeferred?: boolean  // 8.4.21: a deferred task learned before its notification: partial_deferred true, the outcome stays UNKNOWN (no result.success)
   doubleBookedWith?: string  // 8.4.21: this task's text already travelled in the partial trace of that task (user_messages_double_booked_with)
@@ -607,8 +645,8 @@ export function buildTrace(a: {
   outcomeRule?: typeof OUTCOME_RULES[number]  // the rule the verdict and the stamp follow (default: the live one)
   modHealth?: object  // io/health.ts healthMeta: counts only, present only when a counter is > 0
   staleCheck?: object  // lib/stale.ts: counts and lesson ids only, present only when lessons were injected
-  appliedEvidence?: Record<string, string>  // applied_evidence gate open (supports "applied_evidence"): log id -> declared_own | declared_bare | declared_task | mentioned | self_eval | token (lib/declare.ts), for every applied id; cut to the FINAL applied_log_ids here
   evidenceSource?: 'both' | 'model' | 'tokens' | 'none'  // turn.ts dispatch: where the used ids came from (H1 Haiku / H2 tokens)
+  continuationOf?: { task_session_id: string; seq: number }  // wake continuation: the original task id (tsid is then the trace's own fresh id), top-level continuation_of
 }) {
   const rule = a.outcomeRule ?? OUTCOME_RULE
   const outcome = taskOutcome(a.tools, rule)
@@ -617,8 +655,7 @@ export function buildTrace(a: {
   const textCaps: TextCapHit[] = []
   const trace: any = {
     task: `User request: ${taskText(a.userPrompt, a.fullSteps, a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)}`,
-    trajectory: a.tools.map((t, k) => ({ step: k + 1, tool: t.tool, action: t.action,
-      result: t.result, status: recStatus(t), start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
+    trajectory: a.tools.map((t, k) => ({ step: k + 1, tool: t.tool, ...stepLabels(t, a.fullSteps), status: recStatus(t), start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
       ...(a.fullSteps !== false && t.input !== undefined ? { tool_input: t.input } : {}), ...(a.fullSteps !== false && t.output !== undefined ? { tool_response: t.output } : {}) })),
     result: { ...(success === undefined ? {} : { success }), failed_steps, ...(denied_steps ? { denied_steps } : {}), output: `Executed ${a.tools.length} tool calls`, summary: null as string | null,
       plugin_version: a.pluginVersion ?? '0.0.0', outcome_rule: rule },  // 8.1.4: inside result (the server keeps result)
@@ -627,7 +664,7 @@ export function buildTrace(a: {
     chain: 'mod',  // round 4: which chain built the trace ('mod' | 'python', ace_after_task.py), never omitted
   }
   if (a.tsid) trace.session_id = a.tsid
-  Object.assign(trace, timestampField(a.promptAt))
+  if (a.continuationOf) trace.continuation_of = { task_session_id: a.continuationOf.task_session_id, seq: a.continuationOf.seq }
   if (a.renderVariant) { trace.render_variant = a.renderVariant; trace.render_path = 'mod'; trace.render_control_pct = a.renderControlPct ?? 0 } // §31: only when known; 8.2.1: which chain rendered
   if (a.conversationId) trace.conversation_id = a.conversationId.slice(0, 512) // §31: the stable CC session id
   if (a.interactive !== undefined) trace.interactive = a.interactive  // 8.2.2: session.start isInteractive, never defaulted
@@ -664,28 +701,13 @@ export function buildTrace(a: {
   trace.effort_weight = effortWeight(a.effort)
   // server "144": GitContext.commit_hash is REQUIRED (git {} / {session_commits: []} / null hash = 422, the whole trace lost): no hash, no git key
   if (typeof a.git?.commit_hash === 'string' && a.git.commit_hash) trace.git = a.git
-  if (a.answer) trace.result.summary = a.fullSteps === false ? cpSlice(redact(a.answer), a.legacySummaryCap ?? 2000)
-    : capText('summary', redact(a.answer), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)  // the WHOLE answer / report
-  // trace.applied_evidence: exactly the ids of the FINAL applied_log_ids (every cut is done), never in the control arm or for an empty list.
-  // Set before capTrace (the size cap counts it), pruned again after the last re-slice
-  const evidenceField = () => {
-    const ev = a.appliedEvidence, ids: number[] = trace.applied_log_ids
-    if (!ev || a.renderVariant === 'control' || !ids.length) return
-    trace.applied_evidence = Object.fromEntries(ids.filter(i => String(i) in ev).map(i => [String(i), ev[String(i)]]))
-  }
-  const pruneEvidence = () => {
-    if (!trace.applied_evidence) return
-    const ids = new Set<string>((trace.applied_log_ids as number[]).map(String))
-    for (const k of Object.keys(trace.applied_evidence)) if (!ids.has(k)) delete trace.applied_evidence[k]
-    if (!Object.keys(trace.applied_evidence).length) delete trace.applied_evidence
-  }
+  if (a.answer) trace.result.summary = a.fullSteps === false ? cpSlice(redactSafe(a.answer), a.legacySummaryCap ?? 2000)
+    : capText('summary', redactSafe(a.answer), a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)  // the WHOLE answer / report
   // round 5 C4: off = the complete 8.3.0 behaviour (summaries, 2000 / 4000 text caps, trace_truncate's 50-step rule and 2 MiB fallback)
-  if (a.fullSteps === false) { evidenceField(); return { trace: legacyTruncate(trace), success, failed_steps, cap: undefined, textCaps } }
-  evidenceField()
+  if (a.fullSteps === false) return { trace: legacyTruncate(trace), success, failed_steps, cap: undefined, textCaps }
   const cap = capTrace(trace, a.tools.map(t => t.failed), a.hardCap ?? TRACE_HARD_CAP_BYTES)
   // entries dropped by the hard cap: the applied ids the remaining ones no longer cover fall back to the cap
   if (trace.shown_by_retrieval_dropped && trace.applied_log_ids.length > APPLIED_LOG_IDS_CAP && !coveredBy(trace.applied_log_ids, shownUnion(trace.shown_by_retrieval ?? []))) trace.applied_log_ids = trace.applied_log_ids.slice(0, APPLIED_LOG_IDS_CAP)
-  pruneEvidence()
   return { trace, success, failed_steps, cap, textCaps }
 }
 

@@ -11,7 +11,6 @@ import { FRAMING_LINE } from '../lib/evidence.ts'
 import { HINT_LINE } from '../lib/declare.ts'
 import { HUMAN, PDIR, SDIR, SW, bound, done, host, mainTask, settle, spawn, submit } from './helpers.ts'
 
-const DOMAINS = { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }
 
 const CAP = CEILING
 const convs = Array.from({ length: 400 }, (_, i) => `conv-${i}`)
@@ -27,12 +26,12 @@ test('a stored render-full-pct.json (100 %) has no effect: the conversation rend
   const r: any = await submit($)
   expect([h.state()!.render_variant, r.context[0].length <= CAP]).toEqual(['budget', true])
 })
-// the caps in the renderer's own unit, code points: main / subagent / re-inject <= the ceiling, lines included ; a domain shift block (its framing line included) the same ceiling
+// the caps in the renderer's own unit, code points: main / subagent / re-inject <= the ceiling, lines included (the domain-shift block is removed)
 const ASTRAL = (() => { const o = JSON.parse(S100); o.similar_patterns.forEach((p: any, i: number) => { p.content = '😀🧪 ' + 'ü'.repeat(8000) + ' #' + i }); return JSON.stringify(o) })()
 for (const [name, env] of [['default layout', {}]] as const)
   for (const [kind, stdout] of [['ascii', S100], ['astral', ASTRAL]] as const)
-    test(`no path renders more than its cap (${name}, ${kind}): main, subagent, re-inject, domain shift <= 100,000`, async ($, on) => {
-      host(on, { defaultArm: true, env: { ...env, ACE_RENDER_FULL_PCT: '100' }, files: DOMAINS, search: () => ({ stdout }) })
+    test(`no path renders more than its cap (${name}, ${kind}): main, subagent, re-inject <= 100,000`, async ($, on) => {
+      host(on, { defaultArm: true, env: { ...env, ACE_RENDER_FULL_PCT: '100' }, search: () => ({ stdout }) })
       const sizes: number[] = []
       const r: any = await submit($)
       sizes.push(cpLen(r.context[0]))
@@ -44,9 +43,6 @@ for (const [name, env] of [['default layout', {}]] as const)
       const c: any = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as any)
       sizes.push(cpLen(c.sections.find((x: any) => x.id === 'ace:patterns').text))
       expect(Math.max(...sizes) <= CAP).toBe(true)
-      const ds: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-      const block: string = ds.context.find((x: string) => x.startsWith('<ace-patterns-domain-shift'))
-      expect(cpLen(block) <= CEILING && block.endsWith(FRAMING_LINE)).toBe(true)
     })
 test('a legacy arm file saying full renders budget and never crashes', async ($, on) => {
   const h = host(on, { defaultArm: true, files: { [`${SDIR}/render-arm.json`]: JSON.stringify({ arm: 'full', control_pct: 0 }) }, search: () => ({ stdout: S100 }) })

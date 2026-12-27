@@ -1,13 +1,16 @@
-// ACE mod suite: every text sent as a search query is redacted, at all five search sites (main prompt, domain shift, subagent
-// spawn, late inject of a resumed / placeholder run, the typed /ace-search query), and so is what the relevance log and the
-// task state keep of the prompt (and the domain_shift row's file path).
+// ACE mod suite: every text sent as a search query is redacted, at all four search sites (main prompt, subagent spawn, late
+// inject of a resumed / placeholder run, the typed /ace-search query), and so is what the relevance log and the task state
+// keep of the prompt. (The file-name search on a domain change is removed.)
 // A text without a secret or a personal datum is sent byte-identically to before. Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { basenameQuery, expandAbbreviations, subagentQuery } from '../lib/text.ts'
+import { expandAbbreviations, subagentQuery } from '../lib/text.ts'
 import { redact } from '../lib/redact.ts'
 import { reuseKey } from '../lib/state.ts'
+import { subagentSearchText } from '../lib/search_text.ts'
+// the sub-agent's search text as the plugin sends it (form dense; the helpers' spawn passes description 'x')
+const dense = (prompt: string) => redact(subagentSearchText(prompt, 'x'))
 import { CWD, HUMAN, PDIR, PRJ, PROOT, ROOT, SDIR, done, host, spawn, submit } from './helpers.ts'
 
 const TOKEN = 'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'
@@ -41,29 +44,16 @@ test('machine-wrapper path: the wrapper is stripped and the inner text redacted'
   expect([q.includes(TOKEN), q.includes(MAIL), q.includes('[redacted')]).toEqual([false, false, true])
 })
 
-// ---------- the domain shift ----------
-const DOMAINS = { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }
-const shiftQueries = (h: any): string[] => h.searches().filter((s: any) => !s.argv.includes('--pin-session')).map((s: any) => s.stdin)
-test('domain shift: a file name holding a secret-looking token is not sent in the query', async ($, on) => {
-  const h = host(on, { files: DOMAINS })
-  await $.tool.call({ tool: 'Read', file_path: `/proj/ace-cli/notes ${TOKEN}.md` } as any)  // a word beside the token: still searched
-  const q = shiftQueries(h)
-  expect(q.length).toBe(1)
-  expect([q[0]!.includes(TOKEN), q[0]!.includes('[redacted'), q[0]!.startsWith('notes')]).toEqual([false, true, true])
-})
-test('domain shift: a normal file name is sent byte-identically (the basename query)', async ($, on) => {
-  const h = host(on, { files: DOMAINS })
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  expect(shiftQueries(h)).toEqual([basenameQuery('/proj/ace-cli/notes.md')])
-})
 
 // ---------- the subagent spawn and the late inject ----------
 const SUB = `review the login flow: token ${TOKEN} fails, ask ${MAIL}`
 const SUB_NORMAL = 'review the domain shift python port for parity bugs'
 const clean = (q: unknown) => !String(q).includes(TOKEN) && !String(q).includes(MAIL)
+// the description is the dense text's head: the secret-bearing brief is passed as the description too, so the secret surely reaches the text built
+// (a token-free brief contributes no sentence) and the marker proves it was redacted, not dropped
 test('subagent spawn: the query sent (ace-cli stdin) holds no secret and no personal datum', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
-  await spawn($, SUB)
+  await spawn($, SUB, { description: SUB })
   const q = h.searches()[0]!.stdin as string
   expect([clean(q), q.includes('[redacted')]).toEqual([true, true])
 })
@@ -73,16 +63,16 @@ test('subagent spawn: the engine stdin query too', async ($, on) => {
   await spawn($, SUB)
   expect(clean(got.query)).toBe(true)
 })
-test('subagent spawn: a normal prompt is sent byte-identically (subagentQuery)', async ($, on) => {
+test('subagent spawn: a normal prompt is sent as its dense text, byte-identically (lib/search_text.ts)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await spawn($, SUB_NORMAL)
-  expect(h.searches()[0]!.stdin).toBe(subagentQuery(SUB_NORMAL))
+  expect(h.searches()[0]!.stdin).toBe(subagentSearchText(SUB_NORMAL, 'x'))
 })
 test('subagent spawn: the reuse cache key is built from the redacted query (no raw text in the key input)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await spawn($, SUB)
   const dir = `${ROOT}/cache/search/`
-  expect(h.files.has(`${dir}${reuseKey('org_t', PRJ, 'subagent', redact(subagentQuery(SUB)))}.json`)).toBe(true)
+  expect(h.files.has(`${dir}${reuseKey('org_t', PRJ, 'subagent', dense(SUB))}.json`)).toBe(true)  // the key follows the redacted text sent
   expect(h.files.has(`${dir}${reuseKey('org_t', PRJ, 'subagent', subagentQuery(SUB))}.json`)).toBe(false)
 })
 for (const engine of [false, true])
@@ -90,17 +80,17 @@ for (const engine of [false, true])
     const got: any[] = []
     const h = host(on, engine ? { files: { [`${PROOT}/engine/search.js`]: '' }, engine: (stdin) => { got.push(JSON.parse(stdin!).query); return { stdout: S8 } } }
       : { search: () => ({ stdout: S8 }) })
-    await spawn($, SUB, { resume: { agentId: 'agent-9' } })   // no state: anchored, the search waits for its first tool call
+    await spawn($, SUB, { resume: { agentId: 'agent-9' }, description: SUB })   // no state: anchored, the search waits for its first tool call; the description (dense head) carries the secret too
     expect(engine ? got.length : h.searches().length).toBe(0)
     await $.tool.call({ tool: 'Write', file_path: '/proj/z.py', content: 'z', agentId: 'agent-9' } as any)
     const q = engine ? got[0] : h.searches()[0]!.stdin
     expect([q === undefined, clean(q), String(q).includes('[redacted')]).toEqual([false, true, true])
   })
-test('late inject: a normal prompt is sent byte-identically (subagentQuery)', async ($, on) => {
+test('late inject: a normal prompt is sent as its dense text, byte-identically (lib/search_text.ts)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await spawn($, SUB_NORMAL, { resume: { agentId: 'agent-9' } })
   await $.tool.call({ tool: 'Write', file_path: '/proj/z.py', content: 'z', agentId: 'agent-9' } as any)
-  expect(h.searches()[0]!.stdin).toBe(subagentQuery(SUB_NORMAL))
+  expect(h.searches()[0]!.stdin).toBe(subagentSearchText(SUB_NORMAL, 'x'))
 })
 
 // ---------- what is kept on disk: the relevance log rows and the task state ----------
@@ -120,15 +110,6 @@ test('relevance log: a normal prompt keeps user_prompt byte-identical', async ($
   expect(h.rows().find((x: any) => x.event === 'search')!.user_prompt).toBe(NORMAL.slice(0, 200))
 })
 
-test('relevance log: the domain_shift row redacts a secret-looking path segment; a normal path is byte-identical', async ($, on) => {
-  const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3, 'system-validation-and-testing': 2 }) } })
-  await $.tool.call({ tool: 'Read', file_path: `/proj/ace-cli/${TOKEN}/notes.md` } as any)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/system-validation/b.md' } as any)
-  const rows = h.rows().filter((x: any) => x.event === 'domain_shift')
-  expect([rows[0].file_path.includes(TOKEN), rows[0].file_path.includes('[redacted')]).toEqual([false, true])
-  expect(rows.length).toBe(2)
-  expect(rows[1].file_path).toBe('/proj/system-validation/b.md')
-})
 
 // ---------- the typed /ace-search query ----------
 const cmdSearch = async ($: any, q: string) => {
@@ -189,12 +170,6 @@ test('a token plus real words still searches and the query keeps the words', asy
   const q = h.searches()[0]!.stdin as string
   expect([clean(q), q.includes('rotate'), q.includes('deploy config')]).toEqual([true, true, true])
 })
-test('a hashed file name (chunk-<hash>.js): the shift query is only a marker, no search, no block', async ($, on) => {
-  const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'chunk-loading': 2 }) } })
-  const r: any = await $.tool.call({ tool: 'Read', file_path: '/proj/dist/chunk-5F3K9QZPLM2WXRTV8YBN.js' } as any)
-  expect(h.searches().filter((x: any) => !x.argv.includes('--pin-session')).length).toBe(0)
-  expect((r?.context ?? []).some((c: string) => c.includes('<ace-patterns-domain-shift'))).toBe(false)
-})
 test('a token-only subagent prompt: no search, nothing appended, search_skipped (redacted_empty)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const r: any = await spawn($, TOKEN)
@@ -226,11 +201,6 @@ test('an emoji-only prompt (no redaction) is still searched as before', async ($
   await submit($, emoji)
   expect(h.searches().length).toBe(1)
   expect(h.searches()[0]!.stdin).toBe(expandAbbreviations(emoji))
-})
-test('a file name that is only a token: no shift search is sent', async ($, on) => {
-  const h = host(on, { files: DOMAINS })
-  await $.tool.call({ tool: 'Read', file_path: `/proj/ace-cli/${TOKEN}.md` } as any)
-  expect(shiftQueries(h)).toEqual([])
 })
 
 // ---------- review 2: the haystack is cut (4000) before it is redacted; a PEM block across that cut stays out ----------

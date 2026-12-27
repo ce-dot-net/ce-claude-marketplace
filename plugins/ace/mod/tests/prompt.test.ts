@@ -131,11 +131,6 @@ test('state: user_prompt whole (full steps; was <= 4000), rendered_context <= 10
   expect(bodyOf(rc).similar_patterns.length).toBe(shownOf(rc))
 })
 
-test('prompt.submit writes domains.json (domains_summary) for the domain shift', async ($, on) => {
-  const h = host(on)
-  await submit($)
-  expect(JSON.parse(h.files.get(`${PDIR}/domains.json`)!)).toEqual(JSON.parse(S100).domains_summary)
-})
 
 test('machine, short, slash-command and /ace prompts never search', async ($, on) => {
   const h = host(on)

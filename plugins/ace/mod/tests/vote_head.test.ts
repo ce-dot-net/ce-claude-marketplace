@@ -4,7 +4,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, SDIR, done, host, mainTask, st8a, submit } from './helpers.ts'
+import { CWD, SDIR, done, host, mainTask, st8a, submit, voteTrace } from './helpers.ts'
 import { NEUTRAL, ans } from './vote_scenarios.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence.ts'
@@ -15,8 +15,10 @@ const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: tr
 async function flow($: any, h: any, reply: string) {
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   await submit($, reply); await settle(h)
+  const v = voteTrace(h)  // the reply's vote, sent at once on its own trace (taken now: the next task's prompt is a reaction chance too)
   await mainTask($, h); await done($, 'did something else'); await settle(h)
-  return h.trace(h.learns()[1]!)
+  expect(h.trace(h.learns()[1]!).feedback).toBeUndefined()  // no learn trace carries a vote
+  return v
 }
 
 test('messageHead: the whole first line, no sentence cut', () => {
@@ -50,7 +52,7 @@ test('flow: a long message whose phrase comes later -> no vote, too_long, no mod
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   const reply = 'Bitte schau dir das an\n' + LONG + 'das ist falsch'
   await submit($, reply); await settle(h)
-  expect([h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...reply].length).map((x: any) => x.failed), h.modelCalls.length, h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([['too_long'], 0, false])
+  expect([h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...reply].length).map((x: any) => x.failed), h.modelCalls.length, ([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped'))]).toEqual([['too_long'], 0, false])
 })
 
 // the model upvote judge is its OWN call: it sees the user's message alone (never the assistant's answer tail or tool output), the text is declared untrusted
@@ -128,24 +130,24 @@ test('the phrase path is unchanged for that long first line', async ($, on) => {
   expect(t.feedback).toEqual({ kind: 'downvote', applied_log_ids: [st8a().log], detect_source: 'phrase' })
 })
 
-// the MODEL upvote only for text a human typed (origin composer); a channel / bridge / sdk message can come from a third party. Phrase paths are unchanged.
+// the voter rule (lib/text.ts voterOrigin): only composer and bridge text is read as a reaction; a channel / sdk message can come from a third party (tests/voter_origin.test.ts).
 test('model upvote: origin channel is not judged for an upvote', async ($, on) => {
   const h = host(on, base({ model: judge(() => ({ label: 'approve', confidence: 0.95 })) }))
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   await submit($, POSITIVE, 'channel'); await settle(h)
-  expect([approvalCalls(h, POSITIVE).length, h.files.has(`${SDIR}/pending-upvote.json`)]).toEqual([0, false])
+  expect([approvalCalls(h, POSITIVE).length, ([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped'))]).toEqual([0, false])
 })
 test('model upvote: origin composer still judged and booked', async ($, on) => {
   const h = host(on, base({ model: judge(() => ({ label: 'approve', confidence: 0.95 })) }))
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   await submit($, POSITIVE, 'composer'); await settle(h)
-  expect([approvalCalls(h, POSITIVE).length, h.files.has(`${SDIR}/pending-upvote.json`)]).toEqual([1, true])
+  expect([approvalCalls(h, POSITIVE).length, voteTrace(h).feedback?.kind]).toEqual([1, 'upvote'])
 })
-test('a phrase upvote from a channel origin still works (phrase paths unchanged)', async ($, on) => {
+test('a phrase upvote from a channel origin: no vote (the voter rule), one reaction_skipped row', async ($, on) => {
   const h = host(on, base())
   await mainTask($, h); await done($, 'applied ' + st8a().a)
   await submit($, 'Perfekt, danke!', 'channel'); await settle(h)
-  expect(h.files.has(`${SDIR}/pending-upvote.json`)).toBe(true)
+  expect([voteTrace(h).feedback?.kind, h.rows().filter((r: any) => r.event === 'reaction_skipped').map((r: any) => r.origin_kind)]).toEqual([undefined, ['channel']])
 })
 
 test('an env-lowered ACE_REJECTION_MIN_CONF cannot open the upvote: threshold = max(floor, min_conf + margin)', async ($, on) => {

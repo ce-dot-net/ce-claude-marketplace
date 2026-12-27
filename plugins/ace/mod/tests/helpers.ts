@@ -16,6 +16,7 @@ import { FRAMING_LINE, rejectionProbe, evalStats, usedPatternIds, toolHaystack }
 import { HINT_LINE } from '../lib/declare.ts'
 import { ACCT_HOME_SH, IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH, CLAIM_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
+import { flushRejections } from '../handlers/prompt.ts'
 
 // ACE v8.0.0 production mod - `claude plugin test plugins/ace` suite (DESIGN §13.1, §12, §9 G9, §4/C1).
 //
@@ -64,7 +65,11 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   queueEntryAfterFail?: boolean  // 8.4.5: a failing --enqueue (timeout) that had already written the queue entry
   mvFail?: (argv: string[]) => boolean  // 8.4.5: a `mv -n` that exits 1
   queueDrop?: boolean  // 8.4.5: --enqueue exits 0 but writes no queue entry (queue off, rejected meta)
+  queueReason?: string  // with queueDrop: the queue's learn_lost row (this reason) on stdout, as ace_trace_queue.py _enqueue prints it
+  queueTakenTo?: 'inflight' | 'dead'  // the entry is moved there right after it was written (another session's replay took it before the mod's check)
+  queueSilent?: boolean  // the hand-over's stdout row is missing (unreadable): the mod falls back to the file check
   clockThrow?: () => boolean  // $.clock.now throws while this answers true (without the mock clock)
+  clockSleepRefused?: boolean  // $.clock.sleep is refused by a hook: the bounded phrase wait cannot be set
   mockClock?: boolean  // 8.2.0: $.clock timers held on mock.clock (h.clock.advance moves them); clock.now follows it
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
   update?: (argv: string[]) => { exitCode?: number; killed?: boolean } | undefined | Promise<{ exitCode?: number; killed?: boolean } | undefined>  // round 4: `<claude> plugin update ...` answers (never really run); round 5: may resolve later
@@ -89,6 +94,7 @@ export function host(on: any, o: Opts = {}) {
   if (!o.noSettings) put(`${CWD}/.claude/settings.json`, JSON.stringify({ env: { ACE_PROJECT_ID: PRJ, ACE_ORG_ID: 'org_t' } }))
   for (const [k, v] of Object.entries(o.files ?? {})) put(k, v)
   const enqueued: { argv: string[], body?: string }[] = []
+  const wrote = new Map<string, string>()  // the last content every private write gave a path, kept after the file is gone (a vote file sent at once)
   const reads: string[] = []   // every fs.read / fs.list path (tests assert what was never touched)
   const debug: string[] = [], registered: string[] = [], regSpecs: any[] = [], runs: Run[] = [], logs: string[] = [], statuses: (string | undefined)[] = [], toasts: string[] = [], envAsked: string[] = [], envSet: [string, string | undefined][] = []
   // §31 default is ACE_RENDER_FULL_PCT=50 (50/50 split); this suite pins the full arm unless defaultArm (its own tests below)
@@ -177,11 +183,17 @@ export function host(on: any, o: Opts = {}) {
     if (o.cli && cliOf(argv)) { const a = o.cli(cliOf(argv)!, init.stdin); if (a) { now += a.advanceMs ?? 0; if (a.killed) throw new Error('ace: $.process.run aborted: still running after timeoutMs'); return res(a.exitCode ?? 0, a.stdout ?? '', a.stderr ?? '') } }
     if (argv.some(a => a.endsWith('/ace_trace_queue.py')) && argv.includes('--auth-held')) return res(0, o.authHeld?.(argv) ?? '')
     if (argv.some(a => a.endsWith('/ace_trace_queue.py')) && argv.includes('--enqueue')) {  // 8.4.1: what was parked; 8.4.5: the queue entry exists afterwards (the real script writes it) unless queueDrop; queueExit = a failing run
-      enqueued.push({ argv, body: files.get(argv[argv.indexOf('--enqueue') + 1]!) })
+      enqueued.push({ argv, body: files.get(argv[argv.indexOf('--enqueue') + (argv.includes('--due-now') ? 2 : 1)]!) })  // --due-now: a vote's hand-over
       const job = JSON.parse(argv[argv.length - 1]!)
       const qx = typeof o.queueExit === 'function' ? o.queueExit() : o.queueExit
       if (qx) { if (o.queueEntryAfterFail) put(`${job.root}/trace-queue/${job.id}.json`, ''); return res(qx, '', 'x') }
-      if (!o.queueDrop) put(`${job.root}/trace-queue/${job.id}.json`, '')
+      // the queue's own rows on stdout, in the real shape (ace_trace_queue.py _enqueue: timestamp, the _row fields, session_id, source)
+      const qrow = (r: any) => JSON.stringify({ timestamp: '2027-01-15T08:00:00Z', ...r, attempts: 1, trace_id: job.id, agent_type: 'main', hook: job.meta?.hook, project_id: job.meta?.project, session_id: job.meta?.session_id, source: 'mod' }) + '\n'
+      if (o.queueDrop) return res(0, o.queueReason ? qrow({ event: 'learn_lost', reason: o.queueReason, error_class: 'not_sent' }) : '')
+      const entry = `${job.root}/trace-queue/${job.id}.json`
+      put(entry, '')
+      if (o.queueTakenTo) { put(`${job.root}/trace-queue/${o.queueTakenTo}/${job.id}${o.queueTakenTo === 'inflight' ? '.1800000000' : ''}.json`, ''); files.delete(entry) }  // a replay of another session took it before the check
+      if (argv.includes('--due-now') && !o.queueSilent) return res(0, qrow({ event: 'learn_requeued', reason: 'handed_over', error_class: 'not_sent' }))
     }
     if (argv[0] === 'head' && argv[1] === '-c') return files.has(argv[3]!) ? res(0, files.get(argv[3]!)!.slice(0, Number(argv[2]))) : res(1, '')  // 8.4.1: the dead/ entry head
     if (o.installer && argv.some(a => a.endsWith('/ace_cli_installer.py'))) return res(0, JSON.stringify(o.installer(argv.slice(argv.findIndex(a => a.endsWith('/ace_cli_installer.py')) + 1))) + '\n')
@@ -199,6 +211,7 @@ export function host(on: any, o: Opts = {}) {
     if (argv[0] === '/bin/sh' && argv[2] === SINK_WRITE_SH) { if (o.sinkFail) return res(1, ''); put(argv[4], init.stdin ?? ''); return res(0, '') }  // F9 (real sh: tests/test_python_sink_round5.py)
     if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_APPEND_SH) { put(argv[4], (files.get(argv[4]) ?? '') + (init.stdin ?? '')); return res(0, '') }  // umask 077 + O_APPEND (real sh: scratchpad check)
     if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_WRITE_SH && o.noDedupe && argv[4].endsWith('/full-injected.json')) return res(0, '')
+    if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_WRITE_SH) wrote.set(argv[4], init.stdin ?? '')
     if (argv[0] === '/bin/sh' && argv[2] === PRIVATE_WRITE_SH) { if (o.beforeWrite) return Promise.resolve(o.beforeWrite(argv[4])).then(() => { put(argv[4], init.stdin ?? ''); return res(0, '') }); put(argv[4], init.stdin ?? ''); return res(0, '') }  // umask 077 + rename
     if (o.git && (argv[0] === 'git' || argv[0].endsWith('/git'))) { const a: any = o.git(argv); if (a?.then) return a.then((x: any) => typeof x === 'number' ? res(x, '') : res(0, x)); if (typeof a === 'number') return res(a, ''); if (a !== undefined) return res(0, a) }  // 8.2.0: answers for the bootstrap facts (throws = a spawn failure)
     if ((argv[0] === 'git' || argv[0].endsWith('/git')) && argv.includes('check-ignore')) return res(o.ignored && !files.has(`${argv[2]}/.gitignore-fixed`) ? 0 : 1, '')
@@ -227,6 +240,17 @@ export function host(on: any, o: Opts = {}) {
     return { value: o.spawn ? yield* o.spawn([...e.argv]) : { code: 0, signal: null } }
   } as any)
   if (!clk) on('clock.after', () => ({ value: { cancel() {} } }))  // timers never fire without the mock clock
+  // without the mock clock a sleep behaves like the real one: it ends after its ms (wall clock) or rejects when its signal aborts; clockSleepRefused: a
+  // hook refuses it (the bounded phrase wait cannot be set)
+  if (!clk) on('clock.sleep', (_$: any, e: any) => {
+    if (o.clockSleepRefused) throw new Error('sleep refused')
+    return new Promise<{ value: undefined }>((ok, no) => {
+      const sig = e?.options?.signal ?? e?.signal
+      if (sig?.aborted) return no(new Error('aborted'))
+      const t = setTimeout(() => ok({ value: undefined }), Math.max(0, Number(e?.ms) || 0))
+      sig?.addEventListener?.('abort', () => { clearTimeout(t); no(new Error('aborted')) })
+    })
+  })
   on('ui.log', (_$: any, e: any) => { if (e.to !== 'debug') logs.push(e.text); else debug.push(e.text); return { value: undefined } })
   on('ui.status', (_$: any, e: any) => { statuses.push(e.text); return { value: undefined } })
   on('ui.toast', (_$: any, e: any) => { toasts.push(e.text); return { value: undefined } })
@@ -271,7 +295,7 @@ export function host(on: any, o: Opts = {}) {
   return { files, mtime, reads, runs, spawns, logs, statuses, toasts, clock: clk!, marker: () => marker, setMarker: (v: any) => { marker = v; markerV++ }, envAsked, envSet, env, registered, regSpecs, debug,
     band: () => { const l = [...debug].reverse().find(x => x.startsWith('ace band ')); return l ? JSON.parse(l.slice(9)) : null },
     pending: () => { const l = [...debug].reverse().find(x => x.startsWith('ace pending ')); return l ? JSON.parse(l.slice(12)) : null }, searches, learns, rows, state, pin, learnArgv, flag, trace, modelCalls,
-    advance: (ms: number) => { now += ms }, now: () => now, put, enqueued }
+    advance: (ms: number) => { now += ms }, now: () => now, put, enqueued, wrote }
 }
 
 // Claude Code 2.1.311 (the manifest floor) has no `session.info` event (nor spec `aliases` on command.register): a hooks module that
@@ -366,13 +390,26 @@ export const FULL_PCT = SW('render-full-pct.json')
 export const withPct = (pct: unknown) => { const o = JSON.parse(S8); o.render_full_pct = pct; return JSON.stringify(o) }
 
 
+// the last queued vote (of a kind): its feedback, with the local fields its vote_queued row joins to it (task_session_id, reaction_id, path); undefined when none
+export const queuedVote = (h: any, kind?: string): any => {
+  const q = h.rows().filter((r: any) => r.event === 'vote_queued' && (!kind || r.kind === kind)).pop()
+  const e = q && h.enqueued.find((x: any) => JSON.parse(x.argv[x.argv.length - 1]).id === q.trace_id)
+  const fb = e ? JSON.parse(e.body).feedback : undefined
+  return fb && { ...fb, task_session_id: q.task_session_id, reaction_id: q.reaction_id, path: q.path }
+}
+// the last queued feedback-only trace: every cast vote goes straight into the queue on its own (io/vote.ts queueVote); {} when none
+export const voteTrace = (h: any) => h.enqueued.map((q: any) => JSON.parse(q.body)).filter((t: any) => t.feedback).pop() ?? {}
+// a task, a reply to it, the next task: the vote's own trace (the next task's learn trace carries none)
 export async function rejectFlow($: any, h: any, prevAnswer: string, reply: () => Promise<unknown>) {
   await mainTask($, h)
   await done($, prevAnswer)
   await reply()
+  if (h.clock) { await h.clock.advance(1); await flushRejections() }  // the detached model judge (mock clock hosts; without it no timer fires)
+  const v = voteTrace(h)  // taken now: the next task's own prompt is a reaction chance too
   await mainTask($, h)
   await done($, 'did something else')
-  return h.trace(h.learns()[1]!)
+  expect(h.trace(h.learns()[1]!).feedback).toBeUndefined()  // no learn trace carries a vote
+  return v
 }
 
 export const st8a = () => { const st8 = JSON.parse(G.state_main_8), a = Object.keys(st8.retrieval_log_ids)[0]; return { a, log: st8.retrieval_log_ids[a] } }

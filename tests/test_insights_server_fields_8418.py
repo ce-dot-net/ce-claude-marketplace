@@ -78,7 +78,7 @@ def test_report_lines_and_window():
     assert 'nothing fitting found (server empty_reason no_use): 2 · nothing shown (no reason given): 1' in t
     assert 'zero used because (executions with used 0): shown but not used 1 · nothing fitting found 1 · nothing shown 1' in t
     assert 'withheld by the server as no use (withheld_zero): 11 over 3 searches' in t
-    assert 'USED share 1/4 (25.0%)' in t
+    assert 'USED share 1/4 (n < 20)' in t
     split = (NOW - timedelta(days=1)).isoformat().replace('+00:00', 'Z')
     two = [search('o', 0, days=3, withheld_zero=2), execu('o', 0, 0, days=3)] + rows()
     d = ai.analyze_relevance(two, splits=[split])

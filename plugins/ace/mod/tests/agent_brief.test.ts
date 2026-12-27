@@ -1,6 +1,7 @@
 // ACE mod suite, the sub-agent task: the WHOLE brief is the stored and sent task (redacted, up to the 200,000-character text cap) on
-// every path that anchors a sub-agent (spawn, fork, resume and the workflow placeholder, both via anchorRun). The search query, its
-// reuse key and the skip rules stay on the first 500 characters (lib/text.ts subagentQuery), and so does the learn's trivial gate.
+// every path that anchors a sub-agent (spawn, fork, resume and the workflow placeholder, both via anchorRun). The skip rules stay on the
+// first 500 characters (lib/text.ts subagentQuery), and so does the learn's trivial gate; the search query (and its reuse key) is the
+// dense text of the brief (lib/search_text.ts).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
@@ -8,6 +9,10 @@ import P from './fixtures/brief_parity.ts'
 import { HOME, PLACEHOLDER, REL, ROOT, SDIR, done, host, settle, spawn, submit } from './helpers.ts'
 import { sha256Hex } from '../lib/cohort.ts'
 import { subagentBrief, subagentQuery } from '../lib/text.ts'
+import { subagentSearchText } from '../lib/search_text.ts'
+import { redact } from '../lib/redact.ts'
+// the sub-agent's search text as the plugin sends it (form dense; the helpers' spawn passes description 'x'; a placeholder's late search has none)
+const dense = (prompt: string, desc: string | undefined = 'x') => redact(subagentSearchText(prompt, desc))
 
 const MARKER = 'The computed task text follows:'
 // a brief of exactly n characters that no skip rule or trivial rule matches
@@ -24,10 +29,10 @@ test('subagentBrief: marker strip + trim, no cut; subagentQuery = its first 500 
   expect([[...subagentQuery(astral)].length, subagentBrief(astral)]).toEqual([500, astral])
 })
 
-test('spawn: search query = the first 500 characters, stored task = the whole 3,000, trace task = User request: + 3,000', async ($, on) => {
+test('spawn: search query = the dense text of the brief, stored task = the whole 3,000, trace task = User request: + 3,000', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await spawn($, B)
-  expect(h.searches().map((r: any) => r.stdin)).toEqual([B.slice(0, 500)])
+  expect(h.searches().map((r: any) => r.stdin)).toEqual([dense(B)])
   expect(h.state('agent-1')!.user_prompt).toBe(B)
   const row = h.rows().find((x: any) => x.event === 'search' && x.hook === 'SubagentStart')
   expect(row.user_prompt.length <= 500).toBe(true)  // the relevance log row keeps the query, not the brief
@@ -47,44 +52,44 @@ test('fork: no search, stored task = the whole brief, trace task = User request:
   expect(task(h)).toBe('User request: ' + B)
 })
 
-test('resume of an agent without state (anchorRun): stored task = whole brief, the late search = first 500, trace task = whole brief', async ($, on) => {
+test('resume of an agent without state (anchorRun): stored task = whole brief, the late search = its dense text, trace task = whole brief', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await spawn($, B, { resume: { agentId: 'agent-7' } })
   expect(h.state('agent-7')!.user_prompt).toBe(B)
   expect(h.searches().length).toBe(0)
   await work($, 'agent-7')
-  expect(h.searches().map((r: any) => r.stdin)).toEqual([B.slice(0, 500)])
+  expect(h.searches().map((r: any) => r.stdin)).toEqual([dense(B)])
   await done($, 'resumed done', 'agent-7')
   expect(task(h)).toBe('User request: ' + B)
 })
 
-test('workflow with the marker: the preamble before it is dropped, the brief after it is kept whole; search = its first 500', async ($, on) => {
+test('workflow with the marker: the preamble before it is dropped, the brief after it is kept whole; search = the dense text of the brief after it', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const pre = 'You are one agent of a workflow. Keep to the plan and report back.\n' + MARKER + '\n' + B
   await spawn($, pre, { workflow: { runId: 'wf_b', agentIndex: 1 } })
-  expect(h.searches().map((r: any) => r.stdin)).toEqual([B.slice(0, 500)])
+  expect(h.searches().map((r: any) => r.stdin)).toEqual([dense(B)])
   expect(h.state('agent-1')!.user_prompt).toBe(B)
   await work($, 'agent-1')
   await done($, 'wf done', 'agent-1')
   expect(task(h)).toBe('User request: ' + B)
 })
 
-test('workflow placeholder (anchorRun from turn.start): the real text is stored whole, the late search gets its first 500', async ($, on) => {
+test('workflow placeholder (anchorRun from turn.start): the real text is stored whole, the late search gets its dense text (no description)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await spawn($, PLACEHOLDER, { workflow: { runId: 'wf_x', agentIndex: 2 } })
   await $.turn.start({ text: 'preamble line\n' + MARKER + '\n' + B, turnId: 'w1', agentId: 'agent-1' } as any)
   expect(h.state('agent-1')!.user_prompt).toBe(B)
   await work($, 'agent-1')
-  expect(h.searches()[1]!.stdin).toBe(B.slice(0, 500))
+  expect(h.searches()[1]!.stdin).toBe(dense(B, ''))
   await done($, 'wf done', 'agent-1')
   expect(task(h)).toBe('User request: ' + B)
 })
 
-test('a brief under 500 characters is unchanged: query = stored task = trace task text', async ($, on) => {
+test('a brief under 500 characters: stored task = trace task text = the brief; the query is its dense text', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const b = brief(300)
   await spawn($, b)
-  expect([h.searches()[0]!.stdin, h.state('agent-1')!.user_prompt]).toEqual([b, b])
+  expect([h.searches()[0]!.stdin, h.state('agent-1')!.user_prompt]).toEqual([dense(b), b])
   await work($, 'agent-1')
   await done($, 'r', 'agent-1')
   expect(task(h)).toBe('User request: ' + b)
@@ -110,7 +115,7 @@ test('200,000 cap: a 250,000-character brief is stored and sent as its first 200
   const ms = performance.now() - t0
   console.log(`brief 250k: spawn + learn (trace build) ${ms.toFixed(0)} ms`)
   expect(ms < 30_000).toBe(true)  // generous: redaction is linear; seen ~1-2 s on an idle host
-  expect(h.searches()[0]!.stdin).toBe(big.slice(0, 500))
+  expect(h.searches()[0]!.stdin).toBe(dense(big))
   expect(task(h)).toBe('User request: ' + big.slice(0, 200_000))  // the store cuts at 200,000 = the text cap: no marker is left to add
 })
 

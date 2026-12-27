@@ -85,3 +85,10 @@ def test_arm_without_origin_action_is_dropped(tmp_path, monkeypatch, extra):
 def test_action_without_arm_omits_the_field(tmp_path, monkeypatch):
     body = _search_body(tmp_path, monkeypatch, {"origin": "action"})
     assert body["origin"] == "action" and "arm" not in body
+
+
+@needs_node
+@pytest.mark.parametrize("sid", ["sess-1", "x", "a" * 64, "7f1c2d3e-0000-4000-8000-000000000001", "", "a" * 65, None, 7, True, ["s"], {"a": 1}])
+def test_root_session_id_never_reaches_the_request_body(tmp_path, monkeypatch, sid):
+    body = _search_body(tmp_path, monkeypatch, {"root_session_id": sid})
+    assert "root_session_id" not in body

@@ -132,24 +132,7 @@ test('5: a subagent search row carries them', async ($, on) => {
   expect([row.empty_reason, row.withheld_zero]).toEqual(['no_use', 2])
 })
 
-test('5: a domain_shift row carries them (valid only), also with an empty answer', async ($, on) => {
-  let ds: any = EMPTY({ empty_reason: 'no_use', withheld_zero: 5 })
-  const h = host(on, { search: argv => argv.includes('--pin-session') ? { stdout: S8 } : answer(ds) })
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const row = h.rows().find((x: any) => x.event === 'domain_shift')
-  expect(row).toBeTruthy()
-  expect([row.empty_reason, row.withheld_zero]).toEqual(['no_use', 5])
-})
 
-test('5: a domain_shift row leaves wrong values out', async ($, on) => {
-  const h = host(on, { search: argv => argv.includes('--pin-session') ? { stdout: S8 } : answer(EMPTY({ empty_reason: 'bogus', withheld_zero: -3 })) })
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const r2 = h.rows().find((x: any) => x.event === 'domain_shift')
-  expect(r2).toBeTruthy()
-  expect('empty_reason' in r2 || 'withheld_zero' in r2).toBe(false)
-})
 
 // ---------- item 6
 const withWhen = (when: unknown, n = 3) => { const o = base(); o.similar_patterns = o.similar_patterns.slice(0, n); if (when !== undefined) for (const p of o.similar_patterns) p.when = when; return o }  // every row: the render order is the server's rank, not the array order
@@ -269,12 +252,6 @@ test('8.4.19: empty_reason encode_timeout is logged on search, subagent search a
   await spawn($, 'research the render path of the trace builder in detail please')
   expect(h.rows().find((x: any) => x.event === 'search' && x.hook === 'SubagentStart').empty_reason).toBe('encode_timeout')
 })
-test('8.4.19: encode_timeout on a domain_shift row', async ($, on) => {
-  const g = host(on, { search: argv => argv.includes('--pin-session') ? { stdout: S8 } : answer(EMPTY({ empty_reason: 'encode_timeout' })) })
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  expect(g.rows().find((x: any) => x.event === 'domain_shift').empty_reason).toBe('encode_timeout')
-})
 for (const bad of ['Encode_Timeout', 'encode_timeout ', 'other', 7, ['encode_timeout'], { a: 1 }, null, true])
   test(`8.4.19: empty_reason ${JSON.stringify(bad)} is left out`, async ($, on) => {
     const h = host(on, { search: () => answer(EMPTY({ empty_reason: bad })) })
@@ -297,12 +274,6 @@ test('8.4.19: empty_reason scored_too_few is logged on search and subagent searc
   expect(searchRows(h)[0].empty_reason).toBe('scored_too_few')
   await spawn($, 'research the render path of the trace builder in detail please')
   expect(h.rows().find((x: any) => x.event === 'search' && x.hook === 'SubagentStart').empty_reason).toBe('scored_too_few')
-})
-test('8.4.19: scored_too_few on a domain_shift row', async ($, on) => {
-  const g = host(on, { search: argv => argv.includes('--pin-session') ? { stdout: S8 } : answer(EMPTY({ empty_reason: 'scored_too_few' })) })
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  expect(g.rows().find((x: any) => x.event === 'domain_shift').empty_reason).toBe('scored_too_few')
 })
 for (const bad of ['Scored_Too_Few', 'scored_too_few ', ['scored_too_few'], 'scored', 3])
   test(`8.4.19: empty_reason ${JSON.stringify(bad)} is left out (scored_too_few family)`, async ($, on) => {

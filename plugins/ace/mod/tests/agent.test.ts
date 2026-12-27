@@ -11,6 +11,10 @@ import REJECTION_CASES from './fixtures/rejection_cases.ts'
 import { pyLoads } from '../lib/pyjson.ts'
 import { mergeState } from '../lib/state.ts'
 import { renderPatternsDict } from '../lib/render.ts'
+import { subagentSearchText } from '../lib/search_text.ts'
+import { redact } from '../lib/redact.ts'
+// the sub-agent's search text as the plugin sends it (form dense; the helpers' spawn passes description 'x')
+const dense = (prompt: string, desc: string | undefined = 'x') => redact(subagentSearchText(prompt, desc))
 import { renderCohort } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { rejectionProbe, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
@@ -28,7 +32,7 @@ test('agent.spawn: own search, FRESH uuid4 pin per subagent (never the parent pi
   const main = h.pin(h.searches()[0]!)!
   const p1 = 'review the domain shift python port for parity bugs'
   const r1: any = await spawn($, p1)
-  const r2: any = await spawn($, 'audit the learn trace builder for missing fields')
+  const r2: any = await spawn($, 'audit the learn trace builder for missing fields', { description: 'audit the trace builder' })  // its own description: dense texts of token-free briefs are the description, and one text would be a reuse-cache hit
   expect(h.searches().length).toBe(3)
   const s1 = h.pin(h.searches()[1]!)!, s2 = h.pin(h.searches()[2]!)!
   expect(UUID4.test(s1) && UUID4.test(s2)).toBe(true)
@@ -36,7 +40,7 @@ test('agent.spawn: own search, FRESH uuid4 pin per subagent (never the parent pi
   expect(s2).not.toBe(main)
   expect(s1).not.toBe(s2)
   expect(h.flag(h.searches()[1]!.argv, '--session-id')).toBe(s1)  // SubagentStart: the subagent's own task session
-  expect(h.searches()[1]!.stdin).toBe(p1)
+  expect(h.searches()[1]!.stdin).toBe(dense(p1))  // the dense search text (lib/search_text.ts)
   expect(h.searches()[1]!.timeoutMs! <= 25000).toBe(true)
   expect(r1.seenPrompt).toBe(p1 + '\n\n' + hinted(GC.sub_8))
   expect(r2.seenPrompt.includes('<ace-patterns-subagent shown="6" of="8"')).toBe(true)
@@ -75,7 +79,7 @@ test('Workflow placeholder: the first turn.start text differs -> fresh pin, no u
   const r: any = await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'agent-1' } as any)
   expect(h.searches().length).toBe(2)
   const late = h.searches()[1]!
-  expect(late.stdin).toBe(REAL)
+  expect(late.stdin).toBe(dense(REAL, ''))  // the dense text of the real text; a placeholder's late search has no description
   expect(h.pin(late)).toBe(st.task_session_id)
   expect(r.context[0].startsWith('<ace-patterns-subagent shown="6" of="8"')).toBe(true)
   expect(h.state('agent-1')!.pattern_ids.length > 0).toBe(true)
@@ -202,9 +206,9 @@ test('ACE_FORK_RETRIEVAL_ID=1: the MAIN trace never carries fork_of; a non-fork 
   await done($)
   expect(h.learns().map((l: any) => 'fork_of' in h.trace(l))).toEqual([false, false])
 })
-// feedback (up- and downvote) lives ONLY in the main trace: a fork / subagent trace never carries it and never consumes the pending marker
+// no learn trace carries a vote (fork, subagent or main): every vote leaves on its own feedback-only trace; a pending marker is left for that flush
 for (const kind of ['downvote', 'upvote'])
-  test(`ACE_FORK_RETRIEVAL_ID=1: a fork trace with a pending ${kind} has no feedback and leaves the marker for the main trace; fork_of is exactly {parent_retrieval_id}`, async ($, on) => {
+  test(`ACE_FORK_RETRIEVAL_ID=1: a fork trace with a pending ${kind} has no feedback and leaves the marker (the main trace takes none either); fork_of is exactly {parent_retrieval_id}`, async ($, on) => {
     const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_FORK_RETRIEVAL_ID: '1' } })
     await submit($)
     const rid = h.state()!.retrieval_id
@@ -220,7 +224,7 @@ for (const kind of ['downvote', 'upvote'])
     await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
     await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
     await done($)
-    expect(h.trace(h.learns()[1]!).feedback).toEqual({ kind, applied_log_ids: [4242], detect_source: 'phrase' })
+    expect(['feedback' in h.trace(h.learns()[1]!), h.files.has(f)]).toEqual([false, true])
   })
 test('§16 P7 ACE_SUBAGENT_INJECT_FORKS=1 restores the fork search', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_SUBAGENT_INJECT_FORKS: '1' } })
@@ -287,7 +291,7 @@ test('an agent resumed after its learn: fresh pin, resume prompt searched at the
   expect(st.agent_type).toBe('general-purpose')
   const r: any = await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'agent-1' } as any)
   expect(h.searches().length).toBe(2)
-  expect(h.searches()[1]!.stdin).toBe(resume)
+  expect(h.searches()[1]!.stdin).toBe(dense(resume))  // the dense text, with the resume's description
   expect(r.context[0].includes('ace-patterns-subagent')).toBe(true)
   await done($, 'second', 'agent-1')
   expect(h.learns().length).toBe(2)
@@ -342,49 +346,10 @@ test('a turn.start that lands while the spawn state is still being written is no
 
 // ---------- DESIGN §32: hybrid local reuse (domain-shift + agent.spawn) ----------
 
-test('§32 domain shift: a different agent with the same query is served from the cache (no spawn), cache_hit logged', async ($, on) => {
-  const h = host(on)
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const r: any = await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)
-  expect(dsSearches(h).length).toBe(1)
-  expect(r.context[r.context.length - 1].startsWith('<ace-patterns-domain-shift domain="ace-cli">')).toBe(true)
-  expect(h.rows().filter((x: any) => x.event === 'domain_shift').map((x: any) => x.cache_hit)).toEqual([false, true])
-})
 
-test('§32 domain shift: the same agent never gets the same entry twice (server again)', async ($, on) => {
-  const h = host(on)
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  h.files.delete(`${SDIR}/domain-last-main.txt`)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  expect(dsSearches(h).length).toBe(2)
-})
 
-test('§32 domain shift: a stale (> 15 min) entry goes to the server', async ($, on) => {
-  const h = host(on)
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  h.advance(16 * MIN)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)
-  expect(dsSearches(h).length).toBe(2)
-})
 
-test('§32 domain shift: an empty server result is never cached or served', async ($, on) => {
-  const h = host(on, { search: (argv) => ({ stdout: !argv.includes('--pin-session') ? JSON.stringify({ similar_patterns: [], count: 0 }) : S100 }) })
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)
-  expect(dsSearches(h).length).toBe(2)
-})
 
-test('§32 domain shift: a different query goes to the server; ACE_LOCAL_REUSE=subagent turns domain reuse off', async ($, on) => {
-  const h = host(on, { env: { ACE_LOCAL_REUSE: 'subagent' } })
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)
-  expect(dsSearches(h).length).toBe(2)
-})
 
 test('§32 agent.spawn: the same task text for a new agent is served from the cache, keeping the cached retrieval_id', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
@@ -406,8 +371,8 @@ test('§32 agent.spawn: ACE_LOCAL_REUSE=domain and a different task text both go
 
 test('§32 agent.spawn: a different task text is a different key (server)', async ($, on) => {
   const h2 = host(on, { search: () => ({ stdout: S8 }) })
-  await spawn($, 'audit the learn trace builder for missing fields')
-  await spawn($, 'audit the learn trace builder for other things')
+  await spawn($, 'audit the learn trace builder for missing fields', { description: 'audit missing fields' })  // the key follows the dense text sent, whose head is the description
+  await spawn($, 'audit the learn trace builder for other things', { description: 'audit other things' })
   expect(h2.searches().length).toBe(2)
 })
 
@@ -420,15 +385,3 @@ test('8.2.6 mergeState: the search binding only with a retrieval_id, and only as
 })
 
 // ---- Round 10 / T3: a fork's fork_of survives a later state merge (a domain shift inside the fork, then its end) ----
-test('Round 10 / T3: fork_of stays after a domain-shift merge in the fork', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_FORK_RETRIEVAL_ID: '1' } })
-  await submit($)
-  const parentRid = h.state()!.retrieval_id
-  await spawn($, 'fork this context and fix the parser module now', { fork: true, subagentType: 'fork' })
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)   // domain shift -> state merge
-  expect(dsSearches(h).length).toBe(1)
-  await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
-  await done($, 'fork done', 'agent-1')
-  const t = h.trace(h.learns()[0]!)
-  expect([t.fork_of, t.retrieval_id]).toEqual([{ parent_retrieval_id: parentRid }, parentRid])
-})

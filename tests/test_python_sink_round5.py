@@ -95,9 +95,10 @@ _FILES = {"broken": lambda: "{broken", "no_at": lambda: json.dumps({"on": False}
 @pytest.mark.parametrize("label", sorted(_FILES))
 def test_kill_switch_broken_or_stale_file_keeps_it_on(pdd, label):
     text = _FILES[label]()
-    pdd.full_steps_file().parent.mkdir(parents=True, exist_ok=True)
-    pdd.full_steps_file().write_text(text)
-    assert pdd.stored_full_steps() is True
+    f = pdd.full_steps_file("o", "p")
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(text)
+    assert pdd.stored_full_steps("o", "p") is True
 
 
 # ---- F9 on the mod side: SINK_WRITE_SH (plugins/ace/mod/lib/sh.ts) on a real filesystem ----
@@ -161,7 +162,7 @@ def _replay_send(monkeypatch, tmp_path):
 def test_r6_replay_strips_full_fields_when_full_steps_are_off(monkeypatch, tmp_path):
     monkeypatch.setenv("ACE_TRACE_FULL_STEPS", "off")
     st = _replay_send(monkeypatch, tmp_path)["trajectory"][0]
-    assert "tool_input" not in st and "tool_response" not in st and st["action"] == "a"
+    assert "tool_input" not in st and "tool_response" not in st and st["action"] == "Called unknown"  # the off form (a step without tool / status)
 
 
 def test_r6_replay_keeps_full_fields_by_default(monkeypatch, tmp_path):
@@ -170,10 +171,20 @@ def test_r6_replay_keeps_full_fields_by_default(monkeypatch, tmp_path):
 
 
 def test_r6_replay_strips_on_the_server_kill_switch(monkeypatch, tmp_path):
+    # the switch as the mod stores it: per project (meta {} = no org, project ''), full-steps-<binding hash>.json with org / project
+    import hashlib
+    monkeypatch.delenv("ACE_TRACE_FULL_STEPS", raising=False)
+    (tmp_path / "ace-pd").mkdir()
+    h = hashlib.sha256(b"\0").hexdigest()[:16]
+    (tmp_path / "ace-pd" / ("full-steps-%s.json" % h)).write_text(json.dumps({"on": False, "at": time.time(), "org": None, "project": None}))
+    assert "tool_input" not in _replay_send(monkeypatch, tmp_path)["trajectory"][0]
+
+
+def test_r6_replay_ignores_the_unhashed_switch_file_nobody_writes(monkeypatch, tmp_path):
     monkeypatch.delenv("ACE_TRACE_FULL_STEPS", raising=False)
     (tmp_path / "ace-pd").mkdir()
     (tmp_path / "ace-pd" / "full-steps.json").write_text(json.dumps({"on": False, "at": time.time()}))
-    assert "tool_input" not in _replay_send(monkeypatch, tmp_path)["trajectory"][0]
+    assert "tool_input" in _replay_send(monkeypatch, tmp_path)["trajectory"][0]
 
 
 def test_r6_sweep_queues_nothing_with_a_sink(monkeypatch, tmp_path):

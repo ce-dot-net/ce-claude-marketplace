@@ -1,6 +1,7 @@
 'use strict';
 // The fields of a search body the plugin adds beyond the core's own (engine/search.js). Pure: tested by mod/tests/ace_test_origin.test.ts.
 // origin: exactly the strings 'action' (trigger at action) and 'test' (/ace-test: the server counts it as no exposure); anything else is dropped. arm: only with 'action'.
+// root_session_id is never let through: the server has no reader for it, so the session id does not leave the machine.
 function originFields(input) {
   const o = {};
   if (typeof input.interactive === 'boolean') o.interactive = input.interactive;

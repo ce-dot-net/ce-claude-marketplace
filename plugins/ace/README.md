@@ -20,7 +20,7 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   `.pgpass`, docker `auth`, Netscape cookie-jar lines, PHP `define('..._KEY', ...)` and long high-entropy strings.
   Your prompt is also stored redacted in the local task state.
 - **Redaction of prompt-derived text**: search queries on every automatic path (prompt, subagent spawn,
-  a resumed run's first tool call, domain shift) and the typed `/ace-search` query, the relevance log fields
+  a resumed run's first tool call) and the typed `/ace-search` query, the relevance log fields
   `user_prompt` / `search_query` / `file_path`, the tool records (haystack, file keys, action names) and the
   tool rows (`tool_input` / `tool_response` / `error_first_line`) go through the redaction
   before they leave or are written. A query that is only redaction markers skips the search. Known edge case: two
@@ -97,8 +97,13 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
 
 **Switches.**
 
-- `ACE_TRACE_FULL_STEPS=0` (also `false`, `off`, `no`): no full steps. The trace is built as in 8.3.0 (action/result
-  summaries only, task 2,000 and summary 2,000 / handback 4,000 characters). The ACE server can switch full steps off
+- `ACE_TRACE_FULL_STEPS=0` (also `false`, `off`, `no`): no full steps. Each step carries only the tool name, an
+  operation word, the status and, for file tools, the file's base name (`Ran git push`, `Read notes.txt`, `Searched`,
+  `Called <tool>`); the result is a fixed word, an exit code or a count. For a command the word after `Ran` comes from
+  fixed lists in the code (a well-known program and one known subcommand, else `Ran a command`): no argument, option
+  value, path, branch or script name is sent (8.4.30; before, the command line and output heads were sent). Still sent,
+  redacted: the task (2,000 characters), the summary (2,000 / handback 4,000), typed messages (2,000 each), the
+  follow-up text (640), the end of the answer (1,000), tool names and the last commit's file paths. The ACE server can switch full steps off
   for everyone (`full_steps: false` in a search answer, kept 7 days); it can never switch them on against this setting.
 - `ACE_TRACE_SINK=file:<absolute dir>`: inspection/tests only, never on in production; sends nothing. Nothing is sent. The finished trace (the exact request body) is written to
   `<dir>/ace-trace-<id>.json` (mode 0600; a missing dir is created 0700, an existing one keeps its mode) so you can
@@ -250,9 +255,9 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   evidence>` when present (no JSON keys, counters, domain or scores). Line breaks and control characters in a lesson become a space and a
   `</` or `<ace-patterns` in it is written `&lt;`, so a lesson cannot forge the end of the block or a fake row. 8.4.5
   removes the mod's `full` arm (`ACE_RENDER_FULL_PCT` / `render_full_pct`).
-- **Local search reuse (sub-agent and domain shift only; the main prompt and a late search are never cached).** A search result is reused for
+- **Local search reuse (sub-agent only; the main prompt and a late search are never cached).** A search result is reused for
   15 minutes when the org, project, kind and normalized query are the same and the agent has not been served it yet (`ACE_LOCAL_REUSE`
-  = comma list of `domain`, `subagent`; default both). The cache directory is pruned at session start and on every write (entries past
+  = `subagent`, the default, or empty for none; the value `domain` belonged to the file-name search removed in 8.4.30 and is ignored). The cache directory is pruned at session start and on every write (entries past
   the 15 minutes, orphan `.used-*` files; no size cap). The relevance log says what it did: `search_cache_hit` (`cache_age_s`),
   `search_cache_miss` (`reason`: `absent`, `expired`, `used_by_this_agent`, `empty`) and `search_cache_store`.
 - **What each learn trace carries:** `render_variant` (`budget` or `control`, omitted when unknown; 8.4.5: no `full`), `render_path` (`mod`, the chain that rendered; only next to `render_variant`),
@@ -264,7 +269,7 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   `applied_log_ids` only for patterns with evidence of use (at most 20): ids a Haiku review names (mod chain,
   interactive sessions), or patterns whose distinctive tokens or id appear in the task's tool inputs.
   `playbook_used` lists everything injected.
-  `shown_by_retrieval` (8.4.12, mod chain, omitted when nothing was shown): per search of the task (prompt, domain shift,
+  `shown_by_retrieval` (8.4.12, mod chain, omitted when nothing was shown): per search of the task (prompt,
   sub-agent, late search, compaction re-inject) `{retrieval_id, shown_log_ids}`, the retrieval_log_ids that search
   rendered (oldest entries dropped, with `shown_by_retrieval_dropped`, only over the trace hard cap). Only when it covers every applied id, `applied_log_ids` is not cut at 20.
 - **What each search carries (8.2.3, mod chain, engine path only):** `interactive` and `human_prompt_count` in the
@@ -514,7 +519,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.29
+**Version**: v8.4.30
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the learn queue helper (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough: the detached learn and the queue need it). Windows not supported (WSL2 works).
 **Architecture**: mod + Python learn-queue helper + CLI/engine (no MCP)

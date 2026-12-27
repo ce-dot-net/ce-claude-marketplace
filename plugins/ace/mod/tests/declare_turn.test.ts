@@ -1,6 +1,7 @@
-// ACE mod suite: the declaration intake at the learn (handlers/turn.ts): trace.applied_evidence carries declared_own / declared_bare /
-// declared_task (never 'declared', never the agent's words); applied_log_ids are exactly those of the code before this change (goldens
-// taken on HEAD 91a9ca94 with the same inputs); one text-free `declaration` row per learn with lessons shown. Synthetic strings only.
+// ACE mod suite: the declaration intake at the learn (handlers/turn.ts): the classes declared_own / declared_bare / declared_task stay LOCAL (the
+// vote record's declared_ids: the own / bare ones, the weak rejection's selection); the trace carries no applied_evidence (an answer still naming
+// applied_evidence_classes changes nothing); applied_log_ids are exactly those of the code before this change (goldens taken on HEAD 91a9ca94 with
+// the same inputs); one text-free `declaration` row per learn with lessons shown. Synthetic strings only.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
@@ -12,7 +13,7 @@ const tok = (k: number) => [`zmod${k}/zq_${k}.py`, `zq_${k}_helper`]
 const search = (n: number) => {
   const d = JSON.parse(S8), base = d.similar_patterns[0]
   d.similar_patterns = Array.from({ length: n }, (_, k) => ({ ...base, id: ID(k), content: `Use \`${tok(k)[0]}\` and \`${tok(k)[1]}\` for case ${k}.`, match_factors: { ...base.match_factors, retrieval_log_id: LOG(k) } }))
-  d.supports = [...(d.supports ?? []), 'applied_evidence']
+  d.supports = [...(d.supports ?? []), 'applied_evidence_classes']
   return JSON.stringify(d)
 }
 const review = (ids: string[]) => () => ({ isAnswered: true, text: `ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${ids.join(', ')}`, usage: {} })
@@ -31,6 +32,10 @@ async function flow(on: any, $: any, o: { n?: number; model?: string[]; answer?:
   await settle(h)
   return { h, t: h.trace(h.learns()[0]!) }
 }
+const REC = `${SDIR}/last-main-applied.json`
+const declaredOf = (h: any) => JSON.parse(h.files.get(REC)!).declared_ids
+// the record's declared_ids: the applied ids (record order, the record's 20-id cap) whose class is declared_own or declared_bare
+const ownBare = (c: { applied: number[]; ev: Record<number, string> }) => c.applied.slice(0, 20).filter(i => c.ev[i] === 'declared_own' || c.ev[i] === 'declared_bare')
 const rowOf = (h: any) => h.rows().filter((r: any) => r.event === 'declaration')
 const PROMPT = `please change ${tok(0).join(' ')} and ${tok(1).join(' ')}`
 const range = (n: number) => Array.from({ length: n }, (_, k) => k)
@@ -53,17 +58,18 @@ const CASES: { name: string; o: any; applied: number[]; source: string; ev: Reco
     applied: [5001], source: 'token', ev: { 5001: 'mentioned' } },
 ]
 for (const c of CASES) test('golden: ' + c.name, async ($, on) => {
-  const { t } = await flow(on, $, c.o)
+  const { h, t } = await flow(on, $, c.o)
   expect([t.applied_log_ids, t.evidence_source]).toEqual([c.applied, c.source])
-  expect(t.applied_evidence ?? {}).toEqual(Object.fromEntries(Object.entries(c.ev)))
+  expect(['applied_evidence' in t, 'declared_ids' in t]).toEqual([false, false])
+  expect(declaredOf(h) ?? []).toEqual(ownBare(c))
   const body = JSON.stringify(t)
-  expect(body.includes('"declared"')).toBe(false)
+  expect(body.includes('"declared"') || body.includes('declared_own') || body.includes('declared_bare') || body.includes('declared_task')).toBe(false)
 })
 test('sent trace: no word of a declaration leaves the client (outside the answer summary, which is the final message itself)', async ($, on) => {
   const { t } = await flow(on, $, { tools: [cmd(0)], answer: `done\nPatterns used:\n${ID(0)}: qzxwords vmplanted`, model: [] })
   const { result, ...rest } = t
   expect(JSON.stringify(rest).includes('qzxwords')).toBe(false)
-  expect(t.applied_evidence).toEqual({ [LOG(0)]: 'declared_own' })
+  expect('applied_evidence' in t).toBe(false)
 })
 
 // ---- the row
@@ -116,6 +122,6 @@ test('row: a sub-agent learn names its agent', async ($, on) => {
 test('full steps off: declared_own from the per-step haystack; steps_hay counts it', async ($, on) => {
   const { h, t } = await flow(on, $, { env: { ACE_TRACE_FULL_STEPS: '0' }, tools: [cmd(0)], answer: `done\nPatterns used:\n${ID(0)}: ran the zq_0 path` })
   expect(t.trajectory[0].tool_input).toBeUndefined()
-  expect(t.applied_evidence).toEqual({ [LOG(0)]: 'declared_own' })
+  expect(['applied_evidence' in t, declaredOf(h)]).toEqual([false, [LOG(0)]])
   expect(rowOf(h)[0].steps_hay).toBe(1)
 })

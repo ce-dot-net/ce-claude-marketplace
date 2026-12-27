@@ -9,7 +9,7 @@
 //  * delivered lessons: withoutIds(visible + task pattern_ids), then updateState({ after: tools done incl. the carrying step, ids, rlog, shown, ... })
 //    exactly like lateInject / domainShift, so they are credited from strictly later steps only (delivered_after, written with pyDumps).
 //  * fail-open (any throw/error: tool result unchanged), control arm / machine task / headless (interactive === false) / no capability: no search.
-//  * gate: the server's `supports` announcement "action_trigger", stored like user_messages (action-trigger.json {on, at, org, project}); off without it.
+//  * gate: the server's `supports` announcement "action_trigger_async" (a new word; the old action_trigger is ignored), stored like user_messages (action-trigger-async.json {on, at, org, project}); off without it.
 //  * ENGINE ONLY (engine/search.js, body `origin: 'action'`, plain query, no new fields), own 6000 ms budget, no retry, no ace-cli fallback.
 //  * first version: interactive MAIN agent only; a sub-agent triggers nothing.
 import { expect } from 'claude-code/testing'
@@ -23,7 +23,7 @@ import { mergeState } from '../lib/state.ts'
 import { pyDumps, pyLoads } from '../lib/pyjson.ts'
 
 const T0S = 1_800_000_000
-const SW = `${ROOT}/${switchFileFor('action-trigger.json', 'org_t', PRJ)}`
+const SW = `${ROOT}/${switchFileFor('action-trigger-async.json', 'org_t', PRJ)}`
 const ON = { [SW]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) }
 const LATE = 'f30b94fa-8252-4e86-beac-7eb7dc38f519'   // in S8 (log id 1002): what the action search brings
 const START = '83acfb7e-b596-41d2-9b5c-56d34e3d4d0f'  // in S100 (log id 1073): the prompt search's lesson
@@ -34,7 +34,7 @@ const LS = { tool: 'Bash', command: 'ls -la' }
 const bash = (...ids: string[]) => ({ tool: 'Bash', command: `echo ${ids.join(' ')}` })
 
 // the engine stub: the action search is the engine call whose body says origin 'action'; every other engine call (prompt, domain shift) answers like the CLI stub did
-const withCap = (a: any) => { if (typeof a.stdout !== 'string' || !a.stdout.startsWith('{')) return a; const d = JSON.parse(a.stdout); return { ...a, stdout: JSON.stringify({ ...d, supports: ['action_trigger'] }) } }  // an engine answer without `supports` would store the switch as OFF
+const withCap = (a: any) => { if (typeof a.stdout !== 'string' || !a.stdout.startsWith('{')) return a; const d = JSON.parse(a.stdout); return { ...a, stdout: JSON.stringify({ ...d, supports: ['action_trigger_async'] }) } }  // an engine answer without `supports` would store the switch as OFF
 const eng = (act: (b: any) => any = () => ({ stdout: S8 }), cap = true) => (stdin?: string) => { const b = JSON.parse(stdin ?? '{}'); const a = b.origin === 'action' ? act(b) : { stdout: String(b.query).startsWith(HUMAN.slice(0, 20)) ? S100 : S8 }; return cap ? withCap(a) : a }
 const setup = async ($: any, on: any, o: any = {}) => {
   const h = host(on, { ...o, engine: o.engine ?? eng(undefined, !o.noCap), files: { ...ENGINE, ...(o.noCap ? {} : ON), ...(o.files ?? {}) } })
@@ -191,6 +191,7 @@ test('(i2) the body is origin "action" with the plain query and no extra fields 
   const b = bodyOf(acts(h)[0]!)
   expect(b.origin).toBe('action')
   expect(Object.keys(b).sort()).toEqual(['arm', 'human_prompt_count', 'interactive', 'org', 'origin', 'project', 'query', 'session_id'].filter(k => k in b).sort())
+  expect(b).not.toHaveProperty('root_session_id')  // the session id is not sent with a search
   expect(b).not.toHaveProperty('intended_operation'); expect(b).not.toHaveProperty('touched_paths'); expect(b).not.toHaveProperty('top_k')
 })
 
@@ -489,14 +490,14 @@ test('(arm4) unreadable arm: the search still runs, the arm field is omitted', a
 const RSW = `${ROOT}/${switchFileFor('show-receipt.json', 'org_t', PRJ)}`
 const RON = { [RSW]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) }
 const R2 = '22222222-2222-4222-8222-222222222222'
-const ANS = (ms = 2000) => ({ stdout: JSON.stringify({ ...JSON.parse(S8), retrieval_id: R2, supports: ['action_trigger', 'show_receipt'] }), advanceMs: ms })
+const ANS = (ms = 2000) => ({ stdout: JSON.stringify({ ...JSON.parse(S8), retrieval_id: R2, supports: ['action_trigger_async', 'show_receipt'] }), advanceMs: ms })
 const held = () => { let release!: (a: any) => void; const p = new Promise<any>(r => { release = r }); return { p, release } }
 const tick = (ms = 20) => new Promise(r => setTimeout(r, ms))
 const until = async (f: () => boolean) => { for (let i = 0; i < 200 && !f(); i++) await tick(5) }
 const within = (p: Promise<any>, ms = 300) => Promise.race([p, tick(ms).then(() => 'HUNG')])
 const receipts = (h: any) => [...h.files.entries()].filter(([k]: any) => k.startsWith(`${ROOT}/show-receipts/`) && k.endsWith('.json')).map(([, v]: any) => JSON.parse(v)).filter((e: any) => e.retrieval_id === R2)
 const blocks = (r: any) => ctx(r).split('<ace-patterns-action').length - 1
-const both = (a: any) => ({ ...a, stdout: JSON.stringify({ ...JSON.parse(a.stdout), supports: ['action_trigger', 'show_receipt'] }) })  // every answer keeps both switches on
+const both = (a: any) => ({ ...a, stdout: JSON.stringify({ ...JSON.parse(a.stdout), supports: ['action_trigger_async', 'show_receipt'] }) })  // every answer keeps both switches on
 const late = async ($: any, on: any, o: any = {}) => { const g = held(); const x = await setup($, on, { ...o, engine: (i?: string) => JSON.parse(i ?? '{}').origin === 'action' ? g.p : both(eng()(i)), files: { ...RON, ...(o.files ?? {}) } }); return { ...x, g } }
 
 test('(nb-a) an answer there before the first tool ends is delivered with it: delivered_step 0', async ($, on) => {
@@ -691,3 +692,11 @@ test('(nb-n) the row write throws after the receipt was queued: the lessons stil
   expect(receipts(h)[0].shown_log_ids).toContain(1002)
   expect(h.state()!.delivered_after?.[LATE]).toBe(2)
 })
+
+for (const [what, word, oldFile, n] of [['answers with the NEW word', 'action_trigger_async', false, 1], ['an old action-trigger.json saying on (an 8.4.28 neighbour) and answers with only the OLD word', 'action_trigger', true, 0]] as const)
+  test(`new word: ${what}: the same Read triggers ${n} action search(es)`, async ($, on) => {
+    const answer = (stdin?: string) => { const b = JSON.parse(stdin ?? '{}'); return b.origin === 'action' ? { stdout: S8 } : { stdout: JSON.stringify({ ...JSON.parse(S8), supports: [word] }) } }
+    const { h, n0 } = await setup($, on, { noCap: true, engine: answer, files: oldFile ? { [`${ROOT}/${switchFileFor('action-trigger.json', 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) } : {} })
+    await $.tool.call(READ as any)
+    expect(extra(h, n0).length).toBe(n)
+  })

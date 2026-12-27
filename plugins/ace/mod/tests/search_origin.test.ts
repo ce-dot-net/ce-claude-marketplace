@@ -1,5 +1,7 @@
 // ACE mod suite, 8.2.3: interactive / human_prompt_count on the engine search stdin (POST /patterns/search body).
 // Same source and rules as the 8.2.2 trace fields: each only when known, never defaulted. Harness: ./helpers.ts.
+import { subagentSearchText } from '../lib/search_text.ts'
+import { redact } from '../lib/redact.ts'
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
@@ -64,15 +66,6 @@ test('8.2.3: the subagent-start search carries the parent conversation\'s values
   expect([got[1].interactive, got[1].human_prompt_count]).toEqual([true, 1])
 })
 
-test('8.2.3: the domain-shift search carries the values (headless false/0 kept)', async ($, on) => {
-  const got: any[] = []
-  engineHost(on, got)
-  await start($, false)
-  await submit($, HUMAN, 'sdk')
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const ds = got.find(g => g.query === 'notes')!
-  expect([ds.interactive, ds.human_prompt_count]).toEqual([false, 0])
-})
 
 test('8.2.3: the ace-cli fallback cannot carry them (deliberate limit): its argv is unchanged', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
@@ -113,7 +106,7 @@ test('contract 3: subagent of an interactive session inherits true + the parent 
   await spawn($, PLACEHOLDER, { workflow: { runId: 'wf_x', agentIndex: 2 } })
   await $.turn.start({ text: REAL, turnId: 'w1', agentId: 'agent-2' } as any)
   await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'agent-2' } as any)
-  expect(got.find(g => g.query === REAL)).toBeDefined()  // the lateInject search ran
+  expect(got.find(g => g.query === redact(subagentSearchText(REAL, '')))).toBeDefined()  // the lateInject search ran (its dense text; a placeholder has no description)
   expect(got.slice(2).map(pair)).toEqual([[true, 2], [true, 2], [true, 2]])  // spawn, placeholder spawn, late
 })
 
@@ -126,16 +119,6 @@ test('contract 4: subagent of a headless run inherits false and 0', async ($, on
   expect(got.map(pair)).toEqual([[false, 0], [false, 0]])
 })
 
-test('contract 5: the domain-shift search sends the same values as the main search of the session', async ($, on) => {
-  const got: any[] = []
-  engineHost(on, got)
-  await start($, true)
-  await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)
-  const ds = got.find(g => g.query === 'notes')!
-  expect(pair(ds)).toEqual(pair(got[0]))
-  expect(pair(ds)).toEqual([true, 1])
-})
 
 test('contract 6: prompt-origin.json unreadable (garbage, not rewritable) -> count absent, interactive still set', async ($, on) => {
   const got: any[] = []
@@ -201,3 +184,13 @@ test('contract 9b: the one allowed difference: the trace count is read at turn e
   expect(t.interactive).toBe(got[0].interactive)
 })
 const SECOND_PROMPT = 'and also make the second change to the trace builder please'
+
+test('root_session_id: no engine search body carries the Claude Code session id (main prompt and sub-agent spawn)', async ($, on) => {
+  const got: any[] = []
+  engineHost(on, got)
+  await start($, true)
+  await submit($)
+  await spawn($, 'review the domain shift python port for parity bugs')
+  expect(got.length).toBe(2)
+  expect(got.map(g => 'root_session_id' in g)).toEqual([false, false])
+})

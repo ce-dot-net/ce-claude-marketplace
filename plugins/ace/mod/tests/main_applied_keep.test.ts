@@ -7,7 +7,7 @@ import S8 from './fixtures/search_8.ts'
 import { APPROVAL_SYSTEM, REJECTION_SYSTEM } from '../lib/rejection.ts'
 import { num, pyLoads } from '../lib/pyjson.ts'
 import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
-import { PRJ, ROOT, SDIR, done, host, mainTask, st8a, submit } from './helpers.ts'
+import { PRJ, ROOT, SDIR, done, host, mainTask, st8a, submit, voteTrace } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 
 const REC = `${SDIR}/last-main-applied.json`
@@ -29,7 +29,9 @@ async function afterTask($: any, h: any) {
   await done($, 'applied ' + a)
   return rec(h)
 }
-const nextTrace = async ($: any, h: any) => { await settle(h); await mainTask($, h); await done($, 'did something else'); return h.trace(h.learns()[1]!) }
+// the next main trace, whose feedback is the reply's vote (sent at once on its own trace: the learn trace carries none)
+const nextTrace = async ($: any, h: any) => { await settle(h); const v = voteTrace(h); await mainTask($, h); await done($, 'did something else')
+  const t = h.trace(h.learns()[1]!); if (t.feedback !== undefined) throw new Error('a learn trace carried a vote'); return { ...t, feedback: v.feedback } }
 
 test('task -> task-less human answer -> approval: the vote carries the main task ids; the record keeps ids/task/at, follows the tail, is flagged', async ($, on) => {
   const { log } = st8a()
@@ -178,8 +180,8 @@ test('one feedback per task: a second vote on a kept record is task_voted; rows 
   const h = host(on, base())
   await afterTask($, h)
   await taskless($)
-  await submit($, 'Perfekt, danke!')
-  await submit($, 'Perfekt, danke!')
+  await submit($, 'Perfekt, danke!'); await settle(h)  // the phrase vote's hand-over runs detached
+  await submit($, 'Perfekt, danke!'); await settle(h)
   const ups = h.rows().filter((x: any) => x.event === 'upvote_check')
   expect(ups.map((x: any) => [x.failed, x.kept_past_taskless])).toEqual([[null, true], ['task_voted', true]])
   expect(h.rows().filter((x: any) => x.event === 'vote_cast').map((x: any) => x.kept_past_taskless)).toEqual([true])
@@ -188,12 +190,13 @@ test('one feedback per task: a second vote on a kept record is task_voted; rows 
 test('a vote on a real (unflagged) record logs kept_past_taskless false', async ($, on) => {
   const h = host(on, base())
   await afterTask($, h)
-  await submit($, 'Perfekt, danke!')
+  await submit($, 'Perfekt, danke!'); await settle(h)  // the phrase vote's hand-over runs detached
   expect(h.rows().filter((x: any) => x.event === 'upvote_check').pop().kept_past_taskless).toBe(false)
   expect(h.rows().filter((x: any) => x.event === 'vote_cast').pop().kept_past_taskless).toBe(false)
 })
 
-test('a machine turn (peer origin) leaves the kept record and its flag untouched', async ($, on) => {
+// the vote target count (vote_target_count.test.ts): a machine turn with lessons (a peer task is searched) writes its own record over the kept one
+test('a machine turn (peer origin) with lessons replaces the kept record with its own (task_origin peer, no kept flag)', async ($, on) => {
   const h = host(on, base())
   await afterTask($, h)
   await taskless($)
@@ -203,5 +206,6 @@ test('a machine turn (peer origin) leaves the kept record and its flag untouched
   await $.turn.start({ text, turnId: 't7' } as any)
   await $.tool.call(EDIT as any)
   await $.turn.complete({ answer: 'finished', durationMs: 5, isAborted: false, turnId: 't7', reason: 'answer' } as any)
-  expect(h.files.get(REC)).toBe(kept)
+  const r = rec(h)
+  expect([r.task_session_id !== JSON.parse(kept!).task_session_id, r.task_origin, 'kept_past_taskless' in r]).toEqual([true, 'peer', false])
 })

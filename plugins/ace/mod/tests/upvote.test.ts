@@ -5,7 +5,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { NEG, POS } from './fixtures/upvote_cases.ts'
-import { CWD, SDIR, done, host, mainTask, st8a, submit } from './helpers.ts'
+import { CWD, SDIR, done, host, mainTask, st8a, submit, voteTrace } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { REJECTION_PHRASES, upvoteProbe } from '../lib/evidence.ts'
 import { REJECTION_LABELS, REJECTION_SYSTEM, parseRejection } from '../lib/rejection.ts'
@@ -23,9 +23,11 @@ async function flow($: any, h: any, reply: string) {
   await done($, 'applied ' + a)
   await submit($, reply)
   await settle(h)
+  const v = voteTrace(h)  // the reply's vote, sent at once on its own trace (taken now: the next task's prompt is a reaction chance too)
   await mainTask($, h)
   await done($, 'did something else')
-  return h.trace(h.learns()[1]!)
+  if (h.trace(h.learns()[1]!).feedback !== undefined) throw new Error('a learn trace carried a vote')
+  return v
 }
 const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, ...(o.model ? { model: o.model } : {}) })
 const calls = (h: any, text: string) => h.modelCalls.filter((c: any) => String(c.prompt).includes('<user_message>\n' + text + '\n'))
@@ -133,9 +135,10 @@ test('one feedback per task: an upvote, then a rejection of the same task -> onl
   await submit($, 'das ist falsch')
   await settle(h)
   expect(h.rows().filter((x: any) => x.event === 'rejection_check' && x.matched === 'das ist falsch').pop().failed).toBe('task_downvoted')
+  expect(h.enqueued.map((q: any) => JSON.parse(q.body).feedback)).toEqual([UPVOTE])
   await mainTask($, h)
   await done($, 'second')
-  expect(h.trace(h.learns()[1]!).feedback).toEqual(UPVOTE)
+  expect(h.trace(h.learns()[1]!).feedback).toBeUndefined()
 })
 test('one feedback per task: a downvote, then an approval of the same task -> only the downvote', async ($, on) => {
   const h = host(on, base({ model: () => ans('neutral', 0.9) }))
@@ -146,30 +149,31 @@ test('one feedback per task: a downvote, then an approval of the same task -> on
   await submit($, 'perfekt')
   await settle(h)
   expect(upOf(h, 'perfekt').failed).toBe('task_voted')
+  expect(h.enqueued.map((q: any) => JSON.parse(q.body).feedback.kind)).toEqual(['downvote'])
   await mainTask($, h)
   await done($, 'second')
-  expect(h.trace(h.learns()[1]!).feedback?.kind).toBe('downvote')
+  expect(h.trace(h.learns()[1]!).feedback).toBeUndefined()
 })
-test('headless: the phrase upvotes', async ($, on) => {
+test('headless: the phrase upvote is cast and dropped headless at cast, nothing is sent (a headless session sends no vote)', async ($, on) => {
   const h = host(on, base())
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
-  expect((await flow($, h, 'perfekt')).feedback).toEqual(UPVOTE)
+  expect((await flow($, h, 'perfekt')).feedback).toBeUndefined()
+  expect([h.rows().filter((x: any) => x.event === 'vote_dropped').map((x: any) => x.detect_source), h.enqueued.length]).toEqual([['phrase'], 0])
+  expect(h.rows().filter((x: any) => x.event === 'vote_dropped').map((x: any) => [x.kind, x.reason])).toEqual([['upvote', 'headless']])
 })
-test('only the next main trace WITH tool work carries it; a pending downvote of another task wins and the upvote waits', async ($, on) => {
+test('the upvote leaves at once, whatever the following turns are (no tool work, a task with tools): no learn trace carries a vote', async ($, on) => {
   const h = host(on, base())
   const { a } = st8a()
   await mainTask($, h)
   await done($, 'applied ' + a)
-  await submit($, 'perfekt')
-  await mainTask($, h, [])                          // no substantial work: no trace, the upvote stays pending
+  await submit($, 'perfekt'); await settle(h)  // the detached send runs
+  expect(voteTrace(h).feedback).toEqual(UPVOTE)
+  await mainTask($, h, [])                          // no substantial work: no trace
   await done($, 'talk')
-  h.put(`${SDIR}/pending-downvote.json`, JSON.stringify({ applied_log_ids: [999], at: h.now() / 1000 }))
   await mainTask($, h)
   await done($, 'x')
-  expect(h.trace(h.learns()[1]!).feedback).toEqual({ kind: 'downvote', applied_log_ids: [999] })
-  await mainTask($, h)
-  await done($, 'y')
-  expect(h.trace(h.learns()[2]!).feedback).toEqual(UPVOTE)
+  expect(h.learns().map((r: any) => h.trace(r).feedback ?? null)).toEqual([null, null])
+  expect(h.enqueued.length).toBe(1)
 })
 
 test('precision fixture (unit): every POS is a phrase upvote, NO NEG is; NEG outnumbers POS', () => {

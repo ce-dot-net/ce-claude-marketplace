@@ -1,7 +1,7 @@
 // 8.4.21: the ONE shaping of text a person sent that may hold pastes: the task text (lib/state.ts, lib/trace.ts) and every typed text, follow-up and queue
 // entry (io/usermsg.ts). Claude Code writes a paste as <pasted_content id="N">…</pasted_content id="N">. Server rule: a paste never arrives unmarked.
 // Order: redact the full raw text once (final: no later step reads raw text) -> one strict scan -> shape each part -> cut by whole parts from the end.
-import { redact } from './redact'
+import { redactSafe } from './redact'
 import { cps } from './text'
 
 const STRICT = /<(\/?)pasted_content id="([^"'<>]{1,64})">/g
@@ -72,7 +72,7 @@ const hasWords = (s: string) => /[\p{L}\p{N}]/u.test(s.replace(MARKS, ' ').repla
 export type Shaped = { text: string; truncated: boolean; truncated_chars: number; pasted: number; prose: number; own: boolean }  // own: words of his are in the text
 // `red`: the redacted text. A STORED shaped text (the task text at learn time) is passed as its own `red`: cut only, never redacted a second time (a second
 // pass can eat the close tag behind `password:[redacted]`).
-export function shapeText(raw: string, max: number, red: string = redact(raw)): Shaped {
+export function shapeText(raw: string, max: number, red: string = redactSafe(raw)): Shaped {
   return shapeParts(split(red, raw) ?? [{ text: red, whole: true }], max)
 }
 function shapeParts(pieces: Piece[], max: number): Shaped {
@@ -116,7 +116,7 @@ function shapeParts(pieces: Piece[], max: number): Shaped {
 // `red` as in shapeText: at learn time the stored text is its own.
 export function shapeTask(raw: string, max: number, red?: string): Shaped | null {
   if (!REAL_TAG.test(raw)) return null
-  const r = red ?? redact(raw), parts = split(r, raw)
+  const r = red ?? redactSafe(raw), parts = split(r, raw)
   if (parts && !parts.some(p => p.id === undefined && p.text.match(STRICT))) return parts.length > 1 ? shapeParts(parts, max) : null
   return shapeParts(oneBlock(r, raw), max)
 }

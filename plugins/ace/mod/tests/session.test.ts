@@ -48,10 +48,11 @@ test('session.end removes the session dir unless a learn lock younger than 10 mi
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await submit($)
   h.put(`${SDIR}/learn-inflight-agent-9.lock`, '')
-  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
+  // a final end (prompt_input_exit): `other` keeps an interactive session's folder now (handlers/session.ts FINAL_END)
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: SID, resume: {} } as any)
   expect(h.files.has(`${SDIR}/patterns-used-main.json`)).toBe(true)
   h.advance(11 * MIN)
-  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: SID, resume: {} } as any)
   expect([...h.files.keys()].some(k => k.startsWith(SDIR + '/'))).toBe(false)
 })
 

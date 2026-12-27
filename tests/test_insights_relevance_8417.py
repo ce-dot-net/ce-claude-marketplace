@@ -54,7 +54,7 @@ def test_1_used_share_per_main_task_subagents_apart_success_not_truth():
     assert abs(m['used_share'] - 1 / 3) < 1e-9          # shown>0 is NOT the share (old 'applied share' would say 2/3)
     assert (s['executions'], s['used_tasks'], s['shown_total'], s['used_total']) == (1, 1, 9, 3)  # the subagent never enters the main share
     t = ai.relevance_report(used_rows())
-    assert 'USED share 1/3 (33.3%)' in t and 'shown 9 (of which executions with known usage 9) · used 2' in t and 'Subagents: 1 executions · tasks with used 1 · lessons used 3' in t
+    assert 'USED share 1/3 (n < 20)' in t and 'shown 9 (of which executions with known usage 9) · used 2' in t and 'Subagents: 1 executions · tasks with used 1 · lessons used 3' in t
     assert 'success' not in t.lower()                     # absent or present, the key is never a truth here
     # an execution without any used count is unknown, left out of the denominator
     d2 = ai.analyze_relevance([search('u1', 3), execu('u1', 3, None, None)])
@@ -106,20 +106,20 @@ def test_3_learn_outcome_per_task():
 
 def test_4_what_changed_footer():
     t = ai.relevance_report([search('a', 1)])
-    for k in ('8.4.9', '8.4.10', '8.4.12', '8.4.13', '8.4.16', 'rows carry no plugin version'):
+    for k in ('8.4.9', '8.4.10', '8.4.12', '8.4.13', '8.4.16', 'rows carry plugin_version since 8.4.24'):
         assert k in t, k
     assert t.index('What changed') < t.index('8.4.9') < t.index('8.4.16')
 
 
 def test_5_summary_line_and_too_small():
     t = ai.relevance_report(used_rows() + [ev('learn_dispatched', 't1'), ev('learn_dispatched', 't2')])
-    line = [x for x in t.splitlines() if x.startswith('Brachten die Suchergebnisse etwas?')][0]
-    assert 'USED 1/3 (33.3%)' in line and 'Lernergebnis 2/3 (66.7%)' in line and 'größter Verlust: neither (1)' in line
+    line = [x for x in t.splitlines() if x.startswith('Alle Hauptagent-Aufgaben')][0]
+    assert 'USED 1/3 (n < 20)' in line and 'Lernergebnis 2/3 (n < 20)' in line and 'größter Verlust: neither (1)' in line
     assert 'TOO SMALL' in line and '3 Aufgaben' in line
     big = []
     for i in range(30):
         big += [search('b%d' % i, 2), execu('b%d' % i, 2, 1)]
-    line2 = [x for x in ai.relevance_report(big).splitlines() if x.startswith('Brachten')][0]
+    line2 = [x for x in ai.relevance_report(big).splitlines() if x.startswith('Alle Hauptagent-Aufgaben')][0]
     assert 'TOO SMALL' not in line2 and 'USED 30/30 (100.0%)' in line2 and 'Lernergebnis 0/30 (0.0%)' in line2
     assert 'größter Verlust: neither (30)' in line2
     assert 'Ziel' not in line2 and 'target' not in line2   # no invented thresholds
@@ -130,11 +130,11 @@ def test_7_headline_names_tasks_without_execution_and_both_denominators():
     d = ai.analyze_relevance(rows)
     assert d['main']['tasks'] == 5 and d['main']['no_execution'] == 2
     assert d['sub']['starts'] == 2 and d['sub']['executions'] == 1
-    line = [x for x in ai.relevance_report(rows).splitlines() if x.startswith('Brachten')][0]
-    assert 'USED 1/3 (33.3%) der Hauptaufgaben mit Ausführungszeile' in line
-    assert 'über alle Hauptaufgaben 1/5 (20.0%)' in line
+    line = [x for x in ai.relevance_report(rows).splitlines() if x.startswith('Alle Hauptagent-Aufgaben')][0]
+    assert 'USED 1/3 (n < 20) der Hauptaufgaben mit Ausführungszeile' in line
+    assert 'über alle Hauptaufgaben 1/5 (n < 20)' in line
     assert 'ohne Ausführungszeile: 2 von 5 Hauptaufgaben, nicht im Anteil' in line
-    assert 'Subagenten: USED 1/1 (100.0%) der Ausführungen, über alle 2 Einheiten (Start oder Ausführung) 1/2 (50.0%)' in line
+    assert 'Subagenten: USED 1/1 (n < 20) der Ausführungen, über alle 2 Einheiten (Start oder Ausführung) 1/2 (n < 20)' in line
 
 
 def _at(row, iso):
@@ -184,7 +184,7 @@ def test_11_lost_learning_is_not_counted_as_dispatched():
     rows = [search('l1', 1), ev('learn_dispatched', 'l1'), ev('learn_lost', 'l1', reason='enqueue_failed'), search('l2', 1), ev('learn_dispatched', 'l2')]
     d = ai.analyze_relevance(rows)
     assert d['outcomes'] == {'lost': 1, 'dispatched': 1}
-    line = [x for x in ai.relevance_report(rows).splitlines() if x.startswith('Brachten')][0]
+    line = [x for x in ai.relevance_report(rows).splitlines() if x.startswith('Alle Hauptagent-Aufgaben')][0]
     assert 'Lernergebnis 1/2' in line
 
 
@@ -438,7 +438,7 @@ def test_33_permission_gate_traces_are_not_learning_of_a_main_task():
             d = ai.analyze_relevance(list(p))
             assert d['outcomes'] == {'skipped:no_substantial_work': 1}, (kind, d['outcomes'])
             assert d['permission'] == want and d['outcomes_unlinked'] == 0
-            line = [x for x in ai.relevance_report(list(p)).splitlines() if x.startswith('Brachten')][0]
+            line = [x for x in ai.relevance_report(list(p)).splitlines() if x.startswith('Alle Hauptagent-Aufgaben')][0]
             assert 'Lernergebnis 0/1' in line
         t = ai.relevance_report(rows)
         assert 'Berechtigungs-Traces: sinked %d, lost %d, skipped 0' % (want.get('sinked', 0), want.get('lost', 0)) in t
@@ -549,7 +549,7 @@ def test_52_execution_only_tasks_take_part_in_the_loss_fallback_and_the_headline
         d = ai.analyze_relevance(list(p))
         assert d['outcomes'] == {'lost': 1} and d['outcomes_unlinked'] == 0, d['outcomes']
         assert sum(d['outcomes'].values()) == d['main']['tasks']
-        line = [x for x in ai.relevance_report(list(p)).splitlines() if x.startswith('Brachten')][0]
+        line = [x for x in ai.relevance_report(list(p)).splitlines() if x.startswith('Alle Hauptagent-Aufgaben')][0]
         assert 'Lernergebnis 0/1' in line and 'größter Verlust: lost (1)' in line
     # mixed window: the same invariants over many tasks (searched, execution-only, lost, skipped, sinked)
     mix = [search('a', 1), ev('learn_dispatched', 'a'), execu('b', 1, 0, 'none'), ev('learn_dispatched', 'b'), _qlost('q9'),

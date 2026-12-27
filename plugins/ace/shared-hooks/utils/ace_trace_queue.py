@@ -259,7 +259,7 @@ def _deadline(e):
 def _expired(e, reason):
     if e["sent_at"] is not None:
         reason = "engine_missing" if e.get("last_error") == "engine_missing" else "maybe_delivered_expired"
-    return _row("learn_expired", e["id"], e["meta"], e["attempts"], e.get("last_error"), reason)
+    return _row("learn_expired", e["id"], e["meta"], e["attempts"], e.get("last_error"), reason, e.get("trace"))
 
 
 def _retry_after(output):
@@ -320,7 +320,7 @@ def is_weak(trace):
 
 # ---------- rows ----------
 
-def _row(event, entry_id, meta, attempts, cls=None, reason=None):
+def _row(event, entry_id, meta, attempts, cls=None, reason=None, trace=None):
     meta = meta if isinstance(meta, dict) else {}
     r = {"event": event}
     if reason:
@@ -329,6 +329,9 @@ def _row(event, entry_id, meta, attempts, cls=None, reason=None):
         r["error_class"] = cls
     r.update(attempts=attempts, trace_id=entry_id, agent_type=meta.get("agent_type") or "main",
              hook=meta.get("hook"), project_id=meta.get("project"))
+    if meta.get("hook") == "VoteCast" and is_feedback_only(trace):  # a vote (mod io/vote.ts queueVote): its rows are its terminal rows, joinable by kind and count
+        fb = trace["feedback"]
+        r.update(kind=fb.get("kind"), ids=len(fb.get("applied_log_ids") or []))
     return r
 
 
@@ -613,7 +616,7 @@ def _trim_dead(qdir, now):
         except OSError:
             continue
         rows.append(_row("learn_removed", n[:-5] if valid_id(n[:-5]) else None, e.get("meta"), e.get("attempts", 0),
-                         e.get("last_error"), why))
+                         e.get("last_error"), why, e.get("trace")))
     return rows
 
 
@@ -703,7 +706,7 @@ def settle(qdir, entry_id, trace, meta, code, output, now=None, on=None, keyed=T
             os.rename(held, os.path.join(str(qdir), entry_id + ".json"))
         except OSError:
             return []
-        return [_row("learn_requeued", entry_id, meta, 1, cls, reason)]
+        return [_row("learn_requeued", entry_id, meta, 1, cls, reason, trace)]
 
     if held:
         if code is not None and code < 0:  # the sender was killed by a signal: the claim is the entry, send it again
@@ -732,15 +735,15 @@ def settle(qdir, entry_id, trace, meta, code, output, now=None, on=None, keyed=T
 def _settle(qdir, entry_id, trace, meta, code, output, now, on, keyed):
     action, cls = classify(code, output, keyed=keyed, feedback_only=is_feedback_only(trace))
     if action == "ok":
-        return [_row(cls, entry_id, meta, 1)] if cls else []
+        return [_row(cls, entry_id, meta, 1, trace=trace)] if cls else []
     if not valid_id(entry_id):
-        return [_row("learn_lost", None, meta, 1, cls, "bad_id")]
+        return [_row("learn_lost", None, meta, 1, cls, "bad_id", trace=trace)]
     if not (enabled() if on is None else on):
-        return [_row("learn_lost", entry_id, meta, 1, cls, "queue_disabled")]
+        return [_row("learn_lost", entry_id, meta, 1, cls, "queue_disabled", trace=trace)]
     if action == "lost":
-        return [_row("learn_lost", entry_id, meta, 1, cls, "maybe_sent")]
+        return [_row("learn_lost", entry_id, meta, 1, cls, "maybe_sent", trace=trace)]
     if not _valid_meta(meta, trace) or not isinstance(trace, dict):
-        return [_row("learn_lost", entry_id, meta, 1, cls, "invalid_meta")]
+        return [_row("learn_lost", entry_id, meta, 1, cls, "invalid_meta", trace=trace)]
     key = load_key(qdir)
     if key is None:
         return [_row("learn_lost", entry_id, meta, 1, cls, "no_key" if _safe_dir(str(qdir)) else "unsafe_dir")]
@@ -749,14 +752,14 @@ def _settle(qdir, entry_id, trace, meta, code, output, now, on, keyed):
     maybe = action == "requeue" and not keyed and e["sent_at"] is not None  # ace-cli: never a second random key
     if action == "dead" or maybe:
         _to_dead(qdir, None, entry_id, now, entry=e)
-        return [_row("learn_lost", entry_id, meta, 1, cls, "maybe_sent" if maybe else "rejected")] + _trim_dead(qdir, now)
+        return [_row("learn_lost", entry_id, meta, 1, cls, "maybe_sent" if maybe else "rejected", trace=trace)] + _trim_dead(qdir, now)
     if e["next_at"] > _deadline(e):
         _to_dead(qdir, None, entry_id, now, entry=e)
         return [_expired(dict(e, id=entry_id), "window")] + _trim_dead(qdir, now)
     why = _put(qdir, entry_id, e)
     if why:
-        return [_row("learn_lost", entry_id, meta, 1, cls, why)]
-    return [_row("learn_requeued", entry_id, meta, 1, cls, "send_failed")]
+        return [_row("learn_lost", entry_id, meta, 1, cls, why, trace=trace)]
+    return [_row("learn_requeued", entry_id, meta, 1, cls, "send_failed", trace=trace)]
 
 
 # ---------- replay ----------
@@ -841,7 +844,7 @@ def revive_dead_auth(qdir, key, now, tok_mtime, limit=PER_RUN):
         except OSError:
             continue
         have += 1  # no rewrite: a rewrite could recreate the file a concurrent replayer has just claimed; the entry keeps its attempts
-        rows.append(_row("learn_requeued", e["id"], e["meta"], 1, "requeued_auth", "token_changed"))
+        rows.append(_row("learn_requeued", e["id"], e["meta"], 1, "requeued_auth", "token_changed", e["trace"]))
     return rows
 
 
@@ -867,13 +870,13 @@ def _settle_replay(qdir, name, claimed, e, res, now, sent_before):
         e["answered"] = True
     if action == "ok":
         os.unlink(claimed)
-        return _row(cls or "learn_replayed", e["id"], e["meta"], att)
+        return _row(cls or "learn_replayed", e["id"], e["meta"], att, trace=e["trace"])
     if cls == "forbidden":
         e["forbidden_n"] = e.get("forbidden_n", 0) + 1
     if action == "requeue" and cls == "forbidden" and e["forbidden_n"] >= FORBIDDEN_MAX_ATTEMPTS:
         e["last_error"] = "no_access"
         _to_dead(qdir, claimed, e["id"], now, entry=e)
-        return _row("learn_lost", e["id"], e["meta"], att, "no_access", "rejected")
+        return _row("learn_lost", e["id"], e["meta"], att, "no_access", "rejected", trace=e["trace"])
     if action == "requeue" and cls == "not_stored":  # nothing was stored: kept like a never-sent one, under a new key
         e["key_gen"] += 1
         e["answered"] = False  # a new key starts a new server-side record
@@ -887,12 +890,12 @@ def _settle_replay(qdir, name, claimed, e, res, now, sent_before):
             return _expired(e, "window")
         _write(os.path.join(qdir, name), _dump(e))
         os.unlink(claimed)
-        return _row("learn_requeued", e["id"], e["meta"], att, cls, "replay_failed")
+        return _row("learn_requeued", e["id"], e["meta"], att, cls, "replay_failed", trace=e["trace"])
     if action == "lost":
         _to_dead(qdir, claimed, e["id"], now, entry=e)
-        return _row("learn_lost", e["id"], e["meta"], att, cls, "maybe_sent")
+        return _row("learn_lost", e["id"], e["meta"], att, cls, "maybe_sent", trace=e["trace"])
     _to_dead(qdir, claimed, e["id"], now, entry=e)
-    return _row("learn_lost", e["id"], e["meta"], att, cls, "rejected" if action == "dead" else "gave_up")
+    return _row("learn_lost", e["id"], e["meta"], att, cls, "rejected" if action == "dead" else "gave_up", trace=e["trace"])
 
 
 def replay(qdir, send, now=None, limit=PER_RUN, token_mtime=token_mtime):
@@ -934,24 +937,27 @@ def replay(qdir, send, now=None, limit=PER_RUN, token_mtime=token_mtime):
                 continue
             if e.get("unkeyed"):  # a replayer died during an ace-cli send: random key, never again
                 _to_dead(qdir, claimed, e["id"], now, entry=e)
-                rows.append(_row("learn_lost", e["id"], e["meta"], e["attempts"], e.get("last_error"), "maybe_sent"))
+                rows.append(_row("learn_lost", e["id"], e["meta"], e["attempts"], e.get("last_error"), "maybe_sent", e["trace"]))
                 continue
             if e["attempts"] >= MAX_ATTEMPTS:
                 _to_dead(qdir, claimed, e["id"], now, entry=e)
-                rows.append(_row("learn_lost", e["id"], e["meta"], e["attempts"], e.get("last_error"), "gave_up"))
+                rows.append(_row("learn_lost", e["id"], e["meta"], e["attempts"], e.get("last_error"), "gave_up", e["trace"]))
                 continue
             strip = False
             if is_weak(e["trace"]) and not weak_rejection_on(os.path.dirname(qdir), e["meta"], now):
                 fb = e["trace"]["feedback"]
                 only = is_feedback_only(e["trace"])
-                r = _row("vote_dropped", e["id"], e["meta"], e["attempts"], reason="weak_rejection_off")
+                r = _row("vote_dropped", e["id"], e["meta"], e["attempts"], reason="weak_rejection_off", trace=e["trace"])
                 r.update(kind=fb.get("kind") or "downvote", ids=len(fb.get("applied_log_ids") or []), feedback_only=only)
                 rows.append(r)
                 if only:  # the vote is all there is: dropped unsent
                     drop(claimed)
                     continue
                 strip = True  # the rest is sent without the feedback; the entry itself stays as it is
-            e["attempts"] += 1
+            # a vote's hand-over (--due-now: last_error "handed_over", never sent) is no attempt: its first real send is attempt 1 and
+            # waits the FIRST backoff step when it fails; once the send may have happened (sent_at set) every send counts again
+            if not (e["attempts"] == 1 and e["sent_at"] is None and e.get("last_error") == "handed_over"):
+                e["attempts"] += 1
             sent_before = e["sent_at"]
             e["sent_at"] = now if sent_before is None else sent_before  # a replayer killed mid-send leaves "possibly"
             _write(claimed, _dump(e))  # counted before the send
@@ -974,7 +980,7 @@ def replay(qdir, send, now=None, limit=PER_RUN, token_mtime=token_mtime):
             if os.path.lexists(claimed):
                 _to_dead(qdir, claimed, name[:-5], now, entry=e if e else None)
             rows.append(_row("learn_lost", name[:-5], e["meta"] if e else None, e["attempts"] if e else 0,
-                             "replay_error", "replay_error"))
+                             "replay_error", "replay_error", e["trace"] if e else None))
     return rows
 
 
@@ -1132,15 +1138,43 @@ def spawn_replay(cwd=None, data_root=None):
         pass
 
 
-def _enqueue(path, job_text):
-    """The mod launcher's parent took the trace back (no child got it, nothing was sent): queue it, log the rows."""
+def held_votes(qdir):
+    """How many queued entries are votes (meta hook VoteCast, feedback-only); 0 when unreadable."""
+    n = 0
+    for name in _names(str(qdir)):
+        e = _read_raw(os.path.join(str(qdir), name))
+        if isinstance(e, dict) and isinstance(e.get("meta"), dict) and e["meta"].get("hook") == "VoteCast" and is_feedback_only(e.get("trace")):
+            n += 1
+    return n
+
+
+def _enqueue(path, job_text, due_now=False):
+    """The mod launcher's parent took the trace back (no child got it, nothing was sent): queue it, log the rows (and print them).
+    due_now (--due-now, the mod's vote hand-over): nothing was tried, so the entry is due at once (no backoff) and its row says handed_over;
+    a refused one is printed, not logged. The rewrite cannot race a replay: until it the entry is not due (next_at = now + 60 s)."""
     job = json.loads(job_text)
     body = _read_raw(path)
     rows = settle(os.path.join(job["root"], "trace-queue"), job["id"], body, job["meta"], None,
                   "nothing sent: launcher failed", on=job.get("on", True))
+    if due_now:
+        p = os.path.join(job["root"], "trace-queue", job["id"] + ".json")
+        e = _read_raw(p)
+        if isinstance(e, dict) and _num(e.get("created_at")):
+            e["next_at"] = e["created_at"]  # not signed; _dump writes the matching "unsent" proof
+            e["last_error"] = "handed_over"  # not signed, a plain string for older versions: replay() does not count this hand-over as an attempt
+            try:
+                _write(p, _dump(e))
+            except OSError:
+                pass
+        for r in rows:
+            if r.get("event") == "learn_requeued" and r.get("reason") == "send_failed":
+                r["reason"] = "handed_over"
     at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     text = "".join(json.dumps(dict(timestamp=at, **r, session_id=job["meta"].get("session_id"), source="mod")) + "\n"
                    for r in rows)
+    sys.stdout.write(text)  # the mod reads its proof (learn_requeued handed_over) or the queue's own reason (learn_lost) from here
+    if due_now and not any(r.get("event") == "learn_requeued" for r in rows):
+        return  # a vote the queue refused: the mod writes its ONE terminal row (vote_dropped with this trace_id), so it is printed only
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import plugin_data_dir
     f = plugin_data_dir.open_project_log(job["log"], append=True, base=job.get("cwd") or None)
@@ -1149,18 +1183,78 @@ def _enqueue(path, job_text):
             f.write(text)
 
 
+_OFF_WORD = {"Grep": "Searched", "Glob": "Listed files", "Agent": "Spawned task", "Task": "Spawned task", "TodoWrite": "Updated todo list",
+             "MultiEdit": "MultiEdit", "NotebookEdit": "NotebookEdit"}
+_OFF_EXIT = re.compile(r"^(?:(?:Error: )?Exit code |exit )(\d{1,3})(?!\d)")
+_OFF_LINES = re.compile(r"^(?:Read )?(\d+) lines$")
+_OFF_FILES = re.compile(r"^(?:Found )?(\d+) files$")
+
+
+_OFF_PROGRAMS = ["awk", "aws", "az", "bash", "bun", "cargo", "cat", "cd", "chmod", "claude", "cmp", "cp", "curl", "cut", "date", "deno", "df", "diff", "docker", "du", "echo", "egrep", "export", "fgrep", "file", "find", "gcloud", "gh", "git", "go", "grep", "head", "jq", "kubectl", "ls", "make", "mkdir", "mv", "node", "npm", "npx", "perl", "pgrep", "pidof", "pip", "pip3", "pnpm", "popd", "printenv", "printf", "ps", "psql", "pushd", "pwd", "pytest", "python", "python3", "read", "rg", "rm", "rstest", "ruby", "scp", "sed", "set", "sh", "sleep", "sort", "sqlite3", "ssh", "stat", "tail", "tar", "terraform", "test", "tr", "tree", "true", "type", "uniq", "uv", "wc", "wget", "which", "yarn"]
+_OFF_SUBCOMMANDS = {"git": ["status", "add", "commit", "push", "pull", "fetch", "checkout", "switch", "merge", "rebase", "log", "diff", "show", "branch", "tag", "stash", "reset", "restore", "clone", "grep", "worktree", "cherry-pick", "revert", "remote"], "npm": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "pnpm": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "yarn": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "bun": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "cargo": ["build", "test", "run", "check", "clippy", "fmt"], "go": ["build", "test", "run", "mod", "vet"], "docker": ["build", "run", "compose", "push", "pull", "exec", "ps", "logs"], "kubectl": ["get", "apply", "delete", "describe", "logs", "exec"], "gh": ["pr", "issue", "repo", "run", "api", "release"], "claude": ["plugin"]}
+
+
+def _off_command(cmd):
+    """The closed operation word of a Bash command (mod lib/trace.ts offCommand, same tables): a known program's base name and a subcommand from
+    its table right after it, else 'a command'."""
+    w = str(cmd or "").split()
+    prog = w[0].split("/")[-1] if w else ""
+    if prog not in _OFF_PROGRAMS:
+        return "a command"
+    sub = w[1] if len(w) > 1 else ""
+    return "%s %s" % (prog, sub) if sub and not sub.startswith("-") and sub in _OFF_SUBCOMMANDS.get(prog, ()) else prog
+
+
+def _off_step(tool, status, action, result):
+    """Full steps OFF: the closed form of one stored step from its tool, status and labels only; the twin of mod lib/trace.ts offStep
+    (shared cases plugins/ace/mod/tests/fixtures/off_form_cases.ts). No command argument, pattern, brief or output text: a Bash step is
+    'Ran <program [subcommand]>' from the closed tables (_off_command) or 'Ran a command'."""
+    t = tool if isinstance(tool, str) and tool else "unknown"
+    a = action if isinstance(action, str) else ""
+    r = result if isinstance(result, str) else ""
+    st = status if status in ("ok", "failed", "denied", "interrupted") else "unknown"
+    if st == "denied" or a == "Denied %s" % t:
+        act = "Denied %s" % t
+    elif t == "Bash":
+        act = "Ran %s" % _off_command(a.split(" :: ", 1)[1] if " :: " in a else a[4:] if a.startswith("Ran ") else "")
+    elif t in ("Read", "Edit", "Write"):
+        act = a if re.match(r"^(Read|Edited|Wrote) ", a) else t
+    else:
+        act = _OFF_WORD.get(t, "Called %s" % t)
+    if st not in ("ok", "failed"):
+        return act, st
+    m = (_OFF_EXIT.match(r) if t == "Bash" else _OFF_LINES.match(r) if st == "ok" and t == "Read"
+         else _OFF_FILES.match(r) if st == "ok" and t in ("Grep", "Glob") else None)
+    if not m:
+        return act, st
+    return act, "exit %s" % m.group(1) if t == "Bash" else "%s lines" % m.group(1) if t == "Read" else "%s files" % m.group(1)
+
+
+_OFF_USER_MESSAGE_MAX = 2000  # mod io/usermsg.ts textMax with full steps off
+
+
+def _off_message(m):
+    if not isinstance(m, dict) or not isinstance(m.get("text"), str) or len(m["text"]) <= _OFF_USER_MESSAGE_MAX:
+        return m
+    cut = len(m["text"]) - _OFF_USER_MESSAGE_MAX
+    return dict(m, text=m["text"][:_OFF_USER_MESSAGE_MAX], truncated=True, truncated_chars=(m.get("truncated_chars") or 0) + cut)
+
+
 def strip_full_steps(trace):
-    """Round 8 W1 / round 9 N1: a queued trace replayed while full steps are OFF goes out in the live 8.3.0 form: no tool_input /
-    tool_response, task 'User request: ' + 2000, result.summary 2000, then the 8.3.0 truncation (trace_truncate.legacy_truncate_trace
-    = mod legacyTruncate). Byte-identical to the live trace for main tasks. Deliberate deviation: a SubagentHandback report is cut
+    """Round 8 W1 / round 9 N1: a queued trace replayed while full steps are OFF goes out in the live off form: no tool_input /
+    tool_response, every step's action / result in the closed off form (_off_step), typed messages cut to 2,000 code points, task
+    'User request: ' + 2000, result.summary 2000, then the 8.3.0 truncation (trace_truncate.legacy_truncate_trace = mod legacyTruncate).
+    task_answer_end has no off cap of its own (live: 1,000 either way). Byte-identical to the live trace for a main task whose text has no paste tag; a task with
+    pasted blocks is cut here at 2000 plain code points, while the live off form cuts it paste-aware (lib/paste.ts), so the two can differ there. Deliberate deviation: a SubagentHandback report is cut
     to 2000 here (live 4000): the queue entry carries no extra meta field, because an older plugin sharing the data dir (8.3.0
     _valid_meta) would move any entry with an unknown meta key to dead/."""
     if not isinstance(trace, dict):
         return trace
     t = dict(trace)
     if isinstance(t.get("trajectory"), list):
-        t["trajectory"] = [{k: v for k, v in st.items() if k not in ("tool_input", "tool_response")}
-                           if isinstance(st, dict) else st for st in t["trajectory"]]
+        t["trajectory"] = [_off_dict(st) if isinstance(st, dict) else st for st in t["trajectory"]]
+    if isinstance(t.get("user_messages"), list):
+        t["user_messages"] = [_off_message(m) for m in t["user_messages"]]
     pre = "User request: "
     if isinstance(t.get("task"), str) and t["task"].startswith(pre):
         t["task"] = pre + t["task"][len(pre):][:2000]
@@ -1174,9 +1268,19 @@ def strip_full_steps(trace):
     return t
 
 
+def _off_dict(st):
+    d = {k: v for k, v in st.items() if k not in ("tool_input", "tool_response")}
+    if not d.get("_truncation_marker"):
+        d["action"], d["result"] = _off_step(d.get("tool"), d.get("status"), d.get("action"), d.get("result"))
+    return d
+
+
 def _main(argv):
     if argv[:1] == ["--enqueue"] and len(argv) == 3:
         _enqueue(argv[1], argv[2])
+        return
+    if argv[:2] == ["--enqueue", "--due-now"] and len(argv) == 4:
+        _enqueue(argv[2], argv[3], due_now=True)
         return
     if argv[:1] == ["--auth-held"]:
         root = argv[argv.index("--data-root") + 1] if "--data-root" in argv[1:] and argv.index("--data-root") + 1 < len(argv) else None
@@ -1204,9 +1308,7 @@ def _main(argv):
         spawn_replay(cwd=os.getcwd())
         return
     if "--replay" not in argv:
-        sys.exit("usage: ace_trace_queue.py --replay [--cwd DIR] | --session-start [--sweep] [--cwd DIR] | --enqueue FILE JOB | --auth-held [--data-root DIR]")
-    if (os.environ.get("ACE_TRACE_SINK") or "").strip():  # round 5 C5: with a sink nothing is sent, the queue stays untouched
-        return
+        sys.exit("usage: ace_trace_queue.py --replay [--cwd DIR] | --session-start [--sweep] [--cwd DIR] | --enqueue [--due-now] FILE JOB | --auth-held [--data-root DIR]")
     if "--cwd" in argv:
         try:
             os.chdir(argv[argv.index("--cwd") + 1])
@@ -1214,16 +1316,27 @@ def _main(argv):
             pass
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import plugin_data_dir
-    import ace_cli
     from ace_relevance_logger import log_event
-    if ace_cli._auth_held():  # 8.4.1: a held token sends nothing; the entries stay queued for the next run
+    # a run that holds the whole queue sends nothing and leaves the queue untouched: round 5 C5 (a sink), ACE_TRACE_QUEUE=0, 8.4.1 (a held
+    # token). The votes it held get ONE vote_held row per run with their count (a marker inside each entry would need a rewrite of an
+    # unclaimed file, which can race a replayer's claim rename and bring a claimed entry back: a double send)
+    hold = "sink" if (os.environ.get("ACE_TRACE_SINK") or "").strip() else "queue_off" if not enabled() else None
+    if hold is None:
+        import ace_cli
+        if ace_cli._auth_held():
+            hold = "login_held"
+    if hold:
+        n = held_votes(plugin_data_dir.data_root() / "trace-queue")
+        if n:
+            log_event("vote_held", reason=hold, count=n)
         return
-
-    full = plugin_data_dir.full_steps_enabled()
+    import ace_cli
 
     def send(e):
         m = e["meta"]
-        trace = e["trace"] if full else strip_full_steps(e["trace"])  # round 6: a queued trace obeys today's opt-out / kill switch
+        # round 6: a queued trace obeys today's opt-out and the kill switch the mod stored for ITS org / project
+        full = plugin_data_dir.full_steps_enabled(m.get("org"), m.get("project"))
+        trace = e["trace"] if full else strip_full_steps(e["trace"])
 
         def unkeyed():  # the engine is missing: ace-cli (random key) only for a trace that provably never arrived
             if not e.get("never_sent"):

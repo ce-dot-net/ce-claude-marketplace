@@ -4,7 +4,7 @@
 // A pending answer whose task ended (new task start, new claim, or the state moved on) is shown nowhere: one row task_ended + an empty receipt.
 // Engine only, own 6000 ms budget (a slower answer is dropped), no retry, no ace-cli fallback, fail-open.
 // Session end can take up to about 8 s in the worst case: up to 4 s waiting for a running action search plus the separate 4 s receipt drain.
-// Gate: the server's `supports` "action_trigger" (io/state.ts actionTriggerAnnounced); without it nothing happens.
+// Gate: the server's `supports` "action_trigger_async" (io/state.ts actionTriggerAnnounced; the old word action_trigger is ignored); without it nothing happens.
 import { engineScript, engineSearch } from '../io/spawn'
 import { authHeld } from '../io/auth'
 import { nowIso, relLog, renderStats, serverFields } from '../io/log'
@@ -15,7 +15,7 @@ import { FRAMING_LINE, injectedContents } from '../lib/evidence'
 import { isValidPatternId, renderAction, rowCount, withoutIds } from '../lib/render'
 import { shownScoresOf, shownUpdate } from '../lib/state'
 import { sanitizeResp, pyLoads } from '../lib/pyjson'
-import { redact } from '../lib/redact'
+import { CONTROL_MARK, redactSafe } from '../lib/redact'
 
 export const ACTION_MS = 6000, QUERY_MAX = 400
 const FRAMED = '\n' + FRAMING_LINE
@@ -43,9 +43,9 @@ export function actionQuery(e: any, cwd: string, task: string): string | null {
     const w = /^\s*([a-z][\w.-]*)/.exec(c)?.[1]
     op = w ? 'run ' + w : 'run'
   } else return null
-  const head = redact([op, rel].filter(Boolean).join(' '))
-  const q = `${head} ${redact(String(task ?? '').replace(/\s+/g, ' ').trim())}`.trim()
-  return q.slice(0, QUERY_MAX)
+  const head = redactSafe([op, rel].filter(Boolean).join(' '))
+  const q = `${head} ${redactSafe(String(task ?? '')).replace(/\s+/g, ' ').trim()}`.trim()
+  return q.includes(CONTROL_MARK) ? null : q.slice(0, QUERY_MAX)  // control-hidden text: no search with it
 }
 
 const capId = (x: unknown): string | undefined => typeof x === 'string' && x.length <= 64 ? x : undefined

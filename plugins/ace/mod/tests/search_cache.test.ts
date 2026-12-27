@@ -74,14 +74,6 @@ test('store event and miss reasons are logged: absent, expired, used_by_this_age
   expect(events(h, 'search_cache_miss').map((x: any) => x.reason).slice(-1)).toEqual(['empty'])
   expect(JSON.stringify(events(h, 'search_cache_miss')).includes(P1)).toBe(false)  // no query text in the log
 })
-test('used_by_this_agent: the same agent asking again for the same key is not served its own result again', async ($, on) => {
-  const h = host(on, { files: { [`${PDIR}/domains.json`]: JSON.stringify({ 'ace-cli': 3 }) }, search: () => ({ stdout: S8 }) })
-  const DS = { tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any
-  await $.tool.call(DS)
-  h.files.delete(`${SDIR}/domain-last-main.txt`)  // the same domain again for the same agent: the same key
-  await $.tool.call(DS)
-  expect(events(h, 'search_cache_miss').map((x: any) => x.reason)).toEqual(['absent', 'used_by_this_agent'])
-})
 test('ACE_LOCAL_REUSE off for the kind: no cache file, no cache event', async ($, on) => {
   const h = host(on, { env: { ACE_LOCAL_REUSE: 'domain' }, search: () => ({ stdout: S8 }) })
   await spawn($, P1)

@@ -6,7 +6,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import * as R from '../lib/render.ts'
-import { CEILING, PROFILE_AFTER, renderBudget, renderDomainShift, reduceForCache, withoutIds, sortedRows } from '../lib/render.ts'
+import { CEILING, PROFILE_AFTER, renderBudget, renderAction, reduceForCache, withoutIds, sortedRows } from '../lib/render.ts'
 import { PyFloat, pyDumps, pyLoads, sanitizeResp } from '../lib/pyjson.ts'
 import { TAIL } from './helpers.ts'
 import { searchRow } from '../io/log.ts'
@@ -53,10 +53,10 @@ test('the ceiling cuts huge reranked lessons at a prefix', () => {
   expect(r.context.length).toBeLessThanOrEqual(CEILING)
   expect([r.gate.admitted, r.shown]).toEqual([5, 3])
 })
-test('the domain shift uses the same rule; a deduped list keeps the pool rule', () => {
+test('the compact block (the action search; the removed domain shift used it too) uses the same rule; a deduped list keeps the pool rule', () => {
   const pool = resp([pat(0, 1.0, { rr: 0.9 }), pat(1, 0.1, { rr: 0.8 }), pat(2, 0.98), pat(3, 0.8, { rr: 0.7 })])
   const dd = withoutIds(pool, new Set([id(0)]))
-  const r = renderDomainShift(dd, 'dom', '', undefined, pool)
+  const r = renderAction(dd, 'run', '', undefined, pool)
   expect([shown(r), r.total, r.gate.mode]).toEqual([[1, 3], 3, 'rerank'])
 })
 test('the cached prefix renders the SAME rows as the fresh search (rerank and fallback pools), also with dedupe, and the same profile', () => {
@@ -67,7 +67,7 @@ test('the cached prefix renders the SAME rows as the fresh search (rerank and fa
   for (const big of pools) {
     const cached = sanitizeResp(pyLoads(pyDumps(reduceForCache(sanitizeResp(pyLoads(pyDumps(big)))))))
     for (const seen of [new Set<string>(), new Set([id(0)]), new Set([id(2), id(5)])]) {
-      const a = renderDomainShift(withoutIds(big, seen), 'd', '', undefined, big), b = renderDomainShift(withoutIds(cached, seen), 'd', '', undefined, cached)
+      const a = renderAction(withoutIds(big, seen), 'run', '', undefined, big), b = renderAction(withoutIds(cached, seen), 'run', '', undefined, cached)
       expect([b.ids, b.total, b.gate, b.context, b.profile, b.shownScores]).toEqual([a.ids, a.total, a.gate, a.context, a.profile, a.shownScores])
     }
     expect(sortedRows(cached).length).toBe(big === pools[0] ? 3 : 8)  // the rerank pool stores its 3 reranked rows; the fallback pool every row (well below the ceiling)
@@ -121,8 +121,8 @@ test('profile: a 10,000-row pool with 2 shown rows logs the shown rows plus 40, 
   expect(r.profile.pool_n).toBe(10000)
   const cached = sanitizeResp(pyLoads(pyDumps(reduceForCache(sanitizeResp(pyLoads(pyDumps(resp(pats))))))))
   expect(cached._cache.prof.length).toBeLessThanOrEqual(PROFILE_AFTER + 2 * (PROFILE_AFTER + 1))  // the first 40 rows and 40 after each stored row, not the 10,000 profile entries
-  const c = renderDomainShift(withoutIds(cached, new Set()), 'd', '', undefined, cached)
-  expect([c.profile, c.shown]).toEqual([renderDomainShift(withoutIds(resp(pats), new Set()), 'd', '', undefined, resp(pats)).profile, 2])
+  const c = renderAction(withoutIds(cached, new Set()), 'run', '', undefined, cached)
+  expect([c.profile, c.shown]).toEqual([renderAction(withoutIds(resp(pats), new Set()), 'run', '', undefined, resp(pats)).profile, 2])
 })
 test('perf: render time is linear in the pool: 8,000 tiny rows cost at most ~10x of 2,000 (no per-row Object.keys of the score map; the quadratic version was ~16x)', () => {
   const best = (n: number) => {

@@ -16,7 +16,7 @@ const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteracti
 const bodies = (h: any) => h.runs.filter((r: any) => r.argv[1] === `${PROOT}/engine/search.js`).map((r: any) => JSON.parse(r.stdin))
 const cli = (argv: string[]) => argv.includes('--version') ? { stdout: '4.3.4\n' } : argv.includes('status') ? { stdout: JSON.stringify({ playbook: { total_patterns: 7 } }) } : undefined
 
-test('engine: the payload is exactly query/org/project/top_k/origin test', async ($, on) => {
+test('engine: the payload is exactly query/org/project/top_k/origin test (no root_session_id: the session id is not sent)', async ($, on) => {
   const h = host(on, { files: { ...ENGINE, ...ON }, cli, engine: () => ({ stdout: S8 }) }); await start($)
   const t = await run($)
   expect(bodies(h)).toEqual([{ query: 'ace plugin test', org: 'org_t', project: PRJ, top_k: 1, origin: 'test' }])

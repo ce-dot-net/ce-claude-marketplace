@@ -5,7 +5,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HOME, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, st8a, submit } from './helpers.ts'
+import { CWD, HOME, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, st8a, submit, voteTrace } from './helpers.ts'
 import { FOLLOWUP_FILE, GOLDEN, NEUTRAL, SCENARIOS, T0S, ans, snapshot } from './vote_scenarios.ts'
 import { FOLLOWUP_LINE_LIVE, FOLLOWUP_LINE_SHADOW, FOLLOWUP_LINE_SINK, flushRejections } from '../handlers/prompt.ts'
 import { APPEND_SH, PRIVATE_WRITE_SH, SINK_WRITE_SH } from '../lib/sh.ts'
@@ -36,9 +36,11 @@ async function flow($: any, h: any, reply: string, prev = 'applied ' + st8a().a)
   await mainTask($, h); await done($, prev); await settle(h)
   const target = tfRid(h)
   await submit($, reply); await settle(h)
-  const pending = h.files.get(PF)
+  const pending = h.files.get(PF), vote = voteTrace(h)  // the reply's vote, sent at once on its own trace
   await mainTask($, h); await done($, 'did something else'); await settle(h)
-  return { target, pending, trace: h.learns().length > 1 ? h.trace(h.learns()[h.learns().length - 1]!) : undefined }
+  const learn = h.learns().length > 1 ? h.trace(h.learns()[h.learns().length - 1]!) : undefined
+  if (learn?.feedback !== undefined) throw new Error('a learn trace carried a vote')
+  return { target, pending, trace: learn && { ...learn, feedback: vote.feedback } }
 }
 
 // ---------- the capability: exact-match tri-state ----------
@@ -64,7 +66,7 @@ test('another project\'s stored switch is off here (no followup, vote path as 8.
   await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
   h.put(FOLLOWUP_FILE, ON('live', T0S, 'prj_other')[FOLLOWUP_FILE]!)   // this project's file with another project's content: off
   await submit($, 'das ist falsch'); await settle(h)
-  expect([h.files.has(PF), h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([false, true])
+  expect([h.files.has(PF), h.rows().filter((r: any) => r.event === 'vote_queued').map((r: any) => r.kind)]).toEqual([false, ['downvote']])
 })
 test('capture (engine answer): stores {mode, at, org, project}; an invalid or ABSENT key stores off (a withdrawal stops at once)', async ($, on) => {
   let v: unknown = 'shadow'
@@ -83,13 +85,16 @@ test('ace-cli fallback answer without the key keeps the stored mode; another pro
   await submit($)
   expect([JSON.parse(h.files.get(FOLLOWUP_FILE)!).mode, h.files.get(other)]).toEqual(['shadow', otherText])
 })
-test('capture: a local reuse-cache hit (domain shift) never writes the switch', async ($, on) => {
+// 8.4.30: the reuse cache serves sub-agent spawns only (the file-name search is removed); a token-free brief is sent and keyed as its own first 500
+test('capture: a local reuse-cache hit (sub-agent spawn) never writes the switch', async ($, on) => {
   const h = host(on, base({ mode: 'live' }))
   await submit($)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md' } as any)   // a real domain-shift search
+  const brief = 'review the retry handling of the upload client for parity bugs'
+  await spawn($, brief)   // a real sub-agent search (stored in the reuse cache)
   const marker = JSON.stringify({ mode: 'shadow', at: T0S, org: 'org_t', project: PRJ })
   h.put(FOLLOWUP_FILE, marker)
-  await $.tool.call({ tool: 'Read', file_path: '/proj/ace-cli/notes.md', agentId: 'agent-1' } as any)   // the same query: a reuse hit
+  await spawn($, brief)   // the same text: a reuse hit
+  expect(h.rows().some((x: any) => x.event === 'search_cache_hit')).toBe(true)
   expect(h.files.get(FOLLOWUP_FILE)).toBe(marker)
 })
 
@@ -104,7 +109,7 @@ test('live: the next MAIN trace carries trace.followup {text, target_retrieval_i
   expect(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(trace.followup.ts)).toBe(true)
   expect([target, trace.retrieval_id !== target, trace.feedback]).toEqual([ridN(1), true, undefined])
   expect(rejCalls(h, 'das ist falsch, mach das anders').length).toBe(0)
-  expect([h.files.has(`${SDIR}/pending-downvote.json`), h.files.has(PF)]).toEqual([false, false])
+  expect([([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped')), h.files.has(PF)]).toEqual([false, false])
   expect(h.rows().some((x: any) => x.event === 'rejection_check' && x.chars === 'das ist falsch, mach das anders'.length)).toBe(false)
   expect(fuRows(h).map((r: any) => r.failed)).toEqual(['no_target', null, 'task_sent'])   // the first prompt (no task yet); the reply; the next prompt to the same task
   const r = fuRows(h)[1]
@@ -185,7 +190,7 @@ test('live + ACE_REJECTION_MODEL=0: no follow-up text leaves the machine AND no 
   const h = host(on, base({ mode: 'live', env: { ACE_REJECTION_MODEL: '0' } }))
   const { trace } = await flow($, h, 'das ist falsch')
   expect([trace.followup, trace.feedback]).toEqual([undefined, undefined])
-  expect([h.files.has(PF), h.files.has(`${SDIR}/pending-downvote.json`)]).toEqual([false, false])
+  expect([h.files.has(PF), ([...h.files.keys()].some((k: string) => k.startsWith(`${SDIR}/vote-claim-`)) || h.rows().some((r: any) => r.event === 'vote_queued' || r.event === 'vote_dropped'))]).toEqual([false, false])
 })
 test('shadow + ACE_REJECTION_MODEL=0: no followup, the client phrase vote as in 8.4.2', async ($, on) => {
   const h = host(on, base({ mode: 'shadow', env: { ACE_REJECTION_MODEL: '0' } }))
@@ -448,7 +453,8 @@ for (const [cmd, kind] of [['ace-up', 'upvote'], ['ace-down', 'downvote']] as co
   test(`live: an explicit /${cmd} is booked (detect_source ui), not swallowed by the follow-up mode`, async ($, on) => {
     const h = host(on, base({ mode: 'live' }))
     await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
-    expect((await $.command.run({ command: cmd, args: '' })).text).toMatch(/Vote noted/)
+    expect((await $.command.run({ command: cmd, args: '' })).text).toMatch(/Vote noted/); await settle(h)  // the detached send runs
+    expect(voteTrace(h).feedback).toEqual({ kind, applied_log_ids: [st8a().log], detect_source: 'ui' })
     await mainTask($, h); await done($, 'x'); await settle(h)
-    expect(h.trace(h.learns()[h.learns().length - 1]!).feedback).toEqual({ kind, applied_log_ids: [st8a().log], detect_source: 'ui' })
+    expect(h.trace(h.learns()[h.learns().length - 1]!).feedback).toBeUndefined()
   })
