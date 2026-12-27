@@ -296,7 +296,7 @@ Cf, Zl, Zp (controls, bidi and zero-width marks, BOM, line/paragraph separators)
 (engine/search.js raw capture, like `render_full_pct`); the ace-cli fallback may drop it, then nothing changes. A valid
 one is stored per org/project in `<data>/client-policy-<binding hash>.json` `{policy, at, org, project}` (atomic, 0600, 7 days; the Python chain keeps its global file); an invalid one is dropped and
 logged as `client_policy_invalid` with the reason only. Below recommended: one `/ace-doctor` line. Below min: one
-line "ACE <version> ist zu alt, bitte /plugin update ausführen" (mod: the band, with a dismiss; Python chain: the
+line "ACE <version> is too old, please run /plugin update" (mod: the band, with a dismiss; Python chain: the
 SessionStart message). Versions compare numerically, unknown forms are ignored. ACE never turns itself off, never
 updates itself and never fetches code because of it; it keeps learning. Shared cases: `tests-fixtures/client-policy`.
 

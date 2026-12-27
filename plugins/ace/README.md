@@ -127,7 +127,7 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
   (`detect_source`, and `model_conf` for a Haiku downvote) and, for downvotes only, the label `reject`. It carries no text.
 - Automatic update: only when the server says this plugin is below its minimum version, only in non-interactive
   sessions, at most once per target and per day, with the fixed command `claude plugin update ace@ce-dot-net-marketplace`.
-  `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Aktualisieren" button instead.
+  `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Update" button instead.
 
 ## 8.4.11: stale-name check in the trace (log only)
 
@@ -195,12 +195,12 @@ the ace-cli fallback (no engine) got a 5xx or a timeout. Details: docs/technical
 
 Rejected token notice (8.4.0): when traces land in `dead/` because the server rejected the token (401/403, `last_error`
 `auth`) and the newest such entry is under 30 minutes old, the first prompt of a session shows once:
-`ACE: nicht angemeldet, Traces werden NICHT gesendet (N Traces wartend/abgelegt). Bitte `ace-cli login` ausführen.`
+`ACE: not logged in, traces are NOT sent (N traces waiting/parked). Please run `ace-cli login`.`
 (N = auth entries of the last 24 h). It reads the queue, not the search; after a login no new entry arrives and the line
 is gone 30 minutes later. At most once per conversation.
 A 403 / `no_access` answer is not a login problem: it is retried (backoff, 3 attempts) and only then lands in `dead/` as `no_access`, without that notice.
 
-Local sink notice (8.4.0): while `ACE_TRACE_SINK` is set (not blank) the first prompt of a conversation shows once `ACE: Traces gehen in die lokale Senke (ACE_TRACE_SINK), es wird NICHTS gesendet.` (both chains; independent of the queue).
+Local sink notice (8.4.0): while `ACE_TRACE_SINK` is set (not blank) the first prompt of a conversation shows once `ACE: traces go to the local sink (ACE_TRACE_SINK), NOTHING is sent.` (both chains; independent of the queue).
 
 ## 8.1.3: task outcome
 
@@ -222,10 +222,10 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   binding is adopted into `.ace/config.json` at the main root automatically (never staged or committed; opt out
   `ACE_AUTO_ADOPT=0`), and a file-bound remote teaches the per-machine remote map, so a fresh clone binds by itself.
 - **Status only on problems.** One background `ace-cli status` per session; nothing is shown when ok. On a problem:
-  `ACE ▼ <state>` in the status area and one band above the prompt with exactly one action (Verbinden, Anmelden,
-  Anderes wählen, Bereinigt neu schreiben, ace-cli installieren). A device login starts only on the button press (or
+  `ACE ▼ <state>` in the status area and one band above the prompt with exactly one action (Bind, Log in,
+  Choose another, Rewrite cleaned, Install ace-cli). A device login starts only on the button press (or
   `/ace-login --approved`); it needs no browser (8.2.5): the URL and the code are shown, open them on any device.
-  `Server nicht erreichbar` heals itself (8.2.4): it is checked again in the background (15 s, 30 s, 60 s, then every
+  `server not reachable` heals itself (8.2.4): it is checked again in the background (15 s, 30 s, 60 s, then every
   5 min, at most 30 times) and cleared by the first successful search; the other states stay until you act.
 - **Upgrade note (8.4.12): commands are now `/ace-<name>`** (`/ace-search`, `/ace-doctor`, `/ace-login`, ...); the old `/ace:ace-<name>` form is gone (typed, it is sent to the model as a prompt, not run). `--approved` is honoured only from your own Enter and from `claude -p`; from Remote Control (phone / web), a peer or a channel the line shows the preview only: confirm with the band's button or in the terminal. Only `/ace:ace-recap` and `/ace:ace-statusline-setup` keep the prefix.
 - **Model-free commands.** Where mods run, every `/ace-*` command is answered by the mod without the model;
@@ -293,7 +293,7 @@ directory when you install or update the plugin. Plugin and CLI go hand in hand:
 tested with, and a new CLI reaches you with the next plugin update. If Claude Code has not installed it (a fresh marketplace
 install), the next session start installs it in the background (`npm ci --ignore-scripts` from the lockfile, then
 `npm rebuild better-sqlite3`, in the plugin directory; no message, no restart; one retry per plugin version per hour after
-a failure, with one band line and `[Erneut versuchen]`). `ACE_AUTO_INSTALL=0` turns that off: ACE then tells you and installs
+a failure, with one band line and `[Try again]`). `ACE_AUTO_INSTALL=0` turns that off: ACE then tells you and installs
 only after `/ace-install-cli` and its confirm button. Without npm/node, offline-managed or read-only: the same message.
 If the CLI is there but better-sqlite3's native binding is missing or broken (8.1.2), the same background step runs only
 `npm rebuild better-sqlite3`; if that fails ACE works RAM-only, with no band: `/ace-doctor` shows `SQLite cache: active | off (reason)`.
@@ -423,11 +423,11 @@ bind via `ACE_ORG_ID`/`ACE_PROJECT_ID`. Check the binding with `/ace-status` or 
 Run `/ace-install-cli` (it reports which CLI is used and repairs a missing install; `--approved` installs at once
 where the band button cannot be pressed). The install needs `node` and `npm` on PATH (Node >= the pinned CLI's
 `engines.node`, today 20); without them the band, the preview and `/ace-doctor` say
-`npm/node fehlt (Node >= 20 nötig)`: install Node (e.g. via nvm or apt), then run `/ace-install-cli`.
+`npm/node missing (Node >= 20 needed)`: install Node (e.g. via nvm or apt), then run `/ace-install-cli`.
 
-### "ACE ▼ Repo nicht verbunden"
+### "ACE ▼ Repo not bound"
 
-Run `/ace-configure` (or press [Verbinden] in the band). `/ace-doctor` lists every path that was tried.
+Run `/ace-configure` (or press [Bind] in the band). `/ace-doctor` lists every path that was tried.
 
 ### "ACE authentication failed"
 

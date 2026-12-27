@@ -75,12 +75,12 @@ Nothing is shown when everything is ok. Otherwise `ACE ▼ <state>` in the statu
 
 | State | Means | The band's one action |
 |---|---|---|
-| `unbound` | no binding found | [Verbinden: <project matching the repo name>] or [Projekt wählen] |
-| `not_logged_in` / `expired` | no or expired login | [Anmelden] (device login, only on the press) |
-| `project_not_found` / `no_access` | the server refuses the project | [Anderes wählen] |
-| `config_refused` | `.ace/config.json` holds a secret | [Bereinigt neu schreiben] (then revoke the token) |
+| `unbound` | no binding found | [Bind: <project matching the repo name>] or [Choose project] |
+| `not_logged_in` / `expired` | no or expired login | [Log in] (device login, only on the press) |
+| `project_not_found` / `no_access` | the server refuses the project | [Choose another] |
+| `config_refused` | `.ace/config.json` holds a secret | [Rewrite cleaned] (then revoke the token) |
 | `config_invalid` | a binding file is not valid JSON or has bad ids | none: fix the file |
-| `cli_missing` | no ace-cli | [ace-cli installieren] |
+| `cli_missing` | no ace-cli | [Install ace-cli] |
 | `server_error` | server down or 5xx | none (shown in the status only) |
 
 
