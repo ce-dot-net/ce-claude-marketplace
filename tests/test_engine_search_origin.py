@@ -88,14 +88,7 @@ def test_action_without_arm_omits_the_field(tmp_path, monkeypatch):
 
 
 @needs_node
-@pytest.mark.parametrize("sid", ["sess-1", "x", "a" * 64, "7f1c2d3e-0000-4000-8000-000000000001"])
-def test_root_session_id_reaches_the_request_body(tmp_path, monkeypatch, sid):
-    body = _search_body(tmp_path, monkeypatch, {"root_session_id": sid})
-    assert body["root_session_id"] == sid
-
-
-@needs_node
-@pytest.mark.parametrize("sid", ["", "a" * 65, None, 7, True, ["s"], {"a": 1}])
-def test_root_session_id_other_values_are_dropped(tmp_path, monkeypatch, sid):
+@pytest.mark.parametrize("sid", ["sess-1", "x", "a" * 64, "7f1c2d3e-0000-4000-8000-000000000001", "", "a" * 65, None, 7, True, ["s"], {"a": 1}])
+def test_root_session_id_never_reaches_the_request_body(tmp_path, monkeypatch, sid):
     body = _search_body(tmp_path, monkeypatch, {"root_session_id": sid})
     assert "root_session_id" not in body
