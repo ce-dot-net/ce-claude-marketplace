@@ -29,15 +29,18 @@ for (const [name, sc] of Object.entries(SCENARIOS))
 // Four gates under the same 22 states, driven by the judge (vote_scenarios.ts JUDGED_GATES). Compared with their own capture of the current code
 // (fixtures/vote_golden_judge_gates.ts), plus `votes`: every feedback that left in the queue (the snapshot itself is compared without the vote's way out).
 // A scenario missing from the fixture prints its capture (GOLDEN_JUDGE ...): fixtures/vote_golden_judge_gates_capture.mjs writes the fixture from that log.
-const judged = async ($: any, on: any, name: string, files: Record<string, string>, respExtra?: (o: any) => void) => {
+// the control is captured per state (its key carries the state); a gate is one capture for all 22 states
+const PER_STATE = ['judge_control']
+const judged = async ($: any, on: any, name: string, state: string, files: Record<string, string>, respExtra?: (o: any) => void) => {
+  const key = PER_STATE.includes(name) ? `${name}/${state}` : name
   const { h, snap } = await snapshot($, on, JUDGED_GATES[name]!, files, {}, respExtra)
   const got = { ...snap, votes: h.enqueued.map((q: any) => JSON.parse(q.body ?? '{}').feedback ?? null).filter((f: any) => f !== null) }
-  if (!(name in JG)) console.log('GOLDEN_JUDGE ' + JSON.stringify({ [name]: got }))
-  expect(got).toEqual((JG as any)[name])
+  if (!(key in JG)) console.log('GOLDEN_JUDGE ' + JSON.stringify({ [key]: got }))
+  expect(got).toEqual((JG as any)[key])
 }
 for (const name of Object.keys(JUDGED_GATES)) {
   for (const [sw, files] of Object.entries(SWITCHES))
-    test(`golden judged gate: ${name} (switches ${sw}) -> identical to its capture`, async ($, on) => judged($, on, name, files))
+    test(`golden judged gate: ${name} (switches ${sw}) -> identical to its capture`, async ($, on) => judged($, on, name, `switches ${sw}`, files))
   for (const [sw, extra] of Object.entries(RESP_OFF))
-    test(`golden judged gate: ${name} (answer ${sw}) -> identical to its capture`, async ($, on) => judged($, on, name, {}, (o: any) => Object.assign(o, extra)))
+    test(`golden judged gate: ${name} (answer ${sw}) -> identical to its capture`, async ($, on) => judged($, on, name, `answer ${sw}`, {}, (o: any) => Object.assign(o, extra)))
 }

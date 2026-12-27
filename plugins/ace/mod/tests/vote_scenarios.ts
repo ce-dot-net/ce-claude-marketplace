@@ -80,6 +80,9 @@ export const JUDGED_GATES: Record<string, Sc> = {
   judge_prev_stale: { reply: GLORB, model: REJECT_093, noPrev: true },
   judge_held: { reply: GLORB, model: REJECT_093, files: { [CFG]: '{}', [`${ROOT}/auth-rejected`]: sha256Hex('{}') } },
   judge_sink: { reply: GLORB, model: REJECT_093, env: { ACE_TRACE_SINK: 'file:/home/u/sink' } },
+  // the control: the same reply and verdict with no gate in the way (a fresh record with lesson ids, downvote on, not held, no sink): it is judged and
+  // votes once. A switch state may itself change that, so it is captured PER STATE (key judge_control/<state>).
+  judge_control: { reply: GLORB, model: REJECT_093 },
 }
 const VOTE_FILES = ['pending-downvote.json', 'pending-upvote.json', 'last-downvoted-task']
 // 8.4.23: shown_count, evidenced_count, vote_scope (rejection_check), kept_past_taskless (upvote_check) postdate the frozen 8.4.2 rows;
