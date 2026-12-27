@@ -5,7 +5,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, dsSearches, host, settle, spawn, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, host, settle, spawn, submit } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
 import { expectLinear } from './timing.ts'
@@ -228,16 +228,40 @@ test('M4 after a stretch ends last-main-applied.json is the launcher\'s record w
 })
 
 // ---------- M5 ----------
-test('M5 sink trace: session_id equals the id the stretch\'s own search ran under; two stretches, two ids', async ($, on) => {
+// 8.4.30: a notification stretch has no search of its own any more (the file-name search that ran under its id is removed; the action search skips a
+// machine task): what stays is the id the stretch works under, and that is what its trace carries
+test('M5 sink trace: session_id equals the stretch\'s own task id; two stretches, two fresh ids, neither the launching task\'s', async ($, on) => {
   const h = mk(on, { env: { ACE_TRACE_SINK: 'file:/sink' } })
-  await launched($, h)  // the main search knows the domains
+  const first = await launched($, h)
+  const ids: string[] = []
   for (const [i, f] of [['n1', '/proj/ace-cli/notes.md'], ['n2', '/proj/claude-plugins/notes.md']] as const)
-    await stretch($, note({ tu: 'toolu_bg1' }), i, async (x: any) => { await read(x, f); await work(x) })
+    await stretch($, note({ tu: 'toolu_bg1' }), i, async (x: any) => { await read(x, f); await work(x); ids.push(h.state()!.task_session_id) })
   const sunk = [...h.files.keys()].filter(k => k.startsWith('/sink/ace-trace-')).map(k => JSON.parse(h.files.get(k)!)).filter((t: any) => t.task_origin === 'task-notification')
-  const ids = dsSearches(h).map((r: any) => h.flag(r.argv, '--session-id'))
   expect(sunk.length).toBe(2)
   expect(new Set(sunk.map((t: any) => t.session_id))).toEqual(new Set(ids))
   expect(new Set(ids).size).toBe(2)
+  for (const id of ids) expect([UUID4.test(id), id === first]).toEqual([true, false])
+})
+
+// the rule for a trace without a search of its own: playbook_used [] and applied_log_ids [] (present), no shown_by_retrieval, no retrieval_id, no feedback.
+// The launching task SHOWED and USED a lesson, and the stretch names it again, so an id of the launcher leaking into the stretch's trace would show here.
+test('M5b a stretch without a search sends an empty playbook and no applied ids, also when its launching task showed and used lessons', async ($, on) => {
+  const h = mk(on)
+  await submit($)
+  const st0 = h.state()!, used = (st0.pattern_ids as string[]).find(id => typeof st0.retrieval_log_ids?.[id] === 'number')!
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await bash($, 'npm test', { tool_use_id: 'toolu_bg1', run_in_background: true })
+  await bash($, `echo ${used}`)  // the launcher uses the lesson
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await done($)
+  await settle(h)
+  const t1 = traces(h)[0]
+  expect(t1.applied_log_ids).toContain(st0.retrieval_log_ids[used])  // precondition: the launcher's trace credits it
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1', async (x: any) => { await bash(x, `echo ${used}`); await work(x) })
+  await settle(h, 2)
+  const t = traces(h).find((x: any) => x.task_origin === 'task-notification')!
+  expect([t.playbook_used, t.applied_log_ids, 'applied_log_ids' in t]).toEqual([[], [], true])
+  for (const k of ['shown_by_retrieval', 'retrieval_id', 'feedback']) expect([k, k in t]).toEqual([k, false])
 })
 
 // ---------- M6 ----------

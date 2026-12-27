@@ -1,17 +1,25 @@
 // ACE mod suite: the evidence ('used' / applied credit) looks only at tool steps AFTER a lesson's delivery. A lesson delivered with the result of
-// step k (the domain shift's Read) gets no credit from steps <= k, whatever their text matches; a lesson of the task start (before any tool) keeps all steps.
+// step k (8.4.30: the ACTION search's first relevant step; the file-name search that used to deliver here is removed) gets no credit from steps <= k,
+// whatever their text matches; a lesson of the task start (before any tool) keeps all steps. A sub-agent's late inject keeps its own boundary.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { mergeState } from '../lib/state.ts'
 import { pyDumps, pyLoads } from '../lib/pyjson.ts'
 import { selfEvalPrompt } from '../lib/evidence.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, PLACEHOLDER, REAL, SDIR, done, host, settle, spawn, submit } from './helpers.ts'
+import { HUMAN, PLACEHOLDER, PRJ, PROOT, REAL, ROOT, SDIR, done, host, settle, spawn, submit } from './helpers.ts'
+import S100 from './fixtures/search_100.ts'
+import { switchFileFor } from '../lib/cohort.ts'
 
 const START = '83acfb7e-b596-41d2-9b5c-56d34e3d4d0f'  // a lesson of the prompt search (S100, log id 1073)
-const LATE = 'f30b94fa-8252-4e86-beac-7eb7dc38f519'   // a lesson only the domain shift (S8, log id 1002) delivers
+const LATE = 'f30b94fa-8252-4e86-beac-7eb7dc38f519'   // a lesson only the action search (S8, log id 1002) delivers
+// the action search (handlers/action_trigger.ts): engine only, on with the stored action_trigger_async; it answers S8, the prompt search S100. The switch
+// word is spliced into the RAW answer (a JSON round trip would turn the fixtures' 5.0 floats into integer log ids).
+const ACTION_ON = { [`${PROOT}/engine/search.js`]: '', [`${ROOT}/${switchFileFor('action-trigger-async.json', 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }
+const withCap = (stdout: string) => ({ stdout: stdout.replace(/\}\s*$/, ', "supports": ["action_trigger_async"]}') })
+const engine = (stdin?: string) => withCap(JSON.parse(stdin ?? '{}').origin === 'action' ? S8 : S100)
 const run = async ($: any, on: any, steps: any[], seed?: (h: any) => void, o: any = {}) => {
-  const h = host(on, o)
+  const h = host(on, { engine, ...o, files: { ...ACTION_ON, ...(o.files ?? {}) } })
   await submit($)
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   for (const t of steps) await $.tool.call(t as any)
@@ -21,7 +29,8 @@ const run = async ($: any, on: any, steps: any[], seed?: (h: any) => void, o: an
   await settle(h)
   return { h, st, t: h.trace(h.learns()[0]!) }
 }
-const read = (...names: string[]) => ({ tool: 'Read', file_path: `/proj/ace-cli/${names.join('-')}.md` })  // the domain shift (dir ace-cli) delivers the S8 lessons with THIS result
+const read = (...names: string[]) => ({ tool: 'Read', file_path: `/proj/ace-cli/${names.join('-')}.md` })  // a task's first relevant step: the action search delivers the S8 lessons with THIS result
+const quiet = { tool: 'mcp__fake__write', note: 'x' }  // state-changing work that starts no action search (not a file tool, no Bash): the delivery stays at the later Read
 const edit = { tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }
 const bash = (...ids: string[]) => ({ tool: 'Bash', command: `echo ${ids.join(' ')}` })
 
@@ -67,7 +76,7 @@ test('(e) the boundary is in the state file and survives a restart even as a flo
 
 const model = () => ({ isAnswered: true, text: `ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${LATE}`, usage: {} })
 test('(f) the Haiku self-eval cannot credit a late lesson when no step follows its delivery (its ACE_USED is filtered)', async ($, on) => {
-  const { t } = await run($, on, [edit, read(LATE)], undefined, { selfEval: true, model })
+  const { t } = await run($, on, [quiet, read(LATE)], undefined, { selfEval: true, model })
   expect(t.applied_log_ids).toEqual([])
 })
 
@@ -83,7 +92,7 @@ test('(f3) a later step exists but does not touch the late lesson: the model cre
 
 test('(h) "Patterns used: <id>" in the final answer: a late lesson delivered at the LAST step is not credited, with a later step it is (the report case)', async ($, on) => {
   const said = `done. Patterns used: ${LATE}`
-  const last = await run($, on, [edit, read(LATE)], undefined, { answer: said })
+  const last = await run($, on, [quiet, read(LATE)], undefined, { answer: said })
   expect(last.t.applied_log_ids).toEqual([])
 })
 
