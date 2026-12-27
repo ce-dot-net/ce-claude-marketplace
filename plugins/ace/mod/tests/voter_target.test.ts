@@ -130,7 +130,7 @@ test('control: composer "ok" (task-less) keeps the record of the task (ids, at),
   expect(rec(h)).toEqual({ ...before, answer_tail: 'alles klar', kept_past_taskless: true, state: 'kept' })
   expect(h.files.has(TF)).toBe(false)
   expect(await down($)).toMatch(/Vote noted/)  // a kept record is not judged by words; the hand vote takes it
-  expect(casts(h).map((r: any) => [r.task_session_id, r.target_state])).toEqual([[first.tsid, 'kept']])
+  expect(casts(h).map((r: any) => [r.task_session_id, r.target_state, 'kept_past_taskless' in r])).toEqual([[first.tsid, 'kept', false]])  // the flag is on the record (above) and in target_state; a hand vote_cast has no kept_past_taskless field
 })
 test('control: a composer task replaces the record with its own', async ($, on) => {
   const h = host(on, base())

@@ -142,6 +142,23 @@ test('8.2.9 every human main prompt logs one text-free rejection_check row', asy
   expect(JSON.stringify(rows).includes('plomvar') || JSON.stringify(rows).includes('treskel')).toBe(false)
 })
 
+test('8.2.9 a judge hit logs one text-free rejection_check row of an exact shape (reject at 0.8)', async ($, on) => {
+  const { a } = st8a()
+  const AT = (r: any) => ({ isAnswered: true, text: JSON.stringify(String(r.prompt).includes('<user_message>\n' + REPLY + '\n') ? { label: 'reject', confidence: 0.8 } : { label: 'neutral', confidence: 0.9 }) })
+  const h = host(on, { defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, model: AT })
+  await mainTask($, h)
+  await done($, 'applied ' + a)
+  await submit($, REPLY)
+  await h.clock.advance(1); await flushRejections()
+  const hit = h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...REPLY].length)
+  // every field the row carries now (matched / blocked are gone with the phrase lists, by design)
+  expect(hit).toEqual([{ timestamp: '2027-01-15T08:00:00.001Z', event: 'rejection_check', chars: [...REPLY].length, failed: null, prev_age_s: 0, prev_ids: 1, session_id: SID,
+    shown_count: 0, evidenced_count: 1, vote_scope: null, detect_source: 'model', model_reject: true, model_conf: 0.8, model_ms: 0, model_label: 'reject',
+    reaction_id: expect.any(String), target_kind: 'evidenced', target_state: 'final', interactive: null, source: 'mod' }])
+  expect(hit[0].reaction_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+  expect(JSON.stringify(h.rows().filter((x: any) => x.event === 'rejection_check')).includes('plomvar')).toBe(false)
+})
+
 test('8.2.9 rejection_check failed conditions: prev_stale (also for a long text of several lines: there is no too_long), switch_off', async ($, on) => {
   const { a } = st8a()
   const h = host(on, { defaultArm: true, noDedupe: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '0' } })

@@ -173,7 +173,9 @@ test('one feedback per task: a second hand vote on a kept record is refused vote
   await taskless($)
   await vote($, 'ace-up'); await settle(h)
   await vote($, 'ace-up'); await settle(h)
-  expect(h.rows().filter((x: any) => x.event === 'vote_cast').map((x: any) => [x.path, x.target_state])).toEqual([['command', 'kept']])
+  // kept_past_taskless rides on a TYPED vote_cast only (io/reaction.ts castReaction), and a typed text on a kept record is never judged (kept_record):
+  // on a hand vote the kept flag is the row's target_state, and the field itself is absent
+  expect(h.rows().filter((x: any) => x.event === 'vote_cast').map((x: any) => [x.path, x.target_state, 'kept_past_taskless' in x])).toEqual([['command', 'kept', false]])
   expect(h.rows().filter((x: any) => x.event === 'vote_refused').map((x: any) => [x.reason, x.target_state])).toEqual([['voted', 'kept']])
 })
 

@@ -189,9 +189,15 @@ const maskChild = (v: any): any => typeof v === 'string'
   ? (v.startsWith(CHILD_HEAD) ? '<LEARN_CHILD>' : v.replace(/"import json,os,re,subprocess,sys,time\\n(?:[^"\\]|\\.)*"/g, '"<LEARN_CHILD>"'))
   : Array.isArray(v) ? v.map(maskChild) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskChild(x)])) : v
 const G846: any = maskChild(G845)
-// no phrase list and no praise by words: the scenarios whose reply was decided by a phrase are gone (their 8.4.2 capture judged no text). The rows of the
-// rest are compared without the phrase fields matched / blocked, and a check where no judge may run says judge_off where 8.4.2 said no_phrase.
+// no phrase list and no praise by words: the scenarios whose reply was decided by a phrase are gone (their 8.4.2 capture judged no text). The 8.4.2 rows of
+// the rest (and ONLY those: the captures of SCENARIOS, all taken under the old words) are compared with exactly two changes to a rejection_check /
+// rejection_detected row: the phrase fields matched / blocked are cut, and only when they are null or absent (a row that a phrase decided, or a
+// detect_source 'phrase', throws: it cannot be hidden); and a rejection_check failed 'no_phrase' (no judge ran) reads 'judge_off'. Every other field
+// and every other row is compared as captured.
 const dropPhrase = (v: any): any => Array.isArray(v) ? v.map(dropPhrase) : v && typeof v === 'object'
-  ? (['rejection_check', 'rejection_detected'].includes(v.event) ? (({ matched, blocked, ...x }) => x.failed === 'no_phrase' ? { ...x, failed: 'judge_off' } : x)(v)
+  ? (['rejection_check', 'rejection_detected'].includes(v.event) ? (({ matched, blocked, ...x }) => {
+      if ((matched ?? null) !== null || (blocked ?? null) !== null || x.detect_source === 'phrase') throw new Error('an 8.4.2 row decided by a phrase: ' + JSON.stringify(v))
+      return x.event === 'rejection_check' && x.failed === 'no_phrase' ? { ...x, failed: 'judge_off' } : x
+    })(v)
     : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dropPhrase(x)]))) : v
-export const GOLDEN: any = Object.fromEntries(Object.entries(G846).map(([k, v]) => [k, noVote(dropPhrase(v))]))
+export const GOLDEN: any = Object.fromEntries(Object.entries(G846).filter(([k]) => k in SCENARIOS).map(([k, v]) => [k, noVote(dropPhrase(v))]))

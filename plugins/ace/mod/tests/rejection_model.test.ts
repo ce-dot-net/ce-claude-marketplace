@@ -82,9 +82,14 @@ test('gates run BEFORE the model: prev_stale, switch_off never call it (nor the 
   await mainTask($, h)
   await done($, 'applied ' + a)
   await submit($, NEUTRAL)                       // switch off
+  h.env.ACE_FEEDBACK_DOWNVOTE = '1'              // every gate open now: only the length stops the next text
+  const LONG = 'zindle frab '.repeat(26).slice(0, 300) + 'k'  // 301 code points
+  await submit($, LONG)
   await settle(h)
   expect(h.modelCalls.length).toBe(0)
   expect(checks(h).filter((x: any) => x.chars === NEUTRAL.length).map((x: any) => x.failed)).toEqual(['prev_stale', 'switch_off'])
+  expect(checks(h).filter((x: any) => x.chars === 400 + NEUTRAL.length).map((x: any) => x.failed)).toEqual(['prev_stale'])  // the long text without a record: the gate first
+  expect([[...LONG].length, checks(h).filter((x: any) => x.chars === 301).map((x: any) => [x.failed, x.detect_source, x.model_reject])]).toEqual([301, [['too_long_for_judge', null, null]]])
 })
 test('gates run BEFORE the model: empty_ids never calls it', async ($, on) => {
   const h = host(on, base({ model: () => ans(true, 1) }))
@@ -290,7 +295,7 @@ test('S7: two replies to one task, both judged reject -> exactly ONE downvote (t
   await submit($, NEUTRAL)                       // classification queued on the mock clock
   await submit($, 'and the third file please')   // a second classification of the same task
   await settle(h)                                // both answers arrive: one downvote, the other is refused
-  expect([mine(h, NEUTRAL).failed, mine(h, 'and the third file please').failed].sort()).toEqual([null, 'task_downvoted'].sort())
+  expect([mine(h, NEUTRAL).failed, mine(h, 'and the third file please').failed]).toEqual([null, 'task_downvoted'])  // the first reply votes, the second is refused
   await mainTask($, h)
   await done($, 'second')
   await mainTask($, h)
