@@ -31,7 +31,7 @@ const traces = (h: any) => h.learns().map((l: any) => h.trace(l))
 async function learned($: any, h: any) { await mainTask($, h); await done($); await answerNow(); await wait(); return h.trace(h.learns()[h.learns().length - 1]!) }
 
 // ---------- 1. answer_end with every typed text ----------
-both('1: a note (not a complaint) carries answer_end too', async ($, on) => {
+both('1: a note carries answer_end', async ($, on) => {
   const h = host(on, mk())
   await answerOnly($, 'please look at the release gate for me', 't0')
   await answerOnly($, WETTER, 't1', 'Sorry to hear.')
@@ -164,19 +164,19 @@ test('2: buildTrace: task_answer_end is its own field, it never pushes out a typ
   for (const bad of ['', '  ', 'x'.repeat(ANSWER_END_MAX + 1), 5]) expect('task_answer_end' in buildTrace({ ...a, taskAnswerEnd: bad } as any).trace).toBe(false)
 })
 
-// ---------- 8.4.22 follow-up: answer_end on a NOTE only with the task_answer_end announcement (a 5.15.182/183 server never sees it); a complaint keeps it ----------
+// ---------- 8.4.22 follow-up: answer_end on a note only with the task_answer_end announcement (a 5.15.182/183 server never sees it); every attached text is a note ----------
 const SCHEISSE = 'was soll so ne scheisse'
 const judging = (e: any) => e.system !== REJECTION_SYSTEM ? { isAnswered: false, reason: 'api-error' }
   : { isAnswered: true, text: JSON.stringify({ label: String(e.prompt).includes('<user_message>\n' + SCHEISSE) ? 'reject' : 'neutral', confidence: 0.97 }) }
-for (const [name, tae, want] of [['user_messages only', false, [false, true]], ['user_messages and task_answer_end', true, [true, true]]] as [string, boolean, boolean[]][])
-  both(`note gating, ${name}: note answer_end ${want[0]}, complaint answer_end ${want[1]}`, async ($, on) => {
+for (const [name, tae, want] of [['user_messages only', false, [false, false]], ['user_messages and task_answer_end', true, [true, true]]] as [string, boolean, boolean[]][])
+  both(`note gating, ${name}: answer_end ${want[0]} on every note, also on a text the judge would call reject`, async ($, on) => {
     const h = host(on, { ...mk({ tae }), model: judging })
     await answerOnly($, 'please look at the release gate for me', 't0')
     await answerOnly($, WETTER, 't1', 'Sorry to hear.\n\nThe gate waits.')
     await answerOnly($, SCHEISSE, 't2')
     const um = (await learned($, h)).user_messages
     const note = um.find((x: any) => x.text === WETTER), comp = um.find((x: any) => x.text === SCHEISSE)
-    expect([note.kind, comp.kind, 'answer_end' in note, 'answer_end' in comp]).toEqual(['note', 'complaint', ...want])
+    expect([note.kind, comp.kind, 'answer_end' in note, 'answer_end' in comp]).toEqual(['note', 'note', ...want])
   })
 both('note gating: the announcement withdrawn between typing and learn: the note loses answer_end', async ($, on) => {
   const h = host(on, mk())

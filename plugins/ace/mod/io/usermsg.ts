@@ -20,8 +20,6 @@ import { redactSafe, redactedEmpty } from '../lib/redact'
 import { type Shaped, shapeText } from '../lib/paste'
 import { cps, skipReason } from '../lib/text'
 import { USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
-import { rejectionProbe } from '../lib/evidence'
-import { classifyRejection, rejectionMinConf } from '../lib/rejection'
 import { pendingFile } from './state'
 
 export const userMsgFile = (s: Sess) => `${s.sdir}/user-messages-main.json`
@@ -413,21 +411,6 @@ export async function countUnsent($: any, s: Sess): Promise<void> {
   const n = (await readQueue($, s)).records.length + (await readBuf($, s)).entries.length
   if (n) await row($, s, { event: 'user_messages_unsent_at_end', count: n })
 }
-// kind of every entry, with the EXISTING rejection detector: the phrase probe, else the model judge under its own gates (ACE_REJECTION_MODEL, headless, sink).
-// 8.4.22: a complaint keeps its answer_end (user_messages alone, as 8.4.21); a note keeps it only while the server announces task_answer_end (`notesEnd`,
-// checked by the caller at learn): a server without it never sees answer_end on a note.
-export async function withKinds($: any, L: Load, entries: any[], notesEnd = false): Promise<any[]> {
-  const model = L.interactive !== false && (await $.env.get('ACE_REJECTION_MODEL')) !== '0' && !(await $.env.get('ACE_TRACE_SINK'))?.trim()
-  const minConf = rejectionMinConf(await $.env.get('ACE_REJECTION_MIN_CONF'))
-  return Promise.all(entries.map(async m => {
-    const probe = rejectionProbe(m.text)
-    let complaint = !!probe.matched
-    if (!complaint && model && !probe.tooLong) {
-      const v = await classifyRejection($, m.text, m.answer_end ?? '', minConf)
-      complaint = v.reject === true && v.conf !== null && v.conf >= minConf
-    }
-    if (complaint) return { ...m, kind: 'complaint' }
-    const { answer_end, ...rest } = m
-    return { ...rest, kind: 'note', ...(notesEnd && answer_end ? { answer_end } : {}) }
-  }))
-}
+// every attached text is a note (no complaint label: typed words are not judged here). 8.4.22: a note keeps its answer_end only while the server
+// announces task_answer_end (`notesEnd`, checked by the caller at learn): a server without it never sees answer_end.
+export const withKinds = (entries: any[], notesEnd = false): any[] => entries.map(({ answer_end, ...rest }) => ({ ...rest, kind: 'note', ...(notesEnd && answer_end ? { answer_end } : {}) }))

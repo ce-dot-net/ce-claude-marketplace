@@ -1,11 +1,11 @@
 // 8.4.21 commit 4: typed texts of turns that are NOT learned (and texts with no delivery proof) travel with the NEXT learned trace; every user_messages entry has a
-// kind ('complaint' when the existing rejection detector says reject: lib/evidence rejectionProbe, then lib/rejection classifyRejection; else 'note').
+// kind: always 'note' (attached texts are not judged; no complaint label). answer_end on a note only while the server announces task_answer_end.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, submit } from './helpers.ts'
-import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
+import { PARTIAL_TRACES_FILE, TASK_ANSWER_END_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { userMessagesField } from '../lib/trace.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 
@@ -21,7 +21,7 @@ const OPUS = 'nicht Opus'   // 10 characters: below the 12-character prompt mini
 const NEIN = 'nein, nicht Opus'
 const ANSWER = 'I changed the release gate.\n\nIt now waits for the GitHub CI run before the server release.'
 const END = ANSWER  // 8.4.22: the last paragraphs up to 400 code points
-// the judge: reject for the two complaints, neutral for everything else (incl. anger about the weather)
+// the rejection judge (for the typed prompts that are reaction chances): reject for two angry texts, neutral for everything else
 const judge = (e: any) => {
   if (e.system !== REJECTION_SYSTEM) return { isAnswered: false, reason: 'api-error' }
   const reject = [VERARSCHT, SCHEISSE].some(t => String(e.prompt).includes('<user_message>\n' + t))
@@ -62,22 +62,23 @@ both('(c) typed as the start of real work: it is the task text (prompt_origin co
   expect([t.task, t.prompt_origin, t.user_messages]).toEqual(['User request: ' + CI, 'composer', undefined])
   expect((await learned($, h)).user_messages).toBe(undefined)
 })
-both('(d) a complaint typed into a running turn: kind complaint with the end of the answer it hits', async ($, on) => {
+both('(d) an angry text typed into a running turn is a note (no complaint label); without task_answer_end it carries no answer_end', async ($, on) => {
   const h = host(on, mk())
   await answerOnly($, 'please look at the release gate for me', 't0')
   await mainTask($, h); h.advance(10); await typed($, VERARSCHT); h.advance(10); await $.tool.call({ tool: 'Bash', command: 'x' } as any); await done($); await answerNow()
   const m = h.trace(h.learns()[0]!).user_messages.find((x: any) => x.text === VERARSCHT)
-  expect([m.kind, m.answer_end, m.after_step]).toEqual(['complaint', END, 3])
+  expect([m.kind, 'answer_end' in m, m.after_step]).toEqual(['note', false, 3])
+  expect(h.modelCalls.filter((c: any) => String(c.prompt).includes('<user_message>\n' + VERARSCHT)).length).toBe(0)  // an attached text is never judged
 })
-both('(e) a complaint as its own turn (the agent only answers) is not dropped: next trace, kind complaint, with answer_end', async ($, on) => {
-  const h = host(on, mk())
+both('(e) an angry text as its own turn (the agent only answers) is not dropped: next trace, kind note, with answer_end while task_answer_end is announced', async ($, on) => {
+  const h = host(on, mk({ files: sw(TASK_ANSWER_END_FILE) }))
   await learned($, h)                                   // the answer it complains about
   await $.turn.start({ text: 'x', turnId: 'z' } as any); await complete($, 'z')
   await answerOnly($, SCHEISSE, 't5', 'Sorry, let me explain.')
   const t = await learned($, h)
   const m = t.user_messages.find((x: any) => x.text === SCHEISSE)
-  expect([m.kind, m.source, typeof m.answer_end]).toEqual(['complaint', 'own_turn_unlearned', 'string'])
-  expect(m.answer_end.includes('Sorry')).toBe(false)     // the answer it HITS, not the reply to the complaint
+  expect([m.kind, m.source, typeof m.answer_end]).toEqual(['note', 'own_turn_unlearned', 'string'])
+  expect(m.answer_end.includes('Sorry')).toBe(false)     // the answer it HITS, not the reply to it
 })
 both('(f) counter-case: anger about something else is a note (no answer before it: no answer_end)', async ($, on) => {
   const h = host(on, mk())
@@ -172,11 +173,11 @@ both('(q) a partial trace carries the queue too', async ($, on) => {
   expect([t.partial_deferred, t.user_messages.map((m: any) => m.text)]).toEqual([true, [OPUS, CI]])
 })
 const UM = (extra: any = {}) => ({ text: 'x', truncated: false, ts: '2026-12-21T10:00:00.000Z', ...extra })
-test('userMessagesField: position_unknown needs no after_step; kind and answer_end are validated; answer_end counts in the total cap and is dropped first', () => {
-  const ok = [UM({ position_unknown: true, source: 'midturn_undelivered', kind: 'note' }), UM({ after_step: 0, kind: 'complaint', answer_end: 'end', turn_id: 't1' })]
+test('userMessagesField: position_unknown needs no after_step; kind (note only) and answer_end are validated; answer_end counts in the total cap and is dropped first', () => {
+  const ok = [UM({ position_unknown: true, source: 'midturn_undelivered', kind: 'note' }), UM({ after_step: 0, kind: 'note', answer_end: 'end', turn_id: 't1' })]
   expect(userMessagesField(ok).user_messages).toEqual(ok)
-  expect(userMessagesField([UM(), UM({ after_step: 1, position_unknown: true }), UM({ after_step: 1, kind: 'other' }), UM({ after_step: 1, kind: 'complaint', answer_end: 'a'.repeat(1001) })]).user_messages_omitted).toBe(4)
-  const big = (i: number) => UM({ after_step: i, kind: 'complaint', text: 'y'.repeat(7500), answer_end: 'z'.repeat(1000) })
+  expect(userMessagesField([UM(), UM({ after_step: 1, position_unknown: true }), UM({ after_step: 1, kind: 'other' }), UM({ after_step: 1, kind: 'complaint' }), UM({ after_step: 1, kind: 'note', answer_end: 'a'.repeat(1001) })]).user_messages_omitted).toBe(5)
+  const big = (i: number) => UM({ after_step: i, kind: 'note', text: 'y'.repeat(7500), answer_end: 'z'.repeat(1000) })
   expect(userMessagesField([big(1), big(2), big(3)]).user_messages!.length).toBe(3)  // 8.4.22: answer_end goes first, never a text
 })
 

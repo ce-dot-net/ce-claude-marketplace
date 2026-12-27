@@ -733,7 +733,7 @@ export function followupField(d: any): Followup | undefined {
 export const USER_MESSAGES_KEY = 'user_messages', USER_MESSAGE_TEXT_MAX = 8000, USER_MESSAGES_MAX = 10, USER_MESSAGES_TOTAL_MAX = 24000
 // where an entry came from; absent = typed into this task's own running turn
 export const USER_MESSAGE_SOURCES = ['follow_up_that_dropped_the_deferral', 'own_turn_unlearned', 'midturn_undelivered'] as const
-export const ANSWER_END_MAX = 1000, USER_MESSAGE_KINDS = ['complaint', 'note'] as const
+export const ANSWER_END_MAX = 1000, USER_MESSAGE_KINDS = ['note'] as const
 export type UserMessage = { after_step?: number; position_unknown?: true; kind?: typeof USER_MESSAGE_KINDS[number]; answer_end?: string; turn_id?: string; text: string; truncated: boolean; ts: string; source?: typeof USER_MESSAGE_SOURCES[number]; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number }
 export function userMessagesField(d: unknown): { user_messages?: UserMessage[]; user_messages_omitted?: number; user_messages_omitted_chars?: number } {
   const list = Array.isArray(d) ? d : []
