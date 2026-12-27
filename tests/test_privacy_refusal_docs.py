@@ -31,3 +31,27 @@ def test_architecture_names_the_tool_call_deny_not_every_permission_rule():
     assert "A permission denial is no failed step" not in ARCH
     assert "a step only denied by a permission rule is no failure" not in ARCH
     assert "PreToolUse command hook" in ARCH
+
+
+ACTION_PRIVACY = ("with full steps on, the search during work sends the redacted command, up to 400 characters; "
+                  "with full steps off it sends only the command's first word")
+
+
+def test_readme_privacy_names_the_command_text_of_the_action_search():
+    privacy = README.split("## Privacy", 1)[1].split("\n## ", 1)[0]
+    assert ACTION_PRIVACY in " ".join(privacy.split()).lower()
+
+
+def test_readme_and_architecture_say_what_the_search_during_work_sends():
+    for doc in (README, ARCH):
+        flat = " ".join(doc.split())
+        assert "first 80 characters of the task" in flat
+        assert "a home-rooted session" in flat
+        assert "dot segment" in flat
+
+
+def test_readme_and_architecture_state_the_trivial_rule():
+    for doc in (README, ARCH):
+        flat = " ".join(doc.split())
+        assert "nothing but one ace command or `/plugin` line is skipped" in flat
+        assert "a brief that mentions one is not skipped by this rule" in flat
