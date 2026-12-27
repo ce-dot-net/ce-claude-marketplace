@@ -389,28 +389,28 @@ test('(r2) the allow-list keeps ordinary project paths (dirs, dots in names, das
   for (const p of ['src/deep/foo.py', 'a-b/c_d/x.eslintrc.js', 'docs/My File.md', '@scope/pkg/index.ts', 'src/Größe/ü.py'])
     expect(actionQuery({ tool: 'Read', file_path: `${CWD}/${p}` }, CWD, HUMAN)).toContain(p)
 })
-// N2: the working folder is trusted as the project root only below home; and no path with a dot segment is sent (no folders, no file name)
+// home rule: the working folder is trusted as the project root only below home; and no path with a dot segment is sent (no folders, no file name)
 const noPath = (q: string | null, ...bits: string[]) => { expect(q).toContain(HUMAN.slice(0, 30)); expect(q!.startsWith('read ' + HUMAN.slice(0, 10))).toBe(true); for (const b of bits) expect(q).not.toContain(b) }
-test('(r3) N2: cwd = home, a dot-folder file: no path at all (the search runs with the operation only)', async () => {
+test('(r3) home rule: cwd = home, a dot-folder file: no path at all (the search runs with the operation only)', async () => {
   noPath(actionQuery({ tool: 'Read', file_path: `${HOME}/.ssh/id_x` }, HOME, HUMAN, HOME), '.ssh', 'id_x')
   noPath(actionQuery({ tool: 'Read', file_path: '.aws/credentials' }, HOME, HUMAN, HOME), '.aws', 'credentials')
 })
-test('(r4) N2: cwd = home (or above it, or with a trailing slash), an ordinary file: no path either', async () => {
+test('(r4) home rule: cwd = home (or above it, or with a trailing slash), an ordinary file: no path either', async () => {
   noPath(actionQuery({ tool: 'Read', file_path: `${HOME}/notes/plan.md` }, HOME, HUMAN, HOME), 'notes', 'plan')
   noPath(actionQuery({ tool: 'Read', file_path: `${HOME}/notes/plan.md` }, HOME + '/', HUMAN, HOME), 'notes', 'plan')
   noPath(actionQuery({ tool: 'Read', file_path: '/home/x.md' }, '/home', HUMAN, HOME), 'x.md')
   noPath(actionQuery({ tool: 'Read', file_path: `${HOME}/notes/plan.md` }, HOME, HUMAN, HOME + '/'), 'notes', 'plan')
 })
-test('(r5) N2: a dot-folder or dot-file inside the project is not sent as a path (costs searches for such files)', async () => {
+test('(r5) home rule: a dot-folder or dot-file inside the project is not sent as a path (costs searches for such files)', async () => {
   for (const p of ['.github/workflows/x.yml', '.claude/settings.json', 'src/.env', '.eslintrc.js', './src/a.py'])
     noPath(actionQuery({ tool: 'Read', file_path: p.startsWith('.') && !p.startsWith('./') ? `${CWD}/${p}` : p }, CWD, HUMAN, HOME), p.replace(/^\.\//, ''), 'x.yml', 'settings', '.env')
 })
-test('(r6) N2: an ordinary project file below home keeps its relative path; the Bash form is unchanged', async () => {
+test('(r6) home rule: an ordinary project file below home keeps its relative path; the Bash form is unchanged', async () => {
   expect(actionQuery({ tool: 'Read', file_path: `${HOME}/proj/src/a.py` }, `${HOME}/proj`, HUMAN, HOME)).toContain('read src/a.py')
   expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, HOME)).toContain('read src/a.py')
   expect(actionQuery({ tool: 'Bash', command: 'cat .ssh/id_x' }, HOME, HUMAN, HOME)!.startsWith('run cat ')).toBe(true)
 })
-test('(r7) N2 wired: a session whose working folder is home sends no path for a dot-folder file', async ($, on) => {
+test('(r7) home rule wired: a session whose working folder is home sends no path for a dot-folder file', async ($, on) => {
   const { h } = await setup($, on, { root: HOME, cwd: HOME, startCwd: HOME, env: { ACE_PROJECT_ID: PRJ, ACE_ORG_ID: 'org_t' } })
   await $.tool.call({ tool: 'Read', file_path: `${HOME}/.aws/credentials` } as any)
   expect(acts(h).length).toBe(1)  // the search runs, without the path

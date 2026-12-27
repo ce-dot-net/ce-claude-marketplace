@@ -25,7 +25,7 @@ const LISTING = /^\s*(ls|ll|la|tree|pwd)(\s|$)/
 const FILE_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 
 // the query: operation, project-relative path (a path outside the project is left out), task excerpt; redacted, <= 400 chars
-// N2: a working folder equal to home or above it is no project root (no path at all), and a path with a dot segment (.ssh, .github, .env) is never sent
+// home rule: a working folder equal to home or above it is no project root (no path at all), and a path with a dot segment (.ssh, .github, .env) is never sent
 export function actionQuery(e: any, cwd: string, task: string, home?: string): string | null {
   const tool = String(e.tool)
   let op: string, rel = ''

@@ -106,7 +106,7 @@ test('(4) a typed prompt that IS only the command: as today (an ace command make
 test('a peer message that mentions an ace command, with work: learned as a machine task (the trivial gate is not applied to machine tasks)', async ($, on) => {
   const h = mk(on)
   await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
-  const inner = 'please fix the unit file on the nuc, then run /ace-status there'
+  const inner = 'please fix the unit file on the build host, then run /ace-status there'
   const text = `<cross-session-message from="bridge:session_x" from-name="Peer">${inner}</cross-session-message>`
   await $.prompt.submit({ text, wait: false, origin: { kind: 'peer' }, isMeta: true } as any)
   await $.turn.start({ text, turnId: 't1' } as any)
