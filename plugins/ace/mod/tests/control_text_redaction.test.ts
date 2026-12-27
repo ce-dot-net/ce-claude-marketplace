@@ -14,7 +14,8 @@ const none = (s: unknown) => HALVES.filter(x => String(s).includes(x) || String(
 test('redactSafe: a prefix-style key split by a colour sequence', () => {
   expect(redactSafe('AKIAQ7ZK\x1b[31m3M5XW2RT9PLB')).toBe(CONTROL_MARK)
 })
-for (const [n, c] of [['NUL', '\x00'], ['lone CR', '\r'], ['VT', '\x0b'], ['FF', '\x0c'], ['NEL', '\x85']])
+// a lone CR is a line break now (control_cr.test.ts): the halves of a key split by it are two lines
+for (const [n, c] of [['NUL', '\x00'], ['VT', '\x0b'], ['FF', '\x0c'], ['NEL', '\x85']])
   test(`redactSafe: a high-entropy key split by ${n}`, () => expect(none(redactSafe(split(c)))).toEqual([]))
 test('redactSafe: password + ESC [ 0 m + colon + value', () => expect(none(redactSafe('password\x1b[0m: hunter2secret'))).toEqual([]))
 test('redactSafe: a coloured Password: label, the value on the next line', () => expect(none(redactSafe('\x1b[1mPassword:\x1b[0m\nhunter2secret'))).toEqual([]))
