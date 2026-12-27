@@ -1,6 +1,6 @@
 // The permission_gate trace (ace_permission_denied.py, v6.5.0 item 15): a classifier denial is a user-boundary signal, never a task. No payload leaves:
 // the call is named by a structural fingerprint only (a Bash command family, or the input's key names). Pure; the send is handlers/permission.ts.
-import { visibleFamily } from './trace'
+import { offCommand, visibleFamily } from './trace'
 
 export const DEBOUNCE_S = 60  // max one trace per tool per 60 s
 // the phrases of a classifier infrastructure failure, never of a genuine policy deny (ace_permission_denied._INFRA_MARKERS + the documented reason)
@@ -12,16 +12,18 @@ const pyStr = (s: string): string => {
   const q = s.includes("'") && !s.includes('"') ? '"' : "'"
   return q + s.replace(/\\/g, '\\\\').replace(new RegExp(q, 'g'), '\\' + q).replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t') + q
 }
-export function fingerprint(tool: string, input: unknown): string {
+// full steps off (either switch): the off form's closed operation word for Bash (lib/trace.ts offCommand), nothing for any other tool (no key names)
+export function fingerprint(tool: string, input: unknown, full = true): string {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return 'input=non-dict'
   const i = input as Record<string, unknown>
-  if (tool === 'Bash') { const cmd = String(i.command ?? ''); return `verb=${pyStr(cmd ? visibleFamily(cmd) : '')}` }
+  if (tool === 'Bash') { const cmd = String(i.command ?? ''); return `verb=${pyStr(!full ? offCommand(cmd) : cmd ? visibleFamily(cmd) : '')}` }
   return `input_keys=[${Object.keys(i).sort().map(pyStr).join(', ')}]`
 }
-export function permissionTrace(a: { tool: string; input: unknown; sessionId?: string; pluginVersion: string; variant?: string; controlPct?: number }) {
+export function permissionTrace(a: { tool: string; input: unknown; sessionId?: string; pluginVersion: string; variant?: string; controlPct?: number; fullSteps?: boolean }) {
+  const full = a.fullSteps !== false, fp = full || a.tool === 'Bash' ? fingerprint(a.tool, a.input, full) : ''
   const trace: any = {
     task: `PermissionDenied: ${a.tool}`,
-    trajectory: [{ step: 1, tool: a.tool, action: `Attempt ${a.tool} (${fingerprint(a.tool, a.input)})`, result: 'denied', status: 'denied' }],
+    trajectory: [{ step: 1, tool: a.tool, action: fp ? `Attempt ${a.tool} (${fp})` : `Attempt ${a.tool}`, result: 'denied', status: 'denied' }],
     result: { success: false, failed_steps: 0, denied_steps: 1, output: 'denied', plugin_version: a.pluginVersion, outcome_rule: 'permission-gate-1' },
     playbook_used: [], agent_type: 'permission_gate', chain: 'mod',
   }

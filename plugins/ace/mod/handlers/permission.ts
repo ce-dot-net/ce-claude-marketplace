@@ -8,7 +8,7 @@ import { nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids } from '../io/spawn'
 import { authHeld } from '../io/auth'
 import { enqueueVerified } from '../io/vote'
-import { type HookArgs, type Load, type Sess, conversationArm, disabled, ensure, stateFile, uuid } from '../io/state'
+import { type HookArgs, type Load, type Sess, conversationArm, disabled, ensure, fullStepsEnabled, stateFile, uuid } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
 import { cohortEnv } from '../io/state'
 import { pyDumps } from '../lib/pyjson'
@@ -61,7 +61,7 @@ async function gate($: any, L: Load, e: { tool: string; input: unknown }) {
     if (m && (Number(m[1]) < seen || (Number(m[1]) === seen && Number(m[2]) < bucket))) await rm($, `${dir}/${f.name}`)  // only strictly older ones: a newer window's claim stays
   }
   const { variant, controlPct } = await label($, L, s)
-  const trace = { ...permissionTrace({ tool: e.tool, input: e.input, sessionId: s.sessionId, pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), variant, controlPct }) }
+  const trace = { ...permissionTrace({ tool: e.tool, input: e.input, sessionId: s.sessionId, pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), variant, controlPct, fullSteps: await fullStepsEnabled($, s) }) }  // off (either switch): the off form's closed word
   const qid = uuid(), body = pyDumps(trace)
   const sinkEnv = (await $.env.get('ACE_TRACE_SINK'))?.trim()
   if (sinkEnv) {  // nothing is sent (as the learn path)
