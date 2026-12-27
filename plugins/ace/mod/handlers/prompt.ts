@@ -339,7 +339,9 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   if (!midTurn && !e.command) L.nonVoter = nonVoter
   // the person's typed prompt (io/reaction.ts answer count): its words are judged against the answers that ended since the person's PREVIOUS prompt,
   // read here, then the count starts again from this prompt. The turn's opener word goes to its turn end (handlers/turn.ts), which counts the answer.
-  const person = !midTurn && !e.command && e.isMeta !== true && voterOrigin(e.origin)
+  // a prompt skipped as machine text (machine_prompt: a declared ACE_MACHINE_PROMPT_PREFIXES opener, a built-in machine prefix) is not the person, whatever its
+  // origin: no reset, its turn's opener is its origin kind word (or other), so its answer counts as one something else opened
+  const person = !midTurn && !e.command && e.isMeta !== true && reason !== 'machine_prompt' && voterOrigin(e.origin)
   // a command gets its opener only once it opens a task (below): a command that starts no turn (a vote command) leaves none behind for a later turn
   if (!midTurn) L.turnOpener = e.command ? undefined : person ? 'person' : machineKind ?? originKindWord(e.origin)
   const answers = person ? await readAnswers($, s).catch(() => 'unreadable' as const) : undefined  // a read that throws: count unknown, never "no count"
