@@ -33,7 +33,7 @@ for (const how of ['env', 'server'])
     await settle(h, 2)
     expect(h.modelCalls.length).toBe(1)
     const sent: string = h.modelCalls[0].prompt
-    expect([sent.includes('ARGSECRET_1'), sent.includes('Bash: Ran deploy')]).toEqual([false, true])
+    expect([sent.includes('ARGSECRET_1'), sent.includes('Bash: Ran a command'), sent.includes('Ran deploy')]).toEqual([false, true, false])  // `deploy` is in no fixed program list
   })
 
 test('/ace-search: a control-split secret in the typed query is never sent', async () => {
