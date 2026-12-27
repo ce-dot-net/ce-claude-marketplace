@@ -71,7 +71,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   const ageS = t.age_s ?? undefined, fresh = t.fresh, evidenced = t.evidenced, scopeOn = t.scopeOn, ids = t.ids
   const on = tooLong ? undefined : await downvoteEnabled($, s)
   // 8.4.3 unresolved (server capability feedback_unresolved, read only when 8.4.2 would stop at prev_stale / empty_ids): the vote is
-  // still detected and goes out without ids, aimed at the record's retrieval_id when it is a UUID (also a stale record's), else no target.
+  // still detected and goes out without ids, aimed at the record's retrieval_id when it is a UUID (a fresh record only: a stale one is prev_stale), else no target.
   // too_long and switch_off stay off. Capability off: the 8.4.2 gate order exactly (golden test).
   const unresolved = t.kind === 'unresolved', target = t.target
   const gate = tooLong ? 'too_long' : !fresh && !unresolved ? 'prev_stale' : !ids.length && !unresolved ? 'empty_ids' : !on ? 'switch_off' : null

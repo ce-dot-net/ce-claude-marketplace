@@ -172,7 +172,7 @@ export async function noteAnswerGate($: any, s: Sess, gate: NonNullable<ReturnTy
 // What a reaction can vote on: the record's task, younger than 6 h; the EVIDENCED ids (applied_log_ids, primary), else (8.4.5, only while the server
 // advertises vote_scope: today's server books every id in feedback.applied_log_ids as applied) the INJECTED set (shown_ids, consulted lazily: scopeOn null =
 // not consulted), else (8.4.3, opts.unresolved and the server capability feedback_unresolved) an unresolved vote without ids, aimed at the record's
-// retrieval id (`target`: a UUID, also a stale record's; null = no target). The two callers keep their own rules, by option:
+// retrieval id (`target`: a UUID of a FRESH record; a record older than six hours takes no vote by words; null = no target). The two callers keep their own rules, by option:
 //   key / command (ballot): unresolved false, taskId 'required' (a vote needs a task id; no unresolved path)
 //   typed (onRejection):    unresolved = the message is not too long, taskId 'optional' (an unresolved vote without a task id locks 'none:<at>')
 export type TargetKind = 'evidenced' | 'shown' | 'unresolved' | 'none'
@@ -190,7 +190,8 @@ export async function resolveTarget($: any, s: Sess, raw: any, o: { unresolved: 
   const scopeOn: boolean | null = shown.length > 0 ? await voteScopeEnabled($, s) : null
   const ids = scopeOn === true ? shown : evidenced
   const tsid: string | null = typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : null
-  const unresolved = o.unresolved && (!fresh || !ids.length) && await unresolvedEnabled($, s)
+  // a record older than six hours takes no vote by words, retrieval id or not (prev_stale); with no record at all the unresolved vote has no target anyway
+  const unresolved = o.unresolved && (fresh ? !ids.length : rec === undefined) && await unresolvedEnabled($, s)
   let kind: TargetKind = ids.length ? (scopeOn === true ? 'shown' : 'evidenced') : unresolved ? 'unresolved' : 'none'
   const why = kind !== 'none' && (o.taskId === 'optional' || tsid) ? undefined : at === undefined ? 'no_record' : !fresh ? 'stale_record' : !ids.length ? 'no_ids' : 'no_task_id'
   if (why) kind = 'none'
