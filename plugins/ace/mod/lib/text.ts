@@ -1,18 +1,27 @@
 // Prompt and path text helpers: machine-prompt / skip rules, abbreviations, domain-to-path match, subagent query,
 // code-point slicing. Pure: no `$`, no I/O.
 
+import { redact } from './redact'
 export const cps = (s: string) => Array.from(s)
 export const cpLen = (s: string) => { let n = 0; for (const _ of s) n++; return n }
 export const cpSlice = (s: string, n: number) => cps(s).slice(0, n).join('')
 export const normWs = (t: unknown) => String(t ?? '').split(/\s+/).filter(Boolean).join(' ')
-// before a text that is SENT is redacted (a sequence or a control inside a secret or between a cue and its colon would hide it from the rules):
-//  1. whole escape sequences go: CSI (ESC [ or 0x9b ... final byte), the string sequences OSC / DCS / SOS / PM / APC (7-bit ESC ] P X ^ _ or 8-bit
-//     0x9d 0x90 0x98 0x9e 0x9f, up to BEL or ST = ESC \ or 0x9c; unterminated: to the end of the line), and the short escapes (ESC, intermediates, final);
-//  2. the controls that SEPARATE become a newline (CRLF, a lone CR, VT, FF, NEL 0x85, NUL): deleting them would glue two tokens and hide a path or a cue;
-//  3. every other C0 / C1 control is deleted; newline and tab stay.
-const ESC_SEQ = /(?:\x1b\[|\x9b)[0-?]*[ -\/]*[@-~]|(?:\x1b[\]PX^_]|[\x90\x98\x9d\x9e\x9f])[^\x07\x1b\x9c\n]*(?:\x07|\x1b\\|\x9c)?|\x1b[ -\/]*[0-~]/g
-export const stripControls = (t: unknown) => String(t ?? '').replace(ESC_SEQ, '').replace(/\r\n/g, '\n').replace(/[\r\x0b\x0c\x85\x00]/g, '\n')
-  .replace(/[\x01-\x08\x0e-\x1f\x80-\x84\x86-\x9f]/g, '')
+// before a text that is SENT is redacted: a control character or an escape sequence can be read two ways, as nothing (its neighbours one token: a
+// secret split by it) or as a separator (what follows its own token: a path or a secret cue). Deleting leaks in one reading, separating in the other,
+// so per LINE (split on \n only): a line without any control or escape passes unchanged; else both readings are built, G = every control and
+// sequence deleted, S = each replaced by one space; when redaction would change either (either hides something), the WHOLE line is the marker
+// [redacted:control-line], else S. Sequences: CSI (ESC [ or 0x9b ... final byte), the string sequences OSC / DCS / SOS / PM / APC (7-bit ESC ] P X ^ _
+// or 8-bit 0x9d 0x90 0x98 0x9e 0x9f) up to BEL or ST (ESC \ or 0x9c), bounded to the line, and the short escapes (ESC, intermediates, final byte).
+// Controls: every C0 / C1 character but newline and tab (NUL, CR, VT, FF, NEL included). The caller's redact runs after it as before.
+const ESC_SEQ = /(?:\x1b\[|\x9b)[0-?]*[ -\/]*[@-~]|(?:\x1b[\]PX^_]|[\x90\x98\x9d\x9e\x9f])[^\x07\x1b\x9c\n]*(?:\x07|\x1b\\|\x9c)?|\x1b[ -\/]*[0-~]/
+const CONTROL = new RegExp(ESC_SEQ.source + '|[\\x00-\\x08\\x0b-\\x1f\\x80-\\x9f]', 'g')
+const HAS_CONTROL = new RegExp(CONTROL.source)
+export const CONTROL_LINE = '[redacted:control-line]'
+export const stripControls = (t: unknown): string => String(t ?? '').split('\n').map(line => {
+  if (!HAS_CONTROL.test(line)) return line
+  const G = line.replace(CONTROL, ''), S = line.replace(CONTROL, ' ')
+  return redact(G) !== G || redact(S) !== S ? CONTROL_LINE : S
+}).join('\n')
 
 // ---------- utils/machine_prompts + ace_before_task._skip_reason ----------
 export const MACHINE_PROMPT_PREFIXES = ['<task-notification', '<agent-message', '<cross-session-message',

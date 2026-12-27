@@ -163,17 +163,38 @@ test('straddling code point 500, a token-free brief: the fallback text is the fi
 })
 
 // ---------- review: control characters and escape sequences go before redaction (they could split a secret or its cue) ----------
-test('stripControls: whole escape sequences out (CSI 7/8-bit, OSC / DCS / SOS / PM / APC to BEL or ST, short escapes), separating controls become newlines', () => {
-  expect(stripControls('a\x1b[31mb\x1b[0m\tc\nd\x1b]0;title\x07e')).toBe('ab\tc\nde')
-  expect(stripControls('a\r\nb\rc\x0bd\x0ce\x85f\x00g')).toBe('a\nb\nc\nd\ne\nf\ng')  // CRLF, CR, VT, FF, NEL, NUL separate: never glue two tokens
-  expect(stripControls('k1\x1b(Bk2\x1bMk3\x9b31mk4')).toBe('k1k2k3k4')  // ESC ( B, ESC M, 8-bit CSI
-  expect(stripControls('x\x1bPdcs\x1b\\y\x90q\x9cz\x1bXsos\x07w')).toBe('xyzw')  // DCS (7- and 8-bit), SOS, up to ST or BEL
-  expect(stripControls('p\x1b]unterminated\nnext')).toBe('p\nnext')  // an unterminated string sequence ends at the line end
-  expect(stripControls('a\x01b\x7fc\x84d')).toBe('ab\x7fcd')  // other controls deleted (DEL is no C0 / C1 control)
+// stripControls (lib/text.ts): per line, both readings of every control and escape sequence (glued G, separated S); either one redactable -> the whole
+// line is the marker; else S. A line without controls passes unchanged.
+const KEY = 'sk-ant-api03-' + 'Q'.repeat(40), MARK = '[redacted:control-line]'
+test('both readings: a key split by an SGR sequence is the marker', () => {
+  expect(stripControls(`token ${KEY.slice(0, 20)}\x1b[0m${KEY.slice(20)} done`)).toBe(MARK)
 })
-test('stripControls: a carriage return directly before an outside path or a secret keeps them apart', () => {
-  expect(stripControls('failed\r/home/u/private/x.ts')).toBe('failed\n/home/u/private/x.ts')
-  expect(stripControls(`key\rsk-ant-api03-${'Q'.repeat(40)}`)).toBe(`key\nsk-ant-api03-${'Q'.repeat(40)}`)
+for (const [name, c] of [['NUL', '\x00'], ['CR', '\r'], ['VT', '\x0b'], ['FF', '\x0c'], ['NEL', '\x85']] as const)
+  test(`both readings: a key split by ${name} is the marker`, () => {
+    expect(stripControls(`token ${KEY.slice(0, 20)}${c}${KEY.slice(20)} done`)).toBe(MARK)
+  })
+for (const [name, e] of [['ESC ( B', '\x1b(B'], ['ESC M', '\x1bM']] as const)
+  test(`both readings: a password cue separated from its colon by ${name} is the marker`, () => {
+    expect(stripControls(`password${e}: hunter2hunter2X`)).toBe(MARK)
+  })
+for (const [name, e] of [['ESC[2K ESC[1G', '\x1b[2K\x1b[1G'], ['ESC E', '\x1bE']] as const)
+  test(`both readings: ${name} directly before a token-shaped secret is the marker`, () => {
+    expect(stripControls(`progress${e}${KEY}`)).toBe(MARK)
+  })
+test('a harmless coloured line comes out readable with spaces; other lines are untouched', () => {
+  expect(stripControls('\x1b[32mPASS\x1b[0m 12 tests\nplain line')).toBe(' PASS  12 tests\nplain line')
+  expect(stripControls('x\x9b31my\x1bPdcs\x1b\\z')).toBe('x y z')  // 8-bit CSI and a string sequence: one space each
+})
+test('a line without controls is byte-identical (also one holding a secret: the caller redacts it)', () => {
+  for (const t of ['TypeError: cannot read x\tat line 3', `the key ${KEY} fails`, 'ümlaut 😀 text']) expect(stripControls(t)).toBe(t)
+})
+test('idempotent: running it twice gives the same text', () => {
+  const t = `a\x1b[31mb\nkey ${KEY.slice(0, 9)}\x00${KEY.slice(9)}\nplain\r\nx\x1b]0;t\x07y`
+  expect(stripControls(stripControls(t))).toBe(stripControls(t))
+})
+test('a carriage return directly before an outside path never glues it to the word before', () => {
+  const out = stripControls('failed\r/home/u/private/x.ts')
+  expect(out === MARK || out === 'failed /home/u/private/x.ts').toBe(true)
 })
 for (const [name, brief] of [
   ['a key split by a colour code (dense)', `Fix \`src/deploy_x.ts\` where the key sk-ant-api03-${'Q'.repeat(10)}\x1b[0m${'Q'.repeat(30)} fails at start.`],
