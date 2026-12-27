@@ -20,6 +20,12 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   writes one standalone `permission_gate` trace that names the tool and at most the command family (`git push`;
   `unknown` when a word of it would carry a secret), never a reason. With full steps off the step's result is a fixed
   word (`failed`, `exit <n>`, `denied`) and no refusal text is sent.
+- **The search during work** (one extra search at the first relevant tool step of a task, when the server offers it).
+  With full steps on, the search during work sends the redacted command, up to 400 characters; with full steps off it
+  sends only the command's first word, followed by the first 80 characters of the task. For a file tool (Read, Edit,
+  Write) it sends the file's path only when it lies inside the project, never from a home-rooted session (a working
+  folder that is your home or above it, or when no home is known) and never with a dot segment (`.ssh`, `.env`, `..`).
+- **Trivial texts are not learned.** A text that is nothing but one ace command or `/plugin` line is skipped; a brief that mentions one is not skipped by this rule.
 - **Redaction before anything leaves the machine**, with one rule set (`mod/lib/redact.ts`): secret-named keys, known
   token prefixes (AWS, Google, GitLab, Stripe, Hugging Face, GitHub, Slack, npm, `sk-` keys, JWTs), PEM private
   keys, `.env`-style lines (also behind a `grep -n`, `cat -n` or YAML `- ` prefix), `user:password@host`, `.netrc`,
