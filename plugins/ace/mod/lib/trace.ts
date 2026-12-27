@@ -683,7 +683,7 @@ export function buildTrace(a: {
   if (a.appliedLogIds.length > APPLIED_LOG_IDS_CAP && !coveredBy(a.appliedLogIds, shownUnion(sbr))) trace.applied_log_ids = a.appliedLogIds.slice(0, APPLIED_LOG_IDS_CAP)  // the lift needs shown entries that cover every applied id
   // 8.4.1: why applied_log_ids is what it is, never omitted; the control arm (0 injected) wins over the evidence
   trace.evidence_source = a.renderVariant === 'control' ? 'control_arm' : EVIDENCE_SOURCE[a.evidenceSource ?? 'none']
-  const upDetect = feedbackDetect(a.upvoteDetect)  // 8.4.5: phrase, ui or model (+ its model_conf: the model judge may approve)
+  const upDetect = feedbackDetect(a.upvoteDetect)  // ui (a hand vote); an upvote by typed words no longer exists
   if (a.downvote?.length) trace.feedback = idsFeedback('downvote', a.downvote, a.downvoteDetect, feedbackDetect(a.downvoteDetect), a.voteScopeOn)  // never retrieval_id, never text
   // 8.4.3 unresolved (feedback_unresolved): no applied_log_ids and no retrieval_id in the feedback; the target only as a UUID
   else if (a.downvote && a.downvoteDetect?.unresolved === true && isUuid(a.downvoteDetect.target_retrieval_id)) trace.feedback = { kind: 'downvote', ...unresolvedPart(a.downvoteDetect), detect_label: 'reject', ...feedbackDetect(a.downvoteDetect) }

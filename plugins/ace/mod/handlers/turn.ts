@@ -558,9 +558,8 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       if (personTurn && !nonVoter && (human || e.reason !== 'answer' || e.isAborted || running) && await $.fs.exists(followupTargetFile(s)).catch(() => false))  // no rm process when there is none
         await rm($, followupTargetFile(s)).catch(() => {})
       // 8.4.23: a task-less answer does NOT replace a FRESH (< 6 h from the task's own `at`) record of a real main task: ids, shown_ids, retrieval_id,
-      // task_session_id and `at` stay the task's, so the next approval / rejection still votes on it (it was dropped as empty_ids). Only answer_tail
-      // follows the latest answer (the rejection model judges the reply against the answer it reacts to), and kept_past_taskless marks the record:
-      // handlers/prompt.ts then lets only a PHRASE downvote. Stale or task-less records are replaced as before; a real task's record has no flag.
+      // task_session_id and `at` stay the task's, so a hand vote (/ace-up, /ace-down, the band key) still votes on it (it was dropped as empty_ids). Only
+      // answer_tail follows the latest answer, and kept_past_taskless marks the record: handlers/prompt.ts then does not judge typed words on it (kept_record). Stale or task-less records are replaced as before; a real task's record has no flag.
       if (!anchor && human && !nonVoter && e.reason === 'answer' && !e.isAborted) await noteTarget($, s, { taskless: answerTail(e.answer) })
       if (!anchor || (state && state.task_session_id !== anchor)) {
         if (anchor && state) {
