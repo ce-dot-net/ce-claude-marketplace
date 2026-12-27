@@ -1,18 +1,18 @@
-// One line per problem state, the adoption line and the `ace-cli init` warnings. GENERATED from ace_project_context.LINES / ADOPT_LINE
-// (tests/test_project_context_service.py guards the parity): both chains show the same words.
+// One line per problem state, the adoption line and the `ace-cli init` warnings. The only copy (the Python table it was once
+// generated from is gone since 8.1.0): every reader imports it from here.
 export const LINES = {
- "unbound": "ACE ▼ Repo nicht verbunden: /ace-configure",
- "not_logged_in": "ACE ▼ nicht angemeldet: /ace-login",
- "expired": "ACE ▼ Anmeldung abgelaufen: /ace-login",
- "project_not_found": "ACE ▼ Projekt nicht gefunden: /ace-configure",
- "no_access": "ACE ▼ kein Zugriff auf das Projekt: /ace-configure",
- "server_error": "ACE ▼ Server nicht erreichbar",
- "cli_missing": "ACE ▼ ace-cli fehlt: /ace-install-cli",
- "config_refused": "ACE ▼ .ace/config.json enthält apiToken/serverUrl und wird ignoriert: /ace-configure",
- "config_invalid": "ACE ▼ Bindungsdatei ist kein gültiges JSON: /ace-doctor"
+ "unbound": "ACE ▼ Repo not bound: /ace-configure",
+ "not_logged_in": "ACE ▼ not logged in: /ace-login",
+ "expired": "ACE ▼ login expired: /ace-login",
+ "project_not_found": "ACE ▼ project not found: /ace-configure",
+ "no_access": "ACE ▼ no access to the project: /ace-configure",
+ "server_error": "ACE ▼ server not reachable",
+ "cli_missing": "ACE ▼ ace-cli missing: /ace-install-cli",
+ "config_refused": "ACE ▼ .ace/config.json holds apiToken/serverUrl and is ignored: /ace-configure",
+ "config_invalid": "ACE ▼ binding file is not valid JSON: /ace-doctor"
 }
-export const ADOPT_LINE = "ACE: Bindung als .ace/config.json gespeichert. Bitte committen, dann gilt sie in jedem Clone und auf jeder Maschine."
+export const ADOPT_LINE = "ACE: binding saved as .ace/config.json. Please commit it, then it holds in every clone and on every machine."
 export const WARN_LINES = {
- "worktree_file_shadows_main": "ACE ▼ Dieser Worktree hat eine eigene .ace/config.json, die die Bindung des Haupt-Checkouts überschreibt",
- "worktree_topology_untrusted": "ACE ▼ Worktree-Struktur nicht verifizierbar (.git/commondir?): nichts in den Haupt-Checkout geschrieben"
+ "worktree_file_shadows_main": "ACE ▼ This worktree has its own .ace/config.json, which overrides the binding of the main checkout",
+ "worktree_topology_untrusted": "ACE ▼ worktree layout cannot be verified (.git/commondir?): nothing written to the main checkout"
 }
