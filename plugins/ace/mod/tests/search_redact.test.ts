@@ -8,6 +8,9 @@ import S8 from './fixtures/search_8.ts'
 import { basenameQuery, expandAbbreviations, subagentQuery } from '../lib/text.ts'
 import { redact } from '../lib/redact.ts'
 import { reuseKey } from '../lib/state.ts'
+import { subagentSearchText } from '../lib/search_text.ts'
+// the sub-agent's search text as the plugin sends it (form dense; the helpers' spawn passes description 'x')
+const dense = (prompt: string) => redact(subagentSearchText(prompt, 'x'))
 import { CWD, HUMAN, PDIR, PRJ, PROOT, ROOT, SDIR, done, host, spawn, submit } from './helpers.ts'
 
 const TOKEN = 'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'
@@ -61,9 +64,11 @@ test('domain shift: a normal file name is sent byte-identically (the basename qu
 const SUB = `review the login flow: token ${TOKEN} fails, ask ${MAIL}`
 const SUB_NORMAL = 'review the domain shift python port for parity bugs'
 const clean = (q: unknown) => !String(q).includes(TOKEN) && !String(q).includes(MAIL)
+// the description is the dense text's head: the secret-bearing brief is passed as the description too, so the secret surely reaches the text built
+// (a token-free brief contributes no sentence) and the marker proves it was redacted, not dropped
 test('subagent spawn: the query sent (ace-cli stdin) holds no secret and no personal datum', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
-  await spawn($, SUB)
+  await spawn($, SUB, { description: SUB })
   const q = h.searches()[0]!.stdin as string
   expect([clean(q), q.includes('[redacted')]).toEqual([true, true])
 })
@@ -73,16 +78,16 @@ test('subagent spawn: the engine stdin query too', async ($, on) => {
   await spawn($, SUB)
   expect(clean(got.query)).toBe(true)
 })
-test('subagent spawn: a normal prompt is sent byte-identically (subagentQuery)', async ($, on) => {
+test('subagent spawn: a normal prompt is sent as its dense text, byte-identically (lib/search_text.ts)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await spawn($, SUB_NORMAL)
-  expect(h.searches()[0]!.stdin).toBe(subagentQuery(SUB_NORMAL))
+  expect(h.searches()[0]!.stdin).toBe(subagentSearchText(SUB_NORMAL, 'x'))
 })
 test('subagent spawn: the reuse cache key is built from the redacted query (no raw text in the key input)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await spawn($, SUB)
   const dir = `${ROOT}/cache/search/`
-  expect(h.files.has(`${dir}${reuseKey('org_t', PRJ, 'subagent', redact(subagentQuery(SUB)))}.json`)).toBe(true)
+  expect(h.files.has(`${dir}${reuseKey('org_t', PRJ, 'subagent', dense(SUB))}.json`)).toBe(true)  // the key follows the redacted text sent
   expect(h.files.has(`${dir}${reuseKey('org_t', PRJ, 'subagent', subagentQuery(SUB))}.json`)).toBe(false)
 })
 for (const engine of [false, true])
@@ -90,17 +95,17 @@ for (const engine of [false, true])
     const got: any[] = []
     const h = host(on, engine ? { files: { [`${PROOT}/engine/search.js`]: '' }, engine: (stdin) => { got.push(JSON.parse(stdin!).query); return { stdout: S8 } } }
       : { search: () => ({ stdout: S8 }) })
-    await spawn($, SUB, { resume: { agentId: 'agent-9' } })   // no state: anchored, the search waits for its first tool call
+    await spawn($, SUB, { resume: { agentId: 'agent-9' }, description: SUB })   // no state: anchored, the search waits for its first tool call; the description (dense head) carries the secret too
     expect(engine ? got.length : h.searches().length).toBe(0)
     await $.tool.call({ tool: 'Write', file_path: '/proj/z.py', content: 'z', agentId: 'agent-9' } as any)
     const q = engine ? got[0] : h.searches()[0]!.stdin
     expect([q === undefined, clean(q), String(q).includes('[redacted')]).toEqual([false, true, true])
   })
-test('late inject: a normal prompt is sent byte-identically (subagentQuery)', async ($, on) => {
+test('late inject: a normal prompt is sent as its dense text, byte-identically (lib/search_text.ts)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await spawn($, SUB_NORMAL, { resume: { agentId: 'agent-9' } })
   await $.tool.call({ tool: 'Write', file_path: '/proj/z.py', content: 'z', agentId: 'agent-9' } as any)
-  expect(h.searches()[0]!.stdin).toBe(subagentQuery(SUB_NORMAL))
+  expect(h.searches()[0]!.stdin).toBe(subagentSearchText(SUB_NORMAL, 'x'))
 })
 
 // ---------- what is kept on disk: the relevance log rows and the task state ----------

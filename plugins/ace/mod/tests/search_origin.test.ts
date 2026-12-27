@@ -1,5 +1,7 @@
 // ACE mod suite, 8.2.3: interactive / human_prompt_count on the engine search stdin (POST /patterns/search body).
 // Same source and rules as the 8.2.2 trace fields: each only when known, never defaulted. Harness: ./helpers.ts.
+import { subagentSearchText } from '../lib/search_text.ts'
+import { redact } from '../lib/redact.ts'
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
@@ -113,7 +115,7 @@ test('contract 3: subagent of an interactive session inherits true + the parent 
   await spawn($, PLACEHOLDER, { workflow: { runId: 'wf_x', agentIndex: 2 } })
   await $.turn.start({ text: REAL, turnId: 'w1', agentId: 'agent-2' } as any)
   await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'agent-2' } as any)
-  expect(got.find(g => g.query === REAL)).toBeDefined()  // the lateInject search ran
+  expect(got.find(g => g.query === redact(subagentSearchText(REAL, '')))).toBeDefined()  // the lateInject search ran (its dense text; a placeholder has no description)
   expect(got.slice(2).map(pair)).toEqual([[true, 2], [true, 2], [true, 2]])  // spawn, placeholder spawn, late
 })
 
