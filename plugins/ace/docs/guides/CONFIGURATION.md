@@ -105,7 +105,7 @@ Each row was taken from the code (the Where column). All are read from the envir
 | `ACE_MACHINE_PROMPT_PREFIXES` | empty | Comma list of extra prompt prefixes (lower-cased) treated as machine prompts from local daemons, so they skip pattern search; added to the built-in list. | `mod/io/state.ts`, `mod/lib/text.ts` |
 | `ACE_SUBAGENT_INJECT_FORKS` | unset (forks get no second search) | `1` makes a forked subagent search and inject its own patterns although it inherits the parent's context. | `mod/handlers/agent.ts` |
 | `ACE_SELF_EVAL` | on | `0` skips the Haiku self-review before the learn; the used ids then come from the token evidence only. | `mod/handlers/turn.ts` |
-| `ACE_REJECTION_MODEL` | on | `0` turns off the model that classifies a rejecting prompt; only the phrase list can queue a downvote. | `mod/handlers/prompt.ts` |
+| `ACE_REJECTION_MODEL` | on | `0` turns off the model that classifies a rejecting prompt; no typed prompt then queues a downvote. | `mod/handlers/prompt.ts` |
 | `ACE_REJECTION_MIN_CONF` | 0.8 | Minimum model confidence (0..1) to accept a rejection; a value outside 0..1 or not a number falls back to 0.8. | `mod/handlers/prompt.ts`, `mod/lib/rejection.ts` |
 | `ACE_VERBOSITY` | `detailed` | Passed as `--verbosity` to `ace-cli learn`. It acts only on the CLI fallback: the engine (`engine/learn.js`) accepts it and ignores it. | `mod/handlers/turn.ts` |
 

@@ -135,7 +135,7 @@ positional password of a tool not listed above) cannot be recognized and is sent
 Over-redaction loses the rest of the line after any keyword (`tokens:`, `api_key` in code, `pass:`).
 
 The execution row in `ace-relevance.jsonl` carries `failed_steps` and `outcome_rule: "8.1.3"`; `/ace-doctor` shows
-the rule of the newest row (`pre-8.1.3` for older rows). The user-rejection downvote (phrase or, since 8.3.0, model-detected; `detect_source`, `model_conf`) and `applied_log_ids` are
+the rule of the newest row (`pre-8.1.3` for older rows). The user-rejection downvote (model-detected, no phrase list; `detect_source`, `model_conf`) and `applied_log_ids` are
 unchanged. Heuristics carry `ponytail:` comments (read-only list, MCP verb list, the tokenizer).
 
 ### Trace delivery (8.1.4)
@@ -309,7 +309,7 @@ There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hoo
 |---|---|---|
 | session.start | `handlers/session.ts` | session dir, CLI install/update (spawns `ace_cli_installer.py`), orphan-session sweep, crash notice, search-cache prune, queue session start (`ace_trace_queue.py --session-start --sweep`, the replay) |
 | session.compact / prompt.compose | `handlers/compact.ts`, `compose.ts` | the task's patterns survive a compaction as section `ace:patterns` |
-| prompt.submit | `handlers/prompt.ts` | search, inject, rejection / vote phrases |
+| prompt.submit | `handlers/prompt.ts` | search, inject, the rejection judge |
 | agent.spawn | `handlers/agent.ts` | the subagent's search |
 | tool.call | `handlers/tool.ts` | the tool row (success, failed, interrupted, denied) |
 | tool.judge | `handlers/permission.ts` | the `permission_gate` trace of a classifier deny |

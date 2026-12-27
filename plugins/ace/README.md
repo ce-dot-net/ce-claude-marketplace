@@ -108,8 +108,8 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
 - `ACE_TRACE_SINK=file:<absolute dir>`: inspection/tests only, never on in production; sends nothing. Nothing is sent. The finished trace (the exact request body) is written to
   `<dir>/ace-trace-<id>.json` (mode 0600; a missing dir is created 0700, an existing one keeps its mode) so you can
   inspect it. An invalid value sends nothing either. Search is not affected.
-- Upvotes: a positive reply is recognized only by a phrase (German or English, the whole reply), never by a model; a
-  bare "ok" or "thanks" is no upvote.
+- Upvotes come only from your own hand votes (`/ace-up`, the band key); a typed reply is never read as praise. A typed
+  reply is read as a possible rejection of the previous answer by one Haiku judge only (no phrase list), never in headless or sink sessions.
 - Follow-up judging (privacy): only while the ACE server switches it on (`followup_judging`), the next trace links your
   reply to the previous task so the server can judge it. Your prompt already goes out as the trace's task text (redacted), as
   before. What is new is the link to the previous task, plus the text of replies whose own turn sends no trace (very short
@@ -122,9 +122,9 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
   a running turn, short texts, and texts of turns that are not learned travel with a trace (redacted, at most 8,000 characters each). With each of your
   messages, and with the task's own prompt (`task_answer_end`), the last paragraphs of Claude's answer before it go along (redacted, at most 400
   characters), only while the ACE server announces it. A one-time notice says so; remove `userMessages` from that file to stop it.
-- Unresolved votes: only while the ACE server advertises `feedback_unresolved`, an up/downvote the plugin detects on a reply it cannot
-  tie to the previous task's used patterns is still sent. It carries a flag, the target search id (when known), how it was detected
-  (`detect_source`, and `model_conf` for a Haiku downvote) and, for downvotes only, the label `reject`. It carries no text.
+- Unresolved votes: only while the ACE server advertises `feedback_unresolved`, a downvote the plugin's judge detects on a reply it cannot
+  tie to the previous task's used patterns is still sent. It carries a flag, the target search id, how it was detected
+  (`detect_source`, `model_conf`) and the label `reject`. It carries no text.
 - Automatic update: only when the server says this plugin is below its minimum version, only in non-interactive
   sessions, at most once per target and per day, with the fixed command `claude plugin update ace@ce-dot-net-marketplace`.
   `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Update" button instead.
