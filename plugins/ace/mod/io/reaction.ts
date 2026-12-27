@@ -8,7 +8,7 @@
 // Text-free: ids, task ids, times; the log rows carry counts, booleans, ids and fixed words only. reaction_id is a LOCAL join key (log rows only):
 // the trace's feedback is built from named fields only (lib/trace.ts idsFeedback / feedbackDetect), so it never leaves the machine.
 import { REJECTION_PREV_MAX_AGE_S } from '../lib/evidence'
-import { num, pyDumps } from '../lib/pyjson'
+import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { isUuid } from '../lib/trace'
 import { PROMPT_ORIGIN_KINDS, originKindWord } from '../lib/text'
 import { UPDATE_LOCK_SH } from '../lib/sh'
@@ -71,7 +71,7 @@ export async function noteTarget($: any, s: Sess, t: Target | { taskless: string
       body = keepIt ? pyDumps(r) : JSON.stringify(r)
     } else {
       const { task_session_id, applied_log_ids, shown_ids, declared_ids, answer_tail, retrieval_id, state, task_origin, stretch } = t
-      r = { task_session_id, applied_log_ids, ...(shown_ids ? { shown_ids } : {}), ...(declared_ids ? { declared_ids } : {}), at: t.at ?? at, answer_tail, retrieval_id, state,
+      r = { task_session_id, applied_log_ids, ...(shown_ids ? { shown_ids } : {}), ...(declared_ids ? { declared_ids } : {}), at: num(t.at) ?? at, answer_tail, retrieval_id, state,
         ...(task_origin ? { task_origin } : {}), ...(stretch ? { stretch } : {}) }  // declared_ids: local only (weak rejection); a person's record is byte-identical to before
       body = JSON.stringify(r)
     }
@@ -83,40 +83,54 @@ export async function noteTarget($: any, s: Sess, t: Target | { taskless: string
 
 // ---------- the answer count: what words may vote on ----------
 // The MAIN answers that ended since the person's last typed prompt (handlers/prompt.ts resets it: origin composer / bridge / none, not mid-turn, not a
-// command, not isMeta, not a declared relay opener). Kept in the session folder, one entry per answer: by = a closed word for what opened its turn
+// command, not isMeta, not a declared machine prefix). Kept in the session folder, one entry per answer: by = a closed word for what opened its turn
 // ('person' for the person's own turn, else the task_origin / origin kind word), task = its task id (null: a turn bound to no task), lessons = its turn had
 // a search or shown lessons, rec = it writes its own record (a machine turn with lessons), shown = its shown log ids (the snapshot a stretch of it votes on).
 // Not counted: a sub-agent's answer; the person's own turn when it was aborted or made no task (count 0 = exactly as before: aborted / kept record); a
 // second answer of a task already counted (its deferred notification turn, a re-deferral); a notification / hand-back STRETCH of a counted task (below).
-// No file (no person prompt in this session yet): as before, no count rule.
+// No file (no person prompt in this session yet): as before, no count rule. A file that exists but cannot be read, parsed or has the wrong shape is
+// 'unreadable' = count unknown: words vote on nothing (count_unreadable); a turn end writes its answer after a marker entry (opener 'unknown'), so the
+// count stays at two or more until the next person prompt rewrites the file. The count never fails towards more votes.
 // at: when the answer ended (seconds; a stretch's snapshot record keeps it). aliases: stretch task id -> the counted task it continues (a stretch of that
 // stretch resolves through it: a chain of stretches of one counted task is one answer).
 export type Answer = { by: string; task: string | null; lessons: boolean; rec: boolean; shown?: number[]; at?: number }
 export type Count = { answers: Answer[]; aliases: Record<string, string> }
 const answersFile = (s: { sdir: string }) => `${s.sdir}/answers-since-prompt.json`
 export const ANSWERS_MAX = 50  // ponytail: a bound for the file; past it the oldest go (any count >= 2 already votes nothing)
-export async function readCount($: any, s: { sdir: string }): Promise<Count | undefined> {
-  const r = await readJson($, answersFile(s))
-  if (!r || !Array.isArray(r.answers)) return undefined
+export async function readCount($: any, s: { sdir: string }): Promise<Count | undefined | 'unreadable'> {
+  const f = answersFile(s)
+  let exists: boolean
+  try { exists = !!(await $.fs.exists(f)) } catch { return 'unreadable' }  // a failing check is no proof the file is missing
+  if (!exists) return undefined
+  let r: any
+  try { r = pyLoads(String(await $.fs.read(f))) } catch { return 'unreadable' }
+  if (!r || typeof r !== 'object' || Array.isArray(r) || !Array.isArray(r.answers)) return 'unreadable'
   const al = r.aliases && typeof r.aliases === 'object' && !Array.isArray(r.aliases) ? Object.fromEntries(Object.entries(r.aliases).filter(([, v]) => typeof v === 'string')) as Record<string, string> : {}
-  return { answers: r.answers.filter((a: any) => a && typeof a.by === 'string'), aliases: al }
+  return { answers: r.answers.filter((a: any) => a && typeof a.by === 'string').map(atNumber), aliases: al }
 }
-export async function readAnswers($: any, s: { sdir: string }): Promise<Answer[] | undefined> { return (await readCount($, s))?.answers }
+// an entry's `at` as a plain number: readJson reads a fractional number as a PyFloat (num); an entry an older build wrote as {"v": ..} is repaired
+function atNumber(a: any): Answer {
+  const { at: raw, ...rest } = a
+  const at = num(raw) ?? (raw && typeof raw === 'object' && typeof raw.v === 'number' ? raw.v : undefined)
+  return at !== undefined && Number.isFinite(at) ? { ...rest, at } : rest
+}
+export async function readAnswers($: any, s: { sdir: string }): Promise<Answer[] | undefined | 'unreadable'> { const c = await readCount($, s); return c === 'unreadable' ? c : c?.answers }
+const UNKNOWN: Answer = { by: 'unknown', task: null, lessons: false, rec: false }  // the marker of an unreadable count: it keeps the count at two or more
 async function writeCount($: any, s: Sess, c: Count): Promise<void> {  // a declaration: the loader follows $ only into function declarations
-  await writePrivate($, answersFile(s), JSON.stringify({ answers: c.answers.slice(-ANSWERS_MAX), ...(Object.keys(c.aliases).length ? { aliases: c.aliases } : {}) }))
+  await writePrivate($, answersFile(s), pyDumps({ answers: c.answers.slice(-ANSWERS_MAX), ...(Object.keys(c.aliases).length ? { aliases: c.aliases } : {}) }))  // pyDumps: a fractional `at` stays a number
 }
 // the count starts again, empty. No write when the file already holds no answers and no aliases (no spawn on every person prompt).
 export async function resetAnswers($: any, L: Load, s: Sess): Promise<void> {
   await enqueue(L, answersFile(s), async () => {
     const c = await readCount($, s)
-    if (c && !c.answers.length && !Object.keys(c.aliases).length) return
-    await writeCount($, s, { answers: [], aliases: {} })
+    if (c && c !== 'unreadable' && !c.answers.length && !Object.keys(c.aliases).length) return
+    await writeCount($, s, { answers: [], aliases: {} })  // an unreadable file is rewritten too
   }).catch(() => {})
 }
 // one ended answer: appended, unless its task is already counted. Never throws.
 export async function countAnswer($: any, L: Load, s: Sess, a: Answer): Promise<void> {
   await enqueue(L, answersFile(s), async () => {
-    const cur = (await readCount($, s)) ?? { answers: [], aliases: {} }
+    const c = await readCount($, s), cur = c === 'unreadable' ? { answers: [UNKNOWN], aliases: {} } : c ?? { answers: [], aliases: {} }  // unreadable: never as if empty
     if (a.task && cur.answers.some(x => x.task === a.task)) return
     await writeCount($, s, { answers: [...cur.answers, a], aliases: cur.aliases })
   }).catch(() => {})
@@ -124,19 +138,24 @@ export async function countAnswer($: any, L: Load, s: Sess, a: Answer): Promise<
 // a stretch that continues a counted task: remembered, so a stretch it launches continues the same task. Never throws.
 export async function countAlias($: any, L: Load, s: Sess, stretch: string, task: string): Promise<void> {
   await enqueue(L, answersFile(s), async () => {
-    const cur = (await readCount($, s)) ?? { answers: [], aliases: {} }
+    const c = await readCount($, s)
+    if (c === 'unreadable') return  // nothing to add to: the next person prompt rewrites the file
+    const cur = c ?? { answers: [], aliases: {} }
     if (cur.aliases[stretch] === task) return
     await writeCount($, s, { answers: cur.answers, aliases: { ...cur.aliases, [stretch]: task } })
   }).catch(() => {})
 }
-// an opener word for a row: the closed origin set, 'person', 'relay', else 'other' (never free text)
-const openerWord = (w: string) => w === 'person' || w === 'relay' || PROMPT_ORIGIN_KINDS.has(w) ? w : 'other'
+// an opener word for a row: the closed origin set, 'person', 'unknown', else 'other' (never free text)
+const openerWord = (w: string) => w === 'person' || w === 'unknown' || PROMPT_ORIGIN_KINDS.has(w) ? w : 'other'
 // Pure. Why words may NOT vote now (null = they may, on the record as before): several_answers (two or more answers since the person's last prompt: which
 // one the words mean cannot be told); one answer that is not the person's: no_lessons (its turn had no search and no lessons: no target, the older record
-// is no substitute), no_record (it has lessons but no record of its own: a prompt that may not vote, or a record that names another task now).
-export function answerGate(answers: Answer[] | undefined, rec: any): { reason: 'several_answers' | 'no_lessons' | 'no_record'; count: number; openers: string[] } | null {
+// is no substitute), no_record (it has lessons but no record of its own: a prompt that may not vote, or a record that names another task now);
+// count_unreadable (the count file exists but cannot be read: count unknown).
+export type GateReason = 'several_answers' | 'no_lessons' | 'no_record' | 'count_unreadable'
+export function answerGate(answers: Answer[] | undefined | 'unreadable', rec: any): { reason: GateReason; count: number | null; openers: string[] } | null {
+  if (answers === 'unreadable') return { reason: 'count_unreadable', count: null, openers: [] }
   if (!answers || !answers.length) return null
-  const g = (reason: 'several_answers' | 'no_lessons' | 'no_record') => ({ reason, count: answers.length, openers: answers.map(a => openerWord(a.by)) })
+  const g = (reason: GateReason) => ({ reason, count: answers.length, openers: answers.map(a => openerWord(a.by)) })
   if (answers.length > 1) return g('several_answers')
   const a = answers[0]!
   if (a.by === 'person') return null
@@ -153,7 +172,7 @@ export async function noteAnswerGate($: any, s: Sess, gate: NonNullable<ReturnTy
 // What a reaction can vote on: the record's task, younger than 6 h; the EVIDENCED ids (applied_log_ids, primary), else (8.4.5, only while the server
 // advertises vote_scope: today's server books every id in feedback.applied_log_ids as applied) the INJECTED set (shown_ids, consulted lazily: scopeOn null =
 // not consulted), else (8.4.3, opts.unresolved and the server capability feedback_unresolved) an unresolved vote without ids, aimed at the record's
-// retrieval id (`target`: a UUID, also a stale record's; null = no target). The two callers keep their own rules, by option:
+// retrieval id (`target`: a UUID of a FRESH record; a record older than six hours takes no vote by words; null = no target). The two callers keep their own rules, by option:
 //   key / command (ballot): unresolved false, taskId 'required' (a vote needs a task id; no unresolved path)
 //   typed (onRejection):    unresolved = the message is not too long, taskId 'optional' (an unresolved vote without a task id locks 'none:<at>')
 export type TargetKind = 'evidenced' | 'shown' | 'unresolved' | 'none'
@@ -171,7 +190,8 @@ export async function resolveTarget($: any, s: Sess, raw: any, o: { unresolved: 
   const scopeOn: boolean | null = shown.length > 0 ? await voteScopeEnabled($, s) : null
   const ids = scopeOn === true ? shown : evidenced
   const tsid: string | null = typeof rec?.task_session_id === 'string' && rec.task_session_id ? rec.task_session_id : null
-  const unresolved = o.unresolved && (!fresh || !ids.length) && await unresolvedEnabled($, s)
+  // a record older than six hours takes no vote by words, retrieval id or not (prev_stale); with no record at all the unresolved vote has no target anyway
+  const unresolved = o.unresolved && (fresh ? !ids.length : rec === undefined) && await unresolvedEnabled($, s)
   let kind: TargetKind = ids.length ? (scopeOn === true ? 'shown' : 'evidenced') : unresolved ? 'unresolved' : 'none'
   const why = kind !== 'none' && (o.taskId === 'optional' || tsid) ? undefined : at === undefined ? 'no_record' : !fresh ? 'stale_record' : !ids.length ? 'no_ids' : 'no_task_id'
   if (why) kind = 'none'

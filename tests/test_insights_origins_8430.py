@@ -84,7 +84,7 @@ def origin_rows():
     return [search('p1', 2, origin='composer'), execu('p1', 2, 1, src='model'),
             search('m1', 3, origin='peer'), execu('m1', 3, 0, src='none'),
             search('m2', 1, origin='scheduled-trigger'), ev('learn_skipped', 'm2', reason='no_substantial_work'),
-            search('r1', 1, origin='relay', declared_machine=True), execu('r1', 1, 1, src='tokens'),
+            search('r1', 1, origin='relay', declared_machine=True), execu('r1', 1, 1, src='tokens'),  # a relay row of a private build (relay never shipped): read as 'other'
             ev('search_skipped', reason='machine_prompt', origin='task-notification', wrapper='notification', stretch_task_session_id='st1'),
             execu('st1', 0, 0, src='none'),
             ev('search_skipped', reason='machine_prompt', origin=None, wrapper='agent_message', is_meta=True, stretch_task_session_id='st2'),
@@ -98,14 +98,15 @@ def origin_rows():
 def test_a1_every_task_has_one_origin_group():
     g = {r['tsid']: r['group'] for r in ai.task_records(origin_rows())}
     assert g == {'p1': 'person (typed)', 'u3': ai.G_INFER, 'm1': 'peer or notification', 'm2': 'peer or notification',
-                 'st1': 'peer or notification', 'st2': 'peer or notification', 'u2': 'peer or notification', 'r1': 'relay',
+                 'st1': 'peer or notification', 'st2': 'peer or notification', 'u2': 'peer or notification', 'r1': 'main, origin other or not logged',
                  'pa': 'partial trace (main)', 'u1': 'main, origin other or not logged', 'sa': 'sub-agent'}
 
 
 def test_a2_headline_rows_per_group_person_first():
     t = ai.relevance_report(origin_rows())
     groups = [cells(x)[0] for x in headline(t)[2:] if cells(x)[0] in ai.GROUPS]
-    assert groups == ['person (typed)', ai.G_INFER, 'peer or notification', 'relay', 'sub-agent', 'partial trace (main)', 'main, origin other or not logged']
+    assert groups == ['person (typed)', ai.G_INFER, 'peer or notification', 'sub-agent', 'partial trace (main)', 'main, origin other or not logged']
+    assert 'relay' not in ai.GROUPS
     assert hrow(t, 'person (typed)') == ['person (typed)', '1', '1/1 (n < 20)', '2', '1', '0', '1', '0', '0', '0', '0', '0', '-']
     assert hrow(t, ai.G_INFER) == [ai.G_INFER, '1', '1 by construction', '1', '1', '0', '1', '0', '0', '0', '0', '0', '-']
     assert hrow(t, 'peer or notification') == ['peer or notification', '5', '3/5 (n < 20)', '4', '0', '0', '0', '0', '0', '0', '0', '1',
@@ -231,13 +232,19 @@ def test_c3_interactive_and_headless_apart():
     assert [(r[0], r[1], r[2]) for r in tab] == [('interactive', 'person (typed)', '1'), ('headless', 'person (typed)', '1'), ('mode unknown', 'person (typed)', '1')]
 
 
-def test_d_what_changed_runs_to_8429_and_the_unreleased_work():
+def test_d_what_changed_runs_to_8430_and_names_no_private_build():
     t = ai.relevance_report([search('a', 1)])
     assert 'rows carry no plugin version' not in t and 'rows carry plugin_version since 8.4.24' in t
     for k in ('  8.4.17:', '  8.4.18:', '  8.4.23:', '  8.4.25:', '  8.4.26: token evidence no longer counts tokens already in the task brief',
-              '  8.4.27:', '  8.4.28:', "  8.4.29: before it a session start deleted other sessions' folders", '  unreleased (this branch'):
+              '  8.4.27:', '  8.4.28:', "  8.4.29: before it a session start deleted other sessions' folders", '  8.4.30:'):
         assert k in t, k
-    assert t.index('What changed') < t.index('  8.4.17:') < t.index('  8.4.18:') < t.index('  8.4.29:') < t.index('  unreleased (this branch')
+    assert t.index('What changed') < t.index('  8.4.17:') < t.index('  8.4.18:') < t.index('  8.4.29:') < t.index('  8.4.30:')
+    w = t[t.index('What changed'):]
+    for gone in ('unreleased', 'this branch', '8.4.99', '8.4.101', '8.4.90'):
+        assert gone not in w, gone
+    b = dict(ai._BREAKS)[(8, 4, 30)]
+    for k in ('machine stretches', 'person task counts', 'domain_shift', 'sub-agent', 'full steps off'):
+        assert k in b, k
 
 
 # ---------- e. the newer rows ----------
@@ -316,12 +323,12 @@ def test_e6_machine_tasks_closed_by_a_peer_and_their_skips():
     assert 'Machine tasks closed by a peer message: 2 (was: deferred 1, open 1; why: no_work 1, none 1) · prompt skips human_task_open 1, deferred_task_pending 1' in t
 
 
-def test_e7_prompt_skips_by_reason_kind_meta_declared():
+def test_e7_prompt_skips_by_reason_kind_meta():
     rows = [ev('search_skipped', reason='machine_prompt', is_meta=True), ev('search_skipped', reason='machine_prompt', is_meta=True),
             ev('search_skipped', reason='machine_prompt', machine_kind='relay', is_meta=False, declared_machine=True),
             ev('search_skipped', reason='prompt_too_short', is_meta=False, machine_kind=None)]
     tab = [cells(x) for x in block(ai.relevance_report(rows), 'Prompt skips')[2:]]
-    assert tab == [['machine_prompt', '-', 'yes', '-', '2'], ['machine_prompt', 'relay', 'no', 'yes', '1'], ['prompt_too_short', '-', 'no', '-', '1']]
+    assert tab == [['machine_prompt', '-', 'yes', '2'], ['machine_prompt', 'relay', 'no', '1'], ['prompt_too_short', '-', 'no', '1']]  # the private-build relay row: tolerated, no column of its own
 
 
 def test_e8_a_block_without_rows_is_one_line():
@@ -407,8 +414,7 @@ def test_g_headline_title_header_legend_and_the_one_fixed_line():
     t = ai.relevance_report(origin_rows())
     h = headline(t)
     assert ai.FIXED_USED_LINE == ('used means the answer followed the lesson, not that the lesson made the difference '
-                                  '(measured on 2026-12-26: declared lessons FOLLOWED 70 %, ADDED 1 of 33) '
-                                  '(measured 2026-12-26 on 24 sub-agent tasks of one day, 33 declared pairs, two blind readers, read without the declaration line; with the line: 79 %)')
+                                  '(measured 2026-12-26 on 24 sub-agent tasks: 70 % of declared lessons were followed; 1 of 33 added something the brief did not say)')
     assert t.count(ai.FIXED_USED_LINE) == 1 and h[-1] == ai.FIXED_USED_LINE
     assert cells(h[1]) == ['group', 'tasks', 'speaks for', 'shown', 'used', 'declared', 'self-eval', 'token', 'mentioned', 'both', 'unknown evidence', 'nothing shown', 'the rest mainly']
     assert any(x.strip().startswith('legend:') for x in h)

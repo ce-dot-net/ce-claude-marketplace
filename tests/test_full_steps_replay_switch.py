@@ -88,7 +88,7 @@ def test_r6_end_to_end_a_queued_full_trace_is_replayed_in_the_off_form(monkeypat
     assert "tool_input" not in body and "tool_response" not in body
     assert [c for c in CANARIES if c in body] == []
     assert [(s["action"], s["result"]) for s in sent[0]["trajectory"]] == [
-        ("Ran cat", "ok"), ("Ran make", "ok"), ("Ran make test", "exit 2"), ("Called mcp__srv__query", "ok"),
+        ("Ran cat", "ok"), ("Ran make", "ok"), ("Ran make", "exit 2"), ("Called mcp__srv__query", "ok"),
         ("NotebookEdit", "ok"), ("Searched", "2 files"), ("Spawned task", "ok")]
     # another project's queued trace keeps the full form
     got[0]({"trace": _full_trace(), "meta": {"org": ORG, "project": "prj_other"}, "key": "k2"})

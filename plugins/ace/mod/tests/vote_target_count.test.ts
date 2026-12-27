@@ -1,5 +1,5 @@
 // Words vote only when ONE answer ended since the person's last typed prompt (io/reaction.ts answer count). The count runs from the person's last prompt
-// (composer / bridge / no origin, not mid-turn, not a command, not isMeta, not a relay opener) and counts every MAIN answer that ended after it, whoever
+// (composer / bridge / no origin, not mid-turn, not a command, not isMeta) and counts every MAIN answer that ended after it, whoever
 // opened its turn (sub-agents never). Count 2 or more: the words (phrase, judge, weak, unresolved, follow-up) vote on nothing and make no judge call, one
 // text-free reaction_skipped row several_answers with the count and the opener words; the band key and /ace-down still vote on the record their row shows.
 // Count 1: the person's own answer as before; a machine turn with lessons writes its own record (task_origin) and is the target; one without lessons is no
@@ -10,7 +10,7 @@ import S8 from './fixtures/search_8.ts'
 import { HUMAN, PRJ, ROOT, SDIR, SID, done, host as baseHost, settle as learned, st8a, submit, voteTrace } from './helpers.ts'
 import { FOLLOWUP_FILE } from './vote_scenarios.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
-import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
+import { UNRESOLVED_FILE, VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { APPROVAL_SYSTEM, REJECTION_SYSTEM } from '../lib/rejection.ts'
 
@@ -234,13 +234,39 @@ test('the gate word no_record: one answer, a non-voter task with lessons, after 
   await submit($, PHRASE); await settle(hh)
   expect([casts(hh).length, skips(hh).filter((x: any) => x[0] !== 'origin')]).toEqual([0, [['no_record', 1, ['sdk']]]])
 })
-test('a corrupt count file is count 0: the vote today\'s code casts, nothing more', async ($, on) => {
+// V2: the count never fails towards more votes. A MISSING count file is count 0 (no person prompt yet); one that exists but cannot be read or has the
+// wrong shape is count unknown: words vote on nothing (count_unreadable, after reaction_seen), the key and the commands are unaffected, the next person
+// prompt rewrites the file, a turn end writes its answer after a marker entry (opener unknown).
+const seedRec = (hh: any) => hh.put(REC, JSON.stringify({ task_session_id: 'task-1', applied_log_ids: [11], at: hh.now() / 1000 - 60, answer_tail: 'x', retrieval_id: null }))
+test('a missing count file is count 0: the vote today\'s code casts', async ($, on) => {
   const hh = host(on, base())
-  hh.put(COUNT, '{"answers": [ broken')
-  hh.put(REC, JSON.stringify({ task_session_id: 'task-1', applied_log_ids: [11], at: hh.now() / 1000 - 60, answer_tail: 'x', retrieval_id: null }))
+  seedRec(hh)
   await submit($, PHRASE); await settle(hh)
   expect([casts(hh).map((x: any) => x.task_session_id), voteTrace(hh).feedback, skips(hh)]).toEqual([['task-1'], { kind: 'downvote', applied_log_ids: [11], detect_source: 'phrase' }, []])
   expect(JSON.parse(hh.files.get(COUNT)!)).toEqual({ answers: [] })
+})
+for (const [what, body] of [['garbage', '{"answers": [ broken'], ['a wrong-shaped but parseable file', '{"answers": {"by": "person"}}'], ['a parseable list', '[1, 2]']] as const)
+  test(`${what} in the count file: count unknown, words refused (count_unreadable, after reaction_seen), the key still votes`, async ($, on) => {
+    const hh = host(on, base({ model: reject }))
+    await start($)
+    hh.put(COUNT, body); seedRec(hh)
+    const r0 = hh.rows().length
+    await submit($, PHRASE); await settle(hh)
+    const rows = hh.rows().slice(r0)
+    expect([casts(hh).length, judged(hh), rows.filter((x: any) => x.event === 'reaction_seen').length, skips(hh)]).toEqual([0, 0, 1, [['count_unreadable', null, []]]])
+    expect(JSON.parse(hh.files.get(COUNT)!)).toEqual({ answers: [] })     // the person prompt rewrote it
+    hh.put(COUNT, body)                                                    // unreadable again: the key is unaffected
+    const ui = await $.ui.mount(BAND); await ui.press({ key: 'vote-up' }); await settle(hh); await ui.unmount()
+    expect(casts(hh).map((x: any) => [x.path, x.task_session_id])).toEqual([['key', 'task-1']])
+  })
+test('a turn end on an unreadable count file writes its answer after an unknown marker: the count stays at two', async ($, on) => {
+  const hh = host(on, base())
+  await personTask($, hh)
+  hh.put(COUNT, '{"answers": [ broken')
+  await peerTurn($, hh)
+  expect(bys(hh)).toEqual(['unknown', 'peer'])
+  await submit($, PHRASE); await settle(hh)
+  expect([casts(hh).length, skips(hh)]).toEqual([0, [['several_answers', 2, ['unknown', 'peer']]]])
 })
 test('a refused reaction still has its reaction_seen row (target none), joined to the reaction_skipped row by reaction_id', async ($, on) => {
   const hh = host(on, base())
@@ -469,10 +495,14 @@ for (const [what, o] of [['aborted', { aborted: true }], ['deferred', { defer: t
   })
 test('a snapshot record keeps the launcher\'s time: older than six hours stays stale', async ($, on) => {
   const hh = host(on, base({ files: SCOPE, search: scoped }))
-  await launching($, hh, ['toolu_bg1'])
+  const launcher = await launching($, hh, ['toolu_bg1'])
+  const entryAt = JSON.parse(hh.files.get(COUNT)!).answers.find((a: any) => a.task === launcher).at
   hh.files.delete(REC)
   await hh.clock.advance(6 * HOUR + 1000)
   await stretch($, hh, 'toolu_bg1')
+  // the snapshot record carries the launcher's own answer time (not now): the clock moved 6 h + 1 s past that time above, so the record is stale by time
+  const r = rec(hh)
+  expect([r.task_session_id, r.stretch, r.at]).toEqual([launcher, true, entryAt])
   await submit($, PHRASE); await settle(hh)
   expect([casts(hh).length, hh.rows().filter((x: any) => x.event === 'rejection_check').pop().failed]).toEqual([0, 'prev_stale'])
 })
@@ -556,4 +586,66 @@ test('an already empty count file is not rewritten', async ($, on) => {
   const w0 = hh.runs.filter((r: any) => r.argv[2] === PRIVATE_WRITE_SH && r.argv[4] === COUNT).length
   await submit($, PHRASE + ' wirklich'); await settle(hh)
   expect(hh.runs.filter((r: any) => r.argv[2] === PRIVATE_WRITE_SH && r.argv[4] === COUNT).length).toBe(w0)
+})
+
+// ---------- V1: a real (fractional) clock ----------
+test('the answer count with a real clock: the snapshot record has a numeric at, the key votes on it, and every count entry keeps a numeric at', async ($, on) => {
+  const hh = host(on, base({ files: SCOPE, search: scoped }))
+  await start($)
+  await hh.clock.advance(123)                                    // T0 + 0.123 s: every time from here on is fractional, as in production
+  const launcher = await launching($, hh, ['toolu_bg1'])
+  hh.files.delete(REC)                                           // no record names the launcher: the stretch builds the snapshot record
+  await stretch($, hh, 'toolu_bg1')
+  const raw = hh.files.get(REC)!
+  expect([raw.includes('"v"'), typeof JSON.parse(raw).at, Number.isInteger(JSON.parse(raw).at), JSON.parse(raw).task_session_id]).toEqual([false, 'number', false, launcher])
+  const ui = await $.ui.mount(BAND); await ui.press({ key: 'vote-up' }); await settle(hh); await ui.unmount()
+  expect(casts(hh).map((x: any) => [x.path, x.task_session_id, x.scope])).toEqual([['key', launcher, 'shown']])
+  for (let i = 0; i < 3; i++) await peerTurn($, hh)              // three more counted answers: three more writes of the count file
+  const count = hh.files.get(COUNT)!
+  expect([count.includes('"v"'), JSON.parse(count).answers.length, JSON.parse(count).answers.every((a: any) => typeof a.at === 'number')]).toEqual([false, 4, true])
+})
+
+// ---------- V4: a record older than six hours takes no vote by words, retrieval id or not ----------
+const UNRES = { [`${ROOT}/${switchFileFor(UNRESOLVED_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }
+const unresSearch = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), feedback_unresolved: true }) })
+const S8_RID = JSON.parse(S8).retrieval_id as string
+// the person's task; answer: names a lesson (evidenced ids) or not ('done': no ids, a retrieval id only)
+async function plainTask($: any, hh: any, answer: string) {
+  await submit($)
+  const tsid = hh.state()!.task_session_id as string, id = turn()
+  await $.turn.start({ text: HUMAN, turnId: id } as any); await $.tool.call(EDIT as any)
+  const n0 = hh.learns().length
+  await $.turn.complete({ answer, durationMs: 5, isAborted: false, turnId: id, reason: 'answer' } as any)
+  await learned(hh, n0 + 1); await settle(hh)
+  return tsid
+}
+const lastCheck = (hh: any) => hh.rows().filter((x: any) => x.event === 'rejection_check').pop()
+test('a record older than six hours with a retrieval id, unresolved votes announced, count 1: a typed rejection votes nothing, no judge call, the row says prev_stale', async ($, on) => {
+  const hh = host(on, base({ files: UNRES, search: unresSearch, model: reject }))
+  await plainTask($, hh, 'done')
+  expect(rec(hh).retrieval_id).toBe(S8_RID)
+  await hh.clock.advance(6 * HOUR + 1000)
+  await submit($, PHRASE); await settle(hh)
+  expect([casts(hh).length, voteTrace(hh).feedback, lastCheck(hh).failed]).toEqual([0, undefined, 'prev_stale'])
+  const m0 = judged(hh)
+  await submit($, NEUTRAL); await settle(hh)                     // the judged path: no judge call either
+  expect([judged(hh) - m0, casts(hh).length, lastCheck(hh).failed]).toEqual([0, 0, 'prev_stale'])
+})
+test('a fresh record without ids but with a retrieval id, unresolved votes announced: the typed rejection is the unresolved vote, as today', async ($, on) => {
+  const hh = host(on, base({ files: UNRES, search: unresSearch }))
+  await plainTask($, hh, 'done')
+  await submit($, PHRASE); await settle(hh)
+  expect(voteTrace(hh).feedback).toEqual({ kind: 'downvote', unresolved: true, target_retrieval_id: S8_RID, detect_label: 'reject', detect_source: 'phrase' })
+})
+test('the key and /ace-down on a record older than six hours: as today, nothing to vote on (stale_record), no band row, no vote', async ($, on) => {
+  const hh = host(on, base({ files: UNRES, search: unresSearch }))
+  await start($)
+  const task = await plainTask($, hh, 'applied ' + st8a().a)
+  await hh.clock.advance(6 * HOUR + 1000)
+  const ui = await $.ui.mount(BAND)
+  let drawn = true
+  try { await ui.press({ key: 'vote-up' }) } catch { drawn = false }
+  await ui.unmount()
+  expect((await $.command.run({ command: 'ace-down', args: '', origin: { kind: 'composer' } } as any)).text).toBe('ACE: Nothing to vote on (no recent answer with patterns).')
+  expect([drawn, casts(hh).length, hh.rows().filter((x: any) => x.event === 'vote_refused').map((x: any) => [x.path, x.reason, x.task_session_id])]).toEqual([false, 0, [['command', 'stale_record', task]]])
 })

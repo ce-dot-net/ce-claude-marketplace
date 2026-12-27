@@ -114,7 +114,6 @@ export type Load = {
   handback: Map<string, string>                 // agentId -> last SubagentHandback message (§16 P1)
   queues: Map<string, Promise<unknown>>         // per state file: parallel hooks read-merge-write in turn
   humanPrompt: boolean                           // 8.3.0: the last main prompt was a human one (a Stop without task state then still moves the rejection record on)
-  declaredMachine?: boolean                      // the last main turn-start prompt was a relay message (lib/text.ts isDeclaredRelay): its turn_end row says so
   turnOpener?: string                            // the last main turn-start prompt's opener word ('person', a task_origin / origin kind word): its turn end counts the answer (io/reaction.ts)
   nonVoter?: boolean                             // the last main turn-start prompt may not vote (lib/text.ts voterOrigin): its turn end moves no vote target (task-less, follow-up)
   interactive: boolean | undefined              // item 1a: session.start isInteractive (false: -p / SDK, no Haiku wait); undefined = unknown
@@ -155,11 +154,11 @@ export async function noteFolder($: any, L: Load, s: Sess): Promise<void> {
 // 8.2.2: the conversation's origin fields, on disk under the CC session dir (never the task pin): a reload or resume
 // keeps them, a /clear (new session id) starts over. Removed with the session dir at session.end.
 export const originFile = (s: Sess) => `${s.sdir}/prompt-origin.json`
-export async function notePrompt($: any, s: Sess, kind: string | undefined, relay = false) {
+export async function notePrompt($: any, s: Sess, kind: string | undefined) {
   try {
     const o = await readJson($, originFile(s))
     const origin = typeof o?.origin === 'string' ? o.origin : kind || 'unclassified'  // the first ever seen, never overwritten
-    const human = (num(o?.humanPrompts) ?? 0) + ((kind === 'composer' || kind === 'bridge') && !relay ? 1 : 0)  // a relay message (lib/text.ts isDeclaredRelay) is no person's
+    const human = (num(o?.humanPrompts) ?? 0) + (kind === 'composer' || kind === 'bridge' ? 1 : 0)
     await writePrivate($, originFile(s), JSON.stringify({ origin, humanPrompts: human }))
   } catch { /* never break the prompt */ }
 }
@@ -169,10 +168,9 @@ export async function readOrigin($: any, s: Sess): Promise<{ promptOrigin?: stri
 }
 // 8.2.3: the same two signals for the POST /patterns/search body (server: headless = interactive===false AND count 0/null).
 // Each only when known, never defaulted: a failed origin read leaves the count out, it never turns into 0.
-// root_session_id: the Claude Code session id, on every search body (engine/origin.js lets it through). Named limit: the ace-cli fallback carries no origin field at all.
-export type SearchOrigin = { interactive?: boolean; human_prompt_count?: number; origin?: 'action' | 'test'; top_k?: number; arm?: 'control' | 'treatment'; root_session_id?: string }
+export type SearchOrigin = { interactive?: boolean; human_prompt_count?: number; origin?: 'action' | 'test'; top_k?: number; arm?: 'control' | 'treatment' }
 export async function searchOrigin($: any, L: Load, s: Sess): Promise<SearchOrigin> {
-  const o: SearchOrigin = { root_session_id: s.sessionId }
+  const o: SearchOrigin = {}
   if (typeof L.interactive === 'boolean') o.interactive = L.interactive
   const n = (await readOrigin($, s).catch(() => ({} as { humanPromptCount?: number }))).humanPromptCount
   if (n !== undefined) o.human_prompt_count = n

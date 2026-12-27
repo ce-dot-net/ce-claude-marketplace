@@ -107,13 +107,16 @@ test('headless: the phrase path casts an unresolved downvote that ends vote_drop
 })
 
 // ---------- prev_stale ----------
-test('prev_stale (record >= 6 h old) -> unresolved with the OLD search as target', async ($, on) => {
+// the six-hour rule (fix/count-float V4): a record older than six hours takes no vote by words, retrieval id or not (8.4.3 aimed an unresolved vote at
+// the OLD search; that is gone). The key and the commands were never affected (vote_target_count.test.ts pins them).
+test('prev_stale (record >= 6 h old, with a retrieval id) -> no vote by words, failed prev_stale, no unresolved', async ($, on) => {
   const old = JSON.stringify({ task_session_id: 'old-task', applied_log_ids: [1003], at: T0S - 7 * 3600, answer_tail: 'x', retrieval_id: RID })
   const h = host(on, base({ files: { ...CAP_ON, [LMA]: old } }))
   await submit($, 'das ist falsch'); await settle(h)
-  expect(checks(h, 'das ist falsch').shift()).toEqual(expect.objectContaining({ failed: null, unresolved: true, prev_ids: 0 }))
+  const r = checks(h, 'das ist falsch').shift()
+  expect([r.failed, 'unresolved' in r, r.prev_ids]).toEqual(['prev_stale', false, 0])
   await mainTask($, h); await done($, 'x'); await settle(h)
-  expect(voteTrace(h).feedback).toEqual(DOWN())
+  expect(voteTrace(h).feedback).toBeUndefined()
 })
 test('prev_stale (no record at all) -> no target, no vote (8.4.5)', async ($, on) => {
   const h = host(on, base({ files: CAP_ON }))   // the capability from an earlier answer (this prompt is checked before its own search)
@@ -138,12 +141,13 @@ test('no record + capability: an upvote phrase queues nothing (no target, 8.4.5)
   await mainTask($, h); await done($, 'x'); await settle(h)
   expect(voteTrace(h).feedback).toBeUndefined()
 })
-test('a STALE record (>= 6 h) still lets the model run (a record exists)', async ($, on) => {
+test('a STALE record (>= 6 h) gets no model call and no vote (the six-hour rule for words)', async ($, on) => {
   const old = JSON.stringify({ task_session_id: 'old-task', applied_log_ids: [1003], at: T0S - 7 * 3600, answer_tail: 'x', retrieval_id: RID })
   const h = host(on, base({ files: { ...CAP_ON, [LMA]: old }, model: ans('reject', 0.95) }))
   await submit($, NEUTRAL); await settle(h)
+  expect([h.modelCalls.filter((c: any) => String(c.prompt).includes(NEUTRAL)).length, checks(h, NEUTRAL).shift().failed]).toEqual([0, 'prev_stale'])
   await mainTask($, h); await done($, 'x'); await settle(h)
-  expect(voteTrace(h).feedback).toEqual(DOWN({ detect_source: 'model', model_conf: 0.95 }))
+  expect(voteTrace(h).feedback).toBeUndefined()
 })
 
 // review S1: a record WITHOUT a valid retrieval_id counts like no record for the model path (model votes always carry a target)
@@ -202,7 +206,7 @@ test('target log: phrase downvote WITH a target -> target true, no reason (rejec
   expect('no_target_reason' in checks(h, 'das ist falsch').shift()).toBe(false)
 })
 test('target log: Haiku downvote with a target -> rejection_detected target true', async ($, on) => {
-  const old = JSON.stringify({ task_session_id: 'old-task', applied_log_ids: [1003], at: T0S - 7 * 3600, answer_tail: 'x', retrieval_id: RID })
+  const old = JSON.stringify({ task_session_id: 'old-task', applied_log_ids: [], at: T0S, answer_tail: 'x', retrieval_id: RID })  // fresh, no ids: the unresolved target (a stale one takes no vote by words)
   const h = host(on, base({ files: { ...CAP_ON, [LMA]: old }, model: ans('reject', 0.95) }))
   await submit($, NEUTRAL); await settle(h)
   expect([ROW_KEYS(checks(h, NEUTRAL).pop()), ROW_KEYS(detected(h)), detected(h).detect_source]).toEqual([{ target: true, no_target_reason: undefined }, { target: true, no_target_reason: undefined }, 'model'])

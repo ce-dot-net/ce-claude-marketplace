@@ -26,7 +26,8 @@ export function wakeKind(text: string, originKind?: string): WakeKind {
 // A notification's status only when it is one of the final words.
 const wokenWord = (text: string, kind: 'notification' | 'reminder' | 'hand-back', who?: string): string => {
   if (kind === 'reminder') return 'a system reminder'
-  if (kind === 'hand-back') return `a hand-back from ${who || 'agent'}`
+  // only a known agent type word (the caller passes the type it registered at spawn, never the raw from= attribute) that passes a strict pattern
+  if (kind === 'hand-back') return typeof who === 'string' && /^[A-Za-z0-9_:-]{1,64}$/.test(who) ? `a hand-back from ${who}` : 'a hand-back from an agent'
   const st = tagOf(head(text), 'status')
   return st && FINAL_STATUS.has(st) ? `a notification (${st})` : 'a notification'
 }
@@ -158,7 +159,7 @@ export const STRETCH_TEXT_MAX = 300
 // Pure. A main stretch opened by a notification: what woke it, a closed word (and the final status word), never its summary or output file.
 // An empty notification (nothing left after the wrapper) gives no task text, as before.
 export function jobText(text: string): string { return stripMachineWrapper(head(text)).trim() ? cpSlice(`Woken by: ${wokenWord(text, 'notification')}`, STRETCH_TEXT_MAX) : '' }
-// Pure. A main stretch opened by a sub-agent's hand-back: "Woken by: a hand-back from <agent type or id>" (the id / type is no text), never the report's text.
+// Pure. A main stretch opened by a sub-agent's hand-back: "Woken by: a hand-back from <known agent type>" or "... from an agent", never the report's text.
 export function reportText(_text: string, who: string | undefined): string { return cpSlice(`Woken by: ${wokenWord('', 'hand-back', who)}`, STRETCH_TEXT_MAX) }
 // A main machine stretch (a turn opened by a task notification or a sub-agent's hand-back): its own task under a fresh id, a machine task_origin, no search;
 // continuation_of only when the launch record resolves the job (seq counts per launching task); a consumed final shell notification removes its entry.

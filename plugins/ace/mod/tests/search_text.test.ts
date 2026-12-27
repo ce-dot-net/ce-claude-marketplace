@@ -7,7 +7,7 @@ import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { PRJ, ROOT, done, host, spawn } from './helpers.ts'
 import { controlReadings, subagentQuery } from '../lib/text.ts'
-import { SEARCH_TEXT, SEARCH_TEXT_MAX, queryDense, subagentSearch, subagentSearchText, tokensOf, type QueryForm } from '../lib/search_text.ts'
+import { SEARCH_TEXT, SEARCH_TEXT_MAX, queryDense, subagentSearch, subagentSearchText, tokensOf, type QueryForm, DENSE_SCAN_MAX, denseParts } from '../lib/search_text.ts'
 import { redact } from '../lib/redact.ts'
 import { reuseKey } from '../lib/state.ts'
 
@@ -262,4 +262,24 @@ for (const [name, t] of [
   })
 test('controlReadings: a harmless coloured text still passes, read with spaces', () => {
   expect(controlReadings('\x1b[1mbuild\x1b[0m ok in 3 s')).toEqual({ text: ' build  ok in 3 s', blocked: false, controls: true })
+})
+
+// ---------- review: the head is cut by code points, the description-only text is capped; the dense scoring is bounded ----------
+const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+test('the description head is cut at 200 code points: an astral character across unit 199/200 stays whole, no lone surrogate', () => {
+  const desc = 'a'.repeat(199) + '😀' + ' tail words'
+  const q = subagentSearch(LONG, desc).text
+  expect(LONE.test(q)).toBe(false)
+  expect(q.startsWith('a'.repeat(199) + '😀')).toBe(true)
+  expect(q).not.toContain('tail words')
+})
+test('description_only: the description is capped at the same 200 code points', () => {
+  const r = subagentSearch(`token sk-ant-api03-${'Q'.repeat(10)}\x1b[0m${'Q'.repeat(30)} fails`, 'x'.repeat(5000))
+  expect([r.form, [...r.text].length]).toEqual(['description_only', 200])
+})
+test('the dense scoring reads at most DENSE_SCAN_MAX code points of the brief (>= the largest measured brief): a 200,000-character identifier-dense brief builds the same text as its first DENSE_SCAN_MAX', () => {
+  expect(DENSE_SCAN_MAX).toBeGreaterThanOrEqual(12683)
+  let big = '', i = 0
+  while (big.length < 200000) { big += `Edit \`src/mod_${i}/file_${i}.ts\` and call fooBar${i}() with --flag-${i}; run make_target_${i}.\n`; i++ }
+  expect(denseParts(big, 'Port the modules')).toEqual(denseParts([...big].slice(0, DENSE_SCAN_MAX).join(''), 'Port the modules'))
 })

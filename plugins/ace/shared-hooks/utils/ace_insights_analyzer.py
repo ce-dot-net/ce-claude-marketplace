@@ -323,7 +323,7 @@ def _link(entries, splits=None):
             if k not in by_sess[_sid(e.get("session_id"))]:
                 by_sess[_sid(e.get("session_id"))].append(k)
         elif ev_of(e) == "search_skipped" and _sid(e.get("stretch_task_session_id")) and not _is_sub(e):
-            # unreleased (8.4.99+): a machine stretch (a task notification or a sub-agent's hand-back opened the turn) is its own main task, no search row
+            # 8.4.30: a machine stretch (a task notification or a sub-agent's hand-back opened the turn) is its own main task, no search row
             k = _sid(e.get("stretch_task_session_id"))
             t = tasks.setdefault(k, fresh())
             t["stretch"] = "hand-back" if e.get("wrapper") == "agent_message" else "task-notification"
@@ -617,7 +617,7 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None, sink=None
 
 
 def _what_changed() -> list:
-    return _WHAT_CHANGED_OLD + ["  " + t for _, t in _BREAKS] + [_UNRELEASED_LINE]
+    return _WHAT_CHANGED_OLD + ["  " + t for _, t in _BREAKS]
 
 
 def _version_rows_line(entries):
@@ -790,11 +790,11 @@ def _word(v) -> str:
     return v if isinstance(v, str) and _WORD_RE.match(v) else "other"
 
 
-G_PERSON, G_MACHINE, G_RELAY, G_SUB, G_PARTIAL, G_OTHER = ("person (typed)", "peer or notification", "relay", "sub-agent", "partial trace (main)",
-                                                          "main, origin other or not logged")
+G_PERSON, G_MACHINE, G_SUB, G_PARTIAL, G_OTHER = ("person (typed)", "peer or notification", "sub-agent", "partial trace (main)",
+                                                 "main, origin other or not logged")
 # released rows name no origin: a learned main task whose self_eval word (8.4.28+) or sink trace says "no machine origin" is only THAT, never "typed by a person"
 G_INFER = "not a machine origin, learned (person, sdk, channel, or automation typing)"
-GROUPS = (G_PERSON, G_INFER, G_MACHINE, G_RELAY, G_SUB, G_PARTIAL, G_OTHER)
+GROUPS = (G_PERSON, G_INFER, G_MACHINE, G_SUB, G_PARTIAL, G_OTHER)
 INFER_LEGEND = "automation that types into a terminal, and sdk or channel messages, look like a person in released rows"
 _PERSON_KINDS = {"composer", "bridge"}
 _MACHINE_KINDS = {"peer", "peer-send-message", "coordinator", "scheduled-trigger", "task-notification", "hand-back"}
@@ -802,8 +802,7 @@ _MACHINE_KINDS = {"peer", "peer-send-message", "coordinator", "scheduled-trigger
 _SELF_EVAL_PERSON = {"answered", "answered_none", "unparsable", "timeout", "failed", "flushed", "not_run_hook", "not_run_none_shown", "not_run_headless", "not_run_switch"}
 _SINK_EVIDENCE = {"self_eval": "self_eval", "token": "token", "both": "both"}
 FIXED_USED_LINE = ("used means the answer followed the lesson, not that the lesson made the difference "
-                   "(measured on 2026-12-26: declared lessons FOLLOWED 70 %, ADDED 1 of 33) "
-                   "(measured 2026-12-26 on 24 sub-agent tasks of one day, 33 declared pairs, two blind readers, read without the declaration line; with the line: 79 %)")
+                   "(measured 2026-12-26 on 24 sub-agent tasks: 70 % of declared lessons were followed; 1 of 33 added something the brief did not say)")
 _VER_RE = re.compile(r"([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})\Z")
 
 # definition breaks: versions from which a count MEANS something else (one plain line each; used by the era split and by "What changed")
@@ -817,9 +816,11 @@ _BREAKS = (
                  "changed (it asks for a \"Patterns used:\" line per applied lesson), so declared, mentioned and used counts break there too."),
     ((8, 4, 29), "8.4.29: before it a session start deleted other sessions' folders, so tasks vanished without a row: task counts before it are low; rows of 8.4.29 "
                  "are still affected on a machine where sessions of an older version start."),
+    ((8, 4, 30), "8.4.30: machine stretches (a task notification, a sub-agent's hand-back opened the turn) are machine tasks, not a person's, and "
+                 "search rows carry searched_origin: person task counts break; the file-name search on a "
+                 "domain change and its domain_shift row end; a sub-agent searches with a dense text of its brief instead of its first 500 characters: "
+                 "sub-agent shown and used counts break; with full steps off a trace step carries only the tool, a closed operation word and its status."),
 )
-_UNRELEASED_LINE = ("  unreleased (this branch; local builds numbered 8.4.90 and up, such as 8.4.99, 8.4.101): relay messages and machine stretches "
-                    "(task notification, sub-agent hand-back) are machine tasks, not a person's, and search rows carry searched_origin: person task counts break.")
 
 
 def _ver(v):
@@ -1013,12 +1014,10 @@ def _records(entries, sink=None):
             g = G_PARTIAL
         elif t["stretch"]:
             g = G_MACHINE
-        elif isinstance(se, dict) and (se.get("declared_machine") is True or so == "relay"):
-            g = G_RELAY
         elif isinstance(so, str):  # the row carries the origin: sdk, channel, slack-ping and any unknown word are never 'person'
             g = G_PERSON if so in _PERSON_KINDS else G_MACHINE if so in _MACHINE_KINDS else G_OTHER
         elif srec is not None and srec["origin"] is not None:
-            g = G_RELAY if srec["origin"] == "relay" else G_MACHINE if srec["origin"] in _MACHINE_KINDS else G_OTHER
+            g = G_MACHINE if srec["origin"] in _MACHINE_KINDS else G_OTHER
         elif srec is not None and srec["prompt_origin"] is not None:  # the conversation's first prompt origin, when the task's own is absent
             po = srec["prompt_origin"]
             g = G_PERSON if po in _PERSON_KINDS else G_MACHINE if po in _MACHINE_KINDS else G_OTHER
@@ -1481,9 +1480,9 @@ def skip_block(rows) -> list:
     if not sk:
         return ["Prompt skips (search_skipped): none in this log"]
     b = lambda v: "yes" if v is True else "no" if v is False else "-"
-    c = Counter((_word(e.get("reason")), "-" if e.get("machine_kind") is None else _word(e.get("machine_kind")), b(e.get("is_meta")), b(e.get("declared_machine"))) for e in sk)
+    c = Counter((_word(e.get("reason")), "-" if e.get("machine_kind") is None else _word(e.get("machine_kind")), b(e.get("is_meta"))) for e in sk)
     rows_ = [list(k) + [str(n)] for k, n in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))]
-    return ["Prompt skips (search_skipped rows by reason, machine_kind, is_meta, declared_machine):"] + _table(["reason", "machine_kind", "is_meta", "declared_machine", "rows"], rows_)
+    return ["Prompt skips (search_skipped rows by reason, machine_kind, is_meta):"] + _table(["reason", "machine_kind", "is_meta", "rows"], rows_)
 
 
 _KNOWN_EVENTS = {"search", "execution", "domain_shift", "learn_dispatched", "trace_sinked", "learn_deferred", "learn_deferred_lost", "learn_lost", "task_replaced",

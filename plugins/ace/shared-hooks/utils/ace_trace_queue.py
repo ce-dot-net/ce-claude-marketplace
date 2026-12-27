@@ -1190,9 +1190,25 @@ _OFF_LINES = re.compile(r"^(?:Read )?(\d+) lines$")
 _OFF_FILES = re.compile(r"^(?:Found )?(\d+) files$")
 
 
+_OFF_PROGRAMS = ["awk", "aws", "az", "bash", "bun", "cargo", "cat", "cd", "chmod", "claude", "cmp", "cp", "curl", "cut", "date", "deno", "df", "diff", "docker", "du", "echo", "egrep", "export", "fgrep", "file", "find", "gcloud", "gh", "git", "go", "grep", "head", "jq", "kubectl", "ls", "make", "mkdir", "mv", "node", "npm", "npx", "perl", "pgrep", "pidof", "pip", "pip3", "pnpm", "popd", "printenv", "printf", "ps", "psql", "pushd", "pwd", "pytest", "python", "python3", "read", "rg", "rm", "rstest", "ruby", "scp", "sed", "set", "sh", "sleep", "sort", "sqlite3", "ssh", "stat", "tail", "tar", "terraform", "test", "tr", "tree", "true", "type", "uniq", "uv", "wc", "wget", "which", "yarn"]
+_OFF_SUBCOMMANDS = {"git": ["status", "add", "commit", "push", "pull", "fetch", "checkout", "switch", "merge", "rebase", "log", "diff", "show", "branch", "tag", "stash", "reset", "restore", "clone", "grep", "worktree", "cherry-pick", "revert", "remote"], "npm": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "pnpm": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "yarn": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "bun": ["install", "run", "test", "build", "ci", "publish", "add", "remove", "exec"], "cargo": ["build", "test", "run", "check", "clippy", "fmt"], "go": ["build", "test", "run", "mod", "vet"], "docker": ["build", "run", "compose", "push", "pull", "exec", "ps", "logs"], "kubectl": ["get", "apply", "delete", "describe", "logs", "exec"], "gh": ["pr", "issue", "repo", "run", "api", "release"], "claude": ["plugin"]}
+
+
+def _off_command(cmd):
+    """The closed operation word of a Bash command (mod lib/trace.ts offCommand, same tables): a known program's base name and a subcommand from
+    its table right after it, else 'a command'."""
+    w = str(cmd or "").split()
+    prog = w[0].split("/")[-1] if w else ""
+    if prog not in _OFF_PROGRAMS:
+        return "a command"
+    sub = w[1] if len(w) > 1 else ""
+    return "%s %s" % (prog, sub) if sub and not sub.startswith("-") and sub in _OFF_SUBCOMMANDS.get(prog, ()) else prog
+
+
 def _off_step(tool, status, action, result):
     """Full steps OFF: the closed form of one stored step from its tool, status and labels only; the twin of mod lib/trace.ts offStep
-    (shared cases plugins/ace/mod/tests/fixtures/off_form_cases.ts). No command argument, pattern, brief or output text."""
+    (shared cases plugins/ace/mod/tests/fixtures/off_form_cases.ts). No command argument, pattern, brief or output text: a Bash step is
+    'Ran <program [subcommand]>' from the closed tables (_off_command) or 'Ran a command'."""
     t = tool if isinstance(tool, str) and tool else "unknown"
     a = action if isinstance(action, str) else ""
     r = result if isinstance(result, str) else ""
@@ -1200,7 +1216,7 @@ def _off_step(tool, status, action, result):
     if st == "denied" or a == "Denied %s" % t:
         act = "Denied %s" % t
     elif t == "Bash":
-        act = "Ran %s" % a.split(" :: ", 1)[0] if " :: " in a else a if re.match(r"^Ran \S", a) else "Ran unknown"
+        act = "Ran %s" % _off_command(a.split(" :: ", 1)[1] if " :: " in a else a[4:] if a.startswith("Ran ") else "")
     elif t in ("Read", "Edit", "Write"):
         act = a if re.match(r"^(Read|Edited|Wrote) ", a) else t
     else:
@@ -1228,7 +1244,8 @@ def strip_full_steps(trace):
     """Round 8 W1 / round 9 N1: a queued trace replayed while full steps are OFF goes out in the live off form: no tool_input /
     tool_response, every step's action / result in the closed off form (_off_step), typed messages cut to 2,000 code points, task
     'User request: ' + 2000, result.summary 2000, then the 8.3.0 truncation (trace_truncate.legacy_truncate_trace = mod legacyTruncate).
-    task_answer_end has no off cap of its own (live: 1,000 either way). Byte-identical to the live trace for main tasks. Deliberate deviation: a SubagentHandback report is cut
+    task_answer_end has no off cap of its own (live: 1,000 either way). Byte-identical to the live trace for a main task whose text has no paste tag; a task with
+    pasted blocks is cut here at 2000 plain code points, while the live off form cuts it paste-aware (lib/paste.ts), so the two can differ there. Deliberate deviation: a SubagentHandback report is cut
     to 2000 here (live 4000): the queue entry carries no extra meta field, because an older plugin sharing the data dir (8.3.0
     _valid_meta) would move any entry with an unknown meta key to dead/."""
     if not isinstance(trace, dict):

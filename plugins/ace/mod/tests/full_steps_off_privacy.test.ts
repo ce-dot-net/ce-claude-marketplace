@@ -34,7 +34,7 @@ for (const full of [true, false])
   test(`off form: closed labels from the tool, the status and the counts only (records full=${full})`, () => {
     const t = T(recs(full), false)
     expect(t.trajectory.map((s: any) => [s.action, s.result])).toEqual([
-      ['Ran cat', 'ok'], ['Ran make build', 'ok'], ['Ran make test', 'exit 2'], ['Called mcp__srv__query', 'ok'],
+      ['Ran cat', 'ok'], ['Ran make', 'ok'], ['Ran make', 'exit 2'], ['Called mcp__srv__query', 'ok'],  // closed words: make has no subcommand table (was 'Ran make build' / 'Ran make test')
       ['NotebookEdit', 'ok'], ['Searched', '2 files'], ['Spawned task', 'ok'], ['Read notes.txt', '2 lines']])
     expect(t.trajectory.some((s: any) => 'tool_input' in s || 'tool_response' in s)).toBe(false)
   })
@@ -64,6 +64,6 @@ test('host, env ACE_TRACE_FULL_STEPS=0: the trace and the stored records hold no
   await mainTask($, h, [{ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }, { tool: 'Bash', command: 'git push origin SECRETBRANCH_3' }])
   await done($)
   const t = h.trace(h.learns()[0]!)
-  expect(t.trajectory.map((s: any) => [s.action, s.result])).toEqual([['Edited x.py', 'ok'], ['Ran git push origin', 'ok']])  // the existing family word (git: two words after it)
+  expect(t.trajectory.map((s: any) => [s.action, s.result])).toEqual([['Edited x.py', 'ok'], ['Ran git push', 'ok']])  // the program and a subcommand from its closed table (was the family 'git push origin')
   expect([...h.files.values()].some(v => v.includes('SECRETBRANCH_3') && v.includes('"action"'))).toBe(false)
 })
