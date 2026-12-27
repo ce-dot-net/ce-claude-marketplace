@@ -169,10 +169,9 @@ export async function readOrigin($: any, s: Sess): Promise<{ promptOrigin?: stri
 }
 // 8.2.3: the same two signals for the POST /patterns/search body (server: headless = interactive===false AND count 0/null).
 // Each only when known, never defaulted: a failed origin read leaves the count out, it never turns into 0.
-// root_session_id: the Claude Code session id, on every search body (engine/origin.js lets it through). Named limit: the ace-cli fallback carries no origin field at all.
-export type SearchOrigin = { interactive?: boolean; human_prompt_count?: number; origin?: 'action' | 'test'; top_k?: number; arm?: 'control' | 'treatment'; root_session_id?: string }
+export type SearchOrigin = { interactive?: boolean; human_prompt_count?: number; origin?: 'action' | 'test'; top_k?: number; arm?: 'control' | 'treatment' }
 export async function searchOrigin($: any, L: Load, s: Sess): Promise<SearchOrigin> {
-  const o: SearchOrigin = { root_session_id: s.sessionId }
+  const o: SearchOrigin = {}
   if (typeof L.interactive === 'boolean') o.interactive = L.interactive
   const n = (await readOrigin($, s).catch(() => ({} as { humanPromptCount?: number }))).humanPromptCount
   if (n !== undefined) o.human_prompt_count = n
