@@ -36,13 +36,28 @@ exactly this form; typed messages in a replayed trace are cut to 2,000 character
   follow-up text (200,000). A secret that straddled the cut point could pass redaction as an unmatched half. Now the whole text is
   redacted first and then cut (the follow-up text also drops the last word at its cut).
 - **Control characters:** redaction did not handle control characters or terminal escape sequences. A colour code inside a key, a
-  NUL or a lone carriage return in it, or a colour code between `password` and its colon, could let a secret pass redaction. Now
-  every text that leaves the machine (search texts, the trace, the local log rows, and the prompts for the model checks) is
-  redacted in several readings: with the control characters removed, with each one replaced by a space, and as it is. If any reading
-  holds something to redact, the whole text is replaced by `[redacted:control-text]`; a search with such a text is not made.
+  NUL in it, or a colour code between `password` and its colon, could let a secret pass redaction; so could a control character
+  inside a secret-named key of structured tool data, or inside a list-shaped tool result. Now every text that leaves the machine
+  (search texts including the typed `/ace-search` query, the trace, the local log rows including the search error sample, and the
+  prompts for the model checks) is redacted in several readings: as it is, with only the control characters removed, with the
+  controls and escape sequences removed, and with each replaced by a space. If any reading holds something to redact, the whole text
+  is replaced by `[redacted:control-text]`; a search with such a text is not made. A carriage return counts as a line break, not as
+  a control character, so a progress line ending is redacted by the normal rules and never blocks a text.
 
 Such text could pass redaction; we have no sign that it did. In about 16,000 stored trace strings of two days on one test machine,
 3 held a control character (lone carriage returns, harmless) and none held a colour sequence.
+
+## A woken task's text (new in this release)
+
+The wake continuation and the main machine stretches are new in this release (not in 8.4.29). Their task text is the original brief
+(as stored, redacted) and a closed word for what woke the task: `a notification` (with its final status word: completed, failed,
+killed, stopped), `a hand-back from <agent type>`, or `a system reminder`. It never carries the notification's summary (for a
+background command that names the command line with its arguments), its output-file path, or the text of a sub-agent's hand-back.
+
+## Full steps off: the model check saw command text
+
+With full steps off by the server switch only, the self-evaluation prompt (a model call, not the ACE server) still listed the full
+step labels with command text. It now gets the same closed labels as the trace.
 
 ## What you can do
 
