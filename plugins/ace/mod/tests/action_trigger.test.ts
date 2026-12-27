@@ -455,6 +455,90 @@ test('(h7) home rule wired: HOME empty, the account home known, an ordinary proj
   expect(queryOf(acts(h)[0]!)).toContain('read src/deep/foo.py')
 })
 
+// the Bash form follows the full-steps switch (io/state.ts fullStepsEnabled, the learn trace's reading): ON = the whole command, redacted BEFORE the
+// 400 code-point cut, whitespace kept, no task text; OFF = `run <first word>` + the first 80 code points of the redacted task (whitespace collapsed)
+const cp = (x: string, n: number) => [...x].slice(0, n).join('')
+const T80 = cp(HUMAN.replace(/\s+/g, ' ').trim(), 80)
+const CMD = 'npm run zebrabuild -- --flag-qux src/okapi'
+test('(b1) Bash, full steps on: the query is the whole command, nothing of the task', async () => {
+  expect(actionQuery({ tool: 'Bash', command: CMD }, CWD, HUMAN, HOME, true)).toBe(CMD)
+})
+test('(b2) Bash, full steps off: `run <first word>` + the first 80 characters of the task; nothing of the command after its first word', async () => {
+  const q = actionQuery({ tool: 'Bash', command: CMD }, CWD, HUMAN, HOME, false)!
+  expect(HUMAN.length).toBeGreaterThan(80)
+  expect(q).toBe(`run npm ${T80}`)
+  for (const w of ['zebrabuild', 'flag-qux', 'okapi', ' run ', '--']) expect(q.slice('run npm'.length)).not.toContain(w)
+  expect(actionQuery({ tool: 'Bash', command: CMD }, CWD, HUMAN, HOME)).toBe(q)  // the default is the form that sends less
+})
+test('(b3) Bash, full steps on: a token cut by the 400 limit is redacted before the cut, no fragment of it survives', async () => {
+  const tok = 'ghp_' + 'Q7wErTy9UiOp3AsDfGh2JkLzXcVbNm4Pq8Rs'
+  const c = 'echo ' + 'a '.repeat(196) + tok + ' done'
+  expect(c.indexOf(tok)).toBeLessThan(400)
+  expect(c.indexOf(tok) + tok.length).toBeGreaterThan(400)  // the cut falls inside the token
+  const q = actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, true)!
+  expect([...q].length).toBeLessThanOrEqual(400)
+  expect(q).not.toContain('ghp_')
+  for (let i = 0; i + 6 <= tok.length; i++) expect(q).not.toContain(tok.slice(i, i + 6))
+})
+test('(b4) Bash, full steps on: a token fully inside the first 400 characters is redacted', async () => {
+  const tok = 'ghp_' + 'Z1xC2vB3nM4aS5dF6gH7jK8lQ9wE0rT1yU2iO'
+  const q = actionQuery({ tool: 'Bash', command: `curl -s https://api.example.test/v1 --data ${tok}` }, CWD, HUMAN, HOME, true)!
+  expect(q.startsWith('curl -s https://api.example.test/v1')).toBe(true)
+  expect(q).toContain('[redacted')
+  expect(q).not.toContain(tok.slice(4, 14))
+})
+for (const [name, c, secret] of [
+  ['an env assignment', 'API_TOKEN=Hq3vWz8pKm2tYx6nR4 npm test', 'Hq3vWz8pKm2tYx6nR4'],
+  ['a URL with credentials', 'git clone https://wombat:Pq9rSt2uVw5xYz@git.example.test/team/repo.git', 'Pq9rSt2uVw5xYz'],
+  ['an Authorization header', 'curl -H "Authorization: Bearer Kd8fGh3jLm6nPq1rSt4v" https://api.example.test/items', 'Kd8fGh3jLm6nPq1rSt4v'],
+] as const) test(`(b5) Bash, full steps on: a secret in ${name} is redacted (the plugin's own markers)`, async () => {
+  const q = actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, true)!
+  expect(q).toContain('[redacted')
+  expect(q).not.toContain(secret)
+  expect(q).not.toContain(secret.slice(0, 8))
+})
+test('(b6) Bash, either switch: an empty or whitespace-only command starts no search', async () => {
+  for (const full of [true, false]) for (const c of ['', '   ', '\n\t '])
+    expect(actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, full)).toBeNull()
+})
+test('(b7) Bash, full steps on: a 10,000-character command is cut at 400 code points, never inside a surrogate pair', async () => {
+  const c = 'echo ' + '\u{1F600}'.repeat(5000)
+  expect(c.length).toBeGreaterThan(10000)
+  const q = actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, true)!
+  expect([...q].length).toBe(400)
+  expect(q).toBe(cp(c, 400))
+  expect(/[\uD800-\uDBFF]$/.test(q)).toBe(false)
+})
+test('(b8) Bash, a multi-line command / heredoc: on = sent as written (newlines and indentation kept); off = the task part collapsed to single spaces', async () => {
+  const c = "cat <<'EOF' > notes.txt\nline one\n    line two\nEOF"
+  expect(actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, true)).toBe(c)
+  expect(actionQuery({ tool: 'Bash', command: c }, CWD, 'fix   the\n\n  heron\tthing', HOME, false)).toBe('run cat fix the heron thing')
+})
+test('(b9) Bash, first word is an env assignment or a path: the off-form head is today\'s (`run` alone); the path rule does not apply to the Bash form', async () => {
+  for (const c of ['FOO=1 npm test', './run.sh --fast', '/usr/bin/env python3 x.py']) {
+    expect(actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, false)).toBe(`run ${T80}`)
+    expect(actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, true)).toBe(c)  // on: the whole command, a path in it included
+  }
+  expect(actionQuery({ tool: 'Bash', command: 'foo=1 npm test' }, CWD, HUMAN, HOME, false)).toBe(`run foo ${T80}`)  // today's regex stops at '='
+})
+const FS = `${ROOT}/${switchFileFor('full-steps.json', 'org_t', PRJ)}`
+test('(b10) wired: full steps on (no server word against them): the action search sends the whole command; the row carries its length only', async ($, on) => {
+  const { h } = await setup($, on)
+  await $.tool.call({ tool: 'Bash', command: CMD } as any)
+  expect(queryOf(acts(h)[0]!)).toBe(CMD)
+  const row = rowOf(h)[0]
+  expect(row.query_len).toBe(CMD.length)
+  expect(JSON.stringify(rowOf(h))).not.toMatch(/zebrabuild|okapi/)
+})
+for (const [name, o] of [
+  ['the server switched full steps off', { files: { [FS]: JSON.stringify({ on: false, at: T0S, org: 'org_t', project: PRJ }) } }],
+  ['ACE_TRACE_FULL_STEPS=0', { env: { ACE_TRACE_FULL_STEPS: '0' } }],
+] as const) test(`(b11) wired: ${name}: the action search sends \`run <first word>\` + 80 characters of the task`, async ($, on) => {
+  const { h } = await setup($, on, o)
+  await $.tool.call({ tool: 'Bash', command: CMD } as any)
+  expect(queryOf(acts(h)[0]!)).toBe(`run npm ${T80}`)
+})
+
 test('(s) the row caps: lesson_ids at most 50, each id and the retrieval_id at most 64 chars', async ($, on) => {
   const many = JSON.stringify({ retrieval_id: 'r'.repeat(200), count: 80, similar_patterns: Array.from({ length: 80 }, (_, k) => ({ id: `ctx-${1000000000 + k}-aaaa`, content: `p${k}`, section: 's', confidence: 0.5, match_factors: { bandit_rank: k + 1, semantic_score: 0.5, retrieval_log_id: 500 + k } })).concat([{ id: 'x'.repeat(300) } as any]) })
   const { h } = await setup($, on, { env: { ACE_AB_CONTROL_PCT: '100' }, engine: eng(() => ({ stdout: many })) })
