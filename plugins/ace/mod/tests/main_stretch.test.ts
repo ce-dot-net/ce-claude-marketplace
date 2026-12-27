@@ -243,6 +243,27 @@ test('M5 sink trace: session_id equals the stretch\'s own task id; two stretches
   for (const id of ids) expect([UUID4.test(id), id === first]).toEqual([true, false])
 })
 
+// the rule for a trace without a search of its own: playbook_used [] and applied_log_ids [] (present), no shown_by_retrieval, no retrieval_id, no feedback.
+// The launching task SHOWED and USED a lesson, and the stretch names it again, so an id of the launcher leaking into the stretch's trace would show here.
+test('M5b a stretch without a search sends an empty playbook and no applied ids, also when its launching task showed and used lessons', async ($, on) => {
+  const h = mk(on)
+  await submit($)
+  const st0 = h.state()!, used = (st0.pattern_ids as string[]).find(id => typeof st0.retrieval_log_ids?.[id] === 'number')!
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await bash($, 'npm test', { tool_use_id: 'toolu_bg1', run_in_background: true })
+  await bash($, `echo ${used}`)  // the launcher uses the lesson
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
+  await done($)
+  await settle(h)
+  const t1 = traces(h)[0]
+  expect(t1.applied_log_ids).toContain(st0.retrieval_log_ids[used])  // precondition: the launcher's trace credits it
+  await stretch($, note({ tu: 'toolu_bg1' }), 'n1', async (x: any) => { await bash(x, `echo ${used}`); await work(x) })
+  await settle(h, 2)
+  const t = traces(h).find((x: any) => x.task_origin === 'task-notification')!
+  expect([t.playbook_used, t.applied_log_ids, 'applied_log_ids' in t]).toEqual([[], [], true])
+  for (const k of ['shown_by_retrieval', 'retrieval_id', 'feedback']) expect([k, k in t]).toEqual([k, false])
+})
+
 // ---------- M6 ----------
 test('M6 a reminder-only line that opens a turn is no boundary and makes no task', async ($, on) => {
   const h = mk(on)

@@ -33,6 +33,30 @@ const read = ($: any, file = '/proj/README.md', agentId = 'agent-1') => $.tool.c
 // a stretch that passes the machine-stretch gate: 3 calls, state-changing
 const work = async ($: any, tag = 's', agentId = 'agent-1') => { for (let i = 0; i < 3; i++) await bash($, `${tag} step ${i}`, agentId) }
 
+// ---------- S0: the rule for a trace without a search of its own ----------
+// playbook_used [] and applied_log_ids [] (present), no shown_by_retrieval, no retrieval_id, no feedback: also when the woken agent's first task showed
+// and used a lesson and the continuation names it again (an id of the first task leaking into the continuation's trace would show here)
+test('S0 a sub-agent wake continuation sends an empty playbook and no applied ids, also when its first task showed and used lessons', async ($, on) => {
+  const h = mk(on)
+  await spawn($, BRIEF)
+  const st0 = h.state('agent-1')!, used = (st0.pattern_ids as string[]).find(id => typeof st0.retrieval_log_ids?.[id] === 'number')!
+  await bash($, `echo ${used}`)  // the first task uses the lesson
+  await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
+  await done($, 'first', 'agent-1')
+  await settle(h)
+  const t1 = traces(h)[0]
+  expect(t1.applied_log_ids).toContain(st0.retrieval_log_ids[used])  // precondition: the first task's trace credits it
+  await wake($, NOTE)
+  await bash($, `echo ${used}`)
+  await work($)
+  await done($, 'second', 'agent-1')
+  await settle(h, 2)
+  const t = traces(h)[1]
+  expect(t.task_origin).toBe('task-notification')
+  expect([t.playbook_used, t.applied_log_ids, 'applied_log_ids' in t]).toEqual([[], [], true])
+  for (const k of ['shown_by_retrieval', 'retrieval_id', 'feedback']) expect([k, k in t]).toEqual([k, false])
+})
+
 // ---------- S1 ----------
 test('S1 sub-agent woken by a notification (turn.start): ONE fresh id in state, rows and trace; machine task_origin; carried interactive / count / type; nothing of the first search', async ($, on) => {
   const h = mk(on, { files: UM_ON })
