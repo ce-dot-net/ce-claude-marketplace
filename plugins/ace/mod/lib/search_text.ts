@@ -2,8 +2,8 @@
 // Pure: no `$`, no I/O. Its own module because the dense rule needs lib/evidence.ts evidenceTokens, and lib/evidence.ts imports lib/text.ts (no cycle).
 //   head500  the first 500 code points of the brief REDACTED WHOLE first (cut after redaction: a secret straddling code point 500 is never cut in half
 //            and then missed; the raw 500 stays for the local skip rules and the trivial gate only)
-//   dense    the measured winner: a faithful port of queryDense (arya-work/research/measure/declared/query_variants.ts, ruling C571): the parent's short
-//            description, then the brief's sentences that carry the most distinctive tokens, picked by score and emitted in their original order, <= 2,000
+//   dense    the parent's short description, then the brief's sentences that carry the most distinctive tokens, picked by score and emitted in their
+//            original order, <= 2,000 code points; the rule was measured against the first-500 text on real sub-agent tasks before it shipped
 // The caller redacts the text once more (handlers/agent.ts: redaction stays after the build); the reuse key follows the text sent.
 import { SUBAGENT_QUERY_MAX, controlReadings, cps, cpSlice, normWs, subagentBrief } from './text'
 import { evidenceTokens } from './evidence'
@@ -14,6 +14,9 @@ export type QueryForm = 'head500' | 'dense'
 // form (and put it back); nothing in the plugin writes it.
 export const SEARCH_TEXT: { form: QueryForm } = { form: 'dense' }
 export const SEARCH_TEXT_MAX = 2000
+// the dense rule reads at most this many code points of the brief: its scoring costs about tokens x brief length (a 200,000-character brief of paths and
+// identifiers: ~0.6 s on the awaited agent.spawn hook); every brief up to this size (the largest measured brief had 12,683) gets exactly the measured text
+export const DENSE_SCAN_MAX = 50000
 
 // the brief's distinctive tokens: evidenceTokens over 600-code-point windows (its own content cap), each once in first-seen order, strong ones first
 export function tokensOf(brief: string): string[] {
@@ -27,10 +30,10 @@ export function tokensOf(brief: string): string[] {
 export function queryDense(brief: string, description: string | undefined, max = SEARCH_TEXT_MAX): string { return denseParts(brief, description, max).text }
 // the same rule, also saying how many sentences of the brief it took (0 = the text is the description alone)
 export function denseParts(brief: string, description: string | undefined, max = SEARCH_TEXT_MAX): { text: string; taken: number } {
-  const b = subagentBrief(brief), toks = tokensOf(brief), strong = new Set(toks.slice(0, Math.max(1, Math.ceil(toks.length / 2))))
+  const b = cpSlice(subagentBrief(brief), DENSE_SCAN_MAX), toks = tokensOf(b), strong = new Set(toks.slice(0, Math.max(1, Math.ceil(toks.length / 2))))
   const sents = b.split(/(?<=[.!?:;])\s+|\n+/).map(x => normWs(x)).filter(x => x.length >= 12)
   const score = (x: string) => { const l = x.toLowerCase(); let n = 0; for (const t of toks) if (l.includes(t)) n += strong.has(t) ? 2 : 1; return n / Math.sqrt(Math.max(40, x.length)) }
-  const head = redact(normWs(description ?? '')).slice(0, 200)
+  const head = cpSlice(redact(normWs(description ?? '')), 200)  // code points (the measured rule cut UTF-16 units: a lone surrogate could remain)
   const order = sents.map((x, i) => ({ i, x, s: score(x) })).filter(o => o.s > 0).sort((p, q) => q.s - p.s || p.i - q.i)
   const take = new Set<number>(); let n = cps(head).length
   for (const o of order) { const len = cps(o.x).length + 1; if (n + len > max) continue; take.add(o.i); n += len }
@@ -50,7 +53,7 @@ export function subagentSearch(prompt: string, description?: string, form: Query
   const c = controlReadings(prompt)
   const dc = description === undefined ? null : controlReadings(description)
   const desc = dc && !dc.blocked && !dc.controls && redact(dc.text) === dc.text ? dc.text : undefined  // a description usable on its own: no control, nothing to redact
-  if (c.blocked) return desc && desc.trim() ? { text: desc, form: 'description_only' } : { text: '', form: 'control_secret' }
+  if (c.blocked) return desc && desc.trim() ? { text: cpSlice(desc, 200), form: 'description_only' } : { text: '', form: 'control_secret' }  // the same 200 code points as the dense head
   const red = redact(c.text)  // the whole prompt, before any cut (the workflow marker survives as plain text)
   const head500 = cpSlice(subagentBrief(red), SUBAGENT_QUERY_MAX)
   if (form !== 'dense') return { text: head500, form: 'head500' }
