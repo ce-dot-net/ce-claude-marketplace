@@ -13,7 +13,6 @@ PLUGIN = Path(__file__).resolve().parents[1] / 'plugins' / 'ace'
 
 # Files whose German is not shown to anyone: lists that match what a person (or the model) TYPES.
 EXEMPT = {
-    'mod/lib/evidence.ts': 'phrase lists matched against what the person types (German and English)',
     'mod/lib/redact_rules.ts': 'redaction rules matched against typed text (German secret words)',
     'mod/lib/redact.ts': 'redaction engine regexes over typed text (umlauts in secret names: passwort_für, kennwörter)',
     'mod/lib/declare.ts': "NONE_WORDS parses the model's declaration line ('keine' is what the model may write)",
