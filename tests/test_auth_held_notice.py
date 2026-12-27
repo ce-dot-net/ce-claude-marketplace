@@ -35,7 +35,7 @@ def test_recent_auth_entries_count(tmp_path):
         put_dead(tmp_path, i, age=(i + 1) * MIN)
     assert Q.auth_held_count(tmp_path, NOW) == 3
     assert Q.auth_held_line(tmp_path, NOW) == (
-        "ACE: nicht angemeldet, Traces werden NICHT gesendet (3 Traces wartend/abgelegt). Bitte `ace-cli login` ausführen.")
+        "ACE: not logged in, traces are NOT sent (3 traces waiting/parked). Please run `ace-cli login`.")
 
 
 def test_count_includes_the_older_hours_when_one_is_recent(tmp_path):
@@ -111,7 +111,7 @@ def test_cli_prints_the_line_or_nothing(tmp_path):
 
 # ---------- 8.4.0: the local-sink notice (ACE_TRACE_SINK set: nothing is sent) ----------
 
-SINK_LINE = "ACE: Traces gehen in die lokale Senke (ACE_TRACE_SINK), es wird NICHTS gesendet."
+SINK_LINE = "ACE: traces go to the local sink (ACE_TRACE_SINK), NOTHING is sent."
 
 
 def test_sink_line_text_and_mod_parity():

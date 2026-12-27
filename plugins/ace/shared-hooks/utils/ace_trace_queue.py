@@ -66,7 +66,7 @@ REPLAY_TIMEOUT = 60
 AUTH_HELD_WINDOW_S = 30 * 60   # a dead/auth entry this young = the token is being rejected right now
 AUTH_COUNT_WINDOW_S = 24 * 3600  # the number in the notice: dead/auth entries of the last hours
 AUTH_HELD_MAX_FILES = 500      # entries parsed per check (newest first)
-AUTH_HELD_LINE = "ACE: nicht angemeldet, Traces werden NICHT gesendet (%d Traces wartend/abgelegt). Bitte `ace-cli login` ausführen."
+AUTH_HELD_LINE = "ACE: not logged in, traces are NOT sent (%d traces waiting/parked). Please run `ace-cli login`."
 
 _ID = re.compile(r"^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
 _META = {"org": 128, "project": 128, "retrieval_id": 128, "hook": 64, "agent_type": 128, "session_id": 512}

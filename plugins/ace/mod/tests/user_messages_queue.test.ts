@@ -199,7 +199,7 @@ both('the notice v3 names what travels; a user who saw the old line sees it once
   const lines = h.logs.filter((l: string) => l.startsWith('ACE: '))
     .filter((l: string) => l.includes('userMessages'))
   expect(lines.length).toBe(1)
-  expect(['nicht gelernt', 'kurze', 'mit jeder deiner Nachrichten', 'letzten Absätze', 'Antwort davor', '400 Zeichen', 'config.json'].filter(w => !lines[0]!.includes(w))).toEqual([])
+  expect(['not learned', 'short', 'with each of your messages', 'last paragraphs', 'answer before it', '400 characters', 'config.json'].filter(w => !lines[0]!.includes(w))).toEqual([])
   expect(lines[0]!.includes('nicht Opus')).toBe(false)
   expect(h.files.has(`${ROOT}/user-messages-notice-v3`)).toBe(true)
 })

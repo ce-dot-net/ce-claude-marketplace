@@ -215,9 +215,9 @@ async function queueFollowup($: any, s: Sess, text: string, L: Load | undefined,
   return true
 }
 // 8.4.3: shown once per conversation while the follow-up is on and allowed to leave the machine (marker followup_notified).
-export const FOLLOWUP_LINE_LIVE = 'ACE: Follow-up-Text (geschwärzt, rund 600 Zeichen) geht zur Bewertung an den Server; aus mit ACE_REJECTION_MODEL=0.'
-export const FOLLOWUP_LINE_SINK = 'ACE: Follow-up-Text bleibt in der lokalen Senke (ACE_TRACE_SINK); es geht nichts an den ACE-Server.'
-export const FOLLOWUP_LINE_SHADOW = 'ACE: Follow-up-Text (geschwärzt, rund 600 Zeichen) geht zur Bewertung an den Server (Vergleichsphase, eigene Bewertung läuft weiter); aus mit ACE_REJECTION_MODEL=0.'
+export const FOLLOWUP_LINE_LIVE = 'ACE: follow-up text (redacted, about 600 characters) goes to the server for rating; off with ACE_REJECTION_MODEL=0.'
+export const FOLLOWUP_LINE_SINK = 'ACE: follow-up text stays in the local sink (ACE_TRACE_SINK); nothing goes to the ACE server.'
+export const FOLLOWUP_LINE_SHADOW = 'ACE: follow-up text (redacted, about 600 characters) goes to the server for rating (comparison phase, the local rating keeps running); off with ACE_REJECTION_MODEL=0.'
 export async function followupNotice($: any, s: Sess, L: Load): Promise<string | null> {
   try {
     const mode = await followupMode($, s)
@@ -274,8 +274,8 @@ export const cohortLabel = (r: { cohort: string }) => r.cohort
 // say the same words at the same threshold. ponytail: one python spawn per prompt until it has been shown (~30 ms), then none.
 // 8.4.1: a held token (io/auth.ts) shows it too, without a count (learns are skipped while held, so dead/ may stay empty); the
 // learn child's dead auth entries are turned into the hold first (noteDeadAuth), so this prompt's search already respects it.
-export const AUTH_HELD_PREFIX = 'ACE: nicht angemeldet, Traces werden NICHT gesendet'
-export const AUTH_HELD_MARKER_LINE = `${AUTH_HELD_PREFIX}. Bitte \`ace-cli login\` ausführen.`
+export const AUTH_HELD_PREFIX = 'ACE: not logged in, traces are NOT sent'
+export const AUTH_HELD_MARKER_LINE = `${AUTH_HELD_PREFIX}. Please run \`ace-cli login\`.`
 export async function authHeldNotice($: any, s: Sess, L: { deadSeen?: number } = {}): Promise<string | null> {
   try {
     await noteDeadAuth($, s, L)
@@ -297,7 +297,7 @@ export async function authHeldNotice($: any, s: Sess, L: { deadSeen?: number } =
 }
 // 8.4.0: ACE_TRACE_SINK set (not blank) = the traces go to a file and NOTHING is sent: shown once per conversation (marker sink_notified).
 // Same text as ace_trace_queue.SINK_LINE (tests/test_auth_held_notice.py guards the parity).
-export const SINK_LINE = "ACE: Traces gehen in die lokale Senke (ACE_TRACE_SINK), es wird NICHTS gesendet."
+export const SINK_LINE = "ACE: traces go to the local sink (ACE_TRACE_SINK), NOTHING is sent."
 export async function sinkNotice($: any, s: Sess): Promise<string | null> {
   try {
     if (!(await $.env.get('ACE_TRACE_SINK'))?.trim()) return null

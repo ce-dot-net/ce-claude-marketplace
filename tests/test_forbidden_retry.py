@@ -1,6 +1,6 @@
 """8.4.0: a 403 / error code no_access is NOT a login problem (the server answers it for a transient project-check timeout):
 requeue as 'forbidden' with the normal BACKOFF, at most FORBIDDEN_MAX_ATTEMPTS tries, then dead/ with last_error 'no_access'.
-401 / token_expired / not_logged_in stay immediately ('dead','auth'); the 'nicht angemeldet' notice and the re-queue script follow.
+401 / token_expired / not_logged_in stay immediately ('dead','auth'); the 'not logged in' notice and the re-queue script follow.
 """
 import json
 import os

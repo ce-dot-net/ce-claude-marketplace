@@ -134,7 +134,7 @@ export async function deferredHumanPending($: any, L: Load, s: Sess, anchor: str
 }
 
 // the one-time notice (per user, marker in the data root): what travels and how to turn it off; never any text
-export const USER_MESSAGES_LINE = 'ACE: Mit userMessages gehen geschwärzt an den Server: Texte, die du tippst (in einen laufenden Turn, kurze Texte und Texte von Turns, die nicht gelernt werden; je Text höchstens 8.000 Zeichen), und mit jeder deiner Nachrichten die letzten Absätze von Claudes Antwort davor (höchstens 400 Zeichen). Ausschalten: "userMessages" aus ~/.config/ace/config.json entfernen.'
+export const USER_MESSAGES_LINE = 'ACE: with userMessages these go redacted to the server: texts you type (into a running turn, short texts and texts of turns that are not learned; at most 8,000 characters per text), and with each of your messages the last paragraphs of Claude\'s answer before it (at most 400 characters). To turn it off: remove "userMessages" from ~/.config/ace/config.json.'
 async function noticeOnce($: any, s: Sess) {
   const marker = `${s.root}/user-messages-notice-v3`  // v3: the answer paragraph goes with EVERY message (not only a complaint): seen again after the old one
   if (await $.fs.exists(marker).catch(() => true)) return

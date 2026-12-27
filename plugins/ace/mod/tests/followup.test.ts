@@ -396,7 +396,7 @@ for (const [mode, line] of [['live', () => FOLLOWUP_LINE_LIVE], ['shadow', () =>
     const h = host(on, base({ mode }))
     await submit($); await submit($, 'second prompt please')
     expect(h.logs.filter((l: string) => l === line()).length).toBe(1)
-    expect(line().startsWith('ACE: Follow-up-Text (geschwärzt, rund 600 Zeichen) geht zur Bewertung an den Server')).toBe(true)
+    expect(line().startsWith('ACE: follow-up text (redacted, about 600 characters) goes to the server for rating')).toBe(true)
   })
 // 8.4.5: ACE_TRACE_SINK on = nothing learn-related leaves the machine. The follow-up rides only in the sinked trace (a file), the
 // notice says so, and the rejection model ($.model.complete) is not asked: the phrase path judges locally. Sink off: unchanged.
