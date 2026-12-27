@@ -84,7 +84,7 @@ test('8.4.7 / P2: an <agent-message> (a sub-agent hand-back) is not searched; it
   await msubmit($, `<agent-message id="1">${INNER}</agent-message>`, 'scheduled-trigger')
   expect(h.searches().length).toBe(0)
   expect(/<\/?agent-message/.test(h.state()!.user_prompt)).toBe(false)
-  expect(h.state()!.user_prompt).toBe('Woken by: a hand-back from agent')  // was: the report text (INNER) without the wrapper
+  expect(h.state()!.user_prompt).toBe('Woken by: a hand-back from an agent')  // was: the report text (INNER) without the wrapper; then 'from agent'
 })
 
 test('8.4.7: task-notification, unclassified, a short ACK and an empty wrapper stay skipped', async ($, on) => {
