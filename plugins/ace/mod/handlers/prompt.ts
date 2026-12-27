@@ -77,12 +77,12 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, answe
     chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS), prev_ids: ids.length, session_id: s.sessionId, shown_count: t.shownCount, evidenced_count: evidenced.length, vote_scope: scopeOn,
     detect_source: failed0 === null ? 'model' : null, model_reject: null, model_conf: null, model_ms: null, model_label: null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, interactive: L?.interactive ?? null, ...extra, source: 'mod' })
   if (failed0 !== null) { await relLog($, s, row(failed0, {}, await nowIso($))); return }
-  // the shared steps (session dir, no target, claim, gates, the queue): io/reaction.ts castReaction. The true outcome, in the words of the
+  // the shared steps (session dir, claim, gates, the queue): io/reaction.ts castReaction. The true outcome, in the words of the
   // rejection_check row: null = queued; vote_dropped = dropped by a gate or a failure (its own vote_dropped row says why); else why it was refused.
   // only: the weak rejection's own ids (scope shown, never unresolved)
-  const write = async (path: 'model' | 'model_weak', model_conf: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'no_target' | 'claim_error' | 'vote_dropped' | null> => {
+  const write = async (path: 'model' | 'model_weak', model_conf: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'claim_error' | 'vote_dropped' | null> => {
     const r = await castReaction($, { kind: 'downvote', path, reactionId, model_conf, only }, { s, t, L })
-    return r === 'ok' ? null : r.startsWith('dropped:') ? 'vote_dropped' : r === 'session_gone' || r === 'no_target' || r === 'claim_error' ? r : 'task_downvoted'
+    return r === 'ok' ? null : r.startsWith('dropped:') ? 'vote_dropped' : r === 'session_gone' || r === 'claim_error' ? r : 'task_downvoted'
   }
   // $.clock.after: the native way to run work after the hook returned (the call is no part of this dispatch, so an
   // abandoned dispatch cannot abort it); bounded by REJECTION_MODEL_MS, fails safe. Its vote is sent at once, like every vote (io/reaction.ts castReaction).
@@ -116,7 +116,7 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, answe
       await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', downvote_sent: failed === null, detect_source: 'model',
         prev_task: String(rec?.task_session_id ?? '').slice(0, 8) || null, session_id: s.sessionId, ...targetLog, source: 'mod' })
     // a reject verdict under the floor that cast nothing (no weak vote; a weak attempt refused by castReaction wrote its own row)
-    if (v.reject === true && v.failed === 'model_no' && !['sent', 'dropped', 'voted', 'session_gone', 'no_target', 'claim_error'].includes(weak ?? ''))
+    if (v.reject === true && v.failed === 'model_no' && !['sent', 'dropped', 'voted', 'session_gone', 'claim_error'].includes(weak ?? ''))
       await refuseReaction($, s, { kind: 'downvote', path: 'model', reactionId }, t, 'below_floor')
   }
   try { $.clock.after(1, () => { const p: Promise<void> = work().catch(() => {}).finally(() => { inflight.delete(p) }); inflight.add(p) }) }

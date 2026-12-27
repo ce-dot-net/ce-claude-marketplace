@@ -21,7 +21,7 @@ import { type Load, type Sess, enqueue, ensure, followupMode, readArm, unresolve
 const VOTE_STATE = { plugin: 'ace', key: 'vote' } as const  // the loader wants the state ref literal in the file that uses it (also ui/band.ts)
 export type { VoteKind }
 export type Path = 'key' | 'command' | 'model' | 'model_weak'
-export type Refusal = 'control' | 'no_record' | 'stale_record' | 'no_ids' | 'no_task_id' | 'no_target' | 'voted' | 'claim_failed'
+export type Refusal = 'control' | 'no_record' | 'stale_record' | 'no_ids' | 'no_task_id' | 'voted' | 'claim_failed'
   | 'stale_row' | 'session_gone' | 'below_floor' | 'claim_error'
 // ONE feedback per task: the per-task claim dir (an atomic mkdir) is the only vote file the mod writes; it says the task is voted (ballot, castReaction).
 // A weak vote (model_weak, machine-judged) has a claim dir of its own, so the person's own (strong) vote of that task is still taken; a second weak
@@ -275,7 +275,8 @@ export async function castReaction($: any, d: Detected, from: { L: Load; expectT
   const L = from.L
   const unresolved = t.kind === 'unresolved' && !d.only
   if (!(await $.fs.exists(s.sdir))) return refuseReaction($, s, dd, t, 'session_gone')  // session.end removed it while the model answered (the log is in the project's logs dir)
-  if (unresolved && !t.target) return refuseReaction($, s, dd, t, 'no_target')  // 8.4.5: an unresolved vote without a UUID target books nothing on the server
+  // an unresolved vote always carries its UUID target here: ballot (key / command) never resolves one, and the typed path (handlers/prompt.ts) stops a
+  // targetless one before the judge (no_prev_record / no_target_record) and hands over the same Resolved it checked. (Older rows may say vote_refused no_target.)
   const weak = d.path === 'model_weak', key = t.lockKey
   const has = (w: boolean) => key ? $.fs.exists(claimDir(s, key, w)).catch(() => false) : Promise.resolve(false)
   if (await has(false) || weak && await has(true)) return refuseReaction($, s, dd, t, 'voted')
