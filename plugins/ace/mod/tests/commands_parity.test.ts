@@ -13,7 +13,7 @@ const SHAPE: Record<string, { args: string; shape: RegExp; spawned?: string }> =
   insights: { args: '', shape: /./, spawned: 'ace_insights_analyzer.py' }, graph: { args: '', shape: /./, spawned: 'ace_graph_builder.py' },
   doctor: { args: '', shape: /^binding {2}✓ prj_t/ }, test: { args: '', shape: /\[3\/3\]/ }, cleanup: { args: '', shape: /log|Nothing older/i }, clear: { args: '', shape: /^Clears ALL \d+ patterns/ },
   delta: { args: '', shape: /^Usage: \/ace-delta/ }, 'import-patterns': { args: '', shape: /^Usage: \/ace-import-patterns <file>/ }, learn: { args: '', shape: /^Usage: \/ace-learn/ },
-  bootstrap: { args: '', shape: /^Bootstrap von/ }, tune: { args: '', shape: /search_top_k/ }, configure: { args: '', shape: /^Now: prj_t/ }, login: { args: '', shape: /logged in/ },
+  bootstrap: { args: '', shape: /^Bootstrap of/ }, tune: { args: '', shape: /search_top_k/ }, configure: { args: '', shape: /^Now: prj_t/ }, login: { args: '', shape: /logged in/ },
   'install-cli': { args: '', shape: /pinned/ },
 }
 const twins = COMMANDS.filter(c => c.md)

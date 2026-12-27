@@ -22,17 +22,17 @@ export function kitCli($: any, c: Ctx) {
 export function failLine(r: CliResult): string {
   const st = classify(r.exitCode, r.stderr, !!r.spawnError, !!r.timeout)
   const detail = String(r.stderr ?? '').split('\n').find(l => l.trim())?.slice(0, 200) ?? ''
-  return (problemLine(st) ?? `ACE ▼ Fehler (exit ${r.exitCode})`) + (detail && st === 'server_error' ? `\n${detail}` : '')
+  return (problemLine(st) ?? `ACE ▼ error (exit ${r.exitCode})`) + (detail && st === 'server_error' ? `\n${detail}` : '')
 }
 export function unboundLine(c: Ctx) { return problemLine(localState(c) ?? 'unbound', c)! }
 export function json(r: CliResult): any {
   try { return JSON.parse(r.stdout) } catch { return undefined }
 }
-export const CONFIRM_MARK = 'Noch nichts geändert.'
+export const CONFIRM_MARK = 'Nothing changed yet.'
 export async function confirm($: any, p: NonNullable<AcePending>): Promise<string> {
   await $.state.set(PENDING, p)
   $.ui.log(`ace pending ${JSON.stringify({ label: p.label, kind: p.kind, argv: p.argv, report: p.report })}`, { to: 'debug' })
-  return `${p.preview}\n\n${CONFIRM_MARK} Bestätigen mit [${p.label}] über der Eingabe.`
+  return `${p.preview}\n\n${CONFIRM_MARK} Confirm with [${p.label}] above the prompt.`
 }
 // 8.2.0 `--approved`, the second half of confirm (runCommand calls it after every command, `before` = the pending that
 // waited when the command began). A confirm text gets the exact line to type; with the token the action runs at once through the
@@ -49,13 +49,13 @@ export async function approveOrHint($: any, k: Kit, cmd: Cmd, before: any, text:
   const p: any = ((await $.state.get(PENDING)) as any).value
   if (!p) return text
   const line = `/${cmd.md} ${k.args.trim()}`.trim() + ' --approved'
-  if (!k.approved) return `${text}\nOder tippen: ${line}`
+  if (!k.approved) return `${text}\nOr type: ${line}`
   if (band && BAND_KINDS.includes(p.kind)) return band(p)
   if (band && p.kind === 'bind') return same(before, p) ? band(p)
-    : `${text}\n--approved verbindet nur, wenn genau diese Vorschau schon wartet: erst die Vorschau prüfen, dann ${line} (oder den Button).`
-  if (!EXEC_KINDS.includes(p.kind)) return `${text}\n--approved gilt hier nicht: den Button [${p.label}] über der Eingabe benutzen.`
+    : `${text}\n--approved binds only when exactly this preview is already waiting: check the preview first, then ${line} (or the button).`
+  if (!EXEC_KINDS.includes(p.kind)) return `${text}\n--approved does not apply here: use the button [${p.label}] above the prompt.`
   if (DESTRUCTIVE.includes(cmd.name) && !same(before, p))
-    return `${text}\n--approved löscht nur, wenn genau diese Vorschau schon wartet: erst die Vorschau prüfen, dann ${line} (oder den Button).`
+    return `${text}\n--approved deletes only when exactly this preview is already waiting: check the preview first, then ${line} (or the button).`
   await $.state.set(PENDING, null)
   const d = p.kind === 'export' ? await execExport($, k.c, p.path) : await execPending($, k.c, p)
   return d.out ? `${d.toast}\n${d.out}` : d.toast

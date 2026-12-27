@@ -21,4 +21,4 @@ export async function cliRun($: any, c: { orgId?: string, projectId?: string } |
       : { exitCode: null, stdout: '', stderr: m.slice(0, 300), timeout: true }
   }
 }
-export const cap = (t: string, max = OUT_CAP) => (t.length > max ? t.slice(0, max) + `\n… ${t.length - max} Zeichen gekürzt` : t)
+export const cap = (t: string, max = OUT_CAP) => (t.length > max ? t.slice(0, max) + `\n… ${t.length - max} characters cut` : t)

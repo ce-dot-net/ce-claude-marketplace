@@ -6,6 +6,6 @@ export const exportPatterns: Cmd = { name: 'export-patterns', md: 'ace-export-pa
 export async function exportPatternsCmd($: any, { c, args }: Kit): Promise<string> {
   const p = await insideRoot($, c.root, args.trim() || `ace-playbook-${(c as any).projectId}.json`)
   if (!p.ok) return `ACE ▼ export refused: ${p.why}`
-  return confirm($, { label: p.exists ? 'Exportieren (überschreibt)' : 'Exportieren', kind: 'export', path: p.rel,
+  return confirm($, { label: p.exists ? 'Export (overwrites)' : 'Export', kind: 'export', path: p.rel,
     preview: `Exports the playbook of ${(c as any).projectId} to ${p.abs}${p.exists ? '\nThe file exists and will be OVERWRITTEN.' : ''}` })
 }

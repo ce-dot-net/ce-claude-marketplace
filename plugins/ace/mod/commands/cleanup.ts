@@ -14,6 +14,6 @@ export async function cleanupCmd($: any, { c, args }: Kit): Promise<string> {
     const old = list.filter(f => !f.isLink && (CLEANUP_NAMES.includes(f.name) || /^ace-(posttooluse|stop|errors).*\.jsonl$/.test(f.name))
       && now - (f.mtimeMs ?? now) > Number(days) * 86_400_000).map(f => `${dir}/${f.name}`)
     if (!old.length) return `Nothing older than ${days} days in ${dir}`
-    return confirm($, { label: `${old.length} Dateien löschen`, kind: 'exec', argv: ['rm', '-f', '--', ...old],
+    return confirm($, { label: `Delete ${old.length} files`, kind: 'exec', argv: ['rm', '-f', '--', ...old],
       preview: `Would delete:\n${old.map(f => `- ${f}`).join('\n')}` })
 }

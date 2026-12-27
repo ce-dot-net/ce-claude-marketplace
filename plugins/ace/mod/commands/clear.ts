@@ -5,6 +5,6 @@ export async function clearCmd($: any, { c, cli }: Kit): Promise<string> {
     const s = await cli(['status', '--json'])
     if (s.exitCode !== 0) return failLine(s)
     const n = json(s)?.playbook?.total_patterns ?? '?'
-    return confirm($, { label: 'Playbook leeren', kind: 'cli', argv: ['clear', '--yes', ...cliIds(c)],
+    return confirm($, { label: 'Clear playbook', kind: 'cli', argv: ['clear', '--yes', ...cliIds(c)],
       preview: `Clears ALL ${n} patterns of project ${(c as any).projectId} (org ${(c as any).orgId}) on the server. This cannot be undone.` })
 }

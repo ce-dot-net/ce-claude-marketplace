@@ -7,7 +7,7 @@ export async function patternsCmd($: any, { args, cli }: Kit): Promise<string> {
     const r = await cli(['patterns', '--json', ...(section ? ['--section', section] : []), ...(min ? ['--min-reward', min] : [])])
     if (r.exitCode !== 0) return failLine(r)
     const pb = json(r)?.playbook
-    if (!pb || typeof pb !== 'object') return 'ACE ▼ unerwartete Antwort von ace-cli patterns'
+    if (!pb || typeof pb !== 'object') return 'ACE ▼ unexpected answer from ace-cli patterns'
     const out = Object.entries(pb).map(([sec, list]: any) => `## ${sec} (${(list ?? []).length})\n`
       + (list ?? []).map((p: any) => `- ${oneLine(p.content, 200)}  [reward ${p.cumulative_v15_reward ?? 0}]`).join('\n'))
     return cap(out.join('\n\n') || 'Empty playbook')

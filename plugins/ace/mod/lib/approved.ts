@@ -4,7 +4,7 @@
 export function flagHint(args: string): string | null {
   for (const [t] of args.matchAll(/--\S+/g)) {
     const d = dist(t.toLowerCase(), '--approved')
-    if (t !== '--approved' && d <= 2) return `ACE: unbekanntes Flag ${t}, meintest du --approved?`
+    if (t !== '--approved' && d <= 2) return `ACE: unknown flag ${t}, did you mean --approved?`
   }
   return null
 }

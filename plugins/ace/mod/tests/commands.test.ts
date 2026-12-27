@@ -42,7 +42,7 @@ test('huge output is capped at about 60 KB', async ($, on) => {
   await start($)
   const t = await run($, 'search', 'big')
   expect(t.length <= OUT_CAP + 200).toBe(true)
-  expect(t).toContain('gekürzt')
+  expect(t).toContain('characters cut')
 })
 
 test('an injection canary in pattern text is shown as text, never executed', async ($, on) => {
@@ -75,7 +75,7 @@ for (const [name, args, sub] of [['clear', '', 'clear'], ['delta', 'add [{"conte
     const h = host(on, { cli: a => a[0] === 'status' ? { stdout: '{"playbook":{"total_patterns":3}}' } : undefined })
     await start($)
     const t = await run($, name, args)
-    expect(t).toContain('Noch nichts geändert')
+    expect(t).toContain('Nothing changed yet')
     expect(cliRuns(h, sub).length).toBe(0)
     const p = h.pending()
     expect(p.argv[0]).toBe(sub)

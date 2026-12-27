@@ -45,6 +45,6 @@ test('--backfill-only answers the usage line also while the auth is held', async
   host(on, { files: { [CFG]: '{}', [`${ROOT}/auth-rejected`]: sha256Hex('{}') }, cli: a => a[0] === 'status' ? { exitCode: 4, stderr: '{"error":{"code":"token_expired","status":401}}' } : undefined })
   await start($)
   for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2))
-  expect(await runBoot($, 'docs-only')).toContain('nicht angemeldet')  // the hold is really on: a valid line gets the login line
+  expect(await runBoot($, 'docs-only')).toContain('not logged in')  // the hold is really on: a valid line gets the login line
   expect((await runBoot($, '--backfill-only')).startsWith('Usage: /ace-bootstrap')).toBe(true)
 })
