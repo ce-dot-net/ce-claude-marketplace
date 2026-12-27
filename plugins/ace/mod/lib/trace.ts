@@ -368,6 +368,27 @@ function stepKey(tool: string, input: any): { key: string; dec: boolean } {
 // result event, so an empty result is 'ok'.
 export const recStatus = (t: ToolRec): 'ok' | 'failed' | 'interrupted' | 'denied' | 'unknown' =>
   !t.seen ? 'unknown' : t.denied ? 'denied' : t.intr ? 'interrupted' : t.failed ? 'failed' : 'ok'
+
+// Full steps OFF: the closed form of one step, from its tool, status and full labels only (the Python replay strip is the twin:
+// ace_trace_queue._off_step; shared cases tests/fixtures/off_form_cases.ts). action: 'Ran <family>' (Bash), the file label with the
+// base name (Read / Edit / Write), a closed word (Grep, Glob, Agent / Task, TodoWrite, MultiEdit, NotebookEdit), 'Denied <tool>',
+// else 'Called <tool>'. result: the status word, 'exit <n>' for a Bash exit code, '<n> lines' / '<n> files' where the summary
+// counted. No command argument, pattern, brief or output text. Idempotent (an off-form step maps to itself).
+const OFF_WORD: Record<string, string> = { Grep: 'Searched', Glob: 'Listed files', Agent: 'Spawned task', Task: 'Spawned task', TodoWrite: 'Updated todo list', MultiEdit: 'MultiEdit', NotebookEdit: 'NotebookEdit' }
+export function offStep(tool: unknown, status: unknown, action: unknown, result: unknown): [string, string] {
+  const t = typeof tool === 'string' && tool ? tool : 'unknown', a = typeof action === 'string' ? action : '', r = typeof result === 'string' ? result : ''
+  const st = ['ok', 'failed', 'denied', 'interrupted'].includes(status as string) ? status as string : 'unknown'
+  const act = st === 'denied' || a === `Denied ${t}` ? `Denied ${t}`
+    : t === 'Bash' ? (a.includes(' :: ') ? `Ran ${a.split(' :: ')[0]}` : /^Ran \S/.test(a) ? a : 'Ran unknown')
+    : t === 'Read' || t === 'Edit' || t === 'Write' ? (/^(Read|Edited|Wrote) /.test(a) ? a : t)
+    : OFF_WORD[t] ?? `Called ${t}`
+  if (st !== 'ok' && st !== 'failed') return [act, st]
+  const m = t === 'Bash' ? /^(?:(?:Error: )?Exit code |exit )(\d{1,3})(?!\d)/.exec(r)
+    : st === 'ok' && t === 'Read' ? /^(?:Read )?(\d+) lines$/.exec(r) : st === 'ok' && (t === 'Grep' || t === 'Glob') ? /^(?:Found )?(\d+) files$/.exec(r) : null
+  return [act, !m ? st : t === 'Bash' ? `exit ${m[1]}` : t === 'Read' ? `${m[1]} lines` : `${m[1]} files`]
+}
+// env off (toolRec full = false): the record itself holds the off form, so no command text is stored either
+const offRec = (r: ToolRec, full: boolean): ToolRec => { if (!full) [r.action, r.result] = offStep(r.tool, recStatus(r), r.action, r.result); return r }
 export function taskOutcome(tools: ToolRec[], rule: typeof OUTCOME_RULES[number] = OUTCOME_RULE): { success?: boolean; failed_steps: number; denied_steps: number; aborted: boolean } {
   const st = tools.map(t => ({ s: t.intr ? 'interrupted' : t.denied ? 'denied' : t.failed ? 'failed' : 'ok', key: t.key ?? t.tool, dec: t.dec ?? DECISIVE_TOOLS.includes(t.tool) }))
   const aborted = st.length > 0 && st[st.length - 1]!.s === 'interrupted'
@@ -414,13 +435,13 @@ export function toolRec(tool: string, input: any, res: any, isError: boolean, de
   const status = stepStatus(tool, input, res, isError, denied, text)
   // round 5 C1: a DENIED call (the user or a policy refused it) sends nothing of its input: no tool_input / tool_response, the
   // action names the tool only, no local haystack (ace_permission_denied.py: never ship the payload of a denied call)
-  if (denied) return { tool, action: `Denied ${tool}`, result: summarizeResult(tool, res, isError, denied, text), failed: false, denied: true, seen: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input) }
+  if (denied) return offRec({ tool, action: `Denied ${tool}`, result: summarizeResult(tool, res, isError, denied, text), failed: false, denied: true, seen: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input) }, full)
   const rec: ToolRec = { tool, action: summarizeAction(tool, input), result: summarizeResult(tool, res, isError, denied, text), failed: status !== 'ok', seen: true,
     start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(full ? { input: stepInput(tool, input), output: stepOutput(res, text) } : {}) }  // round 8 I4: off = no payload work
   if (status === 'interrupted') rec.intr = true
   const hay = cpSlice(toolHaystack([input]), 2000)
   if (hay) rec.hay = hay
-  return rec
+  return offRec(rec, full)
 }
 
 // ---------- ace_after_task + trace_truncate ----------
@@ -466,8 +487,11 @@ function taskText(prompt: string, fullSteps: boolean | undefined, textCap: numbe
   return out
 }
 const shrink = (s: string, max: number, what: string) => s.length > max ? `<truncated: ${s.length} bytes — ${what}>` : s
+// a step's action / result: the off form when full steps are off (a record built with full steps on is mapped here)
+const stepLabels = (t: ToolRec, fullSteps: boolean | undefined) => { const [action, result] = fullSteps === false ? offStep(t.tool, recStatus(t), t.action, t.result) : [t.action, t.result]; return { action, result } }
 // The 8.3.0 truncate_trace, word for word (ACE_TRACE_FULL_STEPS off only): last 50 steps + every failed one, then task / summary at 2 MiB.
-const legacyStepFailed = (st: any) => typeof st.result === 'string' && /error|failed/i.test(st.result)
+// the status too: the off-form result of a failed or denied step is a closed word ('exit 2', 'denied') the old text test misses
+const legacyStepFailed = (st: any) => st.status === 'failed' || st.status === 'denied' || (typeof st.result === 'string' && /error|failed/i.test(st.result))
 function legacyTruncate(trace: any): any {
   let truncated = false
   const tr: any[] = trace.trajectory
@@ -595,7 +619,7 @@ export function buildTrace(a: {
   interactive?: boolean; promptOrigin?: string; humanPromptCount?: number  // 8.2.2: conversation origin, each only when known
   forkOf?: string  // a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1): top-level fork_of, so the server books it once
   legacySummaryCap?: number  // fullSteps false: the 8.3.0 summary cap (2000; 4000 for a SubagentHandback report)
-  fullSteps?: boolean  // false = ACE_TRACE_FULL_STEPS=0: 8.3.0 steps (action/result summaries only, no tool_input / tool_response)
+  fullSteps?: boolean  // false = full steps off: the closed off form of every step (offStep), no tool_input / tool_response
   hardCap?: number  // full steps: the hard byte cap (hardCapBytes(env ACE_TRACE_HARD_CAP_BYTES)), default TRACE_HARD_CAP_BYTES
   promptAt?: unknown  // 8.4.22: when the task's prompt was submitted -> trace.timestamp (the server orders task statements by it)
   followup?: unknown  // 8.4.3: the pending follow-up taken at this main learn (io/state.ts takeFollowup)
@@ -617,8 +641,7 @@ export function buildTrace(a: {
   const textCaps: TextCapHit[] = []
   const trace: any = {
     task: `User request: ${taskText(a.userPrompt, a.fullSteps, a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)}`,
-    trajectory: a.tools.map((t, k) => ({ step: k + 1, tool: t.tool, action: t.action,
-      result: t.result, status: recStatus(t), start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
+    trajectory: a.tools.map((t, k) => ({ step: k + 1, tool: t.tool, ...stepLabels(t, a.fullSteps), status: recStatus(t), start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
       ...(a.fullSteps !== false && t.input !== undefined ? { tool_input: t.input } : {}), ...(a.fullSteps !== false && t.output !== undefined ? { tool_response: t.output } : {}) })),
     result: { ...(success === undefined ? {} : { success }), failed_steps, ...(denied_steps ? { denied_steps } : {}), output: `Executed ${a.tools.length} tool calls`, summary: null as string | null,
       plugin_version: a.pluginVersion ?? '0.0.0', outcome_rule: rule },  // 8.1.4: inside result (the server keeps result)
