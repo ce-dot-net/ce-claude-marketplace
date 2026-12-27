@@ -50,7 +50,7 @@ A privacy fix that concerns every user, a new search text for sub-agents, votes 
 
 ### Learning from work after a wake-up
 
-- Work an agent does after it was woken by a notification or a hand-back is learned as a continuation of its task (`continuation_of`). A sub-agent's continuation carries its original brief and a fixed line for what woke it (`a notification (failed)`, `a hand-back from <agent type>`, or `a hand-back from an agent` when the type is not a plain type word); a main agent's continuation carries only that line. Never the notification's text, its output-file path or its summary. A continuation without a search of its own sends an empty playbook and no applied ids.
+- Work an agent does after it was woken by a notification or a hand-back is learned as a continuation of its task (`continuation_of`). A sub-agent's continuation carries its original brief and a fixed line for what woke it (`a notification (failed)`, `a system reminder`); a main agent's continuation carries only such a line (`a notification (failed)`, `a hand-back from <agent type>`, or `a hand-back from an agent` when the type is not a plain type word). Never the notification's text, its output-file path or its summary. A continuation without a search of its own sends an empty playbook and no applied ids.
 - Session end writes a `session_end` row first and one outcome row after (`session_folder_removed` or `session_folder_kept` with a closed reason).
 - Removed from the trace: `applied_evidence` and its classes, the client's `timestamp` / `prompt_at`.
 
