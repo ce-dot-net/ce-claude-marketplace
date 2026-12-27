@@ -485,7 +485,7 @@ async function countTurn($: any, L: Load, s: Sess, e: any, anchor: string | null
   // whose trace is not sent yet still counts), else continuation_of; a launcher that is itself a stretch of a counted task resolves through its alias
   const lid = own?.machine_stretch ? (typeof own.stretch_of === 'string' && own.stretch_of ? own.stretch_of : continuationOf(own)?.task_session_id) : undefined
   if (lid) {
-    const c = await readCount($, s), answers = c?.answers ?? []
+    const c0 = await readCount($, s), c = c0 === 'unreadable' ? undefined : c0, answers = c?.answers ?? []  // unreadable: no launcher found, the answer is counted (after the marker)
     const root = answers.some(a => a.task === lid) ? lid : c?.aliases[lid]
     const li = root ? answers.findIndex(a => a.task === root) : -1, launcher = answers[li]
     if (launcher) {

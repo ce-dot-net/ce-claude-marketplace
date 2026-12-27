@@ -49,7 +49,7 @@ const classified = new Map<string, { reject: boolean; confidence: number; label:
 // origin: the prompt's e.origin; the caller reads a reaction only from a voter origin (lib/text.ts voterOrigin)
 // answers: the answers that ended since the person's previous prompt (io/reaction.ts answerGate): two or more, or one without its own lessons / record,
 // and the words vote on nothing (no follow-up, no phrase, no judge call, no weak / unresolved vote): one reaction_skipped row. undefined = no count (as before).
-export async function onRejection($: any, s: Sess, text: string, L?: Load, origin?: unknown, answers?: Answer[]) {
+export async function onRejection($: any, s: Sess, text: string, L?: Load, origin?: unknown, answers?: Answer[] | 'unreadable') {
   // 8.4.3 server-side follow-up judging: 'shadow' queues the follow-up and keeps the client vote below unchanged; 'live' queues it and,
   // when its gates held, skips the client vote (no phrase probe, no Haiku); 'off' (the default) changes nothing (golden test).
   // live always returns here (no client vote, also when a follow-up gate failed: headless / ACE_REJECTION_MODEL=0 get no signal).
@@ -349,7 +349,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   const person = !midTurn && !e.command && e.isMeta !== true && !relay && voterOrigin(e.origin)
   // a command gets its opener only once it opens a task (below): a command that starts no turn (a vote command) leaves none behind for a later turn
   if (!midTurn) L.turnOpener = e.command ? undefined : person ? 'person' : machineKind ?? originKindWord(e.origin)
-  const answers = person ? await readAnswers($, s).catch(() => undefined) : undefined
+  const answers = person ? await readAnswers($, s).catch(() => 'unreadable' as const) : undefined  // a read that throws: count unknown, never "no count"
   if (person) await resetAnswers($, L, s)
   if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short' || reason === 'redacted_empty') && !(await disabled($, s)))
     // only the person's own words are read as a reaction (lib/text.ts voterOrigin); any other origin: one reaction_skipped row, no check, no judge, no vote
