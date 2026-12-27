@@ -1,6 +1,6 @@
 // The AbovePrompt band (8.1.0): nothing when ok; a pending write's ONE confirm button; else exactly one action per
-// problem state (unbound -> Verbinden, login states -> Anmelden, not_found/no_access -> Anderes wählen,
-// config_refused -> Bereinigt neu schreiben, cli_missing -> installieren). Every action runs only on its press.
+// problem state (unbound -> Bind, login states -> Log in, not_found/no_access -> Choose another,
+// config_refused -> Rewrite cleaned, cli_missing -> Install ace-cli). Every action runs only on its press.
 import { refreshUnbound, startContext } from '../handlers/context'
 import { type Ctx, WARN_LINES, bindInit, cliIds, cliInit, repoWrite, writeBinding, WriteRefused } from '../context/index'
 import { REMOVE_SHADOW_SH, REPO_WRITE_WHY } from '../lib/sh'
@@ -27,11 +27,11 @@ async function rebind($: any, L: Load, cwd: string) {
   L.ctx = undefined; L.sess = null; L.ctxLogged = false
   await startContext($, L, cwd)
 }
-const GI: Record<string, string> = { fixed: ', .gitignore angepasst', still_ignored: ' (noch ignoriert: globale Regel?)',
-  ignored_unfixable: ' (noch ignoriert: globale Regel?)', ignored_declined: ' (noch ignoriert)' }
-// After the init result: its warnings as lines; a shadowing worktree file goes to the band ([Entfernen]), never deleted here.
+const GI: Record<string, string> = { fixed: ', .gitignore fixed', still_ignored: ' (still ignored: a global rule?)',
+  ignored_unfixable: ' (still ignored: a global rule?)', ignored_declined: ' (still ignored)' }
+// After the init result: its warnings as lines; a shadowing worktree file goes to the band ([Remove]), never deleted here.
 async function afterInit($: any, c: Ctx | undefined, r: { path: string, gitignore: string, warnings: string[], shadowedBy?: string }) {
-  $.ui.log(`ACE: ${r.path} geschrieben${GI[r.gitignore] ?? ''}. Bitte committen.`)
+  $.ui.log(`ACE: ${r.path} written${GI[r.gitignore] ?? ''}. Please commit it.`)
   for (const w of r.warnings) if (w !== 'worktree_file_shadows_main' && (WARN_LINES as Record<string, string>)[w]) $.ui.log((WARN_LINES as Record<string, string>)[w])
   await $.state.set(SHADOW, r.shadowedBy && c?.gitRoot ? { path: r.shadowedBy, root: c.gitRoot } : null)
 }
@@ -40,22 +40,22 @@ async function afterInit($: any, c: Ctx | undefined, r: { path: string, gitignor
 export async function bindTo($: any, L: Load, orgId: string, projectId: string, cwd?: string): Promise<string> {
   const c = L.ctx as Ctx | undefined
   const no = (line: string) => { $.ui.toast(line); return line }
-  if (!(c?.mainRoot ?? c?.gitRoot)) return no('ACE: kein Git-Repo, nichts geschrieben')
+  if (!(c?.mainRoot ?? c?.gitRoot)) return no('ACE: no git repo, nothing written')
   let path: string
   try { const r = await bindInit($, cwd ?? await $.session.cwd(), orgId, projectId, (argv: string[], o?: any) => cliRun($, null, argv, o), (argv, init) => run($, argv, init)); path = r.path; await afterInit($, c, r) }
-  catch (err) { return no(`ACE: nicht geschrieben (${err instanceof WriteRefused ? err.message : String(err).slice(0, 120)})`) }
+  catch (err) { return no(`ACE: not written (${err instanceof WriteRefused ? err.message : String(err).slice(0, 120)})`) }
   await $.state.set(PENDING, null)
   await rebind($, L, await $.session.root())
-  return `ACE: verbunden mit ${projectId} (org ${orgId}), ${path} geschrieben. Bitte committen.`
+  return `ACE: bound to ${projectId} (org ${orgId}), ${path} written. Please commit it.`
 }
-// [Entfernen]: delete only the shadowing worktree file (REMOVE_SHADOW_SH: no symlink, inside the worktree root).
+// [Remove]: delete only the shadowing worktree file (REMOVE_SHADOW_SH: no symlink, inside the worktree root).
 export async function removeShadow($: any, L: Load) {
   const s: any = (await $.state.get(SHADOW)).value
   if (!s?.path || !s.root || !String(s.path).startsWith(`${s.root}/`) || !String(s.path).endsWith('/.ace/config.json')) { await $.state.set(SHADOW, null); return }
   const r = await run($, ['/bin/sh', '-c', REMOVE_SHADOW_SH, 'sh', s.path, s.root], { timeoutMs: 5000 })
-  if (r?.exitCode !== 0) { $.ui.toast(`ACE: nicht entfernt (${REPO_WRITE_WHY[r?.exitCode] ?? 'nicht gefunden'}: ${s.path})`); return }
+  if (r?.exitCode !== 0) { $.ui.toast(`ACE: not removed (${REPO_WRITE_WHY[r?.exitCode] ?? 'not found'}: ${s.path})`); return }
   await $.state.set(SHADOW, null)
-  $.ui.toast(`ACE: ${s.path} entfernt, die Bindung des Haupt-Checkouts gilt`)
+  $.ui.toast(`ACE: ${s.path} removed, the main checkout's binding applies`)
   await rebind($, L, await $.session.root())
 }
 // The cleaned rewrite of a refused .ace/config.json: only orgId/projectId survive, never the token. The CLI's init
@@ -65,16 +65,16 @@ export async function cleanRewrite($: any, L: Load) {
   if (!c?.path) return
   let out = null
   try { out = await cliInit((argv: string[], o?: any) => cliRun($, null, argv, o), await $.session.cwd(), null) }
-  catch (err) { $.ui.toast(`ACE: nicht geschrieben (${String((err as Error).message ?? err).slice(0, 120)})`); return }
+  catch (err) { $.ui.toast(`ACE: not written (${String((err as Error).message ?? err).slice(0, 120)})`); return }
   if (out) await afterInit($, c, out)
   else {
     let d: any
-    try { d = JSON.parse(await $.fs.read(c.path)) } catch { $.ui.toast('ACE: Datei nicht lesbar'); return }
+    try { d = JSON.parse(await $.fs.read(c.path)) } catch { $.ui.toast('ACE: file not readable'); return }
     const main = c.path.replace(/\/\.ace\/config\.json$/, '')
     try { await writeBinding($, main, String(d.orgId ?? d.org_id ?? ''), String(d.projectId ?? d.project_id ?? ''), (argv, init) => run($, argv, init)) }
-    catch (err) { $.ui.toast(`ACE: nicht geschrieben (${String((err as Error).message ?? err).slice(0, 120)})`); return }
+    catch (err) { $.ui.toast(`ACE: not written (${String((err as Error).message ?? err).slice(0, 120)})`); return }
   }
-  $.ui.log(`ACE: ${c.path} ohne apiToken/serverUrl neu geschrieben. Den Token im Git-Verlauf widerrufen.`)
+  $.ui.log(`ACE: ${c.path} rewritten without apiToken/serverUrl. Revoke the token that is in the git history.`)
   await rebind($, L, await $.session.root())
 }
 export async function runPending($: any, L: Load, p: any) {
@@ -105,14 +105,14 @@ export function parseLogin(raw: string): { url: string, code: string } | null {
   return url && code ? { url, code } : null
 }
 // Resolves with the line the person needs (URL + code, else the first ~300 characters of what the CLI said) as soon as
-// it is known; the login itself runs on (300 s), then 'angemeldet' / 'Login nicht abgeschlossen' and the rebind.
+// it is known; the login itself runs on (300 s), then 'logged in' / 'login not completed' and the rebind.
 export function startLogin($: any, L: Load): Promise<string> {
-  $.ui.toast('ACE: Login startet …')
+  $.ui.toast('ACE: login starting …')
   let tell!: (s: string) => void
   const shown = new Promise<string>(r => { tell = r })
   let out = '', told = false
   const say = (line: string) => { if (told) return; told = true; $.ui.toast(line); $.ui.log(line); tell(line) }
-  const raw = () => `ACE: ace-cli login sagt: ${out.replace(ANSI, '').trim().slice(0, 300)}`
+  const raw = () => `ACE: ace-cli login says: ${out.replace(ANSI, '').trim().slice(0, 300)}`
   void (async () => {
     let code: number | null = null
     const timers: any[] = []
@@ -125,12 +125,12 @@ export function startLogin($: any, L: Load): Promise<string> {
         if (told) continue
         out = (out + text).slice(0, 20_000)
         const p = parseLogin(out.slice(0, out.lastIndexOf('\n') + 1))  // whole lines only: a piece may end mid-code
-        if (p) say(`ACE: Öffne ${p.url} und gib den Code ${p.code} ein`)
+        if (p) say(`ACE: open ${p.url} and enter the code ${p.code}`)
       }
       code = (await s.result.catch(() => ({ code: null }))).code
     } catch { /* cannot start (no CLI) or killed: not completed */ }
     for (const t of timers) t?.cancel?.()
-    const end = code === 0 ? 'ACE: angemeldet' : 'ACE: Login nicht abgeschlossen'
+    const end = code === 0 ? 'ACE: logged in' : 'ACE: login not completed'
     if (!told) {  // never got URL + code: the CLI's own words (if any) as a log line, then the end
       told = true
       if (code !== 0 && out.trim()) $.ui.log(raw())
@@ -138,14 +138,14 @@ export function startLogin($: any, L: Load): Promise<string> {
     }
     $.ui.toast(end)
     await rebind($, L, await $.session.root())
-  })().catch(() => tell('ACE: Login nicht abgeschlossen'))
+  })().catch(() => tell('ACE: login not completed'))
   return shown
 }
 // The same installer SessionStart starts in the background (io/installer.ts); a press is never throttled.
 export async function install($: any, L: Load): Promise<string> {
-  $.ui.toast('ACE: ace-cli wird installiert')
+  $.ui.toast('ACE: installing ace-cli')
   const r = await installer($, ['--run'], 600_000)
-  const line = r.state === 'ok' ? 'ACE: ace-cli installiert' : `ACE: Installation fehlgeschlagen${r.detail ? ` (${r.detail.slice(0, 200)})` : ''}`
+  const line = r.state === 'ok' ? 'ACE: ace-cli installed' : `ACE: installation failed${r.detail ? ` (${r.detail.slice(0, 200)})` : ''}`
   $.ui.toast(line)
   await rebind($, L, await $.session.root())
   return line
@@ -194,10 +194,10 @@ export async function renderBand($: any, L: Load, e: any, next: any) {
   const shadow: any = (await $.state.get(SHADOW)).value
   if (shadow?.path) {
     return h(Box, null, h(Text, null, `${WARN_LINES.worktree_file_shadows_main} `),
-      h(Button, { key: 'rm-shadow', label: 'Entfernen', onPress: () => removeShadow($, L) }), dismiss(() => $.state.set(SHADOW, null)))
+      h(Button, { key: 'rm-shadow', label: 'Remove', onPress: () => removeShadow($, L) }), dismiss(() => $.state.set(SHADOW, null)))
   }
   if (!band || band.dismissed || !band.state || band.state === 'ok' || band.state === 'server_error') {
-    // 8.1.4 client_policy below min (dormant until the server sends it): ONE line. Round 4: ONE action 'Aktualisieren' (the fixed
+    // 8.1.4 client_policy below min (dormant until the server sends it): ONE line. Round 4: ONE action 'Update' (the fixed
     // update command, io/update.ts clickUpdate); ACE_AUTO_UPDATE=0 keeps the 8.1.4 line (dismiss only). ACE stays on meanwhile.
     const s = L.sess
     const text = s ? await sw($, s, CLIENT_POLICY_FILE) : undefined
@@ -207,14 +207,14 @@ export async function renderBand($: any, L: Load, e: any, next: any) {
     const pline = s && text ? (optOut ? clientPolicyBand(text, version, now) : updateBandLine(text, version, now)) : undefined
     if (pline && (await $.state.get(POLICY)).value !== pline)
       return optOut ? h(Box, null, h(Text, null, `${pline} `), dismiss(() => $.state.set(POLICY, pline)))
-        : h(Box, null, h(Text, null, `${pline} `), h(Button, { key: 'update', variant: 'primary', label: 'Aktualisieren', onPress: () => clickUpdate($, L) }),
+        : h(Box, null, h(Text, null, `${pline} `), h(Button, { key: 'update', variant: 'primary', label: 'Update', onPress: () => clickUpdate($, L) }),
           dismiss(() => $.state.set(POLICY, pline)))
     return await voteRow($, L, e, { Box, Text, Button }) ?? next(e)
   }
   const close = dismiss(() => $.state.set(BAND, { ...band, dismissed: true }))
   const line = h(Text, { color: band.state.startsWith('config') ? 'error' : undefined }, `${band.line ?? 'ACE ▼'} `)
   if (band.picking && band.projects?.length) {
-    return h(Box, null, h(Text, null, 'ACE Projekt: '),
+    return h(Box, null, h(Text, null, 'ACE project: '),
       h(Select, { key: 'pick', options: band.projects.slice(0, 50).map((p: any) => ({ label: `${p.name} (${p.projectId})`, value: p.projectId })),
         onSelect: (v: string) => { const p = band.projects.find((x: any) => x.projectId === v); return p && bindTo($, L, p.orgId, p.projectId) } }), close)
   }
@@ -222,16 +222,16 @@ export async function renderBand($: any, L: Load, e: any, next: any) {
   switch (band.state) {
     case 'unbound':
       return band.suggestion
-        ? h(Box, null, line, h(Button, { key: 'bind', variant: 'primary', label: `Verbinden: ${band.suggestion.name}`, onPress: () => bindTo($, L, band.suggestion.orgId, band.suggestion.projectId) }), close)
-        : band.projects?.length ? h(Box, null, line, h(Button, { key: 'pick', label: 'Projekt wählen', onPress: pick }), close) : h(Box, null, line, close)
+        ? h(Box, null, line, h(Button, { key: 'bind', variant: 'primary', label: `Bind: ${band.suggestion.name}`, onPress: () => bindTo($, L, band.suggestion.orgId, band.suggestion.projectId) }), close)
+        : band.projects?.length ? h(Box, null, line, h(Button, { key: 'pick', label: 'Choose project', onPress: pick }), close) : h(Box, null, line, close)
     case 'not_logged_in': case 'expired':
-      return h(Box, null, line, h(Button, { key: 'login', variant: 'primary', label: 'Anmelden', onPress: () => startLogin($, L) }), close)
+      return h(Box, null, line, h(Button, { key: 'login', variant: 'primary', label: 'Log in', onPress: () => startLogin($, L) }), close)
     case 'project_not_found': case 'no_access':
-      return h(Box, null, line, h(Button, { key: 'pick', label: 'Anderes wählen', onPress: pick }), close)
+      return h(Box, null, line, h(Button, { key: 'pick', label: 'Choose another', onPress: pick }), close)
     case 'config_refused':
-      return h(Box, null, line, h(Button, { key: 'clean', label: 'Bereinigt neu schreiben', onPress: () => cleanRewrite($, L) }), close)
+      return h(Box, null, line, h(Button, { key: 'clean', label: 'Rewrite cleaned', onPress: () => cleanRewrite($, L) }), close)
     case 'cli_missing':
-      return h(Box, null, line, h(Button, { key: 'install', label: band.retry ? 'Erneut versuchen' : 'ace-cli installieren', onPress: () => install($, L) }), close)
+      return h(Box, null, line, h(Button, { key: 'install', label: band.retry ? 'Try again' : 'Install ace-cli', onPress: () => install($, L) }), close)
   }
   return h(Box, null, line, close)
 }

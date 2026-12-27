@@ -85,5 +85,5 @@ export function updateGate(a: { optOut: boolean; policyText?: string; version: s
 // The interactive band line (min only); undefined = no band.
 export function updateBandLine(policyText: string | undefined, version: string, nowMs: number): string | undefined {
   if (clientPolicyState(policyText, version, nowMs) !== 'min') return undefined
-  return `ACE ${version} ist zu alt (min ${storedClientPolicy(policyText, nowMs)!.min_plugin_version})`
+  return `ACE ${version} is too old (min ${storedClientPolicy(policyText, nowMs)!.min_plugin_version})`
 }

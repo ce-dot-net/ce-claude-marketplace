@@ -1,5 +1,5 @@
 // Round 4 (C102): the update path when the server's client_policy says this plugin is below min_plugin_version (the server does not
-// send client_policy yet: these tests seed a stub policy). Interactive: one band action 'Aktualisieren'. Non-interactive (claude -p,
+// send client_policy yet: these tests seed a stub policy). Interactive: one band action 'Update'. Non-interactive (claude -p,
 // CI): the fixed command runs by itself, behind gates. The command is never really run: the host answers `claude plugin update`.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -145,13 +145,13 @@ for (const inter of [true, undefined])
     await start($, inter)
     expect(updates(h).length).toBe(0)
   })
-test('interactive: the band has ONE action "Aktualisieren"; pressing it runs the fixed argv and shows the result + /reload-plugins hint', async ($, on) => {
+test('interactive: the band has ONE action "Update"; pressing it runs the fixed argv and shows the result + /reload-plugins hint', async ($, on) => {
   const h = host(on, { files: { ...MANIFEST, ...POL(EVIL) } })
   await start($, true)
   const ui = await $.ui.mount(BAND)
-  expect((await ui.find({ type: 'Text', text: /ist zu alt/ }))?.text).toContain('ACE 8.1.4 ist zu alt (min 8.2.0)')
+  expect((await ui.find({ type: 'Text', text: /is too old/ }))?.text).toContain('ACE 8.1.4 is too old (min 8.2.0)')
   const b: any = await ui.find({ key: 'update' })
-  expect(b?.label ?? b?.props?.label ?? b?.text).toBe('Aktualisieren')
+  expect(b?.label ?? b?.props?.label ?? b?.text).toBe('Update')
   await ui.press({ key: 'update' })
   await settled(() => rows(h).length > 0)
   expect(updates(h).map((r: any) => r.argv)).toEqual([[...UPDATE_ARGV]])
@@ -166,7 +166,7 @@ test('interactive: a failed click update says so (exit code), no hint', async ($
   await ui.press({ key: 'update' })
   await settled(() => rows(h).length > 0)
   const msgs = h.toasts.concat(h.logs)
-  expect(msgs.some((t: string) => t.includes('fehlgeschlagen') && t.includes('2'))).toBe(true)
+  expect(msgs.some((t: string) => t.includes('failed') && t.includes('2'))).toBe(true)
   expect(msgs.some((t: string) => t.includes('/reload-plugins'))).toBe(false)
   await ui.unmount()
 })

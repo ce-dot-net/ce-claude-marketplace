@@ -50,7 +50,7 @@ test('below min with ACE_AUTO_UPDATE=0: the 8.1.4 band line with one action (dis
   await start($)
   await tick()
   const ui = await $.ui.mount(BAND)
-  expect((await ui.find({ type: 'Text', text: /ist zu alt/ }))?.text).toContain('ACE 8.1.4 ist zu alt, bitte /plugin update ausführen')
+  expect((await ui.find({ type: 'Text', text: /is too old/ }))?.text).toContain('ACE 8.1.4 is too old, please run /plugin update')
   expect((await ui.findAll({ type: 'Button' })).length).toBe(1)
   await ui.unmount()
   await submit($)
@@ -62,7 +62,7 @@ test('below recommended: no band, one doctor line', async ($, on) => {
   host(on, { files: { ...MANIFEST, [SW(CLIENT_POLICY_FILE)]: text } })
   expect(clientPolicyBand(text, '8.1.4', 1_800_000_000_000)).toBeUndefined()  // the band steps aside (next)
   await start($)
-  expect(await run($, 'doctor')).toContain('update   ACE 8.1.4 · empfohlen 8.2.0: fixes trace loss · https://example.com/r')
+  expect(await run($, 'doctor')).toContain('update   ACE 8.1.4 · recommended 8.2.0: fixes trace loss · https://example.com/r')
 })
 
 test('doctor: delivery queue depth, oldest age, replayed/dead/expired of the last 7 days', async ($, on) => {

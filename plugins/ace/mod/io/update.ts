@@ -108,14 +108,14 @@ export function autoUpdate($: any, L: Load) {
   if (L.interactive !== false || !L.sess) return
   void track(runUpdate($, L.sess, 'auto').catch(() => undefined))
 }
-// The band's 'Aktualisieren' press: the same command and gates (minus the daily / per-target limits: the press is the consent).
+// The band's 'Update' press: the same command and gates (minus the daily / per-target limits: the press is the consent).
 export async function clickUpdate($: any, L: Load) {
   const s = await ensure($, L)
   if (!s) return
   const r = await track(runUpdate($, s, 'click'))
-  const msg = r.result === 'ok' ? `ACE auf ${r.target} aktualisiert; gilt ab dem nächsten Start (oder jetzt /reload-plugins)`
-    : r.result === 'timeout' ? 'ACE-Update fehlgeschlagen (Zeitüberschreitung)'
-    : r.result === 'failed' ? `ACE-Update fehlgeschlagen (exit ${r.exit ?? '?'})`
-    : r.reason === 'locked' ? 'ACE-Update läuft bereits in einer anderen Session' : `ACE-Update nicht ausgeführt (${r.reason})`
+  const msg = r.result === 'ok' ? `ACE updated to ${r.target}; takes effect at the next start (or now with /reload-plugins)`
+    : r.result === 'timeout' ? 'ACE update failed (timeout)'
+    : r.result === 'failed' ? `ACE update failed (exit ${r.exit ?? '?'})`
+    : r.reason === 'locked' ? 'ACE update already running in another session' : `ACE update not run (${r.reason})`
   $.ui.toast(msg)
 }

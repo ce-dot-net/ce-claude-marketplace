@@ -227,10 +227,10 @@ export function clientPolicyState(text: string | undefined, version: string, now
   return undefined
 }
 export const clientPolicyBand = (text: string | undefined, version: string, nowMs: number): string | undefined =>
-  clientPolicyState(text, version, nowMs) === 'min' ? `ACE ${version} ist zu alt, bitte /plugin update ausführen` : undefined
+  clientPolicyState(text, version, nowMs) === 'min' ? `ACE ${version} is too old, please run /plugin update` : undefined
 export function clientPolicyLine(text: string | undefined, version: string, nowMs: number): string | undefined {
   const st = clientPolicyState(text, version, nowMs), pol = storedClientPolicy(text, nowMs)
   if (!st || !pol) return undefined
-  if (st === 'min') return `update   ACE ${version} ist zu alt (min ${pol.min_plugin_version}), bitte /plugin update ausführen`
-  return `update   ACE ${version} · empfohlen ${pol.recommended_plugin_version}${pol.message ? `: ${pol.message}` : ''}${pol.url ? ` · ${pol.url}` : ''}`
+  if (st === 'min') return `update   ACE ${version} is too old (min ${pol.min_plugin_version}), please run /plugin update`
+  return `update   ACE ${version} · recommended ${pol.recommended_plugin_version}${pol.message ? `: ${pol.message}` : ''}${pol.url ? ` · ${pol.url}` : ''}`
 }
