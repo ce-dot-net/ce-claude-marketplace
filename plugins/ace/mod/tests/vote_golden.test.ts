@@ -4,7 +4,8 @@
 // 8.4.2 code (4c8fb1b). last-main-applied.json is compared without its new retrieval_id field (8.4.3 adds it; nothing reads it without the capability).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { GOLDEN, SCENARIOS, SWITCHES, snapshot } from './vote_scenarios.ts'
+import { GOLDEN, JUDGED_GATES, SCENARIOS, SWITCHES, snapshot } from './vote_scenarios.ts'
+import JG from './fixtures/vote_golden_judge_gates.ts'
 
 for (const [name, sc] of Object.entries(SCENARIOS))
   for (const [sw, files] of Object.entries(SWITCHES))
@@ -24,3 +25,19 @@ for (const [name, sc] of Object.entries(SCENARIOS))
       const { snap } = await snapshot($, on, sc, {}, {}, (o: any) => Object.assign(o, extra))
       expect(snap).toEqual((GOLDEN as any)[name])
     })
+
+// Four gates under the same 22 states, driven by the judge (vote_scenarios.ts JUDGED_GATES). Compared with their own capture of the current code
+// (fixtures/vote_golden_judge_gates.ts), plus `votes`: every feedback that left in the queue (the snapshot itself is compared without the vote's way out).
+// A scenario missing from the fixture prints its capture (GOLDEN_JUDGE ...): fixtures/vote_golden_judge_gates_capture.mjs writes the fixture from that log.
+const judged = async ($: any, on: any, name: string, files: Record<string, string>, respExtra?: (o: any) => void) => {
+  const { h, snap } = await snapshot($, on, JUDGED_GATES[name]!, files, {}, respExtra)
+  const got = { ...snap, votes: h.enqueued.map((q: any) => JSON.parse(q.body ?? '{}').feedback ?? null).filter((f: any) => f !== null) }
+  if (!(name in JG)) console.log('GOLDEN_JUDGE ' + JSON.stringify({ [name]: got }))
+  expect(got).toEqual((JG as any)[name])
+}
+for (const name of Object.keys(JUDGED_GATES)) {
+  for (const [sw, files] of Object.entries(SWITCHES))
+    test(`golden judged gate: ${name} (switches ${sw}) -> identical to its capture`, async ($, on) => judged($, on, name, files))
+  for (const [sw, extra] of Object.entries(RESP_OFF))
+    test(`golden judged gate: ${name} (answer ${sw}) -> identical to its capture`, async ($, on) => judged($, on, name, {}, (o: any) => Object.assign(o, extra)))
+}

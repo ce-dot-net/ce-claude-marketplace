@@ -71,6 +71,16 @@ export const SCENARIOS: Record<string, Sc> = {
   // legacy-file tolerance: a pending vote file in the shape an unreleased 8.4.3 draft wrote ([] ids + unresolved) is dropped, as by 8.4.2
   stale_unresolved_pending: { reply: NEUTRAL, files: { [`${SDIR}/pending-downvote.json`]: JSON.stringify({ applied_log_ids: [], at: T0S, task_session_id: null, detect_source: 'phrase', unresolved: true, target_retrieval_id: '00000000-0000-4000-8000-000000000001' }) } },
 }
+// Four gates of the removed phrase scenarios (switch_off, prev_stale, held, sink_phrase_down), driven by the JUDGE now: the same reply as model_down
+// (judged reject at 0.93, which votes when no gate stops it), each under the full switch matrix of vote_golden.test.ts. Their expected values are a
+// NEW capture of the current code (fixtures/vote_golden_judge_gates.ts, written by fixtures/vote_golden_judge_gates_capture.mjs), not the 8.4.2 fixture.
+const REJECT_093 = ans('reject', 0.93), GLORB = 'glorb the frandle back please'  // a made-up reply
+export const JUDGED_GATES: Record<string, Sc> = {
+  judge_switch_off: { reply: GLORB, model: REJECT_093, env: { ACE_FEEDBACK_DOWNVOTE: '0' } },
+  judge_prev_stale: { reply: GLORB, model: REJECT_093, noPrev: true },
+  judge_held: { reply: GLORB, model: REJECT_093, files: { [CFG]: '{}', [`${ROOT}/auth-rejected`]: sha256Hex('{}') } },
+  judge_sink: { reply: GLORB, model: REJECT_093, env: { ACE_TRACE_SINK: 'file:/home/u/sink' } },
+}
 const VOTE_FILES = ['pending-downvote.json', 'pending-upvote.json', 'last-downvoted-task']
 // 8.4.23: shown_count, evidenced_count, vote_scope (rejection_check), kept_past_taskless (upvote_check) postdate the frozen 8.4.2 rows;
 // reaction_id, target_kind, target_state (io/reaction.ts counters, pinned in reaction.test.ts) too
