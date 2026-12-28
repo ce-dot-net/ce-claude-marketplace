@@ -290,7 +290,7 @@ test('S11 exactly one turn_end row per turn end across the branches of turnCompl
   for (const r of turnEnds(h)) {
     expect(r.session_id).toBe(SID)
     expect(typeof r.tools).toBe('number')
-    for (const k of Object.keys(r)) expect(['timestamp', 'event', 'session_id', 'agent_id', 'task_session_id', 'attached', 'tools', 'continuation_seq', 'reason', 'source', 'plugin_version'].includes(k)).toBe(true)
+    for (const k of Object.keys(r)) expect(['timestamp', 'event', 'session_id', 'agent_id', 'task_session_id', 'attached', 'tools', 'continuation_seq', 'reason', 'source', 'plugin_version', 'opener'].includes(k)).toBe(true)
   }
 })
 
