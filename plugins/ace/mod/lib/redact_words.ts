@@ -123,7 +123,8 @@ const PHRASE_GAP = new Set([' ', '_', '-'])
 export function keyClass(s: string, a: number, e: number, look = true, plain?: (a: number, b: number) => boolean): Cls | null {
   const run = segments(s, a, e)
   if (!run.length) return null
-  const prev = look && PHRASE_MAX > 1 && PHRASE.size ? before(s, a, PHRASE_MAX - 1) : [], all = [...prev, ...run]
+  // the earlier runs are read only when a segment of this run ends a listed phrase
+  const prev = look && run.some(x => PHRASE.has(x.w) || PHRASE.has(x.f)) ? before(s, a, PHRASE_MAX - 1) : [], all = prev.length ? [...prev, ...run] : run
   // every segment of the key is judged; a secret-class match wins over a key-class one
   const hits = new Set<Cls>()
   for (let j = prev.length; j < all.length; j++) {

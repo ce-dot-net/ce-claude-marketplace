@@ -144,3 +144,8 @@ test('every German key word of the released rules (taken from the rule source) i
   expect(de.length).toBeGreaterThanOrEqual(6)
   expect(de.filter(w => keyClass(w, 0, w.length, false) !== 'secret')).toEqual([])
 })
+
+test('a secret-class word in a key that also ends in a weak released key word (-key, .key, auth) keeps the secret treatment', () => {
+  for (const t of ['{"senha-auth": "' + V + '"}', 'senha-key: 48213907', 'wachtwoord.key: 48213907', 'x.senha.key = 48213907', '--senha-key 48213907', 'kata-sandi-auth=48213907'])
+    expect([t, redact(t).includes(V) || redact(t).includes('48213907')]).toEqual([t, false])
+})

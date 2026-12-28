@@ -343,7 +343,7 @@ function wordRun([run, tail]: [RegExp, RegExp], s: string, pos: number, c: ScanC
     if (!m) return null
     const a = m.index, e = a + m[0].length, t = searchFrom(tail, s, e)
     // a run that holds an English or German key word is left to the released rules (their windows and exemptions; nothing changes for those words)
-    if (t && !releasedWord(s.slice(a, e))) { const cls = keyClass(s, a, e, true, c.plain); if (cls && ok(cls, a, e, e + t[0].length)) return fakeMatch(s, a, e + t[0].length) }
+    if (t) { const cls = keyClass(s, a, e, true, c.plain); if (cls && !releasedWord(s.slice(a, e)) && ok(cls, a, e, e + t[0].length)) return fakeMatch(s, a, e + t[0].length) }
     pos = e
   }
 }
@@ -357,7 +357,7 @@ function wordFlagSearch([name]: [RegExp, RegExp], s: string, pos: number, c: Sca
     const ne = m.index + m[0].length
     pos = ne
     // a flag name the released flag rows take (a released word, and a name of their characters only) is theirs
-    if (!m[1] || (RELEASED_FLAG.test(m[1]) && /^[A-Za-z0-9_üÜ-]*$/.test(m[1])) || !keyClass(s, m.index + 2, ne, false, c.plain)) continue
+    if (!m[1] || !keyClass(s, m.index + 2, ne, false, c.plain) || (RELEASED_FLAG.test(m[1]) && /^[A-Za-z0-9_üÜ-]*$/.test(m[1]))) continue
     let v = ne
     if (s[ne] === '=') v++
     else { while (s[v] === ' ' || s[v] === '\t') v++; if (v === ne) continue }
@@ -366,15 +366,18 @@ function wordFlagSearch([name]: [RegExp, RegExp], s: string, pos: number, c: Sca
 }
 const SCANNERS: Record<string, typeof lazySearch> = { key: keySearch, flag: flag848Search, 'key+': keySearch, 'flag+': flagAddSearch, word: wordSearch, 'key+w': wordAddSearch, 'flag+w': wordFlagSearch }
 const WORD_RUN = /[\p{L}\p{M}\p{Nd}_.-]+/gu
-// the key / flag words of the released rules (SPAN_RULES 'key', ADD_RULES 'key+' and 'flag+'): a run or flag name holding one is theirs
-const RELEASED_KEY = new RegExp(`${(SPAN_RULES[0]![1] as [RegExp, RegExp])[0].source}|${(ADD_RULES[0]![1] as [RegExp, RegExp])[0].source}`, 'gi')
+// the unconditional key words of the released rules (SPAN_RULES 'key': hidden whatever the value): a run holding one is theirs. The weak
+// alternatives of ADD_RULES 'key+' ('-key', '.key', a bare 'auth', which exempt code and plain values) never take a run from a listed word.
+const RELEASED_KEY = new RegExp((SPAN_RULES[0]![1] as [RegExp, RegExp])[0].source, 'gi')
 // the released key rule takes this run: a released key word in it ('pin' / 'pincode' only at a word or camel-case boundary: pinWord) whose name run
-// (NAME_RUN) reaches the end of the run, so the released tail starts at the same separator
-const NAME_REST = /^[A-Za-z0-9_ÄÖÜäöüß-]*$/
+// (NAME_RUN) reaches the end of the run, so the released tail starts at the same separator. The start of the run's NAME_RUN-only tail is found once.
+const isNameCh = (c: string) => /[A-Za-z0-9_ÄÖÜäöüß-]/.test(c)
 function releasedWord(run: string): boolean {
+  let tail = run.length
+  while (tail > 0 && isNameCh(run[tail - 1]!)) tail--
   for (const m of run.matchAll(RELEASED_KEY)) {
     const e = m.index + m[0].length
-    if ((!/^pin/i.test(m[0]) || pinWord(run, m.index, e)) && NAME_REST.test(run.slice(e))) return true
+    if (e >= tail && (!/^pin/i.test(m[0]) || pinWord(run, m.index, e))) return true
   }
   return false
 }

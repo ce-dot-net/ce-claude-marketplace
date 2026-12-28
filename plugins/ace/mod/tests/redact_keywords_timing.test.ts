@@ -20,3 +20,14 @@ for (const unit of ['--a=1,--b=2,', 'кот пёс: ', '密码 密码：', 'senh
     for (let i = 0; i < 3; i++) { const t0 = performance.now(); redact(t); best = Math.min(best, performance.now() - t0) }
     expect([unit, best < 2000]).toEqual([unit, true])
   })
+
+// a long run of repeated released key words before a separator, also ending in a letter the released name run does not take (the released-word
+// check reads the run once)
+for (const [unit, end] of [['token', ': x'], ['token', 'é: x'], ['passwort', 'ж: x'], ['x-key', 'é: x'], ['pin_', 'é: x'], ['senhatoken', 'é: x']])
+  test(`key words: 1 MB run of ${JSON.stringify(unit + end)} before a separator grows linearly, under 2 s`, { timeoutMs: 600_000 }, () => {
+    expectGrowth(f => fill(unit, 1_000_000 * f) + end, redact, unit + ' run')
+    const t = fill(unit, 1_000_000) + end
+    let best = Infinity
+    for (let i = 0; i < 3; i++) { const t0 = performance.now(); redact(t); best = Math.min(best, performance.now() - t0) }
+    expect([unit, best < 2000]).toEqual([unit, true])
+  })
