@@ -16,12 +16,16 @@ import { isValidPatternId, renderAction, rowCount, withoutIds } from '../lib/ren
 import { shownScoresOf, shownUpdate } from '../lib/state'
 import { sanitizeResp, pyLoads } from '../lib/pyjson'
 import { CONTROL_MARK, redactSafe } from '../lib/redact'
+import { accountHome } from '../io/usermsg'
 import { cpSlice } from '../lib/text'
 
 export const ACTION_MS = 6000, QUERY_MAX = 400
 const FRAMED = '\n' + FRAMING_LINE
 const done = new WeakMap<Load, string>()  // the claim: the task session id last claimed (main only, tasks are sequential), so it never grows
 const waiting = new WeakMap<Load, Pending>()  // the one action whose answer was not there when its tool ended (main only)
+const homeAsked = new WeakSet<Load>()  // the account-home lookup started (once per load, whatever its outcome)
+// the passwd account home for the home rule: started once per load for a bound project whose server announced the action search, never awaited here
+export function lookupHome($: any, L: Load): void { if (homeAsked.has(L)) return; homeAsked.add(L); void accountHome($, L).catch(() => undefined) }
 const LISTING = /^\s*(ls|ll|la|tree|pwd)(\s|$)/
 const FILE_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 
@@ -64,12 +68,13 @@ export async function startAction($: any, L: Load, e: any): Promise<Pending | nu
     if ((e as any).agentId || L.interactive === false) return null
     const s = await ensure($, L)
     if (!s || await disabled($, s) || !await actionTriggerAnnounced($, s)) return null
+    lookupHome($, L)
     const st = await readState($, s, 'main')
     const tsid: string | undefined = st?.task_session_id
     if (!tsid || st.task_origin) return null  // no task yet, or a machine task
     if (done.get(L) === tsid) return null  // claimed already: the later steps of the task read no switch
     const full = e.tool === 'Bash' && await fullStepsEnabled($, s).catch(() => false)  // the learn trace's reading (env + stored server word); a failed read = off
-    const query = actionQuery(e, s.cwd, st.user_prompt ?? '', [await $.env.get('HOME'), L.acctHome], full)  // the account home: cached at session start, never looked up here
+    const query = actionQuery(e, s.cwd, st.user_prompt ?? '', L.acctHome ? [await $.env.get('HOME'), L.acctHome] : [], full)  // no path until the account home lookup succeeded (failed or still running: fail closed)
     if (!query) return null
     if (await authHeld($, s)) return null  // before the claim: a session that cannot search does not spend it (the control arm searches too: counterfactual)
     const script = await engineScript($, 'search.js')
