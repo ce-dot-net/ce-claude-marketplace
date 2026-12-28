@@ -326,8 +326,8 @@ reading) the whole command after `redactSafe`, cut to 400 code points; with full
 (`/^\s*([a-z][\w.-]*)/`); otherwise only the word `run`. A file tool (Read, Edit, Write, MultiEdit, NotebookEdit) sends its project-relative path
 only inside the project, never from a home-rooted session (the working folder is the env HOME or the account home or above either, letter case
 ignored) and never with a dot segment; without a readable account home no file path is sent. The account home (passwd entry) is looked up once per
-load, at session start or at the first action search, only for a bound project whose server announced the search; until that lookup succeeded
-(failed or still running) no path is sent.
+session in bound interactive sessions (already so since the attached-texts consent check, 8.4.21); the action search starts one only if none has
+run (at session start or at its first search, only for a bound project whose server announced it). Until the account home is known no path is sent.
 The trivial rule of the learn (`lib/trace.ts`): a text that is nothing but one ace command or `/plugin` line is skipped; a brief that mentions one is not skipped by this rule.
 
 What stays Python, because a mod cannot do it: the detached learn child and launcher (a child of `$.process.spawn` dies with the module, types
