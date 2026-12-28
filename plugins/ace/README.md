@@ -29,7 +29,7 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   or as no substantial work, or one whose learn is parked, still had its first command sent as the search query. For a
   file tool (Read, Edit, Write, MultiEdit, NotebookEdit) it sends the file's path only when it lies inside the project,
   never from a home-rooted session (a working folder that is your home or above it) and never with a dot segment
-  (`.ssh`, `.env`, `..`); without a readable account home no file path is sent. That is the case where the account entry cannot be read: on Windows, in a container without `getent` (and without `id -P`), or when the lookup takes longer than 5 seconds; the search then runs with the operation word and the beginning of the task text, without a path.
+  (`.ssh`, `.env`, `..`); without a readable account home no file path is sent. That is the case where the account entry cannot be read: on a system without `/bin/sh`, in a container without `getent` (and without `id -P`), or when the lookup takes longer than 5 seconds; the search then runs with the operation word and the beginning of the task text, without a path.
 - **Trivial texts are not learned.** A text that is nothing but one ace command or `/plugin` line is skipped; a brief that mentions one is not skipped by this rule.
 - **Redaction before anything leaves the machine**, with one rule set (`mod/lib/redact.ts`): secret-named keys, known
   token prefixes (AWS, Google, GitLab, Stripe, Hugging Face, GitHub, Slack, npm, `sk-` keys, JWTs), PEM private
