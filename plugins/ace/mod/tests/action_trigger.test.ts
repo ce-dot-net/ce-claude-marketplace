@@ -19,7 +19,7 @@ import S100 from './fixtures/search_100.ts'
 import { CWD, HOME, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, host, settle, spawn, submit } from './helpers.ts'
 import { switchFileFor } from '../lib/cohort.ts'
 import { ACCT_HOME_SH } from '../lib/sh.ts'
-import { actionQuery } from '../handlers/action_trigger.ts'
+import { actionQuery, queryHomes } from '../handlers/action_trigger.ts'
 import { mergeState } from '../lib/state.ts'
 import { pyDumps, pyLoads } from '../lib/pyjson.ts'
 
@@ -561,14 +561,17 @@ test('(ah2) account home lookup failed, an ordinary project: no path (without a 
   expect(acts(h).length).toBe(1)
   expect(queryOf(acts(h)[0]!)).not.toContain('src/deep')
 })
-test('(ah3) account home lookup still running at the first file step: no path (fail closed)', async ($, on) => {
-  // the announcement arrives with the prompt search (stored off at session start): the lookup starts at the first file step and is not awaited there
-  const { h } = await setup($, on, { files: { [SW]: JSON.stringify({ on: false, at: T0S, org: 'org_t', project: PRJ }) } })
-  expect(homeRuns(h)).toBe(0)
-  await $.tool.call(READ as any)
-  expect(acts(h).length).toBe(1)
-  expect(queryOf(acts(h)[0]!)).not.toContain('src/deep')
-  expect(homeRuns(h)).toBe(1)
+test('(ah3) account home not yet known (lookup pending or failed): the homes the action search uses are none, so no path is sent', async () => {
+  expect(queryHomes(HOME, undefined)).toEqual([])
+  noPath(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, queryHomes(HOME, undefined)), 'src/a.py')
+  expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, queryHomes(HOME, HOME))).toContain('read src/a.py')
+})
+// why the pending state is not tested wired: in a bound interactive session the attached-texts consent gates await the lookup before the first tool step
+for (const noCap of [false, true]) test(`(ah3b) a bound interactive session: the account home lookup has settled before the first tool step (search ${noCap ? 'not ' : ''}announced)`, async ($, on) => {
+  let settled = 0
+  const { h } = await setup($, on, { noCap, acctHomeRun: (res: any) => Promise.resolve(res(0, `u:x:501:20:U:${HOME}:/bin/sh\n`)).then((x: any) => { settled++; return x }) })
+  expect(homeRuns(h)).toBeGreaterThan(0)
+  expect(settled).toBe(homeRuns(h))
 })
 test('(ah4) account home lookup succeeded, an ordinary project: the path is sent; the lookup ran once', async ($, on) => {
   const { h } = await setup($, on)
@@ -583,11 +586,14 @@ test('(ah5) an unbound project: no account home lookup process is started', asyn
   expect(acts(h).length).toBe(0)
   expect(homeRuns(h)).toBe(0)
 })
-test('(ah6) the action search not announced: no account home lookup process is started', async ($, on) => {
+// the attached-texts consent gates do their own account home lookup in a bound interactive session (8.4.21); the action search must add none
+test('(ah6) the action search not announced: the action search starts no lookup of its own (the consent gates may run theirs)', async ($, on) => {
   const { h } = await setup($, on, { noCap: true })
+  const before = homeRuns(h)
   await $.tool.call(READ as any)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' } as any)
   expect(acts(h).length).toBe(0)
-  expect(homeRuns(h)).toBe(0)
+  expect(homeRuns(h)).toBe(before)
 })
 
 test('(s) the row caps: lesson_ids at most 50, each id and the retrieval_id at most 64 chars', async ($, on) => {
