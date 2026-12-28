@@ -1,4 +1,4 @@
-// Key words of other languages (lib/redact_words.ts, list tests-fixtures/redact-keywords/key_words_v1.json): a listed word gets the treatment of the
+// Key words of other languages (lib/redact_words.ts, list tests-fixtures/redact-keywords/key_words_v2.json): a listed word gets the treatment of the
 // English word of its class in every form the English word has, and the match reading (invisible characters, full-width ASCII, Unicode spaces,
 // look-alike letters, \u escapes) holds for the English words too. Values are invented.
 import { expect } from 'claude-code/testing'

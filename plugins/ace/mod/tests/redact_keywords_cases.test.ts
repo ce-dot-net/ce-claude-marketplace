@@ -1,4 +1,4 @@
-// The shared key word cases (tests-fixtures/redact-keywords/cases_keywords_v1.json, twin fixtures/redact_keywords_cases.ts) and the differential
+// The shared key word cases (tests-fixtures/redact-keywords/cases_keywords_v2.json, twin fixtures/redact_keywords_cases.ts) and the differential
 // against the released redaction (frozen copy redact_8430/ = v8.4.30): no character v8.4.30 hides is readable here.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'

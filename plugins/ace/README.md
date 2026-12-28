@@ -33,7 +33,7 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
 - **Trivial texts are not learned.** A text that is nothing but one ace command or `/plugin` line is skipped; a brief that mentions one is not skipped by this rule.
 - **Redaction before anything leaves the machine**, with one rule set (`mod/lib/redact.ts`): secret-named keys (English
   and German, and the listed words for password, passphrase, secret, PIN and token of other languages,
-  `tests-fixtures/redact-keywords/key_words_v1.json`, with the treatment of the English word), known
+  `tests-fixtures/redact-keywords/key_words_v2.json`, with the treatment of the English word), known
   token prefixes (AWS, Google, GitLab, Stripe, Hugging Face, GitHub, Slack, npm, `sk-` keys, JWTs), PEM private
   keys, `.env`-style lines (also behind a `grep -n`, `cat -n` or YAML `- ` prefix), `user:password@host`, `.netrc`,
   `.pgpass`, docker `auth`, Netscape cookie-jar lines, PHP `define('..._KEY', ...)` and long high-entropy strings.

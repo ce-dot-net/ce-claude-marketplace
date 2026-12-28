@@ -9735,5 +9735,352 @@
    "after"
   ],
   "note": "as password: the lines below up to the next blank line"
+ },
+ {
+  "id": "own2:leyndarmal.hide",
+  "source": "own2",
+  "input": "leyndarmál: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "leyndarmál"
+  ]
+ },
+ {
+  "id": "own2:leyndarmal.keep",
+  "source": "own2",
+  "input": "leyndarmálin: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "leyndarmálin: Zq9xK7wP"
+  ],
+  "note": "the plural definite form is another word; the listed word is leyndarmal"
+ },
+ {
+  "id": "own2:saladus.hide",
+  "source": "own2",
+  "input": "{\"saladus\": \"Zq9xK7wP\"}",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "saladus"
+  ]
+ },
+ {
+  "id": "own2:saladus.keep",
+  "source": "own2",
+  "input": "saladuse: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "saladuse: Zq9xK7wP"
+  ],
+  "note": "the genitive is another word; the listed word is saladus"
+ },
+ {
+  "id": "own2:pinkood.hide",
+  "source": "own2",
+  "input": "PINKOOD=Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "PINKOOD"
+  ]
+ },
+ {
+  "id": "own2:pinkood.keep",
+  "source": "own2",
+  "input": "pinkoodid: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "pinkoodid: Zq9xK7wP"
+  ],
+  "note": "the plural is another word; the listed word is pinkood"
+ },
+ {
+  "id": "own2:pinkods.hide",
+  "source": "own2",
+  "input": "./run --pinkods Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "./run --pinkods"
+  ]
+ },
+ {
+  "id": "own2:pinkods.keep",
+  "source": "own2",
+  "input": "pinkodu: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "pinkodu: Zq9xK7wP"
+  ],
+  "note": "the accusative is another word; the listed word is pinkods"
+ },
+ {
+  "id": "own2:noslepums.hide",
+  "source": "own2",
+  "input": "noslēpums: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "noslēpums"
+  ]
+ },
+ {
+  "id": "own2:noslepums.keep",
+  "source": "own2",
+  "input": "noslēpumi: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "noslēpumi: Zq9xK7wP"
+  ],
+  "note": "the plural is another word; the listed word is noslepums"
+ },
+ {
+  "id": "own2:cyfrinach.hide",
+  "source": "own2",
+  "input": "curl -H \"x-cyfrinach: Zq9xK7wP\" https://h.example.test",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "x-cyfrinach"
+  ]
+ },
+ {
+  "id": "own2:cyfrinach.keep",
+  "source": "own2",
+  "input": "cyfrinachau: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "cyfrinachau: Zq9xK7wP"
+  ],
+  "note": "the plural is another word; the listed word is cyfrinach"
+ },
+ {
+  "id": "own2:iphasiwedi.hide",
+  "source": "own2",
+  "input": "iphasiwedi = Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "iphasiwedi = "
+  ]
+ },
+ {
+  "id": "own2:iphasiwedi.keep",
+  "source": "own2",
+  "input": "amaphasiwedi: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "amaphasiwedi: Zq9xK7wP"
+  ],
+  "note": "the plural (another prefix) is another word; the listed word is iphasiwedi"
+ },
+ {
+  "id": "own2:imfihlo.hide",
+  "source": "own2",
+  "input": "export APP_IMFIHLO=\"Zq9xK7wP\"",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "export APP_IMFIHLO"
+  ]
+ },
+ {
+  "id": "own2:imfihlo.keep",
+  "source": "own2",
+  "input": "izimfihlo: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "izimfihlo: Zq9xK7wP"
+  ],
+  "note": "the plural (another prefix) is another word; the listed word is imfihlo"
+ },
+ {
+  "id": "own2:kalmar_sirri.hide",
+  "source": "own2",
+  "input": "kalmar sirri: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "kalmar sirri"
+  ]
+ },
+ {
+  "id": "own2:kalmar_sirri.keep",
+  "source": "own2",
+  "input": "kalmar: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "kalmar: Zq9xK7wP"
+  ],
+  "note": "one word of the phrase alone (also a place name); the listed word is kalmar sirri"
+ },
+ {
+  "id": "own2:lambar_sirri.hide",
+  "source": "own2",
+  "input": "lambar_sirri=Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "lambar_sirri"
+  ]
+ },
+ {
+  "id": "own2:lambar_sirri.keep",
+  "source": "own2",
+  "input": "lambar: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "lambar: Zq9xK7wP"
+  ],
+  "note": "one word of the phrase alone (number); the listed word is lambar sirri"
+ },
+ {
+  "id": "own2:parol.hide",
+  "source": "own2",
+  "input": "parol: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "parol"
+  ]
+ },
+ {
+  "id": "own2:parol.keep",
+  "source": "own2",
+  "input": "parole: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "parole: Zq9xK7wP"
+  ],
+  "note": "parole (and parola, parolee) are other words; the listed word is parol"
+ },
+ {
+  "id": "own2:salalause.hide",
+  "source": "own2",
+  "input": "- name: salalause\n  value: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "- name: salalause",
+   "value: "
+  ]
+ },
+ {
+  "id": "own2:salalause.keep",
+  "source": "own2",
+  "input": "salalauseet: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "salalauseet: Zq9xK7wP"
+  ],
+  "note": "the plural is another word; the listed word is salalause"
+ },
+ {
+  "id": "own2:lihim.hide",
+  "source": "own2",
+  "input": "{\"user.lihim\": \"Zq9xK7wP\"}",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "{\"user.lihim\": "
+  ]
+ },
+ {
+  "id": "own2:lihim.keep",
+  "source": "own2",
+  "input": "palihim: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "palihim: Zq9xK7wP"
+  ],
+  "note": "a word with a prefix (secretly) is another word; the listed word is lihim"
+ },
+ {
+  "id": "own2:fjalekalimi.hide",
+  "source": "own2",
+  "input": "fjalëkalimi: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "fjalëkalimi"
+  ]
+ },
+ {
+  "id": "own2:fjalekalimi.keep",
+  "source": "own2",
+  "input": "fjalëkalimin: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "fjalëkalimin: Zq9xK7wP"
+  ],
+  "note": "the accusative is another word; the listed word is fjalekalimi"
+ },
+ {
+  "id": "own2:sekreti.hide",
+  "source": "own2",
+  "input": "sekreti:\n\nZq9xK7wP\n\nnext",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "sekreti:",
+   "next"
+  ]
+ },
+ {
+  "id": "own2:sekreti.keep",
+  "source": "own2",
+  "input": "sekretit: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "sekretit: Zq9xK7wP"
+  ],
+  "note": "the plural is another word; the listed word is sekreti"
  }
 ]
