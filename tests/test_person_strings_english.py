@@ -15,7 +15,8 @@ PLUGIN = Path(__file__).resolve().parents[1] / 'plugins' / 'ace'
 EXEMPT = {
     'mod/lib/redact_rules.ts': 'redaction rules matched against typed text (German secret words)',
     'mod/lib/redact.ts': 'redaction engine regexes over typed text (umlauts in secret names: passwort_für, kennwörter)',
-    'mod/lib/declare.ts': "NONE_WORDS parses the model's declaration line ('keine' is what the model may write)",
+    'mod/lib/redact_key_words.ts': 'redaction key word list matched against typed text (key words of other languages, accent fold table)',
+    'mod/lib/declare.ts':"NONE_WORDS parses the model's declaration line ('keine' is what the model may write)",
 }
 
 UMLAUT = re.compile(r'[äöüÄÖÜß]')

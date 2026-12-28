@@ -31,7 +31,9 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   never from a home-rooted session (a working folder that is your home or above it) and never with a dot segment
   (`.ssh`, `.env`, `..`); without a readable account home no file path is sent. That is the case where the account entry cannot be read: on a system without `/bin/sh`, in a container without `getent` (and without `id -P`), or when the lookup takes longer than 5 seconds; the search then runs with the operation word and the beginning of the task text, without a path.
 - **Trivial texts are not learned.** A text that is nothing but one ace command or `/plugin` line is skipped; a brief that mentions one is not skipped by this rule.
-- **Redaction before anything leaves the machine**, with one rule set (`mod/lib/redact.ts`): secret-named keys, known
+- **Redaction before anything leaves the machine**, with one rule set (`mod/lib/redact.ts`): secret-named keys (English
+  and German, and the listed words for password, passphrase, secret, PIN and token of other languages,
+  `tests-fixtures/redact-keywords/key_words_v1.json`, with the treatment of the English word), known
   token prefixes (AWS, Google, GitLab, Stripe, Hugging Face, GitHub, Slack, npm, `sk-` keys, JWTs), PEM private
   keys, `.env`-style lines (also behind a `grep -n`, `cat -n` or YAML `- ` prefix), `user:password@host`, `.netrc`,
   `.pgpass`, docker `auth`, Netscape cookie-jar lines, PHP `define('..._KEY', ...)` and long high-entropy strings.
@@ -79,9 +81,11 @@ command argument without a keyword, a `.netrc` entry spread over several lines (
 on lines of their own), a `name:` / `value:` pair with a blank line between the two lines (`- name: DB_PASSWORD`, an empty
 line, then `value: x`: only directly adjacent lines count), a YAML flow-style pair on one line (`{name: DB_PASSWORD,
 value: x}`), a JSON name/value value that is never closed (broken JSON such as `{"name": "API_KEY", "value": "abc\"`, where
-the last quote is escaped), and encoded or exotic separators: a fullwidth `：` or `＝`
-between key and value, or a secret that only appears percent- or JSON-escaped (`%3D`, `\u003d`) is not recognized by the
-key rules. Do not paste secrets into prompts or commands.
+the last quote is escaped), a percent-escaped key or separator (`%3D`), a value behind a word that is not on the key word
+list, a listed phrase that is not in its plain form (`motDePasse`, two blanks or an escape inside it) and a
+secret told in a sentence without a `:` or `=`. Full-width ASCII, Unicode spaces, invisible characters such as U+200B, the
+look-alike letters U+212A, U+017F, U+0130, U+0131 and `\uXXXX` escapes are read through for the key words.
+Do not paste secrets into prompts or commands.
 Personal data it does not recognize: names and postal addresses, internationalized domains (`xn--…` or non-ASCII) and quoted
 local parts outside an `email` key, a national phone number without a keyword or key, and it redacts a `+` followed by 11-15
 digits with a valid country code and no separator even when it is a constant in a diff (`+491701234567`). Also not recognized: a

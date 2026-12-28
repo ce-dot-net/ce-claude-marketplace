@@ -10,6 +10,8 @@ import { toolRec } from '../lib/trace.ts'
 import { CWD, HOME, HUMAN } from './helpers.ts'
 
 const V = 'Zq9xK7wP', R = '[redacted]'
+// the value of the parity forms: the '!' keeps key and value out of one high-entropy run (that layer would hide the key text too)
+const VP = 'Zq9x!K7wP'
 // the readable characters of an output (every label removed)
 const visible = (o: string) => o.replace(/\[redacted(?::[A-Za-z0-9_.:-]*)?\]/g, '')
 const join = (w: string, sep: string) => w.split(' ').join(sep)
@@ -18,26 +20,28 @@ const OPEN_END = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx
 
 // the forms of a key word: prose, JSON, header, URL query, NAME=value, export, flags, dotted key, escaped JSON, Markdown, a value on a later line
 const FORMS: [string, (w: string) => string][] = [
-  ['prose colon', w => `${w}: ${V}\nnext line\n\nafter`],
-  ['prose equals', w => `${w} = ${V} tail`],
-  ['json', w => `{"${w}": "${V}", "port": 1}`],
-  ['header', w => `curl -H "x-${join(w, '-')}: ${V}" https://h.example.test`],
-  ['url query', w => `https://h.example.test/x?${join(w, '-')}=${V}&page=2`],
-  ['name=value', w => `db_${join(w, '_')}=${V}`],
-  ['export', w => `export app_${join(w, '_')}="${V}"`],
-  ['flag equals', w => `./run --${join(w, '-')}=${V} --verbose`],
-  ['flag blank', w => `./run --${join(w, '-')} ${V}`],
-  ['dotted key', w => `cfg.${join(w, '_')}: ${V}`],
-  ['escaped json', w => `{\\"${w}\\": \\"${V}\\"}`],
-  ['markdown', w => `**${w}**: ${V}`],
-  ['later line', w => `${w}:\n\n${V}`],
+  ['prose colon', w => `${w}: ${VP}\nnext line\n\nafter`],
+  ['prose equals', w => `${w} = ${VP} tail`],
+  ['json', w => `{"${w}": "${VP}", "port": 1}`],
+  ['header', w => `curl -H "x-${join(w, '-')}: ${VP}" https://h.example.test`],
+  ['url query', w => `https://h.example.test/x?${join(w, '-')}=${VP}&page=2`],
+  ['name=value', w => `db_${join(w, '_')}=${VP}`],
+  ['export', w => `export app_${join(w, '_')}="${VP}"`],
+  ['flag equals', w => `./run --${join(w, '-')}=${VP} --verbose`],
+  ['flag blank', w => `./run --${join(w, '-')} ${VP}`],
+  ['dotted key', w => `cfg.${join(w, '_')}: ${VP}`],
+  ['escaped json', w => `{\\"${w}\\": \\"${VP}\\"}`],
+  ['markdown', w => `**${w}**: ${VP}`],
+  ['later line', w => `${w}:\n\n${VP}`],
 ]
 
 test('a secret-class word is treated as "password" in every form: the same characters stay readable', () => {
   const bad: string[] = []
   for (const w of WORDS.secret) for (const [form, t] of FORMS) {
-    const want = visible(redact(t('password'))).split('password').join(w), got = visible(redact(t(w)))
-    if (got !== want || got.includes(V)) bad.push(`${w} / ${form}`)
+    const want = visible(redact(t('password'))), out = visible(redact(t(w)))
+    // the key as this form writes it (a phrase joined by '-' or '_' in names and flags), read back as 'password'
+    const r = [join(w, '-'), join(w, '_'), w].find(x => out.includes(x)) ?? w
+    if (out.split(r).join('password') !== want || out.includes(VP)) bad.push(`${w} / ${form}`)
   }
   expect(bad).toEqual([])
 })
@@ -66,25 +70,25 @@ test('a listed word glued to other letters is no key word; a word ending in Han 
   const bad: string[] = []
   for (const w of WORDS.secret) {
     if (!w.includes(' ') && !OPEN_END.test(w)) for (const t of [`x${w}: ${V}`, `${w}x: ${V}`]) if (redact(t) !== t) bad.push(t)
-    if (OPEN_END.test(w) && redact(`abc${w}: ${V}`).includes(V)) bad.push(`abc${w}`)
+    if (!w.includes(' ') && OPEN_END.test(w) && redact(`abc${w}: ${V}`).includes(V)) bad.push(`abc${w}`)
   }
   expect(bad).toEqual([])
   for (const t of ['userSenha: ' + V, 'senha2: ' + V, 'SENHA_ADMIN=' + V, 'x-senha-hash: ' + V, 'Nueva contraseña: ' + V, 'Mot de passe : ' + V, 'MOT_DE_PASSE=' + V,
     '新しいパスワード：' + V, '用户密码：' + V, 'ŞİFRE: ' + V, 'Contraseña: ' + V, 'ｓｅｎｈａ：' + V, 'HASŁO=' + V, 'Jelszó: ' + V, 'lykilorð: ' + V])
-    expect([t, redact(t).includes(V)]).toEqual([t, true])
+    expect([t, redact(t).includes(V)]).toEqual([t, false])
 })
 
 test('a key-class word is treated as ".key": code, literals and bare numbers stay, a plain value goes', () => {
   const bad: string[] = []
   const KEYF: ((w: string) => string)[] = [w => `x.${w}: ${V}`, w => `x.${w}=${V}`, w => `x.${w} = (a, b)`, w => `x.${w} = getValue()`, w => `x.${w}: null`,
-    w => `x.${w}: 42`, w => `{"x.${w}": true, "port": 1}`, w => `x.${w} = {a: b}`, w => `x.${w}: "${V}"`]
+    w => `x.${w}: 42`, w => `{"x.${w}": true, "port": 1}`, w => `x.${w} = {a: b}`, w => `x.${w}: "${V}"`, w => `x.${w}=x.${w}`, w => `f(x.${w}=x.${w}, y)`]
   for (const w of WORDS.key) for (const t of KEYF) {
     const want = visible(redact(t('key'))).split('key').join(w), got = visible(redact(t(w)))
     if (got !== want) bad.push(t(w))
   }
   expect(bad).toEqual([])
   for (const w of WORDS.key) {
-    expect([w, redact(`${w}: ${V}`).includes(V), redact(`${w} = getToken()`), redact(`--${w} ${V}`).includes(V)]).toEqual([w, true, `${w} = getToken()`, true])
+    expect([w, redact(`${w}: ${V}`).includes(V), redact(`${w} = getToken()`), redact(`--${w} ${V}`).includes(V)]).toEqual([w, false, `${w} = getToken()`, false])
     expect(deepRedact({ [w]: V })[w]).toBe(R)
   }
 })

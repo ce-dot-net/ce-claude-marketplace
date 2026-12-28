@@ -1,0 +1,9739 @@
+[
+ {
+  "id": "v2:hide.es.prose_colon.mixed.ascii.1",
+  "source": "v2",
+  "input": "contraseña: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.es.prose_eq.mixed.ascii.2",
+  "source": "v2",
+  "input": "contraseña = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.es.json.mixed.ascii.3",
+  "source": "v2",
+  "input": "{\"contraseña\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:already_hidden.es.env_export.mixed.ascii.4",
+  "source": "v2",
+  "input": "export CONTRASENA=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "v2:already_hidden.es.env_cmd.mixed.ascii.5",
+  "source": "v2",
+  "input": "CONTRASENA=Qz7fAkEp9Lm ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "v2:hide.es.env_cmd.short.ascii.6",
+  "source": "v2",
+  "input": "CONTRASENA=fakezq42 ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "CONTRASENA"
+  ]
+ },
+ {
+  "id": "v2:hide.es.flag_eq.mixed.ascii.7",
+  "source": "v2",
+  "input": "./run.sh --contraseña=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.es.flag_space.mixed.ascii.8",
+  "source": "v2",
+  "input": "./run.sh --contraseña Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.es.header.mixed.ascii.9",
+  "source": "v2",
+  "input": "curl -H \"contraseña: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.prose_colon.mixed.ascii.10",
+  "source": "v2",
+  "input": "senha: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.prose_eq.mixed.ascii.11",
+  "source": "v2",
+  "input": "senha = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.json.mixed.ascii.12",
+  "source": "v2",
+  "input": "{\"senha\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.pt.env_export.mixed.ascii.13",
+  "source": "v2",
+  "input": "export SENHA=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "SENHA"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.env_cmd.mixed.ascii.14",
+  "source": "v2",
+  "input": "SENHA=Qz7fAkEp9Lm ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "SENHA"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.env_cmd.short.ascii.15",
+  "source": "v2",
+  "input": "SENHA=fakezq42 ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "SENHA"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.flag_eq.mixed.ascii.16",
+  "source": "v2",
+  "input": "./run.sh --senha=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.flag_space.mixed.ascii.17",
+  "source": "v2",
+  "input": "./run.sh --senha Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.header.mixed.ascii.18",
+  "source": "v2",
+  "input": "curl -H \"senha: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ]
+ },
+ {
+  "id": "v2:hide.fr.prose_colon.mixed.ascii.19",
+  "source": "v2",
+  "input": "mot de passe: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "passe"
+  ]
+ },
+ {
+  "id": "v2:hide.fr.prose_eq.mixed.ascii.20",
+  "source": "v2",
+  "input": "mot de passe = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "passe"
+  ]
+ },
+ {
+  "id": "v2:hide.fr.json.mixed.ascii.21",
+  "source": "v2",
+  "input": "{\"mot de passe\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "passe"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:already_hidden.fr.env_export.mixed.ascii.22",
+  "source": "v2",
+  "input": "export MOT_DE_PASSE=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "v2:already_hidden.fr.env_cmd.mixed.ascii.23",
+  "source": "v2",
+  "input": "MOT_DE_PASSE=Qz7fAkEp9Lm ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "v2:hide.fr.env_cmd.short.ascii.24",
+  "source": "v2",
+  "input": "MOT_DE_PASSE=fakezq42 ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "MOT_DE_PASSE"
+  ]
+ },
+ {
+  "id": "v2:already_hidden.fr.flag_eq.mixed.ascii.25",
+  "source": "v2",
+  "input": "./run.sh --mot-de-passe=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "v2:hide.fr.flag_space.mixed.ascii.26",
+  "source": "v2",
+  "input": "./run.sh --mot-de-passe Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "mot-de-passe"
+  ]
+ },
+ {
+  "id": "v2:hide.fr.header.mixed.ascii.27",
+  "source": "v2",
+  "input": "curl -H \"mot-de-passe: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "mot-de-passe"
+  ]
+ },
+ {
+  "id": "v2:hide.it.prose_colon.mixed.ascii.28",
+  "source": "v2",
+  "input": "chiave: Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.it.prose_eq.mixed.ascii.29",
+  "source": "v2",
+  "input": "chiave = Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.it.json.mixed.ascii.30",
+  "source": "v2",
+  "input": "{\"chiave\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.it.env_export.mixed.ascii.31",
+  "source": "v2",
+  "input": "export CHIAVE=Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.it.env_cmd.mixed.ascii.32",
+  "source": "v2",
+  "input": "CHIAVE=Qz7fAkEp9Lm ./deploy.sh",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.it.env_cmd.short.ascii.33",
+  "source": "v2",
+  "input": "CHIAVE=fakezq42 ./deploy.sh",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "fakezq42"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.it.flag_eq.mixed.ascii.34",
+  "source": "v2",
+  "input": "./run.sh --chiave=Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.it.flag_space.mixed.ascii.35",
+  "source": "v2",
+  "input": "./run.sh --chiave Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.it.header.mixed.ascii.36",
+  "source": "v2",
+  "input": "curl -H \"chiave: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.pl.prose_colon.mixed.ascii.37",
+  "source": "v2",
+  "input": "hasło: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "hasło"
+  ]
+ },
+ {
+  "id": "v2:hide.pl.prose_eq.mixed.ascii.38",
+  "source": "v2",
+  "input": "hasło = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "hasło"
+  ]
+ },
+ {
+  "id": "v2:hide.pl.json.mixed.ascii.39",
+  "source": "v2",
+  "input": "{\"hasło\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "hasło"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.pl.env_export.mixed.ascii.40",
+  "source": "v2",
+  "input": "export HASLO=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "HASLO"
+  ]
+ },
+ {
+  "id": "v2:hide.pl.env_cmd.mixed.ascii.41",
+  "source": "v2",
+  "input": "HASLO=Qz7fAkEp9Lm ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "HASLO"
+  ]
+ },
+ {
+  "id": "v2:hide.pl.env_cmd.short.ascii.42",
+  "source": "v2",
+  "input": "HASLO=fakezq42 ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "HASLO"
+  ]
+ },
+ {
+  "id": "v2:hide.pl.flag_eq.mixed.ascii.43",
+  "source": "v2",
+  "input": "./run.sh --hasło=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "hasło"
+  ]
+ },
+ {
+  "id": "v2:hide.pl.flag_space.mixed.ascii.44",
+  "source": "v2",
+  "input": "./run.sh --hasło Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "hasło"
+  ]
+ },
+ {
+  "id": "v2:hide.pl.header.mixed.ascii.45",
+  "source": "v2",
+  "input": "curl -H \"hasło: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "hasło"
+  ]
+ },
+ {
+  "id": "v2:hide.tr.prose_colon.mixed.ascii.46",
+  "source": "v2",
+  "input": "şifre: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "şifre"
+  ]
+ },
+ {
+  "id": "v2:hide.tr.prose_eq.mixed.ascii.47",
+  "source": "v2",
+  "input": "şifre = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "şifre"
+  ]
+ },
+ {
+  "id": "v2:hide.tr.json.mixed.ascii.48",
+  "source": "v2",
+  "input": "{\"şifre\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "şifre"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.tr.env_export.mixed.ascii.49",
+  "source": "v2",
+  "input": "export SIFRE=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "SIFRE"
+  ]
+ },
+ {
+  "id": "v2:hide.tr.env_cmd.mixed.ascii.50",
+  "source": "v2",
+  "input": "SIFRE=Qz7fAkEp9Lm ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "SIFRE"
+  ]
+ },
+ {
+  "id": "v2:hide.tr.env_cmd.short.ascii.51",
+  "source": "v2",
+  "input": "SIFRE=fakezq42 ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "SIFRE"
+  ]
+ },
+ {
+  "id": "v2:hide.tr.flag_eq.mixed.ascii.52",
+  "source": "v2",
+  "input": "./run.sh --şifre=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "şifre"
+  ]
+ },
+ {
+  "id": "v2:hide.tr.flag_space.mixed.ascii.53",
+  "source": "v2",
+  "input": "./run.sh --şifre Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "şifre"
+  ]
+ },
+ {
+  "id": "v2:hide.tr.header.mixed.ascii.54",
+  "source": "v2",
+  "input": "curl -H \"şifre: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "şifre"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.prose_colon.mixed.ascii.55",
+  "source": "v2",
+  "input": "пароль: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.prose_eq.mixed.ascii.56",
+  "source": "v2",
+  "input": "пароль = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.json.mixed.ascii.57",
+  "source": "v2",
+  "input": "{\"пароль\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.ru.env_export.mixed.ascii.58",
+  "source": "v2",
+  "input": "export ПАРОЛЬ=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "ПАРОЛЬ"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.env_cmd.mixed.ascii.59",
+  "source": "v2",
+  "input": "ПАРОЛЬ=Qz7fAkEp9Lm ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "ПАРОЛЬ"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.env_cmd.short.ascii.60",
+  "source": "v2",
+  "input": "ПАРОЛЬ=fakezq42 ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "ПАРОЛЬ"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.flag_eq.mixed.ascii.61",
+  "source": "v2",
+  "input": "./run.sh --пароль=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.flag_space.mixed.ascii.62",
+  "source": "v2",
+  "input": "./run.sh --пароль Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.header.mixed.ascii.63",
+  "source": "v2",
+  "input": "curl -H \"пароль: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.uk.prose_colon.mixed.ascii.64",
+  "source": "v2",
+  "input": "секретний ключ: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "ключ"
+  ]
+ },
+ {
+  "id": "v2:hide.uk.prose_eq.mixed.ascii.65",
+  "source": "v2",
+  "input": "секретний ключ = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "ключ"
+  ]
+ },
+ {
+  "id": "v2:hide.uk.json.mixed.ascii.66",
+  "source": "v2",
+  "input": "{\"секретний ключ\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "ключ"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.uk.env_export.mixed.ascii.67",
+  "source": "v2",
+  "input": "export КЛЮЧ=Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: ключ"
+ },
+ {
+  "id": "v2:hide.uk.env_cmd.mixed.ascii.68",
+  "source": "v2",
+  "input": "КЛЮЧ=Qz7fAkEp9Lm ./deploy.sh",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: ключ"
+ },
+ {
+  "id": "v2:hide.uk.env_cmd.short.ascii.69",
+  "source": "v2",
+  "input": "КЛЮЧ=fakezq42 ./deploy.sh",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "fakezq42"
+  ],
+  "note": "a word left out as ordinary: ключ"
+ },
+ {
+  "id": "v2:hide.uk.flag_eq.mixed.ascii.70",
+  "source": "v2",
+  "input": "./run.sh --секретний-ключ=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "секретний-ключ"
+  ]
+ },
+ {
+  "id": "v2:hide.uk.flag_space.mixed.ascii.71",
+  "source": "v2",
+  "input": "./run.sh --секретний-ключ Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "секретний-ключ"
+  ]
+ },
+ {
+  "id": "v2:hide.uk.header.mixed.ascii.72",
+  "source": "v2",
+  "input": "curl -H \"секретний-ключ: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "секретний-ключ"
+  ]
+ },
+ {
+  "id": "v2:hide.el.prose_colon.mixed.ascii.73",
+  "source": "v2",
+  "input": "κωδικός πρόσβασης: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "πρόσβασης"
+  ]
+ },
+ {
+  "id": "v2:hide.el.prose_eq.mixed.ascii.74",
+  "source": "v2",
+  "input": "κωδικός πρόσβασης = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "πρόσβασης"
+  ]
+ },
+ {
+  "id": "v2:hide.el.json.mixed.ascii.75",
+  "source": "v2",
+  "input": "{\"κωδικός πρόσβασης\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "πρόσβασης"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.el.env_export.mixed.ascii.76",
+  "source": "v2",
+  "input": "export ΚΩΔΙΚΟΣ=Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: κωδικος"
+ },
+ {
+  "id": "v2:hide.el.env_cmd.mixed.ascii.77",
+  "source": "v2",
+  "input": "ΚΩΔΙΚΟΣ=Qz7fAkEp9Lm ./deploy.sh",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: κωδικος"
+ },
+ {
+  "id": "v2:hide.el.env_cmd.short.ascii.78",
+  "source": "v2",
+  "input": "ΚΩΔΙΚΟΣ=fakezq42 ./deploy.sh",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "fakezq42"
+  ],
+  "note": "a word left out as ordinary: κωδικος"
+ },
+ {
+  "id": "v2:hide.el.flag_eq.mixed.ascii.79",
+  "source": "v2",
+  "input": "./run.sh --κωδικός-πρόσβασης=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "κωδικός-πρόσβασης"
+  ]
+ },
+ {
+  "id": "v2:hide.el.flag_space.mixed.ascii.80",
+  "source": "v2",
+  "input": "./run.sh --κωδικός-πρόσβασης Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "κωδικός-πρόσβασης"
+  ]
+ },
+ {
+  "id": "v2:hide.el.header.mixed.ascii.81",
+  "source": "v2",
+  "input": "curl -H \"κωδικός-πρόσβασης: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "κωδικός-πρόσβασης"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.prose_colon.mixed.ascii.82",
+  "source": "v2",
+  "input": "パスワード: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.prose_eq.mixed.ascii.83",
+  "source": "v2",
+  "input": "パスワード = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.json.mixed.ascii.84",
+  "source": "v2",
+  "input": "{\"パスワード\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.ja.env_line.mixed.ascii.85",
+  "source": "v2",
+  "input": "パスワード=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.flag_eq.mixed.ascii.86",
+  "source": "v2",
+  "input": "./run.sh --パスワード=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.flag_space.mixed.ascii.87",
+  "source": "v2",
+  "input": "./run.sh --パスワード Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.header.mixed.ascii.88",
+  "source": "v2",
+  "input": "curl -H \"パスワード: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hans.prose_colon.mixed.ascii.89",
+  "source": "v2",
+  "input": "密码: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密码"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hans.prose_eq.mixed.ascii.90",
+  "source": "v2",
+  "input": "密码 = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密码"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hans.json.mixed.ascii.91",
+  "source": "v2",
+  "input": "{\"密码\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密码"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.zh-Hans.env_line.mixed.ascii.92",
+  "source": "v2",
+  "input": "密码=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密码"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hans.flag_eq.mixed.ascii.93",
+  "source": "v2",
+  "input": "./run.sh --密码=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密码"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hans.flag_space.mixed.ascii.94",
+  "source": "v2",
+  "input": "./run.sh --密码 Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密码"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hans.header.mixed.ascii.95",
+  "source": "v2",
+  "input": "curl -H \"密码: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密码"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hant.prose_colon.mixed.ascii.96",
+  "source": "v2",
+  "input": "密碼: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密碼"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hant.prose_eq.mixed.ascii.97",
+  "source": "v2",
+  "input": "密碼 = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密碼"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hant.json.mixed.ascii.98",
+  "source": "v2",
+  "input": "{\"密碼\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密碼"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.zh-Hant.env_line.mixed.ascii.99",
+  "source": "v2",
+  "input": "密碼=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密碼"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hant.flag_eq.mixed.ascii.100",
+  "source": "v2",
+  "input": "./run.sh --密碼=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密碼"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hant.flag_space.mixed.ascii.101",
+  "source": "v2",
+  "input": "./run.sh --密碼 Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密碼"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hant.header.mixed.ascii.102",
+  "source": "v2",
+  "input": "curl -H \"密碼: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密碼"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.prose_colon.mixed.ascii.103",
+  "source": "v2",
+  "input": "비밀번호: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.prose_eq.mixed.ascii.104",
+  "source": "v2",
+  "input": "비밀번호 = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.json.mixed.ascii.105",
+  "source": "v2",
+  "input": "{\"비밀번호\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.ko.env_line.mixed.ascii.106",
+  "source": "v2",
+  "input": "비밀번호=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.flag_eq.mixed.ascii.107",
+  "source": "v2",
+  "input": "./run.sh --비밀번호=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.flag_space.mixed.ascii.108",
+  "source": "v2",
+  "input": "./run.sh --비밀번호 Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.header.mixed.ascii.109",
+  "source": "v2",
+  "input": "curl -H \"비밀번호: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.prose_colon.mixed.ascii.110",
+  "source": "v2",
+  "input": "كلمة المرور: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "المرور"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.prose_eq.mixed.ascii.111",
+  "source": "v2",
+  "input": "كلمة المرور = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "المرور"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.json.mixed.ascii.112",
+  "source": "v2",
+  "input": "{\"كلمة المرور\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "المرور"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.ar.env_line.mixed.ascii.113",
+  "source": "v2",
+  "input": "كلمة_المرور=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "المرور"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.flag_eq.mixed.ascii.114",
+  "source": "v2",
+  "input": "./run.sh --كلمة-المرور=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "كلمة-المرور"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.flag_space.mixed.ascii.115",
+  "source": "v2",
+  "input": "./run.sh --كلمة-المرور Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "كلمة-المرور"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.header.mixed.ascii.116",
+  "source": "v2",
+  "input": "curl -H \"كلمة-المرور: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "كلمة-المرور"
+  ]
+ },
+ {
+  "id": "v2:hide.he.prose_colon.mixed.ascii.117",
+  "source": "v2",
+  "input": "סיסמה: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "סיסמה"
+  ]
+ },
+ {
+  "id": "v2:hide.he.prose_eq.mixed.ascii.118",
+  "source": "v2",
+  "input": "סיסמה = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "סיסמה"
+  ]
+ },
+ {
+  "id": "v2:hide.he.json.mixed.ascii.119",
+  "source": "v2",
+  "input": "{\"סיסמה\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "סיסמה"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.he.env_line.mixed.ascii.120",
+  "source": "v2",
+  "input": "סיסמה=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "סיסמה"
+  ]
+ },
+ {
+  "id": "v2:hide.he.flag_eq.mixed.ascii.121",
+  "source": "v2",
+  "input": "./run.sh --סיסמה=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "סיסמה"
+  ]
+ },
+ {
+  "id": "v2:hide.he.flag_space.mixed.ascii.122",
+  "source": "v2",
+  "input": "./run.sh --סיסמה Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "סיסמה"
+  ]
+ },
+ {
+  "id": "v2:hide.he.header.mixed.ascii.123",
+  "source": "v2",
+  "input": "curl -H \"סיסמה: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "סיסמה"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.prose_colon.mixed.ascii.124",
+  "source": "v2",
+  "input": "पासवर्ड: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.prose_eq.mixed.ascii.125",
+  "source": "v2",
+  "input": "पासवर्ड = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.json.mixed.ascii.126",
+  "source": "v2",
+  "input": "{\"पासवर्ड\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.hi.env_line.mixed.ascii.127",
+  "source": "v2",
+  "input": "पासवर्ड=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.flag_eq.mixed.ascii.128",
+  "source": "v2",
+  "input": "./run.sh --पासवर्ड=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.flag_space.mixed.ascii.129",
+  "source": "v2",
+  "input": "./run.sh --पासवर्ड Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.header.mixed.ascii.130",
+  "source": "v2",
+  "input": "curl -H \"पासवर्ड: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.th.prose_colon.mixed.ascii.131",
+  "source": "v2",
+  "input": "รหัสผ่าน: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "รหัสผ่าน"
+  ]
+ },
+ {
+  "id": "v2:hide.th.prose_eq.mixed.ascii.132",
+  "source": "v2",
+  "input": "รหัสผ่าน = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "รหัสผ่าน"
+  ]
+ },
+ {
+  "id": "v2:hide.th.json.mixed.ascii.133",
+  "source": "v2",
+  "input": "{\"รหัสผ่าน\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "รหัสผ่าน"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.th.env_line.mixed.ascii.134",
+  "source": "v2",
+  "input": "รหัสผ่าน=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "รหัสผ่าน"
+  ]
+ },
+ {
+  "id": "v2:hide.th.flag_eq.mixed.ascii.135",
+  "source": "v2",
+  "input": "./run.sh --รหัสผ่าน=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "รหัสผ่าน"
+  ]
+ },
+ {
+  "id": "v2:hide.th.flag_space.mixed.ascii.136",
+  "source": "v2",
+  "input": "./run.sh --รหัสผ่าน Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "รหัสผ่าน"
+  ]
+ },
+ {
+  "id": "v2:hide.th.header.mixed.ascii.137",
+  "source": "v2",
+  "input": "curl -H \"รหัสผ่าน: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "รหัสผ่าน"
+  ]
+ },
+ {
+  "id": "v2:hide.vi.prose_colon.mixed.ascii.138",
+  "source": "v2",
+  "input": "mật khẩu: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "khẩu"
+  ]
+ },
+ {
+  "id": "v2:hide.vi.prose_eq.mixed.ascii.139",
+  "source": "v2",
+  "input": "mật khẩu = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "khẩu"
+  ]
+ },
+ {
+  "id": "v2:hide.vi.json.mixed.ascii.140",
+  "source": "v2",
+  "input": "{\"mật khẩu\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "khẩu"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:hide.vi.env_export.mixed.ascii.141",
+  "source": "v2",
+  "input": "export MAT_KHAU=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "MAT_KHAU"
+  ]
+ },
+ {
+  "id": "v2:hide.vi.env_cmd.mixed.ascii.142",
+  "source": "v2",
+  "input": "MAT_KHAU=Qz7fAkEp9Lm ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "MAT_KHAU"
+  ]
+ },
+ {
+  "id": "v2:hide.vi.env_cmd.short.ascii.143",
+  "source": "v2",
+  "input": "MAT_KHAU=fakezq42 ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "MAT_KHAU"
+  ]
+ },
+ {
+  "id": "v2:hide.vi.flag_eq.mixed.ascii.144",
+  "source": "v2",
+  "input": "./run.sh --mật-khẩu=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "mật-khẩu"
+  ]
+ },
+ {
+  "id": "v2:hide.vi.flag_space.mixed.ascii.145",
+  "source": "v2",
+  "input": "./run.sh --mật-khẩu Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "mật-khẩu"
+  ]
+ },
+ {
+  "id": "v2:hide.vi.header.mixed.ascii.146",
+  "source": "v2",
+  "input": "curl -H \"mật-khẩu: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "mật-khẩu"
+  ]
+ },
+ {
+  "id": "v2:hide.id.prose_colon.mixed.ascii.147",
+  "source": "v2",
+  "input": "kata sandi: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "sandi"
+  ]
+ },
+ {
+  "id": "v2:hide.id.prose_eq.mixed.ascii.148",
+  "source": "v2",
+  "input": "kata sandi = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "sandi"
+  ]
+ },
+ {
+  "id": "v2:hide.id.json.mixed.ascii.149",
+  "source": "v2",
+  "input": "{\"kata sandi\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "sandi"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:already_hidden.id.env_export.mixed.ascii.150",
+  "source": "v2",
+  "input": "export KATA_SANDI=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "v2:already_hidden.id.env_cmd.mixed.ascii.151",
+  "source": "v2",
+  "input": "KATA_SANDI=Qz7fAkEp9Lm ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "v2:hide.id.env_cmd.short.ascii.152",
+  "source": "v2",
+  "input": "KATA_SANDI=fakezq42 ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "KATA_SANDI"
+  ]
+ },
+ {
+  "id": "v2:already_hidden.id.flag_eq.mixed.ascii.153",
+  "source": "v2",
+  "input": "./run.sh --kata-sandi=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "v2:hide.id.flag_space.mixed.ascii.154",
+  "source": "v2",
+  "input": "./run.sh --kata-sandi Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "kata-sandi"
+  ]
+ },
+ {
+  "id": "v2:hide.id.header.mixed.ascii.155",
+  "source": "v2",
+  "input": "curl -H \"kata-sandi: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "kata-sandi"
+  ]
+ },
+ {
+  "id": "v2:hide.nl.prose_colon.mixed.ascii.156",
+  "source": "v2",
+  "input": "wachtwoord: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "wachtwoord"
+  ]
+ },
+ {
+  "id": "v2:hide.nl.prose_eq.mixed.ascii.157",
+  "source": "v2",
+  "input": "wachtwoord = Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "wachtwoord"
+  ]
+ },
+ {
+  "id": "v2:hide.nl.json.mixed.ascii.158",
+  "source": "v2",
+  "input": "{\"wachtwoord\": \"Qz7fAkEp9Lm\", \"port\": 8080}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "wachtwoord"
+  ],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:already_hidden.nl.env_export.mixed.ascii.159",
+  "source": "v2",
+  "input": "export WACHTWOORD=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "v2:already_hidden.nl.env_cmd.mixed.ascii.160",
+  "source": "v2",
+  "input": "WACHTWOORD=Qz7fAkEp9Lm ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "v2:hide.nl.env_cmd.short.ascii.161",
+  "source": "v2",
+  "input": "WACHTWOORD=fakezq42 ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "WACHTWOORD"
+  ]
+ },
+ {
+  "id": "v2:already_hidden.nl.flag_eq.mixed.ascii.162",
+  "source": "v2",
+  "input": "./run.sh --wachtwoord=Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "v2:hide.nl.flag_space.mixed.ascii.163",
+  "source": "v2",
+  "input": "./run.sh --wachtwoord Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "wachtwoord"
+  ]
+ },
+ {
+  "id": "v2:hide.nl.header.mixed.ascii.164",
+  "source": "v2",
+  "input": "curl -H \"wachtwoord: Qz7fAkEp9Lm\" https://api.example.invalid/v1",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "wachtwoord"
+  ]
+ },
+ {
+  "id": "v2:hide.es.prose_colon.mixed.ascii.165",
+  "source": "v2",
+  "input": "clave: Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: clave"
+ },
+ {
+  "id": "v2:already_hidden.es.json.b64.ascii.166",
+  "source": "v2",
+  "input": "{\"clave\": \"ZmFrZS12YWx1ZS1mb3ItdGVzdHM=\"}",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "clave"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.prose_colon.symbols.ascii.167",
+  "source": "v2",
+  "input": "chave: f@ke!Pw#42x",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "note": "a word left out as ordinary: chave"
+ },
+ {
+  "id": "v2:already_hidden.fr.prose_colon.b64.ascii.168",
+  "source": "v2",
+  "input": "jeton: ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "jeton"
+  ]
+ },
+ {
+  "id": "v2:hide.fr.json.short.ascii.169",
+  "source": "v2",
+  "input": "{\"jeton\": \"fakezq42\"}",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "jeton"
+  ]
+ },
+ {
+  "id": "v2:hide.it.prose_colon.hex.ascii.170",
+  "source": "v2",
+  "input": "segreto: deadbeefcafe0123456789abcdeffeed",
+  "group": "hide",
+  "must_hide": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "must_keep": [
+   "segreto"
+  ]
+ },
+ {
+  "id": "v2:hide.pl.prose_colon.short.ascii.171",
+  "source": "v2",
+  "input": "klucz: fakezq42",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "fakezq42"
+  ],
+  "note": "a word left out as ordinary: klucz"
+ },
+ {
+  "id": "v2:hide.pl.json.symbols.ascii.172",
+  "source": "v2",
+  "input": "{\"klucz\": \"f@ke!Pw#42x\"}",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "note": "a word left out as ordinary: klucz"
+ },
+ {
+  "id": "v2:hide.tr.prose_colon.mixed.ascii.173",
+  "source": "v2",
+  "input": "anahtar: Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: anahtar"
+ },
+ {
+  "id": "v2:hide.ru.prose_colon.symbols.ascii.174",
+  "source": "v2",
+  "input": "ключ: f@ke!Pw#42x",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "note": "a word left out as ordinary: ключ"
+ },
+ {
+  "id": "v2:hide.ru.json.hex.ascii.175",
+  "source": "v2",
+  "input": "{\"ключ\": \"deadbeefcafe0123456789abcdeffeed\"}",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "note": "a word left out as ordinary: ключ"
+ },
+ {
+  "id": "v2:already_hidden.uk.prose_colon.b64.ascii.176",
+  "source": "v2",
+  "input": "токен: ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "токен"
+  ]
+ },
+ {
+  "id": "v2:hide.el.prose_colon.hex.ascii.177",
+  "source": "v2",
+  "input": "κλειδί: deadbeefcafe0123456789abcdeffeed",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "note": "a word left out as ordinary: κλειδί"
+ },
+ {
+  "id": "v2:hide.el.json.mixed.ascii.178",
+  "source": "v2",
+  "input": "{\"κλειδί\": \"Qz7fAkEp9Lm\"}",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: κλειδί"
+ },
+ {
+  "id": "v2:hide.ja.prose_colon.short.ascii.179",
+  "source": "v2",
+  "input": "秘密鍵: fakezq42",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "秘密鍵"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hans.prose_colon.mixed.ascii.180",
+  "source": "v2",
+  "input": "密钥: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密钥"
+  ]
+ },
+ {
+  "id": "v2:already_hidden.zh-Hans.json.b64.ascii.181",
+  "source": "v2",
+  "input": "{\"密钥\": \"ZmFrZS12YWx1ZS1mb3ItdGVzdHM=\"}",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "密钥"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hant.prose_colon.symbols.ascii.182",
+  "source": "v2",
+  "input": "金鑰: f@ke!Pw#42x",
+  "group": "hide",
+  "must_hide": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "must_keep": [
+   "金鑰"
+  ]
+ },
+ {
+  "id": "v2:already_hidden.ko.prose_colon.b64.ascii.183",
+  "source": "v2",
+  "input": "토큰: ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "토큰"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.json.short.ascii.184",
+  "source": "v2",
+  "input": "{\"토큰\": \"fakezq42\"}",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "토큰"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.prose_colon.hex.ascii.185",
+  "source": "v2",
+  "input": "مفتاح: deadbeefcafe0123456789abcdeffeed",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "note": "a word left out as ordinary: مفتاح"
+ },
+ {
+  "id": "v2:hide.he.prose_colon.short.ascii.186",
+  "source": "v2",
+  "input": "מפתח: fakezq42",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "fakezq42"
+  ],
+  "note": "a word left out as ordinary: מפתח"
+ },
+ {
+  "id": "v2:hide.he.json.symbols.ascii.187",
+  "source": "v2",
+  "input": "{\"מפתח\": \"f@ke!Pw#42x\"}",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "note": "a word left out as ordinary: מפתח"
+ },
+ {
+  "id": "v2:hide.hi.prose_colon.mixed.ascii.188",
+  "source": "v2",
+  "input": "कुंजी: Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: कुंजी"
+ },
+ {
+  "id": "v2:hide.th.prose_colon.symbols.ascii.189",
+  "source": "v2",
+  "input": "โทเค็น: f@ke!Pw#42x",
+  "group": "hide",
+  "must_hide": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "must_keep": [
+   "โทเค็น"
+  ]
+ },
+ {
+  "id": "v2:hide.th.json.hex.ascii.190",
+  "source": "v2",
+  "input": "{\"โทเค็น\": \"deadbeefcafe0123456789abcdeffeed\"}",
+  "group": "hide",
+  "must_hide": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "must_keep": [
+   "โทเค็น"
+  ]
+ },
+ {
+  "id": "v2:already_hidden.vi.prose_colon.b64.ascii.191",
+  "source": "v2",
+  "input": "khóa: ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "khóa"
+  ]
+ },
+ {
+  "id": "v2:hide.id.prose_colon.hex.ascii.192",
+  "source": "v2",
+  "input": "kunci: deadbeefcafe0123456789abcdeffeed",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "note": "a word left out as ordinary: kunci"
+ },
+ {
+  "id": "v2:hide.id.json.mixed.ascii.193",
+  "source": "v2",
+  "input": "{\"kunci\": \"Qz7fAkEp9Lm\"}",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: kunci"
+ },
+ {
+  "id": "v2:hide.nl.prose_colon.short.ascii.194",
+  "source": "v2",
+  "input": "sleutel: fakezq42",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "fakezq42"
+  ],
+  "note": "a word left out as ordinary: sleutel"
+ },
+ {
+  "id": "v2:hide.es.prose_colon.symbols.ascii.195",
+  "source": "v2",
+  "input": "contraseña: f@ke!Pw#42x",
+  "group": "hide",
+  "must_hide": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.es.prose_colon.hex.ascii.196",
+  "source": "v2",
+  "input": "contraseña: deadbeefcafe0123456789abcdeffeed",
+  "group": "hide",
+  "must_hide": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:already_hidden.es.prose_colon.b64.ascii.197",
+  "source": "v2",
+  "input": "contraseña: ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.es.prose_colon.b64short.ascii.198",
+  "source": "v2",
+  "input": "contraseña: ZmFrZS1zZWNyZXQ",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS1zZWNyZXQ",
+   "ZmFrZ",
+   "NyZXQ"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.es.prose_colon.short.ascii.199",
+  "source": "v2",
+  "input": "contraseña: fakezq42",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.es.prose_colon.passphrase.ascii.200",
+  "source": "v2",
+  "input": "contraseña: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.it.prose_colon.symbols.ascii.201",
+  "source": "v2",
+  "input": "chiave: f@ke!Pw#42x",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.it.prose_colon.hex.ascii.202",
+  "source": "v2",
+  "input": "chiave: deadbeefcafe0123456789abcdeffeed",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:already_hidden.it.prose_colon.b64.ascii.203",
+  "source": "v2",
+  "input": "chiave: ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "chiave"
+  ]
+ },
+ {
+  "id": "v2:hide.it.prose_colon.b64short.ascii.204",
+  "source": "v2",
+  "input": "chiave: ZmFrZS1zZWNyZXQ",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "ZmFrZS1zZWNyZXQ",
+   "ZmFrZ",
+   "NyZXQ"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.it.prose_colon.short.ascii.205",
+  "source": "v2",
+  "input": "chiave: fakezq42",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "fakezq42"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.it.prose_colon.passphrase.ascii.206",
+  "source": "v2",
+  "input": "chiave: \"violet pancake orbit drummer\"",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.ru.prose_colon.symbols.ascii.207",
+  "source": "v2",
+  "input": "пароль: f@ke!Pw#42x",
+  "group": "hide",
+  "must_hide": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.prose_colon.hex.ascii.208",
+  "source": "v2",
+  "input": "пароль: deadbeefcafe0123456789abcdeffeed",
+  "group": "hide",
+  "must_hide": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:already_hidden.ru.prose_colon.b64.ascii.209",
+  "source": "v2",
+  "input": "пароль: ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.prose_colon.b64short.ascii.210",
+  "source": "v2",
+  "input": "пароль: ZmFrZS1zZWNyZXQ",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS1zZWNyZXQ",
+   "ZmFrZ",
+   "NyZXQ"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.prose_colon.short.ascii.211",
+  "source": "v2",
+  "input": "пароль: fakezq42",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.prose_colon.passphrase.ascii.212",
+  "source": "v2",
+  "input": "пароль: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.prose_colon.symbols.ascii.213",
+  "source": "v2",
+  "input": "パスワード: f@ke!Pw#42x",
+  "group": "hide",
+  "must_hide": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.prose_colon.hex.ascii.214",
+  "source": "v2",
+  "input": "パスワード: deadbeefcafe0123456789abcdeffeed",
+  "group": "hide",
+  "must_hide": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:already_hidden.ja.prose_colon.b64.ascii.215",
+  "source": "v2",
+  "input": "パスワード: ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.prose_colon.b64short.ascii.216",
+  "source": "v2",
+  "input": "パスワード: ZmFrZS1zZWNyZXQ",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS1zZWNyZXQ",
+   "ZmFrZ",
+   "NyZXQ"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.prose_colon.short.ascii.217",
+  "source": "v2",
+  "input": "パスワード: fakezq42",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.prose_colon.passphrase.ascii.218",
+  "source": "v2",
+  "input": "パスワード: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.prose_colon.symbols.ascii.219",
+  "source": "v2",
+  "input": "비밀번호: f@ke!Pw#42x",
+  "group": "hide",
+  "must_hide": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.prose_colon.hex.ascii.220",
+  "source": "v2",
+  "input": "비밀번호: deadbeefcafe0123456789abcdeffeed",
+  "group": "hide",
+  "must_hide": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:already_hidden.ko.prose_colon.b64.ascii.221",
+  "source": "v2",
+  "input": "비밀번호: ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.prose_colon.b64short.ascii.222",
+  "source": "v2",
+  "input": "비밀번호: ZmFrZS1zZWNyZXQ",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS1zZWNyZXQ",
+   "ZmFrZ",
+   "NyZXQ"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.prose_colon.short.ascii.223",
+  "source": "v2",
+  "input": "비밀번호: fakezq42",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.prose_colon.passphrase.ascii.224",
+  "source": "v2",
+  "input": "비밀번호: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.prose_colon.symbols.ascii.225",
+  "source": "v2",
+  "input": "पासवर्ड: f@ke!Pw#42x",
+  "group": "hide",
+  "must_hide": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.prose_colon.hex.ascii.226",
+  "source": "v2",
+  "input": "पासवर्ड: deadbeefcafe0123456789abcdeffeed",
+  "group": "hide",
+  "must_hide": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:already_hidden.hi.prose_colon.b64.ascii.227",
+  "source": "v2",
+  "input": "पासवर्ड: ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.prose_colon.b64short.ascii.228",
+  "source": "v2",
+  "input": "पासवर्ड: ZmFrZS1zZWNyZXQ",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS1zZWNyZXQ",
+   "ZmFrZ",
+   "NyZXQ"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.prose_colon.short.ascii.229",
+  "source": "v2",
+  "input": "पासवर्ड: fakezq42",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.prose_colon.passphrase.ascii.230",
+  "source": "v2",
+  "input": "पासवर्ड: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.id.prose_colon.symbols.ascii.231",
+  "source": "v2",
+  "input": "kata sandi: f@ke!Pw#42x",
+  "group": "hide",
+  "must_hide": [
+   "f@ke!Pw#42x",
+   "f@ke!",
+   "w#42x"
+  ],
+  "must_keep": [
+   "sandi"
+  ]
+ },
+ {
+  "id": "v2:hide.id.prose_colon.hex.ascii.232",
+  "source": "v2",
+  "input": "kata sandi: deadbeefcafe0123456789abcdeffeed",
+  "group": "hide",
+  "must_hide": [
+   "deadbeefcafe0123456789abcdeffeed",
+   "deadb",
+   "ffeed"
+  ],
+  "must_keep": [
+   "sandi"
+  ]
+ },
+ {
+  "id": "v2:already_hidden.id.prose_colon.b64.ascii.233",
+  "source": "v2",
+  "input": "kata sandi: ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS12YWx1ZS1mb3ItdGVzdHM=",
+   "ZmFrZ",
+   "zdHM="
+  ],
+  "must_keep": [
+   "sandi"
+  ]
+ },
+ {
+  "id": "v2:hide.id.prose_colon.b64short.ascii.234",
+  "source": "v2",
+  "input": "kata sandi: ZmFrZS1zZWNyZXQ",
+  "group": "hide",
+  "must_hide": [
+   "ZmFrZS1zZWNyZXQ",
+   "ZmFrZ",
+   "NyZXQ"
+  ],
+  "must_keep": [
+   "sandi"
+  ]
+ },
+ {
+  "id": "v2:hide.id.prose_colon.short.ascii.235",
+  "source": "v2",
+  "input": "kata sandi: fakezq42",
+  "group": "hide",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "sandi"
+  ]
+ },
+ {
+  "id": "v2:hide.id.prose_colon.passphrase.ascii.236",
+  "source": "v2",
+  "input": "kata sandi: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "sandi"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.json.passphrase.ascii.237",
+  "source": "v2",
+  "input": "{\"senha\": \"violet pancake orbit drummer\"}",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "senha"
+  ]
+ },
+ {
+  "id": "v2:hide.tr.json.passphrase.ascii.238",
+  "source": "v2",
+  "input": "{\"şifre\": \"violet pancake orbit drummer\"}",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "şifre"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.json.passphrase.ascii.239",
+  "source": "v2",
+  "input": "{\"パスワード\": \"violet pancake orbit drummer\"}",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.json.passphrase.ascii.240",
+  "source": "v2",
+  "input": "{\"كلمة المرور\": \"violet pancake orbit drummer\"}",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "المرور"
+  ]
+ },
+ {
+  "id": "v2:hide.vi.json.passphrase.ascii.241",
+  "source": "v2",
+  "input": "{\"mật khẩu\": \"violet pancake orbit drummer\"}",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "khẩu"
+  ]
+ },
+ {
+  "id": "v2:hide.es.prose_colon.mixed.fullwidth_colon.242",
+  "source": "v2",
+  "input": "contraseña：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.es.prose_eq.mixed.fullwidth_equals.243",
+  "source": "v2",
+  "input": "contraseña＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.prose_colon.mixed.fullwidth_colon.244",
+  "source": "v2",
+  "input": "senha：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.prose_eq.mixed.fullwidth_equals.245",
+  "source": "v2",
+  "input": "senha＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ]
+ },
+ {
+  "id": "v2:hide.fr.prose_colon.mixed.fullwidth_colon.246",
+  "source": "v2",
+  "input": "mot de passe：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "passe"
+  ]
+ },
+ {
+  "id": "v2:hide.fr.prose_eq.mixed.fullwidth_equals.247",
+  "source": "v2",
+  "input": "mot de passe＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "passe"
+  ]
+ },
+ {
+  "id": "v2:hide.it.prose_colon.mixed.fullwidth_colon.248",
+  "source": "v2",
+  "input": "chiave：Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.it.prose_eq.mixed.fullwidth_equals.249",
+  "source": "v2",
+  "input": "chiave＝Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.pl.prose_colon.mixed.fullwidth_colon.250",
+  "source": "v2",
+  "input": "hasło：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "hasło"
+  ]
+ },
+ {
+  "id": "v2:hide.pl.prose_eq.mixed.fullwidth_equals.251",
+  "source": "v2",
+  "input": "hasło＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "hasło"
+  ]
+ },
+ {
+  "id": "v2:hide.tr.prose_colon.mixed.fullwidth_colon.252",
+  "source": "v2",
+  "input": "şifre：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "şifre"
+  ]
+ },
+ {
+  "id": "v2:hide.tr.prose_eq.mixed.fullwidth_equals.253",
+  "source": "v2",
+  "input": "şifre＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "şifre"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.prose_colon.mixed.fullwidth_colon.254",
+  "source": "v2",
+  "input": "пароль：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.prose_eq.mixed.fullwidth_equals.255",
+  "source": "v2",
+  "input": "пароль＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.uk.prose_colon.mixed.fullwidth_colon.256",
+  "source": "v2",
+  "input": "секретний ключ：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "ключ"
+  ]
+ },
+ {
+  "id": "v2:hide.uk.prose_eq.mixed.fullwidth_equals.257",
+  "source": "v2",
+  "input": "секретний ключ＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "ключ"
+  ]
+ },
+ {
+  "id": "v2:hide.el.prose_colon.mixed.fullwidth_colon.258",
+  "source": "v2",
+  "input": "κωδικός πρόσβασης：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "πρόσβασης"
+  ]
+ },
+ {
+  "id": "v2:hide.el.prose_eq.mixed.fullwidth_equals.259",
+  "source": "v2",
+  "input": "κωδικός πρόσβασης＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "πρόσβασης"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.prose_colon.mixed.fullwidth_colon.260",
+  "source": "v2",
+  "input": "パスワード：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.prose_eq.mixed.fullwidth_equals.261",
+  "source": "v2",
+  "input": "パスワード＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hans.prose_colon.mixed.fullwidth_colon.262",
+  "source": "v2",
+  "input": "密码：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密码"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hans.prose_eq.mixed.fullwidth_equals.263",
+  "source": "v2",
+  "input": "密码＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密码"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hant.prose_colon.mixed.fullwidth_colon.264",
+  "source": "v2",
+  "input": "密碼：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密碼"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hant.prose_eq.mixed.fullwidth_equals.265",
+  "source": "v2",
+  "input": "密碼＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密碼"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.prose_colon.mixed.fullwidth_colon.266",
+  "source": "v2",
+  "input": "비밀번호：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.prose_eq.mixed.fullwidth_equals.267",
+  "source": "v2",
+  "input": "비밀번호＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.prose_colon.mixed.fullwidth_colon.268",
+  "source": "v2",
+  "input": "كلمة المرور：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "المرور"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.prose_eq.mixed.fullwidth_equals.269",
+  "source": "v2",
+  "input": "كلمة المرور＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "المرور"
+  ]
+ },
+ {
+  "id": "v2:hide.he.prose_colon.mixed.fullwidth_colon.270",
+  "source": "v2",
+  "input": "סיסמה：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "סיסמה"
+  ]
+ },
+ {
+  "id": "v2:hide.he.prose_eq.mixed.fullwidth_equals.271",
+  "source": "v2",
+  "input": "סיסמה＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "סיסמה"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.prose_colon.mixed.fullwidth_colon.272",
+  "source": "v2",
+  "input": "पासवर्ड：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.prose_eq.mixed.fullwidth_equals.273",
+  "source": "v2",
+  "input": "पासवर्ड＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.th.prose_colon.mixed.fullwidth_colon.274",
+  "source": "v2",
+  "input": "รหัสผ่าน：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "รหัสผ่าน"
+  ]
+ },
+ {
+  "id": "v2:hide.th.prose_eq.mixed.fullwidth_equals.275",
+  "source": "v2",
+  "input": "รหัสผ่าน＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "รหัสผ่าน"
+  ]
+ },
+ {
+  "id": "v2:hide.vi.prose_colon.mixed.fullwidth_colon.276",
+  "source": "v2",
+  "input": "mật khẩu：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "khẩu"
+  ]
+ },
+ {
+  "id": "v2:hide.vi.prose_eq.mixed.fullwidth_equals.277",
+  "source": "v2",
+  "input": "mật khẩu＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "khẩu"
+  ]
+ },
+ {
+  "id": "v2:hide.id.prose_colon.mixed.fullwidth_colon.278",
+  "source": "v2",
+  "input": "kata sandi：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "sandi"
+  ]
+ },
+ {
+  "id": "v2:hide.id.prose_eq.mixed.fullwidth_equals.279",
+  "source": "v2",
+  "input": "kata sandi＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "sandi"
+  ]
+ },
+ {
+  "id": "v2:hide.nl.prose_colon.mixed.fullwidth_colon.280",
+  "source": "v2",
+  "input": "wachtwoord：Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "wachtwoord"
+  ]
+ },
+ {
+  "id": "v2:hide.nl.prose_eq.mixed.fullwidth_equals.281",
+  "source": "v2",
+  "input": "wachtwoord＝Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "wachtwoord"
+  ]
+ },
+ {
+  "id": "v2:hide.es.prose_colon.mixed.space_ideographic.282",
+  "source": "v2",
+  "input": "contraseña　:　Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.it.prose_colon.mixed.space_nbsp.283",
+  "source": "v2",
+  "input": "chiave : Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.ru.prose_colon.mixed.space_thin.284",
+  "source": "v2",
+  "input": "пароль : Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.prose_colon.mixed.space_narrow_nbsp.285",
+  "source": "v2",
+  "input": "パスワード : Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.prose_colon.mixed.space_em.286",
+  "source": "v2",
+  "input": "비밀번호 : Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.prose_colon.mixed.space_math.287",
+  "source": "v2",
+  "input": "पासवर्ड : Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_zwsp.288",
+  "source": "v2",
+  "input": "password​: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.es.prose_colon.mixed.invisible_zwsp.289",
+  "source": "v2",
+  "input": "contraseña​: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_zwnj.290",
+  "source": "v2",
+  "input": "password‌: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.prose_colon.mixed.invisible_zwnj.291",
+  "source": "v2",
+  "input": "senha‌: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_zwj.292",
+  "source": "v2",
+  "input": "password‍: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.fr.prose_colon.mixed.invisible_zwj.293",
+  "source": "v2",
+  "input": "mot de passe‍: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "passe"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_lrm.294",
+  "source": "v2",
+  "input": "password‎: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.it.prose_colon.mixed.invisible_lrm.295",
+  "source": "v2",
+  "input": "chiave‎: Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: chiave"
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_rlm.296",
+  "source": "v2",
+  "input": "password‏: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.pl.prose_colon.mixed.invisible_rlm.297",
+  "source": "v2",
+  "input": "hasło‏: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "hasło"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_lre.298",
+  "source": "v2",
+  "input": "password‪: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.tr.prose_colon.mixed.invisible_lre.299",
+  "source": "v2",
+  "input": "şifre‪: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "şifre"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_rle.300",
+  "source": "v2",
+  "input": "password‫: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.prose_colon.mixed.invisible_rle.301",
+  "source": "v2",
+  "input": "пароль‫: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_pdf.302",
+  "source": "v2",
+  "input": "password‬: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.uk.prose_colon.mixed.invisible_pdf.303",
+  "source": "v2",
+  "input": "секретний ключ‬: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "ключ"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_lro.304",
+  "source": "v2",
+  "input": "password‭: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.el.prose_colon.mixed.invisible_lro.305",
+  "source": "v2",
+  "input": "κωδικός πρόσβασης‭: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "πρόσβασης"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_rlo.306",
+  "source": "v2",
+  "input": "password‮: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.prose_colon.mixed.invisible_rlo.307",
+  "source": "v2",
+  "input": "パスワード‮: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_lri.308",
+  "source": "v2",
+  "input": "password⁦: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hans.prose_colon.mixed.invisible_lri.309",
+  "source": "v2",
+  "input": "密码⁦: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密码"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_rli.310",
+  "source": "v2",
+  "input": "password⁧: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.zh-Hant.prose_colon.mixed.invisible_rli.311",
+  "source": "v2",
+  "input": "密碼⁧: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "密碼"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_fsi.312",
+  "source": "v2",
+  "input": "password⁨: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.ko.prose_colon.mixed.invisible_fsi.313",
+  "source": "v2",
+  "input": "비밀번호⁨: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "비밀번호"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_pdi.314",
+  "source": "v2",
+  "input": "password⁩: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.prose_colon.mixed.invisible_pdi.315",
+  "source": "v2",
+  "input": "كلمة المرور⁩: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "المرور"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_word_joiner.316",
+  "source": "v2",
+  "input": "password⁠: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.he.prose_colon.mixed.invisible_word_joiner.317",
+  "source": "v2",
+  "input": "סיסמה⁠: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "סיסמה"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.invisible_bom.318",
+  "source": "v2",
+  "input": "password﻿: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.hi.prose_colon.mixed.invisible_bom.319",
+  "source": "v2",
+  "input": "पासवर्ड﻿: Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "पासवर्ड"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.fullwidth_colon.320",
+  "source": "v2",
+  "input": "password：plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_eq.plain.fullwidth_equals.321",
+  "source": "v2",
+  "input": "password＝plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.space_ideographic.322",
+  "source": "v2",
+  "input": "password　:　plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "v2:hide.en.prose_colon.plain.fullwidth_letters.323",
+  "source": "v2",
+  "input": "ＰＡＳＳＷＯＲＤ: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "ＰＡＳＳ"
+  ]
+ },
+ {
+  "id": "v2:hide.en.env_cmd.plain.fullwidth_equals.324",
+  "source": "v2",
+  "input": "API_KEY＝plainvalue ./deploy.sh",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "API_KEY"
+  ]
+ },
+ {
+  "id": "v2:hide.en.json.plain.fullwidth_colon.325",
+  "source": "v2",
+  "input": "{\"token\"： \"plainvalue\"}",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "token"
+  ]
+ },
+ {
+  "id": "v2:hide.en.header.plain.invisible_zwsp.326",
+  "source": "v2",
+  "input": "curl -H \"X-Api-Key​: plainvalue\" https://api.example.invalid",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "X-Api-Key"
+  ]
+ },
+ {
+  "id": "v2:hide.es.email.email.idn.327",
+  "source": "v2",
+  "input": "contacto: josé.garcía@correo-ficticio.es",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "josé"
+  ],
+  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+ },
+ {
+  "id": "v2:hide.de.email.email.idn.328",
+  "source": "v2",
+  "input": "Kontakt: müller@firma-ficta.de",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "mü"
+  ],
+  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+ },
+ {
+  "id": "v2:hide.ru.email.email.idn.329",
+  "source": "v2",
+  "input": "почта: ivan@почта-вымысел.рф",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "ivan@",
+   "почта-вымысел"
+  ],
+  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+ },
+ {
+  "id": "v2:hide.ru.email.email.idn.330",
+  "source": "v2",
+  "input": "адрес: иван.петров@пример-вымысел.рф",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "иван",
+   "петров",
+   "пример-вымысел"
+  ],
+  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+ },
+ {
+  "id": "v2:hide.ja.email.email.idn.331",
+  "source": "v2",
+  "input": "連絡先：taro@例示会社.jp",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "taro@",
+   "例示会社"
+  ],
+  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+ },
+ {
+  "id": "v2:hide.tr.email.email.idn.332",
+  "source": "v2",
+  "input": "e-posta: ayşe.yılmaz@şirket-kurgu.com.tr",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "ayşe",
+   "yılmaz",
+   "şirket-kurgu"
+  ],
+  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+ },
+ {
+  "id": "v2:hide.zh-Hans.email.email.idn.333",
+  "source": "v2",
+  "input": "邮箱：张伟@虚构公司.中国",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "张伟",
+   "虚构公司"
+  ],
+  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+ },
+ {
+  "id": "v2:hide.el.email.email.idn.334",
+  "source": "v2",
+  "input": "επικοινωνία: γιώργος@παράδειγμα-ψευδές.ελ",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "γιώργος",
+   "παράδειγμα-ψευδές"
+  ],
+  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+ },
+ {
+  "id": "v2:keep.es.label_sentence.ordinary.ascii.335",
+  "source": "v2",
+  "input": "Nota: el servidor está listo",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Nota",
+   "el servidor está listo"
+  ]
+ },
+ {
+  "id": "v2:keep.es.config.ordinary.ascii.336",
+  "source": "v2",
+  "input": "puerto: 8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "puerto",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.es.config.ordinary.ascii.337",
+  "source": "v2",
+  "input": "nombre: María",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "nombre",
+   "María"
+  ]
+ },
+ {
+  "id": "v2:keep.es.config.ordinary.ascii.338",
+  "source": "v2",
+  "input": "ruta=/usr/local/bin",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "ruta",
+   "/usr/local/bin"
+  ]
+ },
+ {
+  "id": "v2:keep.es.config.ordinary.ascii.339",
+  "source": "v2",
+  "input": "fecha: 2026-12-28",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "fecha",
+   "2026-12-28"
+  ]
+ },
+ {
+  "id": "v2:keep.es.recipe.ordinary.ascii.340",
+  "source": "v2",
+  "input": "Harina: 200 g",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Harina",
+   "200 g"
+  ]
+ },
+ {
+  "id": "v2:keep.es.chat.ordinary.ascii.341",
+  "source": "v2",
+  "input": "Juan: hola, ¿cómo estás?",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Juan",
+   "hola, ¿cómo estás?"
+  ]
+ },
+ {
+  "id": "v2:keep.es.config.ordinary.ascii.342",
+  "source": "v2",
+  "input": "modo: producción",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "modo",
+   "producción"
+  ]
+ },
+ {
+  "id": "v2:keep.es.config.ordinary.ascii.343",
+  "source": "v2",
+  "input": "archivo: informe_final.pdf",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "archivo",
+   "informe_final.pdf"
+  ]
+ },
+ {
+  "id": "v2:keep.es.code.ordinary.ascii.344",
+  "source": "v2",
+  "input": "const nombre = \"María\";",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "const nombre",
+   "\"María\";"
+  ]
+ },
+ {
+  "id": "v2:keep.es.code.ordinary.ascii.345",
+  "source": "v2",
+  "input": "usuario = obtener_usuario(id)",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "usuario",
+   "obtener_usuario(id)"
+  ]
+ },
+ {
+  "id": "v2:keep.pt.label_sentence.ordinary.ascii.346",
+  "source": "v2",
+  "input": "Observação: o deploy terminou",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Observação",
+   "o deploy terminou"
+  ]
+ },
+ {
+  "id": "v2:keep.pt.config.ordinary.ascii.347",
+  "source": "v2",
+  "input": "versão: 1.2.3",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "versão",
+   "1.2.3"
+  ]
+ },
+ {
+  "id": "v2:keep.pt.config.ordinary.ascii.348",
+  "source": "v2",
+  "input": "ativo: true",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "ativo",
+   "true"
+  ]
+ },
+ {
+  "id": "v2:keep.pt.config.ordinary.ascii.349",
+  "source": "v2",
+  "input": "url: https://docs.example.org/guia",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "url",
+   "https://docs.example.org/guia"
+  ]
+ },
+ {
+  "id": "v2:keep.fr.label_sentence.ordinary.ascii.350",
+  "source": "v2",
+  "input": "Remarque : le serveur redémarre",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Remarque",
+   "le serveur redémarre"
+  ]
+ },
+ {
+  "id": "v2:keep.fr.config.ordinary.ascii.351",
+  "source": "v2",
+  "input": "couleur : #ff8800",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "couleur",
+   "#ff8800"
+  ]
+ },
+ {
+  "id": "v2:keep.fr.config.ordinary.ascii.352",
+  "source": "v2",
+  "input": "fichier: rapport.pdf",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "fichier",
+   "rapport.pdf"
+  ]
+ },
+ {
+  "id": "v2:keep.fr.chat.ordinary.ascii.353",
+  "source": "v2",
+  "input": "Marie : salut, ça va ?",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Marie",
+   "salut, ça va ?"
+  ]
+ },
+ {
+  "id": "v2:keep.it.label_sentence.ordinary.ascii.354",
+  "source": "v2",
+  "input": "Nota: il server è pronto",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Nota",
+   "il server è pronto"
+  ]
+ },
+ {
+  "id": "v2:keep.it.config.ordinary.ascii.355",
+  "source": "v2",
+  "input": "porta=8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "porta",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.it.recipe.ordinary.ascii.356",
+  "source": "v2",
+  "input": "Farina: 200 g",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Farina",
+   "200 g"
+  ]
+ },
+ {
+  "id": "v2:keep.pl.label_sentence.ordinary.ascii.357",
+  "source": "v2",
+  "input": "Uwaga: serwer działa",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Uwaga",
+   "serwer działa"
+  ]
+ },
+ {
+  "id": "v2:keep.pl.config.ordinary.ascii.358",
+  "source": "v2",
+  "input": "wersja: 2.4.1",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "wersja",
+   "2.4.1"
+  ]
+ },
+ {
+  "id": "v2:keep.pl.config.ordinary.ascii.359",
+  "source": "v2",
+  "input": "plik: raport.pdf",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "plik",
+   "raport.pdf"
+  ]
+ },
+ {
+  "id": "v2:keep.tr.label_sentence.ordinary.ascii.360",
+  "source": "v2",
+  "input": "Not: sunucu hazır",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Not",
+   "sunucu hazır"
+  ]
+ },
+ {
+  "id": "v2:keep.tr.config.ordinary.ascii.361",
+  "source": "v2",
+  "input": "bağlantı noktası: 443",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "bağlantı noktası",
+   "443"
+  ]
+ },
+ {
+  "id": "v2:keep.tr.config.ordinary.ascii.362",
+  "source": "v2",
+  "input": "tarih: 28.12.2026",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "tarih",
+   "28.12.2026"
+  ]
+ },
+ {
+  "id": "v2:keep.ru.label_sentence.ordinary.ascii.363",
+  "source": "v2",
+  "input": "Описание: сервер запущен успешно",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Описание",
+   "сервер запущен успешно"
+  ]
+ },
+ {
+  "id": "v2:keep.ru.config.ordinary.ascii.364",
+  "source": "v2",
+  "input": "версия: 1.2.3",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "версия",
+   "1.2.3"
+  ]
+ },
+ {
+  "id": "v2:keep.ru.config.ordinary.ascii.365",
+  "source": "v2",
+  "input": "путь: /var/log/app.log",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "путь",
+   "/var/log/app.log"
+  ]
+ },
+ {
+  "id": "v2:keep.ru.chat.ordinary.ascii.366",
+  "source": "v2",
+  "input": "Иван: привет, как дела?",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Иван",
+   "привет, как дела?"
+  ]
+ },
+ {
+  "id": "v2:keep.ru.config.ordinary.ascii.367",
+  "source": "v2",
+  "input": "режим = отладка",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "режим",
+   "отладка"
+  ]
+ },
+ {
+  "id": "v2:keep.uk.label_sentence.ordinary.ascii.368",
+  "source": "v2",
+  "input": "Примітка: сервер готовий",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Примітка",
+   "сервер готовий"
+  ]
+ },
+ {
+  "id": "v2:keep.uk.config.ordinary.ascii.369",
+  "source": "v2",
+  "input": "порт: 5432",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "порт",
+   "5432"
+  ]
+ },
+ {
+  "id": "v2:keep.el.label_sentence.ordinary.ascii.370",
+  "source": "v2",
+  "input": "Σημείωση: ο διακομιστής είναι έτοιμος",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Σημείωση",
+   "ο διακομιστής είναι έτοιμος"
+  ]
+ },
+ {
+  "id": "v2:keep.el.config.ordinary.ascii.371",
+  "source": "v2",
+  "input": "θύρα: 8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "θύρα",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.ja.label_sentence.ordinary.fullwidth.372",
+  "source": "v2",
+  "input": "説明：これはテストです",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "説明",
+   "これはテストです"
+  ]
+ },
+ {
+  "id": "v2:keep.ja.label_sentence.ordinary.fullwidth.373",
+  "source": "v2",
+  "input": "結果：成功しました",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "結果",
+   "成功しました"
+  ]
+ },
+ {
+  "id": "v2:keep.ja.config.ordinary.fullwidth.374",
+  "source": "v2",
+  "input": "バージョン：1.2.3",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "バージョン",
+   "1.2.3"
+  ]
+ },
+ {
+  "id": "v2:keep.ja.config.ordinary.fullwidth.375",
+  "source": "v2",
+  "input": "ポート：8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "ポート",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.ja.label_sentence.ordinary.fullwidth.376",
+  "source": "v2",
+  "input": "注意：先にバックアップを取ってください",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "注意",
+   "先にバックアップを取ってください"
+  ]
+ },
+ {
+  "id": "v2:keep.ja.label_sentence.ordinary.fullwidth.377",
+  "source": "v2",
+  "input": "注意：ファイル config.yaml を確認してください",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "注意",
+   "ファイル config.yaml を確認してください"
+  ]
+ },
+ {
+  "id": "v2:keep.zh-Hans.label_sentence.ordinary.fullwidth.378",
+  "source": "v2",
+  "input": "注意：请先备份数据",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "注意",
+   "请先备份数据"
+  ]
+ },
+ {
+  "id": "v2:keep.zh-Hans.config.ordinary.fullwidth.379",
+  "source": "v2",
+  "input": "端口：8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "端口",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.zh-Hans.config.ordinary.fullwidth.380",
+  "source": "v2",
+  "input": "日期：2026年12月28日",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "日期",
+   "2026年12月28日"
+  ]
+ },
+ {
+  "id": "v2:keep.zh-Hans.config.ordinary.fullwidth.381",
+  "source": "v2",
+  "input": "价格：100元",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "价格",
+   "100元"
+  ]
+ },
+ {
+  "id": "v2:keep.zh-Hans.config.ordinary.fullwidth.382",
+  "source": "v2",
+  "input": "版本：v2.0.1",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "版本",
+   "v2.0.1"
+  ]
+ },
+ {
+  "id": "v2:keep.zh-Hans.config.ordinary.fullwidth.383",
+  "source": "v2",
+  "input": "状态：成功",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "状态",
+   "成功"
+  ]
+ },
+ {
+  "id": "v2:keep.zh-Hant.label_sentence.ordinary.fullwidth.384",
+  "source": "v2",
+  "input": "說明：這是一個測試",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "說明",
+   "這是一個測試"
+  ]
+ },
+ {
+  "id": "v2:keep.zh-Hant.config.ordinary.fullwidth.385",
+  "source": "v2",
+  "input": "檔案：報告.pdf",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "檔案",
+   "報告.pdf"
+  ]
+ },
+ {
+  "id": "v2:keep.ko.label_sentence.ordinary.ascii.386",
+  "source": "v2",
+  "input": "참고: 서버가 준비되었습니다",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "참고",
+   "서버가 준비되었습니다"
+  ]
+ },
+ {
+  "id": "v2:keep.ko.config.ordinary.ascii.387",
+  "source": "v2",
+  "input": "포트: 8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "포트",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.ko.config.ordinary.ascii.388",
+  "source": "v2",
+  "input": "버전: 1.2.3",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "버전",
+   "1.2.3"
+  ]
+ },
+ {
+  "id": "v2:keep.ar.label_sentence.ordinary.ascii.389",
+  "source": "v2",
+  "input": "ملاحظة: الخادم جاهز",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "ملاحظة",
+   "الخادم جاهز"
+  ]
+ },
+ {
+  "id": "v2:keep.ar.config.ordinary.ascii.390",
+  "source": "v2",
+  "input": "المنفذ: 8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "المنفذ",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.he.label_sentence.ordinary.ascii.391",
+  "source": "v2",
+  "input": "הערה: השרת מוכן",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "הערה",
+   "השרת מוכן"
+  ]
+ },
+ {
+  "id": "v2:keep.he.config.ordinary.ascii.392",
+  "source": "v2",
+  "input": "פורט: 8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "פורט",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.he.config.ordinary.ascii.393",
+  "source": "v2",
+  "input": "שם‏: דני",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "שם‏",
+   "דני"
+  ]
+ },
+ {
+  "id": "v2:keep.hi.label_sentence.ordinary.ascii.394",
+  "source": "v2",
+  "input": "नोट: सर्वर तैयार है",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "नोट",
+   "सर्वर तैयार है"
+  ]
+ },
+ {
+  "id": "v2:keep.hi.config.ordinary.ascii.395",
+  "source": "v2",
+  "input": "पोर्ट: 8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "पोर्ट",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.th.label_sentence.ordinary.ascii.396",
+  "source": "v2",
+  "input": "หมายเหตุ: เซิร์ฟเวอร์พร้อมแล้ว",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "หมายเหตุ",
+   "เซิร์ฟเวอร์พร้อมแล้ว"
+  ]
+ },
+ {
+  "id": "v2:keep.th.config.ordinary.ascii.397",
+  "source": "v2",
+  "input": "พอร์ต: 8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "พอร์ต",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.vi.label_sentence.ordinary.ascii.398",
+  "source": "v2",
+  "input": "Ghi chú: máy chủ đã sẵn sàng",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Ghi chú",
+   "máy chủ đã sẵn sàng"
+  ]
+ },
+ {
+  "id": "v2:keep.vi.config.ordinary.ascii.399",
+  "source": "v2",
+  "input": "cổng: 8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "cổng",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.vi.config.ordinary.ascii.400",
+  "source": "v2",
+  "input": "phiên bản: 1.2.3",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "phiên bản",
+   "1.2.3"
+  ]
+ },
+ {
+  "id": "v2:keep.id.label_sentence.ordinary.ascii.401",
+  "source": "v2",
+  "input": "Catatan: server sudah siap",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Catatan",
+   "server sudah siap"
+  ]
+ },
+ {
+  "id": "v2:keep.id.config.ordinary.ascii.402",
+  "source": "v2",
+  "input": "port: 8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "port",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.id.recipe.ordinary.ascii.403",
+  "source": "v2",
+  "input": "Tepung: 200 g",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Tepung",
+   "200 g"
+  ]
+ },
+ {
+  "id": "v2:keep.nl.label_sentence.ordinary.ascii.404",
+  "source": "v2",
+  "input": "Opmerking: de server is klaar",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Opmerking",
+   "de server is klaar"
+  ]
+ },
+ {
+  "id": "v2:keep.nl.config.ordinary.ascii.405",
+  "source": "v2",
+  "input": "poort=8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "poort",
+   "8080"
+  ]
+ },
+ {
+  "id": "v2:keep.code.code.ordinary.ascii.406",
+  "source": "v2",
+  "input": "timeout=30",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "timeout",
+   "30"
+  ]
+ },
+ {
+  "id": "v2:keep.code.code.ordinary.ascii.407",
+  "source": "v2",
+  "input": "name: string",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "name",
+   "string"
+  ]
+ },
+ {
+  "id": "v2:keep.code.code.ordinary.ascii.408",
+  "source": "v2",
+  "input": "def f(x: int) -> str:",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "def f(x",
+   "int) -> str:"
+  ]
+ },
+ {
+  "id": "v2:keep.code.code.ordinary.ascii.409",
+  "source": "v2",
+  "input": "x = y + 1",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "x",
+   "y + 1"
+  ]
+ },
+ {
+  "id": "v2:keep.code.env.ordinary.ascii.410",
+  "source": "v2",
+  "input": "LOG_LEVEL=debug",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "LOG_LEVEL",
+   "debug"
+  ]
+ },
+ {
+  "id": "v2:keep.code.env.ordinary.ascii.411",
+  "source": "v2",
+  "input": "NODE_ENV=production",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "NODE_ENV",
+   "production"
+  ]
+ },
+ {
+  "id": "v2:keep.code.env.ordinary.ascii.412",
+  "source": "v2",
+  "input": "export PATH=/usr/local/bin:$PATH",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "export PATH",
+   "/usr/local/bin:$PATH"
+  ]
+ },
+ {
+  "id": "v2:keep.code.json.ordinary.ascii.413",
+  "source": "v2",
+  "input": "{\"enabled\": false, \"retries\": 3}",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "{\"enabled\"",
+   "false, \"retries\": 3}"
+  ]
+ },
+ {
+  "id": "v2:keep.code.json.ordinary.ascii.414",
+  "source": "v2",
+  "input": "{\"color\": \"#00aa55\"}",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "{\"color\"",
+   "\"#00aa55\"}"
+  ]
+ },
+ {
+  "id": "v2:keep.code.json.ordinary.ascii.415",
+  "source": "v2",
+  "input": "{\"model\": \"claude-opus-4-5\"}",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "{\"model\"",
+   "\"claude-opus-4-5\"}"
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.416",
+  "source": "v2",
+  "input": "image: ubuntu:22.04",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "image",
+   "ubuntu:22.04"
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.417",
+  "source": "v2",
+  "input": "node: v22.14.0",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "node",
+   "v22.14.0"
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.418",
+  "source": "v2",
+  "input": "python: 3.12",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "python",
+   "3.12"
+  ]
+ },
+ {
+  "id": "v2:keep.code.commit_id.ordinary.ascii.419",
+  "source": "v2",
+  "input": "commit: 0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "commit",
+   "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c"
+  ]
+ },
+ {
+  "id": "v2:keep.code.commit_id.ordinary.ascii.420",
+  "source": "v2",
+  "input": "{\"sha\": \"0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c\"}",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "{\"sha\"",
+   "\"0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c\"}"
+  ]
+ },
+ {
+  "id": "v2:keep.code.commit_id.ordinary.ascii.421",
+  "source": "v2",
+  "input": "Merge: 4e5d778 81cbacb",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Merge",
+   "4e5d778 81cbacb"
+  ]
+ },
+ {
+  "id": "v2:keep.code.uuid_id.ordinary.ascii.422",
+  "source": "v2",
+  "input": "id: 123e4567-e89b-12d3-a456-426614174000",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "id",
+   "123e4567-e89b-12d3-a456-426614174000"
+  ]
+ },
+ {
+  "id": "v2:keep.code.uuid_id.ordinary.ascii.423",
+  "source": "v2",
+  "input": "{\"request_id\": \"123e4567-e89b-12d3-a456-426614174000\"}",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "{\"request_id\"",
+   "\"123e4567-e89b-12d3-a456-426614174000\"}"
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.424",
+  "source": "v2",
+  "input": "url: https://example.org/path?q=1",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "url",
+   "https://example.org/path?q=1"
+  ]
+ },
+ {
+  "id": "v2:keep.code.code.ordinary.ascii.425",
+  "source": "v2",
+  "input": "homepage = \"https://example.org\"",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "homepage",
+   "\"https://example.org\""
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.426",
+  "source": "v2",
+  "input": "algorithm: sha256",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "algorithm",
+   "sha256"
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.427",
+  "source": "v2",
+  "input": "interpreter: python3",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "interpreter",
+   "python3"
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.428",
+  "source": "v2",
+  "input": "encoding: utf8mb4",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "encoding",
+   "utf8mb4"
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.429",
+  "source": "v2",
+  "input": "arch: x86_64",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "arch",
+   "x86_64"
+  ]
+ },
+ {
+  "id": "v2:keep.code.flag.ordinary.ascii.430",
+  "source": "v2",
+  "input": "./build.sh --output=report.pdf",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "./build.sh --output",
+   "report.pdf"
+  ]
+ },
+ {
+  "id": "v2:keep.code.flag.ordinary.ascii.431",
+  "source": "v2",
+  "input": "./run.sh --model claude-opus-4-5",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "./run.sh --model claude-opus-4-5"
+  ]
+ },
+ {
+  "id": "v2:keep.code.flag.ordinary.ascii.432",
+  "source": "v2",
+  "input": "./serve.sh --port 8080",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "./serve.sh --port 8080"
+  ]
+ },
+ {
+  "id": "v2:keep.code.header.ordinary.ascii.433",
+  "source": "v2",
+  "input": "curl -H \"Content-Type: application/json\" https://example.org",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "curl -H \"Content-Type",
+   "application/json\" https://example.org"
+  ]
+ },
+ {
+  "id": "v2:keep.code.header.ordinary.ascii.434",
+  "source": "v2",
+  "input": "curl -H \"Accept-Language: es-ES\" https://example.org",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "curl -H \"Accept-Language",
+   "es-ES\" https://example.org"
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.435",
+  "source": "v2",
+  "input": "ratio: 0.75",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "ratio",
+   "0.75"
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.436",
+  "source": "v2",
+  "input": "size: 10MB",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "size",
+   "10MB"
+  ]
+ },
+ {
+  "id": "v2:keep.code.json.ordinary.ascii.437",
+  "source": "v2",
+  "input": "{\"locale\": \"ja-JP\", \"tz\": \"Europe/Berlin\"}",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "{\"locale\"",
+   "\"ja-JP\", \"tz\": \"Europe/Berlin\"}"
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.438",
+  "source": "v2",
+  "input": "branch: feature/redact-key-words",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "branch",
+   "feature/redact-key-words"
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.439",
+  "source": "v2",
+  "input": "status: 200 OK",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "status",
+   "200 OK"
+  ]
+ },
+ {
+  "id": "v2:keep.code.json.ordinary.ascii.440",
+  "source": "v2",
+  "input": "{\"user_id\": \"user_1234\", \"role\": \"admin\"}",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "{\"user_id\"",
+   "\"user_1234\", \"role\": \"admin\"}"
+  ]
+ },
+ {
+  "id": "v2:keep.code.config.ordinary.ascii.441",
+  "source": "v2",
+  "input": "build: 2026.12.28-1",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "build",
+   "2026.12.28-1"
+  ]
+ },
+ {
+  "id": "v2:engine_trap.key_astral_64.442",
+  "source": "v2",
+  "input": "𠀀𠀁𠀂𠀃𠀄𠀅𠀆𠀇𠀈𠀉𠀊𠀋𠀌𠀍𠀎𠀏𠀐𠀑𠀒𠀓𠀔𠀕𠀖𠀗𠀘𠀙𠀚𠀛𠀜𠀝𠀞𠀟𠀠𠀡𠀢𠀣𠀤𠀥𠀦𠀧𠀨𠀩𠀪𠀫𠀬𠀭𠀮𠀯𠀰𠀱𠀲𠀳𠀴𠀵𠀶𠀷𠀸𠀹𠀺𠀻𠀼𠀽𠀾𠀿: Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "v2:engine_trap.key_astral_65.443",
+  "source": "v2",
+  "input": "𠀀𠀁𠀂𠀃𠀄𠀅𠀆𠀇𠀈𠀉𠀊𠀋𠀌𠀍𠀎𠀏𠀐𠀑𠀒𠀓𠀔𠀕𠀖𠀗𠀘𠀙𠀚𠀛𠀜𠀝𠀞𠀟𠀠𠀡𠀢𠀣𠀤𠀥𠀦𠀧𠀨𠀩𠀪𠀫𠀬𠀭𠀮𠀯𠀰𠀱𠀲𠀳𠀴𠀵𠀶𠀷𠀸𠀹𠀺𠀻𠀼𠀽𠀾𠀿𠁀: Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "v2:engine_trap.value_astral_5.444",
+  "source": "v2",
+  "input": "пароль: 𝐀𝐛𝐜𝐝1",
+  "group": "hide",
+  "must_hide": [
+   "𝐀𝐛𝐜𝐝1"
+  ],
+  "must_keep": [],
+  "note": "5 code points (10 UTF-16 units): under the 6 code-point minimum; differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "v2:engine_trap.value_astral_8.445",
+  "source": "v2",
+  "input": "пароль: 𝐀𝐛𝐜𝐝𝐞𝐟12",
+  "group": "engine_trap",
+  "must_hide": [
+   "𝐀𝐛𝐜𝐝𝐞𝐟12",
+   "𝐀𝐛𝐜𝐝"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "astral upper / lower letters and digits: a secret shape at 8 code points"
+ },
+ {
+  "id": "v2:engine_trap.value_astral_run_300.446",
+  "source": "v2",
+  "input": "пароль: 𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1",
+  "group": "hide",
+  "must_hide": [
+   "𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1𝐀𝐛1"
+  ],
+  "must_keep": [],
+  "note": "a run of 300 code points (500 units) is longer than the 256 code-point limit: no value token, never hidden as a whole; differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "v2:engine_trap.value_run_300.447",
+  "source": "v2",
+  "input": "пароль: Qz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmTAILx9Q",
+  "group": "hide",
+  "must_hide": [
+   "TAILx9Q",
+   "Qz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9LmQz7fAkEp9Lm"
+  ],
+  "must_keep": [],
+  "note": "a run longer than 256 code points is no value token: never hidden as a whole (CJK prose has no blanks); differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "v2:engine_trap.arabic_indic_digits_value.448",
+  "source": "v2",
+  "input": "كلمة المرور: zqfak٧٩٤",
+  "group": "engine_trap",
+  "must_hide": [
+   "zqfak٧٩٤",
+   "zqfak"
+  ],
+  "must_keep": [
+   "المرور"
+  ],
+  "note": "Arabic-Indic digits (Nd) are digits: letters + digits"
+ },
+ {
+  "id": "v2:engine_trap.arabic_indic_digits_port.449",
+  "source": "v2",
+  "input": "المنفذ: ٨٠٨٠",
+  "group": "engine_trap",
+  "must_hide": [],
+  "must_keep": [
+   "٨٠٨٠"
+  ],
+  "note": "digits only: a number"
+ },
+ {
+  "id": "v2:engine_trap.arabic_indic_digits_version.450",
+  "source": "v2",
+  "input": "الإصدار: ١.٢.٣",
+  "group": "engine_trap",
+  "must_hide": [],
+  "must_keep": [
+   "١.٢.٣"
+  ],
+  "note": "digits and dots only: a number"
+ },
+ {
+  "id": "v2:engine_trap.dotted_capital_i_key.451",
+  "source": "v2",
+  "input": "CREDENTİALS: fakezq42",
+  "group": "engine_trap",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "CREDENTİALS"
+  ],
+  "note": "U+0130 is a letter outside ASCII: the gate opens"
+ },
+ {
+  "id": "v2:engine_trap.dotted_capital_i_name.452",
+  "source": "v2",
+  "input": "SİFRE=fakezq42 ./deploy.sh",
+  "group": "engine_trap",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "SİFRE"
+  ],
+  "note": "U+0130 in a NAME: the gate opens; kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "v2:engine_trap.dotted_capital_i_passphrase.453",
+  "source": "v2",
+  "input": "SİFRE: \"violet pancake orbit drummer\"",
+  "group": "engine_trap",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "SİFRE"
+  ],
+  "note": "U+0130 read as i: the key is the door word sifre, so the passphrase rule applies"
+ },
+ {
+  "id": "v2:engine_trap.kelvin_key.454",
+  "source": "v2",
+  "input": "Klucz: Qz7fAkEp9Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "note": "a word left out as ordinary: klucz"
+ },
+ {
+  "id": "v2:engine_trap.kelvin_passphrase.455",
+  "source": "v2",
+  "input": "Klucz: \"violet pancake orbit drummer\"",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "note": "a word left out as ordinary: klucz"
+ },
+ {
+  "id": "v2:engine_trap.kelvin_ascii_word.456",
+  "source": "v2",
+  "input": "{\"identitytoKen\": \"abcdZq9Xk7Wp\"}",
+  "group": "engine_trap",
+  "must_hide": [
+   "abcdZq9Xk7Wp"
+  ],
+  "must_keep": [
+   "identitytoKen"
+  ],
+  "note": "look-alike letters fail closed: with U+212A read as k the key is the secret name identitytoken"
+ },
+ {
+  "id": "v2:engine_trap.bom_before_key.457",
+  "source": "v2",
+  "input": "﻿senha: fakezq42",
+  "group": "engine_trap",
+  "must_hide": [
+   "fakezq42"
+  ],
+  "must_keep": [
+   "senha"
+  ],
+  "note": "U+FEFF before a door word"
+ },
+ {
+  "id": "v2:engine_trap.bom_between_key_and_sep_word.458",
+  "source": "v2",
+  "input": "senha﻿: plainword",
+  "group": "engine_trap",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": [
+   "senha"
+  ],
+  "note": "senha is a door word that means password: a plain one-word value goes too"
+ },
+ {
+  "id": "v2:engine_trap.bom_after_sep.459",
+  "source": "v2",
+  "input": "пароль:﻿Qz7fAkEp9Lm",
+  "group": "engine_trap",
+  "must_hide": [
+   "Qz7fAkEp9Lm",
+   "Qz7fA",
+   "Ep9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "U+FEFF between separator and value is not part of the value"
+ },
+ {
+  "id": "v2:engine_trap.bom_inside_value.460",
+  "source": "v2",
+  "input": "senha: Qz7f﻿AkEp9Lm",
+  "group": "engine_trap",
+  "must_hide": [
+   "Qz7f",
+   "AkEp9Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ],
+  "note": "U+FEFF inside the value: the value is read without it and hidden whole"
+ },
+ {
+  "id": "v2:engine_trap.bom_english_key.461",
+  "source": "v2",
+  "input": "password﻿= plainvalue",
+  "group": "engine_trap",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ],
+  "note": "the English key word behind U+FEFF"
+ },
+ {
+  "id": "v2:engine_trap.long_s_key.462",
+  "source": "v2",
+  "input": "paſsword: plainvalue",
+  "group": "engine_trap",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "paſsword"
+  ],
+  "note": "U+017F (long s) read as s: the key is password, any value goes"
+ },
+ {
+  "id": "v2:engine_trap.dotted_capital_i_ascii_name.463",
+  "source": "v2",
+  "input": "APİ_KEY=plainvalue ./run.sh",
+  "group": "engine_trap",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "APİ_KEY"
+  ],
+  "note": "U+0130 read as i: the key is API_KEY, any value goes"
+ },
+ {
+  "id": "v2:engine_trap.dotless_i_ascii_name.464",
+  "source": "v2",
+  "input": "credentıal: plainvalue",
+  "group": "engine_trap",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "credentıal"
+  ],
+  "note": "U+0131 (dotless i) read as i: the key is credential, any value goes"
+ },
+ {
+  "id": "v2:engine_trap.dotless_i_other_word.465",
+  "source": "v2",
+  "input": "kullanıcı: fakezq42",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "fakezq42"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "v2:hide.ru.prose_colon.symbols_wide.ascii.466",
+  "source": "v2",
+  "input": "пароль: Qz7$fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7$fAkEp9Lm",
+   "Qz7$",
+   "p9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.ru.json.symbols_wide.ascii.467",
+  "source": "v2",
+  "input": "{\"пароль\": \"Qz7$fAkEp9Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7$fAkEp9Lm",
+   "Qz7$",
+   "p9Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.prose_colon.symbols_wide.ascii.468",
+  "source": "v2",
+  "input": "senha: Qz7f/AkEp9|Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7f/AkEp9|Lm",
+   "Qz7f",
+   "9|Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ]
+ },
+ {
+  "id": "v2:hide.pt.json.symbols_wide.ascii.469",
+  "source": "v2",
+  "input": "{\"senha\": \"Qz7f/AkEp9|Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7f/AkEp9|Lm",
+   "Qz7f",
+   "9|Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.prose_colon.symbols_wide.ascii.470",
+  "source": "v2",
+  "input": "パスワード: Qz7f(AkEp9)Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7f(AkEp9)Lm",
+   "Qz7f",
+   "9)Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.ja.json.symbols_wide.ascii.471",
+  "source": "v2",
+  "input": "{\"パスワード\": \"Qz7f(AkEp9)Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7f(AkEp9)Lm",
+   "Qz7f",
+   "9)Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ]
+ },
+ {
+  "id": "v2:hide.es.prose_colon.symbols_wide.ascii.472",
+  "source": "v2",
+  "input": "contraseña: Qz7fAk?Ep9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAk?Ep9Lm",
+   "Qz7f",
+   "p9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.es.json.symbols_wide.ascii.473",
+  "source": "v2",
+  "input": "{\"contraseña\": \"Qz7fAk?Ep9Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAk?Ep9Lm",
+   "Qz7f",
+   "p9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.prose_colon.symbols_wide.ascii.474",
+  "source": "v2",
+  "input": "كلمة المرور: Qz7f[AkE]p9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7f[AkE]p9Lm",
+   "Qz7f",
+   "p9Lm"
+  ],
+  "must_keep": [
+   "المرور"
+  ]
+ },
+ {
+  "id": "v2:hide.ar.json.symbols_wide.ascii.475",
+  "source": "v2",
+  "input": "{\"كلمة المرور\": \"Qz7f[AkE]p9Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7f[AkE]p9Lm",
+   "Qz7f",
+   "p9Lm"
+  ],
+  "must_keep": [
+   "المرور"
+  ]
+ },
+ {
+  "id": "v2:hide.id.prose_colon.symbols_wide.ascii.476",
+  "source": "v2",
+  "input": "kata sandi: Qz7f<Ak>Ep9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7f<Ak>Ep9Lm",
+   "Qz7f",
+   "p9Lm"
+  ],
+  "must_keep": [
+   "sandi"
+  ]
+ },
+ {
+  "id": "v2:hide.id.json.symbols_wide.ascii.477",
+  "source": "v2",
+  "input": "{\"kata sandi\": \"Qz7f<Ak>Ep9Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7f<Ak>Ep9Lm",
+   "Qz7f",
+   "p9Lm"
+  ],
+  "must_keep": [
+   "sandi"
+  ]
+ },
+ {
+  "id": "v2:keep.pt.config.ordinary_key_word.ascii.478",
+  "source": "v2",
+  "input": "chave: principal",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "chave",
+   "principal"
+  ]
+ },
+ {
+  "id": "v2:keep.pl.config.ordinary_key_word.ascii.479",
+  "source": "v2",
+  "input": "klucz: nazwa",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "klucz",
+   "nazwa"
+  ]
+ },
+ {
+  "id": "v2:keep.id.config.ordinary_key_word.ascii.480",
+  "source": "v2",
+  "input": "kunci: utama",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "kunci",
+   "utama"
+  ]
+ },
+ {
+  "id": "v2:review_1.passwort_colon.481",
+  "source": "v2",
+  "input": "Passwort: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [
+   "Passwort"
+  ],
+  "note": "German key word (older rule)"
+ },
+ {
+  "id": "v2:review_1.kennwort_eq.482",
+  "source": "v2",
+  "input": "Kennwort=Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [
+   "Kennwort"
+  ],
+  "note": "German key word (older rule)"
+ },
+ {
+  "id": "v2:review_1.json_escaped_key.483",
+  "source": "v2",
+  "input": "{\"\\u043f\\u0430\\u0440\\u043e\\u043b\\u044c\": \"Kd7!wq9Zx2Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [],
+  "note": "a key written as \\u escapes in raw text is read as its letters"
+ },
+ {
+  "id": "v2:review_1.value_comma.484",
+  "source": "v2",
+  "input": "пароль: Kd7!wq9,Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9",
+   "Zx2Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "a comma inside a bare value"
+ },
+ {
+  "id": "v2:review_1.value_amp.485",
+  "source": "v2",
+  "input": "пароль: Kd7!wq9&Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9",
+   "Zx2Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "an ampersand inside a bare value"
+ },
+ {
+  "id": "v2:review_1.value_semicolon.486",
+  "source": "v2",
+  "input": "пароль: Kd7!wq9;Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9",
+   "Zx2Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "a semicolon inside a bare value"
+ },
+ {
+  "id": "v2:review_1.value_euro.487",
+  "source": "v2",
+  "input": "пароль: Kd7!wq9€Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9",
+   "Zx2Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "a currency sign inside a value"
+ },
+ {
+  "id": "v2:review_1.typo_quotes_en.488",
+  "source": "v2",
+  "input": "пароль: “Kd7!wq9Zx2Lm”",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "typographic quotes"
+ },
+ {
+  "id": "v2:review_1.typo_quotes_de.489",
+  "source": "v2",
+  "input": "пароль: „Kd7!wq9Zx2Lm“",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "German quotes"
+ },
+ {
+  "id": "v2:review_1.guillemets.490",
+  "source": "v2",
+  "input": "пароль: «Kd7!wq9Zx2Lm»",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "guillemets"
+ },
+ {
+  "id": "v2:review_1.ideographic_full_stop.491",
+  "source": "v2",
+  "input": "パスワード：Kd7!wq9Zx2Lm。",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [
+   "パスワード"
+  ],
+  "note": "a value right before 。"
+ },
+ {
+  "id": "v2:review_1.dollar_start.492",
+  "source": "v2",
+  "input": "senha: $ummerKd7wq9",
+  "group": "hide",
+  "must_hide": [
+   "$ummerKd7wq9",
+   "ummerKd7wq9"
+  ],
+  "must_keep": [
+   "senha"
+  ],
+  "note": "a mixed-case token that starts with $ is no shell variable"
+ },
+ {
+  "id": "v2:review_1.markdown_bold_key.493",
+  "source": "v2",
+  "input": "**Пароль:** Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [
+   "Пароль"
+  ],
+  "note": "Markdown bold around key and colon"
+ },
+ {
+  "id": "v2:review_1.php_arrow.494",
+  "source": "v2",
+  "input": "'senha' => 'Kd7!wq9Zx2Lm'",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ],
+  "note": "PHP / Perl =>"
+ },
+ {
+  "id": "v2:review_1.json_array.495",
+  "source": "v2",
+  "input": "{\"пароль\": [\"Kd7!wq9Zx2Lm\"]}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "a list value"
+ },
+ {
+  "id": "v2:review_1.yaml_block.496",
+  "source": "v2",
+  "input": "пароль: |\n  Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "a YAML block scalar: the next line"
+ },
+ {
+  "id": "v2:review_1.alm_before_colon_ru.497",
+  "source": "v2",
+  "input": "пароль؜: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "U+061C (Arabic letter mark) is invisible"
+ },
+ {
+  "id": "v2:review_1.alm_before_colon_en.498",
+  "source": "v2",
+  "input": "password؜: plainvalue",
+  "group": "hide",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "password"
+  ],
+  "note": "U+061C behind the English key word"
+ },
+ {
+  "id": "v2:review_1.passphrase_accented_haslo.499",
+  "source": "v2",
+  "input": "hasło: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "hasło"
+  ],
+  "note": "a door word in its accented spelling: the passphrase rule applies"
+ },
+ {
+  "id": "v2:review_1.passphrase_accented_contrasena.500",
+  "source": "v2",
+  "input": "contraseña: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "contraseña"
+  ],
+  "note": "a door word in its accented spelling: the passphrase rule applies"
+ },
+ {
+  "id": "v2:review_1.passphrase_accented_sifre.501",
+  "source": "v2",
+  "input": "şifre: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "şifre"
+  ],
+  "note": "a door word in its accented spelling: the passphrase rule applies"
+ },
+ {
+  "id": "v2:review_1.passphrase_accented_mat_khau.502",
+  "source": "v2",
+  "input": "mật khẩu: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "khẩu"
+  ],
+  "note": "a door word in its accented spelling: the passphrase rule applies"
+ },
+ {
+  "id": "v2:review_1.passphrase_accented_losenord.503",
+  "source": "v2",
+  "input": "lösenord: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "lösenord"
+  ],
+  "note": "a door word in its accented spelling: the passphrase rule applies"
+ },
+ {
+  "id": "v2:review_1.passphrase_accented_jelszo.504",
+  "source": "v2",
+  "input": "jelszó: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "jelszó"
+  ],
+  "note": "a door word in its accented spelling: the passphrase rule applies"
+ },
+ {
+  "id": "v2:review_1.passphrase_accented_slaptazodis.505",
+  "source": "v2",
+  "input": "slaptažodis: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "slaptažodis"
+  ],
+  "note": "a door word in its accented spelling: the passphrase rule applies"
+ },
+ {
+  "id": "v2:review_1.passphrase_accented_heslo.506",
+  "source": "v2",
+  "input": "heslo: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet",
+   "pancake",
+   "orbit",
+   "drummer"
+  ],
+  "must_keep": [
+   "heslo"
+  ],
+  "note": "a door word in its accented spelling: the passphrase rule applies"
+ },
+ {
+  "id": "v2:review_1.id_after_new_span.507",
+  "source": "v2",
+  "input": "senha=\"conta id=\"Q8vLp2Xz7Rk4Wm9Tn3Hd\"\"",
+  "group": "hide",
+  "must_hide": [
+   "Q8vLp2Xz7Rk4Wm9Tn3Hd"
+  ],
+  "must_keep": [
+   "senha"
+  ],
+  "note": "what the older rules hide stays hidden"
+ },
+ {
+  "id": "v2:review_1.cjk_long_run.508",
+  "source": "v2",
+  "input": "説明：これは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文です",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "これは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文ですこれは長い説明文です"
+  ],
+  "note": "a run longer than 256 code points is no value token"
+ },
+ {
+  "id": "v2:review_1.function_name.509",
+  "source": "v2",
+  "input": "関数：get_user_name",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "get_user_name"
+  ],
+  "note": "an identifier"
+ },
+ {
+  "id": "v2:review_1.error_line.510",
+  "source": "v2",
+  "input": "Ошибка: TypeError: x",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "TypeError: x"
+  ],
+  "note": "an error line"
+ },
+ {
+  "id": "v2:review_1.file_path.511",
+  "source": "v2",
+  "input": "Файл: src/App/Main.tsx",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "src/App/Main.tsx"
+  ],
+  "note": "a path"
+ },
+ {
+  "id": "v2:review_1.german_prose.512",
+  "source": "v2",
+  "input": "Prüfung: bestanden.",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "bestanden."
+  ],
+  "note": "a word"
+ },
+ {
+  "id": "gaps:key_padding.pad100_ru_colon.001",
+  "source": "gaps",
+  "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxпароль: Xq7!vR2#mK9p",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "note": "glued: letters right before the key word make it another word"
+ },
+ {
+  "id": "gaps:key_padding.pad100_ru_fullequals.002",
+  "source": "gaps",
+  "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxпароль＝Xq7!vR2#mK9p",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "note": "glued: letters right before the key word make it another word"
+ },
+ {
+  "id": "gaps:key_padding.pad100_ascii_listed_colon.003",
+  "source": "gaps",
+  "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxsenha: Xq7!vR2#mK9p",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "note": "glued: letters right before the key word make it another word"
+ },
+ {
+  "id": "gaps:key_padding.pad100_ascii_listed_segment_env.004",
+  "source": "gaps",
+  "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_senha=Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": [
+   "_senha"
+  ]
+ },
+ {
+  "id": "gaps:key_padding.pad80_password_ideographic_space.005",
+  "source": "gaps",
+  "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_password　: Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": [
+   "_password"
+  ]
+ },
+ {
+  "id": "gaps:key_padding.pad80_password_zwsp.006",
+  "source": "gaps",
+  "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_password​: Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": [
+   "_password"
+  ]
+ },
+ {
+  "id": "gaps:key_padding.pad80_password_fullwidth_equals.007",
+  "source": "gaps",
+  "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_password＝Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": [
+   "_password"
+  ]
+ },
+ {
+  "id": "gaps:key_padding.pad100_cjk_key.008",
+  "source": "gaps",
+  "input": "密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密密码：Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": [
+   "码"
+  ]
+ },
+ {
+  "id": "gaps:key_padding.pad100_json_ru.009",
+  "source": "gaps",
+  "input": "{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkпароль\": \"Xq7!vR2#mK9p\"}",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "note": "glued: letters right before the key word make it another word"
+ },
+ {
+  "id": "gaps:key_padding.control_pad100_unlisted_ascii_key.010",
+  "source": "gaps",
+  "input": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz: Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [],
+  "must_keep": [
+   "Xq7!vR2#mK9p"
+  ]
+ },
+ {
+  "id": "gaps:compat_fold.kelvin_token_colon.011",
+  "source": "gaps",
+  "input": "toKen: Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:compat_fold.kelvin_token_env.012",
+  "source": "gaps",
+  "input": "toKen=Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:compat_fold.long_s_password_colon.013",
+  "source": "gaps",
+  "input": "paſſword: Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:compat_fold.long_s_password_env.014",
+  "source": "gaps",
+  "input": "paſſword=Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:compat_fold.dotless_i_password_colon.015",
+  "source": "gaps",
+  "input": "passıword: Xq7!vR2#mK9p",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "note": "the look-alike reading gives passiword, no key word"
+ },
+ {
+  "id": "gaps:compat_fold.dotless_i_password_env.016",
+  "source": "gaps",
+  "input": "passıword=Xq7!vR2#mK9p",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "note": "the look-alike reading gives passiword, no key word"
+ },
+ {
+  "id": "gaps:compat_fold.dotted_capital_i_credentials_colon.017",
+  "source": "gaps",
+  "input": "CREDENTİALS: Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:compat_fold.dotted_capital_i_credentials_env.018",
+  "source": "gaps",
+  "input": "CREDENTİALS=Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:compat_fold.kelvin_api_key_colon.019",
+  "source": "gaps",
+  "input": "api_Key: Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:compat_fold.kelvin_api_key_env.020",
+  "source": "gaps",
+  "input": "api_Key=Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:compat_fold.kelvin_json_key.021",
+  "source": "gaps",
+  "input": "{\"identitytoKen\": \"Xq7!vR2#mK9p\"}",
+  "group": "engine_trap",
+  "must_hide": [
+   "Xq7!vR2#mK9p",
+   "Xq7!v",
+   "#mK9p"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:compat_fold.control_kelvin_in_prose_key.022",
+  "source": "gaps",
+  "input": "TemperaturK: this is the weather",
+  "group": "engine_trap",
+  "must_hide": [],
+  "must_keep": [
+   "this is the weather"
+  ]
+ },
+ {
+  "id": "gaps:value_check_order.quoted_zwsp.023",
+  "source": "gaps",
+  "input": "пароль: \"Xq7!vR2#​mK9p\"",
+  "group": "engine_trap",
+  "must_hide": [
+   "mK9p",
+   "Xq7!v"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:value_check_order.quoted_two_zwsp.024",
+  "source": "gaps",
+  "input": "senha='Xq7!vR2#​​mK9p'",
+  "group": "engine_trap",
+  "must_hide": [
+   "mK9p",
+   "Xq7!v"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:value_check_order.quoted_word_joiner.025",
+  "source": "gaps",
+  "input": "{\"пароль\": \"Xq7!vR2#⁠mK9p\"}",
+  "group": "engine_trap",
+  "must_hide": [
+   "mK9p",
+   "Xq7!v"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:value_check_order.listed_quoted_newline.026",
+  "source": "gaps",
+  "input": "пароль: \"Xq7!vR2#\nmK9p\"",
+  "group": "engine_trap",
+  "must_hide": [
+   "mK9p",
+   "Xq7!v"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:value_check_order.listed_quoted_tab.027",
+  "source": "gaps",
+  "input": "пароль: \"Xq7!vR2#\tmK9p\"",
+  "group": "engine_trap",
+  "must_hide": [
+   "mK9p",
+   "Xq7!v"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:value_check_order.listed_unterminated_quote.028",
+  "source": "gaps",
+  "input": "пароль: \"Xq7!vR2#mK9p and the rest",
+  "group": "engine_trap",
+  "must_hide": [
+   "mK9p",
+   "Xq7!v"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:value_check_order.listed_unterminated_single.029",
+  "source": "gaps",
+  "input": "senha: 'Xq7!vR2#mK9p",
+  "group": "engine_trap",
+  "must_hide": [
+   "mK9p",
+   "Xq7!v"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:value_check_order.unterminated_quote_ends_at_line_end.030",
+  "source": "gaps",
+  "input": "пароль: \"Xq7!vR2#mK9p\nnext line stays: visible",
+  "group": "engine_trap",
+  "must_hide": [
+   "mK9p"
+  ],
+  "must_keep": [],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "gaps:value_check_order.length_first_nonascii_letters_300.031",
+  "source": "gaps",
+  "input": "注意：üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "üüüüüüüüüüüüüüüüüüüü"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "gaps:value_check_order.length_first_digits_300.032",
+  "source": "gaps",
+  "input": "注意：777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "77777777777777777777"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "gaps:value_check_order.length_first_with_invisible_inside.033",
+  "source": "gaps",
+  "input": "注意：Xq7Xq7Xq7Xq7Xq7​Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7Xq7",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Xq7Xq7"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "gaps:listed_word_exemptions.ascii_listed_oneword_lower.034",
+  "source": "gaps",
+  "input": "senha: hunterhunter",
+  "group": "hide",
+  "must_hide": [
+   "hunterhunter"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:listed_word_exemptions.cyrillic_listed_oneword.035",
+  "source": "gaps",
+  "input": "пароль: секретноеслово",
+  "group": "hide",
+  "must_hide": [
+   "секретноеслово"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:listed_word_exemptions.ascii_listed_capitalised_word.036",
+  "source": "gaps",
+  "input": "senha=Approach",
+  "group": "hide",
+  "must_hide": [
+   "Approach"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:listed_word_exemptions.ascii_listed_plainword.037",
+  "source": "gaps",
+  "input": "contrasena: plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:listed_word_exemptions.cyrillic_listed_word_then_prose.038",
+  "source": "gaps",
+  "input": "пароль: секретноеслово and more words",
+  "group": "hide",
+  "must_hide": [
+   "секретноеслово"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:listed_word_exemptions.flag_listed_plainword.039",
+  "source": "gaps",
+  "input": "--senha plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "gaps:listed_word_exemptions.control_unlisted_cjk_key_plainword.040",
+  "source": "gaps",
+  "input": "注意：plainword",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "plainword"
+  ]
+ },
+ {
+  "id": "gaps:listed_word_exemptions.control_unlisted_polish_key_word.041",
+  "source": "gaps",
+  "input": "hasło: zwykłeslowo",
+  "group": "hide",
+  "must_hide": [
+   "zwykłeslowo"
+  ],
+  "must_keep": [],
+  "note": "differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "gaps:listed_word_exemptions.control_unlisted_ascii_key_word.042",
+  "source": "gaps",
+  "input": "note: approach",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "approach"
+  ]
+ },
+ {
+  "id": "gaps:listed_word_exemptions.control_unlisted_nonascii_word_value.043",
+  "source": "gaps",
+  "input": "注意：naïvewordhere",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "naïvewordhere"
+  ]
+ },
+ {
+  "id": "gaps:listed_word_exemptions.control_prose_after_key.044",
+  "source": "gaps",
+  "input": "naïve: approach to the problem at hand",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "approach"
+  ]
+ },
+ {
+  "id": "gaps:nfkc_extra.fullwidth_password_plainvalue_hidden.045",
+  "source": "gaps",
+  "input": "ＰＡＳＳＷＯＲＤ: plainvalue",
+  "group": "engine_trap",
+  "must_hide": [
+   "plainvalue"
+  ],
+  "must_keep": [
+   "ＰＡＳＳ"
+  ]
+ },
+ {
+  "id": "class:1",
+  "source": "class",
+  "input": "Passwort: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:2",
+  "source": "class",
+  "input": "Kennwort=Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:3",
+  "source": "class",
+  "input": "passwort = Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:4",
+  "source": "class",
+  "input": "{\"Passwort\": \"Kd7!wq9Zx2Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:5",
+  "source": "class",
+  "input": "Passwort：Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:6",
+  "source": "class",
+  "input": "KENNWORT: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:7",
+  "source": "class",
+  "input": "db_passwort=Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:8",
+  "source": "class",
+  "input": "mein-kennwort: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:9",
+  "source": "class",
+  "input": "Passwort: \"Kd7!wq9Zx2Lm\"",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:10",
+  "source": "class",
+  "input": "./run.sh --passwort Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:11",
+  "source": "class",
+  "input": "{\"\\u043f\\u0430\\u0440\\u043e\\u043b\\u044c\": \"Kd7!wq9Zx2Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:12",
+  "source": "class",
+  "input": "{\"\\u043f\\u0430\\u0440\\u043e\\u043b\\u044c\":\"Kd7!wq9Zx2Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:13",
+  "source": "class",
+  "input": "{\\\"\\u043f\\u0430\\u0440\\u043e\\u043b\\u044c\\\": \\\"Kd7!wq9Zx2Lm\\\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:14",
+  "source": "class",
+  "input": "{\"\\\\u043f\\\\u0430\\\\u0440\\\\u043e\\\\u043b\\\\u044c\": \"Kd7!wq9Zx2Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:15",
+  "source": "class",
+  "input": "{\"\\u5bc6\\u7801\": \"Kd7!wq9Zx2Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:16",
+  "source": "class",
+  "input": "{\"\\u0063\\u006f\\u006e\\u0074\\u0072\\u0061\\u0073\\u0065\\u00f1\\u0061\": \"Kd7!wq9Zx2Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:17",
+  "source": "class",
+  "input": "{\"\\u0070assword\": \"Kd7!wq9Zx2Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:18",
+  "source": "class",
+  "input": "{\"pass\\u0077ord\": \"Kd7!wq9Zx2Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:19",
+  "source": "class",
+  "input": "{\"\\u0073\\u0065\\u006e\\u0068\\u0061\": \"Kd7!wq9Zx2Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:20",
+  "source": "class",
+  "input": "{\"user\": \"bob\", \"\\u043f\\u0430\\u0440\\u043e\\u043b\\u044c\": \"Kd7!wq9Zx2Lm\", \"x\": 1}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:21",
+  "source": "class",
+  "input": "{\"\\u0444\\u0430\\u0439\\u043b\": \"src/App/Main.tsx\"}",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "src/App/Main.tsx"
+  ]
+ },
+ {
+  "id": "class:22",
+  "source": "class",
+  "input": "пароль: Kd7!wq,9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:23",
+  "source": "class",
+  "input": "пароль: Kd7!wq&9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:24",
+  "source": "class",
+  "input": "пароль: Kd7!wq;9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:25",
+  "source": "class",
+  "input": "senha: Kd7!wq,9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:26",
+  "source": "class",
+  "input": "senha: Kd7!wq&9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:27",
+  "source": "class",
+  "input": "senha: Kd7!wq;9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:28",
+  "source": "class",
+  "input": "contraseña: Kd7!wq,9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:29",
+  "source": "class",
+  "input": "contraseña: Kd7!wq&9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:30",
+  "source": "class",
+  "input": "contraseña: Kd7!wq;9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:31",
+  "source": "class",
+  "input": "Passwort: Kd7!wq,9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:32",
+  "source": "class",
+  "input": "Passwort: Kd7!wq&9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:33",
+  "source": "class",
+  "input": "Passwort: Kd7!wq;9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:34",
+  "source": "class",
+  "input": "密码: Kd7!wq,9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:35",
+  "source": "class",
+  "input": "密码: Kd7!wq&9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:36",
+  "source": "class",
+  "input": "密码: Kd7!wq;9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:37",
+  "source": "class",
+  "input": "senha=Kd7!wq&9Zx2Lm&user=bob",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:38",
+  "source": "class",
+  "input": "http://h.example.org/x?senha=Kd7!wq9Zx2Lm&user=bob",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [
+   "user=bob"
+  ]
+ },
+ {
+  "id": "class:39",
+  "source": "class",
+  "input": "пароль: Kd7!wq€9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:40",
+  "source": "class",
+  "input": "пароль: Kd7!wq«9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:41",
+  "source": "class",
+  "input": "пароль: Kd7!wq»9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:42",
+  "source": "class",
+  "input": "пароль: Kd7!wq’9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:43",
+  "source": "class",
+  "input": "пароль: Kd7!wq“9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:44",
+  "source": "class",
+  "input": "пароль: Kd7!wq。9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:45",
+  "source": "class",
+  "input": "пароль: Kd7!wq£9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:46",
+  "source": "class",
+  "input": "пароль: Kd7!wq©9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:47",
+  "source": "class",
+  "input": "senha=Kd7!wq€9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:48",
+  "source": "class",
+  "input": "{\"пароль\": \"Kd7!wq€9Zx2Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:49",
+  "source": "class",
+  "input": "ключ: Kd7!wq€9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "note": "a word left out as ordinary: ключ"
+ },
+ {
+  "id": "class:50",
+  "source": "class",
+  "input": "ключ: Kd7!wq«9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "note": "a word left out as ordinary: ключ"
+ },
+ {
+  "id": "class:51",
+  "source": "class",
+  "input": "ключ: Kd7!wq’9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "note": "a word left out as ordinary: ключ"
+ },
+ {
+  "id": "class:52",
+  "source": "class",
+  "input": "ключ: Kd7!wq。9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "note": "a word left out as ordinary: ключ"
+ },
+ {
+  "id": "class:53",
+  "source": "class",
+  "input": "токен: Kd7!wq€9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:54",
+  "source": "class",
+  "input": "токен: Kd7!wq«9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:55",
+  "source": "class",
+  "input": "токен: Kd7!wq’9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:56",
+  "source": "class",
+  "input": "токен: Kd7!wq。9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:57",
+  "source": "class",
+  "input": "Ошибка: Kd7!wq€9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "class:58",
+  "source": "class",
+  "input": "Ошибка: Kd7!wq«9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "class:59",
+  "source": "class",
+  "input": "Ошибка: Kd7!wq’9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "class:60",
+  "source": "class",
+  "input": "Ошибка: Kd7!wq。9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "class:61",
+  "source": "class",
+  "input": "密码：Kd7!wq€9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq",
+   "9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:62",
+  "source": "class",
+  "input": "senha: $ummerKd7wq9",
+  "group": "hide",
+  "must_hide": [
+   "ummerKd7wq9"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:63",
+  "source": "class",
+  "input": "пароль: $ummerKd7wq9",
+  "group": "hide",
+  "must_hide": [
+   "ummerKd7wq9"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:64",
+  "source": "class",
+  "input": "senha=$ummerKd7wq9",
+  "group": "hide",
+  "must_hide": [
+   "ummerKd7wq9"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:65",
+  "source": "class",
+  "input": "senha: \"$ummerKd7wq9\"",
+  "group": "hide",
+  "must_hide": [
+   "ummerKd7wq9"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:66",
+  "source": "class",
+  "input": "senha: $DB_PASSWORD",
+  "group": "hide",
+  "must_hide": [
+   "$DB_PASSWORD"
+  ],
+  "must_keep": [],
+  "note": "differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "class:67",
+  "source": "class",
+  "input": "senha: ${DB_PASSWORD}",
+  "group": "hide",
+  "must_hide": [
+   "${DB_PASSWORD}"
+  ],
+  "must_keep": [],
+  "note": "differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "class:68",
+  "source": "class",
+  "input": "пароль: $SENHA_DO_BANCO",
+  "group": "hide",
+  "must_hide": [
+   "$SENHA_DO_BANCO"
+  ],
+  "must_keep": [],
+  "note": "differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "class:69",
+  "source": "class",
+  "input": "senha: ${{ secrets.DB_PASS }}",
+  "group": "hide",
+  "must_hide": [
+   "${{ secrets.DB_PASS }}"
+  ],
+  "must_keep": [],
+  "note": "differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "class:70",
+  "source": "class",
+  "input": "**Пароль:** Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:71",
+  "source": "class",
+  "input": "**Пароль**: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:72",
+  "source": "class",
+  "input": "- **Senha:** Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:73",
+  "source": "class",
+  "input": "__Пароль:__ Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:74",
+  "source": "class",
+  "input": "*Passwort:* Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:75",
+  "source": "class",
+  "input": "`Пароль`: Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "a key in backticks is no key, as for the English words"
+ },
+ {
+  "id": "class:76",
+  "source": "class",
+  "input": "'senha' => 'Kd7!wq9Zx2Lm'",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:77",
+  "source": "class",
+  "input": "\"пароль\" => \"Kd7!wq9Zx2Lm\"",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:78",
+  "source": "class",
+  "input": "senha => Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:79",
+  "source": "class",
+  "input": "$cfg = ['Passwort' => 'Kd7!wq9Zx2Lm'];",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:80",
+  "source": "class",
+  "input": "senha=>Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:81",
+  "source": "class",
+  "input": "{\"пароль\": [\"Kd7!wq9Zx2Lm\"]}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:82",
+  "source": "class",
+  "input": "{\"пароль\": [\"Kd7!wq9Zx2Lm\", \"Rt5#nM8pQ2vX\"]}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm",
+   "Rt5#nM8pQ2vX"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:83",
+  "source": "class",
+  "input": "{\"senha\": [ \"Kd7!wq9Zx2Lm\" ]}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:84",
+  "source": "class",
+  "input": "senha: [Kd7!wq9Zx2Lm, Rt5#nM8pQ2vX]",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm",
+   "Rt5#nM8pQ2vX"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:85",
+  "source": "class",
+  "input": "Passwort: ['Kd7!wq9Zx2Lm', 'Rt5#nM8pQ2vX']",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm",
+   "Rt5#nM8pQ2vX"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:86",
+  "source": "class",
+  "input": "пароль: |\n  Kd7!wq9Zx2Lm\nnext: line\n",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "class:87",
+  "source": "class",
+  "input": "senha: >-\n  Kd7!wq9Zx2Lm\nnext: line\n",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": [],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "class:88",
+  "source": "class",
+  "input": "db:\n  Passwort: |\n    Kd7!wq9Zx2Lm\n    Rt5#nM8pQ2vX\n  host: x\n",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm",
+   "Rt5#nM8pQ2vX"
+  ],
+  "must_keep": [],
+  "note": "kept part hidden too: the value runs to the end of its line, as after password"
+ },
+ {
+  "id": "class:89",
+  "source": "class",
+  "input": "пароль؜: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:90",
+  "source": "class",
+  "input": "senha؜= Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:91",
+  "source": "class",
+  "input": "senha:؜ Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:92",
+  "source": "class",
+  "input": "пароль­: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:93",
+  "source": "class",
+  "input": "senha­= Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:94",
+  "source": "class",
+  "input": "senha:­ Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:95",
+  "source": "class",
+  "input": "пароль᠎: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:96",
+  "source": "class",
+  "input": "senha᠎= Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:97",
+  "source": "class",
+  "input": "senha:᠎ Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:98",
+  "source": "class",
+  "input": "пароль️: Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "an invisible character outside the listed set before the separator"
+ },
+ {
+  "id": "class:99",
+  "source": "class",
+  "input": "senha️= Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "an invisible character outside the listed set before the separator"
+ },
+ {
+  "id": "class:100",
+  "source": "class",
+  "input": "senha:️ Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:101",
+  "source": "class",
+  "input": "пароль⁢: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:102",
+  "source": "class",
+  "input": "senha⁢= Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:103",
+  "source": "class",
+  "input": "senha:⁢ Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:104",
+  "source": "class",
+  "input": "пароль͏: Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "an invisible character outside the listed set before the separator"
+ },
+ {
+  "id": "class:105",
+  "source": "class",
+  "input": "senha͏= Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "an invisible character outside the listed set before the separator"
+ },
+ {
+  "id": "class:106",
+  "source": "class",
+  "input": "senha:͏ Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:107",
+  "source": "class",
+  "input": "парольㅤ: Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "an invisible character outside the listed set before the separator"
+ },
+ {
+  "id": "class:108",
+  "source": "class",
+  "input": "senhaㅤ= Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "an invisible character outside the listed set before the separator"
+ },
+ {
+  "id": "class:109",
+  "source": "class",
+  "input": "senha:ㅤ Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:110",
+  "source": "class",
+  "input": "пароль⁪: Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "an invisible character outside the listed set before the separator"
+ },
+ {
+  "id": "class:111",
+  "source": "class",
+  "input": "senha⁪= Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "an invisible character outside the listed set before the separator"
+ },
+ {
+  "id": "class:112",
+  "source": "class",
+  "input": "senha:⁪ Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:113",
+  "source": "class",
+  "input": "contraseña: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:114",
+  "source": "class",
+  "input": "hasło: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:115",
+  "source": "class",
+  "input": "jelszó: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:116",
+  "source": "class",
+  "input": "parolă: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:117",
+  "source": "class",
+  "input": "lösenord: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:118",
+  "source": "class",
+  "input": "Passwört: \"violet pancake orbit drummer\"",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "violet pancake orbit drummer"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "class:119",
+  "source": "class",
+  "input": "senhã: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:120",
+  "source": "class",
+  "input": "mật khẩu: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:121",
+  "source": "class",
+  "input": "slaptažodis: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:122",
+  "source": "class",
+  "input": "şifre: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:123",
+  "source": "class",
+  "input": "nøkkel: \"violet pancake orbit drummer\"",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "violet pancake orbit drummer"
+  ],
+  "note": "a word left out as ordinary: nøkkel"
+ },
+ {
+  "id": "class:124",
+  "source": "class",
+  "input": "kodeord: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:125",
+  "source": "class",
+  "input": "adgangskode: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:126",
+  "source": "class",
+  "input": "hemmelig: \"violet pancake orbit drummer\"",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "violet pancake orbit drummer"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "class:127",
+  "source": "class",
+  "input": "contraseña: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:128",
+  "source": "class",
+  "input": "hasło: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:129",
+  "source": "class",
+  "input": "jelszó: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:130",
+  "source": "class",
+  "input": "lösenord: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:131",
+  "source": "class",
+  "input": "senha=\"conta id=\"Xq7Zk2Lm9Wp4Rt8Nv3Ab\"\"",
+  "group": "hide",
+  "must_hide": [
+   "Xq7Zk2Lm9Wp4Rt8Nv3Ab"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:132",
+  "source": "class",
+  "input": "contraseña=\"x id=\"Xq7Zk2Lm9Wp4Rt8Nv3Ab\"\"",
+  "group": "hide",
+  "must_hide": [
+   "Xq7Zk2Lm9Wp4Rt8Nv3Ab"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:133",
+  "source": "class",
+  "input": "пароль=\"конто id=\"Xq7Zk2Lm9Wp4Rt8Nv3Ab\"\"",
+  "group": "hide",
+  "must_hide": [
+   "Xq7Zk2Lm9Wp4Rt8Nv3Ab"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:134",
+  "source": "class",
+  "input": "senha: \"conta id=\"Xq7Zk2Lm9Wp4Rt8Nv3Ab\"\" ok",
+  "group": "hide",
+  "must_hide": [
+   "Xq7Zk2Lm9Wp4Rt8Nv3Ab"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:135",
+  "source": "class",
+  "input": "пароль: x password=Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:136",
+  "source": "class",
+  "input": "senha=abc api_key=Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:137",
+  "source": "class",
+  "input": "関数：get_user_name",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "get_user_name"
+  ]
+ },
+ {
+  "id": "class:138",
+  "source": "class",
+  "input": "Ошибка: TypeError: x",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "TypeError: x"
+  ]
+ },
+ {
+  "id": "class:139",
+  "source": "class",
+  "input": "Файл: src/App/Main.tsx",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "src/App/Main.tsx"
+  ]
+ },
+ {
+  "id": "class:140",
+  "source": "class",
+  "input": "Prüfung: bestanden.",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "bestanden."
+  ]
+ },
+ {
+  "id": "class:141",
+  "source": "class",
+  "input": "\"Prüfung: bestanden.\"",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Prüfung: bestanden."
+  ]
+ },
+ {
+  "id": "class:142",
+  "source": "class",
+  "input": "Ошибка: ValueError в строке 12",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "ValueError"
+  ]
+ },
+ {
+  "id": "class:143",
+  "source": "class",
+  "input": "ファイル：src/utils/helpers.py",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "src/utils/helpers.py"
+  ]
+ },
+ {
+  "id": "class:144",
+  "source": "class",
+  "input": "Пример: some_function_name()",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "some_function_name"
+  ]
+ },
+ {
+  "id": "class:145",
+  "source": "class",
+  "input": "関数：xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ]
+ },
+ {
+  "id": "class:146",
+  "source": "class",
+  "input": "説明：ああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "ああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ"
+  ]
+ },
+ {
+  "id": "class:147",
+  "source": "class",
+  "input": "Версия: v1.2.3-beta",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "v1.2.3-beta"
+  ]
+ },
+ {
+  "id": "class:148",
+  "source": "class",
+  "input": "Дата: 2026-12-28",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "2026-12-28"
+  ]
+ },
+ {
+  "id": "class:149",
+  "source": "class",
+  "input": "Время: 12:30:45",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "12:30:45"
+  ]
+ },
+ {
+  "id": "class:150",
+  "source": "class",
+  "input": "Ошибка: код_ответа_сервера",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "код_ответа_сервера"
+  ]
+ },
+ {
+  "id": "class:151",
+  "source": "class",
+  "input": "clave: plainword",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "plainword"
+  ]
+ },
+ {
+  "id": "class:152",
+  "source": "class",
+  "input": "chave = plainword",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "plainword"
+  ]
+ },
+ {
+  "id": "class:153",
+  "source": "class",
+  "input": "llave: plainword",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "plainword"
+  ]
+ },
+ {
+  "id": "class:154",
+  "source": "class",
+  "input": "nøkkel: plainword",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "plainword"
+  ]
+ },
+ {
+  "id": "class:155",
+  "source": "class",
+  "input": "kunci=plainword",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "plainword"
+  ]
+ },
+ {
+  "id": "class:156",
+  "source": "class",
+  "input": "klucz: plainword",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "plainword"
+  ]
+ },
+ {
+  "id": "class:157",
+  "source": "class",
+  "input": "token_clave: plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": [],
+  "note": "already hidden by v8.4.30"
+ },
+ {
+  "id": "class:158",
+  "source": "class",
+  "input": "clave: Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "a word left out as ordinary: clave"
+ },
+ {
+  "id": "class:159",
+  "source": "class",
+  "input": "chave=Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "a word left out as ordinary: chave"
+ },
+ {
+  "id": "class:160",
+  "source": "class",
+  "input": "llave: Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "a word left out as ordinary: llave"
+ },
+ {
+  "id": "class:161",
+  "source": "class",
+  "input": "senha: plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:162",
+  "source": "class",
+  "input": "contraseña: plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:163",
+  "source": "class",
+  "input": "segredo=plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:164",
+  "source": "class",
+  "input": "пароль: plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:165",
+  "source": "class",
+  "input": "secret_key=AKIAIOSFODNN7EXAMPLE",
+  "group": "hide",
+  "must_hide": [
+   "AKIAIOSFODNN7EXAMPLE"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:166",
+  "source": "class",
+  "input": "aws_secret_access_key=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+  "group": "hide",
+  "must_hide": [
+   "wJalrXUtnFEMI"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:167",
+  "source": "class",
+  "input": "SECRET_KEY: AKIAIOSFODNN7EXAMPLE",
+  "group": "hide",
+  "must_hide": [
+   "AKIAIOSFODNN7EXAMPLE"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:168",
+  "source": "class",
+  "input": "şifre: plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:169",
+  "source": "class",
+  "input": "sifre=plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:170",
+  "source": "class",
+  "input": "šifra: plainword",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "plainword"
+  ],
+  "note": "a word left out as ordinary: šifra"
+ },
+ {
+  "id": "class:171",
+  "source": "class",
+  "input": "Şifre: plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:172",
+  "source": "class",
+  "input": "sifra = plainword",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "plainword"
+  ],
+  "note": "a word left out as ordinary: sifra"
+ },
+ {
+  "id": "class:173",
+  "source": "class",
+  "input": "contraseña: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:174",
+  "source": "class",
+  "input": "şifre: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:175",
+  "source": "class",
+  "input": "hasło: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:176",
+  "source": "class",
+  "input": "jelszó: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:177",
+  "source": "class",
+  "input": "lösenord: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:178",
+  "source": "class",
+  "input": "mật khẩu: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:179",
+  "source": "class",
+  "input": "contraseña: plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:180",
+  "source": "class",
+  "input": "şifre: plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:181",
+  "source": "class",
+  "input": "jelszó: plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:182",
+  "source": "class",
+  "input": "Passwört: Kd7!wq9Zx2Lm",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "note": "a word that is not on the list"
+ },
+ {
+  "id": "class:183",
+  "source": "class",
+  "input": "비밀번호: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:184",
+  "source": "class",
+  "input": "비밀번호: \"violet pancake orbit drummer\"",
+  "group": "hide",
+  "must_hide": [
+   "violet pancake orbit drummer"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:185",
+  "source": "class",
+  "input": "パスワード：Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:186",
+  "source": "class",
+  "input": "パスワード：plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:187",
+  "source": "class",
+  "input": "пароль: Kd7!wq9Zx2Lm",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:188",
+  "source": "class",
+  "input": "{\"contraseña\": \"Kd7!wq9Zx2Lm\"}",
+  "group": "hide",
+  "must_hide": [
+   "Kd7!wq9Zx2Lm"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:189",
+  "source": "class",
+  "input": "./run.sh --contraseña plainword",
+  "group": "hide",
+  "must_hide": [
+   "plainword"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:190",
+  "source": "class",
+  "input": "senha: hunter2",
+  "group": "hide",
+  "must_hide": [
+   "hunter2"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:191",
+  "source": "class",
+  "input": "пароль: S3cr3t!",
+  "group": "hide",
+  "must_hide": [
+   "S3cr3t!"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:192",
+  "source": "class",
+  "input": "Passwort: abc",
+  "group": "hide",
+  "must_hide": [
+   "abc"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:193",
+  "source": "class",
+  "input": "contraseña=x7!",
+  "group": "hide",
+  "must_hide": [
+   "x7!"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:194",
+  "source": "class",
+  "input": "密码：pw9",
+  "group": "hide",
+  "must_hide": [
+   "pw9"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:195",
+  "source": "class",
+  "input": "senha: \"ab\"",
+  "group": "hide",
+  "must_hide": [
+   "ab"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:196",
+  "source": "class",
+  "input": "segredo: Qz",
+  "group": "hide",
+  "must_hide": [
+   "Qz"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "class:197",
+  "source": "class",
+  "input": "senha: 12345",
+  "group": "hide",
+  "must_hide": [
+   "12345"
+  ],
+  "must_keep": [],
+  "note": "differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "class:198",
+  "source": "class",
+  "input": "senha: true",
+  "group": "hide",
+  "must_hide": [
+   "true"
+  ],
+  "must_keep": [],
+  "note": "differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "class:199",
+  "source": "class",
+  "input": "senha: null",
+  "group": "hide",
+  "must_hide": [
+   "null"
+  ],
+  "must_keep": [],
+  "note": "differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "class:200",
+  "source": "class",
+  "input": "senha: $DB_PASS",
+  "group": "hide",
+  "must_hide": [
+   "$DB_PASS"
+  ],
+  "must_keep": [],
+  "note": "differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "class:201",
+  "source": "class",
+  "input": "senha: 3.14",
+  "group": "hide",
+  "must_hide": [
+   "3.14"
+  ],
+  "must_keep": [],
+  "note": "differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "class:202",
+  "source": "class",
+  "input": "пароль: false",
+  "group": "hide",
+  "must_hide": [
+   "false"
+  ],
+  "must_keep": [],
+  "note": "differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "class:203",
+  "source": "class",
+  "input": "senha: x",
+  "group": "hide",
+  "must_hide": [
+   "x"
+  ],
+  "must_keep": [],
+  "note": "differs from the source on purpose: after a secret-class word any value goes, as after password"
+ },
+ {
+  "id": "class:204",
+  "source": "class",
+  "input": "clave: abc",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "abc"
+  ]
+ },
+ {
+  "id": "class:205",
+  "source": "class",
+  "input": "chave: hunter2",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "hunter2"
+  ]
+ },
+ {
+  "id": "own:suffix_listed",
+  "source": "own",
+  "input": "senha_error: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "senha_error"
+  ],
+  "note": "a listed word as a segment: hidden like password_error (the released rule hides every key that holds password)"
+ },
+ {
+  "id": "own:suffix_english",
+  "source": "own",
+  "input": "token_id: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "token_id"
+  ],
+  "note": "the released rule hides token_id (token glued to anything)"
+ },
+ {
+  "id": "own:suffix_left_out",
+  "source": "own",
+  "input": "clave_id: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "clave is not listed"
+ },
+ {
+  "id": "own:own_name_secret",
+  "source": "own",
+  "input": "f(senha=senha, x)",
+  "group": "hide",
+  "must_hide": [
+   "senha, x)"
+  ],
+  "must_keep": [
+   "f(senha="
+  ],
+  "note": "as f(password=password, x): the secret class has no own-name exemption"
+ },
+ {
+  "id": "own:own_name_key",
+  "source": "own",
+  "input": "x.токен=x.токен",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "x.токен=x.токен"
+  ],
+  "note": "as x.key=x.key: the own name as the whole rest of the line"
+ },
+ {
+  "id": "own:fullwidth_zh",
+  "source": "own",
+  "input": "密码：Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "密码："
+  ]
+ },
+ {
+  "id": "own:fullwidth_ja_eq",
+  "source": "own",
+  "input": "パスワード＝Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "パスワード＝"
+  ]
+ },
+ {
+  "id": "own:fullwidth_en",
+  "source": "own",
+  "input": "password：Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "password："
+  ]
+ },
+ {
+  "id": "own:camel_listed",
+  "source": "own",
+  "input": "dbSenha: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "dbSenha"
+  ]
+ },
+ {
+  "id": "own:camel_caps",
+  "source": "own",
+  "input": "APISenha=Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "APISenha"
+  ]
+ },
+ {
+  "id": "own:left_out_laluan",
+  "source": "own",
+  "input": "laluan: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "laluan (route) is not listed; kata laluan is"
+ },
+ {
+  "id": "own:left_out_parole",
+  "source": "own",
+  "input": "parole: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "parole (speech, lyrics) is not listed"
+ },
+ {
+  "id": "own:left_out_khoa",
+  "source": "own",
+  "input": "khoa: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "khoa (key, lock, faculty) is not listed"
+ },
+ {
+  "id": "own:left_out_ar_sirr",
+  "source": "own",
+  "input": "سر: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "the one-syllable Arabic word for secret is not listed"
+ },
+ {
+  "id": "own:left_out_clave",
+  "source": "own",
+  "input": "clave: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "clave (key, keyword) is not listed: the key-class treatment would hide plain words"
+ },
+ {
+  "id": "own:left_out_chave",
+  "source": "own",
+  "input": "chave: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "chave (key) is not listed"
+ },
+ {
+  "id": "own:flag_second_flag",
+  "source": "own",
+  "input": "./run --senha Zq9xK7wP,--pass=Xr4tYp2n",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP",
+   "Xr4tYp2n"
+  ],
+  "must_keep": [
+   "./run --senha"
+  ]
+ },
+ {
+  "id": "own:flag_second_flag_key",
+  "source": "own",
+  "input": "./run --токен Zq9xK7wP,--pass=Xr4tYp2n",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP",
+   "Xr4tYp2n"
+  ],
+  "must_keep": [
+   "./run --токен"
+  ]
+ },
+ {
+  "id": "own:phrase_fr_nbsp",
+  "source": "own",
+  "input": "Mot de passe : Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "Mot de passe"
+  ]
+ },
+ {
+  "id": "own:phrase_ar",
+  "source": "own",
+  "input": "كلمة المرور: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "كلمة المرور"
+  ]
+ },
+ {
+  "id": "own:phrase_joined",
+  "source": "own",
+  "input": "export MOT_DE_PASSE=Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "MOT_DE_PASSE"
+  ]
+ },
+ {
+  "id": "own:glued_left",
+  "source": "own",
+  "input": "xsenha: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ]
+ },
+ {
+  "id": "own:glued_right",
+  "source": "own",
+  "input": "senhas: Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "a plural is another word"
+ },
+ {
+  "id": "own:no_separator",
+  "source": "own",
+  "input": "mi contraseña es Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "a secret told in a sentence without a separator"
+ },
+ {
+  "id": "own:key_class_plain",
+  "source": "own",
+  "input": "токен: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "токен"
+  ]
+ },
+ {
+  "id": "own:key_class_code",
+  "source": "own",
+  "input": "токен = getToken()",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "токен = getToken()"
+  ]
+ },
+ {
+  "id": "own:key_class_null",
+  "source": "own",
+  "input": "jeton: null",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "jeton: null"
+  ]
+ },
+ {
+  "id": "own:later_line_phrase",
+  "source": "own",
+  "input": "mot de passe:\n\nZq9xK7wP\n\nnext",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "next"
+  ]
+ },
+ {
+  "id": "own:yaml_name_value",
+  "source": "own",
+  "input": "- name: contraseña\n  value: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "own:phrase_limit_escape",
+  "source": "own",
+  "input": "{\"mot\\u0020de passe\": \"Zq9xK7wP\"}",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "a phrase counts only in its plain form: an escape inside it"
+ },
+ {
+  "id": "own:phrase_limit_invisible",
+  "source": "own",
+  "input": "mot de​ passe: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "a phrase counts only in its plain form: an invisible character inside it"
+ },
+ {
+  "id": "own:phrase_limit_nbsp_inside",
+  "source": "own",
+  "input": "mot de passe: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "a phrase counts only in its plain form: a Unicode space between its words"
+ },
+ {
+  "id": "own:phrase_limit_two_blanks",
+  "source": "own",
+  "input": "mot  de passe: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "a phrase counts only in its plain form: two blanks between its words"
+ },
+ {
+  "id": "own:phrase_limit_camel",
+  "source": "own",
+  "input": "motDePasse: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "a phrase counts only in its plain form: written in camelCase"
+ },
+ {
+  "id": "own:phrase_limit_dotted",
+  "source": "own",
+  "input": "mot.de.passe=Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "a phrase counts only in its plain form: dots between its words"
+ },
+ {
+  "id": "own:phrase_nbsp_before_colon",
+  "source": "own",
+  "input": "Mot de passe : Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "Mot de passe"
+  ]
+ },
+ {
+  "id": "own:block_below",
+  "source": "own",
+  "input": "senha: Zq9xK7wP\nXr4tYp2n\n\nafter",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP",
+   "Xr4tYp2n"
+  ],
+  "must_keep": [
+   "after"
+  ],
+  "note": "as password: the lines below up to the next blank line"
+ }
+]
