@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, PLACEHOLDER, host, spawn, submit } from './helpers.ts'
+import { CWD, HOME, PLACEHOLDER, host, spawn, submit } from './helpers.ts'
 import { buildTrace, toolRec } from '../lib/trace.ts'
 import { pyDumps } from '../lib/pyjson.ts'
 import { actionQuery } from '../handlers/action_trigger.ts'
@@ -39,7 +39,8 @@ test('late search: a control-split secret in the run text is not searched', asyn
   expect(none(h.searches().map((x: any) => x.stdin).join('\n'))).toEqual([])
 })
 test('action search: a control-split secret in the task excerpt gives no query', () => {
-  expect(none(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, SPLIT) ?? '')).toEqual([])
+  expect(none(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, SPLIT, HOME) ?? '')).toEqual([])
+  expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, 'fix the build', HOME)).toContain('read src/a.py')  // the path is in play: only the task's control text stops the query
   expect(actionQuery({ tool: 'Bash', command: 'make\x1b[0m' }, CWD, 'fix the build')).not.toContain('\x1b')
 })
 

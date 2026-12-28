@@ -18,6 +18,7 @@ import S8 from './fixtures/search_8.ts'
 import S100 from './fixtures/search_100.ts'
 import { CWD, HOME, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, host, settle, spawn, submit } from './helpers.ts'
 import { switchFileFor } from '../lib/cohort.ts'
+import { ACCT_HOME_SH } from '../lib/sh.ts'
 import { actionQuery } from '../handlers/action_trigger.ts'
 import { mergeState } from '../lib/state.ts'
 import { pyDumps, pyLoads } from '../lib/pyjson.ts'
@@ -542,6 +543,51 @@ for (const [name, o] of [
   const { h } = await setup($, on, o)
   await $.tool.call({ tool: 'Bash', command: CMD } as any)
   expect(queryOf(acts(h)[0]!)).toBe(`run npm ${TASK}`)
+})
+
+// the account home: looked up once per load, only for a bound project whose server announced the action search; a path is sent only once that
+// lookup succeeded (a failed or still running lookup withholds it: fail closed), and neither home is the working folder or above it
+const homeRuns = (h: any) => h.runs.filter((r: any) => r.argv[0] === '/bin/sh' && r.argv[2] === ACCT_HOME_SH).length
+const FAILED = (res: any) => res(1, '')
+test('(ah1) account home lookup failed, HOME set to an unrelated folder, the working folder is the real home: no path', async ($, on) => {
+  const { h } = await setup($, on, { root: HOME, cwd: HOME, startCwd: HOME, acctHomeRun: FAILED, env: { HOME: '/tmp/elsewhere', ACE_PROJECT_ID: PRJ, ACE_ORG_ID: 'org_t' } })
+  await $.tool.call({ tool: 'Read', file_path: `${HOME}/notes/plan.md` } as any)
+  expect(acts(h).length).toBe(1)
+  expect(queryOf(acts(h)[0]!)).not.toMatch(/notes|plan/)
+})
+test('(ah2) account home lookup failed, an ordinary project: no path (without a readable account home no file path is sent)', async ($, on) => {
+  const { h } = await setup($, on, { acctHomeRun: FAILED })
+  await $.tool.call(READ as any)
+  expect(acts(h).length).toBe(1)
+  expect(queryOf(acts(h)[0]!)).not.toContain('src/deep')
+})
+test('(ah3) account home lookup still running at the first file step: no path (fail closed)', async ($, on) => {
+  // the announcement arrives with the prompt search (stored off at session start): the lookup starts at the first file step and is not awaited there
+  const { h } = await setup($, on, { files: { [SW]: JSON.stringify({ on: false, at: T0S, org: 'org_t', project: PRJ }) } })
+  expect(homeRuns(h)).toBe(0)
+  await $.tool.call(READ as any)
+  expect(acts(h).length).toBe(1)
+  expect(queryOf(acts(h)[0]!)).not.toContain('src/deep')
+  expect(homeRuns(h)).toBe(1)
+})
+test('(ah4) account home lookup succeeded, an ordinary project: the path is sent; the lookup ran once', async ($, on) => {
+  const { h } = await setup($, on)
+  await $.tool.call(READ as any)
+  await $.tool.call(EDIT as any)
+  expect(queryOf(acts(h)[0]!)).toContain('read src/deep/foo.py')
+  expect(homeRuns(h)).toBe(1)
+})
+test('(ah5) an unbound project: no account home lookup process is started', async ($, on) => {
+  const { h } = await setup($, on, { noSettings: true })
+  await $.tool.call(READ as any)
+  expect(acts(h).length).toBe(0)
+  expect(homeRuns(h)).toBe(0)
+})
+test('(ah6) the action search not announced: no account home lookup process is started', async ($, on) => {
+  const { h } = await setup($, on, { noCap: true })
+  await $.tool.call(READ as any)
+  expect(acts(h).length).toBe(0)
+  expect(homeRuns(h)).toBe(0)
 })
 
 test('(s) the row caps: lesson_ids at most 50, each id and the retrieval_id at most 64 chars', async ($, on) => {
