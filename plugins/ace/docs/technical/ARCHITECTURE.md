@@ -325,7 +325,7 @@ reading) the whole command after `redactSafe`, cut to 400 code points; with full
 `run <first word>` and the redacted task, cut at 400, never the rest of the command. The first word is a lowercase program name at the start
 (`/^\s*([a-z][\w.-]*)/`); otherwise only the word `run`. A file tool (Read, Edit, Write, MultiEdit, NotebookEdit) sends its project-relative path
 only inside the project, never from a home-rooted session (the working folder is the env HOME or the account home or above either, letter case
-ignored) and never with a dot segment; without a readable account home no file path is sent. The account home (passwd entry) is looked up once per
+ignored) and never with a dot segment; without a readable account home no file path is sent. That is the case where the account entry cannot be read: on Windows, in a container without `getent` (and without `id -P`), or when the lookup takes longer than 5 seconds; the search then runs with the operation word alone. The account home (passwd entry) is looked up once per
 session in bound interactive sessions (already so since the attached-texts consent check, 8.4.21); the action search starts one only if none has
 run (at session start or at its first search, only for a bound project whose server announced it). Until the account home is known no path is sent.
 The trivial rule of the learn (`lib/trace.ts`): a text that is nothing but one ace command or `/plugin` line is skipped; a brief that mentions one is not skipped by this rule.
