@@ -321,9 +321,13 @@ There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hoo
 | command.run | `handlers/command.ts` | every `/ace-*` command (`commands/index.ts`, registered by `registerCommands`) |
 
 The search during work (`handlers/action_trigger.ts`, from tool.call): for a Bash step, with full steps on (`fullStepsEnabled`, the learn trace's
-reading) the whole command after `redactSafe`, cut to 400 code points; with full steps off only `run <first word>` and the first 80 characters of the task.
-A file tool sends its project-relative path only inside the project, never from a home-rooted session (the working folder is the env HOME or the
-account home or above either, letter case ignored, or no home is known) and never with a dot segment.
+reading) the whole command after `redactSafe`, cut to 400 code points; with full steps on no task text is sent. With full steps off the v8.4.30 text:
+`run <first word>` and the redacted task, cut at 400, never the rest of the command. The first word is a lowercase program name at the start
+(`/^\s*([a-z][\w.-]*)/`); otherwise only the word `run`. A file tool (Read, Edit, Write, MultiEdit, NotebookEdit) sends its project-relative path
+only inside the project, never from a home-rooted session (the working folder is the env HOME or the account home or above either, letter case
+ignored) and never with a dot segment; without a readable account home no file path is sent. The account home (passwd entry) is looked up once per
+load, at session start or at the first action search, only for a bound project whose server announced the search; until that lookup succeeded
+(failed or still running) no path is sent.
 The trivial rule of the learn (`lib/trace.ts`): a text that is nothing but one ace command or `/plugin` line is skipped; a brief that mentions one is not skipped by this rule.
 
 What stays Python, because a mod cannot do it: the detached learn child and launcher (a child of `$.process.spawn` dies with the module, types

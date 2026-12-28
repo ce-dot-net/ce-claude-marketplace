@@ -22,9 +22,14 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   word (`failed`, `exit <n>`, `denied`) and no refusal text is sent.
 - **The search during work** (one extra search at the first relevant tool step of a task, when the server offers it).
   With full steps on, the search during work sends the redacted command, up to 400 characters; with full steps off it
-  sends only the command's first word, followed by the first 80 characters of the task. For a file tool (Read, Edit,
-  Write) it sends the file's path only when it lies inside the project, never from a home-rooted session (a working
-  folder that is your home or above it, or when no home is known) and never with a dot segment (`.ssh`, `.env`, `..`).
+  sends the command's first word and the beginning of the task text, as before; never the rest of the command. With full
+  steps on no task text is sent. The first word is a lowercase program name at the start of the command (`npm`, `git`);
+  a command that starts otherwise (`FOO=1 npm test`, `./run.sh`, `/usr/bin/env ...`) sends only the word `run`. The
+  search sends the redacted first command of a task whether or not that task is later learned: a task skipped as trivial
+  or as no substantial work, or one whose learn is parked, still had its first command sent as the search query. For a
+  file tool (Read, Edit, Write, MultiEdit, NotebookEdit) it sends the file's path only when it lies inside the project,
+  never from a home-rooted session (a working folder that is your home or above it) and never with a dot segment
+  (`.ssh`, `.env`, `..`); without a readable account home no file path is sent.
 - **Trivial texts are not learned.** A text that is nothing but one ace command or `/plugin` line is skipped; a brief that mentions one is not skipped by this rule.
 - **Redaction before anything leaves the machine**, with one rule set (`mod/lib/redact.ts`): secret-named keys, known
   token prefixes (AWS, Google, GitLab, Stripe, Hugging Face, GitHub, Slack, npm, `sk-` keys, JWTs), PEM private
