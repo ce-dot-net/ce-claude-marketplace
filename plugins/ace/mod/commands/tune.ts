@@ -16,6 +16,6 @@ export async function tuneCmd($: any, { c, args, cli }: Kit): Promise<string> {
       if (!m || !KEYS.includes(m[1]!) || !safeToken(m[2]!)) return `Usage: /ace-tune key=value ...  (keys: ${KEYS.join(', ')})`
       flags.push(`--${m[1]}`, m[2]!)
     }
-    return confirm($, { label: 'Einstellungen schreiben', kind: 'cli', argv: ['tune', ...flags, ...cliIds(c)],
+    return confirm($, { label: 'Write settings', kind: 'cli', argv: ['tune', ...flags, ...cliIds(c)],
       preview: `Server settings for ${(c as any).projectId}:\n${a.split(/\s+/).map(x => `- ${x}`).join('\n')}` })
 }

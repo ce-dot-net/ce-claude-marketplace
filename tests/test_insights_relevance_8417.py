@@ -113,15 +113,15 @@ def test_4_what_changed_footer():
 
 def test_5_summary_line_and_too_small():
     t = ai.relevance_report(used_rows() + [ev('learn_dispatched', 't1'), ev('learn_dispatched', 't2')])
-    line = [x for x in t.splitlines() if x.startswith('Alle Hauptagent-Aufgaben')][0]
-    assert 'USED 1/3 (n < 20)' in line and 'Lernergebnis 2/3 (n < 20)' in line and 'größter Verlust: neither (1)' in line
-    assert 'TOO SMALL' in line and '3 Aufgaben' in line
+    line = [x for x in t.splitlines() if x.startswith('All main-agent tasks')][0]
+    assert 'USED 1/3 (n < 20)' in line and 'learn outcome 2/3 (n < 20)' in line and 'biggest loss: neither (1)' in line
+    assert 'TOO SMALL' in line and '3 tasks' in line
     big = []
     for i in range(30):
         big += [search('b%d' % i, 2), execu('b%d' % i, 2, 1)]
-    line2 = [x for x in ai.relevance_report(big).splitlines() if x.startswith('Alle Hauptagent-Aufgaben')][0]
-    assert 'TOO SMALL' not in line2 and 'USED 30/30 (100.0%)' in line2 and 'Lernergebnis 0/30 (0.0%)' in line2
-    assert 'größter Verlust: neither (30)' in line2
+    line2 = [x for x in ai.relevance_report(big).splitlines() if x.startswith('All main-agent tasks')][0]
+    assert 'TOO SMALL' not in line2 and 'USED 30/30 (100.0%)' in line2 and 'learn outcome 0/30 (0.0%)' in line2
+    assert 'biggest loss: neither (30)' in line2
     assert 'Ziel' not in line2 and 'target' not in line2   # no invented thresholds
 
 
@@ -130,11 +130,11 @@ def test_7_headline_names_tasks_without_execution_and_both_denominators():
     d = ai.analyze_relevance(rows)
     assert d['main']['tasks'] == 5 and d['main']['no_execution'] == 2
     assert d['sub']['starts'] == 2 and d['sub']['executions'] == 1
-    line = [x for x in ai.relevance_report(rows).splitlines() if x.startswith('Alle Hauptagent-Aufgaben')][0]
-    assert 'USED 1/3 (n < 20) der Hauptaufgaben mit Ausführungszeile' in line
-    assert 'über alle Hauptaufgaben 1/5 (n < 20)' in line
-    assert 'ohne Ausführungszeile: 2 von 5 Hauptaufgaben, nicht im Anteil' in line
-    assert 'Subagenten: USED 1/1 (n < 20) der Ausführungen, über alle 2 Einheiten (Start oder Ausführung) 1/2 (n < 20)' in line
+    line = [x for x in ai.relevance_report(rows).splitlines() if x.startswith('All main-agent tasks')][0]
+    assert 'USED 1/3 (n < 20) of the main tasks with an execution row' in line
+    assert 'over all main tasks 1/5 (n < 20)' in line
+    assert 'without an execution row: 2 of 5 main tasks, not in the share' in line
+    assert 'subagents: USED 1/1 (n < 20) of the executions, over all 2 units (start or execution) 1/2 (n < 20)' in line
 
 
 def _at(row, iso):
@@ -184,8 +184,8 @@ def test_11_lost_learning_is_not_counted_as_dispatched():
     rows = [search('l1', 1), ev('learn_dispatched', 'l1'), ev('learn_lost', 'l1', reason='enqueue_failed'), search('l2', 1), ev('learn_dispatched', 'l2')]
     d = ai.analyze_relevance(rows)
     assert d['outcomes'] == {'lost': 1, 'dispatched': 1}
-    line = [x for x in ai.relevance_report(rows).splitlines() if x.startswith('Alle Hauptagent-Aufgaben')][0]
-    assert 'Lernergebnis 1/2' in line
+    line = [x for x in ai.relevance_report(rows).splitlines() if x.startswith('All main-agent tasks')][0]
+    assert 'learn outcome 1/2' in line
 
 
 def test_12_subagent_units_are_deduplicated_and_used_never_exceeds_executions():
@@ -332,7 +332,7 @@ def test_24_a_failed_sink_is_not_successful_learning():
             search('s3', 1), ev('trace_sinked', 's3', error='')]
     d = ai.analyze_relevance(rows)
     assert d['outcomes'] == {'sink_failed': 1, 'sinked': 2}
-    assert 'Lernergebnis 2/3' in ai.relevance_report(rows)
+    assert 'learn outcome 2/3' in ai.relevance_report(rows)
 
 
 def test_25_duplicate_executions_with_different_used_counts_take_the_max_in_any_order():
@@ -387,9 +387,9 @@ def test_29_the_relevance_block_never_raises(monkeypatch):
         raise ValueError('SECRET detail')
     monkeypatch.setattr(ai, 'analyze_relevance', boom)
     t = ai.relevance_report(used_rows())
-    assert 'Relevanz-Analyse nicht möglich (Fehlerklasse: ValueError)' in t and 'SECRET' not in t
+    assert 'Relevance analysis not possible (error class: ValueError)' in t and 'SECRET' not in t
     full = ai.generate_text_report(used_rows(), hours=12)
-    assert 'Relevanz-Analyse nicht möglich' in full and 'Learn health' in full and 'Tasks: 3' in full
+    assert 'Relevance analysis not possible' in full and 'Learn health' in full and 'Tasks: 3' in full
 
 
 # ---------- review round 5 ----------
@@ -438,10 +438,10 @@ def test_33_permission_gate_traces_are_not_learning_of_a_main_task():
             d = ai.analyze_relevance(list(p))
             assert d['outcomes'] == {'skipped:no_substantial_work': 1}, (kind, d['outcomes'])
             assert d['permission'] == want and d['outcomes_unlinked'] == 0
-            line = [x for x in ai.relevance_report(list(p)).splitlines() if x.startswith('Alle Hauptagent-Aufgaben')][0]
-            assert 'Lernergebnis 0/1' in line
+            line = [x for x in ai.relevance_report(list(p)).splitlines() if x.startswith('All main-agent tasks')][0]
+            assert 'learn outcome 0/1' in line
         t = ai.relevance_report(rows)
-        assert 'Berechtigungs-Traces: sinked %d, lost %d, skipped 0' % (want.get('sinked', 0), want.get('lost', 0)) in t
+        assert 'Permission traces: sinked %d, lost %d, skipped 0' % (want.get('sinked', 0), want.get('lost', 0)) in t
     # a main dispatch with an id is not overridden either; no subagent unit is created or hit
     rows = [search('m', 1), ev('learn_dispatched', 'm'), _perm('lost'), _perm('sink')]
     d = ai.analyze_relevance(rows)
@@ -506,12 +506,12 @@ def test_44_last_task_and_learn_health_have_no_text_and_split_main_sub():
             search('q', 1, engine_reason='lib failed: SECRET exit 1'), ev('context', state='SECRET state', source='SECRET src')]
     t = ai.generate_text_report(rows, hours=12)
     assert 'SECRET' not in t
-    assert 'Last task: ' in t and 'tools executed 7' in t and 'Ergebnis unbekannt' in t and 'outcome dispatched' in t
+    assert 'Last task: ' in t and 'tools executed 7' in t and 'result unknown' in t and 'outcome dispatched' in t
     assert 'success' not in t.split('Last task:')[1].split('\n')[1].lower()
     assert 'main · learning_sent false: 0 · learns with 0 applied ids: 1' in t and 'subagents · learning_sent false: 1 · learns with 0 applied ids: 1' in t
     assert 'lost: 1' in t.split('subagents ·')[1].split('\n')[0] and 'lib_failed' in t
     k = [execu('k', 1, 1, tools_executed=2, success=True), search('k', 1)]
-    assert 'Ergebnis erfolgreich' in ai.generate_text_report(k, hours=12)
+    assert 'result succeeded' in ai.generate_text_report(k, hours=12)
 
 
 # ---------- final review: the queue's id-less learn_lost row after a dispatch ----------
@@ -528,7 +528,7 @@ def test_50_a_queue_loss_after_a_dispatch_makes_main_and_sub_runs_lost_in_any_or
     for p in itertools.permutations(main):
         d = ai.analyze_relevance(list(p))
         assert d['outcomes'] == {'lost': 1} and d['outcomes_unlinked'] == 0
-        assert 'Lernergebnis 0/1' in ai.relevance_report(list(p))
+        assert 'learn outcome 0/1' in ai.relevance_report(list(p))
     for p in itertools.permutations(sub):
         s = ai.analyze_relevance(list(p))['sub']
         assert s['outcomes'] == {'lost': 1} and s['outcomes_unlinked'] == 0
@@ -549,8 +549,8 @@ def test_52_execution_only_tasks_take_part_in_the_loss_fallback_and_the_headline
         d = ai.analyze_relevance(list(p))
         assert d['outcomes'] == {'lost': 1} and d['outcomes_unlinked'] == 0, d['outcomes']
         assert sum(d['outcomes'].values()) == d['main']['tasks']
-        line = [x for x in ai.relevance_report(list(p)).splitlines() if x.startswith('Alle Hauptagent-Aufgaben')][0]
-        assert 'Lernergebnis 0/1' in line and 'größter Verlust: lost (1)' in line
+        line = [x for x in ai.relevance_report(list(p)).splitlines() if x.startswith('All main-agent tasks')][0]
+        assert 'learn outcome 0/1' in line and 'biggest loss: lost (1)' in line
     # mixed window: the same invariants over many tasks (searched, execution-only, lost, skipped, sinked)
     mix = [search('a', 1), ev('learn_dispatched', 'a'), execu('b', 1, 0, 'none'), ev('learn_dispatched', 'b'), _qlost('q9'),
            search('c', 1), ev('learn_skipped', 'c', reason='trivial_task'), search('d', 1), ev('trace_sinked', 'd', error=None)]
@@ -558,7 +558,7 @@ def test_52_execution_only_tasks_take_part_in_the_loss_fallback_and_the_headline
     assert sum(d['outcomes'].values()) == d['main']['tasks']
     learned = d['outcomes'].get('dispatched', 0) + d['outcomes'].get('sinked', 0)
     assert d['outcomes'].get('lost', 0) == 1 and learned == 2
-    assert 'Lernergebnis %d/%d' % (learned, d['main']['tasks']) in ai.relevance_report(mix)
+    assert 'learn outcome %d/%d' % (learned, d['main']['tasks']) in ai.relevance_report(mix)
 
 
 def test_53_a_loss_with_a_known_trace_id_of_a_task_outside_the_window_stays_unlinked():
@@ -570,7 +570,7 @@ def test_53_a_loss_with_a_known_trace_id_of_a_task_outside_the_window_stays_unli
         # the log (and its trace map) knows q1, the task OLD itself is not in the analysed rows: the map comes from the parked row, which is in scope
         d = ai.analyze_relevance(list(p) + [outside])
         assert d['outcomes'] == {'dispatched': 1} and d['outcomes_unlinked'] == 1, d
-        assert 'Lernergebnis 1/1' in ai.relevance_report(list(p) + [outside])
+        assert 'learn outcome 1/1' in ai.relevance_report(list(p) + [outside])
     # an unknown trace id still takes the dispatched fallback
     d = ai.analyze_relevance([search('new', 1), ev('learn_dispatched', 'new'), _qlost('unknown')])
     assert d['outcomes'] == {'lost': 1} and d['outcomes_unlinked'] == 0

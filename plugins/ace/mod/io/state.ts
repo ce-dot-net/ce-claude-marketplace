@@ -439,6 +439,7 @@ export async function downvoteEnabled($: any, s: Sess): Promise<boolean> {
   return storedDownvote(await sw($, s, FEEDBACK_DOWNVOTE_FILE), await $.clock.now())
 }
 // env ACE_FEEDBACK_UPVOTE 1/0 > the server's feedback_upvote (when it ever sent one, < 7 days) > the downvote gate.
+// Kept for the server contract (feedback_upvote is read and stored as before) while no typed praise exists: nothing calls it now.
 export async function upvoteEnabled($: any, s: Sess): Promise<boolean> {
   const env = await $.env.get('ACE_FEEDBACK_UPVOTE')
   if (env === '1' || env === '0') return env === '1'

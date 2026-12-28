@@ -5,7 +5,7 @@ import { both, answerNow } from './both.ts'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, settle, submit } from './helpers.ts'
-import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, sha256Hex, switchFileFor } from '../lib/cohort.ts'
+import { PARTIAL_TRACES_FILE, TASK_ANSWER_END_FILE, USER_MESSAGES_FILE, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 
 const T0S = 1_800_000_000
@@ -60,14 +60,13 @@ both('B2: a task learned while auth is held (parked) never travels later as own_
   expect(traces(h).some((t: any) => (t.user_messages ?? []).some((m: any) => m.text === HUMAN))).toBe(false)
 })
 // ---------- (a) answer_end = the last VISIBLE assistant text before the typing ----------
-const COMPLAINT = 'verarscht du mich ... wann habe ich dir das geschrieben'
-const judge = (e: any) => ({ isAnswered: true, text: JSON.stringify({ label: 'reject', confidence: 0.97 }) })
+const COMPLAINT = 'verarscht du mich ... wann habe ich dir das geschrieben'  // a note like every attached text: answer_end while task_answer_end is announced
 for (const [name, msgs, want] of [
   ['the running turn already showed text: that one', [{ role: 'assistant', text: 'Old answer.' }, { role: 'user', text: HUMAN }, { role: 'assistant', text: 'Intro.\n\nI am now deleting the gate.' }], 'Intro.\n\nI am now deleting the gate.'],
   ['the running turn showed none: the previous answer', [{ role: 'assistant', text: 'The previous answer.' }, { role: 'user', text: HUMAN }, { role: 'assistant', text: '', toolUses: [{}] }], 'The previous answer.'],
 ] as [string, any[], string][])
   both(`(a) answer_end, ${name}`, async ($, on) => {
-    const h = host(on, { ...mk(), model: judge, messages: () => msgs } as any)
+    const h = host(on, { ...mk({ files: sw(TASK_ANSWER_END_FILE) }), messages: () => msgs } as any)
     await mainTask($, h); h.advance(10); await typed($, COMPLAINT); h.advance(10); await edit($); await done($); await answerNow(); await wait()
     expect(traces(h)[0].user_messages[0].answer_end).toBe(want)
   })

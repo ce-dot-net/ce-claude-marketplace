@@ -69,9 +69,9 @@ test('unbound: ▼ status, band state unbound, env unset, no status call, no sea
   await start($)
   await tick()
   expect(statusRuns(h).length).toBe(0)
-  expect(h.statuses.at(-1)).toBe('ACE ▼ nicht verbunden')
+  expect(h.statuses.at(-1)).toBe('ACE ▼ not bound')
   expect(h.band()).toMatchObject({ state: 'unbound' })
-  expect(LINES.unbound).toBe('ACE ▼ Repo nicht verbunden: /ace-configure')
+  expect(LINES.unbound).toBe('ACE ▼ Repo not bound: /ace-configure')
   expect(h.env.ACE_PROJECT_ID).toBe(undefined)
   await submit($)
   expect(h.searches().length).toBe(0)
@@ -86,9 +86,9 @@ test('unbound with a name match: the band suggests exactly that project', async 
   expect(h.runs.some((r: any) => cliOf(r.argv)?.[0] === 'login')).toBe(false)
 })
 
-for (const [stderr, state, short] of [[E('Server error (401): token expired'), 'expired', 'Anmeldung abgelaufen'],
-  [E('No API token found for organization org_t.'), 'not_logged_in', 'nicht angemeldet'], [E('Server error (404): project not found'), 'project_not_found', 'Projekt fehlt'],
-  [E('Server error (403): no access'), 'no_access', 'kein Zugriff']] as const) {
+for (const [stderr, state, short] of [[E('Server error (401): token expired'), 'expired', 'login expired'],
+  [E('No API token found for organization org_t.'), 'not_logged_in', 'not logged in'], [E('Server error (404): project not found'), 'project_not_found', 'project missing'],
+  [E('Server error (403): no access'), 'no_access', 'no access']] as const) {
   test(`verify ${state} (pinned 4.3.4 stderr): ▼ status, band, never a login by itself`, async ($, on) => {
     const h = host(on, { cli: a => a[0] === 'status' ? { exitCode: 1, stderr } : undefined })
     await start($)
@@ -151,7 +151,7 @@ test('cli missing + background install: no band, no ▼ while it runs, none afte
   expect(h.runs.some((r: any) => r.argv[0] === 'npm')).toBe(false)  // the mod never runs npm itself
 })
 
-test('cli missing + install failed: ONE band line with [Erneut versuchen] (retry set)', async ($, on) => {
+test('cli missing + install failed: ONE band line with [Try again] (retry set)', async ($, on) => {
   const h = host(on, { cli: missing(() => false), installer: a => a[0] === '--wait' ? { state: 'failed', detail: 'npm ci exit 1' } : { state: 'started' } })
   await start($)
   await tick()

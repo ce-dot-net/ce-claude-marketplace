@@ -1,18 +1,15 @@
-// A vote goes STRAIGHT into the trace queue: castReaction (io/reaction.ts, the one intake of all five paths) checks the gates, takes the per-task
+// A vote goes STRAIGHT into the trace queue: castReaction (io/reaction.ts, the one intake of all four paths) checks the gates, takes the per-task
 // claim and hands the feedback-only trace to `ace_trace_queue.py --enqueue --due-now` (io/vote.ts queueVote); the queue entry is the vote's only
 // station on disk (besides the per-task claim dir). No pending slot, no claim file, no parked copy, no restore, no expiry, nothing at session end.
-// The band key, /ace-up /ace-down and the phrase path wait for the entry (the phrase inside prompt.submit); the model paths run inside the detached
-// judge. Nobody schedules a hand-over: the session end has nothing to wait for.
+// The band key and /ace-up /ace-down wait for the entry; the model paths run inside the detached judge. Nobody schedules a hand-over: the session end has nothing to wait for.
 // No learn trace (full, partial, deferred, parked, machine) ever carries a vote; a vote that names ids carries no feedback.retrieval_id.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { UNRESOLVED_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE, sha256Hex } from '../lib/cohort.ts'
-import { APPROVAL_SYSTEM } from '../lib/rejection.ts'
 import { CWD, HOME, PDIR, ROOT, SDIR, SID, SW, done, host as baseHost, mainTask, st8a, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { dropText } from '../io/vote.ts'
-import { boundedWait } from '../io/reaction.ts'
 
 declare const h: any
 const host = (on: any, o: any = {}) => { on('ui.render', async (x: any, e: any, next: any) => { try { return await next(e) } catch (err) { if (!/no implementation for ui\.render/.test(String(err))) throw err; return h(x.ui.resolve(e).Box, null) } }); return baseHost(on, o) }
@@ -26,10 +23,11 @@ const TSID = 'task-1', RID = '11111111-2222-4333-8444-555555555555', T0S = 1_800
 const NEUTRAL = 'could you look at the second file again please'
 const cap = (f: string) => ({ [SW(f)]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }) })
 const seed = (hh: any, o: any = {}) => hh.put(REC, JSON.stringify({ task_session_id: TSID, applied_log_ids: [11, 12], at: hh.now() / 1000 - 60, answer_tail: 'it is fixed', retrieval_id: RID, declared_ids: [11], ...o }))
-const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), ...o, env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, files: { ...(o.files ?? {}) } })
-const model = (reject: [string, number], approve?: number) => (r: any) => r.system === APPROVAL_SYSTEM
-  ? { isAnswered: true, text: JSON.stringify({ label: approve !== undefined ? 'approve' : 'not_approval', confidence: approve ?? 0.9 }) }
-  : { isAnswered: true, text: JSON.stringify({ label: reject[0], confidence: reject[1] }) }
+const model = (reject: [string, number]) => (_r: any) => ({ isAnswered: true, text: JSON.stringify({ label: reject[0], confidence: reject[1] }) })
+// the default judge: a reject at 0.95 for SAYS_NO (made-up words), neutral for any other text
+const SAYS_NO = 'plomvar treskel the change'
+const judge = (r: any) => model(String(r.prompt).includes('<user_message>\n' + SAYS_NO + '\n') ? ['reject', 0.95] : ['neutral', 0.9])(r)
+const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), model: judge, ...o, env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, files: { ...(o.files ?? {}) } })
 const run = async ($: any, name: string) => (await $.command.run({ command: name, args: '' })).text as string
 const press = async ($: any, key: 'vote-up' | 'vote-down') => { const ui = await $.ui.mount(BAND); await ui.press({ key }); await tick(); await ui.unmount() }
 const rows = (hh: any, ev: string) => hh.rows().filter((x: any) => x.event === ev)
@@ -44,12 +42,11 @@ const voteRows = (hh: any) => hh.rows().filter((r: any) => /^vote_/.test(r.event
   .map((r: any) => r.event === 'vote_dropped' || r.event === 'vote_refused' ? `${r.event}:${r.reason}` : r.event)
 const claimDir = (key = TSID, weak = false) => `${SDIR}/vote-claim-${weak ? 'weak-' : ''}${key}`
 
-// the five paths (and the shown scope), each with the feedback its vote must carry on the feedback-only trace
+// the four paths (and the shown scope), each with the feedback its vote must carry on the feedback-only trace
 type Case = [string, any, ($: any) => Promise<unknown>, 'upvote' | 'downvote', any, any?]
 const PATHS: Case[] = [
   ['key', base(), $ => press($, 'vote-up'), 'upvote', { kind: 'upvote', applied_log_ids: [11, 12], detect_source: 'ui' }],
   ['command', base(), $ => run($, 'ace-down'), 'downvote', { kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'ui' }],
-  ['phrase', base(), $ => submit($, 'das ist falsch'), 'downvote', { kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'phrase' }],
   ['model', base({ model: model(['reject', 0.934]) }), $ => submit($, NEUTRAL), 'downvote', { kind: 'downvote', applied_log_ids: [11, 12], detect_source: 'model', model_conf: 0.93 }],
   // weak: ALWAYS vote_scope shown (the server books model_weak only in that pairing), here while vote_scope is NOT announced
   ['model_weak', base({ model: model(['reject', 0.65]), files: cap(WEAK_REJECTION_FILE) }), $ => submit($, NEUTRAL), 'downvote',
@@ -57,7 +54,7 @@ const PATHS: Case[] = [
   ['command, shown scope', base({ files: cap(VOTE_SCOPE_FILE) }), $ => run($, 'ace-up'), 'upvote', { kind: 'upvote', applied_log_ids: [21, 22], vote_scope: 'shown', detect_source: 'ui' },
     { applied_log_ids: [], shown_ids: [21, 22] }],
 ]
-const PATH_OF: Record<string, string> = { key: 'key', command: 'command', phrase: 'phrase', model: 'model', model_weak: 'model_weak', 'command, shown scope': 'command' }
+const PATH_OF: Record<string, string> = { key: 'key', command: 'command', model: 'model', model_weak: 'model_weak', 'command, shown scope': 'command' }
 
 for (const [name, o, act, kind, fb, rec] of PATHS) {
   test(`${name}: after the cast exactly ONE queue entry (due now) with the feedback-only body, and no file of any old station`, async ($, on) => {
@@ -148,7 +145,8 @@ const GATES: Gate[] = [
   ['queue off', base({ env: { ACE_TRACE_QUEUE: '0' } }), 'queue_off', false, /could not be noted \(queue off\)/],
 ]
 for (const [name, o, reason, keep, said, interactive] of GATES) {
-  for (const [via, act] of [['command', ($: any) => run($, 'ace-up')], ['phrase', ($: any) => submit($, 'das ist falsch')]] as const)
+  // a typed text is judged only where the judge may run (not headless, not sink): only the queue gate is reached by it
+  for (const [via, act] of [['command', ($: any) => run($, 'ace-up')], ...(reason === 'queue_off' ? [['model', ($: any) => submit($, SAYS_NO)]] : [])] as [string, ($: any) => Promise<unknown>][])
     test(`gate ${name} (${via}): ONE vote_dropped ${reason}, nothing queued, no queue call, no old station; the claim ${keep ? 'kept' : 'released'}`, async ($, on) => {
       const hh = host(on, o); await start($, interactive ?? true); await tick(); seed(hh)
       await act($); await settle(hh)
@@ -173,13 +171,13 @@ test('queue off released the claim: once the queue is on again the same task is 
   expect(await run($, 'ace-up')).toMatch(/Vote noted/)
   expect([voteRows(hh), entries(hh).length]).toEqual([['vote_dropped:queue_off', 'vote_cast', 'vote_queued'], 1])
 })
-test('headless: the key row is not drawn; a typed reaction is dropped headless at cast; nothing at a later session end', async ($, on) => {
+test('headless: the key row is not drawn; a typed reaction is not judged (no vote, no row); nothing at a later session end', async ($, on) => {
   const hh = host(on, base()); await start($, false); await tick(); seed(hh)
-  await submit($, 'das ist falsch'); await settle(hh)
+  await submit($, SAYS_NO); await settle(hh)
   await hh.clock.advance(6 * 3600_000 + 1000)
   await mainTask($, hh); await done($, 'did something else'); await settle(hh)
   await end($, 'prompt_input_exit')
-  expect(voteRows(hh)).toEqual(['vote_dropped:headless'])
+  expect([voteRows(hh), hh.modelCalls.length]).toEqual([[], 0])
   expect(hh.enqueued.length).toBe(0)
 })
 test('sink: the sinked learn trace carries no feedback, nothing is written to the sink for the vote', async ($, on) => {
@@ -202,7 +200,7 @@ test('gate unresolved capability withdrawn between the target and the cast: ONE 
   let reads = 0
   const hh = host(on, base({ files: cap(UNRESOLVED_FILE), afterRead: (p: string, files: Map<string, string>) => { if (p === SW(UNRESOLVED_FILE) && ++reads === 1) files.delete(p) } }))
   await start($); await tick(); seed(hh, { applied_log_ids: [] })
-  await submit($, 'das ist falsch'); await settle(hh)
+  await submit($, SAYS_NO); await settle(hh)
   expect(voteRows(hh)).toEqual(['vote_dropped:unresolved_off'])
   expect(hh.enqueued.length).toBe(0)
   expect([...hh.files.keys()].filter((k: string) => k.startsWith(`${SDIR}/vote-claim-`))).toEqual([])
@@ -237,9 +235,9 @@ for (const [name, o, reason, said] of FAILS) {
     expect(await run($, 'ace-up')).toMatch(said)  // accepted again (not "Already voted"), and fails the same way
     expect(rows(hh, 'vote_refused')).toEqual([])
   })
-  test(`failure ${name}: the phrase path drops with the same row, silently`, async ($, on) => {
+  test(`failure ${name}: a judged vote drops with the same row, silently`, async ($, on) => {
     const hh = host(on, o); await start($); await tick(); seed(hh)
-    await submit($, 'das ist falsch'); await settle(hh)
+    await submit($, SAYS_NO); await settle(hh)
     expect(voteRows(hh)).toEqual([`vote_dropped:${reason}`])
     expect(hh.toasts.filter((t: string) => /could not be noted|Vote noted/.test(t))).toEqual([])
   })
@@ -250,12 +248,7 @@ test('key: a failure says it could not be noted, never noted', async ($, on) => 
   expect([hh.toasts.some((t: string) => /Vote noted/.test(t)), hh.toasts.some((t: string) => /could not be noted \(try again\)/.test(t))]).toEqual([false, true])
 })
 
-// ---------- the phrase path waits in line; the model paths run in the detached judge ----------
-test('phrase: prompt.submit returns after the entry exists (claim + enqueue awaited in line)', async ($, on) => {
-  const hh = host(on, base()); await start($); await tick(); seed(hh)
-  await submit($, 'das ist falsch')
-  expect([entries(hh).length, voteRows(hh), hh.files.has(claimDir())]).toEqual([1, ['vote_cast', 'vote_queued'], true])
-})
+// ---------- the model paths run in the detached judge ----------
 test('model: prompt.submit returns before the judge and the queue ran', async ($, on) => {
   const hh = host(on, base({ model: model(['reject', 0.95]) })); await start($); await tick(); seed(hh)
   await submit($, NEUTRAL)
@@ -263,9 +256,9 @@ test('model: prompt.submit returns before the judge and the queue ran', async ($
   await settle(hh)
   expect(queued(hh).length).toBe(1)
 })
-test('a session end right after a phrase cast: no vote code runs at the end (no queue call, no vote row, no vote file touched)', async ($, on) => {
+test('a session end right after a judged cast: no vote code runs at the end (no queue call, no vote row, no vote file touched)', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
-  await submit($, 'das ist falsch')
+  await submit($, SAYS_NO); await settle(hh)
   const rows0 = voteRows(hh), runs0 = hh.runs.length, entry = entries(hh)
   await end($)
   const atEnd = hh.runs.slice(runs0)
@@ -277,13 +270,13 @@ test('a session end right after a phrase cast: no vote code runs at the end (no 
 const WEAK = () => base({ model: model(['reject', 0.65]), files: cap(WEAK_REJECTION_FILE) })
 const sources = (hh: any) => queued(hh).map((t: any) => [t.feedback.kind, t.feedback.detect_source])
 for (const [name, act, kind] of [['/ace-down', ($: any) => run($, 'ace-down'), 'downvote'], ['/ace-up', ($: any) => run($, 'ace-up'), 'upvote'],
-  ['the band key', ($: any) => press($, 'vote-up'), 'upvote'], ['a phrase', ($: any) => submit($, 'das ist falsch'), 'downvote']] as const)
+  ['the band key', ($: any) => press($, 'vote-up'), 'upvote']] as const)
   test(`strong after weak (${name}) on the same task: two entries`, async ($, on) => {
     const hh = host(on, WEAK()); await start($); await tick(); seed(hh)
     await submit($, NEUTRAL); await settle(hh)
     await act($); await settle(hh)
     expect(rows(hh, 'vote_refused')).toEqual([])
-    expect(sources(hh)).toEqual([['downvote', 'model_weak'], [kind, name === 'a phrase' ? 'phrase' : 'ui']])
+    expect(sources(hh)).toEqual([['downvote', 'model_weak'], [kind, 'ui']])
     expect(entries(hh).length).toBe(2)
     expect(await run($, 'ace-down')).toMatch(/Already voted/)  // strong after strong
   })
@@ -381,26 +374,26 @@ test('a skipped turn end after the cast changes nothing for the vote', async ($,
 // ---------- the unresolved vote keeps its contract ----------
 test('an unresolved vote is queued with unresolved + target_retrieval_id + detect_label, no ids, no retrieval_id', async ($, on) => {
   const hh = host(on, base({ files: cap(UNRESOLVED_FILE) })); await start($); await tick(); seed(hh, { applied_log_ids: [] })
-  await submit($, 'das ist falsch'); await settle(hh)
-  expect(queued(hh).map((t: any) => t.feedback)).toEqual([{ kind: 'downvote', unresolved: true, target_retrieval_id: RID, detect_label: 'reject', detect_source: 'phrase' }])
+  await submit($, SAYS_NO); await settle(hh)
+  expect(queued(hh).map((t: any) => t.feedback)).toEqual([{ kind: 'downvote', unresolved: true, target_retrieval_id: RID, detect_label: 'reject', detect_source: 'model', model_conf: 0.95 }])
   expect(rows(hh, 'vote_queued').map((r: any) => [r.ids, r.when])).toEqual([[0, 'cast']])
 })
 
 // ---------- rows: interactive ----------
-test('reaction_seen, rejection_check and upvote_check carry interactive', async ($, on) => {
+test('reaction_seen and rejection_check carry interactive', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
-  await submit($, 'das ist falsch'); await settle(hh)
+  await submit($, SAYS_NO); await settle(hh)
   seed(hh, { task_session_id: 'task-2' })
-  await submit($, 'Perfekt, danke!'); await settle(hh)
+  await submit($, NEUTRAL); await settle(hh)
   seed(hh, { task_session_id: 'task-3' })
   await run($, 'ace-up')
   expect(rows(hh, 'reaction_seen').map((r: any) => [r.path, r.interactive])).toEqual([['typed', true], ['typed', true], ['command', true]])
   expect(rows(hh, 'rejection_check').map((r: any) => r.interactive)).toEqual([true, true])
-  expect(rows(hh, 'upvote_check').map((r: any) => r.interactive)).toEqual([true])
+  expect(rows(hh, 'upvote_check')).toEqual([])
 })
 test('headless rows say interactive false', async ($, on) => {
   const hh = host(on, base()); await start($, false); await tick(); seed(hh)
-  await submit($, 'das ist falsch'); await settle(hh)
+  await submit($, SAYS_NO); await settle(hh)
   expect([rows(hh, 'reaction_seen')[0]?.interactive, rows(hh, 'rejection_check')[0]?.interactive]).toEqual([false, false])
 })
 test('interactive unknown (no isInteractive at session start): the vote is queued, as in an interactive session', async ($, on) => {
@@ -449,9 +442,9 @@ test('a learn that parks its trace (login held) enqueues without --due-now (its 
   expect(e.length > 0 && e.every((r: any) => !r.argv.includes('--due-now'))).toBe(true)
 })
 
-test('a phrase vote racing the session end: exactly one entry', async ($, on) => {
+test('a judged vote racing the session end: exactly one entry', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
-  await submit($, 'das ist falsch')
+  await submit($, SAYS_NO)
   await Promise.all([end($), settle(hh)])
   await settle(hh)
   expect([queued(hh).length, rows(hh, 'vote_queued').length, rows(hh, 'vote_dropped').length]).toEqual([1, 1, 0])
@@ -520,16 +513,6 @@ test('no row and no file anywhere: no_queue_entry, the claim released', async ($
 // 4. the judge rows say the true outcome
 const lastCheck = (hh: any) => rows(hh, 'rejection_check').pop()
 for (const [name, o] of [['a gate (queue off)', { env: { ACE_TRACE_QUEUE: '0' } }], ['a failure (enqueue exits 1)', { queueExit: 1 }]] as const) {
-  test(`phrase dropped by ${name}: rejection_check failed vote_dropped, rejection_detected downvote_sent false`, async ($, on) => {
-    const hh = host(on, base(o)); await start($); await tick(); seed(hh)
-    await submit($, 'das ist falsch'); await settle(hh)
-    expect([lastCheck(hh).failed, rows(hh, 'rejection_detected').map((r: any) => r.downvote_sent)]).toEqual(['vote_dropped', [false]])
-  })
-  test(`phrase upvote dropped by ${name}: upvote_check failed vote_dropped`, async ($, on) => {
-    const hh = host(on, base(o)); await start($); await tick(); seed(hh)
-    await submit($, 'Perfekt, danke!'); await settle(hh)
-    expect(rows(hh, 'upvote_check').map((r: any) => r.failed)).toEqual(['vote_dropped'])
-  })
   test(`model dropped by ${name}: rejection_check failed vote_dropped, rejection_detected downvote_sent false`, async ($, on) => {
     const hh = host(on, base({ ...o, model: model(['reject', 0.95]) })); await start($); await tick(); seed(hh)
     await submit($, NEUTRAL); await settle(hh)
@@ -541,9 +524,9 @@ for (const [name, o] of [['a gate (queue off)', { env: { ACE_TRACE_QUEUE: '0' } 
     expect([lastCheck(hh).weak, rows(hh, 'vote_refused').map((r: any) => r.reason)]).toEqual(['dropped', []])
   })
 }
-test('a queued phrase / model / weak vote: failed null, downvote_sent true, weak sent', async ($, on) => {
+test('a queued model vote: failed null, downvote_sent true', async ($, on) => {
   const hh = host(on, base()); await start($); await tick(); seed(hh)
-  await submit($, 'das ist falsch'); await settle(hh)
+  await submit($, SAYS_NO); await settle(hh)
   expect([lastCheck(hh).failed, rows(hh, 'rejection_detected').map((r: any) => r.downvote_sent)]).toEqual([null, [true]])
 })
 // 5. the words per reason: "try again" only where a repeat can help
@@ -574,7 +557,7 @@ test('a clock that throws once the entry exists: the key still toasts noted', as
 })
 // 7. the band row redraws away after every queued STRONG vote; a weak one leaves it
 const rowOn = async (ui: any) => !!(await ui.find({ key: 'vote-up' }))
-for (const [name, o, act] of [['phrase', base(), ($: any) => submit($, 'das ist falsch')], ['model', base({ model: model(['reject', 0.95]) }), ($: any) => submit($, NEUTRAL)]] as const)
+for (const [name, o, act] of [['model', base({ model: model(['reject', 0.95]) }), ($: any) => submit($, NEUTRAL)]] as const)
   test(`the band row redraws away after a queued ${name} vote (same mount)`, async ($, on) => {
     const hh = host(on, o); await start($); await tick(); seed(hh)
     const ui = await $.ui.mount(BAND); await tick()
@@ -593,7 +576,7 @@ test('a weak vote leaves the band row (the person may still vote)', async ($, on
 // 8. no text in any row or queue meta: the task prompt, the answer, the reaction text, the lesson text
 const LESSON = (JSON.parse(S8).similar_patterns[0].content as string).slice(0, 24)
 const REPLY = 'could you look at the second file again please, the SECRET-REPLY bit'
-for (const [path, o, act] of [['command', () => base(), ($: any) => run($, 'ace-down')], ['phrase', () => base(), ($: any) => submit($, 'das ist falsch')],
+for (const [path, o, act] of [['command', () => base(), ($: any) => run($, 'ace-down')],
   ['model', () => base({ model: model(['reject', 0.95]) }), ($: any) => submit($, REPLY)], ['model_weak', () => WEAK(), ($: any) => submit($, REPLY)]] as const)
   test(`${path}: no row and no queue meta written by the vote carries the task, the answer, the reply or a lesson text`, async ($, on) => {
     const hh = host(on, o()); await start($); await tick()
@@ -605,31 +588,9 @@ for (const [path, o, act] of [['command', () => base(), ($: any) => run($, 'ace-
     for (const m of ['SECRET-ANSWER', 'SECRET-REPLY', 'domain shift hook', LESSON]) expect([m, text.includes(m)]).toEqual([m, false])
     expect(rows(hh, 'vote_queued').length).toBe(1)
   })
-// amendment: the phrase path's wait is bounded at 1000 ms ($.clock); a slower hand-over goes on alone to its normal end, once
+// key and command wait for a slow hand-over (no bound)
 const slow = (hold: { release?: (fail?: boolean) => void }) => ({ beforeWrite: (p: string) => p.includes('/tmp/ace-trace-')
   ? new Promise<void>((ok, no) => { hold.release = (fail = false) => fail ? no(new Error('EIO')) : ok() }) : undefined })
-test('phrase hand-over slower than 1 s: prompt.submit returns at the bound; the entry and its rows come when the hand-over completes; exactly one entry', async ($, on) => {
-  const hold: any = {}
-  const hh = host(on, base(slow(hold))); await start($); await tick(); seed(hh)
-  let back = false
-  const p = submit($, 'das ist falsch').then(() => { back = true })
-  await tick()
-  expect(back).toBe(false)
-  await hh.clock.advance(1000); await p
-  expect([back, entries(hh).length, voteRows(hh), rows(hh, 'rejection_check').pop().failed]).toEqual([true, 0, [], 'vote_pending'])
-  hold.release(); await tick()
-  expect([entries(hh).length, voteRows(hh), hh.files.has(claimDir())]).toEqual([1, ['vote_cast', 'vote_queued'], true])
-  await end($); await settle(hh)
-  expect([queued(hh).length, voteRows(hh)]).toEqual([1, ['vote_cast', 'vote_queued']])  // no second attempt, nothing at the end
-})
-test('phrase hand-over slower than 1 s, then failing: ONE vote_dropped, the claim released', async ($, on) => {
-  const hold: any = {}
-  const hh = host(on, base(slow(hold))); await start($); await tick(); seed(hh)
-  const p = submit($, 'das ist falsch')
-  await tick(); await hh.clock.advance(1000); await p
-  hold.release(true); await tick()
-  expect([voteRows(hh), hh.files.has(claimDir()), entries(hh)]).toEqual([['vote_dropped:trace_write'], false, []])
-})
 test('key and command are not bounded: a slow hand-over is waited for, then noted', async ($, on) => {
   const hold: any = {}
   const hh = host(on, base(slow(hold))); await start($); await tick(); seed(hh)
@@ -639,39 +600,4 @@ test('key and command are not bounded: a slow hand-over is waited for, then note
   expect(text).toBe('')
   hold.release(); await p
   expect([text.includes('Vote noted'), entries(hh).length]).toEqual([true, 1])
-})
-
-// the phrase wait never fails open: a timer that cannot be set (throws, refused, or a rejecting promise) means no wait at all
-test('clock.sleep refused: prompt.submit returns without waiting for the queue (vote_pending); the entry and vote_queued come when the hand-over completes; exactly one entry', async ($, on) => {
-  const hold: any = {}
-  const hh = host(on, { defaultArm: true, noDedupe: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, clockSleepRefused: true, ...slow(hold) })
-  await start($); await tick(); seed(hh)
-  await submit($, 'das ist falsch')  // returns although the hand-over is held
-  expect([rows(hh, 'rejection_check').pop().failed, entries(hh).length, voteRows(hh)]).toEqual(['vote_pending', 0, []])
-  hold.release(); await tick()
-  expect([entries(hh).length, voteRows(hh), queued(hh).length]).toEqual([1, ['vote_cast', 'vote_queued'], 1])
-})
-type Clk = { clock: { sleep: (ms: number) => any } }
-for (const [name, $f] of [
-  ['throws', { clock: { sleep() { throw new Error('refused') } } }],
-  ['returns a rejecting promise', { clock: { sleep() { return Promise.reject(new Error('refused later')) } } }],
-  ['returns no promise', { clock: { sleep() { return undefined } } }],
-] as [string, Clk][])
-  test(`boundedWait: a timer that ${name} -> pending at once, the work goes on alone, no unhandled rejection`, async () => {
-    let release!: (v: string) => void, failWork!: (e: Error) => void
-    const work = new Promise<string>((ok, no) => { release = ok; failWork = no })
-    const t0 = Date.now()
-    expect(await boundedWait($f, work, 1000)).toBe('pending')
-    expect(Date.now() - t0 < 500).toBe(true)
-    release('ok'); expect(await work).toBe('ok')
-    const failing = new Promise<string>((_ok, no) => { failWork = no })
-    expect(await boundedWait($f, failing, 1000)).toBe('pending')
-    failWork(new Error('later failure')); await tick()  // handled inside: the test process sees no unhandled rejection
-  })
-test('boundedWait: a working timer waits for fast work and ends at the bound for slow work', async () => {
-  let fire: any
-  const $f = { clock: { sleep(_ms: number) { return new Promise<void>(r => { fire = r }) } } }
-  expect(await boundedWait($f, Promise.resolve('ok'), 1000)).toBe('ok')
-  const p = boundedWait($f, new Promise<string>(() => {}), 1000)
-  fire(); expect(await p).toBe('pending')
 })

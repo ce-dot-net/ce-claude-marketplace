@@ -50,12 +50,12 @@ test('unbound, then the file appears: the band refreshes (after the recheck inte
   const h = host(on, { noSettings: true, cli: ST })
   await start($)
   await tick()
-  expect(await render($)).toContain('Repo nicht verbunden')
+  expect(await render($)).toContain('Repo not bound')
   h.put(CFG, bindFile())
   h.advance(UNBOUND_RECHECK_MS)
   await render($)
   await tick()
-  expect(await render($)).not.toContain('nicht verbunden')
+  expect(await render($)).not.toContain('not bound')
   expect(h.band()?.state ?? null).toBe(null)
   expect(h.statuses.at(-1)).toBe(undefined)
 })
@@ -72,7 +72,7 @@ test('unbound without a file stays unbound; renders inside the interval never to
   for (let i = 0; i < 5; i++) { h.advance(UNBOUND_RECHECK_MS); await render($); await tick() }
   expect(c.n.stat - stat0).toBeLessThanOrEqual(5 * 12)  // a few stats per interval, bounded
   expect(runs(h, 'context')).toBe(ctx0)  // nothing changed: never resolved again
-  expect(await render($)).toContain('Repo nicht verbunden')
+  expect(await render($)).toContain('Repo not bound')
   expect(await run($, 'status')).toBe(LINES.unbound)
 })
 
@@ -103,7 +103,7 @@ test('a changed but still unbound resolution keeps a dismissed band dismissed (a
   await tick()
   expect(runs(h, 'context')).toBe(ctx0 + 1)  // the file changed: resolved again ...
   expect(published()).toBe(p0)               // ... same result: the band is not published again
-  expect(await render($)).not.toContain('nicht verbunden')
+  expect(await render($)).not.toContain('not bound')
 })
 
 // ---- (2) bind --approved ----
@@ -111,9 +111,9 @@ test('configure --approved without a waiting preview: preview + the line to copy
   const h = host(on, { env: { ACE_AUTO_ADOPT: '0' }, noSettings: true, files: GIT })
   await start($)
   const t = await run($, 'configure', 'org_a prj_p --approved')
-  expect(t).toContain('Noch nichts geändert')
+  expect(t).toContain('Nothing changed yet')
   expect(t).toContain('/ace-configure org_a prj_p --approved')
-  expect(t).toMatch(/erst die Vorschau/)
+  expect(t).toMatch(/check the preview first/)
   expect(h.files.has(CFG)).toBe(false)
   expect(runs(h, 'init')).toBe(0)
 })
@@ -127,7 +127,7 @@ test('configure --approved after the identical preview waits: binds that project
   const t = await run($, 'configure', 'org_a prj_p --approved')
   expect(JSON.parse(h.files.get(CFG)!)).toEqual({ orgId: 'org_a', projectId: 'prj_p' })
   expect(t).toContain('prj_p')
-  expect(t).not.toContain('Noch nichts geändert')
+  expect(t).not.toContain('Nothing changed yet')
   await tick()
   expect(await run($, 'status')).toContain('ACE · prj_p (org org_a)')
   expect(h.env.ACE_PROJECT_ID).toBe('prj_p')
@@ -139,7 +139,7 @@ test('configure --approved for another project than the waiting preview: nothing
   await run($, 'configure', 'org_a prj_p')
   const t = await run($, 'configure', 'org_a prj_q --approved')
   expect(h.files.has(CFG)).toBe(false)
-  expect(t).toMatch(/erst die Vorschau/)
+  expect(t).toMatch(/check the preview first/)
   expect(h.pending().label).toContain('prj_q')  // the new preview waits; a second --approved would then bind prj_q
 })
 
@@ -163,11 +163,11 @@ test('no_binding: the old line; no_org and org_not_member: their own line and ne
   await start($)
   await tick()
   const t = await run($, 'status')
-  expect(t).toMatch(/keine Organisation/)
+  expect(t).toMatch(/no organization/)
   expect(t).toContain('/ace-configure')
-  expect(t).not.toContain('Repo nicht verbunden')
+  expect(t).not.toContain('Repo not bound')
   expect(h.band().line).toBe(t)
-  expect(h.statuses.at(-1)).toBe('ACE ▼ keine Organisation')
+  expect(h.statuses.at(-1)).toBe('ACE ▼ no organization')
 })
 
 test('org_not_member: names the org, the next step is the login (another account) or configure', async ($, on) => {
@@ -176,18 +176,18 @@ test('org_not_member: names the org, the next step is the login (another account
   await start($)
   await tick()
   const t = await run($, 'status')
-  expect(t).toMatch(/nicht Mitglied/)
+  expect(t).toMatch(/not a member/)
   expect(t).toContain('org_x')
   expect(t).toContain('/ace-login')
   expect(h.band().line).toBe(t)
-  expect(h.statuses.at(-1)).toBe('ACE ▼ kein Mitglied der Organisation')
-  expect((await $.command.run({ command: 'ace', args: '' })).text).toContain('nicht Mitglied')
+  expect(h.statuses.at(-1)).toBe('ACE ▼ not a member of the organization')
+  expect((await $.command.run({ command: 'ace', args: '' })).text).toContain('not a member')
 })
 
 test('flagHint: only a near miss of --approved, never the flag itself or an unrelated flag', () => {
-  expect(flagHint('lesson --aproved')).toContain('meintest du --approved?')
+  expect(flagHint('lesson --aproved')).toContain('did you mean --approved?')
   expect(flagHint('--approvd')).toContain('--approvd')
-  expect(flagHint('x --Approved')).toContain('meintest du --approved?')
+  expect(flagHint('x --Approved')).toContain('did you mean --approved?')
   expect(flagHint('lesson --approved')).toBe(null)
   expect(flagHint('--mode docs-only --days-back 30')).toBe(null)
   expect(flagHint('--approve-all')).toBe(null)
@@ -198,10 +198,10 @@ test('a mistyped --approved: the hint is added, the behaviour is unchanged (prev
   const h = host(on)
   await start($)
   const t = await run($, 'learn', 'always pin the CLI --aproved')
-  expect(t).toContain('Noch nichts geändert')
-  expect(t).toContain('meintest du --approved?')
+  expect(t).toContain('Nothing changed yet')
+  expect(t).toContain('did you mean --approved?')
   expect(runs(h, 'learn')).toBe(0)
-  expect(await run($, 'learn', 'always pin the CLI')).not.toContain('meintest')
+  expect(await run($, 'learn', 'always pin the CLI')).not.toContain('did you mean')
 })
 
 // ---- review follow-up ----
@@ -212,7 +212,7 @@ test('unboundReason: ids from the CLI path that are not org_/prj_ (or too long) 
   await tick()
   expect(await run($, 'status')).toBe(LINES.unbound)
   expect(h.band().line).toBe(LINES.unbound)
-  expect(h.statuses.at(-1)).toBe('ACE ▼ nicht verbunden')
+  expect(h.statuses.at(-1)).toBe('ACE ▼ not bound')
 })
 
 test('unboundReason: a control character in the CLI orgId never reaches the band', async ($, on) => {
@@ -251,7 +251,7 @@ test('the typo hint survives the 60 KB cap', async ($, on) => {
   host(on)
   await start($)
   const t = await run($, 'learn', `${'y'.repeat(70_000)} --aproved`)
-  expect(t.endsWith('meintest du --approved?')).toBe(true)
+  expect(t.endsWith('did you mean --approved?')).toBe(true)
 })
 
 test('still unbound but another reason (no_binding -> no_org): the band is published again', async ($, on) => {
@@ -263,8 +263,8 @@ test('still unbound but another reason (no_binding -> no_org): the band is publi
   h.advance(UNBOUND_RECHECK_MS)
   await render($)
   await tick()
-  expect(h.band().line).toMatch(/keine Organisation/)
-  expect(await render($)).toMatch(/keine Organisation/)
+  expect(h.band().line).toMatch(/no organization/)
+  expect(await render($)).toMatch(/no organization/)
 })
 
 test('config_invalid, then the file is repaired: bound without a restart', async ($, on) => {
@@ -303,7 +303,7 @@ test('bind --approved: a preview for another target (cwd moved) is not the same 
   await run($, 'configure', 'org_a prj_p')  // target /proj
   o.cwd = NEST
   const t = await run($, 'configure', 'org_a prj_p --approved')
-  expect(t).toMatch(/erst die Vorschau/)
+  expect(t).toMatch(/check the preview first/)
   expect(t).toContain(`${NEST}/.ace/config.json`)
   expect(h.files.has(CFG)).toBe(false)
   expect(h.files.has(`${NEST}/.ace/config.json`)).toBe(false)

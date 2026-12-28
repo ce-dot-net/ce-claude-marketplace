@@ -3,7 +3,7 @@ import { endDeferred, recoverDeferred } from './turn'
 // and the session dir is removed unless a detached learn still holds its lock.
 import { countUnsent } from '../io/usermsg'
 import { rm } from '../io/fs'
-import { type HookArgs, type Load, deferFile, ensure, noteFolder, pendingFile, pendingFile830, readState, resolveSession } from '../io/state'
+import { type HookArgs, type Load, actionTriggerAnnounced, deferFile, ensure, noteFolder, pendingFile, pendingFile830, readState, resolveSession } from '../io/state'
 import { startContext } from './context'
 import { registerCommands } from '../commands/index'
 import { dropRetired } from '../io/retired'
@@ -17,7 +17,7 @@ import { pyLoads } from '../lib/pyjson'
 import { syncStatusline } from '../io/statusline'
 import { pruneSearchCache } from '../io/spawn'
 import { python } from '../commands/py'
-import { endPendingAtExit } from './action_trigger'
+import { endPendingAtExit, lookupHome } from './action_trigger'
 
 export const LEARN_LOCK_MS = 600_000              // learn timeout 300 s + margin
 
@@ -29,6 +29,7 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
     if (L.sess) {
       await noteFolder($, L, L.sess)
       await enter($, L, L.sess)
+      if (L.interactive !== false && await actionTriggerAnnounced($, L.sess)) lookupHome($, L)  // ready before the first file step when the announcement is already stored
       await crashNotice($, L, L.sess)  // 8.4.12: an earlier session that never ended: one line, a counter
       const s0 = L.sess
       await sweepOrphans($, s0)  // 8.4.12: orphan session dirs: 7 days, 200 per start

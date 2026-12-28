@@ -23,7 +23,7 @@ export type AcePending = {
   cwd?: string     // 8.2.7 kind 'bind': the session cwd the press writes for (`--approved` must match it)
   target?: string  // 8.2.7 kind 'bind': the file the press writes (named in the preview, matched by `--approved`)
 } | null
-export type AceShadow = { path: string; root: string } | null  // band [Entfernen] (cli 4.4.1 worktree_file_shadows_main)
+export type AceShadow = { path: string; root: string } | null  // band [Remove] (cli 4.4.1 worktree_file_shadows_main)
 export type AcePolicy = string | null  // 8.1.4: the dismissed client_policy band line
 declare module 'claude-code' {
   interface PluginState {

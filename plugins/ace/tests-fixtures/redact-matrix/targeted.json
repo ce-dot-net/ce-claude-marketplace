@@ -2754,7 +2754,11 @@
   {
    "id": "docker-auth-ascii #1",
    "in": "{\"identitytoKen\": \"abcdZq9Xk7Wp\"}",
-   "expect": "keep"
+   "expect": "redact",
+   "secret": "abcdZq9Xk7Wp",
+   "stays": [
+    "identitytoKen"
+   ]
   },
   {
    "id": "gap-next-line-new-key #1",

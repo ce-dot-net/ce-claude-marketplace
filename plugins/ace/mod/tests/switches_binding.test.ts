@@ -186,3 +186,18 @@ test('partial_traces: exactly "partial_traces" in supports; stored per binding; 
   await storeFullPct($, B, {}, true)
   expect(await partialTracesAnnounced($, B)).toBe(false)
 })
+
+// The upvote switch's precedence (upvoteEnabled has no caller while no typed praise exists; the server's feedback_upvote is still read and stored, so the
+// reader is kept and pinned): env ACE_FEEDBACK_UPVOTE 1/0 > the stored server feedback_upvote > the downvote switch. `server` = the search answer stored.
+const UPVOTE_PRECEDENCE: [string, Record<string, string>, Record<string, unknown> | null, boolean][] = [
+  ['env ACE_FEEDBACK_UPVOTE=0 turns it off although the downvote is on', { ACE_FEEDBACK_UPVOTE: '0', ACE_FEEDBACK_DOWNVOTE: '1' }, null, false],
+  ['no server feedback_upvote: it follows the downvote switch (off -> off)', { ACE_FEEDBACK_DOWNVOTE: '0' }, null, false],
+  ['no server feedback_upvote: it follows the downvote switch (on -> on)', { ACE_FEEDBACK_DOWNVOTE: '1' }, null, true],
+  ['a stored server feedback_upvote true wins over the downvote switch off', { ACE_FEEDBACK_DOWNVOTE: '0' }, { feedback_upvote: true }, true],
+  ['a stored server feedback_upvote false turns it off although the downvote is on', { ACE_FEEDBACK_DOWNVOTE: '1' }, { feedback_upvote: false }, false],
+]
+for (const [name, env, server, up] of UPVOTE_PRECEDENCE) test(`upvote switch: ${name}`, async () => {
+  const { $ } = fake({ env })
+  if (server) await storeFullPct($, A, server, true)
+  expect([await downvoteEnabled($, A), await upvoteEnabled($, A)]).toEqual([env.ACE_FEEDBACK_DOWNVOTE === '1', up])
+})

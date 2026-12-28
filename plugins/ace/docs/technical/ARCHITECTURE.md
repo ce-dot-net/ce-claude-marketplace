@@ -88,8 +88,10 @@ sequences, run by both suites; tables in ONE place per chain, a test keeps them 
    `sed`, `awk` are in it. A stage with an output redirection to a file (`>`, `>>`, `>|` with no fd, fd 1 or `&`; not
    `2>&1`, not `> /dev/null`, not `2> file`) is never read-only (`awk ... > out`, `echo x >> log`); `tee` is not in the
    list.
-4. A permission denial is no failed step: it counts in `denied_steps` and never fails the task (`end-outcome-2`, both
-   chains). A step fails on: an interrupt, a known non-zero Bash exit code (structured, or the first line `Exit code
+4. A call refused through the mod's `tool.call` deny (another plugin's function hook) is no failed step: it counts in
+   `denied_steps` and never fails the task (`end-outcome-2`). A refusal by a PreToolUse command hook, a settings deny
+   rule, the auto-mode check or Claude Code's own `Blocked:` reaches the mod as a tool error and is a failed step with
+   its redacted text, like any other. A step fails on: an interrupt, a known non-zero Bash exit code (structured, or the first line `Exit code
    N` of the error text: PostToolUseFailure `error`, the mod's `tool.call` `text`), or, without a known exit code,
    `error` / `is_error`. stderr alone never fails a step and no exit code is guessed from stderr. A code the tool
    interpreted itself (`returnCodeInterpretation`) is 0.
@@ -135,7 +137,7 @@ positional password of a tool not listed above) cannot be recognized and is sent
 Over-redaction loses the rest of the line after any keyword (`tokens:`, `api_key` in code, `pass:`).
 
 The execution row in `ace-relevance.jsonl` carries `failed_steps` and `outcome_rule: "8.1.3"`; `/ace-doctor` shows
-the rule of the newest row (`pre-8.1.3` for older rows). The user-rejection downvote (phrase or, since 8.3.0, model-detected; `detect_source`, `model_conf`) and `applied_log_ids` are
+the rule of the newest row (`pre-8.1.3` for older rows). The user-rejection downvote (model-detected, no phrase list; `detect_source`, `model_conf`) and `applied_log_ids` are
 unchanged. Heuristics carry `ponytail:` comments (read-only list, MCP verb list, the tokenizer).
 
 ### Trace delivery (8.1.4)
@@ -283,7 +285,7 @@ turn.complete, PermissionDenied). `plugin_version` = the manifest version (x.y.z
 | value | meaning | since |
 |---|---|---|
 | `end-outcome-1` | `result.success` = the end outcome of the task (Task outcome 8.1.3); Stop, SubagentStop, mod turn.complete | 8.1.3 (named in 8.1.4) |
-| `end-outcome-2` | `end-outcome-1`, except that a step only denied by a permission rule is no failure (not in `success`, not in `failed_steps`); mod turn.complete and the Python Stop/SubagentStop | 8.4.5 (Python 8.4.6) |
+| `end-outcome-2` | `end-outcome-1`, except that a step refused through the mod's `tool.call` deny is no failure (not in `success`, not in `failed_steps`); a refusal Claude Code reports as a tool error (PreToolUse command hook, settings deny rule, auto-mode check) stays a failed step; mod turn.complete and the Python Stop/SubagentStop | 8.4.5 (Python 8.4.6) |
 | `permission-gate-1` | a PermissionDenied trace: success false, `failed_steps` 0 (8.4.6: `denied_steps` 1), never `end-outcome-2` | 7.1.14 (named in 8.1.4) |
 
 A future rule change bumps the number (`end-outcome-3`) and adds a row here and in both lists. The local execution row
@@ -296,7 +298,7 @@ Cf, Zl, Zp (controls, bidi and zero-width marks, BOM, line/paragraph separators)
 (engine/search.js raw capture, like `render_full_pct`); the ace-cli fallback may drop it, then nothing changes. A valid
 one is stored per org/project in `<data>/client-policy-<binding hash>.json` `{policy, at, org, project}` (atomic, 0600, 7 days; the Python chain keeps its global file); an invalid one is dropped and
 logged as `client_policy_invalid` with the reason only. Below recommended: one `/ace-doctor` line. Below min: one
-line "ACE <version> ist zu alt, bitte /plugin update ausführen" (mod: the band, with a dismiss; Python chain: the
+line "ACE <version> is too old, please run /plugin update" (mod: the band, with a dismiss; Python chain: the
 SessionStart message). Versions compare numerically, unknown forms are ignored. ACE never turns itself off, never
 updates itself and never fetches code because of it; it keeps learning. Shared cases: `tests-fixtures/client-policy`.
 
@@ -309,7 +311,7 @@ There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hoo
 |---|---|---|
 | session.start | `handlers/session.ts` | session dir, CLI install/update (spawns `ace_cli_installer.py`), orphan-session sweep, crash notice, search-cache prune, queue session start (`ace_trace_queue.py --session-start --sweep`, the replay) |
 | session.compact / prompt.compose | `handlers/compact.ts`, `compose.ts` | the task's patterns survive a compaction as section `ace:patterns` |
-| prompt.submit | `handlers/prompt.ts` | search, inject, rejection / vote phrases |
+| prompt.submit | `handlers/prompt.ts` | search, inject, the rejection judge |
 | agent.spawn | `handlers/agent.ts` | the subagent's search |
 | tool.call | `handlers/tool.ts` | the tool row (success, failed, interrupted, denied) |
 | tool.judge | `handlers/permission.ts` | the `permission_gate` trace of a classifier deny |
@@ -317,6 +319,16 @@ There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hoo
 | classic.Stop / classic.SubagentStop | `handlers/classic.ts` | effort and the background-task deferral for that learn; not delivered on guarded seats (Team/Enterprise, managed settings) |
 | session.end | `handlers/session.ts` | removes the session dir unless a learn lock is fresh |
 | command.run | `handlers/command.ts` | every `/ace-*` command (`commands/index.ts`, registered by `registerCommands`) |
+
+The search during work (`handlers/action_trigger.ts`, from tool.call): for a Bash step, with full steps on (`fullStepsEnabled`, the learn trace's
+reading) the whole command after `redactSafe`, cut to 400 code points; with full steps on no task text is sent. With full steps off the v8.4.30 text:
+`run <first word>` and the redacted task, cut at 400, never the rest of the command. The first word is a lowercase program name at the start
+(`/^\s*([a-z][\w.-]*)/`); otherwise only the word `run`. A file tool (Read, Edit, Write, MultiEdit, NotebookEdit) sends its project-relative path
+only inside the project, never from a home-rooted session (the working folder is the env HOME or the account home or above either, letter case
+ignored) and never with a dot segment; without a readable account home no file path is sent. That is the case where the account entry cannot be read: on a system without `/bin/sh`, in a container without `getent` (and without `id -P`), or when the lookup takes longer than 5 seconds; the search then runs with the operation word and the beginning of the task text, without a path. The account home (passwd entry) is looked up once per
+session in bound interactive sessions (already so since the attached-texts consent check, 8.4.21); the action search starts one only if none has
+run (at session start or at its first search, only for a bound project whose server announced it). Until the account home is known no path is sent.
+The trivial rule of the learn (`lib/trace.ts`): a text that is nothing but one ace command or `/plugin` line is skipped; a brief that mentions one is not skipped by this rule.
 
 What stays Python, because a mod cannot do it: the detached learn child and launcher (a child of `$.process.spawn` dies with the module, types
 `index.d.ts`), `ace_trace_queue.py` and the utils it imports (`ace_cli`, `ace_engine`, `ace_env`, `ace_project_context`, `ace_relevance_logger`,

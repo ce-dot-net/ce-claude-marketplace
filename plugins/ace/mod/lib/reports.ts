@@ -7,16 +7,16 @@ export function bootstrapReport(stdout: string): string | undefined {
   let j: any
   try { j = JSON.parse(stdout) } catch { return undefined }
   if (!j || typeof j !== 'object' || Array.isArray(j)) return undefined
-  if (j.success === false) return `Bootstrap fehlgeschlagen${j.message ? `: ${String(j.message).slice(0, 160)}` : ''}`
+  if (j.success === false) return `Bootstrap failed${j.message ? `: ${String(j.message).slice(0, 160)}` : ''}`
   const ext = num(j.patternsExtracted), dd = num(j.patternsAfterDedup), t = num(j.processingTime)
   if (ext === undefined && dd === undefined) return undefined
-  if (!ext && !dd) return 'Bootstrap fertig: keine Patterns gefunden'
-  const parts = [`${ext ?? dd} Patterns extrahiert`]
-  if (dd !== undefined && ext !== undefined && dd !== ext) parts.push(`${dd} nach Dedup`)
+  if (!ext && !dd) return 'Bootstrap done: no patterns found'
+  const parts = [`${ext ?? dd} patterns extracted`]
+  if (dd !== undefined && ext !== undefined && dd !== ext) parts.push(`${dd} after dedup`)
   const cp = num(j.statistics?.compression_percentage)
-  if (cp !== undefined) parts.push(`Kompression ${cp}%`)
+  if (cp !== undefined) parts.push(`compression ${cp}%`)
   if (t !== undefined) parts.push(`${t.toFixed(1)} s`)
-  return `Bootstrap fertig: ${parts.join(', ')}`
+  return `Bootstrap done: ${parts.join(', ')}`
 }
 // The one dispatch (a switch: names, not a table of functions).
 export function reportLine(name: string, stdout: string): string | undefined {

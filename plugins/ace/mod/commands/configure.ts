@@ -16,7 +16,7 @@ export async function configureCmd($: any, { c, args }: Kit): Promise<string> {
       const list = projects.slice(0, 50).map(p => `- ${p.name}  ${p.projectId}  (org ${p.orgId})`).join('\n')
       if (s && main) await confirmBind($, main, s.orgId, s.projectId, s.name)
       return [now, main ? `Binding file: ${main}/.ace/config.json` : 'Not a git repo: bind with ACE_ORG_ID/ACE_PROJECT_ID instead.',
-        s ? `Suggestion by name: ${s.name} (${s.projectId}) — [Verbinden] above the prompt` : 'No project matches the repo name.',
+        s ? `Suggestion by name: ${s.name} (${s.projectId}) — [Bind] above the prompt` : 'No project matches the repo name.',
         list ? `\nProjects:\n${list}\n\n/ace-configure <prj_...> binds one of them.` : ''].join('\n')
     }
     if (want.length > 2) return 'Usage: /ace-configure [org_...] prj_...'
@@ -37,6 +37,6 @@ export async function confirmBind($: any, _main: string, orgId: string, projectI
     try { before = await $.fs.read(`${main}/.gitignore`) } catch { /* none */ }
     gi = `\n.gitignore ignores it; this change makes it trackable:\n${gitignoreDiff(before, fixGitignore(before).text)}`
   }
-  return confirm($, { label: `Verbinden: ${name}`, kind: 'bind', orgId, projectId, cwd, target: `${main}/.ace/config.json`,
+  return confirm($, { label: `Bind: ${name}`, kind: 'bind', orgId, projectId, cwd, target: `${main}/.ace/config.json`,
     preview: `Writes ${main}/.ace/config.json:\n${JSON.stringify({ orgId, projectId }, null, 2)}${gi}\nNothing is staged or committed; commit it to bind every clone.` })
 }

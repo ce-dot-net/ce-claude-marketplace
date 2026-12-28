@@ -7,9 +7,9 @@ import S8 from './fixtures/search_8.ts'
 import { HUMAN, PDIR, PROOT, ROOT, SDIR, SID, host, submit } from './helpers.ts'
 import { sha256Hex } from '../lib/cohort.ts'
 
-const LINE = (n: number) => `ACE: nicht angemeldet, Traces werden NICHT gesendet (${n} Traces wartend/abgelegt). Bitte \`ace-cli login\` ausführen.`
+const LINE = (n: number) => `ACE: not logged in, traces are NOT sent (${n} traces waiting / set aside). Please run \`ace-cli login\`.`
 const asked = (h: any) => h.runs.filter((r: any) => r.argv.some((a: string) => a.endsWith('/ace_trace_queue.py') && r.argv.includes('--auth-held')))
-const shown = (h: any) => h.logs.filter((l: string) => l.startsWith('ACE: nicht angemeldet'))
+const shown = (h: any) => h.logs.filter((l: string) => l.startsWith('ACE: not logged in'))
 
 test('auth-held: the line is shown once per conversation, the marker is written, a 2nd prompt asks nothing more', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }), authHeld: () => LINE(231) + '\n' })
@@ -62,7 +62,7 @@ test('auth-held: machine prompts and disabled sessions get no notice', async ($,
 })
 
 // ---------- the local-sink notice ----------
-const SINK = 'ACE: Traces gehen in die lokale Senke (ACE_TRACE_SINK), es wird NICHTS gesendet.'
+const SINK = 'ACE: traces go to the local sink (ACE_TRACE_SINK), NOTHING is sent.'
 const sinkShown = (h: any) => h.logs.filter((l: string) => l === SINK)
 
 test('sink: set -> once per conversation, marker written; 2nd prompt none; new conversation again', async ($, on) => {
@@ -99,11 +99,11 @@ test('auth-held from the marker: shown once (no count), marker written; the queu
   const h = host(on, { files: HELD, search: () => ({ stdout: S8 }) })
   await submit($)
   await submit($, HUMAN + ' again')
-  expect(shown(h)).toEqual(['ACE: nicht angemeldet, Traces werden NICHT gesendet. Bitte `ace-cli login` ausführen.'])
+  expect(shown(h)).toEqual(['ACE: not logged in, traces are NOT sent. Please run `ace-cli login`.'])
   expect(h.files.has(`${SDIR}/auth_held_notified`)).toBe(true)
 })
 // review fixes (8.4.1): a second hold in the same conversation shows the line again; a failing --auth-held spawn cannot suppress it
-const MLINE = 'ACE: nicht angemeldet, Traces werden NICHT gesendet. Bitte `ace-cli login` ausführen.'
+const MLINE = 'ACE: not logged in, traces are NOT sent. Please run `ace-cli login`.'
 test('auth-held from the marker: a new hold (new marker mtime) in the same conversation shows the line again', async ($, on) => {
   const CFG = '/home/u/.config/ace/config.json'
   let n = 0

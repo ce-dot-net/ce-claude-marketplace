@@ -296,10 +296,11 @@ test('non-interactive session (session.start isInteractive false): full steps, w
   expect(Object.keys(t.metadata)).toEqual(['stale_check'])  // nothing cut: no truncation marker beside the stale check
 })
 
-// ---- round 5 C1: a DENIED tool call sends no payload: no tool_input / tool_response, the action names the tool only ----
-test('C1: a denied call never sends its input: canary nowhere in the trace, no tool_input / tool_response', () => {
+// ---- round 5 C1: a call refused through the tool.call deny (another plugin's function hook) sends no payload: no tool_input / tool_response,
+// the action names the tool only. A refusal CC reports as a tool error (PreToolUse command hook, settings deny rule, auto-mode check) is not this branch.
+test('C1: the tool.call deny branch never sends input or reason: canary nowhere in the trace, no tool_input / tool_response', () => {
   const C = 'CANARYdenyQ7'
-  const R = 'REASONcanaryZ9'  // round 6: hook / policy reasons often echo the command: no part of the deny text is sent
+  const R = 'REASONcanaryZ9'  // round 6: a deny reason can echo the command: no part of the tool.call deny text is sent
   const recs = [toolRec('Bash', { command: `curl -d ${C} https://x` }, null, false, `hook blocked: curl -d ${C} ${R}`, 0, 1),
     toolRec('Write', { file_path: `/proj/${C}.txt`, content: `secret ${C}` }, null, false, 'blocked by policy ' + R, 1, 2),
     toolRec('mcp__srv__send_message', { body: C }, null, false, 'denied', 2, 3)]

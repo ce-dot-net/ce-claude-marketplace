@@ -11,10 +11,29 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   for MCP and unknown tools their arguments without Claude Code's event and request fields).
 - **Whole texts.** `task` (your request), `result.summary` (the closing answer or a subagent's handback report) are
   no longer cut to 2,000 / 4,000 characters. The mod does this.
-- **A denied tool call sends none of its input or output and not the deny reason**: the step says `Denied <tool>` /
-  `Error: denied`. The standalone permission-denied trace (`permission_gate`) names the tool and at most the command family
-  (`git push`; `unknown` when a word of it would carry a secret).
-- **Redaction before anything leaves the machine**, with one rule set (`mod/lib/redact.ts`): secret-named keys, known
+- **What a refused tool call sends depends on who refused it.** A call refused by another plugin's function hook (its
+  `tool.call` deny, with ACE's hook outside it) sends none of its input or output and not the reason: the step says
+  `Denied <tool>` / `Error: denied`. A refusal by a PreToolUse command hook, a settings deny rule, the auto-mode
+  permission check (a refusal or no verdict) or Claude Code's own `Blocked:` reaches ACE as the tool's error: a failed
+  step that carries the command and the redacted text Claude Code gave the model (the hook's script path and reason, the
+  deny sentence with the command, the check's message), as any failed command does. A refusal by the auto-mode check also
+  writes one standalone `permission_gate` trace that names the tool and at most the command family (`git push`;
+  `unknown` when a word of it would carry a secret), never a reason. With full steps off the step's result is a fixed
+  word (`failed`, `exit <n>`, `denied`) and no refusal text is sent.
+- **The search during work** (one extra search at the first relevant tool step of a task, when the server offers it).
+  With full steps on, the search during work sends the redacted command, up to 400 characters; with full steps off it
+  sends the command's first word and the beginning of the task text, as before; never the rest of the command. With full
+  steps on no task text is sent. The first word is a lowercase program name at the start of the command (`npm`, `git`);
+  a command that starts otherwise (`FOO=1 npm test`, `./run.sh`, `/usr/bin/env ...`) sends only the word `run`. The
+  search sends the redacted first command of a task whether or not that task is later learned: a task skipped as trivial
+  or as no substantial work, or one whose learn is parked, still had its first command sent as the search query. For a
+  file tool (Read, Edit, Write, MultiEdit, NotebookEdit) it sends the file's path only when it lies inside the project,
+  never from a home-rooted session (a working folder that is your home or above it) and never with a dot segment
+  (`.ssh`, `.env`, `..`); without a readable account home no file path is sent. That is the case where the account entry cannot be read: on a system without `/bin/sh`, in a container without `getent` (and without `id -P`), or when the lookup takes longer than 5 seconds; the search then runs with the operation word and the beginning of the task text, without a path.
+- **Trivial texts are not learned.** A text that is nothing but one ace command or `/plugin` line is skipped; a brief that mentions one is not skipped by this rule.
+- **Redaction before anything leaves the machine**, with one rule set (`mod/lib/redact.ts`): secret-named keys (English
+  and German, and the listed words for password, passphrase, secret, PIN and token of other languages,
+  `tests-fixtures/redact-keywords/key_words_v3.json`, with the treatment of the English word), known
   token prefixes (AWS, Google, GitLab, Stripe, Hugging Face, GitHub, Slack, npm, `sk-` keys, JWTs), PEM private
   keys, `.env`-style lines (also behind a `grep -n`, `cat -n` or YAML `- ` prefix), `user:password@host`, `.netrc`,
   `.pgpass`, docker `auth`, Netscape cookie-jar lines, PHP `define('..._KEY', ...)` and long high-entropy strings.
@@ -62,9 +81,14 @@ command argument without a keyword, a `.netrc` entry spread over several lines (
 on lines of their own), a `name:` / `value:` pair with a blank line between the two lines (`- name: DB_PASSWORD`, an empty
 line, then `value: x`: only directly adjacent lines count), a YAML flow-style pair on one line (`{name: DB_PASSWORD,
 value: x}`), a JSON name/value value that is never closed (broken JSON such as `{"name": "API_KEY", "value": "abc\"`, where
-the last quote is escaped), and encoded or exotic separators: a fullwidth `：` or `＝`
-between key and value, or a secret that only appears percent- or JSON-escaped (`%3D`, `\u003d`) is not recognized by the
-key rules. Do not paste secrets into prompts or commands.
+the last quote is escaped), a percent-escaped key or separator (`%3D`), a value behind a word that is not on the key word
+list, plural and inflected forms of a listed word (the English words are matched in them), a listed phrase whose words
+are not joined by exactly one ordinary space, `_` or `-` (any other character between them leaves the value readable; a
+no-break space after the phrase, as French typography puts it before a colon, is fine), and a secret told in a sentence
+without a `:` or `=`. In Chinese, Japanese, Korean and Thai a listed word at the end of a longer word or sentence before a
+colon also hides the rest of the line. Full-width ASCII, Unicode spaces, invisible characters such as U+200B, the
+look-alike letters U+212A, U+017F, U+0130, U+0131 and `\uXXXX` escapes are read through for the key words.
+Do not paste secrets into prompts or commands.
 Personal data it does not recognize: names and postal addresses, internationalized domains (`xn--…` or non-ASCII) and quoted
 local parts outside an `email` key, a national phone number without a keyword or key, and it redacts a `+` followed by 11-15
 digits with a valid country code and no separator even when it is a constant in a diff (`+491701234567`). Also not recognized: a
@@ -108,8 +132,8 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
 - `ACE_TRACE_SINK=file:<absolute dir>`: inspection/tests only, never on in production; sends nothing. Nothing is sent. The finished trace (the exact request body) is written to
   `<dir>/ace-trace-<id>.json` (mode 0600; a missing dir is created 0700, an existing one keeps its mode) so you can
   inspect it. An invalid value sends nothing either. Search is not affected.
-- Upvotes: a positive reply is recognized only by a phrase (German or English, the whole reply), never by a model; a
-  bare "ok" or "thanks" is no upvote.
+- Upvotes come only from your own hand votes (`/ace-up`, the band key); a typed reply is never read as praise. A typed
+  reply is read as a possible rejection of the previous answer by one Haiku judge only (no phrase list), never in headless or sink sessions.
 - Follow-up judging (privacy): only while the ACE server switches it on (`followup_judging`), the next trace links your
   reply to the previous task so the server can judge it. Your prompt already goes out as the trace's task text (redacted), as
   before. What is new is the link to the previous task, plus the text of replies whose own turn sends no trace (very short
@@ -122,12 +146,12 @@ valid IBAN that starts inside another valid IBAN is not joined into one span (th
   a running turn, short texts, and texts of turns that are not learned travel with a trace (redacted, at most 8,000 characters each). With each of your
   messages, and with the task's own prompt (`task_answer_end`), the last paragraphs of Claude's answer before it go along (redacted, at most 400
   characters), only while the ACE server announces it. A one-time notice says so; remove `userMessages` from that file to stop it.
-- Unresolved votes: only while the ACE server advertises `feedback_unresolved`, an up/downvote the plugin detects on a reply it cannot
-  tie to the previous task's used patterns is still sent. It carries a flag, the target search id (when known), how it was detected
-  (`detect_source`, and `model_conf` for a Haiku downvote) and, for downvotes only, the label `reject`. It carries no text.
+- Unresolved votes: only while the ACE server advertises `feedback_unresolved`, a downvote the plugin's judge detects on a reply it cannot
+  tie to the previous task's used patterns is still sent. It carries a flag, the target search id, how it was detected
+  (`detect_source`, `model_conf`) and the label `reject`. It carries no text.
 - Automatic update: only when the server says this plugin is below its minimum version, only in non-interactive
   sessions, at most once per target and per day, with the fixed command `claude plugin update ace@ce-dot-net-marketplace`.
-  `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Aktualisieren" button instead.
+  `ACE_AUTO_UPDATE=0` turns it off. Interactive sessions get an "Update" button instead.
 
 ## 8.4.11: stale-name check in the trace (log only)
 
@@ -163,8 +187,10 @@ Peer, peer-send-message, coordinator and scheduled-trigger turns with real work 
   commits made by skills, subagents, on dotted branch names, root commits and on a detached HEAD count. Subagent traces
   carry no list (their commits count in the main task's list); the list has no length cap.
 - **No client `trace.timestamp`** (the server stamps the receive time); `git.timestamp` is unchanged.
-- **Permission denials** count in `result.denied_steps` (only when > 0), never as failed steps. The
-  rule `end-outcome-2` applies to task traces (a denial does not fail a task); the standalone PermissionDenied trace
+- **A call refused through the mod's `tool.call` deny** (another plugin's function hook) counts in `result.denied_steps`
+  (only when > 0), never as a failed step, and under rule `end-outcome-2` it does not fail a task. A refusal by a
+  PreToolUse command hook, a settings deny rule, the auto-mode check or Claude Code's own `Blocked:` is a failed step:
+  it counts in `failed_steps` and can fail the task like any failed command. The standalone PermissionDenied trace
   keeps `success: false` and rule `permission-gate-1`.
 - **8.4.12: the mod is the only chain.** The Python hooks, their wrapper scripts, `hooks/hooks.json` and the markdown commands that had a mod twin
   are removed (see the CHANGELOG for the list); there is no fallback and no marker or claim file between two chains. The mod writes the
@@ -195,12 +221,12 @@ the ace-cli fallback (no engine) got a 5xx or a timeout. Details: docs/technical
 
 Rejected token notice (8.4.0): when traces land in `dead/` because the server rejected the token (401/403, `last_error`
 `auth`) and the newest such entry is under 30 minutes old, the first prompt of a session shows once:
-`ACE: nicht angemeldet, Traces werden NICHT gesendet (N Traces wartend/abgelegt). Bitte `ace-cli login` ausführen.`
+`ACE: not logged in, traces are NOT sent (N traces waiting / set aside). Please run `ace-cli login`.`
 (N = auth entries of the last 24 h). It reads the queue, not the search; after a login no new entry arrives and the line
 is gone 30 minutes later. At most once per conversation.
 A 403 / `no_access` answer is not a login problem: it is retried (backoff, 3 attempts) and only then lands in `dead/` as `no_access`, without that notice.
 
-Local sink notice (8.4.0): while `ACE_TRACE_SINK` is set (not blank) the first prompt of a conversation shows once `ACE: Traces gehen in die lokale Senke (ACE_TRACE_SINK), es wird NICHTS gesendet.` (both chains; independent of the queue).
+Local sink notice (8.4.0): while `ACE_TRACE_SINK` is set (not blank) the first prompt of a conversation shows once `ACE: traces go to the local sink (ACE_TRACE_SINK), NOTHING is sent.` (both chains; independent of the queue).
 
 ## 8.1.3: task outcome
 
@@ -222,10 +248,10 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   binding is adopted into `.ace/config.json` at the main root automatically (never staged or committed; opt out
   `ACE_AUTO_ADOPT=0`), and a file-bound remote teaches the per-machine remote map, so a fresh clone binds by itself.
 - **Status only on problems.** One background `ace-cli status` per session; nothing is shown when ok. On a problem:
-  `ACE ▼ <state>` in the status area and one band above the prompt with exactly one action (Verbinden, Anmelden,
-  Anderes wählen, Bereinigt neu schreiben, ace-cli installieren). A device login starts only on the button press (or
+  `ACE ▼ <state>` in the status area and one band above the prompt with exactly one action (Bind, Log in,
+  Choose another project, Rewrite without secrets, Install ace-cli). A device login starts only on the button press (or
   `/ace-login --approved`); it needs no browser (8.2.5): the URL and the code are shown, open them on any device.
-  `Server nicht erreichbar` heals itself (8.2.4): it is checked again in the background (15 s, 30 s, 60 s, then every
+  `server not reachable` heals itself (8.2.4): it is checked again in the background (15 s, 30 s, 60 s, then every
   5 min, at most 30 times) and cleared by the first successful search; the other states stay until you act.
 - **Upgrade note (8.4.12): commands are now `/ace-<name>`** (`/ace-search`, `/ace-doctor`, `/ace-login`, ...); the old `/ace:ace-<name>` form is gone (typed, it is sent to the model as a prompt, not run). `--approved` is honoured only from your own Enter and from `claude -p`; from Remote Control (phone / web), a peer or a channel the line shows the preview only: confirm with the band's button or in the terminal. Only `/ace:ace-recap` and `/ace:ace-statusline-setup` keep the prefix.
 - **Model-free commands.** Where mods run, every `/ace-*` command is answered by the mod without the model;
@@ -293,7 +319,7 @@ directory when you install or update the plugin. Plugin and CLI go hand in hand:
 tested with, and a new CLI reaches you with the next plugin update. If Claude Code has not installed it (a fresh marketplace
 install), the next session start installs it in the background (`npm ci --ignore-scripts` from the lockfile, then
 `npm rebuild better-sqlite3`, in the plugin directory; no message, no restart; one retry per plugin version per hour after
-a failure, with one band line and `[Erneut versuchen]`). `ACE_AUTO_INSTALL=0` turns that off: ACE then tells you and installs
+a failure, with one band line and `[Try again]`). `ACE_AUTO_INSTALL=0` turns that off: ACE then tells you and installs
 only after `/ace-install-cli` and its confirm button. Without npm/node, offline-managed or read-only: the same message.
 If the CLI is there but better-sqlite3's native binding is missing or broken (8.1.2), the same background step runs only
 `npm rebuild better-sqlite3`; if that fails ACE works RAM-only, with no band: `/ace-doctor` shows `SQLite cache: active | off (reason)`.
@@ -423,11 +449,11 @@ bind via `ACE_ORG_ID`/`ACE_PROJECT_ID`. Check the binding with `/ace-status` or 
 Run `/ace-install-cli` (it reports which CLI is used and repairs a missing install; `--approved` installs at once
 where the band button cannot be pressed). The install needs `node` and `npm` on PATH (Node >= the pinned CLI's
 `engines.node`, today 20); without them the band, the preview and `/ace-doctor` say
-`npm/node fehlt (Node >= 20 nötig)`: install Node (e.g. via nvm or apt), then run `/ace-install-cli`.
+`npm/node missing (Node >= 20 needed)`: install Node (e.g. via nvm or apt), then run `/ace-install-cli`.
 
-### "ACE ▼ Repo nicht verbunden"
+### "ACE ▼ Repo not bound"
 
-Run `/ace-configure` (or press [Verbinden] in the band). `/ace-doctor` lists every path that was tried.
+Run `/ace-configure` (or press [Bind] in the band). `/ace-doctor` lists every path that was tried.
 
 ### "ACE authentication failed"
 
@@ -519,7 +545,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.30
+**Version**: v8.4.31
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the learn queue helper (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough: the detached learn and the queue need it). Windows not supported (WSL2 works).
 **Architecture**: mod + Python learn-queue helper + CLI/engine (no MCP)

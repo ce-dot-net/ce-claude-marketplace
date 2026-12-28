@@ -51,11 +51,11 @@ for (const c of (CASES as any).cases) {
     const ui = await bind($, at(c.cwd))
     const out = `${at(c.expect.root)}/.ace/config.json`
     expect(JSON.parse(h.files.get(out)!)).toEqual({ orgId: 'org_a', projectId: 'prj_a' })
-    expect(h.logs.some(l => l.includes(`${out} geschrieben`))).toBe(true)
+    expect(h.logs.some(l => l.includes(`${out} written`))).toBe(true)
     expect(h.logs.includes(WARN_LINES.worktree_topology_untrusted)).toBe(!!c.expect.untrusted)
     if (c.expect.shadowedBy) {
       expect(h.files.get(at(c.expect.shadowedBy))).toBe(c.layout[c.expect.shadowedBy])  // never touched
-      expect((await ui.find({ type: 'Text', text: /eigene \.ace\/config\.json/ }))?.text).toContain(WARN_LINES.worktree_file_shadows_main)
+      expect((await ui.find({ type: 'Text', text: /its own \.ace\/config\.json/ }))?.text).toContain(WARN_LINES.worktree_file_shadows_main)
     }
     await ui.unmount()
   })
@@ -76,19 +76,19 @@ test('bind: ace-cli init --json --fix-gitignore with the ids in the session cwd;
   const ui = await bind($, `${WT}/src`)
   expect(inits(h)).toEqual([['init', '--json', '--fix-gitignore', '--org', 'org_a', '--project', 'prj_a']])
   expect(repoWrites(h).length).toBe(0)
-  expect(h.logs.some(l => l.includes(`${MAIN}/.ace/config.json geschrieben`))).toBe(true)
+  expect(h.logs.some(l => l.includes(`${MAIN}/.ace/config.json written`))).toBe(true)
   expect(await ui.find({ key: 'rm-shadow' })).toBeUndefined()
   await ui.unmount()
 })
 
-test('bind: worktree_file_shadows_main -> the band line with [Entfernen]; the press removes only that file', async ($, on) => {
+test('bind: worktree_file_shadows_main -> the band line with [Remove]; the press removes only that file', async ($, on) => {
   const h = host(on, { noSettings: true, root: WT, cwd: `${WT}/src`, env: { ACE_AUTO_ADOPT: '0' },
     files: tree({ [`${WT}/.ace/config.json`]: '{"orgId":"org_a","projectId":"prj_old"}', [`${MAIN}/.ace/config.json`]: '{}' }),
     cli: a => a[0] === 'init' ? { stdout: initJson({ warnings: ['written_to_main_checkout', 'worktree_file_shadows_main'], shadowedBy: `${WT}/.ace/config.json` }) } : undefined })
   const ui = await bind($, `${WT}/src`)
   expect(h.files.has(`${WT}/.ace/config.json`)).toBe(true)  // never deleted silently
-  expect(WARN_LINES.worktree_file_shadows_main).toBe('ACE ▼ Dieser Worktree hat eine eigene .ace/config.json, die die Bindung des Haupt-Checkouts überschreibt')
-  expect((await ui.find({ type: 'Text', text: /eigene \.ace\/config\.json/ }))?.text).toContain(WARN_LINES.worktree_file_shadows_main)
+  expect(WARN_LINES.worktree_file_shadows_main).toBe('ACE ▼ This worktree has its own .ace/config.json, which overrides the binding of the main checkout')
+  expect((await ui.find({ type: 'Text', text: /its own \.ace\/config\.json/ }))?.text).toContain(WARN_LINES.worktree_file_shadows_main)
   await ui.press({ key: 'rm-shadow' })
   await tick()
   expect(h.files.has(`${WT}/.ace/config.json`)).toBe(false)

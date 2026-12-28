@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, PLACEHOLDER, host, spawn, submit } from './helpers.ts'
+import { CWD, HOME, PLACEHOLDER, host, spawn, submit } from './helpers.ts'
 import { buildTrace, toolRec } from '../lib/trace.ts'
 import { pyDumps } from '../lib/pyjson.ts'
 import { actionQuery } from '../handlers/action_trigger.ts'
@@ -11,7 +11,7 @@ import { shapeText } from '../lib/paste.ts'
 import { lastParagraphs } from '../io/usermsg.ts'
 import { humanPart } from '../lib/humanpart.ts'
 import { selfEvalPrompt, toolHaystack } from '../lib/evidence.ts'
-import { answerTail, approvalPrompt, rejectionPrompt } from '../lib/rejection.ts'
+import { answerTail, rejectionPrompt } from '../lib/rejection.ts'
 
 const KA = 'Zq9xT4mW8pL2vK7n', KB = 'R3sB6yH1cF5jD0gA'   // one high-entropy key in two halves
 const HALVES = [KA, KB, 'hunter2secret', 'AKIAQ7ZK', '3M5XW2RT9PLB']
@@ -39,7 +39,8 @@ test('late search: a control-split secret in the run text is not searched', asyn
   expect(none(h.searches().map((x: any) => x.stdin).join('\n'))).toEqual([])
 })
 test('action search: a control-split secret in the task excerpt gives no query', () => {
-  expect(none(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, SPLIT) ?? '')).toEqual([])
+  expect(none(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, SPLIT, HOME) ?? '')).toEqual([])
+  expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, 'fix the build', HOME)).toContain('read src/a.py')  // the path is in play: only the task's control text stops the query
   expect(actionQuery({ tool: 'Bash', command: 'make\x1b[0m' }, CWD, 'fix the build')).not.toContain('\x1b')
 })
 
@@ -60,8 +61,7 @@ test('typed messages, answer end, follow-up text: a control-split secret', () =>
 test('local haystack: a control-split secret', () => expect(none(toolHaystack([{ command: SPLIT }]))).toEqual([]))
 
 // ---- model prompts (they go to the model, not to the ACE server) ----
-test('self-evaluation, rejection and approval prompts: a control-split secret', () => {
+test('self-evaluation and rejection prompts: a control-split secret', () => {
   expect(none(selfEvalPrompt({ task: SPLIT, answer: SPLIT, ids: [], contents: {}, tools: [] }))).toEqual([])
   expect(none(rejectionPrompt(SPLIT, answerTail(SPLIT)))).toEqual([])  // the tail is stored through answerTail
-  expect(none(approvalPrompt(SPLIT))).toEqual([])
 })

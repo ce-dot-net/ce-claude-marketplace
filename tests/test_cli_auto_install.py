@@ -132,7 +132,7 @@ def test_no_node_names_the_toolchain_and_the_node_floor(box, monkeypatch):
     monkeypatch.setenv("PATH", str(box.bin))
     s, why = box.inst.decide()
     assert s == "unavailable"
-    assert "npm/node fehlt (Node >= 20 nötig)" in why and "nvm/apt" in why and "/ace-install-cli" in why
+    assert "npm/node missing (Node >= 20 needed)" in why and "nvm/apt" in why and "/ace-install-cli" in why
     assert box.inst.ensure()["detail"] == why and box.calls() == []
     assert box.inst.run()["state"] == "unavailable" and box.calls() == []  # the button path: no npm call either
 
@@ -142,7 +142,7 @@ def test_node_too_old_is_refused_before_npm(box, monkeypatch, tmp_path):
     f.write_text("18")  # the fake node answers `-p` with "18:v18.0.0"
     monkeypatch.setenv("FAKE_NODE_ABI", str(f))
     s, why = box.inst.decide()
-    assert s == "unavailable" and "Node >= 20 nötig" in why and "18" in why
+    assert s == "unavailable" and "Node >= 20 needed" in why and "18" in why
     assert box.calls() == []
 
 
@@ -222,7 +222,7 @@ def test_failure_is_throttled_per_version_per_hour(box, monkeypatch):
     assert s == "failed" and "network" in why
     assert box.inst.ensure(now=t0 + 60)["state"] == "failed" and len(box.calls()) == n  # no retry storm
     assert box.inst.decide(True, now=t0 + 3601)[0] == "start"  # an hour later
-    assert box.inst.decide(auto=False, now=t0 + 60)[0] == "start"  # [Erneut versuchen] / the command: not throttled
+    assert box.inst.decide(auto=False, now=t0 + 60)[0] == "start"  # [Try again] / the command: not throttled
     # another plugin version (cache dir name) is not throttled by this one's failure
     other = box.root.parent / "8.1.2"
     box.root.rename(other)

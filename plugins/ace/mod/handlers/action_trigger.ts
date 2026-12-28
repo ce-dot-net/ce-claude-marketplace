@@ -8,7 +8,7 @@
 import { engineScript, engineSearch } from '../io/spawn'
 import { authHeld } from '../io/auth'
 import { nowIso, relLog, renderStats, serverFields } from '../io/log'
-import { type Load, type Sess, conversationArm, enqueue, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, actionTriggerAnnounced } from '../io/state'
+import { type Load, type Sess, conversationArm, enqueue, injects, noteVisible, visibleIds, disabled, ensure, readState, searchOrigin, updateState, actionTriggerAnnounced, fullStepsEnabled } from '../io/state'
 import { reinjectIds } from './compose'
 import { noteReceipt } from './show_receipt'
 import { FRAMING_LINE, injectedContents } from '../lib/evidence'
@@ -16,30 +16,43 @@ import { isValidPatternId, renderAction, rowCount, withoutIds } from '../lib/ren
 import { shownScoresOf, shownUpdate } from '../lib/state'
 import { sanitizeResp, pyLoads } from '../lib/pyjson'
 import { CONTROL_MARK, redactSafe } from '../lib/redact'
+import { accountHome } from '../io/usermsg'
+import { cpSlice } from '../lib/text'
 
 export const ACTION_MS = 6000, QUERY_MAX = 400
 const FRAMED = '\n' + FRAMING_LINE
 const done = new WeakMap<Load, string>()  // the claim: the task session id last claimed (main only, tasks are sequential), so it never grows
 const waiting = new WeakMap<Load, Pending>()  // the one action whose answer was not there when its tool ended (main only)
+const homeAsked = new WeakSet<Load>()  // the account-home lookup started (once per load, whatever its outcome)
+// the passwd account home for the home rule: started once per load for a bound project whose server announced the action search, never awaited here
+// the homes of the path rule: none until the account home is known (lookup failed or still running: no path, fail closed)
+export const queryHomes = (env: string | undefined, acct: string | undefined) => acct ? [env, acct] : []
+export function lookupHome($: any, L: Load): void { if (homeAsked.has(L)) return; homeAsked.add(L); void accountHome($, L).catch(() => undefined) }
 const LISTING = /^\s*(ls|ll|la|tree|pwd)(\s|$)/
 const FILE_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 
-// the query: operation, project-relative path (a path outside the project is left out), task excerpt; redacted, <= 400 chars
-export function actionQuery(e: any, cwd: string, task: string): string | null {
+// the query of a file tool: operation, project-relative path (a path outside the project is left out), task excerpt; redacted, <= 400 chars.
+// a Bash step: full steps on (`full`) = the whole command, redacted before the 400 code-point cut, whitespace kept, no task text;
+// off = today's text: `run <first word>` + the redacted task (whitespace collapsed), cut at 400; nothing of the command after its first word
+// home rule: a working folder equal to home or above it is no project root (no path at all), and a path with a dot segment (.ssh, .github, .env) is never sent
+// home: the env HOME and the passwd account home (either may be missing); compared without letter case; none known = no path (fail closed)
+export function actionQuery(e: any, cwd: string, task: string, home?: string | (string | undefined)[], full = false): string | null {
   const tool = String(e.tool)
   let op: string, rel = ''
   if (FILE_TOOLS.includes(tool)) {
     const f = e.file_path ?? e.notebook_path
     if (typeof f !== 'string' || !f) return null
     op = tool === 'Read' ? 'read' : tool === 'Write' ? 'write' : 'edit'
-    const root = cwd.replace(/\/+$/, '')
+    const root = cwd.replace(/\/+$/, ''), lr = root.toLowerCase()
+    const homes = [home ?? []].flat().map(h => (h ?? '').replace(/\/+$/, '').toLowerCase()).filter(Boolean)
     rel = root && f.startsWith(root + '/') ? f.slice(root.length + 1) : f.startsWith('/') || f.startsWith('~') ? '' : f
     // never send: a path that climbs out (../), a Windows drive or UNC path, a backslash path; an empty cwd or '/' cannot tell project from outside
-    // fail closed: only plain path characters (letters, digits, _ @ . + - space, /) and no `..` segment; URLs, drives, UNC, %-escapes, backslashes all fail
-    if (!root || !/^[\p{L}\p{N}_@.+ \/-]+$/u.test(rel) || /(^|\/)\.\.(\/|$)/.test(rel)) rel = ''
+    // fail closed: only plain path characters (letters, digits, _ @ . + - space, /) and no segment that begins with a dot (`..`, `.ssh`, `.github`); URLs, drives, UNC, %-escapes, backslashes all fail
+    if (!root || !/^[\p{L}\p{N}_@.+ \/-]+$/u.test(rel) || /(^|\/)\./.test(rel) || !homes.length || homes.some(h => h === lr || h.startsWith(lr + '/'))) rel = ''
   } else if (tool === 'Bash') {
     const c = typeof e.command === 'string' ? e.command : ''
     if (!c.trim() || LISTING.test(c)) return null
+    if (full) { const r = redactSafe(c); return r.includes(CONTROL_MARK) ? null : cpSlice(r, QUERY_MAX) }
     const w = /^\s*([a-z][\w.-]*)/.exec(c)?.[1]
     op = w ? 'run ' + w : 'run'
   } else return null
@@ -57,10 +70,13 @@ export async function startAction($: any, L: Load, e: any): Promise<Pending | nu
     if ((e as any).agentId || L.interactive === false) return null
     const s = await ensure($, L)
     if (!s || await disabled($, s) || !await actionTriggerAnnounced($, s)) return null
+    lookupHome($, L)
     const st = await readState($, s, 'main')
     const tsid: string | undefined = st?.task_session_id
     if (!tsid || st.task_origin) return null  // no task yet, or a machine task
-    const query = actionQuery(e, s.cwd, st.user_prompt ?? '')
+    if (done.get(L) === tsid) return null  // claimed already: the later steps of the task read no switch
+    const full = e.tool === 'Bash' && await fullStepsEnabled($, s).catch(() => false)  // the learn trace's reading (env + stored server word); a failed read = off
+    const query = actionQuery(e, s.cwd, st.user_prompt ?? '', queryHomes(await $.env.get('HOME'), L.acctHome), full)  // no path until the account home lookup succeeded (failed or still running: fail closed)
     if (!query) return null
     if (await authHeld($, s)) return null  // before the claim: a session that cannot search does not spend it (the control arm searches too: counterfactual)
     const script = await engineScript($, 'search.js')

@@ -16,7 +16,6 @@ const REC = `${SDIR}/last-main-applied.json`, TF = `${SDIR}/followup-target.json
 const RID = '00000000-0000-4000-8000-000000000001'
 const NON_VOTERS = ['sdk', 'channel', 'slack-ping']
 const originOf = (kind: string): any => kind === 'channel' ? { kind, server: 'chat' } : { kind }
-const PHRASE = 'das ist falsch'
 const NEUTRAL = 'could you look at the second file again please'
 const EDIT = { tool: 'Edit', file_path: '/proj/y.py', old_string: 'c', new_string: 'd' }, BASH = { tool: 'Bash', command: 'pytest -q tests' }
 const reject = () => ({ isAnswered: true, text: JSON.stringify({ label: 'reject', confidence: 0.95 }) })
@@ -64,8 +63,8 @@ for (const kind of NON_VOTERS) {
     expect(voteTrace(h).feedback).toMatchObject({ kind: 'downvote', applied_log_ids: [st8a().log] })
     expect(casts(h).map((r: any) => [r.task_session_id, r.target_state])).toEqual([[first.tsid, 'final']])
   })
-  for (const text of [PHRASE, NEUTRAL])
-    test(`${kind} "ok" (task-less) is a second answer: the person's ${text === PHRASE ? 'phrase' : 'judged text'} votes nothing, no judge call, one several_answers row [person, ${kind}]`, async ($, on) => {
+  for (const text of [NEUTRAL])
+    test(`${kind} "ok" (task-less) is a second answer: the person's typed text votes nothing, no judge call, one several_answers row [person, ${kind}]`, async ($, on) => {
       const h = host(on, base({ model: reject }))
       await personTask($, h)
       await taskless($, kind)
@@ -130,8 +129,8 @@ test('control: composer "ok" (task-less) keeps the record of the task (ids, at),
   const before = JSON.parse(first.rec!)
   expect(rec(h)).toEqual({ ...before, answer_tail: 'alles klar', kept_past_taskless: true, state: 'kept' })
   expect(h.files.has(TF)).toBe(false)
-  await submit($, PHRASE); await settle(h)
-  expect(casts(h).map((r: any) => [r.task_session_id, r.target_state, r.kept_past_taskless])).toEqual([[first.tsid, 'kept', true]])
+  expect(await down($)).toMatch(/Vote noted/)  // a kept record is not judged by words; the hand vote takes it
+  expect(casts(h).map((r: any) => [r.task_session_id, r.target_state, 'kept_past_taskless' in r])).toEqual([[first.tsid, 'kept', false]])  // the flag is on the record (above) and in target_state; a hand vote_cast has no kept_past_taskless field
 })
 test('control: a composer task replaces the record with its own', async ($, on) => {
   const h = host(on, base())

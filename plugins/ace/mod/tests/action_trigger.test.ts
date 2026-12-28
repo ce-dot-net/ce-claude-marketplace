@@ -16,9 +16,10 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import S100 from './fixtures/search_100.ts'
-import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, host, settle, spawn, submit } from './helpers.ts'
+import { CWD, HOME, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, host, settle, spawn, submit } from './helpers.ts'
 import { switchFileFor } from '../lib/cohort.ts'
-import { actionQuery } from '../handlers/action_trigger.ts'
+import { ACCT_HOME_SH } from '../lib/sh.ts'
+import { actionQuery, queryHomes } from '../handlers/action_trigger.ts'
 import { mergeState } from '../lib/state.ts'
 import { pyDumps, pyLoads } from '../lib/pyjson.ts'
 
@@ -321,7 +322,7 @@ test('(n2) privacy: with cwd empty or "/" an absolute path is never "project-rel
     expect(q).toContain(HUMAN.slice(0, 30))
     expect(q).not.toMatch(/Users|name|private|x\.py/)
   }
-  expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN)).toContain('src/a.py')  // the normal case stays
+  expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, HOME)).toContain('src/a.py')  // the normal case stays (a home is known)
 })
 
 const rowOf = (h: any) => h.rows().filter((r: any) => r.event === 'action_trigger')
@@ -385,9 +386,214 @@ test(`(r) privacy allow-list: ${name} is not sent`, async () => {
   expect(q).toContain(HUMAN.slice(0, 30))
   expect(q).not.toMatch(/Users|ssh|example|secret|passwd|%|:|\\/)
 })
-test('(r2) the allow-list keeps ordinary project paths (dirs, dots, dashes, spaces, @, unicode letters)', async () => {
-  for (const p of ['src/deep/foo.py', 'a-b/c_d/.eslintrc.js', 'docs/My File.md', '@scope/pkg/index.ts', 'src/Größe/ü.py'])
-    expect(actionQuery({ tool: 'Read', file_path: `${CWD}/${p}` }, CWD, HUMAN)).toContain(p)
+test('(r2) the allow-list keeps ordinary project paths (dirs, dots in names, dashes, spaces, @, unicode letters)', async () => {
+  for (const p of ['src/deep/foo.py', 'a-b/c_d/x.eslintrc.js', 'docs/My File.md', '@scope/pkg/index.ts', 'src/Größe/ü.py'])
+    expect(actionQuery({ tool: 'Read', file_path: `${CWD}/${p}` }, CWD, HUMAN, HOME)).toContain(p)
+})
+// home rule: the working folder is trusted as the project root only below home; and no path with a dot segment is sent (no folders, no file name)
+const noPath = (q: string | null, ...bits: string[]) => { expect(q).toContain(HUMAN.slice(0, 30)); expect(q!.startsWith('read ' + HUMAN.slice(0, 10))).toBe(true); for (const b of bits) expect(q).not.toContain(b) }
+test('(r3) home rule: cwd = home, a dot-folder file: no path at all (the search runs with the operation only)', async () => {
+  noPath(actionQuery({ tool: 'Read', file_path: `${HOME}/.ssh/id_x` }, HOME, HUMAN, HOME), '.ssh', 'id_x')
+  noPath(actionQuery({ tool: 'Read', file_path: '.aws/credentials' }, HOME, HUMAN, HOME), '.aws', 'credentials')
+})
+test('(r4) home rule: cwd = home (or above it, or with a trailing slash), an ordinary file: no path either', async () => {
+  noPath(actionQuery({ tool: 'Read', file_path: `${HOME}/notes/plan.md` }, HOME, HUMAN, HOME), 'notes', 'plan')
+  noPath(actionQuery({ tool: 'Read', file_path: `${HOME}/notes/plan.md` }, HOME + '/', HUMAN, HOME), 'notes', 'plan')
+  noPath(actionQuery({ tool: 'Read', file_path: '/home/x.md' }, '/home', HUMAN, HOME), 'x.md')
+  noPath(actionQuery({ tool: 'Read', file_path: `${HOME}/notes/plan.md` }, HOME, HUMAN, HOME + '/'), 'notes', 'plan')
+})
+test('(r5) home rule: a dot-folder or dot-file inside the project is not sent as a path (costs searches for such files)', async () => {
+  for (const p of ['.github/workflows/x.yml', '.claude/settings.json', 'src/.env', '.eslintrc.js', './src/a.py'])
+    noPath(actionQuery({ tool: 'Read', file_path: p.startsWith('.') && !p.startsWith('./') ? `${CWD}/${p}` : p }, CWD, HUMAN, HOME), p.replace(/^\.\//, ''), 'x.yml', 'settings', '.env')
+})
+test('(r6) home rule: an ordinary project file below home keeps its relative path; the Bash form is unchanged', async () => {
+  expect(actionQuery({ tool: 'Read', file_path: `${HOME}/proj/src/a.py` }, `${HOME}/proj`, HUMAN, HOME)).toContain('read src/a.py')
+  expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, HOME)).toContain('read src/a.py')
+  expect(actionQuery({ tool: 'Bash', command: 'cat .ssh/id_x' }, HOME, HUMAN, HOME)!.startsWith('run cat ')).toBe(true)
+})
+test('(r7) home rule wired: a session whose working folder is home sends no path for a dot-folder file', async ($, on) => {
+  const { h } = await setup($, on, { root: HOME, cwd: HOME, startCwd: HOME, env: { ACE_PROJECT_ID: PRJ, ACE_ORG_ID: 'org_t' } })
+  await $.tool.call({ tool: 'Read', file_path: `${HOME}/.aws/credentials` } as any)
+  expect(acts(h).length).toBe(1)  // the search runs, without the path
+  const q = queryOf(acts(h)[0]!)
+  expect(q).toContain(HUMAN.slice(0, 30))
+  expect(q).not.toMatch(/aws|credentials/)
+})
+
+// home rule, both sources: the env HOME (a project's settings env can set it) and the passwd account home (read once per load at session start);
+// compared without letter case; no home known at all = no path (fail closed)
+test('(h1) home rule: HOME unset and no account home known: no path is sent', async () => {
+  noPath(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN), 'src/a.py')
+  noPath(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, [undefined, undefined]), 'src/a.py')
+})
+test('(h2) home rule: HOME empty (or only a slash) and no account home: no path is sent', async () => {
+  noPath(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, ['', undefined]), 'src/a.py')
+  noPath(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, ['/']), 'src/a.py')
+})
+test('(h3) home rule: HOME differs from the account home and the working folder is the account home: no path', async () => {
+  noPath(actionQuery({ tool: 'Read', file_path: `${HOME}/notes/plan.md` }, HOME, HUMAN, ['/tmp/elsewhere', HOME]), 'notes', 'plan')
+  noPath(actionQuery({ tool: 'Read', file_path: `${HOME}/notes/plan.md` }, HOME, HUMAN, [HOME, '/tmp/elsewhere']), 'notes', 'plan')
+})
+test('(h4) home rule: a letter-case difference between the working folder and home still withholds the path', async () => {
+  noPath(actionQuery({ tool: 'Read', file_path: '/Home/U/notes/plan.md' }, '/Home/U', HUMAN, ['/home/u']), 'notes', 'plan')
+  noPath(actionQuery({ tool: 'Read', file_path: '/home/u/notes/plan.md' }, '/home', HUMAN, [undefined, '/HOME/U']), 'notes', 'plan')
+})
+test('(h5) home rule: an ordinary project with either home known keeps its relative path', async () => {
+  for (const homes of [[HOME, undefined], [undefined, HOME], ['', HOME], [HOME, HOME]])
+    expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, homes)).toContain('read src/a.py')
+})
+test('(h6) home rule wired: HOME set elsewhere, the working folder is the account home: no path is sent', async ($, on) => {
+  const { h } = await setup($, on, { root: HOME, cwd: HOME, startCwd: HOME, env: { HOME: '/tmp/elsewhere', ACE_PROJECT_ID: PRJ, ACE_ORG_ID: 'org_t' } })
+  await $.tool.call({ tool: 'Read', file_path: `${HOME}/notes/plan.md` } as any)
+  expect(acts(h).length).toBe(1)
+  const q = queryOf(acts(h)[0]!)
+  expect(q).toContain(HUMAN.slice(0, 30))
+  expect(q).not.toMatch(/notes|plan/)
+})
+test('(h7) home rule wired: HOME empty, the account home known, an ordinary project: the path is sent', async ($, on) => {
+  const { h } = await setup($, on, { env: { HOME: '' } })
+  await $.tool.call(READ as any)
+  expect(queryOf(acts(h)[0]!)).toContain('read src/deep/foo.py')
+})
+
+// the Bash form follows the full-steps switch (io/state.ts fullStepsEnabled, the learn trace's reading): ON = the whole command, redacted BEFORE the
+// 400 code-point cut, whitespace kept, no task text; OFF = today's text (v8.4.30): `run <first word>` + the redacted task (whitespace collapsed), cut at 400
+const cp = (x: string, n: number) => [...x].slice(0, n).join('')
+const TASK = HUMAN.replace(/\s+/g, ' ').trim()
+const CMD = 'npm run zebrabuild -- --flag-qux src/okapi'
+test('(b1) Bash, full steps on: the query is the whole command, nothing of the task', async () => {
+  expect(actionQuery({ tool: 'Bash', command: CMD }, CWD, HUMAN, HOME, true)).toBe(CMD)
+})
+test('(b2) Bash, full steps off: `run <first word>` + the task, as in v8.4.30; nothing of the command after its first word', async () => {
+  const q = actionQuery({ tool: 'Bash', command: CMD }, CWD, HUMAN, HOME, false)!
+  expect(q).toBe(`run npm ${TASK}`)
+  for (const w of ['zebrabuild', 'flag-qux', 'okapi', ' run ', '--']) expect(q.slice('run npm'.length)).not.toContain(w)
+  expect(actionQuery({ tool: 'Bash', command: CMD }, CWD, HUMAN, HOME)).toBe(q)  // the default is the form that sends less
+})
+test('(b3) Bash, full steps on: a token cut by the 400 limit is redacted before the cut, no fragment of it survives', async () => {
+  const tok = 'ghp_' + 'Q7wErTy9UiOp3AsDfGh2JkLzXcVbNm4Pq8Rs'
+  const c = 'echo ' + 'a '.repeat(196) + tok + ' done'
+  expect(c.indexOf(tok)).toBeLessThan(400)
+  expect(c.indexOf(tok) + tok.length).toBeGreaterThan(400)  // the cut falls inside the token
+  const q = actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, true)!
+  expect([...q].length).toBeLessThanOrEqual(400)
+  expect(q).not.toContain('ghp_')
+  for (let i = 0; i + 6 <= tok.length; i++) expect(q).not.toContain(tok.slice(i, i + 6))
+})
+test('(b4) Bash, full steps on: a token fully inside the first 400 characters is redacted', async () => {
+  const tok = 'ghp_' + 'Z1xC2vB3nM4aS5dF6gH7jK8lQ9wE0rT1yU2iO'
+  const q = actionQuery({ tool: 'Bash', command: `curl -s https://api.example.test/v1 --data ${tok}` }, CWD, HUMAN, HOME, true)!
+  expect(q.startsWith('curl -s https://api.example.test/v1')).toBe(true)
+  expect(q).toContain('[redacted')
+  expect(q).not.toContain(tok.slice(4, 14))
+})
+for (const [name, c, secret] of [
+  ['an env assignment', 'API_TOKEN=Hq3vWz8pKm2tYx6nR4 npm test', 'Hq3vWz8pKm2tYx6nR4'],
+  ['a URL with credentials', 'git clone https://wombat:Pq9rSt2uVw5xYz@git.example.test/team/repo.git', 'Pq9rSt2uVw5xYz'],
+  ['an Authorization header', 'curl -H "Authorization: Bearer Kd8fGh3jLm6nPq1rSt4v" https://api.example.test/items', 'Kd8fGh3jLm6nPq1rSt4v'],
+] as const) test(`(b5) Bash, full steps on: a secret in ${name} is redacted (the plugin's own markers)`, async () => {
+  const q = actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, true)!
+  expect(q).toContain('[redacted')
+  expect(q).not.toContain(secret)
+  expect(q).not.toContain(secret.slice(0, 8))
+})
+test('(b6) Bash, either switch: an empty or whitespace-only command starts no search', async () => {
+  for (const full of [true, false]) for (const c of ['', '   ', '\n\t '])
+    expect(actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, full)).toBeNull()
+})
+test('(b7) Bash, full steps on: a 10,000-character command is cut at 400 code points, never inside a surrogate pair', async () => {
+  const c = 'echo ' + '\u{1F600}'.repeat(5000)
+  expect(c.length).toBeGreaterThan(10000)
+  const q = actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, true)!
+  expect([...q].length).toBe(400)
+  expect(q).toBe(cp(c, 400))
+  expect(/[\uD800-\uDBFF]$/.test(q)).toBe(false)
+})
+test('(b8) Bash, a multi-line command / heredoc: on = sent as written (newlines and indentation kept); off = the task part collapsed to single spaces', async () => {
+  const c = "cat <<'EOF' > notes.txt\nline one\n    line two\nEOF"
+  expect(actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, true)).toBe(c)
+  expect(actionQuery({ tool: 'Bash', command: c }, CWD, 'fix   the\n\n  heron\tthing', HOME, false)).toBe('run cat fix the heron thing')
+})
+test('(b9) Bash, first word is an env assignment or a path: the off-form head is today\'s (`run` alone); the path rule does not apply to the Bash form', async () => {
+  for (const c of ['FOO=1 npm test', './run.sh --fast', '/usr/bin/env python3 x.py']) {
+    expect(actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, false)).toBe(`run ${TASK}`)
+    expect(actionQuery({ tool: 'Bash', command: c }, CWD, HUMAN, HOME, true)).toBe(c)  // on: the whole command, a path in it included
+  }
+  expect(actionQuery({ tool: 'Bash', command: 'foo=1 npm test' }, CWD, HUMAN, HOME, false)).toBe(`run foo ${TASK}`)  // today's regex stops at '='
+})
+test('(b12) Bash, full steps off: byte-identical to the v8.4.30 actionQuery for the same inputs (frozen from that function), cut at 400', async () => {
+  const task = 'Please   rebuild the okapi index,\n then check the heron log.\t' + 'zebra okapi heron '.repeat(25)
+  const q = actionQuery({ tool: 'Bash', command: 'heronctl rebuild --all --secret-flag' }, CWD, task, HOME, false)
+  expect(q).toBe('run heronctl Please rebuild the okapi index, then check the heron log. zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra okapi heron zebra')
+  expect(q).not.toMatch(/rebuild --all|secret-flag/)
+})
+const FS = `${ROOT}/${switchFileFor('full-steps.json', 'org_t', PRJ)}`
+test('(b10) wired: full steps on (no server word against them): the action search sends the whole command; the row carries its length only', async ($, on) => {
+  const { h } = await setup($, on)
+  await $.tool.call({ tool: 'Bash', command: CMD } as any)
+  expect(queryOf(acts(h)[0]!)).toBe(CMD)
+  const row = rowOf(h)[0]
+  expect(row.query_len).toBe(CMD.length)
+  expect(JSON.stringify(rowOf(h))).not.toMatch(/zebrabuild|okapi/)
+})
+for (const [name, o] of [
+  ['the server switched full steps off', { files: { [FS]: JSON.stringify({ on: false, at: T0S, org: 'org_t', project: PRJ }) } }],
+  ['ACE_TRACE_FULL_STEPS=0', { env: { ACE_TRACE_FULL_STEPS: '0' } }],
+] as const) test(`(b11) wired: ${name}: the action search sends \`run <first word>\` + the task, as in v8.4.30`, async ($, on) => {
+  const { h } = await setup($, on, o)
+  await $.tool.call({ tool: 'Bash', command: CMD } as any)
+  expect(queryOf(acts(h)[0]!)).toBe(`run npm ${TASK}`)
+})
+
+// the account home: looked up once per load, only for a bound project whose server announced the action search; a path is sent only once that
+// lookup succeeded (a failed or still running lookup withholds it: fail closed), and neither home is the working folder or above it
+const homeRuns = (h: any) => h.runs.filter((r: any) => r.argv[0] === '/bin/sh' && r.argv[2] === ACCT_HOME_SH).length
+const FAILED = (res: any) => res(1, '')
+test('(ah1) account home lookup failed, HOME set to an unrelated folder, the working folder is the real home: no path', async ($, on) => {
+  const { h } = await setup($, on, { root: HOME, cwd: HOME, startCwd: HOME, acctHomeRun: FAILED, env: { HOME: '/tmp/elsewhere', ACE_PROJECT_ID: PRJ, ACE_ORG_ID: 'org_t' } })
+  await $.tool.call({ tool: 'Read', file_path: `${HOME}/notes/plan.md` } as any)
+  expect(acts(h).length).toBe(1)
+  expect(queryOf(acts(h)[0]!)).not.toMatch(/notes|plan/)
+})
+test('(ah2) account home lookup failed, an ordinary project: no path (without a readable account home no file path is sent)', async ($, on) => {
+  const { h } = await setup($, on, { acctHomeRun: FAILED })
+  await $.tool.call(READ as any)
+  expect(acts(h).length).toBe(1)
+  expect(queryOf(acts(h)[0]!)).not.toContain('src/deep')
+})
+test('(ah3) account home not yet known (lookup pending or failed): the homes the action search uses are none, so no path is sent', async () => {
+  expect(queryHomes(HOME, undefined)).toEqual([])
+  noPath(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, queryHomes(HOME, undefined)), 'src/a.py')
+  expect(actionQuery({ tool: 'Read', file_path: `${CWD}/src/a.py` }, CWD, HUMAN, queryHomes(HOME, HOME))).toContain('read src/a.py')
+})
+// why the pending state is not tested wired: in a bound interactive session the attached-texts consent gates await the lookup before the first tool step
+for (const noCap of [false, true]) test(`(ah3b) a bound interactive session: the account home lookup has settled before the first tool step (search ${noCap ? 'not ' : ''}announced)`, async ($, on) => {
+  let settled = 0
+  const { h } = await setup($, on, { noCap, acctHomeRun: (res: any) => Promise.resolve(res(0, `u:x:501:20:U:${HOME}:/bin/sh\n`)).then((x: any) => { settled++; return x }) })
+  expect(homeRuns(h)).toBeGreaterThan(0)
+  expect(settled).toBe(homeRuns(h))
+})
+test('(ah4) account home lookup succeeded, an ordinary project: the path is sent; the lookup ran once', async ($, on) => {
+  const { h } = await setup($, on)
+  await $.tool.call(READ as any)
+  await $.tool.call(EDIT as any)
+  expect(queryOf(acts(h)[0]!)).toContain('read src/deep/foo.py')
+  expect(homeRuns(h)).toBe(1)
+})
+test('(ah5) an unbound project: no account home lookup process is started', async ($, on) => {
+  const { h } = await setup($, on, { noSettings: true })
+  await $.tool.call(READ as any)
+  expect(acts(h).length).toBe(0)
+  expect(homeRuns(h)).toBe(0)
+})
+// the attached-texts consent gates do their own account home lookup in a bound interactive session (8.4.21); the action search must add none
+test('(ah6) the action search not announced: the action search starts no lookup of its own (the consent gates may run theirs)', async ($, on) => {
+  const { h } = await setup($, on, { noCap: true })
+  const before = homeRuns(h)
+  await $.tool.call(READ as any)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' } as any)
+  expect(acts(h).length).toBe(0)
+  expect(homeRuns(h)).toBe(before)
 })
 
 test('(s) the row caps: lesson_ids at most 50, each id and the retrieval_id at most 64 chars', async ($, on) => {

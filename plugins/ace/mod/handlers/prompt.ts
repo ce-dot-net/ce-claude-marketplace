@@ -5,13 +5,13 @@ import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { endRow, nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '../io/log'
 import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
-import { type Answer, type Refusal, answerGate, castReaction, noteAnswerGate, noteReactionSeen, noteReactionSkipped, readAnswers, readTarget, refuseReaction, resetAnswers, resolveTarget } from '../io/reaction'
-import { type Load, type Sess, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, readState, searchOrigin, unresolvedEnabled, updateState, upvoteEnabled, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
+import { type Answer, answerGate, castReaction, noteAnswerGate, noteReactionSeen, noteReactionSkipped, readAnswers, readTarget, refuseReaction, resetAnswers, resolveTarget } from '../io/reaction'
+import { type Load, type Sess, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, readState, searchOrigin, unresolvedEnabled, updateState, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
 import { type Cohort } from '../lib/cohort'
-import { FRAMING_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents, messageHead, rejectionProbe, upvoteProbe } from '../lib/evidence'
+import { FRAMING_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents } from '../lib/evidence'
 import { HINT_LINE } from '../lib/declare'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
-import { WEAK_REJECTION_MIN_CONF, type ModelVerdict, classifyApproval, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
+import { WEAK_REJECTION_MIN_CONF, type ModelVerdict, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
 import { type Gate, type Profile, renderBudget, rowCount, summaryRows, withoutIds } from '../lib/render'
 import { noteReceipt } from './show_receipt'
 import { endPending } from './action_trigger'
@@ -28,30 +28,20 @@ import { isUuid } from '../lib/trace'
 import type { FollowupMode } from '../lib/cohort'
 
 // ace_feedback.on_human_prompt: a rejection of the previous main task -> a downvote of its evidenced ids (straight into the trace queue).
-// 8.2.9: every human main prompt also logs one text-free row `rejection_check` for the server team's detection measurement:
-// {matched phrase | null, blocked phrase (a guard dropped it) | null, chars, failed: the first failing condition in the cheap-first
-// order too_long, prev_stale (no record or >= 6 h), empty_ids, switch_off, no_phrase; null = the downvote was queued}.
-// 8.3.0: language-independent. All gates run first (so no model call when the result could never be queued); then a phrase hit
-// is the free fast-path (detect_source 'phrase'), else one haiku classification (detect_source 'model', failed model_no /
-// model_error / model_timeout, never a downvote on doubt). The model call runs from a $.clock.after timer (the prompt is never delayed; the
-// downvote is cast when it answers, from that detached work). ACE_REJECTION_MODEL=0 = phrases only.
-// `source` stays 'mod' (the log origin on every row); the detector is `detect_source`.
+// Every human main prompt logs one text-free row `rejection_check`: chars, failed = the first failing condition in the order prev_stale (no record
+// or >= 6 h), empty_ids, switch_off, judge_off, kept_record, too_long_for_judge, no_prev_record / no_target_record; then the judge's verdict
+// (model_no / model_error / model_timeout), null = the downvote was queued. All gates run first (no model call when the result could never be
+// queued). The judge is one haiku classification (detect_source 'model', never a downvote on doubt; lib/rejection.ts), run from a $.clock.after
+// timer (the prompt is never delayed; the downvote is cast when it answers). There is no phrase list and no praise by typed words: an upvote
+// comes only from the hand votes (/ace-up, the band key). `source` stays 'mod' (the log origin on every row); the detector is `detect_source`.
 const inflight = new Set<Promise<void>>()  // ponytail: module-level (a reload drops them); the tests wait on it
 export const flushRejections = () => Promise.all([...inflight]).then(() => undefined)
-const approved = new Map<string, Awaited<ReturnType<typeof classifyApproval>>>()  // 8.4.5: the same prompt twice in a session: one upvote judgment
 const classified = new Map<string, { reject: boolean; confidence: number; label: string | null }>()  // same prompt twice in a session: one call
-// Upvote (mod-only), PHRASE ONLY: the same gates (<= 300 chars, previous task < 6 h with ids), its own switch (upvoteEnabled) and
-// evidence.upvoteProbe (the message is nothing but an approval). No model upvote: real haiku found no real approval the phrase missed,
-// and a shared prompt cost downvote precision, so the classifier stays the 8.3.0 one. A rejection phrase, a bare acknowledgement
-// (also emoji-only) or a phrase hit blocked by other words never upvotes; an upvote phrase hit skips the downvote model
-// (rejection_check failed 'upvote_phrase'). The per-task claim (io/reaction.ts claimDir) covers BOTH directions: one feedback per task. One text-free
-// `upvote_check` row whenever an upvote phrase was seen.
-// origin: the prompt's e.origin; the caller reads a reaction only from a voter origin (lib/text.ts voterOrigin)
 // answers: the answers that ended since the person's previous prompt (io/reaction.ts answerGate): two or more, or one without its own lessons / record,
-// and the words vote on nothing (no follow-up, no phrase, no judge call, no weak / unresolved vote): one reaction_skipped row. undefined = no count (as before).
-export async function onRejection($: any, s: Sess, text: string, L?: Load, origin?: unknown, answers?: Answer[] | 'unreadable') {
+// and the words vote on nothing (no follow-up, no judge call, no weak / unresolved vote): one reaction_skipped row. undefined = no count (as before).
+export async function onRejection($: any, s: Sess, text: string, L?: Load, answers?: Answer[] | 'unreadable') {
   // 8.4.3 server-side follow-up judging: 'shadow' queues the follow-up and keeps the client vote below unchanged; 'live' queues it and,
-  // when its gates held, skips the client vote (no phrase probe, no Haiku); 'off' (the default) changes nothing (golden test).
+  // when its gates held, skips the client vote (no judge); 'off' (the default) changes nothing (golden test).
   // live always returns here (no client vote, also when a follow-up gate failed: headless / ACE_REJECTION_MODEL=0 get no signal).
   const rec = await readTarget($, s)
   const reactionId = uuid()  // one reaction chance: a LOCAL join key of its rows and its pending vote (never sent)
@@ -59,125 +49,75 @@ export async function onRejection($: any, s: Sess, text: string, L?: Load, origi
   const ag = answerGate(answers, rec)
   // a refused reaction is still a reaction chance: its reaction_seen row first, with target none (words have no target now), then the gate's row
   if (ag) { await noteReactionSeen($, s, reactionId, 'typed', await resolveTarget($, s, undefined, { unresolved: false, taskId: 'optional' }), mode, L?.interactive); await noteAnswerGate($, s, ag, L?.interactive, reactionId); return }
-  const { matched, blocked, tooLong } = rejectionProbe(text)
-  // the target: io/reaction.ts resolveTarget with this path's rule (unresolved votes allowed unless the message is too long; a null task id allowed)
-  const tgt = await resolveTarget($, s, rec, { unresolved: !tooLong, taskId: 'optional' })
-  await noteReactionSeen($, s, reactionId, 'typed', tgt, mode, L?.interactive)  // before any judge and before any early return (follow-up mode live)
+  // the target: io/reaction.ts resolveTarget with this path's rule (unresolved votes allowed; a null task id allowed)
+  const t = await resolveTarget($, s, rec, { unresolved: true, taskId: 'optional' })
+  await noteReactionSeen($, s, reactionId, 'typed', t, mode, L?.interactive)  // before any judge and before any early return (follow-up mode live)
   if (mode !== 'off') { await queueFollowup($, s, text, L, mode).catch(() => false); if (mode === 'live') return }  // never throws into the vote path
-  const up = upvoteProbe(text)
-  // 8.2.9 rows: a too-long message is never matched against the record (its row fields stay empty, no capability is read for it)
-  const t = tooLong ? await resolveTarget($, s, undefined, { unresolved: false, taskId: 'optional' }) : tgt
-  const prev = tooLong ? undefined : rec
   const ageS = t.age_s ?? undefined, fresh = t.fresh, evidenced = t.evidenced, scopeOn = t.scopeOn, ids = t.ids
-  const on = tooLong ? undefined : await downvoteEnabled($, s)
   // 8.4.3 unresolved (server capability feedback_unresolved, read only when 8.4.2 would stop at prev_stale / empty_ids): the vote is
   // still detected and goes out without ids, aimed at the record's retrieval_id when it is a UUID (a fresh record only: a stale one is prev_stale), else no target.
-  // too_long and switch_off stay off. Capability off: the 8.4.2 gate order exactly (golden test).
+  // switch_off stays off. Capability off: the 8.4.2 gate order exactly (golden test).
   const unresolved = t.kind === 'unresolved', target = t.target
-  const gate = tooLong ? 'too_long' : !fresh && !unresolved ? 'prev_stale' : !ids.length && !unresolved ? 'empty_ids' : !on ? 'switch_off' : null
-  const upOn = gate === null || gate === 'switch_off' ? await upvoteEnabled($, s) : false
-  const upGate = tooLong ? 'too_long' : !fresh && !unresolved ? 'prev_stale' : !ids.length && !unresolved ? 'empty_ids' : !upOn ? 'switch_off' : matched ? 'reject_phrase' : up.bareAck ? 'bare_ack' : null
-  const upPhrase = upGate === null && up.matched !== null
+  const gate = !fresh && !unresolved ? 'prev_stale' : !ids.length && !unresolved ? 'empty_ids' : !(await downvoteEnabled($, s)) ? 'switch_off' : null
+  // S4: headless (-p / SDK, interactive === false) skips the judge like the self-eval does; 8.4.5: a sink session sends nothing learn-related; empty text: nothing to judge
   const modelOk = async () => String(text ?? '').trim() !== '' && L?.interactive !== false && (await $.env.get('ACE_REJECTION_MODEL')) !== '0'
-    && !(await $.env.get('ACE_TRACE_SINK'))?.trim()  // 8.4.5: a sink session sends nothing learn-related: the phrase path judges locally
-  // S4: headless (-p / SDK, interactive === false) skips the model like the self-eval does; the phrase path is unchanged. Empty text: nothing to classify.
-  // 8.4.3 (save Haiku): with the capability the model runs only on a record with a valid retrieval_id (so a model vote always
-  // has a target); no record / a record without one: the phrase path only (its unresolved vote then has no target)
+    && !(await $.env.get('ACE_TRACE_SINK'))?.trim()
+  // 8.4.3 (save Haiku): with the capability the judge runs only on a record with a valid retrieval_id (so a model vote always has a target)
   const noTarget = unresolved && !target
   // 8.4.3 (prod finding: an untargeted vote books nothing): unresolved rows say whether the vote carries a target and why not. The target
   // is fixed here (castReaction queues it as it is). 'other' is not reachable from here.
-  const targetLog: Record<string, unknown> = !unresolved ? {} : target ? { target: true } : { target: false, no_target_reason: prev === undefined ? 'no_prev_record' : 'no_prev_retrieval' }
-  // 8.4.23: a record kept past a task-less answer (kept_past_taskless) is judged by PHRASE only: no model call, no model downvote / upvote
-  const kept = t.kept  // the record's kept_past_taskless flag (a deferred / aborted record never gets it: its model judge keeps running)
+  const targetLog: Record<string, unknown> = !unresolved ? {} : target ? { target: true } : { target: false, no_target_reason: rec === undefined ? 'no_prev_record' : 'no_prev_retrieval' }
   // stretch: the record is a stretch's (its launching task's shown ids, scope shown): without vote_scope announced it has no target (vote_scope false in the row)
-  const seenTags = { reaction_id: reactionId, target_kind: tgt.kind, target_state: tgt.state, ...(tgt.stretch ? { stretch: true } : {}) }
-  const modelOpen = gate === null && !matched && !upPhrase && await modelOk()
-  const keptSkip = modelOpen && kept
-  const modelWanted = modelOpen && !kept
-  // the judges (down and up) read at most REJECTION_PROMPT_MAX code points of the head: a longer first line would be judged as if the cut were the whole message, so it is not judged
-  const headTooLong = cps(messageHead(text)).length > REJECTION_PROMPT_MAX
-  const modelCandidate = modelWanted && !headTooLong
-  const useModel = modelCandidate && !noTarget
-  const row = (failed: string | null, extra: Record<string, unknown>, nowIsoStr: string) => ({ timestamp: nowIsoStr, event: 'rejection_check', matched, blocked,
+  const seenTags = { reaction_id: reactionId, target_kind: t.kind, target_state: t.state, ...(t.stretch ? { stretch: true } : {}) }
+  // the judge reads at most REJECTION_PROMPT_MAX code points of the text (lib/rejection.ts rejectionPrompt): a longer text, of one line or several,
+  // would be judged as if the cut were the whole message, so it is not judged. 8.4.23: a record kept past a task-less answer (kept_past_taskless) is not judged.
+  const failed0 = gate ?? (!(await modelOk()) ? 'judge_off' : t.kept ? 'kept_record' : cps(String(text ?? '').trim()).length > REJECTION_PROMPT_MAX ? 'too_long_for_judge'
+    : noTarget ? (rec === undefined ? 'no_prev_record' : 'no_target_record') : null)
+  const row = (failed: string | null, extra: Record<string, unknown>, nowIsoStr: string) => ({ timestamp: nowIsoStr, event: 'rejection_check',
     chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS), prev_ids: ids.length, session_id: s.sessionId, shown_count: t.shownCount, evidenced_count: evidenced.length, vote_scope: scopeOn,
-    detect_source: matched ? 'phrase' : useModel ? 'model' : null, model_reject: null, model_conf: null, model_ms: null, model_label: null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, interactive: L?.interactive ?? null, ...extra, source: 'mod' })
-  const upRow = async (failed: string | null, extra: Record<string, unknown> = {}) => relLog($, s, { timestamp: await nowIso($), event: 'upvote_check',
-    matched: up.matched, blocked: up.blocked, chars: [...String(text ?? '')].length, failed, prev_age_s: ageS === undefined ? null : Math.round(ageS),
-    prev_ids: ids.length, session_id: s.sessionId, kept_past_taskless: kept, detect_source: upPhrase ? 'phrase' : null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, interactive: L?.interactive ?? null, ...extra, source: 'mod' })
-  // the shared steps (session dir, no target, claim, gates, the queue): io/reaction.ts castReaction. The true outcome, in the words of the
-  // rejection_check / upvote_check rows: null = queued; vote_dropped = dropped by a gate or a failure (its own vote_dropped row says why);
-  // vote_pending = a phrase hand-over still running past its bound (its vote_queued or vote_dropped row comes when it ends); else why it was refused.
+    detect_source: failed0 === null ? 'model' : null, model_reject: null, model_conf: null, model_ms: null, model_label: null, ...(unresolved ? { unresolved: true, ...targetLog } : {}), ...seenTags, interactive: L?.interactive ?? null, ...extra, source: 'mod' })
+  if (failed0 !== null) { await relLog($, s, row(failed0, {}, await nowIso($))); return }
+  // the shared steps (session dir, claim, gates, the queue): io/reaction.ts castReaction. The true outcome, in the words of the
+  // rejection_check row: null = queued; vote_dropped = dropped by a gate or a failure (its own vote_dropped row says why); else why it was refused.
   // only: the weak rejection's own ids (scope shown, never unresolved)
-  const write = async (kind: 'downvote' | 'upvote', path: 'phrase' | 'model' | 'model_weak', model_conf?: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'task_voted' | 'no_target' | 'claim_error' | 'vote_dropped' | 'vote_pending' | null> => {
-    const r = await castReaction($, { kind, path, reactionId, model_conf, only }, { s, t, L })
-    return r === 'ok' ? null : r === 'pending' ? 'vote_pending' : r.startsWith('dropped:') ? 'vote_dropped'
-      : r === 'session_gone' || r === 'no_target' || r === 'claim_error' ? r : kind === 'downvote' ? 'task_downvoted' : 'task_voted'
+  const write = async (path: 'model' | 'model_weak', model_conf: number, only?: number[]): Promise<'session_gone' | 'task_downvoted' | 'claim_error' | 'vote_dropped' | null> => {
+    const r = await castReaction($, { kind: 'downvote', path, reactionId, model_conf, only }, { s, t, L })
+    return r === 'ok' ? null : r.startsWith('dropped:') ? 'vote_dropped' : r === 'session_gone' || r === 'claim_error' ? r : 'task_downvoted'
   }
-  // a sign (a phrase hit, a model reject / approve) refused by a gate before castReaction: exactly one vote_refused, with the gate's reason
-  const refuse = (kind: 'downvote' | 'upvote', path: 'phrase' | 'model', reason: Refusal) => refuseReaction($, s, { kind, path, reactionId }, t, reason)
-  const gateReason = (g: string): Refusal | null => g === 'too_long' || g === 'switch_off' ? g : g === 'prev_stale' || g === 'empty_ids' ? t.why ?? null : null
-  if (!useModel) {
-    const failed = gate ?? (matched ? null : upPhrase ? 'upvote_phrase' : keptSkip ? 'kept_phrase_only' : noTarget && modelCandidate ? (prev === undefined ? 'no_prev_record' : 'no_target_record') : modelWanted && headTooLong ? 'too_long_for_judge' : 'no_phrase')  // only when the model would have run
-    const skipped = failed === null ? await write('downvote', 'phrase') : failed
-    if (matched && gate && gateReason(gate)) await refuse('downvote', 'phrase', gateReason(gate)!)
-    await relLog($, s, row(skipped, {}, await nowIso($)))
-    if (matched) await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', matched, downvote_sent: skipped === null,
-      prev_task: String(prev?.task_session_id ?? '').slice(0, 8) || null, session_id: s.sessionId, ...targetLog, source: 'mod' })
-  }
-  if (upPhrase) await upRow(await write('upvote', 'phrase'))
-  else if (up.matched || up.blocked) {
-    await upRow(upGate ?? 'no_phrase')
-    if (up.matched && upGate && gateReason(upGate)) await refuse('upvote', 'phrase', gateReason(upGate)!)  // reject_phrase / bare_ack: no upvote sign (the message is a rejection / an acknowledgement)
-  }
-  if (!useModel) return
   // $.clock.after: the native way to run work after the hook returned (the call is no part of this dispatch, so an
   // abandoned dispatch cannot abort it); bounded by REJECTION_MODEL_MS, fails safe. Its vote is sent at once, like every vote (io/reaction.ts castReaction).
   const work = async () => {
-    const key = rejectionCacheKey(s.sessionId, prev?.task_session_id, text)
+    const key = rejectionCacheKey(s.sessionId, rec?.task_session_id, text)
     const t0 = await $.clock.now()
     const hit = classified.get(key)
     const minConf = rejectionMinConf(await $.env.get('ACE_REJECTION_MIN_CONF'))
     const v: ModelVerdict = hit ? { failed: hit.reject && hit.confidence >= minConf ? null : 'model_no', reject: hit.reject, conf: hit.confidence, label: hit.label }
-      : await classifyRejection($, text, String(prev?.answer_tail ?? ''), minConf)
+      : await classifyRejection($, text, String(rec?.answer_tail ?? ''), minConf)
     if (!hit && v.reject !== null && v.conf !== null) { classified.set(key, { reject: v.reject, confidence: v.conf, label: v.label ?? null }); if (classified.size > 50) classified.delete(classified.keys().next().value!) }
     const ms = hit ? 0 : Math.round(await $.clock.now() - t0)
     let failed: string | null = v.failed
-    if (failed === null) failed = await write('downvote', 'model', Math.round(v.conf! * 100) / 100)
+    if (failed === null) failed = await write('model', Math.round(v.conf! * 100) / 100)
     // weak rejection: a reject verdict with 0.5 <= conf < the strong gate downvotes only the lessons the previous answer DECLARED (the record's local
     // declared_ids), and only while the server announces "weak_rejection". Nothing else changes: the row keeps failed 'model_no'.
     let weak: string | undefined
     if (v.reject === true && v.conf !== null && v.conf >= WEAK_REJECTION_MIN_CONF && v.conf < minConf && v.failed === 'model_no') {
       if (!(await weakRejectionAnnounced($, s))) weak = 'off'
       else {
-        const dIds = Array.isArray(prev?.declared_ids) ? prev.declared_ids : [], declared = evidenced.filter(i => dIds.includes(i))
+        const dIds = Array.isArray(rec?.declared_ids) ? rec.declared_ids : [], declared = evidenced.filter(i => dIds.includes(i))
         if (!declared.length) weak = 'no_declared'
         else {
-          const w = await write('downvote', 'model_weak', Math.min(Math.floor(v.conf * 100 + 1e-9) / 100, Math.round((Math.round(minConf * 100) / 100 - 0.01) * 100) / 100), declared)  // floored and kept at least 0.01 under the gate: never the strong gate's own value
-          weak = w === null ? 'sent' : w === 'vote_dropped' ? 'dropped' : w === 'task_downvoted' || w === 'task_voted' ? 'voted' : w
+          const w = await write('model_weak', Math.min(Math.floor(v.conf * 100 + 1e-9) / 100, Math.round((Math.round(minConf * 100) / 100 - 0.01) * 100) / 100), declared)  // floored and kept at least 0.01 under the gate: never the strong gate's own value
+          weak = w === null ? 'sent' : w === 'vote_dropped' ? 'dropped' : w === 'task_downvoted' ? 'voted' : w
         }
       }
     }
-    // 8.4.5 model upvote: only after a NEUTRAL verdict, on open upvote gates (switch, fresh task with ids, no reject phrase, not a bare acknowledgement). A separate
-    // call that sees the user's message HEAD alone (never the answer tail or tool output: lib/rejection.ts APPROVAL_SYSTEM) and needs conf >= threshold + margin.
-    // One text-free upvote_check row when the judge gave a parsed verdict (a vote or model_no).
-    let approval: Awaited<ReturnType<typeof classifyApproval>> | null = null, approvalMs = 0
-    if (v.label === 'neutral' && upGate === null && origin !== undefined && voterOrigin(origin)) {  // the voter rule (composer, bridge); an origin-less prompt keeps 8.4.5's rule: no model upvote
-      const t1 = await $.clock.now()
-      approval = approved.get(key) ?? await classifyApproval($, messageHead(text), minConf)
-      if (approval.approve !== null) { approved.set(key, approval); if (approved.size > 50) approved.delete(approved.keys().next().value!) }
-      approvalMs = Math.round(await $.clock.now() - t1)
-    }
     await relLog($, s, row(failed, { model_reject: v.reject, model_conf: v.conf, model_ms: ms, model_label: v.label ?? null, ...(weak ? { weak } : {}) }, await nowIso($)))
     if (v.reject === true && v.conf !== null && v.conf >= minConf)
-      await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', matched: null, downvote_sent: failed === null, detect_source: 'model',
-        prev_task: String(prev?.task_session_id ?? '').slice(0, 8) || null, session_id: s.sessionId, ...targetLog, source: 'mod' })
+      await relLog($, s, { timestamp: await nowIso($), event: 'rejection_detected', downvote_sent: failed === null, detect_source: 'model',
+        prev_task: String(rec?.task_session_id ?? '').slice(0, 8) || null, session_id: s.sessionId, ...targetLog, source: 'mod' })
     // a reject verdict under the floor that cast nothing (no weak vote; a weak attempt refused by castReaction wrote its own row)
-    if (v.reject === true && v.failed === 'model_no' && !['sent', 'dropped', 'voted', 'session_gone', 'no_target', 'claim_error'].includes(weak ?? '')) await refuse('downvote', 'model', 'below_floor')
-    if (approval && approval.approve !== null) {  // a parsed verdict (model_error / timeout leave no row)
-      const upFailed = approval.failed === null ? await write('upvote', 'model', Math.round(approval.conf! * 100) / 100) : approval.failed
-      await upRow(upFailed, { detect_source: 'model', model_conf: approval.conf, model_ms: approvalMs, model_label: approval.approve ? 'approve' : 'not_approval' })
-      if (approval.approve === true && approval.failed === 'model_no') await refuse('upvote', 'model', 'below_floor')
-    }
+    if (v.reject === true && v.failed === 'model_no' && !['sent', 'dropped', 'voted', 'session_gone', 'claim_error'].includes(weak ?? ''))
+      await refuseReaction($, s, { kind: 'downvote', path: 'model', reactionId }, t, 'below_floor')
   }
   try { $.clock.after(1, () => { const p: Promise<void> = work().catch(() => {}).finally(() => { inflight.delete(p) }); inflight.add(p) }) }
   catch { await relLog($, s, row('model_error', {}, await nowIso($))) }
@@ -215,9 +155,9 @@ async function queueFollowup($: any, s: Sess, text: string, L: Load | undefined,
   return true
 }
 // 8.4.3: shown once per conversation while the follow-up is on and allowed to leave the machine (marker followup_notified).
-export const FOLLOWUP_LINE_LIVE = 'ACE: Follow-up-Text (geschwärzt, rund 600 Zeichen) geht zur Bewertung an den Server; aus mit ACE_REJECTION_MODEL=0.'
-export const FOLLOWUP_LINE_SINK = 'ACE: Follow-up-Text bleibt in der lokalen Senke (ACE_TRACE_SINK); es geht nichts an den ACE-Server.'
-export const FOLLOWUP_LINE_SHADOW = 'ACE: Follow-up-Text (geschwärzt, rund 600 Zeichen) geht zur Bewertung an den Server (Vergleichsphase, eigene Bewertung läuft weiter); aus mit ACE_REJECTION_MODEL=0.'
+export const FOLLOWUP_LINE_LIVE = 'ACE: follow-up text (redacted, about 600 characters) goes to the server for rating; off with ACE_REJECTION_MODEL=0.'
+export const FOLLOWUP_LINE_SINK = 'ACE: follow-up text stays in the local sink (ACE_TRACE_SINK); nothing goes to the ACE server.'
+export const FOLLOWUP_LINE_SHADOW = 'ACE: follow-up text (redacted, about 600 characters) goes to the server for rating (comparison phase, the local rating keeps running); off with ACE_REJECTION_MODEL=0.'
 export async function followupNotice($: any, s: Sess, L: Load): Promise<string | null> {
   try {
     const mode = await followupMode($, s)
@@ -274,8 +214,8 @@ export const cohortLabel = (r: { cohort: string }) => r.cohort
 // say the same words at the same threshold. ponytail: one python spawn per prompt until it has been shown (~30 ms), then none.
 // 8.4.1: a held token (io/auth.ts) shows it too, without a count (learns are skipped while held, so dead/ may stay empty); the
 // learn child's dead auth entries are turned into the hold first (noteDeadAuth), so this prompt's search already respects it.
-export const AUTH_HELD_PREFIX = 'ACE: nicht angemeldet, Traces werden NICHT gesendet'
-export const AUTH_HELD_MARKER_LINE = `${AUTH_HELD_PREFIX}. Bitte \`ace-cli login\` ausführen.`
+export const AUTH_HELD_PREFIX = 'ACE: not logged in, traces are NOT sent'
+export const AUTH_HELD_MARKER_LINE = `${AUTH_HELD_PREFIX}. Please run \`ace-cli login\`.`
 export async function authHeldNotice($: any, s: Sess, L: { deadSeen?: number } = {}): Promise<string | null> {
   try {
     await noteDeadAuth($, s, L)
@@ -297,7 +237,7 @@ export async function authHeldNotice($: any, s: Sess, L: { deadSeen?: number } =
 }
 // 8.4.0: ACE_TRACE_SINK set (not blank) = the traces go to a file and NOTHING is sent: shown once per conversation (marker sink_notified).
 // Same text as ace_trace_queue.SINK_LINE (tests/test_auth_held_notice.py guards the parity).
-export const SINK_LINE = "ACE: Traces gehen in die lokale Senke (ACE_TRACE_SINK), es wird NICHTS gesendet."
+export const SINK_LINE = "ACE: traces go to the local sink (ACE_TRACE_SINK), NOTHING is sent."
 export async function sinkNotice($: any, s: Sess): Promise<string | null> {
   try {
     if (!(await $.env.get('ACE_TRACE_SINK'))?.trim()) return null
@@ -348,7 +288,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   if (person) await resetAnswers($, L, s)
   if (!midTurn && !e.command && !machineKind && (reason === null || reason === 'prompt_too_short' || reason === 'redacted_empty') && !(await disabled($, s)))
     // only the person's own words are read as a reaction (lib/text.ts voterOrigin); any other origin: one reaction_skipped row, no check, no judge, no vote
-    try { if (voterOrigin(e.origin)) await onRejection($, s, text, L, e.origin, answers); else await noteReactionSkipped($, s, 'typed', e.origin, L.interactive) } catch { /* never break the prompt */ }
+    try { if (voterOrigin(e.origin)) await onRejection($, s, text, L, answers); else await noteReactionSkipped($, s, 'typed', e.origin, L.interactive) } catch { /* never break the prompt */ }
   // 8.4.21 C515: every text typed or delivered into a RUNNING turn is counted here, BEFORE any skip (a short correction is below the 12-character minimum);
   // only a composer text with proof of delivery ever reaches the trace (io/usermsg.ts)
   if (midTurn) try { await noteUserMessage($, L, s, e) } catch { /* never break the prompt */ }

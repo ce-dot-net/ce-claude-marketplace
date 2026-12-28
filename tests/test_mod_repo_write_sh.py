@@ -71,7 +71,7 @@ def test_traversal(box):
     assert run(main, '../x') == 4
 
 
-# ---- 8.1.0 (cli 4.4.1): REMOVE_SHADOW_SH, the band's [Entfernen] for a worktree-local .ace/config.json ----
+# ---- 8.1.0 (cli 4.4.1): REMOVE_SHADOW_SH, the band's [Remove] for a worktree-local .ace/config.json ----
 
 def _const(name):
     """A single-line `export const NAME = '...'` (+ '...') string from sh.ts."""

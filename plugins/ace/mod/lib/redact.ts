@@ -12,6 +12,8 @@
 //    9. name / value pairs (K8s env YAML, JSON {name|key, value})                    NV_RULES         '[redacted:name-value]'
 //   10. personal data: IBAN, e-mail, phone (+CC, national after a keyword), PII keys  PII_RULES        '[redacted:email|phone|iban]'
 //   11. high entropy runs                                                            redactEntropy    '[redacted:entropy]'
+// plus, in pass 2 (langSpans): the key words of other languages (lib/redact_words.ts, the treatment of the English word of their class) and every
+// key-word rule once more on the match reading of the text (invisible characters, full-width ASCII, Unicode spaces, look-alike letters, escapes)
 // deepRedact applies redact() to every string of a structured value and drops the whole value under a secret-named key.
 // ponytail: over-redacts on purpose (a key span takes the rest of the line), never under-redacts.
 // KNOWN LIMITS (README): bare secrets with no key word and no known format (a lowercase or hex token, anything under 20 chars, an
@@ -24,9 +26,10 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  KEY_SHAPES, JWT_TAIL, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
+import { back, keyClass, listedName, norm } from './redact_words'
 export { ENTROPY_LEN_FACTOR, ENTROPY_MIN, REDACT_BLOCK, SWITCH_MIN } from './redact_rules'
 
 // ---------- layer 1: stdin bodies ----------
@@ -157,7 +160,7 @@ function lazySearch([kw, flag]: [RegExp, RegExp], s: string, pos: number, cache:
   }
 }
 // The 'key' / 'flag' scanners (rules and reasons: redact_rules.ts). Twins: redact.py _key_search / _flag848_search / _flag_add_search.
-type ScanCache = { f?: RegExpExecArray | null; eol?: number; from?: number; runEnd?: number; q?: number; close?: Map<number, number>; line?: LineCache }
+type ScanCache = { f?: RegExpExecArray | null; eol?: number; from?: number; runEnd?: number; q?: number; close?: Map<number, number>; line?: LineCache; plain?: (a: number, b: number) => boolean }
 const NAME_RUN = /[A-Za-z0-9_ÄÖÜäöüß-]*/y  // umlauts: 'token_schlüssel', 'passwort_für_admin'
 const KEY_RUN = /key[A-Za-z0-9-]*/iy
 const API_END = /api$/i
@@ -188,8 +191,9 @@ function openQuote(s: string, k: number): string {
   return q
 }
 // The whole rest of the line behind the key `name` (at k) is no value (rules: redact_rules.ts VALUE_CODE).
-function harmless(s: string, v: number, name: string, k: number, c: LineCache): boolean {
-  if (name === name.toUpperCase() || piped(s, v, c)) return false
+// caseless (the key words of other languages only): a name without cased letters is not 'all capitals'; the released rules pass false
+function harmless(s: string, v: number, name: string, k: number, c: LineCache, caseless = false): boolean {
+  if ((name === name.toUpperCase() && !(caseless && name === name.toLowerCase())) || piped(s, v, c)) return false  // all capitals (an env name)
   const w = s.slice(v, v + 201), nl = w.indexOf('\n')
   if (nl < 0 && w.length > 200) return false
   let body = nl < 0 ? w : w.slice(0, nl)
@@ -329,7 +333,58 @@ function flagAddSearch([name, word]: [RegExp, RegExp], s: string, pos: number, _
     return fakeMatch(s, m.index, v)
   }
 }
-const SCANNERS: Record<string, typeof lazySearch> = { key: keySearch, flag: flag848Search, 'key+': keySearch, 'flag+': flagAddSearch }
+// The key words of other languages (lib/redact_words.ts keyClass), scanned on the match reading. A key is a run of letters, marks, digits, '_', '-', '.'
+// followed by the tail; each run is read once (a run without a tail or a listed word skips to its end). wordSearch: secret class, pass-1 tail and
+// extent ('password' in pass 1: to the line end and the block below); wordAddSearch: the 'key+' tail and value span, a key-class word with the exemptions
+// of a bare '.key' (codeValue, harmless); wordFlagSearch: '--NAME' with a listed word as a segment, then '=' or blanks (to the line end, as 'flag+').
+function wordRun([run, tail]: [RegExp, RegExp], s: string, pos: number, c: ScanCache, ok: (cls: string, a: number, e: number, v: number) => boolean): RegExpExecArray | null {
+  for (;;) {
+    const m = searchFrom(run, s, pos)
+    if (!m) return null
+    const a = m.index, e = a + m[0].length, t = searchFrom(tail, s, e)
+    // a run that holds an English or German key word is left to the released rules (their windows and exemptions; nothing changes for those words)
+    if (t) { const cls = keyClass(s, a, e, true, c.plain); if (cls && !releasedWord(s.slice(a, e)) && ok(cls, a, e, e + t[0].length)) return fakeMatch(s, a, e + t[0].length) }
+    pos = e
+  }
+}
+const wordSearch = (rx: [RegExp, RegExp], s: string, pos: number, c: ScanCache) => wordRun(rx, s, pos, c, cls => cls === 'secret')
+const wordAddSearch = (rx: [RegExp, RegExp], s: string, pos: number, c: ScanCache) =>
+  wordRun(rx, s, pos, c, (cls, a, e, v) => cls === 'secret' || !(codeValue(s, v, c) || harmless(s, v, s.slice(a, e), a, c.line ??= newLine(), true)))
+function wordFlagSearch([name]: [RegExp, RegExp], s: string, pos: number, c: ScanCache): RegExpExecArray | null {
+  for (;;) {
+    const m = searchFrom(name, s, pos)
+    if (!m) return null
+    const ne = m.index + m[0].length
+    pos = ne
+    // a flag name the released flag rows take (a released word, and a name of their characters only) is theirs
+    if (!m[1] || !keyClass(s, m.index + 2, ne, false, c.plain) || (RELEASED_FLAG.test(m[1]) && /^[A-Za-z0-9_üÜ-]*$/.test(m[1]))) continue
+    let v = ne
+    if (s[ne] === '=') v++
+    else { while (s[v] === ' ' || s[v] === '\t') v++; if (v === ne) continue }
+    return fakeMatch(s, m.index, v)
+  }
+}
+const SCANNERS: Record<string, typeof lazySearch> = { key: keySearch, flag: flag848Search, 'key+': keySearch, 'flag+': flagAddSearch, word: wordSearch, 'key+w': wordAddSearch, 'flag+w': wordFlagSearch }
+const WORD_RUN = /[\p{L}\p{M}\p{Nd}_.-]+/gu
+// the unconditional key words of the released rules (SPAN_RULES 'key': hidden whatever the value): a run holding one is theirs. The weak
+// alternatives of ADD_RULES 'key+' ('-key', '.key', a bare 'auth', which exempt code and plain values) never take a run from a listed word.
+const RELEASED_KEY = new RegExp((SPAN_RULES[0]![1] as [RegExp, RegExp])[0].source, 'gi')
+// the released key rule takes this run: a released key word in it ('pin' / 'pincode' only at a word or camel-case boundary: pinWord) whose name run
+// (NAME_RUN) reaches the end of the run, so the released tail starts at the same separator. The start of the run's NAME_RUN-only tail is found once.
+const isNameCh = (c: string) => /[A-Za-z0-9_ÄÖÜäöüß-]/.test(c)
+function releasedWord(run: string): boolean {
+  let tail = run.length
+  while (tail > 0 && isNameCh(run[tail - 1]!)) tail--
+  for (const m of run.matchAll(RELEASED_KEY)) {
+    const e = m.index + m[0].length
+    if (e >= tail && (!/^pin/i.test(m[0]) || pinWord(run, m.index, e))) return true
+  }
+  return false
+}
+const RELEASED_FLAG = new RegExp(`${(SPAN_RULES[1]![1] as [RegExp, RegExp])[1].source}|${(ADD_RULES[2]![1] as [RegExp, RegExp])[1].source}`, 'i')
+// the rows of the key words (pass 1's 'key' / 'flag' rows and pass 2's 'key+' row, for the listed words): tails as SPAN_RULES 'key' and ADD_RULES 'key+'
+const WORD_SPAN_RULES: [string, [RegExp, RegExp], boolean][] = [['word', [WORD_RUN, /["']?[ \t]*[:=][ \t]*/y], true], ['flag+w', [/--([\p{L}\p{M}\p{Nd}_-]*)/gu, /(?:)/], false]]
+const WORD_ADD_RULES: [string, [RegExp, RegExp], boolean][] = [['key+w', [new RegExp(WORD_RUN.source, 'gu'), /[*_]{0,3}(?:\\{1,7})?["']?[*_]{0,3}[ \t]*[:=][ \t]*/y], false]]
 // The index REDACT_BLOCK code points after start (Python counts code points).
 function cpAdvance(s: string, start: number, n: number): number {
   let k = start
@@ -338,14 +393,21 @@ function cpAdvance(s: string, start: number, n: number): number {
 }
 function redactSpans(text: string): string {
   let out = '', pos = 0
+  for (const [start, end] of ruleSpans(text, SPAN_RULES)) { out += text.slice(pos, start) + '[redacted]'; pos = end }
+  return out + text.slice(pos)
+}
+// The value spans [start, end, key start] of a row list in pass 1's way (SPAN_RULES: redactSpans; the key-word rows: langSpans), left to right.
+function ruleSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], boolean][], init: ScanCache = {}): [number, number, number][] {
+  const out: [number, number, number][] = []
+  let pos = 0
   // Each rule's next match is cached and searched again only once pos has passed it (same matches as a fresh search from pos:
   // the first match at or after an earlier pos that is still >= pos is the first one at or after pos). Linear on long outputs.
-  const next: (RegExpExecArray | null | undefined)[] = SPAN_RULES.map(() => undefined)
+  const next: (RegExpExecArray | null | undefined)[] = rules.map(() => undefined)
   let scanned = 0, lastSep = -1, schemeAt = -1, blank: RegExpExecArray | null | undefined
-  const flagCache = SPAN_RULES.map(() => ({} as ScanCache))
+  const flagCache = rules.map(() => ({ ...init } as ScanCache))
   for (;;) {
     let best = null as RegExpExecArray | null, block = false  // `as`: assigned inside the forEach closure; plain `: T = null` narrows to never (TS2339 in `claude plugin validate`)
-    SPAN_RULES.forEach(([name, rx, b], k) => {
+    rules.forEach(([name, rx, b], k) => {
       let m = next[k]
       if (m === undefined || (m !== null && m.index < pos)) next[k] = m = Array.isArray(rx) ? (SCANNERS[name] ?? lazySearch)(rx, text, pos, flagCache[k]!) : searchFrom(rx, text, pos)
       if (m && (!best || m.index < best.index)) { best = m; block = b }
@@ -369,10 +431,10 @@ function redactSpans(text: string): string {
         end = Math.max(end, Math.min(blank ? blank.index : text.length, cpAdvance(text, start, REDACT_BLOCK)))
       }
     }
-    out += text.slice(pos, start) + '[redacted]'
+    out.push([start, end, best.index])
     pos = end
   }
-  return out + text.slice(pos)
+  return out
 }
 
 // ---------- layer 3: echo | --password-stdin ----------
@@ -603,15 +665,15 @@ function redactEntropy(t: string): string {
 }
 
 // ---------- pass 2: the additions (ADD_RULES), line-only spans on the original text ----------
-function addSpans(text: string): [number, number][] {
+function addSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], boolean][] = ADD_RULES, init: ScanCache = {}): [number, number][] {
   const out: [number, number][] = []
-  const next: (RegExpExecArray | null | undefined)[] = ADD_RULES.map(() => undefined)
-  const caches = ADD_RULES.map(() => ({} as ScanCache))
+  const next: (RegExpExecArray | null | undefined)[] = rules.map(() => undefined)
+  const caches = rules.map(() => ({ ...init } as ScanCache))
   let scanned = 0, lastSep = -1, schemeAt = -1, eol = -1  // as in redactSpans: inside a scheme:// token (a URL query) the value ends at '&', '#' or a blank
   if (!text.includes('://')) scanned = text.length  // no scheme token anywhere: skip the token tracking (same result)
   for (let pos = 0; ;) {
     let best = null as RegExpExecArray | null, bname = ''  // `as`: assigned inside the forEach closure
-    ADD_RULES.forEach(([name, rx], k) => {
+    rules.forEach(([name, rx], k) => {
       let m = next[k]
       if (m === undefined || (m !== null && m.index < pos)) next[k] = m = Array.isArray(rx) ? SCANNERS[name]!(rx, text, pos, caches[k]!) : searchFrom(rx, text, pos)
       if (m && (!best || m.index < best.index)) { best = m; bname = name }
@@ -628,7 +690,7 @@ function addSpans(text: string): [number, number][] {
     else if (bname === 'docker+') { end = text.indexOf('"', start); if (end < 0) end = text.length }
     else {
       if (eol < start) { eol = text.indexOf('\n', start); if (eol < 0) eol = text.length }  // the line end, found once per line
-      const vs = bname === 'key+' ? valueSpan(text, start, eol, caches[0]!) : [start, eol] as [number, number]
+      const vs = bname === 'key+' || bname === 'key+w' ? valueSpan(text, start, eol, caches[0]!) : [start, eol] as [number, number]
       if (!vs) { pos = start; continue }  // a bare true / false / null / number: no addition
       [a, end] = vs
     }
@@ -685,7 +747,7 @@ function block(t: string, v: number, e: number): [number, number, number] {
   const r = scan(false)
   return r[1] >= 0 ? r : scan(true)
 }
-export function startSpans(t: string): [number, number][] {
+export function startSpans(t: string, view = false): [number, number][] {
   const out: [number, number][] = []
   let skip = 0
   const line = newLine()
@@ -694,8 +756,9 @@ export function startSpans(t: string): [number, number][] {
     && n.toUpperCase().split('_').every(x => WEAK_SEGS.has(x) || !START_SEGS.has(x)) && harmless(t, v, n, k, line)
   const shape = (p: number): number => {
     let m: RegExpExecArray | null
-    if ((m = searchFrom(START_NV, t, p)) && (secretKey848(m[1]!) || envSecretX(m[1]!))) return p + m[0].length
-    if ((m = searchFrom(START_NV_JSON, t, p)) && (secretKey848(m[1]!) || envSecretX(m[1]!))) return p + m[0].length
+    // the released readings first, then the readings with names in any script (the released match stays a match)
+    for (const rx of [START_NV_848, START_NV, START_NV_JSON_848, START_NV_JSON])
+      if ((m = searchFrom(rx, t, p)) && (secretKey848(m[1]!) || envSecretX(m[1]!) || listedName(m[1]!, !view))) return p + m[0].length
     if ((m = searchFrom(START_ENV, t, p)) && envSecretX(m[1]!) && !(m[1] === 'auth' && m[2] === ':' && !(/[A-Za-z]/.test(t[p + m[0].length] ?? '') && piped(t, p, line)) && searchFrom(START_AUTH_KEEP, t, p + m[0].length))) return weak(m[1]!, p, p + m[0].length) ? -1 : p + m[0].length
     if ((m = searchFrom(START_PGPASS, t, p))) return p + m[0].length
     return -1
@@ -806,16 +869,44 @@ const INFLECTED = [/(?:passw|kennw)örter[A-Za-z0-9_ÄÖÜäöüß-]{0,64}/giu, 
   .map(w => new RegExp(w.source + /[*_]{0,3}(?:\\{1,7})?["']?[*_]{0,3}[ \t]*[:=][ \t]*/.source + /([^\n]+)/.source, w.flags))
 const inflectedSpans = (t: string): [number, number][] => INFLECTED.flatMap(rx => [...t.matchAll(rx)].map(m => [m.index + m[0].length - m[1]!.length, m.index + m[0].length] as [number, number]))
 // 8.4.22: a secret key word (any word secretKey knows, German too) whose value stands on a LATER line ('Passwort lautet:\n\nX', 'password:\n\nX'): the first
-// non-empty line after it is hidden, nothing beyond that line. The word starts at a word boundary (one try per word: linear); a filler (lautet, ist, is ...)
+// non-empty line after it is hidden, nothing beyond that line. A listed phrase ('mot de passe:') is read with up to three words before the key (BREAK_PRE). The word starts at a word boundary (one try per word: linear); a filler (lautet, ist, is ...)
 // may stand before the ':' / '=', which is always required (hard-wrapped prose 'The secret was\n...' keeps its next line). The value is read in a lookahead, so a key word on the value's line is matched too.
-const BREAK_KEY = /(?<![\p{L}\p{N}_.-])([\p{L}\p{N}_.-]{1,64})[*_"'`]{0,3}(?:[ \t]{1,4}(?:lautet|ist|is)(?![\p{L}])[*_"'`]{0,3})?[ \t]*[:=][*_"'`]{0,3}[ \t]*(?=(?:\r?\n[ \t]*)+([^\s][^\n]*))/dgu
-function breakSpans(t: string): [number, number][] {
+// Two readings, spans of both: the released key run (letters, digits, '_', '.', '-'; a combining mark ends it, as in v8.4.30) and a run that also takes
+// marks (a key word of a script written with marks: 'पासवर्ड:'). BREAK_PRE likewise.
+const BREAK_READINGS: [RegExp, RegExp][] = [
+  [/(?<![\p{L}\p{N}_.-])([\p{L}\p{N}_.-]{1,64})[*_"'`]{0,3}(?:[ \t]{1,4}(?:lautet|ist|is)(?![\p{L}])[*_"'`]{0,3})?[ \t]*[:=][*_"'`]{0,3}[ \t]*(?=(?:\r?\n[ \t]*)+([^\s][^\n]*))/dgu,  // v8.4.30's BREAK_KEY
+   /(?<![\p{L}\p{N}_.-])(?:[\p{L}\p{N}_.-]{1,64}[ \t]){1,3}$/u],
+  [/(?<![\p{L}\p{M}\p{N}_.-])([\p{L}\p{M}\p{N}_.-]{1,64})[*_"'`]{0,3}(?:[ \t]{1,4}(?:lautet|ist|is)(?![\p{L}])[*_"'`]{0,3})?[ \t]*[:=][*_"'`]{0,3}[ \t]*(?=(?:\r?\n[ \t]*)+([^\s][^\n]*))/dgu,
+   /(?<![\p{L}\p{M}\p{N}_.-])(?:[\p{L}\p{M}\p{N}_.-]{1,64}[ \t]){1,3}$/u],
+]
+function breakSpans(t: string, view = false): [number, number][] {
   if (!t.includes('\n')) return []
   const out: [number, number][] = []
-  for (const m of t.matchAll(BREAK_KEY)) if (secretKey(m[1]!)) out.push(m.indices![2]! as [number, number])  // the value in a lookahead: the next key word is found too
+  for (const [key, before] of BREAK_READINGS) for (const m of t.matchAll(key)) {
+    // a listed phrase ('mot de passe:'): the key with the up to three words before it on its line
+    const pre = view ? undefined : before.exec(t.slice(Math.max(0, m.index - 200), m.index))?.[0]
+    if (secretKey(m[1]!) || (pre && secretKey(pre + m[1]!))) out.push(m.indices![2]! as [number, number])  // the value in a lookahead: the next key word is found too
+  }
+  return mergeSpans(out)
+}
+// view = t is the match reading of a text: a listed phrase is not read on it (a phrase counts only in its plain form)
+const pass2 = (t: string, view = false) => mergeSpans(addSpans(t), startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view))
+// On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
+// WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
+// behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.
+const WORD_PRE = /[:=]|--/
+function langSpans(t: string): [number, number][] {
+  const v = norm(t), n = v.n, out: [number, number][] = []
+  const add = (list: [number, number][]) => { for (const [a, b] of list) if (b > a) out.push(back(v, a, b)) }
+  // pass 1's rows on the reading: only a match whose key and separator the reading changed (else pass 1 found it on t already; its block window,
+  // counted on the reading, would end elsewhere)
+  if (n !== t) { add(ruleSpans(n, SPAN_RULES).filter(([s, , k]) => { const [a, b] = back(v, k, s); return t.slice(a, b) !== n.slice(k, s) }).map(([s, e]) => [s, e])); add(pass2(n, true)) }
+  // a listed phrase counts only where the reading left it unchanged (plain): no escape, invisible or mapped character inside it
+  const init: ScanCache = n === t ? {} : { plain: (a, b) => { const [x, y] = back(v, a, b); return t.slice(x, y) === n.slice(a, b) } }
+  if (WORD_PRE.test(n)) { add(ruleSpans(n, WORD_SPAN_RULES, init).map(([s, e]) => [s, e])); add(addSpans(n, WORD_ADD_RULES, init)) }
   return out
 }
-const pass2 = (t: string) => mergeSpans(addSpans(t), startSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t))
+const pass2w = (t: string) => mergeSpans(pass2(t), langSpans(t))
 
 // ---------- final: the character-level union of pass 1 (8.4.8's output) and pass 2 ----------
 // Pass 1's output o1 is the original text with stretches replaced by labels ('[redacted…]', and the echo rule's ' [redacted] |', whose
@@ -869,7 +960,7 @@ const MARKER_ROW = /(?:\[redacted\]){2,}/g
 export function redact<T>(text: T): T {
   if (typeof text !== 'string' || !text) return text
   const o1 = redactPass1(text)
-  const spans = pass2(text), spans1 = pass2(o1)
+  const spans = pass2w(text), spans1 = o1 === text ? spans : pass2w(o1)  // o1 === text: the same spans
   return (spans.length || spans1.length ? union(text, o1, spans, spans1) : o1) as any
 }
 // Pass 1: 8.4.8's redaction (the layers of the header, in order).

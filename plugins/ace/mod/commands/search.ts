@@ -9,7 +9,7 @@ export async function searchCmd($: any, k: Kit): Promise<string> {
     const r = await cli(['search', '--stdin', '--json'], { stdin: q })  // the query on stdin: never an argv the CLI could parse
     if (r.exitCode !== 0) return failLine(r)
     const ps = json(r)?.similar_patterns
-    if (!Array.isArray(ps)) return 'ACE ▼ unerwartete Antwort von ace-cli search'
+    if (!Array.isArray(ps)) return 'ACE ▼ unexpected answer from ace-cli search'
     await k.shown?.(json(r)?.retrieval_id, ps.map((p: any) => p?.match_factors?.retrieval_log_id), ps.length).catch(() => {})  // the show receipt: what is displayed below
     return ps.length ? cap(`${ps.length} patterns for "${q.slice(0, 80)}"\n\n${patternLines(ps)}`) : `No patterns for "${q.slice(0, 80)}"`
 }

@@ -5,6 +5,35 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.31] - 2026-12-28
+
+English texts everywhere, typed rejections judged by the model alone, a search during work that asks with the command, redaction that knows the words for password in many more languages, and a privacy text that says exactly what is sent.
+
+**Privacy note.** With full steps on, the search during work now sends the redacted first shell command of a task (up to 400 characters) where it used to send the beginning of the task text and the command's first word. It is sent whether or not the task is later learned. With full steps off nothing changes: the command's first word and the beginning of the task text, never the rest of the command.
+
+### Changed
+
+- **All texts a person sees are English.** Messages, band lines, buttons, notices and command answers that were German are now English; there is one version and no language switch. A test fails when a non-English text for a person comes back.
+- **A typed rejection of the previous answer is judged by the model alone.** The German and English phrase lists are gone. The judge's prompt and the confidence it needs for a vote (0.8) are unchanged.
+- **A typed text of several lines now reaches the judge.** Before, a text with a line break and no listed phrase in its first line was dropped and logged as `too_long`, however short it was. The limit of 300 characters now applies to the whole text.
+- **Praise by typed words no longer casts a vote.** An upvote comes only from `/ace-up` and the vote row above the prompt. `/ace-up`, `/ace-down` and the vote row work as before.
+- **Texts attached to a running task are all sent as kind `note`.** The kind `complaint` is no longer set.
+- **The search during work asks with the command.** For a shell step, with full steps on, the query is the whole command after redaction, cut at 400 characters. Asked with the command, the search finds lessons about the thing the command acts on; asked with the task text, it mostly repeated what the search at the prompt had already shown.
+- **The search during work sends no file path from a home folder or a dot folder.** No path is sent when the session's working folder is the home folder or above it, when any part of the path begins with a dot (`.ssh`, `.env`, also `.github`), or when the account's home folder cannot be read (a system without `/bin/sh`, a container without `getent`, a lookup over 5 seconds). The search then runs with the operation word and the beginning of the task text, without a path.
+- **A task that only mentions an ace command is learned.** A text is skipped as a command only when it is nothing but one ace command or `/plugin` line.
+
+### Fixed
+
+- **A value after the word for password in another language could leave the machine unredacted.** The key-word rules knew English and German words only. They now also know the words for password, passphrase, secret, PIN and token of many other languages, and treat a value after them exactly as after the English word. The words are also recognised when they are written with full-width characters, with invisible characters between word and separator, with look-alike letters, or as escaped JSON keys; that holds for the English and German words too. Nothing that was hidden before is shown now.
+  What stays readable: a value behind a word that is not on the list; plural and inflected forms of a listed word; a listed phrase of several words unless its words are joined by exactly one space, `_` or `-`; a secret told in a sentence without `:` or `=`. As after the English word, the rest of a paragraph after a listed word and a separator is hidden even when it is an instruction and no secret; in Chinese, Japanese, Korean and Thai this also happens when the listed word ends a longer word or sentence. Do not paste secrets into prompts or commands.
+- **A second typed rejection could cast a second downvote** on an answer record that had lessons but no task id. Such a record now takes one vote by words. Records written by this version always carry a task id; the case could arise only with a record left over from a much older version.
+- **The privacy text promised more than the plugin does.** It said a refused tool call never sends the reason. That holds only when another plugin's hook refuses the call. A refusal by a command hook, a settings deny rule, the permission check or Claude Code's own block reaches the plugin as a failed step and is sent like any failed step: with the command and the redacted text. The README and the architecture text now say this per kind of refusal. What is sent did not change.
+
+### For operators
+
+- `user_messages[].kind` is always `note`; `feedback.detect_source` no longer takes the value `phrase`; an attached text carries `answer_end` only while `task_answer_end` is announced.
+- New words in the local `rejection_check` rows: `judge_off` (was `no_phrase`), `kept_record` (was `kept_phrase_only`). `too_long` is no longer written; `too_long_for_judge` stays.
+
 ## [8.4.30] - 2026-12-27
 
 A privacy fix that concerns every user, a new search text for sub-agents, votes that go out at once and only from the person, and learning from work done after a wake-up. One search is removed. No new environment flag.

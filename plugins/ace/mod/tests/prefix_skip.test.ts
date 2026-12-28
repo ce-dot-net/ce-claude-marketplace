@@ -6,7 +6,7 @@ import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, SDIR, done, host, settle, spawn, st8a, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
-import { REJECTION_SYSTEM, APPROVAL_SYSTEM } from '../lib/rejection.ts'
+import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 
 const TEXT = 'relay note: please rebuild the docs index and run the link checker'
 const rowsOf = (h: any, ...ev: string[]) => h.rows().filter((r: any) => ev.includes(r.event))
@@ -47,11 +47,11 @@ const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', pro
 const vhost = (on: any) => {
   on('ui.render', async (x: any, e: any, next: any) => { try { return await next(e) } catch (err) { if (!/no implementation for ui\.render/.test(String(err))) throw err; return h(x.ui.resolve(e).Box, null) } })
   return host(on, { defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_MACHINE_PROMPT_PREFIXES: 'relay note:', ACE_FEEDBACK_DOWNVOTE: '1', ACE_FEEDBACK_UPVOTE: '1' },
-    model: (r: any) => ({ isAnswered: true, text: JSON.stringify(r.system === APPROVAL_SYSTEM ? { label: 'not_approval', confidence: 0.9 } : { label: 'reject', confidence: 0.95 }) }) })
+    model: () => ({ isAnswered: true, text: JSON.stringify({ label: 'reject', confidence: 0.95 }) }) })
 }
 const flush = async (hh: any) => { await hh.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const casts = (hh: any) => hh.rows().filter((r: any) => r.event === 'vote_cast')
-const judged = (hh: any) => hh.modelCalls.filter((c: any) => c.system === REJECTION_SYSTEM || c.system === APPROVAL_SYSTEM).length
+const judged = (hh: any) => hh.modelCalls.filter((c: any) => c.system === REJECTION_SYSTEM).length
 async function taskA($: any, hh: any) {
   await submit($)
   const tsid = hh.state()!.task_session_id as string
@@ -61,13 +61,13 @@ async function taskA($: any, hh: any) {
   await settle(hh, n0 + 1); await flush(hh)
   return tsid
 }
-test('A learned, then a declared-prefix prompt that contains a rejection phrase: no vote, no judge call, the count file untouched', async ($, on) => {
+test('A learned, then a declared-prefix prompt with a rejecting text: no vote, no judge call, the count file untouched', async ($, on) => {
   const hh = vhost(on)
   await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
   await taskA($, hh)
   const count = hh.files.get(COUNT), m0 = judged(hh), r0 = hh.rows().length
   expect(count).toBeTruthy()
-  await $.prompt.submit({ text: 'relay note: das ist falsch, bitte nochmal', wait: false, origin: { kind: 'composer' }, isMeta: false } as any); await flush(hh)
+  await $.prompt.submit({ text: 'relay note: plomvar treskel, the change again', wait: false, origin: { kind: 'composer' }, isMeta: false } as any); await flush(hh)
   const rows = hh.rows().slice(r0)  // this prompt's rows only (task A's own prompt was a reaction chance too)
   expect([casts(hh).length, judged(hh) - m0, hh.files.get(COUNT) === count, rows.filter((r: any) => ['rejection_check', 'reaction_seen', 'reaction_skipped', 'followup_check'].includes(r.event)).length]).toEqual([0, 0, true, 0])
   expect(hh.files.has(`${SDIR}/pending-followup.json`)).toBe(false)
@@ -80,7 +80,7 @@ test('A learned, a neutral declared-prefix prompt and its answer, then a typed r
   await $.turn.start({ text: TEXT, turnId: 'tp1' } as any)
   await $.turn.complete({ answer: 'rebuilt', durationMs: 5, isAborted: false, turnId: 'tp1', reason: 'answer' } as any); await flush(hh)
   expect(JSON.parse(hh.files.get(COUNT)!).answers.map((x: any) => [x.by, x.task, x.lessons])).toEqual([['person', a, true], ['composer', null, false]])
-  await submit($, 'das ist falsch'); await flush(hh)
+  await submit($, 'plomvar treskel the change'); await flush(hh)
   expect([casts(hh).length, hh.rows().filter((r: any) => r.event === 'reaction_skipped').map((r: any) => [r.reason, r.count, r.openers])]).toEqual([0, [['several_answers', 2, ['person', 'composer']]]])
   const ui = await $.ui.mount(BAND); await ui.press({ key: 'vote-up' }); await flush(hh); await ui.unmount()
   expect(casts(hh).map((r: any) => [r.path, r.task_session_id])).toEqual([['key', a]])
@@ -94,6 +94,6 @@ test('the person\'s own turn aborted, then a neutral declared-prefix prompt and 
   await $.prompt.submit({ text: TEXT, wait: false, origin: { kind: 'composer' }, isMeta: false } as any)
   await $.turn.start({ text: TEXT, turnId: 'tp1' } as any)
   await $.turn.complete({ answer: 'rebuilt', durationMs: 5, isAborted: false, turnId: 'tp1', reason: 'answer' } as any); await flush(hh)
-  await submit($, 'das ist falsch'); await flush(hh)
+  await submit($, 'plomvar treskel the change'); await flush(hh)
   expect([casts(hh).length, hh.rows().filter((r: any) => r.event === 'reaction_skipped').map((r: any) => [r.reason, r.count, r.openers])]).toEqual([0, [['no_lessons', 1, ['composer']]]])
 })

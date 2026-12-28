@@ -3,7 +3,7 @@
 A search response MAY carry a top-level object `client_policy` {min_plugin_version, recommended_plugin_version, message,
 url} (all optional strings; versions x.y.z; url https only; bounded, no control characters). It is stored like
 render_full_pct (7 days, atomic, private); an invalid one is dropped and logged. Below recommended: one doctor line.
-Below min: one line (band / SessionStart message) "ACE <version> ist zu alt, bitte /plugin update ausführen". ACE never
+Below min: one line (band / SessionStart message) "ACE <version> is too old, please run /plugin update". ACE never
 turns itself off and keeps learning. Cases: tests-fixtures/client-policy/cases.json (shared with the mod suite).
 """
 import importlib

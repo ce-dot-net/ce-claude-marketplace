@@ -12,6 +12,6 @@ export async function importPatternsCmd($: any, { c, args }: Kit): Promise<strin
     try { pb = JSON.parse(await $.fs.read(path)) } catch { return `ACE ▼ ${path} is not a readable JSON file` }
     const secs = pb?.playbook ?? pb
     const n = secs && typeof secs === 'object' ? Object.values(secs).reduce((a: number, v: any) => a + (Array.isArray(v) ? v.length : 0), 0) : 0
-    return confirm($, { label: 'Import starten', kind: 'cli', argv: ['import', '--file', path, ...cliIds(c)],
+    return confirm($, { label: 'Start import', kind: 'cli', argv: ['import', '--file', path, ...cliIds(c)],
       preview: `Imports ${n} patterns from ${path} into ${(c as any).projectId}` })
 }

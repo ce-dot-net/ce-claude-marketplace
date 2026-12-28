@@ -3,7 +3,7 @@ import S8 from './fixtures/search_8.ts'
 import { HOME, PROOT, ROOT, SDIR, SID, done, host, mainTask, st8a, submit } from './helpers.ts'
 import { FOLLOWUP_FILE as FJ, UNRESOLVED_FILE as UJ, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { flushRejections } from '../handlers/prompt.ts'
-import { APPROVAL_SYSTEM, REJECTION_SYSTEM } from '../lib/rejection.ts'
+import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 import GOLDEN_842 from './fixtures/vote_golden_842.ts'
 
 export const ans = (label: string, confidence: number) => () => ({ isAnswered: true, text: JSON.stringify({ label, confidence }) })
@@ -43,21 +43,13 @@ export type Sc = { prev?: string; reply?: string; reply2?: string; model?: (req:
   script?: (c: Ctx) => Promise<void>; selfEval?: boolean }
 const applied = () => 'applied ' + st8a().a
 export const SCENARIOS: Record<string, Sc> = {
-  phrase_down: { reply: 'das ist falsch' },
   model_down: { reply: NEUTRAL, model: ans('reject', 0.93) },
   model_no: { reply: NEUTRAL, model: ans('neutral', 0.9) },
   model_low: { reply: NEUTRAL, model: ans('reject', 0.79) },
   model_err: { reply: NEUTRAL },
-  phrase_up: { reply: 'Perfekt, danke!' },
-  empty_ids_down: { prev: 'done', reply: 'das ist falsch' },
-  empty_ids_up: { prev: 'done', reply: 'perfekt' },
   empty_ids_model: { prev: 'done', reply: NEUTRAL, model: ans('reject', 1) },
-  switch_off: { reply: 'das ist falsch', env: { ACE_FEEDBACK_DOWNVOTE: '0' } },
-  too_long: { reply: 'x.\n' + 'x '.repeat(199) + 'das ist falsch' },  // 415 chars as before; 8.4.5: the phrase sits on a later line (the head holds none)
-  prev_stale: { reply: 'das ist falsch', noPrev: true },
   model_off: { reply: NEUTRAL, model: ans('reject', 1), env: { ACE_REJECTION_MODEL: '0' } },
   both_pending: { reply: NEUTRAL, files: { [`${SDIR}/pending-downvote.json`]: '{"applied_log_ids": [7], "at": 1800000000}', [`${SDIR}/pending-upvote.json`]: '{"applied_log_ids": [8], "at": 1800000000}' } },
-  held: { reply: 'das ist falsch', files: { [CFG]: '{}', [`${ROOT}/auth-rejected`]: sha256Hex('{}') } },
   // review S3 (8.4.3): more live paths
   // session.end while the model answers (the harness keeps the dir: the vote is still written)
   session_end_inflight: { model: ans('reject', 0.93), script: async ({ $, h, settle }) => {
@@ -65,11 +57,7 @@ export const SCENARIOS: Record<string, Sc> = {
     await $.session.end({ sessionId: SID, reason: 'clear' } as any); await settle()
     await mainTask($, h); await done($, 'did something else'); await settle()
   } },
-  revote_lock: { reply: 'das ist falsch', reply2: 'das ist immer noch falsch' },
   cache_hit: { reply: NEUTRAL, reply2: NEUTRAL, model: ans('neutral', 0.9) },
-  up_bare_ack: { reply: 'ok' },
-  up_reject_phrase: { reply: 'perfekt ist anders, das ist falsch' },
-  up_blocked: { reply: 'perfekt, jetzt noch die doku' },
   late_verdict: { model: ans('reject', 0.93), script: async ({ $, h, settle }) => {
     await mainTask($, h); await done($, applied()); await submit($, NEUTRAL)
     await mainTask($, h); await done($, 'did something else'); await settle()   // the verdict lands after this Stop
@@ -80,17 +68,21 @@ export const SCENARIOS: Record<string, Sc> = {
     await $.prompt.submit({ text: 'das ist falsch', wait: false, origin: { kind: 'composer' }, turnId: 't1' } as any); await settle()
     await done($, applied()); await mainTask($, h); await done($, 'did something else'); await settle()
   } },
-  py_record_down: { noPrev: true, reply: 'das ist falsch', files: { [`${SDIR}/last-main-applied.json`]: '{"task_session_id": null, "applied_log_ids": [1003], "at": 1800000000}' } },
-  py_record_empty: { noPrev: true, reply: 'das ist falsch', files: { [`${SDIR}/last-main-applied.json`]: '{"task_session_id": null, "applied_log_ids": [], "at": 1800000000}' } },
   // legacy-file tolerance: a pending vote file in the shape an unreleased 8.4.3 draft wrote ([] ids + unresolved) is dropped, as by 8.4.2
   stale_unresolved_pending: { reply: NEUTRAL, files: { [`${SDIR}/pending-downvote.json`]: JSON.stringify({ applied_log_ids: [], at: T0S, task_session_id: null, detect_source: 'phrase', unresolved: true, target_retrieval_id: '00000000-0000-4000-8000-000000000001' }) } },
-  selfeval_window: { selfEval: true, script: async ({ $, h, settle, release }) => {
-    await mainTask($, h); await done($, applied())
-    await submit($, 'das ist falsch'); await settle()          // the self-eval of the task before is still running
-    release(); await settle()
-    await mainTask($, h); await done($, 'did something else'); await settle(); await settle()
-  } },
-  sink_phrase_down: { reply: 'das ist falsch', env: { ACE_TRACE_SINK: 'file:/home/u/sink' } },
+}
+// Four gates of the removed phrase scenarios (switch_off, prev_stale, held, sink_phrase_down), driven by the JUDGE now: the same reply as model_down
+// (judged reject at 0.93, which votes when no gate stops it), each under the full switch matrix of vote_golden.test.ts. Their expected values are a
+// NEW capture of the current code (fixtures/vote_golden_judge_gates.ts, written by fixtures/vote_golden_judge_gates_capture.mjs), not the 8.4.2 fixture.
+const REJECT_093 = ans('reject', 0.93), GLORB = 'glorb the frandle back please'  // a made-up reply
+export const JUDGED_GATES: Record<string, Sc> = {
+  judge_switch_off: { reply: GLORB, model: REJECT_093, env: { ACE_FEEDBACK_DOWNVOTE: '0' } },
+  judge_prev_stale: { reply: GLORB, model: REJECT_093, noPrev: true },
+  judge_held: { reply: GLORB, model: REJECT_093, files: { [CFG]: '{}', [`${ROOT}/auth-rejected`]: sha256Hex('{}') } },
+  judge_sink: { reply: GLORB, model: REJECT_093, env: { ACE_TRACE_SINK: 'file:/home/u/sink' } },
+  // the control: the same reply and verdict with no gate in the way (a fresh record with lesson ids, downvote on, not held, no sink): it is judged and
+  // votes once. A switch state may itself change that, so it is captured PER STATE (key judge_control/<state>).
+  judge_control: { reply: GLORB, model: REJECT_093 },
 }
 const VOTE_FILES = ['pending-downvote.json', 'pending-upvote.json', 'last-downvoted-task']
 // 8.4.23: shown_count, evidenced_count, vote_scope (rejection_check), kept_past_taskless (upvote_check) postdate the frozen 8.4.2 rows;
@@ -152,7 +144,7 @@ export async function snapshot($: any, on: any, sc: Sc, extraFiles: Record<strin
   const rows = h.rows().filter((x: any) => ['rejection_check', 'rejection_detected', 'upvote_check'].includes(x.event)).map(norm).map(sink842)
   return { h, snap: canon(dropStale(dropStatus(noVote({ afterReply, rows, end: { files: voteFiles(h), lma: lma(h) },
     feedback: h.learns().map((r: any) => h.trace(r).feedback ?? null), enqueued: h.enqueued.map((q: any) => JSON.parse(q.body ?? '{}').feedback ?? null),
-    model: h.modelCalls.filter((c: any) => c.system !== APPROVAL_SYSTEM).map((c: any) => c.system === REJECTION_SYSTEM ? 'rejection' : 'other'),
+    model: h.modelCalls.map((c: any) => c.system === REJECTION_SYSTEM ? 'rejection' : 'other'),
     // review S3: the whole sent traces, the learn argv (incl. the launcher meta) and the sink files
     full: { traces: h.learns().map((r: any) => h.trace(r)), argv: h.learns().map((r: any) => r.argv), parked: h.enqueued.map((q: any) => ({ argv: q.argv, body: JSON.parse(q.body ?? 'null') })),
       sink: [...h.files.keys()].filter((k: string) => k.startsWith('/home/u/sink/')).map((k: string) => JSON.parse(h.files.get(k)!))
@@ -197,13 +189,6 @@ const dropStale = (v: any): any => {
 const GONE = ['used_ids_model', 'used_ids_tokens', 'used_ids_model_list', 'used_ids_tokens_list']
 const drop845 = (v: any): any => typeof v === 'string' ? v.replace(/, "used_ids_model": \d+, "used_ids_tokens": \d+/g, '')
   : Array.isArray(v) ? v.map(drop845) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !GONE.includes(k)).map(([k, x]) => [k, drop845(x)])) : v
-// 8.4.5: with ACE_TRACE_SINK set the rejection model is not asked (nothing learn-related leaves the machine): in the sink
-// scenario a prompt without a phrase is a local no_phrase check instead of a model call; everything else stays as captured.
-const sink845 = (v: any): any => Array.isArray(v) ? v.map(sink845) : v && typeof v === 'object'
-  ? (v.event === 'rejection_check' && v.detect_source === 'model'
-      ? { ...v, failed: 'no_phrase', detect_source: null, model_ms: 'object' }
-      : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'model' && Array.isArray(x) ? x.filter((c: unknown) => c !== 'rejection') : sink845(x)])))
-  : v
 // 8.4.6: the trace carries no client-set timestamp (the server stamps the receive time): dropped from every captured trace (an object
 // with a trajectory); git.timestamp and the log rows are untouched.
 const drop846 = (v: any): any => Array.isArray(v) ? v.map(drop846) : v && typeof v === 'object'
@@ -216,5 +201,16 @@ const CHILD_HEAD = 'import json,os,re,subprocess,sys,time\n'
 const maskChild = (v: any): any => typeof v === 'string'
   ? (v.startsWith(CHILD_HEAD) ? '<LEARN_CHILD>' : v.replace(/"import json,os,re,subprocess,sys,time\\n(?:[^"\\]|\\.)*"/g, '"<LEARN_CHILD>"'))
   : Array.isArray(v) ? v.map(maskChild) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskChild(x)])) : v
-const G846: any = maskChild({ ...G845, sink_phrase_down: sink845(G845.sink_phrase_down) })
-export const GOLDEN: any = Object.fromEntries(Object.entries(G846).map(([k, v]) => [k, noVote(v)]))
+const G846: any = maskChild(G845)
+// no phrase list and no praise by words: the scenarios whose reply was decided by a phrase are gone (their 8.4.2 capture judged no text). The 8.4.2 rows of
+// the rest (and ONLY those: the captures of SCENARIOS, all taken under the old words) are compared with exactly two changes to a rejection_check /
+// rejection_detected row: the phrase fields matched / blocked are cut, and only when they are null or absent (a row that a phrase decided, or a
+// detect_source 'phrase', throws: it cannot be hidden); and a rejection_check failed 'no_phrase' (no judge ran) reads 'judge_off'. Every other field
+// and every other row is compared as captured.
+const dropPhrase = (v: any): any => Array.isArray(v) ? v.map(dropPhrase) : v && typeof v === 'object'
+  ? (['rejection_check', 'rejection_detected'].includes(v.event) ? (({ matched, blocked, ...x }) => {
+      if ((matched ?? null) !== null || (blocked ?? null) !== null || x.detect_source === 'phrase') throw new Error('an 8.4.2 row decided by a phrase: ' + JSON.stringify(v))
+      return x.event === 'rejection_check' && x.failed === 'no_phrase' ? { ...x, failed: 'judge_off' } : x
+    })(v)
+    : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dropPhrase(x)]))) : v
+export const GOLDEN: any = Object.fromEntries(Object.entries(G846).filter(([k]) => k in SCENARIOS).map(([k, v]) => [k, noVote(dropPhrase(v))]))

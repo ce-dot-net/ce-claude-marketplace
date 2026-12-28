@@ -359,7 +359,7 @@ def _bad_lock(r):
 
 
 NODE_FLOOR_DEFAULT = 20
-TOOLCHAIN_HINT = "installiere z.B. via nvm/apt, dann /ace-install-cli"
+TOOLCHAIN_HINT = "install it e.g. via nvm/apt, then /ace-install-cli"
 
 
 def node_floor(r=None):
@@ -377,14 +377,14 @@ def toolchain_problem(r=None, version=True, timeout=5):
     /ace-install-cli, doctor, SessionStart). A node that does not answer in time is not judged (never a wait)."""
     floor = node_floor(r)
     if not shutil.which("npm") or not shutil.which("node"):
-        return "npm/node fehlt (Node >= %d nötig): %s" % (floor, TOOLCHAIN_HINT)
+        return "npm/node missing (Node >= %d needed): %s" % (floor, TOOLCHAIN_HINT)
     if not version:
         return None
     try:
         out = subprocess.run(["node", "-p", "process.versions.node"], capture_output=True, text=True, timeout=timeout).stdout
         m = re.search(r"(\d+)\.\d+\.\d+", out)
         if m and int(m.group(1)) < floor:
-            return "node v%s zu alt (Node >= %d nötig): %s" % (m.group(0), floor, TOOLCHAIN_HINT)
+            return "node v%s too old (Node >= %d needed): %s" % (m.group(0), floor, TOOLCHAIN_HINT)
     except Exception:
         pass
     return None

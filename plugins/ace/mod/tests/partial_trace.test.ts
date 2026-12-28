@@ -7,7 +7,7 @@ import { test } from './t.ts'
 import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, submit } from './helpers.ts'
-import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
+import { PARTIAL_TRACES_FILE, TASK_ANSWER_END_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 
 const T0S = 1_800_000_000
 const sw = (f: string) => `${ROOT}/${switchFileFor(f, 'org_t', PRJ)}`
@@ -240,12 +240,11 @@ both('(15) gate off at session end: today\'s behaviour, counted (session_end_pen
 })
 
 // real run 2026-12-21: the most frequent complaint shape (task in the background, he sees an answer, complains) carried no answer_end
-both('a complaint that dropped the deferral carries answer_end: the last visible assistant text before it was typed', async ($, on) => {
+both('a text that dropped the deferral is a note and carries answer_end (task_answer_end announced): the last visible assistant text before it was typed', async ($, on) => {
   const msgs = [{ role: 'assistant', text: 'earlier paragraph\n\nStarted it in the background.' }, { role: 'user', text: 'verarscht du mich ... wann habe ich dir das geschrieben' }]
-  const judge = () => ({ isAnswered: true, text: JSON.stringify({ label: 'reject', confidence: 0.97 }) })
-  const h = host(on, { ...mk(), model: judge, messages: () => msgs } as any)
+  const h = host(on, { ...mk({ files: ANN(TASK_ANSWER_END_FILE) }), messages: () => msgs } as any)
   await deferOnce($, h)
   await submit($, 'verarscht du mich ... wann habe ich dir das geschrieben'); await answerNow()
   const m = h.trace(h.learns()[0]!).user_messages[0]
-  expect([m.source, m.kind, m.answer_end]).toEqual(['follow_up_that_dropped_the_deferral', 'complaint', 'earlier paragraph\n\nStarted it in the background.'])  // 8.4.22: the last paragraphs up to 400
+  expect([m.source, m.kind, m.answer_end]).toEqual(['follow_up_that_dropped_the_deferral', 'note', 'earlier paragraph\n\nStarted it in the background.'])  // 8.4.22: the last paragraphs up to 400
 })

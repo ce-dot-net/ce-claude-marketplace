@@ -11,9 +11,9 @@ import { pyDumps } from '../lib/pyjson'
 import { APPEND_SH } from '../lib/sh'
 
 const BAND = { plugin: 'ace', key: 'band' } as const
-export const SHORT: Record<string, string> = { unbound: 'nicht verbunden', not_logged_in: 'nicht angemeldet', expired: 'Anmeldung abgelaufen',
-  project_not_found: 'Projekt fehlt', no_access: 'kein Zugriff', server_error: 'Server', cli_missing: 'ace-cli fehlt',
-  config_refused: 'Konfig abgelehnt', config_invalid: 'Konfig ungültig' }
+export const SHORT: Record<string, string> = { unbound: 'not bound', not_logged_in: 'not logged in', expired: 'login expired',
+  project_not_found: 'project missing', no_access: 'no access', server_error: 'server', cli_missing: 'ace-cli missing',
+  config_refused: 'config refused', config_invalid: 'config invalid' }
 
 // One row into <log root>/.claude/data/logs (APPEND_SH refuses symlinks). An unbound unrelated repo gets no log dir.
 export async function contextLog($: any, c: Ctx, row: any, state: State) {
@@ -41,10 +41,10 @@ export function suggest(projects: { orgId: string, projectId: string, name: stri
   if (!name) return null
   return projects.find(p => p.name.toLowerCase() === name) ?? projects.find(p => p.name.toLowerCase().includes(name) || name.includes(p.name.toLowerCase())) ?? null
 }
-export const INSTALL_FAILED = 'ACE ▼ ace-cli konnte nicht automatisch installiert werden'
+export const INSTALL_FAILED = 'ACE ▼ ace-cli could not be installed automatically'
 // 8.2.5: the installer's reason when node/npm is missing or too old (ace_cli_installer.toolchain_problem): shown as is
 export const TOOLCHAIN = /Node >= \d+/
-// `retry`: the automatic install failed; the band's one action is then [Erneut versuchen] (the same installer).
+// `retry`: the automatic install failed; the band's one action is then [Try again] (the same installer).
 export async function publish($: any, L: Load, c: Ctx, state: State | null, retry?: string) {
   L.ctxState = state
   showStatus($, state, c)
@@ -142,7 +142,7 @@ export async function cliPresent($: any): Promise<boolean> {
 // search still heals it). The chain stops when the band is no longer server_error, on a new startContext, at session end
 // (L.reprobeGen bumped) and with the module load (its timers go with it). A failing try is silent.
 export const REPROBE_MS = [15_000, 30_000, 60_000], REPROBE_EVERY_MS = 300_000, MAX_REPROBES = 30
-export const RECOVERED_LINE = 'ACE: Server wieder erreichbar'
+export const RECOVERED_LINE = 'ACE: server reachable again'
 const live = (L: Load, gen: number) => gen === L.reprobeGen && L.ctxState === 'server_error'
 function reprobeLater($: any, L: Load, c: Ctx, gen: number, n: number) {
   if (n >= MAX_REPROBES) return

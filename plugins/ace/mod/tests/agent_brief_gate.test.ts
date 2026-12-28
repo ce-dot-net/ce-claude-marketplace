@@ -1,6 +1,6 @@
 // The learn's gate decision for a sub-agent (trivial_task / no_substantial_work / none) is the 8.4.8 one, now that the whole brief is
-// stored. Old side: the frozen 8.4.8 path (./frozen_848/text.ts subagentQuery = the e192dfd6 blob, ./frozen_848/trace.ts isTrivialTask /
-// hasSubstantialWork; the glue between them is the 8.4.8 lib/state.ts store `redact(cpSlice(userPrompt, 200000))` and the 8.4.8
+// stored. Old side: the frozen 8.4.8 path (./frozen_848/text.ts subagentQuery = the e192dfd6 blob, judged with today's isTrivialTask rule,
+// see below; the glue between them is the 8.4.8 lib/state.ts store `redact(cpSlice(userPrompt, 200000))` and the 8.4.8
 // handlers/turn.ts gate line, both quoted below). New side: the REAL current code through the test host (spawn, optional tool call, stop).
 // The two can only differ where the gate input differs: 8.4.8 saw redact(first 500 raw), now cpSlice(redact(whole brief), 500); that
 // happens only when a redaction touches the first 500 characters (a secret across character 500, or one before it that changes the length).
@@ -8,17 +8,19 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { SECRETS } from './fixtures/secret_cases.ts'
-import * as F from './frozen_848/trace.ts'
 import * as FT from './frozen_848/text.ts'
 import { done, host, spawn } from './helpers.ts'
 import { redact } from '../lib/redact.ts'
 import { cpSlice, subagentBrief } from '../lib/text.ts'
+import { isTrivialTask } from '../lib/trace.ts'
 
 // 8.4.8 lib/state.ts:  const up = u.userPrompt ? redact(cpSlice(u.userPrompt, USER_PROMPT_MAX)) : p.user_prompt   (USER_PROMPT_MAX = 200_000)
 // 8.4.8 handlers/turn.ts: const skip = !prompt || (!machine && isTrivialTask(prompt, s.extraPrefixes)) ? 'trivial_task' : !hasSubstantialWork(recs) ? 'no_substantial_work' : null
+// The trivial RULE is today's (lib/trace.ts): since the command-only fix an ace command counts only when it is the whole text, a deliberate
+// rule change (tests/trivial_command_gate.test.ts). This property is about the gate INPUT (8.4.8's window vs today's), so both sides judge with the same rule.
 const oldGate = (brief: string, substantial: boolean) => {
   const q = FT.subagentQuery(brief), prompt = q ? redact(FT.cpSlice(q, 200_000)) : ''
-  return !prompt || F.isTrivialTask(prompt, []) ? 'trivial_task' : !substantial ? 'no_substantial_work' : 'none'
+  return !prompt || isTrivialTask(prompt, []) ? 'trivial_task' : !substantial ? 'no_substantial_work' : 'none'
 }
 const oldInput = (b: string) => { const q = FT.subagentQuery(b); return q ? redact(FT.cpSlice(q, 200_000)) : '' }
 const newInput = (b: string) => { const q = subagentBrief(b); return q ? cpSlice(redact(cpSlice(q, 200_000)), 500) : '' }

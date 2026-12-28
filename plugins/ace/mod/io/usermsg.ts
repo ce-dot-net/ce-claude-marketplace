@@ -20,8 +20,6 @@ import { redactSafe, redactedEmpty } from '../lib/redact'
 import { type Shaped, shapeText } from '../lib/paste'
 import { cps, skipReason } from '../lib/text'
 import { USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
-import { rejectionProbe } from '../lib/evidence'
-import { classifyRejection, rejectionMinConf } from '../lib/rejection'
 import { pendingFile } from './state'
 
 export const userMsgFile = (s: Sess) => `${s.sdir}/user-messages-main.json`
@@ -70,7 +68,7 @@ async function consentOn($: any, L: Load, s: Sess, key: string): Promise<boolean
   try { if (JSON.parse(await $.fs.read(`${home}/.config/ace/config.json`))?.[key] !== true) return false } catch { return false }
   return !(await repoOptedOut($, L, s.cwd, key))
 }
-async function accountHome($: any, L: Load): Promise<string | null> {
+export async function accountHome($: any, L: Load): Promise<string | null> {
   if (L.acctHome !== undefined) return L.acctHome
   const r = await run($, ['/bin/sh', '-c', ACCT_HOME_SH], { timeoutMs: 5000 })  // run() never throws (null on failure)
   const home = r && r.exitCode === 0 ? acctHome(r.stdout) : null
@@ -134,7 +132,7 @@ export async function deferredHumanPending($: any, L: Load, s: Sess, anchor: str
 }
 
 // the one-time notice (per user, marker in the data root): what travels and how to turn it off; never any text
-export const USER_MESSAGES_LINE = 'ACE: Mit userMessages gehen geschwärzt an den Server: Texte, die du tippst (in einen laufenden Turn, kurze Texte und Texte von Turns, die nicht gelernt werden; je Text höchstens 8.000 Zeichen), und mit jeder deiner Nachrichten die letzten Absätze von Claudes Antwort davor (höchstens 400 Zeichen). Ausschalten: "userMessages" aus ~/.config/ace/config.json entfernen.'
+export const USER_MESSAGES_LINE = 'ACE: with userMessages these go redacted to the server: texts you type (into a running turn, short texts and texts of turns that are not learned; at most 8,000 characters per text), and with each of your messages the last paragraphs of Claude\'s answer before it (at most 400 characters). To turn it off: remove "userMessages" from ~/.config/ace/config.json.'
 async function noticeOnce($: any, s: Sess) {
   const marker = `${s.root}/user-messages-notice-v3`  // v3: the answer paragraph goes with EVERY message (not only a complaint): seen again after the old one
   if (await $.fs.exists(marker).catch(() => true)) return
@@ -413,21 +411,6 @@ export async function countUnsent($: any, s: Sess): Promise<void> {
   const n = (await readQueue($, s)).records.length + (await readBuf($, s)).entries.length
   if (n) await row($, s, { event: 'user_messages_unsent_at_end', count: n })
 }
-// kind of every entry, with the EXISTING rejection detector: the phrase probe, else the model judge under its own gates (ACE_REJECTION_MODEL, headless, sink).
-// 8.4.22: a complaint keeps its answer_end (user_messages alone, as 8.4.21); a note keeps it only while the server announces task_answer_end (`notesEnd`,
-// checked by the caller at learn): a server without it never sees answer_end on a note.
-export async function withKinds($: any, L: Load, entries: any[], notesEnd = false): Promise<any[]> {
-  const model = L.interactive !== false && (await $.env.get('ACE_REJECTION_MODEL')) !== '0' && !(await $.env.get('ACE_TRACE_SINK'))?.trim()
-  const minConf = rejectionMinConf(await $.env.get('ACE_REJECTION_MIN_CONF'))
-  return Promise.all(entries.map(async m => {
-    const probe = rejectionProbe(m.text)
-    let complaint = !!probe.matched
-    if (!complaint && model && !probe.tooLong) {
-      const v = await classifyRejection($, m.text, m.answer_end ?? '', minConf)
-      complaint = v.reject === true && v.conf !== null && v.conf >= minConf
-    }
-    if (complaint) return { ...m, kind: 'complaint' }
-    const { answer_end, ...rest } = m
-    return { ...rest, kind: 'note', ...(notesEnd && answer_end ? { answer_end } : {}) }
-  }))
-}
+// every attached text is a note (no complaint label: typed words are not judged here). 8.4.22: a note keeps its answer_end only while the server
+// announces task_answer_end (`notesEnd`, checked by the caller at learn): a server without it never sees answer_end.
+export const withKinds = (entries: any[], notesEnd = false): any[] => entries.map(({ answer_end, ...rest }) => ({ ...rest, kind: 'note', ...(notesEnd && answer_end ? { answer_end } : {}) }))

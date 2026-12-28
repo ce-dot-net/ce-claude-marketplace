@@ -25,8 +25,8 @@ for (const [name, args, sub] of CASES) {
     await start($)
     for (const a of [args, `${args} --approved`]) {
       const t = await run($, name, a)
-      expect(t).toContain('nicht angemeldet, bitte /ace-login ausführen')
-      expect(t).not.toContain('Noch nichts geändert')
+      expect(t).toContain('not logged in, please run /ace-login')
+      expect(t).not.toContain('Nothing changed yet')
     }
     expect(cliRuns(h, sub).length).toBe(0)
     expect(h.pending()).toBe(null)
@@ -55,7 +55,7 @@ test('tune while held: no args and `show` still read (tune show --json); a tune 
   expect(await run($, 'tune')).toContain('search_top_k')
   expect(await run($, 'tune', 'show')).toContain('search_top_k')
   expect(cliRuns(h, 'tune').map((r: any) => r.argv.slice(r.argv.indexOf('tune'), r.argv.indexOf('tune') + 3))).toEqual([['tune', 'show', '--json'], ['tune', 'show', '--json']])
-  expect(await run($, 'tune', 'constitution-threshold=0.5 --approved')).toContain('nicht angemeldet')
+  expect(await run($, 'tune', 'constitution-threshold=0.5 --approved')).toContain('not logged in')
   expect(cliRuns(h, 'tune').length).toBe(2)
 })
 
@@ -64,7 +64,7 @@ for (const [name, args, sub] of [['bootstrap', 'docs-only light', 'bootstrap'], 
   test(`button pressed after the hold started: ${sub} runs nothing, the login toast`, async ($, on) => {
     const h = host(on, { files: { [CFG]: '{}', [FILE]: HELD[FILE] }, cli: a => a[0] === 'status' ? { stdout: '{"playbook":{"total_patterns":3}}' } : undefined })
     await start($)
-    expect(await run($, name, args)).toContain('Noch nichts geändert')  // not held: the preview, a pending
+    expect(await run($, name, args)).toContain('Nothing changed yet')  // not held: the preview, a pending
     const p = h.pending()
     expect(p.argv[0]).toBe(sub)
     const files = new Map<string, string>(), ran: string[][] = []

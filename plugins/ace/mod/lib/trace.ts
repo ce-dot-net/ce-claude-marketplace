@@ -10,15 +10,17 @@ import { shapeTask } from './paste'
 import { deepRedact, redact, redactSafe } from './redact'  // secret redaction (redactSafe: also through control characters): lib/redact.ts (rules: lib/redact_rules.ts)
 
 // ---------- ace_after_task ----------
-const TRIVIAL = [/<command-message>ace[:\-]/i, /ace:ace-/i, /(?:^|\s)\/ace-[\w:-]*(?:\s|$)/i, /ace-status/i, /ace-patterns/i, /ace-search/i,
-  /ace-learn/i, /ace-configure/i, /ace-bootstrap/i, /ace-clear/i, /ace-doctor/i, /ace-export/i, /ace-import/i, /ace-top/i,
+const TRIVIAL = [/<command-message>ace[:\-]/i,
   /^(what|how|why|where|when|can you|could you|would you)\s.*\?$/i, /^(list|show|display|print|view|see)\s/i,
   /^(check|status|version|help|info)\s*$/i, /git\s+(status|log|diff|branch|show)\s*$/i, /^ls\s/i, /^cat\s/i,
   /^head\s/i, /^tail\s/i, /^(hi|hello|hey|thanks|thank you|ok|okay|yes|no|sure)\s*$/i,
-  /caveat:.*messages below were generated/i, /^plugin\s*$/i, /(?:^|\s)\/plugin(?:\s|$)/i]
+  /caveat:.*messages below were generated/i, /^plugin\s*$/i]
+// an ace command (the names isNoTaskCommand calls ace: ace, ace-x, ace:x) or /plugin is trivial only as the WHOLE trimmed text: one line, the slash
+// command first, at most its own arguments; a bare name (ace-status) only alone. A mention in a sentence or a command plus more lines is real work.
+const COMMAND_ONLY = /^(?:\/(?:ace(?:[:-][\w:-]*)?|plugin)(?:[ \t][^\n]*)?|ace[:-][\w:-]+)$/
 // Python re.search without MULTILINE/DOTALL: '.' stops at newlines, '^'/'$' anchor the whole string.
 export const isTrivialTask = (t: string, extra: string[] = []) =>
-  isMachinePrompt(t.toLowerCase(), extra) || TRIVIAL.some(r => r.test(t.toLowerCase()))
+  isMachinePrompt(t.toLowerCase(), extra) || TRIVIAL.some(r => r.test(t.toLowerCase())) || COMMAND_ONLY.test(t.toLowerCase().trim())
 
 const STATE_CHANGING = ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit']
 // v8: a state-changing tool, or a research task of >= MIN_RESEARCH_CALLS calls of any kind (Read/Grep/WebFetch/Agent...)
@@ -55,7 +57,7 @@ export function summarizeAction(tool: string, i: any): string {
 // structured result plus isError/deny, so failed and denied calls (which Python only sees via
 // PostToolUseFailure / not at all) are recorded too.
 export function summarizeResult(tool: string, res: any, isError = false, denied?: string, text?: string): string {
-  if (denied) return 'Error: denied'  // round 6: never the reason (hook / policy reasons echo the denied command)
+  if (denied) return 'Error: denied'  // round 6: a tool.call deny (another plugin's function hook) never sends its reason (it can echo the command); a refusal CC reports as a tool error (PreToolUse command hook, settings deny rule, auto-mode check) is isError and keeps its redacted text below
   // 8.1.3: secrets out before any cut
   if (typeof res === 'string') res = redactSafe(res)
   // Round 10 / M2: recursive (nested error / stderr / data objects), before anything is stringified (was: top-level strings only)
@@ -80,8 +82,8 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
 // Exit 1 of these families means "no match / differs / false", never a failure (not even a failed step); exit >= 2 is.
 // 8.1.4: result.outcome_rule is one value of this fixed list (ace_trace_meta.OUTCOME_RULES, parity test): end-outcome-1 =
 // the 8.1.3 end-outcome rule (Stop, SubagentStop, turn.complete), permission-gate-1 = a PermissionDenied trace (Python).
-// 8.4.5 end-outcome-2 = end-outcome-1, except that a step that was only DENIED by a permission rule (the tool.call `deny`: ask / deny rules,
-// blockReadsOutsideWorkingDirectories, a sandbox refusal) is no failure: it neither fails the task nor counts in failed_steps. A real tool error
+// 8.4.5 end-outcome-2 = end-outcome-1, except that a step that was only DENIED (the tool.call `deny`; measured on 8.4.30: another plugin's
+// function hook. A PreToolUse command hook, a settings deny rule and the auto-mode check arrive as isError instead: failed steps) is no failure: it neither fails the task nor counts in failed_steps. A real tool error
 // still does. The Python Stop/SubagentStop stamp it too (8.4.6, one shared fixture).
 // A future rule change bumps the number and adds a value in both lists. The execution row names the same value.
 export const OUTCOME_RULES = ['end-outcome-1', 'end-outcome-2', 'permission-gate-1'] as const
@@ -683,7 +685,7 @@ export function buildTrace(a: {
   if (a.appliedLogIds.length > APPLIED_LOG_IDS_CAP && !coveredBy(a.appliedLogIds, shownUnion(sbr))) trace.applied_log_ids = a.appliedLogIds.slice(0, APPLIED_LOG_IDS_CAP)  // the lift needs shown entries that cover every applied id
   // 8.4.1: why applied_log_ids is what it is, never omitted; the control arm (0 injected) wins over the evidence
   trace.evidence_source = a.renderVariant === 'control' ? 'control_arm' : EVIDENCE_SOURCE[a.evidenceSource ?? 'none']
-  const upDetect = feedbackDetect(a.upvoteDetect)  // 8.4.5: phrase, ui or model (+ its model_conf: the model judge may approve)
+  const upDetect = feedbackDetect(a.upvoteDetect)  // ui (a hand vote); an upvote by typed words no longer exists
   if (a.downvote?.length) trace.feedback = idsFeedback('downvote', a.downvote, a.downvoteDetect, feedbackDetect(a.downvoteDetect), a.voteScopeOn)  // never retrieval_id, never text
   // 8.4.3 unresolved (feedback_unresolved): no applied_log_ids and no retrieval_id in the feedback; the target only as a UUID
   else if (a.downvote && a.downvoteDetect?.unresolved === true && isUuid(a.downvoteDetect.target_retrieval_id)) trace.feedback = { kind: 'downvote', ...unresolvedPart(a.downvoteDetect), detect_label: 'reject', ...feedbackDetect(a.downvoteDetect) }
@@ -733,7 +735,7 @@ export function followupField(d: any): Followup | undefined {
 export const USER_MESSAGES_KEY = 'user_messages', USER_MESSAGE_TEXT_MAX = 8000, USER_MESSAGES_MAX = 10, USER_MESSAGES_TOTAL_MAX = 24000
 // where an entry came from; absent = typed into this task's own running turn
 export const USER_MESSAGE_SOURCES = ['follow_up_that_dropped_the_deferral', 'own_turn_unlearned', 'midturn_undelivered'] as const
-export const ANSWER_END_MAX = 1000, USER_MESSAGE_KINDS = ['complaint', 'note'] as const
+export const ANSWER_END_MAX = 1000, USER_MESSAGE_KINDS = ['note'] as const
 export type UserMessage = { after_step?: number; position_unknown?: true; kind?: typeof USER_MESSAGE_KINDS[number]; answer_end?: string; turn_id?: string; text: string; truncated: boolean; ts: string; source?: typeof USER_MESSAGE_SOURCES[number]; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number }
 export function userMessagesField(d: unknown): { user_messages?: UserMessage[]; user_messages_omitted?: number; user_messages_omitted_chars?: number } {
   const list = Array.isArray(d) ? d : []
@@ -780,7 +782,7 @@ function idsFeedback(kind: 'downvote' | 'upvote', ids: number[], d: { vote_scope
 }
 // The detect_source values a feedback may carry: ONE constant. 8.4.5 'ui' = a vote cast from the band row or /ace-up /ace-down.
 // If the server does not take 'ui', drop it HERE and a ui vote is sent as {kind, applied_log_ids} without detect_source.
-export const FEEDBACK_DETECT_SOURCES = ['phrase', 'model', 'model_weak', 'ui'] as const
+export const FEEDBACK_DETECT_SOURCES = ['model', 'model_weak', 'ui'] as const
 export type FeedbackDetectSource = typeof FEEDBACK_DETECT_SOURCES[number]
 // feedback.detect_source (FEEDBACK_DETECT_SOURCES); feedback.model_conf (only with 'model' / 'model_weak') finite 0..1, 2 decimals; anything else is left out
 // (a legacy pending file from the Python path carries neither: the feedback stays {kind, applied_log_ids}).
