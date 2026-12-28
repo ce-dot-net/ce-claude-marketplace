@@ -1,5 +1,5 @@
 // Key words of other languages for the key-word rules of lib/redact.ts, and the reading of a text the key-word rules match on.
-// The list: lib/redact_key_words.ts (twin of tests-fixtures/redact-keywords/key_words_v2.json). Its classes get the treatment of an English key word:
+// The list: lib/redact_key_words.ts (twin of tests-fixtures/redact-keywords/key_words_v3.json). Its classes get the treatment of an English key word:
 //   secret  (password, passphrase, secret, PIN): as 'password' (lib/redact.ts wordSearch / wordAddSearch / wordFlagSearch);
 //   key     (token words that also have an ordinary meaning): as '.key' (code, literals, a bare number and the key's own name stay).
 // A value behind a word that is not on the list stays readable; so does a secret told in a sentence without a ':' or '='.

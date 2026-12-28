@@ -1,10 +1,13 @@
-// Key words of other languages (lib/redact_words.ts, list tests-fixtures/redact-keywords/key_words_v2.json): a listed word gets the treatment of the
+// Key words of other languages (lib/redact_words.ts, list tests-fixtures/redact-keywords/key_words_v3.json): a listed word gets the treatment of the
 // English word of its class in every form the English word has, and the match reading (invisible characters, full-width ASCII, Unicode spaces,
 // look-alike letters, \u escapes) holds for the English words too. Values are invented.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { deepRedact, redact, redactSafe, secretKey } from '../lib/redact.ts'
 import WORDS from '../lib/redact_key_words.ts'
+import { keyClass } from '../lib/redact_words.ts'
+import { redact as released } from './redact_8430/redact.ts'
+import { DE } from '../lib/redact_rules.ts'
 import { actionQuery } from '../handlers/action_trigger.ts'
 import { toolRec } from '../lib/trace.ts'
 import { CWD, HOME, HUMAN } from './helpers.ts'
@@ -69,7 +72,8 @@ test('the separators of other scripts and invisible characters before the separa
 test('a listed word glued to other letters is no key word; a word ending in Han / Kana / Thai / Hangul also ends a longer segment', () => {
   const bad: string[] = []
   for (const w of WORDS.secret) {
-    if (!w.includes(' ') && !OPEN_END.test(w)) for (const t of [`x${w}: ${V}`, `${w}x: ${V}`]) if (redact(t) !== t) bad.push(t)
+    // a word the released English / German rules already match glued (secreto, passwort, geheimnis ...) keeps that released reading
+    if (!w.includes(' ') && !OPEN_END.test(w)) for (const t of [`x${w}: ${V}`, `${w}x: ${V}`]) if (redact(t) !== t && released(t) === t) bad.push(t)
     if (!w.includes(' ') && OPEN_END.test(w) && redact(`abc${w}: ${V}`).includes(V)) bad.push(`abc${w}`)
   }
   expect(bad).toEqual([])
@@ -125,4 +129,18 @@ test('the action search, full steps on: a command with a secret after a listed w
 test('a learn-trace step: the command and the output keep no value after a listed word', () => {
   const rec = toolRec('Bash', { command: `APP_SENHA=${V} npm test` }, { stdout: `パスワード: ${V}\nok`, stderr: `пароль=${V}`, interrupted: false }, false, undefined, 0, 1)
   expect(JSON.stringify(rec).includes(V)).toBe(false)
+})
+
+// the alternatives of a rule source: top-level '|' parts, a '(?:a|b)' group read as each of its parts
+function words(src: string): string[] {
+  const parts: string[] = []
+  let depth = 0, cur = ''
+  for (const ch of src) { if (ch === '|' && depth === 0) { parts.push(cur); cur = '' } else { if (ch === '(') depth++; if (ch === ')') depth--; cur += ch } }
+  parts.push(cur)
+  return parts.flatMap(p => { const g = /\(\?:([^()]*)\)/.exec(p); return g ? words(g[1]!).flatMap(x => words(p.slice(0, g.index) + x + p.slice(g.index + g[0].length))) : [p] })
+}
+test('every German key word of the released rules (taken from the rule source) is a secret-class word of the list', () => {
+  const de = words(DE)
+  expect(de.length).toBeGreaterThanOrEqual(6)
+  expect(de.filter(w => keyClass(w, 0, w.length, false) !== 'secret')).toEqual([])
 })

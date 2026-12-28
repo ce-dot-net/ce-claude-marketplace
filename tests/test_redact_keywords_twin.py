@@ -1,4 +1,4 @@
-"""The key word list of the redaction (plugins/ace/tests-fixtures/redact-keywords/key_words_v2.json) and the shared key word case file beside it
+"""The key word list of the redaction (plugins/ace/tests-fixtures/redact-keywords/key_words_v3.json) and the shared key word case file beside it
 agree with their generated .ts twins (the mod and its test runner load only code files), and both files keep their shape."""
 import json
 import shutil
@@ -20,7 +20,7 @@ def test_redact_keywords_twins_agree():
 
 
 def test_key_word_list_shape():
-    w = json.loads((DIR / 'key_words_v2.json').read_text(encoding='utf-8'))
+    w = json.loads((DIR / 'key_words_v3.json').read_text(encoding='utf-8'))
     assert set(w) == {'_doc', 'secret', 'key', 'fold'}
     assert all(len(k) == 1 and not k.isascii() and v.isascii() and v.isalpha() and v == v.lower() for k, v in w['fold'].items())
     for cls in ('secret', 'key'):
@@ -31,7 +31,7 @@ def test_key_word_list_shape():
 
 
 def test_key_word_cases_shape():
-    cases = json.loads((DIR / 'cases_keywords_v2.json').read_text(encoding='utf-8'))
+    cases = json.loads((DIR / 'cases_keywords_v3.json').read_text(encoding='utf-8'))
     assert isinstance(cases, list) and len({c['id'] for c in cases}) == len(cases)
     assert all({'id', 'group', 'input', 'must_hide', 'must_keep'} <= set(c) <= {'id', 'group', 'input', 'must_hide', 'must_keep', 'note', 'source'} for c in cases)
     assert {c['group'] for c in cases} == {'hide', 'keep', 'engine_trap', 'readable_by_design'}

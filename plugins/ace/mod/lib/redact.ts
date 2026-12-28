@@ -26,7 +26,7 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  KEY_SHAPES, JWT_TAIL, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm } from './redact_words'
@@ -191,8 +191,9 @@ function openQuote(s: string, k: number): string {
   return q
 }
 // The whole rest of the line behind the key `name` (at k) is no value (rules: redact_rules.ts VALUE_CODE).
-function harmless(s: string, v: number, name: string, k: number, c: LineCache): boolean {
-  if ((name === name.toUpperCase() && name !== name.toLowerCase()) || piped(s, v, c)) return false  // all capitals (an env name); a caseless script is none
+// caseless (the key words of other languages only): a name without cased letters is not 'all capitals'; the released rules pass false
+function harmless(s: string, v: number, name: string, k: number, c: LineCache, caseless = false): boolean {
+  if ((name === name.toUpperCase() && !(caseless && name === name.toLowerCase())) || piped(s, v, c)) return false  // all capitals (an env name)
   const w = s.slice(v, v + 201), nl = w.indexOf('\n')
   if (nl < 0 && w.length > 200) return false
   let body = nl < 0 ? w : w.slice(0, nl)
@@ -341,20 +342,22 @@ function wordRun([run, tail]: [RegExp, RegExp], s: string, pos: number, c: ScanC
     const m = searchFrom(run, s, pos)
     if (!m) return null
     const a = m.index, e = a + m[0].length, t = searchFrom(tail, s, e)
-    if (t) { const cls = keyClass(s, a, e, true, c.plain); if (cls && ok(cls, a, e, e + t[0].length)) return fakeMatch(s, a, e + t[0].length) }
+    // a run that holds an English or German key word is left to the released rules (their windows and exemptions; nothing changes for those words)
+    if (t && !releasedWord(s.slice(a, e))) { const cls = keyClass(s, a, e, true, c.plain); if (cls && ok(cls, a, e, e + t[0].length)) return fakeMatch(s, a, e + t[0].length) }
     pos = e
   }
 }
 const wordSearch = (rx: [RegExp, RegExp], s: string, pos: number, c: ScanCache) => wordRun(rx, s, pos, c, cls => cls === 'secret')
 const wordAddSearch = (rx: [RegExp, RegExp], s: string, pos: number, c: ScanCache) =>
-  wordRun(rx, s, pos, c, (cls, a, e, v) => cls === 'secret' || !(codeValue(s, v, c) || harmless(s, v, s.slice(a, e), a, c.line ??= newLine())))
+  wordRun(rx, s, pos, c, (cls, a, e, v) => cls === 'secret' || !(codeValue(s, v, c) || harmless(s, v, s.slice(a, e), a, c.line ??= newLine(), true)))
 function wordFlagSearch([name]: [RegExp, RegExp], s: string, pos: number, c: ScanCache): RegExpExecArray | null {
   for (;;) {
     const m = searchFrom(name, s, pos)
     if (!m) return null
     const ne = m.index + m[0].length
     pos = ne
-    if (!m[1] || !keyClass(s, m.index + 2, ne, false, c.plain)) continue
+    // a flag name the released flag rows take (a released word, and a name of their characters only) is theirs
+    if (!m[1] || (RELEASED_FLAG.test(m[1]) && /^[A-Za-z0-9_üÜ-]*$/.test(m[1])) || !keyClass(s, m.index + 2, ne, false, c.plain)) continue
     let v = ne
     if (s[ne] === '=') v++
     else { while (s[v] === ' ' || s[v] === '\t') v++; if (v === ne) continue }
@@ -363,6 +366,19 @@ function wordFlagSearch([name]: [RegExp, RegExp], s: string, pos: number, c: Sca
 }
 const SCANNERS: Record<string, typeof lazySearch> = { key: keySearch, flag: flag848Search, 'key+': keySearch, 'flag+': flagAddSearch, word: wordSearch, 'key+w': wordAddSearch, 'flag+w': wordFlagSearch }
 const WORD_RUN = /[\p{L}\p{M}\p{Nd}_.-]+/gu
+// the key / flag words of the released rules (SPAN_RULES 'key', ADD_RULES 'key+' and 'flag+'): a run or flag name holding one is theirs
+const RELEASED_KEY = new RegExp(`${(SPAN_RULES[0]![1] as [RegExp, RegExp])[0].source}|${(ADD_RULES[0]![1] as [RegExp, RegExp])[0].source}`, 'gi')
+// the released key rule takes this run: a released key word in it ('pin' / 'pincode' only at a word or camel-case boundary: pinWord) whose name run
+// (NAME_RUN) reaches the end of the run, so the released tail starts at the same separator
+const NAME_REST = /^[A-Za-z0-9_ÄÖÜäöüß-]*$/
+function releasedWord(run: string): boolean {
+  for (const m of run.matchAll(RELEASED_KEY)) {
+    const e = m.index + m[0].length
+    if ((!/^pin/i.test(m[0]) || pinWord(run, m.index, e)) && NAME_REST.test(run.slice(e))) return true
+  }
+  return false
+}
+const RELEASED_FLAG = new RegExp(`${(SPAN_RULES[1]![1] as [RegExp, RegExp])[1].source}|${(ADD_RULES[2]![1] as [RegExp, RegExp])[1].source}`, 'i')
 // the rows of the key words (pass 1's 'key' / 'flag' rows and pass 2's 'key+' row, for the listed words): tails as SPAN_RULES 'key' and ADD_RULES 'key+'
 const WORD_SPAN_RULES: [string, [RegExp, RegExp], boolean][] = [['word', [WORD_RUN, /["']?[ \t]*[:=][ \t]*/y], true], ['flag+w', [/--([\p{L}\p{M}\p{Nd}_-]*)/gu, /(?:)/], false]]
 const WORD_ADD_RULES: [string, [RegExp, RegExp], boolean][] = [['key+w', [new RegExp(WORD_RUN.source, 'gu'), /[*_]{0,3}(?:\\{1,7})?["']?[*_]{0,3}[ \t]*[:=][ \t]*/y], false]]
@@ -737,8 +753,9 @@ export function startSpans(t: string, view = false): [number, number][] {
     && n.toUpperCase().split('_').every(x => WEAK_SEGS.has(x) || !START_SEGS.has(x)) && harmless(t, v, n, k, line)
   const shape = (p: number): number => {
     let m: RegExpExecArray | null
-    if ((m = searchFrom(START_NV, t, p)) && (secretKey848(m[1]!) || envSecretX(m[1]!) || listedName(m[1]!, !view))) return p + m[0].length
-    if ((m = searchFrom(START_NV_JSON, t, p)) && (secretKey848(m[1]!) || envSecretX(m[1]!) || listedName(m[1]!, !view))) return p + m[0].length
+    // the released readings first, then the readings with names in any script (the released match stays a match)
+    for (const rx of [START_NV_848, START_NV, START_NV_JSON_848, START_NV_JSON])
+      if ((m = searchFrom(rx, t, p)) && (secretKey848(m[1]!) || envSecretX(m[1]!) || listedName(m[1]!, !view))) return p + m[0].length
     if ((m = searchFrom(START_ENV, t, p)) && envSecretX(m[1]!) && !(m[1] === 'auth' && m[2] === ':' && !(/[A-Za-z]/.test(t[p + m[0].length] ?? '') && piped(t, p, line)) && searchFrom(START_AUTH_KEEP, t, p + m[0].length))) return weak(m[1]!, p, p + m[0].length) ? -1 : p + m[0].length
     if ((m = searchFrom(START_PGPASS, t, p))) return p + m[0].length
     return -1
@@ -851,17 +868,23 @@ const inflectedSpans = (t: string): [number, number][] => INFLECTED.flatMap(rx =
 // 8.4.22: a secret key word (any word secretKey knows, German too) whose value stands on a LATER line ('Passwort lautet:\n\nX', 'password:\n\nX'): the first
 // non-empty line after it is hidden, nothing beyond that line. A listed phrase ('mot de passe:') is read with up to three words before the key (BREAK_PRE). The word starts at a word boundary (one try per word: linear); a filler (lautet, ist, is ...)
 // may stand before the ':' / '=', which is always required (hard-wrapped prose 'The secret was\n...' keeps its next line). The value is read in a lookahead, so a key word on the value's line is matched too.
-const BREAK_PRE = /(?<![\p{L}\p{M}\p{N}_.-])(?:[\p{L}\p{M}\p{N}_.-]{1,64}[ \t]){1,3}$/u
-const BREAK_KEY = /(?<![\p{L}\p{M}\p{N}_.-])([\p{L}\p{M}\p{N}_.-]{1,64})[*_"'`]{0,3}(?:[ \t]{1,4}(?:lautet|ist|is)(?![\p{L}])[*_"'`]{0,3})?[ \t]*[:=][*_"'`]{0,3}[ \t]*(?=(?:\r?\n[ \t]*)+([^\s][^\n]*))/dgu
+// Two readings, spans of both: the released key run (letters, digits, '_', '.', '-'; a combining mark ends it, as in v8.4.30) and a run that also takes
+// marks (a key word of a script written with marks: 'पासवर्ड:'). BREAK_PRE likewise.
+const BREAK_READINGS: [RegExp, RegExp][] = [
+  [/(?<![\p{L}\p{N}_.-])([\p{L}\p{N}_.-]{1,64})[*_"'`]{0,3}(?:[ \t]{1,4}(?:lautet|ist|is)(?![\p{L}])[*_"'`]{0,3})?[ \t]*[:=][*_"'`]{0,3}[ \t]*(?=(?:\r?\n[ \t]*)+([^\s][^\n]*))/dgu,  // v8.4.30's BREAK_KEY
+   /(?<![\p{L}\p{N}_.-])(?:[\p{L}\p{N}_.-]{1,64}[ \t]){1,3}$/u],
+  [/(?<![\p{L}\p{M}\p{N}_.-])([\p{L}\p{M}\p{N}_.-]{1,64})[*_"'`]{0,3}(?:[ \t]{1,4}(?:lautet|ist|is)(?![\p{L}])[*_"'`]{0,3})?[ \t]*[:=][*_"'`]{0,3}[ \t]*(?=(?:\r?\n[ \t]*)+([^\s][^\n]*))/dgu,
+   /(?<![\p{L}\p{M}\p{N}_.-])(?:[\p{L}\p{M}\p{N}_.-]{1,64}[ \t]){1,3}$/u],
+]
 function breakSpans(t: string, view = false): [number, number][] {
   if (!t.includes('\n')) return []
   const out: [number, number][] = []
-  for (const m of t.matchAll(BREAK_KEY)) {
+  for (const [key, before] of BREAK_READINGS) for (const m of t.matchAll(key)) {
     // a listed phrase ('mot de passe:'): the key with the up to three words before it on its line
-    const pre = view ? undefined : BREAK_PRE.exec(t.slice(Math.max(0, m.index - 200), m.index))?.[0]
+    const pre = view ? undefined : before.exec(t.slice(Math.max(0, m.index - 200), m.index))?.[0]
     if (secretKey(m[1]!) || (pre && secretKey(pre + m[1]!))) out.push(m.indices![2]! as [number, number])  // the value in a lookahead: the next key word is found too
   }
-  return out
+  return mergeSpans(out)
 }
 // view = t is the match reading of a text: a listed phrase is not read on it (a phrase counts only in its plain form)
 const pass2 = (t: string, view = false) => mergeSpans(addSpans(t), startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view))

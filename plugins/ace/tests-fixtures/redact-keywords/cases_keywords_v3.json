@@ -8414,12 +8414,12 @@
   "id": "class:118",
   "source": "class",
   "input": "Passwört: \"violet pancake orbit drummer\"",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "violet pancake orbit drummer"
   ],
-  "note": "a word that is not on the list"
+  "must_keep": [],
+  "note": "list v3: passwort is listed in ASCII, so the fold reads this spelling as passwort and the value goes (v8.4.30 left it readable)"
  },
  {
   "id": "class:119",
@@ -9063,12 +9063,12 @@
   "id": "class:182",
   "source": "class",
   "input": "Passwört: Kd7!wq9Zx2Lm",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "Kd7!wq9Zx2Lm"
   ],
-  "note": "a word that is not on the list"
+  "must_keep": [],
+  "note": "list v3: passwort is listed in ASCII, so the fold reads this spelling as passwort and the value goes (v8.4.30 left it readable)"
  },
  {
   "id": "class:183",
@@ -10082,5 +10082,199 @@
    "sekretit: Zq9xK7wP"
   ],
   "note": "the plural is another word; the listed word is sekreti"
+ },
+ {
+  "id": "own3:removed.秘密",
+  "source": "own3",
+  "input": "秘密：Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "list v3: the bare noun 秘密 (secret) is off the list; ordinary sentences end in it before a colon"
+ },
+ {
+  "id": "own3:removed.비밀",
+  "source": "own3",
+  "input": "비밀: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "list v3: the bare noun 비밀 (secret) is off the list; ordinary sentences end in it before a colon"
+ },
+ {
+  "id": "own3:removed.ความลับ",
+  "source": "own3",
+  "input": "ความลับ: Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "list v3: the bare noun ความลับ (secret) is off the list; ordinary sentences end in it before a colon"
+ },
+ {
+  "id": "own3:removed.シークレット",
+  "source": "own3",
+  "input": "シークレット：Zq9xK7wP",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "list v3: the bare noun シークレット (secret) is off the list; ordinary sentences end in it before a colon"
+ },
+ {
+  "id": "own3:ordinary.zh-Hans",
+  "source": "own3",
+  "input": "这不是什么秘密：我们明天发布新版本",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "这不是什么秘密：我们明天发布新版本"
+  ],
+  "note": "an ordinary sentence ending in the noun for secret before a colon"
+ },
+ {
+  "id": "own3:ordinary.zh-Hant",
+  "source": "own3",
+  "input": "這不是什麼秘密：我們明天發布新版本",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "這不是什麼秘密：我們明天發布新版本"
+  ],
+  "note": "an ordinary sentence ending in the noun for secret before a colon"
+ },
+ {
+  "id": "own3:ordinary.ja",
+  "source": "own3",
+  "input": "成功の秘密：毎日の練習",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "成功の秘密：毎日の練習"
+  ],
+  "note": "an ordinary sentence ending in the noun for secret before a colon"
+ },
+ {
+  "id": "own3:ordinary.ja-katakana",
+  "source": "own3",
+  "input": "トップシークレット：新作映画の公開日",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "トップシークレット：新作映画の公開日"
+  ],
+  "note": "an ordinary sentence ending in the noun for secret before a colon"
+ },
+ {
+  "id": "own3:ordinary.ko",
+  "source": "own3",
+  "input": "성공의 비밀: 꾸준한 연습",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "성공의 비밀: 꾸준한 연습"
+  ],
+  "note": "an ordinary sentence ending in the noun for secret before a colon"
+ },
+ {
+  "id": "own3:ordinary.th",
+  "source": "own3",
+  "input": "นี่ไม่ใช่ความลับ: เราจะเปิดตัวพรุ่งนี้",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "นี่ไม่ใช่ความลับ: เราจะเปิดตัวพรุ่งนี้"
+  ],
+  "note": "an ordinary sentence ending in the noun for secret before a colon"
+ },
+ {
+  "id": "own3:added.secreto",
+  "source": "own3",
+  "input": "secreto: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "secreto: "
+  ]
+ },
+ {
+  "id": "own3:added.passwort",
+  "source": "own3",
+  "input": "{\"passwort\": \"Zq9xK7wP\"}",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "{\"passwort\": "
+  ]
+ },
+ {
+  "id": "own3:added.kennwort",
+  "source": "own3",
+  "input": "export KENNWORT=Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "export KENNWORT="
+  ]
+ },
+ {
+  "id": "own3:added.zugangsdaten",
+  "source": "own3",
+  "input": "./run --zugangsdaten Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "./run --zugangsdaten "
+  ]
+ },
+ {
+  "id": "own3:added.schlüssel",
+  "source": "own3",
+  "input": "curl -H \"x-schlüssel: Zq9xK7wP\" https://h.example.test",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "curl -H \"x-schlüssel: "
+  ]
+ },
+ {
+  "id": "own3:added.schluessel",
+  "source": "own3",
+  "input": "- name: schluessel\n  value: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "- name: schluessel"
+  ]
+ },
+ {
+  "id": "own3:added.geheimnis",
+  "source": "own3",
+  "input": "geheimnis:\n\nZq9xK7wP\n\nnext",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "next"
+  ]
  }
 ]

@@ -33,7 +33,7 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
 - **Trivial texts are not learned.** A text that is nothing but one ace command or `/plugin` line is skipped; a brief that mentions one is not skipped by this rule.
 - **Redaction before anything leaves the machine**, with one rule set (`mod/lib/redact.ts`): secret-named keys (English
   and German, and the listed words for password, passphrase, secret, PIN and token of other languages,
-  `tests-fixtures/redact-keywords/key_words_v2.json`, with the treatment of the English word), known
+  `tests-fixtures/redact-keywords/key_words_v3.json`, with the treatment of the English word), known
   token prefixes (AWS, Google, GitLab, Stripe, Hugging Face, GitHub, Slack, npm, `sk-` keys, JWTs), PEM private
   keys, `.env`-style lines (also behind a `grep -n`, `cat -n` or YAML `- ` prefix), `user:password@host`, `.netrc`,
   `.pgpass`, docker `auth`, Netscape cookie-jar lines, PHP `define('..._KEY', ...)` and long high-entropy strings.
@@ -82,8 +82,11 @@ on lines of their own), a `name:` / `value:` pair with a blank line between the 
 line, then `value: x`: only directly adjacent lines count), a YAML flow-style pair on one line (`{name: DB_PASSWORD,
 value: x}`), a JSON name/value value that is never closed (broken JSON such as `{"name": "API_KEY", "value": "abc\"`, where
 the last quote is escaped), a percent-escaped key or separator (`%3D`), a value behind a word that is not on the key word
-list, a listed phrase that is not in its plain form (`motDePasse`, two blanks or an escape inside it) and a
-secret told in a sentence without a `:` or `=`. Full-width ASCII, Unicode spaces, invisible characters such as U+200B, the
+list, plural and inflected forms of a listed word (the English words are matched in them), a listed phrase whose words
+are not joined by exactly one ordinary space, `_` or `-` (any other character between them leaves the value readable; a
+no-break space after the phrase, as French typography puts it before a colon, is fine), and a secret told in a sentence
+without a `:` or `=`. In Chinese, Japanese, Korean and Thai a listed word at the end of a longer word or sentence before a
+colon also hides the rest of the line. Full-width ASCII, Unicode spaces, invisible characters such as U+200B, the
 look-alike letters U+212A, U+017F, U+0130, U+0131 and `\uXXXX` escapes are read through for the key words.
 Do not paste secrets into prompts or commands.
 Personal data it does not recognize: names and postal addresses, internationalized domains (`xn--…` or non-ASCII) and quoted

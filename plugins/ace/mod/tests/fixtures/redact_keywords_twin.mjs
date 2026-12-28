@@ -7,8 +7,8 @@ const json = (f) => readFileSync(new URL('../../../tests-fixtures/redact-keyword
 const ts = (f) => readFileSync(new URL(f, dir), 'utf8')
 const bad = []
 const w = /^export const TEXT = (".*")$/m.exec(ts('../../lib/redact_key_words.ts'))
-if (!w || JSON.parse(w[1]) !== json('key_words_v2.json')) bad.push('key_words_v2.json / lib/redact_key_words.ts')
+if (!w || JSON.parse(w[1]) !== json('key_words_v3.json')) bad.push('key_words_v3.json / lib/redact_key_words.ts')
 const c = /^export default (".*")$/m.exec(ts('redact_keywords_cases.ts'))
-if (!c || JSON.parse(c[1]) !== json('cases_keywords_v2.json')) bad.push('cases_keywords_v2.json / redact_keywords_cases.ts')
+if (!c || JSON.parse(c[1]) !== json('cases_keywords_v3.json')) bad.push('cases_keywords_v3.json / redact_keywords_cases.ts')
 if (bad.length) { console.error('differ, regenerate both: ' + bad.join(', ')); process.exit(1) }
 console.log('redact_keywords twins ok')

@@ -28,7 +28,8 @@
 // stays hidden (property test, no exception list).
 export const REDACT_BLOCK = 500
 // German credential words: key names exactly like 'password' (8.4.21). 'pin' only at a word boundary (lib/redact.ts pinWord: 'spin' stays).
-const DE = 'passwort|kennwort|zugangsdaten|schl(?:ü|ue)ssel|geheimnis'
+// exported for the test that every one of them is on the key word list (lib/redact_key_words.ts), so the two cannot drift apart
+export const DE = 'passwort|kennwort|zugangsdaten|schl(?:ü|ue)ssel|geheimnis'
 const DE_FLAG = `${DE}|(?<![a-z])pin(?:code)?(?![a-z])`
 const KEYS = `password|passwd|passphrase|pwd|secret|token|credential|authorization|cookie|api[-_]?key|${DE}|pin(?:code)?`
 export const SPAN_RULES: [string, RegExp | [RegExp, RegExp], boolean][] = [
@@ -144,6 +145,9 @@ export const START = /[\n\r]|["']|\\[nr]|<<<[ \t]*|(?:(?<![A-Za-z0-9_])|(?<=\\[n
 // a YAML '- '); the shapes are tried right after the blanks first, then after this prefix (a pgpass host:port: reads like a grep prefix)
 export const START_LINE_HEAD = /[ \t]*[+-]*[ \t]*(?:[0-9]+(?:[\t→]|\\t)|[^ \t\r\n:"'\\]{1,256}:[0-9]+:|[^ \t\r\n:"'\\]{1,256}-[0-9]+-|[0-9]+[:-])?[+-]*[ \t]*(?:-[ \t]+)?/y
 export const START_HEAD = /[ \t]*(?:-[ \t]+)?/y
+// the released (v8.4.30) readings of START_NV / START_NV_JSON, tried first; the readings below take names in any script beside them
+export const START_NV_848 = /name:[ \t]*(?:\\?["'])?([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/y
+export const START_NV_JSON_848 = /(?:name|key)\\?"[ \t]*:[ \t]*\\?"([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})\\?"[ \t]*,[ \t]*\\?"value\\?"[ \t]*:[ \t]*(?=\\?")/y
 export const START_NV = /name:[ \t]*(?:\\?["'])?([\p{L}_][\p{L}\p{M}\p{N}_.-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/yu
 // a JSON name / value object inside a string ({\"name\": \"X\", \"value\": \"Y\"}: escaped quotes), read from the quote before 'name'
 export const START_NV_JSON = /(?:name|key)\\?"[ \t]*:[ \t]*\\?"([\p{L}_][\p{L}\p{M}\p{N}_.-]{0,127})\\?"[ \t]*,[ \t]*\\?"value\\?"[ \t]*:[ \t]*(?=\\?")/yu
