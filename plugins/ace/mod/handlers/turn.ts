@@ -27,6 +27,7 @@ import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotT
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
 export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
   if (key === 'main') L.mainSeen = 0
+  if (key === 'main' && typeof state?.task_session_id === 'string' && state.task_session_id) { const r = L.reapedMain ??= new Set(); if (r.size > 500) r.clear(); r.add(state.task_session_id) }
   // '' = this task's search rendered nothing: the previous task's copy goes too, so a compaction re-inserts nothing
   if (key === 'main' && state?.rendered_context) await writePrivate($, `${s.sdir}/rendered-main.txt`, state.rendered_context)
   if (key === 'main' && state?.rendered_context === '') await rm($, `${s.sdir}/rendered-main.txt`)
@@ -67,7 +68,8 @@ async function userMessagesRow($: any, s: Sess, typed: (NonNullable<Taken> & { q
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop', effortEvent: string | undefined,
   legacySummaryCap = 2000, usedText = answer, anchorId: string | null = null,
   partial?: { follow: { text: string; truncated: boolean; ts: string; answer_end?: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null; outcome?: { why?: string; skip?: string } },  // outcome: why a partial learn sent nothing (skipped / parked / no_python / not_sent); skip: the skip rule's own word
-  deferred?: { answer?: string; evalOk?: boolean; onUnsent?: () => Promise<void> }): Promise<boolean | 'later'> {  // 8.4.25 deferred: the task was delegated; answer = its stored ORIGINAL answer (evalOk: a partial trace may self-eval)  // anchorId: the turn anchor, the task id a missing / unreadable state cannot give
+  deferred?: { answer?: string; evalOk?: boolean; onUnsent?: () => Promise<void> },
+  noState?: { anchor_from: string | null; anchor_deferred: boolean; session_dir_recreated: boolean }): Promise<boolean | 'later'> {  // noState: a turn end's facts for the no-state row (turnComplete)  // 8.4.25 deferred: the task was delegated; answer = its stored ORIGINAL answer (evalOk: a partial trace may self-eval)  // anchorId: the turn anchor, the task id a missing / unreadable state cannot give
   const t0 = await $.clock.now()
   const agentId = key === 'main' ? undefined : key
   const recs = await takeTools($, L, s, key)
@@ -96,7 +98,11 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   }
   if (!state) {
     await clearTools($, L, s, key)
-    if (hook === 'Stop') await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: unreadable ? 'state_unreadable' : 'no_task_state', task_session_id: anchorId, source: 'mod' })
+    // which path got here (closed words / booleans): anchor_from prompt | pending | state | turn_end (turnStart / turnComplete), anchor_deferred (the deferral
+    // marker named the anchor), session_dir_recreated (this turn recreated the session folder), all null when no turn end called (a deferred / peer close,
+    // a session end or start); task_ended_before: this load already reaped that task id (memory only: a reload forgets)
+    if (hook === 'Stop') await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: unreadable ? 'state_unreadable' : 'no_task_state', task_session_id: anchorId,
+      ...(noState ?? { anchor_from: null, anchor_deferred: null, session_dir_recreated: null }), task_ended_before: !!anchorId && !!L.reapedMain?.has(anchorId), source: 'mod' })
     return false
   }
   // 8.4.21: this task's mid-turn texts, taken out of the buffer now (with the state and the tools): a new prompt may start while a self-eval runs
@@ -417,10 +423,13 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
       L.turnSeen = 0
       L.mainTurn = e.turnId  // 8.4.21: the turn a typed text can be delivered into
       let anchor: string | null | undefined = L.pendingMain
+      let from = 'prompt'  // where the anchor came from: prompt (bound by prompt.submit in this load), pending (a waiting prompt promoted here), state (the main state on disk)
       if (anchor === undefined) { // no prompt.submit bound: a prompt that waited for this turn, else what is on disk (hot reload)
+        from = 'state'
         const s = await ensure($, L)
         const pend = s && (await readJson($, pendingFile(s)) ?? await readJson($, pendingFile830(s)))  // Round 10 / L2: an 8.3.0 file too
         if (s && pend && pendingMatches(pend, e.text)) {
+          from = 'pending'
           // 8.4.18: the promoted prompt overwrites the main state: the task it overwrites (a deferred one) ends here, visibly
           const old = (await readState($, s, 'main'))?.task_session_id
           await endRow($, L, s, { event: 'task_replaced', by: 'promoted_pending', task_session_id: old })
@@ -437,6 +446,7 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
         } else anchor = (s && (await readState($, s, 'main'))?.task_session_id) ?? null
       }
       L.turnAnchor.set(e.turnId, anchor as string | null)
+      { const f = L.turnAnchorFrom ??= new Map(); if (f.size > 500) f.clear(); f.set(e.turnId, from) }
       // a turn bound to nothing: why, for its turn_end row (the prompt said it; a load that never heard the prompt reads the turn's text)
       if (anchor === null) { const w = L.turnWhy ??= new Map(); if (w.size > 500) w.clear(); w.set(e.turnId, L.pendingWhy ?? (wakeKind(e.text) === 'none' ? 'not_a_wake' : 'no_record')) }
       L.pendingMain = undefined
@@ -510,6 +520,11 @@ async function countTurn($: any, L: Load, s: Sess, e: any, anchor: string | null
 
 export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: HookArgs<'turn.complete'>[1], next: HookArgs<'turn.complete'>[2]) {
   const res = await next(e)
+  // the main turn_end row's opener, read before countTurn takes it: the closed set 'person' | a PromptOrigin kind word (lib/text.ts PROMPT_ORIGIN_KINDS:
+  // composer, bridge, sdk, task-notification, scheduled-trigger, peer, peer-send-message, projects-relay, channel, coordinator, observer, observer-activity,
+  // auto-continuation, unclassified, slack-ping, plugin; the learned machine kinds are among them) | 'other' (handlers/prompt.ts, the promoted prompt above);
+  // null = no prompt opened this turn in this load (a reload, a command that opened no task). A sub-agent's row has none.
+  const opener = (e as any).agentId === undefined ? L.turnOpener ?? null : undefined
   let s: Sess | null = null
   let line: string | undefined  // item 2: shown beneath the answer when this hook dispatched the main learn
   // the ONE text-free turn_end row of this turn end (written after the branches, also where no other row is written). attached: own (the turn's own task),
@@ -537,7 +552,8 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       const state = await readState($, s, 'main')
       // undefined = this load never heard the turn start (reload): the task on disk is that turn's. null = machine turn.
       const anchor = L.turnAnchor.has(e.turnId) ? L.turnAnchor.get(e.turnId) : state?.task_session_id
-      L.turnAnchor.delete(e.turnId)
+      const anchorFrom = L.turnAnchor.has(e.turnId) ? L.turnAnchorFrom?.get(e.turnId) ?? null : 'turn_end'  // turn_end: the task on disk now
+      L.turnAnchor.delete(e.turnId); L.turnAnchorFrom?.delete(e.turnId)
       if (L.mainTurn === e.turnId) L.mainTurn = undefined
       if (e.reason === 'answer' && !e.isAborted) await noteAnswer($, L, s, e.answer).catch(() => {})
       const effort = L.stopEffort; L.stopEffort = undefined
@@ -605,10 +621,14 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       } else {
         const wasDeferred = !!anchor && (await deferredAnchor($, L, s)) === anchor
         const stored = wasDeferred ? await readDeferAnswer($, s, anchor!).catch(() => undefined) : undefined
+        // no state: the facts of this turn end for learn's no-state row, read before the deferral is cleared. deferredAnchor needs the state, so the raw marker;
+        // ensure() above recreates a missing session folder, so "does it exist" is always yes here: whether THIS turn recreated it is the fact
+        const noState = state ? undefined : { anchor_from: anchorFrom, anchor_deferred: (L.deferred ?? (await readText($, deferFile(s)))?.trim()) === anchor,
+          session_dir_recreated: e.turnId !== undefined && L.folderTurn === e.turnId }
         await clearDeferred($, L, s)
         te = !state ? { task_session_id: anchor ?? null, attached: 'cleared', tools, reason: 'no_state' }
           : { task_session_id: anchor ?? null, attached: wasDeferred ? 'deferred' : ownOf(state, true), tools, ...seqOf(state) }
-        if ((await learn($, L, s, 'main', e.answer, 'Stop', effort, undefined, undefined, anchor ?? null, undefined, wasDeferred ? { answer: stored } : undefined)) === true) line = learnLine(review)
+        if ((await learn($, L, s, 'main', e.answer, 'Stop', effort, undefined, undefined, anchor ?? null, undefined, wasDeferred ? { answer: stored } : undefined, noState)) === true) line = learnLine(review)
       }
     } else {
       const effort = L.agentEffort.get(agentId)
@@ -628,7 +648,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
     te ??= { task_session_id: null, attached: 'cleared', tools: 0, reason: 'error' }  // thrown before its row was set: still exactly one turn_end
     if (s) await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'Stop', location: 'mod.turn.complete', error: String(err).slice(0, 300), source: 'mod' }).catch(() => {})
   }
-  if (s && te) await relLog($, s, { timestamp: await nowIso($), event: 'turn_end', session_id: s.sessionId, agent_id: ((e as any).agentId as string | undefined) ?? null, ...te, source: 'mod' }).catch(() => {})
+  if (s && te) await relLog($, s, { timestamp: await nowIso($), event: 'turn_end', session_id: s.sessionId, agent_id: ((e as any).agentId as string | undefined) ?? null, ...te, ...(opener !== undefined ? { opener } : {}), source: 'mod' }).catch(() => {})
   return line ? { ...res, text: line } : res
 }
 

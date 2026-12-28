@@ -127,6 +127,9 @@ export type Load = {
   receiptDrain?: Promise<void>                   // 8.4.25: the show receipt drain in flight (single flight; session.end awaits it)
   pendingWhy?: string                            // wake continuation: why the next main turn.start is bound to nothing (no_record / not_a_wake), for its turn_end row
   turnWhy?: Map<string, string>                  // main turnId -> that reason (turn.start .. turn.complete)
+  turnAnchorFrom?: Map<string, string>           // main turnId -> where turn.start took its anchor (prompt / pending / state), for the no_task_state row
+  folderTurn?: string                            // the main turn in flight when this load last (re)created the session folder (noteFolder)
+  reapedMain?: Set<string>                       // main task ids this load reaped (learned, skipped, abstained), for the no_task_state row; memory only
   agentTurnSeen?: Map<string, number>            // agentId -> tool.call events of its current turn (the turn_end row's tools)
   folderCreated?: string                         // the session folder this load created (noteFolder): a headless end removes only a folder it made
   launchUnreadable?: Set<string>                  // the `why` words of launch_record_unreadable rows already written in this load (one row per why; io/continuation.ts)
@@ -148,6 +151,7 @@ export async function noteFolder($: any, L: Load, s: Sess): Promise<void> {
     if (first) await writePrivate($, seen, '').catch(() => {})
     await writePrivate($, `${s.sdir}/mod-created`, '').catch(() => {})
     L.folderCreated = s.sdir
+    L.folderTurn = L.mainTurn
     await relLog($, s, { timestamp: await nowIso($), event: 'session_folder_created', session_id: s.sessionId, first, source: 'mod' }).catch(() => {})
   } catch { /* evidence only */ }
 }
