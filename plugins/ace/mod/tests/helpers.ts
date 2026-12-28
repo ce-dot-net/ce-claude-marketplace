@@ -72,6 +72,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   mockClock?: boolean  // 8.2.0: $.clock timers held on mock.clock (h.clock.advance moves them); clock.now follows it
   claimed?: boolean  // 8.1.4: the detached learn child already claimed the trace (the parent's `mv` finds nothing)
   update?: (argv: string[]) => { exitCode?: number; killed?: boolean } | undefined | Promise<{ exitCode?: number; killed?: boolean } | undefined>  // round 4: `<claude> plugin update ...` answers (never really run); round 5: may resolve later
+  acctHomeRun?: (res: (exitCode: number, stdout: string, stderr?: string) => any) => any  // the account-home lookup's answer (a failed or pending lookup); default: a passwd line with HOME
   sinkFail?: boolean  // Round 10 / T4: the ACE_TRACE_SINK write fails (SINK_WRITE_SH exit 1)
   statFail?: (path: string) => string | undefined  // 8.4.14: a fs.stat that fails with this message (a non-ENOENT I/O error)
   onClaim?: (claimPath: string) => void  // 8.4.14: runs right after this denial won the debounce claim (another racer acts before its stamp write)
