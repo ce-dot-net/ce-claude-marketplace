@@ -248,3 +248,13 @@ test('U2: pin, pincode and pwd are no prose key words; their separator forms sta
   // the PHP define() form is layer 8's: exactly the value goes, the quotes and the call stay
   expect(redact("define('DB_PASSWORD', '01ehptlfp4ah');")).toBe("define('DB_PASSWORD', '[redacted:php-define]');")
 })
+
+// U2, review of 8f15f7b1: the define() form is skipped only where layer 8's own span covers the value; pin, pincode and pwd count as U2 words only with
+// a copula of the older prose rule (is / ist / lautet) between the word and the value
+test('U2: define() only where layer 8 hides the value; pin / pincode / pwd with a copula', () => {
+  for (const t of ["define('DB_CREDENTIAL', 'Zq9xK7wP');", "define('DB_SENHA', 'Zq9xK7wP');", "define('DB_PASSWORD', trim('Zq9xK7wP'));",
+    "define('APP_NAME', 'demo'); my password is Zq9xK7wP", "define('DB_PASSWORD', 'x1'); my password is Zq9xK7wP", 'my pwd is ' + V, 'das pwd lautet ' + V, 'the pincode is ' + V])
+    expect([t, redact(t).includes(V)]).toEqual([t, false])
+  expect(redact("define('DB_PASSWORD', '01ehptlfp4ah');")).toBe("define('DB_PASSWORD', '[redacted:php-define]');")
+  for (const t of ['pin lodash@4.17.21', 'echo $PWD > out_v2.txt', 'pin the file ab12_report.py', 'pwd && ls build_v2x/']) expect(redact(t)).toBe(t)
+})

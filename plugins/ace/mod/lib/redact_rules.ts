@@ -118,6 +118,9 @@ export const PROSE_GAP = 40
 export const PROSE_TOKEN = /[!-~]{8,}/g
 // pin, pincode and pwd are left out on purpose (a count on ordinary text: 'pin' a version or a file, '$PWD'); they stay key words of the separator rules
 export const PROSE_EN = /(?<![\p{L}\p{M}])(?:password|passwd|passphrase|secret|credential)s?(?![\p{L}\p{M}])/giu
+// pin, pincode and pwd count only with a copula of the older prose rule (CRED_PROSE: is / ist / lautet) right after them ('my pwd is X'): the word and
+// the copula together are the key word
+export const PROSE_EN_COPULA = /(?<![\p{L}\p{M}])(?:pin(?:-?code)?|pwd)s?(?![\p{L}\p{M}])[*_]{0,3}[ \t]{1,4}(?:ist|is|lautet)(?![\p{L}\p{M}])/giu
 export const PROSE_KEEP = /^(?:v?[0-9]+(?:\.[0-9]+)+(?:[-+][0-9A-Za-z.+-]*)?[,?]?|[A-Za-z][A-Za-z0-9+.-]*:\/\/[^@]*|[0-9a-f]{7,64}[.,?]?)$/
 export const PROSE_PATH = /^(?:\/|~\/|\.{1,2}\/|[A-Za-z]:\\)/
 export const PROSE_SEGMENT = /^(?:|\.{1,2}|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]{1,8})*)$/

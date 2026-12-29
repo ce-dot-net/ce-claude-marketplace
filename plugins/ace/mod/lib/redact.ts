@@ -28,7 +28,7 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, PROSE_ATTACHED, PROSE_DIRECT, PROSE_EN, PROSE_GAP, PROSE_KEEP, PROSE_PATH, PROSE_SEGMENT, PROSE_TOKEN, EMAIL_LOCAL, EMAIL_DOMAIN, EMAIL_SHORT, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, PROSE_ATTACHED, PROSE_DIRECT, PROSE_EN, PROSE_EN_COPULA, PROSE_GAP, PROSE_KEEP, PROSE_PATH, PROSE_SEGMENT, PROSE_TOKEN, EMAIL_LOCAL, EMAIL_DOMAIN, EMAIL_SHORT, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm, OPEN_SECRET } from './redact_words'
@@ -945,14 +945,17 @@ const PROSE_WRAPPING = /^["'`*_()[\]{}<>\\.,;:!?]+|["'`*_()[\]{}<>\\.,;:!?]+$/g
 const proseQualifies = (raw: string) => (shapeOf(raw) || shapeOf(raw.replace(PROSE_WRAPPING, ''))) && !PROSE_KEEP.test(raw)
 // a path-like token: a root or relative prefix, every segment a plain word or file name, none of the secret shape
 const pathLike = (v: string) => PROSE_PATH.test(v) && v.replace(/^[A-Za-z]:/, '').split(/[\/\\]/).every(x => (x === '~' || PROSE_SEGMENT.test(x)) && !shapeOf(x))
-const PROSE_DEFINE = /\bdefine\([ \t]*\\{0,16}["'][A-Za-z0-9_ÄÖÜäöü]*$/i
+// the value spans of layer 8's php-define row (its value group) and of its escaped reading (ESC_DEFINE, pass 2's escapedSpans)
+const PHP_DEFINE = new RegExp(FORMAT_RULES.find(r => r[0] === 'php-define')![1].source, 'gid')
+const defineSpans = (t: string): [number, number][] => /define\(/i.test(t)
+  ? [...[...t.matchAll(PHP_DEFINE)].map(m => m.indices![4]! as [number, number]), ...escapedSpans(t)] : []
 const PROSE_RUNS = /[\p{L}\p{M}\p{Nd}_.-]+/gu
 const PROSE_JOINED = /^(?:[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+[\p{L}\p{M}\p{Nd}]*)+/u  // the listed invisible characters (lib/redact_words.ts INVIS)
 export function sentenceSpans(t: string): [number, number][] {
   const out: [number, number][] = []
   if (!/[0-9]/.test(t)) return out
-  let stop = -1, stopAt = 0, run = 0, keyA = -1, keyB = -1
-  const finders: [RegExp, RegExpExecArray | null | undefined][] = [[new RegExp(PROSE_EN.source, 'giu'), undefined]]
+  let stop = -1, stopAt = 0, run = 0, keyA = -1, keyB = -1, defines: [number, number][] | undefined
+  const finders: [RegExp, RegExpExecArray | null | undefined][] = [[new RegExp(PROSE_EN.source, 'giu'), undefined], [new RegExp(PROSE_EN_COPULA.source, 'giu'), undefined]]
   if (OPEN_SECRET.source !== '(?:)' && /[^\x00-\x7f]/.test(t)) finders.push([new RegExp(OPEN_SECRET.source, 'giu'), undefined])
   const key = (a: number, b: number) => { if (b > keyB) { keyA = a; keyB = b } }
   for (const m of t.matchAll(PROSE_TOKEN)) {
@@ -978,8 +981,11 @@ export function sentenceSpans(t: string): [number, number][] {
     // a ':' or '=' attached to the word is the separator form (the key-word rules'; a word joined over a listed invisible character, 'گذرواژه‌ها', is one
     // word: its rest is skipped first); a path-like token is a path unless it follows the word or a copula
     const gap = t.slice(keyB, a + 1).replace(PROSE_JOINED, '')
-    // the PHP define('…KEY…', '…') form is layer 8's (php-define hides exactly the value): a key word inside the define() name is no told value
-    if (PROSE_DEFINE.test(t.slice(Math.max(0, keyA - 80), keyA))) continue
+    // the PHP define('…KEY…', '…') form is layer 8's where its own span covers the value (php-define, or its escaped reading in pass 2): there exactly
+    // the value goes; anywhere else the prose rule applies
+    if (defines === undefined) defines = defineSpans(t)
+    const core = m[0].replace(/^["'`*_()[\]{}<>\\.,;:!?]+/, ''), ca = a + m[0].length - core.length, cb = ca + core.replace(/["'`*_()[\]{}<>\\.,;:!?]+$/, '').length
+    if (defines.some(([x, y]) => x <= ca && cb <= y)) continue
     if (PROSE_ATTACHED.test(gap) || (pathLike(m[0].replace(/[.,?]$/, '')) && !PROSE_DIRECT.test(t.slice(keyB, a)))) continue
     out.push([a, b])
   }
