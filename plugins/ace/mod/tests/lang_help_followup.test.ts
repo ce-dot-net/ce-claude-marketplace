@@ -29,6 +29,12 @@ test('a long run that is mostly not dense-script text goes whole: a path with a 
     `コミット${HEX30}a3f9c2d84bが壊れています、元に戻してください。`, '設定ファイルの説明書と手順書と注意事項を全部まとめて最後まで丁寧に読んでください=はい'])
     expect([t, humanPart('ok ' + t + ' danke')]).toEqual([t, 'ok danke'])
 })
+test('a full-width ／ ＼ ＝ ＠ ％ in a long dense run drops it whole (a full-width e-mail or URL cannot ride through); without them the run is kept', () => {
+  const base = '設定ファイルの説明書と手順書と注意事項を全部まとめて最後まで丁寧に読んでください'
+  for (const c of ['／', '＼', '＝', '＠', '％']) expect([c, humanPart('ok ' + base + c + 'はい danke')]).toEqual([c, 'ok danke'])
+  expect(humanPart('ok 連絡先はｙａｍａｄａ＠ｅｘａｍｐｌｅ．ｃｏｍです、確認してからもう一度送ってください danke')).toBe('ok danke')
+  expect(humanPart('ok ' + base + '、はい danke')).toBe('ok ' + base + '、はい danke')
+})
 test('a real Japanese, Chinese or Thai sentence of 40+ code points is kept, also with a short Latin word or a number inside; a 20+ stretch inside goes', () => {
   const ja = 'このテストは3回目でもまだ失敗していますので、APIのログを確認してからもう一度実行してください。'
   const zh = '这个测试第3次运行仍然失败了，请先检查API的日志，然后再运行一次，并告诉我结果是什么。'

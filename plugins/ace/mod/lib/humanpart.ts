@@ -5,7 +5,7 @@
 // Cut: head 300 + ' […] ' + tail 300 code points, only when longer than 600.
 // Linear time: every line regex is anchored and sees at most the first LINE_HEAD code units of a line, so no backtracking blow-up.
 // Scripts written without blanks (lib/script.ts): a sentence is one blank-free run. A long run is kept only when it is really dense-script text (DENSE_SHARE of
-// its code points are dense letters, their marks or dense-script punctuation, and it holds none of / \ = @ %); inside it a stretch of 20+ other characters
+// its code points are dense letters, their marks or dense-script punctuation, and it holds none of / \ = @ % nor their full-width forms); inside it a stretch of 20+ other characters
 // still goes. After a prefix such a run counts one word per two of its letters. A mark directly after a letter of a script other than Latin, Greek and
 // Cyrillic (Hindi, Thai, Arabic) counts as part of the word and of the letter share; Latin, Greek and Cyrillic text, composed or decomposed, as before.
 // ponytail: line heuristics, not a parser; a machine error that reads like a sentence survives. The server judges what it gets.
@@ -31,7 +31,7 @@ const PREFIX = /^(?:\[?\d{4}-\d{2}-\d{2}[T ][\d:.,]{5,15}Z?\]?\s*|\[?\d{2}:\d{2}
 const LETTER_WORD = /^\(?(?:\p{L}{2}|[^\P{L}\p{sc=Latin}\p{sc=Greek}\p{sc=Cyrillic}]\p{M}+\p{L})[\p{L}\p{M}'’-]*[.,!?;:)]*$/u
 const MARKS_AFTER = /[^\P{L}\p{sc=Latin}\p{sc=Greek}\p{sc=Cyrillic}](\p{M}+)/gu  // marks directly after such a letter: counted as letters
 const proseWords = (t: string) => { let n = 0; for (const w of t.split(/\s+/)) { n += hasDense(w) ? Math.floor(denseCount(w) / 2) : LETTER_WORD.test(w) ? 1 : 0; if (n >= 3) break } return n }
-const DENSE_SHARE = 0.8, INNER_RUN = 20, NOT_WORDS = /[/\\=@%]/  // `://` holds a '/'
+const DENSE_SHARE = 0.8, INNER_RUN = 20, NOT_WORDS = /[/\\=@%／＼＝＠％]/  // `://` holds a '/'; the full-width forms too (a full-width e-mail or URL)
 // a token of 40+ code points: dropped, unless it is dense-script text; then only its stretches of INNER_RUN+ other characters go
 function shortOrWords(x: string): string {
   if (x.length < LONG_TOKEN || cps(x).length < LONG_TOKEN) return x
