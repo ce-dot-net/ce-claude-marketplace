@@ -19,8 +19,8 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   input, output or reason either: the step says `Denied <tool>` / `Error: denied`. This is about the step in the task
   trace: the search during work, where the server offers it, has sent its query before that decision (see that
   bullet). A refusal by a PreToolUse command
-  hook, a settings deny rule, the auto-mode permission check or Claude Code's own `Blocked:` after the call was allowed
-  reaches ACE as the tool's error: a step that carries the command and the redacted text Claude Code gave the model (the
+  hook, a settings deny rule or the auto-mode permission check, or Claude Code's own `Blocked:` after the call was
+  allowed, reaches ACE as the tool's error: a step that carries the command and the redacted text Claude Code gave the model (the
   hook's script path and reason, the deny sentence with the command, the check's message), as any failed command does.
   Only when the server announces `refused_by`, such a step is also marked with who refused (`refused_by`: `rule`,
   `hook` or `auto`) and counted as denied, not failed; a step without text then carries `refused_by` too (`hook`,
