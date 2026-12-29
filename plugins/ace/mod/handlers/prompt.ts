@@ -376,9 +376,10 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
       // the typed text of this task, kept until the task is learned (then it is its task text) or proven unlearned (then it travels on)
       if (!went) await queueOwnText($, L, s, text, tsid).catch(() => {})
     }
-    // typed into a running turn that is no running task's (a machine or peer turn bound to nothing, or its task already ended): it opens this task, whose
+    // typed into a running turn bound to no task (a machine or peer turn this load saw start; a turn whose anchored task lost its state keeps the text in its
+    // buffer under that anchor, noteUserMessage): it opens this task, whose
     // own text it is in the same way. Whether it ran on its own or reached that turn is unknown here: learned = its task text, else it travels on (queue)
-    else if (ownMid) await queueOwnText($, L, s, text, tsid).catch(() => {})
+    else if (ownMid && !L.turnAnchor.get(e.turnId)) await queueOwnText($, L, s, text, tsid).catch(() => {})
     L.pendingMain = tsid
     L.pendingWhy = undefined
     L.mainSeen = 0

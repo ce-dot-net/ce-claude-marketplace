@@ -6,7 +6,7 @@ import { SINK_WRITE_SH } from '../lib/sh'
 import { endRow, logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeFollowup, takeTools, followupTargetFile, followupMode, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
+import { type Inflight, type Load, type Sess, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeFollowup, takeTools, followupTargetFile, followupMode, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
 import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf } from '../lib/evidence'
 import { DECLARED_CLASSES, NO_DECLARATION, evidenceByLogId, runIntake, weakRejectable } from '../lib/declare'
@@ -22,7 +22,7 @@ import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice, normWs } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
 import { continueTask, continuationOf, isSent, noteLastTask, noteSent, readLastTask, wakeKind } from '../io/continuation'
-import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, settleTyped, userMessagesGate, writeDoubleBooked, type Inflight, type Taken } from '../io/usermsg'
+import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, settleTyped, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
 export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
@@ -357,7 +357,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success: success ?? null, spawn_exit: spawned?.exitCode ?? null,
       used_source: source, ...(trace.applied_log_ids.length && state.shown_scores ? { applied_profile: appliedProfile(state.shown_scores, trace.applied_log_ids) } : {}), ...contRow, source: 'mod' })
     return partial ? sent : !!spawned && spawned.exitCode === 0  // a queued partial trace will be sent: its follow-up is in it
-    })() } finally { await endTarget() }
+    })() } finally { if (fly) L.umInflight?.delete(fly); await endTarget() }  // settleTyped removes it too: a throw before it never leaves it
   }
 
   // item D / H1: main agent, patterns injected -> a Haiku self-eval (review + evidenced ids) before the learn goes out.

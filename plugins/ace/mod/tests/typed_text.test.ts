@@ -231,3 +231,16 @@ both('ENDED TASK: a text typed into a turn whose task state is already gone is n
   await nextPersonTask($, h, h.learns().length + 1)
   expect(times(h, P)).toBe(1)
 })
+both('ENDED TASK, own turn skipped: a text typed into an anchored turn whose state is gone is sent exactly once (never buffered AND queued)', async ($, on) => {
+  const h = mk(on)
+  await mainTask($, h)
+  h.files.delete(`${SDIR}/patterns-used-main.json`)   // the anchored task has no state any more
+  h.advance(100); await typed($, P); h.advance(100)
+  await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)   // marks it delivered under the old anchor
+  await complete($, 't1'); await answerNow()
+  await $.turn.start({ text: P, turnId: 't2' } as any)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/a.md' } as any)   // a read only: its own task is skipped
+  await complete($, 't2'); await answerNow()
+  await nextPersonTask($, h, h.learns().length + 1)
+  expect(times(h, P)).toBe(1)
+})

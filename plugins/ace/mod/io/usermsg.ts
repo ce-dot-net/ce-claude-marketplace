@@ -15,7 +15,7 @@
 import { readJson, rm, run, writePrivate } from './fs'
 import { nowIso, relLog } from './log'
 import { acctHome, ACCT_HOME_SH } from '../lib/sh'
-import { type Load, type Sess, disabled, fullStepsEnabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, taskAnswerEndAnnounced, userMessagesAnnounced } from './state'
+import { type Inflight, type Load, type Sess, disabled, fullStepsEnabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, taskAnswerEndAnnounced, userMessagesAnnounced } from './state'
 import { redactSafe, redactedEmpty } from '../lib/redact'
 import { type Shaped, shapeText } from '../lib/paste'
 import { cps, skipReason } from '../lib/text'
@@ -191,7 +191,7 @@ export async function noteUserMessage($: any, L: Load, s: Sess, e: any, own = fa
     if (foreign) await row($, s, { event: 'user_messages_dropped', why: 'other_task', count: foreign, task_session_id: anchor })
     const c = b.counts[anchor] ??= emptyCounts()
     if (count) { (c[count] as number)++; if (count !== 'machine_text' && count !== 'empty_after_redaction' && kind) c.kinds[kind] = (c.kinds[kind] ?? 0) + 1 }
-    if (shaped && !count) { const h = pendingHead(raw, ''); const end = await lastAnswerEnd($, s); b.entries.push({ ...(end ? { answer_end: end } : {}),  task: anchor, turn: e.turnId, ts: now, text: shaped.text, truncated: shaped.truncated, head: h.head, n: h.n, full: sha256Hex(raw.trim()), ...(shaped.pasted ? { pasted: shaped.pasted } : {}), ...(shaped.prose ? { prose: shaped.prose } : {}), ...(shaped.truncated ? { tc: shaped.truncated_chars } : {}) }); L.umWait = true }
+    if (shaped && !count) { const h = pendingHead(raw, ''); const end = await lastAnswerEnd($, s); b.entries.push({ ...(end ? { answer_end: end } : {}),  task: anchor, turn: e.turnId, ts: now, text: shaped.text, truncated: shaped.truncated, head: h.head, n: h.n, full: fullOf(s, raw), ...(shaped.pasted ? { pasted: shaped.pasted } : {}), ...(shaped.prose ? { prose: shaped.prose } : {}), ...(shaped.truncated ? { tc: shaped.truncated_chars } : {}) }); L.umWait = true }
     await writeBuf($, s, b)
   })
 }
@@ -211,19 +211,21 @@ export function markDelivered($: any, L: Load, s: Sess, endMs: number, steps: nu
 // task id (dropped there when that task is learned: no double booking; sent once as own_turn_unlearned when it is not). The same for a queued undelivered one.
 // Its own turn proves it never arrived in the turn it was typed into, so this holds also for a text marked delivered (a call that was already running when it
 // was typed and ended after it marks a step, yet the host may run it as its own turn), but only for a turn whose WHOLE trimmed text is that text (`full`, the
-// sha256 of the trimmed raw text): a later prompt that merely contains a short delivered "continue" never takes it. A text without a step keeps the head match.
+// sha256 of the session id and the trimmed raw text, fullOf): a later prompt that merely contains a short delivered "continue" never takes it. A text without a step keeps the head match.
 // Taken from the buffer, from a learn still in flight (umInflight, taken before its self-eval: settleTyped drops it there) and from the queue (a step-marked text
 // of a skipped task waits there with no task). Never re-queued under the task it was taken from (a short text with no pending slot binds its turn to that
 // same task: there it stays, else that task's learn would drop it as its own text and it would be sent zero times).
-const ownTurnOf = (x: { step?: number; head: string; n: number; full?: string }, text: string) => x.step === undefined ? pendingMatches({ head: x.head, n: x.n }, text) : !!x.full && x.full === sha256Hex(text.trim())
+// the hash is salted with the session id (a short typed secret is not guessable from the 0600 files); only compared within the session that wrote it
+const fullOf = (s: Sess, text: string) => sha256Hex(`${s.sessionId}\n${text.trim()}`)
+const ownTurnOf = (s: Sess, x: { step?: number; head: string; n: number; full?: string }, text: string) => x.step === undefined ? pendingMatches({ head: x.head, n: x.n }, text) : !!x.full && x.full === fullOf(s, text)
 export function dropPromoted($: any, L: Load, s: Sess, text: string, task: string | null): Promise<void> {
   return enqueue(L, userMsgFile(s), async () => {
     const late: Entry[] = []
-    for (const f of L.umInflight ?? []) for (const x of f.raw) if (x.step !== undefined && x.task !== task && !f.gone.has(x) && ownTurnOf(x, text)) { f.gone.add(x); late.push(x) }
+    for (const f of L.umInflight ?? []) for (const x of f.raw) if (x.step !== undefined && x.task !== task && !f.gone.has(x) && ownTurnOf(s, x, text)) { f.gone.add(x); late.push(x) }
     let moved: Rec[] = late.map(x => asRec(x, task, 'own_turn_unlearned'))
     if (await $.fs.exists(userMsgFile(s))) {
       const b = await readBuf($, s)
-      const hit = b.entries.filter(x => x.task !== task && ownTurnOf(x, text))
+      const hit = b.entries.filter(x => x.task !== task && ownTurnOf(s, x, text))
       if (hit.length) {
         b.entries = b.entries.filter(x => !hit.includes(x))
         L.umWait = b.entries.some(x => x.step === undefined)
@@ -232,7 +234,7 @@ export function dropPromoted($: any, L: Load, s: Sess, text: string, task: strin
       }
     }
     const q = await readQueue($, s)
-    const mine = q.records.filter(r => r.from !== task && (r.source === 'midturn_undelivered' ? pendingMatches({ head: r.head, n: r.n }, text) : !r.task && !!r.turn && !!r.full && r.full === sha256Hex(text.trim())))
+    const mine = q.records.filter(r => r.from !== task && (r.source === 'midturn_undelivered' ? pendingMatches({ head: r.head, n: r.n }, text) : !r.task && !!r.turn && !!r.full && r.full === fullOf(s, text)))
     for (const r of mine) { r.task = task; r.source = 'own_turn_unlearned' }
     if (!moved.length && !mine.length) return
     q.records.push(...moved)
@@ -259,7 +261,6 @@ export function takeUserMessages($: any, L: Load, s: Sess, task: string | undefi
 
 // dispatch (main): the taken texts that are still this task's: a turn that started since the take with one of them as its text took it (dropPromoted).
 // fly: this learn's own tracking record (one per learn), removed here
-export type Inflight = { raw: any[]; gone: Set<any> }
 export function settleTyped(L: Load, fly: Inflight | undefined, t: Taken): Taken {
   if (!fly) return t
   L.umInflight?.delete(fly)
