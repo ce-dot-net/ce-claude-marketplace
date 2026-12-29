@@ -402,6 +402,7 @@ function redactSpans(text: string): string {
 // overlap = true (the key-word rows of other languages, pass 2 only): the scan goes on right after each key and its separator, not after its value, so a
 // later key inside an earlier window still reaches as far as its own window would (a word added to the list, matching earlier, never shortens what a
 // later word hides); the spans may overlap (the caller merges them). Pass 1 keeps 8.4.8's scan (overlap = false).
+const KEY_MARGIN = 256
 function ruleSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], boolean][], init: ScanCache = {}, overlap = false): [number, number, number][] {
   const out: [number, number, number][] = []
   let pos = 0
@@ -452,10 +453,12 @@ function ruleSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], bool
     // overlapping spans of the overlap scan are joined at once (the hidden stretch is their union; the key start of the first is kept)
     const l = overlap ? out[out.length - 1] : undefined
     if (l && l[1] >= start) l[1] = Math.max(l[1], end); else out.push([start, end, best.index])
+    // (KEY_MARGIN: a later key and its separator stand before its window: a key that STARTS up to that many characters before the window bound is
+    // read too; ponytail: a key with its separator longer than KEY_MARGIN on a line cut by the window is the documented limit)
     // the overlap scan reads on only where a later key could reach past this end: after a value to its line end (a flag form) every later key is read
     // (a key on the same line may have a block window); after a block window, a key that starts more than a window before its end ends earlier,
     // unless the end cuts a long line (a later key on that line reaches its line end): then every key after this one is read
-    pos = !overlap ? end : end >= text.length ? end : block && (text[end] === '\n' || text[end] === '\r') ? Math.max(start, end - (wide ? 2 : 1) * REDACT_BLOCK) : Math.max(start, best.index + 1)
+    pos = !overlap ? end : end >= text.length ? end : block && (text[end] === '\n' || text[end] === '\r') ? Math.max(start, end - (wide ? 2 : 1) * REDACT_BLOCK - KEY_MARGIN) : Math.max(start, best.index + 1)
   }
   return out
 }

@@ -258,3 +258,27 @@ test('U2: define() only where layer 8 hides the value; pin / pincode / pwd with 
   expect(redact("define('DB_PASSWORD', '01ehptlfp4ah');")).toBe("define('DB_PASSWORD', '[redacted:php-define]');")
   for (const t of ['pin lodash@4.17.21', 'echo $PWD > out_v2.txt', 'pin the file ab12_report.py', 'pwd && ls build_v2x/']) expect(redact(t)).toBe(t)
 })
+
+// block window, long lines: a later key on a long line whose own window reaches past the earlier window's end (the key and separator length counted)
+// is still read; and the property for later keys in other forms (flag, JSON key, CRLF, after a blank line, far into a long line): every character a
+// later key hides on its own stays hidden when an earlier key word stands before it
+test('block window: long lines, the key length counted, later keys in other forms', () => {
+  const fill = (n: number) => Array.from({ length: n }, (_, i) => 'f' + i.toString(36)).join(' ').slice(0, n)
+  const a = 'senha: ' + fill(188), lineA = a + 'contraseña: ' + fill(700 - a.length - 12), tA = lineA + '\nS3CRETNEXTLINE'
+  expect([lineA.indexOf('contraseña'), lineA.length, redact(tA).includes('S3CRET'), redact('x' + tA.slice(1)).includes('S3CRET')]).toEqual([195, 700, false, false])
+  const b = 'senha: ' + fill(93) + 'secreto: ' + fill(399), lineB = b + 'contraseña: ' + fill(1010 - b.length - 12), tB = lineB + '\nNEXTLINEABCDEFGHIJ'
+  expect([lineB.indexOf('contraseña'), lineB.length, redact(tB).includes('NEXTLINE')]).toEqual([508, 1010, false])
+  // the later key's own span: its value 'b' to 500 characters on (a block form, the tail has no blank line) or to its line end (flag, JSON key)
+  const LATER: [(w: string) => string, boolean][] = [[w => `${w}: b\n`, true], [w => `--${w.split(' ').join('-')} b\n`, false], [w => `{"${w}": "b"}\n`, false],
+    [w => `${w}: b\r\n`, true], [w => fill(600) + ` ${w}: b\n`, true]]
+  const lines = Array.from({ length: 12 }, (_, i) => fill(60).replace(/f/g, 'g' + i.toString(36))).join('\n')
+  const bad: string[] = []
+  for (const first of ['senhas', '암호', 'пароля', 'secretos']) for (const later of ['senha', 'contraseña', 'password']) for (const [k, [lf, blk]] of LATER.entries()) for (const gap of ['', '\n\n']) {
+    const t = `${first}: a\n` + gap + lf(later) + lines, at = t.indexOf(later, t.indexOf('\n')), v = t.indexOf('b', at + later.length)
+    const e = blk ? v + 500 : t.indexOf('\n', v) - (t[t.indexOf('\n', v) - 1] === '\r' ? 1 : 0), m = hiddenMask(t, redact(t))
+    let n = 0
+    for (let i = v; i < e; i++) if (!m[i]) n++
+    if (n) bad.push(`${first} / ${later} / form ${k} / gap ${JSON.stringify(gap)}: ${n}`)
+  }
+  expect(bad).toEqual([])
+})
