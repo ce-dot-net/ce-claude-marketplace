@@ -5,6 +5,49 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.33] - 2026-12-29
+
+The plugin treats people who do not write English or German the same way: more secrets are hidden in any language, short tasks in dense scripts are no longer skipped, the "Patterns used" line is read in any script, and a sentence a person types into a running turn is no longer lost or sent with two tasks.
+
+### Fixed: hidden before it leaves the machine
+
+- **A value told in a sentence.** `use the password Zq9xK7wP`, `minha senha é Zq9xK7wP`, `パスワードは Zq9xK7wP です`: after a password word, in the same sentence and at most 40 characters on, an unbroken run of 8 or more ASCII characters with a letter, a digit and both cases or a symbol is hidden, in every language of the word list. Until now only the English and German form with "is" / "ist" / "lautet" was covered. `the password is wrong` stays readable. A version number, a UUID and a path stay readable unless they follow the word or "is" directly; a URL without credentials and a lone hex digest stay readable.
+- **E-mail addresses with letters outside ASCII** (`josé.garcía@…`, an address in Chinese or Cyrillic, a domain with a punycode ending `xn--…`) are hidden whole, also when text is glued to them without a blank.
+- **Phone numbers after a phone word in other languages** (`telefone:`, `電話：`, `هاتف:`, `телефон:` and others) are hidden like those after `phone` and `Telefon`.
+- **More key words.** The plain plural of the listed secret words (`senhas`, `пароли`, `Passwörter`, …), left out only where the plural is an ordinary word of another language; listed phrases written with the Turkish `ı` and `İ`; and `암호`, `密匙`, `пароля`.
+- **An earlier key word no longer shortens what a later one hides.** After a key word the rest of its block is hidden; a second key word inside that block used to be swallowed, so the end of its own block could stay readable.
+- **The home folder in decomposed form.** A session whose working folder is the home folder sends no file path with an action search. That now also holds when the folder name is written with decomposed accents (as macOS often stores names) and the home folder is known in the composed form, or the other way round.
+
+### Fixed: the same decision in every language
+
+- **Short tasks in scripts written without spaces.** The minimum prompt length (12, `ACE_MIN_PROMPT_CHARS`) counts a letter of Chinese, Japanese, Korean, Thai, Lao, Khmer or Myanmar as two. `修复登录错误` is now searched and can be learned; `你好` is not.
+- **No English words decide what is trivial.** A task that opened with `list`, `show`, `print` and the like, or a question that opened with `what`, `how`, `why` and the like, was skipped as trivial; the same task in another language was learned. Now the work done decides in every language: three or more tool calls, or a delegation, or a call that can change something (Bash, Edit, Write, an MCP tool). A question answered with one or two reading calls is still not learned. **Effect:** English questions and "show me" tasks that do real work are learned now.
+- **The "Patterns used" line and the self-evaluation reply** are read with a full-width colon, with the separators `、 ， ； ：` and their Arabic and Hebrew forms, with full-width letters and digits, and with invisible marks (a right-to-left mark, a zero-width space) before or inside them. Credit for used lessons and the weak downvote follow.
+- **"None", then a lesson mentioned in the sentence.** `Patterns used: None. <id> was not relevant` counted that lesson as used. A header line that opens with a none-word is none; one that opens with other prose declares nothing; list lines after it still count.
+- **Cuts count characters, not half characters.** Step summaries and the action search query could end in half of an emoji or of a rare Chinese character.
+
+### Fixed: what a person types into a running turn
+
+- **Not lost.** A text typed into a turn that a machine message had opened was stored nowhere. It is now kept as the text of the task it opens.
+- **Not sent with two tasks.** A text that did not reach the running turn and then ran as its own turn could also travel with the old task. The turn that carries it now takes it out of the old task; a text that was delivered is only taken back when the new turn's whole text is exactly that text.
+
+### For operators
+
+- `user_message_check`: new reason `queued_as_own_text` (`kept: false`) for a text typed into a turn bound to no task; `no_running_task` stays for a text that is stored nowhere.
+- `learn_skipped` reason `trivial_task` becomes rarer; `no_substantial_work` and learned tasks rise, mostly in English sessions.
+- More prompt searches for short prompts in Chinese, Japanese, Korean and Thai.
+- The plugin's key word list is ahead of the server's until the server takes the same list; nothing has to be configured.
+
+### Known limits
+
+- A value told in a sentence is hidden only as an ASCII run of the shape above: a value with letters of another script in it is hidden in part or not at all, and a value of 7 characters, a value of lower-case letters and digits without a symbol, and a secret inside a URL path stay readable. `pin`, `pincode` and `pwd` count in a sentence only with "is" / "ist" / "lautet" after them.
+- In Chinese, Japanese, Korean and Thai a listed word at the end of a longer word before a colon still hides the rest of the line.
+- A date right after a phone word is hidden (`telefone 2026-12-29`), as it already is after `Telefon`.
+- A key word and separator longer than 256 characters on a very long line can still lose the end of a later key word's block.
+- A text typed into a running turn can still travel with the old task when that task's trace was already sent, or when several texts were typed behind one running tool call.
+- A text typed into a turn the plugin did not see start (after a reload of the plugin in the middle of a turn) is still not stored.
+- The size limit of a trace counts non-ASCII text several times; very long tasks written in Cyrillic, Arabic or Chinese reach it sooner. The task text is cut last.
+
 ## [8.4.32] - 2026-12-29
 
 A task that waits for its background work is no longer dropped in two cases, and two local log rows say more.
