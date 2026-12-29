@@ -3,6 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { redact } from '../lib/redact.ts'
+import WORDS from '../lib/redact_key_words.ts'
 import EMAIL_GOLDEN from './fixtures/email_ascii_golden.ts'
 
 const V = 'Zq9xK7wP'
@@ -166,4 +167,45 @@ test('U8: the output of every ASCII input with an "@" is byte-identical to the r
 test('U8: an "@" that is no address stays readable (a handle, a lone local part, no dot in the domain)', () => {
   for (const t of ['gracias @josé por la revisión', 'escríbele a josé@ mañana', 'el equipo @müller-team', 'josé @ casa', 'precio: 5€@unidad', 'josé@localhost', 'café@'])
     expect(redact(t)).toBe(t)
+})
+
+// The block window of a key word (the rest of the line and the lines below, up to a blank line, at most 500 code points): a key word that matches
+// EARLIER (a word added to the list) must never shorten the stretch a later key word hides on its own. Every character a later word hides in
+// "x: a\n<word>: b\n<tail>" stays hidden when another key word stands on the first line (the property for every pair of a sample).
+const LBL = /\[redacted(?::[A-Za-z0-9_.:-]*)?\]| \[redacted\] \|/g
+function hiddenMask(t: string, o: string): Uint8Array {
+  const m = new Uint8Array(t.length).fill(1)
+  if (o === t) return m.fill(0)
+  let last = 0, op = 0
+  const ps: string[] = []
+  LBL.lastIndex = 0
+  for (let x; (x = LBL.exec(o)); ) { ps.push(o.slice(last, x.index)); last = x.index + x[0].length }
+  ps.push(o.slice(last))
+  for (const p of ps) { if (!p) continue; const k = t.indexOf(p, op); if (k < 0) throw new Error('unplaced'); m.fill(0, k, k + p.length); op = k + p.length }
+  return m
+}
+// form: how the earlier word stands before the later one (its own line; the same line in the word form, the flag form, a JSON key)
+const FIRST: ((w: string) => string)[] = [w => `${w}: a\n`, w => `${w}: a `, w => `--${w.split(' ').join('-')} a `, w => `{"${w}": "a"} `]
+// a tail of 600 characters without a repeated stretch (the output is placed back on the text by its pieces)
+const TAIL = Array.from({ length: 200 }, (_, i) => 'q' + i.toString(36)).join(' ').slice(0, 600)
+// the characters of the later word's own window (its value to 500 code points on, the tail has no blank line) that stay readable when the earlier
+// word stands before it: 0 when the earlier word never shortens it
+const shortened = (first: string, later: string, form = FIRST[0]!): number => {
+  const t = form(first) + `${later}: b\n` + TAIL, v = t.indexOf(`${later}: b`) + later.length + 2, m = hiddenMask(t, redact(t))
+  let n = 0
+  for (let i = v; i < v + 500; i++) if (!m[i]) n++
+  return n
+}
+test('block window: a key word on an earlier line never shortens what a later key word hides (the reported inputs)', () => {
+  const bad: string[] = []
+  for (const [a, b] of [['senhas', 'senha'], ['암호', 'senha'], ['senhas', 'contraseña'], ['пароля', 'пароль'], ['API anahtarı', 'senha'], ['secretos', 'senha'], ['senha', 'senhas']])
+    for (const [k, form] of FIRST.entries()) if (shortened(a, b, form)) bad.push(`form ${k}: ${a} / ${b}: ${shortened(a, b, form)}`)
+  expect(bad).toEqual([])
+})
+test('block window, the general property: adding an earlier unrelated key word never shortens the hidden stretch (a sample of all words)', () => {
+  const all = WORDS.secret.filter((_, i) => i % 7 === 0), later = [...WORDS.secret.filter((_, i) => i % 11 === 3), 'password', 'Passwort', 'token', 'secret']
+  const bad: string[] = []
+  for (const [k, form] of FIRST.entries()) for (const a of all) for (const b of later) if (shortened(a, b, form)) bad.push(`form ${k}: ${a} / ${b}`)
+  expect(bad).toEqual([])
+  expect(all.length * later.length).toBeGreaterThan(300)
 })

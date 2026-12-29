@@ -398,14 +398,27 @@ function redactSpans(text: string): string {
   return out + text.slice(pos)
 }
 // The value spans [start, end, key start] of a row list in pass 1's way (SPAN_RULES: redactSpans; the key-word rows: langSpans), left to right.
-function ruleSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], boolean][], init: ScanCache = {}): [number, number, number][] {
+// overlap = true (the key-word rows of other languages, pass 2 only): the scan goes on right after each key and its separator, not after its value, so a
+// later key inside an earlier window still reaches as far as its own window would (a word added to the list, matching earlier, never shortens what a
+// later word hides); the spans may overlap (the caller merges them). Pass 1 keeps 8.4.8's scan (overlap = false).
+function ruleSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], boolean][], init: ScanCache = {}, overlap = false): [number, number, number][] {
   const out: [number, number, number][] = []
   let pos = 0
   // Each rule's next match is cached and searched again only once pos has passed it (same matches as a fresh search from pos:
   // the first match at or after an earlier pos that is still >= pos is the first one at or after pos). Linear on long outputs.
   const next: (RegExpExecArray | null | undefined)[] = rules.map(() => undefined)
-  let scanned = 0, lastSep = -1, schemeAt = -1, blank: RegExpExecArray | null | undefined
+  let scanned = 0, lastSep = -1, schemeAt = -1, blank: RegExpExecArray | null | undefined, eolAt = -1, urlEnd = -1
   const flagCache = rules.map(() => ({ ...init } as ScanCache))
+  const wide = /[\ud800-\udbff]/.test(text)  // a surrogate pair: the block window counts code points, else code units are code points
+  // cpAdvance(text, start, REDACT_BLOCK) as a sliding window (starts only grow): [wS, wE) holds wN code points; linear over all matches
+  let wS = 0, wE = 0, wN = 0
+  const step = (i: number) => { const c = text.charCodeAt(i); return c >= 0xd800 && c <= 0xdbff && i + 1 < text.length && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00 ? 2 : 1 }
+  const cpWindow = (start: number) => {
+    if (wE <= start) { wS = wE = start; wN = 0 }
+    while (wS < start) { wS += step(wS); wN-- }
+    while (wN < REDACT_BLOCK && wE < text.length) { wE += step(wE); wN++ }
+    return wE
+  }
   for (;;) {
     let best = null as RegExpExecArray | null, block = false  // `as`: assigned inside the forEach closure; plain `: T = null` narrows to never (TS2339 in `claude plugin validate`)
     rules.forEach(([name, rx, b], k) => {
@@ -423,17 +436,25 @@ function ruleSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], bool
     }
     const k = lastSep
     let end: number
-    if (schemeAt > k && schemeAt + 3 <= best.index) { const e = searchFrom(URL_VALUE_END, text, start); end = e ? e.index : text.length }  // a URL query value
+    // the next URL value end and line end are cached forward (the same results as a fresh search: start only grows), so overlapping scans stay linear
+    if (schemeAt > k && schemeAt + 3 <= best.index) { if (urlEnd < start) { const e = searchFrom(URL_VALUE_END, text, start); urlEnd = e ? e.index : text.length } end = urlEnd }  // a URL query value
     else {
-      end = text.indexOf('\n', start)
-      if (end < 0) end = text.length
+      if (eolAt < start) { eolAt = text.indexOf('\n', start); if (eolAt < 0) eolAt = text.length }
+      end = eolAt
       if (block) {  // Round 10 / L3: the next blank line cached like the rule matches (was searched again per match)
         if (blank === undefined || (blank !== null && blank.index < start)) blank = searchFrom(BLANK_LINE, text, start)
-        end = Math.max(end, Math.min(blank ? blank.index : text.length, cpAdvance(text, start, REDACT_BLOCK)))
+        // 500 code points reach at least 500 code units: a blank line within that needs no count
+        const lim = blank ? blank.index : text.length
+        end = Math.max(end, lim <= start + REDACT_BLOCK || !wide ? Math.min(lim, start + REDACT_BLOCK) : Math.min(lim, cpWindow(start)))
       }
     }
-    out.push([start, end, best.index])
-    pos = end
+    // overlapping spans of the overlap scan are joined at once (the hidden stretch is their union; the key start of the first is kept)
+    const l = overlap ? out[out.length - 1] : undefined
+    if (l && l[1] >= start) l[1] = Math.max(l[1], end); else out.push([start, end, best.index])
+    // the overlap scan reads on only where a later key could reach past this end: after a value to its line end (a flag form) every later key is read
+    // (a key on the same line may have a block window); after a block window, a key that starts more than a window before its end ends earlier,
+    // unless the end cuts a long line (a later key on that line reaches its line end): then every key after this one is read
+    pos = !overlap ? end : end >= text.length ? end : block && (text[end] === '\n' || text[end] === '\r') ? Math.max(start, end - (wide ? 2 : 1) * REDACT_BLOCK) : Math.max(start, best.index + 1)
   }
   return out
 }
@@ -933,7 +954,11 @@ function breakSpans(t: string, view = false): [number, number][] {
   return mergeSpans(out)
 }
 // view = t is the match reading of a text: a listed phrase is not read on it (a phrase counts only in its plain form)
-const pass2 = (t: string, view = false) => mergeSpans(addSpans(t), startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t))
+// pass 1's 'key' row alone with the overlap scan: an earlier match of another pass-1 row (a flag naming a secret word, '--cheie-secreta a') ended pass 1's
+// scan at its line end and swallowed a later 'password:' with its block window; here each key keeps its window (pass 1's output stays 8.4.8's)
+const KEY_ROW = [SPAN_RULES[0]!]
+const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, true).map(([s, e]) => [s, e])
+const pass2 = (t: string, view = false) => mergeSpans(addSpans(t), keyWindows(t), startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t))
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.
@@ -948,7 +973,7 @@ function langSpans(t: string): [number, number][] {
   // a listed phrase counts only where the reading left it unchanged (plain): no escape, invisible or mapped character inside it
   // (the Turkish dotless ı and dotted İ count as written: the reading maps exactly them to i and I, so they are put back before comparing)
   const init: ScanCache = n === t ? {} : { plain: (a, b) => { const [x, y] = back(v, a, b); return t.slice(x, y).replace(TR_I, c => c === 'ı' ? 'i' : 'I') === n.slice(a, b) } }
-  if (WORD_PRE.test(n)) { add(ruleSpans(n, WORD_SPAN_RULES, init).map(([s, e]) => [s, e])); add(addSpans(n, WORD_ADD_RULES, init)) }
+  if (WORD_PRE.test(n)) { add(ruleSpans(n, WORD_SPAN_RULES, init, true).map(([s, e]) => [s, e])); add(addSpans(n, WORD_ADD_RULES, init)) }
   return out
 }
 const pass2w = (t: string) => mergeSpans(pass2(t), langSpans(t))

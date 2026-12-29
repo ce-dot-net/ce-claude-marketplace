@@ -9,6 +9,7 @@ const UNITS = ['телефон ', 'телефон: 1 2 3 ', 'тел ', '電話',
   '用户令牌: a b ', 'ฉันลืมรหัสผ่าน: ', 'x密码："a ', 'x密码：「a」', 'x密码：「a ', 'x密码：((((', 'x密码：(a) ', 'x密码：\\\\\\', 'x密码：\\"a\\" ',
   'x密码：' + 'a'.repeat(5000) + ' ', '用户令牌: “a” b ',
   'ああああ@', 'й@й.', 'a@例.', 'josé@a.xn--', '张伟@example.com谢', '@',
-  'móvil ', 'portable: 1 2 3 ', 'điện thoại ', 'נייד ', 'мобильный 1 ']
+  'móvil ', 'portable: 1 2 3 ', 'điện thoại ', 'נייד ', 'мобильный 1 ',
+  'senhas: a\nsenha: b\n', 'senha: 😀', 'senha:senha=', 'https://h.x/?senha=a&senhas=b']
 for (const unit of UNITS)
   test(`unsafe step: 1 MB of ${JSON.stringify(unit)} grows linearly`, { timeoutMs: 600_000 }, () => { expectGrowth(f => fill(unit, 1_000_000 * f), redact, unit) })
