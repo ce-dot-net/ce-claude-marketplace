@@ -421,6 +421,11 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
         const s = await ensure($, L)
         const pend = s && (await readJson($, pendingFile(s)) ?? await readJson($, pendingFile830(s)))  // Round 10 / L2: an 8.3.0 file too
         if (s && pend && pendingMatches(pend, e.text)) {
+          // the deferred task it would overwrite is learned first, as for a typed prompt (handlers/prompt.ts): partial trace (gated), its state is reaped;
+          // the promoted text is already queued under the new id (dropPromoted below), so no queueOwnText here
+          const cur = await readState($, s, 'main')
+          if (cur && !(await partialTracesGate($, L, s)) && (await deferredAnchor($, L, s)) === cur.task_session_id)
+            await (cur.task_origin ? closeMachineTask($, L, s) : partialDeferred($, L, s, e.text ?? '', pyLoads(pend.state)?.task_session_id ?? '')).catch(() => {})
           // 8.4.18: the promoted prompt overwrites the main state: the task it overwrites (a deferred one) ends here, visibly
           const old = (await readState($, s, 'main'))?.task_session_id
           await endRow($, L, s, { event: 'task_replaced', by: 'promoted_pending', task_session_id: old })
@@ -515,7 +520,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
   // the ONE text-free turn_end row of this turn end (written after the branches, also where no other row is written). attached: own (the turn's own task),
   // deferred (the notification turn of a deferred task), open_state (a task state on disk the turn is not bound to keeps the steps), machine_stretch (a main
   // turn opened by a task notification or a sub-agent's hand-back: its own machine task, io/continuation.ts), continuation (a woken sub-agent's stretch),
-  // cleared (the turn's steps are dropped). reason, only when cleared: not_a_wake (a turn that opens no task: a short reply, a reminder-only line),
+  // cleared (the turn's steps are dropped). reason, when cleared (and aborted on a deferred task's aborted turn, which keeps the deferral): not_a_wake (a turn that opens no task: a short reply, a reminder-only line),
   // no_record (a wake whose prompt this load never heard, so no stretch was made), disabled, aborted, anchor_mismatch (a turn bound to another task than the
   // one on disk), no_state (the turn's task state is already gone: reaped, or a sub-agent no hook anchored), error (the hook threw before its row was set)
   let te: { task_session_id: string | null; attached: 'own' | 'deferred' | 'open_state' | 'machine_stretch' | 'continuation' | 'cleared'; tools: number; continuation_seq?: number; reason?: string } | undefined
@@ -584,8 +589,12 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       else if (e.reason !== 'answer' || e.isAborted) {
         // an interrupted / refused / failed human task is what a reaction now answers (not the task before it): its target, state aborted (a machine task writes none)
         try { if (state && !state.task_origin && !state.non_voter) await noteTarget($, s, { task_session_id: state.task_session_id ?? null, applied_log_ids: [], ...shownField(state, []), answer_tail: answerTail(e.answer ?? ''), retrieval_id: state.retrieval_id ?? null, state: 'aborted' }) } catch { /* building the target never skips the turn end */ }
-        te = { task_session_id: anchor ?? null, attached: 'cleared', tools, reason: 'aborted' }
-        await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop')
+        // the deferred task's own later turn: deferral and state stay (it ends later: notification, typed prompt, session end)
+        if (anchor && (await deferredAnchor($, L, s)) === anchor) te = { task_session_id: anchor, attached: 'deferred', tools, reason: 'aborted' }
+        else {
+          te = { task_session_id: anchor ?? null, attached: 'cleared', tools, reason: 'aborted' }
+          await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop')
+        }
       }
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification
         te = { task_session_id: anchor, attached: (await deferredAnchor($, L, s)) === anchor ? 'deferred' : ownOf(state, true), tools, ...seqOf(state) }
