@@ -75,6 +75,7 @@ export async function resolveSession($: any, cwd: string, L?: Load): Promise<Ses
 }
 // Per-load state, created in register (a reload starts over). What a learn needs is on disk: the F-080 state, the tool
 // records, a mid-turn prompt. Lost on a reload: the Stop effort, title, in-flight claims, pending late searches.
+export type Inflight = { raw: any[]; gone: Set<any> }  // one main learn's taken typed texts (io/usermsg.ts settleTyped)
 export type Load = {
   lastCount?: number                            // patterns the newest server answer returned (size_class of a timeout row)
   health: Health                                // io/health.ts: mod_health counters of this load
@@ -122,6 +123,7 @@ export type Load = {
   acctHome?: string                              // 8.4.21: the OS account home (io/usermsg.ts), resolved once per load
   mainTurn?: string                              // 8.4.21: the main turn in flight (turn.start .. turn.complete): the turn a mid-turn text can be delivered into (io/usermsg.ts)
   umWait?: boolean                               // 8.4.21: this load holds a typed text still waiting for its delivery (tool.call looks at the buffer only then)
+  umInflight?: Set<Inflight>                     // per main learn: the typed texts it took and has not dispatched yet; gone: those a later turn ran as its own text (io/usermsg.ts)
   receiptAt?: number                             // 8.4.25: when the last receipt drain started (throttle)
   receiptIdle?: boolean                          // 8.4.25: the last drain left nothing pending and nothing was enqueued since
   receiptDrain?: Promise<void>                   // 8.4.25: the show receipt drain in flight (single flight; session.end awaits it)

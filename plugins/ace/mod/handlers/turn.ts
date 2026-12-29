@@ -6,7 +6,7 @@ import { SINK_WRITE_SH } from '../lib/sh'
 import { endRow, logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
-import { type Load, type Sess, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeFollowup, takeTools, followupTargetFile, followupMode, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
+import { type Inflight, type Load, type Sess, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeFollowup, takeTools, followupTargetFile, followupMode, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
 import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf } from '../lib/evidence'
 import { DECLARED_CLASSES, NO_DECLARATION, evidenceByLogId, runIntake, weakRejectable } from '../lib/declare'
@@ -22,7 +22,7 @@ import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice, normWs } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
 import { continueTask, continuationOf, isSent, noteLastTask, noteSent, readLastTask, wakeKind } from '../io/continuation'
-import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
+import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, settleTyped, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
 export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
@@ -109,7 +109,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // wake continuation (io/continuation.ts): a machine stretch under its own fresh id. Its task_origin keeps it out of everything a person's task does
   // (typed texts, votes, follow-up, reaction target, self-eval: the `machine` / task_origin guards below; a sub-agent never does them)
   const cont = continuationOf(state), contRow = cont ? { continuation_seq: cont.seq } : {}
-  const typed: Taken = key === 'main' && !state.task_origin ? await takeUserMessages($, L, s, state.task_session_id).catch(() => undefined) : undefined
+  let fly: Inflight | undefined  // this learn's tracking of its taken typed texts (io/usermsg.ts settleTyped)
+  let typed: Taken = key === 'main' && !state.task_origin ? await takeUserMessages($, L, s, state.task_session_id).catch(() => undefined) : undefined
   // B1: queued NOW, before the self-eval window: a text that starts its own turn meanwhile is found there (dropPromoted); this task's trace never takes it
   if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step === undefined), 'undelivered', state.task_session_id)
   await noteMain()  // before the self-eval window: a quick rejection then finds [] (empty_ids), never an older task's ids
@@ -141,6 +142,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, ...contRow, source: 'mod' })
     return false
   }
+  if (typed?.raw.length) (L.umInflight ??= new Set()).add(fly = { raw: typed.raw, gone: new Set() })  // until dispatch: a turn that runs one of them as its own text takes it (dropPromoted)
   // 8.4.1: a held token (io/auth.ts): nothing goes out. Decided here, before the lock and the Haiku self-eval: no model call, no
   // pending vote taken, no last-main-applied record; the trace (H2 evidence only) is PARKED in the trace queue (--enqueue) and sent
   // by the next good learn's replay. The sink sends nothing anyway: it keeps its trace.
@@ -231,6 +233,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     // the queue of unlearned / unproven texts (not for a parked trace): taken BEFORE this task's own undelivered texts are queued for the next one
     const queued = key === 'main' && !park && !machine ? await takeQueue($, L, s, tsid) : undefined
     if (key === 'main' && park && state.task_session_id) await dropOwnRecords($, L, s, state.task_session_id)
+    typed = settleTyped(L, fly, typed)
     const pool = [...(typed?.entries ?? []), ...(queued?.entries ?? []), ...(follow ? [{ after_step: recs.length, ...follow, source: 'follow_up_that_dropped_the_deferral' }] : [])]
     const typedT: Taken = typed ?? (pool.length || queued?.dropped ? { entries: [], undelivered: 0, counts: { kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 }, raw: [] } : undefined)
     const umGate = typedT ? (park ? 'parked' : await userMessagesGate($, L, s)) : null
@@ -354,7 +357,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success: success ?? null, spawn_exit: spawned?.exitCode ?? null,
       used_source: source, ...(trace.applied_log_ids.length && state.shown_scores ? { applied_profile: appliedProfile(state.shown_scores, trace.applied_log_ids) } : {}), ...contRow, source: 'mod' })
     return partial ? sent : !!spawned && spawned.exitCode === 0  // a queued partial trace will be sent: its follow-up is in it
-    })() } finally { await endTarget() }
+    })() } finally { if (fly) L.umInflight?.delete(fly); await endTarget() }  // settleTyped removes it too: a throw before it never leaves it
   }
 
   // item D / H1: main agent, patterns injected -> a Haiku self-eval (review + evidenced ids) before the learn goes out.
@@ -386,7 +389,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   }
   handed = true
   return dispatch(null)
-  } finally { if (!handed) await endTarget() }
+  } finally { if (!handed) { if (fly) L.umInflight?.delete(fly); await endTarget() } }
 }
 export const SELF_EVAL_MS = 15_000
 // the self-eval's outcome for the execution row, text-free: a fixed word, the call's wall time, how many shown ids the answer named (before
@@ -433,6 +436,7 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
           // the deferred task it would overwrite is learned first, as for a typed prompt (handlers/prompt.ts): partial trace (gated), its state is reaped.
           // No text goes with it ('' = no follow-up, no double booking): a turn start carries no origin, so nothing here says a person typed the promoted
           // text; it stays the new task's own text (already queued under the new id, dropPromoted below)
+          await dropPromoted($, L, s, e.text, pyLoads(pend.state)?.task_session_id ?? null).catch(() => {})  // before the old task's partial learn: this text is the new task's own
           const cur = await readState($, s, 'main')
           if (cur && !(await partialTracesGate($, L, s)) && (await deferredAnchor($, L, s)) === cur.task_session_id)
             await (cur.task_origin ? closeMachineTask($, L, s) : partialDeferred($, L, s, '', pyLoads(pend.state)?.task_session_id ?? '')).catch(() => {})
