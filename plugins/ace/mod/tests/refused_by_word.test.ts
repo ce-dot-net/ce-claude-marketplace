@@ -1,7 +1,8 @@
 // The contract part of lib/refused.ts: ONLY while the server announces the capability word "refused_by" (stored like every `supports` word,
 // lib/cohort.ts CAPABILITY_CONTRACTS), a refused step carries the additive field refused_by and the status denied (denied_steps). Rule, hook
 // (a classic or mod hook verdict, and another plugin's tool.call deny) and auto steps keep the command and the machine's reason through the
-// existing redaction and size cuts; ask_declined / unknown steps keep nothing (the privacy part). Without the word: as today (refused_by.test.ts).
+// existing redaction and size cuts, and so does an ask nobody approved (ask_unapproved, a machine's text); ask_declined (a person declined, Claude
+// Code's own sentences) / unknown steps keep nothing (the privacy part). Without the word: as today (refused_by.test.ts).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
@@ -79,17 +80,15 @@ xtest('word off: a rule refusal is a failed step with its text and no field (as 
   const { t } = await task($, h, () => bash($))
   expect([t.trajectory[0].status, 'refused_by' in t.trajectory[0], String(t.trajectory[0].tool_response).includes('REASONMARK_5')]).toEqual(['failed', false, true])
 })
-xtest('word on: an ask nobody approved -> refused_by unknown on today\'s denied form; no text anywhere', async ($, on) => {
+xtest('word on: an ask nobody approved, no post event ever in this load (the safety net) -> an ordinary failed step with its text, no field', async ($, on) => {
   const h = setup(on, true, { decision: 'ask', reason: REASON })
-  const { t, everything } = await task($, h, () => bash($))
-  expect(t.trajectory[0]).toEqual(expect.objectContaining({ action: 'Denied Bash', result: 'Error: denied', status: 'denied', refused_by: 'unknown' }))
-  expect(['tool_input', 'tool_response'].some(k => k in t.trajectory[0])).toBe(false)
-  expect(['CMDMARK_41', 'REASONMARK_5'].filter(m => everything.includes(m))).toEqual([])
+  const { t } = await task($, h, () => bash($))
+  expect([t.trajectory[0].status, 'refused_by' in t.trajectory[0], t.trajectory[0].tool_input.command.includes('CMDMARK_41'), String(t.trajectory[0].tool_response).length > 0]).toEqual(['failed', false, true, true])
 })
-xtest('word off: an ask nobody approved is sent without the field (and without text)', async ($, on) => {
+xtest('word off: an ask nobody approved is sent without the field, with its text (as released)', async ($, on) => {
   const h = setup(on, false, { decision: 'ask', reason: REASON })
   const { t } = await task($, h, () => bash($))
-  expect([t.trajectory[0].status, 'refused_by' in t.trajectory[0], 'tool_input' in t.trajectory[0]]).toEqual(['denied', false, false])
+  expect([t.trajectory[0].status, 'refused_by' in t.trajectory[0], 'tool_input' in t.trajectory[0]]).toEqual(['failed', false, true])
 })
 xtest('word on: an allowed command that failed and an ok step carry no field', async ($, on) => {
   const h = setup(on, true, { decision: 'allow' })
@@ -116,11 +115,37 @@ test('the hard byte cap still applies to a kept refusal\'s payloads', () => {
   expect([t.trajectory[1].refused_by, String(t.trajectory[1].tool_response).startsWith('<truncated:'), t.metadata.trace_truncated]).toEqual(['hook', true, true])
 })
 
-xtest('word on: an ask, not ran, after a post event in this load -> refused_by ask_declined on the denied form', async ($, on) => {
+xtest('word on: an ask, not ran, after a post event in this load, a machine text -> refused_by ask_unapproved, text kept, redacted and cut', async ($, on) => {
   if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return
   const h = setup(on, true, { decision: 'ask', reason: REASON })
   const { t } = await task($, h, async () => { await $.classic.PostToolUseFailure({ tool_use_id: 'tu-0', tool_name: 'Bash', tool_input: {}, error: 'e' } as any); await bash($) })
+  kept(t.trajectory[0], 'ask_unapproved', false)  // the kit's own ask text (it holds no reason)
+  expect([t.result.failed_steps, t.result.denied_steps]).toEqual([0, 1])
+})
+// the kit answers an ask with its own (machine) text and never asks the core: a person's sentence reaches tool.call here only after an allow
+// verdict; rule A does not read the verdict. The cd text after an ask is checked on the pieces tool.call uses (refused_declined.test.ts).
+xtest('word on: a person declined (the host sentence + the stored result) -> refused_by ask_declined on the closed form, nothing anywhere', async ($, on) => {
+  const txt = "The user doesn't want to proceed with this tool use. To tell you how to proceed, the user said:\nREASONMARK_5"
+  const h = setup(on, true, { decision: 'allow' }, { result: 'User rejected tool use', isError: true, text: txt })
+  const { t, everything } = await task($, h, () => bash($))
   expect(t.trajectory[0]).toEqual(expect.objectContaining({ action: 'Denied Bash', result: 'Error: denied', status: 'denied', refused_by: 'ask_declined' }))
+  expect(['tool_input', 'tool_response'].some(k => k in t.trajectory[0])).toBe(false)
+  expect(['CMDMARK_41', 'REASONMARK_5'].filter(m => everything.includes(m))).toEqual([])
+})
+// the memory is cleaned at the call's end (moved here from refused_by.test.ts: without the word these classes all stay failed steps)
+const pf = ($: any, id: string) => $.classic.PostToolUseFailure({ tool_use_id: id, tool_name: 'Bash', tool_input: {}, error: 'e' } as any)
+xtest('word on: a judge deny of one call does not reach a later call of the same id (auto, then ask_unapproved)', async ($, on) => {
+  if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return
+  const h = setup(on, true, { decision: 'ask', reason: 'x' })
+  on('tool.judge', () => ({ decision: 'deny', reason: 'x' }) as any)
+  const { t } = await task($, h, async () => { await pf($, 'tu-0'); await $.tool.judge({ tool: 'Bash', input: { command: CMD }, tool_use_id: 'tu-1' } as any); await bash($); await bash($) }, 2)
+  expect(t.trajectory.map((s: any) => s.refused_by)).toEqual(['auto', 'ask_unapproved'])
+}, true)
+xtest('word on: `ran` of one call, and a post event after a call ended, do not reach a later call of the same id', async ($, on) => {
+  if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return
+  const h = setup(on, true, { decision: 'ask', reason: 'x' })
+  const { t } = await task($, h, async () => { await pf($, 'tu-1'); await bash($); await bash($); await pf($, 'tu-1'); await bash($) })
+  expect(t.trajectory.map((s: any) => [s.status, s.refused_by])).toEqual([['failed', undefined], ['denied', 'ask_unapproved'], ['denied', 'ask_unapproved']])
 })
 xtest('word on: an ask the person approved, the command ran and failed -> no field, failed with text', async ($, on) => {
   if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return

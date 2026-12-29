@@ -14,19 +14,23 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
 - **What a refused tool call sends depends on who refused it.** A call refused by another plugin's function hook (its
   `tool.call` deny, with ACE's hook outside it) sends none of its input or output and not the reason: the step says
   `Denied <tool>` / `Error: denied`. The same holds when another plugin's function hook refuses the call at its
-  permission check (`tool.check`). For every server, a call that Claude Code asked about and that was not approved (a
-  person's decline, an auto-mode check that gave no verdict), or that was refused by a party ACE cannot name, sends no
-  input, output or reason either: the step says `Denied <tool>` / `Error: denied`. This is about the step in the task
+  permission check (`tool.check`). For every server, a call that a person declined in the permission dialog, or that
+  was refused by a party ACE cannot name, sends no input, output or reason either: the step says `Denied <tool>` /
+  `Error: denied`. The plugin recognises a person's decline by Claude Code's own fixed refusal sentences at the start of
+  the text and by the stored result `User rejected tool use` (checked for Claude Code 2.1.311 and 2.1.358). An ask
+  that nobody approved otherwise (a session without a person, a safety check) is sent as before: a failed step with the
+  command and Claude Code's redacted text; only with `refused_by` announced it is marked `ask_unapproved` and counted
+  as denied. This is about the step in the task
   trace: the search during work, where the server offers it, has sent its query before that decision (see that
   bullet). A refusal by a PreToolUse command
   hook, a settings deny rule or the auto-mode permission check, or Claude Code's own `Blocked:` after the call was
   allowed, reaches ACE as the tool's error: a step that carries the command and the redacted text Claude Code gave the model (the
   hook's script path and reason, the deny sentence with the command, the check's message), as any failed command does.
   Only when the server announces `refused_by`, such a step is also marked with who refused (`refused_by`: `rule`,
-  `hook` or `auto`) and counted as denied, not failed; a step without text then carries `refused_by` too (`hook`,
-  `ask_declined` or `unknown`). A command that was allowed or approved and then failed stays a failed step with its
-  text. Where Claude Code does not report that the command ran before the call ends, a failure after a question is
-  sent without text (the safe side). A refusal by the auto-mode check also
+  `hook`, `auto` or `ask_unapproved`) and counted as denied, not failed; a step without text then carries `refused_by`
+  too (`hook`, `ask_declined` or `unknown`). A command that was allowed or approved and then failed stays a failed step
+  with its text. Where Claude Code does not report that the command ran before the call ends, a failure after a
+  question that is not a person's decline is sent as a failed step with its text, as before. A refusal by the auto-mode check also
   writes one standalone `permission_gate` trace that names the tool and at most the command family (`git push`;
   `unknown` when a word of it would carry a secret), never a reason. With full steps off the step's result is a fixed
   word (`failed`, `exit <n>`, `denied`) and no refusal text is sent.
@@ -210,10 +214,11 @@ Peer, peer-send-message, coordinator and scheduled-trigger turns with real work 
 - **No client `trace.timestamp`** (the server stamps the receive time); `git.timestamp` is unchanged.
 - **A call refused through the mod's `tool.call` deny** (another plugin's function hook) counts in `result.denied_steps`
   (only when > 0), never as a failed step, and under rule `end-outcome-2` it does not fail a task. So does a call
-  refused by another plugin's function hook at `tool.check`, a call asked about and not approved, and a call refused by
-  a party ACE cannot name. A refusal by a PreToolUse command hook, a settings deny rule, the auto-mode check or Claude
+  refused by another plugin's function hook at `tool.check`, a call a person declined in the permission dialog, and a
+  call refused by a party ACE cannot name. A refusal by a PreToolUse command hook, a settings deny rule, the auto-mode check or Claude
   Code's own `Blocked:` is a failed step: it counts in `failed_steps` and can fail the task like any failed command;
-  only when the server announces `refused_by` it counts in `denied_steps` instead. The standalone PermissionDenied trace
+  so does an ask nobody approved otherwise. Only when the server announces `refused_by` they count in `denied_steps`
+  instead. The standalone PermissionDenied trace
   keeps `success: false` and rule `permission-gate-1`.
 - **8.4.12: the mod is the only chain.** The Python hooks, their wrapper scripts, `hooks/hooks.json` and the markdown commands that had a mod twin
   are removed (see the CHANGELOG for the list); there is no fallback and no marker or claim file between two chains. The mod writes the

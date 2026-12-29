@@ -1,7 +1,8 @@
 // Who refused a tool call (lib/refused.ts). Claude Code reports most refusals to tool.call as a tool error (isError + text), exactly like a
 // command that ran and failed; the verdict lives at tool.check (and tool.judge in auto mode), joined by tool_use_id. Privacy part, for every
-// server: a call refused by nobody we can name (asked and never approved, or unknown) carries no input, no output and no reason, the same
-// form as a denied step. A person's "no" and anything they typed never reaches the trace, the eval input or the records on disk.
+// server: a call a person declined (Claude Code's own fixed sentences, refused_declined.test.ts) carries no input, no output and no reason,
+// the same form as a denied step. A person's "no" and anything they typed never reaches the trace, the eval input or the records on disk.
+// An ask nobody approved otherwise (a machine-written text, no person) is sent as the released plugin sends it.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
@@ -11,9 +12,12 @@ import { buildTrace, toolRec } from '../lib/trace.ts'
 import { selfEvalPrompt } from '../lib/evidence.ts'
 
 const CMD = 'curl -s https://cmd-marker.test/CMDMARK_41'
-const REASON = 'The user said: PERSONMARK_77 do not touch that'
+const REASON = 'Reason given: PERSONMARK_77 do not touch that'  // a machine's text (a person's typed reason closes the call: refused_declined.test.ts)
 const ERR = `Permission denied. ${REASON}`
 const MARKS = ['CMDMARK_41', 'PERSONMARK_77']
+// a person declined in the dialog: the host's fixed sentence (r.text) and the short stored result
+const DECL_TEXT = `The user doesn't want to proceed with this tool use. The tool use was rejected. To tell you how to proceed, the user said:\nPERSONMARK_77`
+const DECL = { result: 'User rejected tool use', isError: true, text: DECL_TEXT }
 
 // ---------- the classifier (pure) ----------
 // postSeen: this load has heard classic.PostToolUse / PostToolUseFailure for some call (the proof a call ran); ran: heard for THIS id
@@ -34,8 +38,8 @@ test('classification: an allow verdict that carries a rule (the floor sends one 
 test('classification: a judge deny without plugin -> auto, either way', () => {
   expect([C({ check: 'ask', judgeDeny: true }), C({ check: 'ask', judgeDeny: true }, true, ERR, false)]).toEqual(['auto', 'auto'])
 })
-test('classification: an ask, not ran -> ask_declined once a post event was seen in this load; unknown (the safety net) while none ever was', () => {
-  expect([C({ check: 'ask' }), C({ check: 'ask' }, true, ERR, false)]).toEqual(['ask_declined', 'unknown'])
+test('classification: an ask, not ran, no person sentence -> ask_unapproved once a post event was seen in this load; an ordinary failed step while none ever was', () => {
+  expect([C({ check: 'ask' }), C({ check: 'ask' }, true, ERR, false)]).toEqual(['ask_unapproved', undefined])
 })
 test('classification: ran for the id -> an ordinary failed step, whatever the verdict (ask approved, judge allow, allow)', () => {
   expect([C({ check: 'ask', ran: true }), C({ check: 'ask', ran: true, judgeDeny: true }), C({ check: 'allow', ran: true }), C({ ran: true }), C({ check: 'deny', rule: true, ran: true })]).toEqual([undefined, undefined, undefined, undefined, undefined])
@@ -48,9 +52,9 @@ test('classification: no error -> never refused; an interrupted result -> never 
   expect(C({ check: 'ask' }, true, { stdout: '', stderr: '', interrupted: true })).toBe(undefined)
   const all = new Set<string | undefined>()
   for (const check of [undefined, 'allow', 'deny', 'ask']) for (const rule of [false, true]) for (const hook of [false, true]) for (const plugin of [false, true])
-    for (const judgeDeny of [false, true]) for (const ran of [false, true]) for (const ps of [false, true]) for (const e of [false, true])
-      all.add(C({ check, ...(rule ? { rule } : {}), ...(hook ? { hook } : {}), ...(plugin ? { plugin } : {}), ...(judgeDeny ? { judgeDeny } : {}), ...(ran ? { ran } : {}) }, e, ERR, ps))
-  expect([...all].filter(x => x !== undefined).sort()).toEqual(['ask_declined', 'auto', 'hook', 'rule', 'unknown'])
+    for (const judgeDeny of [false, true]) for (const ran of [false, true]) for (const ps of [false, true]) for (const e of [false, true]) for (const [res, text] of [[ERR, ERR], [DECL.result, DECL.text], [{ interrupted: true }, undefined]] as const)
+      all.add(refusedBy({ check, ...(rule ? { rule } : {}), ...(hook ? { hook } : {}), ...(plugin ? { plugin } : {}), ...(judgeDeny ? { judgeDeny } : {}), ...(ran ? { ran } : {}) } as any, e, res, ps, text))
+  expect([...all].filter(x => x !== undefined).sort()).toEqual(['ask_declined', 'ask_unapproved', 'auto', 'hook', 'rule', 'unknown'])
 })
 test('memory: a post event notes ran for a call whose verdict is noted, and that the load has seen one; nothing else of its input is kept', () => {
   const L: any = {}
@@ -142,14 +146,17 @@ async function task($: any, h: any, run: () => Promise<unknown>, n = 1) {
   return { t, disk, everything }
 }
 const ASK = { check: { decision: 'ask', reason: REASON } }
+// the kit answers an ask with its own (machine) refusal text and never asks the core: a person's sentence reaches tool.call here only after an
+// allow verdict; rule A does not read the verdict (refused_declined.test.ts)
+const DLG = () => ({ check: { decision: 'allow' } })
 const keys = (s: any) => ({ action: s.action, result: s.result, status: s.status, tool_input: s.tool_input, tool_response: s.tool_response, refused_by: s.refused_by })
 // what today's code makes of the same call: the step built by toolRec from the error text the host gave (tool_response: redacted, here unchanged)
 const today = (isError: boolean, deny?: string, text = ERR) => { const r = toolRec('Bash', { command: CMD }, deny ? undefined : text, isError, deny, 0, 1, deny ? undefined : text); return keys(buildTrace({ userPrompt: 'p', tools: [r], answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: [], effort: 'normal' } as any).trace.trajectory[0]) }
 const DENIED = { action: 'Denied Bash', result: 'Error: denied', status: 'denied', tool_input: undefined, tool_response: undefined, refused_by: undefined }
 
-xtest('an ask nobody approved (the person declined, with a reason): a denied step with no text; denied_steps, not failed_steps; nothing anywhere', async ($, on) => {
-  const h = setup(on, { 'tu-1': ASK })
-  const { t, everything } = await task($, h, () => call($, 'tu-1', ASK))
+xtest('a person declined, with a reason: a denied step with no text; denied_steps, not failed_steps; nothing anywhere', async ($, on) => {
+  const h = setup(on, { 'tu-1': DLG() }, { 'tu-1': DECL })
+  const { t, everything } = await task($, h, () => call($, 'tu-1', undefined))
   expect(keys(t.trajectory[0])).toEqual(DENIED)
   expect([t.result.failed_steps, t.result.denied_steps]).toEqual([0, 1])
   expect(MARKS.filter(m => everything.includes(m))).toEqual([])
@@ -189,8 +196,8 @@ xtest('another plugin\'s tool.call deny (no server word): today\'s denied form',
   expect(everything.includes('PERSONMARK_77')).toBe(false)
 })
 xtest('parallel calls with different ids: the declined one is denied with no text, the allowed failing one keeps its text', async ($, on) => {
-  const h = setup(on, { 'tu-a': ASK, 'tu-b': { check: { decision: 'allow' } } })
-  const { t } = await task($, h, () => Promise.all([call($, 'tu-a', ASK), call($, 'tu-b', { check: { decision: 'allow' } })]))
+  const h = setup(on, { 'tu-a': DLG(), 'tu-b': { check: { decision: 'allow' } } }, { 'tu-a': DECL })
+  const { t } = await task($, h, () => Promise.all([call($, 'tu-a', undefined), call($, 'tu-b', { check: { decision: 'allow' } })]))
   expect(t.trajectory.map((s: any) => s.status).sort()).toEqual(['denied', 'failed'])
   const failed = t.trajectory.find((s: any) => s.status === 'failed')
   expect(keys(failed)).toEqual(today(true))
@@ -200,13 +207,13 @@ xtest('the memory is cleaned at the call\'s end: a judge deny of one call does n
   const h = setup(on, { 'tu-1': ASK })
   on('tool.judge', () => ({ decision: 'deny', reason: 'x' }) as any)
   const { t } = await task($, h, async () => { await call($, 'tu-1', { judge: true }); await call($, 'tu-1', undefined) }, 2)
-  expect(t.trajectory.map((s: any) => s.status)).toEqual(['failed', 'denied'])
+  expect(t.trajectory.map((s: any) => s.status)).toEqual(['failed', 'failed'])  // word off: auto and an unapproved ask both stay failed; the class is checked in refused_by_word.test.ts
 }, true)
 xtest('a subagent call declined: its record on disk holds no text either', async ($, on) => {
-  const h = setup(on, { 'tu-s': ASK })
+  const h = setup(on, { 'tu-s': DLG() }, { 'tu-s': DECL })
   await submit($)
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
-  await call($, 'tu-s', ASK, { agentId: 'agent-1' })
+  await call($, 'tu-s', undefined, { agentId: 'agent-1' })
   await call($, 'tu-pos', undefined, { agentId: 'agent-1' })  // an ok step of the same agent: proves its records are on disk
   const disk = JSON.stringify([...h.files.entries(), ...h.wrote.entries()])
   expect(disk.includes('agent-1') && disk.includes('Denied Bash')).toBe(true)
@@ -230,11 +237,11 @@ ptest('an ask the person approved, then the command failed (a post event for its
   expect(keys(t.trajectory[0])).toEqual(today(true, undefined, t.trajectory[0].tool_response))
   expect([t.trajectory[0].status, t.result.failed_steps, t.result.denied_steps]).toEqual(['failed', 1, undefined])
 })
-ptest('an ask, not ran, once the load has heard a post event: ask_declined, the denied form with no text', async ($, on) => {
+ptest('an ask, not ran, once the load has heard a post event, a machine text (no person): the released failed step with its text, no field', async ($, on) => {
   const h = setup(on, { 'tu-1': ASK, 'tu-0': { check: { decision: 'allow' }, post: true } }, { 'tu-0': { result: { stdout: 'ok', stderr: '', interrupted: false } } })
-  const { t, everything } = await task($, h, async () => { await call($, 'tu-0', { post: true }); await call($, 'tu-1', ASK) })
-  expect(keys(t.trajectory[1])).toEqual(DENIED)
-  expect(everything.includes('PERSONMARK_77')).toBe(false)
+  const { t } = await task($, h, async () => { await call($, 'tu-0', { post: true }); await call($, 'tu-1', ASK) })
+  expect(keys(t.trajectory[1])).toEqual(today(true, undefined, t.trajectory[1].tool_response))  // the kit's own ask text: a machine's text
+  expect(t.trajectory[1].status).toBe('failed')
 })
 ptest('auto mode: the classifier allowed, the command ran and failed: an ordinary failed step with its text', async ($, on) => {
   const v = { check: { decision: 'ask', reason: 'x' }, judge: true, post: true }
@@ -251,7 +258,7 @@ ptest('an allowed call that errors without any post event (its own input check),
 ptest('the memory is cleaned: `ran` of one call does not reach a later call of the same id', async ($, on) => {
   const h = setup(on, { 'tu-1': ASK })
   const { t } = await task($, h, async () => { await call($, 'tu-1', { ...ASK, post: true }); await call($, 'tu-1', ASK) })
-  expect(t.trajectory.map((s: any) => s.status)).toEqual(['failed', 'denied'])
+  expect(t.trajectory.map((s: any) => s.status)).toEqual(['failed', 'failed'])  // word off: ran and an unapproved ask both stay failed; the class is checked in refused_by_word.test.ts
 })
 ptest('the classic post events pass their input and result through unchanged', async ($, on) => {
   host(on)
@@ -284,10 +291,10 @@ xtest('the last check verdict for an id wins: a plugin deny seen first, then a r
   const { t } = await task($, h, async () => { await $.tool.check({ tool: 'Bash', input: { command: CMD }, tool_use_id: 'tu-1' } as any); await call($, 'tu-1', undefined) })
   expect([t.trajectory[0].status, String(t.trajectory[0].tool_response).includes('PERSONMARK_77')]).toEqual(['failed', true])
 })
-ptest('a post event for a call that already ended leaves nothing behind: the next call of that id, asked and not approved, is denied with no text', async ($, on) => {
+ptest('a post event for a call that already ended leaves nothing behind: the next call of that id, asked and not approved, is a failed step (word off)', async ($, on) => {
   const h = setup(on, { 'tu-1': ASK, 'tu-0': { check: { decision: 'allow' } } }, { 'tu-0': { result: { stdout: 'ok', stderr: '', interrupted: false } } })
   const { t } = await task($, h, async () => { await call($, 'tu-0', { post: true }); await call($, 'tu-1', ASK); await post($, 'tu-1'); await call($, 'tu-1', ASK) })
-  expect(t.trajectory.map((x: any) => x.status)).toEqual(['ok', 'denied', 'denied'])
+  expect(t.trajectory.map((x: any) => x.status)).toEqual(['ok', 'failed', 'failed'])  // the class (no `ran` left behind) is checked in refused_by_word.test.ts
 })
 test('no silent no-op: on a kit with $.tool.check (and $.tool.judge, the post events) the end-to-end cases above ran', async ($) => {
   if (typeof ($ as any).tool?.check === 'function') expect(RAN.check).toBeGreaterThan(10)

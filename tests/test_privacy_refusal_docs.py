@@ -1,7 +1,9 @@
 """The privacy text says what is true per kind of refusal (measured on 8.4.30 with full steps on; lib/refused.ts since).
 
-A refusal by another plugin's function hook (its tool.call `deny`, or its tool.check verdict), a call asked about and
-not approved, and a call refused by a party ACE cannot name send no input, output or reason, for every server.
+A refusal by another plugin's function hook (its tool.call `deny`, or its tool.check verdict), a call a person declined
+in the permission dialog (Claude Code's own fixed sentences, the stored `User rejected tool use`), and a call refused by
+a party ACE cannot name send no input, output or reason, for every server. An ask nobody approved otherwise is a failed
+step with its redacted text, marked `ask_unapproved` and counted as denied only with the server word.
 A PreToolUse command hook, a settings deny rule, the auto-mode check and Claude Code's own block reach the mod as a
 tool error: a step that carries the redacted text, marked with `refused_by` and counted as denied only when the server
 announces that word. The README must not promise more than that.
@@ -93,8 +95,22 @@ def test_readme_keeps_the_published_plugin_deny_sentence():
 def test_readme_names_the_refusals_that_send_no_text_for_every_server():
     flat = _flat(README)
     assert "another plugin's function hook refuses the call at its permission check (`tool.check`)" in flat
-    assert "For every server, a call that Claude Code asked about and that was not approved" in flat
+    assert "For every server, a call that a person declined in the permission dialog" in flat
     assert "refused by a party ACE cannot name, sends no input, output or reason either" in flat
+    assert "Claude Code asked about and that was not approved" not in flat
+    assert "an auto-mode check that gave no verdict" not in flat
+
+
+def test_docs_say_how_a_persons_decline_is_recognised_and_what_an_unapproved_ask_sends():
+    flat = _flat(README)
+    assert ("The plugin recognises a person's decline by Claude Code's own fixed refusal sentences at the start of the text "
+            "and by the stored result `User rejected tool use` (checked for Claude Code 2.1.311 and 2.1.358).") in flat
+    assert ("An ask that nobody approved otherwise (a session without a person, a safety check) is sent as before: a failed "
+            "step with the command and Claude Code's redacted text; only with `refused_by` announced it is marked "
+            "`ask_unapproved` and counted as denied.") in flat
+    arch = _flat(ARCH)
+    assert "`User rejected tool use` (checked for Claude Code 2.1.311 and 2.1.358)" in arch
+    assert "marked `ask_unapproved` and counted as denied" in arch
 
 
 def test_readme_and_architecture_put_the_marker_behind_the_server_word():
@@ -104,12 +120,15 @@ def test_readme_and_architecture_put_the_marker_behind_the_server_word():
     assert "A command that was allowed or approved and then failed stays a failed step with its text." in flat
     arch = _flat(ARCH)
     assert "only when the server announces `refused_by` it is a denied step with that text and `refused_by`" in arch
-    assert "a `tool.check` deny that names a plugin, a call asked about and not approved" in arch
+    assert "a `tool.check` deny that names a plugin, a call a person declined in the permission dialog" in arch
+    assert "a call asked about and not approved" not in arch
 
 
 def test_readme_states_the_limit_of_the_ran_and_failed_rule():
-    assert ("Where Claude Code does not report that the command ran before the call ends, a failure after a question is sent "
-            "without text (the safe side).") in _flat(README)
+    flat = _flat(README)
+    assert ("Where Claude Code does not report that the command ran before the call ends, a failure after a question that "
+            "is not a person's decline is sent as a failed step with its text, as before.") in flat
+    assert "a failure after a question is sent without text (the safe side)" not in flat
 
 
 def test_readme_and_architecture_say_the_search_during_work_runs_before_the_decision():
