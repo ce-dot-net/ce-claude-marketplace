@@ -62,6 +62,22 @@ test('U12: plural and possessive label forms of the secret words are key words',
   expect(bad).toEqual([])
   expect(redact('passwords: ' + V).includes(V)).toBe(false)  // the English reference
 })
+// U12, one rule for all plurals: the plain plural of every secret word of the list is a key word too (written here as people write it: accents,
+// capitals, '-' between the words); a plural that is an ordinary other word stays out (parole: Italian 'words'), as do a definite form and a case form
+test('U12: the plain plurals of the secret words are key words', () => {
+  const PLURALS = ['senhas', 'Senhas', 'segredos', 'palavras-passe', 'chaves secretas', 'chaves de api', 'secretos', 'claves secretas', 'contrasenyes', 'contrasinais',
+    'pasahitzak', 'phrases de passe', 'clés secrètes', 'clés api', 'segreti', 'chiavi segrete', 'wachtwoordzinnen', 'geheime sleutels', 'wagwoorde', 'adgangskoder',
+    'hemmeligheder', 'pinkoder', 'hemmeligheter', 'lösenfraser', 'hemligheter', 'salasanat', 'salaisuudet', 'tunnuslauseet', 'tunnusluvut', 'pinkoodit', 'salalauseet',
+    'paroolid', 'salasõnad', 'saladused', 'pinkoodid', 'pinkodi', 'noslēpumi', 'slaptažodžiai', 'hesla', 'heslá', 'gesla', 'lozinke', 'titkok', 'titkos kulcsok',
+    'chei secrete', 'fjalëkalime', 'cyfrineiriau', 'cyfrinachau', 'pasfhocail', 'gizli anahtarlar', 'api anahtarlari', 'parollar', 'amaphasiwedi', 'izimfihlo',
+    'құпия сөздер', 'პაროლები', 'գաղտնաբառեր', 'секреты', 'секретные ключи', 'пин коды', 'паролі', 'секретні ключі', 'лозинке', 'κωδικοί πρόσβασης',
+    'συνθηματικά', 'μυστικά', 'μυστικά κλειδιά', 'كلمات المرور', 'كلمات السر', 'الأرقام السرية', 'رمزهای عبور', 'گذرواژه‌ها', 'کلمات عبور', 'סיסמאות',
+    'הסיסמאות', 'סודות', 'Geheimnisse', 'Passwoerter', 'Kennwoerter']
+  const bad: string[] = []
+  for (const w of PLURALS) for (const t of [`${w}: ${V}`, `{"${w}": "${V}"}`, `app_${w.split(/[ -]/).join('_')}=${V}`]) if (redact(t).includes(V)) bad.push(t)
+  expect(bad).toEqual([])
+  for (const t of ['parole: ' + V, 'leyndarmálin: ' + V, 'sekretit: ' + V]) expect(redact(t)).toBe(t)
+})
 
 // U8: an e-mail address with letters outside ASCII (local part, domain or both) is hidden whole, like an ASCII address
 test('U8: an e-mail address with letters outside ASCII is hidden whole', () => {

@@ -9589,12 +9589,14 @@
   "id": "own:glued_right",
   "source": "own",
   "input": "senhas: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "Zq9xK7wP"
   ],
-  "note": "a plural is another word"
+  "must_keep": [
+   "senhas"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own:no_separator",
@@ -9817,12 +9819,14 @@
   "id": "own2:pinkood.keep",
   "source": "own2",
   "input": "pinkoodid: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
-   "pinkoodid: Zq9xK7wP"
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
   ],
-  "note": "the plural is another word; the listed word is pinkood"
+  "must_keep": [
+   "pinkoodid"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own2:pinkods.hide",
@@ -9863,12 +9867,14 @@
   "id": "own2:noslepums.keep",
   "source": "own2",
   "input": "noslēpumi: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
-   "noslēpumi: Zq9xK7wP"
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
   ],
-  "note": "the plural is another word; the listed word is noslepums"
+  "must_keep": [
+   "noslēpumi"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own2:cyfrinach.hide",
@@ -9886,12 +9892,14 @@
   "id": "own2:cyfrinach.keep",
   "source": "own2",
   "input": "cyfrinachau: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
-   "cyfrinachau: Zq9xK7wP"
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
   ],
-  "note": "the plural is another word; the listed word is cyfrinach"
+  "must_keep": [
+   "cyfrinachau"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own2:iphasiwedi.hide",
@@ -9909,12 +9917,14 @@
   "id": "own2:iphasiwedi.keep",
   "source": "own2",
   "input": "amaphasiwedi: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
-   "amaphasiwedi: Zq9xK7wP"
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
   ],
-  "note": "the plural (another prefix) is another word; the listed word is iphasiwedi"
+  "must_keep": [
+   "amaphasiwedi"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own2:imfihlo.hide",
@@ -9932,12 +9942,14 @@
   "id": "own2:imfihlo.keep",
   "source": "own2",
   "input": "izimfihlo: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
-   "izimfihlo: Zq9xK7wP"
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
   ],
-  "note": "the plural (another prefix) is another word; the listed word is imfihlo"
+  "must_keep": [
+   "izimfihlo"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own2:kalmar_sirri.hide",
@@ -10025,12 +10037,14 @@
   "id": "own2:salalause.keep",
   "source": "own2",
   "input": "salalauseet: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
-   "salalauseet: Zq9xK7wP"
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
   ],
-  "note": "the plural is another word; the listed word is salalause"
+  "must_keep": [
+   "salalauseet"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own2:lihim.hide",
