@@ -19,6 +19,7 @@ const xtest = (name: string, fn: ($: any, on: any) => Promise<unknown>, needJudg
 function setup(on: any, word: boolean, check: any, result?: any) {
   const h = host(on, { search: () => ({ stdout: WORD(word) }), toolResult: (e: any) => e.tool_use_id === 'tu-1' ? result ?? { result: ERR, isError: true, text: ERR } : undefined })
   on('tool.check', (_$: any, e: any) => e.tool_use_id === 'tu-1' && check ? check : { decision: 'allow' })
+  on('classic.PostToolUseFailure', () => ({}) as any)  // the core's answer (the kit has none)
   return h
 }
 // the word is stored from the task's own search (prompt.submit), before its first tool call
@@ -42,8 +43,7 @@ const kept = (s: any, by: string, reason = true) => {
   expect(s.result.startsWith('Error: ') && [...s.result].length <= 'Error: '.length + 100).toBe(true)  // the existing 100-char result cut
 }
 
-for (const [name, check, by] of [['a permission rule', { decision: 'deny', reason: REASON, rule: 'Bash(curl:*)' }, 'rule'], ['a classic PreToolUse hook', { decision: 'deny', reason: REASON, hook: 'PreToolUse' }, 'hook'],
-  ['a mod hook verdict', { decision: 'deny', reason: REASON, plugin: 'guard' }, 'hook']] as const)
+for (const [name, check, by] of [['a permission rule', { decision: 'deny', reason: REASON, rule: 'Bash(curl:*)' }, 'rule'], ['a classic PreToolUse hook', { decision: 'deny', reason: REASON, hook: 'PreToolUse' }, 'hook']] as const)
   xtest(`word on: ${name} -> refused_by ${by}, status denied, command and reason kept, redacted and cut; denied_steps`, async ($, on) => {
     const h = setup(on, true, check)
     const { t } = await task($, h, () => bash($))
@@ -56,10 +56,12 @@ xtest('word on: the automatic check refused -> refused_by auto, text kept', asyn
   const { t } = await task($, h, async () => { await $.tool.judge({ tool: 'Bash', input: { command: CMD }, tool_use_id: 'tu-1' } as any); await bash($) }, 2)
   kept(t.trajectory[0], 'auto', false)
 }, true)
-xtest('word on: another plugin\'s tool.call deny -> refused_by hook, keeps the command and the deny reason, redacted and cut', async ($, on) => {
+xtest('word on: another plugin\'s tool.call deny -> today\'s closed form plus refused_by hook: no command, no reason', async ($, on) => {
   const h = setup(on, true, undefined, { deny: REASON })
-  const { t } = await task($, h, () => bash($))
-  kept(t.trajectory[0], 'hook')
+  const { t, everything } = await task($, h, () => bash($))
+  expect(t.trajectory[0]).toEqual(expect.objectContaining({ action: 'Denied Bash', result: 'Error: denied', status: 'denied', refused_by: 'hook' }))
+  expect(['tool_input', 'tool_response'].some(k => k in t.trajectory[0])).toBe(false)
+  expect(['CMDMARK_41', 'REASONMARK_5', SECRET].filter(m => everything.includes(m))).toEqual([])
   expect([t.result.failed_steps, t.result.denied_steps]).toEqual([0, 1])
 })
 xtest('word off: another plugin\'s tool.call deny stays today\'s form (no text, no field); a rule refusal stays failed with text, no field', async ($, on) => {
@@ -111,3 +113,26 @@ test('the hard byte cap still applies to a kept refusal\'s payloads', () => {
   const t = buildTrace({ userPrompt: 'p', tools: [r], answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: [], effort: 'normal', hardCap: 20_000 } as any).trace
   expect([t.trajectory[1].refused_by, String(t.trajectory[1].tool_response).startsWith('<truncated:'), t.metadata.trace_truncated]).toEqual(['hook', true, true])
 })
+
+xtest('word on: an ask, not ran, after a post event in this load -> refused_by ask_declined on the denied form', async ($, on) => {
+  if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return
+  const h = setup(on, true, { decision: 'ask', reason: REASON })
+  const { t } = await task($, h, async () => { await $.classic.PostToolUseFailure({ tool_use_id: 'tu-0', tool_name: 'Bash', tool_input: {}, error: 'e' } as any); await bash($) })
+  expect(t.trajectory[0]).toEqual(expect.objectContaining({ action: 'Denied Bash', result: 'Error: denied', status: 'denied', refused_by: 'ask_declined' }))
+})
+xtest('word on: an ask the person approved, the command ran and failed -> no field, failed with text', async ($, on) => {
+  if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return
+  const h = setup(on, true, { decision: 'ask', reason: 'x' })
+  const { t } = await task($, h, async () => { await $.classic.PostToolUseFailure({ tool_use_id: 'tu-1', tool_name: 'Bash', tool_input: {}, error: 'e' } as any); await bash($) })
+  expect([t.trajectory[0].status, 'refused_by' in t.trajectory[0], t.trajectory[0].tool_input.command.includes('CMDMARK_41')]).toEqual(['failed', false, true])
+})
+
+for (const [name, check] of [['another plugin\'s tool.check verdict', { decision: 'deny', reason: REASON, plugin: 'guard' }],
+  ['a verdict naming both a hook and a plugin', { decision: 'deny', reason: REASON, hook: 'PreToolUse', plugin: 'guard' }]] as const)
+  xtest(`word on: ${name} -> the closed form plus refused_by hook; no command, no reason`, async ($, on) => {
+    const h = setup(on, true, check)
+    const { t, everything } = await task($, h, () => bash($))
+    expect(t.trajectory[0]).toEqual(expect.objectContaining({ action: 'Denied Bash', result: 'Error: denied', status: 'denied', refused_by: 'hook' }))
+    expect(['tool_input', 'tool_response'].some(k => k in t.trajectory[0])).toBe(false)
+    expect(['CMDMARK_41', 'REASONMARK_5', SECRET].filter(m => everything.includes(m))).toEqual([])
+  })

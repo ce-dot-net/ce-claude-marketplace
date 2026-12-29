@@ -44,10 +44,12 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
   const t0 = Date.now()
   const act = await startAction($, L, e)  // BEFORE the tool runs: the search runs beside it
   const r: any = await next(e)
-  // who refused it (lib/refused.ts): taken here whatever happens below, so the memory ends with the call. tool.run is not heard (runHeard false).
-  const by = r.deny ? 'hook' : refusedBy(takeCall(L, (e as any).tool_use_id), !!r.isError, r.result, false)
-  // privacy, every server: refused by nobody we can name (an ask nobody approved, or unknown) = today's denied form: no input, output or reason
-  const quiet = by === 'ask_declined' || by === 'unknown'
+  // who refused it (lib/refused.ts): taken here whatever happens below, so the memory ends with the call
+  const seen = takeCall(L, (e as any).tool_use_id)
+  const by = r.deny ? 'hook' : refusedBy(seen, !!r.isError, r.result, !!L.postSeen)
+  // privacy, every server: another plugin's refusal (its tool.call deny, its tool.check verdict), and a call refused by nobody we can name (an ask nobody approved, or unknown) = the denied
+  // form: no input, output or reason
+  const quiet = !!r.deny || by === 'ask_declined' || by === 'unknown' || (by === 'hook' && !!seen?.plugin)  // another plugin's function hook at tool.check too
   const key = (e as any).agentId ?? 'main'
   if (key === 'main') { L.mainSeen++; if (L.turnSeen !== undefined) L.turnSeen++ }
   else { const m = L.agentTurnSeen ??= new Map(); m.set(key, (m.get(key) ?? 0) + 1) }
@@ -58,10 +60,10 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
       // opt-out: nothing full built or kept on disk either; round 8 I4: the env is read once per load
       if (L.fullStepsEnv === undefined) L.fullStepsEnv = fullStepsOn(await $.env.get('ACE_TRACE_FULL_STEPS'))
       // contract, only while the server announces refused_by (read for refused calls only): the step carries refused_by and is denied; a rule /
-      // hook / auto refusal, another plugin's deny included (its reason as the text), keeps the command and the reason through the usual redaction
+      // hook / auto refusal keeps the command and the machine's text through the usual redaction; the denied form stays the denied form
       word = !!by && await refusedByAnnounced($, s)
       const text = typeof r.text === 'string' ? r.text : undefined
-      const rec = word && !quiet ? toolRec(e.tool, e, r.result, true, undefined, t0, Date.now(), r.deny ? String(r.deny) : text, L.fullStepsEnv, by)
+      const rec = word && !quiet ? toolRec(e.tool, e, r.result, true, undefined, t0, Date.now(), text, L.fullStepsEnv, by)
         : toolRec(e.tool, e, r.result, !!r.isError, r.deny ?? (quiet ? 'refused' : undefined), t0, Date.now(), text, L.fullStepsEnv, word ? by : undefined)
       await recordTool($, L, s, key, rec)
       // 8.4.21 proof of delivery: this main step ended after a typed text of the SAME turn, so that text was delivered with its result (io/usermsg.ts)

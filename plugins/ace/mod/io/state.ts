@@ -97,7 +97,8 @@ export type Load = {
   stopEffort: string | undefined                // classic.Stop's effort for the turn.complete learn
   turnAnchor: Map<string, string | null>        // main turnId -> tsid (null = machine turn)
   tools: Map<string, ToolRec[]>                 // write-through cache of mod-tools-<key>.json; key: 'main' or agentId
-  calls?: Map<string, CallSeen>                 // lib/refused.ts: tool.check / tool.judge verdict flags by tool_use_id, until the call's tool.call ends
+  calls?: Map<string, CallSeen>                 // lib/refused.ts: tool.check / tool.judge verdict flags and `ran` by tool_use_id, until the call's tool.call ends
+  postSeen?: boolean                            // lib/refused.ts: this load heard classic.PostToolUse / PostToolUseFailure
   toolBudgetFull?: Set<string>                  // round 9 N5: keys whose records cannot be cut further this task
   fullStepsEnv?: boolean                        // round 8 I4: ACE_TRACE_FULL_STEPS, read once per load
   toolBytes?: Map<string, number>               // round 5 F8: running JSON size of tools.get(key)

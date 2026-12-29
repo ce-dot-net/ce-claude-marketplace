@@ -1,11 +1,11 @@
 // Who refused a tool call. Claude Code hands most refusals to tool.call as a tool error (isError + text), the same shape as a command that ran
 // and failed; the verdict is heard earlier, at tool.check (and tool.judge in auto mode), joined by tool_use_id. Per load, bounded, flags only:
 // never a reason, a rule or the input. The entry goes when the call's tool.call ends (takeCall).
-// tool.run (fires only for an allowed call that is about to run) is NOT heard: no glob hears it and naming it may refuse the whole module on the
-// manifest floor (Claude Code 2.1.311, register.ts). So `ran` / runHeard stay unset in production, and an error after an `ask` is 'unknown'.
+// The proof a call ran: classic.PostToolUse / PostToolUseFailure for its id (both known on the floor, 2.1.311; they arrive before tool.call ends;
+// a refusal raises neither). tool.run would say it too, but it is not an event on the floor: naming it refuses the whole module.
 export type RefusedBy = 'rule' | 'hook' | 'auto' | 'ask_declined' | 'unknown'
 export type CallSeen = { check?: 'allow' | 'deny' | 'ask'; rule?: true; hook?: true; plugin?: true; judgeDeny?: true; ran?: true }
-type Mem = { calls?: Map<string, CallSeen> }
+type Mem = { calls?: Map<string, CallSeen>; postSeen?: boolean }
 export const CALLS_MAX = 256
 
 function put(L: Mem, id: unknown, f: (c: CallSeen) => void) {
@@ -26,6 +26,11 @@ export function noteCheck(L: Mem, id: unknown, r: any) {
 export function noteJudge(L: Mem, id: unknown, r: any) {
   if (r?.decision === 'deny' && !r.plugin) put(L, id, c => { c.judgeDeny = true })
 }
+// classic.PostToolUse / PostToolUseFailure: only the id is read. postSeen: this load has heard one (a host that raises them)
+export function noteRan(L: Mem, id: unknown) {
+  L.postSeen = true
+  put(L, id, c => { c.ran = true })
+}
 export function takeCall(L: Mem, id: unknown): CallSeen | undefined {
   if (typeof id !== 'string' || !L.calls) return undefined
   const c = L.calls.get(id)
@@ -33,11 +38,12 @@ export function takeCall(L: Mem, id: unknown): CallSeen | undefined {
   return c
 }
 // at tool.call's end, for a result without `deny` (another plugin's tool.call deny is 'hook', decided by the caller). undefined = not refused.
-// runHeard: tool.run was seen in this load; without it an error after an ask cannot be told from an approved command that failed -> 'unknown'.
-export function refusedBy(c: CallSeen | undefined, isError: boolean, res: any, runHeard: boolean): RefusedBy | undefined {
+// ran: the call ran and failed, an ordinary failed step. An allow (or no verdict) is never refused: an allowed call's own error keeps its text.
+// postSeen false (no post event ever heard in this load): an error after an ask cannot be told from an approved command that failed -> 'unknown'.
+export function refusedBy(c: CallSeen | undefined, isError: boolean, res: any, postSeen: boolean): RefusedBy | undefined {
   if (!isError || c?.ran || (res && typeof res === 'object' && res.interrupted === true)) return undefined
   if (c?.check === 'deny') return c.rule ? 'rule' : c.hook || c.plugin ? 'hook' : 'unknown'
   if (c?.judgeDeny) return 'auto'
-  if (c?.check === 'ask') return runHeard ? 'ask_declined' : 'unknown'
-  return runHeard ? 'unknown' : undefined
+  if (c?.check === 'ask') return postSeen ? 'ask_declined' : 'unknown'
+  return undefined
 }
