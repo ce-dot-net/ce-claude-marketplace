@@ -5,6 +5,7 @@ import { test } from './t.ts'
 import { redact } from '../lib/redact.ts'
 import WORDS from '../lib/redact_key_words.ts'
 import EMAIL_GOLDEN from './fixtures/email_ascii_golden.ts'
+import ONE_KEY from './fixtures/one_key_golden.ts'
 
 const V = 'Zq9xK7wP'
 
@@ -316,4 +317,23 @@ test('U2: a version right after a secret word or a copula is hidden, elsewhere i
     expect([t, redact(t).includes(t.split(' ').pop()!)]).toEqual([t, false])
   for (const t of ['secret rotated in v2.10.3-rc1', 'password policy v2.10.3-rc1', 'la contraseña es v2.10.3', 'the password is 1.4.0', 'secret rotated in v10.20.30.'])
     expect(redact(t)).toBe(t)
+})
+
+// the block-window repair only makes a stretch longer when a real later key word lies in the window: a text with exactly ONE key word is redacted
+// byte for byte as before the repair (captured at de62f2f8), once and twice (the mod redacts a stored task again when it builds the trace)
+const briefLine = (i: number) => 'Step ' + i + ': read src/parser/module_' + i + '.ts, check the tokenizer branch for item ' + i + ', and note what breaks.'
+function oneKeyTexts(): string[] {
+  const out: string[] = []
+  for (const kw of ['password', 'senha', 'contraseña', 'Passwort', 'token', 'パスワード']) for (const n of [12, 30]) for (const at of [0, 0.6]) for (const nl of ['\n', '\r\n']) {
+    const lines = Array.from({ length: n }, (_, i) => briefLine(i + 1))
+    lines.splice(Math.floor(at * n), 0, kw + ': Zq9Xk7WpBriefSec1')
+    out.push(lines.join(nl))
+  }
+  return out
+}
+test('block window: a text with one key word is redacted as before the repair, once and twice', () => {
+  const texts = oneKeyTexts()
+  expect([texts.length, ONE_KEY.length]).toEqual([48, 48])
+  const bad = texts.filter((t, i) => redact(t) !== ONE_KEY[i]![0] || redact(ONE_KEY[i]![0]) !== ONE_KEY[i]![1]).map(t => JSON.stringify(t.slice(0, 40)) + ' ' + t.length)
+  expect(bad).toEqual([])
 })

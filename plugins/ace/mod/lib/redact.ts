@@ -1026,25 +1026,27 @@ function breakSpans(t: string, view = false): [number, number][] {
 // scan at its line end and swallowed a later 'password:' with its block window; here each key keeps its window (pass 1's output stays 8.4.8's)
 const KEY_ROW = [SPAN_RULES[0]!]
 const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, true).map(([s, e]) => [s, e])
-const pass2 = (t: string, view = false, prose = true) => mergeSpans(addSpans(t), keyWindows(t), startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose ? sentenceSpans(t) : [])
+// orig = t is the original text (or its match reading), not pass 1's output: the windows of the overlap scan are read on the original only; on pass 1's
+// output a window would be counted over text whose hidden stretch is already shortened to a label, and reach as far again past it
+const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose ? sentenceSpans(t) : [])
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.
 const WORD_PRE = /[:=]|--/
 const TR_I = /[ıİ]/g
-function langSpans(t: string, prose = true): [number, number][] {
+function langSpans(t: string, prose = true, orig = true): [number, number][] {
   const v = norm(t), n = v.n, out: [number, number][] = []
   const add = (list: [number, number][]) => { for (const [a, b] of list) if (b > a) out.push(back(v, a, b)) }
   // pass 1's rows on the reading: only a match whose key and separator the reading changed (else pass 1 found it on t already; its block window,
   // counted on the reading, would end elsewhere)
-  if (n !== t) { add(ruleSpans(n, SPAN_RULES).filter(([s, , k]) => { const [a, b] = back(v, k, s); return t.slice(a, b) !== n.slice(k, s) }).map(([s, e]) => [s, e])); add(pass2(n, true, prose)) }
+  if (n !== t) { add(ruleSpans(n, SPAN_RULES).filter(([s, , k]) => { const [a, b] = back(v, k, s); return t.slice(a, b) !== n.slice(k, s) }).map(([s, e]) => [s, e])); add(pass2(n, true, prose, orig)) }
   // a listed phrase counts only where the reading left it unchanged (plain): no escape, invisible or mapped character inside it
   // (the Turkish dotless ı and dotted İ count as written: the reading maps exactly them to i and I, so they are put back before comparing)
   const init: ScanCache = n === t ? {} : { plain: (a, b) => { const [x, y] = back(v, a, b); return t.slice(x, y).replace(TR_I, c => c === 'ı' ? 'i' : 'I') === n.slice(a, b) } }
-  if (WORD_PRE.test(n)) { add(ruleSpans(n, WORD_SPAN_RULES, init, true).map(([s, e]) => [s, e])); add(addSpans(n, WORD_ADD_RULES, init)) }
+  if (WORD_PRE.test(n)) { add(ruleSpans(n, WORD_SPAN_RULES, init, orig).map(([s, e]) => [s, e])); add(addSpans(n, WORD_ADD_RULES, init)) }
   return out
 }
-const pass2w = (t: string, prose = true) => mergeSpans(pass2(t, false, prose), langSpans(t, prose))
+const pass2w = (t: string, prose = true, orig = true) => mergeSpans(pass2(t, false, prose, orig), langSpans(t, prose, orig))
 
 // ---------- final: the character-level union of pass 1 (8.4.8's output) and pass 2 ----------
 // Pass 1's output o1 is the original text with stretches replaced by labels ('[redacted…]', and the echo rule's ' [redacted] |', whose
@@ -1101,7 +1103,7 @@ export function redact<T>(text: T): T {
 }
 function redactWith(text: string, prose: boolean): string {
   const o1 = redactPass1(text)
-  const spans = pass2w(text, prose), spans1 = o1 === text ? spans : pass2w(o1, prose)  // o1 === text: the same spans
+  const spans = pass2w(text, prose), spans1 = o1 === text ? spans : pass2w(o1, prose, false)  // o1 === text: the same spans
   return spans.length || spans1.length ? union(text, o1, spans, spans1) : o1
 }
 // For the count of the prose rule (mod/tests/fixtures/prose_rule_probe.mjs): the number of its spans (U2, sentenceSpans) whose token the other rules
