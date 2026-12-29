@@ -294,3 +294,18 @@ test('U2: UUID, version with a full stop or a secret suffix, separator after a c
     "define('DB_PASSWORD', '[redacted] Zq9xK7wP');"])
     expect([t, redact(t).includes('Zq9x')]).toEqual([t, false])
 })
+
+// U2: a lone UUID is exempt only like a path: not right after the key word or a copula (a client secret is often a UUID)
+test('U2: a UUID right after a secret word or a copula is hidden, elsewhere it stays', () => {
+  const U = '123e4567-e89b-12d3-a456-426614174000'
+  for (const t of ['the secret is ' + U, 'mi contraseña es ' + U, 'das Passwort lautet ' + U.toUpperCase(), 'password ' + U, 'мой пароль ' + U])
+    expect([t, redact(t).includes('426614174000')]).toEqual([t, false])
+  for (const t of ['password reset for user ' + U, 'the secret id of user ' + U + '.']) expect(redact(t)).toBe(t)
+})
+// U2: a version suffix exempts only when it reads as one: lower-case letters, digits and dots, at most four short parts
+test('U2: a version suffix with a capital or another symbol is no version', () => {
+  for (const t of ['my password is 1.2.3-Zq9xK7w', 'the secret became 9.9.9-Ab1.Cd2', 'password 2.0.1+Ab_9x'])
+    expect([t, redact(t)]).toEqual([t, t.replace(/\S+$/, '[redacted]')])
+  for (const t of ['the password policy 1.4.0-beta.2', 'password schema 3.1.0+build.5?', 'secret rotated in 2.0.0-alpha.12.', 'password policy v2.10.3-rc1'])
+    expect(redact(t)).toBe(t)
+})

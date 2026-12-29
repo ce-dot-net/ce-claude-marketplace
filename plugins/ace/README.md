@@ -89,7 +89,9 @@ without a `:` or `=` unless it has the secret shape: after a secret key word (`p
 as `is` / `ist` / `lautet`), in the same sentence and at most 40 characters on, an unbroken ASCII run of 8 or more characters
 with a letter, a digit and both cases or a symbol is hidden whole; ASCII runs only, so `Zq9x密K7wP` and the non-ASCII part of
 `Pässw0rd!2024` are not covered, nor a lower-case letters-and-digits value without a symbol, a value of 7 characters or a
-URL without `@` whose path holds the secret; a version number, a lone hex digest, a UUID and a path stay readable. In Chinese, Japanese, Korean and Thai a listed word at the end of a longer word or sentence before a
+URL without `@` whose path holds the secret; a version number (its suffix only lower-case letters, digits and dots: `-rc1`,
+`-beta.2`) and a lone hex digest stay readable, a UUID and a path too unless
+they follow the key word or a copula directly. In Chinese, Japanese, Korean and Thai a listed word at the end of a longer word or sentence before a
 colon also hides the rest of the line. Full-width ASCII, Unicode spaces, invisible characters such as U+200B, the
 look-alike letters U+212A, U+017F, U+0130, U+0131 and `\uXXXX` escapes are read through for the key words.
 Do not paste secrets into prompts or commands.

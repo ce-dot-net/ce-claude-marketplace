@@ -28,7 +28,7 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, PROSE_ATTACHED, PROSE_DIRECT, PROSE_EN, PROSE_EN_COPULA, PROSE_GAP, PROSE_KEEP, PROSE_VERSION_SUFFIX, PROSE_PATH, PROSE_SEGMENT, PROSE_TOKEN, EMAIL_LOCAL, EMAIL_DOMAIN, EMAIL_SHORT, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, PROSE_ATTACHED, PROSE_DIRECT, PROSE_EN, PROSE_EN_COPULA, PROSE_GAP, PROSE_KEEP, PROSE_UUID, PROSE_PATH, PROSE_SEGMENT, PROSE_TOKEN, EMAIL_LOCAL, EMAIL_DOMAIN, EMAIL_SHORT, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm, OPEN_SECRET } from './redact_words'
@@ -946,8 +946,7 @@ const shapeOf = (v: string) => v.length >= 8 && v.length <= 256 && /[0-9]/.test(
 // bracket or full stop goes with the value: accepted over-redaction). The exemptions are judged on the run itself, never on a trimmed form (a version,
 // digest or UUID may carry one trailing '.', ',' or '?' in PROSE_KEEP; the path check drops one such mark before reading the path).
 const PROSE_WRAPPING = /^["'`*_()[\]{}<>\\.,;:!?]+|["'`*_()[\]{}<>\\.,;:!?]+$/g
-const proseKeep = (raw: string) => PROSE_KEEP.test(raw) && !shapeOf(PROSE_VERSION_SUFFIX.exec(raw)?.[1] ?? '')  // a version prefix exempts no secret
-const proseQualifies = (raw: string) => (shapeOf(raw) || shapeOf(raw.replace(PROSE_WRAPPING, ''))) && !proseKeep(raw)
+const proseQualifies = (raw: string) => (shapeOf(raw) || shapeOf(raw.replace(PROSE_WRAPPING, ''))) && !PROSE_KEEP.test(raw)
 // a path-like token: a root or relative prefix, every segment a plain word or file name, none of the secret shape
 const pathLike = (v: string) => PROSE_PATH.test(v) && v.replace(/^[A-Za-z]:/, '').split(/[\/\\]/).every(x => (x === '~' || PROSE_SEGMENT.test(x)) && !shapeOf(x))
 // the value spans of layer 8's php-define row (its value group) and of its escaped reading (ESC_DEFINE, pass 2's escapedSpans)
@@ -984,14 +983,14 @@ export function sentenceSpans(t: string): [number, number][] {
     }
     if (!(keyA > stop && keyB <= a && a - keyB <= PROSE_GAP)) continue
     // a ':' or '=' attached to the word is the separator form (the key-word rules'; a word joined over a listed invisible character, 'گذرواژه‌ها', is one
-    // word: its rest is skipped first); a path-like token is a path unless it follows the word or a copula
+    // word: its rest is skipped first); a path-like token or a lone UUID is exempt unless it follows the word or a copula
     const gap = t.slice(keyB, a + 1).replace(PROSE_JOINED, '')
     // the PHP define('…KEY…', '…') form is layer 8's where its own span covers the value (php-define, or its escaped reading in pass 2): there exactly
     // the value goes; anywhere else the prose rule applies
     if (defines === undefined) defines = defineSpans(t)
     const core = m[0].replace(/^["'`*_()[\]{}<>\\.,;:!?]+/, ''), ca = a + m[0].length - core.length, cb = ca + core.replace(/["'`*_()[\]{}<>\\.,;:!?]+$/, '').length
     if (defines.some(([x, y]) => x <= ca && cb <= y)) continue
-    if (PROSE_ATTACHED.test(gap) || (pathLike(m[0].replace(/[.,?]$/, '')) && !PROSE_DIRECT.test(t.slice(keyB, a)))) continue
+    if (PROSE_ATTACHED.test(gap) || ((pathLike(m[0].replace(/[.,?]$/, '')) || PROSE_UUID.test(m[0])) && !PROSE_DIRECT.test(t.slice(keyB, a)))) continue
     out.push([a, b])
   }
   return out
