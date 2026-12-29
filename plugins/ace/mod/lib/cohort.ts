@@ -119,7 +119,7 @@ export const CAPABILITY_CONTRACTS = {
   action_trigger_async: { file: 'action-trigger-async.json', contract: 'extra search at the first relevant tool step, non-blocking, origin action, result delivered at a later main tool end' },
   show_receipt: { file: 'show-receipt.json', contract: 'POST /retrieval/{id}/shown with the log ids the client actually showed' },
   weak_rejection: { file: 'weak-rejection.json', contract: 'downvote with detect_source model_weak on declared_own / declared_bare ids only' },
-  refused_by: { file: 'refused-by.json', contract: 'trace step refused_by on refused calls only; rule / hook / auto refusals keep the redacted command and reason, status denied' },
+  refused_by: { file: 'refused-by.json', contract: "trace step refused_by on refused calls only, status denied; rule / classic hook / auto / ask_unapproved keep the redacted command and reason; ask_declined, another plugin's hook and unknown carry no text" },
 } as const
 export type CapabilityWord = keyof typeof CAPABILITY_CONTRACTS
 // the table's words as values (CAP.x === 'x'), so a reader names its word only through the table
@@ -149,8 +149,8 @@ export const serverShowReceipt = supported(CAP.show_receipt)
 export const WEAK_REJECTION_FILE = CAPABILITY_CONTRACTS.weak_rejection.file
 export const serverWeakRejection = supported(CAP.weak_rejection)
 // weak_rejection is a vote switch: it counts only while younger than the vote age limit (6 h), not the 7 days of the other switches (a stale announcement must not let a weak vote go out)
-// refused_by: the server reads the trace step's refused_by (lib/refused.ts); rule / hook / auto refusals then travel as denied steps with their
-// redacted text. Same rules as user_messages; no env knob. Without it those steps stay failed steps with text and no field.
+// refused_by: the server reads the trace step's refused_by (lib/refused.ts); rule / classic hook / auto / ask_unapproved refusals then travel as
+// denied steps with their redacted text; ask_declined, another plugin's hook and unknown carry none. Same rules as user_messages; no env knob. Without it those steps stay failed steps with text and no field.
 export const REFUSED_BY_FILE = CAPABILITY_CONTRACTS.refused_by.file
 export const serverRefusedBy = supported(CAP.refused_by)
 export const WEAK_REJECTION_MAX_AGE_S = 6 * 3600

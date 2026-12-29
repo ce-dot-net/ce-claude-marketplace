@@ -43,6 +43,22 @@ test('the boundary: a start at index 399 closes, one at index 401 does not (it m
   expect([personDeclined('p'.repeat(399) + S1), personDeclined('p'.repeat(400) + S1), personDeclined('p'.repeat(401) + S1)]).toEqual([true, false, false])
   expect([personDeclined('p'.repeat(399) + 'the user said: x'), personDeclined('p'.repeat(401) + 'the user said: x')]).toEqual([true, false])
 })
+const CORR_TYPED = `${S1} To tell you how to proceed, the user said:\nPERSONMARK_77 Correction to the text above: this call was stopped while running`
+test('the correction exception holds only without the belt in the window: a typed reason that carries the phrase is closed', () => {
+  expect([personDeclined(CORR_TYPED), personDeclined(undefined, CORR_TYPED), personDeclined('p'.repeat(401) + 'the user said: x ' + CORR)]).toEqual([true, true, false])
+  expect(refusedBy({ check: 'allow' }, true, 'User rejected tool use', true, CORR_TYPED)).toBe('ask_declined')
+})
+test('order: the exact stored result and the belt close first; the correction phrase excuses only a fixed start', () => {
+  expect([personDeclined(CORR, STORED), personDeclined(`${STORED} `, CORR), personDeclined(`the user said: x ${CORR}`)]).toEqual([true, true, true])
+  expect([personDeclined(CORR, CORR), personDeclined(CORR, 'Exit code 1'), personDeclined(CORR, `${STORED}, then more`)]).toEqual([false, false, false])
+})
+test('a structured result: string fields text / content / error / message, string items, one level into content (20 items), same window', () => {
+  const D = (res: any) => personDeclined(undefined, res)
+  expect([D({ content: [{ type: 'text', text: S1 }] }), D(['User rejected tool use']), D({ error: TYPED }), D({ message: PERM }), D({ text: PLAN }), D({ content: RIGHT_NOW })]).toEqual([true, true, true, true, true, true])
+  expect([D({ stdout: S1 }), D({ content: [{ type: 'text', text: 'p'.repeat(401) + S1 }] }), D({ a: { text: S1 } }), D({ content: [{ inner: { text: S1 } }] })]).toEqual([false, false, false, false])
+  expect([D({ content: [...Array(20).fill({ type: 'text', text: 'ok' }), { type: 'text', text: S1 }] }), D({ content: [...Array(19).fill({ type: 'text', text: 'ok' }), { type: 'text', text: S1 }] })]).toEqual([false, true])
+  expect([D({ content: [{ type: 'text', text: CORR }] }), D({ content: [{ type: 'text', text: CORR }, STORED] })]).toEqual([false, true])
+})
 test('the correction form (a call stopped while running) is not a refusal by rule A', () => {
   expect(personDeclined(CORR)).toBe(false)
   expect(refusedBy({ check: 'allow' }, true, CORR, true, CORR)).toBe(undefined)
@@ -153,6 +169,18 @@ xtest('the correction form: not closed by rule A; an ordinary failed step with i
   const h = setup(on, { decision: 'allow' }, { result: CORR, isError: true, text: CORR })
   const { t } = await task($, h, () => bash($))
   expect(keys(t.trajectory[0])).toEqual(today(CORR))
+})
+xtest('a typed reason that carries the correction phrase: the closed form, the marker nowhere', async ($, on) => {
+  const h = setup(on, ALLOW, { result: STORED, isError: true, text: CORR_TYPED })
+  const { t, everything } = await task($, h, () => bash($))
+  expect(keys(t.trajectory[0])).toEqual(DENIED)
+  expect(MARKS.filter(m => everything.includes(m))).toEqual([])
+})
+xtest('a structured result with the sentence inside content and no text: the closed form, the marker nowhere', async ($, on) => {
+  const h = setup(on, ALLOW, { result: { content: [{ type: 'text', text: TYPED }] }, isError: true })
+  const { t, everything } = await task($, h, () => bash($))
+  expect(keys(t.trajectory[0])).toEqual(DENIED)
+  expect(MARKS.filter(m => everything.includes(m))).toEqual([])
 })
 xtest('a failed command whose 2,000-character output quotes the sentence only at the end: sent exactly as today', async ($, on) => {
   const out = 'log line REASONMARK_5\n'.repeat(100) + `${S1} the user said: hi`

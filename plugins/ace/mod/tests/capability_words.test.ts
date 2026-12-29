@@ -34,7 +34,8 @@ const PINS: Record<string, [string, string]> = {
   show_receipt: ['074b72cd2c786ff1bb79d89b30ff5d47f4bb6de30630f6548790de4512c46a3b', 'efe9c0b70018e29bc39551f5130d377ef16594511e705377b657a8c547d932c7'],
   weak_rejection: ['be2b86567be3284b6e987c09c171a088abbd41413cd6d0b65669b904c3b6018b',  // released since 8.4.26, read there only together with applied_evidence, which the server never announces: their behaviour does not change; this descriptor dropped 'opened only with applied_evidence_classes'
     '82c29e43e5f9c4ae2f2feaddadf04ed751e73be3a5820ac38401ecd6daf45e1c'],
-  refused_by: ['2888c469c957442c4b88ef47f8a511868e35d94ffd729beccd331199e560e08b', 'b43aa6eededfdf65dfed9605900c8f651882bb488f69ff790056a109c0525f78'],
+  refused_by: ['95b7d284c33c89ce85328f8a8551560e7d161d960ad039899e97ad522bfe15e8',  // not released yet (this branch): the descriptor changed with ask_unapproved / ask_declined, the same word
+    'b43aa6eededfdf65dfed9605900c8f651882bb488f69ff790056a109c0525f78'],
 }
 test('CAPABILITY_CONTRACTS: each word\'s descriptor and file are pinned; words and files distinct; the old words are not in it', () => {
   const table: Record<string, { file: string; contract: string }> = (C as any).CAPABILITY_CONTRACTS ?? {}
