@@ -36,7 +36,9 @@ export const hasSubstantialWork = (tools: ToolRec[]) =>
 
 // One trajectory step, summarized when the call settles (results can be huge; Python keeps them in sqlite).
 const base = (p: any) => redactSafe(String(p ?? 'unknown file').replace(/\/+$/, '').split('/').pop() ?? '')
-const cut = (s: string, n: number) => s.length > n ? s.slice(0, n) + '...' : s
+// cuts by code point (never a lone surrogate at the cut); n code points fit in 2n units, so only those are read
+const cpHead = (s: string, n: number) => s.length > n ? cpSlice(s.slice(0, 2 * n), n) : s
+const cut = (s: string, n: number) => { const h = cpHead(s, n); return h.length < s.length ? h + '...' : s }
 
 export function summarizeAction(tool: string, i: any): string {
   i = i || {}
@@ -63,11 +65,11 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
   // Round 10 / M2: recursive (nested error / stderr / data objects), before anything is stringified (was: top-level strings only)
   else if (res && typeof res === 'object' && !Array.isArray(res)) res = deepRedact(res)
   else if (Array.isArray(res)) res = redactSafe(JSON.stringify(deepRedact(res)))  // elements first (a control character JSON-encoded is no longer seen), then the whole text
-  if (isError) return `Error: ${String(typeof text === 'string' ? redactSafe(text) : typeof res === 'string' ? res : JSON.stringify(res)).slice(0, 100)}`
+  if (isError) return `Error: ${cpHead(String(typeof text === 'string' ? redactSafe(text) : typeof res === 'string' ? res : JSON.stringify(res)), 100)}`
   if (res === null || res === undefined || typeof res !== 'object' || Array.isArray(res))
     return cut(typeof res === 'string' ? res : JSON.stringify(res ?? ''), 100)
-  if (res.error) return `Error: ${String(res.error).slice(0, 100)}`
-  if (res.stderr) return `Stderr: ${String(res.stderr).slice(0, 100)}`
+  if (res.error) return `Error: ${cpHead(String(res.error), 100)}`
+  if (res.stderr) return `Stderr: ${cpHead(String(res.stderr), 100)}`
   if (tool === 'Edit' || tool === 'Write') return 'Success'
   if (tool === 'Read') { const c = res.file?.content ?? res.content ?? ''; return `Read ${c ? c.split('\n').length : 0} lines` }
   if (tool === 'Bash' && exitCode(res)) return `Exit code ${exitCode(res)}`

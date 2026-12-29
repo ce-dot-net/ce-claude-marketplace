@@ -59,7 +59,7 @@ export function actionQuery(e: any, cwd: string, task: string, home?: string | (
   } else return null
   const head = redactSafe([op, rel].filter(Boolean).join(' '))
   const q = `${head} ${redactSafe(String(task ?? '')).replace(/\s+/g, ' ').trim()}`.trim()
-  return q.includes(CONTROL_MARK) ? null : q.slice(0, QUERY_MAX)  // control-hidden text: no search with it
+  return q.includes(CONTROL_MARK) ? null : cpSlice(q.slice(0, 2 * QUERY_MAX), QUERY_MAX)  // control-hidden text: no search with it; 400 code points (never a lone surrogate)
 }
 
 const capId = (x: unknown): string | undefined => typeof x === 'string' && x.length <= 64 ? x : undefined
