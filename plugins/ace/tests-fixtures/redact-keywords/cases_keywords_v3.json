@@ -4440,97 +4440,116 @@
   "id": "v2:hide.es.email.email.idn.327",
   "source": "v2",
   "input": "contacto: josé.garcía@correo-ficticio.es",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
-   "josé"
+  "group": "hide",
+  "must_hide": [
+   "josé",
+   "garcía",
+   "correo-ficticio"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "contacto"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.de.email.email.idn.328",
   "source": "v2",
   "input": "Kontakt: müller@firma-ficta.de",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
-   "mü"
+  "group": "hide",
+  "must_hide": [
+   "müller",
+   "firma-ficta"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "Kontakt"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.ru.email.email.idn.329",
   "source": "v2",
   "input": "почта: ivan@почта-вымысел.рф",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "ivan@",
    "почта-вымысел"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "почта:"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.ru.email.email.idn.330",
   "source": "v2",
   "input": "адрес: иван.петров@пример-вымысел.рф",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "иван",
    "петров",
    "пример-вымысел"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "адрес"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.ja.email.email.idn.331",
   "source": "v2",
   "input": "連絡先：taro@例示会社.jp",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "taro@",
    "例示会社"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "連絡先"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.tr.email.email.idn.332",
   "source": "v2",
   "input": "e-posta: ayşe.yılmaz@şirket-kurgu.com.tr",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "ayşe",
    "yılmaz",
    "şirket-kurgu"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "e-posta"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.zh-Hans.email.email.idn.333",
   "source": "v2",
   "input": "邮箱：张伟@虚构公司.中国",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "张伟",
    "虚构公司"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "邮箱"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.el.email.email.idn.334",
   "source": "v2",
   "input": "επικοινωνία: γιώργος@παράδειγμα-ψευδές.ελ",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "γιώργος",
    "παράδειγμα-ψευδές"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "επικοινωνία"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:keep.es.label_sentence.ordinary.ascii.335",
@@ -7968,12 +7987,14 @@
   "id": "class:75",
   "source": "class",
   "input": "`Пароль`: Kd7!wq9Zx2Lm",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "Kd7!wq9Zx2Lm"
   ],
-  "note": "a key in backticks is no key, as for the English words"
+  "must_keep": [
+   "`Пароль`"
+  ],
+  "note": "U2: the separator is not attached to the key word as the key rule reads it, so the value of the secret shape told in the same sentence goes (only the token)"
  },
  {
   "id": "class:76",
@@ -8332,23 +8353,27 @@
   "id": "class:110",
   "source": "class",
   "input": "пароль⁪: Kd7!wq9Zx2Lm",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "Kd7!wq9Zx2Lm"
   ],
-  "note": "an invisible character outside the listed set before the separator"
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "U2: the separator is not attached to the key word as the key rule reads it, so the value of the secret shape told in the same sentence goes (only the token)"
  },
  {
   "id": "class:111",
   "source": "class",
   "input": "senha⁪= Kd7!wq9Zx2Lm",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "Kd7!wq9Zx2Lm"
   ],
-  "note": "an invisible character outside the listed set before the separator"
+  "must_keep": [
+   "senha"
+  ],
+  "note": "U2: the separator is not attached to the key word as the key rule reads it, so the value of the secret shape told in the same sentence goes (only the token)"
  },
  {
   "id": "class:112",
@@ -9570,23 +9595,27 @@
   "id": "own:glued_right",
   "source": "own",
   "input": "senhas: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "Zq9xK7wP"
   ],
-  "note": "a plural is another word"
+  "must_keep": [
+   "senhas"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own:no_separator",
   "source": "own",
   "input": "mi contraseña es Zq9xK7wP",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "Zq9xK7wP"
   ],
-  "note": "a secret told in a sentence without a separator"
+  "must_keep": [
+   "mi contraseña es"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
  },
  {
   "id": "own:key_class_plain",
@@ -9798,12 +9827,14 @@
   "id": "own2:pinkood.keep",
   "source": "own2",
   "input": "pinkoodid: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
-   "pinkoodid: Zq9xK7wP"
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
   ],
-  "note": "the plural is another word; the listed word is pinkood"
+  "must_keep": [
+   "pinkoodid"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own2:pinkods.hide",
@@ -9844,12 +9875,14 @@
   "id": "own2:noslepums.keep",
   "source": "own2",
   "input": "noslēpumi: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
-   "noslēpumi: Zq9xK7wP"
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
   ],
-  "note": "the plural is another word; the listed word is noslepums"
+  "must_keep": [
+   "noslēpumi"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own2:cyfrinach.hide",
@@ -9867,12 +9900,14 @@
   "id": "own2:cyfrinach.keep",
   "source": "own2",
   "input": "cyfrinachau: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
-   "cyfrinachau: Zq9xK7wP"
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
   ],
-  "note": "the plural is another word; the listed word is cyfrinach"
+  "must_keep": [
+   "cyfrinachau"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own2:iphasiwedi.hide",
@@ -9890,12 +9925,14 @@
   "id": "own2:iphasiwedi.keep",
   "source": "own2",
   "input": "amaphasiwedi: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
-   "amaphasiwedi: Zq9xK7wP"
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
   ],
-  "note": "the plural (another prefix) is another word; the listed word is iphasiwedi"
+  "must_keep": [
+   "amaphasiwedi"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own2:imfihlo.hide",
@@ -9913,12 +9950,14 @@
   "id": "own2:imfihlo.keep",
   "source": "own2",
   "input": "izimfihlo: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
-   "izimfihlo: Zq9xK7wP"
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
   ],
-  "note": "the plural (another prefix) is another word; the listed word is imfihlo"
+  "must_keep": [
+   "izimfihlo"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own2:kalmar_sirri.hide",
@@ -10006,12 +10045,14 @@
   "id": "own2:salalause.keep",
   "source": "own2",
   "input": "salalauseet: Zq9xK7wP",
-  "group": "keep",
-  "must_hide": [],
-  "must_keep": [
-   "salalauseet: Zq9xK7wP"
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
   ],
-  "note": "the plural is another word; the listed word is salalause"
+  "must_keep": [
+   "salalauseet"
+  ],
+  "note": "one rule for all plurals: the plain plural of a listed secret word is a key word too"
  },
  {
   "id": "own2:lihim.hide",
@@ -10276,5 +10317,1126 @@
   "must_keep": [
    "next"
   ]
+ },
+ {
+  "id": "v3u:hide.es.inflected.0",
+  "source": "v3u",
+  "input": "Contraseñas: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "Contraseñas"
+  ]
+ },
+ {
+  "id": "v3u:hide.fr.inflected.1",
+  "source": "v3u",
+  "input": "mots de passe: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "passe"
+  ]
+ },
+ {
+  "id": "v3u:hide.ru.inflected.2",
+  "source": "v3u",
+  "input": "пароли: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "пароли"
+  ]
+ },
+ {
+  "id": "v3u:hide.pl.inflected.3",
+  "source": "v3u",
+  "input": "hasła: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "hasła"
+  ]
+ },
+ {
+  "id": "v3u:hide.nl.inflected.4",
+  "source": "v3u",
+  "input": "wachtwoorden: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "wachtwoorden"
+  ]
+ },
+ {
+  "id": "v3u:hide.tr.inflected.5",
+  "source": "v3u",
+  "input": "şifreler: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "şifreler"
+  ]
+ },
+ {
+  "id": "v3u:hide.hu.inflected.6",
+  "source": "v3u",
+  "input": "jelszavak: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "jelszavak"
+  ]
+ },
+ {
+  "id": "v3u:hide.tr.inflected.7",
+  "source": "v3u",
+  "input": "Wi-Fi şifresi: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "şifresi"
+  ]
+ },
+ {
+  "id": "v3u:hide.tr.inflected.8",
+  "source": "v3u",
+  "input": "Şifreniz: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "Şifreniz"
+  ]
+ },
+ {
+  "id": "v3u:hide.hu.inflected.9",
+  "source": "v3u",
+  "input": "a fiók jelszava: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "jelszava"
+  ]
+ },
+ {
+  "id": "v3u:suffix_whole.0",
+  "source": "v3u",
+  "input": "用户密码：「Zq9x K7wP」以后",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "用户密码"
+  ],
+  "note": "a listed word that only ends a longer word: the value is hidden whole (to the end of the line and the block below, as after a whole key word)"
+ },
+ {
+  "id": "v3u:suffix_whole.1",
+  "source": "v3u",
+  "input": "用户密码：“Zq9x K7wP” 以后",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "用户密码"
+  ],
+  "note": "a listed word that only ends a longer word: the value is hidden whole (to the end of the line and the block below, as after a whole key word)"
+ },
+ {
+  "id": "v3u:suffix_whole.2",
+  "source": "v3u",
+  "input": "用户密码：\"Zq9x K7wP\" 以后",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "用户密码"
+  ],
+  "note": "a listed word that only ends a longer word: the value is hidden whole (to the end of the line and the block below, as after a whole key word)"
+ },
+ {
+  "id": "v3u:suffix_whole.3",
+  "source": "v3u",
+  "input": "用户密码：\"Zq9x K7wP\" 管理员令牌: x",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "用户密码"
+  ],
+  "note": "a listed word that only ends a longer word: the value is hidden whole (to the end of the line and the block below, as after a whole key word)"
+ },
+ {
+  "id": "v3u:suffix_whole.4",
+  "source": "v3u",
+  "input": "x密码：Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1 以后",
+  "group": "hide",
+  "must_hide": [
+   "Ab1"
+  ],
+  "must_keep": [
+   "x密码"
+  ],
+  "note": "a listed word that only ends a longer word: the value is hidden whole (to the end of the line and the block below, as after a whole key word)"
+ },
+ {
+  "id": "v3u:suffix_whole.5",
+  "source": "v3u",
+  "input": "{\\\"用户密码\\\": \\\"Zq9x \\\\\\\"K7wP\\\\\\\" x\\\"}",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "用户密码"
+  ],
+  "note": "a listed word that only ends a longer word: the value is hidden whole (to the end of the line and the block below, as after a whole key word)"
+ },
+ {
+  "id": "v3u:suffix_whole.6",
+  "source": "v3u",
+  "input": "用户密码：(Zq9x)K7wP!x",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "用户密码"
+  ],
+  "note": "a listed word that only ends a longer word: the value is hidden whole (to the end of the line and the block below, as after a whole key word)"
+ },
+ {
+  "id": "v3u:suffix_whole.7",
+  "source": "v3u",
+  "input": "用户密码：Zq9x K7wP 以后",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "用户密码"
+  ],
+  "note": "a listed word that only ends a longer word: the value is hidden whole (to the end of the line and the block below, as after a whole key word)"
+ },
+ {
+  "id": "v3u:suffix_whole.8",
+  "source": "v3u",
+  "input": "用户密码：⟨Zq9x K7wP⟩",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "用户密码"
+  ],
+  "note": "a listed word that only ends a longer word: the value is hidden whole (to the end of the line and the block below, as after a whole key word)"
+ },
+ {
+  "id": "v3u:suffix_whole.9",
+  "source": "v3u",
+  "input": "用户密码：**Zq9x K7wP**",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "用户密码"
+  ],
+  "note": "a listed word that only ends a longer word: the value is hidden whole (to the end of the line and the block below, as after a whole key word)"
+ },
+ {
+  "id": "v3u:suffix_whole.10",
+  "source": "v3u",
+  "input": "ฉันลืมรหัสผ่าน: \"Zq9x K7wP\" แล้ว",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "รหัสผ่าน"
+  ],
+  "note": "a listed word that only ends a longer word: the value is hidden whole (to the end of the line and the block below, as after a whole key word)"
+ },
+ {
+  "id": "own4:email.not_address.1",
+  "source": "own4",
+  "input": "gracias @josé por la revisión",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "@josé"
+  ],
+  "note": "an \"@\" that is no address (a handle, a lone local part, a domain without a dot) stays readable (U8)"
+ },
+ {
+  "id": "own4:email.not_address.2",
+  "source": "own4",
+  "input": "escríbele a josé@ mañana",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "josé@"
+  ],
+  "note": "an \"@\" that is no address (a handle, a lone local part, a domain without a dot) stays readable (U8)"
+ },
+ {
+  "id": "own4:email.not_address.3",
+  "source": "own4",
+  "input": "josé@localhost",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "josé@localhost"
+  ],
+  "note": "an \"@\" that is no address (a handle, a lone local part, a domain without a dot) stays readable (U8)"
+ },
+ {
+  "id": "own4:prose.keep.1",
+  "source": "own4",
+  "input": "mi contraseña es casa",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "mi contraseña es casa"
+  ],
+  "note": "U2: after a secret key word in the same sentence, only a token of the secret shape goes; this one has none, or is a version, a path, or in another sentence"
+ },
+ {
+  "id": "own4:prose.keep.2",
+  "source": "own4",
+  "input": "das Passwort ist falsch",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "das Passwort ist falsch"
+  ],
+  "note": "U2: after a secret key word in the same sentence, only a token of the secret shape goes; this one has none, or is a version, a path, or in another sentence"
+ },
+ {
+  "id": "own4:prose.keep.3",
+  "source": "own4",
+  "input": "password policy v2.10.3-rc1",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "v2.10.3-rc1"
+  ],
+  "note": "U2: after a secret key word in the same sentence, only a token of the secret shape goes; this one has none, or is a version, a path, or in another sentence"
+ },
+ {
+  "id": "own4:prose.keep.4",
+  "source": "own4",
+  "input": "the password file /etc/app/Conf9/x",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "/etc/app/Conf9/x"
+  ],
+  "note": "U2: after a secret key word in the same sentence, only a token of the secret shape goes; this one has none, or is a version, a path, or in another sentence"
+ },
+ {
+  "id": "own4:prose.keep.5",
+  "source": "own4",
+  "input": "Reset the password. Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "U2: after a secret key word in the same sentence, only a token of the secret shape goes; this one has none, or is a version, a path, or in another sentence"
+ },
+ {
+  "id": "own4:prose.keep.6",
+  "source": "own4",
+  "input": "o token expirou",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "o token expirou"
+  ],
+  "note": "U2: after a secret key word in the same sentence, only a token of the secret shape goes; this one has none, or is a version, a path, or in another sentence"
+ },
+ {
+  "id": "own4:prose.hide.1",
+  "source": "own4",
+  "input": "minha senha é Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "minha senha é"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
+ },
+ {
+  "id": "own4:prose.hide.2",
+  "source": "own4",
+  "input": "мой пароль Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "мой пароль"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
+ },
+ {
+  "id": "own4:prose.hide.3",
+  "source": "own4",
+  "input": "パスワードは Zq9xK7wP です",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "パスワードは"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
+ },
+ {
+  "id": "own4:prose.hide.4",
+  "source": "own4",
+  "input": "my password is Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "my password is"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
+ },
+ {
+  "id": "own4:prose.hide.5",
+  "source": "own4",
+  "input": "das Passwort lautet Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "das Passwort lautet"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
+ },
+ {
+  "id": "own4:prose.hide.6",
+  "source": "own4",
+  "input": "password for admin: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "password for admin:"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence is hidden (only the token); a separator not attached to the key word, a needed trailing symbol and slashes do not keep it"
+ },
+ {
+  "id": "own4:prose.hide.7",
+  "source": "own4",
+  "input": "la contraseña nueva será fakepass42!",
+  "group": "hide",
+  "must_hide": [
+   "fakepass42"
+  ],
+  "must_keep": [
+   "la contraseña nueva será"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence is hidden (only the token); a separator not attached to the key word, a needed trailing symbol and slashes do not keep it"
+ },
+ {
+  "id": "own4:prose.hide.8",
+  "source": "own4",
+  "input": "my password is Zq9/xK7/wP2",
+  "group": "hide",
+  "must_hide": [
+   "Zq9",
+   "xK7",
+   "wP2"
+  ],
+  "must_keep": [
+   "my password is"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence is hidden (only the token); a separator not attached to the key word, a needed trailing symbol and slashes do not keep it"
+ },
+ {
+  "id": "own4:prose.hide.9",
+  "source": "own4",
+  "input": "https://h.example.test/x?пароль=Zq9x!K7wP&page=2",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x"
+  ],
+  "must_keep": [
+   "&page=2"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence is hidden (only the token); a separator not attached to the key word, a needed trailing symbol and slashes do not keep it"
+ },
+ {
+  "id": "own4:prose.keep.7",
+  "source": "own4",
+  "input": "see the password docs at ../docs/v2/setup.md",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "../docs/v2/setup.md"
+  ],
+  "note": "U2: a path-like token (a relative prefix, plain segments) that does not follow the key word or a copula stays readable"
+ },
+ {
+  "id": "own4:prose.hide.10",
+  "source": "own4",
+  "input": "la contraseña nueva será cafe2024!",
+  "group": "hide",
+  "must_hide": [
+   "cafe2024"
+  ],
+  "must_keep": [
+   "la contraseña nueva será"
+  ],
+  "note": "U2: the run qualifies as it is or without its wrapping, and the whole run is hidden (its wrapping included)"
+ },
+ {
+  "id": "own4:prose.hide.11",
+  "source": "own4",
+  "input": "my password is *fakepass42",
+  "group": "hide",
+  "must_hide": [
+   "fakepass42"
+  ],
+  "must_keep": [
+   "my password is"
+  ],
+  "note": "U2: the run qualifies as it is or without its wrapping, and the whole run is hidden (its wrapping included)"
+ },
+ {
+  "id": "own4:prose.keep.8",
+  "source": "own4",
+  "input": "pin lodash@4.17.21",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "pin lodash@4.17.21"
+  ],
+  "note": "U2: pin, pincode and pwd are no prose key words (a version, a file or $PWD after them); their separator forms stay hidden"
+ },
+ {
+  "id": "own4:prose.keep.9",
+  "source": "own4",
+  "input": "the secret digest ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12,",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+  ],
+  "note": "U2: a lone hex digest of 7 to 64 characters (a commit hash, a sha256) stays readable"
+ },
+ {
+  "id": "own5:phone.hide.1",
+  "source": "own5",
+  "input": "phone: +1 555 010 0199",
+  "group": "hide",
+  "must_hide": [
+   "+1 555 010 0199",
+   "0199"
+  ],
+  "must_keep": [
+   "phone"
+  ],
+  "note": "a phone number after a phone key word (en): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.2",
+  "source": "own5",
+  "input": "call me at mobile 555-0100-123",
+  "group": "hide",
+  "must_hide": [
+   "555-0100-123",
+   "-123"
+  ],
+  "must_keep": [
+   "mobile"
+  ],
+  "note": "a phone number after a phone key word (en): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.3",
+  "source": "own5",
+  "input": "cell: (555) 010-0142",
+  "group": "hide",
+  "must_hide": [
+   "555) 010-0142",
+   "0142"
+  ],
+  "must_keep": [
+   "cell"
+  ],
+  "note": "a phone number after a phone key word (en): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.4",
+  "source": "own5",
+  "input": "Telefon: 030 5550 1234",
+  "group": "hide",
+  "must_hide": [
+   "030 5550 1234",
+   "1234"
+  ],
+  "must_keep": [
+   "Telefon"
+  ],
+  "note": "a phone number after a phone key word (de): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.5",
+  "source": "own5",
+  "input": "Handy 0170 5550123",
+  "group": "hide",
+  "must_hide": [
+   "0170 5550123",
+   "0123"
+  ],
+  "must_keep": [
+   "Handy"
+  ],
+  "note": "a phone number after a phone key word (de): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.6",
+  "source": "own5",
+  "input": "telefone: (11) 95555-0123",
+  "group": "hide",
+  "must_hide": [
+   "11) 95555-0123",
+   "0123"
+  ],
+  "must_keep": [
+   "telefone"
+  ],
+  "note": "a phone number after a phone key word (pt): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.7",
+  "source": "own5",
+  "input": "celular 11955550123",
+  "group": "hide",
+  "must_hide": [
+   "11955550123",
+   "0123"
+  ],
+  "must_keep": [
+   "celular"
+  ],
+  "note": "a phone number after a phone key word (pt): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.8",
+  "source": "own5",
+  "input": "teléfono: 555 010 123",
+  "group": "hide",
+  "must_hide": [
+   "555 010 123",
+   " 123"
+  ],
+  "must_keep": [
+   "teléfono"
+  ],
+  "note": "a phone number after a phone key word (es): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.9",
+  "source": "own5",
+  "input": "móvil +34 655 501 234",
+  "group": "hide",
+  "must_hide": [
+   "+34 655 501 234",
+   " 234"
+  ],
+  "must_keep": [
+   "móvil"
+  ],
+  "note": "a phone number after a phone key word (es): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.10",
+  "source": "own5",
+  "input": "téléphone : 01 55 50 12 34",
+  "group": "hide",
+  "must_hide": [
+   "01 55 50 12 34",
+   "2 34"
+  ],
+  "must_keep": [
+   "téléphone"
+  ],
+  "note": "a phone number after a phone key word (fr): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.11",
+  "source": "own5",
+  "input": "portable 06 55 50 12 34",
+  "group": "hide",
+  "must_hide": [
+   "06 55 50 12 34",
+   "2 34"
+  ],
+  "must_keep": [
+   "portable"
+  ],
+  "note": "a phone number after a phone key word (fr): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.12",
+  "source": "own5",
+  "input": "telefono: 02 5550 1234",
+  "group": "hide",
+  "must_hide": [
+   "02 5550 1234",
+   "1234"
+  ],
+  "must_keep": [
+   "telefono"
+  ],
+  "note": "a phone number after a phone key word (it): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.13",
+  "source": "own5",
+  "input": "cellulare 333 555 0123",
+  "group": "hide",
+  "must_hide": [
+   "333 555 0123",
+   "0123"
+  ],
+  "must_keep": [
+   "cellulare"
+  ],
+  "note": "a phone number after a phone key word (it): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.14",
+  "source": "own5",
+  "input": "телефон: +7 555 010-01-23",
+  "group": "hide",
+  "must_hide": [
+   "+7 555 010-01-23",
+   "1-23"
+  ],
+  "must_keep": [
+   "телефон"
+  ],
+  "note": "a phone number after a phone key word (ru): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.15",
+  "source": "own5",
+  "input": "мобильный 8 555 010 01 23",
+  "group": "hide",
+  "must_hide": [
+   "8 555 010 01 23",
+   "1 23"
+  ],
+  "must_keep": [
+   "мобильный"
+  ],
+  "note": "a phone number after a phone key word (ru): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.16",
+  "source": "own5",
+  "input": "電話：03-5550-1234",
+  "group": "hide",
+  "must_hide": [
+   "03-5550-1234",
+   "1234"
+  ],
+  "must_keep": [
+   "電話"
+  ],
+  "note": "a phone number after a phone key word (ja): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.17",
+  "source": "own5",
+  "input": "携帯 090-5550-1234",
+  "group": "hide",
+  "must_hide": [
+   "090-5550-1234",
+   "1234"
+  ],
+  "must_keep": [
+   "携帯"
+  ],
+  "note": "a phone number after a phone key word (ja): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.18",
+  "source": "own5",
+  "input": "电话：010-5550-1234",
+  "group": "hide",
+  "must_hide": [
+   "010-5550-1234",
+   "1234"
+  ],
+  "must_keep": [
+   "电话"
+  ],
+  "note": "a phone number after a phone key word (zh): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.19",
+  "source": "own5",
+  "input": "手机13955501234",
+  "group": "hide",
+  "must_hide": [
+   "13955501234",
+   "1234"
+  ],
+  "must_keep": [
+   "手机"
+  ],
+  "note": "a phone number after a phone key word (zh): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.20",
+  "source": "own5",
+  "input": "전화: 02-555-0123",
+  "group": "hide",
+  "must_hide": [
+   "02-555-0123",
+   "0123"
+  ],
+  "must_keep": [
+   "전화"
+  ],
+  "note": "a phone number after a phone key word (ko): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.21",
+  "source": "own5",
+  "input": "휴대폰 010-5550-1234",
+  "group": "hide",
+  "must_hide": [
+   "010-5550-1234",
+   "1234"
+  ],
+  "must_keep": [
+   "휴대폰"
+  ],
+  "note": "a phone number after a phone key word (ko): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.22",
+  "source": "own5",
+  "input": "هاتف: 0555501234",
+  "group": "hide",
+  "must_hide": [
+   "0555501234",
+   "1234"
+  ],
+  "must_keep": [
+   "هاتف"
+  ],
+  "note": "a phone number after a phone key word (ar): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.23",
+  "source": "own5",
+  "input": "טלפון: 03-555-0123",
+  "group": "hide",
+  "must_hide": [
+   "03-555-0123",
+   "0123"
+  ],
+  "must_keep": [
+   "טלפון"
+  ],
+  "note": "a phone number after a phone key word (he): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.24",
+  "source": "own5",
+  "input": "נייד 050-555-0123",
+  "group": "hide",
+  "must_hide": [
+   "050-555-0123",
+   "0123"
+  ],
+  "must_keep": [
+   "נייד"
+  ],
+  "note": "a phone number after a phone key word (he): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.25",
+  "source": "own5",
+  "input": "फ़ोन: 98555 01234",
+  "group": "hide",
+  "must_hide": [
+   "98555 01234",
+   "1234"
+  ],
+  "must_keep": [
+   "फ़ोन"
+  ],
+  "note": "a phone number after a phone key word (hi): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.26",
+  "source": "own5",
+  "input": "โทรศัพท์: 02 555 0123",
+  "group": "hide",
+  "must_hide": [
+   "02 555 0123",
+   "0123"
+  ],
+  "must_keep": [
+   "โทรศัพท์"
+  ],
+  "note": "a phone number after a phone key word (th): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.27",
+  "source": "own5",
+  "input": "điện thoại: 0905 550 123",
+  "group": "hide",
+  "must_hide": [
+   "0905 550 123",
+   " 123"
+  ],
+  "must_keep": [
+   "điện thoại"
+  ],
+  "note": "a phone number after a phone key word (vi): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.28",
+  "source": "own5",
+  "input": "τηλέφωνο: 210 555 0123",
+  "group": "hide",
+  "must_hide": [
+   "210 555 0123",
+   "0123"
+  ],
+  "must_keep": [
+   "τηλέφωνο"
+  ],
+  "note": "a phone number after a phone key word (el): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.29",
+  "source": "own5",
+  "input": "telefon: 0212 555 01 23",
+  "group": "hide",
+  "must_hide": [
+   "0212 555 01 23",
+   "1 23"
+  ],
+  "must_keep": [
+   "telefon"
+  ],
+  "note": "a phone number after a phone key word (tr): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.keep.1",
+  "source": "own5",
+  "input": "телевизор модель 5550123",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "телевизор модель 5550123"
+  ],
+  "note": "stays readable: a word that only begins like a phone word"
+ },
+ {
+  "id": "own5:phone.keep.2",
+  "source": "own5",
+  "input": "телеграм канал 5550123",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "телеграм канал 5550123"
+  ],
+  "note": "stays readable: a word that only begins like a phone word"
+ },
+ {
+  "id": "own5:phone.keep.3",
+  "source": "own5",
+  "input": "Portable Python 3.12 build 5550123",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Portable Python 3.12 build 5550123"
+  ],
+  "note": "stays readable: a phone word followed by a version and a number more than the gap away"
+ },
+ {
+  "id": "own5:phone.keep.4",
+  "source": "own5",
+  "input": "telefone: 5550",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "telefone: 5550"
+  ],
+  "note": "stays readable: a number shorter than six digits"
+ },
+ {
+  "id": "own5:phone.keep.5",
+  "source": "own5",
+  "input": "the phone rang twice",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "the phone rang twice"
+  ],
+  "note": "stays readable: a phone word with no number"
+ },
+ {
+  "id": "own5:phone.keep.6",
+  "source": "own5",
+  "input": "Telefon defekt, bitte melden",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Telefon defekt, bitte melden"
+  ],
+  "note": "stays readable: a phone word with no number"
+ },
+ {
+  "id": "own5:phone.keep.7",
+  "source": "own5",
+  "input": "電話会議は10時から",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "電話会議は10時から"
+  ],
+  "note": "stays readable: a number shorter than six digits"
+ },
+ {
+  "id": "own5:phone.keep.8",
+  "source": "own5",
+  "input": "telefono rotto da settimane, numero del ticket in fondo alla pagina 5550123",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "telefono rotto da settimane, numero del ticket in fondo alla pagina 5550123"
+  ],
+  "note": "stays readable: a number more than the gap (20 characters) away"
+ },
+ {
+  "id": "own5:phone.keep.9",
+  "source": "own5",
+  "input": "a portable build for Windows 11",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "a portable build for Windows 11"
+  ],
+  "note": "stays readable: an ordinary meaning, a short number"
+ },
+ {
+  "id": "own5:phone.keep.10",
+  "source": "own5",
+  "input": "мобильный интернет 4G",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "мобильный интернет 4G"
+  ],
+  "note": "stays readable: an ordinary meaning, no number"
+ },
+ {
+  "id": "own5:phone.keep.11",
+  "source": "own5",
+  "input": "celular: ver abaixo",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "celular: ver abaixo"
+  ],
+  "note": "stays readable: a phone word with no number"
+ },
+ {
+  "id": "own5:phone.keep.12",
+  "source": "own5",
+  "input": "téléphone portable",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "téléphone portable"
+  ],
+  "note": "stays readable: two phone words, no number"
+ },
+ {
+  "id": "own5:phone.keep.13",
+  "source": "own5",
+  "input": "Telefonkonferenz um 1530",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Telefonkonferenz um 1530"
+  ],
+  "note": "stays readable: a compound and a number shorter than six digits"
+ },
+ {
+  "id": "own5:phone.keep.14",
+  "source": "own5",
+  "input": "teléfono/2.23.20.0",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "teléfono/2.23.20.0"
+  ],
+  "note": "stays readable: a version behind a phone word and a slash"
+ },
+ {
+  "id": "own5:phone.keep.15",
+  "source": "own5",
+  "input": "telefone app v2.10.3.4",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "telefone app v2.10.3.4"
+  ],
+  "note": "stays readable: a version behind a phone word and another word"
  }
 ]

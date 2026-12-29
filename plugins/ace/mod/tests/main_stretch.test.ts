@@ -444,7 +444,7 @@ test('F5d the same with no resolved launcher: no continuation_of', async ($, on)
 })
 test('F5d a job launched by a typed task that was skipped (trivial): no continuation_of', async ($, on) => {
   const h = mk(on)
-  await submit($, 'list the files in the parser directory'); await $.turn.start({ text: 'x', turnId: 't1' } as any)
+  await submit($, 'ls -la src/parser/'); await $.turn.start({ text: 'x', turnId: 't1' } as any)
   await bash($, 'npm test', { tool_use_id: 'toolu_bg1', run_in_background: true })
   await done($); await settle(h)
   expect(rowsOf(h, 'learn_skipped').map((r: any) => r.reason)).toEqual(['trivial_task'])

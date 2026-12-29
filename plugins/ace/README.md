@@ -85,7 +85,13 @@ the last quote is escaped), a percent-escaped key or separator (`%3D`), a value 
 list, plural and inflected forms of a listed word (the English words are matched in them), a listed phrase whose words
 are not joined by exactly one ordinary space, `_` or `-` (any other character between them leaves the value readable; a
 no-break space after the phrase, as French typography puts it before a colon, is fine), and a secret told in a sentence
-without a `:` or `=`. In Chinese, Japanese, Korean and Thai a listed word at the end of a longer word or sentence before a
+without a `:` or `=` unless it has the secret shape: after a secret key word (`pin`, `pincode` and `pwd` only with a copula such
+as `is` / `ist` / `lautet`), in the same sentence and at most 40 characters on, an unbroken ASCII run of 8 or more characters
+with a letter, a digit and both cases or a symbol is hidden whole; ASCII runs only, so `Zq9x密K7wP` and the non-ASCII part of
+`Pässw0rd!2024` are not covered, nor a lower-case letters-and-digits value without a symbol, a value of 7 characters or a
+URL without `@` whose path holds the secret, or a UUID after a verb other than a copula (`the secret became <uuid>`); a lone
+hex digest stays readable, and a version number (its suffix only lower-case letters, digits and dots: `-rc1`, `-beta.2`), a
+UUID and a path stay readable unless they follow the key word or a copula directly. In Chinese, Japanese, Korean and Thai a listed word at the end of a longer word or sentence before a
 colon also hides the rest of the line. Full-width ASCII, Unicode spaces, invisible characters such as U+200B, the
 look-alike letters U+212A, U+017F, U+0130, U+0131 and `\uXXXX` escapes are read through for the key words.
 Do not paste secrets into prompts or commands.
@@ -545,7 +551,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.32
+**Version**: v8.4.33
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the learn queue helper (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough: the detached learn and the queue need it). Windows not supported (WSL2 works).
 **Architecture**: mod + Python learn-queue helper + CLI/engine (no MCP)

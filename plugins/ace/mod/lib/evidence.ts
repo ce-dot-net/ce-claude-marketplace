@@ -3,6 +3,7 @@
 import { redactSafe } from './redact'
 import { num, sanitize } from './pyjson'
 import { cps, cpSlice, normWs } from './text'
+import { readMarks } from './marks'
 
 export type ToolRec = { tool: string; action: string; result: string; failed: boolean; start_ms: number; end_ms: number
   hay?: string  // hay: the call's toolHaystack (item H2 used check), never sent in the trace
@@ -10,7 +11,9 @@ export type ToolRec = { tool: string; action: string; result: string; failed: bo
   input?: unknown; output?: unknown }  // full steps: the redacted tool input / output, sent as the step's tool_input / tool_response
 
 // ace_after_task.parse_ace_review
+// the reply is read through lib/marks.ts (full-width colon / digits / letters, CJK and Arabic separators, invisible marks as ASCII)
 export function parseAceReview(msg: string): { quality_pct: number; time_saved: string } | null {
+  msg = readMarks(msg || '')
   const m = /ACE_REVIEW:\s*(\d+)/.exec(msg || '')
   if (!m) return null
   const t = /\d+m\d*s? saved|\d+s saved|\d+ ?min/.exec(msg)
@@ -58,7 +61,7 @@ export function selfEvalPrompt(a: { task: string; answer: string; ids: string[];
 }
 // ACE_USED ids, whitelisted against the injected set, injected order
 export function parseUsedIds(text: string, injected: string[]): string[] {
-  const m = /ACE_USED:\s*([^\n]*)/.exec(text || '')
+  const m = /ACE_USED:\s*([^\n]*)/.exec(readMarks(text || ''))
   if (!m) return []
   const named = new Set(m[1]!.split(/[\s,;]+/).map(x => x.replace(/^[`'"<\[(]+|[`'">\]).]+$/g, '')).filter(Boolean))
   return injected.filter(id => named.has(id))

@@ -10,10 +10,10 @@ import { shapeTask } from './paste'
 import { deepRedact, redact, redactSafe } from './redact'  // secret redaction (redactSafe: also through control characters): lib/redact.ts (rules: lib/redact_rules.ts)
 
 // ---------- ace_after_task ----------
+// no words of one language: a question or a list/show request is judged by its work (hasSubstantialWork), in every language alike;
+// what stays is machine text and shell commands (the same in every language)
 const TRIVIAL = [/<command-message>ace[:\-]/i,
-  /^(what|how|why|where|when|can you|could you|would you)\s.*\?$/i, /^(list|show|display|print|view|see)\s/i,
-  /^(check|status|version|help|info)\s*$/i, /git\s+(status|log|diff|branch|show)\s*$/i, /^ls\s/i, /^cat\s/i,
-  /^head\s/i, /^tail\s/i, /^(hi|hello|hey|thanks|thank you|ok|okay|yes|no|sure)\s*$/i,
+  /git\s+(status|log|diff|branch|show)\s*$/i, /^ls\s/i, /^cat\s/i, /^head\s/i, /^tail\s/i,
   /caveat:.*messages below were generated/i, /^plugin\s*$/i]
 // an ace command (the names isNoTaskCommand calls ace: ace, ace-x, ace:x) or /plugin is trivial only as the WHOLE trimmed text: one line, the slash
 // command first, at most its own arguments; a bare name (ace-status) only alone. A mention in a sentence or a command plus more lines is real work.
@@ -36,7 +36,9 @@ export const hasSubstantialWork = (tools: ToolRec[]) =>
 
 // One trajectory step, summarized when the call settles (results can be huge; Python keeps them in sqlite).
 const base = (p: any) => redactSafe(String(p ?? 'unknown file').replace(/\/+$/, '').split('/').pop() ?? '')
-const cut = (s: string, n: number) => s.length > n ? s.slice(0, n) + '...' : s
+// cuts by code point (never a lone surrogate at the cut); n code points fit in 2n units, so only those are read
+const cpHead = (s: string, n: number) => s.length > n ? cpSlice(s.slice(0, 2 * n), n) : s
+const cut = (s: string, n: number) => { const h = cpHead(s, n); return h.length < s.length ? h + '...' : s }
 
 export function summarizeAction(tool: string, i: any): string {
   i = i || {}
@@ -63,11 +65,11 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
   // Round 10 / M2: recursive (nested error / stderr / data objects), before anything is stringified (was: top-level strings only)
   else if (res && typeof res === 'object' && !Array.isArray(res)) res = deepRedact(res)
   else if (Array.isArray(res)) res = redactSafe(JSON.stringify(deepRedact(res)))  // elements first (a control character JSON-encoded is no longer seen), then the whole text
-  if (isError) return `Error: ${String(typeof text === 'string' ? redactSafe(text) : typeof res === 'string' ? res : JSON.stringify(res)).slice(0, 100)}`
+  if (isError) return `Error: ${cpHead(String(typeof text === 'string' ? redactSafe(text) : typeof res === 'string' ? res : JSON.stringify(res)), 100)}`
   if (res === null || res === undefined || typeof res !== 'object' || Array.isArray(res))
     return cut(typeof res === 'string' ? res : JSON.stringify(res ?? ''), 100)
-  if (res.error) return `Error: ${String(res.error).slice(0, 100)}`
-  if (res.stderr) return `Stderr: ${String(res.stderr).slice(0, 100)}`
+  if (res.error) return `Error: ${cpHead(String(res.error), 100)}`
+  if (res.stderr) return `Stderr: ${cpHead(String(res.stderr), 100)}`
   if (tool === 'Edit' || tool === 'Write') return 'Success'
   if (tool === 'Read') { const c = res.file?.content ?? res.content ?? ''; return `Read ${c ? c.split('\n').length : 0} lines` }
   if (tool === 'Bash' && exitCode(res)) return `Exit code ${exitCode(res)}`

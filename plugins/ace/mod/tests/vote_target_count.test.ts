@@ -451,7 +451,7 @@ test('a stretch of a stretch of the person\'s task is not a further answer', asy
 })
 test('a stretch whose launcher\'s learn was skipped is not a further answer', async ($, on) => {
   const hh = host(on, base())
-  const launcher = await launching($, hh, ['toolu_bg1'], { text: 'show the build logs of the nightly job for me', wait: false })  // trivial_task: its learn is skipped, never sent
+  const launcher = await launching($, hh, ['toolu_bg1'], { text: 'tail -n 200 logs/nightly-build.log', wait: false })  // trivial_task (a shell command): its learn is skipped, never sent
   expect(hh.rows().some((r: any) => r.event === 'learn_skipped' && r.reason === 'trivial_task')).toBe(true)
   await stretch($, hh, 'toolu_bg1')
   expect([bys(hh), rec(hh).task_session_id, rec(hh).answer_tail, rec(hh).stretch]).toEqual([['person'], launcher, 'the stretch found the flaky test', true])

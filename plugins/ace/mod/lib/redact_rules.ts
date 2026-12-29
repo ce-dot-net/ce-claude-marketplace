@@ -105,6 +105,33 @@ export const JWT_TAIL = /\.eyJ[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]+)?/g
 // (':' and '=' are the key rule's business.) ponytail: at most 256 characters of a value are read (bounds the scan).
 export const CRED_PROSE = new RegExp(String.raw`(?:passwort|kennwort|password|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|(?<![a-zäöü])pin(?:-?code)?(?![a-zäöü]))[*_]{0,3}[ \t]{1,4}(?:ist|is|lautet)(?![a-zäöü])[ \t]{0,4}:?[ \t]{0,4}[*_"'„“”‚‘${'`'}(]{0,6}`, 'gi')
 export const CRED_VALUE = /[^ \t\r\n]{6,256}/y
+// U2 (pass 2, lib/redact.ts sentenceSpans, hidden as '[redacted]'): a value told in a sentence without a ':' or '='. After a key word of the secret
+// class (the English words below and every secret-class word of lib/redact_words.ts, German included), in the same sentence and at most
+// PROSE_GAP characters after the end of the word, an unbroken ASCII token (PROSE_TOKEN, without the quotes and closing punctuation around it) of
+// at least 8 characters with a digit, a letter and either both cases or a symbol: only that token goes. A sentence ends at '.', '!' or '?' before a
+// blank or the text end, at '。', '！', '？' and at a line break. A ':' or '=' attached to the word (PROSE_ATTACHED, as the key rule's tail) is the separator
+// form: the key rules'. The token is the unbroken ASCII run as matched: it qualifies when it, or it without the wrapping at its ends, has the shape,
+// and then the WHOLE run is hidden (wrapping included). Stays (PROSE_KEEP, judged on the run itself): a version number, a URL without credentials, a
+// lone commit hash or digest (7-64 hex, at most a '.', ',' or '?' after it); a path only when path-like (PROSE_PATH: a root or relative prefix, every segment a
+// plain word or file name, none of the secret shape) and not right after the word or a copula (PROSE_DIRECT).
+export const PROSE_GAP = 40
+export const PROSE_TOKEN = /[!-~]{8,}/g
+// pin, pincode and pwd are left out on purpose (a count on ordinary text: 'pin' a version or a file, '$PWD'); they stay key words of the separator rules
+export const PROSE_EN = /(?<![\p{L}\p{M}])(?:password|passwd|passphrase|secret|credential)s?(?![\p{L}\p{M}])/giu
+// pin, pincode and pwd count only with a copula of the older prose rule (CRED_PROSE: is / ist / lautet) right after them ('my pwd is X'): the word and
+// the copula only as a condition after the word (the key word ends with the word: a separator after the copula is no separator form)
+export const PROSE_EN_COPULA = /(?<![\p{L}\p{M}])(?:pin(?:-?code)?|pwd)s?(?![\p{L}\p{M}])(?=[*_]{0,3}[ \t]{1,4}(?:ist|is|lautet)(?![\p{L}\p{M}]))/giu
+// a URL without
+// credentials, a lone hex digest of 7 to 64 characters; each with at most a '.', ',' or '?' after it
+export const PROSE_KEEP = /^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/[^@]*|[0-9a-f]{7,64}[.,?]?)$/
+// a version (its suffix only lower-case letters, digits and dots, at most four short parts: '-rc1', '-beta.2', '+build.5', '-alpha.12'; a capital
+// or another symbol in it is no version) and a lone UUID: exempt like a path, only where it does not follow the key word or a copula (a client secret is often a UUID)
+export const PROSE_VERSION = /^v?[0-9]+(?:\.[0-9]+)+(?:[-+][0-9a-z]{1,12}(?:\.[0-9a-z]{1,12}){0,3})?[.,?]?$/
+export const PROSE_UUID = /^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}[.,?]?$/
+export const PROSE_PATH = /^(?:\/|~\/|\.{1,2}\/|[A-Za-z]:\\)/
+export const PROSE_SEGMENT = /^(?:|\.{1,2}|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]{1,8})*)$/
+export const PROSE_ATTACHED = /^[*_]{0,3}(?:\\{1,7})?["']?[*_]{0,3}[ \t　]*[:=：＝]/u
+export const PROSE_DIRECT = /^[\s*_"'`([]*(?:(?:is|was|are|ist|lautet|war|es|era|será|sera|é|est|était|è|är|var|er|jest|je|это|是|为|は|が|는|은|이|가)[\s*_"'`([:]*)?$/iu
 
 // ---- layer 6: .env lines (write '[redacted:env]') ----
 // KEY=value whose key has a secret-like SEGMENT (split at '_'; AUTHOR or SESSION_TIMEOUT stay). Optional tool prefix before the key:
@@ -238,7 +265,9 @@ export const NV_RULES: [string, RegExp, number][] = [
 //               when it looks like one (email: has '@' and no example domain; phone: >= 6 digits; iban: a digit); deepRedact the same per key;
 //               the key may carry a suffix (PII_KEY_SUFFIX); an unquoted value runs over single spaces between digit groups (IBAN, phone),
 //               and behind an iban key an IBAN-shaped value runs to its country length even over letter groups (Round 15: 'gb82 west …')
-// KNOWN LIMITS: names and postal addresses, internationalized domains and quoted local parts (outside the key rule), bare national
+// The phone key words of other languages: PHONE_KW_INTL below (pass 2, '[redacted]'), the same gap and number as phone-kw.
+// An address with a letter outside ASCII (local part, domain or both) or a punycode label: EMAIL_LOCAL / EMAIL_DOMAIN below (pass 2, '[redacted]').
+// KNOWN LIMITS: names and postal addresses, quoted local parts (outside the key rule), bare national
 // numbers without context, '+' diff constants of 11-15 digits (redacted), '00'-prefixed numbers without a keyword, 'user@host:port' (reads as
 // the SCP form), IP-literal domains, a matrix product 'a@b.transpose' without '(' (redacted), real '.zip' / '.mov' address domains.
 export const DOMAIN_MAX = 253
@@ -297,6 +326,27 @@ export const PII_RULES: [string, string, RegExp, RegExp][] = [
   ['phone-kw', 'phone', /tel|phone|mobil|handy|fax|whatsapp|call|rufnummer|anrufen|festnetz|cell|fon|durchwahl/i, /\b((?:[A-Za-z]{0,16}?(?:telefon|handy|festnetz|mobilfunk|rufnummer)|telephone|telefax|tel|phone|mobile|mobil|fax|whatsapp|durchwahl|fon|cellphone|cell(?=[ \t]*(?:[:#]|no\b|nr\b)))(?:nummer|nr\.?|number|no\.?)?|anrufen|call[ \t]+(?:me|us)|call)\b([^\n0-9]{0,20})(\d(?:[ ().\/   -]{0,2}\d){5,14})(?!\d)/gi],
   ['pii-key', '', /mail|iban|phone|tel|mobil|handy|fax|whatsapp|rufnummer|festnetz|cell|fon|durchwahl/i, new RegExp(String.raw`(?<![A-Za-z0-9_.\-])(["']?)((?:e-mail|email|mail|iban|telefon|telefax|tel|mobile|mobil|handy|fax|whatsapp|rufnummer|festnetz|durchwahl|fon|cell)(?:[_-]?(?:number|nummer|nr|no))?(?:(?<!cell)[_-]?[0-9]{1,2})?|[A-Za-z]{0,10}[_-]?phone(?:s|[_-]?[0-9]{1,2}|[_-]?(?:numbers?|nummer|nr|no))?)\1[ \t]*[:=](?!=)[ \t]*(?:"([^"\n]{1,256})"|'([^'\n]{1,256})'|((?=[A-Za-z()./+-]{0,11}[0-9])[A-Za-z0-9()./+-]{1,12}(?:[    ](?=[A-Za-z()./-]{0,11}[0-9])[A-Za-z0-9()./-]{1,12}){1,8})|([A-Za-z]{2}[0-9]{2}(?=((?: ?[A-Za-z0-9]{1,4}){1,8}))\7[^${JS_WS}"',;}\]]{0,256})|([^${JS_WS}"',;}\]]{1,256}))`, 'gi')],
 ]
+
+// U7 (pass 2, lib/redact.ts phoneSpans, hidden as '[redacted]'): the phone key words of other languages, then the gap and the number of 'phone-kw'.
+// Latin, Greek and Cyrillic words start at a word boundary and may carry up to 4 more letters (telefone, telefonu, телефону, τηλέφωνο, móviles, celulares,
+// cellulari, portables, мобильного); the Vietnamese điện thoại (also unaccented) at a word boundary; 'тел' only
+// as a whole word (not телевизор). The words of scripts written without blanks or with prefixes (Arabic الهاتف, Hebrew בטלפון / בנייד, Devanagari, Thai, CJK,
+// Hangul) may stand behind other letters. Words with an ordinary meaning (portable, celular as an adjective, נייד 'mobile') hide only a number of 6 or more digits within the gap.
+// Linear: a fixed word list, then bounded runs.
+export const PHONE_KW_INTL = new RegExp(String.raw`((?<![\p{L}\p{M}])(?:telef(?:o|oo|ó)n|tel[eé]fon|t[eé]l[eé]phon|telepon|τηλ[εέ]φων|телефон|m[oó]vil|celular|cellular[ei]|portable|мобильн)[\p{L}\p{M}]{0,4}|(?<![\p{L}\p{M}])тел(?![\p{L}\p{M}])|(?<![\p{L}\p{M}])(?:điện|dien)[ \t]+(?:thoại|thoai)|נייד|電話|电话|手机|手機|携帯|ケータイ|전화|휴대폰|핸드폰|هاتف|جوال|טלפון|(?:फ़?|फ़)ोन|दूरभाष|मोबाइल|โทรศัพท์|เบอร์โทร|มือถือ)([^\n0-9]{0,20})(\d(?:[ ().\/   -]{0,2}\d){5,14})(?!\d)`, 'giu')
+
+// U8 (pass 2, lib/redact.ts emailSpans, hidden as '[redacted]'): the 'email' row read with letters, marks and digits of every script, found from
+// each '@'. The local part is the run of EMAIL_LOCAL characters right before it, at most its last 64 (a longer run is prose glued to the address:
+// the 64 next to the '@' go). The domain (EMAIL_DOMAIN, read from the '@'): up to 8 labels, then a TLD of ASCII letters that ends at the first
+// other character (also a letter of another script glued to it), a punycode TLD (xn--), or a TLD of other letters read to its bound of 24 (no end
+// is known in a script without blanks; the rest of the bound goes with it). The engine keeps a match with a character outside ASCII or a punycode
+// label (an ASCII address is the 'email' row's). The rule only ADDS hidden text, so an exemption of the 'email' row skips a match only when every
+// reading of it is exempt: the domain as read and its shortest reading (EMAIL_SHORT: up to the first ASCII TLD right before a letter of another
+// script, prose glued to the address); the method call only after a TLD of plain ASCII letters; the SCP form ('user@host:path') is no exemption here.
+// Linear: at most 64 code points back and 8 x 63 + 63 forward per '@'.
+export const EMAIL_LOCAL = /^[\p{L}\p{M}\p{N}._%+-]$/u
+export const EMAIL_SHORT = /^(?:[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?\.){1,8}?[A-Za-z]{2,24}(?=[^\x00-\x7f])/u
+export const EMAIL_DOMAIN = /((?:[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?\.){1,8}(?:xn--[A-Za-z0-9-]{1,59}(?![A-Za-z0-9-])|[A-Za-z]{2,24}(?![A-Za-z0-9-]|\.[\p{L}\p{M}\p{N}])|(?=[^\x00-\x7f])[\p{L}\p{M}]{2,24}))/yu
 
 // ---- layer 11: high entropy (write '[redacted:entropy]') ----
 // A run of >= 20 base64/base62 chars that has upper AND lower case AND a digit, Shannon entropy >= min(ENTROPY_MIN,

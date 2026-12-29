@@ -75,13 +75,13 @@ test('gate decision property: the current code (via the host) vs the frozen 8.4.
 })
 
 // The one difference class, built on purpose: a secret before character 500 shrinks when redacted, so the 500-character window now
-// reaches further into the brief; here it ends exactly on a '?', and a brief that starts with a question word becomes trivial
+// reaches further into the brief; here it ends exactly on 'git diff', and the brief becomes trivial (the git rule reads the end of the window)
 // (8.4.8 saw the raw secret, its window ended inside the brief). Redaction-shift only; the random corpus above hit none.
-test('gate difference class (redaction shift), built on purpose: window end moves onto a ? after a redacted secret', async ($, on) => {
+test('gate difference class (redaction shift), built on purpose: window end moves onto git diff after a redacted secret', async ($, on) => {
   const sec = SECS.find(s => !s.includes(':') && redact('x ' + s + ' y') === 'x [redacted] y' && s.length > 30)!
-  const head = 'what about ' + sec + ' '
-  const b = head + 'z'.repeat(499 - redact(head).length) + '? and then fix the tokenizer branch in src/a.ts ' + 'and keep going '.repeat(20)
-  expect([newInput(b).endsWith('?'), oldInput(b).endsWith('?'), oldInput(b) !== newInput(b)]).toEqual([true, false, true])
+  const head = 'look about ' + sec + ' '
+  const b = head + 'z'.repeat(491 - redact(head).length) + ' git diff and then fix the tokenizer branch in src/a.ts ' + 'and keep going '.repeat(20)
+  expect([newInput(b).endsWith('git diff'), oldInput(b).endsWith('git diff'), oldInput(b) !== newInput(b)]).toEqual([true, false, true])
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await spawn($, b)
   await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)

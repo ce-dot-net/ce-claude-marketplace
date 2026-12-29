@@ -184,16 +184,16 @@ test('trivial gate: a sub-agent brief trivial only past character 500 is still l
   const ends = [brief(1200) + ' can you check?', brief(1200) + ' then run /ace-search x', brief(1200) + ' ace-status', brief(1200) + '\ngit diff',
     brief(1200) + '\nPasted log:\n[12:01] ran ace-patterns to list the lessons\n[12:02] done']  // the same probe as tests/test_subagent_brief_gate_py.py
   for (const b of ends) await spawn($, b)
-  await spawn($, 'list ' + brief(1200))  // trivial within the first 500 (as before)
+  await spawn($, 'ls ' + brief(1200))  // trivial within the first 500 (a shell command first; the English opener rule 'list' is gone)
   for (let i = 1; i <= 6; i++) { await work($, 'agent-' + i); await done($, 'r', 'agent-' + i) }
   const skipped = h.rows().filter((x: any) => x.event === 'learn_skipped').map((x: any) => [x.agent_id, x.reason])
   expect(skipped).toEqual([['agent-6', 'trivial_task']])
   expect(h.learns().length).toBe(5)
 })
 
-test('main task gate unchanged: the whole prompt (a main prompt ending in ? after 500 chars is trivial)', async ($, on) => {
+test('main task gate unchanged: the whole prompt (a main prompt ending in git diff after 500 chars is trivial)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
-  const p = 'what ' + 'about the parser branch and the tokenizer '.repeat(20) + 'now?'
+  const p = 'about the parser branch and the tokenizer '.repeat(20) + 'then git diff'
   await submit($, p)
   await $.turn.start({ text: p, turnId: 't1' } as any)
   await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z' } as any)

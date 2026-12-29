@@ -3,6 +3,7 @@
 import { afterOf, toolHaystack, usedPatternIds } from './evidence'
 import { isValidPatternId } from './render'
 import { cpSlice, cps, normWs } from './text'
+import { readMarks } from './marks'
 
 // 8.4.5: the last line of every injected block (main, SubagentStart, re-inject copy; not the action block), after FRAMING_LINE (lib/evidence.ts)
 export const HINT_LINE = 'Each pattern has an id. If you applied patterns, end with "Patterns used:" and one line per pattern: "<id>: <what you took from it, in a few words>"; list none if you applied none.'
@@ -32,6 +33,8 @@ export const DECLARE_LINE_MAX = 2000, DECLARE_FOLLOW_LINES = 60, DECLARE_WORDS_M
 export type Declaration = { found: boolean; form: 'single_line' | 'per_line' | 'mixed'; items: { id: string; words: string }[]; not_shown: number; none: boolean; items_truncated: boolean }
 
 const lineAt = (l: string) => l.endsWith('\r') ? l.slice(0, -1) : l
+// a line as the parser reads it (lib/marks.ts: full-width forms, CJK / Arabic separators, invisible marks); null when over 2000 code units as written
+const readLine = (l: string): string | null => { const r = lineAt(l); return r.length > DECLARE_LINE_MAX ? null : readMarks(r) }
 // an id's opening / closing punctuation (bold, backticks, quotes, brackets, a trailing period, colon or bang), stripped with loops (a
 // backtracking `[...]+$` is quadratic on a long run of these followed by another character)
 const OPEN = new Set(Array.from('`\'"<[(*_')), CLOSE = new Set(Array.from('`\'">]).*_:!'))
@@ -82,6 +85,8 @@ const NONE_WORDS = new Set(['none', 'keine', 'n/a', '-'])
 // The LAST declaration of the final message: a "Patterns used:" line (found from the last line backwards; only a line <= 2000 chars
 // with a colon is collapsed and matched, the first match ends the scan).
 // - the header's rest, cleaned, is none / keine / n/a / -: no ids, nothing after it is read (none: true);
+// - its first word (with a letter or digit) a none-word: the same ("None. <id> wasn't relevant"); any other non-id: prose, the header
+//   line declares nothing (ids mentioned in it do not count), the list lines after it are read;
 // - else its ids on the same line ("id1, id2", "id1 (words), id2: words"), and the list items right after it, at most 60 lines
 //   ("<id>: words", "- <id>: words", "<id> - words", "<id> (words)", "<id>"): only the FIRST id of a list line is declared. Blank lines
 //   right after an id-less header are passed over; once the header had ids or the list started, a blank line ends it. Lines over
@@ -92,8 +97,8 @@ export function parseDeclaration(message: string | undefined, shown: string[]): 
   const lines = String(message ?? '').split('\n'), set = new Set(shown)
   let h = -1, rest = ''
   for (let i = lines.length - 1; i >= 0 && h < 0; i--) {
-    const l = lineAt(lines[i]!)
-    if (l.length > DECLARE_LINE_MAX || !l.includes(':')) continue  // cheap native tests first (a header has a colon)
+    const l = readLine(lines[i]!)
+    if (l === null || !l.includes(':')) continue  // cheap native tests first (a header has a colon)
     const c = l.replace(/\s+/g, ' ').trim()
     if (!c.toLowerCase().includes('patterns used')) continue
     const m = PATTERNS_USED_LINE.exec(c)
@@ -102,19 +107,25 @@ export function parseDeclaration(message: string | undefined, shown: string[]): 
   const out = (o: Partial<Declaration>): Declaration => ({ found: true, form: 'single_line', items: [], not_shown: 0, none: false, items_truncated: false, ...o })
   if (h < 0) return out({ found: false })
   if (NONE_WORDS.has(cleanId(rest.trim()).toLowerCase())) return out({ none: true })
-  const head = segments(rest, set), list: { id: string; words: string }[] = []
+  // the header line's first word (a token with a letter or digit): a none-word = none ("None. <id> wasn't relevant"); any other non-id = prose,
+  // the header line declares nothing (an id mentioned in it is no declaration); the list lines after it are read as for an empty header
+  let first: string | undefined
+  for (const m of rest.matchAll(/[^\s,;]+/g)) if (/[\p{L}\p{N}]/u.test(m[0])) { first = m[0]; break }
+  if (first !== undefined && NONE_WORDS.has(cleanId(first).toLowerCase())) return out({ none: true })
+  const head = first === undefined || isId(cleanId(first), set) ? segments(rest, set) : [], list: { id: string; words: string }[] = []
   const end = Math.min(lines.length, h + 1 + DECLARE_FOLLOW_LINES)
   let started = head.length > 0, i = h + 1
   for (; i < end; i++) {
-    const l = lineAt(lines[i]!)
-    if (l.length > DECLARE_LINE_MAX) continue
+    const l = readLine(lines[i]!)
+    if (l === null) continue
     const c = unprefix(l.replace(/\s+/g, ' ').trim())
     if (!c) { if (started) break; continue }
     const it = listItem(c, set)
     if (!it) break
     list.push(it); started = true
   }
-  const truncated = i === end && end < lines.length && list.length > 0 && lineAt(lines[end]!).length <= DECLARE_LINE_MAX && !!listItem(unprefix(lineAt(lines[end]!).replace(/\s+/g, ' ').trim()), set)
+  const next = i === end && end < lines.length && list.length > 0 ? readLine(lines[end]!) : null
+  const truncated = next !== null && !!listItem(unprefix(next.replace(/\s+/g, ' ').trim()), set)
   const words = new Map<string, string>(), unknown = new Set<string>()
   for (const x of [...head, ...list]) {
     if (!set.has(x.id)) { unknown.add(x.id); continue }

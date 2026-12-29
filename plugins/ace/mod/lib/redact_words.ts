@@ -2,7 +2,8 @@
 // The list: lib/redact_key_words.ts (twin of tests-fixtures/redact-keywords/key_words_v3.json). Its classes get the treatment of an English key word:
 //   secret  (password, passphrase, secret, PIN): as 'password' (lib/redact.ts wordSearch / wordAddSearch / wordFlagSearch);
 //   key     (token words that also have an ordinary meaning): as '.key' (code, literals, a bare number and the key's own name stay).
-// A value behind a word that is not on the list stays readable; so does a secret told in a sentence without a ':' or '='.
+// A value behind a word that is not on the list stays readable; so does a plain word told in a sentence without a ':' or '=' (a token of the secret
+// shape after a secret word in the same sentence goes: lib/redact.ts sentenceSpans).
 // MATCH (keyClass): the key is the run of letters, marks, digits, '_', '-', '.' before the separator. Its segments are split at '_', '-', '.', a
 // lower-case letter followed by a capital, a capital followed by a capital and a lower-case letter, and a change between letters and digits; a run
 // right behind a backslash drops its first letter when that is n, r or t (an escaped line break or tab). A segment matches a listed word when it
@@ -61,6 +62,10 @@ for (const cls of ['key', 'secret'] as Cls[]) for (const e of WORDS[cls]) {  // 
   else { const l = words[words.length - 1]!; PHRASE.set(l, [...(PHRASE.get(l) ?? []), [words, cls]]); PHRASE_MAX = Math.max(PHRASE_MAX, words.length) }
 }
 export const KEY_BACK = 64
+// the secret-class entries whose last character is Han, Hiragana, Katakana, Thai or Hangul, as one pattern: in a script written without blanks such a
+// word may stand inside a longer word, also before a particle ('パスワードは'); the prose rule of lib/redact.ts (sentenceSpans) finds them anywhere
+const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+export const OPEN_SECRET = new RegExp(WORDS.secret.map(low).filter(w => OPEN_END.test(w)).sort((a, b) => b.length - a.length).map(esc).join('|'), 'giu')
 
 // ---------- segments ----------
 const RUN_CH = /^[\p{L}\p{M}\p{Nd}_.-]$/u, LL = /^\p{Ll}$/u, LU = /^[\p{Lu}\p{Lt}]$/u, ND = /^\p{Nd}$/u, LT = /^\p{L}$/u

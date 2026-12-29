@@ -35,7 +35,7 @@ const FILE_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 // a Bash step: full steps on (`full`) = the whole command, redacted before the 400 code-point cut, whitespace kept, no task text;
 // off = today's text: `run <first word>` + the redacted task (whitespace collapsed), cut at 400; nothing of the command after its first word
 // home rule: a working folder equal to home or above it is no project root (no path at all), and a path with a dot segment (.ssh, .github, .env) is never sent
-// home: the env HOME and the passwd account home (either may be missing); compared without letter case; none known = no path (fail closed)
+// home: the env HOME and the passwd account home (either may be missing); compared without letter case, both in NFC; none known = no path (fail closed)
 export function actionQuery(e: any, cwd: string, task: string, home?: string | (string | undefined)[], full = false): string | null {
   const tool = String(e.tool)
   let op: string, rel = ''
@@ -43,8 +43,9 @@ export function actionQuery(e: any, cwd: string, task: string, home?: string | (
     const f = e.file_path ?? e.notebook_path
     if (typeof f !== 'string' || !f) return null
     op = tool === 'Read' ? 'read' : tool === 'Write' ? 'write' : 'edit'
-    const root = cwd.replace(/\/+$/, ''), lr = root.toLowerCase()
-    const homes = [home ?? []].flat().map(h => (h ?? '').replace(/\/+$/, '').toLowerCase()).filter(Boolean)
+    // compared in one Unicode form (NFC): a home written decomposed (NFD, as macOS file names often are) is still home
+    const root = cwd.replace(/\/+$/, ''), lr = root.toLowerCase().normalize('NFC')
+    const homes = [home ?? []].flat().map(h => (h ?? '').replace(/\/+$/, '').toLowerCase().normalize('NFC')).filter(Boolean)
     rel = root && f.startsWith(root + '/') ? f.slice(root.length + 1) : f.startsWith('/') || f.startsWith('~') ? '' : f
     // never send: a path that climbs out (../), a Windows drive or UNC path, a backslash path; an empty cwd or '/' cannot tell project from outside
     // fail closed: only plain path characters (letters, digits, _ @ . + - space, /) and no segment that begins with a dot (`..`, `.ssh`, `.github`); URLs, drives, UNC, %-escapes, backslashes all fail
@@ -58,7 +59,7 @@ export function actionQuery(e: any, cwd: string, task: string, home?: string | (
   } else return null
   const head = redactSafe([op, rel].filter(Boolean).join(' '))
   const q = `${head} ${redactSafe(String(task ?? '')).replace(/\s+/g, ' ').trim()}`.trim()
-  return q.includes(CONTROL_MARK) ? null : q.slice(0, QUERY_MAX)  // control-hidden text: no search with it
+  return q.includes(CONTROL_MARK) ? null : cpSlice(q.slice(0, 2 * QUERY_MAX), QUERY_MAX)  // control-hidden text: no search with it; 400 code points (never a lone surrogate)
 }
 
 const capId = (x: unknown): string | undefined => typeof x === 'string' && x.length <= 64 ? x : undefined
