@@ -74,9 +74,11 @@ test('Arabic and Urdu split at ؟ and ۔ with no blank after them (a change for 
 })
 // the script list in lib/script.ts is restated from the prompt-length rule in lib/text.ts (not exported there): compared over every code point through
 // skipReason, which weighs a letter of those scripts two (one such character reaches a minimum of 2, any other does not)
-test('drift: lib/script.ts and the prompt-length rule of lib/text.ts name the same dense letters, for every code point', () => {
+test('drift: lib/script.ts and the prompt-length rule of lib/text.ts name the same dense letters, for every code point of planes 0-3', () => {
   const bad: number[] = []
-  for (let c = 0x21; c <= 0x10ffff; c++) {
+  // planes 0-3 (BMP, SMP, SIP, TIP) hold every assigned letter; left out: planes 4-13 (unassigned), 14 (tags and variation selectors, no letters),
+  // 15-16 (private use)
+  for (let c = 0x21; c <= 0x3ffff; c++) {
     if (c >= 0xd800 && c <= 0xdfff) continue
     const ch = String.fromCodePoint(c)
     if ((skipReason(ch, 2) === null) !== (denseCount(ch) === 1)) bad.push(c)
