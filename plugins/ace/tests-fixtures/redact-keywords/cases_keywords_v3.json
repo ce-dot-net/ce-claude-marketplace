@@ -11438,5 +11438,94 @@
    "telefone app v2.10.3.4"
   ],
   "note": "stays readable: a version behind a phone word and another word"
+ },
+ {
+  "id": "own6:label.hide.1",
+  "source": "own6",
+  "input": "password [redacted] rotate to Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "password",
+   "rotate to"
+  ],
+  "note": "a label typed in the text is plain text: the value told after it in the same sentence goes (sentence rule, counted on the original)"
+ },
+ {
+  "id": "own6:label.hide.2",
+  "source": "own6",
+  "input": "password [redacted:email] rotate to Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "password",
+   "rotate to"
+  ],
+  "note": "a label of a kind typed in the text releases nothing either"
+ },
+ {
+  "id": "own6:label.hide.3",
+  "source": "own6",
+  "input": "senha [redacted] nova é Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "senha"
+  ],
+  "note": "the same in Portuguese: a typed label before a new value releases nothing"
+ },
+ {
+  "id": "own6:flag.keep.1",
+  "source": "own6",
+  "input": "password --dry-run --limit=100",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "password --dry-run --limit=100"
+  ],
+  "note": "stays readable: a plain command-line flag with a number after a secret word"
+ },
+ {
+  "id": "own6:flag.keep.2",
+  "source": "own6",
+  "input": "password --timeout=30s",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "password --timeout=30s"
+  ],
+  "note": "stays readable: a plain command-line flag with a duration after a secret word"
+ },
+ {
+  "id": "own6:flag.hide.1",
+  "source": "own6",
+  "input": "the password is --pw=hunter2024",
+  "group": "hide",
+  "must_hide": [
+   "hunter2024"
+  ],
+  "must_keep": [
+   "the password is"
+  ],
+  "note": "a flag named by a credential abbreviation is no plain flag: hidden"
+ },
+ {
+  "id": "own6:flag.hide.2",
+  "source": "own6",
+  "input": "the passphrase is --Zq9xK7wP=ab",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "the passphrase is"
+  ],
+  "note": "a run that only looks like a flag (capitals in the name) is no plain flag: hidden"
  }
 ]
