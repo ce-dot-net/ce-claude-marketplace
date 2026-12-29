@@ -85,6 +85,8 @@ const NONE_WORDS = new Set(['none', 'keine', 'n/a', '-'])
 // The LAST declaration of the final message: a "Patterns used:" line (found from the last line backwards; only a line <= 2000 chars
 // with a colon is collapsed and matched, the first match ends the scan).
 // - the header's rest, cleaned, is none / keine / n/a / -: no ids, nothing after it is read (none: true);
+// - its first word (with a letter or digit) a none-word: the same ("None. <id> wasn't relevant"); any other non-id: prose, the header
+//   line declares nothing (ids mentioned in it do not count), the list lines after it are read;
 // - else its ids on the same line ("id1, id2", "id1 (words), id2: words"), and the list items right after it, at most 60 lines
 //   ("<id>: words", "- <id>: words", "<id> - words", "<id> (words)", "<id>"): only the FIRST id of a list line is declared. Blank lines
 //   right after an id-less header are passed over; once the header had ids or the list started, a blank line ends it. Lines over
@@ -105,7 +107,12 @@ export function parseDeclaration(message: string | undefined, shown: string[]): 
   const out = (o: Partial<Declaration>): Declaration => ({ found: true, form: 'single_line', items: [], not_shown: 0, none: false, items_truncated: false, ...o })
   if (h < 0) return out({ found: false })
   if (NONE_WORDS.has(cleanId(rest.trim()).toLowerCase())) return out({ none: true })
-  const head = segments(rest, set), list: { id: string; words: string }[] = []
+  // the header line's first word (a token with a letter or digit): a none-word = none ("None. <id> wasn't relevant"); any other non-id = prose,
+  // the header line declares nothing (an id mentioned in it is no declaration); the list lines after it are read as for an empty header
+  let first: string | undefined
+  for (const m of rest.matchAll(/[^\s,;]+/g)) if (/[\p{L}\p{N}]/u.test(m[0])) { first = m[0]; break }
+  if (first !== undefined && NONE_WORDS.has(cleanId(first).toLowerCase())) return out({ none: true })
+  const head = first === undefined || isId(cleanId(first), set) ? segments(rest, set) : [], list: { id: string; words: string }[] = []
   const end = Math.min(lines.length, h + 1 + DECLARE_FOLLOW_LINES)
   let started = head.length > 0, i = h + 1
   for (; i < end; i++) {
