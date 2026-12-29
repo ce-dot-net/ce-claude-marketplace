@@ -2,7 +2,7 @@
 // Pure: no `$`, no I/O.
 import { PyFloat, num, sanitize } from './pyjson'
 import { redact } from './redact'
-import { DENSE_CHARS } from './script'
+import { denseMask } from './script'
 
 // ---------- the ONE lesson-id shape (8.4.12) ----------
 // UUID (uuid5 of the server), ctx-<x> (also the normalized legacy pattern_<x>), web-<alnum/hyphen> (web-<uuid4 hex>, legacy
@@ -318,7 +318,6 @@ const sectionOf = (v: unknown) => Array.from(textOf(v).replace(/[\[\]]/g, '')).s
 // block tags neutralised like the content (textOf), cut at WHEN_CAP code points with an ellipsis (a display bound, not a relevance rule); empty after that = left out.
 // It opens the lesson line after the section, so lessonHead (and with it the budget walk, the ceiling and rendered_chars) counts it. Never stored, never traced.
 export const WHEN_CAP = 160
-const DENSE_CHAR = new RegExp(`[${DENSE_CHARS}]`, 'u')
 const WHEN_IN = 20000  // UTF-16 units read before the redaction (bounds the work on a huge text; far above the 160 shown, so a cut can never fall inside what is shown)
 const whenOf = (v: unknown): string => {
   if (typeof v !== 'string') return ''
@@ -329,8 +328,9 @@ const whenOf = (v: unknown): string => {
   if (cp.length <= WHEN_CAP) return r
   let head = cp.slice(0, WHEN_CAP - 1).join('')
   // a cut inside a token drops that partial token (a single Latin token longer than the cap leaves nothing: no when part). A blank-free run of a script
-  // written without blanks (Japanese, Chinese, Thai: one run is a whole sentence) keeps its part up to its last character of such a script
-  if (/\S/.test(cp[WHEN_CAP - 1]!)) head = head.replace(/\S+$/, part => { const a = Array.from(part); let k = a.length; while (k && !DENSE_CHAR.test(a[k - 1]!)) k--; return a.slice(0, k).join('') })
+  // written without blanks (Japanese, Chinese, Thai: one run is a whole sentence) keeps its part up to its last character of dense-script text
+  // (lib/script.ts denseMask: a dense letter, its marks, dense-script punctuation; never · or a mark on a Latin letter)
+  if (/\S/.test(cp[WHEN_CAP - 1]!)) head = head.replace(/\S+$/, part => { const a = Array.from(part), m = denseMask(a); let k = a.length; while (k && !m[k - 1]) k--; return a.slice(0, k).join('') })
   head = head.trimEnd()
   return head ? head + '…' : ''
 }
