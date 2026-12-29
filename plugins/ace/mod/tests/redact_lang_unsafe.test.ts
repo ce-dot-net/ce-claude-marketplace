@@ -309,3 +309,11 @@ test('U2: a version suffix with a capital or another symbol is no version', () =
   for (const t of ['the password policy 1.4.0-beta.2', 'password schema 3.1.0+build.5?', 'secret rotated in 2.0.0-alpha.12.', 'password policy v2.10.3-rc1'])
     expect(redact(t)).toBe(t)
 })
+// U2: a version is exempt like a UUID or a path, only where it does not follow the key word or a copula (a plain version without a letter never has
+// the secret shape; 'v' plus 8 or more characters has it and counts the same)
+test('U2: a version right after a secret word or a copula is hidden, elsewhere it stays', () => {
+  for (const t of ['my password is 2.0.1-beta.2', 'contraseña: none; la contraseña es 1.4.0-rc1', 'la contraseña es 1.4.0-rc1', 'the secret is v10.20.30'])
+    expect([t, redact(t).includes(t.split(' ').pop()!)]).toEqual([t, false])
+  for (const t of ['secret rotated in v2.10.3-rc1', 'password policy v2.10.3-rc1', 'la contraseña es v2.10.3', 'the password is 1.4.0', 'secret rotated in v10.20.30.'])
+    expect(redact(t)).toBe(t)
+})

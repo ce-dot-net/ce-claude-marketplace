@@ -121,11 +121,12 @@ export const PROSE_EN = /(?<![\p{L}\p{M}])(?:password|passwd|passphrase|secret|c
 // pin, pincode and pwd count only with a copula of the older prose rule (CRED_PROSE: is / ist / lautet) right after them ('my pwd is X'): the word and
 // the copula only as a condition after the word (the key word ends with the word: a separator after the copula is no separator form)
 export const PROSE_EN_COPULA = /(?<![\p{L}\p{M}])(?:pin(?:-?code)?|pwd)s?(?![\p{L}\p{M}])(?=[*_]{0,3}[ \t]{1,4}(?:ist|is|lautet)(?![\p{L}\p{M}]))/giu
-// a version (a version suffix only: lower-case letters, digits and dots, at most four short parts: '-rc1', '-beta.2', '+build.5', '-alpha.12';
-// a capital or another symbol in it is no version), a URL without
+// a URL without
 // credentials, a lone hex digest of 7 to 64 characters; each with at most a '.', ',' or '?' after it
-export const PROSE_KEEP = /^(?:v?[0-9]+(?:\.[0-9]+)+(?:[-+][0-9a-z]{1,12}(?:\.[0-9a-z]{1,12}){0,3})?[.,?]?|[A-Za-z][A-Za-z0-9+.-]*:\/\/[^@]*|[0-9a-f]{7,64}[.,?]?)$/
-// a lone UUID: exempt like a path, only where it does not follow the key word or a copula (a client secret is often a UUID)
+export const PROSE_KEEP = /^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/[^@]*|[0-9a-f]{7,64}[.,?]?)$/
+// a version (its suffix only lower-case letters, digits and dots, at most four short parts: '-rc1', '-beta.2', '+build.5', '-alpha.12'; a capital
+// or another symbol in it is no version) and a lone UUID: exempt like a path, only where it does not follow the key word or a copula (a client secret is often a UUID)
+export const PROSE_VERSION = /^v?[0-9]+(?:\.[0-9]+)+(?:[-+][0-9a-z]{1,12}(?:\.[0-9a-z]{1,12}){0,3})?[.,?]?$/
 export const PROSE_UUID = /^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}[.,?]?$/
 export const PROSE_PATH = /^(?:\/|~\/|\.{1,2}\/|[A-Za-z]:\\)/
 export const PROSE_SEGMENT = /^(?:|\.{1,2}|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]{1,8})*)$/
