@@ -34,14 +34,15 @@ export const isMachinePrompt = (t: string, extra: string[] = []) =>
 // the length the minimum (ACE_MIN_PROMPT_CHARS) is compared with: a letter of a script written without spaces between words weighs two
 // (one such character carries about a short word), every other code point one (Latin, Cyrillic, Arabic, Hebrew, Devanagari, Greek, marks, digits)
 const DENSE = /^(?=\p{L})[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]$/u
-const promptWeight = (s: string) => { let n = 0; for (const c of s) n += DENSE.test(c) ? 2 : 1; return n }
+// stops at the limit: a pasted megabyte is not walked to its end for a comparison with 12
+const promptWeight = (s: string, limit: number) => { let n = 0; for (const c of s) { n += DENSE.test(c) ? 2 : 1; if (n >= limit) break } return n }
 // Python str.strip() strips Unicode whitespace; JS trim() is close enough (both cover \s + NBSP etc.).
 export function skipReason(prompt: string, minChars = 12, extra: string[] = []): string | null {
   const raw = prompt.trim()
   const stripped = raw.replace(LEADING_REMINDER, '').trim()
   if (!stripped && raw) return 'machine_prompt'
   if (isMachinePrompt(stripped, extra)) return 'machine_prompt'
-  if (promptWeight(stripped) < minChars) return 'prompt_too_short'
+  if (promptWeight(stripped, minChars) < minChars) return 'prompt_too_short'
   const low = stripped.toLowerCase()
   if (low.startsWith('/ace-') || low.startsWith('/ace:')) return 'ace_command'
   return null
