@@ -20,11 +20,22 @@ test('a Japanese, Chinese or Thai sentence longer than 40 code points is the per
   }
   expect(humanPart('ok\n' + JA + '\n' + ZH)).toBe('ok\n' + JA + '\n' + ZH)
 })
-test('inside such a sentence a hash or base64 run of 40+ code points still goes, the words around it stay', () => {
-  const hash = 'a3f9c2d84b7e1f0a6c5d4e3b2a1f0e9d8c7b6a5f'
-  expect(humanPart(`コミット${hash}が壊れています、元に戻してください。`)).toBe('コミットが壊れています、元に戻してください。')
-  expect(humanPart(`提交${hash}坏了`)).toBe('提交坏了')
-  expect(humanPart('x'.repeat(45) + 'です')).toBe('です')
+// a long run is kept only when it is really dense-script text: dense letters (with their marks) and dense-script punctuation make up >= 80 % of it and it holds
+// none of / \\ = @ %; inside a kept run a stretch of 20+ other characters still goes. Anything else of 40+ code points goes whole, as before.
+const HEX30 = 'a3f9c2d84b7e1f0a6c5d4e3b2a1f0e'
+test('a long run that is mostly not dense-script text goes whole: a path with a CJK folder, a URL, hash halves, base64 with a CJK letter', () => {
+  for (const t of ['/Users/someone/projects/客户/src/components/Foo.tsx', `${HEX30}日${HEX30}`, 'docs/設計資料/第二版/画面一覧/ログイン画面の説明書/詳細な仕様について.md',
+    'https://example.com/wiki/日本語のページ/設定の説明と手順書', 'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo日0123456789abcdQUJDREVG', 'x'.repeat(45) + 'です',
+    `コミット${HEX30}a3f9c2d84bが壊れています、元に戻してください。`, '設定ファイルの説明書と手順書と注意事項を全部まとめて最後まで丁寧に読んでください=はい'])
+    expect([t, humanPart('ok ' + t + ' danke')]).toEqual([t, 'ok danke'])
+})
+test('a real Japanese, Chinese or Thai sentence of 40+ code points is kept, also with a short Latin word or a number inside; a 20+ stretch inside goes', () => {
+  const ja = 'このテストは3回目でもまだ失敗していますので、APIのログを確認してからもう一度実行してください。'
+  const zh = '这个测试第3次运行仍然失败了，请先检查API的日志，然后再运行一次，并告诉我结果是什么。'
+  const th = 'การทดสอบนี้ยังล้มเหลวอยู่เป็นครั้งที่3กรุณาตรวจสอบบันทึกของAPIก่อนแล้วลองใหม่อีกครั้ง'
+  for (const t of [ja, zh, th]) { expect(cps(t).length).toBeGreaterThanOrEqual(40); expect(humanPart(t)).toBe(t) }
+  const long = JA + JA, stretch = 'a3f9c2d84b7e1f0a6c5d4e'  // 22 other characters inside 104 dense ones: >= 80 %
+  expect(humanPart(long.slice(0, 52) + stretch + long.slice(52))).toBe(long)
 })
 test('after a log or error prefix: words of a dense script count by letters, Hindi words with marks count as words', () => {
   for (const l of ['Error: これはまだ動きません、もう一度確認してください', 'ERROR: 这个还是不行请再检查一下', 'ERROR: ไม่ทำงาน กรุณาตรวจสอบอีกครั้ง', 'ERROR: फ़ाइल नहीं मिली, दोबारा देखो'])
@@ -76,7 +87,10 @@ const LINES = ['geht immer noch nicht, schau mal:', 'Traceback (most recent call
   '    at run (node:internal/main:1:2)', '2026-11-26T10:00:01Z INFO server started', 'Error: das ist falsch, mach das anders', '$ npm test schlägt fehl seit gestern',
   '{"label": "x", "a": 1}', '--- a/x.ts', '@@ -1,2 +1,2 @@', 'src/a/b.ts src/c/d.ts lib/e/f.ts', '0x1f 0x2a 0x3b 99 100 101 102 103 104', '```ts', 'const x = 1', '```',
   'fix 0123456789012345678901234567890123456789abc now', 'bitte ' + 'ä'.repeat(45) + ' nochmal machen', 'Super 👍 danke, aber die Größe stimmt nicht 😅',
-  'please redo the second step, the output is wrong', 'INFO x', 'WARN it is not what I asked for', '', '', 'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0123456789abc=', 'ok?']
+  'please redo the second step, the output is wrong', 'INFO x', 'WARN it is not what I asked for', '', '', 'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0123456789abc=', 'ok?',
+  'die Größe der Datei ist falsch, école und café'.normalize('NFD'), 'ERROR: école été naïve'.normalize('NFD'), 'Error: ẹ́p ẹ̀ ộc'.normalize('NFD'),
+  'super \u2764\ufe0f \u2764\ufe0f \u2764\ufe0f 1\ufe0f\u20e3 2\ufe0f\u20e3 3\ufe0f\u20e3 4\ufe0f\u20e3', 'INFO 1\ufe0f\u20e3 2\ufe0f\u20e3 ok', 'el col·legi i la col·lecció són a prop', 'ERROR: col·legi tancat',
+  'هل هذا صحيح؟هذا ليس ما أردته؟', 'Error: هذا ليس صحيحا']
 function gen(seed: number): string {
   let x = seed * 2654435761 >>> 0
   const r = (k: number) => { x = (x * 1103515245 + 12345) >>> 0; return x % k }
