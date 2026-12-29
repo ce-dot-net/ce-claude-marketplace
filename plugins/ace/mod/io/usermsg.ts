@@ -9,23 +9,28 @@
 // typing time. Nothing else proves it: a text that has no such tool step when the turn ends is `undelivered` (counted, never attached), and a
 // turn.start that carries the waiting text drops the entry (it is that turn's own task text: no double booking).
 // Not used as proof (unverified, G4): turn.step / model request events: the mod does not subscribe to events the manifest floor may lack.
+// HOST PROOF (8.4.32): where the host raises `prompt.attachment` of type `queued_command` (the engine injecting a queued text into the running turn, one per
+// delivered text: register.ts hears it through the `prompt.*` glob, so a floor host without the event loads the module), that event is the ONLY proof: the
+// tool end proves nothing there, a text without its event stays waiting and is the task text of its own turn. A host is known to raise it once one was seen
+// in this session (any origin, any loop) or on this host version in this data root (hostDelivers). Before that the tool end marks a step as before, flagged
+// `inf`; the learn drops an `inf` step once the host is known (the event of an absorbed text comes before its turn ends). A host never seen raising it: today's rule.
 //
 // Redact FIRST (the same function as the task text), THEN cut to 2,000 code points. The buffer holds redacted, cut text only (a private 0600 write),
 // bound to the running task; log rows carry counts only, never text.
 import { readJson, rm, run, writePrivate } from './fs'
 import { nowIso, relLog } from './log'
 import { acctHome, ACCT_HOME_SH } from '../lib/sh'
-import { type Inflight, type Load, type Sess, disabled, fullStepsEnabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, taskAnswerEndAnnounced, userMessagesAnnounced } from './state'
+import { PENDING_SCAN, type Inflight, type Load, type Sess, disabled, fullStepsEnabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, taskAnswerEndAnnounced, userMessagesAnnounced } from './state'
 import { redactSafe, redactedEmpty } from '../lib/redact'
 import { type Shaped, shapeText } from '../lib/paste'
-import { cps, skipReason } from '../lib/text'
+import { cps, isMachinePrompt, skipReason } from '../lib/text'
 import { USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
 import { pendingFile } from './state'
 import { sha256Hex } from '../lib/cohort'
 
 export const userMsgFile = (s: Sess) => `${s.sdir}/user-messages-main.json`
-type Entry = { task: string; turn: string; ts: number; text: string; truncated: boolean; head: string; n: number; full?: string; step?: number; pasted?: number; prose?: number; tc?: number; answer_end?: string }
-type Counts = { kinds: Record<string, number>; not_human: number; origin_unknown: number; machine_text: number; empty_after_redaction: number }
+type Entry = { task: string; turn: string; ts: number; text: string; truncated: boolean; head: string; n: number; full?: string; len?: number; step?: number; inf?: 1; hp?: 1; pasted?: number; prose?: number; tc?: number; answer_end?: string }
+type Counts = { kinds: Record<string, number>; not_human: number; origin_unknown: number; machine_text: number; empty_after_redaction: number; qc_unmatched?: number }
 type Buf = { entries: Entry[]; counts: Record<string, Counts> }
 const emptyCounts = (): Counts => ({ kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 })
 async function readBuf($: any, s: Sess): Promise<Buf> {  // function declarations: the host follows `$` only into those
@@ -191,19 +196,77 @@ export async function noteUserMessage($: any, L: Load, s: Sess, e: any, own = fa
     if (foreign) await row($, s, { event: 'user_messages_dropped', why: 'other_task', count: foreign, task_session_id: anchor })
     const c = b.counts[anchor] ??= emptyCounts()
     if (count) { (c[count] as number)++; if (count !== 'machine_text' && count !== 'empty_after_redaction' && kind) c.kinds[kind] = (c.kinds[kind] ?? 0) + 1 }
-    if (shaped && !count) { const h = pendingHead(raw, ''); const end = await lastAnswerEnd($, s); b.entries.push({ ...(end ? { answer_end: end } : {}),  task: anchor, turn: e.turnId, ts: now, text: shaped.text, truncated: shaped.truncated, head: h.head, n: h.n, full: fullOf(s, raw), ...(shaped.pasted ? { pasted: shaped.pasted } : {}), ...(shaped.prose ? { prose: shaped.prose } : {}), ...(shaped.truncated ? { tc: shaped.truncated_chars } : {}) }); L.umWait = true }
+    if (shaped && !count) { const h = pendingHead(raw, ''); const end = await lastAnswerEnd($, s); b.entries.push({ ...(end ? { answer_end: end } : {}),  task: anchor, turn: e.turnId, ts: now, text: shaped.text, truncated: shaped.truncated, head: h.head, n: h.n, full: fullOf(s, raw), len: raw.trim().length, ...(shaped.pasted ? { pasted: shaped.pasted } : {}), ...(shaped.prose ? { prose: shaped.prose } : {}), ...(shaped.truncated ? { tc: shaped.truncated_chars } : {}) }); L.umWait = true }
     await writeBuf($, s, b)
   })
 }
 
 // tool.call (main) ended at `endMs` with `steps` records now: every waiting entry of THIS turn that was typed before it is delivered at this step
+// (a host that raises queued_command: no inference at all; one not yet known to: the step is flagged `inf`, takeUserMessages drops it once the host is known)
 export function markDelivered($: any, L: Load, s: Sess, endMs: number, steps: number): Promise<void> {
   return enqueue(L, userMsgFile(s), async () => {
+    if (await hostDelivers($, L, s)) return
     const b = await readBuf($, s)
     let hit = false
-    for (const x of b.entries) if (x.step === undefined && x.turn === L.mainTurn && endMs > x.ts) { x.step = steps; hit = true }
+    for (const x of b.entries) if (x.step === undefined && x.turn === L.mainTurn && endMs > x.ts) { x.step = steps; x.inf = 1; hit = true }
     L.umWait = b.entries.some(x => x.step === undefined)
     if (hit) await writeBuf($, s, b)
+  })
+}
+
+// prompt.attachment queued_command: the host injected a queued text into a running turn. It proves the host raises the event (marked for the session and,
+// with a known version, for this host version), and, on main while a main turn runs, the delivery of the ONE waiting typed text OF THAT TURN it carries (the
+// longest such, then the oldest), at the step count now (after the tool results it follows); that entry is flagged `hp` (its step is the event's, not a
+// tool end's: the two are not comparable). The ENGINE'S REAL FRAMING IS UNVERIFIED: the typed text must be one or more WHOLE lines of the attachment text
+// (a stretch starting at the text start or after a line break and ending at the text end or before one); anything else, and every attachment with a line the
+// mod's machine check knows (isMachinePrompt: a notification, a peer or agent message, a reminder), proves nothing. An unmatched text is simply not proven:
+// it stays waiting (a missed proof sends it once later; a false one is the fault this rule removes). Main events that prove nothing while texts of the
+// running turn wait are counted (qc_unmatched, never text).
+// LIMIT: the event carries no turn id, delivery id or time, and the host asks again for stored attachments on a resume or when a plugin newly hooks the type.
+// A re-ask outside a running main turn, or of a text no entry of the running turn has, proves nothing; one whose text equals a text typed into the running
+// turn and still waiting proves it (indistinguishable by anything the event carries).
+const QC = 'host-queued-command'
+async function hostVersion($: any): Promise<string | undefined> {
+  try { const v = String((await $.session.version())?.version ?? '').replace(/[^0-9A-Za-z.-]/g, '').slice(0, 80); return v || undefined } catch { return undefined }  // a host without session.version
+}
+// read once per load (a version read and two marker checks); the load's own first event sets it true
+export async function hostDelivers($: any, L: Load, s: Sess): Promise<boolean> {
+  if (L.qcHost !== undefined) return L.qcHost
+  const v = await hostVersion($)
+  const known = await $.fs.exists(`${s.sdir}/${QC}`).catch(() => false) || (!!v && await $.fs.exists(`${s.root}/${QC}-${v}`).catch(() => false))
+  return L.qcHost ??= !!known
+}
+// compared only at line starts, ending at a line end: at most one hash per line (bounded by PENDING_SCAN positions)
+function carries(s: Sess, x: Entry, text: string): boolean {
+  if (!x.full || !x.len) return false
+  for (let i = 0, n = 0; i + x.len <= text.length && n <= PENDING_SCAN; n++) {
+    const e = i + x.len
+    if ((e === text.length || text[e] === '\n') && fullOf(s, text.slice(i, e)) === x.full) return true
+    const nl = text.indexOf('\n', i)
+    if (nl < 0) break
+    i = nl + 1
+  }
+  return false
+}
+export async function noteQueuedCommand($: any, L: Load, s: Sess, text: string, main: boolean): Promise<void> {
+  if (!L.qcHost) {
+    L.qcHost = true
+    await writePrivate($, `${s.sdir}/${QC}`, '1').catch(() => {})
+    const v = await hostVersion($)
+    if (v) await writePrivate($, `${s.root}/${QC}-${v}`, '1').catch(() => {})
+  }
+  if (!main || L.mainTurn === undefined || !(await $.fs.exists(userMsgFile(s)))) return
+  const machine = text.split('\n').some(l => isMachinePrompt(l, s.extraPrefixes))
+  const steps = (await loadTools($, L, s, 'main').catch(() => [])).length
+  await enqueue(L, userMsgFile(s), async () => {
+    const b = await readBuf($, s)
+    const waiting = b.entries.filter(x => (x.step === undefined || x.inf) && x.turn === L.mainTurn)
+    if (!waiting.length) return
+    const x = machine ? undefined : waiting.filter(x => carries(s, x, text)).sort((a, c) => c.len! - a.len! || a.ts - c.ts)[0]
+    if (x) { x.step = steps; delete x.inf; x.hp = 1 }
+    else { const c = b.counts[waiting[0]!.task] ??= emptyCounts(); c.qc_unmatched = (c.qc_unmatched ?? 0) + 1 }
+    L.umWait = b.entries.some(x => x.step === undefined)
+    await writeBuf($, s, b)
   })
 }
 
@@ -243,7 +306,9 @@ export function dropPromoted($: any, L: Load, s: Sess, text: string, task: strin
   })
 }
 
-export type Taken = { entries: { after_step: number; text: string; truncated: boolean; ts: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number }[]; undelivered: number; counts: Counts; raw: Entry[] } | undefined
+// proof: how the delivered ones were proven at the take (host event / tool end), tool-end steps dropped because the host is known, whether it is known
+export type Proof = { proof_host_event: number; proof_tool_end: number; inf_dropped: number; host_known: boolean }
+export type Taken = { entries: { after_step: number; text: string; truncated: boolean; ts: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number }[]; undelivered: number; counts: Counts; raw: Entry[]; proof: Proof } | undefined
 // learn (main): take this task's entries out of the buffer (delivered ones, the undelivered count, the counters); the task's buffer is gone
 export function takeUserMessages($: any, L: Load, s: Sess, task: string | undefined): Promise<Taken> {
   return enqueue(L, userMsgFile(s), async () => {
@@ -251,11 +316,15 @@ export function takeUserMessages($: any, L: Load, s: Sess, task: string | undefi
     const b = await readBuf($, s)
     const mine = b.entries.filter(x => x.task === task), counts = b.counts[task]
     if (!mine.length && !counts) return undefined
+    const known = await hostDelivers($, L, s)
+    let dropped = 0
+    if (known) for (const x of mine) if (x.inf) { delete x.step; delete x.inf; dropped++ }  // a tool end inferred it before the host was known: no proof
+    const proof: Proof = { proof_host_event: mine.filter(x => x.hp && x.step !== undefined).length, proof_tool_end: mine.filter(x => !x.hp && x.step !== undefined).length, inf_dropped: dropped, host_known: known }
     b.entries = b.entries.filter(x => x.task !== task); delete b.counts[task]
     L.umWait = b.entries.some(x => x.step === undefined)
     await writeBuf($, s, b)
     return { entries: mine.filter(x => x.step !== undefined).sort((a, c) => a.ts - c.ts).map(x => ({ after_step: x.step!, text: x.text, truncated: x.truncated, ts: new Date(x.ts).toISOString(), ...(x.answer_end ? { answer_end: x.answer_end } : {}), ...(x.pasted ? { pasted_chars: x.pasted } : {}), ...(x.prose ? { pasted_prose_chars: x.prose } : {}), ...(x.tc ? { truncated_chars: x.tc } : {}) })),
-      undelivered: mine.filter(x => x.step === undefined).length, counts: counts ?? emptyCounts(), raw: mine }
+      undelivered: mine.filter(x => x.step === undefined).length, counts: counts ?? emptyCounts(), raw: mine, proof }
   })
 }
 

@@ -3,7 +3,7 @@
 // ace-cli is consumed as-is via $.process.run; state lives on disk.
 // Wiring only: one on(event, hook) per event; each hook hands its arguments and the per-load state to its handler.
 import type { Register } from 'claude-code'
-import { newLoad } from './io/state'
+import { ensure, newLoad } from './io/state'
 import { sessionStart, sessionEnd } from './handlers/session'
 import { sessionCompact } from './handlers/compact'
 import { promptCompose } from './handlers/compose'
@@ -15,7 +15,8 @@ import { toolCall } from './handlers/tool'
 import { commandRun } from './handlers/command'
 import { toolJudge } from './handlers/permission'
 import { renderBand } from './ui/band'
-import { caught } from './io/health'
+import { caught, noteSwallowed } from './io/health'
+import { noteQueuedCommand } from './io/usermsg'
 
 export const register: Register = (on) => {
   const L = newLoad()
@@ -34,6 +35,13 @@ export const register: Register = (on) => {
   // on('tool.call'); tool.run is heard by nobody), so tool.offer / tool.describe / tool.list (a worker hop each, ~1,100 per turn)
   // never reach ace; the others pass straight through.
   on('tool.*', { input: /(?:)/ }, ($, e, next: any) => next.event === 'tool.judge' ? toolJudge($, L, e as any, next) : next(e)).catch(($, e, next: any) => next.event === 'tool.judge' ? caught($, L, 'tool.judge', e, next) : undefined)
+  // the host's proof that a queued text was delivered into the running turn (io/usermsg.ts noteQueuedCommand). Not named: a floor host that lacks
+  // `prompt.attachment` refuses a module naming it, and a glob spans versions; the matcher keeps every other prompt.* event (none has this `type`) off it.
+  // The attachment is passed on unchanged, always.
+  on('prompt.*', { type: 'queued_command' } as any, async ($: any, e: any, next: any) => {
+    if (next.event === 'prompt.attachment') try { const s = await ensure($, L); if (s && typeof e.text === 'string') await noteQueuedCommand($, L, s, e.text, e.agentId === undefined) } catch { void noteSwallowed($, L, 'prompt.attachment') }
+    return next(e)
+  })
   on('turn.complete', ($, e, next) => turnComplete($, L, e, next)).catch(($, e, next) => caught($, L, 'turn.complete', e, next))
   on('session.end', ($, e, next) => sessionEnd($, L, e, next)).catch(($, e, next) => caught($, L, 'session.end', e, next))
   on('command.run', ($, e, next) => commandRun($, L, e, next)).catch(($, e, next) => caught($, L, 'command.run', e, next))

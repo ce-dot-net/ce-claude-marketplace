@@ -265,6 +265,7 @@ export function host(on: any, o: Opts = {}) {
     : ({ result: { type: 'text', file: { content: 'a\nb', filePath: e.file_path } }, ...(e.tool === 'Read' ? { text: o.readText?.(e.file_path) ?? '     1\ta\n     2\tb' } : {}) })))  // round 5 C3: the model-facing text, line-numbered like Read
   on('turn.start', (_$: any, e: any) => ({ turnId: e.turnId }))
   on('turn.complete', (_$: any, e: any) => ({ text: e.answer }))
+  on('prompt.attachment', (_$: any, e: any) => ({ text: e.text }))  // the engine keeps an attachment's text as handed down (typed_text_delivery.test.ts emits queued_command)
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'engine intro', scope: 'shared' }] }))
   on('session.compact', () => o.compact ? o.compact(files) : ({ messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
   on('model.complete', async (_$: any, e: any) => { modelCalls.push(e)

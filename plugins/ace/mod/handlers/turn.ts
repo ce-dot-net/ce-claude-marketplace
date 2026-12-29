@@ -61,6 +61,7 @@ async function userMessagesRow($: any, s: Sess, typed: (NonNullable<Taken> & { q
   const c = typed.counts
   await relLog($, s, { timestamp: await nowIso($), event: 'user_messages_attached', session_id: s.sessionId, task_session_id: tsid ?? null, sent, delivered: typed.entries.length, undelivered: typed.undelivered, queued_taken: typed.queued ?? 0,
     not_human: c.not_human, origin_unknown: c.origin_unknown, machine_text: c.machine_text, empty_after_redaction: c.empty_after_redaction, omitted, kinds: c.kinds,
+    ...typed.proof, qc_unmatched: c.qc_unmatched ?? 0,  // how the delivered ones were proven (io/usermsg.ts noteQueuedCommand, markDelivered)
     total_chars: (kept ?? []).reduce((n, m) => n + [...m.text].length, 0), omitted_chars: omittedChars ?? 0,
     pasted_chars: (kept ?? []).reduce((n, m) => n + (m.pasted_chars ?? 0), 0), pasted_prose_chars: (kept ?? []).reduce((n, m) => n + (m.pasted_prose_chars ?? 0), 0), truncated_chars: (kept ?? []).reduce((n, m) => n + (m.truncated_chars ?? 0), 0), ...(dropped ? { dropped } : {}), source: 'mod' }).catch(() => {})
 }
@@ -235,7 +236,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (key === 'main' && park && state.task_session_id) await dropOwnRecords($, L, s, state.task_session_id)
     typed = settleTyped(L, fly, typed)
     const pool = [...(typed?.entries ?? []), ...(queued?.entries ?? []), ...(follow ? [{ after_step: recs.length, ...follow, source: 'follow_up_that_dropped_the_deferral' }] : [])]
-    const typedT: Taken = typed ?? (pool.length || queued?.dropped ? { entries: [], undelivered: 0, counts: { kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 }, raw: [] } : undefined)
+    const typedT: Taken = typed ?? (pool.length || queued?.dropped ? { entries: [], undelivered: 0, counts: { kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 }, raw: [], proof: { proof_host_event: 0, proof_tool_end: 0, inf_dropped: 0, host_known: !!L.qcHost } } : undefined)
     const umGate = typedT ? (park ? 'parked' : await userMessagesGate($, L, s)) : null
     const userMessages = typedT && !umGate ? withKinds(pool, await taskAnswerEndOpen($, L, s)).sort((x, y) => String(x.ts).localeCompare(String(y.ts))) : undefined
     const dbl = key === 'main' && !partial ? await takeDoubleBooked($, s, tsid) : undefined
