@@ -3,6 +3,7 @@
 // Order: redact the full raw text once (final: no later step reads raw text) -> one strict scan -> shape each part -> cut by whole parts from the end.
 import { redactSafe } from './redact'
 import { cps } from './text'
+import { DENSE_G, denseCount } from './script'
 
 const STRICT = /<(\/?)pasted_content id="([^"'<>]{1,64})">/g
 // every other tag-like start is made harmless: no reader can take `‹pasted_content` as a tag
@@ -25,10 +26,11 @@ export const unknownPasteShape = (s: string) => REAL_TAG.test(s.replace(STRICT, 
 // prose test (THE threshold): at least 5 words and fewer than 8 % of the characters are symbols or digits (code, paths, brackets, operators, numbers); a ``` block is never prose.
 // False positives (read as prose, kept): a log or output made of plain words ("Starting server ... done"), a pasted chat message. False negatives (replaced): his own
 // pasted sentences with many URLs / paths / version numbers (>= 8 % symbols and digits), and very short pastes (< 5 words).
+// Words: runs of letters; a letter of a script written without blanks (lib/script.ts: the scripts of the prompt-length rule in lib/text.ts) counts on its own.
 export const PROSE_MAX_SYMBOL_SHARE = 0.08, PROSE_MIN_WORDS = 5
 export function isProse(block: string): boolean {
   if (block.includes('```')) return false
-  const n = [...block].length, words = (block.match(/\p{L}+/gu) ?? []).length
+  const n = [...block].length, words = (block.replace(DENSE_G, ' ').match(/\p{L}+/gu) ?? []).length + denseCount(block)
   const sym = (block.match(/[\d{}[\]()<>=;/\\|_*#$@~^&%+`"']/g) ?? []).length
   return words >= PROSE_MIN_WORDS && n > 0 && sym / n < PROSE_MAX_SYMBOL_SHARE
 }
