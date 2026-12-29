@@ -3,9 +3,10 @@
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_ASYNC_FILE, serverActionTriggerAsync, SHOW_RECEIPT_FILE, serverShowReceipt, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_ASYNC_FILE, serverActionTriggerAsync, SHOW_RECEIPT_FILE, serverShowReceipt, REFUSED_BY_FILE, serverRefusedBy, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
+import type { CallSeen } from '../lib/refused'
 import { num, pyDumps } from '../lib/pyjson'
 import { redactSafe } from '../lib/redact'
 import { cpSlice } from '../lib/text'
@@ -96,6 +97,9 @@ export type Load = {
   stopEffort: string | undefined                // classic.Stop's effort for the turn.complete learn
   turnAnchor: Map<string, string | null>        // main turnId -> tsid (null = machine turn)
   tools: Map<string, ToolRec[]>                 // write-through cache of mod-tools-<key>.json; key: 'main' or agentId
+  calls?: Map<string, CallSeen>                 // lib/refused.ts: tool.check / tool.judge verdict flags and `ran` by tool_use_id, until the call's tool.call ends
+  postSeen?: boolean                            // lib/refused.ts: this load heard classic.PostToolUse / PostToolUseFailure
+  callsEnded?: Set<string>                      // lib/refused.ts: ids whose tool.call ended (bounded): a late post event is dropped
   toolBudgetFull?: Set<string>                  // round 9 N5: keys whose records cannot be cut further this task
   fullStepsEnv?: boolean                        // round 8 I4: ACE_TRACE_FULL_STEPS, read once per load
   toolBytes?: Map<string, number>               // round 5 F8: running JSON size of tools.get(key)
@@ -312,7 +316,7 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
   // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
   // followup / unresolved were per binding from their start (8.4.3): their pre-hash global files are never read
-  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE || file === PARTIAL_TRACES_FILE || file === ACTION_TRIGGER_ASYNC_FILE || file === SHOW_RECEIPT_FILE || file === WEAK_REJECTION_FILE)) return undefined
+  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE || file === PARTIAL_TRACES_FILE || file === ACTION_TRIGGER_ASYNC_FILE || file === SHOW_RECEIPT_FILE || file === WEAK_REJECTION_FILE || file === REFUSED_BY_FILE)) return undefined
   if (text === undefined) {
     const old = await readText($, `${root}/${file}`)
     if (old === undefined) return undefined
@@ -433,6 +437,8 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (atr !== undefined || engine) await writeSwitch($, s, ACTION_TRIGGER_ASYNC_FILE, { on: atr ?? false, at }) } catch { /* keep the old value */ }
   const sr = serverShowReceipt(resp)  // 8.4.25: same rule again
   try { if (sr !== undefined || engine) await writeSwitch($, s, SHOW_RECEIPT_FILE, { on: sr ?? false, at }) } catch { /* keep the old value */ }
+  const rb = serverRefusedBy(resp)  // same rule again
+  try { if (rb !== undefined || engine) await writeSwitch($, s, REFUSED_BY_FILE, { on: rb ?? false, at }) } catch { /* keep the old value */ }
   const wr = serverWeakRejection(resp)  // same rule again
   try { if (wr !== undefined || engine) await writeSwitch($, s, WEAK_REJECTION_FILE, { on: wr ?? false, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
@@ -468,6 +474,7 @@ export async function userMessagesAnnounced($: any, s: Sess): Promise<boolean> {
 export async function taskAnswerEndAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, TASK_ANSWER_END_FILE), await $.clock.now()) }  // 8.4.22
 export async function actionTriggerAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, ACTION_TRIGGER_ASYNC_FILE), await $.clock.now()) }  // 8.4.24
 export async function showReceiptAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, SHOW_RECEIPT_FILE), await $.clock.now()) }  // 8.4.25
+export async function refusedByAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, REFUSED_BY_FILE), await $.clock.now()) }  // lib/refused.ts
 export async function weakRejectionAnnounced($: any, s: Sess): Promise<boolean> { return storedWeakRejection(await sw($, s, WEAK_REJECTION_FILE), await $.clock.now()) }  // 6 h, write time and send time alike
 export async function partialTracesAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, PARTIAL_TRACES_FILE), await $.clock.now()) }  // 8.4.21
 // 8.4.3: the stored feedback_unresolved capability (server-only, no env knob)
