@@ -4440,97 +4440,116 @@
   "id": "v2:hide.es.email.email.idn.327",
   "source": "v2",
   "input": "contacto: josé.garcía@correo-ficticio.es",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
-   "josé"
+  "group": "hide",
+  "must_hide": [
+   "josé",
+   "garcía",
+   "correo-ficticio"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "contacto"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.de.email.email.idn.328",
   "source": "v2",
   "input": "Kontakt: müller@firma-ficta.de",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
-   "mü"
+  "group": "hide",
+  "must_hide": [
+   "müller",
+   "firma-ficta"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "Kontakt"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.ru.email.email.idn.329",
   "source": "v2",
   "input": "почта: ivan@почта-вымысел.рф",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "ivan@",
    "почта-вымысел"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "почта:"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.ru.email.email.idn.330",
   "source": "v2",
   "input": "адрес: иван.петров@пример-вымысел.рф",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "иван",
    "петров",
    "пример-вымысел"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "адрес"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.ja.email.email.idn.331",
   "source": "v2",
   "input": "連絡先：taro@例示会社.jp",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "taro@",
    "例示会社"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "連絡先"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.tr.email.email.idn.332",
   "source": "v2",
   "input": "e-posta: ayşe.yılmaz@şirket-kurgu.com.tr",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "ayşe",
    "yılmaz",
    "şirket-kurgu"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "e-posta"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.zh-Hans.email.email.idn.333",
   "source": "v2",
   "input": "邮箱：张伟@虚构公司.中国",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "张伟",
    "虚构公司"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "邮箱"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:hide.el.email.email.idn.334",
   "source": "v2",
   "input": "επικοινωνία: γιώργος@παράδειγμα-ψευδές.ελ",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "γιώργος",
    "παράδειγμα-ψευδές"
   ],
-  "note": "an e-mail address with letters outside ASCII: no key-word rule (the e-mail rule reads ASCII addresses)"
+  "must_keep": [
+   "επικοινωνία"
+  ],
+  "note": "an e-mail address with letters outside ASCII is hidden whole, like an ASCII address (U8)"
  },
  {
   "id": "v2:keep.es.label_sentence.ordinary.ascii.335",
@@ -10549,5 +10568,38 @@
    "รหัสผ่าน"
   ],
   "note": "a listed word that only ends a longer word: the value is hidden whole (to the end of the line and the block below, as after a whole key word)"
+ },
+ {
+  "id": "own4:email.not_address.1",
+  "source": "own4",
+  "input": "gracias @josé por la revisión",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "@josé"
+  ],
+  "note": "an \"@\" that is no address (a handle, a lone local part, a domain without a dot) stays readable (U8)"
+ },
+ {
+  "id": "own4:email.not_address.2",
+  "source": "own4",
+  "input": "escríbele a josé@ mañana",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "josé@"
+  ],
+  "note": "an \"@\" that is no address (a handle, a lone local part, a domain without a dot) stays readable (U8)"
+ },
+ {
+  "id": "own4:email.not_address.3",
+  "source": "own4",
+  "input": "josé@localhost",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "josé@localhost"
+  ],
+  "note": "an \"@\" that is no address (a handle, a lone local part, a domain without a dot) stays readable (U8)"
  }
 ]

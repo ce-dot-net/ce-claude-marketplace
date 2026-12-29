@@ -11,6 +11,7 @@
 //    8. file formats: .netrc, .pgpass, docker auth, cookie jar, PHP define()         FORMAT_RULES     '[redacted:<kind>]'
 //    9. name / value pairs (K8s env YAML, JSON {name|key, value})                    NV_RULES         '[redacted:name-value]'
 //   10. personal data: IBAN, e-mail, phone (+CC, national after a keyword), PII keys  PII_RULES        '[redacted:email|phone|iban]'
+//       (an e-mail address with letters outside ASCII: pass 2, emailSpans, '[redacted]')
 //   11. high entropy runs                                                            redactEntropy    '[redacted:entropy]'
 // plus, in pass 2 (langSpans): the key words of other languages (lib/redact_words.ts, the treatment of the English word of their class) and every
 // key-word rule once more on the match reading of the text (invisible characters, full-width ASCII, Unicode spaces, look-alike letters, escapes)
@@ -18,7 +19,7 @@
 // ponytail: over-redacts on purpose (a key span takes the rest of the line), never under-redacts.
 // KNOWN LIMITS (README): bare secrets with no key word and no known format (a lowercase or hex token, anything under 20 chars, an
 // unlabelled value in prose), hex-only key material (SHAs and UUIDs must stay readable), a .netrc password on its own line.
-// Personal data: names and postal addresses, internationalized domains and quoted local parts (outside the PII key rule), bare national
+// Personal data: names and postal addresses, quoted local parts (outside the PII key rule), bare national
 // phone numbers without a keyword, and a '+' diff constant of 11-15 digits with a valid country code (redacted: a false alarm).
 // The only redaction since 8.4.12 (the Python redact.py is gone); fixture tests-fixtures/secret-filter/cases.json (redact.test.ts). Comments below that name
 // `redact.py _x` as a twin record where a rule came from.
@@ -26,7 +27,7 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, EMAIL_INTL, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm } from './redact_words'
@@ -876,6 +877,20 @@ function phoneSpans(t: string): [number, number][] {
   }
   return out
 }
+// U8: an e-mail address with a character outside ASCII (rules: redact_rules.ts EMAIL_INTL), with the exemptions of the ASCII row (layer 10 'email');
+// an ASCII address is that row's. A text without an '@' or without a character outside ASCII is skipped at once.
+const NON_ASCII = /[^\x00-\x7f]/
+function emailSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  if (!t.includes('@') || !NON_ASCII.test(t)) return out
+  for (const m of t.matchAll(EMAIL_INTL)) {
+    const d = m[1]!, tld = d.slice(d.lastIndexOf('.') + 1), e = m.index + m[0].length
+    if (!NON_ASCII.test(m[0]) || d.length > DOMAIN_MAX || isExampleDomain(d) || EMAIL_SCALE.test(d) || EMAIL_FILE_TLDS.has(tld.toLowerCase())
+      || ('(['.includes(t[e] ?? 'x') && tld.length > EMAIL_CALL_TLD_MAX)) continue
+    out.push([m.index, e])
+  }
+  return out
+}
 // 8.4.22: the inflected forms the key words miss (the umlaut plural, 'PINs'): the value goes to the end of its line. A span of its own in
 // pass 2, so it only ADDS to what is hidden: as a key word of pass 1 an earlier match would move that rule's 500-character block window.
 const INFLECTED = [/(?:passw|kennw)örter[A-Za-z0-9_ÄÖÜäöüß-]{0,64}/giu, /(?<!\p{L})P(?:IN|in)s(?!\p{L})/gu]
@@ -903,7 +918,7 @@ function breakSpans(t: string, view = false): [number, number][] {
   return mergeSpans(out)
 }
 // view = t is the match reading of a text: a listed phrase is not read on it (a phrase counts only in its plain form)
-const pass2 = (t: string, view = false) => mergeSpans(addSpans(t), startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t))
+const pass2 = (t: string, view = false) => mergeSpans(addSpans(t), startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t))
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.

@@ -239,7 +239,8 @@ export const NV_RULES: [string, RegExp, number][] = [
 //               the key may carry a suffix (PII_KEY_SUFFIX); an unquoted value runs over single spaces between digit groups (IBAN, phone),
 //               and behind an iban key an IBAN-shaped value runs to its country length even over letter groups (Round 15: 'gb82 west …')
 // The phone key words of other languages: PHONE_KW_INTL below (pass 2, '[redacted]'), the same gap and number as phone-kw.
-// KNOWN LIMITS: names and postal addresses, internationalized domains and quoted local parts (outside the key rule), bare national
+// An address with a letter outside ASCII (local part, domain or both): EMAIL_INTL below (pass 2, '[redacted]'), with the exemptions of 'email'.
+// KNOWN LIMITS: names and postal addresses, quoted local parts (outside the key rule), bare national
 // numbers without context, '+' diff constants of 11-15 digits (redacted), '00'-prefixed numbers without a keyword, 'user@host:port' (reads as
 // the SCP form), IP-literal domains, a matrix product 'a@b.transpose' without '(' (redacted), real '.zip' / '.mov' address domains.
 export const DOMAIN_MAX = 253
@@ -304,6 +305,11 @@ export const PII_RULES: [string, string, RegExp, RegExp][] = [
 // as a whole word (not телевизор). The words of scripts written without blanks or with prefixes (Arabic الهاتف, Hebrew בטלפון, Devanagari, Thai, CJK,
 // Hangul) may stand behind other letters. Linear: a fixed word list, then bounded runs.
 export const PHONE_KW_INTL = new RegExp(String.raw`((?<![\p{L}\p{M}])(?:telef(?:o|oo|ó)n|tel[eé]fon|t[eé]l[eé]phon|telepon|τηλ[εέ]φων|телефон)[\p{L}\p{M}]{0,4}|(?<![\p{L}\p{M}])тел(?![\p{L}\p{M}])|電話|电话|手机|手機|携帯|ケータイ|전화|휴대폰|핸드폰|هاتف|جوال|טלפון|(?:फ़?|फ़)ोन|दूरभाष|मोबाइल|โทรศัพท์|เบอร์โทร|มือถือ)([^\n0-9]{0,20})(\d(?:[ ().\/   -]{0,2}\d){5,14})(?!\d)`, 'giu')
+
+// U8 (pass 2, lib/redact.ts emailSpans, hidden as '[redacted]'): the 'email' row read with letters, marks and digits of every script; the engine
+// keeps only a match with a character outside ASCII (an ASCII address is the 'email' row's). Linear as that row: a local part starts only at the
+// start of its run (look-behind), at most 64 + 8 x 63 + 24 characters per start.
+export const EMAIL_INTL = /(?<![\p{L}\p{M}\p{N}._%+\-])(?<!\/\/)[\p{L}\p{M}\p{N}._%+-]{1,64}@((?:[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?\.){1,8}[\p{L}\p{M}]{2,24})(?![\p{L}\p{M}\p{N}-]|\.[\p{L}\p{M}\p{N}])(?!:[A-Za-z0-9._\/~-])/gu
 
 // ---- layer 11: high entropy (write '[redacted:entropy]') ----
 // A run of >= 20 base64/base62 chars that has upper AND lower case AND a digit, Shannon entropy >= min(ENTROPY_MIN,

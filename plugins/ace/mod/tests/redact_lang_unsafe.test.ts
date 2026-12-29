@@ -62,3 +62,21 @@ test('U12: plural and possessive label forms of the secret words are key words',
   expect(bad).toEqual([])
   expect(redact('passwords: ' + V).includes(V)).toBe(false)  // the English reference
 })
+
+// U8: an e-mail address with letters outside ASCII (local part, domain or both) is hidden whole, like an ASCII address
+test('U8: an e-mail address with letters outside ASCII is hidden whole', () => {
+  const CASES: [string, string[]][] = [
+    ['contacto: josé.garcía@correo-ficticio.es', ['josé', 'garcía', 'correo-ficticio']], ['Kontakt: müller@firma-ficta.de', ['müller', 'firma-ficta']],
+    ['почта: ivan@почта-вымысел.рф', ['ivan', 'почта-вымысел']], ['адрес: иван.петров@пример-вымысел.рф', ['иван', 'петров', 'пример-вымысел']],
+    ['連絡先：taro@例示会社.jp', ['taro', '例示会社']], ['e-posta: ayşe.yılmaz@şirket-kurgu.com.tr', ['ayşe', 'yılmaz', 'şirket-kurgu']],
+    ['邮箱：张伟@虚构公司.中国', ['张伟', '虚构公司']], ['επικοινωνία: γιώργος@παράδειγμα-ψευδές.ελ', ['γιώργος', 'παράδειγμα-ψευδές']],
+    ['mail an info@bücher-ficta.de bitte', ['info', 'bücher-ficta']], ['write to zoë+test@ficta-mail.com.', ['zoë', 'ficta-mail']],
+  ]
+  const bad = CASES.filter(([t, parts]) => { const o = redact(t); return parts.some(p => o.includes(p)) || !o.includes('[redacted') }).map(([t]) => `${t} -> ${redact(t)}`)
+  expect(bad).toEqual([])
+  expect(redact('mail an info@bücher-ficta.de bitte')).toBe('mail an [redacted] bitte')
+})
+test('U8: an "@" that is no address stays readable (a handle, a lone local part, no dot in the domain)', () => {
+  for (const t of ['gracias @josé por la revisión', 'escríbele a josé@ mañana', 'el equipo @müller-team', 'josé @ casa', 'precio: 5€@unidad', 'josé@localhost', 'café@'])
+    expect(redact(t)).toBe(t)
+})
