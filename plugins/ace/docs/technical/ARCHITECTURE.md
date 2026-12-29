@@ -91,12 +91,14 @@ sequences, run by both suites; tables in ONE place per chain, a test keeps them 
 4. A call refused through the mod's `tool.call` deny (another plugin's function hook) is no failed step: it counts in
    `denied_steps` and never fails the task (`end-outcome-2`). The same, with no input, output or reason (`Denied <tool>`
    / `Error: denied`), for every server: a `tool.check` deny that names a plugin, a call a person declined in the
-   permission dialog, and a call refused by a party the mod cannot name (`lib/refused.ts`: the `tool.check` /
-   `tool.judge` verdict by `tool_use_id`; `classic.PostToolUse` / `PostToolUseFailure` for the id say the call ran). A
-   person's decline is recognised by Claude Code's own fixed refusal sentences within the first 400 characters of the
-   text and by the stored result `User rejected tool use` (checked for Claude Code 2.1.311 and 2.1.358), whatever the
-   verdict. An ask that nobody approved otherwise (a session without a person, a safety check) is sent as before: a
-   failed step with the command and Claude Code's redacted text; only when the server announces `refused_by` it is
+   permission dialog when Claude Code reports the decline as an error with one of these signs, and a call refused by a
+   party the mod cannot name (`lib/refused.ts`: the `tool.check` / `tool.judge` verdict by `tool_use_id`;
+   `classic.PostToolUse` / `PostToolUseFailure` for the id say the call ran), whatever the verdict. The signs, each
+   found within the first 400 characters of the text: Claude Code's fixed refusal sentences, its stored result for a
+   declined call (`User rejected tool use`), and the words `the user said:` (checked for Claude Code 2.1.311 and
+   2.1.358). The price: a failed command whose own error text begins with one of these signs within its first 400
+   characters is sent without text too. An ask that nobody approved otherwise (for example in a session where nobody
+   can be asked) is sent as before: a failed step with the command and Claude Code's redacted text; only when the server announces `refused_by` it is
    marked `ask_unapproved` and counted as denied. A refusal by a PreToolUse
    command hook, a settings deny rule, the auto-mode check or Claude Code's own `Blocked:` reaches the mod as a tool error
    and is a failed step with its redacted text, like any other; only when the server announces `refused_by` it is a

@@ -95,21 +95,30 @@ def test_readme_keeps_the_published_plugin_deny_sentence():
 def test_readme_names_the_refusals_that_send_no_text_for_every_server():
     flat = _flat(README)
     assert "another plugin's function hook refuses the call at its permission check (`tool.check`)" in flat
-    assert "For every server, a call that a person declined in the permission dialog" in flat
-    assert "refused by a party ACE cannot name, sends no input, output or reason either" in flat
+    assert ("For every server, a call that a person declined in the permission dialog, when Claude Code reports the decline "
+            "as an error with one of these signs, or that was refused by a party ACE cannot name, sends no input, output or "
+            "reason either") in flat
     assert "Claude Code asked about and that was not approved" not in flat
     assert "an auto-mode check that gave no verdict" not in flat
 
 
 def test_docs_say_how_a_persons_decline_is_recognised_and_what_an_unapproved_ask_sends():
     flat = _flat(README)
-    assert ("The plugin recognises a person's decline by Claude Code's own fixed refusal sentences at the start of the text "
-            "and by the stored result `User rejected tool use` (checked for Claude Code 2.1.311 and 2.1.358).") in flat
-    assert ("An ask that nobody approved otherwise (a session without a person, a safety check) is sent as before: a failed "
-            "step with the command and Claude Code's redacted text; only with `refused_by` announced it is marked "
-            "`ask_unapproved` and counted as denied.") in flat
+    signs = ("The signs, each found within the first 400 characters of the text: Claude Code's fixed refusal sentences, its "
+             "stored result for a declined call (`User rejected tool use`), and the words `the user said:` (checked for Claude "
+             "Code 2.1.311 and 2.1.358).")
+    price = ("The price: a failed command whose own error text begins with one of these signs within its first 400 characters "
+             "is sent without text too.")
+    unapproved = ("An ask that nobody approved otherwise (for example in a session where nobody can be asked) is sent as before: "
+                  "a failed step with the command and Claude Code's redacted text;")
     arch = _flat(ARCH)
-    assert "`User rejected tool use` (checked for Claude Code 2.1.311 and 2.1.358)" in arch
+    for doc in (flat, arch):
+        for sentence in (signs, price, unapproved):
+            assert sentence in doc, sentence
+        assert "at the start of the text" not in doc
+        assert "(a session without a person, a safety check)" not in doc
+        assert "when Claude Code reports the decline as an error with one of these signs" in doc
+    assert "only with `refused_by` announced it is marked `ask_unapproved` and counted as denied." in flat
     assert "marked `ask_unapproved` and counted as denied" in arch
 
 

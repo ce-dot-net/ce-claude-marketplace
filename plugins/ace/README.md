@@ -14,12 +14,14 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
 - **What a refused tool call sends depends on who refused it.** A call refused by another plugin's function hook (its
   `tool.call` deny, with ACE's hook outside it) sends none of its input or output and not the reason: the step says
   `Denied <tool>` / `Error: denied`. The same holds when another plugin's function hook refuses the call at its
-  permission check (`tool.check`). For every server, a call that a person declined in the permission dialog, or that
-  was refused by a party ACE cannot name, sends no input, output or reason either: the step says `Denied <tool>` /
-  `Error: denied`. The plugin recognises a person's decline by Claude Code's own fixed refusal sentences at the start of
-  the text and by the stored result `User rejected tool use` (checked for Claude Code 2.1.311 and 2.1.358). An ask
-  that nobody approved otherwise (a session without a person, a safety check) is sent as before: a failed step with the
-  command and Claude Code's redacted text; only with `refused_by` announced it is marked `ask_unapproved` and counted
+  permission check (`tool.check`). For every server, a call that a person declined in the permission dialog, when
+  Claude Code reports the decline as an error with one of these signs, or that was refused by a party ACE cannot name,
+  sends no input, output or reason either: the step says `Denied <tool>` / `Error: denied`. The signs, each found
+  within the first 400 characters of the text: Claude Code's fixed refusal sentences, its stored result for a declined
+  call (`User rejected tool use`), and the words `the user said:` (checked for Claude Code 2.1.311 and 2.1.358). The
+  price: a failed command whose own error text begins with one of these signs within its first 400 characters is sent
+  without text too. An ask that nobody approved otherwise (for example in a session where nobody can be asked) is sent
+  as before: a failed step with the command and Claude Code's redacted text; only with `refused_by` announced it is marked `ask_unapproved` and counted
   as denied. This is about the step in the task
   trace: the search during work, where the server offers it, has sent its query before that decision (see that
   bullet). A refusal by a PreToolUse command

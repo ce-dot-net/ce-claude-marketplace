@@ -30,13 +30,27 @@ function strings(v: unknown): string[] {
   return [...items(v).flatMap(x => typeof x === 'string' ? [x] : fields(x)), ...fields(v),
     ...items((v as any)?.content).flatMap(x => typeof x === 'string' ? [x] : fields(x))]
 }
+// Matching on the ORIGINAL string, so a match's index is its position there (the window counts the original's UTF-16 code units): a loose
+// case-insensitive pattern per form, where ' is any apostrophe variant, a space is any run of whitespace (Unicode spaces, newlines), and
+// zero-width / BOM marks may sit between any two characters. Case folding by the regular expression never changes the string's length.
+const ZW = '\\u200B\\u200C\\u200D\\u2060\\uFEFF'
+const ZWS = new RegExp(`[${ZW}]`, 'g')
+const loose = (p: string) => new RegExp([...p].map(c => c === ' ' ? `[\\s${ZW}]+` : c === "'" ? "['\\u2019\\u2018\\u02BC\\u2032]"
+  : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(`[${ZW}]*`), 'i')
+const BELT = loose(DECLINE_BELT), STARTS = DECLINE_STARTS.map(loose)
+// ponytail: the window's slice plus a 400-unit tail, so a form that begins before 400 is seen even padded by whitespace or marks; a form
+// stretched past the tail by thousands of spaces is missed
+const win = (t: string) => t.slice(0, 2 * DECLINE_WINDOW + LONGEST)
+const inWin = (rx: RegExp, t: string) => { const m = rx.exec(win(t)); return !!m && m.index < DECLINE_WINDOW }
+// Not taken, on purpose: rule A reads only errored calls (in 283 real refused rows of three days every one was an error), and a structured
+// result only through the bounded fields of strings() above.
 export function personDeclined(...texts: unknown[]): boolean {
   const ts = texts.flatMap(strings)
-  const at = (i: number) => i >= 0 && i < DECLINE_WINDOW
-  const win = (t: string) => t.slice(0, DECLINE_WINDOW - 1 + LONGEST).replace(/\u2019/g, "'")
-  if (ts.some(t => t.trim() === DECLINE_RESULT || at(win(t).toLowerCase().indexOf(DECLINE_BELT)))) return true
-  if (ts.some(t => t.includes(DECLINE_CORRECTION))) return false
-  return ts.some(t => DECLINE_STARTS.some(x => at(win(t).indexOf(x))))
+  // first, and never excused: the exact stored result (zero-width marks removed, trimmed) and the belt within the window
+  if (ts.some(t => (t.length <= 200 && t.replace(ZWS, '').trim() === DECLINE_RESULT) || inWin(BELT, t))) return true
+  // the correction of an interrupted call excuses a fixed start, only when its string carries the belt nowhere
+  if (ts.some(t => t.includes(DECLINE_CORRECTION) && !BELT.test(t))) return false
+  return ts.some(t => STARTS.some(rx => inWin(rx, t)))
 }
 // the local log's per-task counts of refusal classes (tool records' rcls): counts only, absent when none
 export function refusedCounts(recs: { rcls?: string }[]): { refused?: Record<string, number> } {

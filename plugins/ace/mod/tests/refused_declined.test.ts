@@ -59,6 +59,21 @@ test('a structured result: string fields text / content / error / message, strin
   expect([D({ content: [...Array(20).fill({ type: 'text', text: 'ok' }), { type: 'text', text: S1 }] }), D({ content: [...Array(19).fill({ type: 'text', text: 'ok' }), { type: 'text', text: S1 }] })]).toEqual([false, true])
   expect([D({ content: [{ type: 'text', text: CORR }] }), D({ content: [{ type: 'text', text: CORR }, STORED] })]).toEqual([false, true])
 })
+test('matching robustness: letter case, apostrophe variants, Unicode spaces, zero-width marks, whitespace runs', () => {
+  expect(personDeclined('The user doesn\u2018t want to proceed with this tool use')).toBe(true)  // a curly opening apostrophe
+  expect([personDeclined("The user doesn\u02BCt want to proceed with this tool use"), personDeclined("The user doesn\u2032t want to proceed with this tool use")]).toEqual([true, true])
+  expect(personDeclined("The user doesn't\u00A0want to proceed with this tool use")).toBe(true)  // a non-breaking space inside
+  expect(personDeclined("THE USER DOESN'T WANT TO PROCEED WITH THIS TOOL USE")).toBe(true)
+  expect([personDeclined('x the user\nsaid: PERSONMARK_77'), personDeclined('x the  user \t\n said: y'), personDeclined('x the user\u3000said: y')]).toEqual([true, true, true])
+  expect([personDeclined(undefined, 'User rejected tool use\u200B'), personDeclined(undefined, '\uFEFFUser rejected\u2060 tool use'), personDeclined("The user doesn\u200D't want to proceed with this tool use")]).toEqual([true, true, true])
+  expect(personDeclined('\u0130'.repeat(250) + 'the user said: PERSONMARK_77')).toBe(true)  // case folding never moves a match out of the window
+  expect([personDeclined('Exit code 1'), personDeclined('the users aid: x')]).toEqual([false, false])
+})
+test('the correction exception excuses a start only when the belt is nowhere in that string', () => {
+  const t = `${S1}${'p'.repeat(450)} the user said: PERSONMARK_77 ${CORR}`
+  expect([personDeclined(t, 'x'), refusedBy({ check: 'allow' }, true, 'x', true, t)]).toEqual([true, 'ask_declined'])
+  expect(personDeclined(CORR, 'x')).toBe(false)
+})
 test('the correction form (a call stopped while running) is not a refusal by rule A', () => {
   expect(personDeclined(CORR)).toBe(false)
   expect(refusedBy({ check: 'allow' }, true, CORR, true, CORR)).toBe(undefined)
@@ -182,6 +197,15 @@ xtest('a structured result with the sentence inside content and no text: the clo
   expect(keys(t.trajectory[0])).toEqual(DENIED)
   expect(MARKS.filter(m => everything.includes(m))).toEqual([])
 })
+// the sentence ONLY in r.text (what the model read), the stored result not matching: the r.text wiring of handlers/tool.ts
+for (const [name, res] of [['a structured result { stdout }', { stdout: 'x' }], ['a plain string that does not match', 'command failed']] as const)
+  for (const [tn, text] of [['the sentence', S1 + ' PERSONMARK_77'], ['the sentence and a typed reason', TYPED]] as const)
+    xtest(`${tn} only in text, ${name} as the result: the closed form, the marker nowhere`, async ($, on) => {
+      const h = setup(on, ALLOW, { result: res, isError: true, text })
+      const { t, everything } = await task($, h, () => bash($))
+      expect(keys(t.trajectory[0])).toEqual(DENIED)
+      expect(MARKS.filter(m => everything.includes(m))).toEqual([])
+    })
 xtest('a failed command whose 2,000-character output quotes the sentence only at the end: sent exactly as today', async ($, on) => {
   const out = 'log line REASONMARK_5\n'.repeat(100) + `${S1} the user said: hi`
   const h = setup(on, { decision: 'allow' }, { result: out, isError: true, text: out })
