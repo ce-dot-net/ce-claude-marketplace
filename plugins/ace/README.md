@@ -13,10 +13,17 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   no longer cut to 2,000 / 4,000 characters. The mod does this.
 - **What a refused tool call sends depends on who refused it.** A call refused by another plugin's function hook (its
   `tool.call` deny, with ACE's hook outside it) sends none of its input or output and not the reason: the step says
-  `Denied <tool>` / `Error: denied`. A refusal by a PreToolUse command hook, a settings deny rule, the auto-mode
-  permission check (a refusal or no verdict) or Claude Code's own `Blocked:` reaches ACE as the tool's error: a failed
-  step that carries the command and the redacted text Claude Code gave the model (the hook's script path and reason, the
-  deny sentence with the command, the check's message), as any failed command does. A refusal by the auto-mode check also
+  `Denied <tool>` / `Error: denied`. The same holds when another plugin's function hook refuses the call at its
+  permission check (`tool.check`). For every server, a call that Claude Code asked about and that was not approved (a
+  person's decline, an auto-mode check that gave no verdict), or that was refused by a party ACE cannot name, sends no
+  input, output or reason either: the step says `Denied <tool>` / `Error: denied`. A refusal by a PreToolUse command
+  hook, a settings deny rule, the auto-mode permission check or Claude Code's own `Blocked:` after the call was allowed
+  reaches ACE as the tool's error: a step that carries the command and the redacted text Claude Code gave the model (the
+  hook's script path and reason, the deny sentence with the command, the check's message), as any failed command does.
+  Only when the server announces `refused_by`, such a step is also marked with who refused (`refused_by`: `rule`,
+  `hook` or `auto`) and counted as denied, not failed; a step without text then carries `refused_by` too (`hook`,
+  `ask_declined` or `unknown`). A command that was allowed or approved and then failed stays a failed step with its
+  text. A refusal by the auto-mode check also
   writes one standalone `permission_gate` trace that names the tool and at most the command family (`git push`;
   `unknown` when a word of it would carry a secret), never a reason. With full steps off the step's result is a fixed
   word (`failed`, `exit <n>`, `denied`) and no refusal text is sent.
@@ -197,9 +204,11 @@ Peer, peer-send-message, coordinator and scheduled-trigger turns with real work 
   carry no list (their commits count in the main task's list); the list has no length cap.
 - **No client `trace.timestamp`** (the server stamps the receive time); `git.timestamp` is unchanged.
 - **A call refused through the mod's `tool.call` deny** (another plugin's function hook) counts in `result.denied_steps`
-  (only when > 0), never as a failed step, and under rule `end-outcome-2` it does not fail a task. A refusal by a
-  PreToolUse command hook, a settings deny rule, the auto-mode check or Claude Code's own `Blocked:` is a failed step:
-  it counts in `failed_steps` and can fail the task like any failed command. The standalone PermissionDenied trace
+  (only when > 0), never as a failed step, and under rule `end-outcome-2` it does not fail a task. So does a call
+  refused by another plugin's function hook at `tool.check`, a call asked about and not approved, and a call refused by
+  a party ACE cannot name. A refusal by a PreToolUse command hook, a settings deny rule, the auto-mode check or Claude
+  Code's own `Blocked:` is a failed step: it counts in `failed_steps` and can fail the task like any failed command;
+  only when the server announces `refused_by` it counts in `denied_steps` instead. The standalone PermissionDenied trace
   keeps `success: false` and rule `permission-gate-1`.
 - **8.4.12: the mod is the only chain.** The Python hooks, their wrapper scripts, `hooks/hooks.json` and the markdown commands that had a mod twin
   are removed (see the CHANGELOG for the list); there is no fallback and no marker or claim file between two chains. The mod writes the

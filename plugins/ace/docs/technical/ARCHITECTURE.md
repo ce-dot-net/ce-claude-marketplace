@@ -89,9 +89,14 @@ sequences, run by both suites; tables in ONE place per chain, a test keeps them 
    `2>&1`, not `> /dev/null`, not `2> file`) is never read-only (`awk ... > out`, `echo x >> log`); `tee` is not in the
    list.
 4. A call refused through the mod's `tool.call` deny (another plugin's function hook) is no failed step: it counts in
-   `denied_steps` and never fails the task (`end-outcome-2`). A refusal by a PreToolUse command hook, a settings deny
-   rule, the auto-mode check or Claude Code's own `Blocked:` reaches the mod as a tool error and is a failed step with
-   its redacted text, like any other. A step fails on: an interrupt, a known non-zero Bash exit code (structured, or the first line `Exit code
+   `denied_steps` and never fails the task (`end-outcome-2`). The same, with no input, output or reason (`Denied <tool>`
+   / `Error: denied`), for every server: a `tool.check` deny that names a plugin, a call asked about and not approved,
+   and a call refused by a party the mod cannot name (`lib/refused.ts`: the `tool.check` / `tool.judge` verdict by
+   `tool_use_id`; `classic.PostToolUse` / `PostToolUseFailure` for the id say the call ran). A refusal by a PreToolUse
+   command hook, a settings deny rule, the auto-mode check or Claude Code's own `Blocked:` reaches the mod as a tool error
+   and is a failed step with its redacted text, like any other; only when the server announces `refused_by` it is a
+   denied step with that text and `refused_by` (`rule`, `hook`, `auto`). A call that ran and failed is always a failed
+   step. A step fails on: an interrupt, a known non-zero Bash exit code (structured, or the first line `Exit code
    N` of the error text: PostToolUseFailure `error`, the mod's `tool.call` `text`), or, without a known exit code,
    `error` / `is_error`. stderr alone never fails a step and no exit code is guessed from stderr. A code the tool
    interpreted itself (`returnCodeInterpretation`) is 0.
@@ -285,7 +290,7 @@ turn.complete, PermissionDenied). `plugin_version` = the manifest version (x.y.z
 | value | meaning | since |
 |---|---|---|
 | `end-outcome-1` | `result.success` = the end outcome of the task (Task outcome 8.1.3); Stop, SubagentStop, mod turn.complete | 8.1.3 (named in 8.1.4) |
-| `end-outcome-2` | `end-outcome-1`, except that a step refused through the mod's `tool.call` deny is no failure (not in `success`, not in `failed_steps`); a refusal Claude Code reports as a tool error (PreToolUse command hook, settings deny rule, auto-mode check) stays a failed step; mod turn.complete and the Python Stop/SubagentStop | 8.4.5 (Python 8.4.6) |
+| `end-outcome-2` | `end-outcome-1`, except that a step refused through the mod's `tool.call` deny is no failure (not in `success`, not in `failed_steps`); so is a step refused by another plugin at `tool.check`, asked and not approved, or refused by an unknown party; a refusal Claude Code reports as a tool error (PreToolUse command hook, settings deny rule, auto-mode check) stays a failed step unless the server announces `refused_by`; mod turn.complete and the Python Stop/SubagentStop | 8.4.5 (Python 8.4.6) |
 | `permission-gate-1` | a PermissionDenied trace: success false, `failed_steps` 0 (8.4.6: `denied_steps` 1), never `end-outcome-2` | 7.1.14 (named in 8.1.4) |
 
 A future rule change bumps the number (`end-outcome-3`) and adds a row here and in both lists. The local execution row

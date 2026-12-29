@@ -1,8 +1,10 @@
-"""The privacy text says what is true per kind of refusal (measured on 8.4.30 with full steps on).
+"""The privacy text says what is true per kind of refusal (measured on 8.4.30 with full steps on; lib/refused.ts since).
 
-Only a refusal through the mod's tool.call `deny` (another plugin's function hook) sends no input, output or reason.
+A refusal by another plugin's function hook (its tool.call `deny`, or its tool.check verdict), a call asked about and
+not approved, and a call refused by a party ACE cannot name send no input, output or reason, for every server.
 A PreToolUse command hook, a settings deny rule, the auto-mode check and Claude Code's own block reach the mod as a
-tool error: a failed step that carries the redacted text. The README must not promise more than that.
+tool error: a step that carries the redacted text, marked with `refused_by` and counted as denied only when the server
+announces that word. The README must not promise more than that.
 """
 from pathlib import Path
 
@@ -77,3 +79,29 @@ def test_docs_say_what_the_first_word_is_and_name_every_file_tool():
         assert "Read, Edit, Write, MultiEdit, NotebookEdit" in flat
         assert "with full steps on no task text is sent" in flat.lower()
         assert "without a readable account home no file path is sent" in flat
+
+
+def _flat(doc):
+    return " ".join(doc.split())
+
+
+def test_readme_keeps_the_published_plugin_deny_sentence():
+    assert ("A call refused by another plugin's function hook (its `tool.call` deny, with ACE's hook outside it) sends none "
+            "of its input or output and not the reason: the step says `Denied <tool>` / `Error: denied`.") in _flat(README)
+
+
+def test_readme_names_the_refusals_that_send_no_text_for_every_server():
+    flat = _flat(README)
+    assert "another plugin's function hook refuses the call at its permission check (`tool.check`)" in flat
+    assert "For every server, a call that Claude Code asked about and that was not approved" in flat
+    assert "refused by a party ACE cannot name, sends no input, output or reason either" in flat
+
+
+def test_readme_and_architecture_put_the_marker_behind_the_server_word():
+    flat = _flat(README)
+    assert "Only when the server announces `refused_by`, such a step is also marked with who refused" in flat
+    assert "counted as denied, not failed" in flat
+    assert "A command that was allowed or approved and then failed stays a failed step with its text." in flat
+    arch = _flat(ARCH)
+    assert "only when the server announces `refused_by` it is a denied step with that text and `refused_by`" in arch
+    assert "a `tool.check` deny that names a plugin, a call asked about and not approved" in arch
