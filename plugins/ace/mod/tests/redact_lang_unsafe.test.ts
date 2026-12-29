@@ -79,6 +79,16 @@ test('U12: the plain plurals of the secret words are key words', () => {
   for (const t of ['parole: ' + V, 'leyndarmálin: ' + V, 'sekretit: ' + V]) expect(redact(t)).toBe(t)
 })
 
+// Turkish dotless ı and dotted İ inside a listed phrase: the plain-form check of a phrase takes exactly these two letters as i and I (the reading
+// maps them so); an escape, an invisible character or a full-width letter inside a phrase still keeps it from counting. şifreleri: the possessive plural
+test('Turkish ı and İ inside a listed phrase; şifreleri', () => {
+  const bad: string[] = []
+  for (const t of ['API anahtarları: ' + V, 'API anahtarı: ' + V, 'GİZLİ ANAHTARLAR: ' + V, 'şifreleri: ' + V, 'ŞİFRELERİ: ' + V, '{"API anahtarı": "' + V + '"}'])
+    if (redact(t).includes(V)) bad.push(t)
+  expect(bad).toEqual([])
+  for (const t of ['gizli an\u200bahtar: ' + V, 'gizli ａnahtar: ' + V, 'gizli \\u0061nahtar: ' + V, 'mot de pa\u200bsse: ' + V]) expect(redact(t)).toBe(t)
+})
+
 // U8: an e-mail address with letters outside ASCII (local part, domain or both) is hidden whole, like an ASCII address
 test('U8: an e-mail address with letters outside ASCII is hidden whole', () => {
   const CASES: [string, string[]][] = [

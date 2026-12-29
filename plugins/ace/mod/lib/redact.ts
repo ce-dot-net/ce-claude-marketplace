@@ -929,6 +929,7 @@ const pass2 = (t: string, view = false) => mergeSpans(addSpans(t), startSpans(t,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.
 const WORD_PRE = /[:=]|--/
+const TR_I = /[ıİ]/g
 function langSpans(t: string): [number, number][] {
   const v = norm(t), n = v.n, out: [number, number][] = []
   const add = (list: [number, number][]) => { for (const [a, b] of list) if (b > a) out.push(back(v, a, b)) }
@@ -936,7 +937,8 @@ function langSpans(t: string): [number, number][] {
   // counted on the reading, would end elsewhere)
   if (n !== t) { add(ruleSpans(n, SPAN_RULES).filter(([s, , k]) => { const [a, b] = back(v, k, s); return t.slice(a, b) !== n.slice(k, s) }).map(([s, e]) => [s, e])); add(pass2(n, true)) }
   // a listed phrase counts only where the reading left it unchanged (plain): no escape, invisible or mapped character inside it
-  const init: ScanCache = n === t ? {} : { plain: (a, b) => { const [x, y] = back(v, a, b); return t.slice(x, y) === n.slice(a, b) } }
+  // (the Turkish dotless ı and dotted İ count as written: the reading maps exactly them to i and I, so they are put back before comparing)
+  const init: ScanCache = n === t ? {} : { plain: (a, b) => { const [x, y] = back(v, a, b); return t.slice(x, y).replace(TR_I, c => c === 'ı' ? 'i' : 'I') === n.slice(a, b) } }
   if (WORD_PRE.test(n)) { add(ruleSpans(n, WORD_SPAN_RULES, init).map(([s, e]) => [s, e])); add(addSpans(n, WORD_ADD_RULES, init)) }
   return out
 }
