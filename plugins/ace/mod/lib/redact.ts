@@ -343,10 +343,7 @@ function wordRun([run, tail]: [RegExp, RegExp], s: string, pos: number, c: ScanC
     if (!m) return null
     const a = m.index, e = a + m[0].length, t = searchFrom(tail, s, e)
     // a run that holds an English or German key word is left to the released rules (their windows and exemptions; nothing changes for those words)
-    if (t) {
-      const info = { open: false }, cls = keyClass(s, a, e, true, c.plain, info)
-      if (cls && !releasedWord(s.slice(a, e)) && ok(cls, a, e, e + t[0].length)) return Object.assign(fakeMatch(s, a, e + t[0].length), { tok: info.open })
-    }
+    if (t) { const cls = keyClass(s, a, e, true, c.plain); if (cls && !releasedWord(s.slice(a, e)) && ok(cls, a, e, e + t[0].length)) return fakeMatch(s, a, e + t[0].length) }
     pos = e
   }
 }
@@ -366,31 +363,6 @@ function wordFlagSearch([name]: [RegExp, RegExp], s: string, pos: number, c: Sca
     else { while (s[v] === ' ' || s[v] === '\t') v++; if (v === ne) continue }
     return fakeMatch(s, m.index, v)
   }
-}
-// The suffix rule (a listed word that only ENDS a longer word, often running CJK / Thai text): the value ends on its line, never in the block below.
-// A value that opens with a quote or bracket of any script (also behind a backslash run: an escaped JSON string) runs to its closer (brackets nest),
-// else to the line end; any other value is one token, to the next blank or ideographic full stop / comma (。、), else to the line end. No cap: a long
-// value is never cut (fail closed). Linear: the scan reads [v, end) once and the caller's next search starts at or after end.
-const CLOSER: Record<string, string> = { '"': '"', "'": "'", '`': '`', '(': ')', '[': ']', '{': '}', '“': '”', '„': '“”', '‚': '‘’', '‘': '’', '«': '»', '»': '«',
-  '‹': '›', '「': '」', '『': '』', '《': '》', '〈': '〉', '【': '】', '〔': '〕', '〖': '〗', '（': '）', '［': '］', '｛': '｝', '｢': '｣' }
-const NESTS = '([{（［｛'
-const TOKEN_END = /[\s。、｡､]/
-function suffixEnd(s: string, v: number, eol: number): number {
-  let q = v
-  while (q < eol && s[q] === '\\') q++
-  const open = s[q] ?? '', close = q < eol ? CLOSER[open] : undefined
-  if (close !== undefined) {
-    const nest = NESTS.includes(open)
-    for (let i = q + 1, depth = 0; i < eol; i++) {
-      const ch = s[i]!
-      if (nest && ch === open) depth++
-      else if (close.includes(ch)) { if (depth === 0) return i + 1; depth-- }
-    }
-    return eol
-  }
-  let i = v
-  while (i < eol && !TOKEN_END.test(s[i]!)) i++
-  return i
 }
 const SCANNERS: Record<string, typeof lazySearch> = { key: keySearch, flag: flag848Search, 'key+': keySearch, 'flag+': flagAddSearch, word: wordSearch, 'key+w': wordAddSearch, 'flag+w': wordFlagSearch }
 const WORD_RUN = /[\p{L}\p{M}\p{Nd}_.-]+/gu
@@ -431,7 +403,7 @@ function ruleSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], bool
   // Each rule's next match is cached and searched again only once pos has passed it (same matches as a fresh search from pos:
   // the first match at or after an earlier pos that is still >= pos is the first one at or after pos). Linear on long outputs.
   const next: (RegExpExecArray | null | undefined)[] = rules.map(() => undefined)
-  let scanned = 0, lastSep = -1, schemeAt = -1, blank: RegExpExecArray | null | undefined, eolR = -1
+  let scanned = 0, lastSep = -1, schemeAt = -1, blank: RegExpExecArray | null | undefined
   const flagCache = rules.map(() => ({ ...init } as ScanCache))
   for (;;) {
     let best = null as RegExpExecArray | null, block = false  // `as`: assigned inside the forEach closure; plain `: T = null` narrows to never (TS2339 in `claude plugin validate`)
@@ -450,16 +422,15 @@ function ruleSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], bool
     }
     const k = lastSep
     let end: number
-    if (eolR < start) { eolR = text.indexOf('\n', start); if (eolR < 0) eolR = text.length }  // the line end, found once per line (a bounded suffix-rule value leaves pos on the line)
     if (schemeAt > k && schemeAt + 3 <= best.index) { const e = searchFrom(URL_VALUE_END, text, start); end = e ? e.index : text.length }  // a URL query value
     else {
-      end = eolR
+      end = text.indexOf('\n', start)
+      if (end < 0) end = text.length
       if (block) {  // Round 10 / L3: the next blank line cached like the rule matches (was searched again per match)
         if (blank === undefined || (blank !== null && blank.index < start)) blank = searchFrom(BLANK_LINE, text, start)
         end = Math.max(end, Math.min(blank ? blank.index : text.length, cpAdvance(text, start, REDACT_BLOCK)))
       }
     }
-    if ((best as any).tok) end = Math.min(end, suffixEnd(text, start, eolR))
     out.push([start, end, best.index])
     pos = end
   }
@@ -719,9 +690,7 @@ function addSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], boole
     else if (bname === 'docker+') { end = text.indexOf('"', start); if (end < 0) end = text.length }
     else {
       if (eol < start) { eol = text.indexOf('\n', start); if (eol < 0) eol = text.length }  // the line end, found once per line
-      // the suffix rule: its own value end (suffixEnd), not valueSpan (which reads to the line end: quadratic on a long line of short values)
-      const vs = (best as any).tok ? [start, suffixEnd(text, start, eol)] as [number, number]
-        : bname === 'key+' || bname === 'key+w' ? valueSpan(text, start, eol, caches[0]!) : [start, eol] as [number, number]
+      const vs = bname === 'key+' || bname === 'key+w' ? valueSpan(text, start, eol, caches[0]!) : [start, eol] as [number, number]
       if (!vs) { pos = start; continue }  // a bare true / false / null / number: no addition
       [a, end] = vs
     }

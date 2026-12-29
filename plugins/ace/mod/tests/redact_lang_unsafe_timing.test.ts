@@ -1,5 +1,5 @@
-// The rules of the "unsafe" step (phone key words of other languages, the one-token value of the suffix rule): 1 MB of hostile input grows linearly
-// (fitted exponent and the per-char cost against benign text of the same length: timing.ts; relative, never an absolute bound).
+// The rules of the "unsafe" step (phone key words of other languages) and the suffix-rule forms of the key words (quotes, brackets, backslash runs,
+// long values): 1 MB of hostile input grows linearly (fitted exponent and per-char cost against benign text: timing.ts; relative, never an absolute bound).
 import { test } from './t.ts'
 import { redact } from '../lib/redact.ts'
 import { expectGrowth } from './timing.ts'

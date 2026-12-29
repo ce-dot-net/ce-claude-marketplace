@@ -1,5 +1,5 @@
-// Redaction in other scripts, step "unsafe": phone numbers after the phone key words of other languages (U7), the CJK / Thai suffix rule bounded to
-// one token (a key word that only ENDS a longer word in running text), and the inflected forms of the key word list (U1 / U12). Values are invented.
+// Redaction in other scripts, step "unsafe": phone numbers after the phone key words of other languages (U7), the CJK / Thai suffix rule (a key
+// word that only ENDS a longer word: a known limit, hidden as 8.4.31 hides it) and the inflected forms of the key word list (U1 / U12). Values are invented.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { redact } from '../lib/redact.ts'
@@ -25,41 +25,32 @@ test('U7: short numbers and words that only begin like a phone word stay readabl
     expect(redact(t)).toBe(t)
 })
 
-// the CJK / Thai suffix rule: a listed word at the end of a longer word counts, but then only one token is hidden (no line rest, no block below)
-test('suffix rule: a key word that ends a longer word hides one token, not the rest of the paragraph', () => {
-  const cases: [string, string[]][] = [
-    ['我们讨论了如何重置用户密码：首先打开设置页面然后点击按钮\n第二行说明文字\n第三行说明文字\n\n下一段', ['第二行说明文字', '第三行说明文字', '下一段']],
-    ['用户密码：' + V + ' 然后点击按钮\n第二行', ['然后点击按钮', '第二行']],
-    ['用户密码：' + V + '。下一句话很长', ['下一句话很长']],
-    ['新しいパスワード：' + V + '\n次の行\n\n後', ['次の行', '後']],
-    ['ฉันลืมรหัสผ่าน: ' + V + ' แล้วโทรหาแอดมิน\nบรรทัดสอง\n\nต่อ', ['แล้วโทรหาแอดมิน', 'บรรทัดสอง']],
-    ['管理员令牌: ' + V + ' 以后再说\n下一行', ['以后再说', '下一行']],
-  ]
-  const bad: string[] = []
-  for (const [t, keep] of cases) { const o = redact(t); if (o.includes(V) || keep.some(k => !o.includes(k))) bad.push(`${JSON.stringify(t)} -> ${JSON.stringify(o)}`) }
-  expect(bad).toEqual([])
+// The CJK / Thai suffix rule: a listed word at the end of a longer word counts and its value is hidden as after a whole key word (the line rest and
+// the block below, as 8.4.31). Every bound on that span tried in this step opened a bypass (reviews: quotes of other scripts, escaped quotes, a value
+// after a closer, long values, unknown openers), so the over-redaction of running text stays; the test below pins it.
+test('KNOWN LIMIT suffix rule: a key word that only ends a longer word hides the rest of the line and the block below (as 8.4.31)', () => {
+  expect(redact('我们讨论了如何重置用户密码：首先打开设置页面然后点击按钮\n第二行说明文字\n第三行说明文字\n\n下一段')).toBe('我们讨论了如何重置用户密码：[redacted]\n\n下一段')
+  expect(redact('新しいパスワード：' + V + '\n次の行\n\n後')).toBe('新しいパスワード：[redacted]\n\n後')
+  expect(redact('ฉันลืมรหัสผ่าน: ' + V + ' แล้วโทรหาแอดมิน\nบรรทัดสอง\n\nต่อ')).toBe('ฉันลืมรหัสผ่าน: [redacted]\n\nต่อ')
+  expect(redact('管理员令牌: ' + V + ' 以后再说\n下一行')).toBe('管理员令牌: [redacted]\n下一行')  // key class: the line rest, as after '.key'
 })
-test('suffix rule: a key word that is the whole key keeps the treatment of "password" (line rest and the block below)', () => {
+test('suffix rule: a key word that is the whole key has the same treatment as "password" (line rest and the block below)', () => {
   expect(redact('密码：' + V + ' 然后\n下一行\n\n后')).toBe(redact('password：' + V + ' 然后\n下一行\n\n后').replace('password', '密码'))
   expect(redact('密码：' + V + ' 然后\n下一行\n\n后').includes('下一行')).toBe(false)
 })
-// review of the bound: it never hides less than a clearly delimited value; no cap cuts a long value (fail closed to the next blank or the line end)
-test('suffix rule: a quoted or bracketed value (any script) is hidden whole, to its closer or the line end', () => {
-  const S = 'Zq9x K7wP', bad: string[] = []
+// regressions: the bypass shapes of the two reviews of a bounded span; every one is hidden whole
+test('suffix rule: quoted, escaped, bracketed, long and multi-word values after a suffix match are hidden whole', () => {
+  const S = 'Zq9x K7wP', long = 'Ab1'.repeat(150), words = 'Ab1x '.repeat(150), bad: string[] = []
   for (const t of [`用户密码：「${S}」以后`, `用户密码：『${S}』`, `用户密码：《${S}》`, `用户密码：“${S}” 以后`, `用户密码：„${S}“ x`, `用户密码：「${S}`,
     `用户密码："${S}" 以后`, `用户密码："${S}" 管理员令牌: x`, `用户密码：'${S}' 以后`, `用户密码：(${S}) 以后`, `用户密码：(a(${S})b) 以后`,
-    `{\\"用户密码\\": \\"${S}\\", \\"x\\": 1}`, `管理员令牌: "${S}" 以后`, `ฉันลืมรหัสผ่าน: "${S}" แล้ว`]) {
+    `{\\"用户密码\\": \\"${S}\\", \\"x\\": 1}`, `{\\"用户密码\\": \\"Zq9x \\\\\\"K7wP\\\\\\" x\\"}`, `{"用户密码": "Zq9x \\"K7wP\\" x"}`,
+    `用户密码：(Zq9x)K7wP!x`, `用户密码：「Zq9x」K7wP`, `用户密码：${S} 以后`, `用户密码：${S}`, `用户密码：⟨${S}⟩`, `用户密码：‹${S}›`, `用户密码：**${S}**`,
+    `用户密码：_${S}_`, `管理员令牌: "${S}" 以后`, `ฉันลืมรหัสผ่าน: "${S}" แล้ว`, `ฉันลืมรหัสผ่าน: ${S} แล้ว`,
+    `x密码：${long} 以后`, `x密码：${long}`, `用户密码："${words}" 以后`, `用户密码："${words}`, `管理员令牌: ${long} x`]) {
     const o = redact(t)
-    if (o.includes('Zq9x') || o.includes('K7wP')) bad.push(`${t} -> ${o}`)
+    if (o.includes('Zq9x') || o.includes('K7wP') || o.includes('Ab1')) bad.push(`${t.slice(0, 40)} -> ${o.slice(0, 60)}`)
   }
   expect(bad).toEqual([])
-  expect(redact(`用户密码：「${S}」以后\n下一行`).includes('下一行')).toBe(true)  // still bounded: nothing below the line
-})
-test('suffix rule: a long value is hidden to its end, not cut at a cap', () => {
-  const long = 'Ab1'.repeat(150), words = 'Ab1x '.repeat(150)
-  for (const t of [`x密码：${long} 以后`, `x密码：${long}`, `用户密码："${words}" 以后`, `用户密码："${words}`, `管理员令牌: ${long} x`])
-    expect([t.slice(0, 12), redact(t).includes('Ab1')]).toEqual([t.slice(0, 12), false])
-  expect(redact(`x密码：${long} 以后`).includes('以后')).toBe(true)
 })
 
 // U1 / U12: the plural (English 'passwords:' is hidden) and the possessive label forms of the main secret words
