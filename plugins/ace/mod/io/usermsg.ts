@@ -196,7 +196,7 @@ export async function noteUserMessage($: any, L: Load, s: Sess, e: any, own = fa
     if (foreign) await row($, s, { event: 'user_messages_dropped', why: 'other_task', count: foreign, task_session_id: anchor })
     const c = b.counts[anchor] ??= emptyCounts()
     if (count) { (c[count] as number)++; if (count !== 'machine_text' && count !== 'empty_after_redaction' && kind) c.kinds[kind] = (c.kinds[kind] ?? 0) + 1 }
-    if (shaped && !count) { const h = pendingHead(raw, ''); const end = await lastAnswerEnd($, s); b.entries.push({ ...(end ? { answer_end: end } : {}),  task: anchor, turn: e.turnId, ts: now, text: shaped.text, truncated: shaped.truncated, head: h.head, n: h.n, full: fullOf(s, raw), len: raw.trim().length, ...(shaped.pasted ? { pasted: shaped.pasted } : {}), ...(shaped.prose ? { prose: shaped.prose } : {}), ...(shaped.truncated ? { tc: shaped.truncated_chars } : {}) }); L.umWait = true }
+    if (shaped && !count) { const h = pendingHead(raw, ''); const end = await lastAnswerEnd($, s); b.entries.push({ ...(end ? { answer_end: end } : {}),  task: anchor, turn: e.turnId, ts: now, text: shaped.text, truncated: shaped.truncated, head: h.head, n: h.n, full: fullOf(s, raw), len: hashForm(raw).length, ...(shaped.pasted ? { pasted: shaped.pasted } : {}), ...(shaped.prose ? { prose: shaped.prose } : {}), ...(shaped.truncated ? { tc: shaped.truncated_chars } : {}) }); L.umWait = true }
     await writeBuf($, s, b)
   })
 }
@@ -237,8 +237,9 @@ export async function hostDelivers($: any, L: Load, s: Sess): Promise<boolean> {
   return L.qcHost ??= !!known
 }
 // compared only at line starts, ending at a line end: at most one hash per line (bounded by PENDING_SCAN positions)
-function carries(s: Sess, x: Entry, text: string): boolean {
+function carries(s: Sess, x: Entry, raw: string): boolean {
   if (!x.full || !x.len) return false
+  const text = raw.normalize('NFC').replace(/\r\n?/g, '\n')  // the hash form (len is counted in it)
   for (let i = 0, n = 0; i + x.len <= text.length && n <= PENDING_SCAN; n++) {
     const e = i + x.len
     if ((e === text.length || text[e] === '\n') && fullOf(s, text.slice(i, e)) === x.full) return true
@@ -279,7 +280,11 @@ export async function noteQueuedCommand($: any, L: Load, s: Sess, text: string, 
 // of a skipped task waits there with no task). Never re-queued under the task it was taken from (a short text with no pending slot binds its turn to that
 // same task: there it stays, else that task's learn would drop it as its own text and it would be sent zero times).
 // the hash is salted with the session id (a short typed secret is not guessable from the 0600 files); only compared within the session that wrote it
-const fullOf = (s: Sess, text: string) => sha256Hex(`${s.sessionId}\n${text.trim()}`)
+// The hash (only the hash: nothing stored or sent changes) is taken over Unicode NFC with line ends unified (\r\n, \r -> \n), trimmed: the same text typed
+// decomposed and framed composed by the engine, or with other line ends, compares equal (a count on real transcripts: 396 of 396 absorbed texts are whole lines
+// of their attachment text in that form). An entry hashed before this form (8.4.31 and older) has no `len`: never proven by an event, queued, sent once.
+const hashForm = (text: string) => text.normalize('NFC').replace(/\r\n?/g, '\n').trim()
+const fullOf = (s: Sess, text: string) => sha256Hex(`${s.sessionId}\n${hashForm(text)}`)
 const ownTurnOf = (s: Sess, x: { step?: number; head: string; n: number; full?: string }, text: string) => x.step === undefined ? pendingMatches({ head: x.head, n: x.n }, text) : !!x.full && x.full === fullOf(s, text)
 export function dropPromoted($: any, L: Load, s: Sess, text: string, task: string | null): Promise<void> {
   return enqueue(L, userMsgFile(s), async () => {

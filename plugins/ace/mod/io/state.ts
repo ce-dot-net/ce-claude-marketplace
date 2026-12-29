@@ -233,10 +233,14 @@ export const pendingFile830 = (s: Sess) => `${s.sdir}/mod-pending-main.json`
 // round 6: the waiting prompt as sha256 of its first 200 chars (+ length), never as text; turn.start looks for that window in
 // its text. ponytail: one hash per position, the first PENDING_SCAN positions only (the prompt sits at or near the start).
 export const PENDING_HEAD = 200, PENDING_SCAN = 4096
-export const pendingHead = (text: string, state: string) => ({ head: sha256Hex(text.slice(0, PENDING_HEAD)), n: Math.min(text.length, PENDING_HEAD), state })
-export function pendingMatches(pend: any, text: string): boolean {
-  if (typeof pend?.text === 'string' && pend.text) return text.includes(pend.text.slice(0, PENDING_HEAD))  // a file written before round 6
+// the hash sees Unicode NFC with line ends unified (\r\n, \r -> \n): a prompt typed decomposed and its turn text composed compare equal (io/usermsg.ts hashForm);
+// a head written before this form still matches a text that NFC and the line ends leave as it is (ASCII without \r)
+const headForm = (text: string) => text.normalize('NFC').replace(/\r\n?/g, '\n')
+export const pendingHead = (raw: string, state: string) => { const text = headForm(raw); return { head: sha256Hex(text.slice(0, PENDING_HEAD)), n: Math.min(text.length, PENDING_HEAD), state } }
+export function pendingMatches(pend: any, raw: string): boolean {
+  if (typeof pend?.text === 'string' && pend.text) return raw.includes(pend.text.slice(0, PENDING_HEAD))  // a file written before round 6
   if (typeof pend?.head !== 'string' || !Number.isInteger(pend.n) || pend.n < 1) return false
+  const text = headForm(raw)
   for (let i = 0; i + pend.n <= text.length && i <= PENDING_SCAN; i++) if (sha256Hex(text.slice(i, i + pend.n)) === pend.head) return true
   return false
 }

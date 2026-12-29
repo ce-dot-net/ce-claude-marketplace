@@ -263,3 +263,44 @@ both('LIMIT: a re-asked old event with the same text as a newly waiting text of 
   await complete($, 't2'); await answerNow(); await settle(h, 2)
   expect(traces(h)[1].user_messages.map((m: any) => m.text)).toEqual(['yes, go on'])
 })
+
+// the join compares Unicode NFC with line ends unified (\r\n, \r -> \n), on both sides; only the hash sees that form, nothing stored or sent
+const NFD = (t: string) => t.normalize('NFD'), NFC = (t: string) => t.normalize('NFC')
+const FORMS = ['un café noir, merci', '한국어 문장을 확인해', 'Tiếng Việt có dấu nhé']
+both('a text typed in decomposed form (NFD) is proven by its composed form (NFC) in the attachment, and the reverse; the trace keeps the typed form', async ($, on) => {
+  const { h } = slowHost(on)
+  await newHost($, h)
+  for (const t of FORMS) { h.advance(100); await typed($, NFD(t)); h.advance(10); await typed($, NFC(t) + ' (composed)') }
+  await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
+  for (const t of FORMS) { await delivered($, NFC(t)); await delivered($, NFD(t + ' (composed)')) }
+  await complete($, 't1'); await answerNow(); await settle(h, 1)
+  const got = traces(h)[0].user_messages.map((m: any) => m.text)
+  expect(got).toEqual(FORMS.flatMap(t => [NFD(t), NFC(t) + ' (composed)']))   // exactly as typed (redaction aside): the normal form is for the hash only
+  expect(attachedRows(h)[0].proof_host_event).toBe(6)
+})
+
+both('a typed text of several lines with \\r\\n line ends is proven by its attachment with \\n', async ($, on) => {
+  const { h } = slowHost(on)
+  await newHost($, h)
+  h.advance(100); await typed($, 'first line of my note\r\nsecond line of it\rthird'); h.advance(100)
+  await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
+  await delivered($, 'first line of my note\nsecond line of it\nthird')
+  await complete($, 't1'); await answerNow(); await settle(h, 1)
+  expect(traces(h)[0].user_messages.length).toBe(1)
+  expect(attachedRows(h)[0].proof_host_event).toBe(1)
+})
+
+both('own turn, exact match in NFD and NFC: a tool-end-marked text typed in NFD whose own turn starts with the NFC text is that turn\'s own (old host)', async ($, on) => {
+  const { h, slow } = slowHost(on)
+  await mainTask($, h)
+  const P = 'renommer la méthode café en thé, s’il vous plaît'
+  const { p } = await slowCall($)
+  h.advance(100); await typed($, NFD(P)); h.advance(100)
+  slow.release(); await p
+  await complete($, 't1'); await settle(h, 1)
+  await $.turn.start({ text: NFC(P), turnId: 't2' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
+  await complete($, 't2', 'renamed'); await answerNow(); await settle(h, 2)
+  // with the answer at once the old trace was sent before t2 started (today's rule); in the self-eval window t2's start takes it back out by the exact match
+  expect(traces(h)[0].user_messages?.map((m: any) => m.text)).toEqual(defaults.selfEval ? undefined : [NFD(P)])
+})
