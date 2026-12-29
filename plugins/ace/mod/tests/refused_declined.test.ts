@@ -235,3 +235,11 @@ test('the correction exception: a belt hidden behind 200,000 zero-width marks or
   expect(personDeclined(`${CORR} ${pad} the${' '.repeat(200_000)}user said: PERSONMARK_77`, 'command failed')).toBe(true)
   expect(personDeclined(`${CORR} ${pad} the${'​'.repeat(200_000)} user sai`, 'command failed')).toBe(false)
 })
+
+// the window search is linear too: a few hundred marks behind the first word of a form took seconds with a loose pattern
+test('the window search: 850 zero-width marks or spaces after the first word of a form do not stall it, and the form is still found', () => {
+  const marks = '​'.repeat(850)
+  expect([personDeclined(`the${marks}`), personDeclined(`the user${marks}`), personDeclined(`The user doesn${marks}`)]).toEqual([false, false, false])
+  expect(personDeclined(`the${'​'.repeat(300)} user${' '.repeat(300)}said: PERSONMARK_77`)).toBe(true)
+  expect(personDeclined(`The${'​'.repeat(200)} user doesn't${'\n'.repeat(200)}want to proceed with this tool use.`)).toBe(true)
+})

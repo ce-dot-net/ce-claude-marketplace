@@ -30,18 +30,19 @@ function strings(v: unknown): string[] {
   return [...items(v).flatMap(x => typeof x === 'string' ? [x] : fields(x)), ...fields(v),
     ...items((v as any)?.content).flatMap(x => typeof x === 'string' ? [x] : fields(x))]
 }
-// Matching on the ORIGINAL string, so a match's index is its position there (the window counts the original's UTF-16 code units): a loose
-// case-insensitive pattern per form, where ' is any apostrophe variant, a space is any run of whitespace (Unicode spaces, newlines), and
-// zero-width / BOM marks may sit between any two characters. Case folding by the regular expression never changes the string's length.
+// Matching is LINEAR: the window's slice is first stripped of zero-width / BOM marks and its whitespace runs (Unicode spaces, newlines)
+// collapsed to one space, then searched with one plain case-insensitive literal per form (' is any apostrophe variant). No pattern with a
+// repeated class next to another one: such a pattern takes seconds on a few hundred marks, and a hook that overruns its budget is skipped.
+// The window counts on the normalised slice, whose positions are never later than the original's: a form that begins within the first
+// 400 characters of the original always counts; one that begins a little later behind marks or space runs counts too (the safe side).
 const ZW = '\\u200B\\u200C\\u200D\\u2060\\uFEFF'
 const ZWS = new RegExp(`[${ZW}]`, 'g')
-const loose = (p: string) => new RegExp([...p].map(c => c === ' ' ? `[\\s${ZW}]+` : c === "'" ? "['\\u2019\\u2018\\u02BC\\u2032]"
-  : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(`[${ZW}]*`), 'i')
-const BELT = loose(DECLINE_BELT), STARTS = DECLINE_STARTS.map(loose)
-const PLAIN_BELT = /the user said:/i
+const norm = (t: string) => t.replace(ZWS, '').replace(/\s+/g, ' ')
+const plain = (p: string) => new RegExp([...p].map(c => c === "'" ? "['\\u2019\\u2018\\u02BC\\u2032]" : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(''), 'i')
+const BELT = plain(DECLINE_BELT), STARTS = DECLINE_STARTS.map(plain)
 // ponytail: the window's slice plus a 400-unit tail, so a form that begins before 400 is seen even padded by whitespace or marks; a form
 // stretched past the tail by thousands of spaces is missed
-const win = (t: string) => t.slice(0, 2 * DECLINE_WINDOW + LONGEST)
+const win = (t: string) => norm(t.slice(0, 2 * DECLINE_WINDOW + LONGEST))
 const inWin = (rx: RegExp, t: string) => { const m = rx.exec(win(t)); return !!m && m.index < DECLINE_WINDOW }
 // Not taken, on purpose: rule A reads only errored calls (in 283 real refused rows of three days every one was an error), and a structured
 // result only through the bounded fields of strings() above.
@@ -50,9 +51,7 @@ export function personDeclined(...texts: unknown[]): boolean {
   // first, and never excused: the exact stored result (zero-width marks removed, trimmed) and the belt within the window
   if (ts.some(t => (t.length <= 200 && t.replace(ZWS, '').trim() === DECLINE_RESULT) || inWin(BELT, t))) return true
   // the correction of an interrupted call excuses a fixed start, only when its string carries the belt nowhere
-  // the whole-string belt search is linear: marks stripped, whitespace collapsed, then one plain literal search (a loose pattern over an
-  // unbounded text would backtrack on a long run of marks or spaces)
-  if (ts.some(t => t.includes(DECLINE_CORRECTION) && !PLAIN_BELT.test(t.replace(ZWS, '').replace(/\s+/g, ' ')))) return false
+  if (ts.some(t => t.includes(DECLINE_CORRECTION) && !BELT.test(norm(t)))) return false
   return ts.some(t => STARTS.some(rx => inWin(rx, t)))
 }
 // the local log's per-task counts of refusal classes (tool records' rcls): counts only, absent when none
