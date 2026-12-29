@@ -701,7 +701,7 @@ const held = () => { let release!: (a: any) => void; const p = new Promise<any>(
 const tick = (ms = 20) => new Promise(r => setTimeout(r, ms))
 const until = async (f: () => boolean) => { for (let i = 0; i < 200 && !f(); i++) await tick(5) }
 const within = (p: Promise<any>, ms = 300) => Promise.race([p, tick(ms).then(() => 'HUNG')])
-const receipts = (h: any) => [...h.files.entries()].filter(([k]: any) => k.startsWith(`${ROOT}/show-receipts/`) && k.endsWith('.json')).map(([, v]: any) => JSON.parse(v)).filter((e: any) => e.retrieval_id === R2)
+const receipts = (h: any) => [...h.files.entries()].filter(([k]: any) => k.startsWith(`${ROOT}/show-receipts-v2/`) && /\.(json|sent|dead)$/.test(k)).map(([, v]: any) => JSON.parse(v)).filter((e: any) => e.retrieval_id === R2)
 const blocks = (r: any) => ctx(r).split('<ace-patterns-action').length - 1
 const both = (a: any) => ({ ...a, stdout: JSON.stringify({ ...JSON.parse(a.stdout), supports: ['action_trigger_async', 'show_receipt'] }) })  // every answer keeps both switches on
 const late = async ($: any, on: any, o: any = {}) => { const g = held(); const x = await setup($, on, { ...o, engine: (i?: string) => JSON.parse(i ?? '{}').origin === 'action' ? g.p : both(eng()(i)), files: { ...RON, ...(o.files ?? {}) } }); return { ...x, g } }

@@ -40,6 +40,6 @@ test('no engine script: the old ace-cli search, unmarked', async ($, on) => {
 test('a /ace-test search enqueues no show receipt and is no delivery', async ($, on) => {
   const h = host(on, { files: { ...ENGINE, ...ON }, cli, engine: () => ({ stdout: S8 }) }); await start($)
   await run($)
-  expect([...h.files.keys()].filter(k => k.includes('/show-receipts/'))).toEqual([])
+  expect([...h.files.keys()].filter(k => k.includes('/show-receipts'))).toEqual([])
   expect(h.state()).toBeUndefined()
 })
