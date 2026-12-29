@@ -6,7 +6,7 @@ export const DENSE_G = new RegExp(`(?=\\p{L})[${SCRIPTS}]`, 'gu')
 export const hasDense = (s: string) => { DENSE_G.lastIndex = 0; return DENSE_G.test(s) }
 export const denseCount = (s: string) => s.match(DENSE_G)?.length ?? 0
 // a char of these scripts, its marks included (Thai vowel and tone marks), and the CJK signs used by both kana scripts (ー 、 。): a dense-script char
-export const DENSE_CHAR = new RegExp(`[${SCRIPTS.replace(/sc=/g, 'scx=')}]`, 'u')
+export const DENSE_CHARS = SCRIPTS.replace(/sc=/g, 'scx=')  // the inside of a character class
 // sentence marks that end a sentence with no blank after them: ideographic and full-width (。！？；：｡), Devanagari danda (। ॥), Arabic question
 // mark (؟), Urdu full stop (۔), Myanmar (။), Khmer (។). None of them is ASCII: Latin-habit text splits exactly as before.
 export const SENTENCE_MARKS = '。！？；：｡।॥؟۔။។'
