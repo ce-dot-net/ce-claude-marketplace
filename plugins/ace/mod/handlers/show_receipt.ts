@@ -1,7 +1,7 @@
 // The show receipt: on every context delivery (and on "nothing shown": control arm, fully filtered, no rows) ONE small queue entry per retrieval_id, sent by io/receipt_queue.ts.
 // Independent of the learn trace. Never throws, never waits for the send.
 import { drainReceipts, receiptDir, receiptFile, receiptNames, receiptRow, RECEIPT_HARD_MAX, RECEIPT_MAX } from '../io/receipt_queue'
-import { readJson, writePrivate } from '../io/fs'
+import { readJson, run, writePrivate } from '../io/fs'
 import { type Load, type Sess, disabled, enqueue, showReceiptAnnounced } from '../io/state'
 import { pyDumps } from '../lib/pyjson'
 import { logIdsOf } from '../lib/state'
@@ -29,11 +29,20 @@ export async function noteReceipt($: any, L: Load, s: Sess, a: { rid: unknown; o
         for (const n of earlier) for (const x of (await readJson($, `${receiptDir(s)}/${n}`))?.shown_log_ids ?? []) have.add(Number(x))
         if (ids.every(x => have.has(x))) return
       }
-      let full = names.length >= RECEIPT_HARD_MAX
-      if (!full && names.length >= RECEIPT_MAX) {  // only PENDING entries count toward the bound (sent / dead tombstones do not)
+      // only PENDING entries can make the queue full (RECEIPT_MAX). Below RECEIPT_MAX files nothing is read (the common case). At the hard stop the
+      // OLDEST sent / dead tombstones (by sent_at, else created_at) make room, so a folder of finished work never blocks a receipt; the newest stay.
+      let full = false
+      if (names.length >= RECEIPT_MAX) {
         let pending = 0
-        for (const n of names) if ((await readJson($, `${receiptDir(s)}/${n}`))?.state === 'pending') pending++
-        full = pending >= RECEIPT_MAX
+        const tombs: { n: string; at: number }[] = []
+        for (const n of names) {
+          const e = await readJson($, `${receiptDir(s)}/${n}`)
+          if (e?.state === 'pending') pending++
+          else if (e?.state === 'sent' || e?.state === 'dead') tombs.push({ n, at: Number(e.sent_at ?? e.created_at) || 0 })
+        }
+        const over = names.length - RECEIPT_HARD_MAX + 1  // files to remove so the new one keeps the folder at the hard stop
+        full = pending >= RECEIPT_MAX || over > tombs.length
+        if (!full && over > 0) await run($, ['rm', '-rf', ...tombs.sort((x, y) => x.at - y.at).slice(0, over).map(t => `${receiptDir(s)}/${t.n}`)])  // one rm
       }
       if (full) { await receiptRow($, s, 'dropped', { reason: 'queue_full', origin: a.origin }); return }
       await writePrivate($, file, pyDumps({ v: 1, retrieval_id: rid, shown_log_ids: ids, nothing_shown: !ids.length, origin: a.origin, ...(a.tsid ? { session_id: a.tsid } : {}),

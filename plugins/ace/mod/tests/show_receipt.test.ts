@@ -21,7 +21,8 @@
 //  * Capability: supports "show_receipt" stored like action_trigger (show-receipt.json, io/state.ts showReceiptAnnounced); OFF = nothing enqueued, nothing sent.
 //    Also nothing with ACE_TRACE_SINK set or a disabled project.
 //  * Privacy: the entry holds the id, integer log ids, a flag, origin, task/session id, org/project ids, counts; no prompt, no pattern text, no path. The send body has only shown_log_ids.
-//  * Bound: 200 entries (pending + dead + sent) in the dir; a new receipt beyond it is refused with a log row (status dropped, reason queue_full).
+//  * Bound: 200 PENDING entries; a new receipt beyond it is refused with a log row (status dropped, reason queue_full). 2,000 files is the hard stop: there the oldest
+//    sent / dead tombstones make room (never a pending entry), so a folder of finished work never blocks a receipt.
 //  * Transport: ONE adapter (io/receipt_transport.ts) runs `node engine/show_receipt.js` (stdin {retrieval_id, shown_log_ids, org, project}); exit 0 = ok,
 //    exit 4 = permanent (stderr line `ace_receipt_response {"status":404|422}`), anything else = retry.
 import { expect } from 'claude-code/testing'
@@ -29,6 +30,7 @@ import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import S100 from './fixtures/search_100.ts'
 import * as C from '../lib/cohort.ts'
+import * as H from '../io/health.ts'
 import { pyDumps, pyLoads } from '../lib/pyjson.ts'
 import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, host, mainTask, spawn, submit } from './helpers.ts'
 
@@ -230,3 +232,65 @@ for (const [err, reason] of [['gate: no client.request', 'no_request'], ['gate: 
     expect([rows[0].reason, Object.keys(rows[0]).filter(k => !['timestamp', 'event', 'reason', 'retrieval_id', 'session_id', 'source', 'count'].includes(k))]).toEqual([reason, []])
     expect(entries(h).every(x => x.e.state === 'pending')).toBe(true)
   })
+
+// 8.4.34 fix: a folder full of sent / dead tombstones never blocks a new receipt (measured: 2,000 sent tombstones, 0 pending, every new receipt dropped queue_full)
+const NOW = 1_800_000_000_000, DAY = 86_400_000
+const rid8 = (i: number) => `${String(i).padStart(8, '0')}-0000-4000-8000-000000000000`
+const tomb = (i: number, state = 'sent', ageMs = DAY + (i % 6) * DAY + i * 1000) => [`${DIR}/${rid8(i)}.00000000.json`, pyDumps({ v: 1, retrieval_id: rid8(i), shown_log_ids: [1], nothing_shown: false, origin: 'prompt', state, attempts: 1, next_at: 0, created_at: NOW - ageMs - 5000, ...(state === 'sent' ? { sent_at: NOW - ageMs } : {}) })] as const
+const pend = (i: number) => [`${DIR}/${rid8(i)}.00000000.json`, pyDumps({ v: 1, retrieval_id: rid8(i), shown_log_ids: [1], nothing_shown: false, origin: 'prompt', state: 'pending', attempts: 1, next_at: 1_900_000_000_000, created_at: NOW })] as const
+const ageOf = (i: number) => DAY + (i % 6) * DAY + i * 1000
+test('self-repair: 2,000 sent tombstones (ages 1-7 d), 0 pending: the new receipt is enqueued, the oldest tombstones go, the folder stays at the hard stop', async ($, on) => {
+  const files: any = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => tomb(i)))
+  const h = mk({ on, files }); await start($); await submit($)
+  await until(() => rowsOf(h).some((r: any) => r.status === 'enqueued' || r.status === 'dropped'))
+  expect(rowsOf(h).filter((r: any) => r.status === 'dropped').length).toBe(0)
+  expect(rowsOf(h).some((r: any) => r.status === 'enqueued')).toBe(true)
+  expect(entryOf(h)).toBeDefined()
+  expect(entries(h).length).toBeLessThanOrEqual(2000)
+  const kept = new Set(entries(h).map(x => x.e.retrieval_id))
+  const byAge = Array.from({ length: 2000 }, (_, i) => i).sort((a, b) => ageOf(b) - ageOf(a))
+  expect(kept.has(rid8(byAge[0]!))).toBe(false)  // the oldest tombstone is gone
+  expect(byAge.slice(-1000).every(i => kept.has(rid8(i)))).toBe(true)  // the newest are kept
+})
+test('hard stop with dead tombstones and unreadable files: room is made from tombstones only, unreadable files stay and are not pending', async ($, on) => {
+  const files: any = Object.fromEntries([...Array.from({ length: 1000 }, (_, i) => tomb(i, 'dead')), ...Array.from({ length: 990 }, (_, i) => tomb(1000 + i))])
+  for (let i = 0; i < 10; i++) files[`${DIR}/bad${i}.json`] = '{not json'
+  const h = mk({ on, files }); await start($); await submit($)
+  await until(() => rowsOf(h).some((r: any) => r.status === 'enqueued' || r.status === 'dropped'))
+  expect(rowsOf(h).some((r: any) => r.status === 'enqueued')).toBe(true)
+  expect(Array.from({ length: 10 }, (_, i) => h.files.has(`${DIR}/bad${i}.json`)).every(Boolean)).toBe(true)
+  expect([...h.files.keys()].filter(k => k.startsWith(DIR + '/') && k.endsWith('.json')).length).toBeLessThanOrEqual(2000)
+})
+test('hard stop with 200 pending among 1,800 tombstones: still queue_full, nothing removed', async ($, on) => {
+  const files: any = Object.fromEntries([...Array.from({ length: 200 }, (_, i) => pend(i)), ...Array.from({ length: 1800 }, (_, i) => tomb(200 + i))])
+  const h = mk({ on, files }); await start($); await submit($)
+  await until(() => rowsOf(h).some((r: any) => r.status === 'dropped'))
+  expect(rowsOf(h).find((r: any) => r.status === 'dropped').reason).toBe('queue_full')
+  expect([entries(h).length, entryOf(h)]).toEqual([2000, undefined])
+})
+test('drain sweep: a tombstone older than 7 days goes, a younger one stays', async ($, on) => {
+  const files: any = Object.fromEntries([tomb(1, 'sent', 8 * DAY), tomb(2, 'sent', 6 * DAY)])
+  const h = mk({ on, files }); await start($); await end($)
+  expect([h.files.has(tomb(1)[0]), h.files.has(tomb(2)[0])]).toEqual([false, true])
+})
+
+// /ace-doctor sign: a kind of work whose rows in the last hour say "dropped" more often than "sent" shows a ✗ and the two counts
+const dropLine = async (...a: any[]): Promise<string> => (H as any).dropLine(...a)
+const logRow = (ageMs: number, status: string) => pyDumps({ timestamp: new Date(NOW - ageMs).toISOString(), event: 'show_receipt', status, ...(status === 'dropped' ? { reason: 'queue_full' } : {}), origin: 'prompt', session_id: SID, source: 'mod', plugin_version: '8.4.33' })
+const grepHost = (text: string): any => ({ fs: { exists: async (p: string) => p.endsWith('/ace-relevance.jsonl') }, process: { run: async () => ({ exitCode: text ? 0 : 1, stdout: text, stderr: '' }) } })
+test('doctor: the measured state (dropped queue_full in the last hour, 0 sent) prints a ✗ with both counts', async () => {
+  const text = Array.from({ length: 7 }, (_, i) => logRow(i * 60_000, 'dropped')).join('\n') + '\n' + logRow(2 * 3600_000, 'sent') + '\n'
+  const l = await dropLine(grepHost(text), '/l', NOW, 'show_receipt', 'receipts')
+  expect(l).toContain('✗'); expect(l).toContain('dropped 7'); expect(l).toContain('sent 0')
+})
+test('doctor: more sent than dropped in the last hour is no ✗', async () => {
+  const text = [logRow(60_000, 'sent'), logRow(120_000, 'sent'), logRow(180_000, 'dropped'), logRow(4 * 3600_000, 'dropped'), logRow(5 * 3600_000, 'dropped')].join('\n') + '\n'
+  const l = await dropLine(grepHost(text), '/l', NOW, 'show_receipt', 'receipts')
+  expect(l).not.toContain('✗'); expect(l).toContain('sent 2'); expect(l).toContain('dropped 1')
+  expect(await dropLine(grepHost(''), '/l', NOW, 'show_receipt', 'receipts')).not.toContain('✗')
+})
+test('doctor: /ace-doctor has the receipts line', async ($, on) => {
+  mk({ on }); await start($)
+  const t = (await $.command.run({ command: 'ace-doctor', args: '', origin: { kind: 'composer' } } as any)).text as string
+  expect(t).toMatch(/^receipts /m)
+})

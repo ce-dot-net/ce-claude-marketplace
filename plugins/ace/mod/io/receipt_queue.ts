@@ -1,5 +1,5 @@
 // The show receipt queue: one small file per retrieval_id in <root>/show-receipts/, independent of the learn trace queue. Durable (written before any send),
-// deduped by file name, bounded (200 files), retried with the trace queue's backoff, dead after 6 attempts. Entries hold ids and counts only (no text, no path).
+// deduped by file name, bounded (200 pending; 2000 files, the oldest tombstones make room), retried with the trace queue's backoff, dead after 6 attempts. Entries hold ids and counts only (no text, no path).
 import { sha256Hex } from '../lib/cohort'
 import { num, pyDumps } from '../lib/pyjson'
 import { CLAIM_SH } from '../lib/sh'
@@ -60,7 +60,7 @@ export function drainReceipts($: any, L: Load, s: Sess, o: { force?: boolean; pe
       for (const name of await receiptNames($, s)) {
         const e = await readJson($, `${receiptDir(s)}/${name}`)
         if (e?.state === 'pending') { pending++; if (n0(e.next_at, Infinity) <= now) due.push({ name, at: n0(e.created_at) }) }
-        else if (e && now - n0(e.sent_at ?? e.created_at, now) >= KEEP_MS) await rm($, `${receiptDir(s)}/${name}`)  // tombstones and dead entries go after 7 days (they do not count toward the 200 bound; 2000 files is the hard stop)
+        else if (e && now - n0(e.sent_at ?? e.created_at, now) >= KEEP_MS) await rm($, `${receiptDir(s)}/${name}`)  // tombstones and dead entries go after 7 days (they do not count toward the 200 bound; at 2000 files the enqueue removes the oldest)
       }
       const seen: { unavailable?: boolean } = {}
       for (const d of due.sort((a, b) => a.at - b.at).slice(0, o.perRun ?? PER_RUN)) await attempt($, s, d.name, now, seen)
