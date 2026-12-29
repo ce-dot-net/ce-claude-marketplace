@@ -229,11 +229,11 @@ test('no silent no-op: on a kit with $.tool.check the end-to-end cases above ran
 })
 
 // the whole-text belt search behind the correction exception is linear: a long run of marks or spaces cannot make it backtrack
-test('the correction exception: a belt hidden behind 200,000 zero-width marks or spaces past the window is still found; without a belt the call stays excused', () => {
+test('the correction exception: a belt hidden behind 150,000 zero-width marks or spaces past the window is still found; without a belt the call stays excused', () => {
   const pad = 'x'.repeat(600)
-  expect(personDeclined(`${CORR} ${pad} the${'​'.repeat(200_000)} user said: PERSONMARK_77`, 'command failed')).toBe(true)
-  expect(personDeclined(`${CORR} ${pad} the${' '.repeat(200_000)}user said: PERSONMARK_77`, 'command failed')).toBe(true)
-  expect(personDeclined(`${CORR} ${pad} the${'​'.repeat(200_000)} user sai`, 'command failed')).toBe(false)
+  expect(personDeclined(`${CORR} ${pad} the${'​'.repeat(150_000)} user said: PERSONMARK_77`, 'command failed')).toBe(true)
+  expect(personDeclined(`${CORR} ${pad} the${' '.repeat(150_000)}user said: PERSONMARK_77`, 'command failed')).toBe(true)
+  expect(personDeclined(`${CORR} ${pad} the${'​'.repeat(150_000)} user sai`, 'command failed')).toBe(false)
 })
 
 // the window search is linear too: a few hundred marks behind the first word of a form took seconds with a loose pattern
@@ -242,4 +242,16 @@ test('the window search: 850 zero-width marks or spaces after the first word of 
   expect([personDeclined(`the${marks}`), personDeclined(`the user${marks}`), personDeclined(`The user doesn${marks}`)]).toEqual([false, false, false])
   expect(personDeclined(`the${'​'.repeat(300)} user${' '.repeat(300)}said: PERSONMARK_77`)).toBe(true)
   expect(personDeclined(`The${'​'.repeat(200)} user doesn't${'\n'.repeat(200)}want to proceed with this tool use.`)).toBe(true)
+})
+
+// a zero-width mark as the ONLY separator between two words, NEL and the Mongolian vowel separator as a space, and the bound of the excuse
+test('marks as the only separator, NEL / U+180E as a space, and a correction text over the bound is never excused', () => {
+  const Z = '​', F = '﻿'
+  expect([personDeclined(`the${Z}user said: PERSONMARK_77`), personDeclined(`The${Z}user doesn't want to proceed with this tool use`),
+    personDeclined(`the${F}user${F}said: PERSONMARK_77`), personDeclined(`the\u0085user᠎said: PERSONMARK_77`)]).toEqual([true, true, true, true])
+  // the mark-only separator beside the correction phrase: the typed words still close the call
+  expect(personDeclined(`${CORR} ${'x'.repeat(600)} the${Z}user${Z}said: PERSONMARK_77`, 'command failed')).toBe(true)
+  // an interrupted call's correction text is excused up to the bound, and not above it
+  expect(personDeclined(`${CORR} ${'x'.repeat(1000)}`, 'command failed')).toBe(false)
+  expect(personDeclined(`${CORR} ${'x'.repeat(200_001)}`, 'command failed')).toBe(true)
 })

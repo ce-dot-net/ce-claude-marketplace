@@ -33,13 +33,16 @@ function strings(v: unknown): string[] {
 // Matching is LINEAR: the window's slice is first stripped of zero-width / BOM marks and its whitespace runs (Unicode spaces, newlines)
 // collapsed to one space, then searched with one plain case-insensitive literal per form (' is any apostrophe variant). No pattern with a
 // repeated class next to another one: such a pattern takes seconds on a few hundred marks, and a hook that overruns its budget is skipped.
+// A space of a form is optional (one optional class between literals, nothing to backtrack over): a mark that was the only separator
+// between two words is gone after the strip, and the fused words still match.
 // The window counts on the normalised slice, whose positions are never later than the original's: a form that begins within the first
-// 400 characters of the original always counts; one that begins a little later behind marks or space runs counts too (the safe side).
+// 400 characters of the original counts; one that begins a little later behind marks or space runs counts too (the safe side).
 const ZW = '\\u200B\\u200C\\u200D\\u2060\\uFEFF'
 const ZWS = new RegExp(`[${ZW}]`, 'g')
-const norm = (t: string) => t.replace(ZWS, '').replace(/\s+/g, ' ')
-const plain = (p: string) => new RegExp([...p].map(c => c === "'" ? "['\\u2019\\u2018\\u02BC\\u2032]" : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(''), 'i')
+const norm = (t: string) => t.replace(ZWS, '').replace(/[\s\u0085\u180E]+/g, ' ')  // NEL and the Mongolian vowel separator are no \\s in JS
+const plain = (p: string) => new RegExp([...p].map(c => c === ' ' ? '\\s?' : c === "'" ? "['\\u2019\\u2018\\u02BC\\u2032]" : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(''), 'i')
 const BELT = plain(DECLINE_BELT), STARTS = DECLINE_STARTS.map(plain)
+const CORRECTION_MAX = 200_000  // code units; up to 83 strings of a structured result are read, each searched whole at most once
 // ponytail: the window's slice plus a 400-unit tail, so a form that begins before 400 is seen even padded by whitespace or marks; a form
 // stretched past the tail by thousands of spaces is missed
 const win = (t: string) => norm(t.slice(0, 2 * DECLINE_WINDOW + LONGEST))
@@ -51,7 +54,8 @@ export function personDeclined(...texts: unknown[]): boolean {
   // first, and never excused: the exact stored result (zero-width marks removed, trimmed) and the belt within the window
   if (ts.some(t => (t.length <= 200 && t.replace(ZWS, '').trim() === DECLINE_RESULT) || inWin(BELT, t))) return true
   // the correction of an interrupted call excuses a fixed start, only when its string carries the belt nowhere
-  if (ts.some(t => t.includes(DECLINE_CORRECTION) && !BELT.test(norm(t)))) return false
+  // the whole-text search is bounded: a text over CORRECTION_MAX is never excused (its start, if one is in the window, closes the call)
+  if (ts.some(t => t.length <= CORRECTION_MAX && t.includes(DECLINE_CORRECTION) && !BELT.test(norm(t)))) return false
   return ts.some(t => STARTS.some(rx => inWin(rx, t)))
 }
 // the local log's per-task counts of refusal classes (tool records' rcls): counts only, absent when none
