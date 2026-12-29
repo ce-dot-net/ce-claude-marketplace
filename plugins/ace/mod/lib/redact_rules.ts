@@ -306,10 +306,14 @@ export const PII_RULES: [string, string, RegExp, RegExp][] = [
 // Hangul) may stand behind other letters. Linear: a fixed word list, then bounded runs.
 export const PHONE_KW_INTL = new RegExp(String.raw`((?<![\p{L}\p{M}])(?:telef(?:o|oo|ó)n|tel[eé]fon|t[eé]l[eé]phon|telepon|τηλ[εέ]φων|телефон)[\p{L}\p{M}]{0,4}|(?<![\p{L}\p{M}])тел(?![\p{L}\p{M}])|電話|电话|手机|手機|携帯|ケータイ|전화|휴대폰|핸드폰|هاتف|جوال|טלפון|(?:फ़?|फ़)ोन|दूरभाष|मोबाइल|โทรศัพท์|เบอร์โทร|มือถือ)([^\n0-9]{0,20})(\d(?:[ ().\/   -]{0,2}\d){5,14})(?!\d)`, 'giu')
 
-// U8 (pass 2, lib/redact.ts emailSpans, hidden as '[redacted]'): the 'email' row read with letters, marks and digits of every script; the engine
-// keeps only a match with a character outside ASCII (an ASCII address is the 'email' row's). Linear as that row: a local part starts only at the
-// start of its run (look-behind), at most 64 + 8 x 63 + 24 characters per start.
-export const EMAIL_INTL = /(?<![\p{L}\p{M}\p{N}._%+\-])(?<!\/\/)[\p{L}\p{M}\p{N}._%+-]{1,64}@((?:[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?\.){1,8}[\p{L}\p{M}]{2,24})(?![\p{L}\p{M}\p{N}-]|\.[\p{L}\p{M}\p{N}])(?!:[A-Za-z0-9._\/~-])/gu
+// U8 (pass 2, lib/redact.ts emailSpans, hidden as '[redacted]'): the 'email' row read with letters, marks and digits of every script, found from
+// each '@'. The local part is the run of EMAIL_LOCAL characters right before it, at most its last 64 (a longer run is prose glued to the address:
+// the 64 next to the '@' go). The domain (EMAIL_DOMAIN, read from the '@'): up to 8 labels, then a TLD of ASCII letters that ends at the first
+// other character (also a letter of another script glued to it), a punycode TLD (xn--), or a TLD of other letters read to its bound of 24 (no end
+// is known in a script without blanks; the rest of the bound goes with it). The engine keeps a match with a character outside ASCII or a punycode
+// label (an ASCII address is the 'email' row's). Linear: at most 64 characters back and 8 x 63 + 63 forward per '@'.
+export const EMAIL_LOCAL = /[\p{L}\p{M}\p{N}._%+-]/u
+export const EMAIL_DOMAIN = /((?:[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?\.){1,8}(?:xn--[A-Za-z0-9-]{1,59}(?![A-Za-z0-9-])|[A-Za-z]{2,24}(?![A-Za-z0-9-]|\.[\p{L}\p{M}\p{N}])|(?=[^\x00-\x7f])[\p{L}\p{M}]{2,24}))(?!:[A-Za-z0-9._\/~-])/yu
 
 // ---- layer 11: high entropy (write '[redacted:entropy]') ----
 // A run of >= 20 base64/base62 chars that has upper AND lower case AND a digit, Shannon entropy >= min(ENTROPY_MIN,

@@ -92,6 +92,20 @@ test('U8: an e-mail address with letters outside ASCII is hidden whole', () => {
   expect(bad).toEqual([])
   expect(redact('mail an info@bücher-ficta.de bitte')).toBe('mail an [redacted] bitte')
 })
+// U8, review: no address escapes in text written without blanks: the TLD of ASCII letters ends at the first other character, a TLD of other letters
+// is read to its bound (hidden with the address), a punycode TLD counts, a letter run longer than a local part before the '@' gives up its last 64
+test('U8: an address glued to prose without blanks, a punycode TLD and an overlong run before the "@" are hidden', () => {
+  const H = '谢'.repeat(30), A = 'あ'.repeat(70)
+  const CASES: [string, string[], string[]][] = [
+    [`联系张伟@ficta-mail.com${H}`, ["张伟", "ficta-mail"], [H]], [`联系张伟@例示会社.jp${H}`, ['张伟', '例示会社'], [H]],
+    ['ติดต่อสมชาย@ตัวอย่าง.co.thครับผม', ['สมชาย', 'ตัวอย่าง'], ['ครับผม']], ['josé@ficta.xn--p1ai', ['josé', 'ficta'], []],
+    ['иван@пример.xn--p1ai', ['иван', 'пример'], []], ['write to user@ficta-mail.xn--p1ai today', ['user', 'ficta-mail'], ['write to', 'today']],
+    [`${A}@例示会社.jp`, ['例示会社', 'あ'.repeat(10) + '@'], []], [`${A}taro@例示会社.jp`, ['taro', '例示会社'], []],
+  ]
+  const bad = CASES.filter(([t, gone, kept]) => { const o = redact(t); return gone.some(p => o.includes(p)) || kept.some(k => !o.includes(k)) }).map(([t]) => `${t.slice(0, 50)} -> ${redact(t).slice(0, 80)}`)
+  expect(bad).toEqual([])
+  expect(redact('mail an info@example.com bitte')).toBe('mail an info@example.com bitte')  // an example domain stays, as in the ASCII row
+})
 test('U8: an "@" that is no address stays readable (a handle, a lone local part, no dot in the domain)', () => {
   for (const t of ['gracias @josé por la revisión', 'escríbele a josé@ mañana', 'el equipo @müller-team', 'josé @ casa', 'precio: 5€@unidad', 'josé@localhost', 'café@'])
     expect(redact(t)).toBe(t)
