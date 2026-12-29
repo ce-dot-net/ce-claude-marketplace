@@ -367,10 +367,31 @@ function wordFlagSearch([name]: [RegExp, RegExp], s: string, pos: number, c: Sca
     return fakeMatch(s, m.index, v)
   }
 }
-// The suffix rule (a listed word that only ENDS a longer word, often running CJK / Thai text): the value is one token, at most 256 code points up to a
-// blank or a punctuation mark outside ASCII (。，、「 ...), never the rest of the line or the block below. Linear: one bounded run per match.
-const TOKEN_VALUE = /(?:[!-~]|[^\s\p{P}]){0,256}/yu
-const tokEnd = (s: string, i: number) => { TOKEN_VALUE.lastIndex = i; TOKEN_VALUE.exec(s); return TOKEN_VALUE.lastIndex }
+// The suffix rule (a listed word that only ENDS a longer word, often running CJK / Thai text): the value ends on its line, never in the block below.
+// A value that opens with a quote or bracket of any script (also behind a backslash run: an escaped JSON string) runs to its closer (brackets nest),
+// else to the line end; any other value is one token, to the next blank or ideographic full stop / comma (。、), else to the line end. No cap: a long
+// value is never cut (fail closed). Linear: the scan reads [v, end) once and the caller's next search starts at or after end.
+const CLOSER: Record<string, string> = { '"': '"', "'": "'", '`': '`', '(': ')', '[': ']', '{': '}', '“': '”', '„': '“”', '‚': '‘’', '‘': '’', '«': '»', '»': '«',
+  '‹': '›', '「': '」', '『': '』', '《': '》', '〈': '〉', '【': '】', '〔': '〕', '〖': '〗', '（': '）', '［': '］', '｛': '｝', '｢': '｣' }
+const NESTS = '([{（［｛'
+const TOKEN_END = /[\s。、｡､]/
+function suffixEnd(s: string, v: number, eol: number): number {
+  let q = v
+  while (q < eol && s[q] === '\\') q++
+  const open = s[q] ?? '', close = q < eol ? CLOSER[open] : undefined
+  if (close !== undefined) {
+    const nest = NESTS.includes(open)
+    for (let i = q + 1, depth = 0; i < eol; i++) {
+      const ch = s[i]!
+      if (nest && ch === open) depth++
+      else if (close.includes(ch)) { if (depth === 0) return i + 1; depth-- }
+    }
+    return eol
+  }
+  let i = v
+  while (i < eol && !TOKEN_END.test(s[i]!)) i++
+  return i
+}
 const SCANNERS: Record<string, typeof lazySearch> = { key: keySearch, flag: flag848Search, 'key+': keySearch, 'flag+': flagAddSearch, word: wordSearch, 'key+w': wordAddSearch, 'flag+w': wordFlagSearch }
 const WORD_RUN = /[\p{L}\p{M}\p{Nd}_.-]+/gu
 // the unconditional key words of the released rules (SPAN_RULES 'key': hidden whatever the value): a run holding one is theirs. The weak
@@ -429,16 +450,16 @@ function ruleSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], bool
     }
     const k = lastSep
     let end: number
+    if (eolR < start) { eolR = text.indexOf('\n', start); if (eolR < 0) eolR = text.length }  // the line end, found once per line (a bounded suffix-rule value leaves pos on the line)
     if (schemeAt > k && schemeAt + 3 <= best.index) { const e = searchFrom(URL_VALUE_END, text, start); end = e ? e.index : text.length }  // a URL query value
     else {
-      if (eolR < start) { eolR = text.indexOf('\n', start); if (eolR < 0) eolR = text.length }  // the line end, found once per line (a bounded suffix-rule value leaves pos on the line)
       end = eolR
       if (block) {  // Round 10 / L3: the next blank line cached like the rule matches (was searched again per match)
         if (blank === undefined || (blank !== null && blank.index < start)) blank = searchFrom(BLANK_LINE, text, start)
         end = Math.max(end, Math.min(blank ? blank.index : text.length, cpAdvance(text, start, REDACT_BLOCK)))
       }
     }
-    if ((best as any).tok) end = Math.min(end, tokEnd(text, start))
+    if ((best as any).tok) end = Math.min(end, suffixEnd(text, start, eolR))
     out.push([start, end, best.index])
     pos = end
   }
@@ -698,12 +719,11 @@ function addSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], boole
     else if (bname === 'docker+') { end = text.indexOf('"', start); if (end < 0) end = text.length }
     else {
       if (eol < start) { eol = text.indexOf('\n', start); if (eol < 0) eol = text.length }  // the line end, found once per line
-      // the suffix rule: the value is read in a window of 512 code units (its span is one token anyway; the scan stays linear on a long line)
-      const tok = (best as any).tok, lim = tok ? Math.min(eol, start + 512) : eol
-      const vs = bname === 'key+' || bname === 'key+w' ? valueSpan(text, start, lim, caches[0]!) : [start, lim] as [number, number]
+      // the suffix rule: its own value end (suffixEnd), not valueSpan (which reads to the line end: quadratic on a long line of short values)
+      const vs = (best as any).tok ? [start, suffixEnd(text, start, eol)] as [number, number]
+        : bname === 'key+' || bname === 'key+w' ? valueSpan(text, start, eol, caches[0]!) : [start, eol] as [number, number]
       if (!vs) { pos = start; continue }  // a bare true / false / null / number: no addition
       [a, end] = vs
-      if (tok && end === lim) end = Math.min(end, tokEnd(text, a))  // the suffix rule: one token unless the value has a clear end (a quote, a bracket)
     }
     if (end > a) { const l = out[out.length - 1]; if (l && l[1] >= a) l[1] = Math.max(l[1], end); else out.push([a, end]) }
     pos = Math.max(end, start)

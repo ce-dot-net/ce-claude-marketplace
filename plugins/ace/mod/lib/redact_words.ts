@@ -8,7 +8,7 @@
 // right behind a backslash drops its first letter when that is n, r or t (an escaped line break or tab). A segment matches a listed word when it
 // equals it, put in NFC and lower case, as it is or read with the fold table; a word whose last character is Han, Hiragana, Katakana, Thai or
 // Hangul also matches at the END of a segment (anything may stand before it in the segment); such a suffix-only match hides one token only
-// (lib/redact.ts tokEnd: up to a blank or a punctuation mark outside ASCII, at most 256 code points), not the rest of the line or the block below. A phrase matches consecutive segments, also of earlier
+// (lib/redact.ts suffixEnd: a quoted or bracketed value to its closer, else to a blank or 。、; at most the line end), never the block below. A phrase matches consecutive segments, also of earlier
 // runs, its last word in the key; only in its plain form: the words separated by exactly one blank, '_' or '-', no character of it changed by the
 // reading. A listed word glued to other letters is no match.
 // READING (norm): the invisible characters of INVIS removed, full-width ASCII U+FF01-U+FF5E read as ASCII, the Unicode spaces of ZS as a blank, the
@@ -121,7 +121,7 @@ const eq = (x: Seg, w: string) => x.w === w || x.f === w
 const PHRASE_GAP = new Set([' ', '_', '-'])
 // The class of the key s[a, e) (a run), or null; look = also read earlier runs for a phrase. A phrase counts only in its plain form: its words
 // separated by exactly one blank, '_' or '-', and (plain, when given) its stretch of s read without any change from the original text.
-// out.open: the class comes only from a word at the END of a longer segment (the suffix rule): the caller hides one token only (lib/redact.ts tokEnd).
+// out.open: the class comes only from a word at the END of a longer segment (the suffix rule): the caller bounds the value to its line (lib/redact.ts suffixEnd).
 export function keyClass(s: string, a: number, e: number, look = true, plain?: (a: number, b: number) => boolean, out?: { open: boolean }): Cls | null {
   const run = segments(s, a, e)
   if (!run.length) return null

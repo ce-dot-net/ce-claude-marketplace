@@ -10473,5 +10473,88 @@
    "以后再说"
   ],
   "note": "a listed word that only ends a longer word: one token is hidden, not the rest of the line or the lines below"
+ },
+ {
+  "id": "v3u:suffix_delimited.zh.0",
+  "source": "v3u",
+  "input": "用户密码：「Zq9x K7wP」以后",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "以后"
+  ],
+  "note": "a listed word that only ends a longer word: a quoted or bracketed value is hidden to its closer (else the line end), a long value to its end"
+ },
+ {
+  "id": "v3u:suffix_delimited.zh.1",
+  "source": "v3u",
+  "input": "用户密码：“Zq9x K7wP” 以后",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "以后"
+  ],
+  "note": "a listed word that only ends a longer word: a quoted or bracketed value is hidden to its closer (else the line end), a long value to its end"
+ },
+ {
+  "id": "v3u:suffix_delimited.zh.2",
+  "source": "v3u",
+  "input": "用户密码：\"Zq9x K7wP\" 以后",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "以后"
+  ],
+  "note": "a listed word that only ends a longer word: a quoted or bracketed value is hidden to its closer (else the line end), a long value to its end"
+ },
+ {
+  "id": "v3u:suffix_delimited.zh.3",
+  "source": "v3u",
+  "input": "用户密码：「Zq9x K7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "用户密码"
+  ],
+  "note": "a listed word that only ends a longer word: a quoted or bracketed value is hidden to its closer (else the line end), a long value to its end"
+ },
+ {
+  "id": "v3u:suffix_delimited.th.4",
+  "source": "v3u",
+  "input": "ฉันลืมรหัสผ่าน: \"Zq9x K7wP\" แล้ว",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x",
+   "K7wP"
+  ],
+  "must_keep": [
+   "แล้ว"
+  ],
+  "note": "a listed word that only ends a longer word: a quoted or bracketed value is hidden to its closer (else the line end), a long value to its end"
+ },
+ {
+  "id": "v3u:suffix_delimited.zh.5",
+  "source": "v3u",
+  "input": "x密码：Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1 以后",
+  "group": "hide",
+  "must_hide": [
+   "Ab1"
+  ],
+  "must_keep": [
+   "以后"
+  ],
+  "note": "a listed word that only ends a longer word: a quoted or bracketed value is hidden to its closer (else the line end), a long value to its end"
  }
 ]
