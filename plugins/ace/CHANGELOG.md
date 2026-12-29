@@ -5,6 +5,24 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.32] - 2026-12-29
+
+A task that waits for its background work is no longer dropped in two cases, and two local log rows say more.
+
+### Fixed
+
+- **A waiting task was dropped when a prompt typed during a running turn took its place.** A task whose turn ends while its sub-agents or workflows still run waits and is learned later. When a prompt that had been typed into a running turn then started the next turn, it replaced the waiting task, and that task was never learned. Now the waiting task is sent first as a partial trace (its steps so far, outcome unknown), then replaced. This uses the existing partial-trace path and its conditions: the server announces partial traces, they are not switched off, the session is interactive. Where one of them does not hold, nothing changes: the task ends with a `task_replaced` row and is not learned. No typed text is sent with this partial trace; the new prompt stays the text of its own task.
+- **A waiting task was dropped when one of its later turns was interrupted.** When a later turn of a waiting task ended interrupted, refused or failed, the plugin dropped the task and its steps. Now the task keeps waiting, with the steps of the interrupted turn, and ends the way a waiting task always ends: at the notification of its background work, at the person's next typed prompt, at a message from another session, or at the end of the session. A turn that is interrupted while no task waits is handled as before.
+
+Both cases were rare: on the machine they were measured on, the first happened twice in six days and the second not at all in fourteen.
+
+### For operators
+
+- The local `learn_skipped` rows with reason `no_task_state` or `state_unreadable` carry four more fields: `anchor_from` (`prompt`, `pending`, `state`, `turn_end` or null), `anchor_deferred`, `session_dir_recreated`, `task_ended_before`. `task_ended_before` is kept in memory only; after a reload `false` can also mean "not known".
+- The local `turn_end` row of a main turn carries `opener`: `person`, the origin kind of the message that opened the turn, `other`, or null. Rows of sub-agent turns are unchanged.
+- A `turn_end` row with `attached: "deferred"` can now carry `reason: "aborted"`: the interrupted later turn of a waiting task. Before, `reason` appeared only on rows with `attached: "cleared"`.
+- Nothing new is sent to the server: no new field, no new setting, no new capability word. The partial trace in the first fix is the one the server already takes.
+
 ## [8.4.31] - 2026-12-28
 
 English texts everywhere, typed rejections judged by the model alone, a search during work that asks with the command, redaction that knows the words for password in many more languages, and a privacy text that says exactly what is sent.
