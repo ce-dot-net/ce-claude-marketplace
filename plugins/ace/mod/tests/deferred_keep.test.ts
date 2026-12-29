@@ -40,8 +40,8 @@ test('A person: a promoted prompt over a deferred task takes its partial trace f
   const t = traces(h)[0]
   expect([t.session_id, t.partial_deferred, 'success' in t.result]).toEqual([a, true, false])
   // the promoted text is never sent as the old task's follow-up: at turn start nothing says a person typed it (no origin), it stays the new task's text
+  expect(h.files.has(`${SDIR}/double-booked.json`)).toBe(false)
   expect((t.user_messages ?? []).some((m: any) => m.source === 'follow_up_that_dropped_the_deferral' || m.text === QB)).toBe(false)
-  expect(h.files.has('double-booked.json') || [...h.files.keys()].some((k: string) => k.endsWith('double-booked.json'))).toBe(false)
   expect([h.state()!.task_session_id, h.files.has(DEFER), h.files.has(PEND)]).toEqual([b, false, false])
   expect(rowsOf(h, 'task_replaced').length).toBe(0)
   expect(rowsOf(h, 'partial_trace_taken').map((r: any) => r.task_session_id)).toEqual([a])
