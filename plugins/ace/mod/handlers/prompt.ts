@@ -313,7 +313,9 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
       L.pendingWhy = anchor ? undefined : 'not_a_wake'  // a turn bound to nothing, for its turn_end row
     }
     // 8.4.21: a short typed decision ('nicht Opus') makes no task: it travels with the next learned trace
-    if (reason === 'prompt_too_short' && !midTurn && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, null).catch(() => {})
+    // the same for one typed into a running turn that is no running task's (io/usermsg.ts noteUserMessage: no_running_task, nothing buffered)
+    if (reason === 'prompt_too_short' && (!midTurn || !(L.turnAnchor.has(e.turnId) ? L.turnAnchor.get(e.turnId) : (await readState($, s, 'main'))?.task_session_id))
+      && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, null).catch(() => {})
     // R1: what kind of prompt this skip was, text-free (booleans and closed words): body_reason = the skip rule on the stripped body
     await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, { origin: e.origin?.kind ?? null, mid_turn: midTurn, is_meta: !!e.isMeta, has_command: !!e.command,
       machine_kind: machineKind ?? null, body_reason: skipReason(stripMachineWrapper(text), s.minChars, s.extraPrefixes), wrapper: wrapperOf(text),
@@ -372,6 +374,9 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
       // the typed text of this task, kept until the task is learned (then it is its task text) or proven unlearned (then it travels on)
       if (!went) await queueOwnText($, L, s, text, tsid).catch(() => {})
     }
+    // typed into a running turn that is no running task's (a machine or peer turn bound to nothing, or its task already ended): it opens this task, whose
+    // own text it is in the same way. Whether it ran on its own or reached that turn is unknown here: learned = its task text, else it travels on (queue)
+    else if (midTurn && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, tsid).catch(() => {})
     L.pendingMain = tsid
     L.pendingWhy = undefined
     L.mainSeen = 0
