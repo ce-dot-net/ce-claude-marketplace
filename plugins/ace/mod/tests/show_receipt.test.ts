@@ -48,7 +48,7 @@ const mk = (o: any = {}) => host(o.on, { search: () => ({ stdout: S8 }), ...o.op
 const sends = (h: any) => h.runs.filter((r: any) => r.argv[0] === 'node' && r.argv[1] === SCRIPT)
 const body = (r: any) => JSON.parse(r.stdin)
 const entries = (h: any) => [...h.files.entries()].filter(([k]) => k.startsWith(DIR + '/') && /\.(json|sent|dead)$/.test(k)).map(([k, v]: any) => ({ k, e: JSON.parse(v) }))
-const entryOf = (h: any, rid = RID) => entries(h).find(x => x.e.retrieval_id === rid)?.e
+const entryOf = (h: any, rid = RID) => entries(h).find(x => x.e?.retrieval_id === rid)?.e
 const until = async (f: () => boolean) => { for (let i = 0; i < 400 && !f(); i++) await new Promise(r => setTimeout(r, 5)) }
 const start = ($: any, interactive = true) => $.session.start({ cwd: CWD, surface: null, isInteractive: interactive } as any)
 const end = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
@@ -263,7 +263,8 @@ test('old folder: each session-end drain clears at most 50 old files; a waiting 
   for (let i = 0; i < 120; i++) files[`${OLD}/${rid8(i)}.00000000.json`] = rec(i, 'sent')
   files[`${OLD}/bad.json`] = '{not json'
   for (const i of [500, 501]) files[`${OLD}/${rid8(i)}.00000000.json`] = rec(i, 'pending', { attempts: 0 })
-  const h = mk({ on, files }); await start($)
+  const h = mk({ on, files }); h.mtime.set(`${OLD}/bad.json`, NOW - 8 * DAY)  // an unreadable old file goes only after 7 days
+  await start($)
   const seen: number[] = []
   for (let k = 0; k < 4; k++) { await end($); seen.push(oldCount(h)) }
   expect(seen).toEqual([73, 23, 0, 0])
@@ -334,10 +335,82 @@ test('marker bound: more than 2,000 markers, the oldest by the listing mtime go 
   expect(h.files.has(`${DIR}/${rid8(9001)}.00000000.json`)).toBe(true)
 })
 
+// second review round: no receipt is lost to a transient read, a collision or a long argv; nothing that is not a waiting entry counts as waiting
+test('a waiting name whose content is no proper entry (null, [], an unknown state) is set aside: after one drain 200 of them do not make the queue full', async ($, on) => {
+  const files: any = {}
+  for (let i = 0; i < 200; i++) files[`${DIR}/${rid8(i)}.00000000.json`] = ['null', '[]', pyDumps({ v: 1, state: 'weird' })][i % 3]
+  const h = mk({ on, files }); await start($); await end($)
+  await submit($)
+  await until(() => rowsOf(h).some((r: any) => r.status === 'enqueued' || r.status === 'dropped'))
+  expect(rowsOf(h).filter((r: any) => r.status === 'dropped').length).toBe(0)
+  expect(entryOf(h)).toBeDefined()
+})
+test('new folder: one failed read of a waiting entry does not set it aside (two failures do)', async ($, on) => {
+  const A = `${DIR}/${rid8(1)}.00000000.json`, B = `${DIR}/${rid8(2)}.00000000.json`
+  const h = mk({ on, files: { [A]: rec(1, 'pending', { attempts: 0, next_at: 0 }), [B]: rec(2, 'pending', { attempts: 0, next_at: 0 }) }, opts: { failRead: (p: string, n: number) => (p === A && n === 1) || p === B } })
+  await start($); await end($)
+  expect(sends(h).map(r => body(r).retrieval_id)).toContain(rid8(1))
+  expect([h.files.has(B), h.files.has(B.slice(0, -5) + '.dead')]).toEqual([false, true])
+})
+test('old folder: an old entry that cannot be read stays (until its listing mtime is 7 days old)', async ($, on) => {
+  const F = `${OLD}/${rid8(1)}.00000000.json`, G = `${OLD}/${rid8(2)}.00000000.json`
+  const h = mk({ on, files: { [F]: rec(1, 'pending'), [G]: rec(2, 'pending') }, opts: { failRead: (p: string) => p === F || p === G } })
+  h.mtime.set(G, NOW - 8 * DAY)
+  await start($); await end($); await end($)
+  expect([h.files.has(F), h.files.has(G)]).toEqual([true, false])
+})
+test('old folder: a forced name collision (same name in the new folder, another id list) neither removes nor loses the old waiting entry', async ($, on) => {
+  const n = `${rid8(1)}.00000000.json`
+  const h = mk({ on, files: { [`${OLD}/${n}`]: rec(1, 'pending', { shown_log_ids: [1] }), [`${DIR}/${n}`]: rec(1, 'pending', { shown_log_ids: [2, 3], next_at: 1_900_000_000_000 }) } })
+  await start($); await end($); await end($)
+  expect(h.files.has(`${OLD}/${n}`)).toBe(true)
+  expect(JSON.parse(h.files.get(`${OLD}/${n}`)!).shown_log_ids).toEqual([1])
+})
+test('sweep: 1,200 expired markers all go, in chunks (at least 3 rm calls)', async ($, on) => {
+  const files: any = {}
+  for (let i = 0; i < 1200; i++) files[`${DIR}/${rid8(i)}.00000000.sent`] = rec(i, 'sent')
+  const h = mk({ on, files })
+  for (let i = 0; i < 1200; i++) h.mtime.set(`${DIR}/${rid8(i)}.00000000.sent`, NOW - 2 * 3600_000)
+  await start($); await end($)
+  expect(entries(h).length).toBe(0)
+  expect(h.runs.filter((r: any) => r.argv[0] === 'rm' && r.argv.some((a: string) => a.endsWith('.sent'))).length).toBeGreaterThanOrEqual(3)
+  expect(Math.max(...h.runs.filter((r: any) => r.argv[0] === 'rm').map((r: any) => r.argv.length))).toBeLessThanOrEqual(502)
+})
+test('the fault at the bound: 2,010 FRESH sent markers; a new receipt is written (enqueued, no dropped); after a drain at most 2,000 markers, the oldest gone, the new one kept', async ($, on) => {
+  const files: any = {}
+  for (let i = 0; i < 2010; i++) files[`${DIR}/${rid8(i)}.00000000.sent`] = rec(i, 'sent')
+  const h = mk({ on, files })
+  for (let i = 0; i < 2010; i++) h.mtime.set(`${DIR}/${rid8(i)}.00000000.sent`, NOW - 3000_000 + i * 1000)  // i = 0 oldest, all younger than an hour
+  await start($); await submit($)
+  await until(() => rowsOf(h).some((r: any) => r.status === 'enqueued' || r.status === 'dropped'))
+  expect(rowsOf(h).filter((r: any) => r.status === 'dropped').length).toBe(0)
+  expect(rowsOf(h).some((r: any) => r.status === 'enqueued')).toBe(true)
+  await end($)
+  const marks = [...h.files.keys()].filter(k => k.startsWith(DIR + '/') && /\.(sent|dead)$/.test(k))
+  expect(marks.length).toBeLessThanOrEqual(2000)
+  expect(h.files.has(`${DIR}/${rid8(0)}.00000000.sent`)).toBe(false)
+  expect(entryOf(h)).toBeDefined()
+})
+test('leftovers: an hour-old dot temp file in the old folder goes, then the old folder itself (rmdir); new folder: an old temp file and an orphan stale claim go', async ($, on) => {
+  const T = `${OLD}/.w123.tmp`, NT = `${DIR}/.w9.tmp`, NC = `${DIR}/${rid8(5)}.00000000.claim`
+  const h = mk({ on, files: { [T]: 'x', [NT]: 'x', [NC]: '' } })
+  h.mtime.set(T, NOW - 3600_000 - 1); h.mtime.set(NT, NOW - 3600_000 - 1); h.mtime.set(NC, NOW - 3600_000)
+  await start($); await end($); await end($)
+  expect([h.files.has(T), h.files.has(NT), h.files.has(NC)]).toEqual([false, false, false])
+  expect(h.runs.some((r: any) => r.argv[0] === 'rmdir' && r.argv[1] === OLD)).toBe(true)
+})
+
 // /ace-doctor sign: a kind of work whose rows in the last hour say "dropped" more often than "sent" shows a ✗ and the two counts
 const dropLine = async (...a: any[]): Promise<string> => (H as any).dropLine(...a)
 const logRow = (ageMs: number, status: string) => pyDumps({ timestamp: new Date(NOW - ageMs).toISOString(), event: 'show_receipt', status, ...(status === 'dropped' ? { reason: 'queue_full' } : {}), origin: 'prompt', session_id: SID, source: 'mod', plugin_version: '8.4.33' })
-const grepHost = (text: string): any => ({ fs: { exists: async (p: string) => p.endsWith('/ace-relevance.jsonl') }, process: { run: async () => ({ exitCode: text ? 0 : 1, stdout: text, stderr: '' }) } })
+// the shell prints grep's own status as its last line (a pipe's status is tail's): grep_status 0 = matches, 1 = none, 2+ = unreadable
+const grepHost = (text: string, st = text ? 0 : 1): any => ({ fs: { exists: async (p: string) => p.endsWith('/ace-relevance.jsonl') }, process: { run: async () => ({ exitCode: 0, stdout: `${text}grep_status ${st}\n`, stderr: '' }) } })
+test('doctor: an unreadable relevance log is ?, never ✓', async () => {
+  const l = await dropLine(grepHost('', 2), '/l', NOW, 'show_receipt', 'receipts')
+  expect(l).toContain('?'); expect(l).not.toContain('✓')
+  const none = await dropLine({ fs: { exists: async () => true }, process: { run: async () => ({ exitCode: 0, stdout: '', stderr: '' }) } }, '/l', NOW, 'show_receipt', 'receipts')
+  expect(none).not.toContain('✓')  // no status line at all: unknown
+})
 test('doctor: the measured state (dropped queue_full in the last hour, 0 sent) prints a ✗ with both counts', async () => {
   const text = Array.from({ length: 7 }, (_, i) => logRow(i * 60_000, 'dropped')).join('\n') + '\n' + logRow(2 * 3600_000, 'sent') + '\n'
   const l = await dropLine(grepHost(text), '/l', NOW, 'show_receipt', 'receipts')

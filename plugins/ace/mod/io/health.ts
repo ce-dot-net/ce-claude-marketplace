@@ -62,7 +62,8 @@ export async function healthLines($: any, dir: string): Promise<string> {
 // a kind of work whose rows of the last hour say "dropped" more often than "sent" (by the rows' timestamps): ✗ with both counts, counts only.
 // The same stream technique as healthLines (grep -o of the row heads, the newest DROP_TAIL only), never a whole-file read. Rows come from
 // receiptRow-shaped writers: timestamp, event, status are the first three keys.
-export const DROP_TAIL = 20_000, DROP_SH = 'grep -h -o -E "$1" "$2" | tail -n "$3"'
+// a pipe's status is tail's (no pipefail in a POSIX sh): grep's own status is printed as the LAST line, inside the pipe, and parsed (1 = no match, 2+ = unreadable)
+export const DROP_TAIL = 20_000, DROP_SH = '{ grep -h -o -E "$1" "$2"; echo "grep_status $?"; } | tail -n "$3"'
 export async function dropLine($: any, dir: string, nowMs: number, event: string, label: string): Promise<string> {
   let dropped = 0, sent = 0, bad = false
   for (const f of ['ace-relevance.1.jsonl', 'ace-relevance.jsonl']) {
@@ -70,8 +71,8 @@ export async function dropLine($: any, dir: string, nowMs: number, event: string
     try {
       if (!await $.fs.exists(path)) continue
       const r = await $.process.run(['/bin/sh', '-c', DROP_SH, 'sh', `"timestamp": ?"[^"]{1,40}", ?"event": ?"${event}", ?"status": ?"(dropped|sent)"`, path, String(DROP_TAIL)], { timeoutMs: 10_000 })
-      if (r.exitCode === 1) continue
-      if (r.exitCode !== 0) { bad = true; continue }
+      const st = /grep_status (\d+)\s*$/.exec(String(r.stdout ?? ''))
+      if (r.exitCode !== 0 || !st || Number(st[1]) > 1) { bad = true; continue }
       for (const m of String(r.stdout).matchAll(/"timestamp": ?"([^"]{1,40})", ?"event": ?"[a-z_]+", ?"status": ?"(dropped|sent)"/g)) {
         const age = nowMs - Date.parse(m[1]!)
         if (!(age >= 0 && age < 3600_000)) continue  // a future or older row is not counted

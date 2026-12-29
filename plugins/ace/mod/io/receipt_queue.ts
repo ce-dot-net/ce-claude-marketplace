@@ -18,8 +18,16 @@ const n0 = (x: unknown, d = 0): number => num(x) ?? d  // a number read back thr
 export const BACKOFF_S = [60, 300, 1800, 7200, 43200]  // after failed attempt 1..5 (the trace queue's)
 export const receiptDir = (s: { root: string }) => `${s.root}/show-receipts-v2`
 export const legacyDir = (s: { root: string }) => `${s.root}/show-receipts`
-// one name per PAIR (retrieval_id, delivered id set): <id>.<8 hex of the sorted ids' hash>, plus the state suffix
+// one name per PAIR (retrieval_id, delivered id set): <id>.<first 8 hex of sha256 of the sorted ids joined by ','>, plus the state suffix.
+// The queue's safety rests on "same name = same retrieval id and same id set" (dedupe, rename, the old-folder move); 8 hex = 32 bits, so a collision of two
+// id sets of ONE retrieval id is possible but rare: a move into an existing name is checked by content and never removes the old copy then.
 export const receiptBase = (rid: string, ids: number[] = []) => `${rid}.${sha256Hex([...ids].sort((a, b) => a - b).join(',')).slice(0, 8)}`
+// rm in chunks: one argv never grows past RM_CHUNK paths (a large folder can never exceed the argument limit and skip the sweep)
+export const RM_CHUNK = 500
+async function rmAll($: any, paths: string[]) { for (let i = 0; i < paths.length; i += RM_CHUNK) await run($, ['rm', '-rf', ...paths.slice(i, i + RM_CHUNK)]) }
+const isEntry = (e: any) => !!e && typeof e === 'object' && !Array.isArray(e)
+const sameIds = (a: any, b: any) => isEntry(a) && isEntry(b) && a.retrieval_id === b.retrieval_id && JSON.stringify([...(a.shown_log_ids ?? [])].map(Number).sort()) === JSON.stringify([...(b.shown_log_ids ?? [])].map(Number).sort())
+const LEFTOVER_MS = 3600_000  // a dot temp file (a write that crashed) older than this goes
 async function listing($: any, dir: string): Promise<any[]> { return ((await $.fs.list(dir).catch(() => [])) as any[]).filter(e => e && e.kind === 'file' && !e.isLink) }
 export async function receiptNames($: any, s: Sess): Promise<string[]> { return (await listing($, receiptDir(s))).map(e => String(e.name)) }
 export async function receiptRow($: any, s: Sess, status: string, x: Record<string, unknown>): Promise<void> { await relLog($, s, { timestamp: await nowIso($), event: 'show_receipt', status, ...x, session_id: s.sessionId, source: 'mod' }).catch(() => {}) }
@@ -69,25 +77,30 @@ async function legacyPass($: any, s: Sess, now: number) {
   const all: any[] | null = await $.fs.list(dir).catch(() => null)
   if (!all) return
   if (!all.length) { await run($, ['rmdir', dir]); return }
-  const names = new Set(all.map(e => String(e.name))), gone: string[] = []
-  for (const n of [...names].filter(n => !n.endsWith('.claim') && !n.startsWith('.')).slice(0, LEGACY_PER_PASS)) {  // a dot name is a write in progress
+  const byName = new Map(all.map(e => [String(e.name), e])), gone: string[] = []
+  const old = (n: string, ms: number) => { const t = Number(byName.get(n)?.mtimeMs); return t > 0 && now - t >= ms }
+  for (const n of [...byName.keys()].filter(n => n.startsWith('.')).slice(0, LEGACY_PER_PASS)) if (old(n, LEFTOVER_MS)) gone.push(`${dir}/${n}`)  // a crashed write's temp file
+  for (const n of [...byName.keys()].filter(n => !n.endsWith('.claim') && !n.startsWith('.')).slice(0, LEGACY_PER_PASS)) {
     const f = `${dir}/${n}`, claim = `${dir}/${n.replace(/\.json$/, '')}.claim`
-    if (n.endsWith('.json') && names.has(n.slice(0, -5) + '.claim')) {
+    if (n.endsWith('.json') && byName.has(n.slice(0, -5) + '.claim')) {
       const st = await $.fs.stat(claim).catch(() => null)
       if (st && now - st.mtimeMs < CLAIM_STALE_MS) continue  // an older session sends it right now
       gone.push(claim)
     }
-    const e = n.endsWith('.json') ? await readJson($, f) : undefined
-    if (e?.state === 'pending') {
+    const e = n.endsWith('.json') ? await readJson($, f) : null
+    if (e === undefined && !old(n, KEEP_MS)) continue  // cannot be read (maybe for a moment): kept, removed only once 7 days old
+    if (isEntry(e) && e.state === 'pending') {
       const to = `${receiptDir(s)}/${n}`
       await run($, ['mkdir', '-p', receiptDir(s)])
       await run($, ['mv', '-n', f, to])
-      if (!await $.fs.exists(to).catch(() => false)) continue  // not moved: kept for the next pass, never lost
+      if (!sameIds(await readJson($, to), e)) continue  // not moved, or the name is taken by another id set: the old copy stays, never lost
+      if (!await $.fs.exists(f).catch(() => false)) continue  // moved: nothing left to remove
     }
     gone.push(f)
   }
-  for (const n of names) if (n.endsWith('.claim') && !names.has(n.slice(0, -6) + '.json') && gone.length < 2 * LEGACY_PER_PASS) gone.push(`${dir}/${n}`)  // orphan claims
-  if (gone.length) await run($, ['rm', '-rf', ...gone])
+  for (const n of byName.keys()) if (n.endsWith('.claim') && !byName.has(n.slice(0, -6) + '.json') && gone.length < 2 * LEGACY_PER_PASS) gone.push(`${dir}/${n}`)  // orphan claims
+  if (gone.length) await rmAll($, gone)
+  if (gone.length >= byName.size) await run($, ['rmdir', dir])  // everything went: the folder too (rmdir: only when empty)
 }
 export function drainReceipts($: any, L: Load, s: Sess, o: { force?: boolean; perRun?: number; legacy?: boolean } = {}): Promise<void> {
   if (L.receiptDrain) return L.receiptDrain
@@ -105,15 +118,23 @@ export function drainReceipts($: any, L: Load, s: Sess, o: { force?: boolean; pe
       const drop = new Set(marks.filter(e => age(e) >= (e.name.endsWith('.sent') ? SENT_KEEP_MS : KEEP_MS)).map(e => e.name))
       const live = marks.filter(e => !drop.has(e.name)).sort((a, b) => age(a) - age(b))
       for (const e of live.slice(MARKER_MAX)) drop.add(e.name)
-      if (drop.size) await run($, ['rm', '-rf', ...[...drop].map(n => `${receiptDir(s)}/${n}`)])
+      // leftovers: a crashed write's dot temp file older than an hour; a claim without its waiting entry older than the stale time (a claim is a dir: stat)
+      for (const e of ents) if (e.name.startsWith('.') && age(e) >= LEFTOVER_MS && Number(e.mtimeMs) > 0) drop.add(e.name)
+      const raw: any[] = await $.fs.list(receiptDir(s)).catch(() => [])
+      for (const e of raw.filter(e => String(e.name).endsWith('.claim') && !ents.some(x => x.name === String(e.name).slice(0, -6) + '.json')).slice(0, 50)) {
+        const st = await $.fs.stat(`${receiptDir(s)}/${e.name}`).catch(() => null)
+        if (st && now - Number(st.mtimeMs) >= CLAIM_STALE_MS) drop.add(String(e.name))
+      }
+      if (drop.size) await rmAll($, [...drop].map(n => `${receiptDir(s)}/${n}`))
       if (await authHeld($, s)) return
       const due: { name: string; at: number }[] = []
       let pending = 0
       for (const { name } of ents.filter(e => e.name.endsWith('.json'))) {
-        const f = `${receiptDir(s)}/${name}`, e = await readJson($, f)  // the drain (detached) is the only reader of waiting entries
-        if (e?.state === 'pending') { pending++; if (n0(e.next_at, Infinity) <= now) due.push({ name, at: n0(e.created_at) }) }
-        else if (e?.state === 'sent' || e?.state === 'dead') await settle($, f, e.state)  // written but not renamed (a crash in between)
-        else if (e === undefined && await $.fs.exists(f).catch(() => false)) await settle($, f, 'dead')  // unreadable: set aside, never counted as waiting for good
+        const f = `${receiptDir(s)}/${name}`
+        const e = await readJson($, f) ?? await readJson($, f)  // the drain (detached) is the only reader of waiting entries; one failed read is a second try
+        if (isEntry(e) && e.state === 'pending') { pending++; if (n0(e.next_at, Infinity) <= now) due.push({ name, at: n0(e.created_at) }) }
+        else if (isEntry(e) && (e.state === 'sent' || e.state === 'dead')) await settle($, f, e.state)  // written but not renamed (a crash in between)
+        else if (e !== undefined || await $.fs.exists(f).catch(() => false)) await settle($, f, 'dead')  // no proper entry (null, [], another state) or unreadable twice: set aside, never waiting for good
       }
       const seen: { unavailable?: boolean } = {}
       for (const d of due.sort((a, b) => a.at - b.at).slice(0, o.perRun ?? PER_RUN)) await attempt($, s, d.name, now, seen)
