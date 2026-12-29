@@ -291,11 +291,9 @@ test('U2: UUID, version with a full stop or a secret suffix, separator after a c
   for (const t of ['password reset for user 123e4567-e89b-12d3-a456-426614174000', 'the secret id is 123E4567-E89B-12D3-A456-426614174000.', 'secret rotated in v2.10.3.',
     'secret rotated in v2.10.3,', 'the password policy 1.4.0-beta.2', 'password schema 3.1.0+build.5?'])
     expect(redact(t)).toBe(t)
-  for (const t of ['the password became 9.9.9-Zq9xK7wPAb', 'the secret became v1.2-Zq9x!K7wP', 'my pwd is: ' + V, 'pwd is = ' + V, 'the password / pwd is: ' + V])
+  for (const t of ['the password became 9.9.9-Zq9xK7wPAb', 'the secret became v1.2-Zq9x!K7wP', 'my pwd is: ' + V, 'pwd is = ' + V, 'the password / pwd is: ' + V,
+    "define('DB_PASSWORD', '[redacted] Zq9xK7wP');"])
     expect([t, redact(t).includes('Zq9x')]).toEqual([t, false])
-  // changed with the label repair of the sentence rule (redact_sentence_rule.test.ts): a key word whose value is already a label does not reach on
-  // (counted across the label, a second redaction would hide more than the first); before, this token was hidden
-  expect(redact("define('DB_PASSWORD', '[redacted] Zq9xK7wP');")).toBe("define('DB_PASSWORD', '[redacted] Zq9xK7wP');")
 })
 
 // U2: a lone UUID is exempt only like a path: not right after the key word or a copula (a client secret is often a UUID)

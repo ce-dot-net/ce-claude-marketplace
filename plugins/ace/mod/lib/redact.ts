@@ -946,12 +946,23 @@ const shapeOf = (v: string) => v.length >= 8 && v.length <= 256 && /[0-9]/.test(
 // bracket or full stop goes with the value: accepted over-redaction). The exemptions are judged on the run itself, never on a trimmed form (a version,
 // digest or UUID may carry one trailing '.', ',' or '?' in PROSE_KEEP; the path check drops one such mark before reading the path).
 const PROSE_WRAPPING = /^["'`*_()[\]{}<>\\.,;:!?]+|["'`*_()[\]{}<>\\.,;:!?]+$/g
-// a plain command-line flag ('--limit=100', '-n=4'): one or two dashes, a name as the flag rules read one ('--NAME', ADD_RULES 'flag+'), '=' and a
-// value; plain = the name is no secret word ('flag+'s words, or any class of lib/redact_words.ts keyClass) and the value has no secret shape. A flag
-// NAMED by a secret word is the flag rules' (and still this rule's); a run that only starts with dashes and has no '=' is no flag.
-const FLAG_TOKEN = /^--?([A-Za-z][A-Za-z0-9_üÜ-]*)=(.*)$/s
+// a plain command-line flag ('--limit=100', '--timeout=30s'): one or two dashes, a lower-case kebab name of 2 or more characters, '=' and a
+// harmless value. The name is no credential word: none of its parts is a listed abbreviation (FLAG_ABBR), it holds none of the flag rules' secret
+// words ('flag+' of ADD_RULES) and no part has a class in lib/redact_words.ts. Harmless = an integer or decimal, a duration, a date or date-time, a
+// plain lower-case word (true / false too), or a path as pathLike reads one. Anything else stays hidden; a flag NAMED by a secret word is the flag
+// rules' (and still this rule's). Linear: no nested quantifiers, the name and value are checked by separate flat patterns.
+const FLAG_TOKEN = /^--?([a-z][a-z0-9-]*)=(.+)$/s
 const FLAG_WORDS = new RegExp((ADD_RULES.find(r => r[0] === 'flag+')![1] as [RegExp, RegExp])[1].source, 'i')
-const plainFlag = (v: string) => { const m = FLAG_TOKEN.exec(v); return !!m && !FLAG_WORDS.test(m[1]!) && keyClass(m[1]!, 0, m[1]!.length) === null && !shapeOf(m[2]!) }
+const FLAG_ABBR = new Set(['p', 'pw', 'pwd', 'psw', 'pass', 'passcode', 'pin', 'k', 'key', 'auth', 'tok', 'cred', 'creds'])
+const FLAG_VALUE = [/^[0-9]+(?:\.[0-9]+)?$/, /^[0-9]+(?:ms|s|m|h|d|w)$/, /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/,
+  /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:?[0-9]{2})?$/, /^[a-z]+$/]
+const plainFlag = (v: string) => {
+  const m = FLAG_TOKEN.exec(v)
+  if (!m) return false
+  const name = m[1]!, value = m[2]!, parts = name.split('-')
+  if (name.length < 2 || parts.some(x => !x || FLAG_ABBR.has(x) || keyClass(x, 0, x.length) !== null) || FLAG_WORDS.test(name)) return false
+  return FLAG_VALUE.some(r => r.test(value)) || pathLike(value)
+}
 const proseQualifies = (raw: string) => (shapeOf(raw) || shapeOf(raw.replace(PROSE_WRAPPING, ''))) && !PROSE_KEEP.test(raw) && !plainFlag(raw.replace(PROSE_WRAPPING, ''))
 // a path-like token: a root or relative prefix, every segment a plain word or file name, none of the secret shape
 const pathLike = (v: string) => PROSE_PATH.test(v) && v.replace(/^[A-Za-z]:/, '').split(/[\/\\]/).every(x => (x === '~' || PROSE_SEGMENT.test(x)) && !shapeOf(x))
@@ -968,12 +979,6 @@ export function sentenceSpans(t: string): [number, number][] {
   const finders: [RegExp, RegExpExecArray | null | undefined][] = [[new RegExp(PROSE_EN.source, 'giu'), undefined], [new RegExp(PROSE_EN_COPULA.source, 'giu'), undefined]]
   if (OPEN_SECRET.source !== '(?:)' && /[^\x00-\x7f]/.test(t)) finders.push([new RegExp(OPEN_SECRET.source, 'giu'), undefined])
   const key = (a: number, b: number) => { if (b > keyB) { keyA = a; keyB = b } }
-  // the labels in t ('[redacted]', '[redacted:<kind>]': pass 1's output, or a text redacted before): a label that ends after the key word starts and
-  // begins before the token ends the reach (a key word inside a label, a key word whose value is already a label, a label in the gap). The gap is
-  // counted on the text as given, and a label is shorter than what it replaced: counting across it would reach further than on the original, and a
-  // second redaction would hide one token more than the first.
-  const labels = t.includes('[redacted') ? [...t.matchAll(LABEL)].map(x => [x.index, x.index + x[0].length]) : []
-  let li = 0, labelEnd = -1
   for (const m of t.matchAll(PROSE_TOKEN)) {
     const a = m.index, b = a + m[0].length
     if (b - a > 256 || !proseQualifies(m[0])) continue
@@ -993,8 +998,7 @@ export function sentenceSpans(t: string): [number, number][] {
       while (x && x.index + x[0].length <= a) { key(x.index, x.index + x[0].length); f[0].lastIndex = x.index + 1; x = f[0].exec(t) }
       f[1] = x
     }
-    for (; li < labels.length && labels[li]![0]! < a; li++) labelEnd = Math.max(labelEnd, labels[li]![1]!)
-    if (!(keyA > stop && keyB <= a && a - keyB <= PROSE_GAP) || labelEnd > keyA) continue
+    if (!(keyA > stop && keyB <= a && a - keyB <= PROSE_GAP)) continue
     // a ':' or '=' attached to the word is the separator form (the key-word rules'; a word joined over a listed invisible character, 'گذرواژه‌ها', is one
     // word: its rest is skipped first); a path-like token, a version or a lone UUID is exempt unless it follows the word or a copula
     const gap = t.slice(keyB, a + 1).replace(PROSE_JOINED, '')
@@ -1040,8 +1044,10 @@ function breakSpans(t: string, view = false): [number, number][] {
 const KEY_ROW = [SPAN_RULES[0]!]
 const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, true).map(([s, e]) => [s, e])
 // orig = t is the original text (or its match reading), not pass 1's output: the windows of the overlap scan are read on the original only; on pass 1's
-// output a window would be counted over text whose hidden stretch is already shortened to a label, and reach as far again past it
-const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose ? sentenceSpans(t) : [])
+// output a window would be counted over text whose hidden stretch is already shortened to a label, and reach as far again past it. The sentence rule
+// likewise counts its 40 characters on the original only (a label shortens the gap); on pass 1's output it runs only when the original's spans
+// cannot be placed (union: sentenceW, fail closed)
+const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.
@@ -1060,6 +1066,12 @@ function langSpans(t: string, prose = true, orig = true): [number, number][] {
   return out
 }
 const pass2w = (t: string, prose = true, orig = true) => mergeSpans(pass2(t, false, prose, orig), langSpans(t, prose, orig))
+// the sentence rule alone on t and on its match reading (mapped back): for pass 1's output when the original's spans cannot be placed
+function sentenceW(t: string): [number, number][] {
+  const out = sentenceSpans(t), v = norm(t)
+  if (v.n !== t) for (const [a, b] of sentenceSpans(v.n)) if (b > a) out.push(back(v, a, b))
+  return mergeSpans(out)
+}
 
 // ---------- final: the character-level union of pass 1 (8.4.8's output) and pass 2 ----------
 // Pass 1's output o1 is the original text with stretches replaced by labels ('[redacted…]', and the echo rule's ' [redacted] |', whose
@@ -1070,7 +1082,7 @@ const pass2w = (t: string, prose = true, orig = true) => mergeSpans(pass2(t, fal
 // run; a run touching a label merges into it, and a row of adjacent '[redacted]' markers becomes one (no visible character between).
 // Labels are never changed otherwise, so nothing 8.4.8 hides can come back. Twin: redact.py _union.
 const LABEL = /\[redacted(?::[A-Za-z0-9_.:-]*)?\]| \[redacted\] \|/g
-function union(orig: string, o1: string, spans: [number, number][], spans1: [number, number][]): string {
+function union(orig: string, o1: string, spans: [number, number][], spans1: [number, number][], unplaced?: () => [number, number][]): string {
   const hide = new Uint8Array(o1.length), isLabel = new Uint8Array(o1.length)
   const pieces: [number, number][] = []
   let last = 0
@@ -1086,6 +1098,7 @@ function union(orig: string, o1: string, spans: [number, number][], spans1: [num
       at.push(k); op = k + b - a
     }
     ok = at.length === pieces.length
+    if (!ok && unplaced) spans1 = mergeSpans(spans1, unplaced())  // set (a) dropped: what only set (a) read (the sentence rule) is read on o1
     if (ok) {
       let si = 0
       pieces.forEach(([a, b], i) => {
@@ -1117,7 +1130,7 @@ export function redact<T>(text: T): T {
 function redactWith(text: string, prose: boolean): string {
   const o1 = redactPass1(text)
   const spans = pass2w(text, prose), spans1 = o1 === text ? spans : pass2w(o1, prose, false)  // o1 === text: the same spans
-  return spans.length || spans1.length ? union(text, o1, spans, spans1) : o1
+  return spans.length || spans1.length ? union(text, o1, spans, spans1, prose && o1 !== text ? () => sentenceW(o1) : undefined) : o1
 }
 // For the count of the prose rule (mod/tests/fixtures/prose_rule_probe.mjs): the number of its spans (U2, sentenceSpans) whose token the other rules
 // leave readable; 0 when the prose rule changes nothing. No caller in the plugin.
