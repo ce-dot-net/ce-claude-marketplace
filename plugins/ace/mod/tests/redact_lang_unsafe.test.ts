@@ -3,6 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { redact } from '../lib/redact.ts'
+import EMAIL_GOLDEN from './fixtures/email_ascii_golden.ts'
 
 const V = 'Zq9xK7wP'
 
@@ -115,6 +116,26 @@ test('U8: an address glued to prose without blanks, a punycode TLD and an overlo
   const bad = CASES.filter(([t, gone, kept]) => { const o = redact(t); return gone.some(p => o.includes(p)) || kept.some(k => !o.includes(k)) }).map(([t]) => `${t.slice(0, 50)} -> ${redact(t).slice(0, 80)}`)
   expect(bad).toEqual([])
   expect(redact('mail an info@example.com bitte')).toBe('mail an info@example.com bitte')  // an example domain stays, as in the ASCII row
+})
+// U8, review: the rule only ADDS hidden text, so an exemption (example domain, file-like TLD, scale, method call, the SCP form) skips an address only
+// when every reading is exempt: the greedy domain and the shortest one (ending at an ASCII TLD before a letter of another script); the method call
+// only after a TLD of plain ASCII letters. The local part is read by code point (a letter outside the BMP before the '@' or at its start).
+test('U8: astral letters, exemptions on an over-read domain, a bracket after a non-ASCII or punycode TLD, the SCP form', () => {
+  const CASES: [string, string[]][] = [
+    ['写信给𠀋@ficta-mail.com', ['𠀋', 'ficta-mail', '\ud840', '\udc0b']], ['写信给𠀋张伟@ficta-mail.com', ['𠀋', '张伟', 'ficta-mail']], ['𝒥osé@ficta-mail.com', ['𝒥', 'osé', 'ficta']],
+    ['张伟@ficta-mail.com查看app.js', ['张伟', 'ficta-mail']], ['张伟@ficta-mail.com参考example.com', ['张伟', 'ficta-mail']], ['张伟@ficta-mail.com的logo@2x.png', ['张伟', 'ficta-mail']],
+    ['张伟@虚构公司.中国(总部)', ['张伟', '虚构公司']], ['张伟@虚构公司.中国[1]', ['张伟', '虚构公司']], ['josé@ficta.xn--p1ai(x)', ['josé', 'ficta']], ['josé@ficta.xn--p1ai[0]', ['josé', 'ficta']],
+    ['git clone josé@ficta-host.de:org/repo.git', ['josé', 'ficta-host']],
+  ]
+  const lone = (o: string) => /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(o)
+  const bad = CASES.filter(([t, gone]) => { const o = redact(t); return gone.some(p => o.includes(p)) || lone(o) }).map(([t]) => `${t} -> ${redact(t)}`)
+  expect(bad).toEqual([])
+  for (const t of ['josé@example.com', 'logo-ü@2x.png', 'x-ü@ficta.png', 'größe@ficta.transpose(a)'])  // every reading exempt: readable, as in the ASCII row
+    expect(redact(t)).toBe(t)
+})
+test('U8: the output of every ASCII input with an "@" is byte-identical to the redaction before U8 (captured golden)', () => {
+  expect(EMAIL_GOLDEN.length).toBeGreaterThan(80)
+  expect(EMAIL_GOLDEN.filter(([t, o]) => redact(t) !== o).map(([t]) => t)).toEqual([])
 })
 test('U8: an "@" that is no address stays readable (a handle, a lone local part, no dot in the domain)', () => {
   for (const t of ['gracias @josé por la revisión', 'escríbele a josé@ mañana', 'el equipo @müller-team', 'josé @ casa', 'precio: 5€@unidad', 'josé@localhost', 'café@'])

@@ -239,7 +239,7 @@ export const NV_RULES: [string, RegExp, number][] = [
 //               the key may carry a suffix (PII_KEY_SUFFIX); an unquoted value runs over single spaces between digit groups (IBAN, phone),
 //               and behind an iban key an IBAN-shaped value runs to its country length even over letter groups (Round 15: 'gb82 west …')
 // The phone key words of other languages: PHONE_KW_INTL below (pass 2, '[redacted]'), the same gap and number as phone-kw.
-// An address with a letter outside ASCII (local part, domain or both): EMAIL_INTL below (pass 2, '[redacted]'), with the exemptions of 'email'.
+// An address with a letter outside ASCII (local part, domain or both) or a punycode label: EMAIL_LOCAL / EMAIL_DOMAIN below (pass 2, '[redacted]').
 // KNOWN LIMITS: names and postal addresses, quoted local parts (outside the key rule), bare national
 // numbers without context, '+' diff constants of 11-15 digits (redacted), '00'-prefixed numbers without a keyword, 'user@host:port' (reads as
 // the SCP form), IP-literal domains, a matrix product 'a@b.transpose' without '(' (redacted), real '.zip' / '.mov' address domains.
@@ -311,9 +311,13 @@ export const PHONE_KW_INTL = new RegExp(String.raw`((?<![\p{L}\p{M}])(?:telef(?:
 // the 64 next to the '@' go). The domain (EMAIL_DOMAIN, read from the '@'): up to 8 labels, then a TLD of ASCII letters that ends at the first
 // other character (also a letter of another script glued to it), a punycode TLD (xn--), or a TLD of other letters read to its bound of 24 (no end
 // is known in a script without blanks; the rest of the bound goes with it). The engine keeps a match with a character outside ASCII or a punycode
-// label (an ASCII address is the 'email' row's). Linear: at most 64 characters back and 8 x 63 + 63 forward per '@'.
-export const EMAIL_LOCAL = /[\p{L}\p{M}\p{N}._%+-]/u
-export const EMAIL_DOMAIN = /((?:[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?\.){1,8}(?:xn--[A-Za-z0-9-]{1,59}(?![A-Za-z0-9-])|[A-Za-z]{2,24}(?![A-Za-z0-9-]|\.[\p{L}\p{M}\p{N}])|(?=[^\x00-\x7f])[\p{L}\p{M}]{2,24}))(?!:[A-Za-z0-9._\/~-])/yu
+// label (an ASCII address is the 'email' row's). The rule only ADDS hidden text, so an exemption of the 'email' row skips a match only when every
+// reading of it is exempt: the domain as read and its shortest reading (EMAIL_SHORT: up to the first ASCII TLD right before a letter of another
+// script, prose glued to the address); the method call only after a TLD of plain ASCII letters; the SCP form ('user@host:path') is no exemption here.
+// Linear: at most 64 code points back and 8 x 63 + 63 forward per '@'.
+export const EMAIL_LOCAL = /^[\p{L}\p{M}\p{N}._%+-]$/u
+export const EMAIL_SHORT = /^(?:[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?\.){1,8}?[A-Za-z]{2,24}(?=[^\x00-\x7f])/u
+export const EMAIL_DOMAIN = /((?:[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?\.){1,8}(?:xn--[A-Za-z0-9-]{1,59}(?![A-Za-z0-9-])|[A-Za-z]{2,24}(?![A-Za-z0-9-]|\.[\p{L}\p{M}\p{N}])|(?=[^\x00-\x7f])[\p{L}\p{M}]{2,24}))/yu
 
 // ---- layer 11: high entropy (write '[redacted:entropy]') ----
 // A run of >= 20 base64/base62 chars that has upper AND lower case AND a digit, Shannon entropy >= min(ENTROPY_MIN,

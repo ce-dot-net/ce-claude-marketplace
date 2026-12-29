@@ -27,7 +27,7 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, EMAIL_LOCAL, EMAIL_DOMAIN, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, EMAIL_LOCAL, EMAIL_DOMAIN, EMAIL_SHORT, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm } from './redact_words'
@@ -881,18 +881,27 @@ function phoneSpans(t: string): [number, number][] {
 // of the ASCII row (layer 10 'email'); an ASCII address is that row's. A text without an '@', or without a character outside ASCII and without
 // 'xn--', is skipped at once.
 const NON_ASCII = /[^\x00-\x7f]/
+// the code point that ends at index i (exclusive), or '' at the text start
+const cpBefore = (t: string, i: number) => i >= 2 && /[\udc00-\udfff]/.test(t[i - 1]!) && /[\ud800-\udbff]/.test(t[i - 2]!) ? t.slice(i - 2, i) : t.slice(Math.max(0, i - 1), i)
+// an exemption of the 'email' row for the domain d whose match ends at e (the method call only after a TLD of plain ASCII letters)
+const emailExempt = (t: string, d: string, e: number) => {
+  const tld = d.slice(d.lastIndexOf('.') + 1)
+  return d.length > DOMAIN_MAX || isExampleDomain(d) || EMAIL_SCALE.test(d) || EMAIL_FILE_TLDS.has(tld.toLowerCase())
+    || (/^[A-Za-z]+$/.test(tld) && '(['.includes(t[e] ?? 'x') && tld.length > EMAIL_CALL_TLD_MAX)
+}
 function emailSpans(t: string): [number, number][] {
   const out: [number, number][] = []
   if (!t.includes('@') || (!NON_ASCII.test(t) && !/xn--/i.test(t))) return out
   for (let at = t.indexOf('@'); at >= 0; at = t.indexOf('@', at + 1)) {
     let a = at
-    while (a > 0 && at - a < 64 && EMAIL_LOCAL.test(t[a - 1]!)) a--
-    if (a === at || (a >= 2 && t[a - 1] === '/' && t[a - 2] === '/' && !EMAIL_LOCAL.test(t[a - 1]!))) continue  // no local part; URL userinfo ('//' before it)
+    for (let n = 0, c: string; n < 64 && (c = cpBefore(t, a)) && EMAIL_LOCAL.test(c); n++) a -= c.length
+    if (a === at || (t[a - 1] === '/' && t[a - 2] === '/')) continue  // no local part; URL userinfo ('//' before it)
     const m = searchFrom(EMAIL_DOMAIN, t, at + 1)
     if (!m) continue
-    const d = m[1]!, tld = d.slice(d.lastIndexOf('.') + 1), e = at + 1 + m[0].length
-    if (!(NON_ASCII.test(t.slice(a, e)) || /(?:^|\.)xn--/i.test(d)) || d.length > DOMAIN_MAX || isExampleDomain(d) || EMAIL_SCALE.test(d)
-      || EMAIL_FILE_TLDS.has(tld.toLowerCase()) || ('(['.includes(t[e] ?? 'x') && tld.length > EMAIL_CALL_TLD_MAX)) continue
+    const d = m[1]!, e = at + 1 + m[0].length
+    if (!(NON_ASCII.test(t.slice(a, e)) || /(?:^|\.)xn--/i.test(d))) continue
+    const short = EMAIL_SHORT.exec(d)?.[0]
+    if (emailExempt(t, d, e) && (!short || short === d || emailExempt(t, short, at + 1 + short.length))) continue
     out.push([a, e])
   }
   return out
