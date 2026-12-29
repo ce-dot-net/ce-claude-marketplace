@@ -211,19 +211,40 @@ test('block window, the general property: adding an earlier unrelated key word n
 })
 
 // U2: a value told in a sentence without a separator, one rule for every language (English and German too): after a secret key word, in the same
-// sentence and at most 40 characters on, an ASCII token of 8 or more characters with a digit, a letter and both cases or a symbol; only that token goes
-test('U2: a value told in a sentence without a separator is hidden, only the token', () => {
+// sentence and at most 40 characters on, an unbroken ASCII run that has the secret shape (8 or more characters, a digit, a letter and both cases or a
+// symbol), as it is or without the wrapping at its ends: the WHOLE run goes, its wrapping included (accepted over-redaction)
+test('U2: a value told in a sentence without a separator is hidden, the whole run', () => {
   const R = '[redacted]'
   for (const [t, o] of [['mi contraseña es ' + V, 'mi contraseña es ' + R], ['minha senha é ' + V, 'minha senha é ' + R], ['мой пароль ' + V, 'мой пароль ' + R],
     ['パスワードは ' + V + ' です', 'パスワードは ' + R + ' です'], ['my password is ' + V, 'my password is ' + R], ['das Passwort lautet ' + V, 'das Passwort lautet ' + R],
-    ['the new password is "' + V + '", keep it', 'the new password is "' + R + '", keep it'], ['密码是' + V + '。', '密码是' + R + '。'], ['비밀번호는 ' + V + '입니다', '비밀번호는 ' + R + '입니다'],
-    ['my password is now ' + V + '.', 'my password is now ' + R + '.'], ['her passphrase was zq9-xk7w-pq', 'her passphrase was ' + R], ['la contraseña nueva será fake!pass42', 'la contraseña nueva será ' + R], ['my password is not what you think it is, honestly ' + V, 'my password is not what you think it is, honestly ' + R]] as [string, string][])
+    ['the new password is "' + V + '", keep it', 'the new password is ' + R + ' keep it'], ['密码是' + V + '。', '密码是' + R + '。'], ['비밀번호는 ' + V + '입니다', '비밀번호는 ' + R + '입니다'],
+    ['my password is now ' + V + '.', 'my password is now ' + R], ['her passphrase was zq9-xk7w-pq', 'her passphrase was ' + R], ['la contraseña nueva será fake!pass42', 'la contraseña nueva será ' + R],
+    ['my password is not what you think it is, honestly ' + V, 'my password is not what you think it is, honestly ' + R], ['password for admin: ' + V, 'password for admin: ' + R],
+    ['my password is Zq9/xK7/wP2', 'my password is ' + R], ['my password is /etc/app/Conf9/x', 'my password is ' + R], ['the password file /etc/Zq9xK7wPa/x', 'the password file ' + R],
+    ['senha do admin = ' + V + ' ok', 'senha do admin = ' + R + ' ok'], ['password reset for user 123e4567-e89b-12d3-a456-426614174000', 'password reset for user ' + R],
+    ['la contraseña nueva será cafe2024!', 'la contraseña nueva será ' + R], ['my password is Winter2!', 'my password is ' + R], ['das Passwort ist Sommer2026!', 'das Passwort ist ' + R],
+    ['(the password is the token abc12345).', '(the password is the token ' + R]] as [string, string][])
     expect([t, redact(t)]).toEqual([t, o])
+  // a symbol at either end that qualifies the value, or wrapping around a value that qualifies anyway: the whole run goes
+  for (const v of ['fakepass42', V]) for (const w of ['*', '_', '(', ')', ';', '`', '\\', '!']) for (const x of [w + v, v + w])
+    expect([x, redact('my password is ' + x + ' then')]).toEqual([x, 'my password is ' + R + ' then'])
+  const q = redact('https://h.example.test/x?пароль=Zq9x!K7wP&page=2')  // the separator attached to the key word: the key rules' span, the rest stays
+  expect([q.includes('Zq9x'), q.includes('&page=2')]).toEqual([false, true])
 })
 test('U2: ordinary text after a secret word stays readable (no secret shape, another sentence, too far, a version, a path, a URL, a hash)', () => {
-  for (const t of ['das Passwort ist falsch', 'password is required', 'o token expirou', 'password policy v2.10.3-rc1', 'the password file /etc/app/Conf9/x',
-    'reset the password at https://h.ficta.test/a?b=C1d', 'password fix in 1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b', 'password fix in 1a2b3c4', 'Reset the password. ' + V,
-    'password\n' + V, 'my password is not what you think it is, really, honestly ' + V, 'the token is ' + V, 'password reset for user 123e4567-e89b-12d3-a456-426614174000',
-    'the password expires in 12:30:00', 'senha expirada em 2026-12-29', 'password_hash column', 'my password is correcthorsebattery'])
+  for (const t of ['das Passwort ist falsch', 'password is required', 'o token expirou', 'password policy v2.10.3-rc1', 'password policy v2.10.3-rc1.', 'the password file /etc/app/Conf9/x',
+    'see the password docs at ../docs/v2/setup.md', 'reset the password at https://h.ficta.test/a?b=C1d', 'password fix in 1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b',
+    'password fix in 1a2b3c4', 'password fix in 1a2b3c4.', 'the secret digest ' + 'ab12'.repeat(16) + ',', 'Reset the password. ' + V, 'password\n' + V,
+    'my password is not what you think it is, really, honestly ' + V, 'the token is ' + V, 'the password expires in 12:30:00', 'senha expirada em 2026-12-29',
+    'password_hash column', 'my password is correcthorsebattery'])
     expect(redact(t)).toBe(t)
+})
+// pin, pincode and pwd are no U2 words (the count on ordinary text: versions, files, $PWD after them); as keys before a separator they stay hidden
+test('U2: pin, pincode and pwd are no prose key words; their separator forms stay hidden', () => {
+  for (const t of ['pin lodash@4.17.21', 'pin actions/checkout@v4', 'echo $PWD > out_v2.txt', 'pin the file ab12_report.py', 'pwd shows dir_v2x9'])
+    expect(redact(t)).toBe(t)
+  // 'pin: X' by the separator rule; 'my pin is X' by the older prose rule of 8.4.21 ('pin' / 'PIN-Code' + is / ist / lautet), not by U2
+  for (const t of ['pin: ' + V, 'pincode=' + V, 'pwd: ' + V, 'my pin is ' + V, 'the pincode is ' + V]) expect([t, redact(t).includes(V)]).toEqual([t, false])
+  // the PHP define() form is layer 8's: exactly the value goes, the quotes and the call stay
+  expect(redact("define('DB_PASSWORD', '01ehptlfp4ah');")).toBe("define('DB_PASSWORD', '[redacted:php-define]');")
 })

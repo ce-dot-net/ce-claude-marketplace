@@ -7987,12 +7987,14 @@
   "id": "class:75",
   "source": "class",
   "input": "`Пароль`: Kd7!wq9Zx2Lm",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "Kd7!wq9Zx2Lm"
   ],
-  "note": "a key in backticks is no key, as for the English words"
+  "must_keep": [
+   "`Пароль`"
+  ],
+  "note": "U2: the separator is not attached to the key word as the key rule reads it, so the value of the secret shape told in the same sentence goes (only the token)"
  },
  {
   "id": "class:76",
@@ -8351,23 +8353,27 @@
   "id": "class:110",
   "source": "class",
   "input": "пароль⁪: Kd7!wq9Zx2Lm",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "Kd7!wq9Zx2Lm"
   ],
-  "note": "an invisible character outside the listed set before the separator"
+  "must_keep": [
+   "пароль"
+  ],
+  "note": "U2: the separator is not attached to the key word as the key rule reads it, so the value of the secret shape told in the same sentence goes (only the token)"
  },
  {
   "id": "class:111",
   "source": "class",
   "input": "senha⁪= Kd7!wq9Zx2Lm",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "Kd7!wq9Zx2Lm"
   ],
-  "note": "an invisible character outside the listed set before the separator"
+  "must_keep": [
+   "senha"
+  ],
+  "note": "U2: the separator is not attached to the key word as the key rule reads it, so the value of the secret shape told in the same sentence goes (only the token)"
  },
  {
   "id": "class:112",
@@ -10748,5 +10754,118 @@
    "das Passwort lautet"
   ],
   "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
+ },
+ {
+  "id": "own4:prose.hide.6",
+  "source": "own4",
+  "input": "password for admin: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "password for admin:"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence is hidden (only the token); a separator not attached to the key word, a needed trailing symbol and slashes do not keep it"
+ },
+ {
+  "id": "own4:prose.hide.7",
+  "source": "own4",
+  "input": "la contraseña nueva será fakepass42!",
+  "group": "hide",
+  "must_hide": [
+   "fakepass42"
+  ],
+  "must_keep": [
+   "la contraseña nueva será"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence is hidden (only the token); a separator not attached to the key word, a needed trailing symbol and slashes do not keep it"
+ },
+ {
+  "id": "own4:prose.hide.8",
+  "source": "own4",
+  "input": "my password is Zq9/xK7/wP2",
+  "group": "hide",
+  "must_hide": [
+   "Zq9",
+   "xK7",
+   "wP2"
+  ],
+  "must_keep": [
+   "my password is"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence is hidden (only the token); a separator not attached to the key word, a needed trailing symbol and slashes do not keep it"
+ },
+ {
+  "id": "own4:prose.hide.9",
+  "source": "own4",
+  "input": "https://h.example.test/x?пароль=Zq9x!K7wP&page=2",
+  "group": "hide",
+  "must_hide": [
+   "Zq9x"
+  ],
+  "must_keep": [
+   "&page=2"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence is hidden (only the token); a separator not attached to the key word, a needed trailing symbol and slashes do not keep it"
+ },
+ {
+  "id": "own4:prose.keep.7",
+  "source": "own4",
+  "input": "see the password docs at ../docs/v2/setup.md",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "../docs/v2/setup.md"
+  ],
+  "note": "U2: a path-like token (a relative prefix, plain segments) that does not follow the key word or a copula stays readable"
+ },
+ {
+  "id": "own4:prose.hide.10",
+  "source": "own4",
+  "input": "la contraseña nueva será cafe2024!",
+  "group": "hide",
+  "must_hide": [
+   "cafe2024"
+  ],
+  "must_keep": [
+   "la contraseña nueva será"
+  ],
+  "note": "U2: the run qualifies as it is or without its wrapping, and the whole run is hidden (its wrapping included)"
+ },
+ {
+  "id": "own4:prose.hide.11",
+  "source": "own4",
+  "input": "my password is *fakepass42",
+  "group": "hide",
+  "must_hide": [
+   "fakepass42"
+  ],
+  "must_keep": [
+   "my password is"
+  ],
+  "note": "U2: the run qualifies as it is or without its wrapping, and the whole run is hidden (its wrapping included)"
+ },
+ {
+  "id": "own4:prose.keep.8",
+  "source": "own4",
+  "input": "pin lodash@4.17.21",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "pin lodash@4.17.21"
+  ],
+  "note": "U2: pin, pincode and pwd are no prose key words (a version, a file or $PWD after them); their separator forms stay hidden"
+ },
+ {
+  "id": "own4:prose.keep.9",
+  "source": "own4",
+  "input": "the secret digest ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12,",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+  ],
+  "note": "U2: a lone hex digest of 7 to 64 characters (a commit hash, a sha256) stays readable"
  }
 ]

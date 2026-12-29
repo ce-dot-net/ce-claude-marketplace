@@ -109,11 +109,20 @@ export const CRED_VALUE = /[^ \t\r\n]{6,256}/y
 // class (the English words below and every secret-class word of lib/redact_words.ts, German included), in the same sentence and at most
 // PROSE_GAP characters after the end of the word, an unbroken ASCII token (PROSE_TOKEN, without the quotes and closing punctuation around it) of
 // at least 8 characters with a digit, a letter and either both cases or a symbol: only that token goes. A sentence ends at '.', '!' or '?' before a
-// blank or the text end, at '。', '！', '？' and at a line break. A ':' or '=' between the word and the token is the separator form (the key rules'). Stays (PROSE_KEEP): a version number, a path, a URL, a hex run with dashes (a UUID).
+// blank or the text end, at '。', '！', '？' and at a line break. A ':' or '=' attached to the word (PROSE_ATTACHED, as the key rule's tail) is the separator
+// form: the key rules'. The token is the unbroken ASCII run as matched: it qualifies when it, or it without the wrapping at its ends, has the shape,
+// and then the WHOLE run is hidden (wrapping included). Stays (PROSE_KEEP, judged on the run itself): a version number, a URL without credentials, a
+// lone commit hash or digest (7-64 hex, at most a '.', ',' or '?' after it); a path only when path-like (PROSE_PATH: a root or relative prefix, every segment a
+// plain word or file name, none of the secret shape) and not right after the word or a copula (PROSE_DIRECT).
 export const PROSE_GAP = 40
 export const PROSE_TOKEN = /[!-~]{8,}/g
-export const PROSE_EN = /(?<![\p{L}\p{M}])(?:password|passwd|passphrase|pwd|secret|credential|pin(?:code)?)s?(?![\p{L}\p{M}])/giu
-export const PROSE_KEEP = /^(?:v?[0-9]+(?:\.[0-9]+)+(?:[-+][0-9A-Za-z.+-]*)?|[~.]{0,2}\/.*|[A-Za-z]:\\.*|.*[\/\\].*[\/\\].*|[A-Za-z][A-Za-z0-9+.-]*:\/\/.*|[0-9a-f-]+|[0-9A-F-]+)$/
+// pin, pincode and pwd are left out on purpose (a count on ordinary text: 'pin' a version or a file, '$PWD'); they stay key words of the separator rules
+export const PROSE_EN = /(?<![\p{L}\p{M}])(?:password|passwd|passphrase|secret|credential)s?(?![\p{L}\p{M}])/giu
+export const PROSE_KEEP = /^(?:v?[0-9]+(?:\.[0-9]+)+(?:[-+][0-9A-Za-z.+-]*)?[,?]?|[A-Za-z][A-Za-z0-9+.-]*:\/\/[^@]*|[0-9a-f]{7,64}[.,?]?)$/
+export const PROSE_PATH = /^(?:\/|~\/|\.{1,2}\/|[A-Za-z]:\\)/
+export const PROSE_SEGMENT = /^(?:|\.{1,2}|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]{1,8})*)$/
+export const PROSE_ATTACHED = /^[*_]{0,3}(?:\\{1,7})?["']?[*_]{0,3}[ \t　]*[:=：＝]/u
+export const PROSE_DIRECT = /^[\s*_"'`([]*(?:(?:is|was|are|ist|lautet|war|es|era|será|sera|é|est|était|è|är|var|er|jest|je|это|是|为|は|が|는|은|이|가)[\s*_"'`([:]*)?$/iu
 
 // ---- layer 6: .env lines (write '[redacted:env]') ----
 // KEY=value whose key has a secret-like SEGMENT (split at '_'; AUTHOR or SESSION_TIMEOUT stay). Optional tool prefix before the key:

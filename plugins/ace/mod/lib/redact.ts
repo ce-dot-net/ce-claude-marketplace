@@ -28,7 +28,7 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, PROSE_EN, PROSE_GAP, PROSE_KEEP, PROSE_TOKEN, EMAIL_LOCAL, EMAIL_DOMAIN, EMAIL_SHORT, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, PROSE_ATTACHED, PROSE_DIRECT, PROSE_EN, PROSE_GAP, PROSE_KEEP, PROSE_PATH, PROSE_SEGMENT, PROSE_TOKEN, EMAIL_LOCAL, EMAIL_DOMAIN, EMAIL_SHORT, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm, OPEN_SECRET } from './redact_words'
@@ -933,35 +933,39 @@ function emailSpans(t: string): [number, number][] {
 // before it, not before the last sentence stop), the English words and the words of the scripts without blanks (OPEN_SECRET, also inside a longer
 // word) by a forward search from the window. Only the latest key word counts (it ends nearest to the token). Linear: a token is read at most 256
 // characters, a window at most PROSE_GAP + 128 characters back, every character once by the stop scan.
-const PROSE_LEAD = '"\'`*_([{<“‘„«', PROSE_TRAIL = '.,;:!?"\'`*_)]}>”’«»'
 const isProseStop = (t: string, i: number) => {
   const c = t[i]!
   return c === '\n' || c === '\r' || c === '。' || c === '！' || c === '？' || ((c === '.' || c === '!' || c === '?') && (i + 1 >= t.length || /\s/.test(t[i + 1]!)))
 }
-const proseShape = (v: string) => /[0-9]/.test(v) && /[A-Za-z]/.test(v) && ((/[a-z]/.test(v) && /[A-Z]/.test(v)) || /[^A-Za-z0-9]/.test(v)) && !PROSE_KEEP.test(v)
-const PROSE_RUN_CH = /[\p{L}\p{M}\p{Nd}_.-]/u
+const shapeOf = (v: string) => v.length >= 8 && v.length <= 256 && /[0-9]/.test(v) && /[A-Za-z]/.test(v) && ((/[a-z]/.test(v) && /[A-Z]/.test(v)) || /[^A-Za-z0-9]/.test(v))
+// ONE rule for the token (the unbroken ASCII run as matched): it qualifies when it has the secret shape, or when it has it without the wrapping around
+// it (PROSE_WRAPPING: quotes, brackets, emphasis, backslashes, punctuation at both ends); the wrapping only decides, the WHOLE run is hidden (a quote,
+// bracket or full stop goes with the value: accepted over-redaction). The exemptions are judged on the run itself, never on a trimmed form.
+const PROSE_WRAPPING = /^["'`*_()[\]{}<>\\.,;:!?]+|["'`*_()[\]{}<>\\.,;:!?]+$/g
+const proseQualifies = (raw: string) => (shapeOf(raw) || shapeOf(raw.replace(PROSE_WRAPPING, ''))) && !PROSE_KEEP.test(raw)
+// a path-like token: a root or relative prefix, every segment a plain word or file name, none of the secret shape
+const pathLike = (v: string) => PROSE_PATH.test(v) && v.replace(/^[A-Za-z]:/, '').split(/[\/\\]/).every(x => (x === '~' || PROSE_SEGMENT.test(x)) && !shapeOf(x))
+const PROSE_DEFINE = /\bdefine\([ \t]*\\{0,16}["'][A-Za-z0-9_ÄÖÜäöü]*$/i
+const PROSE_RUNS = /[\p{L}\p{M}\p{Nd}_.-]+/gu
+const PROSE_JOINED = /^(?:[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+[\p{L}\p{M}\p{Nd}]*)+/u  // the listed invisible characters (lib/redact_words.ts INVIS)
 export function sentenceSpans(t: string): [number, number][] {
   const out: [number, number][] = []
   if (!/[0-9]/.test(t)) return out
   let stop = -1, stopAt = 0, run = 0, keyA = -1, keyB = -1
-  const RUN = new RegExp(PROSE_RUN_CH.source + '+', 'gu')
   const finders: [RegExp, RegExpExecArray | null | undefined][] = [[new RegExp(PROSE_EN.source, 'giu'), undefined]]
   if (OPEN_SECRET.source !== '(?:)' && /[^\x00-\x7f]/.test(t)) finders.push([new RegExp(OPEN_SECRET.source, 'giu'), undefined])
   const key = (a: number, b: number) => { if (b > keyB) { keyA = a; keyB = b } }
   for (const m of t.matchAll(PROSE_TOKEN)) {
-    let a = m.index, b = a + m[0].length
-    while (a < b && PROSE_LEAD.includes(t[a]!)) a++
-    while (b > a && PROSE_TRAIL.includes(t[b - 1]!)) b--
-    if (b - a < 8 || b - a > 256 || !proseShape(t.slice(a, b))) continue
+    const a = m.index, b = a + m[0].length
+    if (b - a > 256 || !proseQualifies(m[0])) continue
     for (; stopAt < a; stopAt++) if (isProseStop(t, stopAt)) stop = stopAt
     const ws = Math.max(stop + 1, a - PROSE_GAP - 64)
-    // the runs of letters inside the window, each read once (a run cut by the window start is read from its start, at most 64 back)
-    if (run < ws) { let r = ws; while (r > run && r > stop + 1 && r > ws - 64 && PROSE_RUN_CH.test(t[r - 1]!)) r--; run = r }
-    RUN.lastIndex = run
-    for (let r; run < a && (r = RUN.exec(t)) && r.index < a; ) {
-      const e = Math.min(r.index + r[0].length, a)
-      if (keyClass(t, r.index, e) === 'secret') key(r.index, e)
-      run = e
+    // the runs of letters inside the window, each read once and never past the token start (a run cut by the window start is read from its start,
+    // at most 64 back): the scan reads a slice of the window only
+    if (run < ws) { let r = ws; while (r > run && r > stop + 1 && r > ws - 64 && /[\p{L}\p{M}\p{Nd}_.-]/u.test(t[r - 1]!)) r--; run = r }
+    if (run < a) {
+      for (const r of t.slice(run, a).matchAll(PROSE_RUNS)) if (keyClass(t, run + r.index, run + r.index + r[0].length) === 'secret') key(run + r.index, run + r.index + r[0].length)
+      run = a
     }
     // the English words and the words of the scripts without blanks: the next match kept, searched again from the window once passed
     for (const f of finders) {
@@ -970,8 +974,14 @@ export function sentenceSpans(t: string): [number, number][] {
       while (x && x.index + x[0].length <= a) { key(x.index, x.index + x[0].length); f[0].lastIndex = x.index + 1; x = f[0].exec(t) }
       f[1] = x
     }
-    // a ':' or '=' between the word and the token (or starting it) is the separator form: the key-word rules' business, not a told value
-    if (keyA > stop && keyB <= a && a - keyB <= PROSE_GAP && !/[:=：＝]/.test(t.slice(keyB, a + 1))) out.push([a, b])
+    if (!(keyA > stop && keyB <= a && a - keyB <= PROSE_GAP)) continue
+    // a ':' or '=' attached to the word is the separator form (the key-word rules'; a word joined over a listed invisible character, 'گذرواژه‌ها', is one
+    // word: its rest is skipped first); a path-like token is a path unless it follows the word or a copula
+    const gap = t.slice(keyB, a + 1).replace(PROSE_JOINED, '')
+    // the PHP define('…KEY…', '…') form is layer 8's (php-define hides exactly the value): a key word inside the define() name is no told value
+    if (PROSE_DEFINE.test(t.slice(Math.max(0, keyA - 80), keyA))) continue
+    if (PROSE_ATTACHED.test(gap) || (pathLike(m[0].replace(/[.,?]$/, '')) && !PROSE_DIRECT.test(t.slice(keyB, a)))) continue
+    out.push([a, b])
   }
   return out
 }
