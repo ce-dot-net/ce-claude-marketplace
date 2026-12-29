@@ -26,11 +26,13 @@ export const unknownPasteShape = (s: string) => REAL_TAG.test(s.replace(STRICT, 
 // prose test (THE threshold): at least 5 words and fewer than 8 % of the characters are symbols or digits (code, paths, brackets, operators, numbers); a ``` block is never prose.
 // False positives (read as prose, kept): a log or output made of plain words ("Starting server ... done"), a pasted chat message. False negatives (replaced): his own
 // pasted sentences with many URLs / paths / version numbers (>= 8 % symbols and digits), and very short pastes (< 5 words).
-// Words: runs of letters; a letter of a script written without blanks (lib/script.ts: the scripts of the prompt-length rule in lib/text.ts) counts on its own.
-export const PROSE_MAX_SYMBOL_SHARE = 0.08, PROSE_MIN_WORDS = 5
+// Words: runs of letters; a letter of a script written without blanks (lib/script.ts: the scripts of the prompt-length rule in lib/text.ts) counts on its own,
+// but only when such letters are at least PROSE_MIN_DENSE_SHARE of the block's letters (a few of them in a long Latin blob do not make it prose).
+export const PROSE_MAX_SYMBOL_SHARE = 0.08, PROSE_MIN_WORDS = 5, PROSE_MIN_DENSE_SHARE = 0.3
 export function isProse(block: string): boolean {
   if (block.includes('```')) return false
-  const n = [...block].length, words = (block.replace(DENSE_G, ' ').match(/\p{L}+/gu) ?? []).length + denseCount(block)
+  const n = [...block].length, dense = denseCount(block), letters = block.match(/\p{L}/gu)?.length ?? 0
+  const words = dense && dense >= PROSE_MIN_DENSE_SHARE * letters ? (block.replace(DENSE_G, ' ').match(/\p{L}+/gu) ?? []).length + dense : (block.match(/\p{L}+/gu) ?? []).length
   const sym = (block.match(/[\d{}[\]()<>=;/\\|_*#$@~^&%+`"']/g) ?? []).length
   return words >= PROSE_MIN_WORDS && n > 0 && sym / n < PROSE_MAX_SYMBOL_SHARE
 }

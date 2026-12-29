@@ -23,6 +23,12 @@ test('still not prose: code with dense-script names, a ``` block, fewer than 5 l
   expect(shapeText(`看 ${O('1')}好的${C('1')}`, 8000).text).toBe('看 [pasted block, 2 chars]')
 })
 
+test('the dense count applies only when dense letters make up at least 30 % of the letters; otherwise the run rule decides', () => {
+  for (const p of ['x'.repeat(1000) + '漢字漢字漢', 'abcdefghij'.repeat(30) + ' 設定です', 'Thequickbrownfoxjumpsoverthelazydog' + 'ไม่ใช่'])
+    expect([p.slice(-8), isProse(p), isProse(p)]).toEqual([p.slice(-8), false, oldProse(p)])
+  for (const p of ['このAPIはserverのconfigを読みます', '这个API会读取server的config文件'])
+    expect([p, isProse(p)]).toEqual([p, true])
+})
 // ---------- parity: the rule before this change, frozen here ----------
 const oldProse = (block: string) => {
   if (block.includes('```')) return false
