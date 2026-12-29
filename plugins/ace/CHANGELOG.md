@@ -47,6 +47,8 @@ The plugin treats people who do not write English or German the same way: more s
 - A text typed into a running turn can still travel with the old task when that task's trace was already sent, or when several texts were typed behind one running tool call.
 - A text typed into a turn the plugin did not see start (after a reload of the plugin in the middle of a turn) is still not stored.
 - The size limit of a trace counts non-ASCII text several times; very long tasks written in Cyrillic, Arabic or Chinese reach it sooner. The task text is cut last.
+- A command-line flag with a value after a secret word can be hidden: in `password --dry-run --limit=100` the part `--limit=100` is hidden.
+- A text that is redacted twice can hide one token more the second time: a value-shaped token that stands more than 40 characters after its key word comes within 40 once the value in between has become the short label.
 
 ## [8.4.32] - 2026-12-29
 
