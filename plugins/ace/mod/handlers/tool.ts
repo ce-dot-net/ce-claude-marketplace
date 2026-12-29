@@ -5,7 +5,7 @@ import { logSubagentError, subagentRender, textFields } from './agent'
 import { armState } from './prompt'
 import { LATE_MS, search } from '../io/spawn'
 import { LAUNCHING_TOOLS, noteLaunch } from '../io/continuation'
-import { type Load, type Sess, disabled, ensure, readState, searchOrigin, updateState, type HookArgs, recordTool } from '../io/state'
+import { type Load, type Sess, disabled, ensure, readState, refusedByAnnounced, searchOrigin, updateState, type HookArgs, recordTool } from '../io/state'
 import { injectedContents } from '../lib/evidence'
 import { shownScoresOf, shownUpdate } from '../lib/state'
 import { fullStepsOn, toolRec } from '../lib/trace'
@@ -51,13 +51,18 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
   const key = (e as any).agentId ?? 'main'
   if (key === 'main') { L.mainSeen++; if (L.turnSeen !== undefined) L.turnSeen++ }
   else { const m = L.agentTurnSeen ??= new Map(); m.set(key, (m.get(key) ?? 0) + 1) }
-  let s: Sess | null = null
+  let s: Sess | null = null, word = false
   try {
     s = await ensure($, L)
     if (s) {
       // opt-out: nothing full built or kept on disk either; round 8 I4: the env is read once per load
       if (L.fullStepsEnv === undefined) L.fullStepsEnv = fullStepsOn(await $.env.get('ACE_TRACE_FULL_STEPS'))
-      const rec = toolRec(e.tool, e, r.result, !!r.isError, r.deny ?? (quiet ? 'refused' : undefined), t0, Date.now(), typeof r.text === 'string' ? r.text : undefined, L.fullStepsEnv)
+      // contract, only while the server announces refused_by (read for refused calls only): the step carries refused_by and is denied; a rule /
+      // hook / auto refusal, another plugin's deny included (its reason as the text), keeps the command and the reason through the usual redaction
+      word = !!by && await refusedByAnnounced($, s)
+      const text = typeof r.text === 'string' ? r.text : undefined
+      const rec = word && !quiet ? toolRec(e.tool, e, r.result, true, undefined, t0, Date.now(), r.deny ? String(r.deny) : text, L.fullStepsEnv, by)
+        : toolRec(e.tool, e, r.result, !!r.isError, r.deny ?? (quiet ? 'refused' : undefined), t0, Date.now(), text, L.fullStepsEnv, word ? by : undefined)
       await recordTool($, L, s, key, rec)
       // 8.4.21 proof of delivery: this main step ended after a typed text of the SAME turn, so that text was delivered with its result (io/usermsg.ts)
       if (key === 'main' && L.umWait && L.mainTurn !== undefined) await markDelivered($, L, s, await $.clock.now(), (L.tools.get('main') ?? []).length)
@@ -72,7 +77,7 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
   try {
     const late = s && !r.deny ? await lateInject($, L, s, key) : null
     if (late) contexts.push(late)
-    const a = await actionAtEnd($, L, e, key, act, (L.tools.get(key) ?? []).length, r.deny || r.isError ? { denied: !!r.deny || quiet } : undefined)  // never waits for the search
+    const a = await actionAtEnd($, L, e, key, act, (L.tools.get(key) ?? []).length, r.deny || r.isError ? { denied: !!r.deny || quiet || word } : undefined)  // never waits for the search
     if (a) contexts.push(a)
   } catch { /* injection never breaks a tool call */ void noteSwallowed($, L, 'tool.inject') }
   return contexts.length ? { ...r, context: [...(r.context ?? []), ...contexts] } : r
