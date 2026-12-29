@@ -38,6 +38,7 @@ const ZWS = new RegExp(`[${ZW}]`, 'g')
 const loose = (p: string) => new RegExp([...p].map(c => c === ' ' ? `[\\s${ZW}]+` : c === "'" ? "['\\u2019\\u2018\\u02BC\\u2032]"
   : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(`[${ZW}]*`), 'i')
 const BELT = loose(DECLINE_BELT), STARTS = DECLINE_STARTS.map(loose)
+const PLAIN_BELT = /the user said:/i
 // ponytail: the window's slice plus a 400-unit tail, so a form that begins before 400 is seen even padded by whitespace or marks; a form
 // stretched past the tail by thousands of spaces is missed
 const win = (t: string) => t.slice(0, 2 * DECLINE_WINDOW + LONGEST)
@@ -49,7 +50,9 @@ export function personDeclined(...texts: unknown[]): boolean {
   // first, and never excused: the exact stored result (zero-width marks removed, trimmed) and the belt within the window
   if (ts.some(t => (t.length <= 200 && t.replace(ZWS, '').trim() === DECLINE_RESULT) || inWin(BELT, t))) return true
   // the correction of an interrupted call excuses a fixed start, only when its string carries the belt nowhere
-  if (ts.some(t => t.includes(DECLINE_CORRECTION) && !BELT.test(t))) return false
+  // the whole-string belt search is linear: marks stripped, whitespace collapsed, then one plain literal search (a loose pattern over an
+  // unbounded text would backtrack on a long run of marks or spaces)
+  if (ts.some(t => t.includes(DECLINE_CORRECTION) && !PLAIN_BELT.test(t.replace(ZWS, '').replace(/\s+/g, ' ')))) return false
   return ts.some(t => STARTS.some(rx => inWin(rx, t)))
 }
 // the local log's per-task counts of refusal classes (tool records' rcls): counts only, absent when none

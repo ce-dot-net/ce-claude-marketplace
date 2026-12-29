@@ -227,3 +227,11 @@ xtest('the local log: no refusal, no refused object', async ($, on) => {
 test('no silent no-op: on a kit with $.tool.check the end-to-end cases above ran', async ($) => {
   if (typeof ($ as any).tool?.check === 'function') expect(RAN.n).toBeGreaterThan(20)
 })
+
+// the whole-text belt search behind the correction exception is linear: a long run of marks or spaces cannot make it backtrack
+test('the correction exception: a belt hidden behind 200,000 zero-width marks or spaces past the window is still found; without a belt the call stays excused', () => {
+  const pad = 'x'.repeat(600)
+  expect(personDeclined(`${CORR} ${pad} the${'​'.repeat(200_000)} user said: PERSONMARK_77`, 'command failed')).toBe(true)
+  expect(personDeclined(`${CORR} ${pad} the${' '.repeat(200_000)}user said: PERSONMARK_77`, 'command failed')).toBe(true)
+  expect(personDeclined(`${CORR} ${pad} the${'​'.repeat(200_000)} user sai`, 'command failed')).toBe(false)
+})
