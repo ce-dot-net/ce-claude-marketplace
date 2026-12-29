@@ -301,10 +301,12 @@ export const PII_RULES: [string, string, RegExp, RegExp][] = [
 ]
 
 // U7 (pass 2, lib/redact.ts phoneSpans, hidden as '[redacted]'): the phone key words of other languages, then the gap and the number of 'phone-kw'.
-// Latin, Greek and Cyrillic words start at a word boundary and may carry up to 4 more letters (telefone, telefonu, телефону, τηλέφωνο); 'тел' only
-// as a whole word (not телевизор). The words of scripts written without blanks or with prefixes (Arabic الهاتف, Hebrew בטלפון, Devanagari, Thai, CJK,
-// Hangul) may stand behind other letters. Linear: a fixed word list, then bounded runs.
-export const PHONE_KW_INTL = new RegExp(String.raw`((?<![\p{L}\p{M}])(?:telef(?:o|oo|ó)n|tel[eé]fon|t[eé]l[eé]phon|telepon|τηλ[εέ]φων|телефон)[\p{L}\p{M}]{0,4}|(?<![\p{L}\p{M}])тел(?![\p{L}\p{M}])|電話|电话|手机|手機|携帯|ケータイ|전화|휴대폰|핸드폰|هاتف|جوال|טלפון|(?:फ़?|फ़)ोन|दूरभाष|मोबाइल|โทรศัพท์|เบอร์โทร|มือถือ)([^\n0-9]{0,20})(\d(?:[ ().\/   -]{0,2}\d){5,14})(?!\d)`, 'giu')
+// Latin, Greek and Cyrillic words start at a word boundary and may carry up to 4 more letters (telefone, telefonu, телефону, τηλέφωνο, móviles, celulares,
+// cellulari, portables, мобильного); the Vietnamese điện thoại (also unaccented) at a word boundary; 'тел' only
+// as a whole word (not телевизор). The words of scripts written without blanks or with prefixes (Arabic الهاتف, Hebrew בטלפון / בנייד, Devanagari, Thai, CJK,
+// Hangul) may stand behind other letters. Words with an ordinary meaning (portable, celular as an adjective, נייד 'mobile') hide only a number of 6 or more digits within the gap.
+// Linear: a fixed word list, then bounded runs.
+export const PHONE_KW_INTL = new RegExp(String.raw`((?<![\p{L}\p{M}])(?:telef(?:o|oo|ó)n|tel[eé]fon|t[eé]l[eé]phon|telepon|τηλ[εέ]φων|телефон|m[oó]vil|celular|cellular[ei]|portable|мобильн)[\p{L}\p{M}]{0,4}|(?<![\p{L}\p{M}])тел(?![\p{L}\p{M}])|(?<![\p{L}\p{M}])(?:điện|dien)[ \t]+(?:thoại|thoai)|נייד|電話|电话|手机|手機|携帯|ケータイ|전화|휴대폰|핸드폰|هاتف|جوال|טלפון|(?:फ़?|फ़)ोन|दूरभाष|मोबाइल|โทรศัพท์|เบอร์โทร|มือถือ)([^\n0-9]{0,20})(\d(?:[ ().\/   -]{0,2}\d){5,14})(?!\d)`, 'giu')
 
 // U8 (pass 2, lib/redact.ts emailSpans, hidden as '[redacted]'): the 'email' row read with letters, marks and digits of every script, found from
 // each '@'. The local part is the run of EMAIL_LOCAL characters right before it, at most its last 64 (a longer run is prose glued to the address:

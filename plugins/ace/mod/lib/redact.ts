@@ -866,7 +866,7 @@ function proseSpans(t: string): [number, number][] {
 }
 // U7: a phone number after a phone key word of another language (rules: redact_rules.ts PHONE_KW_INTL); a version behind '/' stays, as in 'phone-kw'
 // (a text without a digit or without a stem of the words is skipped at once: the full rule costs about as much again as the rest on long CJK text)
-const PHONE_STEM = /t[eé]l|τηλ|тел|電話|电话|手[机機]|携帯|ケータイ|전화|휴대폰|핸드폰|هاتف|جوال|טלפון|फ|\u095e|दूरभाष|मोबाइल|โทรศัพท์|เบอร์โทร|มือถือ/iu
+const PHONE_STEM = /t[eé]l|τηλ|тел|m[oó]vil|cel{1,2}ular|portable|мобильн|điện|dien|נייד|電話|电话|手[机機]|携帯|ケータイ|전화|휴대폰|핸드폰|هاتف|جوال|טלפון|फ|\u095e|दूरभाष|मोबाइल|โทรศัพท์|เบอร์โทร|มือถือ/iu
 function phoneSpans(t: string): [number, number][] {
   const out: [number, number][] = []
   if (!/[0-9]/.test(t) || !PHONE_STEM.test(t)) return out

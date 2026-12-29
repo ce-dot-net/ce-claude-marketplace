@@ -8,6 +8,7 @@ const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)
 const UNITS = ['телефон ', 'телефон: 1 2 3 ', 'тел ', '電話', '電話：', 'telefone a ', 'هاتف ', 'โทรศัพท์', 'x密码：', 'x密码：a', '用户密码：aaaa',
   '用户令牌: a b ', 'ฉันลืมรหัสผ่าน: ', 'x密码："a ', 'x密码：「a」', 'x密码：「a ', 'x密码：((((', 'x密码：(a) ', 'x密码：\\\\\\', 'x密码：\\"a\\" ',
   'x密码：' + 'a'.repeat(5000) + ' ', '用户令牌: “a” b ',
-  'ああああ@', 'й@й.', 'a@例.', 'josé@a.xn--', '张伟@example.com谢', '@']
+  'ああああ@', 'й@й.', 'a@例.', 'josé@a.xn--', '张伟@example.com谢', '@',
+  'móvil ', 'portable: 1 2 3 ', 'điện thoại ', 'נייד ', 'мобильный 1 ']
 for (const unit of UNITS)
   test(`unsafe step: 1 MB of ${JSON.stringify(unit)} grows linearly`, { timeoutMs: 600_000 }, () => { expectGrowth(f => fill(unit, 1_000_000 * f), redact, unit) })

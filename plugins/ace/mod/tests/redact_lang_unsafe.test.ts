@@ -26,6 +26,22 @@ test('U7: short numbers and words that only begin like a phone word stay readabl
     expect(redact(t)).toBe(t)
 })
 
+test('U7: the phone key words móvil, celular, cellulare, portable, мобильный, điện thoại, נייד and their variants', () => {
+  const CASES: [string, string][] = [
+    ['móvil', 'móvil: 612 345 678'], ['Movil', 'Movil 612345678'], ['móviles', 'móviles: 612 345 678'], ['celular', 'celular: (11) 91234-5678'],
+    ['celulares', 'celulares: 11 91234 5678'], ['cellulare', 'cellulare: 333 123 4567'], ['cellulari', 'cellulari 333 123 4567'], ['portable', 'portable : 06 12 34 56 78'],
+    ['Portable', 'Tél. Portable 0612345678'], ['мобильный', 'мобильный: 8 912 345-67-89'], ['мобильного', 'номер мобильного 89123456789'], ['мобильник', 'мобильник 8 912 345 67 89'],
+    ['điện thoại', 'điện thoại: 0912 345 678'], ['Điện thoại', 'Điện thoại 0912345678'], ['dien thoai', 'so dien thoai 0912 345 678'], ['נייד', 'נייד: 052-123-4567'], ['בנייד', 'בנייד 0521234567'],
+  ]
+  const bad = CASES.filter(([kw, t]) => { const o = redact(t); return /[0-9]{3}/.test(o) || !o.includes(kw) || !o.includes('[redacted') }).map(([, t]) => `${t} -> ${redact(t)}`)
+  expect(bad).toEqual([])
+})
+test('U7: the ordinary meanings of the new phone words stay readable (no number of 6 digits or more within the gap)', () => {
+  for (const t of ['a portable build for Windows 11', 'portable version 2.4.1', 'the portable edition ships 3 tools', 'portable/1.2.3.4 runtime', 'a membrana celular tem 3 camadas',
+    'respiração celular: 2 fases', 'cellulare nuovo, 2 anni', 'мобильный интернет 4G', 'điện thoại mới 2 sim', 'מחשב נייד 15 אינץ', 'móvil de 5 pulgadas'])
+    expect(redact(t)).toBe(t)
+})
+
 // The CJK / Thai suffix rule: a listed word at the end of a longer word counts and its value is hidden as after a whole key word (the line rest and
 // the block below, as 8.4.31). Every bound on that span tried in this step opened a bypass (reviews: quotes of other scripts, escaped quotes, a value
 // after a closer, long values, unknown openers), so the over-redaction of running text stays; the test below pins it.
