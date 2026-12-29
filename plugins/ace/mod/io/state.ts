@@ -123,7 +123,8 @@ export type Load = {
   acctHome?: string                              // 8.4.21: the OS account home (io/usermsg.ts), resolved once per load
   mainTurn?: string                              // 8.4.21: the main turn in flight (turn.start .. turn.complete): the turn a mid-turn text can be delivered into (io/usermsg.ts)
   umWait?: boolean                               // 8.4.21: this load holds a typed text still waiting for its delivery (tool.call looks at the buffer only then)
-  umInflight?: Set<Inflight>                     // per main learn: the typed texts it took and has not dispatched yet; gone: those a later turn ran as its own text (io/usermsg.ts)
+  qcHost?: boolean                               // the host raises prompt.attachment queued_command (seen in this session or on this host version): io/usermsg.ts hostDelivers
+  umInflight?: Set<Inflight>                   // per main learn: the typed texts it took and has not dispatched yet; gone: those a later turn ran as its own text (io/usermsg.ts)
   receiptAt?: number                             // 8.4.25: when the last receipt drain started (throttle)
   receiptIdle?: boolean                          // 8.4.25: the last drain left nothing pending and nothing was enqueued since
   receiptDrain?: Promise<void>                   // 8.4.25: the show receipt drain in flight (single flight; session.end awaits it)
@@ -232,10 +233,17 @@ export const pendingFile830 = (s: Sess) => `${s.sdir}/mod-pending-main.json`
 // round 6: the waiting prompt as sha256 of its first 200 chars (+ length), never as text; turn.start looks for that window in
 // its text. ponytail: one hash per position, the first PENDING_SCAN positions only (the prompt sits at or near the start).
 export const PENDING_HEAD = 200, PENDING_SCAN = 4096
-export const pendingHead = (text: string, state: string) => ({ head: sha256Hex(text.slice(0, PENDING_HEAD)), n: Math.min(text.length, PENDING_HEAD), state })
-export function pendingMatches(pend: any, text: string): boolean {
-  if (typeof pend?.text === 'string' && pend.text) return text.includes(pend.text.slice(0, PENDING_HEAD))  // a file written before round 6
+// the hash sees Unicode NFC with line ends unified (\r\n, \r -> \n): a prompt typed decomposed and its turn text composed compare equal (io/usermsg.ts hashForm);
+// a head written before this form still matches a text that NFC and the line ends leave as it is (ASCII without \r)
+// only the part a scan can reach is normalised: PENDING_SCAN + PENDING_HEAD hash-form characters come from at most 4x as many raw ones (NFC composes at most a
+// few code units into one; \r\n is two). ponytail: a cut inside a combining run at that far end changes only positions beyond the window.
+const HEAD_RAW = 4 * (PENDING_SCAN + PENDING_HEAD)
+const headForm = (text: string) => text.slice(0, HEAD_RAW).normalize('NFC').replace(/\r\n?/g, '\n')
+export const pendingHead = (raw: string, state: string) => { const text = headForm(raw); return { head: sha256Hex(text.slice(0, PENDING_HEAD)), n: Math.min(text.length, PENDING_HEAD), state } }
+export function pendingMatches(pend: any, raw: string): boolean {
+  if (typeof pend?.text === 'string' && pend.text) return raw.includes(pend.text.slice(0, PENDING_HEAD))  // a file written before round 6
   if (typeof pend?.head !== 'string' || !Number.isInteger(pend.n) || pend.n < 1) return false
+  const text = headForm(raw)
   for (let i = 0; i + pend.n <= text.length && i <= PENDING_SCAN; i++) if (sha256Hex(text.slice(i, i + pend.n)) === pend.head) return true
   return false
 }
