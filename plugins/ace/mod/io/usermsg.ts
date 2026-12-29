@@ -207,21 +207,27 @@ export function markDelivered($: any, L: Load, s: Sess, endMs: number, steps: nu
 
 // turn.start (main) with a text: a waiting text that IS this turn's text is this task's own text, not a message of the ended turn. It moves to the queue under the NEW
 // task id (dropped there when that task is learned: no double booking; sent once as own_turn_unlearned when it is not). The same for a queued undelivered one.
+// Its own turn proves it never arrived in the turn it was typed into, so this holds whatever its delivery step says (a call that was already running when it
+// was typed and ended after it marks a step, yet the host may run the text as its own turn): from the buffer, from a learn still in flight (umInflight, taken
+// before its self-eval: settleTyped drops it there) and from the queue (a step-marked text of a skipped task waits there with no task).
 export function dropPromoted($: any, L: Load, s: Sess, text: string, task: string | null): Promise<void> {
   return enqueue(L, userMsgFile(s), async () => {
-    let moved: Rec[] = []
+    const fly = L.umInflight
+    const late = fly ? fly.raw.filter(x => x.step !== undefined && !fly.gone.has(x) && pendingMatches({ head: x.head, n: x.n }, text)) : []
+    for (const x of late) fly!.gone.add(x)
+    let moved: Rec[] = late.map(x => asRec(x, task, 'own_turn_unlearned'))
     if (await $.fs.exists(userMsgFile(s))) {
       const b = await readBuf($, s)
-      const hit = b.entries.filter(x => x.step === undefined && pendingMatches({ head: x.head, n: x.n }, text))
+      const hit = b.entries.filter(x => pendingMatches({ head: x.head, n: x.n }, text))
       if (hit.length) {
         b.entries = b.entries.filter(x => !hit.includes(x))
         L.umWait = b.entries.some(x => x.step === undefined)
         await writeBuf($, s, b)
-        moved = hit.map(x => asRec(x, task, 'own_turn_unlearned'))
+        moved = [...moved, ...hit.map(x => asRec(x, task, 'own_turn_unlearned'))]
       }
     }
     const q = await readQueue($, s)
-    const mine = q.records.filter(r => r.source === 'midturn_undelivered' && pendingMatches({ head: r.head, n: r.n }, text))
+    const mine = q.records.filter(r => (r.source === 'midturn_undelivered' || (!r.task && r.turn)) && pendingMatches({ head: r.head, n: r.n }, text))
     for (const r of mine) { r.task = task; r.source = 'own_turn_unlearned' }
     if (!moved.length && !mine.length) return
     q.records.push(...moved)
@@ -246,6 +252,14 @@ export function takeUserMessages($: any, L: Load, s: Sess, task: string | undefi
   })
 }
 
+// dispatch (main): the taken texts that are still this task's: a turn that started since the take with one of them as its text took it (dropPromoted)
+export function settleTyped(L: Load, t: Taken): Taken {
+  const fly = L.umInflight
+  if (!t || fly?.raw !== t.raw) return t
+  L.umInflight = undefined
+  const gone = t.raw.filter(x => fly.gone.has(x)).map(x => `${new Date(x.ts).toISOString()}\n${x.text}`)
+  return gone.length ? { ...t, entries: t.entries.filter(m => !gone.includes(`${m.ts}\n${m.text}`)) } : t
+}
 // reap / abstain: a task that ends without a learn: its typed texts wait in the queue for the next learned trace
 export async function dropUserMessages($: any, L: Load, s: Sess, task: string | undefined, why: string): Promise<void> {
   const t = await takeUserMessages($, L, s, task)
