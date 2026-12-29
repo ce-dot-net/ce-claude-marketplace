@@ -8,6 +8,7 @@
 import { SUBAGENT_QUERY_MAX, controlReadings, cps, cpSlice, normWs, subagentBrief } from './text'
 import { evidenceTokens } from './evidence'
 import { redact } from './redact'
+import { MARK_G, SENTENCE_MARKS, cutByLength, hasDense } from './script'
 
 export type QueryForm = 'head500' | 'dense'
 // THE switch: the form every sub-agent search uses. An internal constant (no env flag, no setting). A holder object only so a test can pin the control
@@ -21,17 +22,22 @@ export const DENSE_SCAN_MAX = 50000
 // the brief's distinctive tokens: evidenceTokens over 600-code-point windows (its own content cap), each once in first-seen order, strong ones first
 export function tokensOf(brief: string): string[] {
   const a = cps(subagentBrief(brief)), strong: string[] = [], weak: string[] = [], seen = new Set<string>()
-  for (let i = 0; i < a.length; i += 600) for (const [t, s] of evidenceTokens(a.slice(i, i + 600).join(''))) { if (seen.has(t)) continue; seen.add(t); (s ? strong : weak).push(t) }
+  for (let i = 0; i < a.length; i += 600) for (const [t, s] of evidenceTokens(a.slice(i, i + 600).join('').replace(MARK_G, ' '))) { if (seen.has(t)) continue; seen.add(t); (s ? strong : weak).push(t) }
   return [...strong, ...weak]
 }
 // dense, AS MEASURED (same split, scoring, order rule, joins and cuts; the lengths below are UTF-16 where the study used .length / .slice, code points
 // where it used cps / cpSlice). The first half of the token list (at least one) weighs 2, the rest 1; a sentence's score is its weight sum over
 // sqrt(max(40, length)); sentences under 12 units are dropped; picked best first while they fit, then emitted in brief order.
+// Scripts without Latin sentence habits: a sentence also ends at a full-width or Indic mark (lib/script.ts SENTENCE_MARKS) with no blank after it, and a
+// token never runs across one; a piece of a script written without blanks (Thai, a Chinese run without marks) longer than PIECE_MAX is cut by length.
+// Text without those marks and letters (English, Cyrillic, every Latin-habit text) is split and picked exactly as measured.
+export const PIECE_MAX = 200
+const SPLIT = new RegExp(`(?<=[.!?:;])\\s+|(?<=[${SENTENCE_MARKS}])\\s*|\\n+`)
 export function queryDense(brief: string, description: string | undefined, max = SEARCH_TEXT_MAX): string { return denseParts(brief, description, max).text }
 // the same rule, also saying how many sentences of the brief it took (0 = the text is the description alone)
 export function denseParts(brief: string, description: string | undefined, max = SEARCH_TEXT_MAX): { text: string; taken: number } {
   const b = cpSlice(subagentBrief(brief), DENSE_SCAN_MAX), toks = tokensOf(b), strong = new Set(toks.slice(0, Math.max(1, Math.ceil(toks.length / 2))))
-  const sents = b.split(/(?<=[.!?:;])\s+|\n+/).map(x => normWs(x)).filter(x => x.length >= 12)
+  const sents = b.split(SPLIT).map(x => normWs(x)).flatMap(x => cps(x).length > PIECE_MAX && hasDense(x) ? cutByLength(x, PIECE_MAX) : [x]).filter(x => x.length >= 12)
   const score = (x: string) => { const l = x.toLowerCase(); let n = 0; for (const t of toks) if (l.includes(t)) n += strong.has(t) ? 2 : 1; return n / Math.sqrt(Math.max(40, x.length)) }
   const head = cpSlice(redact(normWs(description ?? '')), 200)  // code points (the measured rule cut UTF-16 units: a lone surrogate could remain)
   const order = sents.map((x, i) => ({ i, x, s: score(x) })).filter(o => o.s > 0).sort((p, q) => q.s - p.s || p.i - q.i)
