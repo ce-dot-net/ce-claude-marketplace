@@ -1,0 +1,11 @@
+// The rules of the "unsafe" step (phone key words of other languages, the one-token value of the suffix rule): 1 MB of hostile input grows linearly
+// (fitted exponent and the per-char cost against benign text of the same length: timing.ts; relative, never an absolute bound).
+import { test } from './t.ts'
+import { redact } from '../lib/redact.ts'
+import { expectGrowth } from './timing.ts'
+
+const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
+const UNITS = ['телефон ', 'телефон: 1 2 3 ', 'тел ', '電話', '電話：', 'telefone a ', 'هاتف ', 'โทรศัพท์', 'x密码：', 'x密码：a', '用户密码：aaaa',
+  '用户令牌: a b ', 'ฉันลืมรหัสผ่าน: ', 'x密码："a ']
+for (const unit of UNITS)
+  test(`unsafe step: 1 MB of ${JSON.stringify(unit)} grows linearly`, { timeoutMs: 600_000 }, () => { expectGrowth(f => fill(unit, 1_000_000 * f), redact, unit) })

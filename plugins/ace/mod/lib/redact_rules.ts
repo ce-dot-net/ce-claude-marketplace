@@ -238,6 +238,7 @@ export const NV_RULES: [string, RegExp, number][] = [
 //               when it looks like one (email: has '@' and no example domain; phone: >= 6 digits; iban: a digit); deepRedact the same per key;
 //               the key may carry a suffix (PII_KEY_SUFFIX); an unquoted value runs over single spaces between digit groups (IBAN, phone),
 //               and behind an iban key an IBAN-shaped value runs to its country length even over letter groups (Round 15: 'gb82 west …')
+// The phone key words of other languages: PHONE_KW_INTL below (pass 2, '[redacted]'), the same gap and number as phone-kw.
 // KNOWN LIMITS: names and postal addresses, internationalized domains and quoted local parts (outside the key rule), bare national
 // numbers without context, '+' diff constants of 11-15 digits (redacted), '00'-prefixed numbers without a keyword, 'user@host:port' (reads as
 // the SCP form), IP-literal domains, a matrix product 'a@b.transpose' without '(' (redacted), real '.zip' / '.mov' address domains.
@@ -297,6 +298,12 @@ export const PII_RULES: [string, string, RegExp, RegExp][] = [
   ['phone-kw', 'phone', /tel|phone|mobil|handy|fax|whatsapp|call|rufnummer|anrufen|festnetz|cell|fon|durchwahl/i, /\b((?:[A-Za-z]{0,16}?(?:telefon|handy|festnetz|mobilfunk|rufnummer)|telephone|telefax|tel|phone|mobile|mobil|fax|whatsapp|durchwahl|fon|cellphone|cell(?=[ \t]*(?:[:#]|no\b|nr\b)))(?:nummer|nr\.?|number|no\.?)?|anrufen|call[ \t]+(?:me|us)|call)\b([^\n0-9]{0,20})(\d(?:[ ().\/   -]{0,2}\d){5,14})(?!\d)/gi],
   ['pii-key', '', /mail|iban|phone|tel|mobil|handy|fax|whatsapp|rufnummer|festnetz|cell|fon|durchwahl/i, new RegExp(String.raw`(?<![A-Za-z0-9_.\-])(["']?)((?:e-mail|email|mail|iban|telefon|telefax|tel|mobile|mobil|handy|fax|whatsapp|rufnummer|festnetz|durchwahl|fon|cell)(?:[_-]?(?:number|nummer|nr|no))?(?:(?<!cell)[_-]?[0-9]{1,2})?|[A-Za-z]{0,10}[_-]?phone(?:s|[_-]?[0-9]{1,2}|[_-]?(?:numbers?|nummer|nr|no))?)\1[ \t]*[:=](?!=)[ \t]*(?:"([^"\n]{1,256})"|'([^'\n]{1,256})'|((?=[A-Za-z()./+-]{0,11}[0-9])[A-Za-z0-9()./+-]{1,12}(?:[    ](?=[A-Za-z()./-]{0,11}[0-9])[A-Za-z0-9()./-]{1,12}){1,8})|([A-Za-z]{2}[0-9]{2}(?=((?: ?[A-Za-z0-9]{1,4}){1,8}))\7[^${JS_WS}"',;}\]]{0,256})|([^${JS_WS}"',;}\]]{1,256}))`, 'gi')],
 ]
+
+// U7 (pass 2, lib/redact.ts phoneSpans, hidden as '[redacted]'): the phone key words of other languages, then the gap and the number of 'phone-kw'.
+// Latin, Greek and Cyrillic words start at a word boundary and may carry up to 4 more letters (telefone, telefonu, телефону, τηλέφωνο); 'тел' only
+// as a whole word (not телевизор). The words of scripts written without blanks or with prefixes (Arabic الهاتف, Hebrew בטלפון, Devanagari, Thai, CJK,
+// Hangul) may stand behind other letters. Linear: a fixed word list, then bounded runs.
+export const PHONE_KW_INTL = new RegExp(String.raw`((?<![\p{L}\p{M}])(?:telef(?:o|oo|ó)n|tel[eé]fon|t[eé]l[eé]phon|telepon|τηλ[εέ]φων|телефон)[\p{L}\p{M}]{0,4}|(?<![\p{L}\p{M}])тел(?![\p{L}\p{M}])|電話|电话|手机|手機|携帯|ケータイ|전화|휴대폰|핸드폰|هاتف|جوال|טלפון|(?:फ़?|फ़)ोन|दूरभाष|मोबाइल|โทรศัพท์|เบอร์โทร|มือถือ)([^\n0-9]{0,20})(\d(?:[ ().\/   -]{0,2}\d){5,14})(?!\d)`, 'giu')
 
 // ---- layer 11: high entropy (write '[redacted:entropy]') ----
 // A run of >= 20 base64/base62 chars that has upper AND lower case AND a digit, Shannon entropy >= min(ENTROPY_MIN,

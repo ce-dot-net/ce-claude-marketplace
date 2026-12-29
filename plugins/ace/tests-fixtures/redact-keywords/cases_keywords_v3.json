@@ -10276,5 +10276,202 @@
   "must_keep": [
    "next"
   ]
+ },
+ {
+  "id": "v3u:hide.es.inflected.0",
+  "source": "v3u",
+  "input": "Contraseñas: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "Contraseñas"
+  ]
+ },
+ {
+  "id": "v3u:hide.fr.inflected.1",
+  "source": "v3u",
+  "input": "mots de passe: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "passe"
+  ]
+ },
+ {
+  "id": "v3u:hide.ru.inflected.2",
+  "source": "v3u",
+  "input": "пароли: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "пароли"
+  ]
+ },
+ {
+  "id": "v3u:hide.pl.inflected.3",
+  "source": "v3u",
+  "input": "hasła: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "hasła"
+  ]
+ },
+ {
+  "id": "v3u:hide.nl.inflected.4",
+  "source": "v3u",
+  "input": "wachtwoorden: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "wachtwoorden"
+  ]
+ },
+ {
+  "id": "v3u:hide.tr.inflected.5",
+  "source": "v3u",
+  "input": "şifreler: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "şifreler"
+  ]
+ },
+ {
+  "id": "v3u:hide.hu.inflected.6",
+  "source": "v3u",
+  "input": "jelszavak: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "jelszavak"
+  ]
+ },
+ {
+  "id": "v3u:hide.tr.inflected.7",
+  "source": "v3u",
+  "input": "Wi-Fi şifresi: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "şifresi"
+  ]
+ },
+ {
+  "id": "v3u:hide.tr.inflected.8",
+  "source": "v3u",
+  "input": "Şifreniz: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "Şifreniz"
+  ]
+ },
+ {
+  "id": "v3u:hide.hu.inflected.9",
+  "source": "v3u",
+  "input": "a fiók jelszava: Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "jelszava"
+  ]
+ },
+ {
+  "id": "v3u:suffix.zh.0",
+  "source": "v3u",
+  "input": "我们讨论了如何重置用户密码：首先打开设置页面然后点击按钮\n第二行说明文字\n\n下一段",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "第二行说明文字",
+   "下一段"
+  ],
+  "note": "a listed word that only ends a longer word: one token is hidden, not the rest of the line or the lines below"
+ },
+ {
+  "id": "v3u:suffix.zh.1",
+  "source": "v3u",
+  "input": "用户密码：Zq9xK7wP 然后点击按钮",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "然后点击按钮"
+  ],
+  "note": "a listed word that only ends a longer word: one token is hidden, not the rest of the line or the lines below"
+ },
+ {
+  "id": "v3u:suffix.zh.2",
+  "source": "v3u",
+  "input": "用户密码：Zq9xK7wP。下一句话很长",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "下一句话很长"
+  ],
+  "note": "a listed word that only ends a longer word: one token is hidden, not the rest of the line or the lines below"
+ },
+ {
+  "id": "v3u:suffix.ja.3",
+  "source": "v3u",
+  "input": "新しいパスワード：Zq9xK7wP\n次の行",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "次の行"
+  ],
+  "note": "a listed word that only ends a longer word: one token is hidden, not the rest of the line or the lines below"
+ },
+ {
+  "id": "v3u:suffix.th.4",
+  "source": "v3u",
+  "input": "ฉันลืมรหัสผ่าน: Zq9xK7wP แล้วโทรหาแอดมิน",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "แล้วโทรหาแอดมิน"
+  ],
+  "note": "a listed word that only ends a longer word: one token is hidden, not the rest of the line or the lines below"
+ },
+ {
+  "id": "v3u:suffix.zh.5",
+  "source": "v3u",
+  "input": "管理员令牌: Zq9xK7wP 以后再说",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "以后再说"
+  ],
+  "note": "a listed word that only ends a longer word: one token is hidden, not the rest of the line or the lines below"
  }
 ]

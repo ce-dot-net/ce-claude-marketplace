@@ -7,7 +7,8 @@
 // lower-case letter followed by a capital, a capital followed by a capital and a lower-case letter, and a change between letters and digits; a run
 // right behind a backslash drops its first letter when that is n, r or t (an escaped line break or tab). A segment matches a listed word when it
 // equals it, put in NFC and lower case, as it is or read with the fold table; a word whose last character is Han, Hiragana, Katakana, Thai or
-// Hangul also matches at the END of a segment (anything may stand before it in the segment). A phrase matches consecutive segments, also of earlier
+// Hangul also matches at the END of a segment (anything may stand before it in the segment); such a suffix-only match hides one token only
+// (lib/redact.ts tokEnd: up to a blank or a punctuation mark outside ASCII, at most 256 code points), not the rest of the line or the block below. A phrase matches consecutive segments, also of earlier
 // runs, its last word in the key; only in its plain form: the words separated by exactly one blank, '_' or '-', no character of it changed by the
 // reading. A listed word glued to other letters is no match.
 // READING (norm): the invisible characters of INVIS removed, full-width ASCII U+FF01-U+FF5E read as ASCII, the Unicode spaces of ZS as a blank, the
@@ -120,25 +121,28 @@ const eq = (x: Seg, w: string) => x.w === w || x.f === w
 const PHRASE_GAP = new Set([' ', '_', '-'])
 // The class of the key s[a, e) (a run), or null; look = also read earlier runs for a phrase. A phrase counts only in its plain form: its words
 // separated by exactly one blank, '_' or '-', and (plain, when given) its stretch of s read without any change from the original text.
-export function keyClass(s: string, a: number, e: number, look = true, plain?: (a: number, b: number) => boolean): Cls | null {
+// out.open: the class comes only from a word at the END of a longer segment (the suffix rule): the caller hides one token only (lib/redact.ts tokEnd).
+export function keyClass(s: string, a: number, e: number, look = true, plain?: (a: number, b: number) => boolean, out?: { open: boolean }): Cls | null {
   const run = segments(s, a, e)
   if (!run.length) return null
   // the earlier runs are read only when a segment of this run ends a listed phrase
   const prev = look && run.some(x => PHRASE.has(x.w) || PHRASE.has(x.f)) ? before(s, a, PHRASE_MAX - 1) : [], all = prev.length ? [...prev, ...run] : run
   // every segment of the key is judged; a secret-class match wins over a key-class one
-  const hits = new Set<Cls>()
+  const hits = new Set<Cls>(), whole = new Set<Cls>()
   for (let j = prev.length; j < all.length; j++) {
     const seg = all[j]!, one = has(ONE, seg)
-    if (one) hits.add(one)
+    if (one) { hits.add(one); whole.add(one) }
     for (const L of OPEN_LENS) { const x = OPEN.get(seg.w.slice(-L)) ?? OPEN.get(seg.f.slice(-L)); if (x) hits.add(x) }
     for (const [words, cls] of PHRASE.get(seg.w) ?? PHRASE.get(seg.f) ?? []) {
       const i0 = j - words.length + 1
       let ok = i0 >= 0
       for (let k = 1; ok && k < words.length; k++) ok = eq(all[j - k]!, words[words.length - 1 - k]!) && PHRASE_GAP.has(s.slice(all[j - k]!.b, all[j - k + 1]!.a))
-      if (ok && (!plain || plain(all[i0]!.a, seg.b))) hits.add(cls)
+      if (ok && (!plain || plain(all[i0]!.a, seg.b))) { hits.add(cls); whole.add(cls) }
     }
   }
-  return hits.has('secret') ? 'secret' : hits.has('key') ? 'key' : null
+  const cls = hits.has('secret') ? 'secret' : hits.has('key') ? 'key' : null
+  if (out) out.open = cls !== null && !whole.has(cls)
+  return cls
 }
 // a name (a structured key, a name / value pair's name) that holds a listed word
 // (plain = false: the name was read through the match reading, so a phrase in it does not count)

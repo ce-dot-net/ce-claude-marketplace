@@ -26,7 +26,7 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  KEY_SHAPES, JWT_TAIL, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm } from './redact_words'
@@ -343,7 +343,10 @@ function wordRun([run, tail]: [RegExp, RegExp], s: string, pos: number, c: ScanC
     if (!m) return null
     const a = m.index, e = a + m[0].length, t = searchFrom(tail, s, e)
     // a run that holds an English or German key word is left to the released rules (their windows and exemptions; nothing changes for those words)
-    if (t) { const cls = keyClass(s, a, e, true, c.plain); if (cls && !releasedWord(s.slice(a, e)) && ok(cls, a, e, e + t[0].length)) return fakeMatch(s, a, e + t[0].length) }
+    if (t) {
+      const info = { open: false }, cls = keyClass(s, a, e, true, c.plain, info)
+      if (cls && !releasedWord(s.slice(a, e)) && ok(cls, a, e, e + t[0].length)) return Object.assign(fakeMatch(s, a, e + t[0].length), { tok: info.open })
+    }
     pos = e
   }
 }
@@ -364,6 +367,10 @@ function wordFlagSearch([name]: [RegExp, RegExp], s: string, pos: number, c: Sca
     return fakeMatch(s, m.index, v)
   }
 }
+// The suffix rule (a listed word that only ENDS a longer word, often running CJK / Thai text): the value is one token, at most 256 code points up to a
+// blank or a punctuation mark outside ASCII (。，、「 ...), never the rest of the line or the block below. Linear: one bounded run per match.
+const TOKEN_VALUE = /(?:[!-~]|[^\s\p{P}]){0,256}/yu
+const tokEnd = (s: string, i: number) => { TOKEN_VALUE.lastIndex = i; TOKEN_VALUE.exec(s); return TOKEN_VALUE.lastIndex }
 const SCANNERS: Record<string, typeof lazySearch> = { key: keySearch, flag: flag848Search, 'key+': keySearch, 'flag+': flagAddSearch, word: wordSearch, 'key+w': wordAddSearch, 'flag+w': wordFlagSearch }
 const WORD_RUN = /[\p{L}\p{M}\p{Nd}_.-]+/gu
 // the unconditional key words of the released rules (SPAN_RULES 'key': hidden whatever the value): a run holding one is theirs. The weak
@@ -403,7 +410,7 @@ function ruleSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], bool
   // Each rule's next match is cached and searched again only once pos has passed it (same matches as a fresh search from pos:
   // the first match at or after an earlier pos that is still >= pos is the first one at or after pos). Linear on long outputs.
   const next: (RegExpExecArray | null | undefined)[] = rules.map(() => undefined)
-  let scanned = 0, lastSep = -1, schemeAt = -1, blank: RegExpExecArray | null | undefined
+  let scanned = 0, lastSep = -1, schemeAt = -1, blank: RegExpExecArray | null | undefined, eolR = -1
   const flagCache = rules.map(() => ({ ...init } as ScanCache))
   for (;;) {
     let best = null as RegExpExecArray | null, block = false  // `as`: assigned inside the forEach closure; plain `: T = null` narrows to never (TS2339 in `claude plugin validate`)
@@ -424,13 +431,14 @@ function ruleSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], bool
     let end: number
     if (schemeAt > k && schemeAt + 3 <= best.index) { const e = searchFrom(URL_VALUE_END, text, start); end = e ? e.index : text.length }  // a URL query value
     else {
-      end = text.indexOf('\n', start)
-      if (end < 0) end = text.length
+      if (eolR < start) { eolR = text.indexOf('\n', start); if (eolR < 0) eolR = text.length }  // the line end, found once per line (a bounded suffix-rule value leaves pos on the line)
+      end = eolR
       if (block) {  // Round 10 / L3: the next blank line cached like the rule matches (was searched again per match)
         if (blank === undefined || (blank !== null && blank.index < start)) blank = searchFrom(BLANK_LINE, text, start)
         end = Math.max(end, Math.min(blank ? blank.index : text.length, cpAdvance(text, start, REDACT_BLOCK)))
       }
     }
+    if ((best as any).tok) end = Math.min(end, tokEnd(text, start))
     out.push([start, end, best.index])
     pos = end
   }
@@ -690,9 +698,12 @@ function addSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], boole
     else if (bname === 'docker+') { end = text.indexOf('"', start); if (end < 0) end = text.length }
     else {
       if (eol < start) { eol = text.indexOf('\n', start); if (eol < 0) eol = text.length }  // the line end, found once per line
-      const vs = bname === 'key+' || bname === 'key+w' ? valueSpan(text, start, eol, caches[0]!) : [start, eol] as [number, number]
+      // the suffix rule: the value is read in a window of 512 code units (its span is one token anyway; the scan stays linear on a long line)
+      const tok = (best as any).tok, lim = tok ? Math.min(eol, start + 512) : eol
+      const vs = bname === 'key+' || bname === 'key+w' ? valueSpan(text, start, lim, caches[0]!) : [start, lim] as [number, number]
       if (!vs) { pos = start; continue }  // a bare true / false / null / number: no addition
       [a, end] = vs
+      if (tok && end === lim) end = Math.min(end, tokEnd(text, a))  // the suffix rule: one token unless the value has a clear end (a quote, a bracket)
     }
     if (end > a) { const l = out[out.length - 1]; if (l && l[1] >= a) l[1] = Math.max(l[1], end); else out.push([a, end]) }
     pos = Math.max(end, start)
@@ -863,6 +874,16 @@ function proseSpans(t: string): [number, number][] {
   }
   return out
 }
+// U7: a phone number after a phone key word of another language (rules: redact_rules.ts PHONE_KW_INTL); a version behind '/' stays, as in 'phone-kw'
+function phoneSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  for (const m of t.matchAll(PHONE_KW_INTL)) {
+    const gap = m[2]!, num = m[3]!
+    if (gap.endsWith('/') && KW_VERSION.test(num) && digits(num).length <= KW_VERSION_DIGITS_MAX) continue
+    out.push([m.index + m[0].length - num.length, m.index + m[0].length])
+  }
+  return out
+}
 // 8.4.22: the inflected forms the key words miss (the umlaut plural, 'PINs'): the value goes to the end of its line. A span of its own in
 // pass 2, so it only ADDS to what is hidden: as a key word of pass 1 an earlier match would move that rule's 500-character block window.
 const INFLECTED = [/(?:passw|kennw)örter[A-Za-z0-9_ÄÖÜäöüß-]{0,64}/giu, /(?<!\p{L})P(?:IN|in)s(?!\p{L})/gu]
@@ -890,7 +911,7 @@ function breakSpans(t: string, view = false): [number, number][] {
   return mergeSpans(out)
 }
 // view = t is the match reading of a text: a listed phrase is not read on it (a phrase counts only in its plain form)
-const pass2 = (t: string, view = false) => mergeSpans(addSpans(t), startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view))
+const pass2 = (t: string, view = false) => mergeSpans(addSpans(t), startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t))
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.
