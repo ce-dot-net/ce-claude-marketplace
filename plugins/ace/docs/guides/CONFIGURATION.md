@@ -89,7 +89,8 @@ Nothing is shown when everything is ok. Otherwise `ACE ▼ <state>` in the statu
 - `ACE_AUTO_ADOPT=0`: no automatic `.ace/config.json`.
 - `ACE_CONTEXT_ENGINE=resolver|cli`: force the plugin's resolver, or the SDK's `ace-cli context --json` (the default
   feature-detects the CLI).
-- `ACE_MIN_PROMPT_CHARS`: prompts shorter than this skip the pattern search (default 12).
+- `ACE_MIN_PROMPT_CHARS`: prompts shorter than this skip the pattern search (default 12). A letter of a script written without
+  spaces between words (Chinese, Japanese, Korean, Thai, Lao, Khmer, Myanmar) counts two, every other character one.
 - `ACE_PIN_BACKOFF_MIN`: minutes to back off pinning a task session after a pin failure (default 5).
 - `ACE_ENGINE=cli`: see the README. (`ACE_RENDER_FULL_PCT` is gone from the mod in 8.4.5.)
 
