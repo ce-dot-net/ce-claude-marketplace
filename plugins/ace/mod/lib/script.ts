@@ -19,7 +19,7 @@ const LETTER = new RegExp(`^(?=\\p{L})[${SCRIPTS}]$`, 'u'), MARK = /^\p{M}$/u
 export function denseMask(a: string[]): boolean[] {
   const m: boolean[] = []
   let attached = false
-  for (const c of a) { const d = LETTER.test(c) || (attached && MARK.test(c)); attached = d; m.push(d || PUNCT.test(c)) }
+  for (const c of a) { const d: boolean = LETTER.test(c) || (attached && MARK.test(c)); attached = d; m.push(d || PUNCT.test(c)) }
   return m
 }
 

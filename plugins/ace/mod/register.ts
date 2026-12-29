@@ -43,10 +43,10 @@ export const register: Register = (on) => {
   // the host's proof that a queued text was delivered into the running turn (io/usermsg.ts noteQueuedCommand). Not named: a floor host that lacks
   // `prompt.attachment` refuses a module naming it, and a glob spans versions; the matcher keeps every other prompt.* event (none has this `type`) off it.
   // The attachment is passed on unchanged, always.
-  on('prompt.*', { type: 'queued_command' } as any, async ($: any, e: any, next: any) => {
+  on('prompt.*', { type: 'queued_command' } as any, (async ($: any, e: any, next: any) => {
     if (next.event === 'prompt.attachment') try { const s = await ensure($, L); if (s && typeof e.text === 'string') await noteQueuedCommand($, L, s, e.text, e.agentId === undefined, typeof e.origin?.kind === 'string' ? e.origin.kind : undefined) } catch { void noteSwallowed($, L, 'prompt.attachment') }
     return next(e)
-  })
+  }) as any)
   on('turn.complete', ($, e, next) => turnComplete($, L, e, next)).catch(($, e, next) => caught($, L, 'turn.complete', e, next))
   on('session.end', ($, e, next) => sessionEnd($, L, e, next)).catch(($, e, next) => caught($, L, 'session.end', e, next))
   on('command.run', ($, e, next) => commandRun($, L, e, next)).catch(($, e, next) => caught($, L, 'command.run', e, next))
