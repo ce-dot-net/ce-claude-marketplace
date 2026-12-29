@@ -28,7 +28,7 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, PROSE_ATTACHED, PROSE_DIRECT, PROSE_EN, PROSE_EN_COPULA, PROSE_GAP, PROSE_KEEP, PROSE_PATH, PROSE_SEGMENT, PROSE_TOKEN, EMAIL_LOCAL, EMAIL_DOMAIN, EMAIL_SHORT, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, PROSE_ATTACHED, PROSE_DIRECT, PROSE_EN, PROSE_EN_COPULA, PROSE_GAP, PROSE_KEEP, PROSE_VERSION_SUFFIX, PROSE_PATH, PROSE_SEGMENT, PROSE_TOKEN, EMAIL_LOCAL, EMAIL_DOMAIN, EMAIL_SHORT, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm, OPEN_SECRET } from './redact_words'
@@ -943,15 +943,17 @@ const isProseStop = (t: string, i: number) => {
 const shapeOf = (v: string) => v.length >= 8 && v.length <= 256 && /[0-9]/.test(v) && /[A-Za-z]/.test(v) && ((/[a-z]/.test(v) && /[A-Z]/.test(v)) || /[^A-Za-z0-9]/.test(v))
 // ONE rule for the token (the unbroken ASCII run as matched): it qualifies when it has the secret shape, or when it has it without the wrapping around
 // it (PROSE_WRAPPING: quotes, brackets, emphasis, backslashes, punctuation at both ends); the wrapping only decides, the WHOLE run is hidden (a quote,
-// bracket or full stop goes with the value: accepted over-redaction). The exemptions are judged on the run itself, never on a trimmed form.
+// bracket or full stop goes with the value: accepted over-redaction). The exemptions are judged on the run itself, never on a trimmed form (a version,
+// digest or UUID may carry one trailing '.', ',' or '?' in PROSE_KEEP; the path check drops one such mark before reading the path).
 const PROSE_WRAPPING = /^["'`*_()[\]{}<>\\.,;:!?]+|["'`*_()[\]{}<>\\.,;:!?]+$/g
-const proseQualifies = (raw: string) => (shapeOf(raw) || shapeOf(raw.replace(PROSE_WRAPPING, ''))) && !PROSE_KEEP.test(raw)
+const proseKeep = (raw: string) => PROSE_KEEP.test(raw) && !shapeOf(PROSE_VERSION_SUFFIX.exec(raw)?.[1] ?? '')  // a version prefix exempts no secret
+const proseQualifies = (raw: string) => (shapeOf(raw) || shapeOf(raw.replace(PROSE_WRAPPING, ''))) && !proseKeep(raw)
 // a path-like token: a root or relative prefix, every segment a plain word or file name, none of the secret shape
 const pathLike = (v: string) => PROSE_PATH.test(v) && v.replace(/^[A-Za-z]:/, '').split(/[\/\\]/).every(x => (x === '~' || PROSE_SEGMENT.test(x)) && !shapeOf(x))
 // the value spans of layer 8's php-define row (its value group) and of its escaped reading (ESC_DEFINE, pass 2's escapedSpans)
 const PHP_DEFINE = new RegExp(FORMAT_RULES.find(r => r[0] === 'php-define')![1].source, 'gid')
 const defineSpans = (t: string): [number, number][] => /define\(/i.test(t)
-  ? [...[...t.matchAll(PHP_DEFINE)].map(m => m.indices![4]! as [number, number]), ...escapedSpans(t)] : []
+  ? [...[...t.matchAll(PHP_DEFINE)].filter(m => m[4] && !m[4].startsWith('[redacted')).map(m => m.indices![4]! as [number, number]), ...escapedSpans(t)] : []  // as redactFormats: an empty or already hidden value is not this layer's
 const PROSE_RUNS = /[\p{L}\p{M}\p{Nd}_.-]+/gu
 const PROSE_JOINED = /^(?:[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+[\p{L}\p{M}\p{Nd}]*)+/u  // the listed invisible characters (lib/redact_words.ts INVIS)
 export function sentenceSpans(t: string): [number, number][] {

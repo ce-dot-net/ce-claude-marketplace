@@ -221,7 +221,7 @@ test('U2: a value told in a sentence without a separator is hidden, the whole ru
     ['my password is now ' + V + '.', 'my password is now ' + R], ['her passphrase was zq9-xk7w-pq', 'her passphrase was ' + R], ['la contraseña nueva será fake!pass42', 'la contraseña nueva será ' + R],
     ['my password is not what you think it is, honestly ' + V, 'my password is not what you think it is, honestly ' + R], ['password for admin: ' + V, 'password for admin: ' + R],
     ['my password is Zq9/xK7/wP2', 'my password is ' + R], ['my password is /etc/app/Conf9/x', 'my password is ' + R], ['the password file /etc/Zq9xK7wPa/x', 'the password file ' + R],
-    ['senha do admin = ' + V + ' ok', 'senha do admin = ' + R + ' ok'], ['password reset for user 123e4567-e89b-12d3-a456-426614174000', 'password reset for user ' + R],
+    ['senha do admin = ' + V + ' ok', 'senha do admin = ' + R + ' ok'],
     ['la contraseña nueva será cafe2024!', 'la contraseña nueva será ' + R], ['my password is Winter2!', 'my password is ' + R], ['das Passwort ist Sommer2026!', 'das Passwort ist ' + R],
     ['(the password is the token abc12345).', '(the password is the token ' + R]] as [string, string][])
     expect([t, redact(t)]).toEqual([t, o])
@@ -281,4 +281,16 @@ test('block window: long lines, the key length counted, later keys in other form
     if (n) bad.push(`${first} / ${later} / form ${k} / gap ${JSON.stringify(gap)}: ${n}`)
   }
   expect(bad).toEqual([])
+})
+
+// U2, the reader's list: a lone UUID stays readable like a digest; a version may end a sentence; a version prefix exempts nothing (a short suffix
+// only, none of the secret shape); a copula is a condition, not part of the key (a separator after it is no separator form); a define() value that
+// layer 8 leaves (empty, already '[redacted') is the prose rule's
+test('U2: UUID, version with a full stop or a secret suffix, separator after a copula, a define() value layer 8 leaves', () => {
+  for (const t of ['password reset for user 123e4567-e89b-12d3-a456-426614174000', 'the secret id is 123E4567-E89B-12D3-A456-426614174000.', 'secret rotated in v2.10.3.',
+    'secret rotated in v2.10.3,', 'the password policy 1.4.0-beta.2', 'password schema 3.1.0+build.5?'])
+    expect(redact(t)).toBe(t)
+  for (const t of ['the password became 9.9.9-Zq9xK7wPAb', 'the secret became v1.2-Zq9x!K7wP', 'my pwd is: ' + V, 'pwd is = ' + V, 'the password / pwd is: ' + V,
+    "define('DB_PASSWORD', '[redacted] Zq9xK7wP');"])
+    expect([t, redact(t).includes('Zq9x')]).toEqual([t, false])
 })
