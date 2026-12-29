@@ -133,7 +133,7 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
   } } catch { /* never block the exit */ }
   // LOAD (also at unload): bounded sends of receipts due now; what is left stays on disk for the next load or session
   // 8.4.25: the show receipts due now, LAST and bounded: at most 2 sends, raced against a 4 s deadline (a hung send never holds the exit; the rest waits for the next start)
-  try { if (s) { const deadline = new Promise<void>(r => { $.clock.after(4000, () => r()) }); await Promise.race([drainReceipts($, L, s, { force: true, perRun: 2 }), deadline]) } } catch { /* never block the exit */ }
+  try { if (s) { const deadline = new Promise<void>(r => { $.clock.after(4000, () => r()) }); await Promise.race([drainReceipts($, L, s, { force: true, perRun: 2, legacy: true }), deadline]) } } catch { /* never block the exit */ }
   // LOAD (also at unload): this load's memory
   L.tools.clear(); L.toolBytes?.clear(); L.toolBudgetFull?.clear(); L.turnAnchor.clear(); L.spawnPrompts.clear(); L.late.clear(); L.agentTypes.clear(); L.earlyStart.clear()
   L.agentEffort.clear(); L.sess = null
