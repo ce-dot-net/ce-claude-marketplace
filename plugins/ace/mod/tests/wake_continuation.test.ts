@@ -303,7 +303,7 @@ test('S12 the trivial gate uses the original brief: a real brief + a trivial not
   await done($, 'second', 'agent-1')
   expect(h.learns().length).toBe(2)
   expect(rowsOf(h, 'learn_skipped').length).toBe(0)
-  await firstRun($, h, 'list the files in the parser directory', 'agent-2')  // trivial within its first 500 characters
+  await firstRun($, h, 'ls -la src/parser/ and the files in it', 'agent-2')  // trivial (a shell command first) within its first 500 characters
   await wake($, NOTE, 'w2', 'agent-2')
   await work($, 'x', 'agent-2')
   await done($, 'r2', 'agent-2')

@@ -329,6 +329,7 @@ ignored) and never with a dot segment; without a readable account home no file p
 session in bound interactive sessions (already so since the attached-texts consent check, 8.4.21); the action search starts one only if none has
 run (at session start or at its first search, only for a bound project whose server announced it). Until the account home is known no path is sent.
 The trivial rule of the learn (`lib/trace.ts`): a text that is nothing but one ace command or `/plugin` line is skipped; a brief that mentions one is not skipped by this rule.
+No words of one language make a task trivial: a question or a list/show request is learned when its work passes `hasSubstantialWork`, in every language alike.
 
 What stays Python, because a mod cannot do it: the detached learn child and launcher (a child of `$.process.spawn` dies with the module, types
 `index.d.ts`), `ace_trace_queue.py` and the utils it imports (`ace_cli`, `ace_engine`, `ace_env`, `ace_project_context`, `ace_relevance_logger`,

@@ -10,10 +10,10 @@ import { shapeTask } from './paste'
 import { deepRedact, redact, redactSafe } from './redact'  // secret redaction (redactSafe: also through control characters): lib/redact.ts (rules: lib/redact_rules.ts)
 
 // ---------- ace_after_task ----------
+// no words of one language: a question or a list/show request is judged by its work (hasSubstantialWork), in every language alike;
+// what stays is machine text and shell commands (the same in every language)
 const TRIVIAL = [/<command-message>ace[:\-]/i,
-  /^(what|how|why|where|when|can you|could you|would you)\s.*\?$/i, /^(list|show|display|print|view|see)\s/i,
-  /^(check|status|version|help|info)\s*$/i, /git\s+(status|log|diff|branch|show)\s*$/i, /^ls\s/i, /^cat\s/i,
-  /^head\s/i, /^tail\s/i, /^(hi|hello|hey|thanks|thank you|ok|okay|yes|no|sure)\s*$/i,
+  /git\s+(status|log|diff|branch|show)\s*$/i, /^ls\s/i, /^cat\s/i, /^head\s/i, /^tail\s/i,
   /caveat:.*messages below were generated/i, /^plugin\s*$/i]
 // an ace command (the names isNoTaskCommand calls ace: ace, ace-x, ace:x) or /plugin is trivial only as the WHOLE trimmed text: one line, the slash
 // command first, at most its own arguments; a bare name (ace-status) only alone. A mention in a sentence or a command plus more lines is real work.
