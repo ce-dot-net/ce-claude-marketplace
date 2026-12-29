@@ -8,7 +8,7 @@
 import { SUBAGENT_QUERY_MAX, controlReadings, cps, cpSlice, normWs, subagentBrief } from './text'
 import { evidenceTokens } from './evidence'
 import { redact } from './redact'
-import { MARK_G, SENTENCE_MARKS, cutByLength, hasDense } from './script'
+import { MARK_G, SENTENCE_MARKS, cutByLength, denseCount, hasDense } from './script'
 
 export type QueryForm = 'head500' | 'dense'
 // THE switch: the form every sub-agent search uses. An internal constant (no env flag, no setting). A holder object only so a test can pin the control
@@ -30,14 +30,15 @@ export function tokensOf(brief: string): string[] {
 // sqrt(max(40, length)); sentences under 12 units are dropped; picked best first while they fit, then emitted in brief order.
 // Scripts without Latin sentence habits: a sentence also ends at a full-width or Indic mark (lib/script.ts SENTENCE_MARKS) with no blank after it, and a
 // token never runs across one; a piece of a script written without blanks (Thai, a Chinese run without marks) longer than PIECE_MAX is cut by length.
-// Text without those marks and letters (English, Cyrillic, every Latin-habit text) is split and picked exactly as measured.
+// The 12-unit minimum counts a dense letter twice. Text without those marks and letters (English, Cyrillic, every Latin-habit text) is split and picked
+// exactly as measured; Arabic and Urdu text also splits at ؟ and ۔ with no blank after them (on purpose).
 export const PIECE_MAX = 200
 const SPLIT = new RegExp(`(?<=[.!?:;])\\s+|(?<=[${SENTENCE_MARKS}])\\s*|\\n+`)
 export function queryDense(brief: string, description: string | undefined, max = SEARCH_TEXT_MAX): string { return denseParts(brief, description, max).text }
 // the same rule, also saying how many sentences of the brief it took (0 = the text is the description alone)
 export function denseParts(brief: string, description: string | undefined, max = SEARCH_TEXT_MAX): { text: string; taken: number } {
   const b = cpSlice(subagentBrief(brief), DENSE_SCAN_MAX), toks = tokensOf(b), strong = new Set(toks.slice(0, Math.max(1, Math.ceil(toks.length / 2))))
-  const sents = b.split(SPLIT).map(x => normWs(x)).flatMap(x => cps(x).length > PIECE_MAX && hasDense(x) ? cutByLength(x, PIECE_MAX) : [x]).filter(x => x.length >= 12)
+  const sents = b.split(SPLIT).map(x => normWs(x)).flatMap(x => cps(x).length > PIECE_MAX && hasDense(x) ? cutByLength(x, PIECE_MAX) : [x]).filter(x => x.length + denseCount(x) >= 12)  // a dense letter weighs two, as in the prompt-length rule (lib/text.ts)
   const score = (x: string) => { const l = x.toLowerCase(); let n = 0; for (const t of toks) if (l.includes(t)) n += strong.has(t) ? 2 : 1; return n / Math.sqrt(Math.max(40, x.length)) }
   const head = cpSlice(redact(normWs(description ?? '')), 200)  // code points (the measured rule cut UTF-16 units: a lone surrogate could remain)
   const order = sents.map((x, i) => ({ i, x, s: score(x) })).filter(o => o.s > 0).sort((p, q) => q.s - p.s || p.i - q.i)

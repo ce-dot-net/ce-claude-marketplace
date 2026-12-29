@@ -7,6 +7,8 @@ import P from './fixtures/brief_parity.ts'
 import { SEARCH_TEXT_MAX, denseParts, subagentSearch } from '../lib/search_text.ts'
 import { cps, cpSlice, normWs, subagentBrief } from '../lib/text.ts'
 import { evidenceTokens } from '../lib/evidence.ts'
+import { skipReason } from '../lib/text.ts'
+import { denseCount } from '../lib/script.ts'
 import { redact } from '../lib/redact.ts'
 
 const n = (s: string) => [...s].length
@@ -55,6 +57,32 @@ test('a dense-script run with no mark and no blank is cut at code-point boundari
   expect(/[\ud800-\udbff](?![\udc00-\udfff])/.test(denseParts(astral, undefined).text)).toBe(false)
 })
 
+test('short Chinese sentences count by the prompt-length weight (a dense letter two) for the 12-unit minimum: they are taken', () => {
+  const b = Array.from({ length: 10 }, (_, i) => `请改m_${i}x文件。`).join('')  // 9 UTF-16 units each, weight 13
+  expect(b.split('。')[0]!.length + 1).toBe(9)
+  const r = subagentSearch(b, undefined)
+  expect([r.form, denseParts(b, undefined).taken]).toEqual(['dense', 10])
+  expect(denseParts('Fix a_b.ts now.\nDo c_d.ts.', undefined).text).toBe('Fix a_b.ts now.')  // Latin: under 12 UTF-16 units is dropped, as before
+})
+test('Arabic and Urdu split at ؟ and ۔ with no blank after them (a change for scripts that are not dense, on purpose); with a blank, as before', () => {
+  const ar = 'افتح `src/a_mod/b.ts` الآن؟' + 'هذا الجزء يشرح التغيير التالي بكلمات بسيطة جدا. '.repeat(50) + 'ثم شغّل `tests/c_mod.test.ts` من فضلك؟'
+  const ur = 'پہلے `src/a_mod/b.ts` کھولیں۔' + 'یہ حصہ اگلی تبدیلی کو آسان الفاظ میں سمجھاتا ہے۔'.repeat(50) + 'پھر `tests/c_mod.test.ts` چلائیں۔'
+  for (const [k, b] of [['ar', ar], ['ur', ur]]) {
+    const d = denseParts(b, undefined)
+    expect([k, d.taken, d.text.includes('src/a_mod/b.ts'), d.text.includes('tests/c_mod.test.ts'), d.text.includes('هذا الجزء') || d.text.includes('یہ حصہ')]).toEqual([k, 2, true, true, false])
+  }
+})
+// the script list in lib/script.ts is restated from the prompt-length rule in lib/text.ts (not exported there): compared over every code point through
+// skipReason, which weighs a letter of those scripts two (one such character reaches a minimum of 2, any other does not)
+test('drift: lib/script.ts and the prompt-length rule of lib/text.ts name the same dense letters, for every code point', () => {
+  const bad: number[] = []
+  for (let c = 0x21; c <= 0x10ffff; c++) {
+    if (c >= 0xd800 && c <= 0xdfff) continue
+    const ch = String.fromCodePoint(c)
+    if ((skipReason(ch, 2) === null) !== (denseCount(ch) === 1)) bad.push(c)
+  }
+  expect(bad.slice(0, 10)).toEqual([])
+})
 // ---------- parity: the rule before this change, frozen here, on English, Cyrillic and generated Latin text ----------
 function oldDense(brief: string, description: string | undefined, max = SEARCH_TEXT_MAX): { text: string; taken: number } {
   const b = cpSlice(subagentBrief(brief), 50000)
