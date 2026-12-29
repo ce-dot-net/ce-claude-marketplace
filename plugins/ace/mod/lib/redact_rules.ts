@@ -105,6 +105,15 @@ export const JWT_TAIL = /\.eyJ[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]+)?/g
 // (':' and '=' are the key rule's business.) ponytail: at most 256 characters of a value are read (bounds the scan).
 export const CRED_PROSE = new RegExp(String.raw`(?:passwort|kennwort|password|zugangsdaten|schl(?:ü|ue)ssel|geheimnis|(?<![a-zäöü])pin(?:-?code)?(?![a-zäöü]))[*_]{0,3}[ \t]{1,4}(?:ist|is|lautet)(?![a-zäöü])[ \t]{0,4}:?[ \t]{0,4}[*_"'„“”‚‘${'`'}(]{0,6}`, 'gi')
 export const CRED_VALUE = /[^ \t\r\n]{6,256}/y
+// U2 (pass 2, lib/redact.ts sentenceSpans, hidden as '[redacted]'): a value told in a sentence without a ':' or '='. After a key word of the secret
+// class (the English words below and every secret-class word of lib/redact_words.ts, German included), in the same sentence and at most
+// PROSE_GAP characters after the end of the word, an unbroken ASCII token (PROSE_TOKEN, without the quotes and closing punctuation around it) of
+// at least 8 characters with a digit, a letter and either both cases or a symbol: only that token goes. A sentence ends at '.', '!' or '?' before a
+// blank or the text end, at '。', '！', '？' and at a line break. A ':' or '=' between the word and the token is the separator form (the key rules'). Stays (PROSE_KEEP): a version number, a path, a URL, a hex run with dashes (a UUID).
+export const PROSE_GAP = 40
+export const PROSE_TOKEN = /[!-~]{8,}/g
+export const PROSE_EN = /(?<![\p{L}\p{M}])(?:password|passwd|passphrase|pwd|secret|credential|pin(?:code)?)s?(?![\p{L}\p{M}])/giu
+export const PROSE_KEEP = /^(?:v?[0-9]+(?:\.[0-9]+)+(?:[-+][0-9A-Za-z.+-]*)?|[~.]{0,2}\/.*|[A-Za-z]:\\.*|.*[\/\\].*[\/\\].*|[A-Za-z][A-Za-z0-9+.-]*:\/\/.*|[0-9a-f-]+|[0-9A-F-]+)$/
 
 // ---- layer 6: .env lines (write '[redacted:env]') ----
 // KEY=value whose key has a secret-like SEGMENT (split at '_'; AUTHOR or SESSION_TIMEOUT stay). Optional tool prefix before the key:

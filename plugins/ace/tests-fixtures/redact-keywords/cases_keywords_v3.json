@@ -9602,12 +9602,14 @@
   "id": "own:no_separator",
   "source": "own",
   "input": "mi contraseña es Zq9xK7wP",
-  "group": "readable_by_design",
-  "must_hide": [],
-  "must_keep": [
+  "group": "hide",
+  "must_hide": [
    "Zq9xK7wP"
   ],
-  "note": "a secret told in a sentence without a separator"
+  "must_keep": [
+   "mi contraseña es"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
  },
  {
   "id": "own:key_class_plain",
@@ -10615,5 +10617,136 @@
    "josé@localhost"
   ],
   "note": "an \"@\" that is no address (a handle, a lone local part, a domain without a dot) stays readable (U8)"
+ },
+ {
+  "id": "own4:prose.keep.1",
+  "source": "own4",
+  "input": "mi contraseña es casa",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "mi contraseña es casa"
+  ],
+  "note": "U2: after a secret key word in the same sentence, only a token of the secret shape goes; this one has none, or is a version, a path, or in another sentence"
+ },
+ {
+  "id": "own4:prose.keep.2",
+  "source": "own4",
+  "input": "das Passwort ist falsch",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "das Passwort ist falsch"
+  ],
+  "note": "U2: after a secret key word in the same sentence, only a token of the secret shape goes; this one has none, or is a version, a path, or in another sentence"
+ },
+ {
+  "id": "own4:prose.keep.3",
+  "source": "own4",
+  "input": "password policy v2.10.3-rc1",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "v2.10.3-rc1"
+  ],
+  "note": "U2: after a secret key word in the same sentence, only a token of the secret shape goes; this one has none, or is a version, a path, or in another sentence"
+ },
+ {
+  "id": "own4:prose.keep.4",
+  "source": "own4",
+  "input": "the password file /etc/app/Conf9/x",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "/etc/app/Conf9/x"
+  ],
+  "note": "U2: after a secret key word in the same sentence, only a token of the secret shape goes; this one has none, or is a version, a path, or in another sentence"
+ },
+ {
+  "id": "own4:prose.keep.5",
+  "source": "own4",
+  "input": "Reset the password. Zq9xK7wP",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Zq9xK7wP"
+  ],
+  "note": "U2: after a secret key word in the same sentence, only a token of the secret shape goes; this one has none, or is a version, a path, or in another sentence"
+ },
+ {
+  "id": "own4:prose.keep.6",
+  "source": "own4",
+  "input": "o token expirou",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "o token expirou"
+  ],
+  "note": "U2: after a secret key word in the same sentence, only a token of the secret shape goes; this one has none, or is a version, a path, or in another sentence"
+ },
+ {
+  "id": "own4:prose.hide.1",
+  "source": "own4",
+  "input": "minha senha é Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "minha senha é"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
+ },
+ {
+  "id": "own4:prose.hide.2",
+  "source": "own4",
+  "input": "мой пароль Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "мой пароль"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
+ },
+ {
+  "id": "own4:prose.hide.3",
+  "source": "own4",
+  "input": "パスワードは Zq9xK7wP です",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "パスワードは"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
+ },
+ {
+  "id": "own4:prose.hide.4",
+  "source": "own4",
+  "input": "my password is Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "my password is"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
+ },
+ {
+  "id": "own4:prose.hide.5",
+  "source": "own4",
+  "input": "das Passwort lautet Zq9xK7wP",
+  "group": "hide",
+  "must_hide": [
+   "Zq9xK7wP"
+  ],
+  "must_keep": [
+   "das Passwort lautet"
+  ],
+  "note": "U2: a value of the secret shape told in a sentence without a separator is hidden (only the token)"
  }
 ]

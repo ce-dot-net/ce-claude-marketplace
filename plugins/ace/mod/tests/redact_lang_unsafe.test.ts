@@ -209,3 +209,21 @@ test('block window, the general property: adding an earlier unrelated key word n
   expect(bad).toEqual([])
   expect(all.length * later.length).toBeGreaterThan(300)
 })
+
+// U2: a value told in a sentence without a separator, one rule for every language (English and German too): after a secret key word, in the same
+// sentence and at most 40 characters on, an ASCII token of 8 or more characters with a digit, a letter and both cases or a symbol; only that token goes
+test('U2: a value told in a sentence without a separator is hidden, only the token', () => {
+  const R = '[redacted]'
+  for (const [t, o] of [['mi contraseña es ' + V, 'mi contraseña es ' + R], ['minha senha é ' + V, 'minha senha é ' + R], ['мой пароль ' + V, 'мой пароль ' + R],
+    ['パスワードは ' + V + ' です', 'パスワードは ' + R + ' です'], ['my password is ' + V, 'my password is ' + R], ['das Passwort lautet ' + V, 'das Passwort lautet ' + R],
+    ['the new password is "' + V + '", keep it', 'the new password is "' + R + '", keep it'], ['密码是' + V + '。', '密码是' + R + '。'], ['비밀번호는 ' + V + '입니다', '비밀번호는 ' + R + '입니다'],
+    ['my password is now ' + V + '.', 'my password is now ' + R + '.'], ['her passphrase was zq9-xk7w-pq', 'her passphrase was ' + R], ['la contraseña nueva será fake!pass42', 'la contraseña nueva será ' + R], ['my password is not what you think it is, honestly ' + V, 'my password is not what you think it is, honestly ' + R]] as [string, string][])
+    expect([t, redact(t)]).toEqual([t, o])
+})
+test('U2: ordinary text after a secret word stays readable (no secret shape, another sentence, too far, a version, a path, a URL, a hash)', () => {
+  for (const t of ['das Passwort ist falsch', 'password is required', 'o token expirou', 'password policy v2.10.3-rc1', 'the password file /etc/app/Conf9/x',
+    'reset the password at https://h.ficta.test/a?b=C1d', 'password fix in 1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b', 'password fix in 1a2b3c4', 'Reset the password. ' + V,
+    'password\n' + V, 'my password is not what you think it is, really, honestly ' + V, 'the token is ' + V, 'password reset for user 123e4567-e89b-12d3-a456-426614174000',
+    'the password expires in 12:30:00', 'senha expirada em 2026-12-29', 'password_hash column', 'my password is correcthorsebattery'])
+    expect(redact(t)).toBe(t)
+})

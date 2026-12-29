@@ -15,6 +15,7 @@
 //   11. high entropy runs                                                            redactEntropy    '[redacted:entropy]'
 // plus, in pass 2 (langSpans): the key words of other languages (lib/redact_words.ts, the treatment of the English word of their class) and every
 // key-word rule once more on the match reading of the text (invisible characters, full-width ASCII, Unicode spaces, look-alike letters, escapes)
+// and the prose rule (U2, sentenceSpans): a token of the secret shape told after a secret key word in the same sentence, without a separator.
 // deepRedact applies redact() to every string of a structured value and drops the whole value under a secret-named key.
 // ponytail: over-redacts on purpose (a key span takes the rest of the line), never under-redacts.
 // KNOWN LIMITS (README): bare secrets with no key word and no known format (a lowercase or hex token, anything under 20 chars, an
@@ -27,10 +28,10 @@
 import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_MIN, ENTROPY_RUN, ENV_HARMLESS, ENV_LINE, ENV_SEGS, ENV_STRIP,
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
-  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, EMAIL_LOCAL, EMAIL_DOMAIN, EMAIL_SHORT, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
+  KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, PROSE_EN, PROSE_GAP, PROSE_KEEP, PROSE_TOKEN, EMAIL_LOCAL, EMAIL_DOMAIN, EMAIL_SHORT, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
   START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
-import { back, keyClass, listedName, norm } from './redact_words'
+import { back, keyClass, listedName, norm, OPEN_SECRET } from './redact_words'
 export { ENTROPY_LEN_FACTOR, ENTROPY_MIN, REDACT_BLOCK, SWITCH_MIN } from './redact_rules'
 
 // ---------- layer 1: stdin bodies ----------
@@ -927,6 +928,53 @@ function emailSpans(t: string): [number, number][] {
   }
   return out
 }
+// U2: a value told in a sentence without a separator (rules: redact_rules.ts PROSE_*). The tokens are found left to right; the key words before
+// them are read forward, each once: the runs of letters (lib/redact_words.ts keyClass) only inside the window of a token (PROSE_GAP + 64 characters
+// before it, not before the last sentence stop), the English words and the words of the scripts without blanks (OPEN_SECRET, also inside a longer
+// word) by a forward search from the window. Only the latest key word counts (it ends nearest to the token). Linear: a token is read at most 256
+// characters, a window at most PROSE_GAP + 128 characters back, every character once by the stop scan.
+const PROSE_LEAD = '"\'`*_([{<“‘„«', PROSE_TRAIL = '.,;:!?"\'`*_)]}>”’«»'
+const isProseStop = (t: string, i: number) => {
+  const c = t[i]!
+  return c === '\n' || c === '\r' || c === '。' || c === '！' || c === '？' || ((c === '.' || c === '!' || c === '?') && (i + 1 >= t.length || /\s/.test(t[i + 1]!)))
+}
+const proseShape = (v: string) => /[0-9]/.test(v) && /[A-Za-z]/.test(v) && ((/[a-z]/.test(v) && /[A-Z]/.test(v)) || /[^A-Za-z0-9]/.test(v)) && !PROSE_KEEP.test(v)
+const PROSE_RUN_CH = /[\p{L}\p{M}\p{Nd}_.-]/u
+export function sentenceSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  if (!/[0-9]/.test(t)) return out
+  let stop = -1, stopAt = 0, run = 0, keyA = -1, keyB = -1
+  const RUN = new RegExp(PROSE_RUN_CH.source + '+', 'gu')
+  const finders: [RegExp, RegExpExecArray | null | undefined][] = [[new RegExp(PROSE_EN.source, 'giu'), undefined]]
+  if (OPEN_SECRET.source !== '(?:)' && /[^\x00-\x7f]/.test(t)) finders.push([new RegExp(OPEN_SECRET.source, 'giu'), undefined])
+  const key = (a: number, b: number) => { if (b > keyB) { keyA = a; keyB = b } }
+  for (const m of t.matchAll(PROSE_TOKEN)) {
+    let a = m.index, b = a + m[0].length
+    while (a < b && PROSE_LEAD.includes(t[a]!)) a++
+    while (b > a && PROSE_TRAIL.includes(t[b - 1]!)) b--
+    if (b - a < 8 || b - a > 256 || !proseShape(t.slice(a, b))) continue
+    for (; stopAt < a; stopAt++) if (isProseStop(t, stopAt)) stop = stopAt
+    const ws = Math.max(stop + 1, a - PROSE_GAP - 64)
+    // the runs of letters inside the window, each read once (a run cut by the window start is read from its start, at most 64 back)
+    if (run < ws) { let r = ws; while (r > run && r > stop + 1 && r > ws - 64 && PROSE_RUN_CH.test(t[r - 1]!)) r--; run = r }
+    RUN.lastIndex = run
+    for (let r; run < a && (r = RUN.exec(t)) && r.index < a; ) {
+      const e = Math.min(r.index + r[0].length, a)
+      if (keyClass(t, r.index, e) === 'secret') key(r.index, e)
+      run = e
+    }
+    // the English words and the words of the scripts without blanks: the next match kept, searched again from the window once passed
+    for (const f of finders) {
+      let x = f[1]
+      if (x === undefined || (x !== null && x.index < ws)) { f[0].lastIndex = ws; x = f[0].exec(t) }
+      while (x && x.index + x[0].length <= a) { key(x.index, x.index + x[0].length); f[0].lastIndex = x.index + 1; x = f[0].exec(t) }
+      f[1] = x
+    }
+    // a ':' or '=' between the word and the token (or starting it) is the separator form: the key-word rules' business, not a told value
+    if (keyA > stop && keyB <= a && a - keyB <= PROSE_GAP && !/[:=：＝]/.test(t.slice(keyB, a + 1))) out.push([a, b])
+  }
+  return out
+}
 // 8.4.22: the inflected forms the key words miss (the umlaut plural, 'PINs'): the value goes to the end of its line. A span of its own in
 // pass 2, so it only ADDS to what is hidden: as a key word of pass 1 an earlier match would move that rule's 500-character block window.
 const INFLECTED = [/(?:passw|kennw)örter[A-Za-z0-9_ÄÖÜäöüß-]{0,64}/giu, /(?<!\p{L})P(?:IN|in)s(?!\p{L})/gu]
@@ -958,25 +1006,25 @@ function breakSpans(t: string, view = false): [number, number][] {
 // scan at its line end and swallowed a later 'password:' with its block window; here each key keeps its window (pass 1's output stays 8.4.8's)
 const KEY_ROW = [SPAN_RULES[0]!]
 const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, true).map(([s, e]) => [s, e])
-const pass2 = (t: string, view = false) => mergeSpans(addSpans(t), keyWindows(t), startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t))
+const pass2 = (t: string, view = false, prose = true) => mergeSpans(addSpans(t), keyWindows(t), startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose ? sentenceSpans(t) : [])
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.
 const WORD_PRE = /[:=]|--/
 const TR_I = /[ıİ]/g
-function langSpans(t: string): [number, number][] {
+function langSpans(t: string, prose = true): [number, number][] {
   const v = norm(t), n = v.n, out: [number, number][] = []
   const add = (list: [number, number][]) => { for (const [a, b] of list) if (b > a) out.push(back(v, a, b)) }
   // pass 1's rows on the reading: only a match whose key and separator the reading changed (else pass 1 found it on t already; its block window,
   // counted on the reading, would end elsewhere)
-  if (n !== t) { add(ruleSpans(n, SPAN_RULES).filter(([s, , k]) => { const [a, b] = back(v, k, s); return t.slice(a, b) !== n.slice(k, s) }).map(([s, e]) => [s, e])); add(pass2(n, true)) }
+  if (n !== t) { add(ruleSpans(n, SPAN_RULES).filter(([s, , k]) => { const [a, b] = back(v, k, s); return t.slice(a, b) !== n.slice(k, s) }).map(([s, e]) => [s, e])); add(pass2(n, true, prose)) }
   // a listed phrase counts only where the reading left it unchanged (plain): no escape, invisible or mapped character inside it
   // (the Turkish dotless ı and dotted İ count as written: the reading maps exactly them to i and I, so they are put back before comparing)
   const init: ScanCache = n === t ? {} : { plain: (a, b) => { const [x, y] = back(v, a, b); return t.slice(x, y).replace(TR_I, c => c === 'ı' ? 'i' : 'I') === n.slice(a, b) } }
   if (WORD_PRE.test(n)) { add(ruleSpans(n, WORD_SPAN_RULES, init, true).map(([s, e]) => [s, e])); add(addSpans(n, WORD_ADD_RULES, init)) }
   return out
 }
-const pass2w = (t: string) => mergeSpans(pass2(t), langSpans(t))
+const pass2w = (t: string, prose = true) => mergeSpans(pass2(t, false, prose), langSpans(t, prose))
 
 // ---------- final: the character-level union of pass 1 (8.4.8's output) and pass 2 ----------
 // Pass 1's output o1 is the original text with stretches replaced by labels ('[redacted…]', and the echo rule's ' [redacted] |', whose
@@ -1029,9 +1077,20 @@ const MARKER_ROW = /(?:\[redacted\]){2,}/g
 // ---------- public API ----------
 export function redact<T>(text: T): T {
   if (typeof text !== 'string' || !text) return text
+  return redactWith(text, true) as any
+}
+function redactWith(text: string, prose: boolean): string {
   const o1 = redactPass1(text)
-  const spans = pass2w(text), spans1 = o1 === text ? spans : pass2w(o1)  // o1 === text: the same spans
-  return (spans.length || spans1.length ? union(text, o1, spans, spans1) : o1) as any
+  const spans = pass2w(text, prose), spans1 = o1 === text ? spans : pass2w(o1, prose)  // o1 === text: the same spans
+  return spans.length || spans1.length ? union(text, o1, spans, spans1) : o1
+}
+// For the count of the prose rule (mod/tests/fixtures/prose_rule_probe.mjs): the number of its spans (U2, sentenceSpans) whose token the other rules
+// leave readable; 0 when the prose rule changes nothing. No caller in the plugin.
+export function proseRuleAdds(text: string): number {
+  if (!text) return 0
+  const without = redactWith(text, false)
+  if (redactWith(text, true) === without) return 0
+  return Math.max(1, sentenceSpans(text).filter(([a, b]) => without.includes(text.slice(a, b))).length)
 }
 // Pass 1: 8.4.8's redaction (the layers of the header, in order).
 export function redactPass1(text: string): string {
