@@ -10867,5 +10867,576 @@
    "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
   ],
   "note": "U2: a lone hex digest of 7 to 64 characters (a commit hash, a sha256) stays readable"
+ },
+ {
+  "id": "own5:phone.hide.1",
+  "source": "own5",
+  "input": "phone: +1 555 010 0199",
+  "group": "hide",
+  "must_hide": [
+   "+1 555 010 0199",
+   "0199"
+  ],
+  "must_keep": [
+   "phone"
+  ],
+  "note": "a phone number after a phone key word (en): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.2",
+  "source": "own5",
+  "input": "call me at mobile 555-0100-123",
+  "group": "hide",
+  "must_hide": [
+   "555-0100-123",
+   "-123"
+  ],
+  "must_keep": [
+   "mobile"
+  ],
+  "note": "a phone number after a phone key word (en): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.3",
+  "source": "own5",
+  "input": "cell: (555) 010-0142",
+  "group": "hide",
+  "must_hide": [
+   "555) 010-0142",
+   "0142"
+  ],
+  "must_keep": [
+   "cell"
+  ],
+  "note": "a phone number after a phone key word (en): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.4",
+  "source": "own5",
+  "input": "Telefon: 030 5550 1234",
+  "group": "hide",
+  "must_hide": [
+   "030 5550 1234",
+   "1234"
+  ],
+  "must_keep": [
+   "Telefon"
+  ],
+  "note": "a phone number after a phone key word (de): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.5",
+  "source": "own5",
+  "input": "Handy 0170 5550123",
+  "group": "hide",
+  "must_hide": [
+   "0170 5550123",
+   "0123"
+  ],
+  "must_keep": [
+   "Handy"
+  ],
+  "note": "a phone number after a phone key word (de): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.6",
+  "source": "own5",
+  "input": "telefone: (11) 95555-0123",
+  "group": "hide",
+  "must_hide": [
+   "11) 95555-0123",
+   "0123"
+  ],
+  "must_keep": [
+   "telefone"
+  ],
+  "note": "a phone number after a phone key word (pt): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.7",
+  "source": "own5",
+  "input": "celular 11955550123",
+  "group": "hide",
+  "must_hide": [
+   "11955550123",
+   "0123"
+  ],
+  "must_keep": [
+   "celular"
+  ],
+  "note": "a phone number after a phone key word (pt): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.8",
+  "source": "own5",
+  "input": "teléfono: 555 010 123",
+  "group": "hide",
+  "must_hide": [
+   "555 010 123",
+   " 123"
+  ],
+  "must_keep": [
+   "teléfono"
+  ],
+  "note": "a phone number after a phone key word (es): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.9",
+  "source": "own5",
+  "input": "móvil +34 655 501 234",
+  "group": "hide",
+  "must_hide": [
+   "+34 655 501 234",
+   " 234"
+  ],
+  "must_keep": [
+   "móvil"
+  ],
+  "note": "a phone number after a phone key word (es): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.10",
+  "source": "own5",
+  "input": "téléphone : 01 55 50 12 34",
+  "group": "hide",
+  "must_hide": [
+   "01 55 50 12 34",
+   "2 34"
+  ],
+  "must_keep": [
+   "téléphone"
+  ],
+  "note": "a phone number after a phone key word (fr): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.11",
+  "source": "own5",
+  "input": "portable 06 55 50 12 34",
+  "group": "hide",
+  "must_hide": [
+   "06 55 50 12 34",
+   "2 34"
+  ],
+  "must_keep": [
+   "portable"
+  ],
+  "note": "a phone number after a phone key word (fr): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.12",
+  "source": "own5",
+  "input": "telefono: 02 5550 1234",
+  "group": "hide",
+  "must_hide": [
+   "02 5550 1234",
+   "1234"
+  ],
+  "must_keep": [
+   "telefono"
+  ],
+  "note": "a phone number after a phone key word (it): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.13",
+  "source": "own5",
+  "input": "cellulare 333 555 0123",
+  "group": "hide",
+  "must_hide": [
+   "333 555 0123",
+   "0123"
+  ],
+  "must_keep": [
+   "cellulare"
+  ],
+  "note": "a phone number after a phone key word (it): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.14",
+  "source": "own5",
+  "input": "телефон: +7 555 010-01-23",
+  "group": "hide",
+  "must_hide": [
+   "+7 555 010-01-23",
+   "1-23"
+  ],
+  "must_keep": [
+   "телефон"
+  ],
+  "note": "a phone number after a phone key word (ru): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.15",
+  "source": "own5",
+  "input": "мобильный 8 555 010 01 23",
+  "group": "hide",
+  "must_hide": [
+   "8 555 010 01 23",
+   "1 23"
+  ],
+  "must_keep": [
+   "мобильный"
+  ],
+  "note": "a phone number after a phone key word (ru): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.16",
+  "source": "own5",
+  "input": "電話：03-5550-1234",
+  "group": "hide",
+  "must_hide": [
+   "03-5550-1234",
+   "1234"
+  ],
+  "must_keep": [
+   "電話"
+  ],
+  "note": "a phone number after a phone key word (ja): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.17",
+  "source": "own5",
+  "input": "携帯 090-5550-1234",
+  "group": "hide",
+  "must_hide": [
+   "090-5550-1234",
+   "1234"
+  ],
+  "must_keep": [
+   "携帯"
+  ],
+  "note": "a phone number after a phone key word (ja): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.18",
+  "source": "own5",
+  "input": "电话：010-5550-1234",
+  "group": "hide",
+  "must_hide": [
+   "010-5550-1234",
+   "1234"
+  ],
+  "must_keep": [
+   "电话"
+  ],
+  "note": "a phone number after a phone key word (zh): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.19",
+  "source": "own5",
+  "input": "手机13955501234",
+  "group": "hide",
+  "must_hide": [
+   "13955501234",
+   "1234"
+  ],
+  "must_keep": [
+   "手机"
+  ],
+  "note": "a phone number after a phone key word (zh): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.20",
+  "source": "own5",
+  "input": "전화: 02-555-0123",
+  "group": "hide",
+  "must_hide": [
+   "02-555-0123",
+   "0123"
+  ],
+  "must_keep": [
+   "전화"
+  ],
+  "note": "a phone number after a phone key word (ko): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.21",
+  "source": "own5",
+  "input": "휴대폰 010-5550-1234",
+  "group": "hide",
+  "must_hide": [
+   "010-5550-1234",
+   "1234"
+  ],
+  "must_keep": [
+   "휴대폰"
+  ],
+  "note": "a phone number after a phone key word (ko): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.22",
+  "source": "own5",
+  "input": "هاتف: 0555501234",
+  "group": "hide",
+  "must_hide": [
+   "0555501234",
+   "1234"
+  ],
+  "must_keep": [
+   "هاتف"
+  ],
+  "note": "a phone number after a phone key word (ar): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.23",
+  "source": "own5",
+  "input": "טלפון: 03-555-0123",
+  "group": "hide",
+  "must_hide": [
+   "03-555-0123",
+   "0123"
+  ],
+  "must_keep": [
+   "טלפון"
+  ],
+  "note": "a phone number after a phone key word (he): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.24",
+  "source": "own5",
+  "input": "נייד 050-555-0123",
+  "group": "hide",
+  "must_hide": [
+   "050-555-0123",
+   "0123"
+  ],
+  "must_keep": [
+   "נייד"
+  ],
+  "note": "a phone number after a phone key word (he): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.25",
+  "source": "own5",
+  "input": "फ़ोन: 98555 01234",
+  "group": "hide",
+  "must_hide": [
+   "98555 01234",
+   "1234"
+  ],
+  "must_keep": [
+   "फ़ोन"
+  ],
+  "note": "a phone number after a phone key word (hi): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.26",
+  "source": "own5",
+  "input": "โทรศัพท์: 02 555 0123",
+  "group": "hide",
+  "must_hide": [
+   "02 555 0123",
+   "0123"
+  ],
+  "must_keep": [
+   "โทรศัพท์"
+  ],
+  "note": "a phone number after a phone key word (th): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.27",
+  "source": "own5",
+  "input": "điện thoại: 0905 550 123",
+  "group": "hide",
+  "must_hide": [
+   "0905 550 123",
+   " 123"
+  ],
+  "must_keep": [
+   "điện thoại"
+  ],
+  "note": "a phone number after a phone key word (vi): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.28",
+  "source": "own5",
+  "input": "τηλέφωνο: 210 555 0123",
+  "group": "hide",
+  "must_hide": [
+   "210 555 0123",
+   "0123"
+  ],
+  "must_keep": [
+   "τηλέφωνο"
+  ],
+  "note": "a phone number after a phone key word (el): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.hide.29",
+  "source": "own5",
+  "input": "telefon: 0212 555 01 23",
+  "group": "hide",
+  "must_hide": [
+   "0212 555 01 23",
+   "1 23"
+  ],
+  "must_keep": [
+   "telefon"
+  ],
+  "note": "a phone number after a phone key word (tr): the number goes, the key word stays (phone-kw / PHONE_KW_INTL)"
+ },
+ {
+  "id": "own5:phone.keep.1",
+  "source": "own5",
+  "input": "телевизор модель 5550123",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "телевизор модель 5550123"
+  ],
+  "note": "stays readable: a word that only begins like a phone word"
+ },
+ {
+  "id": "own5:phone.keep.2",
+  "source": "own5",
+  "input": "телеграм канал 5550123",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "телеграм канал 5550123"
+  ],
+  "note": "stays readable: a word that only begins like a phone word"
+ },
+ {
+  "id": "own5:phone.keep.3",
+  "source": "own5",
+  "input": "Portable Python 3.12 build 5550123",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Portable Python 3.12 build 5550123"
+  ],
+  "note": "stays readable: a phone word followed by a version and a number more than the gap away"
+ },
+ {
+  "id": "own5:phone.keep.4",
+  "source": "own5",
+  "input": "telefone: 5550",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "telefone: 5550"
+  ],
+  "note": "stays readable: a number shorter than six digits"
+ },
+ {
+  "id": "own5:phone.keep.5",
+  "source": "own5",
+  "input": "the phone rang twice",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "the phone rang twice"
+  ],
+  "note": "stays readable: a phone word with no number"
+ },
+ {
+  "id": "own5:phone.keep.6",
+  "source": "own5",
+  "input": "Telefon defekt, bitte melden",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Telefon defekt, bitte melden"
+  ],
+  "note": "stays readable: a phone word with no number"
+ },
+ {
+  "id": "own5:phone.keep.7",
+  "source": "own5",
+  "input": "電話会議は10時から",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "電話会議は10時から"
+  ],
+  "note": "stays readable: a number shorter than six digits"
+ },
+ {
+  "id": "own5:phone.keep.8",
+  "source": "own5",
+  "input": "telefono rotto da settimane, numero del ticket in fondo alla pagina 5550123",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "telefono rotto da settimane, numero del ticket in fondo alla pagina 5550123"
+  ],
+  "note": "stays readable: a number more than the gap (20 characters) away"
+ },
+ {
+  "id": "own5:phone.keep.9",
+  "source": "own5",
+  "input": "a portable build for Windows 11",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "a portable build for Windows 11"
+  ],
+  "note": "stays readable: an ordinary meaning, a short number"
+ },
+ {
+  "id": "own5:phone.keep.10",
+  "source": "own5",
+  "input": "мобильный интернет 4G",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "мобильный интернет 4G"
+  ],
+  "note": "stays readable: an ordinary meaning, no number"
+ },
+ {
+  "id": "own5:phone.keep.11",
+  "source": "own5",
+  "input": "celular: ver abaixo",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "celular: ver abaixo"
+  ],
+  "note": "stays readable: a phone word with no number"
+ },
+ {
+  "id": "own5:phone.keep.12",
+  "source": "own5",
+  "input": "téléphone portable",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "téléphone portable"
+  ],
+  "note": "stays readable: two phone words, no number"
+ },
+ {
+  "id": "own5:phone.keep.13",
+  "source": "own5",
+  "input": "Telefonkonferenz um 1530",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "Telefonkonferenz um 1530"
+  ],
+  "note": "stays readable: a compound and a number shorter than six digits"
+ },
+ {
+  "id": "own5:phone.keep.14",
+  "source": "own5",
+  "input": "teléfono/2.23.20.0",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "teléfono/2.23.20.0"
+  ],
+  "note": "stays readable: a version behind a phone word and a slash"
+ },
+ {
+  "id": "own5:phone.keep.15",
+  "source": "own5",
+  "input": "telefone app v2.10.3.4",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "telefone app v2.10.3.4"
+  ],
+  "note": "stays readable: a version behind a phone word and another word"
  }
 ]
