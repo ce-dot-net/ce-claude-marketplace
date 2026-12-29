@@ -42,7 +42,8 @@ test('sentence rule: a label typed in the text releases nothing (an already-reda
 test('sentence rule: a plain command-line flag with a harmless value after a secret word stays readable', () => {
   for (const t of ['password --dry-run --limit=100', 'password --since=2026-01-01T10:00', 'password --timeout=30s', 'password --format=json',
     'password --verbose=true', 'password --out=./build/report.txt', 'reset the password with --limit=100 and --since=2026', 'my password tool --max-age=86400 --retries=3',
-    'das Passwort mit --timeout=300s', 'the secret --ratio=0.75 --since=2026-01-01', 'password --log-level=debug --enabled=false'])
+    'das Passwort mit --timeout=300s', 'the secret --ratio=0.75 --since=2026-01-01', 'password --log-level=debug --enabled=false',
+    'password --port=8080', 'password --ratio=0.25', 'password --limit=99999', 'password --out=./build/hunter2024'])
     expect(redact(t)).toBe(t)
 })
 
@@ -54,6 +55,11 @@ test('sentence rule: a flag named by a credential word, a flag of another shape 
     ['the password is --psw=hunter2024', 'hunter2024'], ['the password is --key=hunter2024', 'hunter2024'], ['the password is --cred=hunter2024', 'hunter2024'],
     ['the password is --tok=hunter2024', 'hunter2024'], ['the password is --pin=hunter2024', 'hunter2024'], ['the password is --db-pw=hunter2024', 'hunter2024'],
     ['the password is --x=hunter2024', 'hunter2024'], ['the password is --out=dist/hunter2024', 'hunter2024'], ['the password is --mode=Hunter2024', 'Hunter2024'],
-    ['password --format=json5x!', 'json5x']] as [string, string][])
+    ['password --format=json5x!', 'json5x'],
+    // a number behind a flag name on no list is harmless only when short (5 digits in all); one-time codes, seeds and the like are credential names
+    ['the password is --otp=48291355', '48291355'], ['password --seed=12345678', '12345678'], ['password --id=48291355', '48291355'], ['password --limit=123456', '123456'],
+    ['password --ratio=1234.56', '1234.56'], ['password --ttl=1234567s', '1234567s'], ['password --totp=482913', '482913'], ['password --salt=abcdefgh1', 'abcdefgh1'],
+    ['password --code=4829135', '4829135'], ['password --sig=deadbeef12', 'deadbeef12'], ['password --hash=abc12345', 'abc12345'], ['password --cert=./ca/k2024.pem', 'k2024'],
+    ['password --jwt=abcdefg1', 'abcdefg1'], ['password --bearer=abcdefg1', 'abcdefg1'], ['password --nonce=48291', '48291'], ['password --otp-code=48291', '48291']] as [string, string][])
     expect([t, redact(t).includes(v) && t.includes(v)]).toEqual([t, false])
 })

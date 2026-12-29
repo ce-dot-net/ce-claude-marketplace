@@ -11,7 +11,8 @@ const LABELS = ['[redacted]', '[redacted:email]', '[redacted:phone]', '[redacted
 const PASS1 = ['john.doe.longer.name@corp-mail.de', 'a@corp-mail.de', '+49 170 1234567', 'DE89370400440532013000', 'AKIAIOSFODNN7EXAMPLE',
   'ghp_' + 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5', 'https://bob:Hunt3rPw@db.corp-mail.de/x', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlX3Rlc3Q',
   'Zq9xK7wPzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz', 'q8Fz2LmX9vRk4TnW7yBc3HdJ6sPa1GeU5oQi0', '--limit=100', '--password=Zq9xK7wP', 'v2.10.3-rc1']
-const FLAGS = ['--limit=100', '-n=4', '--dry-run', '--since=2026', '--output=dist/v2', '--token=Zq9xK7wP', '--Zq9xK7wP!', '--user=Zq9xK7wP', '-p=Zq9xK7wP']
+const FLAGS = ['--limit=100', '-n=4', '--dry-run', '--since=2026', '--output=dist/v2', '--token=Zq9xK7wP', '--Zq9xK7wP!', '--user=Zq9xK7wP', '-p=Zq9xK7wP',
+  '--seed=12345678', '--otp=48291355', '--id=48291355', '--port=8080', '--timeout=30s', '--out=./build/report.txt', '--pw=hunter2024']
 const WORDS = ['and', 'then', 'the', 'new', 'one', 'we', 'set', 'it', 'for', 'our', 'service', 'later', 'again', 'here', 'with', 'und', 'dann', 'y', 'luego']
 const STOPS = [' ', ' ', ' ', ', ', '. ', '\n', '\r\n', '! ', '。', ' (', ') ']
 

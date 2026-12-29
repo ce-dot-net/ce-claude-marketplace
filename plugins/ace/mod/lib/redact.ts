@@ -15,7 +15,9 @@
 //   11. high entropy runs                                                            redactEntropy    '[redacted:entropy]'
 // plus, in pass 2 (langSpans): the key words of other languages (lib/redact_words.ts, the treatment of the English word of their class) and every
 // key-word rule once more on the match reading of the text (invisible characters, full-width ASCII, Unicode spaces, look-alike letters, escapes)
-// and the prose rule (U2, sentenceSpans): a token of the secret shape told after a secret key word in the same sentence, without a separator.
+// and the prose rule (U2, sentenceSpans): a token of the secret shape told after a secret key word in the same sentence, without a separator, at
+// most 40 characters on, counted on the original text and its match reading (never on pass 1's output, whose labels are shorter than what they
+// replaced); a plain command-line flag with a harmless value (plainFlag: '--limit=100', '--timeout=30s') is no such token.
 // deepRedact applies redact() to every string of a structured value and drops the whole value under a secret-named key.
 // ponytail: over-redacts on purpose (a key span takes the rest of the line), never under-redacts.
 // KNOWN LIMITS (README): bare secrets with no key word and no known format (a lowercase or hex token, anything under 20 chars, an
@@ -947,21 +949,27 @@ const shapeOf = (v: string) => v.length >= 8 && v.length <= 256 && /[0-9]/.test(
 // digest or UUID may carry one trailing '.', ',' or '?' in PROSE_KEEP; the path check drops one such mark before reading the path).
 const PROSE_WRAPPING = /^["'`*_()[\]{}<>\\.,;:!?]+|["'`*_()[\]{}<>\\.,;:!?]+$/g
 // a plain command-line flag ('--limit=100', '--timeout=30s'): one or two dashes, a lower-case kebab name of 2 or more characters, '=' and a
-// harmless value. The name is no credential word: none of its parts is a listed abbreviation (FLAG_ABBR), it holds none of the flag rules' secret
-// words ('flag+' of ADD_RULES) and no part has a class in lib/redact_words.ts. Harmless = an integer or decimal, a duration, a date or date-time, a
-// plain lower-case word (true / false too), or a path as pathLike reads one. Anything else stays hidden; a flag NAMED by a secret word is the flag
-// rules' (and still this rule's). Linear: no nested quantifiers, the name and value are checked by separate flat patterns.
+// harmless value. The name is no credential word: none of its parts is a listed credential name (FLAG_ABBR: abbreviations, one-time codes, seeds,
+// salts, signatures, hashes, certificates, tokens), it holds none of the flag rules' secret words ('flag+' of ADD_RULES) and no part has a class in
+// lib/redact_words.ts. Harmless = a short number (an integer or decimal of at most 5 digits in all; a longer one may be a code or a seed), a short
+// duration (at most 5 digits), a date or date-time, a plain lower-case word (true / false too), or a path as pathLike reads one (as a bare path
+// that does not follow the key word directly stays readable). Anything else stays hidden; a flag NAMED by a secret word is the flag rules' (and
+// still this rule's). Linear: no nested quantifiers, the name and the value are checked by separate flat patterns.
 const FLAG_TOKEN = /^--?([a-z][a-z0-9-]*)=(.+)$/s
 const FLAG_WORDS = new RegExp((ADD_RULES.find(r => r[0] === 'flag+')![1] as [RegExp, RegExp])[1].source, 'i')
-const FLAG_ABBR = new Set(['p', 'pw', 'pwd', 'psw', 'pass', 'passcode', 'pin', 'k', 'key', 'auth', 'tok', 'cred', 'creds'])
-const FLAG_VALUE = [/^[0-9]+(?:\.[0-9]+)?$/, /^[0-9]+(?:ms|s|m|h|d|w)$/, /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/,
-  /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:?[0-9]{2})?$/, /^[a-z]+$/]
+const FLAG_ABBR = new Set(['p', 'pw', 'pwd', 'psw', 'pass', 'passcode', 'pin', 'k', 'key', 'auth', 'tok', 'cred', 'creds',
+  'otp', 'totp', 'seed', 'salt', 'code', 'sig', 'hash', 'cert', 'jwt', 'bearer', 'nonce'])
+const FLAG_NUMBER_DIGITS = 5
+const FLAG_VALUE = [(v: string) => /^[0-9]+(?:\.[0-9]+)?$/.test(v) && v.replace('.', '').length <= FLAG_NUMBER_DIGITS,
+  (v: string) => /^[0-9]{1,5}(?:ms|s|m|h|d|w)$/.test(v), (v: string) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v),
+  (v: string) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:?[0-9]{2})?$/.test(v),
+  (v: string) => /^[a-z]+$/.test(v), (v: string) => pathLike(v)]
 const plainFlag = (v: string) => {
   const m = FLAG_TOKEN.exec(v)
   if (!m) return false
   const name = m[1]!, value = m[2]!, parts = name.split('-')
   if (name.length < 2 || parts.some(x => !x || FLAG_ABBR.has(x) || keyClass(x, 0, x.length) !== null) || FLAG_WORDS.test(name)) return false
-  return FLAG_VALUE.some(r => r.test(value)) || pathLike(value)
+  return FLAG_VALUE.some(f => f(value))
 }
 const proseQualifies = (raw: string) => (shapeOf(raw) || shapeOf(raw.replace(PROSE_WRAPPING, ''))) && !PROSE_KEEP.test(raw) && !plainFlag(raw.replace(PROSE_WRAPPING, ''))
 // a path-like token: a root or relative prefix, every segment a plain word or file name, none of the secret shape
@@ -1080,7 +1088,7 @@ function sentenceW(t: string): [number, number][] {
 // piece ended, so the scans add up to the text length: linear; a piece that is not found at all drops set (a) for this text: fail closed
 // to (b)); (b) pass 2 run over o1 itself, so an addition on visible text is hidden whatever the placement. One '[redacted]' per hidden
 // run; a run touching a label merges into it, and a row of adjacent '[redacted]' markers becomes one (no visible character between).
-// Labels are never changed otherwise, so nothing 8.4.8 hides can come back. Twin: redact.py _union.
+// Labels are never changed otherwise, so nothing 8.4.8 hides can come back.
 const LABEL = /\[redacted(?::[A-Za-z0-9_.:-]*)?\]| \[redacted\] \|/g
 function union(orig: string, o1: string, spans: [number, number][], spans1: [number, number][], unplaced?: () => [number, number][]): string {
   const hide = new Uint8Array(o1.length), isLabel = new Uint8Array(o1.length)

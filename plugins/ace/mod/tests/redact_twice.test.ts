@@ -11,6 +11,8 @@ import { test } from './t.ts'
 import { redact, redactPass1, sentenceSpans } from '../lib/redact.ts'
 import { redact as released, redactPass1 as releasedPass1, sentenceSpans as releasedSentence } from './redact_8433/redact.ts'
 import { back, norm } from './redact_8433/redact_words.ts'
+import { keyClass } from '../lib/redact_words.ts'
+import { ADD_RULES, PROSE_PATH, PROSE_SEGMENT } from '../lib/redact_rules.ts'
 import CASES from './fixtures/redact_keywords_cases.ts'
 import { cells } from './fixtures/redact_matrix.ts'
 import { TARGETED } from './fixtures/redact_targeted.ts'
@@ -108,29 +110,53 @@ test('twice differs from once in the named limit and the pinned causes, each wit
 })
 
 // the two classes released on purpose, judged on the unbroken ASCII run (the sentence rule's token) that holds a released character:
-// (1) a plain flag: a lower-case kebab name of 2 or more characters ('--limit=100'); the library decides harmlessness, this oracle only the form
-// (2) a run v8.4.33's sentence rule does not reach on the original text nor on its match reading, with a pass-1 label before it on its line: it was
-//     hidden only because that label shortened the gap. A label typed in the text is part of the original: it releases nothing.
-const FLAG = /^--?[a-z][a-z0-9-]+=/
+// (1) a plain flag, restated here from lib/redact.ts plainFlag (not imported: the differential fails if the exemption ever accepts more)
+// (2) a run the released sentence rule reaches on pass 1's OUTPUT (or its match reading) and not on the original nor its reading: hidden only
+//     because a pass-1 label shortened the gap. A label typed in the text is part of the original: it releases nothing.
+const FLAG_WORDS = new RegExp((ADD_RULES.find(r => r[0] === 'flag+')![1] as [RegExp, RegExp])[1].source, 'i')
+const FLAG_ABBR = new Set(['p', 'pw', 'pwd', 'psw', 'pass', 'passcode', 'pin', 'k', 'key', 'auth', 'tok', 'cred', 'creds',
+  'otp', 'totp', 'seed', 'salt', 'code', 'sig', 'hash', 'cert', 'jwt', 'bearer', 'nonce'])
+const SHORT_NUM = (v: string) => /^[0-9]+(?:\.[0-9]+)?$/.test(v) && v.replace('.', '').length <= 5
+const SHORT_DUR = (v: string) => /^[0-9]{1,5}(?:ms|s|m|h|d|w)$/.test(v)
+const DATES = [/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/, /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:?[0-9]{2})?$/]
+const PATH_OK = (v: string) => PROSE_PATH.test(v) && v.replace(/^[A-Za-z]:/, '').split(/[\/\\]/).every(x => (x === '~' || PROSE_SEGMENT.test(x)) && !shape(x))
+const shape = (v: string) => v.length >= 8 && v.length <= 256 && /[0-9]/.test(v) && /[A-Za-z]/.test(v) && ((/[a-z]/.test(v) && /[A-Z]/.test(v)) || /[^A-Za-z0-9]/.test(v))
+function plainFlagOracle(run: string): boolean {
+  const m = /^--?([a-z][a-z0-9-]*)=(.+)$/s.exec(run)
+  if (!m) return false
+  const name = m[1]!, value = m[2]!, parts = name.split('-')
+  if (name.length < 2 || parts.some(x => !x || FLAG_ABBR.has(x) || keyClass(x, 0, x.length) !== null) || FLAG_WORDS.test(name)) return false
+  return SHORT_NUM(value) || SHORT_DUR(value) || DATES.some(r => r.test(value)) || /^[a-z]+$/.test(value) || PATH_OK(value)
+}
 const WRAP = /^["'`*_()[\]{}<>\\.,;:!?]+|["'`*_()[\]{}<>\\.,;:!?]+$/g
-function releasedOnPurpose(t: string, i: number, p1: Uint8Array | null, orig: [number, number][]): boolean {
+// the released sentence rule on s and its match reading
+const releasedRule = (s: string): [number, number][] => {
+  const out = releasedSentence(s), v = norm(s)
+  if (v.n !== s) for (const [a, b] of releasedSentence(v.n)) if (b > a) out.push(back(v, a, b))
+  return out
+}
+// the released rule's spans on pass 1's output o1, carried to t through the literal pieces between labels (null when o1 cannot be placed)
+function onOutput(t: string, o1: string): Uint8Array | null {
+  const m = new Uint8Array(t.length), map = new Int32Array(o1.length).fill(-1)
+  let last = 0, op = 0
+  const place = (a: number, b: number) => { if (b <= a) return true; const k = t.indexOf(o1.slice(a, b), op); if (k < 0) return false; for (let i = a; i < b; i++) map[i] = k + i - a; op = k + b - a; return true }
+  for (const x of o1.matchAll(LABEL)) { if (!place(last, x.index)) return null; last = x.index + x[0].length }
+  if (!place(last, o1.length)) return null
+  for (const [a, b] of releasedRule(o1)) for (let i = a; i < b; i++) if (map[i]! >= 0) m[map[i]!] = 1
+  return m
+}
+function releasedOnPurpose(t: string, i: number, out: Uint8Array | null, orig: [number, number][]): 'flag' | 'label' | false {
   if (!/[!-~]/.test(t[i]!)) return false
   let a = i, b = i
   while (a > 0 && /[!-~]/.test(t[a - 1]!)) a--
   while (b < t.length && /[!-~]/.test(t[b]!)) b++
-  if (FLAG.test(t.slice(a, b).replace(WRAP, ''))) return true
+  if (plainFlagOracle(t.slice(a, b).replace(WRAP, ''))) return 'flag'
   if (orig.some(([x, y]) => x < b && a < y)) return false
-  const line = t.lastIndexOf('\n', a) + 1
-  return !!p1 && p1.subarray(line, a).includes(1)
-}
-const releasedOrig = (t: string): [number, number][] => {
-  const out = releasedSentence(t), v = norm(t)
-  if (v.n !== t) for (const [a, b] of releasedSentence(v.n)) if (b > a) out.push(back(v, a, b))
-  return out
+  return !!out && out[i] === 1 ? 'label' : false
 }
 test('differential: no character v8.4.33 hides on the first pass is readable, except a plain flag and a token a pass-1 label brought within reach', () => {
   const bad: string[] = []
-  let releasedChars = 0
+  const count = { flag: 0, label: 0 }
   for (const t of all) {
     const r = released(t)
     if (r === t) continue
@@ -139,12 +165,13 @@ test('differential: no character v8.4.33 hides on the first pass is readable, ex
     const mr = hidden(t, r), mn = hidden(t, n)
     if (!mr) continue
     if (!mn) { bad.push('unplaced ' + JSON.stringify(t).slice(0, 80)); continue }
-    const p1 = hidden(t, releasedPass1(t)), orig = releasedOrig(t)
+    const o1 = releasedPass1(t), out = o1 === t ? null : onOutput(t, o1), orig = releasedRule(t)
     for (let i = 0; i < t.length; i++) if (mr[i] && !mn[i]) {
-      if (!releasedOnPurpose(t, i, p1, orig)) { bad.push(JSON.stringify(t).slice(0, 120)); break }
-      releasedChars++
+      const why = releasedOnPurpose(t, i, out, orig)
+      if (!why) { bad.push(JSON.stringify(t).slice(0, 120)); break }
+      count[why]++
     }
   }
   expect(bad).toEqual([])
-  expect(releasedChars).toBeGreaterThan(0)
+  expect([count.flag > 0, count.label > 0]).toEqual([true, true])  // both classes occur in the set
 })
