@@ -34,6 +34,15 @@ test('an invisible or stray mark withholds the path: at the start, after a slash
     expect([name, q(name)]).toEqual([name, `read ${TASK}`])
   for (const name of ['नोट्स/सूची.txt', 'ที่นี่.ts', 'v2\u0301.md']) expect([name, q(name).startsWith('read ' + name.normalize('NFC') + ' ')]).toEqual([name, true])
 })
+// a hiding character anywhere withholds the path: every default-ignorable code point (variation selectors of all kinds, the grapheme joiner, the
+// Mongolian free variation selectors, the Khmer inherent vowels, the Hangul fillers, the soft hyphen, zero-width characters); Hangul fillers passed
+// before as letters and are withheld now, on purpose
+test('a default-ignorable code point inside an otherwise fine path withholds it; real Hindi and Thai marks still pass', () => {
+  for (const c of ['\u180b', '\u180d', '\u180f', '\u17b4', '\u17b5', '\u115f', '\u3164', '\u00ad', '\u200b', '\u2060'])
+    for (const name of [`src/ghp${c}_abc/x.ts`, `notes/ab${c}cd.md`])
+      expect([c.codePointAt(0)!.toString(16), q(name)]).toEqual([c.codePointAt(0)!.toString(16), `read ${TASK}`])
+  for (const name of ['docs/फ़ाइल.md', 'नोट्स/सूची.txt', 'ที่นี่.ts', 'ไฟล์/งาน.txt', '서버/설정.md']) expect([name, q(name)]).toEqual([name, `read ${name} ${TASK}`])
+})
 test('the path still goes through the same redaction: a secret-shaped segment is hidden', () => {
   for (const name of ['फ़ाइल/AKIAABCDEFGHIJKLMNOP.txt', 'keys/ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8' + '.txt']) {
     const out = q(name)
