@@ -6,7 +6,7 @@ import { expect } from 'claude-code/testing'
 import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { test } from './t.ts'
-import { HUMAN, PRJ, ROOT, SID, defaults, host, mainTask, settle, submit } from './helpers.ts'
+import { HUMAN, PRJ, ROOT, SDIR, SID, defaults, host, mainTask, settle, submit } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 
 const ANN = (f: string) => ({ [`${ROOT}/${switchFileFor(f, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) })
@@ -120,7 +120,7 @@ const checkRows = (h: any) => h.rows().filter((r: any) => r.event === 'user_mess
 const openers: [string, ($: any) => Promise<any>, string | null][] = [
   ['a notification turn (machine stretch)', async ($: any) => { await submit($); await $.turn.start({ text: HUMAN, turnId: 't0' } as any); await complete($, 't0', 'ok')
     await $.prompt.submit({ text: NOTE, wait: false, origin: { kind: 'task-notification' }, isMeta: true } as any); await $.turn.start({ text: NOTE, turnId: 't1' } as any) }, null],
-  ['a short peer message (no task)', async ($: any) => { await $.prompt.submit({ text: PEER_SHORT, wait: false, origin: { kind: 'peer' }, isMeta: true } as any); await $.turn.start({ text: PEER_SHORT, turnId: 't1' } as any) }, 'no_running_task'],
+  ['a short peer message (no task)', async ($: any) => { await $.prompt.submit({ text: PEER_SHORT, wait: false, origin: { kind: 'peer' }, isMeta: true } as any); await $.turn.start({ text: PEER_SHORT, turnId: 't1' } as any) }, 'queued_as_own_text'],
 ]
 for (const [name, open, why] of openers) {
   both(`LOST: ${name}, the text typed BEFORE a tool call (delivered into the machine turn): it reaches a learned trace once`, async ($, on) => {
@@ -172,6 +172,62 @@ both('LOST: a short correction (below the prompt minimum) typed into a peer turn
   await $.tool.call({ tool: 'Bash', command: 'git status' } as any)
   await complete($, 't1', 'machine answer'); await answerNow()
   await nextPersonTask($, h, 1)
-  expect(checkRows(h)).toEqual(['no_running_task'])
+  expect(checkRows(h)).toEqual(['queued_as_own_text'])
   expect(times(h, SHORT)).toBe(1)
+})
+
+// ---------- rework: only an EXACT own turn takes back a text marked delivered ----------
+const held = async (fn: () => Promise<void>) => { defaults.selfEval = true; defaults.held.length = 0; try { await fn() } finally { defaults.selfEval = false; defaults.held.length = 0 } }
+const um = (t: any) => (t?.user_messages ?? []).map((m: any) => m.text)
+const startAndLearn = async ($: any, h: any, text: string, turnId: string, n: number) => {
+  await submit($, text); await $.turn.start({ text, turnId } as any)
+  await $.tool.call(EDIT as any); await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
+  await complete($, turnId); await answerNow(); await settle(h, n)
+}
+test('MATCH: a delivered "continue" stays with the old task when a later prompt only CONTAINS it (the old learn in its self-eval window)', async ($, on) => {
+  await held(async () => {
+    const h = mk(on)
+    await mainTask($, h)
+    h.advance(100); await typed($, 'continue'); h.advance(100)
+    await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)   // started after the typing: delivered
+    await complete($, 't1')
+    expect([h.learns().length, defaults.held.length]).toEqual([0, 1])
+    await submit($, 'continue with step 2 of the plan'); await $.turn.start({ text: 'continue with step 2 of the plan', turnId: 't2' } as any)
+    await answerNow(); await settle(h, 1)
+    expect(um(traces(h)[0])).toEqual(['continue'])
+  })
+})
+both('MATCH: a skipped task\'s delivered "continue" (queued) is not taken by a later unrelated turn that contains the word', async ($, on) => {
+  const h = mk(on)
+  await submit($); await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  h.advance(100); await typed($, 'continue'); h.advance(100)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/a.md' } as any)   // delivered; a read only: the task is skipped
+  await complete($, 't1'); await answerNow()
+  expect(h.learns().length).toBe(0)
+  await startAndLearn($, h, 'please continue with the release notes', 't2', 1)
+  expect(um(traces(h)[0]).includes('continue')).toBe(true)
+})
+both('SAME TASK: a short delivered text that runs as its own turn bound to the SAME (deferred) task stays in that task: sent once, not zero', async ($, on) => {
+  const h = mk(on, true)
+  const SHORT = 'ok, weiter'
+  await mainTask($, h)
+  await typedDuringRunningCall($, h, SHORT)
+  await bg($); await complete($, 't1', 'waiting for the agent')
+  await $.turn.start({ text: SHORT, turnId: 't2' } as any)   // no pending slot (below the minimum): bound to the deferred task
+  await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
+  await $.classic.Stop({ session_id: SID, background_tasks: [] } as any)
+  await complete($, 't2', 'all merged'); await answerNow(); await settle(h, 1)
+  await nextPersonTask($, h, 2)
+  expect(times(h, SHORT)).toBe(1)
+})
+both('ENDED TASK: a text typed into a turn whose task state is already gone is not buffered under the old task AND queued under the new one', async ($, on) => {
+  const h = mk(on)
+  await mainTask($, h)
+  h.files.delete(`${SDIR}/patterns-used-main.json`)   // the running turn's task has no state any more
+  h.advance(100); await typed($, P); h.advance(100)
+  await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
+  await complete($, 't1'); await answerNow()
+  await ownTurn($, h, P, 't2')
+  await nextPersonTask($, h, h.learns().length + 1)
+  expect(times(h, P)).toBe(1)
 })

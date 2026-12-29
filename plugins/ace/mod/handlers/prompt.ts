@@ -291,7 +291,10 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     try { if (voterOrigin(e.origin)) await onRejection($, s, text, L, answers); else await noteReactionSkipped($, s, 'typed', e.origin, L.interactive) } catch { /* never break the prompt */ }
   // 8.4.21 C515: every text typed or delivered into a RUNNING turn is counted here, BEFORE any skip (a short correction is below the 12-character minimum);
   // only a composer text with proof of delivery ever reaches the trace (io/usermsg.ts)
-  if (midTurn) try { await noteUserMessage($, L, s, e) } catch { /* never break the prompt */ }
+  // a person's text typed into a running turn this load saw start that is no running task's: queued below as the own text of the task it opens (or, below
+  // the prompt minimum, with no task); an unknown turn (a reload) or a state of another task leave it as before
+  const ownMid = midTurn && L.turnAnchor.has(e.turnId) && !e.command && !e.isMeta && e.origin?.kind === 'composer'
+  if (midTurn) try { await noteUserMessage($, L, s, e, ownMid && !L.turnAnchor.get(e.turnId) && (reason === null || reason === 'prompt_too_short') && !(await disabled($, s))) } catch { /* never break the prompt */ }
   // 8.4.21: a paste tag in a shape this version does not know (the whole message then travels as a marker): counted, never the text
   if (unknownPasteShape(text) && !(await disabled($, s))) await relLog($, s, { timestamp: await nowIso($), event: 'paste_unknown_shape', session_id: s.sessionId, paste_unknown_shape: 1, mid_turn: midTurn, source: 'mod' }).catch(() => {})
   if (reason) {
@@ -313,9 +316,8 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
       L.pendingWhy = anchor ? undefined : 'not_a_wake'  // a turn bound to nothing, for its turn_end row
     }
     // 8.4.21: a short typed decision ('nicht Opus') makes no task: it travels with the next learned trace
-    // the same for one typed into a running turn that is no running task's (io/usermsg.ts noteUserMessage: no_running_task, nothing buffered)
-    if (reason === 'prompt_too_short' && (!midTurn || !(L.turnAnchor.has(e.turnId) ? L.turnAnchor.get(e.turnId) : (await readState($, s, 'main'))?.task_session_id))
-      && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, null).catch(() => {})
+    // the same for one typed into a running turn bound to no task (ownMid; its user_message_check row says queued_as_own_text)
+    if (reason === 'prompt_too_short' && (!midTurn || (ownMid && !L.turnAnchor.get(e.turnId))) && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, null).catch(() => {})
     // R1: what kind of prompt this skip was, text-free (booleans and closed words): body_reason = the skip rule on the stripped body
     await skipLog($, s, L.interactive, 'UserPromptSubmit', reason, { origin: e.origin?.kind ?? null, mid_turn: midTurn, is_meta: !!e.isMeta, has_command: !!e.command,
       machine_kind: machineKind ?? null, body_reason: skipReason(stripMachineWrapper(text), s.minChars, s.extraPrefixes), wrapper: wrapperOf(text),
@@ -376,7 +378,7 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
     }
     // typed into a running turn that is no running task's (a machine or peer turn bound to nothing, or its task already ended): it opens this task, whose
     // own text it is in the same way. Whether it ran on its own or reached that turn is unknown here: learned = its task text, else it travels on (queue)
-    else if (midTurn && !e.command && !e.isMeta && e.origin?.kind === 'composer') await queueOwnText($, L, s, text, tsid).catch(() => {})
+    else if (ownMid) await queueOwnText($, L, s, text, tsid).catch(() => {})
     L.pendingMain = tsid
     L.pendingWhy = undefined
     L.mainSeen = 0

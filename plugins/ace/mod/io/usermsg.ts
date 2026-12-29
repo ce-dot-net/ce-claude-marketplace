@@ -21,9 +21,10 @@ import { type Shaped, shapeText } from '../lib/paste'
 import { cps, skipReason } from '../lib/text'
 import { USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
 import { pendingFile } from './state'
+import { sha256Hex } from '../lib/cohort'
 
 export const userMsgFile = (s: Sess) => `${s.sdir}/user-messages-main.json`
-type Entry = { task: string; turn: string; ts: number; text: string; truncated: boolean; head: string; n: number; step?: number; pasted?: number; prose?: number; tc?: number; answer_end?: string }
+type Entry = { task: string; turn: string; ts: number; text: string; truncated: boolean; head: string; n: number; full?: string; step?: number; pasted?: number; prose?: number; tc?: number; answer_end?: string }
 type Counts = { kinds: Record<string, number>; not_human: number; origin_unknown: number; machine_text: number; empty_after_redaction: number }
 type Buf = { entries: Entry[]; counts: Record<string, Counts> }
 const emptyCounts = (): Counts => ({ kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 })
@@ -158,18 +159,19 @@ function shape(raw: string, max: number): Shaped | null {
 }
 
 // prompt.submit (mid-turn only, before any skip): counts every one, buffers a human text
-export async function noteUserMessage($: any, L: Load, s: Sess, e: any): Promise<void> {
+// own: handlers/prompt.ts queues this text as the own text of the task it opens (a turn bound to no running task): its row says queued_as_own_text
+export async function noteUserMessage($: any, L: Load, s: Sess, e: any, own = false): Promise<void> {
   const raw: string = typeof e.text === 'string' ? e.text : ''
   const anchor = L.turnAnchor.has(e.turnId) ? L.turnAnchor.get(e.turnId) : (await readState($, s, 'main'))?.task_session_id
   const rawKind = e.origin?.kind
   const kind = typeof rawKind === 'string' && rawKind ? rawKind.replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'invalid' : undefined
-  let reason: string | null = !anchor ? 'no_running_task'
+  const gate = await userMessagesGate($, L, s)
+  let reason: string | null = !anchor ? (own && !gate && shape(raw, await textMax($, s)) ? 'queued_as_own_text' : 'no_running_task')
     : kind === undefined ? 'origin_unknown'
     : kind !== 'composer' ? 'not_human'
     : e.command ? 'command' : e.isMeta ? 'meta'
     : skipReason(raw, 0, s.extraPrefixes) === 'machine_prompt' ? 'machine_text'  // extra safety: a machine wrapper stays out even with origin composer
     : null
-  const gate = await userMessagesGate($, L, s)
   if (!reason && gate) reason = gate
   const now = await $.clock.now()
   const shaped = reason ? null : shape(raw, await textMax($, s))
@@ -189,7 +191,7 @@ export async function noteUserMessage($: any, L: Load, s: Sess, e: any): Promise
     if (foreign) await row($, s, { event: 'user_messages_dropped', why: 'other_task', count: foreign, task_session_id: anchor })
     const c = b.counts[anchor] ??= emptyCounts()
     if (count) { (c[count] as number)++; if (count !== 'machine_text' && count !== 'empty_after_redaction' && kind) c.kinds[kind] = (c.kinds[kind] ?? 0) + 1 }
-    if (shaped && !count) { const h = pendingHead(raw, ''); const end = await lastAnswerEnd($, s); b.entries.push({ ...(end ? { answer_end: end } : {}),  task: anchor, turn: e.turnId, ts: now, text: shaped.text, truncated: shaped.truncated, head: h.head, n: h.n, ...(shaped.pasted ? { pasted: shaped.pasted } : {}), ...(shaped.prose ? { prose: shaped.prose } : {}), ...(shaped.truncated ? { tc: shaped.truncated_chars } : {}) }); L.umWait = true }
+    if (shaped && !count) { const h = pendingHead(raw, ''); const end = await lastAnswerEnd($, s); b.entries.push({ ...(end ? { answer_end: end } : {}),  task: anchor, turn: e.turnId, ts: now, text: shaped.text, truncated: shaped.truncated, head: h.head, n: h.n, full: sha256Hex(raw.trim()), ...(shaped.pasted ? { pasted: shaped.pasted } : {}), ...(shaped.prose ? { prose: shaped.prose } : {}), ...(shaped.truncated ? { tc: shaped.truncated_chars } : {}) }); L.umWait = true }
     await writeBuf($, s, b)
   })
 }
@@ -207,18 +209,21 @@ export function markDelivered($: any, L: Load, s: Sess, endMs: number, steps: nu
 
 // turn.start (main) with a text: a waiting text that IS this turn's text is this task's own text, not a message of the ended turn. It moves to the queue under the NEW
 // task id (dropped there when that task is learned: no double booking; sent once as own_turn_unlearned when it is not). The same for a queued undelivered one.
-// Its own turn proves it never arrived in the turn it was typed into, so this holds whatever its delivery step says (a call that was already running when it
-// was typed and ended after it marks a step, yet the host may run the text as its own turn): from the buffer, from a learn still in flight (umInflight, taken
-// before its self-eval: settleTyped drops it there) and from the queue (a step-marked text of a skipped task waits there with no task).
+// Its own turn proves it never arrived in the turn it was typed into, so this holds also for a text marked delivered (a call that was already running when it
+// was typed and ended after it marks a step, yet the host may run it as its own turn), but only for a turn whose WHOLE trimmed text is that text (`full`, the
+// sha256 of the trimmed raw text): a later prompt that merely contains a short delivered "continue" never takes it. A text without a step keeps the head match.
+// Taken from the buffer, from a learn still in flight (umInflight, taken before its self-eval: settleTyped drops it there) and from the queue (a step-marked text
+// of a skipped task waits there with no task). Never re-queued under the task it was taken from (a short text with no pending slot binds its turn to that
+// same task: there it stays, else that task's learn would drop it as its own text and it would be sent zero times).
+const ownTurnOf = (x: { step?: number; head: string; n: number; full?: string }, text: string) => x.step === undefined ? pendingMatches({ head: x.head, n: x.n }, text) : !!x.full && x.full === sha256Hex(text.trim())
 export function dropPromoted($: any, L: Load, s: Sess, text: string, task: string | null): Promise<void> {
   return enqueue(L, userMsgFile(s), async () => {
-    const fly = L.umInflight
-    const late = fly ? fly.raw.filter(x => x.step !== undefined && !fly.gone.has(x) && pendingMatches({ head: x.head, n: x.n }, text)) : []
-    for (const x of late) fly!.gone.add(x)
+    const late: Entry[] = []
+    for (const f of L.umInflight ?? []) for (const x of f.raw) if (x.step !== undefined && x.task !== task && !f.gone.has(x) && ownTurnOf(x, text)) { f.gone.add(x); late.push(x) }
     let moved: Rec[] = late.map(x => asRec(x, task, 'own_turn_unlearned'))
     if (await $.fs.exists(userMsgFile(s))) {
       const b = await readBuf($, s)
-      const hit = b.entries.filter(x => pendingMatches({ head: x.head, n: x.n }, text))
+      const hit = b.entries.filter(x => x.task !== task && ownTurnOf(x, text))
       if (hit.length) {
         b.entries = b.entries.filter(x => !hit.includes(x))
         L.umWait = b.entries.some(x => x.step === undefined)
@@ -227,7 +232,7 @@ export function dropPromoted($: any, L: Load, s: Sess, text: string, task: strin
       }
     }
     const q = await readQueue($, s)
-    const mine = q.records.filter(r => (r.source === 'midturn_undelivered' || (!r.task && r.turn)) && pendingMatches({ head: r.head, n: r.n }, text))
+    const mine = q.records.filter(r => r.from !== task && (r.source === 'midturn_undelivered' ? pendingMatches({ head: r.head, n: r.n }, text) : !r.task && !!r.turn && !!r.full && r.full === sha256Hex(text.trim())))
     for (const r of mine) { r.task = task; r.source = 'own_turn_unlearned' }
     if (!moved.length && !mine.length) return
     q.records.push(...moved)
@@ -252,11 +257,13 @@ export function takeUserMessages($: any, L: Load, s: Sess, task: string | undefi
   })
 }
 
-// dispatch (main): the taken texts that are still this task's: a turn that started since the take with one of them as its text took it (dropPromoted)
-export function settleTyped(L: Load, t: Taken): Taken {
-  const fly = L.umInflight
-  if (!t || fly?.raw !== t.raw) return t
-  L.umInflight = undefined
+// dispatch (main): the taken texts that are still this task's: a turn that started since the take with one of them as its text took it (dropPromoted).
+// fly: this learn's own tracking record (one per learn), removed here
+export type Inflight = { raw: any[]; gone: Set<any> }
+export function settleTyped(L: Load, fly: Inflight | undefined, t: Taken): Taken {
+  if (!fly) return t
+  L.umInflight?.delete(fly)
+  if (!t) return t
   const gone = t.raw.filter(x => fly.gone.has(x)).map(x => `${new Date(x.ts).toISOString()}\n${x.text}`)
   return gone.length ? { ...t, entries: t.entries.filter(m => !gone.includes(`${m.ts}\n${m.text}`)) } : t
 }
@@ -270,9 +277,9 @@ export async function dropUserMessages($: any, L: Load, s: Sess, task: string | 
 // One 0600 file in the session dir (it survives a mod reload). A record names the task whose OWN text it is (null = none): it is dropped when that task is learned
 // (it was the task text) and waits while that task is still alive. The newest 10 records / 24,000 code points are kept, the rest is counted.
 export const queueFile = (s: Sess) => `${s.sdir}/user-messages-queue.json`
-export type Rec = { task: string | null; from?: string; ts: number; turn?: string; text: string; truncated: boolean; head: string; n: number; source: 'own_turn_unlearned' | 'midturn_undelivered'; pasted?: number; prose?: number; tc?: number; answer_end?: string }
+export type Rec = { task: string | null; from?: string; ts: number; turn?: string; text: string; truncated: boolean; head: string; n: number; full?: string; source: 'own_turn_unlearned' | 'midturn_undelivered'; pasted?: number; prose?: number; tc?: number; answer_end?: string }
 type Queue = { records: Rec[]; dropped: number }
-const asRec = (x: Entry, task: string | null, source: Rec['source']): Rec => ({ task, ts: x.ts, turn: x.turn, text: x.text, truncated: x.truncated, head: x.head, n: x.n, source,
+const asRec = (x: Entry, task: string | null, source: Rec['source']): Rec => ({ task, ts: x.ts, turn: x.turn, text: x.text, truncated: x.truncated, head: x.head, n: x.n, ...(x.full ? { full: x.full } : {}), source,
   ...(x.pasted ? { pasted: x.pasted } : {}), ...(x.prose ? { prose: x.prose } : {}), ...(x.tc ? { tc: x.tc } : {}), ...(x.answer_end ? { answer_end: x.answer_end } : {}) })
 async function readQueue($: any, s: Sess): Promise<Queue> {
   const d = await readJson($, queueFile(s))
