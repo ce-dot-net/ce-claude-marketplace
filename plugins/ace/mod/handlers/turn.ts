@@ -22,7 +22,7 @@ import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice, normWs } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
 import { continueTask, continuationOf, isSent, noteLastTask, noteSent, readLastTask, wakeKind } from '../io/continuation'
-import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, settleTyped, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
+import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, settleTyped, userMessagesGate, writeDoubleBooked, hostDelivers, type Taken } from '../io/usermsg'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
 export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
@@ -236,7 +236,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (key === 'main' && park && state.task_session_id) await dropOwnRecords($, L, s, state.task_session_id)
     typed = settleTyped(L, fly, typed)
     const pool = [...(typed?.entries ?? []), ...(queued?.entries ?? []), ...(follow ? [{ after_step: recs.length, ...follow, source: 'follow_up_that_dropped_the_deferral' }] : [])]
-    const typedT: Taken = typed ?? (pool.length || queued?.dropped ? { entries: [], undelivered: 0, counts: { kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 }, raw: [], proof: { proof_host_event: 0, proof_tool_end: 0, inf_dropped: 0, host_known: !!L.qcHost } } : undefined)
+    const typedT: Taken = typed ?? (pool.length || queued?.dropped ? { entries: [], undelivered: 0, counts: { kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 }, raw: [], proof: { proof_host_event: 0, proof_tool_end: 0, inf_dropped: 0, host_known: await hostDelivers($, L, s) } } : undefined)
     const umGate = typedT ? (park ? 'parked' : await userMessagesGate($, L, s)) : null
     const userMessages = typedT && !umGate ? withKinds(pool, await taskAnswerEndOpen($, L, s)).sort((x, y) => String(x.ts).localeCompare(String(y.ts))) : undefined
     const dbl = key === 'main' && !partial ? await takeDoubleBooked($, s, tsid) : undefined

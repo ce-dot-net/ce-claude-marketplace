@@ -9,6 +9,8 @@ import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { PRJ, ROOT, SDIR, defaults, host, mainTask, settle } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
+import { test } from './t.ts'
+import { pendingHead, pendingMatches } from '../io/state.ts'
 
 const ON = { [`${ROOT}/${switchFileFor(USER_MESSAGES_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }), '/home/u/.config/ace/config.json': JSON.stringify({ userMessages: true }) }
 // the engine's framing around the typed text (the mod compares the typed text inside it, never the framing)
@@ -303,4 +305,89 @@ both('own turn, exact match in NFD and NFC: a tool-end-marked text typed in NFD 
   await complete($, 't2', 'renamed'); await answerNow(); await settle(h, 2)
   // with the answer at once the old trace was sent before t2 started (today's rule); in the self-eval window t2's start takes it back out by the exact match
   expect(traces(h)[0].user_messages?.map((m: any) => m.text)).toEqual(defaults.selfEval ? undefined : [NFD(P)])
+})
+
+// the origin an attachment names (PromptAttachmentOrigin: engine | hook | plugin): a queued delivery is the engine's; any other origin proves nothing
+both('an event that is not the engine\'s own (a settings hook, a plugin, an unknown kind) proves nothing, even with the whole text', async ($, on) => {
+  const { h } = slowHost(on)
+  await newHost($, h)
+  h.advance(100); await typed($, 'continue'); h.advance(100)
+  await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
+  for (const origin of [{ kind: 'hook', event: 'UserPromptSubmit' }, { kind: 'plugin', event: 'prompt.submit' }, { kind: 'scheduled-trigger' }, { kind: 'coordinator' }])
+    await $.prompt.attachment({ type: 'queued_command', text: 'continue', origin } as any)
+  await complete($, 't1'); await answerNow(); await settle(h, 1)
+  expect(traces(h)[0].user_messages).toBe(undefined)
+  expect(attachedRows(h)[0].qc_unmatched).toBe(4)
+})
+
+both('one event carrying two waiting texts, each as its own lines, proves both', async ($, on) => {
+  const { h } = slowHost(on)
+  await newHost($, h)
+  h.advance(100); await typed($, 'first message, on the parser'); h.advance(10); await typed($, 'second message, on the band'); h.advance(100)
+  await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
+  await delivered($, 'first message, on the parser\n\nsecond message, on the band')
+  await complete($, 't1'); await answerNow(); await settle(h, 1)
+  expect(traces(h)[0].user_messages.map((m: any) => m.text)).toEqual(['first message, on the parser', 'second message, on the band'])
+})
+
+both('two identical waiting texts: one stretch proves one (the oldest); two stretches prove both', async ($, on) => {
+  const { h } = slowHost(on)
+  await newHost($, h)
+  h.advance(100); const t0 = h.now(); await typed($, 'yes, go on'); h.advance(10); await typed($, 'yes, go on'); h.advance(100)
+  await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
+  await delivered($, 'yes, go on')
+  await complete($, 't1'); await answerNow(); await settle(h, 1)
+  expect(traces(h)[0].user_messages.map((m: any) => m.ts)).toEqual([new Date(t0).toISOString()])
+  expect(attachedRows(h)[0].undelivered).toBe(1)
+})
+both('two identical waiting texts, two stretches in one event: both proven', async ($, on) => {
+  const { h } = slowHost(on)
+  await newHost($, h)
+  h.advance(100); await typed($, 'yes, go on'); h.advance(10); await typed($, 'yes, go on'); h.advance(100)
+  await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
+  await delivered($, 'yes, go on\nyes, go on')
+  await complete($, 't1'); await answerNow(); await settle(h, 1)
+  expect(traces(h)[0].user_messages.length).toBe(2)
+})
+
+both('tie-break, longest first: "a\\nb" and "b" wait, one stretch "a\\nb" proves the longer one only (a line is used once)', async ($, on) => {
+  const { h } = slowHost(on)
+  await newHost($, h)
+  h.advance(100); await typed($, 'the second line again'); h.advance(10); await typed($, 'my first line here\nthe second line again'); h.advance(100)
+  await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
+  await delivered($, 'my first line here\nthe second line again')
+  await complete($, 't1'); await answerNow(); await settle(h, 1)
+  expect(traces(h)[0].user_messages.map((m: any) => m.text)).toEqual(['my first line here\nthe second line again'])
+})
+
+both('a typed text with a line that starts like a machine prefix is not proven; it runs as its own turn and travels once', async ($, on) => {
+  const { h } = slowHost(on)
+  await newHost($, h)
+  const P = 'please look at this output\n<task-notification> is what it printed'
+  h.advance(100); await typed($, P); h.advance(100)
+  await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
+  await delivered($, P)
+  await complete($, 't1'); await settle(h, 1)
+  await $.turn.start({ text: P, turnId: 't2' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
+  await complete($, 't2'); await answerNow(); await settle(h, 2)
+  expect(traces(h)[0].user_messages).toBe(undefined)
+  expect(traces(h).reduce((n: number, x: any) => n + JSON.stringify(x).split('is what it printed').length - 1, 0)).toBe(1)
+})
+
+both('host_known in the queue-only learn reads the markers (the first learn of a load with no typed text of its own)', async ($, on) => {
+  on('session.version', () => ({ value: { version: '2.1.346', base: '2.1.346', buildTime: '' } }))
+  const rec = { task: null, ts: 1_800_000_000_000, text: 'an earlier undelivered text', truncated: false, head: 'x', n: 1, source: 'midturn_undelivered' }
+  const { h } = slowHost(on, { files: { [`${ROOT}/host-queued-command-2.1.346`]: '1', [`${SDIR}/user-messages-queue.json`]: JSON.stringify({ records: [rec], dropped: 0 }) } })
+  await mainTask($, h)
+  await complete($, 't1'); await answerNow(); await settle(h, 1)
+  expect(attachedRows(h)[0].host_known).toBe(true)
+})
+
+test('pending head: a megabyte turn text gives the same answer for a head inside the scan window (only the reachable part is normalised)', () => {
+  const P = 'Tiếng Việt có dấu nhé, and a café'.normalize('NFD')
+  const pend = pendingHead(P, '')
+  expect(pendingMatches(pend, 'x'.repeat(100) + P.normalize('NFC') + 'y'.repeat(1_000_000))).toBe(true)
+  expect(pendingMatches(pend, 'x'.repeat(5000) + P + 'y'.repeat(1_000_000))).toBe(false)   // beyond the window, as before
+  expect(pendingMatches(pend, 'é'.repeat(4000) + P + 'y'.repeat(1_000_000))).toBe(true)  // decomposed before it: NFC shortens, still inside
 })

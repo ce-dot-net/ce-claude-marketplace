@@ -236,20 +236,24 @@ export async function hostDelivers($: any, L: Load, s: Sess): Promise<boolean> {
   const known = await $.fs.exists(`${s.sdir}/${QC}`).catch(() => false) || (!!v && await $.fs.exists(`${s.root}/${QC}-${v}`).catch(() => false))
   return L.qcHost ??= !!known
 }
-// compared only at line starts, ending at a line end: at most one hash per line (bounded by PENDING_SCAN positions)
-function carries(s: Sess, x: Entry, raw: string): boolean {
-  if (!x.full || !x.len) return false
-  const text = raw.normalize('NFC').replace(/\r\n?/g, '\n')  // the hash form (len is counted in it)
+// the starts of the stretches (in the hash form `text`) that are this typed text as whole lines: compared only at line starts, ending at a line end,
+// at most one hash per line (bounded by PENDING_SCAN positions)
+function stretches(s: Sess, x: Entry, text: string): number[] {
+  const out: number[] = []
+  if (!x.full || !x.len) return out
   for (let i = 0, n = 0; i + x.len <= text.length && n <= PENDING_SCAN; n++) {
     const e = i + x.len
-    if ((e === text.length || text[e] === '\n') && fullOf(s, text.slice(i, e)) === x.full) return true
+    if ((e === text.length || text[e] === '\n') && fullOf(s, text.slice(i, e)) === x.full) out.push(i)
     const nl = text.indexOf('\n', i)
     if (nl < 0) break
     i = nl + 1
   }
-  return false
+  return out
 }
-export async function noteQueuedCommand($: any, L: Load, s: Sess, text: string, main: boolean): Promise<void> {
+// origin: only the engine's own delivery proves (PromptAttachmentOrigin knows engine, hook, plugin; a queued delivery is the engine's, any other or unknown kind
+// proves nothing; an absent origin is the engine's as the host puts back one left out). One event may carry several waiting texts, each on its own lines:
+// each is proven, the longest first, then the oldest, and a line is used once (two identical texts need two stretches).
+export async function noteQueuedCommand($: any, L: Load, s: Sess, text: string, main: boolean, origin?: string): Promise<void> {
   if (!L.qcHost) {
     L.qcHost = true
     await writePrivate($, `${s.sdir}/${QC}`, '1').catch(() => {})
@@ -257,15 +261,21 @@ export async function noteQueuedCommand($: any, L: Load, s: Sess, text: string, 
     if (v) await writePrivate($, `${s.root}/${QC}-${v}`, '1').catch(() => {})
   }
   if (!main || L.mainTurn === undefined || !(await $.fs.exists(userMsgFile(s)))) return
-  const machine = text.split('\n').some(l => isMachinePrompt(l, s.extraPrefixes))
+  const machine = (origin !== undefined && origin !== 'engine') || text.split('\n').some(l => isMachinePrompt(l, s.extraPrefixes))
+  const form = text.normalize('NFC').replace(/\r\n?/g, '\n')  // the hash form (len is counted in it)
   const steps = (await loadTools($, L, s, 'main').catch(() => [])).length
   await enqueue(L, userMsgFile(s), async () => {
     const b = await readBuf($, s)
     const waiting = b.entries.filter(x => (x.step === undefined || x.inf) && x.turn === L.mainTurn)
     if (!waiting.length) return
-    const x = machine ? undefined : waiting.filter(x => carries(s, x, text)).sort((a, c) => c.len! - a.len! || a.ts - c.ts)[0]
-    if (x) { x.step = steps; delete x.inf; x.hp = 1 }
-    else { const c = b.counts[waiting[0]!.task] ??= emptyCounts(); c.qc_unmatched = (c.qc_unmatched ?? 0) + 1 }
+    const used: [number, number][] = []
+    let hit = 0
+    if (!machine) for (const x of [...waiting].sort((a, c) => (c.len ?? 0) - (a.len ?? 0) || a.ts - c.ts)) {
+      const at = stretches(s, x, form).find(i => !used.some(([a, e]) => i < e && a < i + x.len!))
+      if (at === undefined) continue
+      used.push([at, at + x.len!]); x.step = steps; delete x.inf; x.hp = 1; hit++
+    }
+    if (!hit) { const c = b.counts[waiting[0]!.task] ??= emptyCounts(); c.qc_unmatched = (c.qc_unmatched ?? 0) + 1 }
     L.umWait = b.entries.some(x => x.step === undefined)
     await writeBuf($, s, b)
   })

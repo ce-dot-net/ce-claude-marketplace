@@ -39,7 +39,7 @@ export const register: Register = (on) => {
   // `prompt.attachment` refuses a module naming it, and a glob spans versions; the matcher keeps every other prompt.* event (none has this `type`) off it.
   // The attachment is passed on unchanged, always.
   on('prompt.*', { type: 'queued_command' } as any, async ($: any, e: any, next: any) => {
-    if (next.event === 'prompt.attachment') try { const s = await ensure($, L); if (s && typeof e.text === 'string') await noteQueuedCommand($, L, s, e.text, e.agentId === undefined) } catch { void noteSwallowed($, L, 'prompt.attachment') }
+    if (next.event === 'prompt.attachment') try { const s = await ensure($, L); if (s && typeof e.text === 'string') await noteQueuedCommand($, L, s, e.text, e.agentId === undefined, typeof e.origin?.kind === 'string' ? e.origin.kind : undefined) } catch { void noteSwallowed($, L, 'prompt.attachment') }
     return next(e)
   })
   on('turn.complete', ($, e, next) => turnComplete($, L, e, next)).catch(($, e, next) => caught($, L, 'turn.complete', e, next))
