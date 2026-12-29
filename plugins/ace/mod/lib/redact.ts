@@ -946,7 +946,13 @@ const shapeOf = (v: string) => v.length >= 8 && v.length <= 256 && /[0-9]/.test(
 // bracket or full stop goes with the value: accepted over-redaction). The exemptions are judged on the run itself, never on a trimmed form (a version,
 // digest or UUID may carry one trailing '.', ',' or '?' in PROSE_KEEP; the path check drops one such mark before reading the path).
 const PROSE_WRAPPING = /^["'`*_()[\]{}<>\\.,;:!?]+|["'`*_()[\]{}<>\\.,;:!?]+$/g
-const proseQualifies = (raw: string) => (shapeOf(raw) || shapeOf(raw.replace(PROSE_WRAPPING, ''))) && !PROSE_KEEP.test(raw)
+// a plain command-line flag ('--limit=100', '-n=4'): one or two dashes, a name as the flag rules read one ('--NAME', ADD_RULES 'flag+'), '=' and a
+// value; plain = the name is no secret word ('flag+'s words, or any class of lib/redact_words.ts keyClass) and the value has no secret shape. A flag
+// NAMED by a secret word is the flag rules' (and still this rule's); a run that only starts with dashes and has no '=' is no flag.
+const FLAG_TOKEN = /^--?([A-Za-z][A-Za-z0-9_üÜ-]*)=(.*)$/s
+const FLAG_WORDS = new RegExp((ADD_RULES.find(r => r[0] === 'flag+')![1] as [RegExp, RegExp])[1].source, 'i')
+const plainFlag = (v: string) => { const m = FLAG_TOKEN.exec(v); return !!m && !FLAG_WORDS.test(m[1]!) && keyClass(m[1]!, 0, m[1]!.length) === null && !shapeOf(m[2]!) }
+const proseQualifies = (raw: string) => (shapeOf(raw) || shapeOf(raw.replace(PROSE_WRAPPING, ''))) && !PROSE_KEEP.test(raw) && !plainFlag(raw.replace(PROSE_WRAPPING, ''))
 // a path-like token: a root or relative prefix, every segment a plain word or file name, none of the secret shape
 const pathLike = (v: string) => PROSE_PATH.test(v) && v.replace(/^[A-Za-z]:/, '').split(/[\/\\]/).every(x => (x === '~' || PROSE_SEGMENT.test(x)) && !shapeOf(x))
 // the value spans of layer 8's php-define row (its value group) and of its escaped reading (ESC_DEFINE, pass 2's escapedSpans)
@@ -962,6 +968,12 @@ export function sentenceSpans(t: string): [number, number][] {
   const finders: [RegExp, RegExpExecArray | null | undefined][] = [[new RegExp(PROSE_EN.source, 'giu'), undefined], [new RegExp(PROSE_EN_COPULA.source, 'giu'), undefined]]
   if (OPEN_SECRET.source !== '(?:)' && /[^\x00-\x7f]/.test(t)) finders.push([new RegExp(OPEN_SECRET.source, 'giu'), undefined])
   const key = (a: number, b: number) => { if (b > keyB) { keyA = a; keyB = b } }
+  // the labels in t ('[redacted]', '[redacted:<kind>]': pass 1's output, or a text redacted before): a label that ends after the key word starts and
+  // begins before the token ends the reach (a key word inside a label, a key word whose value is already a label, a label in the gap). The gap is
+  // counted on the text as given, and a label is shorter than what it replaced: counting across it would reach further than on the original, and a
+  // second redaction would hide one token more than the first.
+  const labels = t.includes('[redacted') ? [...t.matchAll(LABEL)].map(x => [x.index, x.index + x[0].length]) : []
+  let li = 0, labelEnd = -1
   for (const m of t.matchAll(PROSE_TOKEN)) {
     const a = m.index, b = a + m[0].length
     if (b - a > 256 || !proseQualifies(m[0])) continue
@@ -981,7 +993,8 @@ export function sentenceSpans(t: string): [number, number][] {
       while (x && x.index + x[0].length <= a) { key(x.index, x.index + x[0].length); f[0].lastIndex = x.index + 1; x = f[0].exec(t) }
       f[1] = x
     }
-    if (!(keyA > stop && keyB <= a && a - keyB <= PROSE_GAP)) continue
+    for (; li < labels.length && labels[li]![0]! < a; li++) labelEnd = Math.max(labelEnd, labels[li]![1]!)
+    if (!(keyA > stop && keyB <= a && a - keyB <= PROSE_GAP) || labelEnd > keyA) continue
     // a ':' or '=' attached to the word is the separator form (the key-word rules'; a word joined over a listed invisible character, 'گذرواژه‌ها', is one
     // word: its rest is skipped first); a path-like token, a version or a lone UUID is exempt unless it follows the word or a copula
     const gap = t.slice(keyB, a + 1).replace(PROSE_JOINED, '')
