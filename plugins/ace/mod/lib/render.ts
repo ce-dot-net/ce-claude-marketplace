@@ -2,7 +2,7 @@
 // Pure: no `$`, no I/O.
 import { PyFloat, num, sanitize } from './pyjson'
 import { redact } from './redact'
-import { denseMask } from './script'
+import { denseMask, hasDense } from './script'
 
 // ---------- the ONE lesson-id shape (8.4.12) ----------
 // UUID (uuid5 of the server), ctx-<x> (also the normalized legacy pattern_<x>), web-<alnum/hyphen> (web-<uuid4 hex>, legacy
@@ -329,8 +329,8 @@ const whenOf = (v: unknown): string => {
   let head = cp.slice(0, WHEN_CAP - 1).join('')
   // a cut inside a token drops that partial token (a single Latin token longer than the cap leaves nothing: no when part). A blank-free run of a script
   // written without blanks (Japanese, Chinese, Thai: one run is a whole sentence) keeps its part up to its last character of dense-script text
-  // (lib/script.ts denseMask: a dense letter, its marks, dense-script punctuation; never · or a mark on a Latin letter)
-  if (/\S/.test(cp[WHEN_CAP - 1]!)) head = head.replace(/\S+$/, part => { const a = Array.from(part), m = denseMask(a); let k = a.length; while (k && !m[k - 1]) k--; return a.slice(0, k).join('') })
+  // (lib/script.ts denseMask: a dense letter, its marks, dense-script punctuation; never · or a mark on a Latin letter); a token without a dense letter goes whole
+  if (/\S/.test(cp[WHEN_CAP - 1]!)) head = head.replace(/\S+$/, part => { if (!hasDense(part)) return ''; const a = Array.from(part), m = denseMask(a); let k = a.length; while (k && !m[k - 1]) k--; return a.slice(0, k).join('') })
   head = head.trimEnd()
   return head ? head + '…' : ''
 }

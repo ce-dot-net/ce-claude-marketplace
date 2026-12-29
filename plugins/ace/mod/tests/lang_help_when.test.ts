@@ -35,6 +35,11 @@ test('a Latin token cut at the cap that holds a middle dot or decomposed marks g
     expect([tok, w]).toEqual([tok, pre.trimEnd() + '…'])
   }
 })
+test('a cut token with dense-script punctuation but no dense letter goes whole, as in 8.4.33', () => {
+  const pre = 'word '.repeat(31)
+  for (const tok of ['foo（bar）baz', 'abc、defghij', 'x「y」zzzzzz', 'ab・cdefgh']) expect([tok, when(pre + tok + ' tail')]).toEqual([tok, pre.trimEnd() + '…'])
+  expect(when(pre + 'fo設（bar')).toBe(pre + 'fo設（…')  // one dense letter: kept up to its last dense-script character
+})
 test('at most the cap: a dense text of exactly WHEN_CAP code points is shown whole', () => {
   const t = ZH.repeat(4).slice(0, WHEN_CAP)
   expect(when(t)).toBe(t)
@@ -62,7 +67,7 @@ function gen(seed: number): string {
 }
 test('parity: Latin, Cyrillic, Arabic, Hindi and emoji when texts (500 generated, the existing shapes) are cut exactly as before', () => {
   const cases = ['word '.repeat(20000), 'w'.repeat(160), 'w'.repeat(100000), '😀'.repeat(300), '😀 '.repeat(300), 'abcdefghi '.repeat(40), 'editing the hook files',
-    'word '.repeat(31) + 'col·legiats i més', 'word '.repeat(31) + 'ệệệệệệ tail'.normalize('NFD'), 'word '.repeat(31) + 'sk·AbCdEfGhIjKl', 'word '.repeat(30) + 'ab\ufe0f\u20e3cdefghij',
+    'word '.repeat(31) + 'foo（bar）baz', 'word '.repeat(31) + 'abc、defghij', 'word '.repeat(31) + 'col·legiats i més', 'word '.repeat(31) + 'ệệệệệệ tail'.normalize('NFD'), 'word '.repeat(31) + 'sk·AbCdEfGhIjKl', 'word '.repeat(30) + 'ab\ufe0f\u20e3cdefghij',
     ...Array.from({ length: 500 }, (_, i) => gen(i + 1))]
   for (const c of cases) expect(when(c) ?? '').toBe(oldWhen(c))
 })
