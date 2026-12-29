@@ -421,11 +421,12 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
         const s = await ensure($, L)
         const pend = s && (await readJson($, pendingFile(s)) ?? await readJson($, pendingFile830(s)))  // Round 10 / L2: an 8.3.0 file too
         if (s && pend && pendingMatches(pend, e.text)) {
-          // the deferred task it would overwrite is learned first, as for a typed prompt (handlers/prompt.ts): partial trace (gated), its state is reaped;
-          // the promoted text is already queued under the new id (dropPromoted below), so no queueOwnText here
+          // the deferred task it would overwrite is learned first, as for a typed prompt (handlers/prompt.ts): partial trace (gated), its state is reaped.
+          // No text goes with it ('' = no follow-up, no double booking): a turn start carries no origin, so nothing here says a person typed the promoted
+          // text; it stays the new task's own text (already queued under the new id, dropPromoted below)
           const cur = await readState($, s, 'main')
           if (cur && !(await partialTracesGate($, L, s)) && (await deferredAnchor($, L, s)) === cur.task_session_id)
-            await (cur.task_origin ? closeMachineTask($, L, s) : partialDeferred($, L, s, e.text ?? '', pyLoads(pend.state)?.task_session_id ?? '')).catch(() => {})
+            await (cur.task_origin ? closeMachineTask($, L, s) : partialDeferred($, L, s, '', pyLoads(pend.state)?.task_session_id ?? '')).catch(() => {})
           // 8.4.18: the promoted prompt overwrites the main state: the task it overwrites (a deferred one) ends here, visibly
           const old = (await readState($, s, 'main'))?.task_session_id
           await endRow($, L, s, { event: 'task_replaced', by: 'promoted_pending', task_session_id: old })
