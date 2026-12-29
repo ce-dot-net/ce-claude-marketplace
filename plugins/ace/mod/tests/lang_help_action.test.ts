@@ -28,6 +28,18 @@ test('still withheld: dot segments, climbing out, backslashes, escapes, a lone m
   expect(actionQuery({ tool: 'Read', file_path: '/home/u/फ़ाइल' }, '/home/u', TASK, HOME)).toBe(`read ${TASK}`)
 })
 
+// a combining mark is a path character only directly after a letter, a digit or another such mark; variation selectors and the grapheme joiner never
+test('an invisible or stray mark withholds the path: at the start, after a slash, a variation selector, the grapheme joiner', () => {
+  for (const name of ['\u0301abc.ts', 'a/\u0301b.ts', 'a\ufe0f.ts', 'a\u034fb.ts', 'ไฟล์\ufe0f.ts', '-\u0301x.ts', 'a \u0301b.ts'])
+    expect([name, q(name)]).toEqual([name, `read ${TASK}`])
+  for (const name of ['नोट्स/सूची.txt', 'ที่นี่.ts', 'v2\u0301.md']) expect([name, q(name).startsWith('read ' + name.normalize('NFC') + ' ')]).toEqual([name, true])
+})
+test('the path still goes through the same redaction: a secret-shaped segment is hidden', () => {
+  for (const name of ['फ़ाइल/AKIAABCDEFGHIJKLMNOP.txt', 'keys/ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8' + '.txt']) {
+    const out = q(name)
+    expect([name, out.includes('AKIAABCDEFGHIJKLMNOP') || out.includes('A1b2C3d4E5f6G7h8')]).toEqual([name, false])
+  }
+})
 // ---------- parity: the file-tool rule before this change, frozen here ----------
 function oldQuery(e: any, cwd: string, task: string, home: string[]): string | null {
   const f = e.file_path, tool = e.tool
@@ -40,13 +52,13 @@ function oldQuery(e: any, cwd: string, task: string, home: string[]): string | n
   const qq = `${head} ${redactSafe(String(task ?? '')).replace(/\s+/g, ' ').trim()}`.trim()
   return qq.includes(CONTROL_MARK) ? null : cpSlice(qq.slice(0, 2 * QUERY_MAX), QUERY_MAX)
 }
-const SEG = ['src', 'lib', 'a_b', 'x.ts', '..', '.env', 'with space', 'v1.2+3', '@scope', 'a-b', '%20', 'c:\\x', '~', 'README.md', 'tests', 'q?x', 'naïve', 'план', '設定']
+const SEG = ['caf\u00e9', '\u2764\ufe0f', '1\ufe0f\u20e3', 'col·legi', 'src', 'lib', 'a_b', 'x.ts', '..', '.env', 'with space', 'v1.2+3', '@scope', 'a-b', '%20', 'c:\\x', '~', 'README.md', 'tests', 'q?x', 'naïve', 'план', '設定']
 function gen(seed: number): string {
   let x = seed * 2654435761 >>> 0
   const r = (k: number) => { x = (x * 1103515245 + 12345) >>> 0; return x % k }
   return Array.from({ length: 1 + r(5) }, () => SEG[r(SEG.length)]).join('/')
 }
-test('parity: 500 generated paths without combining marks (ASCII, Latin, Cyrillic, Japanese) give exactly the query of the rule before this change', () => {
+test('parity: 500 generated paths without a decomposed letter (ASCII, Latin, Cyrillic, Japanese, emoji with variation selectors, keycaps, middle dot) give exactly the query of the rule before this change', () => {
   for (let i = 1; i <= 500; i++) {
     const rel = gen(i)
     for (const [f, cwd] of [[`${CWD}/${rel}`, CWD], [rel, CWD], [`/elsewhere/${rel}`, CWD], [`/home/u/${rel}`, '/home/u']]) for (const tool of ['Read', 'Write', 'Edit']) {

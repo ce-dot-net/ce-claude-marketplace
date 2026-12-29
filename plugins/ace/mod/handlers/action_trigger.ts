@@ -30,6 +30,7 @@ export const queryHomes = (env: string | undefined, acct: string | undefined) =>
 export function lookupHome($: any, L: Load): void { if (homeAsked.has(L)) return; homeAsked.add(L); void accountHome($, L).catch(() => undefined) }
 const LISTING = /^\s*(ls|ll|la|tree|pwd)(\s|$)/
 const FILE_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']
+const STRAY_MARK = /(?:^|[^\p{L}\p{N}\p{M}])\p{M}|[\u034f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/u  // a mark not on a letter or digit; invisible marks
 
 // the query of a file tool: operation, project-relative path (a path outside the project is left out), task excerpt; redacted, <= 400 chars.
 // a Bash step: full steps on (`full`) = the whole command, redacted before the 400 code-point cut, whitespace kept, no task text;
@@ -48,9 +49,10 @@ export function actionQuery(e: any, cwd: string, task: string, home?: string | (
     const homes = [home ?? []].flat().map(h => (h ?? '').replace(/\/+$/, '').toLowerCase().normalize('NFC')).filter(Boolean)
     rel = (root && f.startsWith(root + '/') ? f.slice(root.length + 1) : f.startsWith('/') || f.startsWith('~') ? '' : f).normalize('NFC')  // checked and sent in NFC
     // never send: a path that climbs out (../), a Windows drive or UNC path, a backslash path; an empty cwd or '/' cannot tell project from outside
-    // fail closed: only plain path characters (letters, combining marks as in Hindi and Thai names, digits, _ @ . + - space, /) and no segment that begins
-    // with a dot (`..`, `.ssh`, `.github`); URLs, drives, UNC, %-escapes, backslashes all fail
-    if (!root || !/^[\p{L}\p{M}\p{N}_@.+ \/-]+$/u.test(rel) || /(^|\/)\./.test(rel) || !homes.length || homes.some(h => h === lr || h.startsWith(lr + '/'))) rel = ''
+    // fail closed: only plain path characters (letters, digits, _ @ . + - space, /, and a combining mark directly after a letter, a digit or such a mark, as
+    // in Hindi and Thai names; never a variation selector or the grapheme joiner) and no segment that begins with a dot (`..`, `.ssh`, `.github`); URLs,
+    // drives, UNC, %-escapes, backslashes all fail. A decomposed Latin name (NFD, as macOS writes é) was withheld before and is now sent composed (NFC).
+    if (!root || !/^[\p{L}\p{M}\p{N}_@.+ \/-]+$/u.test(rel) || STRAY_MARK.test(rel) || /(^|\/)\./.test(rel) || !homes.length || homes.some(h => h === lr || h.startsWith(lr + '/'))) rel = ''
   } else if (tool === 'Bash') {
     const c = typeof e.command === 'string' ? e.command : ''
     if (!c.trim() || LISTING.test(c)) return null
