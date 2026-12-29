@@ -6,6 +6,7 @@ import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
 import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_ASYNC_FILE, serverActionTriggerAsync, SHOW_RECEIPT_FILE, serverShowReceipt, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
+import type { CallSeen } from '../lib/refused'
 import { num, pyDumps } from '../lib/pyjson'
 import { redactSafe } from '../lib/redact'
 import { cpSlice } from '../lib/text'
@@ -96,6 +97,7 @@ export type Load = {
   stopEffort: string | undefined                // classic.Stop's effort for the turn.complete learn
   turnAnchor: Map<string, string | null>        // main turnId -> tsid (null = machine turn)
   tools: Map<string, ToolRec[]>                 // write-through cache of mod-tools-<key>.json; key: 'main' or agentId
+  calls?: Map<string, CallSeen>                 // lib/refused.ts: tool.check / tool.judge verdict flags by tool_use_id, until the call's tool.call ends
   toolBudgetFull?: Set<string>                  // round 9 N5: keys whose records cannot be cut further this task
   fullStepsEnv?: boolean                        // round 8 I4: ACE_TRACE_FULL_STEPS, read once per load
   toolBytes?: Map<string, number>               // round 5 F8: running JSON size of tools.get(key)

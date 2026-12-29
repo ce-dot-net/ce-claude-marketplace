@@ -11,7 +11,7 @@ import { promptSubmit } from './handlers/prompt'
 import { classicUserPromptSubmit, classicStop, classicSubagentStop } from './handlers/classic'
 import { turnStart, turnComplete } from './handlers/turn'
 import { agentSpawn } from './handlers/agent'
-import { toolCall } from './handlers/tool'
+import { toolCall, toolCheck } from './handlers/tool'
 import { commandRun } from './handlers/command'
 import { toolJudge } from './handlers/permission'
 import { renderBand } from './ui/band'
@@ -34,7 +34,9 @@ export const register: Register = (on) => {
   // the documented way to span versions (types: "hook a glob such as `prompt.*` and test `next.event`"): the `{ input }` matcher keeps only tool.check and tool.judge (the events whose input has an `input` key: tool.call has none, ace hears it on its own
   // on('tool.call'); tool.run is heard by nobody), so tool.offer / tool.describe / tool.list (a worker hop each, ~1,100 per turn)
   // never reach ace; the others pass straight through.
-  on('tool.*', { input: /(?:)/ }, ($, e, next: any) => next.event === 'tool.judge' ? toolJudge($, L, e as any, next) : next(e)).catch(($, e, next: any) => next.event === 'tool.judge' ? caught($, L, 'tool.judge', e, next) : undefined)
+  // tool.check: its verdict is noted by tool_use_id (lib/refused.ts: who refused a call that tool.call then sees as an error), passed on unchanged.
+  // tool.run (the proof a call ran) is NOT heard: no glob hears it and naming it may refuse the whole module on the floor (lib/refused.ts).
+  on('tool.*', { input: /(?:)/ }, ($, e, next: any) => next.event === 'tool.judge' ? toolJudge($, L, e as any, next) : next.event === 'tool.check' ? toolCheck(L, e, next) : next(e)).catch(($, e, next: any) => next.event === 'tool.judge' ? caught($, L, 'tool.judge', e, next) : undefined)
   // the host's proof that a queued text was delivered into the running turn (io/usermsg.ts noteQueuedCommand). Not named: a floor host that lacks
   // `prompt.attachment` refuses a module naming it, and a glob spans versions; the matcher keeps every other prompt.* event (none has this `type`) off it.
   // The attachment is passed on unchanged, always.
