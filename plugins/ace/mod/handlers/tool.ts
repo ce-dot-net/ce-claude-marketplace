@@ -61,7 +61,7 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
       if (L.fullStepsEnv === undefined) L.fullStepsEnv = fullStepsOn(await $.env.get('ACE_TRACE_FULL_STEPS'))
       // contract, only while the server announces refused_by (read for refused calls only): the step carries refused_by and is denied; a rule /
       // hook / auto refusal keeps the command and the machine's text through the usual redaction; the denied form stays the denied form
-      word = !!by && await refusedByAnnounced($, s)
+      word = !!by && await refusedByAnnounced($, s).catch(() => false)  // an unreadable word is not announced: the step is still recorded
       const text = typeof r.text === 'string' ? r.text : undefined
       const rec = word && !quiet ? toolRec(e.tool, e, r.result, true, undefined, t0, Date.now(), text, L.fullStepsEnv, by)
         : toolRec(e.tool, e, r.result, !!r.isError, r.deny ?? (quiet ? 'refused' : undefined), t0, Date.now(), text, L.fullStepsEnv, word ? by : undefined)

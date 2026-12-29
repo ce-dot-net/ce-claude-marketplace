@@ -325,7 +325,8 @@ There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hoo
 | session.end | `handlers/session.ts` | removes the session dir unless a learn lock is fresh |
 | command.run | `handlers/command.ts` | every `/ace-*` command (`commands/index.ts`, registered by `registerCommands`) |
 
-The search during work (`handlers/action_trigger.ts`, from tool.call): for a Bash step, with full steps on (`fullStepsEnabled`, the learn trace's
+The search during work (`handlers/action_trigger.ts`, from tool.call) starts before `next(e)`, so before the permission decision: a command
+that is then refused or declined has still been sent as its redacted query (with full steps off, as its first word). For a Bash step, with full steps on (`fullStepsEnabled`, the learn trace's
 reading) the whole command after `redactSafe`, cut to 400 code points; with full steps on no task text is sent. With full steps off the v8.4.30 text:
 `run <first word>` and the redacted task, cut at 400, never the rest of the command. The first word is a lowercase program name at the start
 (`/^\s*([a-z][\w.-]*)/`); otherwise only the word `run`. A file tool (Read, Edit, Write, MultiEdit, NotebookEdit) sends its project-relative path

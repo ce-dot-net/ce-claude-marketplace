@@ -105,3 +105,18 @@ def test_readme_and_architecture_put_the_marker_behind_the_server_word():
     arch = _flat(ARCH)
     assert "only when the server announces `refused_by` it is a denied step with that text and `refused_by`" in arch
     assert "a `tool.check` deny that names a plugin, a call asked about and not approved" in arch
+
+
+def test_readme_states_the_limit_of_the_ran_and_failed_rule():
+    assert ("Where Claude Code does not report that the command ran before the call ends, a failure after a question is sent "
+            "without text (the safe side).") in _flat(README)
+
+
+def test_readme_and_architecture_say_the_search_during_work_runs_before_the_decision():
+    flat = _flat(README)
+    assert ("The query is sent when the step starts, before Claude Code decides whether the command may run, so a command that "
+            "is then refused, or that you decline, has still been sent as that redacted query (or, with full steps off, as its first word).") in flat
+    assert ("This is about the step in the task trace: the search during work, where the server offers it, has sent its query "
+            "before that decision (see that bullet).") in flat
+    assert ("starts before `next(e)`, so before the permission decision: a command that is then refused or declined has still been "
+            "sent as its redacted query (with full steps off, as its first word).") in _flat(ARCH)

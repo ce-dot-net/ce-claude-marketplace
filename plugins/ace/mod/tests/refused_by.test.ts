@@ -22,6 +22,12 @@ test('classification: not ran + tool.check deny with rule -> rule; with hook -> 
   expect([C({ check: 'deny', rule: true }), C({ check: 'deny', hook: true }), C({ check: 'deny', plugin: true }), C({ check: 'deny' })]).toEqual(['rule', 'hook', 'hook', 'unknown'])
   expect([C({ check: 'deny', rule: true }, true, ERR, false), C({ check: 'deny', hook: true }, true, ERR, false)]).toEqual(['rule', 'hook'])
 })
+test('classification: a deny naming a plugin is hook whatever else it carries (rule, hook): the closed form', () => {
+  expect([C({ check: 'deny', rule: true, plugin: true }), C({ check: 'deny', rule: true, hook: true, plugin: true }), C({ check: 'deny', rule: true, plugin: true }, true, ERR, false)]).toEqual(['hook', 'hook', 'hook'])
+})
+test('classification: a judge deny counts only when the last check verdict is ask', () => {
+  expect([C({ check: 'allow', judgeDeny: true }), C({ judgeDeny: true }), C({ check: 'allow', judgeDeny: true }, true, ERR, false)]).toEqual([undefined, undefined, undefined])
+})
 test('classification: an allow verdict that carries a rule (the floor sends one for an allow rule) is not refused', () => {
   expect([C({ check: 'allow', rule: true }), C({ check: 'allow', rule: true }, true, ERR, false)]).toEqual([undefined, undefined])
 })
@@ -46,17 +52,38 @@ test('classification: no error -> never refused; an interrupted result -> never 
       all.add(C({ check, ...(rule ? { rule } : {}), ...(hook ? { hook } : {}), ...(plugin ? { plugin } : {}), ...(judgeDeny ? { judgeDeny } : {}), ...(ran ? { ran } : {}) }, e, ERR, ps))
   expect([...all].filter(x => x !== undefined).sort()).toEqual(['ask_declined', 'auto', 'hook', 'rule', 'unknown'])
 })
-test('memory: a post event notes ran for its id and that the load has seen one; nothing else of its input is kept', () => {
+test('memory: a post event notes ran for a call whose verdict is noted, and that the load has seen one; nothing else of its input is kept', () => {
   const L: any = {}
+  noteCheck(L, 'tu-r', { decision: 'ask', reason: REASON })
   noteRan(L, 'tu-r')
   noteRan(L, undefined)
-  expect([L.postSeen, takeCall(L, 'tu-r'), L.calls.size]).toEqual([true, { ran: true }, 0])
+  expect([L.postSeen, takeCall(L, 'tu-r'), L.calls.size]).toEqual([true, { check: 'ask', ran: true }, 0])
   const M: any = {}
   noteRan(M, 7 as any)
   expect(M.postSeen).toBe(true)  // the host raises the events: seen even without a usable id
 })
 
 // ---------- the per-load memory ----------
+test('memory: a later check verdict for the same id replaces the earlier one (flags do not pile up); ran and a judge deny stay', () => {
+  const L: any = {}
+  noteCheck(L, 'tu-1', { decision: 'deny', plugin: 'guard', hook: 'PreToolUse' })
+  noteCheck(L, 'tu-1', { decision: 'deny', rule: 'Bash(x)' })
+  noteCheck(L, 'tu-2', { decision: 'deny', rule: 'Bash(x)' })
+  noteCheck(L, 'tu-2', { decision: 'allow' })
+  noteCheck(L, 'tu-3', { decision: 'ask' }); noteJudge(L, 'tu-3', { decision: 'deny' }); noteRan(L, 'tu-3'); noteCheck(L, 'tu-3', { decision: 'ask' })
+  expect([takeCall(L, 'tu-1'), takeCall(L, 'tu-2'), takeCall(L, 'tu-3')]).toEqual([{ check: 'deny', rule: true }, { check: 'allow' }, { check: 'ask', judgeDeny: true, ran: true }])
+})
+test('memory: a post event for a call that already ended leaves no entry behind; a new verdict for that id starts a new call', () => {
+  const L: any = {}
+  noteCheck(L, 'tu-1', { decision: 'ask' })
+  takeCall(L, 'tu-1')
+  noteRan(L, 'tu-1')
+  expect([L.calls.size, L.postSeen]).toEqual([0, true])
+  noteCheck(L, 'tu-1', { decision: 'ask' }); noteRan(L, 'tu-1')
+  expect(takeCall(L, 'tu-1')).toEqual({ check: 'ask', ran: true })
+  for (let i = 0; i < CALLS_MAX + 10; i++) takeCall(L, `e-${i}`)
+  expect(L.callsEnded.size).toBe(CALLS_MAX)
+})
 test('memory: the verdict flags by tool_use_id; no reason, rule or input text is kept; take removes the entry', () => {
   const L: any = {}
   noteCheck(L, 'tu-1', { decision: 'deny', reason: REASON, rule: 'Bash(curl:*) RULEMARK_3' })
@@ -81,19 +108,22 @@ test('memory: bounded (the oldest go first), ids that are not strings are ignore
 
 // ---------- end to end: tool.check verdict -> tool.call error -> trace, eval input, disk ----------
 // Claude Code 2.1.311 (the floor) may lack $.tool.check / $.tool.judge: those tests pass vacuously there (register_floor.test.ts proves the module loads)
+// executed end-to-end cases, by need: the last test of this file fails when the kit has the functions and none ran (no silent no-op)
+const RAN = { check: 0, judge: 0, post: 0 }
 const xtest = (name: string, fn: ($: any, on: any) => Promise<unknown>, needJudge = false) =>
-  test(name, async ($, on) => { if (typeof ($ as any).tool?.check !== 'function' || (needJudge && typeof ($ as any).tool?.judge !== 'function')) return; await fn($, on) })
+  test(name, async ($, on) => { if (typeof ($ as any).tool?.check !== 'function' || (needJudge && typeof ($ as any).tool?.judge !== 'function')) return; await fn($, on); RAN.check++; if (needJudge) RAN.judge++ })
 type V = { check?: any; judge?: any; post?: boolean }  // post: the host raised classic.PostToolUseFailure for the id (the call ran)
 function setup(on: any, verdicts: Record<string, V>, results: Record<string, any> = {}) {
   const h = host(on, { search: () => ({ stdout: S8 }), selfEval: true, model: () => ({ isAnswered: true, text: 'ACE_REVIEW: 70% | 1m saved | ok\nACE_USED: none' }),
     toolResult: (e: any) => results[e.tool_use_id] ?? (verdicts[e.tool_use_id] ? { result: ERR, isError: true, text: ERR } : undefined) })
-  on('tool.check', (_$: any, e: any) => verdicts[e.tool_use_id]?.check ?? { decision: 'allow' })
+  on('tool.check', (_$: any, e: any) => { const v = verdicts[e.tool_use_id]?.check; return (typeof v === 'function' ? v() : v) ?? { decision: 'allow' } })
   on('classic.PostToolUseFailure', () => ({}) as any)  // the core's answer (the kit has none)
   return h
 }
 // $.tool.call runs the host's own chain: tool.check (answered by the verdict above) and, refused, the host's error text in place of the tool
-// The test kit raises no classic post event when a test hook answers tool.call; the test raises it for the id before the call (the real host raises
-// it between tool.check and the end of tool.call: the memory does not depend on that order)
+// The test kit raises no classic post event when a test hook answers tool.call; the test raises it for the id before the call. Correctness depends
+// on the host raising the post event BEFORE tool.call ends (measured on 2.1.311 and 2.1.358 for a failed shell command): one after the call ended
+// is too late for that step and leaves nothing behind. Raised before the call's own tool.check, it still counts because that check keeps `ran`.
 const post = ($: any, id: string) => $.classic.PostToolUseFailure({ tool_use_id: id, tool_name: 'Bash', tool_input: { command: CMD }, error: ERR, is_interrupt: false } as any)
 async function call($: any, id: string, v: V | undefined, extra: any = {}) {
   if (v?.post) await post($, id)
@@ -192,7 +222,7 @@ test('the self-eval input of a denied-form step names the tool only', () => {
 
 // ---------- the proof a call ran: classic.PostToolUse / PostToolUseFailure ----------
 const ptest = (name: string, fn: ($: any, on: any) => Promise<unknown>, needJudge = false) =>
-  xtest(name, async ($, on) => { if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return; await fn($, on) }, needJudge)
+  xtest(name, async ($, on) => { if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return; await fn($, on); RAN.post++ }, needJudge)
 ptest('an ask the person approved, then the command failed (a post event for its id): an ordinary failed step with its text; failed_steps', async ($, on) => {
   const v = { ...ASK, post: true }
   const h = setup(on, { 'tu-1': v })
@@ -237,7 +267,9 @@ ptest('the classic post events pass their input and result through unchanged', a
 
 // another plugin's function hook refused at tool.check: like its tool.call deny, nothing of the call is sent, for every server
 for (const [name, check] of [['another plugin\'s tool.check verdict', { decision: 'deny', reason: REASON, plugin: 'guard' }],
-  ['a verdict naming both a hook and a plugin', { decision: 'deny', reason: REASON, hook: 'PreToolUse', plugin: 'guard' }]] as const)
+  ['a verdict naming both a hook and a plugin', { decision: 'deny', reason: REASON, hook: 'PreToolUse', plugin: 'guard' }],
+  ['a verdict naming a rule and a plugin', { decision: 'deny', reason: REASON, rule: 'Bash(curl:*)', plugin: 'guard' }],
+  ['a verdict naming a rule, a hook and a plugin', { decision: 'deny', reason: REASON, rule: 'Bash(curl:*)', hook: 'PreToolUse', plugin: 'guard' }]] as const)
   xtest(`${name} (no server word): the denied form, no command and no reason anywhere`, async ($, on) => {
     const h = setup(on, { 'tu-1': { check } })
     const { t, everything } = await task($, h, () => call($, 'tu-1', { check }))
@@ -245,3 +277,20 @@ for (const [name, check] of [['another plugin\'s tool.check verdict', { decision
     expect([t.result.failed_steps, t.result.denied_steps]).toEqual([0, 1])
     expect(MARKS.filter(m => everything.includes(m))).toEqual([])
   })
+
+xtest('the last check verdict for an id wins: a plugin deny seen first, then a rule deny for the call -> rule (failed with its text, no word)', async ($, on) => {
+  let n = 0
+  const h = setup(on, { 'tu-1': { check: () => (++n === 1 ? { decision: 'deny', reason: 'x', plugin: 'guard' } : { decision: 'deny', reason: REASON, rule: 'Bash(curl:*)' }) } })
+  const { t } = await task($, h, async () => { await $.tool.check({ tool: 'Bash', input: { command: CMD }, tool_use_id: 'tu-1' } as any); await call($, 'tu-1', undefined) })
+  expect([t.trajectory[0].status, String(t.trajectory[0].tool_response).includes('PERSONMARK_77')]).toEqual(['failed', true])
+})
+ptest('a post event for a call that already ended leaves nothing behind: the next call of that id, asked and not approved, is denied with no text', async ($, on) => {
+  const h = setup(on, { 'tu-1': ASK, 'tu-0': { check: { decision: 'allow' } } }, { 'tu-0': { result: { stdout: 'ok', stderr: '', interrupted: false } } })
+  const { t } = await task($, h, async () => { await call($, 'tu-0', { post: true }); await call($, 'tu-1', ASK); await post($, 'tu-1'); await call($, 'tu-1', ASK) })
+  expect(t.trajectory.map((x: any) => x.status)).toEqual(['ok', 'denied', 'denied'])
+})
+test('no silent no-op: on a kit with $.tool.check (and $.tool.judge, the post events) the end-to-end cases above ran', async ($) => {
+  if (typeof ($ as any).tool?.check === 'function') expect(RAN.check).toBeGreaterThan(10)
+  if (typeof ($ as any).tool?.judge === 'function') expect(RAN.judge).toBeGreaterThan(1)
+  if (typeof ($ as any).classic?.PostToolUseFailure === 'function') expect(RAN.post).toBeGreaterThan(4)
+})

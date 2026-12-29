@@ -14,8 +14,10 @@ const REASON = `blocked by policy REASONMARK_5 key ${SECRET} ` + 'y'.repeat(300)
 const ERR = `Permission denied. ${REASON}`
 const WORD = (on: boolean) => JSON.stringify({ ...JSON.parse(S8), supports: on ? ['refused_by'] : [] })
 
+// executed end-to-end cases: the last test of this file fails when the kit has the functions and none ran (no silent no-op)
+const RAN = { check: 0, judge: 0 }
 const xtest = (name: string, fn: ($: any, on: any) => Promise<unknown>, needJudge = false) =>
-  test(name, async ($, on) => { if (typeof ($ as any).tool?.check !== 'function' || (needJudge && typeof ($ as any).tool?.judge !== 'function')) return; await fn($, on) })
+  test(name, async ($, on) => { if (typeof ($ as any).tool?.check !== 'function' || (needJudge && typeof ($ as any).tool?.judge !== 'function')) return; await fn($, on); RAN.check++; if (needJudge) RAN.judge++ })
 function setup(on: any, word: boolean, check: any, result?: any) {
   const h = host(on, { search: () => ({ stdout: WORD(word) }), toolResult: (e: any) => e.tool_use_id === 'tu-1' ? result ?? { result: ERR, isError: true, text: ERR } : undefined })
   on('tool.check', (_$: any, e: any) => e.tool_use_id === 'tu-1' && check ? check : { decision: 'allow' })
@@ -128,7 +130,9 @@ xtest('word on: an ask the person approved, the command ran and failed -> no fie
 })
 
 for (const [name, check] of [['another plugin\'s tool.check verdict', { decision: 'deny', reason: REASON, plugin: 'guard' }],
-  ['a verdict naming both a hook and a plugin', { decision: 'deny', reason: REASON, hook: 'PreToolUse', plugin: 'guard' }]] as const)
+  ['a verdict naming both a hook and a plugin', { decision: 'deny', reason: REASON, hook: 'PreToolUse', plugin: 'guard' }],
+  ['a verdict naming a rule and a plugin', { decision: 'deny', reason: REASON, rule: 'Bash(curl:*)', plugin: 'guard' }],
+  ['a verdict naming a rule, a hook and a plugin', { decision: 'deny', reason: REASON, rule: 'Bash(curl:*)', hook: 'PreToolUse', plugin: 'guard' }]] as const)
   xtest(`word on: ${name} -> the closed form plus refused_by hook; no command, no reason`, async ($, on) => {
     const h = setup(on, true, check)
     const { t, everything } = await task($, h, () => bash($))
@@ -136,3 +140,14 @@ for (const [name, check] of [['another plugin\'s tool.check verdict', { decision
     expect(['tool_input', 'tool_response'].some(k => k in t.trajectory[0])).toBe(false)
     expect(['CMDMARK_41', 'REASONMARK_5', SECRET].filter(m => everything.includes(m))).toEqual([])
   })
+
+xtest('word on: a judge deny noted for an id whose check verdict is allow, then an error without a post event -> an ordinary failed step, no field', async ($, on) => {
+  const h = setup(on, true, { decision: 'allow' })
+  on('tool.judge', () => ({ decision: 'deny', reason: 'x' }) as any)
+  const { t } = await task($, h, async () => { await $.tool.judge({ tool: 'Bash', input: { command: CMD }, tool_use_id: 'tu-1' } as any); await bash($) }, 2)
+  expect([t.trajectory[0].status, 'refused_by' in t.trajectory[0], t.trajectory[0].tool_input.command.includes('CMDMARK_41')]).toEqual(['failed', false, true])
+}, true)
+test('no silent no-op: on a kit with $.tool.check (and $.tool.judge) the end-to-end cases above ran', async ($) => {
+  if (typeof ($ as any).tool?.check === 'function') expect(RAN.check).toBeGreaterThan(8)
+  if (typeof ($ as any).tool?.judge === 'function') expect(RAN.judge).toBeGreaterThan(1)
+})
