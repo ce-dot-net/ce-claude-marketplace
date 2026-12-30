@@ -9,14 +9,16 @@ import { isUuid } from '../lib/trace'
 
 export type Origin = 'prompt' | 'agent' | 'late' | 'action' | 'command'
 // ids/rlog: what was DELIVERED (the render's ids and their retrieval_log_ids); none = nothing shown. logIds: the same already as log ids (/ace-search).
-export async function noteReceipt($: any, L: Load, s: Sess, a: { rid: unknown; origin: Origin; ids?: string[]; rlog?: Record<string, number>; logIds?: unknown[]; delivered?: number; tsid?: string }): Promise<void> {
+export type Note = { rid: unknown; origin: Origin; ids?: string[]; rlog?: Record<string, number>; logIds?: unknown[]; delivered?: number; tsid?: string }
+// drain false: the caller starts the drain itself (flushReceipts). True = the note got past its gates (the point where the drain starts).
+export async function noteReceipt($: any, L: Load, s: Sess, a: Note, drain = true): Promise<boolean> {
   try {
-    if (!await showReceiptAnnounced($, s) || await disabled($, s) || (await $.env.get('ACE_TRACE_SINK'))?.trim()) return
-    if (typeof a.rid !== 'string' || !a.rid) return  // a failed search has none
-    if (!isUuid(a.rid)) { await receiptRow($, s, 'skipped', { reason: 'no_uuid', origin: a.origin }); return }  // the server answers 422 to anything else: never sent
+    if (!await showReceiptAnnounced($, s) || await disabled($, s) || (await $.env.get('ACE_TRACE_SINK'))?.trim()) return false
+    if (typeof a.rid !== 'string' || !a.rid) return false  // a failed search has none
+    if (!isUuid(a.rid)) { await receiptRow($, s, 'skipped', { reason: 'no_uuid', origin: a.origin }); return false }  // the server answers 422 to anything else: never sent
     const delivered = a.delivered ?? a.ids?.length ?? 0
     const ids = [...new Set((a.logIds ?? logIdsOf(a.ids ?? [], a.rlog ?? {})).filter((x): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x > 0))].slice(0, delivered)  // positive safe integers only (a bad id is dropped, not the receipt), never more than delivered
-    if (delivered > 0 && !ids.length) { await receiptRow($, s, 'skipped', { reason: 'no_log_ids', origin: a.origin }); return }  // shown, but no exact ids: no false "nothing shown"
+    if (delivered > 0 && !ids.length) { await receiptRow($, s, 'skipped', { reason: 'no_log_ids', origin: a.origin }); return false }  // shown, but no exact ids: no false "nothing shown"
     const rid = a.rid
     await enqueue(L, `receipt:${s.root}`, async () => {
       // ONE listing decides everything: no queue file is opened to count or classify (only the earlier entries of the same retrieval id below)
@@ -36,6 +38,19 @@ export async function noteReceipt($: any, L: Load, s: Sess, a: { rid: unknown; o
       L.receiptIdle = false
       await receiptRow($, s, 'enqueued', { origin: a.origin, ids: ids.length, nothing_shown: !ids.length })
     })
-    void drainReceipts($, L, s)  // not awaited: a send never delays the prompt or the tool
-  } catch { /* fail-open */ }
+    if (drain) void drainReceipts($, L, s)  // not awaited: a send never delays the prompt or the tool
+    return true
+  } catch { /* fail-open */ return false }
+}
+// The prompt hook notes its receipt in memory only (no file, no row, no process start on its awaited path); promptSubmit calls flushReceipts once
+// the hook's last awaited step is done, also when the hook failed after the note. The flush writes every noted receipt (the same noteReceipt: the
+// entry is on disk before its drain can claim it), then starts the drain. Flushes run one after the other; session.end awaits the last one.
+export function queueReceipt(L: Load, s: Sess, a: Note) { (L.receiptNotes ??= []).push({ s, a }) }
+export function flushReceipts($: any, L: Load): Promise<void> {
+  const notes = L.receiptNotes?.splice(0) ?? []
+  if (!notes.length) return L.receiptFlush ?? Promise.resolve()
+  const p: Promise<void> = (L.receiptFlush ?? Promise.resolve()).then(async () => {
+    for (const { s, a } of notes) if (await noteReceipt($, L, s, a, false)) void drainReceipts($, L, s)
+  }).catch(() => {}).finally(() => { if (L.receiptFlush === p) L.receiptFlush = undefined })
+  return L.receiptFlush = p
 }
