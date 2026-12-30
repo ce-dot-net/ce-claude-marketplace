@@ -48,6 +48,7 @@ test('unload part 1: session.end reason unload keeps the folder, the vote target
   kept = Object.fromEntries(h.files)
 })
 test('unload part 2: the next load of the same session finds everything: a notification resolves through launches.json, a typed reaction finds its target', async ($, on) => {
+  expect(Object.keys(kept).length).toBeGreaterThan(0)  // the part 1 snapshot is here (the kit loads the module once per test: no standalone part 2)
   const h = host(on, { search: () => ({ stdout: S8 }), files: kept, env: { ACE_FEEDBACK_DOWNVOTE: '1' } })
   await start($)  // a fresh load fires session.start again (host type file: "once per fresh load of one")
   expect(h.logs.some(l => l.includes('did not end cleanly'))).toBe(false)
@@ -76,6 +77,7 @@ test('unload part 1b: a learned task that named a lesson (the vote target carrie
   keptB = Object.fromEntries(h.files)
 })
 test('unload part 2b: a typed reaction after the reload finds the surviving target and casts', async ($, on) => {
+  expect(Object.keys(kept).length).toBeGreaterThan(0)  // the part 1 snapshot is here (the kit loads the module once per test: no standalone part 2)
   const h = host(on, { search: () => ({ stdout: S8 }), files: keptB, env: { ACE_FEEDBACK_DOWNVOTE: '1' } })
   await start($)
   const text = (await $.command.run({ command: 'ace-down', args: '' })).text as string
@@ -83,6 +85,7 @@ test('unload part 2b: a typed reaction after the reload finds the surviving targ
   expect(queuedVote(h, 'downvote').task_session_id).toBe(JSON.parse(keptB[REC]!).task_session_id)  // queued at once
 })
 test('unload: a re-enable more than 10 minutes later is no crash (the unload marked this load ended; the next load starts a fresh run)', async ($, on) => {
+  expect(Object.keys(kept).length).toBeGreaterThan(0)  // the part 1 snapshot is here (the kit loads the module once per test: no standalone part 2)
   const h = host(on, { search: () => ({ stdout: S8 }), files: kept })
   h.advance(30 * 60_000)
   await start($)

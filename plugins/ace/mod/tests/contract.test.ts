@@ -374,9 +374,14 @@ test('reload between tool.call and turn.complete, part 1: everything needed is o
   await spawn($, 'review the domain shift python port for parity bugs')
   await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
   afterReload = Object.fromEntries(h.files)
+  // part 1 itself shows the persistence part 2 relies on: the task state, both tool records and the sub-agent state are on disk with their content
+  const at = (suffix: string) => Object.entries(afterReload).find(([k]) => k.endsWith(suffix))?.[1] ?? ''
+  expect([at('/patterns-used-main.json').includes('"task_session_id"'), at('/patterns-used-agent-1.json').includes('"task_session_id"')]).toEqual([true, true])
+  expect([at('/mod-tools-main.jsonl').includes('Edit'), at('/mod-tools-agent-1.jsonl').includes('Write')]).toEqual([true, true])
 })
 
-test('reload between tool.call and turn.complete, part 2: main and subagent still learn their full trajectory', async ($, on) => {
+test('reload between tool.call and turn.complete, part 2 (needs part 1\'s snapshot): main and subagent still learn their full trajectory', async ($, on) => {
+  expect(Object.keys(afterReload).length).toBeGreaterThan(0)  // part 1 did not run: this test cannot stand alone (the kit loads the module once per test)
   const h = host(on, { files: afterReload })
   await $.tool.call({ tool: 'Bash', command: 'second half', agentId: 'agent-1' } as any)
   await done($, 'sub', 'agent-1')
