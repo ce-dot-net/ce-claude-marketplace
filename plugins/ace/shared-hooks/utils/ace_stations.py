@@ -29,7 +29,7 @@ _NUM = ('patterns_injected', 'patterns_returned', 'patterns_filtered', 'used_ids
 _LISTS = ('used_ids', 'pattern_ids', 'shown_ids')
 EMPTY_WORDS = ('no_use', 'unjudged', 'encode_timeout', 'scored_too_few')  # the server's closed empty_reason words
 REASONS7 = ('ids_not_logged', 'returned_not_logged', 'no_end_row', 'learn_skipped', 'no_log_for_session', 'stock_not_asked', 'subagent_not_in_log',
-            'task_not_found_for_call', 'transcript_unreadable', 'key_not_logged', 'time_not_logged', 'text_not_logged')
+            'task_not_found_for_call', 'transcript_unreadable', 'key_not_logged', 'time_not_logged', 'text_not_logged', 'status_not_determinable')
 LATE = 'came too late'
 FIRST = 'not seen before in the files read'
 SAME_SESSION = 'repeated inside the same session only (a sub-agent counts as its parent session)'
@@ -524,13 +524,108 @@ def _line(d, line, open_):
             call = open_.pop(k)
             pd = j.get('permissionDecision') if isinstance(j.get('permissionDecision'), dict) else {}
             call['refused'] = j.get('toolDenialKind') is not None or pd.get('decision') == 'reject'
-            call['failed'] = x.get('is_error') is True
-            if call['failed']:
+            call['is_error'] = x.get('is_error') is True
+            call['res'] = _slim(j.get('toolUseResult'))
+            if _maybe_not_ok(call):
                 call['result'] = _text(x.get('content'))
             else:
-                call['input'] = None
+                call['input'], call['res'] = None, None  # ok by the rule: nothing kept
             d['calls'].append(call)
     return False
+
+
+# ---------------- the plugin's own step status (lib/trace.ts stepStatus), ported ----------------
+BENIGN_EXIT1 = ('grep', 'egrep', 'fgrep', 'rg', 'diff', 'cmp', 'test', '[', '[[', 'git diff', 'git grep', 'command -v', 'which', 'type', 'pgrep', 'pidof', 'jq')
+_EXIT_TEXT = re.compile(r'Exit code (\d+)')
+
+
+def _js_number(v):
+    """JavaScript Number(v) for the shapes a result field takes (bool, number, string, list); None = NaN"""
+    if isinstance(v, bool):
+        return int(v)
+    if isinstance(v, (int, float)):
+        return v if v == v and v not in (float('inf'), float('-inf')) else None
+    if isinstance(v, str):
+        x = v.strip()
+        if not x:
+            return 0
+        try:
+            f = float(int(x, 0)) if x[:2].lower() in ('0x', '0o', '0b') else float(x)
+        except ValueError:
+            return None
+        return f if f == f and f not in (float('inf'), float('-inf')) else None
+    if isinstance(v, list):
+        return 0 if not v else _js_number(v[0]) if len(v) == 1 else None
+    return None
+
+
+def _js_truthy(v):
+    return not (v is None or v is False or v == 0 and not isinstance(v, (list, dict)) or v == '' or (isinstance(v, float) and v != v))
+
+
+def exit_code(res, text=None):
+    """the known exit code (structured, or the 'Exit code N' text at the start), else None; returnCodeInterpretation counts as 0"""
+    if isinstance(text, str):
+        m = _EXIT_TEXT.match(text)
+        if m:
+            return int(m.group(1))
+    if isinstance(res, str):
+        m = _EXIT_TEXT.match(res)
+        return int(m.group(1)) if m else None
+    if not isinstance(res, dict):
+        return None
+    if _js_truthy(res.get('returnCodeInterpretation')):
+        return 0
+    for k in ('exit_code', 'exitCode'):
+        if res.get(k) is not None:
+            c = _js_number(res[k])
+            if c is not None:
+                return int(c)  # Math.trunc
+    for k in ('error', 'content'):
+        if isinstance(res.get(k), str):
+            m = _EXIT_TEXT.match(res[k])
+            if m:
+                return int(m.group(1))
+    return None
+
+
+def step_status(tool, key, res, is_error, text=None):
+    """'ok' | 'failed' | 'interrupted' by the plugin's rule; None when a shell exit 1 meets no key (the benign list cannot be read)"""
+    if isinstance(res, dict) and res.get('interrupted') is True:
+        return 'interrupted'
+    if tool == 'Bash':
+        c = exit_code(res, text if is_error else None)
+        if c is not None:
+            if c == 0:
+                return 'ok'
+            if c != 1:
+                return 'failed'
+            if not isinstance(key, str) or not key.startswith('Bash:'):
+                return None
+            fam = key[5:].split('#', 1)[0]
+            return 'ok' if any(fam == b or fam.startswith(b + ' ') for b in BENIGN_EXIT1) else 'failed'
+    return 'failed' if is_error or (isinstance(res, dict) and _js_truthy(res.get('error'))) else 'ok'
+
+
+def _slim(r):
+    """the fields of a structured result that the status reads (strings cut to 64 KiB)"""
+    if isinstance(r, str):
+        return r[:CAP]
+    if isinstance(r, list):
+        return []
+    if isinstance(r, dict):
+        return {k: (v[:CAP] if isinstance(v, str) else v) for k, v in r.items()
+                if k in ('interrupted', 'returnCodeInterpretation', 'exit_code', 'exitCode', 'error', 'content') and not isinstance(v, (dict, list)) or k == 'error'}
+    return None
+
+
+def _maybe_not_ok(call):
+    r = call.get('res')
+    if call.get('is_error'):
+        return True
+    if isinstance(r, str):
+        return bool(_EXIT_TEXT.match(r))
+    return isinstance(r, dict) and any(k in r for k in ('interrupted', 'exit_code', 'exitCode', 'error', 'content'))
 
 
 # ---------------- causes (kind A) and the stock cache ----------------
@@ -672,16 +767,26 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
                 continue
             if inwin(c['t']):
                 read['tool_calls_in_window'] += 1
-            if c['failed']:
-                fails.append((d, c))
-    for d, c in fails:
+            if c['input'] is not None:
+                fails.append((d, c))  # may not be ok: the status decides below
+    keys = keyer([{'tool': c['tool'], 'input': {'command': (c['input'] or {}).get('command')} if c['tool'] == 'Bash' else {}} for _, c in fails]) if (keyer and fails) else [None] * len(fails)
+    undecided, kept = [], []
+    for (d, c), k in zip(fails, keys):
+        c['key'] = k if isinstance(k, str) and k else None
+        c['status'] = step_status(c['tool'], c['key'], c.get('res'), c['is_error'], c.get('result'))
+        if c['status'] == 'failed':
+            kept.append((d, c))
+        elif c['status'] is None:
+            undecided.append((d, c))
+        elif inwin(c['t']):
+            read['interrupted' if c['status'] == 'interrupted' else 'benign_or_ok_by_status' if c['is_error'] else 'ok_by_status'] += 1
+    fails = kept
+    for d, c in fails + undecided:
         k = cause_of(c, causes) if causes else None
         c['cause'] = k['id'] if k else None
         c['_cause'] = k
-    rest = [(d, c) for d, c in fails if c['cause'] is None]
-    keys = keyer([{'tool': c['tool'], 'input': {'command': (c['input'] or {}).get('command')} if c['tool'] == 'Bash' else {}} for _, c in rest]) if (keyer and rest) else [None] * len(rest)
-    for (d, c), k in zip(rest, keys):
-        c['key'] = k if isinstance(k, str) and k else None
+        if c['cause']:
+            c['key'] = None
     # one ordered walk per (project, cause / key): earlier occurrences in OTHER sessions, any of them sent, earlier ones in the same session
     occ = collections.defaultdict(list)
     for d, c in fails:
@@ -718,6 +823,11 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
                             fitting[k['id']].add(i_)
     units = []
     key_failed = bool(keyer) and getattr(keyer, 'failed', False)
+    for d, c in undecided:
+        if inwin(c['t']):
+            read['failed_status_not_determinable'] += 1
+            units.append({'id': c['id'], 'kind': 'A' if c['cause'] else 'B', 't': iso(c['t']), 'version': version_at(c['t'], versions),
+                          'group': SUBAGENT if d['sub'] else NOT_LINKED, 'station': '7 status_not_determinable'})
     for d, c in fails:
         t = c['t']
         if not inwin(t):
