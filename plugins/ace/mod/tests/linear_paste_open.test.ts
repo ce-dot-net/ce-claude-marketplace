@@ -4,7 +4,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { expectLinear } from './timing.ts'
 import { MISC, SPACES, differ, strings } from './slow_gen.ts'
-import { OPEN, shapeTask } from '../lib/paste.ts'
+import { pasteOpens, shapeTask } from '../lib/paste.ts'
 
 const OLD_OPEN = /<pasted_content\s+(?:[^<>]*>|(?=[^\s>/]))/gi
 const matches = (rx: RegExp) => (s: string) => [[...s.matchAll(rx)].map(m => [m.index, m[0]]), s.match(rx)?.length ?? 0]
@@ -17,11 +17,11 @@ const FROM_TESTS = [`${O('1')}${PROSE} password:${C('1')} hunter2secretX`, `ab $
 test('OPEN: exactly the old matches on test, generated and worst inputs', () => {
   const gen = strings(3, 500, ['<pasted_content', '<PASTED_content', '</pasted_content', ' id="1"', '>', '<', '/', 'x', ...SPACES, ...MISC])
   const all = [...FROM_TESTS, ...gen, ...gen.map(s => '<pasted_content' + s), ...[1, 10, 100, 1000].flatMap(k => ['<pasted_content' + ' '.repeat(k), '<pasted_content' + ' '.repeat(k) + 'x', ('<pasted_content' + ' '.repeat(k)).repeat(3)])]
-  expect(differ(all, matches(OLD_OPEN), matches(OPEN))).toEqual([])
+  expect(differ(all, matches(OLD_OPEN), s => { const o = pasteOpens(s); return [o.map(m => [m.index, m[0]]), o.length] })).toEqual([])
   expect(all.length).toBeGreaterThan(1000)
 })
 
 test('OPEN: linear on an unclosed tag followed by spaces, alone and through shapeTask', () => {
-  expectLinear(f => '<pasted_content' + ' '.repeat(Math.floor(100_000 * f)), s => [...s.matchAll(OPEN)].length, 'OPEN')
+  expectLinear(f => '<pasted_content' + ' '.repeat(Math.floor(100_000 * f)), s => pasteOpens(s).length, 'OPEN')
   expectLinear(f => `${PROSE} <pasted_content x> <pasted_content` + ' '.repeat(Math.floor(100_000 * f)), s => shapeTask(s, 8000), 'shapeTask')
 })

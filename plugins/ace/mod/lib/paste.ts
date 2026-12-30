@@ -125,7 +125,9 @@ export function shapeTask(raw: string, max: number, red?: string): Shaped | null
 }
 // (?!\s): the whitespace run after the name is taken whole and never given back; giving it back could never make a match (the tag's end search
 // sees the same text, the lookahead sees whitespace), only retry that search per split: an unclosed tag before a long run took seconds
-export const OPEN = /<pasted_content\s+(?!\s)(?:[^<>]*>|(?=[^\s>/]))/gi, CLOSE = /<\s*\/\s*pasted_content(?:[^<>]*>)?/gi
+const OPEN = /<pasted_content\s+(?!\s)(?:[^<>]*>|(?=[^\s>/]))/gi, CLOSE = /<\s*\/\s*pasted_content(?:[^<>]*>)?/gi
+// the opening tags of a text (matchAll: OPEN is global, so no caller shares its lastIndex)
+export const pasteOpens = (s: string) => [...s.matchAll(OPEN)]
 function oneBlock(r: string, raw: string): Piece[] {
   const opens = [...r.matchAll(OPEN)], closes = [...r.matchAll(CLOSE)]
   // redaction took ANY tag: no surviving tag says where a paste begins or ends, so the whole message is the marker
