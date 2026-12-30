@@ -34,7 +34,8 @@ export function track<T>(done: () => void, r: T): T {
 }
 const failedNames = (failed: Map<string, number>) => new Set([...failed].filter(([, v]) => v > 0).map(([k]) => k.slice(0, k.lastIndexOf(':'))))
 const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0)
-// the row / heartbeat file body: counts and names of the plugin's own events only
+// the row / heartbeat file body: counts and names of the plugin's own events only. slow_ms = the longest call, the chain below included: a hook
+// that awaits next() also waits for every later hook and the host's own work, so it is NOT the hook's own time (no own time is measured).
 export function partsRow(P: Parts, failed: Map<string, number>) {
   const parts: Record<string, { n: number; slow_ms: number }> = {}
   for (const [k, v] of P.seen) parts[k] = { n: v.n, slow_ms: v.slow }
@@ -45,11 +46,12 @@ export function partsRow(P: Parts, failed: Map<string, number>) {
 export function partsLine(P: Parts, failed: Map<string, number>): string {
   const r = partsRow(P, failed), bad = [...failedNames(failed)].sort()
   const list = r.never.length > LIST_MAX ? [...r.never.slice(0, LIST_MAX), `+${r.never.length - LIST_MAX} more`] : r.never
+  const top = [...P.seen].sort((a, b) => b[1].slow - a[1].slow || (a[0] < b[0] ? -1 : 1))[0]
   return `parts    ${bad.length ? `✗ failed: ${bad.join(', ')} · ` : '✓ '}${r.seen} of ${r.registered} seen in this session` +
-    (list.length ? ` · never seen: ${list.join(', ')}` : '') + ' (a call another plugin answers first never reaches ACE and is not counted)'
+    (top ? ` · longest call, the chain below included: ${top[0]} ${top[1].slow} ms` : '') + (list.length ? ` · never seen: ${list.join(', ')}` : '') + ' (a call another plugin answers first never reaches ACE and is not counted)'
 }
 // a heartbeat file read back (another session's, or this one's from before a crash): only a well-formed body, else nothing
-export function partsFromText(t: unknown): Omit<ReturnType<typeof partsRow>, 'event'> | undefined {
+export function partsFromText(t: unknown): (Omit<ReturnType<typeof partsRow>, 'event'> & { plugin_version?: string }) | undefined {
   try {
     if (typeof t !== 'string' || t.length > PARTS_FILE_MAX) return undefined
     const j = JSON.parse(t), int = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1e6
@@ -61,6 +63,7 @@ export function partsFromText(t: unknown): Omit<ReturnType<typeof partsRow>, 'ev
     }
     if (Object.keys(parts).length > KEYS_MAX || j.never.length > KEYS_MAX || !j.never.every((n: unknown) => typeof n === 'string' && NAME_RE.test(n))) return undefined
     if (!int(j.registered) || !int(j.seen) || !int(j.failed)) return undefined
-    return { parts, never: [...j.never], registered: j.registered, seen: j.seen, failed: j.failed }
+    const pv = typeof j.plugin_version === 'string' && /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/.test(j.plugin_version) ? j.plugin_version : undefined  // as state.ts reads the manifest
+    return { parts, never: [...j.never], registered: j.registered, seen: j.seen, failed: j.failed, ...(pv ? { plugin_version: pv } : {}) }
   } catch { return undefined }
 }

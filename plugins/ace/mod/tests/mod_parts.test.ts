@@ -97,6 +97,7 @@ test('(P1) the slowest call is kept in milliseconds, the count saturates, the ne
   expect(P.seen.get('job.heartbeat')!.slow >= 10).toBe(true)
   for (let i = 0; i < 20; i++) P.reg.add(`hook.n${String.fromCharCode(97 + i)}`)
   const line = partsLine(P, new Map())
+  expect(/ · longest call, the chain below included: job\.heartbeat \d+ ms/.test(line)).toBe(true)
   const listed = /never seen: (.*?) \(/.exec(line)![1]!
   expect(listed.split(', ').filter(x => !x.startsWith('+')).length).toBe(12)
   expect(listed).toContain(`+${P.reg.size - 1 - 12} more`)
@@ -182,4 +183,24 @@ test('(P2) the same session started again after a gap without its end (a crash u
   expect(h.files.has(`${SDIR}/${PARTS_FILE}`)).toBe(false)
   await start($)
   expect(h.rows().filter((x: any) => x.event === 'mod_parts').length).toBe(1)
+})
+
+test('(P2) a no_end row carries the DEAD session version from its heartbeat file, never the scanning session version', async ($, on) => {
+  const A = `${PDIR}/sessions/dead-v`, B = `${PDIR}/sessions/dead-nov`
+  const withV = JSON.stringify({ ...JSON.parse(FILE), plugin_version: '8.4.30' })
+  const h = host(on, { files: { [MANIFEST]: '{"name":"ace","version":"9.8.7"}', [`${A}/mod-registered`]: '{}', [`${A}/${PARTS_FILE}`]: withV, [`${B}/mod-registered`]: '{}', [`${B}/${PARTS_FILE}`]: FILE } })
+  h.advance(30 * MIN)
+  await start($)
+  const r = h.rows().filter((x: any) => x.event === 'mod_parts')
+  expect(r.length).toBe(2)
+  expect(r.find((x: any) => x.session_id === 'dead-v').plugin_version).toBe('8.4.30')
+  expect('plugin_version' in r.find((x: any) => x.session_id === 'dead-nov')).toBe(false)
+  expect(h.rows().find((x: any) => x.event === 'mod_stale_suspected').plugin_version).toBe('9.8.7')  // the scanner's own rows keep its version
+})
+
+test('(P2) the heartbeat file carries the session plugin version with the counts', async ($, on) => {
+  const h = host(on, { mockClock: true, files: { [MANIFEST]: '{"name":"ace","version":"9.8.7"}' } })
+  await start($)
+  await h.clock.advance(3 * MIN)
+  expect(JSON.parse(h.files.get(`${SDIR}/${PARTS_FILE}`)!).plugin_version).toBe('9.8.7')
 })

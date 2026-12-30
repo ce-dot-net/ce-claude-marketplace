@@ -795,8 +795,11 @@ def mods_line(rows, hours) -> str:
     sids = {_sid(e.get("session_id")) for e in mp} - {None}
     failed = {_sid(e.get("session_id")) for e in mp if (_int(e.get("failed")) or 0) > 0} - {None}
     no_end = {_sid(e.get("session_id")) for e in mp if e.get("ended") == "no_end"} - {None}
-    return "mods: %d of %d parts seen in the last %dh in %d sessions, %d with a failure; never seen in any session: %s; sessions without a proper end: %d" % (
-        max(0, m - len(nev)), m, hours, len(sids), len(failed), ", ".join(nev) or "none", len(no_end))
+    kinds = {k: sum(1 for e in mp if e.get("ended") == k) for k in ("session_end", "unload", "no_end")}
+    other = len(mp) - sum(kinds.values())
+    return "mods: %d of %d parts seen in the last %dh in %d sessions, %d with a failure; never seen in any session: %s; sessions without a proper end: %d; rows by end: %s" % (
+        max(0, m - len(nev)), m, hours, len(sids), len(failed), ", ".join(nev) or "none", len(no_end),
+        ", ".join("%s %d" % kv for kv in kinds.items()) + (", other %d" % other if other else ""))
 
 
 # ---------------------------------------------------------------------------

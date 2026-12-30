@@ -107,16 +107,18 @@ async function beat($: any, L: Load, s: Sess) {
 }
 // the counts so far, for a session that ends without session.end (staleScan / reloadGap read them): overwritten on every tick, the row body only
 async function beatParts($: any, L: Load, s: Sess) {
-  try { const { event: _e, ...body } = partsRow(L.health.parts, L.health.failed); await writePrivate($, `${s.sdir}/${PARTS_FILE}`, JSON.stringify({ v: 1, ...body })) } catch { /* heartbeat only */ }
+  try { const { event: _e, ...body } = partsRow(L.health.parts, L.health.failed); await writePrivate($, `${s.sdir}/${PARTS_FILE}`, JSON.stringify({ v: 1, ...body, ...(s.pluginVersion ? { plugin_version: s.pluginVersion } : {}) })) } catch { /* heartbeat only */ }
 }
 // a session folder's heartbeat counts as its `mod_parts` row, ended no_end; the file goes after it (one row per file). Nothing when there is none.
+// The row carries the DEAD session's version from its file (relLog stamps the Sess version: a copy with the file's, none when the file has none).
 async function noEndRow($: any, s: Sess, dir: string, sid: string) {
   try {
     const f = `${dir}/${PARTS_FILE}`
     if (!/^[A-Za-z0-9_.-]{1,100}$/.test(sid) || !await $.fs.exists(f)) return
     const body = partsFromText(await $.fs.read(f).catch(() => undefined))
     await rm($, f)
-    if (body) await relLog($, s, { timestamp: await nowIso($), event: 'mod_parts', ...body, ended: 'no_end', session_id: sid, source: 'mod' }).catch(() => undefined)
+    if (body) { const { plugin_version: pv, ...row } = body
+      await relLog($, { ...s, pluginVersion: pv }, { timestamp: await nowIso($), event: 'mod_parts', ...row, ended: 'no_end', session_id: sid, source: 'mod' }).catch(() => undefined) }
   } catch { /* detection only */ }
 }
 function startBeat($: any, L: Load, s: Sess) {

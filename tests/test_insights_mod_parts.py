@@ -28,13 +28,14 @@ def test_counts_sessions_failures_never_seen_and_no_end():
     l = line(rows)
     assert l.startswith('mods: 4 of 5 parts seen in the last 24h in 3 sessions, 1 with a failure;')
     assert 'never seen in any session: session.compact;' in l
-    assert l.endswith('sessions without a proper end: 1')
+    assert 'sessions without a proper end: 1;' in l
+    assert l.endswith('rows by end: session_end 2, unload 0, no_end 1')
 
 
 def test_rows_outside_the_window_are_not_counted():
     rows = [parts('a', []), parts('old', ['turn.start'], failed=1, ended='no_end', ts=OLD)]
     l = line(rows)
-    assert 'in 1 sessions, 0 with a failure' in l and 'never seen in any session: none' in l and l.endswith('without a proper end: 0')
+    assert 'in 1 sessions, 0 with a failure' in l and 'never seen in any session: none' in l and 'without a proper end: 0;' in l
 
 
 def test_no_rows_from_an_older_plugin_is_said_and_not_an_error():
@@ -50,3 +51,9 @@ def test_mod_parts_is_a_known_event_and_hostile_names_are_left_out():
     assert '\x1b' not in l and 'FAKE' not in l and 'x' * 50 not in l
     assert 'never seen in any session: session.compact;' in l
     assert 'mod_parts' not in '\n'.join(ai.unknown_events_line([parts('a', [])]))
+
+
+def test_rows_by_end_kind_counts_unload_and_other_values():
+    rows = [parts('a', [], ended='unload'), parts('a', []), parts('b', [], ended='no_end'), parts('c', [], ended='\x1bweird')]
+    l = line(rows)
+    assert 'in 3 sessions' in l and l.endswith('rows by end: session_end 1, unload 1, no_end 1, other 1') and '\x1b' not in l
