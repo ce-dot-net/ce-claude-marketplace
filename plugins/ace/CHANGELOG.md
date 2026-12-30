@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- `--mode stations`: a main task whose end row is deferred or partial (and no full end row followed) gets its own station `ended early, no judgement` instead of `used` / `5`, with the count of lessons counted as used shown beside it; `--early-end old` counts as before.
+- `--mode stations`: beside the main table, a side line counts the main tasks in `used` and `5` whose end rows are all partial traces (no full end row yet: background work was still running), per group and in the JSON as `interim_end`; the main table itself is unchanged.
 - The local search log row carries `server_ms` (the server's own search duration) and `degraded` when a server from 5.15.230 sends them; the stations table shows their median, p90, unknown and degraded counts.
 - A prompt search makes one request instead of two: the engine no longer asks the server for its config first and sends no threshold or section (the server applies its own threshold).
 
