@@ -1,6 +1,7 @@
 """8.1.0 audit: the recap/insights text report reads the v8 log schema. Tasks group by task_session_id; main searches are
 UserPromptSubmit rows of the main agent that are no cache hit; "used" = used_ids_count / used_source; sections for
-evidenced use per arm, learn health, skips/rejections/context/domain-shift cache."""
+learn health, skips, context and the domain-shift cache hits (evidenced use per arm, engine lib / cli, rejections and Last task left
+the ordinary output in the part-4 round)."""
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -36,12 +37,12 @@ ROWS = [
 def test_report_sections_and_numbers():
     t = ai.generate_text_report(ROWS, hours=12)
     assert 'Tasks: 2' in t and 'Main searches: 2' in t           # the cache hit and the subagent search are not main searches
-    assert 'Last task: ' in t and 'second task' not in t and 'used 0/100' in t   # 8.4.17: no prompt text in the report
-    assert 'budget: 1/1 tasks with evidenced use (tokens 1, model 0, both 0)' in t
-    assert 'full: 0/1 tasks with evidenced use' in t
+    assert 'second task' not in t                                  # 8.4.17: no prompt text in the report
+    for gone in ('Last task', 'Evidenced use per arm', 'tasks with evidenced use', 'engine lib', 'Rejections'):  # sections taken out
+        assert gone not in t, gone
     assert 'learning_sent false: 1' in t and 'learns with 0 applied ids: 1' in t and 'learn retries: 0' in t
-    assert 'engine lib 1 · cli 1' in t and 'lib_failed 1' in t and 'exit 1' not in t   # 8.4.17: closed engine labels, no raw reason
-    assert 'machine_prompt 1' in t and 'no_substantial_work 1' in t and 'rejections 1 (downvotes sent 1)' in t
+    assert 'exit 1' not in t                                       # no raw engine reason
+    assert 'machine_prompt 1' in t and 'no_substantial_work 1' in t
     assert 'context: repo_file/ok 1' in t and 'domain-shift cache hits: 1/2' in t
     for stale in ('h=', '% rel', 'helpful'):
         assert stale not in t

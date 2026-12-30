@@ -67,6 +67,19 @@ async function quiet(read: Reader, p: string): Promise<string | null> {
 // foreign worktree's .git passes the rest; tested via realpath, so callers that need (e) pass a real one). Else the
 // worktree's own root, no main checkout, no common config (no remote key from a forged one), untrusted; spec §9 (a)-(e).
 // Mirror: ace_project_context._git.
+// The target a `.git` FILE names, null when it names none. The file is the repository's (up to 64 KiB), so no pattern that backtracks: the value
+// is the one of the former pattern (key after leading whitespace, the trimmed rest, null when that rest holds a line break), in linear time; the
+// pattern retried its lazy group at every split of a whitespace run (7 s on one 64 KiB file). A rest of whitespace only gives its last
+// character that is no line terminator, as the pattern did.
+const LINE_END = /[\n\r\u2028\u2029]/
+export function gitdirOf(txt: string): string | null {
+  const t = txt.trimStart()
+  if (!t.startsWith('gitdir:')) return null
+  const rest = t.slice(7), v = rest.trim()
+  if (v) return LINE_END.test(v) ? null : v
+  for (let i = rest.length - 1; i >= 0; i--) if (!LINE_END.test(rest[i]!)) return rest[i]!
+  return null
+}
 export type Git = { root: string | null, mainRoot: string | null, config: string | null, untrusted: boolean }
 export async function git(cwd: string, read: Reader, realpath: (p: string) => string | Promise<string> = p => p): Promise<Git> {
   const rp = async (p: string) => normPath(await realpath(p))
@@ -77,9 +90,9 @@ export async function git(cwd: string, read: Reader, realpath: (p: string) => st
     let txt: string | null
     try { txt = await read(dotgit) } catch { return { root: d, mainRoot: null, config: join(dotgit, 'config'), untrusted: false } }
     if (txt !== null) {
-      const m = /^\s*gitdir:\s*(.+?)\s*$/.exec(txt)
-      if (!m) return { root: d, mainRoot: null, config: null, untrusted: false }
-      const gitdir = join(d, m[1]!)
+      const target = gitdirOf(txt)
+      if (target === null) return { root: d, mainRoot: null, config: null, untrusted: false }
+      const gitdir = join(d, target)
       const common = await quiet(read, join(gitdir, 'commondir'))
       if (common === null) return { root: d, mainRoot: null, config: join(gitdir, 'config'), untrusted: false }   // submodule
       const cd = join(gitdir, common.trim())
@@ -98,14 +111,34 @@ export async function git(cwd: string, read: Reader, realpath: (p: string) => st
   }
 }
 
+// The value of one trimmed config line `url = <value>` (key case-sensitive, whitespace around '='), null when it is none: the value of the
+// former line pattern (the rest after '=' without its leading whitespace; null when that holds a line terminator; a rest of whitespace only
+// gives its last character unless that is a line terminator), in linear time. The pattern gave back the whitespace after '=' one character at
+// a time and ran its group to the end again each time (2.4 s on one 60k line of the repository's config).
+export function urlValue(s: string): string | null {
+  if (!s.startsWith('url')) return null
+  const a = s.slice(3).trimStart()
+  if (!a.startsWith('=')) return null
+  const r = a.slice(1), v = r.trimStart()
+  if (v) return LINE_END.test(v) ? null : v
+  return r && !LINE_END.test(r[r.length - 1]!) ? r[r.length - 1]! : null
+}
+// the text without its leading and its trailing run of '/': two index scans, the text of the former anchored pattern pair, which retried from
+// every '/' inside a run that a character ends (2.1 s on a 64k path)
+export function trimSlashes(p: string): string {
+  let a = 0, b = p.length
+  while (a < b && p[a] === '/') a++
+  while (b > a && p[b - 1] === '/') b--
+  return p.slice(a, b)
+}
 export function originUrl(text: string | null): string | null {
   let section: string | null = null
   for (const line of (text ?? '').split(/\r?\n/)) {
     const s = line.trim()
     if (s.startsWith('[')) { section = s; continue }
     if (section === '[remote "origin"]') {
-      const m = /^url\s*=\s*(.+)$/.exec(s)
-      if (m) return m[1]!.trim()
+      const v = urlValue(s)
+      if (v !== null) return v.trim()
     }
   }
   return null
@@ -129,7 +162,7 @@ export function normalizeRemote(url: string | null): string | null {
   host = host.toLowerCase()
   const a = ALIAS_RE.exec(host)
   if (a) host = a[1]!
-  path = path.replace(/^\/+|\/+$/g, '')
+  path = trimSlashes(path)
   if (path.endsWith('.git')) path = path.slice(0, -4)
   return host && path ? `${host}/${path}` : null
 }

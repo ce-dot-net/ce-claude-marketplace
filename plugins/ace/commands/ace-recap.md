@@ -24,17 +24,21 @@ Complements Claude Code's built-in `/recap` with ACE-specific pattern context.
    python3 "$ANALYZER" --mode text --hours "${HOURS:-12}"
    ```
 
-3. **Output structure** (rendered by the analyzer):
-   - **Last task** — its prompt, `used N/M` (evidenced use), outcome, whether the learn was sent
-   - **Evidenced use per arm** (budget / full), **learn health** (unsent learns, 0 applied ids, retries, engine lib/cli),
-     **skips, rejections, binding states, domain-shift cache hits**. The same text as `/ace-insights` Step 1 and the
-     mod's model-free answer.
+3. **Output structure** (rendered by the analyzer; the same text as `/ace-insights` and the mod's model-free answer):
+   - the first line: `Tasks` (a task = one task id whose first main prompt search lies in these hours, the task rule of
+     `--mode stations`) and the main searches, with one line saying what a task is
+   - `Did the search results help?` per origin group (the newest released version with enough tasks; private builds are
+     only pointed to there, their rows are printed once, in `By plugin version`), then `By plugin version`, `By session mode`
+   - used per main task (subagents apart), the search path (gate_mode, rendered_n, pool, late, errors, bad values), the
+     learn outcome per task and per subagent run, the newer rows' blocks (evidence, reactions and votes, action search,
+     turn ends, peer closes, prompt skips, mid-turn texts, vote offers, show receipts), shown per task, repeated showing
+   - **learn health** (unsent learns, 0 applied ids, lost, parked, retries), skips, binding states, domain-shift cache hits,
+     `mods:`, `held back:` and `repeats:` lines
 
-   Since 8.4.17 the text opens with one line, `Did the search results help?` (USED share = tasks with at least one
-   used lesson / tasks, the share of tasks whose learn was dispatched or sinked, the biggest loss class; `TOO SMALL` under
-   30 tasks), then used per main task (subagents apart), the search path (gate_mode, rendered_n, pool, cache, late, errors),
-   the learn outcome per task (dispatched, sinked, skipped per reason, lost, replaced, neither, ...) and a short
-   "What changed" footer with the log definition breaks. The headline says how many main tasks have no execution row (not in the share) and gives the USED share over tasks with an execution row and over all main tasks. Counts and closed labels only (no prompt text, no raw reasons); the domain-shift searches, the search cache and the learn outcome per subagent run each have their own line; `Last task` and `Learn health` split main and subagents and print an unknown result as `unknown`. CLI only: `--split ISO ISO` prints used per window, `--logs FILE...` reads other logs.
+   Counts and closed labels only (no prompt text, no raw reasons). Not in this output any more: evidenced use per arm, engine
+   lib / cli, rejections, the vote rows and per-vote lines, the search cache, the domain-shift line of the search path, the
+   "What changed" footer, the last task, the named-agent prompt line and the session ends. CLI only: `--split ISO ISO`
+   prints used per window, `--logs FILE...` reads other logs.
 
 4. **Be terse.** This is a returning-user view. No analysis, no recommendations.
    If `--hours` produced 0 events, say so in one sentence and stop.

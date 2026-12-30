@@ -62,6 +62,13 @@ function keepLine(orig: string, t: string): boolean {
   return letters >= 0.4 * all  // mostly digits / symbols: a table, a dump, a hash list
 }
 
+// the text without its trailing run of non-whitespace (\S, code units), scanned from the end once: a trailing-token pattern scanned from every start
+// of a long token that whitespace follows to that whitespace and failed (quadratic: bun 5.65 s at 100k, 22.5 s at 200k; node 16.7 s at 100k)
+export function dropLastWord(s: string): string {
+  let i = s.length
+  while (i > 0 && !/\s/.test(s[i - 1]!)) i--
+  return s.slice(0, i)
+}
 // the uncut human part (already redacted)
 export function extractHuman(text: unknown): string {
   if (typeof text !== 'string' || !text.trim()) return ''
@@ -70,7 +77,7 @@ export function extractHuman(text: unknown): string {
   // capped before the redactor (the same 200k code points the task state keeps): a huge paste costs a bounded amount. A cut drops the
   // last word at the cut too, so no half of a secret that straddles it is left for the rules to miss
   const capped = cpSlice(text.slice(0, 2 * USER_PROMPT_MAX), USER_PROMPT_MAX)
-  for (const raw of redactSafe(capped.length < text.length ? capped.replace(/\S+$/, '') : capped).split('\n')) {
+  for (const raw of redactSafe(capped.length < text.length ? dropLastWord(capped) : capped).split('\n')) {
     const t = raw.trim()
     if (t.startsWith('```') || t.startsWith('~~~')) { fence = !fence; continue }
     if (fence) continue

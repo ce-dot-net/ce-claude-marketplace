@@ -1,6 +1,7 @@
 // Round 4 (C102): the update path when the stored client_policy says this plugin is below min_plugin_version. Pure: no `$`, no I/O.
 // The command is a FIXED constant (never built from the server's answer): plugin ace from the ce-dot-net-marketplace marketplace.
 import { clientPolicyState, storedClientPolicy } from './cohort'
+import { dropTrailingSlashes } from './text'
 
 export const UPDATE_PLUGIN = 'ace@ce-dot-net-marketplace'
 // argv = [<resolved claude binary>, ...UPDATE_ARGS]; no -y (a marketplace-declared command must never be accepted unseen)
@@ -13,8 +14,8 @@ export function updateBinaryCandidates(env: { CLAUDE_CODE_EXECPATH?: string; HOM
   const out: string[] = []
   const add = (p: string | undefined) => { if (p && p.startsWith('/') && !out.includes(p)) out.push(p) }
   add(env.CLAUDE_CODE_EXECPATH?.trim())
-  for (const p of UPDATE_INSTALL_PATHS) add(p.startsWith('~/') ? (env.HOME?.startsWith('/') ? env.HOME.replace(/\/+$/, '') + p.slice(1) : undefined) : p)
-  for (const d of String(env.PATH ?? '').split(':')) add(d.startsWith('/') ? d.replace(/\/+$/, '') + '/claude' : undefined)
+  for (const p of UPDATE_INSTALL_PATHS) add(p.startsWith('~/') ? (env.HOME?.startsWith('/') ? dropTrailingSlashes(env.HOME) + p.slice(1) : undefined) : p)
+  for (const d of String(env.PATH ?? '').split(':')) add(d.startsWith('/') ? dropTrailingSlashes(d) + '/claude' : undefined)
   return out
 }
 // Round 6 (F11 redone) + round 8 (L2): the AUTOMATIC run is started detached (own session, like the learn launcher) and never

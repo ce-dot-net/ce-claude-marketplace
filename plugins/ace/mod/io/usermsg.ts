@@ -23,7 +23,7 @@ import { acctHome, ACCT_HOME_SH } from '../lib/sh'
 import { PENDING_SCAN, type Inflight, type Load, type Sess, disabled, fullStepsEnabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, taskAnswerEndAnnounced, userMessagesAnnounced } from './state'
 import { redactSafe, redactedEmpty } from '../lib/redact'
 import { type Shaped, shapeText } from '../lib/paste'
-import { cps, isMachinePrompt, skipReason } from '../lib/text'
+import { cps, dropTrailingSlashes, isMachinePrompt, skipReason } from '../lib/text'
 import { USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
 import { pendingFile } from './state'
 import { sha256Hex } from '../lib/cohort'
@@ -85,7 +85,7 @@ async function repoOptedOut($: any, L: Load, cwd: string, key: string): Promise<
   const c: any = L.ctx
   const top: string | undefined = c?.gitRoot ?? c?.root ?? undefined
   const dirs = new Set<string>()
-  let d = cwd.replace(/\/+$/, '') || '/'
+  let d = dropTrailingSlashes(cwd) || '/'
   for (let i = 0; i < 64; i++) {  // cwd up to the repo root (an unbound or non-git session: the cwd alone)
     dirs.add(d)
     if (!top || d === top || d === '/' || !d.startsWith(top + '/')) break
@@ -391,7 +391,7 @@ export const lastAnswerFile = (s: Sess) => `${s.sdir}/last-answer.json`
 // No such break, or a block that may have begun before the window (an unclosed PEM header, an odd number of ``` fences, an indented first line): null.
 const ANSWER_TAIL = 8000
 function lastChars(text: string): { win: string; cut: boolean } | null {
-  const s = text.replace(/\s+$/, '')
+  const s = text.trimEnd()  // not a trailing-whitespace pattern: it retried from every start inside a whitespace run that a letter ends (node 16.4 s at 100k; bun's replace skips that, its exec/test do not)
   if (s.length <= ANSWER_TAIL) return { win: s, cut: false }
   const t = s.replace(/\n[ \t\r]*(?:\n[ \t\r]*)+/g, '\n\n')
   if (t.length <= ANSWER_TAIL) return { win: t, cut: false }

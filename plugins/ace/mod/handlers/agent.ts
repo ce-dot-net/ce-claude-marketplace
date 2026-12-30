@@ -7,7 +7,7 @@ import { nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '.
 import { SEARCH_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
 import { type Load, type Sess, readState, searchOrigin, updateState, uuid, type HookArgs, disabled, ensure } from '../io/state'
 import { injectedContents } from '../lib/evidence'
-import { noteReceipt } from './show_receipt'
+import { type ReceiptCall, THROW, newReceiptCall, prepareForCall, settleCall } from './show_receipt'
 import { type StateUpdate, shownScoresOf, shownUpdate } from '../lib/state'
 import { cpLen, skipReason, subagentBrief, subagentQuery } from '../lib/text'
 import { type SentForm, subagentSearch } from '../lib/search_text'
@@ -26,16 +26,18 @@ export const searchTextOf = (prompt: string, description: unknown): { text: stri
 }
 // the search row's text-free fields: the form (closed word: dense | head500 | head500_fallback | description_only) and the code points sent
 export const textFields = (q: { text: string; form: SentForm }) => ({ query_form: q.form, query_len: cpLen(q.text) })
-export async function logSubagentError($: any, s: Sess, sr: any) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, source: 'mod' }) }
-export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: string, agentType: string, tsid: string, t0: number, parent: string | undefined, extra: any) {
+export async function logSubagentError($: any, s: Sess, sr: any, extra: Record<string, unknown> = {}) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, ...extra, source: 'mod' }) }
+// call: the hook call's own receipt object; the call settles it once its context went out (agentSpawn after next, toolCall at its return)
+export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: string, agentType: string, tsid: string, t0: number, parent: string | undefined, extra: any, call?: ReceiptCall) {
   const attr = `agent-type="${String(agentType).replace(/"/g, '&quot;')}"`
   // stage c: no dedupe here: a subagent starts with its own, empty context (the main conversation's injections are not in it)
   const r = await renderArm($, L, sr.resp, 'ace-patterns-subagent', attr, s)
-  await noteReceipt($, L, s, { rid: sr.resp.retrieval_id, origin: extra?.late ? 'late' : 'agent', ids: (r as any).ids ?? [], rlog: (r as any).rlog ?? {}, tsid })
+  const receipt = await prepareForCall($, call, s, { rid: sr.resp.retrieval_id, origin: extra?.late ? 'late' : 'agent', ids: (r as any).ids ?? [], rlog: (r as any).rlog ?? {}, tsid })  // memory only
   await relLog($, s, searchRow({ hook: 'SubagentStart', sessionId: s.sessionId, userPrompt: query, query, returned: returnedOf(sr.resp), injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType, cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
     extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...serverFields(sr.resp),
-      ...((r as any).arm ? { arm: (r as any).arm } : {}), task_session_id: tsid, parent_task_id: parent ?? null, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod', ...extra } }))
+      ...((r as any).arm ? { arm: (r as any).arm } : {}), ...r.fate, task_session_id: tsid, parent_task_id: parent ?? null, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod', ...extra,
+      ...(receipt ? { receipt, retrieval_id: sr.resp.retrieval_id, receipt_call: call!.id } : {}) } }))
   return r
 }
 // A run whose prompt no hook can rewrite (a resume, a wake, a workflow placeholder): its own task, a fresh pin (§12),
@@ -62,7 +64,7 @@ export async function checkPlaceholder($: any, L: Load, s: Sess, agentId: string
   const tsid = (await readState($, s, agentId))?.task_session_id ?? null
   await relLog($, s, { timestamp: await nowIso($), event: 'workflow_placeholder', hook: 'SubagentStart', session_id: s.sessionId, agent_id: agentId, task_session_id: tsid, source: 'mod' })
 }
-export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
+export async function beforeSpawn($: any, L: Load, s: Sess, e: any, call?: ReceiptCall) {
   const t0 = await $.clock.now()
   const tsid = uuid()     // §12: every subagent is its own ACE session; the parent's id is correlation only
   const parent = await readState($, s, e.parentAgentId ?? 'main')
@@ -86,7 +88,8 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
     await logSubagentError($, s, sr)
     return { out: e, state }
   }
-  const r = await subagentRender($, L, s, sr, sent, e.subagentType, tsid, t0, state.parentTaskId, { workflow: e.workflow?.runId, cache_hit: !!cached, ...textFields(q) })
+  const r = await subagentRender($, L, s, sr, sent, e.subagentType, tsid, t0, state.parentTaskId, { workflow: e.workflow?.runId, cache_hit: !!cached, ...textFields(q) }, call)
+  if (call) call.ctx = r.context ?? ''  // the last step: from here this context rides in the spawn's prompt
   return { out: r.context ? { ...e, prompt: `${e.prompt}\n\n${r.context}` } : e,
     state: { ...state, ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: shownScoresOf(r), renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', rendered: r.rendered, ...armState(r),
       contents: injectedContents(r.patterns, r.ids) } }
@@ -95,6 +98,7 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any) {
 export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: HookArgs<'agent.spawn'>[1], next: HookArgs<'agent.spawn'>[2]) {
   for (const k of L.learnedTurns) if (!k.startsWith('main:')) L.learnedTurns.delete(k)  // a (re)spawned agent runs a new turn: its turn.complete learns once
   let out: any = e, pending: any = null
+  const call: ReceiptCall = newReceiptCall('agent')
   try {
     const s = await ensure($, L)
     const forkSearch = String(await $.env.get('ACE_SUBAGENT_INJECT_FORKS') ?? '') === '1'
@@ -118,12 +122,15 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
           await anchorRun($, L, s, key, e.prompt, e.description, e.subagentType, parent?.task_session_id ?? undefined)
         }
       } else {
-        pending = await beforeSpawn($, L, s, e)
+        pending = await beforeSpawn($, L, s, e, call)
         out = pending.out
       }
     }
-  } catch { pending = null; out = e; void noteSwallowed($, L, 'agent.before') }
-  const res: any = await next(out)
+  } catch { pending = null; out = e; call.ctx = undefined; void noteSwallowed($, L, 'agent.before') }
+  // the receipt with the host's answer (handlers/show_receipt.ts shownBy): started (agentId), not denied. The answer does not echo the prompt, so beyond
+  // the refusal "handed over to the host" is the furthest point visible
+  let res: any = THROW
+  try { res = await next(out) } finally { void settleCall($, L, call, res) }
   try {
     const s = L.sess
     if (pending && s && res.agentId && !res.deny) {

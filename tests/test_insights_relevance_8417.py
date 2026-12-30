@@ -104,11 +104,9 @@ def test_3_learn_outcome_per_task():
     assert 'skipped:state_unreadable 1' in t and 'skipped:turn_error 1' in t
 
 
-def test_4_what_changed_footer():
+def test_4_no_what_changed_footer():
     t = ai.relevance_report([search('a', 1)])
-    for k in ('8.4.9', '8.4.10', '8.4.12', '8.4.13', '8.4.16', 'rows carry plugin_version since 8.4.24'):
-        assert k in t, k
-    assert t.index('What changed') < t.index('8.4.9') < t.index('8.4.16')
+    assert 'What changed' not in t and '8.4.9:' not in t
 
 
 def test_5_summary_line_and_too_small():
@@ -161,7 +159,7 @@ def test_9_named_agent_prompts_are_counted_apart_with_subagents():
     rows = [search('m1', 1), search('c1', 1, agent_type='ace-coach:po'), search('c2', 1, agent_type='ace-coach:po'), execu('c1', 1, 1, agent_type='ace-coach:po')]
     d = ai.analyze_relevance(rows)
     assert d['main']['tasks'] == 1 and d['search']['named_agent_prompts'] == 2 and d['sub']['executions'] == 1
-    assert 'named-agent prompts (agent_type not main, counted with subagents): 2' in ai.relevance_report(rows)
+    assert 'named-agent prompts' not in ai.relevance_report(rows)        # counted (data), no line of its own
 
 
 # ---------- review blockers (items 1-7) ----------
@@ -455,27 +453,20 @@ def _ds(**kw):
     return r
 
 
-def test_40_domain_shift_searches_are_their_own_line():
+def test_40_domain_shift_rows_are_one_later_line_never_main_or_sub_searches():
     rows = [search('m', 2), _ds(rendered_n=5, gate_mode='rerank', cache_hit=True), _ds(rendered_n=0, gate_mode='cosine_fallback'),
             _ds(patterns_injected=3), _ds(search_succeeded=False, agent_id='a1'), _ds(gate_mode='private_mode', rendered_n='x')]
     d = ai.analyze_relevance(rows)
-    ds = d['domain_shift']
-    assert (ds['n'], ds['rendered'], ds['cache_hit'], ds['failed'], ds['in_subagents']) == (5, 2, 1, 1, 1)
-    assert ds['gate_mode'] == {'rerank': 1, 'cosine_fallback': 1}
     assert d['search']['main_searches'] == 1 and d['search']['sub_searches'] == 0     # not mixed into main or sub
-    t = ai.relevance_report(rows)
-    assert 'Domain-shift searches (apart from main and sub): 5' in t and 'rendered 2' in t and 'private' not in t
+    t = ai.generate_text_report(rows, hours=12)
+    assert 'Domain-shift searches' not in t and 'Domain shift: domain-shift cache hits: 1/5' in t and 'private' not in t
 
 
-def test_41_search_cache_is_one_line():
-    rows = [search('m', 1, cache_hit=True), _ds(cache_hit=True), ev('search_cache_hit', kind='domain', cache_age_s=30), ev('search_cache_hit', kind='sub', cache_age_s=90),
-            ev('search_cache_miss', kind='domain', reason='absent'), ev('search_cache_miss', kind='domain', reason='expired'), ev('search_cache_miss', reason='SECRET why'),
-            ev('search_cache_store', kind='domain'), ev('search_cache_store_failed', kind='domain', reason='SECRET detail', bytes=5)]
-    c = ai.analyze_relevance(rows)['search']['cache']
-    assert (c['hit'], c['miss'], c['store'], c['store_failed'], c['flag_search'], c['flag_domain_shift']) == (2, 3, 1, 1, 1, 1)
-    assert c['miss_reason'] == {'absent': 1, 'expired': 1, 'other': 1} and c['age_mean'] == 60
-    t = ai.relevance_report(rows)
-    assert 'Search cache: ' in t and 'SECRET' not in t and len([x for x in t.splitlines() if x.strip().startswith('Search cache:')]) == 1
+def test_41_no_search_cache_line_and_no_cache_hit_field():
+    rows = [search('m', 1, cache_hit=True), _ds(cache_hit=True), ev('search_cache_hit', kind='domain', cache_age_s=30),
+            ev('search_cache_miss', reason='SECRET why'), ev('search_cache_store_failed', kind='domain', reason='SECRET detail', bytes=5)]
+    t = ai.generate_text_report(rows, hours=12)
+    assert 'Search cache' not in t and 'cache_hit ' not in t and 'SECRET' not in t
 
 
 def test_42_subagent_runs_have_their_own_learn_outcome():
@@ -506,12 +497,9 @@ def test_44_last_task_and_learn_health_have_no_text_and_split_main_sub():
             search('q', 1, engine_reason='lib failed: SECRET exit 1'), ev('context', state='SECRET state', source='SECRET src')]
     t = ai.generate_text_report(rows, hours=12)
     assert 'SECRET' not in t
-    assert 'Last task: ' in t and 'tools executed 7' in t and 'result unknown' in t and 'outcome dispatched' in t
-    assert 'success' not in t.split('Last task:')[1].split('\n')[1].lower()
+    assert 'Last task' not in t and 'success' not in t.lower()
     assert 'main · learning_sent false: 0 · learns with 0 applied ids: 1' in t and 'subagents · learning_sent false: 1 · learns with 0 applied ids: 1' in t
-    assert 'lost: 1' in t.split('subagents ·')[1].split('\n')[0] and 'lib_failed' in t
-    k = [execu('k', 1, 1, tools_executed=2, success=True), search('k', 1)]
-    assert 'result succeeded' in ai.generate_text_report(k, hours=12)
+    assert 'lost: 1' in t.split('subagents ·')[1].split('\n')[0]
 
 
 # ---------- final review: the queue's id-less learn_lost row after a dispatch ----------

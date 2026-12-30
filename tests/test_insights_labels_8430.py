@@ -74,9 +74,11 @@ def test_headline_is_the_newest_released_version_with_20_tasks_private_builds_ap
     h = headline(t)
     assert h[0].startswith('Did the search results help? (versions: 8.4.28, chosen as the newest released version with at least 20 tasks')
     assert hrow(t, 'person (typed)')[1] == '25'
-    lines = t.splitlines()
-    i = lines.index('private builds (never the headline; their own rows):')
-    assert i > lines.index(ai.FIXED_USED_LINE) and cells(lines[i + 2])[:3] == ['8.4.99 (private build)', 'person (typed)', '3']
+    # the private-builds rows are printed ONCE, in 'By plugin version'; the headline block only points there
+    assert "  private builds: 3 tasks (8.4.99 (private build)), their own rows in 'By plugin version' below" in h
+    assert 'private builds (never the headline; their own rows):' not in t
+    tables = [x for x in t.splitlines() if cells(x)[:3] == ['8.4.99 (private build)', 'person (typed)', '3'] and len(cells(x)) == 14]
+    assert len(tables) == 1 and tables[0] in block(t, 'By plugin version')
     # none has 20: the released version with the most tasks; private builds never
     t2 = ai.relevance_report(_many('a', 5, '8.4.25', 'a') + _many('b', 3, '8.4.28', 'b') + _many('p', 9, '8.4.99', 'p'))
     assert headline(t2)[0].startswith('Did the search results help? (versions: 8.4.25, chosen as no released version has 20 tasks: the one with the most (5)')
@@ -167,8 +169,13 @@ def test_project_label_drops_the_home_directory_name(monkeypatch):
     assert ai.project_of('/x/alice/repos/proj/.claude/data/logs/ace-relevance.jsonl')[1] == 'repos/proj'
 
 
-def test_recap_first_line_says_what_it_counts():
-    from datetime import datetime, timezone
-    now = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
-    rows = [dict(search('a', 1, origin='composer'), timestamp=now)]
-    assert ai.generate_text_report(rows, hours=1).splitlines()[0] == '[ACE Recap] Last 1h: Tasks: 1 (all versions, incl. queued prompts) · Main searches: 1'
+def test_recap_first_line_counts_tasks_by_the_stations_task_rule():
+    """a task counts when its FIRST main prompt search lies in the window (the task rule of --mode stations): 'a' began before the window"""
+    from datetime import datetime, timedelta, timezone
+    iso = lambda m: (datetime.now(timezone.utc) - timedelta(minutes=m)).isoformat().replace('+00:00', 'Z')  # noqa: E731
+    rows = [dict(search('a', 1, origin='composer'), timestamp=iso(120)), dict(search('a', 1, origin='composer'), timestamp=iso(10)),
+            dict(search('b', 1, origin='composer'), timestamp=iso(5))]
+    lines = ai.generate_text_report(rows, hours=1).splitlines()
+    assert lines[0] == '[ACE Recap] Last 1h: Tasks: 1 · Main searches: 2'
+    assert lines[1] == ('  a task = one task id whose first main prompt search lies in these hours (the task rule of --mode stations); '
+                        'a task that began earlier is not counted, its searches here are')

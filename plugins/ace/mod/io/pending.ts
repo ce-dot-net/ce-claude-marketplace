@@ -6,6 +6,7 @@ import { classify, cliIds, repoWrite } from '../context/index'
 import { reportLine } from '../lib/reports'
 import { authHeld, holdAuth } from './auth'
 import { dataRoot } from './state'
+import { runBootstrap } from './bootstrap_copy'
 
 export const BOOT_NO_AUTH = 'ACE: bootstrap not started: not logged in, please run /ace-login.'
 // 8.4.2: every confirm-type CLI call behind the auth hold (command name -> ace-cli subcommand); one login line while held
@@ -17,6 +18,7 @@ export type Done = { ok: boolean, toast: string, out: string }
 export async function execPending($: any, c: any, p: any): Promise<Done> {
   const sub = p.kind === 'cli' && Object.values(AUTH_GUARDED).includes(p.argv?.[0]) ? p.argv[0] as string : null, root = { root: await dataRoot($) }
   if (sub && await authHeld($, root)) return { ok: false, toast: noAuthLine(sub), out: '' }  // 8.4.1/8.4.2: a pending pressed after the hold
+  if (sub === 'bootstrap') return runBootstrap($, c, p)  // a cleaned copy under the network guard (io/bootstrap_copy.ts)
   const r = p.kind === 'exec' ? await run($, p.argv, { timeoutMs: 30_000 }) : await cliRun($, c, p.argv, { stdin: p.stdin, timeoutMs: 300_000, cwd: c?.root })
   const ok = !!r && r.exitCode === 0
   if (sub && r && !ok && ['not_logged_in', 'expired'].includes(classify(r.exitCode, r.stderr ?? ''))) await holdAuth($, root)  // 8.4.1: its 401 holds the token (exit code + stderr, never stdout)

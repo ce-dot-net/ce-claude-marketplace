@@ -6,6 +6,8 @@ This document provides a comprehensive analysis of how the ACE (Agentic Context 
 
 **Current Version**: 8.0.0 (plugin-data state, single-spawn CLI, slim hook topology)
 
+**Component map**: [COMPONENT_MAP.json](COMPONENT_MAP.json) puts every tracked file of the plugin in exactly one component, with cited `file:line` evidence (checked by `tests/test_component_map.py`); a commit that adds, removes or moves a file updates the map in the same commit.
+
 ---
 
 ## v8.0.0: Plugin-Data State, Single-Spawn CLI, Slim Hook Topology
@@ -22,6 +24,7 @@ not older than the pin, else none (one message naming `/ace-install-cli`; never 
 CC installs with `--ignore-scripts`, so an async SessionStart
 row runs `npm rebuild better-sqlite3` once per plugin version. `tests/test_cli_contract.py` checks every flag and field against the
 pinned CLI; the `ace-cli-watch` workflow opens a PR when npm has a newer version.
+The network guard `engine/net_guard.cjs` (preloaded with `NODE_OPTIONS=--require`, env from `mod/io/net_guard.ts`) lets an ace-cli run reach only the configured ACE server (ACE_SERVER_URL, else the config's serverUrl, plus the login's refresh server) and refuses and counts every other host. `/ace-bootstrap` (`mod/io/bootstrap_copy.ts`) runs the program under it on a private cleaned copy (0700, files 0600, removed in every path): regular files only (no link of any kind), no dot files or folders, no secrets-named file, only JavaScript / TypeScript sources, the six root documents, `docs/**/*.md` to depth 3, `package.json` and `requirements.txt`, each text through `redactSafe` (a file whose redaction fails is left out and counted); the history part (modes hybrid, the default, both and git-history) runs on the project only when a scan of what the program reads finds no value: one `git log` over the window (two days more than passed; the window is always passed explicitly) for the commit list and each commit's file names, then per commit one `git show` (merges: the combined diff): each subject (behind a marker), each file name, the added lines as one text, as the program joins them and as it cuts them (1,500 characters). The preview's scan is kept in the pending (keyed by HEAD and the window) and reused by the run; a history part the preview stopped stays stopped (the pending is local-files); otherwise only the files part runs (git-history by name: nothing). The answer shows each part's result, the allowed host(s) and the guard's count (the guard writes its file at load; no file = count unknown). Documented limits: a file changed between the listing and the read is still read only through the redaction; name lookups and child processes that are not node are outside the guard; a hard kill leaves the copy until a later run sweeps copies older than an hour. Typed lessons (`/ace-learn`, `/ace-delta`) and imports (`/ace-import-patterns`, sent on stdin) go through `mod/lib/clean.ts` (`redactSafe`) before the program is called.
 
 ### State layout (`CLAUDE_PLUGIN_DATA`)
 
@@ -111,6 +114,14 @@ sequences, run by both suites; tables in ONE place per chain, a test keeps them 
    grep, `command -v`, which, type, pgrep, pidof or jq is no failed step at all (so `rstest tests | grep FAIL` with
    exit 1 is none).
 6. Every other failed step counts in `failed_steps`, test runners included.
+   `hidden_failure` (capability word `hidden_failure`, `lib/trace.ts` `hiddenFailure`, set in `handlers/tool.ts`): an `ok` Bash step whose
+   `tool.call` result object carries Claude Code's own `hiddenRunFailure` with exactly `"tests"` or `"other"` carries that word as
+   `hidden_failure`, only while the server announces the word; any other value, type or shape, a failed, refused or interrupted step, and every
+   other tool: no mark. It is the host's reading of printed text (test runs, builds, type checks and linters only, after a pipe), internal to the
+   host, present in recent versions of Claude Code only; the mod reads no words of the output. It never changes the status,
+   `failed_steps`, `denied_steps` or `success`. With full steps off it is still sent (a closed word, not text). The host's key itself is
+   never one of the named fields a step's `tool_response` / `result` is built from. The task end rows count it locally (`hidden`).
+   When a call's result has no text for the model, the step's `tool_response` carries only named fields of the result object for the tools listed in `lib/trace.ts` `RESULT_FIELDS` (strings, numbers and true / false; lists only where Claude Code gives a list: file lists, search hits as title and url, a sub-agent's report as its text only), and the fixed word `[no text result]` for all other tools and for every result that is a list; no other field of the stored object is sent, so the paths of output files and the ids of background work that Claude Code keeps there are not. The short result line reads the same named fields, plus, for every tool, the fields that tell a failure (error, stderr, stdout, content, exit code, interrupted), so the line of a failed step can carry the beginning of the tool's own error, stderr, stdout or content text, as before. For a call that succeeded, the line is the released one built on those fields (its `Stderr: …` line, `Success`, `Read N lines`, `Found N files` and the like stay as they were), except where that line used to be the stored object written out (for connected and unknown tools, Grep / Glob without a file list, and tools such as WebFetch): there it is now the beginning of the text the model read, or without text the named fields written out (tools in the list) or the fixed word (all other tools). The line of a failed, refused or interrupted step is the released one, with these named exceptions: (i) a call that failed without any text and returned an object or a list gives `Error: ` followed by the named fields written out, or by the fixed word; (ii) where the released line wrote the object out (an interrupted step of a tool without its own line form), keys outside the named fields are dropped and the order of the rest is kept; (iii) an error or stderr value that is a list gives the fixed word.
 7. A failed step is recovered by a LATER successful step with the same key: Bash = the same key (2b); Edit, Write,
    MultiEdit, NotebookEdit = the same path (across those tools); any other tool, MCP tools included = the same tool name.
 8. `success` is false only when an unrecovered failed step is decisive, or the run's last step was interrupted.
@@ -149,7 +160,23 @@ positional password of a tool not listed above) cannot be recognized and is sent
 Over-redaction loses the rest of the line after any keyword (`tokens:`, `api_key` in code, `pass:`).
 
 The execution row in `ace-relevance.jsonl` carries `failed_steps` and `outcome_rule: "8.1.3"`; `/ace-doctor` shows
-the rule of the newest row (`pre-8.1.3` for older rows). The user-rejection downvote (model-detected, no phrase list; `detect_source`, `model_conf`) and `applied_log_ids` are
+the rule of the newest row (`pre-8.1.3` for older rows). The `search` and `action_trigger` rows carry `fate` (and `fate_n` when a list is cut at
+60 ids): every returned lesson id under the one closed reason it was not shown for (`lib/render.ts` `lessonFate`: `held_seen`, `held_gate`,
+`held_budget`, `held_control_arm`, `held_arm_unset`, `held_task_ended`, `held_other`), or `shown`; `held_no_id` / `held_dup` are counts.
+It is written to the local log only, never sent. The rows that end a task (`execution`, also of a sub-agent, `learn_skipped`,
+`trace_sinked`) carry `hidden: {tests, other}` when a step had Claude Code's `hiddenRunFailure` mark (`lib/trace.ts` `hiddenCounts`, counts only,
+word or not), and `failed_keys` and `refused_keys` when the task had such steps (`lib/refused.ts` `keyFields`): at most 20 entries
+`{k, n, rec, last}` (`refused_keys` also `by`, class -> count), `k` = the first 12 hex digits of SHA-256(<value> + "\n" + "failed-keys-v1" +
+"\n" + <the step's recovery key>), where <value> is the data root's own salt file `local-salt` (`io/fs.ts` `localValue`: 32 random bytes as 64 hex
+digits, 0600, never sent; the mod never reads or touches the queue's `queue.key`; created when missing: a private write to a temp name, a link
+that never replaces, then read back; a file that is not 64 hex digits is refused, never replaced; read once per load). So the same failing call has the same `k` in a later task or session on this data root and another `k` on another
+machine; without a readable value only `failed_keys_n` / `refused_keys_n` are written, never an unsalted hash. `failed_keys_n` /
+`refused_keys_n` also give the true number of keys when cut. A refused step is never among the failed ones. Both fields are written to the
+local log only and never sent: the execution row rides the learn launcher's argv to its detached child, which appends it to the local log and
+hands the sender only the learn command (tests/test_learn_child_rows.py runs the child for real); a launch that fails, and the no-python path,
+append the row directly. While a learn runs, that row with its hashes is visible to other users of the same machine in the process list, as
+the row's other fields already are; the hashes are salted with a value that never leaves the machine. The trace
+never carries them. `/ace-insights` shows a `repeats:` line from them. The user-rejection downvote (model-detected, no phrase list; `detect_source`, `model_conf`) and `applied_log_ids` are
 unchanged. Heuristics carry `ponytail:` comments (read-only list, MCP verb list, the tokenizer).
 
 ### Trace delivery (8.1.4)
@@ -314,6 +341,19 @@ line "ACE <version> is too old, please run /plugin update" (mod: the band, with 
 SessionStart message). Versions compare numerically, unknown forms are ignored. ACE never turns itself off, never
 updates itself and never fetches code because of it; it keeps learning. Shared cases: `tests-fixtures/client-policy`.
 
+### Show receipt: when a delivery counts as shown
+
+A show receipt (`POST /retrieval/{id}/shown`, `mod/handlers/show_receipt.ts`) names only lessons the plugin handed to the host with that
+hook call; one function (`shownBy`) decides it from the host's answer. Where the host gives an answer (a typed prompt), a receipt needs an
+answer that is no refusal and still holds our lessons; where the host gives none (a sub-agent's start beyond the refusal, the late inject
+at a tool call's end, the search command), "handed over to the host" is the furthest point the plugin can see, and the receipt stands.
+A receipt not written is visible: the search row says `receipt: queued` and every such call ends in one `show_receipt` row
+(`not_shown` when it was not shown); `/ace-doctor` counts the rest as `unwritten`. Its receipts line also shows `not shown J of T` (the hook calls of the
+last hour) and a ✗ when more than half of at least five were not shown: the comparison with the host's answer is exact, so a host that rewraps the context shows here the same day.
+
+A task that ends without a learn writes `pointed_ids` / `pointed_n` / `shown_n` on its `learn_skipped` row: the token test on the answer text
+(the task's prompt is no evidence), not the learn's own evidence; an answer that quotes the shown lesson block points to those lessons, by design (the row is diagnostic).
+
 ### Hook topology (8.4.12: the mod only)
 
 There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hook any more; `.claude-plugin/plugin.json` `hooks` points at `mod/hooks.json`
@@ -331,6 +371,24 @@ There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hoo
 | classic.Stop / classic.SubagentStop | `handlers/classic.ts` | effort and the background-task deferral for that learn; not delivered on guarded seats (Team/Enterprise, managed settings) |
 | session.end | `handlers/session.ts` | removes the session dir unless a learn lock is fresh |
 | command.run | `handlers/command.ts` | every `/ace-*` command (`commands/index.ts`, registered by `registerCommands`) |
+
+**Fired counters** (`io/parts.ts`, counts and names only, per-load memory): every registration above (a glob also under the concrete event)
+and four background jobs (`job.heartbeat`, `job.receipt_drain`, `job.learn_dispatch`, `job.vote_send`) count entries, the last entry and the
+longest call (`slow_ms`: the chain below included, since a hook that awaits `next()` also waits for the later hooks and the host; not the
+hook's own time). The registered set is named in `register.ts` before any hook fires (a source test holds the registrations, the seed list
+and the counters together). `/ace-doctor`: `parts    ✓ N of M seen since the plugin was loaded in this session · longest call, the chain below included: <name> <ms> ms ·
+never seen: …` (at most 12 names, then `+N more`; ✗ only for a part with a caught failure; a call another plugin answers first never
+reaches ACE and is not counted). Row `mod_parts` (`parts` {name: {n, slow_ms}}, `never`, `registered`, `seen`, `failed`, `ended`): one at
+`session.end` (`ended: session_end`, or `unload`); the heartbeat (every 120 s) copies the counts and the session's `plugin_version` to `mod-parts.json` in the session folder,
+and the stale scan writes that file as the session's row with `ended: no_end`, once (the file goes with it), with the dead session's version (none if the file has none). Lost: the counts after the last
+heartbeat; a session shorter than one heartbeat leaves no row. `/ace-insights` prints one `mods:` line from these rows (sessions are distinct session ids; the rows by `ended` kind are counted too). The counts are per load of the plugin. Only the plugin's own
+names (`PART_NAMES` in `io/parts.ts`) are counted or read back; `slow_ms` is clamped at 1,000,000; the `session_end` / `unload` row removes
+the heartbeat file. A `no_end` row is written when a later session's scan notes the dead one, so work that session left running and finished after it is not in it.
+Row `compaction` (`handlers/compact.ts`, local only, closed fields, no text): one per compaction the `session.compact` hook sees (main or
+sub-agent, any trigger, skipped or not), written after `next(e)`: `trigger` (`manual`, `auto`, `plugin`, `precompute`, anything else `other`),
+`agent` (a sub-agent's compaction), `skipped` (the result says skip; never its reason), `reset` (the plugin reset its visible list),
+`lessons_back` (the number of lesson ids in the re-insert copy it holds then), the session fields and `plugin_version`. A compaction that
+throws leaves no row.
 
 The search during work (`handlers/action_trigger.ts`, from tool.call) starts before `next(e)`, so before the permission decision: a command
 that is then refused or declined has still been sent as its redacted query (with full steps off, as its first word). For a Bash step, with full steps on (`fullStepsEnabled`, the learn trace's

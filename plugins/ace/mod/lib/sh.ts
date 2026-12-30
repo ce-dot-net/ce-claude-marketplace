@@ -66,5 +66,8 @@ export const ACCT_HOME_SH = 'PATH=/usr/bin:/bin; export PATH; { /usr/bin/getent 
 export function acctHome(line: string): string | null {
   const f = String(line ?? '').split('\n')[0]!.trim().split(':')
   const h = f.length >= 10 ? f[8] : f.length >= 7 ? f[5] : undefined
-  return h && h.startsWith('/') && !h.split('/').includes('..') ? h.replace(/\/+$/, '') || null : null
+  if (!h || !h.startsWith('/') || h.split('/').includes('..')) return null
+  let e = h.length
+  while (e > 0 && h[e - 1] === '/') e--  // the trailing slashes by index (a pattern retried from every '/' of a run that a character ends)
+  return h.slice(0, e) || null
 }

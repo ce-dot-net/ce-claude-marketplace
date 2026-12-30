@@ -8,7 +8,7 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
 
 - **Every step in full (mod chain).** With the mod active (Claude Code with mod support), each tool call is a step with its
   complete input (`tool_input`) and output (`tool_response`), no 50-step limit and no per-step cut. Only the tool's own input keys are kept (an allowlist for the built-in tools;
-  for MCP and unknown tools their arguments without Claude Code's event and request fields).
+  for MCP and unknown tools their arguments without Claude Code's event and request fields). When a call's result has no text for the model, the step's `tool_response` carries only named fields of the result object for the tools listed in the code (strings, numbers and true / false; lists only where Claude Code gives a list: file lists, search hits as title and url, a sub-agent's report as its text only), and the fixed word `[no text result]` for all other tools and for every result that is a list; no other field of the stored object is sent, so the paths of output files and the ids of background work that Claude Code keeps there are not. The short result line reads the same named fields, plus, for every tool, the fields that tell a failure (error, stderr, stdout, content, exit code, interrupted), so the line of a failed step can carry the beginning of the tool's own error, stderr, stdout or content text, as before. For a call that succeeded, the line is the released one built on those fields (its `Stderr: …` line, `Success`, `Read N lines`, `Found N files` and the like stay as they were), except where that line used to be the stored object written out (for connected and unknown tools, Grep / Glob without a file list, and tools such as WebFetch): there it is now the beginning of the text the model read, or without text the named fields written out (tools in the list) or the fixed word (all other tools). The line of a failed, refused or interrupted step is the released one, with these named exceptions: (i) a call that failed without any text and returned an object or a list gives `Error: ` followed by the named fields written out, or by the fixed word; (ii) where the released line wrote the object out (an interrupted step of a tool without its own line form), keys outside the named fields are dropped and the order of the rest is kept; (iii) an error or stderr value that is a list gives the fixed word.
 - **Whole texts.** `task` (your request), `result.summary` (the closing answer or a subagent's handback report) are
   no longer cut to 2,000 / 4,000 characters. The mod does this.
 - **What a refused tool call sends depends on who refused it.** A call refused by another plugin's function hook (its
@@ -36,6 +36,17 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   writes one standalone `permission_gate` trace that names the tool and at most the command family (`git push`;
   `unknown` when a word of it would carry a secret), never a reason. With full steps off the step's result is a fixed
   word (`failed`, `exit <n>`, `denied`) and no refusal text is sent.
+- **A command that looked fine by its exit code but whose output reported a failure (`hidden_failure`).** A shell step is
+  `ok` or `failed` by its exit code alone, and after a pipe that code is the last program's. Recent Claude Code versions
+  mark such a step themselves (their own reading of the printed text of a test run, a build, a type check or a linter;
+  `tests` for failed tests, `other` for the rest). Only when the server announces `hidden_failure`, an `ok` shell step
+  that Claude Code marked carries `hidden_failure` with Claude Code's own word, `tests` or `other`, and nothing else. ACE
+  reads no words of the output itself. The mark covers those four kinds of command only, is internal to Claude Code
+  and may vanish with an update, and only recent versions of Claude Code have it: otherwise nothing is marked. It
+  never changes a step's status, `failed_steps`, `denied_steps` or the task's success; a failed, refused or
+  interrupted step is never marked. With full steps off the mark is sent too: it is a fixed word of Claude Code, not
+  text of the command or its output. Without the word the trace is the same as without the mark. The rows that end a
+  task in the local log count the marks (`hidden`: `tests` and `other`), whether or not the word is announced.
 - **The search during work** (one extra search at the first relevant tool step of a task, when the server offers it).
   With full steps on, the search during work sends the redacted command, up to 400 characters; with full steps off it
   sends the command's first word and the beginning of the task text, as before; never the rest of the command. With full
@@ -311,6 +322,27 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   evidence>` when present (no JSON keys, counters, domain or scores). Line breaks and control characters in a lesson become a space and a
   `</` or `<ace-patterns` in it is written `&lt;`, so a lesson cannot forge the end of the block or a fake row. 8.4.5
   removes the mod's `full` arm (`ACE_RENDER_FULL_PCT` / `render_full_pct`).
+- **Why a lesson was not shown (relevance log `fate`).** Every `search` row (prompt, sub-agent start, a resumed run's late search) and every
+  `action_trigger` row with an answer carries `fate`: the returned lesson ids by closed reason, `shown`, `held_seen` (still visible in this
+  session since the last compaction), `held_gate` (not admitted by the relevance gate), `held_budget` (after the 95,000-char ceiling),
+  `held_control_arm` / `held_arm_unset` (the arm shows nothing), `held_task_ended` (an action answer whose task ended first) and `held_other`
+  (a cached answer's row the code cannot attribute), plus the numbers `held_no_id` (rows without a valid id) and `held_dup` (repeats). Each list
+  holds at most 60 ids; `fate_n` gives the true sizes when one is cut. Ids only, no text. `fate` is written to the local log only: it is never
+  sent, neither in a search request, a show receipt, a vote nor a learn trace. `/ace-insights` shows a `held back:` line from it.
+- **What failed, as a count and a hash (relevance log `failed_keys` / `refused_keys`).** The row that ends a task (`execution`, also of a
+  sub-agent, `learn_skipped`, `trace_sinked`) lists, when the task had such steps, at most 20 entries per field: `k` (the first 12 hex digits of
+  a SHA-256 of the step's recovery key, `Bash:<command family>`, `file:<redacted path>` or the tool name, salted with a random value of this
+  install: its own file `local-salt` in the plugin data folder, 64 hex digits, 0600, which never leaves the machine), `n` (how often it failed or
+  was refused), `rec` (a later step with the same key ended ok) and `last` (the task's last step with that key failed or was refused);
+  `refused_keys` also `by`, each refusal class with its count; `failed_keys_n` / `refused_keys_n` when cut. The same failing call gets the same
+  `k` in later tasks and sessions with the same data folder, and another `k` on another machine. When that value cannot be read or created,
+  only the counts `failed_keys_n` / `refused_keys_n` are written, with `keys_omitted` saying why: `no_salt` (the file is unreadable, not
+  64 hex digits, a symbolic link, which is never followed, or there is no data folder) or `no_random` (no secure random source to create it). Both fields are written to the local log only and never sent. While a learn
+  runs, the execution row with these hashes is visible to other users of the same machine in the process list, as the row's other fields
+  already are; the hashes there are salted with a value that never leaves the machine. `/ace-insights` shows a `repeats:` line from them.
+- **Steps Claude Code marked as a hidden failure (relevance log `hidden`).** The same rows that end a task carry `hidden: {tests, other}`,
+  how many `ok` shell steps Claude Code marked (see `hidden_failure` above), whether or not the server announces the word; absent when none.
+  Counts only, written to the local log only.
 - **Local search reuse (sub-agent only; the main prompt and a late search are never cached).** A search result is reused for
   15 minutes when the org, project, kind and normalized query are the same and the agent has not been served it yet (`ACE_LOCAL_REUSE`
   = `subagent`, the default, or empty for none; the value `domain` belonged to the file-name search removed in 8.4.30 and is ignored). The cache directory is pruned at session start and on every write (entries past
@@ -378,8 +410,15 @@ Commit `.ace/config.json`: every clone, worktree and subfolder is then bound. De
 /ace-bootstrap
 ```
 
-Analyzes your codebase to create initial patterns. The modes send raw function bodies (up to 50 source files), docs and
-commit diffs unredacted; the preview says so. Details: `mod/commands/bootstrap.ts` (`/ace-bootstrap`).
+Analyzes your codebase to create initial patterns. The program never reads your project folder: it gets a private cleaned copy
+that holds only what it reads (JavaScript / TypeScript source files, the root documents, `docs/**/*.md`, `package.json`,
+`requirements.txt`), every text redacted. Links, dot files and folders, `.git`, and secrets-named files (`.env*`, `*.pem`, `*.key`,
+`id_rsa*`, `*.p12`, `*.pfx`, `credentials*`, `secrets*`, `*.keystore`, `.npmrc`, `.netrc`, `.pypirc`) are left out, and so is
+a file whose redaction fails. The copy is removed afterwards. The program can reach only the configured ACE server; other hosts
+are refused and counted. The history part (the default mode hybrid, both, git-history) runs only when a scan of the commits the program reads
+finds no value; otherwise only the files part runs. Commit messages and diffs that pass the scan go as they are. The preview shows what is copied, left out and hidden. Details: `mod/io/bootstrap_copy.ts`.
+A lesson you type (`/ace-learn`, `/ace-delta`) and every entry of an import (`/ace-import-patterns`) are redacted the same way
+before they are sent; the preview says how many values were hidden.
 
 ### 5. Start Coding!
 
@@ -413,7 +452,7 @@ confirm button. Where mods do not run, they do not exist (there is no markdown f
 | `/ace-clear` | Clear the playbook (preview + confirm) |
 | `/ace-delta <op> <json>` | Add/update/remove patterns (preview + confirm) |
 | `/ace-learn <lesson>` | Send one lesson (preview + confirm) |
-| `/ace-bootstrap [mode] [level]` or `--mode X --thoroughness Y` | Build the playbook from the codebase (sends raw code): preview + confirm (or `--approved`) |
+| `/ace-bootstrap [mode] [level]` or `--mode X --thoroughness Y` | Build the playbook from a cleaned copy of the codebase: preview + confirm (or `--approved`) |
 | `/ace-tune [show \| key=value ...]` | Show or change server settings (writes: preview + confirm) |
 | `/ace-configure [org_ prj_]` | Bind the repo: name-matched suggestion, `.gitignore` diff, confirm |
 | `/ace-login [--approved]` | Login state; the device login (no browser needed, works over SSH: URL + code are shown) starts on the button press or with `--approved` |
@@ -492,7 +531,7 @@ Your token expired. Run `/ace-configure` to update.
 ### Hook not firing
 
 The mod is the only hook chain (`.claude-plugin/plugin.json` `hooks` points at `mod/hooks.json`). Run `/ace-doctor`: it shows the mod's health
-(failed hooks, an earlier session that never ended, a refused process start).
+(failed hooks, an earlier session that never ended, a refused process start) and the `parts` line: which hooks and background jobs ran since the plugin was loaded in this session and which were never seen.
 
 ## 🔄 Migration from v4.x
 
@@ -575,7 +614,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.34
+**Version**: v8.4.35
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the learn queue helper (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough: the detached learn and the queue need it). Windows not supported (WSL2 works).
 **Architecture**: mod + Python learn-queue helper + CLI/engine (no MCP)

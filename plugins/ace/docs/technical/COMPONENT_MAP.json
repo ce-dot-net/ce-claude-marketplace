@@ -1,0 +1,1632 @@
+{
+ "plugin": "ace",
+ "components": [
+  {
+   "id": "session-lifecycle",
+   "name": "Wiring, session state and health",
+   "purpose": "Registers the mod's event hooks, sets up and tears down each Claude Code session, keeps per-session state on disk and notices when the mod itself breaks.",
+   "files": [
+    "mod/handlers/classic.ts",
+    "mod/handlers/command.ts",
+    "mod/handlers/compact.ts",
+    "mod/handlers/session.ts",
+    "mod/hooks.json",
+    "mod/io/health.ts",
+    "mod/io/life.ts",
+    "mod/io/parts.ts",
+    "mod/io/retired.ts",
+    "mod/io/state.ts",
+    "mod/lib/cohort.ts",
+    "mod/lib/state.ts",
+    "mod/lib/switches.ts",
+    "mod/register.ts",
+    "mod/types/index.d.ts"
+   ],
+   "entry": [
+    "mod/register.ts:22",
+    "mod/handlers/session.ts:25",
+    "mod/handlers/session.ts:75",
+    "mod/io/state.ts:62",
+    "mod/io/state.ts:148"
+   ],
+   "called_by": [
+    {
+     "who": "Claude Code mod loader (mod/hooks.json)",
+     "evidence": "mod/hooks.json:1"
+    },
+    {
+     "who": "retrieval-inject, task-capture, feedback-votes, commands-ui (session record)",
+     "evidence": "mod/io/state.ts:148"
+    }
+   ],
+   "calls": [
+    {
+     "who": "delivery-queue",
+     "what": "replay and sweep the learn queue at session start",
+     "evidence": "mod/handlers/session.ts:50"
+    },
+    {
+     "who": "delivery-queue",
+     "what": "send show receipts left over",
+     "evidence": "mod/handlers/session.ts:47"
+    },
+    {
+     "who": "engine-cli-bridge",
+     "what": "auto update, non-interactive only",
+     "evidence": "mod/handlers/session.ts:48"
+    },
+    {
+     "who": "commands-ui",
+     "what": "register slash commands",
+     "evidence": "mod/handlers/session.ts:51"
+    },
+    {
+     "who": "commands-ui",
+     "what": "refresh installed statusline copy",
+     "evidence": "mod/handlers/session.ts:38"
+    },
+    {
+     "who": "project-binding",
+     "what": "resolve which org and project this folder is",
+     "evidence": "mod/io/state.ts:62"
+    }
+   ],
+   "hooks": [
+    {
+     "event": "session.start",
+     "evidence": "mod/register.ts:27"
+    },
+    {
+     "event": "session.compact",
+     "evidence": "mod/register.ts:28"
+    },
+    {
+     "event": "classic.UserPromptSubmit",
+     "evidence": "mod/register.ts:31"
+    },
+    {
+     "event": "classic.Stop",
+     "evidence": "mod/register.ts:32"
+    },
+    {
+     "event": "classic.SubagentStop",
+     "evidence": "mod/register.ts:33"
+    },
+    {
+     "event": "command.run",
+     "evidence": "mod/register.ts:53"
+    },
+    {
+     "event": "session.end",
+     "evidence": "mod/register.ts:52"
+    },
+    {
+     "event": "classic.PostToolUse",
+     "evidence": "mod/register.ts:35"
+    },
+    {
+     "event": "classic.PostToolUseFailure",
+     "evidence": "mod/register.ts:36"
+    }
+   ],
+   "reads": [
+    {
+     "store": "file: plugin data session folders",
+     "evidence": "mod/io/health.ts:156"
+    }
+   ],
+   "writes": [
+    {
+     "store": "file: session heartbeat and registration markers",
+     "evidence": "mod/io/health.ts:94"
+    },
+    {
+     "store": "file: mod crash counter",
+     "evidence": "mod/io/life.ts:30"
+    }
+   ],
+   "leaves_machine": [],
+   "models": [],
+   "background": [
+    {
+     "what": "heartbeat file written on activity",
+     "evidence": "mod/io/health.ts:104"
+    },
+    {
+     "what": "old session folders swept",
+     "evidence": "mod/io/health.ts:216"
+    }
+   ],
+   "on_path": "supports: every station needs the hooks wired and a session record",
+   "smell": [],
+   "unknown": [],
+   "off_switch": "disabled.flag switches the plugin off"
+  },
+  {
+   "id": "local-storage-log",
+   "name": "Local files, shell snippets and event log",
+   "purpose": "Shared helpers that write private files safely, run small shell scripts and append every event to the project's relevance log.",
+   "files": [
+    "mod/io/fs.ts",
+    "mod/io/log.ts",
+    "mod/lib/pyjson.ts",
+    "mod/lib/sh.ts",
+    "shared-hooks/utils/ace_env.py",
+    "shared-hooks/utils/ace_relevance_logger.py",
+    "shared-hooks/utils/plugin_data_dir.py"
+   ],
+   "entry": [
+    "mod/io/fs.ts:6",
+    "mod/io/fs.ts:17",
+    "mod/io/log.ts:53",
+    "shared-hooks/utils/ace_relevance_logger.py:23",
+    "shared-hooks/utils/plugin_data_dir.py:95"
+   ],
+   "called_by": [
+    {
+     "who": "nearly every mod component",
+     "evidence": "mod/io/log.ts:53"
+    },
+    {
+     "who": "delivery-queue (python)",
+     "evidence": "shared-hooks/utils/ace_trace_queue.py:1319"
+    }
+   ],
+   "calls": [
+    {
+     "who": "/bin/sh",
+     "what": "append or atomically write a file",
+     "evidence": "mod/io/log.ts:54"
+    },
+    {
+     "who": "redaction",
+     "what": "redact text before it is logged",
+     "evidence": "mod/io/log.ts:7"
+    }
+   ],
+   "hooks": [],
+   "reads": [
+    {
+     "store": "file: CLAUDE_PLUGIN_DATA root",
+     "evidence": "shared-hooks/utils/plugin_data_dir.py:96"
+    }
+   ],
+   "writes": [
+    {
+     "store": "file: <project>/.claude/data/logs/ace-relevance.jsonl",
+     "evidence": "mod/io/log.ts:54"
+    },
+    {
+     "store": "file: ~/.claude/plugins/data/ace-* (private files, 0600)",
+     "evidence": "mod/io/fs.ts:18"
+    }
+   ],
+   "leaves_machine": [],
+   "models": [],
+   "background": [],
+   "on_path": "supports: storage and measurement for all stations",
+   "smell": [
+    "the same relevance log is written by a TypeScript writer and a Python writer: mod/io/log.ts:54, shared-hooks/utils/ace_relevance_logger.py:41"
+   ],
+   "unknown": []
+  },
+  {
+   "id": "project-binding",
+   "name": "Project binding",
+   "purpose": "Works out which ACE organisation and project the current folder belongs to, shows that state and can write the binding file.",
+   "files": [
+    "mod/context/index.ts",
+    "mod/context/lines.ts",
+    "mod/context/resolve.ts",
+    "mod/handlers/context.ts",
+    "shared-hooks/utils/ace_project_context.py"
+   ],
+   "entry": [
+    "mod/context/index.ts:102",
+    "mod/context/index.ts:302",
+    "mod/handlers/context.ts:19",
+    "shared-hooks/utils/ace_project_context.py:101"
+   ],
+   "called_by": [
+    {
+     "who": "session-lifecycle",
+     "evidence": "mod/io/state.ts:62"
+    },
+    {
+     "who": "commands-ui",
+     "evidence": "mod/ui/band.ts:45"
+    },
+    {
+     "who": "local-storage-log (python log root)",
+     "evidence": "shared-hooks/utils/ace_relevance_logger.py:101"
+    }
+   ],
+   "calls": [
+    {
+     "who": "git / realpath processes",
+     "what": "find the repo root",
+     "evidence": "mod/context/index.ts:105"
+    },
+    {
+     "who": "engine-cli-bridge",
+     "what": "install the pinned CLI and check login",
+     "evidence": "mod/handlers/context.ts:87"
+    }
+   ],
+   "hooks": [],
+   "reads": [
+    {
+     "store": "file: .ace/config.json and .claude/settings.json in the repo",
+     "evidence": "mod/context/resolve.ts:269"
+    },
+    {
+     "store": "memory: ACE_* environment variables",
+     "evidence": "mod/context/index.ts:31"
+    }
+   ],
+   "writes": [
+    {
+     "store": "file: <repo>/.ace/config.json and .gitignore",
+     "evidence": "mod/context/index.ts:228"
+    },
+    {
+     "store": "memory: ACE_ORG_ID / ACE_PROJECT_ID exported to the session environment",
+     "evidence": "mod/context/index.ts:181"
+    }
+   ],
+   "leaves_machine": [],
+   "models": [],
+   "background": [],
+   "on_path": "supports: tenants (without a binding every hook steps aside)",
+   "smell": [
+    "second implementation: the resolver exists in TypeScript and again in Python: mod/context/resolve.ts:1, shared-hooks/utils/ace_project_context.py:53",
+    "I/O helper depends on a handler: mod/io/spawn.ts:13 imports handlers/context"
+   ],
+   "unknown": []
+  },
+  {
+   "id": "retrieval-inject",
+   "name": "Search and injection",
+   "purpose": "Before a prompt, a subagent start or a risky action, asks the server for matching lessons and puts the rendered ones into the model's context.",
+   "files": [
+    "mod/handlers/action_trigger.ts",
+    "mod/handlers/agent.ts",
+    "mod/handlers/compose.ts",
+    "mod/handlers/prompt.ts",
+    "mod/lib/render.ts",
+    "mod/lib/search_text.ts",
+    "mod/lib/stale.ts"
+   ],
+   "entry": [
+    "mod/handlers/prompt.ts:439",
+    "mod/handlers/agent.ts:95",
+    "mod/handlers/compose.ts:16",
+    "mod/handlers/action_trigger.ts:44"
+   ],
+   "called_by": [
+    {
+     "who": "session-lifecycle (register)",
+     "evidence": "mod/register.ts:29"
+    },
+    {
+     "who": "task-capture (tool.call late search)",
+     "evidence": "mod/handlers/tool.ts:29"
+    }
+   ],
+   "calls": [
+    {
+     "who": "engine-cli-bridge",
+     "what": "server search",
+     "evidence": "mod/handlers/prompt.ts:414"
+    },
+    {
+     "who": "delivery-queue",
+     "what": "note a show receipt",
+     "evidence": "mod/handlers/prompt.ts:426"
+    },
+    {
+     "who": "redaction",
+     "what": "redact the query first",
+     "evidence": "mod/handlers/agent.ts:69"
+    },
+    {
+     "who": "feedback-votes",
+     "what": "judge whether the prompt rejects the last answer",
+     "evidence": "mod/handlers/prompt.ts:95"
+    }
+   ],
+   "hooks": [
+    {
+     "event": "prompt.submit",
+     "evidence": "mod/register.ts:30"
+    },
+    {
+     "event": "agent.spawn",
+     "evidence": "mod/register.ts:38"
+    },
+    {
+     "event": "prompt.compose",
+     "evidence": "mod/register.ts:29"
+    },
+    {
+     "event": "tool.call",
+     "evidence": "mod/register.ts:39"
+    }
+   ],
+   "reads": [
+    {
+     "store": "file: search reuse cache",
+     "evidence": "mod/io/spawn.ts:193"
+    }
+   ],
+   "writes": [
+    {
+     "store": "file: session folder (pending search, prompt id)",
+     "evidence": "mod/handlers/prompt.ts:349"
+    }
+   ],
+   "leaves_machine": [],
+   "models": [],
+   "background": [],
+   "on_path": "yes: find, fit, avoid (also keeps the typed prompt for capture)",
+   "smell": [
+    "handler carries two jobs, search and feedback on the previous turn: mod/handlers/prompt.ts:95, mod/handlers/prompt.ts:414",
+    "handlers import each other sideways and a command helper: mod/handlers/prompt.ts:3, mod/handlers/prompt.ts:25"
+   ],
+   "unknown": [],
+   "in_use": {
+    "limits": "search 25 s, late search 17 s, action search 6 s",
+    "asks_person": "the question waits for the search, about 2 to 3 s, and before it for the check whether it rejects the last answer, up to 8 s",
+    "evidence": "mod/io/spawn.ts:15"
+   }
+  },
+  {
+   "id": "engine-cli-bridge",
+   "name": "Server client, CLI install and update",
+   "purpose": "Talks to the ACE server through the bundled SDK engine or the ace-cli program, and installs or updates that CLI, the Python interpreter choice and the plugin.",
+   "files": [
+    "engine/net_guard.cjs",
+    "engine/origin.js",
+    "engine/resolve.js",
+    "engine/search.js",
+    "mod/commands/py.ts",
+    "mod/io/cli.ts",
+    "mod/io/installer.ts",
+    "mod/io/net_guard.ts",
+    "mod/io/python.ts",
+    "mod/io/spawn.ts",
+    "mod/io/update.ts",
+    "mod/lib/update.ts",
+    "scripts/ace-python",
+    "shared-hooks/utils/ace_cli_installer.py",
+    "shared-hooks/utils/ace_engine.py"
+   ],
+   "entry": [
+    "mod/io/spawn.ts:90",
+    "mod/io/cli.ts:8",
+    "mod/io/installer.ts:7",
+    "mod/io/update.ts:107",
+    "engine/search.js:45",
+    "shared-hooks/utils/ace_cli_installer.py:590"
+   ],
+   "called_by": [
+    {
+     "who": "retrieval-inject",
+     "evidence": "mod/handlers/prompt.ts:414"
+    },
+    {
+     "who": "commands-ui",
+     "evidence": "mod/ui/band.ts:147"
+    },
+    {
+     "who": "delivery-queue (engine selection)",
+     "evidence": "shared-hooks/utils/ace_cli.py:309"
+    }
+   ],
+   "calls": [
+    {
+     "who": "ACE server",
+     "what": "pattern search via @ace-sdk/core",
+     "evidence": "engine/search.js:45"
+    },
+    {
+     "who": "ace-cli",
+     "what": "search fallback",
+     "evidence": "mod/io/spawn.ts:121"
+    },
+    {
+     "who": "npm",
+     "what": "install the pinned CLI",
+     "evidence": "shared-hooks/utils/ace_cli_installer.py:457"
+    },
+    {
+     "who": "claude CLI",
+     "what": "plugin update",
+     "evidence": "mod/io/update.ts:99"
+    }
+   ],
+   "hooks": [],
+   "reads": [
+    {
+     "store": "file: node_modules of the plugin (CLI and core)",
+     "evidence": "engine/resolve.js:66"
+    },
+    {
+     "store": "file: search reuse cache",
+     "evidence": "mod/io/spawn.ts:193"
+    }
+   ],
+   "writes": [
+    {
+     "store": "file: cache/search/*.json",
+     "evidence": "mod/io/spawn.ts:207"
+    },
+    {
+     "store": "file: pin-backoff marker",
+     "evidence": "mod/io/spawn.ts:137"
+    },
+    {
+     "store": "file: plugin node_modules (install, native binding swap)",
+     "evidence": "shared-hooks/utils/ace_cli_installer.py:194"
+    }
+   ],
+   "leaves_machine": [
+    {
+     "what": "search query text, session id, interactive flags",
+     "to": "ACE server",
+     "evidence": "engine/search.js:45"
+    },
+    {
+     "what": "search query on stdin of ace-cli",
+     "to": "ACE server",
+     "evidence": "mod/io/spawn.ts:121"
+    },
+    {
+     "what": "package requests",
+     "to": "npm registry",
+     "evidence": "shared-hooks/utils/ace_cli_installer.py:457"
+    },
+    {
+     "what": "native better-sqlite3 binary download",
+     "to": "prebuild host of better-sqlite3 (not opened)",
+     "evidence": "shared-hooks/utils/ace_cli_installer.py:238"
+    },
+    {
+     "what": "plugin update request",
+     "to": "Claude plugin marketplace",
+     "evidence": "mod/io/update.ts:99"
+    }
+   ],
+   "models": [],
+   "background": [
+    {
+     "what": "CLI install as a detached process",
+     "evidence": "shared-hooks/utils/ace_cli_installer.py:434"
+    },
+    {
+     "what": "plugin self update as a detached watchdog",
+     "evidence": "mod/io/update.ts:88"
+    }
+   ],
+   "on_path": "yes: find (transport); supports: install and update",
+   "smell": [
+    "engine-or-CLI selection implemented twice: mod/io/spawn.ts:60, shared-hooks/utils/ace_engine.py:50",
+    "CLI resolution implemented twice: mod/io/spawn.ts:55, shared-hooks/utils/ace_cli.py:76"
+   ],
+   "unknown": [
+    "which server URL the SDK uses (lives in node_modules and the user's ACE config, not opened)"
+   ]
+  },
+  {
+   "id": "task-capture",
+   "name": "Task capture and trace building",
+   "purpose": "Records what the model did in a task (prompt, tool steps, answer, used lessons, typed corrections) and turns it into one trace to learn from.",
+   "files": [
+    "mod/handlers/permission.ts",
+    "mod/handlers/tool.ts",
+    "mod/handlers/turn.ts",
+    "mod/io/continuation.ts",
+    "mod/io/usermsg.ts",
+    "mod/lib/declare.ts",
+    "mod/lib/evidence.ts",
+    "mod/lib/humanpart.ts",
+    "mod/lib/marks.ts",
+    "mod/lib/paste.ts",
+    "mod/lib/permission.ts",
+    "mod/lib/text.ts",
+    "mod/lib/trace.ts",
+    "mod/lib/refused.ts",
+    "mod/lib/script.ts"
+   ],
+   "entry": [
+    "mod/handlers/turn.ts:430",
+    "mod/handlers/turn.ts:539",
+    "mod/handlers/tool.ts:44",
+    "mod/handlers/permission.ts:21",
+    "mod/lib/trace.ts:756",
+    "mod/io/usermsg.ts:149"
+   ],
+   "called_by": [
+    {
+     "who": "session-lifecycle (register)",
+     "evidence": "mod/register.ts:51"
+    },
+    {
+     "who": "retrieval-inject (closes tasks, deferred answers)",
+     "evidence": "mod/handlers/prompt.ts:25"
+    },
+    {
+     "who": "feedback-votes (builds vote traces)",
+     "evidence": "mod/io/vote.ts:68"
+    }
+   ],
+   "calls": [
+    {
+     "who": "delivery-queue",
+     "what": "detached learn send",
+     "evidence": "mod/handlers/turn.ts:338"
+    },
+    {
+     "who": "delivery-queue",
+     "what": "detached learn for a permission denial",
+     "evidence": "mod/handlers/permission.ts:101"
+    },
+    {
+     "who": "redaction",
+     "what": "trace redaction",
+     "evidence": "mod/lib/trace.ts:57"
+    },
+    {
+     "who": "Claude model (Haiku)",
+     "what": "self-eval of which lessons were used",
+     "evidence": "mod/handlers/turn.ts:414"
+    },
+    {
+     "who": "retrieval-inject",
+     "what": "late search on first tool call",
+     "evidence": "mod/handlers/tool.ts:29"
+    }
+   ],
+   "hooks": [
+    {
+     "event": "turn.start",
+     "evidence": "mod/register.ts:37"
+    },
+    {
+     "event": "turn.complete",
+     "evidence": "mod/register.ts:51"
+    },
+    {
+     "event": "tool.call",
+     "evidence": "mod/register.ts:39"
+    },
+    {
+     "event": "tool.judge",
+     "evidence": "mod/register.ts:46"
+    },
+    {
+     "event": "tool.check",
+     "evidence": "mod/register.ts:46"
+    },
+    {
+     "event": "prompt.attachment (a message typed into a running turn)",
+     "evidence": "mod/register.ts:50"
+    }
+   ],
+   "reads": [
+    {
+     "store": "file: session state, tool records, user-message queue",
+     "evidence": "mod/io/usermsg.ts:370"
+    },
+    {
+     "store": "file: ~/.config/ace/config.json (userMessages consent)",
+     "evidence": "mod/io/usermsg.ts:74"
+    }
+   ],
+   "writes": [
+    {
+     "store": "file: session state and deferred answers",
+     "evidence": "mod/handlers/turn.ts:631"
+    },
+    {
+     "store": "file: ace-review-result.json in project logs",
+     "evidence": "mod/handlers/turn.ts:421"
+    }
+   ],
+   "leaves_machine": [
+    {
+     "what": "task, answer, tool records and lesson texts in a self-eval prompt",
+     "to": "Anthropic model API through Claude Code",
+     "evidence": "mod/handlers/turn.ts:414"
+    },
+    {
+     "what": "redacted typed texts inside the trace, only with userMessages consent",
+     "to": "ACE server (through delivery-queue)",
+     "evidence": "mod/io/usermsg.ts:149"
+    }
+   ],
+   "models": [
+    {
+     "what": "Haiku self-eval: which shown lessons were applied",
+     "evidence": "mod/handlers/turn.ts:414"
+    }
+   ],
+   "background": [
+    {
+     "what": "self-eval not awaited after the turn",
+     "evidence": "mod/handlers/turn.ts:388"
+    }
+   ],
+   "on_path": "yes: capture (also write: hands the trace to delivery)",
+   "smell": [
+    "one 780-line handler mixes capture, send and self-eval: mod/handlers/turn.ts:338, mod/handlers/turn.ts:407",
+    "library builds a Python launcher script as a string: mod/lib/trace.ts:1068"
+   ],
+   "unknown": [],
+   "in_use": {
+    "limits": "asking which lessons were used: 15 s",
+    "asks_person": "nothing waits",
+    "evidence": "mod/handlers/turn.ts:401"
+   }
+  },
+  {
+   "id": "feedback-votes",
+   "name": "Votes and rejection feedback",
+   "purpose": "Turns a thumbs up or down, or a prompt that rejects the last answer, into a credit or debit on the lessons that were shown.",
+   "files": [
+    "mod/commands/vote.ts",
+    "mod/io/reaction.ts",
+    "mod/io/vote.ts",
+    "mod/lib/rejection.ts"
+   ],
+   "entry": [
+    "mod/commands/vote.ts:21",
+    "mod/io/vote.ts:59",
+    "mod/lib/rejection.ts:87"
+   ],
+   "called_by": [
+    {
+     "who": "commands-ui (band buttons)",
+     "evidence": "mod/ui/band.ts:17"
+    },
+    {
+     "who": "retrieval-inject",
+     "evidence": "mod/handlers/prompt.ts:95"
+    },
+    {
+     "who": "session-lifecycle (command.run)",
+     "evidence": "mod/handlers/command.ts:1"
+    }
+   ],
+   "calls": [
+    {
+     "who": "delivery-queue",
+     "what": "enqueue a feedback-only trace",
+     "evidence": "mod/io/vote.ts:30"
+    },
+    {
+     "who": "task-capture",
+     "what": "build the trace",
+     "evidence": "mod/io/vote.ts:68"
+    },
+    {
+     "who": "Claude model (Haiku)",
+     "what": "is this prompt a rejection",
+     "evidence": "mod/lib/rejection.ts:89"
+    }
+   ],
+   "hooks": [],
+   "reads": [
+    {
+     "store": "file: stored vote target and claims",
+     "evidence": "mod/io/reaction.ts:103"
+    }
+   ],
+   "writes": [
+    {
+     "store": "memory: vote row state",
+     "evidence": "mod/io/reaction.ts:297"
+    },
+    {
+     "store": "file: trace-queue entry (through python)",
+     "evidence": "mod/io/vote.ts:30"
+    }
+   ],
+   "leaves_machine": [
+    {
+     "what": "the user's prompt and the tail of the last answer",
+     "to": "Anthropic model API through Claude Code",
+     "evidence": "mod/lib/rejection.ts:89"
+    },
+    {
+     "what": "vote trace",
+     "to": "ACE server (through delivery-queue)",
+     "evidence": "mod/io/vote.ts:30"
+    }
+   ],
+   "models": [
+    {
+     "what": "Haiku rejection judge",
+     "evidence": "mod/lib/rejection.ts:89"
+    }
+   ],
+   "background": [],
+   "on_path": "yes: fit, avoid (learns which lessons help)",
+   "smell": [],
+   "unknown": [],
+   "in_use": {
+    "limits": "is it a rejection: 8 s",
+    "asks_person": "typed questions wait for it",
+    "evidence": "mod/lib/rejection.ts:6"
+   }
+  },
+  {
+   "id": "delivery-queue",
+   "name": "Learn delivery and retry queue",
+   "purpose": "Sends traces and show receipts to the server, holds what failed in a signed local queue and replays it later.",
+   "limits": [
+    "Where the host gives an answer (a typed prompt), a receipt needs an answer that is no refusal and still holds our lessons; where the host gives none (a sub-agent's start beyond the refusal, the late inject at a tool call's end, the search command), \"handed over to the host\" is the furthest point the plugin can see, and the receipt stands."
+   ],
+   "files": [
+    "engine/learn.js",
+    "engine/show_receipt.js",
+    "mod/handlers/show_receipt.ts",
+    "mod/io/auth.ts",
+    "mod/io/receipt_queue.ts",
+    "mod/io/receipt_transport.ts",
+    "shared-hooks/utils/ace_cli.py",
+    "shared-hooks/utils/ace_requeue_dead.py",
+    "shared-hooks/utils/ace_trace_queue.py",
+    "shared-hooks/utils/trace_truncate.py"
+   ],
+   "entry": [
+    "shared-hooks/utils/ace_trace_queue.py:1355",
+    "shared-hooks/utils/ace_cli.py:254",
+    "mod/handlers/show_receipt.ts:14",
+    "mod/io/receipt_queue.ts:106",
+    "engine/learn.js:87"
+   ],
+   "called_by": [
+    {
+     "who": "task-capture",
+     "evidence": "mod/handlers/turn.ts:338"
+    },
+    {
+     "who": "session-lifecycle",
+     "evidence": "mod/handlers/session.ts:50"
+    },
+    {
+     "who": "feedback-votes",
+     "evidence": "mod/io/vote.ts:30"
+    },
+    {
+     "who": "retrieval-inject",
+     "evidence": "mod/handlers/prompt.ts:426"
+    }
+   ],
+   "calls": [
+    {
+     "who": "ACE server",
+     "what": "POST /traces",
+     "evidence": "engine/learn.js:87"
+    },
+    {
+     "who": "ACE server",
+     "what": "POST /retrieval/{id}/shown",
+     "evidence": "engine/show_receipt.js:33"
+    },
+    {
+     "who": "engine-cli-bridge",
+     "what": "choose engine or CLI",
+     "evidence": "shared-hooks/utils/ace_cli.py:299"
+    }
+   ],
+   "hooks": [],
+   "reads": [
+    {
+     "store": "file: trace-queue/ and dead/",
+     "evidence": "shared-hooks/utils/ace_trace_queue.py:901"
+    },
+    {
+     "store": "file: ACE token file (hash and mtime only)",
+     "evidence": "mod/io/auth.ts:20"
+    }
+   ],
+   "writes": [
+    {
+     "store": "file: trace-queue/<id>.json",
+     "evidence": "shared-hooks/utils/ace_trace_queue.py:1157"
+    },
+    {
+     "store": "file: show-receipt queue",
+     "evidence": "mod/handlers/show_receipt.ts:25"
+    },
+    {
+     "store": "file: private tmp trace file",
+     "evidence": "shared-hooks/utils/ace_cli.py:292"
+    }
+   ],
+   "leaves_machine": [
+    {
+     "what": "task trace: prompt, tool steps, answer, applied lesson ids (redacted by the mod)",
+     "to": "ACE server /traces",
+     "evidence": "engine/learn.js:87"
+    },
+    {
+     "what": "shown lesson ids",
+     "to": "ACE server /retrieval/{id}/shown",
+     "evidence": "engine/show_receipt.js:33"
+    },
+    {
+     "what": "same trace when the engine is unusable",
+     "to": "ACE server via ace-cli",
+     "evidence": "shared-hooks/utils/ace_cli.py:302"
+    }
+   ],
+   "models": [],
+   "background": [
+    {
+     "what": "queue replay at each session start",
+     "evidence": "mod/handlers/session.ts:50"
+    },
+    {
+     "what": "detached learn child after a task",
+     "evidence": "mod/handlers/turn.ts:338"
+    }
+   ],
+   "on_path": "yes: write, keep",
+   "smell": [
+    "file over 1,000 lines: shared-hooks/utils/ace_trace_queue.py:1355 (queue, signing, classification, CLI in one file)",
+    "ace_requeue_dead.py has no caller in the plugin, manual tool only: shared-hooks/utils/ace_requeue_dead.py:169"
+   ],
+   "unknown": []
+  },
+  {
+   "id": "redaction",
+   "name": "Secret redaction",
+   "purpose": "Strips secrets and personal identifiers out of any text before it is stored or sent.",
+   "files": [
+    "mod/lib/clean.ts",
+    "mod/lib/redact.ts",
+    "mod/lib/redact_key_words.ts",
+    "mod/lib/redact_rules.ts",
+    "mod/lib/redact_words.ts"
+   ],
+   "entry": [
+    "mod/lib/redact.ts:1144",
+    "mod/lib/redact.ts:1308"
+   ],
+   "called_by": [
+    {
+     "who": "retrieval-inject",
+     "evidence": "mod/handlers/agent.ts:24"
+    },
+    {
+     "who": "task-capture",
+     "evidence": "mod/lib/trace.ts:75"
+    },
+    {
+     "who": "local-storage-log",
+     "evidence": "mod/io/log.ts:7"
+    }
+   ],
+   "calls": [
+    {
+     "who": "redaction rule data",
+     "what": "rules and key words",
+     "evidence": "mod/lib/redact.ts:2"
+    }
+   ],
+   "hooks": [],
+   "reads": [],
+   "writes": [],
+   "leaves_machine": [],
+   "models": [],
+   "background": [],
+   "on_path": "supports: every text on capture, write and find passes here first",
+   "smell": [
+    "file over 1,000 lines: mod/lib/redact.ts:1110"
+   ],
+   "unknown": [
+    "coverage of the rules; only entry points and callers were read"
+   ]
+  },
+  {
+   "id": "commands-ui",
+   "name": "Slash commands, band and statusline",
+   "purpose": "Everything the person sees or types: the /ace commands, the band above the prompt with its buttons, status lines and the optional statusline.",
+   "files": [
+    "commands/ace-recap.md",
+    "commands/ace-statusline-setup.md",
+    "mod/commands/bootstrap.ts",
+    "mod/commands/cleanup.ts",
+    "mod/commands/clear.ts",
+    "mod/commands/configure.ts",
+    "mod/commands/delta.ts",
+    "mod/commands/doctor.ts",
+    "mod/commands/domains.ts",
+    "mod/commands/export_patterns.ts",
+    "mod/commands/graph.ts",
+    "mod/commands/import_patterns.ts",
+    "mod/commands/index.ts",
+    "mod/commands/insights.ts",
+    "mod/commands/install_cli.ts",
+    "mod/commands/kit.ts",
+    "mod/commands/learn.ts",
+    "mod/commands/login.ts",
+    "mod/commands/paths.ts",
+    "mod/commands/patterns.ts",
+    "mod/commands/search.ts",
+    "mod/commands/status.ts",
+    "mod/commands/test.ts",
+    "mod/commands/top.ts",
+    "mod/commands/tune.ts",
+    "mod/io/bootstrap_copy.ts",
+    "mod/io/pending.ts",
+    "mod/io/statusline.ts",
+    "mod/lib/approved.ts",
+    "mod/lib/bootstrap_args.ts",
+    "mod/lib/reports.ts",
+    "mod/lib/statusline_hashes.ts",
+    "mod/ui/band.ts",
+    "mod/ui/status.ts",
+    "scripts/ace_statusline.sh"
+   ],
+   "entry": [
+    "mod/commands/index.ts:60",
+    "mod/ui/band.ts:183",
+    "mod/ui/band.ts:155",
+    "mod/io/statusline.ts:12",
+    "scripts/ace_statusline.sh:24",
+    "commands/ace-recap.md:6",
+    "commands/ace-statusline-setup.md:6"
+   ],
+   "called_by": [
+    {
+     "who": "the person (slash commands)",
+     "evidence": "mod/handlers/command.ts:15"
+    },
+    {
+     "who": "session-lifecycle",
+     "evidence": "mod/handlers/session.ts:51"
+    },
+    {
+     "who": "Claude Code status line setting",
+     "evidence": "commands/ace-statusline-setup.md:35"
+    }
+   ],
+   "calls": [
+    {
+     "who": "ace-cli",
+     "what": "bootstrap, clear, delta, learn, search, status, tune, import",
+     "evidence": "mod/commands/search.ts:9"
+    },
+    {
+     "who": "ace-cli",
+     "what": "login",
+     "evidence": "mod/ui/band.ts:121"
+    },
+    {
+     "who": "local-analytics",
+     "what": "insights and graph scripts",
+     "evidence": "mod/commands/insights.ts:7"
+    },
+    {
+     "who": "engine-cli-bridge",
+     "what": "install the CLI",
+     "evidence": "mod/ui/band.ts:147"
+    },
+    {
+     "who": "feedback-votes",
+     "what": "vote buttons",
+     "evidence": "mod/ui/band.ts:17"
+    }
+   ],
+   "hooks": [
+    {
+     "event": "ui.render (AbovePrompt)",
+     "evidence": "mod/register.ts:54"
+    },
+    {
+     "event": "command.run",
+     "evidence": "mod/register.ts:53"
+    }
+   ],
+   "reads": [
+    {
+     "store": "file: relevance log and installed_plugins.json (statusline)",
+     "evidence": "scripts/ace_statusline.sh:51"
+    },
+    {
+     "store": "file: import JSON file",
+     "evidence": "mod/commands/import_patterns.ts:12"
+    }
+   ],
+   "writes": [
+    {
+     "store": "file: ~/.claude/ace_statusline.sh",
+     "evidence": "mod/io/statusline.ts:27"
+    },
+    {
+     "store": "file: ~/.claude/settings.json statusLine key (by the model following the md)",
+     "evidence": "commands/ace-statusline-setup.md:27"
+    },
+    {
+     "store": "file: deletes old log files (cleanup)",
+     "evidence": "mod/commands/cleanup.ts:17"
+    }
+   ],
+   "leaves_machine": [
+    {
+     "what": "search text typed by the person",
+     "to": "ACE server via ace-cli",
+     "evidence": "mod/commands/search.ts:9"
+    },
+    {
+     "what": "manual learning text",
+     "to": "ACE server via ace-cli",
+     "evidence": "mod/commands/learn.ts:7"
+    },
+    {
+     "what": "imported playbook file",
+     "to": "ACE server via ace-cli",
+     "evidence": "mod/commands/import_patterns.ts:15"
+    },
+    {
+     "what": "browser-less login",
+     "to": "ACE server via ace-cli",
+     "evidence": "mod/ui/band.ts:121"
+    },
+    {
+     "what": "bootstrap: function bodies of up to 50 source files, up to 20 documents, commit diffs, NOT cleaned on this machine; only after a yes, with a warning; the server cleans them before a model sees them",
+     "to": "ACE server via ace-cli",
+     "evidence": "mod/commands/bootstrap.ts:36"
+    },
+    {
+     "what": "a lesson typed by hand and an imported lesson file: not cleaned on this machine",
+     "to": "ACE server via ace-cli",
+     "evidence": "mod/commands/learn.ts:7"
+    }
+   ],
+   "models": [],
+   "background": [],
+   "on_path": "no: it is the person's control surface (vote buttons feed fit)",
+   "smell": [
+    "UI imports a handler: mod/ui/band.ts:4",
+    "ace-recap.md calls python3 directly and skips the interpreter selector: commands/ace-recap.md:24",
+    "model-run Python in a markdown command edits settings.json: commands/ace-statusline-setup.md:27"
+   ],
+   "unknown": [],
+   "in_use": {
+    "asks_person": "bootstrap, clear, import and login ask before they act",
+    "evidence": "mod/commands/bootstrap.ts:46"
+   }
+  },
+  {
+   "id": "local-analytics",
+   "name": "Local recap and graph",
+   "purpose": "Reads local logs and the CLI's cache database to print a usage recap or draw a knowledge graph.",
+   "files": [
+    "shared-hooks/utils/ace_graph_builder.py",
+    "shared-hooks/utils/ace_insights_analyzer.py",
+    "shared-hooks/utils/ace_stations.py"
+   ],
+   "entry": [
+    "shared-hooks/utils/ace_insights_analyzer.py:1748",
+    "shared-hooks/utils/ace_graph_builder.py:679"
+   ],
+   "called_by": [
+    {
+     "who": "commands-ui /ace-insights",
+     "evidence": "mod/commands/insights.ts:7"
+    },
+    {
+     "who": "commands-ui /ace-graph",
+     "evidence": "mod/commands/graph.ts:8"
+    },
+    {
+     "who": "commands/ace-recap.md",
+     "evidence": "commands/ace-recap.md:24"
+    }
+   ],
+   "calls": [
+    {
+     "who": "project-binding",
+     "what": "find the log folder",
+     "evidence": "shared-hooks/utils/ace_insights_analyzer.py:1630"
+    }
+   ],
+   "hooks": [],
+   "reads": [
+    {
+     "store": "file: ace-relevance.jsonl",
+     "evidence": "shared-hooks/utils/ace_insights_analyzer.py:1606"
+    },
+    {
+     "store": "file: ace-cli cache SQLite database",
+     "evidence": "shared-hooks/utils/ace_graph_builder.py:131"
+    }
+   ],
+   "writes": [
+    {
+     "store": "file: graph HTML",
+     "evidence": "shared-hooks/utils/ace_graph_builder.py:700"
+    }
+   ],
+   "leaves_machine": [
+    {
+     "what": "the graph page loads the drawing library in the browser, without a checksum",
+     "to": "unpkg.com",
+     "evidence": "shared-hooks/utils/ace_graph_builder.py:233"
+    }
+   ],
+   "models": [],
+   "background": [],
+   "on_path": "no: reporting only",
+   "smell": [
+    "file over 1,000 lines: shared-hooks/utils/ace_insights_analyzer.py:1748"
+   ],
+   "unknown": []
+  },
+  {
+   "id": "tests",
+   "name": "Test suites",
+   "purpose": "Bun tests for the mod and pytest tests for the engine, including frozen copies of older redaction and trace code used as comparison.",
+   "files": [
+    "mod/tests/abi_crash.test.ts",
+    "mod/tests/ace_test_origin.test.ts",
+    "mod/tests/action_trigger.test.ts",
+    "mod/tests/action_trigger_nfc.test.ts",
+    "mod/tests/agent.test.ts",
+    "mod/tests/agent_brief.test.ts",
+    "mod/tests/agent_brief_gate.test.ts",
+    "mod/tests/applied_cap.test.ts",
+    "mod/tests/applied_evidence.test.ts",
+    "mod/tests/approved.test.ts",
+    "mod/tests/auth_guard.test.ts",
+    "mod/tests/auth_held.test.ts",
+    "mod/tests/auth_writes.test.ts",
+    "mod/tests/band_selfheal.test.ts",
+    "mod/tests/bootstrap.test.ts",
+    "mod/tests/both.ts",
+    "mod/tests/budget_gate.test.ts",
+    "mod/tests/budget_review.test.ts",
+    "mod/tests/capability_words.test.ts",
+    "mod/tests/codex_round3.test.ts",
+    "mod/tests/codex_round4.test.ts",
+    "mod/tests/codex_round5.test.ts",
+    "mod/tests/commands.test.ts",
+    "mod/tests/commands_parity.test.ts",
+    "mod/tests/compaction_row.test.ts",
+    "mod/tests/context.test.ts",
+    "mod/tests/continuation.test.ts",
+    "mod/tests/contract.test.ts",
+    "mod/tests/control_arm.test.ts",
+    "mod/tests/control_cr.test.ts",
+    "mod/tests/control_keys_arrays.test.ts",
+    "mod/tests/control_pct.test.ts",
+    "mod/tests/control_text_redaction.test.ts",
+    "mod/tests/control_text_senders.test.ts",
+    "mod/tests/declare.test.ts",
+    "mod/tests/declare_turn.test.ts",
+    "mod/tests/deferred_answer.test.ts",
+    "mod/tests/deferred_keep.test.ts",
+    "mod/tests/delivery.test.ts",
+    "mod/tests/engine_catch.test.ts",
+    "mod/tests/evidence_delivery_boundary.test.ts",
+    "mod/tests/evidence_source.test.ts",
+    "mod/tests/execution_partial.test.ts",
+    "mod/tests/failed_keys.test.ts",
+    "mod/tests/failure_parity.test.ts",
+    "mod/tests/fixtures/redact_twice_gen.ts",
+    "mod/tests/fixtures/redact_twice_probe.mjs",
+    "mod/tests/followup.test.ts",
+    "mod/tests/frozen_848/text.ts",
+    "mod/tests/frozen_848/trace.ts",
+    "mod/tests/full_removed.test.ts",
+    "mod/tests/full_steps.test.ts",
+    "mod/tests/full_steps_off_privacy.test.ts",
+    "mod/tests/gate_mode_null.test.ts",
+    "mod/tests/gate_rule.test.ts",
+    "mod/tests/git_context.test.ts",
+    "mod/tests/handback_word.test.ts",
+    "mod/tests/health.test.ts",
+    "mod/tests/helpers.ts",
+    "mod/tests/hidden_failure.test.ts",
+    "mod/tests/hint_line.test.ts",
+    "mod/tests/hook_process_starts.test.ts",
+    "mod/tests/hostile_gen.ts",
+    "mod/tests/humanpart.test.ts",
+    "mod/tests/id_shapes.test.ts",
+    "mod/tests/init_target.test.ts",
+    "mod/tests/judge_lines.test.ts",
+    "mod/tests/judge_pin.test.ts",
+    "mod/tests/key_redaction.test.ts",
+    "mod/tests/lang_cuts.test.ts",
+    "mod/tests/lang_declare.test.ts",
+    "mod/tests/lang_gates.test.ts",
+    "mod/tests/lang_help_action.test.ts",
+    "mod/tests/lang_help_followup.test.ts",
+    "mod/tests/lang_help_paste.test.ts",
+    "mod/tests/lang_help_rejection.test.ts",
+    "mod/tests/lang_help_search.test.ts",
+    "mod/tests/lang_help_when.test.ts",
+    "mod/tests/lang_trivial_gate.test.ts",
+    "mod/tests/launch_record.test.ts",
+    "mod/tests/layout_removed.test.ts",
+    "mod/tests/lesson_fate.test.ts",
+    "mod/tests/lesson_fields_8418.test.ts",
+    "mod/tests/life.test.ts",
+    "mod/tests/linear_answer_end.test.ts",
+    "mod/tests/linear_exhaustive.test.ts",
+    "mod/tests/linear_git_config.test.ts",
+    "mod/tests/linear_gitdir.test.ts",
+    "mod/tests/linear_last_word.test.ts",
+    "mod/tests/linear_machine_wrapper.test.ts",
+    "mod/tests/linear_marks.test.ts",
+    "mod/tests/linear_paste_open.test.ts",
+    "mod/tests/linear_query_ids.test.ts",
+    "mod/tests/linear_round3.test.ts",
+    "mod/tests/linear_round4.test.ts",
+    "mod/tests/linear_trace_words.test.ts",
+    "mod/tests/log_times.test.ts",
+    "mod/tests/login_nobrowser.test.ts",
+    "mod/tests/lost_events.test.ts",
+    "mod/tests/machine_turns.test.ts",
+    "mod/tests/main_applied_keep.test.ts",
+    "mod/tests/main_stretch.test.ts",
+    "mod/tests/mod_parts.test.ts",
+    "mod/tests/net_guard.test.ts",
+    "mod/tests/no_half_secret.test.ts",
+    "mod/tests/no_python_guard.test.ts",
+    "mod/tests/no_success.test.ts",
+    "mod/tests/off_form_closed.test.ts",
+    "mod/tests/outcome.test.ts",
+    "mod/tests/outcome_denial.test.ts",
+    "mod/tests/partial_trace.test.ts",
+    "mod/tests/paste.test.ts",
+    "mod/tests/peer_task.test.ts",
+    "mod/tests/perf_parity.test.ts",
+    "mod/tests/permission.test.ts",
+    "mod/tests/permission_off_form.test.ts",
+    "mod/tests/plugin_version_row.test.ts",
+    "mod/tests/policy.test.ts",
+    "mod/tests/prefix_skip.test.ts",
+    "mod/tests/privacy_open_points.test.ts",
+    "mod/tests/project_context.test.ts",
+    "mod/tests/prompt.test.ts",
+    "mod/tests/prompt_rows.test.ts",
+    "mod/tests/pyjson_sort.test.ts",
+    "mod/tests/python.test.ts",
+    "mod/tests/reaction.test.ts",
+    "mod/tests/rebind.test.ts",
+    "mod/tests/redact.test.ts",
+    "mod/tests/redact_4116/redact.ts",
+    "mod/tests/redact_4116/redact_rules.ts",
+    "mod/tests/redact_8430/redact.ts",
+    "mod/tests/redact_8430/redact_rules.ts",
+    "mod/tests/redact_8433/redact.ts",
+    "mod/tests/redact_8433/redact_key_words.ts",
+    "mod/tests/redact_8433/redact_rules.ts",
+    "mod/tests/redact_8433/redact_words.ts",
+    "mod/tests/redact_848/redact.ts",
+    "mod/tests/redact_848/redact_rules.ts",
+    "mod/tests/redact_diff_848.test.ts",
+    "mod/tests/redact_german_8422.test.ts",
+    "mod/tests/redact_hostile.test.ts",
+    "mod/tests/redact_keys.test.ts",
+    "mod/tests/redact_keywords.test.ts",
+    "mod/tests/redact_keywords_cases.test.ts",
+    "mod/tests/redact_keywords_mutations.test.ts",
+    "mod/tests/redact_keywords_timing.test.ts",
+    "mod/tests/redact_lang_unsafe.test.ts",
+    "mod/tests/redact_lang_unsafe_timing.test.ts",
+    "mod/tests/redact_linebreak_8422.test.ts",
+    "mod/tests/redact_matrix.test.ts",
+    "mod/tests/redact_sentence_rule.test.ts",
+    "mod/tests/redact_starts.test.ts",
+    "mod/tests/redact_timing_1m.test.ts",
+    "mod/tests/redact_twice.test.ts",
+    "mod/tests/refused_by.test.ts",
+    "mod/tests/refused_by_word.test.ts",
+    "mod/tests/refused_declined.test.ts",
+    "mod/tests/register_floor.test.ts",
+    "mod/tests/rejection_eval.ts",
+    "mod/tests/rejection_model.test.ts",
+    "mod/tests/removed_python_8422.test.ts",
+    "mod/tests/render_cohort_vectors.test.ts",
+    "mod/tests/render_control_pct.test.ts",
+    "mod/tests/result_fields.test.ts",
+    "mod/tests/retired_backfill.test.ts",
+    "mod/tests/review_8421.test.ts",
+    "mod/tests/review_round.test.ts",
+    "mod/tests/score_profile.test.ts",
+    "mod/tests/search_cache.test.ts",
+    "mod/tests/search_origin.test.ts",
+    "mod/tests/search_redact.test.ts",
+    "mod/tests/search_text.test.ts",
+    "mod/tests/second_search.test.ts",
+    "mod/tests/security.test.ts",
+    "mod/tests/self_eval_row.test.ts",
+    "mod/tests/session.test.ts",
+    "mod/tests/session_end_reason.test.ts",
+    "mod/tests/session_unload.test.ts",
+    "mod/tests/show_receipt.test.ts",
+    "mod/tests/shown_by_retrieval.test.ts",
+    "mod/tests/shown_ids_8421.test.ts",
+    "mod/tests/skip_log.test.ts",
+    "mod/tests/slow_gen.ts",
+    "mod/tests/stage_c.test.ts",
+    "mod/tests/stale_check.test.ts",
+    "mod/tests/state_unreadable.test.ts",
+    "mod/tests/statusline_sync.test.ts",
+    "mod/tests/step_status.test.ts",
+    "mod/tests/step_status_property.test.ts",
+    "mod/tests/step_status_shapes.test.ts",
+    "mod/tests/step_status_table.test.ts",
+    "mod/tests/pointed_ids.test.ts",
+    "mod/tests/switch_write_rule.test.ts",
+    "mod/tests/switches.test.ts",
+    "mod/tests/switches_binding.test.ts",
+    "mod/tests/t.ts",
+    "mod/tests/task_answer_end.test.ts",
+    "mod/tests/task_end_once.test.ts",
+    "mod/tests/task_end_rows.test.ts",
+    "mod/tests/task_tools.test.ts",
+    "mod/tests/timing.test.ts",
+    "mod/tests/timing.ts",
+    "mod/tests/token_budget.test.ts",
+    "mod/tests/tool.test.ts",
+    "mod/tests/trace_timestamp.test.ts",
+    "mod/tests/trivial_command_gate.test.ts",
+    "mod/tests/turn.test.ts",
+    "mod/tests/turn_row_diagnostics.test.ts",
+    "mod/tests/typed_clean.test.ts",
+    "mod/tests/typed_judge_paths.test.ts",
+    "mod/tests/typed_text.test.ts",
+    "mod/tests/typed_text_delivery.test.ts",
+    "mod/tests/typed_text_immediate.test.ts",
+    "mod/tests/typed_text_queued.test.ts",
+    "mod/tests/update.test.ts",
+    "mod/tests/upvote.test.ts",
+    "mod/tests/used_detection.test.ts",
+    "mod/tests/used_lists.test.ts",
+    "mod/tests/user_messages.test.ts",
+    "mod/tests/user_messages_consent.test.ts",
+    "mod/tests/user_messages_queue.test.ts",
+    "mod/tests/vote_band.test.ts",
+    "mod/tests/vote_command.test.ts",
+    "mod/tests/vote_direct.test.ts",
+    "mod/tests/vote_golden.test.ts",
+    "mod/tests/vote_head.test.ts",
+    "mod/tests/vote_pyfloat.test.ts",
+    "mod/tests/vote_scenarios.ts",
+    "mod/tests/vote_scope.test.ts",
+    "mod/tests/vote_target_count.test.ts",
+    "mod/tests/vote_unresolved.test.ts",
+    "mod/tests/voter_origin.test.ts",
+    "mod/tests/voter_target.test.ts",
+    "mod/tests/wake_closed_word.test.ts",
+    "mod/tests/wake_continuation.test.ts",
+    "mod/tests/weak_rejection.test.ts",
+    "tests/README.md",
+    "tests/conftest.py",
+    "tests/test_engine_origin.py",
+    "tests/test_show_receipt_http.py",
+    "tests/test_zz_no_real_log_pollution.py"
+   ],
+   "entry": [
+    "mod/tests/helpers.ts:40",
+    "tests/conftest.py:12"
+   ],
+   "called_by": [],
+   "calls": [
+    {
+     "who": "all mod components",
+     "what": "tests them",
+     "evidence": "mod/tests/helpers.ts:184"
+    }
+   ],
+   "hooks": [],
+   "reads": [],
+   "writes": [],
+   "leaves_machine": [],
+   "models": [],
+   "background": [],
+   "on_path": "no: verification",
+   "smell": [
+    "old copies of redact and trace ship inside the installed plugin: mod/tests/redact_4116/redact.ts:592, mod/tests/redact_848/redact.ts:412, mod/tests/frozen_848/trace.ts:73",
+    "python tests import pytest: tests/conftest.py:9"
+   ],
+   "unknown": [
+    "whether the suites pass; nothing was run"
+   ]
+  },
+  {
+   "id": "test-fixtures",
+   "name": "Test data",
+   "purpose": "Golden files and case tables that the tests compare against.",
+   "files": [
+    "mod/tests/fixtures/applied_cap_cases.ts",
+    "mod/tests/fixtures/brief_parity.ts",
+    "mod/tests/fixtures/client_policy_cases.ts",
+    "mod/tests/fixtures/control_pct_vectors.ts",
+    "mod/tests/fixtures/declare_classes.json",
+    "mod/tests/fixtures/declare_classes.ts",
+    "mod/tests/fixtures/declare_classes_twin.mjs",
+    "mod/tests/fixtures/email_ascii_golden.ts",
+    "mod/tests/fixtures/golden.ts",
+    "mod/tests/fixtures/golden_compact.ts",
+    "mod/tests/fixtures/hostile_rules.ts",
+    "mod/tests/fixtures/init_target_cases.ts",
+    "mod/tests/fixtures/layout_a_vectors.ts",
+    "mod/tests/fixtures/off_form_cases.ts",
+    "mod/tests/fixtures/one_key_golden.ts",
+    "mod/tests/fixtures/outcome_cases.ts",
+    "mod/tests/fixtures/perf_golden.ts",
+    "mod/tests/fixtures/permission_gate_py.ts",
+    "mod/tests/fixtures/project_context_cases.ts",
+    "mod/tests/fixtures/project_context_extra.ts",
+    "mod/tests/fixtures/prose_rule_probe.mjs",
+    "mod/tests/fixtures/redact_keywords_cases.ts",
+    "mod/tests/fixtures/redact_keywords_twin.mjs",
+    "mod/tests/fixtures/redact_matrix.ts",
+    "mod/tests/fixtures/redact_starts_cases.ts",
+    "mod/tests/fixtures/redact_targeted.ts",
+    "mod/tests/fixtures/rejection_multilingual.ts",
+    "mod/tests/fixtures/rejection_prompt_v8430.ts",
+    "mod/tests/fixtures/scale_gen.ts",
+    "mod/tests/fixtures/search_100.ts",
+    "mod/tests/fixtures/search_8.ts",
+    "mod/tests/fixtures/search_edge.ts",
+    "mod/tests/fixtures/secret_cases.ts",
+    "mod/tests/fixtures/status_shapes.ts",
+    "mod/tests/fixtures/step_status_table.ts",
+    "mod/tests/fixtures/statusline_old.ts",
+    "mod/tests/fixtures/used_cases.ts",
+    "mod/tests/fixtures/used_samples.ts",
+    "mod/tests/fixtures/verify_cases.ts",
+    "mod/tests/fixtures/vote_golden_842.ts",
+    "mod/tests/fixtures/vote_golden_judge_gates.ts",
+    "mod/tests/fixtures/vote_golden_judge_gates_capture.mjs",
+    "tests-fixtures/applied-cap/README.md",
+    "tests-fixtures/applied-cap/cases.json",
+    "tests-fixtures/client-policy/README.md",
+    "tests-fixtures/client-policy/cases.json",
+    "tests-fixtures/control-pct/vectors.json",
+    "tests-fixtures/layout-a/cohort_vectors.json",
+    "tests-fixtures/project-context/README.md",
+    "tests-fixtures/project-context/cases.json",
+    "tests-fixtures/project-context/exit-codes.json",
+    "tests-fixtures/project-context/extra-cases.json",
+    "tests-fixtures/project-context/init-target.json",
+    "tests-fixtures/project-context/verify-cases.json",
+    "tests-fixtures/redact-keywords/cases_keywords_v3.json",
+    "tests-fixtures/redact-keywords/key_words_v3.json",
+    "tests-fixtures/redact-matrix/targeted.json",
+    "tests-fixtures/redact-starts/cases.json",
+    "tests-fixtures/secret-filter/cases.json",
+    "tests-fixtures/secret-filter/hostile_rules.json",
+    "tests-fixtures/step-status/shapes.json",
+    "tests-fixtures/step-status/table.json",
+    "tests-fixtures/task-outcome/README.md",
+    "tests-fixtures/task-outcome/cases.json",
+    "tests-fixtures/task-outcome/random_cases.json",
+    "tests-fixtures/task-outcome/secret_pairs.json",
+    "tests-fixtures/task-outcome/tables.json",
+    "tests-fixtures/trace-delivery/README.md",
+    "tests-fixtures/trace-delivery/stored_cases.json"
+   ],
+   "entry": [],
+   "called_by": [
+    {
+     "who": "tests",
+     "evidence": "mod/tests/helpers.ts:1"
+    }
+   ],
+   "calls": [],
+   "hooks": [],
+   "reads": [],
+   "writes": [],
+   "leaves_machine": [],
+   "models": [],
+   "background": [],
+   "on_path": "no: verification data",
+   "smell": [
+    "large generated golden files are shipped to every user: mod/tests/fixtures/vote_golden_judge_gates.ts:1, tests-fixtures/redact-starts/cases.json:1"
+   ],
+   "unknown": []
+  },
+  {
+   "id": "docs-manifest",
+   "name": "Manifest, packaging and documents",
+   "purpose": "Plugin manifest, npm pin and lock, readme, changelog and the documentation folder.",
+   "files": [
+    ".claude-plugin/plugin.json",
+    ".claude-plugin/plugin.template.json",
+    ".gitignore",
+    "CHANGELOG.md",
+    "README.md",
+    "docs/README.md",
+    "docs/RELEASE_GATE_v8.md",
+    "docs/archive/README.md",
+    "docs/archive/v4-mcp-architecture/ACE_MCP_SETUP.md",
+    "docs/archive/v4-mcp-architecture/MCP_CLIENT_IMPLEMENTATION.md",
+    "docs/archive/v4-mcp-architecture/MCP_CLIENT_IMPLEMENTATION_NOTES.md",
+    "docs/archive/v4-mcp-architecture/MCP_TEAM_SUMMARY.md",
+    "docs/archive/v4-mcp-architecture/SUBAGENTS.md",
+    "docs/guides/CONFIGURATION.md",
+    "docs/guides/INSTALL.md",
+    "docs/guides/README.md",
+    "docs/guides/TROUBLESHOOTING.md",
+    "docs/releases/README.md",
+    "docs/releases/RELEASE_NOTES_v3.2.md",
+    "docs/releases/RELEASE_NOTES_v3.3.md",
+    "docs/technical/ADR-001-language.md",
+    "docs/technical/ARCHITECTURE.md",
+    "docs/technical/COMPONENT_MAP.json",
+    "docs/technical/README.md",
+    "docs/technical/SECURITY.md",
+    "package-lock.json",
+    "package.json"
+   ],
+   "entry": [
+    ".claude-plugin/plugin.json:1",
+    "package.json:1"
+   ],
+   "called_by": [
+    {
+     "who": "Claude Code plugin loader",
+     "evidence": ".claude-plugin/plugin.json:1"
+    },
+    {
+     "who": "engine-cli-bridge (reads the CLI pin)",
+     "evidence": "shared-hooks/utils/ace_cli_installer.py:69"
+    }
+   ],
+   "calls": [],
+   "hooks": [],
+   "reads": [],
+   "writes": [],
+   "leaves_machine": [],
+   "models": [],
+   "background": [],
+   "on_path": "no: packaging and documentation",
+   "smell": [
+    "archived v4 MCP documents ship with the plugin: docs/archive/README.md:1",
+    "file over 1,000 lines: CHANGELOG.md:1, docs/technical/ARCHITECTURE.md:1"
+   ],
+   "unknown": [
+    "docs were not read for correctness"
+   ]
+  },
+  {
+   "id": "vendored-generated",
+   "name": "Vendored packages and generated files",
+   "purpose": "Installed npm packages, Python bytecode caches and the in-use marker files; none of it is hand written source.",
+   "files": [],
+   "entry": [],
+   "called_by": [
+    {
+     "who": "engine-cli-bridge (loads the CLI and core)",
+     "evidence": "mod/io/spawn.ts:56"
+    }
+   ],
+   "calls": [],
+   "hooks": [],
+   "reads": [],
+   "writes": [],
+   "leaves_machine": [],
+   "models": [],
+   "background": [],
+   "on_path": "supports: the CLI and SDK core do the server calls",
+   "smell": [
+    "bytecode (cpython-315) lies in the installed plugin folder, written by local Python runs: shared-hooks/utils/__pycache__"
+   ],
+   "unknown": [
+    "content of node_modules and what it sends over the network; not opened",
+    "who writes .in_use (presumably Claude Code); not determined"
+   ]
+  }
+ ]
+}

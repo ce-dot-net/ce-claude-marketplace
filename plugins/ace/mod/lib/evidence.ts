@@ -8,6 +8,8 @@ import { readMarks } from './marks'
 export type ToolRec = { tool: string; action: string; result: string; failed: boolean; start_ms: number; end_ms: number
   hay?: string  // hay: the call's toolHaystack (item H2 used check), never sent in the trace
   rcls?: string  // lib/refused.ts: who refused the call, whatever the server word; local only (lib/refused.ts refusedCounts), never sent
+  hf?: 'tests' | 'other'  // lib/trace.ts hiddenFailure: the host's mark on an ok Bash step, whatever the server word; local only (hiddenCounts), never sent
+  hidden_failure?: 'tests' | 'other'  // the same mark, set only while the server announces the word hidden_failure; sent as the step's hidden_failure
   refused_by?: string  // lib/refused.ts: who refused the call, set only while the server announces the word refused_by; sent as the step's refused_by
   key?: string; dec?: boolean; intr?: true; denied?: true; seen?: true  // seen: a result was observed (trace.ts recStatus, the step status); denied: refused by a permission rule (end-outcome-2: not a failure); 8.1.3 outcome: recovery key, decisive step, interrupted (lib/trace.ts taskOutcome)
   input?: unknown; output?: unknown }  // full steps: the redacted tool input / output, sent as the step's tool_input / tool_response
@@ -18,8 +20,30 @@ export function parseAceReview(msg: string): { quality_pct: number; time_saved: 
   msg = readMarks(msg || '')
   const m = /ACE_REVIEW:\s*(\d+)/.exec(msg || '')
   if (!m) return null
-  const t = /\d+m\d*s? saved|\d+s saved|\d+ ?min/.exec(msg)
-  return { quality_pct: Number(m[1]), time_saved: t ? t[0].replace(' saved', '') : '' }
+  const t = timeSaved(msg)
+  return { quality_pct: Number(m[1]), time_saved: t !== null ? t.replace(' saved', '') : '' }
+}
+// The first `<digits>m<digits>s saved` / `<digits>m saved` / `<digits>s saved` / `<digits> min` / `<digits>min` of the text, the match of the former
+// three-way pattern: a match always starts at the start of a digit run (a start inside the run sees the same text after it), so each run is read
+// once and only the text right after it is looked at. The pattern retried from every digit of a long run that no unit follows (11.7 s at 100k).
+const DIGITS = /\d+/g
+const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9'
+export function timeSaved(msg: string): string | null {
+  DIGITS.lastIndex = 0
+  for (let m: RegExpExecArray | null; (m = DIGITS.exec(msg)); ) {
+    const e = DIGITS.lastIndex
+    let end = -1
+    if (msg[e] === 'm') {
+      let f = e + 1
+      while (isDigit(msg[f])) f++
+      if (msg[f] === 's' ? msg.startsWith(' saved', f + 1) : msg.startsWith(' saved', f)) end = msg[f] === 's' ? f + 7 : f + 6
+    }
+    if (end < 0 && msg.startsWith('s saved', e)) end = e + 7
+    if (end < 0 && msg[e] === ' ' && msg.startsWith('min', e + 1)) end = e + 4
+    if (end < 0 && msg.startsWith('min', e)) end = e + 3
+    if (end >= 0) return msg.slice(m.index, end)
+  }
+  return null
 }
 
 // patterns_used_state.eval_stats: mean confidence of the INJECTED x100 (truncated, 0..100; non-number 0), distinct RETURNED domains
@@ -61,11 +85,20 @@ export function selfEvalPrompt(a: { task: string; answer: string; ids: string[];
     'ACE_REVIEW: N% | Xm saved | one-line reason   (N = how much the patterns helped; X = minutes a human developer saved)\n' +
     'ACE_USED: the comma-separated ids of the patterns the task DEMONSTRABLY applied (visible in its tool calls or answer), or none'
 }
+// A token without its leading run of ` ' " < [ ( and then the trailing run of ` ' " > ] ) . of what is left; two index scans give the text of the
+// former anchored pattern pair, which retried from every start inside a trailing run that a letter ends (16 s at 100k)
+const LEAD_QUOTES = "`'\"<[(", TRAIL_QUOTES = "`'\">]).";
+export function trimQuotes(x: string): string {
+  let a = 0, b = x.length
+  while (a < b && LEAD_QUOTES.includes(x[a]!)) a++
+  while (b > a && TRAIL_QUOTES.includes(x[b - 1]!)) b--
+  return x.slice(a, b)
+}
 // ACE_USED ids, whitelisted against the injected set, injected order
 export function parseUsedIds(text: string, injected: string[]): string[] {
   const m = /ACE_USED:\s*([^\n]*)/.exec(readMarks(text || ''))
   if (!m) return []
-  const named = new Set(m[1]!.split(/[\s,;]+/).map(x => x.replace(/^[`'"<\[(]+|[`'">\]).]+$/g, '')).filter(Boolean))
+  const named = new Set(m[1]!.split(/[\s,;]+/).map(trimQuotes).filter(Boolean))
   return injected.filter(id => named.has(id))
 }
 
@@ -94,10 +127,10 @@ const UNIVERSAL = new Set(('git status diff log add commit checkout push pull sh
 export function toolHaystack(inputs: any[]): string {
   const parts: string[] = []
   for (const ti of inputs ?? []) if (ti && typeof ti === 'object') for (const k of TOOL_INPUT_KEYS) if (typeof ti[k] === 'string' && ti[k]) parts.push(ti[k])
-  // redacted WHOLE (before lowercasing: case-sensitive rules; through control characters), then cut to 4000 and lowercased;
-  // the caller keeps 2000 (trace.ts toolRec)
-  return redactSafe(parts.join('\n')).slice(0, 4000).toLowerCase()
+  return textHaystack(parts.join('\n'))  // the caller keeps 2000 (trace.ts toolRec)
 }
+// any text as the token test's haystack: redacted WHOLE (before lowercasing: case-sensitive rules; through control characters), then cut to 4000 and lowercased
+export const textHaystack = (text: string): string => redactSafe(String(text ?? '')).slice(0, 4000).toLowerCase()
 const qualifies = (w: string) => {
   if (cps(w).length < 4 || TOKEN_STOP.has(w)) return false
   if (w.includes('/') || w.includes('_') || w.includes('::') || /[a-z][A-Z]/.test(w)) return true

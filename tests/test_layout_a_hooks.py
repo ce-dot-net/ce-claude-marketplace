@@ -106,7 +106,7 @@ def test_i8_queue_accepts_the_hint_value(tmp_path, monkeypatch):
     assert Q._valid_entry(json.loads((qdir / ("%032x.json" % 2)).read_text()))
 
 
-def test_i3_recap_lists_layout_arms_as_own_rows():
+def test_i3_recap_has_no_evidenced_use_per_arm_section():
     import time
     import ace_insights_analyzer as I
     now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
@@ -115,8 +115,10 @@ def test_i3_recap_lists_layout_arms_as_own_rows():
         rows.append({"timestamp": now, "event": "execution", "agent_type": "main", "render_cohort": arm,
                      "used_ids_count": 2, "patterns_used_count": 5, "used_source": "tokens", "task_session_id": "t-" + arm})
     out = I.generate_text_report(rows, hours=1)
+    # 559f64a6 removed the section on purpose: neither its heading nor any per-arm row may come back, and no other output names the arms
+    assert "Evidenced use per arm" not in out and "tasks with evidenced use" not in out, out
     for arm in ("budget", "full", "budget+layout_a", "full+layout_a+hint"):
-        assert "  %s: 1/1 tasks with evidenced use" % arm in out, (arm, out)
+        assert arm not in out, (arm, out)
 
 
 # ---------- re-review: zero rendered patterns stamp nothing; PermissionDenied trace carries the stored value ----------

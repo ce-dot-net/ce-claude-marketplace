@@ -5,6 +5,57 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.35] - 2026-12-30
+
+Project text and typed lessons are cleaned before the external program sees them, the program reaches only the configured server, receipts are written only for lessons that were really shown, and `/ace-insights` can say at which station a lesson was lost.
+
+### Fixed: hidden before it leaves the machine
+
+- `/ace-bootstrap` hands the program a private cleaned copy instead of the project: only the files it reads, every text redacted; links, dot files, `.git` and secrets-named files left out; the copy removed afterwards. The preview counts what is copied, left out and hidden.
+- `/ace-bootstrap` runs the program under a network guard: it reaches only the configured ACE server; other hosts (the language library's data download) are refused and counted.
+- `/ace-bootstrap` history part runs only when a scan of the commits the program reads (each subject, the added lines as one text, merges included) finds no value; otherwise only the files part runs and the answer says how many values stopped the history. The window is always passed to the program explicitly.
+- `/ace-bootstrap` answers with each part's result, the allowed server and the guard's count; a missing count is said as unknown; a failed program run is named by one closed word.
+- `/ace-bootstrap` deletes only copies left over for more than an hour; a file left out for its size is named; more secrets file names are never copied.
+- `/ace-bootstrap` says plainly when the login has expired.
+- A lesson typed into `/ace-learn` or `/ace-delta` and every entry of `/ace-import-patterns` are redacted before the program sees them (in JSON also by key: a value under a secret-named key, a name/value pair, a secret used as a key; the typed-line hint repeats only the cleaned words); the preview says how many values were hidden. An import reaches the program on stdin, never as the file.
+
+### Fixed: receipts
+
+- A receipt is written only for a lesson the host really took into the answer; one function decides it, from the host's own answer. 8.4.34 could write a receipt for lessons that were never shown.
+- Not shown: one `show_receipt` row `not_shown` (ids only). `/ace-doctor` shows the not-shown share of the last hour.
+- Receipts no longer run inside the awaited part of the prompt hook.
+
+### Fixed: result line and step status
+
+- The result line of connected tools: failed lines unchanged, status fields in original order.
+- One shared table decides "failed" for the plugin and for `/ace-insights` (115 rows, tested on both sides).
+
+### Faster
+
+- Switch files are written only when their value changed or their stored time is old; process starts in the prompt hook, counted in the test host: first prompt 24 to 11, a later prompt 22 to 9.
+
+### New: `/ace-insights --mode stations`
+
+- For each task: used; shown not used; server returned nothing; came too late; not determinable with a closed reason. Tables of repeated failed commands (not: mistakes). "Used" is the plugin's word test, not "helped".
+- Dead sections removed from the text output (among them "Evidenced use per arm").
+
+### Logs (local only)
+
+- Times on search and action rows (`start_ms`, `arrived_ms`, `delivered_ms`, `budget_ms`), `shown_ids`, `pointed_ids` on `learn_skipped`, a time on failed keys, a row at compaction.
+
+### Inside
+
+- Component map `plugins/ace/docs/technical/COMPONENT_MAP.json` with a test: every tracked file in exactly one component.
+- The watch workflow runs the Python tests with rstest.
+
+### Known limits
+
+- A race between listing and reading a file (the text still passes the redaction).
+- Name lookups and child processes that are not node are outside the guard.
+- A hard kill leaves the copy until the next run's sweep (older than one hour).
+- The size bound per file (200,000 characters) is a placeholder.
+- After `/compact`, patterns can appear twice for one turn (fix in the version after).
+
 ## [8.4.34] - 2026-12-30
 
 Refused tool calls are told apart by who refused them and a call a person declined sends no text, show receipts are no longer dropped, and the matching of Claude Code's refusal sentences runs in linear time.

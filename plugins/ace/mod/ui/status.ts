@@ -4,12 +4,24 @@ import { num } from '../lib/pyjson'
 
 // item 2: the ONE end-of-task line (v7.1.14 "✅ [ACE] N% quality | ~Xm saved | Learning in background"), unknown parts
 // left out. Same text as the Python Stop systemMessage (ace_after_task.learn_line).
+// The digits before the first `m` that follows a digit run (whitespace between allowed), as the former unanchored minutes pattern captured them: a match
+// starts at the start of a digit run (a start inside it sees the same text after it), so each run is read once; the pattern retried from every
+// digit of a long run that no 'm' follows (bun 7.4 s at 100k). time_saved holds a digit run of the model's answer, of any length.
+export function minutesOf(t: string): string | null {
+  const digits = /\d+/g
+  for (let m: RegExpExecArray | null; (m = digits.exec(t)); ) {
+    let k = digits.lastIndex
+    while (k < t.length && /\s/.test(t[k]!)) k++
+    if (t[k] === 'm') return m[0]
+  }
+  return null
+}
 export function learnLine(review: { quality_pct?: unknown; time_saved?: unknown } | null | undefined): string {
   let line = 'ACE · learning sent'
   const pct = num(review?.quality_pct)
   if (pct !== undefined && Number.isFinite(pct)) line += ` · ${pct}%`
-  const m = /(\d+)\s*m/.exec(String(review?.time_saved ?? ''))
-  if (m && Number(m[1]) > 0) line += ` · ~${Number(m[1])}m saved`
+  const m = minutesOf(String(review?.time_saved ?? ''))
+  if (m !== null && Number(m) > 0) line += ` · ~${Number(m)}m saved`
   return line
 }
 
@@ -28,8 +40,8 @@ export function sessionTitle(patterns: any[], review?: any): string | undefined 
   conf /= n
   const top = Object.entries(helpful).sort((a, b) => b[1] - a[1])[0]
   const short = top ? top[0].split('-')[0] : ''
-  const m = /(\d+)\s*m/.exec(String(review?.time_saved ?? '').trim())
-  const roi = m && Number(m[1]) > 0 ? ` · +${m[1]}m` : ''
+  const m = minutesOf(String(review?.time_saved ?? '').trim())
+  const roi = m !== null && Number(m) > 0 ? ` · +${m}m` : ''
   const reliable = patterns.some(p => { const r = num(p.cumulative_v15_reward); return r !== undefined && !p.isAtRisk && r >= 0 }) || (top ? top[1] : 0) >= 20
   if (conf < 0.5) return `ACE low · ${n}`
   if (n >= 5 && conf >= 0.7 && reliable) return (short ? `ACE ready · ${short}` : `ACE ready · ${n}`) + roi

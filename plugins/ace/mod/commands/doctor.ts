@@ -1,5 +1,5 @@
 import { type Cmd, type Kit, json } from './kit'
-import { crashAnsweredLine, deadLines, dropLine, healthLines } from '../io/health'
+import { crashAnsweredLine, deadLines, dropLine, healthLines, receiptCounts, receiptLine } from '../io/health'
 import { lifeLines } from '../io/life'
 import { classify, globalConfigPath, problemLine, readEnv } from '../context/index'
 import { cliRun } from '../io/cli'
@@ -10,7 +10,7 @@ import { dataRoot, readSwitch } from '../io/state'
 import { CLIENT_POLICY_FILE, clientPolicyLine } from '../lib/cohort'
 // Local checks plus one status call: binding (source, path, tried, warnings), CLI, auth/server, global projectId warning.
 export const doctor: Cmd = { name: 'doctor', md: 'ace-doctor', description: 'Diagnose binding, CLI, login and server' }
-export async function doctorCmd($: any, { c, cli }: Kit): Promise<string> {
+export async function doctorCmd($: any, { c, cli, parts }: Kit): Promise<string> {
     const out: string[] = []
     const cc: any = c
     out.push(cc.bound ? `binding  ✓ ${cc.projectId} (org ${cc.orgId}) via ${cc.source}${cc.path ? ` · ${cc.path}` : ''}`
@@ -23,11 +23,14 @@ export async function doctorCmd($: any, { c, cli }: Kit): Promise<string> {
     out.push(`log root ${c.root}`)
     out.push(await logCounts($, `${c.root}/.claude/data/logs`))
     out.push(await healthLines($, `${c.root}/.claude/data/logs`))
+    if (parts) { try { out.push(parts()) } catch { /* the other lines stand */ } }  // this load's hooks and jobs: seen, never seen, failed
     out.push(...await lifeLines($, await dataRoot($)))  // 8.4.12: refused process.run, earlier sessions that never ended
     out.push(await deadLines($, await dataRoot($)))
     const root = await dataRoot($), now = await $.clock.now()
     out.push(await deliveryLine($, root, `${c.root}/.claude/data/logs`, now))
-    out.push(await dropLine($, `${c.root}/.claude/data/logs`, now, 'show_receipt', 'receipts'))  // a dropped receipt was silent for days
+    // unwritten (queued, never written) and not shown J of T (the host's answer did not hold our context): one bounded read, the same grep as before
+    const rc = await receiptCounts($, `${c.root}/.claude/data/logs`, now)
+    out.push(receiptLine(await dropLine($, `${c.root}/.claude/data/logs`, now, 'show_receipt', 'receipts'), rc))  // a dropped receipt was silent for days
     const manifest = await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`).then((t: string) => JSON.parse(t), () => null)
     const pol = cc.bound ? clientPolicyLine(await readSwitch($, root, cc.orgId, cc.projectId, CLIENT_POLICY_FILE), String(manifest?.version ?? ''), now) : undefined
     if (pol) out.push(pol)

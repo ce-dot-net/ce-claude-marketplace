@@ -5,11 +5,12 @@ import { logSubagentError, subagentRender, textFields } from './agent'
 import { armState } from './prompt'
 import { LATE_MS, search } from '../io/spawn'
 import { LAUNCHING_TOOLS, noteLaunch } from '../io/continuation'
-import { type Load, type Sess, disabled, ensure, readState, refusedByAnnounced, searchOrigin, updateState, type HookArgs, recordTool } from '../io/state'
+import { type Load, type Sess, disabled, ensure, hiddenFailureAnnounced, readState, refusedByAnnounced, searchOrigin, updateState, type HookArgs, recordTool } from '../io/state'
 import { injectedContents } from '../lib/evidence'
 import { shownScoresOf, shownUpdate } from '../lib/state'
-import { fullStepsOn, toolRec } from '../lib/trace'
+import { fullStepsOn, hiddenFailure, toolRec } from '../lib/trace'
 import { startAction, actionAtEnd } from './action_trigger'
+import { type ReceiptCall, NO_ANSWER, newReceiptCall, settleCall } from './show_receipt'
 import { markDelivered } from '../io/usermsg'
 import { noteCheck, refusedBy, takeCall } from '../lib/refused'
 
@@ -17,7 +18,7 @@ import { noteCheck, refusedBy, takeCall } from '../lib/refused'
 // result's internal `handback` fields mention it), but it exists at runtime as `SubagentHandback({ message })`
 // for subagents: matched by name, the input read untyped.
 export const HANDBACK_TOOL = 'SubagentHandback'
-export async function lateInject($: any, L: Load, s: Sess, key: string): Promise<string | null> {
+export async function lateInject($: any, L: Load, s: Sess, key: string, call?: ReceiptCall): Promise<string | null> {
   const q = L.late.get(key)
   if (q === undefined) return null
   const query = q.text
@@ -28,10 +29,12 @@ export async function lateInject($: any, L: Load, s: Sess, key: string): Promise
   const after = (L.tools.get(key) ?? []).length  // the carrying step is recorded; taken before the search, a parallel tool finishing meanwhile is a LATER step
   const tsid: string = st.task_session_id
   const sr = await search($, s, query, tsid, LATE_MS, tsid, await searchOrigin($, L, s), L)
-  if (!sr.resp) { await logSubagentError($, s, sr); return null }
-  const r = await subagentRender($, L, s, sr, query, st.agent_type ?? 'unknown', tsid, t0, st.parent_task_id, { late: true, ...textFields(q as any) })
+  const times = { start_ms: t0, arrived_ms: await $.clock.now() }  // epoch ms: the late search's start and its answer (or failure)
+  if (!sr.resp) { await logSubagentError($, s, sr, { late: true, ...times }); return null }
+  const r = await subagentRender($, L, s, sr, query, st.agent_type ?? 'unknown', tsid, t0, st.parent_task_id, { late: true, ...textFields(q as any), ...times }, call)
   await updateState($, L, s, key, { after, ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: shownScoresOf(r), renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', rendered: r.rendered, ...armState(r),
     contents: injectedContents(r.patterns, r.ids) })
+  if (call) call.ctx = r.context ?? ''  // the last step: toolCall returns it
   return r.context
 }
 // tool.check: the verdict is noted (flags only) and passed on unchanged; noting never breaks the check
@@ -67,6 +70,10 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
       const rec = word && !quiet ? toolRec(e.tool, e, r.result, true, undefined, t0, Date.now(), text, L.fullStepsEnv, by)
         : toolRec(e.tool, e, r.result, !!r.isError, r.deny ?? (quiet ? 'refused' : undefined), t0, Date.now(), text, L.fullStepsEnv, word ? by : undefined)
       if (by) rec.rcls = by  // local only (the relevance log's per-task counts), never sent
+      // the host's own mark on an ok Bash step (lib/trace.ts hiddenFailure: its reading of printed text, test runs / builds / type checks / linters only,
+      // internal to the host, absent on older hosts); counted locally always, sent only while the server announces hidden_failure; never a status change
+      const hf = hiddenFailure(e.tool as string, rec, r.result)
+      if (hf) { rec.hf = hf; if (await hiddenFailureAnnounced($, s).catch(() => false)) rec.hidden_failure = hf }
       await recordTool($, L, s, key, rec)
       // 8.4.21 proof of delivery: this main step ended after a typed text of the SAME turn, so that text was delivered with its result (io/usermsg.ts)
       if (key === 'main' && L.umWait && L.mainTurn !== undefined) await markDelivered($, L, s, await $.clock.now(), (L.tools.get('main') ?? []).length)
@@ -77,12 +84,17 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
     if (s && typeof tu === 'string' && tu && LAUNCHING_TOOLS.has(e.tool as string) && (e.tool !== 'Bash' || (e as any).run_in_background === true)) { const tsid = (await readState($, s, key))?.task_session_id; if (typeof tsid === 'string' && tsid) await noteLaunch($, L, s, 'tools', tu, { task_session_id: tsid, key, tool: e.tool as string }) }
     if ((e.tool as string) === HANDBACK_TOOL && key !== 'main' && typeof (e as any).message === 'string') L.handback.set(key, (e as any).message)
   } catch { /* accumulation never breaks a tool call */ void noteSwallowed($, L, 'tool.accumulate') }
-  const contexts: string[] = []
+  const contexts: string[] = [], lc: ReceiptCall = newReceiptCall('late')
   try {
-    const late = s && !r.deny ? await lateInject($, L, s, key) : null
+    const late = s && !r.deny ? await lateInject($, L, s, key, lc) : null
     if (late) contexts.push(late)
     const a = await actionAtEnd($, L, e, key, act, (L.tools.get(key) ?? []).length, r.deny || r.isError ? { denied: !!r.deny || quiet || word } : undefined)  // never waits for the search
     if (a) contexts.push(a)
   } catch { /* injection never breaks a tool call */ void noteSwallowed($, L, 'tool.inject') }
-  return contexts.length ? { ...r, context: [...(r.context ?? []), ...contexts] } : r
+  const ret = contexts.length ? { ...r, context: [...(r.context ?? []), ...contexts] } : r
+  // the late search's receipt: only for a context this return carries. The host answers nothing about a tool result's context (no later answer to
+  // inspect): this return is the furthest point the plugin can see (NO_ANSWER)
+  if (lc.ctx !== undefined && lc.ctx !== '' && !contexts.includes(lc.ctx)) lc.ctx = undefined
+  void settleCall($, L, lc, NO_ANSWER)
+  return ret
 }

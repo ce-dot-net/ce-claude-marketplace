@@ -67,8 +67,10 @@ test('mutated English / German key words and secret name segments, same-line and
 
 // the first key word or secret segment of an input, with each insert before, inside and after it
 const WORD = new RegExp(`(?:${[...EN, ...SEGS].map(w => w.replace(/[.\-]/g, '\\$&')).join('|')})`, 'i')
-test('mutated shared case and fixture inputs', () => {
-  const base = [...JSON.parse(CASES).map((c: any) => c.input), ...cells().map((c: any) => c.input), ...TARGETED.cells.map((c: any) => c.in)].filter((t: unknown) => typeof t === 'string') as string[]
+// one test was too big for the kit's per-test limit on a loaded machine (one call over > 10,000 texts): the SAME texts and the SAME assertion,
+// in PARTS tests by a stable index range of the base inputs; a last test proves the parts together are exactly the texts of the whole
+const sharedBase = () => [...JSON.parse(CASES).map((c: any) => c.input), ...cells().map((c: any) => c.input), ...TARGETED.cells.map((c: any) => c.in)].filter((t: unknown) => typeof t === 'string') as string[]
+const mutatedTexts = (base: string[]) => {
   const texts: string[] = []
   for (const t of base) {
     const m = WORD.exec(t)
@@ -76,6 +78,18 @@ test('mutated shared case and fixture inputs', () => {
     const a = m.index, b = a + m[0].length, mid = a + (m[0].length >> 1)
     for (const x of INSERTS) for (const p of [a, a + 1, mid, b]) texts.push(t.slice(0, p) + x + t.slice(p))
   }
-  expect(readableAgain(texts)).toEqual([])
-  expect(texts.length).toBeGreaterThan(10_000)
+  return texts
+}
+const PARTS = 8
+const partRange = (n: number, i: number) => [Math.floor(n * i / PARTS), Math.floor(n * (i + 1) / PARTS)] as const
+for (let i = 0; i < PARTS; i++) test(`mutated shared case and fixture inputs, part ${i + 1} of ${PARTS}`, () => {
+  const base = sharedBase(), [from, to] = partRange(base.length, i)
+  expect(readableAgain(mutatedTexts(base.slice(from, to)))).toEqual([])
+})
+test('mutated shared case and fixture inputs: the parts together are exactly the texts of the whole', () => {
+  const base = sharedBase(), whole = mutatedTexts(base), parts: string[] = []
+  for (let i = 0; i < PARTS; i++) { const [from, to] = partRange(base.length, i); parts.push(...mutatedTexts(base.slice(from, to))) }
+  expect(partRange(base.length, 0)[0]).toBe(0); expect(partRange(base.length, PARTS - 1)[1]).toBe(base.length)
+  expect(parts).toEqual(whole)
+  expect(parts.length).toBeGreaterThan(10_000)
 })

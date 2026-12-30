@@ -11,6 +11,7 @@
 import { pyDumps } from '../lib/pyjson'
 import { buildTrace } from '../lib/trace'
 import { healthMeta } from './health'
+import { enterPart } from './parts'
 import { nowIso, relLog } from './log'
 import { rm, run, writePrivate } from './fs'
 import { interpreter } from './python'
@@ -56,7 +57,7 @@ export async function dropVote($: any, s: Sess, v: Vote, reason: string, traceId
 // The feedback-only trace into the queue, due at once, then the detached replay. ok, or the failure class (the caller releases the claim and
 // writes the vote_dropped row). Nothing is parked, nothing is retried here: the queue retries what it holds.
 export async function queueVote($: any, L: Load | undefined, s: Sess, v: Vote): Promise<{ qid: string } | { failed: string; qid?: string }> {
-  let qid: string | undefined
+  let qid: string | undefined, sent = () => {}
   try {
     // server ruling: a feedback-only trace must not link to the voted task's search or trace (its search would be booked COLD, the task's
     // WARM credit lost): no top-level retrieval_id / session_id / task_session_id / conversation_id / agent ids / render_* here. No retrieval id
@@ -78,6 +79,7 @@ export async function queueVote($: any, L: Load | undefined, s: Sess, v: Vote): 
     const queue = pyDumps({ id: qid, root: s.root, utils, log: `${s.logs}/ace-relevance.jsonl`, cwd: s.logRoot, on: true,
       meta: { org: s.org ?? null, project: s.project, retrieval_id: null,  // the replay passes meta.retrieval_id as a flag: never set
         applied_log_ids: [], hook: 'VoteCast', agent_type: 'main', session_id: s.sessionId } })  // the meta key set is CLOSED (older versions share the folder)
+    sent = enterPart(L?.health?.parts, 'job.vote_send')  // io/parts.ts: a send really starts here (the hand-over to the queue), not at every entry
     const q = await enqueueVerified($, s, python, utils, traceFile, queue, qid, true)
     await rm($, traceFile)
     // the proof: the queue's own handed_over row; without a readable row, a file of the entry anywhere in the queue (a replay may have taken it)
@@ -86,7 +88,7 @@ export async function queueVote($: any, L: Load | undefined, s: Sess, v: Vote): 
     // a good send (ace_trace_queue.spawn_replay, through its --session-start entry without --sweep: it returns at once; a held login or a sink sends nothing)
     await run($, [python.trim(), '-I', `${utils}/ace_trace_queue.py`, '--session-start', '--cwd', s.logRoot], { timeoutMs: 5000, env: { CLAUDE_PLUGIN_DATA: s.root } }).catch(() => null)
     return { qid }
-  } catch { return { failed: 'exception', ...(qid ? { qid } : {}) } }
+  } catch { return { failed: 'exception', ...(qid ? { qid } : {}) } } finally { sent() }
 }
 // The words a person gets for a vote that was not noted (band key, /ace-up /ace-down); the reason itself is in the vote_dropped row. "try again"
 // only where a repeat can help (a transient failure); every other reason names why a repeat cannot.

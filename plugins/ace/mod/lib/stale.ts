@@ -10,8 +10,12 @@ const FILE = /^(?:[\w.-]+\/)*[\w.-]*\w\.(?:[cm]?[jt]sx?|py|sh|bash|zsh|jsonl?|md
 // Node.js, Next.js, Vue.js: a capitalised bare *.js names a framework, not a file
 const FRAMEWORK = /^[A-Z][A-Za-z0-9]*\.js$/
 // `path.ts:12` / `file.py::test` -> the path; a URL, an absolute or a `..` path never matches
+// by index, not trailing-run patterns (they retried from every start of a run that a character ends): the lesson text is cut to 600 code points only
+// where it is written, and mergeState copies earlier contents without cutting them again
+export const dropEndMarks = (s: string) => { let e = s.length; while (e > 0 && (s[e - 1] === '.' || s[e - 1] === '!' || s[e - 1] === '?')) e--; return s.slice(0, e) }
+export const dropLastToken = (s: string) => { let i = s.length; while (i > 0 && !/\s/.test(s[i - 1]!)) i--; return s.slice(0, i) }
 const fileName = (chunk: string): string | null => {
-  const c = chunk.split(':')[0]!.replace(/[.!?]+$/, '').replace(/^\.\//, '')
+  const c = dropEndMarks(chunk.split(':')[0]!).replace(/^\.\//, '')
   return c.length <= FILE_MAX && !FRAMEWORK.test(c) && !c.startsWith('-') && !c.includes('..') && FILE.test(c) ? c : null
 }
 
@@ -58,7 +62,7 @@ export async function staleCheck($: any, load: object, cwd: string, head: unknow
     const all = new Set<string>()
     const byLesson = lessons.map(id => {
       // a lesson cut at the stored cap ends in a partial word: not a name
-      const c = contents[id]!, n = lessonNames(c.length >= CONTENT_CAP ? c.replace(/\S+$/, '') : c)
+      const c = contents[id]!, n = lessonNames(c.length >= CONTENT_CAP ? dropLastToken(c) : c)
       const keys = [...n.files.map(f => 'f:' + f), ...n.idents.map(i => 'i:' + i)]
       for (const k of keys) if (all.size < MAX_NAMES) all.add(k); else if (!all.has(k)) out.capped = true
       return { id, keys, strict: new Set([...n.files.map(f => 'f:' + f), ...n.strict.map(i => 'i:' + i)]) }

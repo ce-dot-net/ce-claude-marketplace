@@ -12,12 +12,13 @@ import { type Load, type Sess, conversationArm, enqueue, injects, noteVisible, v
 import { reinjectIds } from './compose'
 import { noteReceipt } from './show_receipt'
 import { FRAMING_LINE, injectedContents } from '../lib/evidence'
-import { isValidPatternId, renderAction, rowCount, withoutIds } from '../lib/render'
+import { isValidPatternId, fateOf, renderAction, rowCount, withoutIds } from '../lib/render'
 import { shownScoresOf, shownUpdate } from '../lib/state'
 import { sanitizeResp, pyLoads } from '../lib/pyjson'
 import { CONTROL_MARK, redactSafe } from '../lib/redact'
 import { accountHome } from '../io/usermsg'
-import { cpSlice } from '../lib/text'
+import { cpSlice, dropTrailingSlashes } from '../lib/text'
+import { OFF_PROGRAMS } from '../lib/trace'
 
 export const ACTION_MS = 6000, QUERY_MAX = 400
 const FRAMED = '\n' + FRAMING_LINE
@@ -48,8 +49,8 @@ export function actionQuery(e: any, cwd: string, task: string, home?: string | (
     if (typeof f !== 'string' || !f) return null
     op = tool === 'Read' ? 'read' : tool === 'Write' ? 'write' : 'edit'
     // compared in one Unicode form (NFC): a home written decomposed (NFD, as macOS file names often are) is still home
-    const root = cwd.replace(/\/+$/, ''), lr = root.toLowerCase().normalize('NFC')
-    const homes = [home ?? []].flat().map(h => (h ?? '').replace(/\/+$/, '').toLowerCase().normalize('NFC')).filter(Boolean)
+    const root = dropTrailingSlashes(cwd), lr = root.toLowerCase().normalize('NFC')
+    const homes = [home ?? []].flat().map(h => dropTrailingSlashes(h ?? '').toLowerCase().normalize('NFC')).filter(Boolean)
     rel = (root && f.startsWith(root + '/') ? f.slice(root.length + 1) : f.startsWith('/') || f.startsWith('~') ? '' : f).normalize('NFC')  // checked and sent in NFC
     // never send: a path that climbs out (../), a Windows drive or UNC path, a backslash path; an empty cwd or '/' cannot tell project from outside
     // fail closed: only plain path characters (letters, digits, _ @ . + - space, /, and a combining mark directly after a letter, a digit or such a mark, as
@@ -70,7 +71,15 @@ export function actionQuery(e: any, cwd: string, task: string, home?: string | (
 
 const capId = (x: unknown): string | undefined => typeof x === 'string' && x.length <= 64 ? x : undefined
 export const actionOp = (tool: string) => tool === 'Read' ? 'read' : tool === 'Bash' ? 'run' : 'edit'
-export type Pending = { tsid: string; query: string; op: string; run: Promise<{ resp: any | null; ms: number; timedOut: boolean; rid?: string }>; settled?: boolean; step: number }
+// the row's subject, CLOSED: subject_tool = the tool name (a file tool or Bash: actionQuery searches for nothing else); subject = 'file' for a file tool
+// (nothing of the path), for Bash the program word when it is on the fixed program list (lib/trace.ts OFF_PROGRAMS), else 'other'
+export function actionSubject(e: any): { subject_tool: string; subject: string } {
+  const tool = String(e?.tool)
+  if (tool !== 'Bash') return { subject_tool: FILE_TOOLS.includes(tool) ? tool : 'other', subject: FILE_TOOLS.includes(tool) ? 'file' : 'other' }
+  const prog = (String(e?.command ?? '').trim().split(/\s+/)[0] ?? '').split('/').pop() ?? ''
+  return { subject_tool: 'Bash', subject: OFF_PROGRAMS.includes(prog) ? prog : 'other' }
+}
+export type Pending = { tsid: string; query: string; op: string; run: Promise<{ resp: any | null; ms: number; timedOut: boolean; rid?: string; arrivedMs?: number }>; settled?: boolean; step: number; startMs?: number; subject?: { subject_tool: string; subject: string } }
 // before next(e): claim and start. Never throws.
 export async function startAction($: any, L: Load, e: any): Promise<Pending | null> {
   try {
@@ -94,12 +103,12 @@ export async function startAction($: any, L: Load, e: any): Promise<Pending | nu
     const origin = { ...await searchOrigin($, L, s), origin: 'action', ...(arm0 ? { arm: arm0.arm === 'control' ? 'control' : 'treatment' } : {}) } as any
     const t0 = await $.clock.now()
     const run = engineSearch($, s, script, query, tsid, ACTION_MS, origin).then(async (r: any) => {
-      const ms = await $.clock.now() - t0
+      const arrivedMs = await $.clock.now(), ms = arrivedMs - t0
       const rid = typeof r?.resp?.retrieval_id === 'string' ? r.resp.retrieval_id : undefined
       const slow = ms > ACTION_MS
-      return { resp: 'resp' in r && !slow ? r.resp : null, ms, timedOut: slow || 'timeout' in r, rid }
-    }).catch(async () => ({ resp: null, ms: await $.clock.now() - t0, timedOut: false }))
-    const p: Pending = { tsid, query, op: actionOp(String(e.tool)), run, step: 0 }
+      return { resp: 'resp' in r && !slow ? r.resp : null, ms, timedOut: slow || 'timeout' in r, rid, arrivedMs }
+    }).catch(async () => { const arrivedMs = await $.clock.now(); return { resp: null, ms: arrivedMs - t0, timedOut: false, arrivedMs } })
+    const p: Pending = { tsid, query, op: actionOp(String(e.tool)), run, step: 0, startMs: t0, subject: actionSubject(e) }
     run.finally(() => { p.settled = true }).catch(() => undefined)  // read at tool ends without awaiting the search; set on either path, never an unhandled rejection
     return p
   } catch { return null }
@@ -137,7 +146,11 @@ export async function endPendingAtExit($: any, L: Load, ms: number): Promise<voi
 // after next(e): the context to add (or null). `after` = tool steps done incl. the carrying step. Never throws.
 export async function deliverAction($: any, L: Load, e: any, p: Pending, after: number, failed?: { denied: boolean }, ended?: boolean): Promise<string | null> {
   let s: Sess | null = null, label = 'unset'
-  const base = async (more: object) => relLog($, s!, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s!.sessionId, project_id: s!.project, arm: label, shown: false, patterns_injected: 0, query_len: p.query.length, source: 'mod', ...more }).catch(() => undefined)
+  // times (epoch ms, numbers only) and the closed subject on every row: start_ms the search's start, arrived_ms its answer (absent: not awaited, or the
+  // session ended first), delivered_ms the tool end that took the answer (absent when it was taken by no tool end: task or session ended, tool failed)
+  const times = (r?: { arrivedMs?: number }, delivered?: number) => ({ ...(typeof p.startMs === 'number' ? { start_ms: p.startMs } : {}), ...(typeof r?.arrivedMs === 'number' ? { arrived_ms: r.arrivedMs } : {}),
+    ...(typeof delivered === 'number' ? { delivered_ms: delivered } : {}), ...(p.subject ?? {}) })
+  const base = async (more: object) => relLog($, s!, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: s!.sessionId, project_id: s!.project, arm: label, shown: false, patterns_injected: 0, query_len: p.query.length, ...times(), source: 'mod', ...more }).catch(() => undefined)
   try {
     s = await ensure($, L)
     if (!s || await disabled($, s)) return null
@@ -149,28 +162,31 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
     const r = await p.run
     if (ended || (await readState($, S, 'main'))?.task_session_id !== p.tsid) {  // the task (or the session) ended before the answer was delivered: shown nowhere, either arm
       await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: false, task_ended: true, timed_out: r.timedOut, patterns_injected: 0,
-        retrieval_id: capId(r.rid), query_len: p.query.length, render_cohort: cohort, arm: label, shown: false, delivered_step: p.step, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+        retrieval_id: capId(r.rid), query_len: p.query.length, render_cohort: cohort, arm: label, shown: false, delivered_step: p.step, search_ms: r.ms, ...times(r), ...(r.resp ? fateOf(r.resp, { all: 'held_task_ended' }) : {}), source: 'mod' }).catch(() => undefined)
       await noteReceipt($, L, S, { rid: r.rid, origin: 'action', tsid: p.tsid })  // nothing shown
       return null
     }
     if (!r.resp) {  // timeout / crash / too slow / rejected: still one row (counts, booleans, ids only)
       await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: false, timed_out: r.timedOut, patterns_injected: 0,
-        retrieval_id: capId(r.rid), query_len: p.query.length, render_cohort: cohort, arm: label, shown: false, delivered_step: p.step, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+        retrieval_id: capId(r.rid), query_len: p.query.length, render_cohort: cohort, arm: label, shown: false, delivered_step: p.step, search_ms: r.ms, ...times(r), source: 'mod' }).catch(() => undefined)
       return null
     }
     if (!injects(arm)) {  // control (or an unreadable arm): the search ran, nothing is shown, no state is touched; ids only in the row
       await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: true, arm: label, shown: false, retrieval_id: capId(r.resp.retrieval_id),
-        lesson_ids: (r.resp.similar_patterns ?? []).map((x: any) => x?.id).filter((x: unknown) => isValidPatternId(x) && capId(x)).slice(0, 50), query_len: p.query.length, patterns_injected: 0, render_cohort: cohort, ...serverFields(r.resp), delivered_step: p.step, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+        lesson_ids: (r.resp.similar_patterns ?? []).map((x: any) => x?.id).filter((x: unknown) => isValidPatternId(x) && capId(x)).slice(0, 50), query_len: p.query.length, patterns_injected: 0, render_cohort: cohort, ...serverFields(r.resp), ...fateOf(r.resp, { all: arm ? 'held_control_arm' : 'held_arm_unset' }), delivered_step: p.step, search_ms: r.ms, ...times(r, await $.clock.now()), source: 'mod' }).catch(() => undefined)
       await noteReceipt($, L, S, { rid: r.resp.retrieval_id, origin: 'action', tsid: p.tsid })  // nothing shown
       return null
     }
+    let fate: ReturnType<typeof fateOf> = fateOf(r.resp, { all: 'held_task_ended' })  // the relevance row's fate of every returned lesson (log only)
     const out = await enqueue(L, `visible:${S.sdir}:main`, async () => {
       const cur = await readState($, S, 'main')
       if (cur?.task_session_id !== p.tsid) return null  // the task moved on while the search ran
       const seen = new Set([...await visibleIds($, S, 'main'), ...await reinjectIds($, L, S)])
       const resp = withoutIds(r.resp, seen)
+      fate = fateOf(r.resp, { seen })
       if (!rowCount(resp)) return null
       const rd = renderAction(resp, p.op, FRAMED, undefined, r.resp)
+      fate = fateOf(r.resp, { shown: rd?.shown ? rd.ids : [], seen })
       if (!rd?.shown) return null
       await noteVisible($, L, S, 'main', rd.ids)
       await updateState($, L, S, 'main', { after, ids: rd.ids, rlog: rd.rlog, shown: shownUpdate(r.resp.retrieval_id, rd, false), scores: shownScoresOf(rd), tsid: p.tsid, expectTask: p.tsid,
@@ -179,9 +195,11 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
     })
     // from here the rendered context is returned whatever happens: shown without a receipt or row is the harmless direction, a receipt with ids for text never returned is not
     try { await noteReceipt($, L, S, { rid: r.resp.retrieval_id, origin: 'action', ids: out?.shown ? out.ids : [], rlog: out?.shown ? out.rlog : {}, tsid: p.tsid }) } catch { /* shown, no receipt */ }
+    const shownIds = out?.shown ? out.ids.filter(isValidPatternId) : []  // as the prompt search row's shown_ids: valid ids, shown order, absent when none
     try {
       await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: true, arm: label, shown: !!out, retrieval_id: capId(r.resp.retrieval_id), query_len: p.query.length, patterns_injected: out?.ids.length ?? 0,
-        ...renderStats(out?.context, out?.gate, out?.shown, out?.profile), render_cohort: cohort, ...serverFields(r.resp), delivered_step: p.step, search_ms: r.ms, source: 'mod' })
+        ...renderStats(out?.context, out?.gate, out?.shown, out?.profile), render_cohort: cohort, ...serverFields(r.resp), ...fate, delivered_step: p.step, search_ms: r.ms, ...times(r, await $.clock.now()),
+        ...(shownIds.length ? { shown_ids: shownIds } : {}), source: 'mod' })
     } catch { /* the row (or its arguments) failed: the context still goes out */ }
     return out?.context ?? null
   } catch { if (s) await base({ ok: false, timed_out: false }); return null }  // a throw while delivering: one row, the tool result stays as it was

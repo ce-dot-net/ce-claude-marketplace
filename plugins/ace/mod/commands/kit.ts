@@ -5,10 +5,11 @@ import { cap, cliRun, type CliResult } from '../io/cli'
 import { execExport, execPending } from '../io/pending'
 import { releaseAuth } from '../io/auth'
 import { dataRoot } from '../io/state'
+import { cleanText } from '../lib/clean'
 import type { AcePending } from '../types/index.d'
 
 const PENDING = { plugin: 'ace', key: 'pending' } as const
-export type Kit = { c: Ctx, args: string, cli: (argv: string[], o?: { stdin?: string, timeoutMs?: number }) => Promise<CliResult>, approved?: boolean, sess?: () => Promise<any>, shown?: (rid: unknown, logIds: unknown[], delivered: number) => Promise<void> }  // 8.4.25: /ace-search reports what it displayed (the show receipt)
+export type Kit = { c: Ctx, args: string, cli: (argv: string[], o?: { stdin?: string, timeoutMs?: number }) => Promise<CliResult>, approved?: boolean, sess?: () => Promise<any>, shown?: (rid: unknown, logIds: unknown[], delivered: number) => Promise<void>, parts?: () => string }  // parts: /ace-doctor's line of this load's fired counters (io/parts.ts); 8.4.25: /ace-search reports what it displayed (the show receipt)
 export type Cmd = { name: string, md?: string, description: string, argumentHint?: string, bound?: boolean }
 
 export function kitCli($: any, c: Ctx) {
@@ -48,7 +49,7 @@ export async function approveOrHint($: any, k: Kit, cmd: Cmd, before: any, text:
   if (!text.includes(CONFIRM_MARK)) return text
   const p: any = ((await $.state.get(PENDING)) as any).value
   if (!p) return text
-  const line = `/${cmd.md} ${k.args.trim()}`.trim() + ' --approved'
+  const line = `/${cmd.md} ${cleanText(k.args.trim())?.text ?? '[redacted]'}`.trim() + ' --approved'  // the person's words, cleaned: the hint never echoes a value
   if (!k.approved) return `${text}\nOr type: ${line}`
   if (band && BAND_KINDS.includes(p.kind)) return band(p)
   if (band && p.kind === 'bind') return same(before, p) ? band(p)
@@ -62,7 +63,6 @@ export async function approveOrHint($: any, k: Kit, cmd: Cmd, before: any, text:
 }
 export { cap }
 export const oneLine = (t: unknown, n = 160) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
-export function patternLines(ps: any[]): string {
-  return ps.map((p, i) => `${i + 1}. ${oneLine(p.content, 400)}\n   ${p.domain ?? '-'} · ${p.section ?? '-'} · reward ${p.cumulative_v15_reward ?? 0}`
-    + (p.match_factors?.bandit_rank ?? p.bandit_rank ? ` · rank ${p.match_factors?.bandit_rank ?? p.bandit_rank}` : '')).join('\n')
-}
+export const patternLine = (p: any, i: number) => `${i + 1}. ${oneLine(p.content, 400)}\n   ${p.domain ?? '-'} · ${p.section ?? '-'} · reward ${p.cumulative_v15_reward ?? 0}`
+    + (p.match_factors?.bandit_rank ?? p.bandit_rank ? ` · rank ${p.match_factors?.bandit_rank ?? p.bandit_rank}` : '')
+export function patternLines(ps: any[]): string { return ps.map(patternLine).join('\n') }

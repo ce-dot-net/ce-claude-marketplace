@@ -182,7 +182,22 @@ export function mergeState(prior: any, u: StateUpdate): any {
 
 // DESIGN §32: ace_search_cache key (sha256 of project \x1f kind \x1f normalized query), same file as the Python chain.
 export const REUSE_TTL_MS = 15 * 60_000
-export const normalizeQuery = (q: string) => String(q ?? '').replace(/<task-id>[\s\S]*?<\/task-id>/gi, ' ').split(/\s+/).filter(Boolean).join(' ').toLowerCase()
+// every <task-id>...</task-id> (ASCII case ignored, the shortest one) becomes one space, by indexOf on an ASCII-lowercased copy of the same length:
+// a lazy pattern searched to the end from every opener without a closer (251 ms at 100k); an opener with no closer after it ends the loop
+function dropTaskIds(q: string): string {
+  const low = q.replace(/[A-Z]+/g, x => x.toLowerCase())
+  let out = '', at = 0
+  for (;;) {
+    const i = low.indexOf('<task-id>', at)
+    if (i < 0) break
+    const j = low.indexOf('</task-id>', i + 9)
+    if (j < 0) break
+    out += q.slice(at, i) + ' '
+    at = j + 10
+  }
+  return out + q.slice(at)
+}
+export const normalizeQuery = (q: string) => dropTaskIds(String(q ?? '')).split(/\s+/).filter(Boolean).join(' ').toLowerCase()
 // 8.4.12: the org is part of the key (an entry of another org, or an old key without it, never matches and is pruned at its TTL)
 export const reuseKey = (org: string | undefined, project: string, kind: string, query: string) => sha256Hex([org ?? '', project, kind, normalizeQuery(query)].join('\x1f'))
 export const reuseEnabled = (raw: unknown, kind: string) => (raw == null ? 'subagent' : String(raw)).split(',').map(x => x.trim()).includes(kind)

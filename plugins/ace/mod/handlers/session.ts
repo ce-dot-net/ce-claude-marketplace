@@ -11,6 +11,7 @@ import { autoUpdate } from '../io/update'
 import { ORPHAN_MS, enter, markEnded, noteSwallowed, sweepOrphans } from '../io/health'
 import { crashNotice } from '../io/life'
 import { drainReceipts } from '../io/receipt_queue'
+import { unwrittenAtExit } from './show_receipt'
 import { endRow, nowIso, relLog } from '../io/log'
 import { readJson } from '../io/fs'
 import { pyLoads } from '../lib/pyjson'
@@ -97,7 +98,7 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
       // SESSION (not at unload): the typed texts stay in their buffer for a later task of this conversation
       if (!unload) await countUnsent($, s).catch(() => {})  // 8.4.21: typed texts that never travelled are counted
       // LOAD (also at unload): mod-ended says this load ended cleanly (no false crash notice for a re-enable after 10 min); the next load's register() resets it
-      await markEnded($, L, s)  // a clean end: the next session.start of this project reads it
+      await markEnded($, L, s, unload ? 'unload' : 'session_end')  // a clean end: the next session.start of this project reads it
       if (!unload) {  // SESSION from here: the end rows and the folder removal
       // A detached learn may still run (it owns its lock): keep the dir until the lock is stale, as ace_session_end.py.
       // 8.4.17: a main task still on disk (and a learn-deferred file) when the session goes ends here: one row per session end (rows only)
@@ -132,8 +133,11 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
       session_id: s.sessionId, source: 'mod' }).catch(() => {})
   } } catch { /* never block the exit */ }
   // LOAD (also at unload): bounded sends of receipts due now; what is left stays on disk for the next load or session
-  // 8.4.25: the show receipts due now, LAST and bounded: at most 2 sends, raced against a 4 s deadline (a hung send never holds the exit; the rest waits for the next start)
-  try { if (s) { const deadline = new Promise<void>(r => { $.clock.after(4000, () => r()) }); await Promise.race([drainReceipts($, L, s, { force: true, perRun: 2, legacy: true }), deadline]) } } catch { /* never block the exit */ }
+  // 8.4.25: the show receipts due now (the hook calls' settled receipts written first: handlers/show_receipt.ts settleCall), LAST and bounded: at most 2 sends,
+  // raced against a 4 s deadline (a hung send never holds the exit; the rest waits for the next start). Notes still unwritten then (the race lost, or no
+  // session to drain for) are counted: one not_written row per session, so a loss is visible as missing, never as "not used".
+  try { const deadline = new Promise<void>(r => { $.clock.after(4000, () => r()) }); await Promise.race([(L.receiptFlush ?? Promise.resolve()).then(() => s ? drainReceipts($, L, s, { force: true, perRun: 2, legacy: true }) : undefined), deadline]) } catch { /* never block the exit */ }
+  try { await unwrittenAtExit($, L) } catch { /* never block the exit */ }
   // LOAD (also at unload): this load's memory
   L.tools.clear(); L.toolBytes?.clear(); L.toolBudgetFull?.clear(); L.turnAnchor.clear(); L.spawnPrompts.clear(); L.late.clear(); L.agentTypes.clear(); L.earlyStart.clear()
   L.agentEffort.clear(); L.sess = null

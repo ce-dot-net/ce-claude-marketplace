@@ -13,6 +13,7 @@ import { appliedControlPct, normalizeVariant } from '../lib/cohort'
 import { cohortEnv } from '../io/state'
 import { pyDumps } from '../lib/pyjson'
 import { safeComponent as safe } from '../lib/state'
+import { dropTrailingSlashes } from '../lib/text'
 import { FALLBACK_ON_3, detachedLearnArgv, learnArgv, reclaimTrace } from '../lib/trace'
 import { DEBOUNCE_S, isInfraReason, permissionTrace } from '../lib/permission'
 import { noteJudge } from '../lib/refused'
@@ -67,7 +68,7 @@ async function gate($: any, L: Load, e: { tool: string; input: unknown }) {
   const qid = uuid(), body = pyDumps(trace)
   const sinkEnv = (await $.env.get('ACE_TRACE_SINK'))?.trim()
   if (sinkEnv) {  // nothing is sent (as the learn path)
-    const dir = /^file:(\/.+)$/.exec(sinkEnv)?.[1]?.replace(/\/+$/, '')
+    const sinkPath = /^file:(\/.+)$/.exec(sinkEnv)?.[1], dir = sinkPath === undefined ? undefined : dropTrailingSlashes(sinkPath)
     const sunk = dir ? await run($, ['/bin/sh', '-c', SINK_WRITE_SH, 'sh', `${dir}/ace-trace-${qid}.json`], { stdin: body }) : null
     await relLog($, s, { timestamp: await nowIso($), event: 'trace_sinked', hook: 'PermissionDenied', session_id: s.sessionId, trace_id: qid, path: dir ? `${dir}/ace-trace-${qid}.json` : null,
       bytes: body.length, error: !!dir && sunk?.exitCode === 0 ? null : 'sink_write_failed', source: 'mod' })

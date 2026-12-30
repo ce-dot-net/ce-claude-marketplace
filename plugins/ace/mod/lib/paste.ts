@@ -1,7 +1,7 @@
 // 8.4.21: the ONE shaping of text a person sent that may hold pastes: the task text (lib/state.ts, lib/trace.ts) and every typed text, follow-up and queue
 // entry (io/usermsg.ts). Claude Code writes a paste as <pasted_content id="N">…</pasted_content id="N">. Server rule: a paste never arrives unmarked.
 // Order: redact the full raw text once (final: no later step reads raw text) -> one strict scan -> shape each part -> cut by whole parts from the end.
-import { redactSafe } from './redact'
+import { dropMarks, redactSafe } from './redact'  // dropMarks: the marks of hasWords, linear (a label class rescanned per mark)
 import { cps } from './text'
 import { DENSE_G, denseCount } from './script'
 
@@ -69,9 +69,8 @@ function split(red: string, raw: string): Piece[] | null {
   return out
 }
 
-const MARKS = /\[(?:redacted(?::[^\]\s]*)?|pasted block, \d+ chars)\]/g
 const MARK_AT = /^\[(?:redacted(?::[^\]\s]*)?|pasted block, \d+ chars)\]/
-const hasWords = (s: string) => /[\p{L}\p{N}]/u.test(s.replace(MARKS, ' ').replace(/‹[\s/]*pasted_content[^<>‹]*>?/gi, ' '))
+const hasWords = (s: string) => /[\p{L}\p{N}]/u.test(dropMarks(s, true).replace(/‹[\s/]*pasted_content[^<>‹]*>?/gi, ' '))
 
 export type Shaped = { text: string; truncated: boolean; truncated_chars: number; pasted: number; prose: number; own: boolean }  // own: words of his are in the text
 // `red`: the redacted text. A STORED shaped text (the task text at learn time) is passed as its own `red`: cut only, never redacted a second time (a second
@@ -124,7 +123,11 @@ export function shapeTask(raw: string, max: number, red?: string): Shaped | null
   if (parts && !parts.some(p => p.id === undefined && p.text.match(STRICT))) return parts.length > 1 ? shapeParts(parts, max) : null
   return shapeParts(oneBlock(r, raw), max)
 }
-const OPEN = /<pasted_content\s+(?:[^<>]*>|(?=[^\s>/]))/gi, CLOSE = /<\s*\/\s*pasted_content(?:[^<>]*>)?/gi
+// (?!\s): the whitespace run after the name is taken whole and never given back; giving it back could never make a match (the tag's end search
+// sees the same text, the lookahead sees whitespace), only retry that search per split: an unclosed tag before a long run took seconds
+const OPEN = /<pasted_content\s+(?!\s)(?:[^<>]*>|(?=[^\s>/]))/gi, CLOSE = /<\s*\/\s*pasted_content(?:[^<>]*>)?/gi
+// the opening tags of a text (matchAll: OPEN is global, so no caller shares its lastIndex)
+export const pasteOpens = (s: string) => [...s.matchAll(OPEN)]
 function oneBlock(r: string, raw: string): Piece[] {
   const opens = [...r.matchAll(OPEN)], closes = [...r.matchAll(CLOSE)]
   // redaction took ANY tag: no surviving tag says where a paste begins or ends, so the whole message is the marker

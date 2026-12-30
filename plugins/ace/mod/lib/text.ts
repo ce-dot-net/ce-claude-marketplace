@@ -19,8 +19,22 @@ export const LEADING_REMINDER = /^(?:\s*<system-reminder>[\s\S]*?<\/system-remin
 // A fixed list (no setting, no env switch): projects-relay, observer and observer-activity can originate outside the user's own sessions and stay skipped.
 export const LEARNED_MACHINE_ORIGINS = new Set(['scheduled-trigger', 'coordinator', 'peer', 'peer-send-message'])
 // the inner text of a machine message: the wrapper tags and a leading [SYSTEM NOTIFICATION ...] marker never reach the query, state or trace
-export const stripMachineWrapper = (t: string) => String(t ?? '')
-  .replace(/<\/?(?:cross-session-message|agent-message|task-notification)\b[^>]*>/gi, ' ')
+// Each wrapper tag (opening or closing, its attributes up to the first '>') becomes one space. A tag search with a class up to '>' scanned
+// to the end from every opener that has no '>' after it (1 s at 100k); one indexOf per tag gives the same text: a head with no '>' after it
+// means no later head has one either.
+const WRAPPER_HEAD = /<\/?(?:cross-session-message|agent-message|task-notification)\b/gi
+function dropWrapperTags(t: string): string {
+  let out = '', at = 0
+  WRAPPER_HEAD.lastIndex = 0
+  for (let m: RegExpExecArray | null; (m = WRAPPER_HEAD.exec(t)); ) {
+    const end = t.indexOf('>', WRAPPER_HEAD.lastIndex)
+    if (end < 0) break
+    out += t.slice(at, m.index) + ' '
+    at = WRAPPER_HEAD.lastIndex = end + 1
+  }
+  return out + t.slice(at)
+}
+export const stripMachineWrapper = (t: string) => dropWrapperTags(String(t ?? ''))
   .replace(/^\s*\[system notification[^\]]*\]/i, ' ').trim()
 // the raw text's leading wrapper, a closed word for log rows (never text)
 export const wrapperOf = (t: string): 'agent_message' | 'cross_session' | 'notification' | 'none' => {
@@ -95,3 +109,11 @@ export function subagentBrief(prompt: string): string {
 // Its first 500 code points: the skip rules and the learn's trivial gate (always), and the search text of the form head500 (lib/search_text.ts).
 export const SUBAGENT_QUERY_MAX = 500
 export const subagentQuery = (prompt: string): string => cpSlice(subagentBrief(prompt), SUBAGENT_QUERY_MAX)
+
+// the text without its trailing run of '/' (an index scan: a trailing-slash pattern retried from every '/' of a run that a character ends; quadratic on a
+// path the model or an env value names)
+export function dropTrailingSlashes(s: string): string {
+  let e = s.length
+  while (e > 0 && s[e - 1] === '/') e--
+  return s.slice(0, e)
+}

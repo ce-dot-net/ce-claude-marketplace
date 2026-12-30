@@ -1,7 +1,7 @@
 // Learn side (ace_after_task + trace_truncate): tool records, trivial/substantial gates, trace build + truncate,
 // learn argv and the detached learn launcher. Pure: no `$`, no I/O.
 import { pyDumps } from './pyjson'
-import { cpSlice, isMachinePrompt } from './text'
+import { cpSlice, dropTrailingSlashes, isMachinePrompt } from './text'
 import { APPLIED_LOG_IDS_CAP, coveredBy, shownByRetrieval, shownUnion, toolHaystack, type ToolRec } from './evidence'
 import { APPEND_SH } from './sh'
 import { sha256Hex } from './cohort'
@@ -14,13 +14,20 @@ import { deepRedact, redact, redactSafe } from './redact'  // secret redaction (
 // what stays is machine text and shell commands (the same in every language)
 const TRIVIAL = [/<command-message>ace[:\-]/i,
   /git\s+(status|log|diff|branch|show)\s*$/i, /^ls\s/i, /^cat\s/i, /^head\s/i, /^tail\s/i,
-  /caveat:.*messages below were generated/i, /^plugin\s*$/i]
+  /^plugin\s*$/i]
+// 'caveat:' and, later on the same line, 'messages below were generated' (case ignored; a line ends at \n \r U+2028 U+2029). One indexOf per
+// line instead of a pattern that ran to the line's end and back from every 'caveat:' on it (2.2 s at 100k). Only the first 'caveat:' of a line
+// counts: a later one leaves less room after it.
+export const caveatLine = (t: string) => t.toLowerCase().split(/[\n\r\u2028\u2029]/).some(l => {
+  const i = l.indexOf('caveat:')
+  return i >= 0 && l.includes('messages below were generated', i + 7)
+})
 // an ace command (the names isNoTaskCommand calls ace: ace, ace-x, ace:x) or /plugin is trivial only as the WHOLE trimmed text: one line, the slash
 // command first, at most its own arguments; a bare name (ace-status) only alone. A mention in a sentence or a command plus more lines is real work.
 const COMMAND_ONLY = /^(?:\/(?:ace(?:[:-][\w:-]*)?|plugin)(?:[ \t][^\n]*)?|ace[:-][\w:-]+)$/
 // Python re.search without MULTILINE/DOTALL: '.' stops at newlines, '^'/'$' anchor the whole string.
 export const isTrivialTask = (t: string, extra: string[] = []) =>
-  isMachinePrompt(t.toLowerCase(), extra) || TRIVIAL.some(r => r.test(t.toLowerCase())) || COMMAND_ONLY.test(t.toLowerCase().trim())
+  isMachinePrompt(t.toLowerCase(), extra) || TRIVIAL.some(r => r.test(t.toLowerCase())) || caveatLine(t.toLowerCase()) || COMMAND_ONLY.test(t.toLowerCase().trim())
 
 const STATE_CHANGING = ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit']
 // v8: a state-changing tool, or a research task of >= MIN_RESEARCH_CALLS calls of any kind (Read/Grep/WebFetch/Agent...)
@@ -35,7 +42,7 @@ export const hasSubstantialWork = (tools: ToolRec[]) =>
   tools.length >= MIN_RESEARCH_CALLS || tools.some(t => DELEGATING.has(t.tool) || STATE_CHANGING.some(s => t.tool.includes(s)))
 
 // One trajectory step, summarized when the call settles (results can be huge; Python keeps them in sqlite).
-const base = (p: any) => redactSafe(String(p ?? 'unknown file').replace(/\/+$/, '').split('/').pop() ?? '')
+const base = (p: any) => redactSafe(dropTrailingSlashes(String(p ?? 'unknown file')).split('/').pop() ?? '')
 // cuts by code point (never a lone surrogate at the cut); n code points fit in 2n units, so only those are read
 const cpHead = (s: string, n: number) => s.length > n ? cpSlice(s.slice(0, 2 * n), n) : s
 const cut = (s: string, n: number) => { const h = cpHead(s, n); return h.length < s.length ? h + '...' : s }
@@ -58,7 +65,11 @@ export function summarizeAction(tool: string, i: any): string {
 // Mirrors summarize_tool_response on the PostToolUse tool_response shape; the mod sees the tool's
 // structured result plus isError/deny, so failed and denied calls (which Python only sees via
 // PostToolUseFailure / not at all) are recorded too.
-export function summarizeResult(tool: string, res: any, isError = false, denied?: string, text?: string): string {
+// A table looked up by a tool / level name: its OWN keys only (a name like constructor or __proto__ is no entry).
+function ownGet<T>(t: Readonly<Record<string, T>>, k: string): T | undefined { return Object.prototype.hasOwnProperty.call(t, k) ? t[k] : undefined }
+
+// fallback: what the written-out-object branches give instead of the object (toolRec: the redacted text of an ok step); absent = the object as released
+export function summarizeResult(tool: string, res: any, isError = false, denied?: string, text?: string, fallback?: string): string {
   if (denied) return 'Error: denied'  // round 6: a tool.call deny (another plugin's function hook) never sends its reason (it can echo the command); a refusal CC reports as a tool error (PreToolUse command hook, settings deny rule, auto-mode check) is isError and keeps its redacted text below
   // 8.1.3: secrets out before any cut
   if (typeof res === 'string') res = redactSafe(res)
@@ -74,9 +85,9 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
   if (tool === 'Read') { const c = res.file?.content ?? res.content ?? ''; return `Read ${c ? c.split('\n').length : 0} lines` }
   if (tool === 'Bash' && exitCode(res)) return `Exit code ${exitCode(res)}`
   if (tool === 'Bash') { const first = String(res.stdout || '').split('\n')[0]!; return res.stdout ? (cut(first, 60) || 'Success') : 'Success' }
-  if (tool === 'Grep' || tool === 'Glob') { const f = res.filenames ?? res.files; return Array.isArray(f) ? `Found ${f.length} files` : cut(JSON.stringify(res), 100) }
+  if (tool === 'Grep' || tool === 'Glob') { const f = res.filenames ?? res.files; return Array.isArray(f) ? `Found ${f.length} files` : cut(fallback ?? JSON.stringify(res), 100) }
   if (tool === 'Task' || tool === 'Agent') return 'Task completed'
-  return cut(JSON.stringify(res), 100)
+  return cut(fallback ?? JSON.stringify(res), 100)
 }
 
 // ---------- 8.1.3 task outcome (docs/technical/ARCHITECTURE.md "Task outcome"; parity: ace_after_task.py, fixture tests-fixtures/task-outcome) ----------
@@ -173,11 +184,13 @@ const normHash = (text: string) => sha256Hex(text.split(/[ \t\n\r\x0b\x0c]+/).fi
 const suspicious = (tok: string) => tok.includes('://') || tok.includes('@') || LONG_RUN.test(tok) || redact(tok) !== tok
 const count = (x: string, c: string) => x.split(c).length - 1
 // A word without quotes, braces and unbalanced outer parentheses ('make)' -> 'make', 'f()' stays).
-function clean(x: string): string {
+// Counted once, then trimmed by index: a recount per removed bracket made a word of closing brackets quadratic (2.6 s at 20k).
+export function clean(x: string): string {
   x = pyStrip(x.replace(/["']/g, ''), '{}')
-  while (x.endsWith(')') && count(x, ')') > count(x, '(')) x = x.slice(0, -1)
-  while (x.startsWith('(') && count(x, '(') > count(x, ')')) x = x.slice(1)
-  return x
+  let open = count(x, '('), close = count(x, ')'), a = 0, b = x.length
+  while (b > a && x[b - 1] === ')' && close > open) { b--; close-- }
+  while (a < b && x[a] === '(' && open > close) { a++; open-- }
+  return x.slice(a, b)
 }
 const writesTo = (t: string) => !!t && t !== '/dev/null' && !t.startsWith('&')
 
@@ -253,7 +266,7 @@ function stageFamily(text: string): [string, boolean, string] {
       if (x.startsWith('-')) { if (first === 'git' && (x === '-C' || x === '-c') && rest.length) rest.shift(); continue }
       if (/[ \t\n]/.test(x)) continue  // a quoted string is no subcommand or script
       sus = suspicious(x)
-      tok = x.replace(/\/+$/, '').split('/').pop() || x
+      tok = dropTrailingSlashes(x).split('/').pop() || x
       break
     }
     if (tok && !sus) {
@@ -403,7 +416,7 @@ export function offStep(tool: unknown, status: unknown, action: unknown, result:
   const act = st === 'denied' || a === `Denied ${t}` ? `Denied ${t}`
     : t === 'Bash' ? `Ran ${offCommand(a.includes(' :: ') ? a.slice(a.indexOf(' :: ') + 4) : a.startsWith('Ran ') ? a.slice(4) : '')}`  // the command part of the full label, or an off-form step again
     : t === 'Read' || t === 'Edit' || t === 'Write' ? (/^(Read|Edited|Wrote) /.test(a) ? a : t)
-    : OFF_WORD[t] ?? `Called ${t}`
+    : ownGet(OFF_WORD, t) ?? `Called ${t}`
   if (st !== 'ok' && st !== 'failed') return [act, st]
   const m = t === 'Bash' ? /^(?:(?:Error: )?Exit code |exit )(\d{1,3})(?!\d)/.exec(r)
     : st === 'ok' && t === 'Read' ? /^(?:Read )?(\d+) lines$/.exec(r) : st === 'ok' && (t === 'Grep' || t === 'Glob') ? /^(?:Found )?(\d+) files$/.exec(r) : null
@@ -447,22 +460,135 @@ const EVENT_KEYS = new Set(['tool', 'agentId', 'agent_id', 'toolUseId', 'tool_us
   'sessionId', 'session_id', 'toolName', 'tool_name', 'hookEventName', 'hook_event_name', 'permissionMode', 'permission_mode'])
 const stepInput = (tool: string, input: any) => {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return deepRedact(input ?? null)
-  const allow = TOOL_INPUT_KEYS[tool]
+  const allow = ownGet(TOOL_INPUT_KEYS, tool)
   return deepRedact(Object.fromEntries(Object.entries(input).filter(([k]) => allow ? allow.includes(k) : !EVENT_KEYS.has(k))))
 }
-// What the model saw: the result's text when there is one, else the structured result; a denial is its message.
-const stepOutput = (res: any, text?: string) => typeof text === 'string' && text ? redactSafe(text) : deepRedact(res ?? null)  // a denied call never gets here (toolRec)
+// What the model saw: the result's text when there is one, else the structured result (resultView: named fields only); a denial is its message.
+const hasText = (text?: string) => typeof text === 'string' && !!text
+const stepOutput = (res: any, text?: string) => hasText(text) ? redactSafe(text!) : deepRedact(res ?? null)  // a denied call never gets here (toolRec)
+
+// A result OBJECT: only these fields of it go into the step's tool_response (without text) and its result line, per tool, from Claude Code's
+// result types. Left out on purpose: paths of temporary or persisted output files, ids of background work, diffs, the whole old file, the input
+// repeated, internal flags and anything the host marks @internal (hiddenRunFailure among them). 'a.b' = field b of the object under a. A value passes
+// when it is a string, number or boolean; REDUCE names the structured ones and the lists (file lists keep their strings / numbers / booleans). Connected tools (mcp__)
+// and every tool without an entry: the fixed word NO_TEXT_RESULT, nothing of the object; an ARRAY result without text: the fixed word for every tool.
+export const RESULT_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  Bash: ['stdout', 'stderr', 'interrupted', 'returnCodeInterpretation', 'exit_code', 'exitCode', 'error'],
+  ToolSearch: ['query', 'matches'],
+  Read: ['type', 'file.filePath', 'file.content', 'file.numLines', 'file.startLine', 'file.totalLines'],
+  Edit: ['filePath', 'replaceAll', 'userModified', 'staged', 'message'],
+  Write: ['type', 'filePath', 'userModified', 'staged'],
+  NotebookEdit: ['notebook_path', 'cell_id', 'cell_type', 'edit_mode', 'error'],
+  Grep: ['mode', 'filenames', 'files', 'numFiles', 'content', 'numLines'],
+  Glob: ['filenames', 'files', 'numFiles', 'truncated'],
+  WebFetch: ['url', 'code', 'codeText', 'result'],
+  WebSearch: ['query', 'results'],
+  Agent: ['status', 'content'],
+  Task: ['status', 'content'],
+}
+export const NO_TEXT_RESULT = '[no text result]'
+const own = (o: any, k: string) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, k)
+const scalar = (v: any) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+const plain = (v: any) => scalar(v) ? v : undefined
+const scalarList = (v: any) => scalar(v) ? v : Array.isArray(v) ? v.filter(scalar) : undefined  // a field the host types as a list
+const strs = (o: any, ks: string[]) => Object.fromEntries(ks.filter(k => own(o, k) && typeof o[k] === 'string').map(k => [k, o[k]]))
+const textBlocks = (v: any) => typeof v === 'string' ? v : Array.isArray(v) ? v.filter(b => own(b, 'type') && b.type === 'text' && typeof b.text === 'string').map(b => b.text) : undefined
+const REDUCE: Readonly<Record<string, (v: any) => any>> = {
+  'Agent.content': textBlocks, 'Task.content': textBlocks,  // the report's text blocks' texts (no image, no other key)
+  'WebSearch.results': v => Array.isArray(v) ? v.flatMap((r: any): any[] => typeof r === 'string' ? [r] : own(r, 'content') && Array.isArray(r.content) ? [{ content: r.content.filter((h: any) => own(h, 'title') || own(h, 'url')).map((h: any) => strs(h, ['title', 'url'])) }] : []) : undefined,
+  'ToolSearch.matches': v => Array.isArray(v) ? v.filter(m => typeof m === 'string') : undefined,
+  'Grep.filenames': scalarList, 'Grep.files': scalarList, 'Glob.filenames': scalarList, 'Glob.files': scalarList,
+}
+// both views walk the ORIGINAL object's own keys in their order and keep the allowed ones, so a view written out is the released text minus the
+// dropped keys
+function tableView(tool: string, res: any, allow: readonly string[]): any {
+  const out: any = {}
+  for (const k of Object.keys(res)) {
+    const subs = allow.filter(f => f.startsWith(k + '.')).map(f => f.slice(k.length + 1))
+    if (subs.length) {
+      const o = res[k]
+      if (!o || typeof o !== 'object' || Array.isArray(o)) continue
+      const n: any = {}
+      for (const sk of Object.keys(o)) if (subs.includes(sk) && scalar(o[sk])) n[sk] = o[sk]
+      if (Object.keys(n).length) out[k] = n
+    } else if (allow.includes(k)) {
+      const v = (ownGet(REDUCE, `${tool}.${k}`) ?? plain)(res[k])
+      if (v !== undefined) out[k] = v
+    }
+  }
+  return out
+}
+// tool_response without text: a tool in the table = its named fields; outside the table, and any array = the fixed word; strings and null as released
+export function resultView(tool: string, res: any): any {
+  if (Array.isArray(res)) return NO_TEXT_RESULT
+  if (!res || typeof res !== 'object') return res
+  const allow = ownGet(RESULT_FIELDS, tool)
+  return allow ? tableView(tool, res, allow) : NO_TEXT_RESULT
+}
+// the line view: the table's fields plus, for EVERY tool, the fields the released line and status read (summarizeResult / exitCode), in the
+// object's own order: strings and null; numbers and booleans for error, stderr, stdout, exit codes and interrupted; an error / stderr that is a
+// plain object = the literal "[object Object]" (what the released line wrote, never the object), a list = the fixed word (it could carry paths)
+const STATUS_FIELDS = ['error', 'stderr', 'stdout', 'content', 'exit_code', 'exitCode', 'returnCodeInterpretation', 'interrupted']
+const SCALAR_STATUS = ['error', 'stderr', 'stdout', 'exit_code', 'exitCode', 'interrupted']
+const DROP = Symbol('drop')
+function statusValue(k: string, v: any): any {
+  if (v === null || typeof v === 'string') return v
+  if (SCALAR_STATUS.includes(k) && (typeof v === 'number' || typeof v === 'boolean')) return v
+  if (k === 'error' || k === 'stderr') return Array.isArray(v) ? NO_TEXT_RESULT : typeof v === 'object' ? '[object Object]' : DROP
+  return DROP
+}
+function lineView(tool: string, res: any): any {
+  const allow = ownGet(RESULT_FIELDS, tool), tv = allow ? tableView(tool, res, allow) : {}, out: any = {}
+  for (const k of Object.keys(res)) {
+    if (STATUS_FIELDS.includes(k)) { const v = statusValue(k, res[k]); if (v !== DROP) { out[k] = v; continue } }
+    if (own(tv, k)) out[k] = tv[k]
+  }
+  return out
+}
+// The step's result line. As released for strings, null, a denial and an error with text. An object: the released branches read the line view; an
+// ok step's written-out-object branch gives the text's beginning, else the view written out (outside the table: the fixed
+// word). An error without text, object or array: "Error: " + the view written out, or the fixed word. An array, ok: the text or the fixed word.
+function stepLine(tool: string, res: any, isError: boolean, denied: string | undefined, text: string | undefined, ok: boolean): string {
+  if (denied || !res || typeof res !== 'object') return summarizeResult(tool, res, isError, denied, text)
+  if (isError) {
+    const lv = Array.isArray(res) ? {} : lineView(tool, res)
+    return summarizeResult(tool, Object.keys(lv).length ? lv : NO_TEXT_RESULT, true, undefined, text)  // with text: the text, as released
+  }
+  if (Array.isArray(res)) return hasText(text) ? summarizeResult(tool, text) : NO_TEXT_RESULT
+  // an ok step: every own branch of the released line (Stderr, Success, Read N lines, …) on the line view, any tool; only the written-out-object
+  // branch gives the text's beginning, else the view written out (a tool in the table) or the fixed word (outside it)
+  const fb = !ok ? undefined : hasText(text) ? redactSafe(text!) : ownGet(RESULT_FIELDS, tool) ? undefined : NO_TEXT_RESULT
+  return summarizeResult(tool, lineView(tool, res), false, undefined, undefined, fb)
+}
+
+// The host's own mark (Claude Code's Bash result object, hiddenRunFailure?: "tests" | "other"): the HOST's reading of the printed text of a test run, a
+// build, a type check or a linter that reports a failure while the exit code can be another program's (after a pipe). It covers those four kinds only,
+// it is internal to the host (it may vanish or change with a host update) and older hosts (2.1.311, the floor) do not have it. The plugin reads no
+// words of the output itself: it passes on exactly the host's two values, on an ok Bash step only (a failed, refused or interrupted step: none), and
+// the mark never changes the step's status, the failed / denied counts or the outcome. Any other value, type or shape: no mark.
+const HOST_MARK = 'hiddenRunFailure'
+export function hiddenFailure(tool: string, rec: ToolRec, res: any): 'tests' | 'other' | undefined {
+  if (tool !== 'Bash' || rec.failed || rec.denied || rec.intr || !res || typeof res !== 'object' || Array.isArray(res)) return undefined
+  const v = Object.getOwnPropertyDescriptor(res, HOST_MARK)?.value  // an own data property only: a getter, an inherited or a nested one is no mark
+  return v === 'tests' || v === 'other' ? v : undefined
+}
+// the local log's task end rows: how many steps carried each mark, word or not; absent when none
+export function hiddenCounts(recs: { hf?: string }[]): { hidden?: { tests: number; other: number } } {
+  const tests = recs.filter(r => r.hf === 'tests').length, other = recs.filter(r => r.hf === 'other').length
+  return tests || other ? { hidden: { tests, other } } : {}
+}
 
 // text: the tool.call result's text (a failed Bash call's "Exit code N" first line lives only there).
 // by: who refused the call (lib/refused.ts), passed only while the server announces refused_by: the step is then denied (not failed) and carries
 // refused_by; the text it keeps is the caller's choice (denied set: none; else the redacted command and reason, as any failed step)
 export function toolRec(tool: string, input: any, res: any, isError: boolean, denied: string | undefined, t0: number, t1: number, text?: string, full = true, by?: string): ToolRec {
-  const status = stepStatus(tool, input, res, isError, denied, text)
+  const status = stepStatus(tool, input, res, isError, denied, text)  // the status reads the host's object as handed over; the step's text only its named fields
+  const line = stepLine(tool, res, isError, denied, text, status === 'ok')
   // round 5 C1: a DENIED call (the user or a policy refused it) sends nothing of its input: no tool_input / tool_response, the
   // action names the tool only, no local haystack (ace_permission_denied.py: never ship the payload of a denied call)
-  if (denied) return offRec({ tool, action: `Denied ${tool}`, result: summarizeResult(tool, res, isError, denied, text), failed: false, denied: true, seen: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(by ? { refused_by: by } : {}) }, full)
-  const rec: ToolRec = { tool, action: summarizeAction(tool, input), result: summarizeResult(tool, res, isError, denied, text), failed: status !== 'ok', seen: true,
-    start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(full ? { input: stepInput(tool, input), output: stepOutput(res, text) } : {}) }  // round 8 I4: off = no payload work
+  if (denied) return offRec({ tool, action: `Denied ${tool}`, result: line, failed: false, denied: true, seen: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(by ? { refused_by: by } : {}) }, full)
+  const rec: ToolRec = { tool, action: summarizeAction(tool, input), result: line, failed: status !== 'ok', seen: true,
+    start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(full ? { input: stepInput(tool, input), output: stepOutput(resultView(tool, res), text) } : {}) }  // round 8 I4: off = no payload work
   if (status === 'interrupted') rec.intr = true
   if (by) { rec.denied = true; rec.failed = false; rec.refused_by = by }
   const hay = cpSlice(toolHaystack([input]), 2000)
@@ -472,7 +598,7 @@ export function toolRec(tool: string, input: any, res: any, isError: boolean, de
 
 // ---------- ace_after_task + trace_truncate ----------
 const EFFORT_WEIGHT: Record<string, number> = { auto: 1, low: 1, normal: 1, high: 1.5, xhigh: 2, max: 2 }
-export const effortWeight = (level: string) => EFFORT_WEIGHT[level] ?? 1
+export const effortWeight = (level: string) => ownGet(EFFORT_WEIGHT, level) ?? 1
 
 // Full steps (no per-step cut, no step-count cap; the server sets its own budgets). ONE hard safety cap against MiB monsters,
 // in pyDumps bytes (ensure_ascii: chars = bytes): env ACE_TRACE_HARD_CAP_BYTES, default 4 MiB (under ace_trace_queue MAX_FILE 5 MiB).
@@ -662,7 +788,7 @@ export function buildTrace(a: {
   const textCaps: TextCapHit[] = []
   const trace: any = {
     task: `User request: ${taskText(a.userPrompt, a.fullSteps, a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)}`,
-    trajectory: a.tools.map((t, k) => ({ step: k + 1, tool: t.tool, ...stepLabels(t, a.fullSteps), status: recStatus(t), ...(t.refused_by ? { refused_by: t.refused_by } : {}), start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
+    trajectory: a.tools.map((t, k) => ({ step: k + 1, tool: t.tool, ...stepLabels(t, a.fullSteps), status: recStatus(t), ...(t.refused_by ? { refused_by: t.refused_by } : {}), ...(t.hidden_failure ? { hidden_failure: t.hidden_failure } : {}), start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
       ...(a.fullSteps !== false && t.input !== undefined ? { tool_input: t.input } : {}), ...(a.fullSteps !== false && t.output !== undefined ? { tool_response: t.output } : {}) })),
     result: { ...(success === undefined ? {} : { success }), failed_steps, ...(denied_steps ? { denied_steps } : {}), output: `Executed ${a.tools.length} tool calls`, summary: null as string | null,
       plugin_version: a.pluginVersion ?? '0.0.0', outcome_rule: rule },  // 8.1.4: inside result (the server keeps result)
@@ -802,8 +928,22 @@ export function feedbackDetect(d: { detect_source?: unknown; model_conf?: unknow
 // git_utils.parse_diff_stat
 export function parseDiffStat(out: string) {
   const last = out.trim().split('\n').pop() ?? ''
-  const g = (r: RegExp) => { const m = r.exec(last); return m ? Number(m[1]) : 0 }
-  return { insertions: g(/(\d+)\s+insertions?\(\+\)/), deletions: g(/(\d+)\s+deletions?\(-\)/) }
+  return { insertions: statCount(last, 'insertion', '(+)'), deletions: statCount(last, 'deletion', '(-)') }
+}
+// The number before `<word>` / `<word>s` + sign (whitespace between): the first digit run so followed, as the former `(\d+)\s+<word>s?\(...\)`
+// pattern found it. A match starts at the start of a digit run (a start inside it sees the same text after it), so each run is read once;
+// the pattern retried from every digit of a long run that no word follows (quadratic). 0 when none.
+export function statCount(line: string, word: string, sign: string): number {
+  const digits = /\d+/g
+  for (let m: RegExpExecArray | null; (m = digits.exec(line)); ) {
+    let k = digits.lastIndex
+    const w = k
+    while (k < line.length && /\s/.test(line[k]!)) k++
+    if (k === w || !line.startsWith(word, k)) continue
+    k += word.length
+    if (line.startsWith(sign, line[k] === 's' ? k + 1 : k)) return Number(m[0])
+  }
+  return 0
 }
 
 // ace_cli.run_learn / ace_engine.learn_command argv (never --pin-session; --no-stream so server 401/500 surface).

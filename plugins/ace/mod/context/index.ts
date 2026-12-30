@@ -81,8 +81,19 @@ export const CLI_CONTEXT_UNKNOWN = /unknown command|error: unknown|Usage: ace-cl
 const OWN_GUARDS = ['config_too_large', 'repo_file_outside_root']
 // An untrusted worktree topology: cli >= 4.4.2 checks it itself (spec §9 (a)-(e)); older ones would climb a forged commondir.
 const TOPOLOGY_CLI = [4, 4, 2]
+// The first `<digits>.<digits>.<digits>` of the text and its three runs, as the former unanchored pattern found it: a match starts at the start of a
+// digit run (a start inside it sees the same text after it), so each run is read at most three times; the pattern retried from every digit of a
+// long run that no '.' follows (quadratic on the CLI's output).
+export function versionTriple(t: string): [string, string, string, string] | null {
+  const runs = [...t.matchAll(/\d+/g)]
+  for (let i = 0; i + 2 < runs.length; i++) {
+    const a = runs[i]!, b = runs[i + 1]!, c = runs[i + 2]!, ae = a.index! + a[0].length, be = b.index! + b[0].length
+    if (t[ae] === '.' && b.index === ae + 1 && t[be] === '.' && c.index === be + 1) return [t.slice(a.index!, c.index! + c[0].length), a[0], b[0], c[0]]
+  }
+  return null
+}
 export function cliChecksTopology(version: string | null | undefined): boolean {
-  const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? ''))
+  const m = versionTriple(String(version ?? ''))
   if (!m) return false
   const v = m.slice(1).map(Number)
   const i = v.findIndex((x, k) => x !== TOPOLOGY_CLI[k])
@@ -114,7 +125,7 @@ export async function resolveContext($: any, cwd: string, envIn: Env, o: { dataR
   let version: string | null = cap.key === capKey && typeof cap.version === 'string' ? cap.version : null
   if (o.cli && env.ACE_CONTEXT_ENGINE !== 'resolver' && (known !== false || env.ACE_CONTEXT_ENGINE === 'cli')) {
     if (untrusted && !version) {  // once per CLI build, only on this rare path
-      version = /\d+\.\d+\.\d+/.exec(String((await o.cli(['--version'], { timeoutMs: 10_000 }))?.stdout ?? ''))?.[0] ?? null
+      version = versionTriple(String((await o.cli(['--version'], { timeoutMs: 10_000 }))?.stdout ?? ''))?.[0] ?? null
       if (capPath && version) await $.fs.write(capPath, JSON.stringify({ ...(cap.key === capKey ? cap : {}), key: capKey, version })).catch(() => undefined)
     }
     if (untrusted && !cliChecksTopology(version)) return ours

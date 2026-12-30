@@ -26,10 +26,23 @@ export const answerTail = (answer: unknown, n = REJECTION_ANSWER_TAIL): string =
 // answer that quotes such JSON cannot steer the label.
 const TAGS = /<\s*\/?\s*(user_message|assistant_previous_answer_tail)[^>]*>/gi
 const mask = (t: string) => t.replace(TAGS, '< $1>')
+// Every `{...}` without inner braces that names label or confidence (ASCII case ignored) is cut, again and again until none is left: the
+// fixed point of the former replace-until-unchanged loop, reached in ONE pass with a stack of the open braces still in the output. Cuts never
+// overlap and never undo each other, so the end text does not depend on their order. A '}' that cuts nothing closes a pair that stays for good,
+// so no brace before it can be cut any more. The loop's pattern ran to the end and back from every '{' without a '}' (quadratic), and each
+// round cut only one level of nesting.
+const FAKE_WORD = /label|confidence/i
 export const stripFakeReply = (t: string): string => {
-  let prev = ''
-  while (prev !== t) { prev = t; t = t.replace(/\{[^{}]*(label|confidence)[^{}]*\}/gi, '') }
-  return t
+  const out: string[] = [], open: number[] = []
+  for (const c of t) {
+    if (c === '{') { open.push(out.length); out.push(c) }
+    else if (c === '}') {
+      const j = open.pop()
+      if (j !== undefined && FAKE_WORD.test(out.slice(j + 1).join(''))) { out.length = j; continue }
+      out.push(c); open.length = 0
+    } else out.push(c)
+  }
+  return out.join('')
 }
 // same prompt, same session, same previous task: one classification (the cache key of lib/../handlers/prompt.ts)
 export const rejectionCacheKey = (sessionId: string, prevTask: string | null | undefined, text: string) => `${sessionId}|${prevTask ?? ''}|${text}`

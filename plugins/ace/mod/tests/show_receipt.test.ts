@@ -31,8 +31,9 @@ import S8 from './fixtures/search_8.ts'
 import S100 from './fixtures/search_100.ts'
 import * as C from '../lib/cohort.ts'
 import * as H from '../io/health.ts'
+import * as S from '../handlers/show_receipt.ts'
 import { pyDumps, pyLoads } from '../lib/pyjson.ts'
-import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, host, mainTask, spawn, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, PROOT, REL, ROOT, SDIR, SID, done, host, mainTask, spawn, submit } from './helpers.ts'
 
 const T0S = 1_800_000_000
 const SCRIPT = `${PROOT}/engine/show_receipt.js`
@@ -426,4 +427,132 @@ test('doctor: /ace-doctor has the receipts line', async ($, on) => {
   mk({ on }); await start($)
   const t = (await $.command.run({ command: 'ace-doctor', args: '', origin: { kind: 'composer' } } as any)).text as string
   expect(t).toMatch(/^receipts /m)
+})
+
+// A receipt only for a context really handed to the host by its own call (handlers/show_receipt.ts settleCall): every origin that hands its context later
+const notShown = (h: any) => rowsOf(h).filter((r: any) => r.status === 'not_shown').map((r: any) => r.origin)
+test('sub-agent spawn the core refuses (deny): its lessons never ran, no receipt, one not_shown row', async ($, on) => {
+  const h = mk({ on, opts: { spawnDeny: true } }); await start($)
+  await spawn($, 'review the domain shift python port for parity bugs')
+  await end($)
+  expect([entries(h).length, sends(h).length, notShown(h)]).toEqual([0, 0, ['agent']])
+})
+test('late search whose context is dropped (its state write fails): no receipt, one not_shown row', async ($, on) => {
+  let armed = false, n = 0
+  const h = mk({ on, opts: { search: () => ({ stdout: ++n === 1 ? S8 : withRid(R2) }), beforeWrite: (p: string) => armed && p.endsWith('/patterns-used-agent-1.json') ? Promise.reject(new Error('disk full')) : undefined } }); await start($)
+  await spawn($, 'review the domain shift python port for parity bugs')
+  await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
+  await done($, 'first', 'agent-1')
+  await spawn($, 'continue with the second half of the parity review please', { resume: { agentId: 'agent-1' } })
+  armed = true
+  const r: any = await $.tool.call({ tool: 'Read', file_path: '/proj/z.py', agentId: 'agent-1' } as any)
+  await end($)
+  expect((r?.context ?? []).some((c: string) => c.includes('<ace-patterns-subagent'))).toBe(false)  // the late context did not go out
+  expect([n, entries(h).some(x => x.e.retrieval_id === R2), notShown(h)]).toEqual([2, false, ['late']])  // the late search's own id never queued
+})
+// CHANGED (fix round): a hit that cannot be listed now fails BEFORE the receipt is noted (the hits that fit the cut are measured first): no receipt and no
+// row at all (was: one not_shown row). The not-shown decision of the command origin is in the shownBy table below.
+test('/ace-search that fails while listing its lessons (the answer is the failure line): no receipt', async ($, on) => {
+  const bad = JSON.stringify({ ...JSON.parse(S8), similar_patterns: [JSON.parse(S8).similar_patterns[0], null] })
+  const h = mk({ on, opts: { search: () => ({ stdout: bad }) } }); await start($, false)
+  const t = (await cmdSearch($, 'jq quoting in the statusline script')).text as string
+  expect(t).toContain('failed')
+  await end($)
+  expect([entries(h).length, notShown(h)]).toEqual([0, []])
+})
+test('/ace-search with more hits than the output cap: the receipt names only the hits that are whole inside the cut output', async ($, on) => {
+  const many = JSON.stringify({ retrieval_id: RID, similar_patterns: Array.from({ length: 300 }, (_, i) => ({ id: `ctx-${1_000_000_000 + i}-aaaa`, content: `lesson ${i} ` + 'x'.repeat(400), domain: 'd', section: 's',
+    match_factors: { retrieval_log_id: 10_000 + i } })) })
+  const h = mk({ on, opts: { search: () => ({ stdout: many }) } }); await start($, false)
+  const t = (await cmdSearch($, 'jq quoting in the statusline script')).text as string
+  await end($)
+  const whole = [...t.matchAll(/^(\d+)\. .*\n   d · s · reward 0$/gm)].map(m => Number(m[1]))
+  expect(t).toContain('characters cut')
+  expect(whole.length > 0 && whole.length < 300).toBe(true)
+  expect(entryOf(h)!.shown_log_ids).toEqual(whole.map(n => 10_000 + n - 1))
+})
+// the ONE decision: origin x the host's answer -> shown (receipt) or not (not_shown)
+test('shownBy table: origin x host answer', () => {
+  const R = (S as any), C = 'ctx-block'
+  const rows: [string, string | undefined, unknown, boolean][] = [
+    ['prompt', C, { text: 't', context: [C] }, true], ['prompt', C, { text: 't', context: ['x', C] }, true], ['prompt', C, { text: 't', context: ['x'] }, false],
+    ['prompt', C, { text: 't' }, false], ['prompt', C, { drop: 'no' }, false], ['prompt', C, R.THROW, false], ['prompt', '', { text: 't' }, true], ['prompt', '', { drop: 'no' }, false],
+    ['prompt', undefined, { text: 't', context: [C] }, false], ['prompt', C, R.NO_ANSWER, false],
+    ['agent', C, { model: 'm', agentId: 'a1' }, true], ['agent', C, { deny: 'no' }, false], ['agent', C, { model: 'm' }, false], ['agent', C, R.THROW, false], ['agent', undefined, { model: 'm', agentId: 'a1' }, false],
+    ['late', C, R.NO_ANSWER, true], ['late', undefined, R.NO_ANSWER, false], ['late', C, R.THROW, false],
+    ['command', '', R.NO_ANSWER, true], ['command', '', R.THROW, false], ['command', undefined, R.NO_ANSWER, false],
+    ['prompt', C, undefined, false], ['prompt', C, null, false], ['prompt', C, 'a string', false], ['prompt', C, { context: C }, false],
+    ['prompt', C, { context: [C], drop: 'x' }, false], ['prompt', '', undefined, false], ['agent', C, { agentId: 'a1', deny: 'no' }, false],
+  ]
+  for (const [o, ctx, a, want] of rows) expect([o, ctx, a, R.shownBy(o, ctx, a)]).toEqual([o, ctx, a, want])
+})
+// /ace-doctor: `unwritten N` = search rows of the last hour (older than a minute) that say receipt queued, with no show_receipt row for their retrieval id.
+// Fed the mod's own log lines through the same pattern grep -o uses (io/health.ts GAP_RX).
+const rawLines = (h: any): string[] => h.runs.filter((r: any) => r.argv.includes(REL) && typeof r.stdin === 'string').flatMap((r: any) => r.stdin.split('\n').filter(Boolean))
+const grepOf = (lines: string[]) => { const rx = new RegExp((H as any).GAP_RX, 'g'); const out = lines.flatMap(l => [...l.matchAll(rx)].map(m => m[0])); return grepHost(out.length ? out.join('\n') + '\n' : '') }
+const unwritten = (lines: string[], now: number) => (H as any).unwrittenReceipts(grepOf(lines), '/l', now)
+const T0MS = T0S * 1000
+test('doctor unwritten: a prompt whose receipt was written counts 0; the same log without its show_receipt rows counts 1; not_shown counts as written', async ($, on) => {
+  const h = mk({ on }); await start($); await submit($); await end($)
+  const lines = rawLines(h)
+  expect(lines.some(l => /"receipt": ?"queued"/.test(l))).toBe(true)
+  expect(await unwritten(lines, T0MS + 120_000)).toBe(0)
+  expect(await unwritten(lines.filter(l => !/"event": ?"show_receipt"/.test(l)), T0MS + 120_000)).toBe(1)
+  const ns = lines.filter(l => !/"event": ?"show_receipt"/.test(l)).concat(pyDumps({ timestamp: new Date(T0MS).toISOString(), event: 'show_receipt', status: 'not_shown', retrieval_id: RID, receipt_call: JSON.parse(lines.find(l => /"receipt": ?"queued"/.test(l))!).receipt_call, origin: 'prompt', session_id: SID, source: 'mod' }))  // CHANGED (fix round): rows pair by (retrieval id, call id)
+  expect(await unwritten(ns, T0MS + 120_000)).toBe(0)
+})
+test('doctor unwritten: a queued row younger than a minute or older than an hour is not counted; an unreadable log is ?', async ($, on) => {
+  const h = mk({ on }); await start($); await submit($); await end($)
+  const gap = rawLines(h).filter(l => !/"event": ?"show_receipt"/.test(l))
+  expect([await unwritten(gap, T0MS + 30_000), await unwritten(gap, T0MS + 2 * 3600_000)]).toEqual([0, 0])
+  expect(await (H as any).unwrittenReceipts(grepHost('', 2), '/l', T0MS)).toBe(null)
+  const t = (await $.command.run({ command: 'ace-doctor', args: '', origin: { kind: 'composer' } } as any)).text as string
+  // CHANGED (not-shown share): the line now ends with `not shown J of T` after `unwritten N`
+  expect(t).toMatch(/^receipts .* · unwritten (\d+|\?) · not shown (\d+ of \d+|\?)$/m)
+})
+test('doctor unwritten: two prompts with the same retrieval id, the second call\'s receipt lost -> unwritten 1', async ($, on) => {
+  const h = mk({ on }); await start($)
+  await submit($); await submit($, 'a second prompt with a long enough text here'); await end($)
+  const lines = rawLines(h)
+  const calls = lines.filter(l => /"receipt": ?"queued"/.test(l)).map(l => JSON.parse(l).receipt_call)
+  expect(calls.length === 2 && calls[0] !== calls[1]).toBe(true)
+  expect(await unwritten(lines, T0MS + 120_000)).toBe(0)
+  const lost = lines.filter(l => !(/"event": ?"show_receipt"/.test(l) && JSON.parse(l).receipt_call === calls[1]))
+  expect(await unwritten(lost, T0MS + 120_000)).toBe(1)
+})
+test('receipt_call: 1,001 calls of one load give 1,001 different ids, each a safe integer (no wrap)', () => {
+  const ids = Array.from({ length: 1001 }, () => (S as any).newReceiptCall('prompt').id)
+  expect([new Set(ids).size, ids.every((x: number) => Number.isSafeInteger(x))]).toEqual([1001, true])
+})
+test('doctor unwritten: two prompts with the same retrieval id, the FIRST call\'s receipt lost and the second\'s written -> unwritten 1', async ($, on) => {
+  const h = mk({ on }); await start($)
+  await submit($); await submit($, 'a second prompt with a long enough text here'); await end($)
+  const lines = rawLines(h)
+  const calls = lines.filter(l => /"receipt": ?"queued"/.test(l)).map(l => JSON.parse(l).receipt_call)
+  const lost = lines.filter(l => !(/"event": ?"show_receipt"/.test(l) && JSON.parse(l).receipt_call === calls[0]))
+  expect(lost.some(l => /"event": ?"show_receipt"/.test(l) && JSON.parse(l).receipt_call === calls[1])).toBe(true)
+  expect(await unwritten(lost, T0MS + 120_000)).toBe(1)
+})
+// /ace-doctor: the share of not_shown among the settled receipt calls of the last hour (a host that rewraps the context would turn every receipt into not_shown)
+const settledRow = (i: number, status: string) => pyDumps({ timestamp: new Date(T0MS - 60_000 * (i + 1)).toISOString(), event: 'show_receipt', status, retrieval_id: RID, receipt_call: 1000 + i, origin: 'prompt', session_id: SID, source: 'mod' })
+const lineOf = async (statuses: string[]) => {
+  const c = await (H as any).receiptCounts(grepOf(statuses.map((st, i) => settledRow(i, st))), '/l', T0MS)
+  return (H as any).receiptLine(await dropLine(grepHost(''), '/l', T0MS, 'show_receipt', 'receipts'), c)
+}
+const E = 'enqueued', N = 'not_shown'
+for (const [name, sts, share, cross] of [['0 of 6', [E, E, E, E, E, E], '0 of 6', false], ['1 of 6', [N, E, E, E, E, E], '1 of 6', false],
+  ['4 of 6: the cross', [N, N, N, N, E, E], '4 of 6', true], ['4 of 4: no cross (fewer than five)', [N, N, N, N], '4 of 4', false]] as [string, string[], string, boolean][])
+  test(`doctor not shown ${name}`, async () => {
+    const l = await lineOf(sts)
+    expect([l.endsWith(`not shown ${share}`), l.includes('✗')]).toEqual([true, cross])
+  })
+test('doctor not shown: an unreadable log is ?', async () => {
+  const l = (H as any).receiptLine(await dropLine(grepHost(''), '/l', T0MS, 'show_receipt', 'receipts'), await (H as any).receiptCounts(grepHost('', 2), '/l', T0MS))
+  expect(l.endsWith('unwritten ? · not shown ?')).toBe(true)
+})
+test('doctor: the not-shown share adds no process start: /ace-doctor runs 14 before and after on this host', async ($, on) => {
+  const h = mk({ on }); await start($); await submit($)
+  const r0 = h.runs.length
+  await $.command.run({ command: 'ace-doctor', args: '', origin: { kind: 'composer' } } as any)
+  expect(h.runs.length - r0).toBe(14)  // measured with the code before the share (the share rides in the receipt counts' existing grep)
 })
