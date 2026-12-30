@@ -68,7 +68,8 @@ export function summarizeAction(tool: string, i: any): string {
 // A table looked up by a tool / level name: its OWN keys only (a name like constructor or __proto__ is no entry).
 function ownGet<T>(t: Readonly<Record<string, T>>, k: string): T | undefined { return Object.prototype.hasOwnProperty.call(t, k) ? t[k] : undefined }
 
-export function summarizeResult(tool: string, res: any, isError = false, denied?: string, text?: string): string {
+// fallback: what the written-out-object branches give instead of the object (toolRec: the redacted text of an ok step); absent = the object as released
+export function summarizeResult(tool: string, res: any, isError = false, denied?: string, text?: string, fallback?: string): string {
   if (denied) return 'Error: denied'  // round 6: a tool.call deny (another plugin's function hook) never sends its reason (it can echo the command); a refusal CC reports as a tool error (PreToolUse command hook, settings deny rule, auto-mode check) is isError and keeps its redacted text below
   // 8.1.3: secrets out before any cut
   if (typeof res === 'string') res = redactSafe(res)
@@ -84,9 +85,9 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
   if (tool === 'Read') { const c = res.file?.content ?? res.content ?? ''; return `Read ${c ? c.split('\n').length : 0} lines` }
   if (tool === 'Bash' && exitCode(res)) return `Exit code ${exitCode(res)}`
   if (tool === 'Bash') { const first = String(res.stdout || '').split('\n')[0]!; return res.stdout ? (cut(first, 60) || 'Success') : 'Success' }
-  if (tool === 'Grep' || tool === 'Glob') { const f = res.filenames ?? res.files; return Array.isArray(f) ? `Found ${f.length} files` : cut(typeof text === 'string' && text ? redactSafe(text) : JSON.stringify(res), 100) }  // no file list: the text the model read
+  if (tool === 'Grep' || tool === 'Glob') { const f = res.filenames ?? res.files; return Array.isArray(f) ? `Found ${f.length} files` : cut(fallback ?? JSON.stringify(res), 100) }
   if (tool === 'Task' || tool === 'Agent') return 'Task completed'
-  return cut(JSON.stringify(res), 100)
+  return cut(fallback ?? JSON.stringify(res), 100)
 }
 
 // ---------- 8.1.3 task outcome (docs/technical/ARCHITECTURE.md "Task outcome"; parity: ace_after_task.py, fixture tests-fixtures/task-outcome) ----------
@@ -466,10 +467,11 @@ const stepInput = (tool: string, input: any) => {
 const hasText = (text?: string) => typeof text === 'string' && !!text
 const stepOutput = (res: any, text?: string) => hasText(text) ? redactSafe(text!) : deepRedact(res ?? null)  // a denied call never gets here (toolRec)
 
-// A result OBJECT with no text for the model: only these fields of it go into the step (tool_response and the result line), per tool, from Claude
-// Code's result types. Left out on purpose: paths of temporary or persisted output files, ids of background work, diffs, the whole old file, the
-// input repeated, internal flags and anything the host marks @internal (hiddenRunFailure among them). 'a.b' = field b of the object under a.
-// Connected tools (mcp__) and every tool without an entry: the fixed word NO_TEXT_RESULT, nothing of the object. Strings, arrays and null pass as before.
+// A result OBJECT: only these fields of it go into the step's tool_response (without text) and its result line, per tool, from Claude Code's
+// result types. Left out on purpose: paths of temporary or persisted output files, ids of background work, diffs, the whole old file, the input
+// repeated, internal flags and anything the host marks @internal (hiddenRunFailure among them). 'a.b' = field b of the object under a. A value passes
+// when it is a string, number or boolean, an array keeps its strings / numbers / booleans; REDUCE names the structured ones. Connected tools (mcp__)
+// and every tool without an entry: the fixed word NO_TEXT_RESULT, nothing of the object; an ARRAY result without text: the fixed word for every tool.
 export const RESULT_FIELDS: Readonly<Record<string, readonly string[]>> = {
   Bash: ['stdout', 'stderr', 'interrupted', 'returnCodeInterpretation', 'exit_code', 'exitCode', 'error'],
   ToolSearch: ['query', 'matches'],
@@ -477,8 +479,8 @@ export const RESULT_FIELDS: Readonly<Record<string, readonly string[]>> = {
   Edit: ['filePath', 'replaceAll', 'userModified', 'staged', 'message'],
   Write: ['type', 'filePath', 'userModified', 'staged'],
   NotebookEdit: ['notebook_path', 'cell_id', 'cell_type', 'edit_mode', 'error'],
-  Grep: ['mode', 'filenames', 'numFiles', 'content', 'numLines'],
-  Glob: ['filenames', 'numFiles', 'truncated'],
+  Grep: ['mode', 'filenames', 'files', 'numFiles', 'content', 'numLines'],
+  Glob: ['filenames', 'files', 'numFiles', 'truncated'],
   WebFetch: ['url', 'code', 'codeText', 'result'],
   WebSearch: ['query', 'results'],
   Agent: ['status', 'content'],
@@ -486,20 +488,58 @@ export const RESULT_FIELDS: Readonly<Record<string, readonly string[]>> = {
 }
 export const NO_TEXT_RESULT = '[no text result]'
 const own = (o: any, k: string) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, k)
-// with or without text: a tool in the table is read through its named fields only (status aside); outside the table the object is never read
-// (toolRec: the result line from the text the model read, else the fixed word)
-export function resultView(tool: string, res: any): any {
-  if (!res || typeof res !== 'object' || Array.isArray(res)) return res
-  const allow = ownGet(RESULT_FIELDS, tool)
-  if (!allow) return NO_TEXT_RESULT
+const scalar = (v: any) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+const strs = (o: any, ks: string[]) => Object.fromEntries(ks.filter(k => own(o, k) && typeof o[k] === 'string').map(k => [k, o[k]]))
+const textBlocks = (v: any) => typeof v === 'string' ? v : Array.isArray(v) ? v.filter(b => own(b, 'type') && b.type === 'text' && typeof b.text === 'string').map(b => b.text) : undefined
+const REDUCE: Readonly<Record<string, (v: any) => any>> = {
+  'Agent.content': textBlocks, 'Task.content': textBlocks,  // the report's text blocks' texts (no image, no other key)
+  'WebSearch.results': v => Array.isArray(v) ? v.flatMap((r: any): any[] => typeof r === 'string' ? [r] : own(r, 'content') && Array.isArray(r.content) ? [{ content: r.content.filter((h: any) => own(h, 'title') || own(h, 'url')).map((h: any) => strs(h, ['title', 'url'])) }] : []) : undefined,
+  'ToolSearch.matches': v => Array.isArray(v) ? v.filter(m => typeof m === 'string') : undefined,
+}
+const plain = (v: any) => scalar(v) ? v : Array.isArray(v) ? v.filter(scalar) : undefined
+function tableView(tool: string, res: any, allow: readonly string[]): any {
   const out: any = {}
   for (const f of allow) {
     const [k, sub] = f.split('.') as [string, string?]
     if (!own(res, k)) continue
-    if (!sub) out[k] = res[k]
-    else if (own(res[k], sub)) (out[k] ??= {})[sub] = res[k][sub]
+    if (sub) { if (own(res[k], sub) && scalar(res[k][sub])) (out[k] ??= {})[sub] = res[k][sub]; continue }
+    const v = (ownGet(REDUCE, f.includes('.') ? f : `${tool}.${k}`) ?? plain)(res[k])
+    if (v !== undefined) out[k] = v
   }
   return out
+}
+// tool_response without text: a tool in the table = its named fields; outside the table, and any array = the fixed word; strings and null as released
+export function resultView(tool: string, res: any): any {
+  if (Array.isArray(res)) return NO_TEXT_RESULT
+  if (!res || typeof res !== 'object') return res
+  const allow = ownGet(RESULT_FIELDS, tool)
+  return allow ? tableView(tool, res, allow) : NO_TEXT_RESULT
+}
+// the line view: the table's fields plus, for EVERY tool, the fields the released line and status read (lib/trace.ts summarizeResult / exitCode),
+// as strings (exit codes: numbers too; interrupted: a boolean); an error / stderr that is no string keeps its place as the fixed word
+const STATUS_FIELDS = ['error', 'stderr', 'stdout', 'content', 'exit_code', 'exitCode', 'returnCodeInterpretation', 'interrupted']
+function lineView(tool: string, res: any): any {
+  const allow = ownGet(RESULT_FIELDS, tool), out: any = allow ? tableView(tool, res, allow) : {}
+  for (const k of STATUS_FIELDS) {
+    if (!own(res, k)) continue
+    const v = res[k]
+    if (typeof v === 'string' || ((k === 'exit_code' || k === 'exitCode') && typeof v === 'number') || (k === 'interrupted' && typeof v === 'boolean')) out[k] = v
+    else if ((k === 'error' || k === 'stderr') && v) out[k] = NO_TEXT_RESULT
+  }
+  return out
+}
+// The step's result line. As released for strings, null, a denial and an error with text. An object: the released branches read the line view; an
+// ok step's written-out-object branch gives the text's beginning (else the view written out); a tool outside the table, ok: the text or the fixed
+// word. An error without text, object or array: "Error: " + the view written out, or the fixed word. An array, ok: the text or the fixed word.
+function stepLine(tool: string, res: any, isError: boolean, denied: string | undefined, text: string | undefined, ok: boolean): string {
+  if (denied || !res || typeof res !== 'object') return summarizeResult(tool, res, isError, denied, text)
+  if (isError) {
+    const lv = Array.isArray(res) ? {} : lineView(tool, res)
+    return summarizeResult(tool, Object.keys(lv).length ? lv : NO_TEXT_RESULT, true, undefined, text)  // with text: the text, as released
+  }
+  if (Array.isArray(res)) return hasText(text) ? summarizeResult(tool, text) : NO_TEXT_RESULT
+  if (ok && !ownGet(RESULT_FIELDS, tool)) return hasText(text) ? summarizeResult(tool, text) : NO_TEXT_RESULT
+  return summarizeResult(tool, lineView(tool, res), false, undefined, undefined, ok && hasText(text) ? redactSafe(text!) : undefined)
 }
 
 // The host's own mark (Claude Code's Bash result object, hiddenRunFailure?: "tests" | "other"): the HOST's reading of the printed text of a test run, a
@@ -524,14 +564,12 @@ export function hiddenCounts(recs: { hf?: string }[]): { hidden?: { tests: numbe
 // refused_by; the text it keeps is the caller's choice (denied set: none; else the redacted command and reason, as any failed step)
 export function toolRec(tool: string, input: any, res: any, isError: boolean, denied: string | undefined, t0: number, t1: number, text?: string, full = true, by?: string): ToolRec {
   const status = stepStatus(tool, input, res, isError, denied, text)  // the status reads the host's object as handed over; the step's text only its named fields
-  const view = resultView(tool, res)
-  // the result line: a tool outside the table with text = the text's beginning (an error line already reads the text first: unchanged)
-  const line = hasText(text) && !ownGet(RESULT_FIELDS, tool) ? text : view
+  const line = stepLine(tool, res, isError, denied, text, status === 'ok')
   // round 5 C1: a DENIED call (the user or a policy refused it) sends nothing of its input: no tool_input / tool_response, the
   // action names the tool only, no local haystack (ace_permission_denied.py: never ship the payload of a denied call)
-  if (denied) return offRec({ tool, action: `Denied ${tool}`, result: summarizeResult(tool, line, isError, denied, text), failed: false, denied: true, seen: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(by ? { refused_by: by } : {}) }, full)
-  const rec: ToolRec = { tool, action: summarizeAction(tool, input), result: summarizeResult(tool, line, isError, denied, text), failed: status !== 'ok', seen: true,
-    start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(full ? { input: stepInput(tool, input), output: stepOutput(view, text) } : {}) }  // round 8 I4: off = no payload work
+  if (denied) return offRec({ tool, action: `Denied ${tool}`, result: line, failed: false, denied: true, seen: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(by ? { refused_by: by } : {}) }, full)
+  const rec: ToolRec = { tool, action: summarizeAction(tool, input), result: line, failed: status !== 'ok', seen: true,
+    start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(full ? { input: stepInput(tool, input), output: stepOutput(resultView(tool, res), text) } : {}) }  // round 8 I4: off = no payload work
   if (status === 'interrupted') rec.intr = true
   if (by) { rec.denied = true; rec.failed = false; rec.refused_by = by }
   const hay = cpSlice(toolHaystack([input]), 2000)
