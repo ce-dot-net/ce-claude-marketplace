@@ -425,9 +425,6 @@ export const until = async (what: string | (() => string), cond: () => boolean) 
   for (let i = 0; i < 200; i++) { if (cond()) return; await new Promise(r => setTimeout(r, 5)) }
   if (!cond()) throw new Error(`settle: ${typeof what === 'function' ? what() : what} after 200 rounds`)
 }
-// KNOWN SILENT: the old settle (returns without error when the count never arrives). The files that import it as `settle` still hold tests that wait for a learn
-// that never comes (a skipped, parked or sinked task, or a count too high); each is to be repaired by waiting for its real end state, then the file switches to settle.
-export const settleLoose = async (h: any, n = 1) => { for (let i = 0; i < 200 && h.learns().length < n; i++) await new Promise(r => setTimeout(r, 5)) }
 // Waits for n learns (a path that sends nothing, parks or skips waits for its own end state with `until`).
 export const settle = (h: any, n = 1) => until(() => `${h.learns().length} of ${n} learns`, () => h.learns().length >= n)
 
