@@ -236,8 +236,44 @@ function keySearch([start, tail]: [RegExp, RegExp], s: string, pos: number, c: S
       while (k > 0 && m.index - k < 64 && /[A-Za-z0-9_]/.test(s[k - 1]!)) k--  // verify_auth, not auth
       if (harmless(s, v, s.slice(k, m.index) + base, k, c.line ??= newLine())) { pos = m.index + 1; continue }
     }
-    return fakeMatch(s, m.index, v)
+    const r: RegExpExecArray & { vend?: number } = fakeMatch(s, m.index, v)
+    const de = SCHL.test(m[0]) ? schlValueEnd(start, s, we, v, c) : undefined
+    if (de !== undefined) r.vend = de
+    return r
   }
+}
+// The German word for key ('Schlüssel' / 'Schluessel', any case, in every name the key rows match with it as their key word: 'API-Schlüssel',
+// 'Zugangsschlüssel', 'Schlüssels') opens a VALUE, not a block (by decision it leaves the parity with 'password'; it stays a secret-class word of the
+// shared list, lib/redact_key_words.ts): the end of that value (the caller cuts the span there), or undefined = today's window. After the separator
+// (and a markdown closer '**', '_'): a quoted value to its closing quotation mark on the line (straight, backtick, German „…“ ‚…‘ »…« «…», English
+// “…” ‘…’; a backslash inside: to the line end); an unquoted value to the end of the line. Today's window stays when the value stands DIRECTLY UNDER
+// the word (nothing but blanks, or a YAML block header '|' / '>' with its indicators, after the separator on the word's own line), when a quote
+// opens but does not close on the line, and when another key word of the rule follows in the same name ('schlüssel_password'). Accepted: a secret
+// a few lines below the word, not directly under it and without a key word of its own, is no longer covered. Linear: the line end, the next
+// closing quote of each kind and the next other key word are forward pointers; one result per value start.
+const SCHL = /^schl(?:ü|ue)ssel$/i
+const SCHL_UNDER = /[*_]{0,3}[ \t]*(?:[|>][+-]?[1-9]?[+-]?[ \t]*)?\r?(?=\n|$)/y
+const SCHL_EMPH = /[*_]{0,3}[ \t]*/y
+const SCHL_LABEL = /\[redacted(?::[A-Za-z0-9_.:-]*)?\]/y  // pass 2 on pass 1's output: the value is the label
+const SCHL_CLOSE: Record<string, RegExp> = { '"': /["\\\n]/g, "'": /['\\\n]/g, '`': /[`\\\n]/g, '„': /[“”\\\n]/g, '‚': /[‘’\\\n]/g, '»': /[«\\\n]/g, '«': /[»\\\n]/g, '“': /[”\\\n]/g, '‘': /[’\\\n]/g }
+type SchlCache = { schlV?: number; schlEnd?: number | undefined; schlOther?: number; schlNext?: Record<string, number> }
+function schlValueEnd(start: RegExp, s: string, we: number, v: number, c: ScanCache & SchlCache): number | undefined {
+  if (c.schlOther === undefined || c.schlOther < we) { const o = searchFrom(start, s, we); c.schlOther = o ? o.index : s.length }
+  if (c.schlOther < c.runEnd!) return undefined
+  if (c.schlV === v) return c.schlEnd
+  c.schlV = v
+  if (searchFrom(SCHL_UNDER, s, v)) return c.schlEnd = undefined
+  if (c.eol === undefined || c.eol < v) { const e = s.indexOf('\n', v); c.eol = e < 0 ? s.length : e }
+  const eol = c.eol
+  const i = searchFrom(SCHL_EMPH, s, v) ? SCHL_EMPH.lastIndex : v
+  const lab = searchFrom(SCHL_LABEL, s, i)
+  if (lab) return c.schlEnd = i + lab[0].length
+  const rx = SCHL_CLOSE[s[i]!]
+  if (!rx) return c.schlEnd = eol
+  const next = c.schlNext ??= {}, from = i + 1
+  if (next[s[i]!] === undefined || next[s[i]!]! < from) { const k = searchFrom(rx, s, from); next[s[i]!] = k ? k.index : s.length }
+  const k = next[s[i]!]!
+  return c.schlEnd = k >= eol ? undefined : s[k] === '\\' ? eol : k + 1
 }
 // The value span of a KEY addition (flag additions keep the rest of the line): none for a bare true / false / null / number (JSON stays valid; a numeric PIN is a documented gap);
 // a quoted value: inside its quotes, up to the same quote token (same backslash run) on the line (an empty quoted value: unclear); a bracket value: to its closing bracket
@@ -452,6 +488,8 @@ function ruleSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], bool
         end = Math.max(end, lim <= start + REDACT_BLOCK || !wide ? Math.min(lim, start + REDACT_BLOCK) : Math.min(lim, cpWindow(start)))
       }
     }
+    const vend = (best as RegExpExecArray & { vend?: number }).vend  // 'Schlüssel': the value, not the block (keySearch, schlValueEnd)
+    if (vend !== undefined) end = Math.min(end, vend)
     // overlapping spans of the overlap scan are joined at once (the hidden stretch is their union; the key start of the first is kept)
     const l = overlap ? out[out.length - 1] : undefined
     if (l && l[1] >= start) l[1] = Math.max(l[1], end); else out.push([start, end, best.index])
@@ -728,7 +766,9 @@ function addSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], boole
     else if (bname === 'docker+') { end = text.indexOf('"', start); if (end < 0) end = text.length }
     else {
       if (eol < start) { eol = text.indexOf('\n', start); if (eol < 0) eol = text.length }  // the line end, found once per line
-      const vs = bname === 'key+' || bname === 'key+w' ? valueSpan(text, start, eol, caches[0]!) : [start, eol] as [number, number]
+      // 'Schlüssel': its value end is known (keySearch, schlValueEnd) and bounds the scan (valueSpan read to the line end once per match: quadratic)
+      const lim = (best as RegExpExecArray & { vend?: number }).vend ?? eol
+      const vs = bname === 'key+' || bname === 'key+w' ? valueSpan(text, start, lim, caches[0]!) : [start, lim] as [number, number]
       if (!vs) { pos = start; continue }  // a bare true / false / null / number: no addition
       [a, end] = vs
     }

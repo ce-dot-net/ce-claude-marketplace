@@ -38,10 +38,14 @@ const FORMS: [string, (w: string) => string][] = [
   ['later line', w => `${w}:\n\n${VP}`],
 ]
 
-test('a secret-class word is treated as "password" in every form: the same characters stay readable', () => {
+// By decision the German word for key ('schlüssel' / 'schluessel', still a secret-class word of the list) opens a VALUE, not a block (lib/redact.ts
+// schlValueEnd, redact_schluessel.test.ts): in these two forms the line after the value, or the rest of the line after a closed quote, stays readable.
+const SCHL_FORMS: Record<string, string> = { 'prose colon': 'password: \nnext line\n\nafter', json: '{"password": , "port": 1}' }
+test('a secret-class word is treated as "password" in every form: the same characters stay readable (schlüssel: its value only)', () => {
   const bad: string[] = []
   for (const w of WORDS.secret) for (const [form, t] of FORMS) {
-    const want = visible(redact(t('password'))), out = visible(redact(t(w)))
+    const narrow = /^schl(?:ü|ue)ssel$/.test(w) ? SCHL_FORMS[form] : undefined
+    const want = narrow ?? visible(redact(t('password'))), out = visible(redact(t(w)))
     // the key as this form writes it (a phrase joined by '-' or '_' in names and flags), read back as 'password'
     const r = [join(w, '-'), join(w, '_'), w].find(x => out.includes(x)) ?? w
     if (out.split(r).join('password') !== want || out.includes(VP)) bad.push(`${w} / ${form}`)
@@ -145,6 +149,8 @@ test('every German key word of the released rules (taken from the rule source) i
   const de = words(DE)
   expect(de.length).toBeGreaterThanOrEqual(6)
   expect(de.filter(w => keyClass(w, 0, w.length, false) !== 'secret')).toEqual([])
+  // 'schlüssel' / 'schluessel' stay secret-class words of the list; only their window differs (the value, not the block: SCHL_FORMS above)
+  expect(['schlüssel', 'schluessel'].filter(w => de.includes(w) && keyClass(w, 0, w.length, false) === 'secret')).toEqual(['schlüssel', 'schluessel'])
 })
 
 test('a secret-class word in a key that also ends in a weak released key word (-key, .key, auth) keeps the secret treatment', () => {
