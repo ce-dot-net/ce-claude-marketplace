@@ -24,7 +24,7 @@ not older than the pin, else none (one message naming `/ace-install-cli`; never 
 CC installs with `--ignore-scripts`, so an async SessionStart
 row runs `npm rebuild better-sqlite3` once per plugin version. `tests/test_cli_contract.py` checks every flag and field against the
 pinned CLI; the `ace-cli-watch` workflow opens a PR when npm has a newer version.
-The network guard `engine/net_guard.cjs` (preloaded with `NODE_OPTIONS=--require`, env from `mod/io/net_guard.ts`) lets an ace-cli run reach only the configured ACE server (ACE_SERVER_URL, else the config's serverUrl, plus the login's refresh server) and refuses and counts every other host; no command uses it yet.
+The network guard `engine/net_guard.cjs` (preloaded with `NODE_OPTIONS=--require`, env from `mod/io/net_guard.ts`) lets an ace-cli run reach only the configured ACE server (ACE_SERVER_URL, else the config's serverUrl, plus the login's refresh server) and refuses and counts every other host. `/ace-bootstrap` (`mod/io/bootstrap_copy.ts`) runs the program under it on a private cleaned copy (0700, files 0600, removed in every path): regular files only (no link of any kind), no dot files or folders, no secrets-named file, only JavaScript / TypeScript sources, the six root documents, `docs/**/*.md` to depth 3, `package.json` and `requirements.txt`, each text through `redactSafe` (a file whose redaction fails is left out and counted); the history modes run on the project only when a scan of the window (`git log -p`, the same redaction) finds no value.
 
 ### State layout (`CLAUDE_PLUGIN_DATA`)
 

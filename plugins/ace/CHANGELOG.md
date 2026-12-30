@@ -5,6 +5,15 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed: hidden before it leaves the machine
+
+- `/ace-bootstrap` hands the program a private cleaned copy instead of the project: only the files it reads, every text redacted; links, dot files, `.git` and secrets-named files left out; the copy removed afterwards. The preview counts what is copied, left out and hidden.
+- `/ace-bootstrap` runs the program under a network guard: it reaches only the configured ACE server; other hosts (the language library's data download) are refused and counted.
+- `/ace-bootstrap` history modes run only when a scan of the window finds no value in commit messages or added lines; otherwise they are refused with the count.
+- `/ace-bootstrap` says plainly when the login has expired.
+
 ## [8.4.33] - 2026-12-29
 
 The plugin treats people who do not write English or German the same way: more secrets are hidden in any language, short tasks in dense scripts are no longer skipped, the "Patterns used" line is read in any script, and a sentence a person types into a running turn is no longer lost or sent with two tasks.

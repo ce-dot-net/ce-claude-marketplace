@@ -886,6 +886,7 @@
    "name": "Secret redaction",
    "purpose": "Strips secrets and personal identifiers out of any text before it is stored or sent.",
    "files": [
+    "mod/lib/clean.ts",
     "mod/lib/redact.ts",
     "mod/lib/redact_key_words.ts",
     "mod/lib/redact_rules.ts",
@@ -960,6 +961,7 @@
     "mod/commands/test.ts",
     "mod/commands/top.ts",
     "mod/commands/tune.ts",
+    "mod/io/bootstrap_copy.ts",
     "mod/io/pending.ts",
     "mod/io/statusline.ts",
     "mod/lib/approved.ts",

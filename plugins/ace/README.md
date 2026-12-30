@@ -410,8 +410,13 @@ Commit `.ace/config.json`: every clone, worktree and subfolder is then bound. De
 /ace-bootstrap
 ```
 
-Analyzes your codebase to create initial patterns. The modes send raw function bodies (up to 50 source files), docs and
-commit diffs unredacted; the preview says so. Details: `mod/commands/bootstrap.ts` (`/ace-bootstrap`).
+Analyzes your codebase to create initial patterns. The program never reads your project folder: it gets a private cleaned copy
+that holds only what it reads (JavaScript / TypeScript source files, the root documents, `docs/**/*.md`, `package.json`,
+`requirements.txt`), every text redacted. Links, dot files and folders, `.git`, and secrets-named files (`.env*`, `*.pem`, `*.key`,
+`id_rsa*`, `*.p12`, `*.pfx`, `credentials*`, `secrets*`, `*.keystore`, `.npmrc`, `.netrc`, `.pypirc`) are left out, and so is
+a file whose redaction fails. The copy is removed afterwards. The program can reach only the configured ACE server; other hosts
+are refused and counted. The history modes run only when a scan of the window finds no value; commit messages and diffs then go
+as they are. The preview shows what is copied, left out and hidden. Details: `mod/io/bootstrap_copy.ts`.
 
 ### 5. Start Coding!
 
@@ -445,7 +450,7 @@ confirm button. Where mods do not run, they do not exist (there is no markdown f
 | `/ace-clear` | Clear the playbook (preview + confirm) |
 | `/ace-delta <op> <json>` | Add/update/remove patterns (preview + confirm) |
 | `/ace-learn <lesson>` | Send one lesson (preview + confirm) |
-| `/ace-bootstrap [mode] [level]` or `--mode X --thoroughness Y` | Build the playbook from the codebase (sends raw code): preview + confirm (or `--approved`) |
+| `/ace-bootstrap [mode] [level]` or `--mode X --thoroughness Y` | Build the playbook from a cleaned copy of the codebase: preview + confirm (or `--approved`) |
 | `/ace-tune [show \| key=value ...]` | Show or change server settings (writes: preview + confirm) |
 | `/ace-configure [org_ prj_]` | Bind the repo: name-matched suggestion, `.gitignore` diff, confirm |
 | `/ace-login [--approved]` | Login state; the device login (no browser needed, works over SSH: URL + code are shown) starts on the button press or with `--approved` |

@@ -35,14 +35,14 @@ test('args: invalid values, conflicts, unknown flags and extra words are refused
   expect(parseBootstrapArgs('hybrid --mode hybrid')).toEqual({ ok: true, mode: 'hybrid', flags: [] })  // the same value twice is no conflict
 })
 
-test('nothing given: no --mode/--thoroughness in argv; the preview says the server default; both forms reach the CLI', async ($, on) => {
+test('nothing given: the mode is always passed (hybrid, the program\'s own default), no --thoroughness; both forms reach the CLI', async ($, on) => {
   const h = host(on, { cli: status(7), git: gitStub(50) })
   await start($)
   const t = await run($)
-  expect(t).toContain('server default')
+  expect(t).toContain('mode hybrid')
   const a = h.pending().argv
   expect(a[0]).toBe('bootstrap')
-  expect(a).not.toContain('--mode')
+  expect(flagOf(a, '--mode')).toBe('hybrid')
   expect(a).not.toContain('--thoroughness')
   expect(flagOf(a, '--repo-path')).toBe(CWD)
   expect(flagOf(a, '--project')).toBe(PRJ)
@@ -91,22 +91,19 @@ test('the window follows the arguments: --days-back wins over the level', async 
   expect(h.runs.some((r: any) => r.argv.includes('--since=14 days ago'))).toBe(true)
 })
 
-test('warning: hybrid, both, local-files and the unset default send source bodies and doc/diff text unredacted; docs-only says docs only', async ($, on) => {
+test('the preview names the cleaned copy for hybrid, both, local-files, the unset default and docs-only; the history modes say diffs go as they are', async ($, on) => {
   host(on, { cli: status(0), git: gitStub(50) })
   await start($)
-  for (const m of ['hybrid', 'both', 'local-files', '']) {
+  for (const m of ['hybrid', 'both', 'local-files', '', 'docs-only']) {
     const t = await run($, m)
-    expect([m, t.includes('unredacted')]).toEqual([m, true])
-    expect(t).toContain('function bodies')
-    expect(t).toContain('50 source files')
+    expect([m, t.includes('private cleaned copy'), t.includes('unredacted')]).toEqual([m, true, false])
+    expect(t).toContain('files copied')
   }
-  const d = await run($, 'docs-only')
-  expect(d).toContain('unredacted')
-  expect(d).not.toContain('function bodies')
-  expect(d).toContain('20 docs')
+  expect(await run($, 'docs-only')).toContain('docs only')
   const g = await run($, 'git-history')
   expect(g).toContain('diffs')
-  expect(g).not.toContain('function bodies')
+  expect(g).toContain('no value found')
+  expect(g).not.toContain('files copied')
 })
 
 test('warnings: playbook >= 100 patterns and fewer than 20 commits: online learning is usually better', async ($, on) => {
@@ -153,8 +150,83 @@ test('the run (--approved) answers with the ONE readable line, not the raw JSON;
   expect(l).toContain('{"stored":true}')
 })
 
-test('an unparseable bootstrap stdout falls back to the raw text', async ($, on) => {
+test('an unparseable bootstrap stdout is not shown (the program\'s lines name the folder): one plain line instead', async ($, on) => {
   host(on, { cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? { stdout: 'plain output' } : undefined), git: gitStub(50) })
   await start($)
-  expect(await run($, 'docs-only --approved')).toContain('plain output')
+  const t = await run($, 'docs-only --approved')
+  expect(t).toContain('result not readable')
+  expect(t).not.toContain('plain output')
+})
+
+// ---- the cleaned copy (io/bootstrap_copy.ts); the real program against a local listener: tests/test_bootstrap_copy.py
+const PW = 'PLANTpw7f3k9q'
+const FN = (body: string) => `export async function f() {\n  try {\n${body}\n  } catch (e) {\n    throw e\n  }\n}\n`
+const PROJ: Record<string, string> = {
+  [`${CWD}/src/a.js`]: FN(`    const password = "${PW}"`), [`${CWD}/src/b.ts`]: FN('    await g()'), [`${CWD}/src/c.py`]: 'password = "x"',
+  [`${CWD}/.env`]: `K=${PW}`, [`${CWD}/credentials.json`]: `{"k":"${PW}"}`, [`${CWD}/node_modules/x/i.js`]: FN('x'),
+  [`${CWD}/docs/a.md`]: '# A', [`${CWD}/docs/1/2/3/deep.md`]: '# too deep', [`${CWD}/README.md`]: '# R', [`${CWD}/package.json`]: '{}',
+  [`${CWD}/src/ctl.js`]: FN(`    const m = "\x1b[31m"; const password = "${PW}"`),
+}
+const OK = JSON.stringify({ success: true, patternsExtracted: 3, patternsAfterDedup: 3 })
+const copyOf = (h: any) => [...h.files.keys()].filter((k: string) => k.includes('/ace-boot-'))
+
+test('the run: a private copy with only what the program reads, every text redacted; the program gets the copy, the mode, the ids and the guard; nothing stays', async ($, on) => {
+  let snap: [string, string][] = [], argv: string[] = []
+  const h: any = host(on, { files: PROJ, links: [`${CWD}/src/link.js`], git: gitStub(50),
+    cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? (snap = copyOf(h).map((k: string) => [k, h.files.get(k)]), argv = a, { stdout: OK }) : undefined) })
+  await start($)
+  const t = await run($, 'local-files --approved')
+  const rels = snap.map(([k]) => k.replace(/^.*\/ace-boot-[^/]+\/repo\//, '')).sort()
+  expect(rels).toEqual(['README.md', 'docs/a.md', 'package.json', 'src/a.js', 'src/b.ts'])
+  expect(snap.every(([, v]) => !v.includes(PW))).toBe(true)
+  expect(flagOf(argv, '--mode')).toBe('local-files')
+  expect(flagOf(argv, '--repo-path')).toMatch(/\/plugins\/data\/ace-inline\/tmp\/ace-boot-[^/]+\/repo$/)
+  expect(flagOf(argv, '--project')).toBe(PRJ)
+  const run1 = h.runs.find((r: any) => cliOf(r.argv)?.[0] === 'bootstrap')
+  expect(run1.env.NODE_OPTIONS).toContain('/engine/net_guard.cjs')
+  expect(run1.env.ACE_NET_ALLOW).toBe('https://ace-api.code-engine.app')
+  expect(t).toContain('Bootstrap done: 3 patterns extracted')
+  expect(t).toContain('5 files copied; left out: 1 links, 2 secrets names, 1 dot files or folders, 0 too large, 1 redaction failed')
+  expect(t).toMatch(/[1-9]\d* values hidden/)
+  expect(t).toContain('Network guard: no other host was contacted.')
+  expect(copyOf(h)).toEqual([])
+})
+
+const STAY: [string, () => any][] = [
+  ['a failing program', () => ({ cli: (a: string[]) => status(1)(a) ?? (a[0] === 'bootstrap' ? { exitCode: 1, stderr: 'boom' } : undefined) })],
+  ['a thrown error while copying', () => ({ cli: status(1), beforeWrite: async (p: string) => { if (p.includes('/ace-boot-')) throw new Error('disk full') } })],
+  ['an aborted run', () => ({ cli: (a: string[]) => status(1)(a) ?? (a[0] === 'bootstrap' ? { killed: true } : undefined) })],
+]
+for (const [name, mk] of STAY) test(`nothing stays on disk: ${name}`, async ($, on) => {
+  const h: any = host(on, { files: PROJ, git: gitStub(50), ...mk() })
+  await start($)
+  const t = await run($, 'local-files --approved')
+  expect(t).not.toContain('Bootstrap done')
+  expect(copyOf(h)).toEqual([])
+})
+
+test('a 401 of the program: one plain line, login expired', async ($, on) => {
+  host(on, { files: PROJ, git: gitStub(50), cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? { exitCode: 1, stderr: '{"error":{"message":"Bootstrap request failed: 401 Unauthorized"}}' } : undefined) })
+  await start($)
+  expect(await run($, 'local-files --approved')).toContain('login expired, please run /ace-login')
+})
+
+test('history modes: a value in the window refuses the run with the count; a clean window runs files on the copy and the history on the project', async ($, on) => {
+  const dirty = (argv: string[]) => argv.includes('log') ? 'fix login\n+const password = "hunter2xyz"\n+ok\n' : gitStub(50)(argv)
+  const h: any = host(on, { files: PROJ, git: dirty, cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? { stdout: OK } : undefined) })
+  await start($)
+  for (const m of ['hybrid', 'both', 'git-history', '']) {
+    const t = await run($, `${m} --approved`)
+    expect([m, /1 values in the history of the window; history mode not started/.test(t)]).toEqual([m, true])
+  }
+  expect(cliRuns(h, 'bootstrap').length).toBe(0)
+})
+
+test('a clean history: hybrid runs local-files on the copy, then git-history on the project; git log argv-only in the same window', async ($, on) => {
+  const h: any = host(on, { files: PROJ, git: gitStub(50), cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? { stdout: OK } : undefined) })
+  await start($)
+  await run($, 'hybrid --days-back 14 --approved')
+  const b = cliRuns(h, 'bootstrap').map((r: any) => [flagOf(cliOf(r.argv)!, '--mode'), flagOf(cliOf(r.argv)!, '--repo-path')!.includes('/ace-boot-')])
+  expect(b).toEqual([['local-files', true], ['git-history', false]])
+  expect(h.runs.some((r: any) => r.argv[0] === 'git' && r.argv.includes('log') && r.argv.includes('-p') && r.argv.includes('--since=14 days ago'))).toBe(true)
 })
