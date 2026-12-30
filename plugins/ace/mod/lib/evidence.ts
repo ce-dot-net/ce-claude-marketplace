@@ -63,11 +63,20 @@ export function selfEvalPrompt(a: { task: string; answer: string; ids: string[];
     'ACE_REVIEW: N% | Xm saved | one-line reason   (N = how much the patterns helped; X = minutes a human developer saved)\n' +
     'ACE_USED: the comma-separated ids of the patterns the task DEMONSTRABLY applied (visible in its tool calls or answer), or none'
 }
+// A token without its leading run of ` ' " < [ ( and then the trailing run of ` ' " > ] ) . of what is left; two index scans give the text of the
+// former anchored pattern pair, which retried from every start inside a trailing run that a letter ends (16 s at 100k)
+const LEAD_QUOTES = "`'\"<[(", TRAIL_QUOTES = "`'\">]).";
+export function trimQuotes(x: string): string {
+  let a = 0, b = x.length
+  while (a < b && LEAD_QUOTES.includes(x[a]!)) a++
+  while (b > a && TRAIL_QUOTES.includes(x[b - 1]!)) b--
+  return x.slice(a, b)
+}
 // ACE_USED ids, whitelisted against the injected set, injected order
 export function parseUsedIds(text: string, injected: string[]): string[] {
   const m = /ACE_USED:\s*([^\n]*)/.exec(readMarks(text || ''))
   if (!m) return []
-  const named = new Set(m[1]!.split(/[\s,;]+/).map(x => x.replace(/^[`'"<\[(]+|[`'">\]).]+$/g, '')).filter(Boolean))
+  const named = new Set(m[1]!.split(/[\s,;]+/).map(trimQuotes).filter(Boolean))
   return injected.filter(id => named.has(id))
 }
 
