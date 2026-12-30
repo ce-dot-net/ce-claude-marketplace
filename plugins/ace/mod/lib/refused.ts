@@ -78,12 +78,17 @@ export function refusedCounts(recs: { rcls?: string }[]): { refused?: Record<str
 export const KEY_CAP = 20
 export const KEY_LABEL = 'failed-keys-v1'
 type KeyEntry = { k: string; n: number; rec: boolean; last: boolean; by?: Record<string, number> }
-export function keyFields(recs: { tool: string; key?: string; failed?: boolean; denied?: true; intr?: true; seen?: true; rcls?: string }[], salt: string | null): {
-  failed_keys?: KeyEntry[]; failed_keys_n?: number; refused_keys?: KeyEntry[]; refused_keys_n?: number } {
+type KeyRec = { tool: string; key?: string; failed?: boolean; denied?: true; intr?: true; seen?: true; rcls?: string }
+const keyKind = (r: KeyRec) => r.rcls ? 'refused' : r.failed && !r.denied && !r.intr ? 'failed' : null
+// whether the task has anything to hash: the salt is looked up only then (handlers/turn.ts)
+export const hasKeys = (recs: KeyRec[]) => recs.some(r => keyKind(r) !== null)
+// why: the closed word written as keys_omitted beside the counts when there is no salt ('no_salt' unless the caller knows it was 'no_random')
+export function keyFields(recs: KeyRec[], salt: string | null, why: 'no_salt' | 'no_random' = 'no_salt'): {
+  failed_keys?: KeyEntry[]; failed_keys_n?: number; refused_keys?: KeyEntry[]; refused_keys_n?: number; keys_omitted?: 'no_salt' | 'no_random' } {
   const groups = { failed: new Map<string, KeyEntry>(), refused: new Map<string, KeyEntry>() }
   for (const r of recs) {
     const key = r.key ?? r.tool
-    const kind = r.rcls ? 'refused' : r.failed && !r.denied && !r.intr ? 'failed' : null
+    const kind = keyKind(r)
     const ok = !kind && r.seen && !r.denied && !r.intr && !r.failed
     for (const [g, m] of Object.entries(groups)) {
       const e = m.get(key)
@@ -98,7 +103,7 @@ export function keyFields(recs: { tool: string; key?: string; failed?: boolean; 
   const out: ReturnType<typeof keyFields> = {}
   for (const [g, m] of Object.entries(groups) as ['failed' | 'refused', Map<string, KeyEntry>][]) {
     if (!m.size) continue
-    if (!salt) { out[`${g}_keys_n`] = m.size; continue }
+    if (!salt) { out[`${g}_keys_n`] = m.size; out.keys_omitted = why; continue }
     out[`${g}_keys`] = [...m.values()].slice(0, KEY_CAP)
     if (m.size > KEY_CAP) out[`${g}_keys_n`] = m.size
   }

@@ -140,7 +140,7 @@ export type Load = {
   agentTurnSeen?: Map<string, number>            // agentId -> tool.call events of its current turn (the turn_end row's tools)
   folderCreated?: string                         // the session folder this load created (noteFolder): a headless end removes only a folder it made
   launchUnreadable?: Set<string>                  // the `why` words of launch_record_unreadable rows already written in this load (one row per why; io/continuation.ts)
-  localValue?: string | null                     // io/fs.ts localValue: the data root's random value, read once per load (null = none)
+  localSalt?: Promise<import('./fs').Salt>       // io/fs.ts localValue: the data root's salt, looked up once per load (the in-flight promise, shared)
   ended?: Map<string, number>                    // 8.4.18: task id -> rank of the end row already written in this load (io/log.ts endRow)
 }
 export async function ensure($: any, L: Load): Promise<Sess | null> {

@@ -336,7 +336,8 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   was refused), `rec` (a later step with the same key ended ok) and `last` (the task's last step with that key failed or was refused);
   `refused_keys` also `by`, each refusal class with its count; `failed_keys_n` / `refused_keys_n` when cut. The same failing call gets the same
   `k` in later tasks and sessions with the same data folder, and another `k` on another machine. When that value cannot be read or created,
-  only the counts `failed_keys_n` / `refused_keys_n` are written. Both fields are written to the local log only and never sent. While a learn
+  only the counts `failed_keys_n` / `refused_keys_n` are written, with `keys_omitted` saying why: `no_salt` (the file is unreadable, not
+  64 hex digits, a symbolic link, which is never followed, or there is no data folder) or `no_random` (no secure random source to create it). Both fields are written to the local log only and never sent. While a learn
   runs, the execution row with these hashes is visible to other users of the same machine in the process list, as the row's other fields
   already are; the hashes there are salted with a value that never leaves the machine. `/ace-insights` shows a `repeats:` line from them.
 - **Steps Claude Code marked as a hidden failure (relevance log `hidden`).** The same rows that end a task carry `hidden: {tests, other}`,

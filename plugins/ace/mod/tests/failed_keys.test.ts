@@ -10,6 +10,7 @@ import S8 from './fixtures/search_8.ts'
 import { HUMAN, REL, ROOT, SID, done, execRow, host, settle, spawn, submit } from './helpers.ts'
 import { APPEND_SH, PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { keyFields } from '../lib/refused.ts'
+import { localValue } from '../io/fs.ts'
 import { toolRec } from '../lib/trace.ts'
 import { sha256Hex } from '../lib/cohort.ts'
 
@@ -27,7 +28,8 @@ test('the hash: the first 12 hex of SHA-256(value + "\\n" + "failed-keys-v1" + "
   expect(kf([rec('Bash:make', 'failed')], B).failed_keys![0]!.k).toBe('12d010a3482f')
 })
 test('no value: the entries are left out, the counts stay', () => {
-  expect(kf([rec('Bash:make', 'failed'), rec('Bash:curl', 'refused')], null)).toEqual({ failed_keys_n: 1, refused_keys_n: 1 })
+  expect(kf([rec('Bash:make', 'failed'), rec('Bash:curl', 'refused')], null)).toEqual({ failed_keys_n: 1, refused_keys_n: 1, keys_omitted: 'no_salt' })
+  expect(keyFields([rec('Bash:make', 'failed')], null, 'no_random')).toEqual({ failed_keys_n: 1, keys_omitted: 'no_random' })
   expect(kf([rec('Bash:make', 'ok')], null)).toEqual({})
 })
 test('the same command family failing twice and then ok -> one entry, n 2, rec true, last false', () => {
@@ -193,13 +195,13 @@ test('a value that is not 64 hex digits is never replaced; the rows keep the cou
   const h = host(on, { files: { [KEYFILE]: 'broken\n' }, search: () => ({ stdout: S8 }), toolResult: failing })
   await oneTask($, h)
   const e = execRow(h)
-  expect(['failed_keys' in e, e.failed_keys_n, h.files.get(KEYFILE)]).toEqual([false, 1, 'broken\n'])
+  expect(['failed_keys' in e, e.failed_keys_n, e.keys_omitted, h.files.get(KEYFILE)]).toEqual([false, 1, 'no_salt', 'broken\n'])
 })
 test('a value that cannot be read: the rows keep the counts only', async ($, on) => {
   const h = host(on, { files: KEYED, failRead: (p: string) => p === KEYFILE, search: () => ({ stdout: S8 }), toolResult: (e: any) => e.tool === 'Read' ? { result: { error: 'boom' }, isError: true, text: 'boom' } : undefined })
   await task($, h, [{ tool: 'Read', file_path: '/proj/a.py' }])
   const r = h.rows().find((x: any) => x.event === 'learn_skipped')
-  expect(['failed_keys' in r, r.failed_keys_n]).toEqual([false, 1])
+  expect(['failed_keys' in r, r.failed_keys_n, r.keys_omitted]).toEqual([false, 1, 'no_salt'])
 })
 test('the value is read once per load, at the task end path', async ($, on) => {
   const h = host(on, { files: KEYED, search: () => ({ stdout: S8 }), toolResult: failing })
@@ -221,4 +223,52 @@ test('a data root holding the queue\'s queue.key and no salt: queue.key stays by
   expect(execRow(h).failed_keys[0].k).toBe(K(keyOf('make all'), v))
   expect(h.reads.includes(QUEUE_KEY)).toBe(false)
   expect(h.runs.some((r: any) => r.argv.some((a: string) => typeof a === 'string' && a.includes('queue.key')))).toBe(false)
+})
+
+// ---------- only when there is something to hash; one attempt per load; never through a link; why it was left out ----------
+const saltRuns = (h: any) => h.runs.filter((r: any) => r.argv.some((a: unknown) => typeof a === 'string' && a.includes('local-salt')))
+test('a task without a failed or refused step never looks the salt up: no read, write, link or stat of the file', async ($, on) => {
+  const stats: string[] = []
+  const h = host(on, { search: () => ({ stdout: S8 }), statFail: (p: string) => { if (p.includes('local-salt')) stats.push(p); return undefined } })
+  await task($, h, [bash('make all', 'ok1'), { tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }])
+  const e = execRow(h)
+  expect(['failed_keys' in e, 'failed_keys_n' in e, 'keys_omitted' in e]).toEqual([false, false, false])
+  expect([h.reads.filter((p: string) => p.includes('local-salt') || p === ROOT).length, saltRuns(h).length, stats.length, h.files.has(KEYFILE)]).toEqual([0, 0, 0, false])
+})
+// the task kit runs the hooks of one load one after another, so two task ends cannot overlap there: the lookup itself is driven here with a made-up `$`
+// whose calls take turns (each one yields), exactly as two learns ending at once in one load would call it
+test('two lookups at once in one load share one creation attempt (one private write, one link, one value)', async () => {
+  const files = new Map<string, string>(), runs: string[][] = []
+  const tick = () => new Promise(r => setTimeout(r, 1))
+  const $f: any = {
+    fs: { list: async (d: string) => { await tick(); return [...files.keys()].filter(k => k.startsWith(d + '/') && !k.slice(d.length + 1).includes('/')).map(k => ({ name: k.slice(d.length + 1), kind: 'file', isLink: false })) },
+      read: async (p: string) => { await tick(); if (!files.has(p)) throw new Error('ENOENT'); return files.get(p) },
+      exists: async (p: string) => { await tick(); return files.has(p) } },
+    process: { run: async (argv: string[], init: any = {}) => { await tick(); runs.push(argv)
+      if (argv[2] === PRIVATE_WRITE_SH) files.set(argv[4]!, init.stdin)
+      else if (argv[0] === 'ln') { if (files.has(argv[2]!)) return { exitCode: 1 }; files.set(argv[2]!, files.get(argv[1]!)!) }
+      else if (argv[0] === 'rm') for (const a of argv.slice(2)) files.delete(a)
+      return { exitCode: 0, stdout: '', stderr: '' } } },
+  }
+  const L: any = {}
+  const [a, b] = await Promise.all([localValue($f, L, '/root'), localValue($f, L, '/root')])
+  expect(runs.filter(r => r[0] === 'ln').length).toBe(1)
+  expect(runs.filter(r => r[2] === PRIVATE_WRITE_SH).length).toBe(1)
+  expect(a).toEqual(b)
+  expect(a.v).toBe(String(files.get('/root/local-salt')).trim())
+})
+test('a local-salt that is a symbolic link is refused: not read, not followed, not replaced; the row says no_salt', async ($, on) => {
+  const h = host(on, { links: [KEYFILE], files: { [KEYFILE]: A + '\n' }, search: () => ({ stdout: S8 }), toolResult: failing })
+  await oneTask($, h)
+  const e = execRow(h)
+  expect(['failed_keys' in e, e.failed_keys_n, e.keys_omitted]).toEqual([false, 1, 'no_salt'])
+  expect([h.reads.includes(KEYFILE), saltRuns(h).length, h.files.get(KEYFILE)]).toEqual([false, 0, A + '\n'])
+})
+// the task kit's mod runs in its own realm, so the runtime's crypto cannot be taken away there: the lookup is driven with a made-up `$` and no source
+test('no secure random source to create the salt: no_random, nothing is written; the row says so beside the counts', async () => {
+  const runs: string[][] = []
+  const $f: any = { fs: { list: async () => [], read: async () => { throw new Error('ENOENT') } }, process: { run: async (argv: string[]) => { runs.push(argv); return { exitCode: 0 } } } }
+  expect(await localValue($f, {}, '/root', null)).toEqual({ v: null, why: 'no_random' })
+  expect(runs).toEqual([])
+  expect(keyFields([rec('Bash:make', 'failed')], null, 'no_random')).toEqual({ failed_keys_n: 1, keys_omitted: 'no_random' })
 })
