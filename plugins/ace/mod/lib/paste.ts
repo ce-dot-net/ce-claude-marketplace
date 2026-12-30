@@ -1,7 +1,7 @@
 // 8.4.21: the ONE shaping of text a person sent that may hold pastes: the task text (lib/state.ts, lib/trace.ts) and every typed text, follow-up and queue
 // entry (io/usermsg.ts). Claude Code writes a paste as <pasted_content id="N">…</pasted_content id="N">. Server rule: a paste never arrives unmarked.
 // Order: redact the full raw text once (final: no later step reads raw text) -> one strict scan -> shape each part -> cut by whole parts from the end.
-import { redactSafe } from './redact'
+import { dropMarks, redactSafe } from './redact'  // dropMarks: the marks of hasWords, linear (a label class rescanned per mark)
 import { cps } from './text'
 import { DENSE_G, denseCount } from './script'
 
@@ -69,9 +69,8 @@ function split(red: string, raw: string): Piece[] | null {
   return out
 }
 
-const MARKS = /\[(?:redacted(?::[^\]\s]*)?|pasted block, \d+ chars)\]/g
 const MARK_AT = /^\[(?:redacted(?::[^\]\s]*)?|pasted block, \d+ chars)\]/
-const hasWords = (s: string) => /[\p{L}\p{N}]/u.test(s.replace(MARKS, ' ').replace(/‹[\s/]*pasted_content[^<>‹]*>?/gi, ' '))
+const hasWords = (s: string) => /[\p{L}\p{N}]/u.test(dropMarks(s, true).replace(/‹[\s/]*pasted_content[^<>‹]*>?/gi, ' '))
 
 export type Shaped = { text: string; truncated: boolean; truncated_chars: number; pasted: number; prose: number; own: boolean }  // own: words of his are in the text
 // `red`: the redacted text. A STORED shaped text (the task text at learn time) is passed as its own `red`: cut only, never redacted a second time (a second

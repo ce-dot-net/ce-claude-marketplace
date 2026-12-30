@@ -1236,8 +1236,36 @@ function kindValue(x: any, kind: string, depth: number, f: Deep): any {
 // A redaction happened (red !== raw) and left nothing but markers (and punctuation / whitespace): a search for it would send
 // only markers, so the callers skip it (reason redacted_empty). An emoji- or punctuation-only text that redaction did not touch is
 // searched as before (the skip is a privacy rule, not a content filter).
+// Every mark `[redacted]` / `[redacted:label]` (label: no ']', no whitespace) becomes one space, with `pasted` also `[pasted block, N chars]`; left
+// to right, as a global replace of those marks. The label's end is searched once and reused by every later mark before it: a label class up
+// to ']' scanned to the end again from every '[redacted:' (1.75 s at 100k). A '[' that starts no mark stays.
+const MARK_STOP = /[\]\s]/g
+export function dropMarks(s: string, pasted = false): string {
+  let out = '', at = 0, i = 0, stop = -1
+  for (;;) {
+    i = s.indexOf('[', i)
+    if (i < 0) break
+    let end = -1
+    if (s.startsWith('redacted', i + 1)) {
+      const c = s[i + 9]
+      if (c === ']') end = i + 10
+      else if (c === ':') {
+        if (stop < i + 10) { MARK_STOP.lastIndex = i + 10; stop = MARK_STOP.exec(s)?.index ?? s.length }
+        if (s[stop] === ']') end = stop + 1
+      }
+    } else if (pasted && s.startsWith('pasted block, ', i + 1)) {
+      let k = i + 15
+      while (k < s.length && s[k]! >= '0' && s[k]! <= '9') k++
+      if (k > i + 15 && s.startsWith(' chars]', k)) end = k + 7
+    }
+    if (end < 0) { i++; continue }
+    out += s.slice(at, i) + ' '
+    at = i = end
+  }
+  return out + s.slice(at)
+}
 export const redactedEmpty = (raw: unknown, red: unknown): boolean => red !== raw
-  && !/[\p{L}\p{N}]/u.test(String(red ?? '').replace(/\[redacted(?::[^\]\s]*)?\]/g, ' '))
+  && !/[\p{L}\p{N}]/u.test(dropMarks(String(red ?? '')))
 
 // redactSafe: redact() for any text from outside (tool output, prompts, answers) before it leaves the machine or reaches a model.
 // A control character or a terminal escape sequence inside a secret (a colour code in a key, a NUL, a lone CR, between a
