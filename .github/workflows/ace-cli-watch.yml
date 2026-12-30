@@ -93,15 +93,15 @@ jobs:
         id: tests
         if: steps.ver.outputs.newer == 'yes' && steps.open.outputs.existing == '0'
         continue-on-error: true
-        shell: bash  # = bash -eo pipefail: a failing pytest must fail the step through `| tee`
+        shell: bash  # = bash -eo pipefail: a failing test run must fail the step through `| tee`
         run: |
-          python -m pip install --upgrade pip pytest
+          python -m pip install --upgrade pip pytest rstest==0.10.0  # as tests.yml: rstest is the pinned parallel runner (pytest-compatible)
           mkdir -p "$RUNNER_TEMP/logs"
           RC=0
           # hermetic suite first: the harnesses are hermetic anyway, but this keeps the order cheap and obvious
-          python -m pytest tests -q -p no:cacheprovider --deselect tests/test_cli_contract.py 2>&1 | tee "$RUNNER_TEMP/logs/suite.txt" || RC=1
+          rstest tests -q -p no:cacheprovider --deselect tests/test_cli_contract.py 2>&1 | tee "$RUNNER_TEMP/logs/suite.txt" || RC=1
           (cd plugins/ace && npm ci --ignore-scripts && npm rebuild better-sqlite3) || RC=1
-          python -m pytest tests/test_cli_contract.py -q -p no:cacheprovider 2>&1 | tee "$RUNNER_TEMP/logs/contract.txt" || RC=1
+          rstest tests/test_cli_contract.py -q -p no:cacheprovider 2>&1 | tee "$RUNNER_TEMP/logs/contract.txt" || RC=1
           exit $RC
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         # written by package code: display text only, never applied or trusted

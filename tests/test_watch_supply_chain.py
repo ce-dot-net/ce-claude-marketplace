@@ -35,7 +35,7 @@ def _steps(job):
 def test_patch_is_uploaded_before_any_package_code_runs():
     _h, test_job, _p = _jobs()
     up = test_job.index("name: ace-cli-bump-patch")
-    for cmd in ("npm ci", "npm rebuild", "pytest"):
+    for cmd in ("npm ci", "npm rebuild", "pytest", "rstest tests"):  # the suite runs through rstest (as tests.yml)
         assert test_job.index(cmd) > up, cmd + " runs before the patch is uploaded"
 
 
