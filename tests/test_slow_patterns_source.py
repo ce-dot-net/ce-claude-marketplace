@@ -9,7 +9,13 @@
    Not caught: patterns built at run time in any other way; overlap across an alternation, a lookaround or a back-reference; nested
    quantifiers such as `(a+)+`; an atom pair separated by anything but group brackets (`\\s*,?\\s*` is not seen); classes Python cannot
    translate (`\\p{..}` is read as a letter or digit class).
-2. The eleven quadratic spots of the 2026-12-30 survey and two more of the git config (the url line, the slash trim): each old pattern (or the old loop), as a literal string, no longer occurs in its file.
+2. The quadratic spots fixed since the 2026-12-30 survey (its eleven, two of the git config, and the third round: the time-saved phrase, the fake-reply
+   cut, the diff-stat counts, the CLI version, the trailing whitespace of typed arguments, the .env line's trailing '=', the home path's slashes): each old pattern (or the old loop), as a literal string, no longer occurs in its file.
+   Compared with ALL whitespace removed from both sides, so a re-added pattern with other spacing (or split over lines) is still seen.
+What it cannot catch, plainly: a pattern rebuilt in another form (another class order, other escapes, a `new RegExp('...')` string or `RegExp(`
+without `new`, a per-character piece made in a helper function, a `split().join()` builder); the loose-shape rule (a) and the overlap rule (b) read
+lib/refused.ts only; the literal list names one file per pattern, so the same pattern moved to another file is not seen; and any NEW quadratic
+pattern that is not on the list.
 (A Python test: a mod test file cannot read a source file as text.)"""
 import re
 from pathlib import Path
@@ -25,8 +31,19 @@ OLD_SPOTS = {
     'lib/trace.ts': [r'/caveat:.*messages below were generated/i', "while (x.endsWith(')') && count(x, ')') > count(x, '('))"],
     'lib/redact.ts': [r'/\[redacted(?::[^\]\s]*)?\]/g'],
     'lib/state.ts': [r'/<task-id>[\s\S]*?<\/task-id>/gi'],
-    'lib/evidence.ts': [r"""/^[`'"<\[(]+|[`'">\]).]+$/g"""],
+    'lib/evidence.ts': [r"""/^[`'"<\[(]+|[`'">\]).]+$/g""", r'/\d+m\d*s? saved|\d+s saved|\d+ ?min/'],
+    'lib/rejection.ts': [r'/\{[^{}]*(label|confidence)[^{}]*\}/gi'],
+    'context/index.ts': [r'/(\d+)\.(\d+)\.(\d+)/', r'/\d+\.\d+\.\d+/'],
+    'lib/approved.ts': [r".replace(/\s+$/, '')"],
+    'lib/sh.ts': [r"h.replace(/\/+$/, '')"],
 }
+EXTRA = {  # second literals of files already listed above
+    'lib/trace.ts': [r'/(\d+)\s+insertions?\(\+\)/', r'/(\d+)\s+deletions?\(-\)/'],
+    'lib/redact.ts': [r'/[ \t]*=[ \t]*$/'],
+}
+for _f, _olds in EXTRA.items():
+    OLD_SPOTS[_f] = OLD_SPOTS[_f] + _olds
+NO_WS = re.compile(r'\s+')
 
 
 def regex_literals(src):
@@ -168,6 +185,12 @@ def test_refused_has_no_loose_build_and_no_overlapping_adjacent_classes():
     assert [(b, adjacent_overlaps(b)) for b in lits if adjacent_overlaps(b)] == []
 
 
-def test_the_eleven_old_patterns_are_gone():
-    left = [(f, old) for f, olds in OLD_SPOTS.items() for old in olds if old in (MOD / f).read_text()]
+def test_the_old_quadratic_patterns_are_gone():
+    left = [(f, old) for f, olds in OLD_SPOTS.items() for old in olds if NO_WS.sub('', old) in NO_WS.sub('', (MOD / f).read_text())]
     assert left == []
+
+
+def test_the_spacing_blind_compare_sees_a_respaced_pattern():
+    src = "const t = / \\d+m\\d*s? saved|\\d+s saved|\\d+ ?min /.exec(msg)"  # spaces moved, one added at each end
+    old = OLD_SPOTS['lib/evidence.ts'][1]
+    assert old not in src and NO_WS.sub('', old) in NO_WS.sub('', src)
