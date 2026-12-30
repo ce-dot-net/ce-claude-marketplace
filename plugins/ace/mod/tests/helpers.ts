@@ -372,6 +372,41 @@ export const done = ($: any, answer = 'done', agentId?: string) =>
 
 export const execRow = (h: any) => JSON.parse(h.learns()[0]!.argv.find((x: string) => x.includes('"event": "execution"') && x.includes('"learning_sent": true')))
 
+// Host capabilities a test needs (Claude Code 2.1.311, the floor, lacks tool.judge / tool.check / the classic post events). The kit has no skip API
+// (no test.skip / skipIf / todo option, and `$` exists only inside a test), so the capability is read inside the test and a missing one is a COUNTED
+// skip with a visible line, never a silent return. `capGuard` (one test per file) is red when a host that has the capability ran none of its tests.
+const CAP_PATH: Record<string, string[]> = { judge: ['tool', 'judge'], check: ['tool', 'check'], post: ['classic', 'PostToolUseFailure'] }
+export const CAPS: Record<string, { ran: number; skipped: number }> = { judge: { ran: 0, skipped: 0 }, check: { ran: 0, skipped: 0 }, post: { ran: 0, skipped: 0 } }
+export const hasCap = ($: any, cap: string): boolean => typeof CAP_PATH[cap]!.reduce((o: any, k) => o?.[k], $) === 'function'
+export const needs = (caps: string | string[], t: any) => (name: string, fn: ($: any, on: any) => Promise<unknown>) => {
+  const cs = ([] as string[]).concat(caps)
+  t(name, async ($: any, on: any) => {
+    const miss = cs.filter(c => !hasCap($, c))
+    if (miss.length) { for (const c of cs) CAPS[c]!.skipped++; console.log(`SKIPPED (host lacks ${miss.join('+')}): ${name}`); return }
+    await fn($, on)
+    for (const c of cs) CAPS[c]!.ran++
+  })
+}
+// the guard: on a host that HAS the capability (read here by its own typeof, not by hasCap) more than `min` of its tests ran. It also runs its own probe
+// through needs-style detection, so a detector that lies (reports absent) is red even when no earlier test registered.
+export const capGuard = (t: any, mins: Record<string, number>) => t(`capability guard: ${Object.keys(mins).join(', ')} ran on a host that has it`, async ($: any) => {
+  const raw: Record<string, boolean> = { judge: typeof $.tool?.judge === 'function', check: typeof $.tool?.check === 'function', post: typeof $.classic?.PostToolUseFailure === 'function' }
+  for (const [cap, min] of Object.entries(mins)) {
+    console.log(`capability ${cap}: host ${raw[cap] ? 'has' : 'lacks'} it, executed ${CAPS[cap]!.ran}, skipped ${CAPS[cap]!.skipped}`)
+    if (!raw[cap]) continue
+    expect(hasCap($, cap)).toBe(true)  // the detector agrees with the host
+    expect(CAPS[cap]!.ran).toBeGreaterThan(min)
+  }
+})
+// The host fake has no drain of the mod's detached work (a `void` send after a hook returned): this polls the fake's own counters (run, read, file, log,
+// learn, queue) on a 0 ms timer and returns when they were unchanged for 5 rounds in a row. A TIMER REMAINS (here, not in the tests); there is no guessed duration.
+// A negative test ("nothing is sent") uses it; a positive one waits for its own end state with `until` / `settle`.
+export const quiet = async (h: any) => {
+  const fp = () => [h.runs.length, h.reads.length, h.files.size, h.logs.length, h.learns().length, h.enqueued.length, h.spawns?.length].join()
+  let last = fp(), n = 0
+  for (let i = 0; i < 1000 && n < 5; i++) { await new Promise(r => setTimeout(r, 0)); const f = fp(); if (f === last) n++; else { n = 0; last = f } }
+}
+
 export const settle = async (h: any, n = 1) => { for (let i = 0; i < 200 && h.learns().length < n; i++) await new Promise(r => setTimeout(r, 5)) }
 
 
