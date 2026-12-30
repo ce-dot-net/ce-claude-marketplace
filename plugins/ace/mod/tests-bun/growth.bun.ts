@@ -4,12 +4,12 @@
 // The kit runs `*.test.ts` / `*.test.tsx` under the plugin folder: this file's name ends in `.bun.ts`, so the kit does not pick it up.
 //
 // THE MEASURE: user + system processor time of this process (process.cpuUsage) around runs of the pure function, at 4 input sizes (1/8, 1/4, 1/2, 1 of the
-// top size). Each size is run in a block until the block holds BLOCK_MS of processor time (per-run cost = block / runs), the per-size minimum over rounds is
-// kept, and the EXPONENT is fitted: the least-squares slope of log(cost) over log(size). Linear (also n log n, also a capped / flat cost) stays <= LIMIT;
+// top size). Each size is run in a block until the block holds BLOCK_MS of processor time (per-run cost = block / runs); the blocks of the 4 sizes are taken
+// round-robin REPEATS times, the per-size MEDIAN is kept (not the minimum, not one block; no early exit, no retry), and the EXPONENT is fitted: the least-squares slope of log(cost) over log(size). Linear (also n log n, also a capped / flat cost) stays <= LIMIT;
 // quadratic reads 2. No wall clock anywhere, no bound in seconds. Other processes' load does not enter processor time, so there is no contention calibration.
 // THE FLOOR: measured, not chosen in ms: EMPTY_NS = the processor cost of one run of an empty function inside the same block loop (min of 7 blocks,
-// printed by the first self-test). A function whose run at the TOP size costs less than FLOOR_CALLS x EMPTY_NS is below what the loop can tell from
-// its own overhead: the fit THROWS "not measurable" (enlarge the input); nothing is waved through.
+// printed by the first self-test). A fit's top-size run must cost at least MIN_CALLS (200) x EMPTY_NS: a cheaper one is given a larger input
+// automatically (doubling, up to MAX_SCALE x); still cheaper: the fit THROWS "not measurable"; nothing is waved through. expectFlat bounds a cost by FLOOR_CALLS x EMPTY_NS.
 import { describe, expect, test } from 'bun:test'
 import { deepRedact, redact, dropMarks, redactedEmpty, cutTrailingAssign } from '../lib/redact.ts'
 import { declaredIds, parseDeclaration } from '../lib/declare.ts'
@@ -32,7 +32,8 @@ import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
 import { build, hostileCases } from '../tests/hostile_gen.ts'
 
 const FRACS = [1 / 8, 1 / 4, 1 / 2, 1]
-const LIMIT = 1.25, BLOCK_MS = 10, ROUNDS = 6, FLOOR_CALLS = 20
+const LIMIT = 1.25, BLOCK_MS = 10, REPEATS = 7, FLOOR_CALLS = 20, MIN_CALLS = 200, MAX_SCALE = 64
+const median = (xs: number[]) => { const a = [...xs].sort((p, q) => p - q); return a[a.length >> 1]! }
 const cpuMs = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000 }
 const noop = (_: unknown) => {}
 const fitSlope = (xs: number[], ts: number[]) => {
@@ -44,24 +45,30 @@ const fitSlope = (xs: number[], ts: number[]) => {
 const block = <T,>(run: (x: T) => unknown, x: T) => { let n = 0, t = 0; const t0 = cpuMs(); do { run(x); n++; t = cpuMs() - t0 } while (t < BLOCK_MS); return t / n }
 // the floor's baseline: processor ns per run of an EMPTY function inside this very block loop (loop and clock-read overhead included; min of 7 blocks)
 export const EMPTY_NS = (() => { let b = Infinity; for (let k = 0; k < 7; k++) b = Math.min(b, block(noop, 0)); return Math.max(b * 1e6, 0.001) })()  // ms per run x 1e6 = ns per run
-/** the fitted exponent of run's processor cost over make(1/8 .. 1 of `top`); throws when the top size is not measurable */
-export function slopeOf<T>(make: (frac: number) => T, run: (x: T) => unknown, label = '', top = 1): { slope: number; ms: number[] } {
+/** the fitted exponent of run's processor cost over make(1/8 .. 1 of `top`); the input is enlarged (x2 steps, up to MAX_SCALE) until the top-size run costs
+ *  MIN_CALLS empty runs; throws when it never does. Per size the MEDIAN of REPEATS blocks (taken round-robin over the sizes) is fitted. */
+export function slopeOf<T>(make: (frac: number) => T, run: (x: T) => unknown, label = '', top = 1): { slope: number; ms: number[]; top: number } {
+  const need = MIN_CALLS * EMPTY_NS
+  let k = 1
+  for (;;) {
+    const x = make(top * k); run(x)
+    if (block(run, x) * 1e6 >= need) break
+    if (k >= MAX_SCALE) throw new Error(`not measurable${label ? ` (${label})` : ''}: the top-size run costs under ${MIN_CALLS} empty runs (${need.toFixed(0)} ns) even at ${MAX_SCALE}x the input`)
+    k *= 2
+  }
+  top *= k
   const inputs = FRACS.map(f => make(f * top))
   run(inputs[1]!); run(inputs[3]!)  // warm-up (JIT / regex compile)
-  const best = FRACS.map(() => Infinity)
-  let slope = NaN
-  for (let r = 0; r < ROUNDS; r++) {
-    inputs.forEach((x, i) => { best[i] = Math.min(best[i]!, block(run, x)) })
-    if (best[3]! * 1e6 < FLOOR_CALLS * EMPTY_NS) throw new Error(`not measurable${label ? ` (${label})` : ''}: the top-size run costs ${(best[3]! * 1e6).toFixed(0)} ns of processor time, below ${FLOOR_CALLS} empty runs (${(FLOOR_CALLS * EMPTY_NS).toFixed(0)} ns); enlarge the input`)
-    slope = fitSlope(FRACS, best)
-    if (r >= 1 && slope <= LIMIT) break  // the minimum only falls with more rounds: a pass stops early
-  }
-  return { slope, ms: best }
+  const blocks = FRACS.map(() => [] as number[])
+  for (let r = 0; r < REPEATS; r++) inputs.forEach((x, i) => blocks[i]!.push(block(run, x)))
+  const med = blocks.map(median)
+  if (med[3]! * 1e6 < need) throw new Error(`not measurable${label ? ` (${label})` : ''}: the top-size run costs ${(med[3]! * 1e6).toFixed(0)} ns, below ${MIN_CALLS} empty runs (${need.toFixed(0)} ns)`)
+  return { slope: fitSlope(FRACS, med), ms: med, top }
 }
 export function expectLinear<T>(make: (frac: number) => T, run: (x: T) => unknown, label = '', _o: unknown = undefined, top = 1) {
-  const { slope, ms } = slopeOf(make, run, label, top)
-  SLOPES.push([label, slope, ms[3]! / ms[0]!])
-  if (slope > LIMIT) throw new Error(`not linear${label ? ` (${label})` : ''}: slope ${slope.toFixed(2)} (limit ${LIMIT}; linear ~1, quadratic 2), processor ms per run at 1/8..1${top === 1 ? '' : ` of ${top} of full`}: ${ms.map(t => t.toFixed(3)).join(' / ')}`)
+  const { slope, ms, top: used } = slopeOf(make, run, label, top)
+  SLOPES.push([label, slope, ms[3]! / ms[0]!, ms[3]! * 1e6 / EMPTY_NS, ms])
+  if (slope > LIMIT) throw new Error(`not linear${label ? ` (${label})` : ''}: slope ${slope.toFixed(2)} (limit ${LIMIT}; linear ~1, quadratic 2), processor ms per run at 1/8..1${used === 1 ? '' : ` of ${used} of full`}: ${ms.map(t => t.toFixed(3)).join(' / ')}`)
 }
 /** the kit's expectGrowth judged a 1 MB / 2 MB input family on SHORT runs; here: the same fit on the largest of full/1, /2 ... /512 whose single run costs <= SHORT_MS of processor time */
 const SHORT_MS = 20
@@ -77,19 +84,22 @@ export function expectGrowth<T>(make: (frac: number) => T, run: (x: T) => unknow
  *  loop, while any scan of that input would cost orders of magnitude more; fails above it (a scan came back) and fails on a top size too small to tell */
 export function expectFlat<T>(make: (frac: number) => T, run: (x: T) => unknown, label = '') {
   const x = make(1); run(x); run(x)
-  let b = Infinity; for (let r = 0; r < ROUNDS; r++) b = Math.min(b, block(run, x))
+  const b = median(Array.from({ length: REPEATS }, () => block(run, x)))
+  FLATS.push([label, b * 1e6, FLOOR_CALLS * EMPTY_NS])
   if (b * 1e6 > FLOOR_CALLS * EMPTY_NS) throw new Error(`not flat${label ? ` (${label})` : ''}: the run costs ${(b * 1e6).toFixed(0)} ns of processor time, above ${FLOOR_CALLS} empty runs (${(FLOOR_CALLS * EMPTY_NS).toFixed(0)} ns): the input is read`)
 }
 export const prefix = (s: string) => (frac: number) => s.slice(0, Math.floor(s.length * frac))
-/** processor ms of the cheapest of `reps` runs */
-export const bestCpu = (run: () => unknown, reps = 5) => { let b = Infinity; for (let i = 0; i < reps; i++) { const t0 = cpuMs(); run(); b = Math.min(b, cpuMs() - t0) } return b }
-const SLOPES: [string, number, number][] = []
+/** processor ms of the MEDIAN of `reps` runs */
+export const medianCpu = (run: () => unknown, reps = 5) => median(Array.from({ length: reps }, () => { const t0 = cpuMs(); run(); return cpuMs() - t0 }))
+const SLOPES: [string, number, number, number, number[]][] = []  // label, slope, top/eighth ratio, top-size cost in empty runs, the 4 medians (ms)
+const RATIOS: [string, number, number][] = []  // label, measured ratio, bound
+const FLATS: [string, number, number][] = []  // label, cost ns, bound ns
 const T = (name: string, fn: () => void) => test(name, fn, 600_000)
 
 describe('the helper itself (processor time)', () => {
   const burn = (n: number) => { let x = 0; for (let i = 0; i < n; i++) x = (x + i * 31) | 0; return x }
   test('the floor: the measured cost of an empty call', () => {
-    console.log(`growth: EMPTY_NS = ${EMPTY_NS.toFixed(0)} ns per empty run of the loop; floor = ${FLOOR_CALLS} runs = ${(FLOOR_CALLS * EMPTY_NS).toFixed(0)} ns at the top size`)
+    console.log(`growth: EMPTY_NS = ${EMPTY_NS.toFixed(0)} ns per empty run of the loop; flat bound = ${FLOOR_CALLS} runs = ${(FLOOR_CALLS * EMPTY_NS).toFixed(0)} ns; a fit's top-size run must cost >= ${MIN_CALLS} runs = ${(MIN_CALLS * EMPTY_NS).toFixed(0)} ns`)
     expect(EMPTY_NS > 0).toBe(true)
   })
   test('a linear stand-in passes', () => {
@@ -176,14 +186,14 @@ describe('linear_round3.test.ts', () => {
     // node). The guard against a revert is the source test's literal list (tests/test_slow_patterns_source.py, lib/approved.ts).
     expectLinear(f => ' '.repeat(Math.floor(200_000 * f)) + 'a --approved', stripApproved, 'stripApproved')
     expectFlat(f => 'A' + ' '.repeat(Math.floor(200_000 * f)) + 'x', cutTrailingAssign, 'cutTrailingAssign')  // reads the end only: ~350 ns at any size
-    expectLinear(f => 'u:x:1:1::/' + '/'.repeat(Math.floor(200_000 * f)) + 'a:/bin/sh', acctHome, 'acctHome')
+    expectLinear(f => 'u:x:1:1::/' + '/'.repeat(Math.floor(200_000 * f)) + 'a:/bin/sh', acctHome, 'acctHome', undefined, 4)  // sizes 100k..800k: same step between 50k and 100k
   })
 })
 
 describe('linear_round4.test.ts', () => {
   T('round 4: linear on the old worst inputs, alone and through their callers', () => {
     expectLinear(f => '1'.repeat(Math.floor(200_000 * f)) + 'x', t => learnLine({ quality_pct: 80, time_saved: t }), 'learnLine: digit run')
-    expectLinear(f => 'a' + '/'.repeat(Math.floor(200_000 * f)) + 'x', p => summarizeAction('Edit', { file_path: p }), 'summarizeAction: Edit path')
+    expectLinear(f => 'a' + '/'.repeat(Math.floor(200_000 * f)) + 'x', p => summarizeAction('Edit', { file_path: p }), 'summarizeAction: Edit path', undefined, 4)  // sizes 100k..800k: same step between 50k and 100k
     expectLinear(f => 'git a' + '/'.repeat(Math.floor(100_000 * f)) + 'x', bashStep, 'bashStep: subcommand token')
     expectLinear(f => 'a' + '.'.repeat(Math.floor(200_000 * f)) + 'x', lessonNames, 'lessonNames: dots inside a chunk')
     expectFlat(f => 'x'.repeat(Math.floor(200_000 * f)) + ' ', dropLastToken, 'dropLastToken: token then one space')  // reads the end only
@@ -194,7 +204,8 @@ describe('linear_trace_words.test.ts', () => {
   T('caveatLine / isTrivialTask and clean / bashStep: linear on their worst words', () => {
     expectLinear(f => 'caveat:'.repeat(Math.floor(28_000 * f)), caveatLine, 'caveat: repeated')
     expectLinear(f => 'caveat:'.repeat(Math.floor(28_000 * f)), t => isTrivialTask(t), 'isTrivialTask')
-    expectLinear(f => ')'.repeat(Math.floor(200_000 * f)), clean, 'closing brackets')
+    // sizes 100k..800k (top = 4): the cost of this input has a real step of ~2.5x between 50k and 100k characters (seen calm and loaded, in the medians)
+    expectLinear(f => ')'.repeat(Math.floor(200_000 * f)), clean, 'closing brackets', undefined, 4)
     expectLinear(f => 'echo ' + ')'.repeat(Math.floor(50_000 * f)), bashStep, 'bashStep')
   })
 })
@@ -268,7 +279,8 @@ describe('humanpart.test.ts', () => {
   // the cap makes a 10 MB paste cost about what a 2.5 MB one costs: 4x the input must not cost 3x the processor time (an uncapped one costs 4x); a ratio, no time bound
   T('humanPart: a 10 MB paste costs less than 3x a 2.5 MB one (capped before redaction)', () => {
     const big = 'bitte schau ' + 'wort '.repeat(2_000_000), mid = 'bitte schau ' + 'wort '.repeat(500_000)
-    const [tMid, tBig] = [bestCpu(() => humanPart(mid), 7), bestCpu(() => humanPart(big), 7)]
+    const [tMid, tBig] = [medianCpu(() => humanPart(mid), 7), medianCpu(() => humanPart(big), 7)]
+    RATIOS.push(['humanPart 10 MB / 2.5 MB', tBig / tMid, 3])
     expect([tBig <= 3 * tMid, tMid, tBig]).toEqual([true, tMid, tBig])
   })
 })
@@ -445,4 +457,11 @@ describe('redact_lang_unsafe_timing.test.ts', () => {
     T(`unsafe step: 1 MB of ${JSON.stringify(unit)} grows linearly`, () => { expectGrowth(f => fill(unit, 1_000_000 * f), redact, unit) })
 })
 
-test('report: the fitted slopes', () => { console.log('SLOPES ' + SLOPES.filter(([l]) => /Passw|Kennw|PINs|passw|compactLesson/.test(l)).map(([l, s, r]) => `${l}=${s.toFixed(2)} (top/eighth ${r.toFixed(1)})`).join(' ')); expect(SLOPES.length).toBeGreaterThan(100) })
+test('report: every fit with its margin', () => {
+  const fit = [...SLOPES].sort((p, q) => q[1] - p[1])
+    .map(([l, sl, r, c, m]) => `FIT slope ${sl.toFixed(2)} limit ${LIMIT} margin ${(LIMIT - sl).toFixed(2)} top/eighth ${r.toFixed(1)} top-cost ${c.toFixed(0)} empty runs  medians ms ${m.map(t => t.toFixed(3)).join(' / ')} steps ${m.slice(1).map((t, i) => (t / m[i]!).toFixed(1)).join(' / ')}  ${l.replace(/\n/g, '\\n')}`)
+  const flat = FLATS.map(([l, c, bd]) => `FLAT cost ${c.toFixed(0)} ns bound ${bd.toFixed(0)} ns cost/bound ${(c / bd).toFixed(3)}  ${l}`)
+  const ratio = RATIOS.map(([l, r, bd]) => `RATIO ${r.toFixed(2)} bound ${bd} margin ${(bd - r).toFixed(2)}  ${l}`)
+  console.log(`growth report (EMPTY_NS ${EMPTY_NS.toFixed(0)}; smallest margin first)\n` + [...fit, ...flat, ...ratio].join('\n'))
+  expect(SLOPES.length).toBeGreaterThan(100)
+})
