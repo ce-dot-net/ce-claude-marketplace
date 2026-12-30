@@ -17,7 +17,7 @@ import { shownScoresOf, shownUpdate } from '../lib/state'
 import { sanitizeResp, pyLoads } from '../lib/pyjson'
 import { CONTROL_MARK, redactSafe } from '../lib/redact'
 import { accountHome } from '../io/usermsg'
-import { cpSlice } from '../lib/text'
+import { cpSlice, dropTrailingSlashes } from '../lib/text'
 
 export const ACTION_MS = 6000, QUERY_MAX = 400
 const FRAMED = '\n' + FRAMING_LINE
@@ -48,8 +48,8 @@ export function actionQuery(e: any, cwd: string, task: string, home?: string | (
     if (typeof f !== 'string' || !f) return null
     op = tool === 'Read' ? 'read' : tool === 'Write' ? 'write' : 'edit'
     // compared in one Unicode form (NFC): a home written decomposed (NFD, as macOS file names often are) is still home
-    const root = cwd.replace(/\/+$/, ''), lr = root.toLowerCase().normalize('NFC')
-    const homes = [home ?? []].flat().map(h => (h ?? '').replace(/\/+$/, '').toLowerCase().normalize('NFC')).filter(Boolean)
+    const root = dropTrailingSlashes(cwd), lr = root.toLowerCase().normalize('NFC')
+    const homes = [home ?? []].flat().map(h => dropTrailingSlashes(h ?? '').toLowerCase().normalize('NFC')).filter(Boolean)
     rel = (root && f.startsWith(root + '/') ? f.slice(root.length + 1) : f.startsWith('/') || f.startsWith('~') ? '' : f).normalize('NFC')  // checked and sent in NFC
     // never send: a path that climbs out (../), a Windows drive or UNC path, a backslash path; an empty cwd or '/' cannot tell project from outside
     // fail closed: only plain path characters (letters, digits, _ @ . + - space, /, and a combining mark directly after a letter, a digit or such a mark, as

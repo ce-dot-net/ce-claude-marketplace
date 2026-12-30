@@ -109,3 +109,11 @@ export function subagentBrief(prompt: string): string {
 // Its first 500 code points: the skip rules and the learn's trivial gate (always), and the search text of the form head500 (lib/search_text.ts).
 export const SUBAGENT_QUERY_MAX = 500
 export const subagentQuery = (prompt: string): string => cpSlice(subagentBrief(prompt), SUBAGENT_QUERY_MAX)
+
+// the text without its trailing run of '/' (an index scan: a trailing-slash pattern retried from every '/' of a run that a character ends; quadratic on a
+// path the model or an env value names)
+export function dropTrailingSlashes(s: string): string {
+  let e = s.length
+  while (e > 0 && s[e - 1] === '/') e--
+  return s.slice(0, e)
+}

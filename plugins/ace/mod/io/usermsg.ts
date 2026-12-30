@@ -23,7 +23,7 @@ import { acctHome, ACCT_HOME_SH } from '../lib/sh'
 import { PENDING_SCAN, type Inflight, type Load, type Sess, disabled, fullStepsEnabled, enqueue, loadTools, partialTracesAnnounced, pendingHead, pendingMatches, readState, taskAnswerEndAnnounced, userMessagesAnnounced } from './state'
 import { redactSafe, redactedEmpty } from '../lib/redact'
 import { type Shaped, shapeText } from '../lib/paste'
-import { cps, isMachinePrompt, skipReason } from '../lib/text'
+import { cps, dropTrailingSlashes, isMachinePrompt, skipReason } from '../lib/text'
 import { USER_MESSAGE_TEXT_MAX, USER_MESSAGES_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace'
 import { pendingFile } from './state'
 import { sha256Hex } from '../lib/cohort'
@@ -85,7 +85,7 @@ async function repoOptedOut($: any, L: Load, cwd: string, key: string): Promise<
   const c: any = L.ctx
   const top: string | undefined = c?.gitRoot ?? c?.root ?? undefined
   const dirs = new Set<string>()
-  let d = cwd.replace(/\/+$/, '') || '/'
+  let d = dropTrailingSlashes(cwd) || '/'
   for (let i = 0; i < 64; i++) {  // cwd up to the repo root (an unbound or non-git session: the cwd alone)
     dirs.add(d)
     if (!top || d === top || d === '/' || !d.startsWith(top + '/')) break

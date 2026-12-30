@@ -1,7 +1,7 @@
 // Learn side (ace_after_task + trace_truncate): tool records, trivial/substantial gates, trace build + truncate,
 // learn argv and the detached learn launcher. Pure: no `$`, no I/O.
 import { pyDumps } from './pyjson'
-import { cpSlice, isMachinePrompt } from './text'
+import { cpSlice, dropTrailingSlashes, isMachinePrompt } from './text'
 import { APPLIED_LOG_IDS_CAP, coveredBy, shownByRetrieval, shownUnion, toolHaystack, type ToolRec } from './evidence'
 import { APPEND_SH } from './sh'
 import { sha256Hex } from './cohort'
@@ -42,7 +42,7 @@ export const hasSubstantialWork = (tools: ToolRec[]) =>
   tools.length >= MIN_RESEARCH_CALLS || tools.some(t => DELEGATING.has(t.tool) || STATE_CHANGING.some(s => t.tool.includes(s)))
 
 // One trajectory step, summarized when the call settles (results can be huge; Python keeps them in sqlite).
-const base = (p: any) => redactSafe(String(p ?? 'unknown file').replace(/\/+$/, '').split('/').pop() ?? '')
+const base = (p: any) => redactSafe(dropTrailingSlashes(String(p ?? 'unknown file')).split('/').pop() ?? '')
 // cuts by code point (never a lone surrogate at the cut); n code points fit in 2n units, so only those are read
 const cpHead = (s: string, n: number) => s.length > n ? cpSlice(s.slice(0, 2 * n), n) : s
 const cut = (s: string, n: number) => { const h = cpHead(s, n); return h.length < s.length ? h + '...' : s }
@@ -266,7 +266,7 @@ function stageFamily(text: string): [string, boolean, string] {
       if (x.startsWith('-')) { if (first === 'git' && (x === '-C' || x === '-c') && rest.length) rest.shift(); continue }
       if (/[ \t\n]/.test(x)) continue  // a quoted string is no subcommand or script
       sus = suspicious(x)
-      tok = x.replace(/\/+$/, '').split('/').pop() || x
+      tok = dropTrailingSlashes(x).split('/').pop() || x
       break
     }
     if (tok && !sus) {

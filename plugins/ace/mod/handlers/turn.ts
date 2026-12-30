@@ -21,7 +21,7 @@ import { enqueueVerified } from '../io/vote'
 import { hasKeys, keyFields, refusedCounts } from '../lib/refused'
 import { countAlias, countAnswer, noteTarget, readCount, readTarget, resetAnswers } from '../io/reaction'
 import { learnLine } from '../ui/status'
-import { SUBAGENT_QUERY_MAX, cpSlice, normWs } from '../lib/text'
+import { SUBAGENT_QUERY_MAX, cpSlice, dropTrailingSlashes, normWs } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
 import { continueTask, continuationOf, isSent, noteLastTask, noteSent, readLastTask, wakeKind } from '../io/continuation'
 import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, settleTyped, userMessagesGate, writeDoubleBooked, hostDelivers, type Taken } from '../io/usermsg'
@@ -280,7 +280,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     // fallback, no queue. A set but invalid value fails closed (nothing sent, logged). Search is untouched.
     const sinkEnv = (await $.env.get('ACE_TRACE_SINK'))?.trim()
     if (sinkEnv) {
-      const dir = /^file:(\/.+)$/.exec(sinkEnv)?.[1]?.replace(/\/+$/, '')
+      const sinkPath = /^file:(\/.+)$/.exec(sinkEnv)?.[1], dir = sinkPath === undefined ? undefined : dropTrailingSlashes(sinkPath)
       const body = pyDumps(trace), path = dir ? `${dir}/ace-trace-${qid}.json` : null
       let error: string | null = dir ? null : 'invalid_sink'
       if (path) {  // F9: SINK_WRITE_SH never chmods an existing dir
