@@ -349,6 +349,9 @@ at a tool call's end, the search command), "handed over to the host" is the furt
 A receipt not written is visible: the search row says `receipt: queued` and every such call ends in one `show_receipt` row
 (`not_shown` when it was not shown); `/ace-doctor` counts the rest as `unwritten`.
 
+A task that ends without a learn writes `pointed_ids` / `pointed_n` / `shown_n` on its `learn_skipped` row: the token test on the answer text
+(the task's prompt is no evidence), not the learn's own evidence; an answer that quotes the shown lesson block points to those lessons, by design (the row is diagnostic).
+
 ### Hook topology (8.4.12: the mod only)
 
 There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hook any more; `.claude-plugin/plugin.json` `hooks` points at `mod/hooks.json`

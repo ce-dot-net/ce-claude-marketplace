@@ -425,6 +425,8 @@ export async function selfEval($: any, s: Sess, task: string, answer: string, id
 // a task that ends without a learn: the shown lessons its answer's own words point to, by the learn's own token test (lib/evidence.ts usedPatternIds, the
 // answer as the haystack; a token in the task's own prompt is no evidence). Everything is already in memory (the state, the answer): no read, no process
 // start. Ids and counts only: pointed_ids (valid ids, at most 20, as the execution row's used_ids), pointed_n (all of them), shown_n (patterns_used_count's number).
+// This is the token test on the ANSWER text, not the learn's own evidence (which reads the tool steps and credits): an answer that quotes the shown lesson block
+// points to those lessons, by design; the row is diagnostic.
 export function pointedFields(state: any, answer: string): { shown_n: number; pointed_n: number; pointed_ids?: string[] } {
   const shown: string[] = Array.isArray(state?.pattern_ids) ? state.pattern_ids : []
   if (!shown.length) return { shown_n: 0, pointed_n: 0 }

@@ -481,6 +481,8 @@ test('shownBy table: origin x host answer', () => {
     ['agent', C, { model: 'm', agentId: 'a1' }, true], ['agent', C, { deny: 'no' }, false], ['agent', C, { model: 'm' }, false], ['agent', C, R.THROW, false], ['agent', undefined, { model: 'm', agentId: 'a1' }, false],
     ['late', C, R.NO_ANSWER, true], ['late', undefined, R.NO_ANSWER, false], ['late', C, R.THROW, false],
     ['command', '', R.NO_ANSWER, true], ['command', '', R.THROW, false], ['command', undefined, R.NO_ANSWER, false],
+    ['prompt', C, undefined, false], ['prompt', C, null, false], ['prompt', C, 'a string', false], ['prompt', C, { context: C }, false],
+    ['prompt', C, { context: [C], drop: 'x' }, false], ['prompt', '', undefined, false], ['agent', C, { agentId: 'a1', deny: 'no' }, false],
   ]
   for (const [o, ctx, a, want] of rows) expect([o, ctx, a, R.shownBy(o, ctx, a)]).toEqual([o, ctx, a, want])
 })
@@ -515,5 +517,18 @@ test('doctor unwritten: two prompts with the same retrieval id, the second call\
   expect(calls.length === 2 && calls[0] !== calls[1]).toBe(true)
   expect(await unwritten(lines, T0MS + 120_000)).toBe(0)
   const lost = lines.filter(l => !(/"event": ?"show_receipt"/.test(l) && JSON.parse(l).receipt_call === calls[1]))
+  expect(await unwritten(lost, T0MS + 120_000)).toBe(1)
+})
+test('receipt_call: 1,001 calls of one load give 1,001 different ids, each a safe integer (no wrap)', () => {
+  const ids = Array.from({ length: 1001 }, () => (S as any).newReceiptCall('prompt').id)
+  expect([new Set(ids).size, ids.every((x: number) => Number.isSafeInteger(x))]).toEqual([1001, true])
+})
+test('doctor unwritten: two prompts with the same retrieval id, the FIRST call\'s receipt lost and the second\'s written -> unwritten 1', async ($, on) => {
+  const h = mk({ on }); await start($)
+  await submit($); await submit($, 'a second prompt with a long enough text here'); await end($)
+  const lines = rawLines(h)
+  const calls = lines.filter(l => /"receipt": ?"queued"/.test(l)).map(l => JSON.parse(l).receipt_call)
+  const lost = lines.filter(l => !(/"event": ?"show_receipt"/.test(l) && JSON.parse(l).receipt_call === calls[0]))
+  expect(lost.some(l => /"event": ?"show_receipt"/.test(l) && JSON.parse(l).receipt_call === calls[1])).toBe(true)
   expect(await unwritten(lost, T0MS + 120_000)).toBe(1)
 })

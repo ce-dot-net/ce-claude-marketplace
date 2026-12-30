@@ -71,8 +71,9 @@ export type ReceiptCall = { origin: Origin; notes: { s: Sess; p: Prepared }[]; c
 // origins whose context goes out in the plugin's own return (the host answers nothing about it)
 export const THROW = 'throw', NO_ANSWER = 'no_answer_origin'
 let seq = 0
-const LOAD_ID = Date.now() * 1000  // the hook call's own id: this load's start (ms) * 1000 + a counter, a number (never text); it tells two calls of one retrieval id apart
-export const newReceiptCall = (origin: Origin): ReceiptCall => ({ origin, notes: [], id: LOAD_ID + (++seq % 1000) })
+const LOAD_ID = Date.now() * 1000  // the hook call's own id: this load's start (ms) * 1000 + a plain increasing counter (no wrap; ~1.8e15, far below 2^53: a safe
+// integer for billions of calls), a number (never text); it tells two calls of one retrieval id apart
+export const newReceiptCall = (origin: Origin): ReceiptCall => ({ origin, notes: [], id: LOAD_ID + (++seq) })
 // ctx: the context the call handed on (set at its last step; '' = a receipt of "nothing shown"; undefined = the call never got there)
 export function shownBy(origin: Origin, ctx: string | undefined, answer: unknown): boolean {
   if (ctx === undefined || answer === THROW) return false

@@ -47,3 +47,13 @@ test('marker strings in prompt, answer and lesson text: none appears in the new 
   expect(row.pointed_n).toBe(1)
   expect(M.filter(m => vals.includes(m))).toEqual([])
 })
+test('a lesson whose key words stand only in the task\'s prompt, not in the answer: not pointed to', async ($, on) => {
+  const { row } = await skipped($, on, 'Done, nothing else to report here.',
+    { prompt: 'please edit plugins/ace/mod/io/state.ts and run scripts/ace_statusline.sh --refresh so the statusline_cache_file is rebuilt' })
+  expect([row.shown_n, row.pointed_n, 'pointed_ids' in row]).toEqual([3, 0, false])
+})
+test('a lesson whose key words stand in both the prompt and the answer: not pointed to (a prompt token is no evidence)', async ($, on) => {
+  const words = 'plugins/ace/mod/io/state.ts and scripts/ace_statusline.sh --refresh and the statusline_cache_file'
+  const { row } = await skipped($, on, `I used ${words}.`, { prompt: `please look at ${words} now` })
+  expect([row.shown_n, row.pointed_n]).toEqual([3, 0])
+})
