@@ -320,11 +320,14 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   sent, neither in a search request, a show receipt, a vote nor a learn trace. `/ace-insights` shows a `held back:` line from it.
 - **What failed, as a count and a hash (relevance log `failed_keys` / `refused_keys`).** The row that ends a task (`execution`, also of a
   sub-agent, `learn_skipped`, `trace_sinked`) lists, when the task had such steps, at most 20 entries per field: `k` (the first 12 hex digits of
-  the unsalted SHA-256 of the step's recovery key: `Bash:<command family>`, `file:<redacted path>` or the tool name), `n` (how often it failed
-  or was refused), `rec` (a later step with the same key ended ok) and `last` (the task's last step with that key failed or was refused);
-  `refused_keys` also `by`, the refusal class; `failed_keys_n` / `refused_keys_n` when cut. The same failing call gets the same `k` in later
-  tasks and sessions on this machine. A short key can be guessed from its hash, so both fields are written to the local log only and never
-  sent. `/ace-insights` shows a `repeats:` line from them.
+  a SHA-256 of the step's recovery key, `Bash:<command family>`, `file:<redacted path>` or the tool name, salted with a random value of this
+  install: the trace queue's own key in the plugin data folder, `queue.key`, 0600, which never leaves the machine), `n` (how often it failed or
+  was refused), `rec` (a later step with the same key ended ok) and `last` (the task's last step with that key failed or was refused);
+  `refused_keys` also `by`, each refusal class with its count; `failed_keys_n` / `refused_keys_n` when cut. The same failing call gets the same
+  `k` in later tasks and sessions with the same data folder, and another `k` on another machine. When that value cannot be read or created,
+  only the counts `failed_keys_n` / `refused_keys_n` are written. Both fields are written to the local log only and never sent. While a learn
+  runs, the execution row with these hashes is visible to other users of the same machine in the process list, as the row's other fields
+  already are; the hashes there are salted with a value that never leaves the machine. `/ace-insights` shows a `repeats:` line from them.
 - **Local search reuse (sub-agent only; the main prompt and a late search are never cached).** A search result is reused for
   15 minutes when the org, project, kind and normalized query are the same and the agent has not been served it yet (`ACE_LOCAL_REUSE`
   = `subagent`, the default, or empty for none; the value `domain` belonged to the file-name search removed in 8.4.30 and is ignored). The cache directory is pruned at session start and on every write (entries past

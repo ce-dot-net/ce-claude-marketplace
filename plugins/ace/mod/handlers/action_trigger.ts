@@ -12,7 +12,7 @@ import { type Load, type Sess, conversationArm, enqueue, injects, noteVisible, v
 import { reinjectIds } from './compose'
 import { noteReceipt } from './show_receipt'
 import { FRAMING_LINE, injectedContents } from '../lib/evidence'
-import { isValidPatternId, lessonFate, renderAction, rowCount, withoutIds } from '../lib/render'
+import { isValidPatternId, fateOf, renderAction, rowCount, withoutIds } from '../lib/render'
 import { shownScoresOf, shownUpdate } from '../lib/state'
 import { sanitizeResp, pyLoads } from '../lib/pyjson'
 import { CONTROL_MARK, redactSafe } from '../lib/redact'
@@ -149,7 +149,7 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
     const r = await p.run
     if (ended || (await readState($, S, 'main'))?.task_session_id !== p.tsid) {  // the task (or the session) ended before the answer was delivered: shown nowhere, either arm
       await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: false, task_ended: true, timed_out: r.timedOut, patterns_injected: 0,
-        retrieval_id: capId(r.rid), query_len: p.query.length, render_cohort: cohort, arm: label, shown: false, delivered_step: p.step, search_ms: r.ms, ...(r.resp ? lessonFate(r.resp, { all: 'held_task_ended' }) : {}), source: 'mod' }).catch(() => undefined)
+        retrieval_id: capId(r.rid), query_len: p.query.length, render_cohort: cohort, arm: label, shown: false, delivered_step: p.step, search_ms: r.ms, ...(r.resp ? fateOf(r.resp, { all: 'held_task_ended' }) : {}), source: 'mod' }).catch(() => undefined)
       await noteReceipt($, L, S, { rid: r.rid, origin: 'action', tsid: p.tsid })  // nothing shown
       return null
     }
@@ -160,20 +160,20 @@ export async function deliverAction($: any, L: Load, e: any, p: Pending, after: 
     }
     if (!injects(arm)) {  // control (or an unreadable arm): the search ran, nothing is shown, no state is touched; ids only in the row
       await relLog($, S, { timestamp: await nowIso($), event: 'action_trigger', hook: 'PostToolUse', session_id: S.sessionId, project_id: S.project, ok: true, arm: label, shown: false, retrieval_id: capId(r.resp.retrieval_id),
-        lesson_ids: (r.resp.similar_patterns ?? []).map((x: any) => x?.id).filter((x: unknown) => isValidPatternId(x) && capId(x)).slice(0, 50), query_len: p.query.length, patterns_injected: 0, render_cohort: cohort, ...serverFields(r.resp), ...lessonFate(r.resp, { all: arm ? 'held_control_arm' : 'held_arm_unset' }), delivered_step: p.step, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
+        lesson_ids: (r.resp.similar_patterns ?? []).map((x: any) => x?.id).filter((x: unknown) => isValidPatternId(x) && capId(x)).slice(0, 50), query_len: p.query.length, patterns_injected: 0, render_cohort: cohort, ...serverFields(r.resp), ...fateOf(r.resp, { all: arm ? 'held_control_arm' : 'held_arm_unset' }), delivered_step: p.step, search_ms: r.ms, source: 'mod' }).catch(() => undefined)
       await noteReceipt($, L, S, { rid: r.resp.retrieval_id, origin: 'action', tsid: p.tsid })  // nothing shown
       return null
     }
-    let fate: ReturnType<typeof lessonFate> = lessonFate(r.resp, { all: 'held_task_ended' })  // the relevance row's fate of every returned lesson (log only)
+    let fate: ReturnType<typeof fateOf> = fateOf(r.resp, { all: 'held_task_ended' })  // the relevance row's fate of every returned lesson (log only)
     const out = await enqueue(L, `visible:${S.sdir}:main`, async () => {
       const cur = await readState($, S, 'main')
       if (cur?.task_session_id !== p.tsid) return null  // the task moved on while the search ran
       const seen = new Set([...await visibleIds($, S, 'main'), ...await reinjectIds($, L, S)])
       const resp = withoutIds(r.resp, seen)
-      fate = lessonFate(r.resp, { seen })
+      fate = fateOf(r.resp, { seen })
       if (!rowCount(resp)) return null
       const rd = renderAction(resp, p.op, FRAMED, undefined, r.resp)
-      fate = lessonFate(r.resp, { shown: rd?.shown ? rd.ids : [], seen })
+      fate = fateOf(r.resp, { shown: rd?.shown ? rd.ids : [], seen })
       if (!rd?.shown) return null
       await noteVisible($, L, S, 'main', rd.ids)
       await updateState($, L, S, 'main', { after, ids: rd.ids, rlog: rd.rlog, shown: shownUpdate(r.resp.retrieval_id, rd, false), scores: shownScoresOf(rd), tsid: p.tsid, expectTask: p.tsid,

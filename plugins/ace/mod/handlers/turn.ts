@@ -1,5 +1,5 @@
 // turn.start / turn.complete: task anchors, the learn (Haiku self-eval, F-080 credit, detached launcher), abstain/reap.
-import { readText, rm, run, writePrivate, readJson } from '../io/fs'
+import { localValue, readText, rm, run, writePrivate, readJson } from '../io/fs'
 import { interpreter } from '../io/python'
 import { healthMeta } from '../io/health'
 import { enterPart } from '../io/parts'
@@ -136,13 +136,14 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   // trivial: the plain-prefix rule with the declared list (ACE_MACHINE_PROMPT_PREFIXES), main and sub-agent alike (as released)
   const skip = !gatePrompt || (!machine && isTrivialTask(gateText, s.extraPrefixes)) ? 'trivial_task' : !(state.machine_stretch === true || cont ? hasStretchWork(recs) : hasSubstantialWork(recs)) ? 'no_substantial_work'
     : cont && (!isUuid(state.task_session_id) || state.task_session_id === cont.task_session_id) ? 'no_fresh_session_id' : null
+  const salt = await localValue($, L, s.root).catch(() => null)  // once per load, on the task end path (it does I/O already)
   if (skip) {
     await userMessagesRow($, s, typed, state.task_session_id, 0, 0, `learn_skipped:${skip}`)
     if (typed?.raw.length) await queueEntries($, L, s, typed.raw.filter(x => x.step !== undefined), `learn_skipped:${skip}`)
     if (partial?.outcome) { partial.outcome.why = 'skipped'; partial.outcome.skip = skip }
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_skipped', session_id: s.sessionId, task_session_id: state.task_session_id ?? null, reason: skip, source: 'mod' }).catch(() => {})
     await reap($, L, s, key, state)
-    await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, ...refusedCounts(recs), ...keyFields(recs) /* local log only (lib/refused.ts) */, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, ...contRow, source: 'mod' })
+    await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, ...refusedCounts(recs), ...keyFields(recs, salt) /* local log only (lib/refused.ts) */, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, ...contRow, source: 'mod' })
     return false
   }
   if (typed?.raw.length) (L.umInflight ??= new Set()).add(fly = { raw: typed.raw, gone: new Set() })  // until dispatch: a turn that runs one of them as its own text takes it (dropPromoted)
@@ -288,14 +289,14 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       await rm($, lock).catch(() => {})
       if (!error) await noteSent($, L, s, tsid)  // "sent" (io/continuation.ts noteSent): handed over, not proven stored; the server resolves continuation_of at read time
       await relLog($, s, { timestamp: await nowIso($), event: 'trace_sinked', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null,
-        trace_id: qid, path, bytes: body.length, steps: trace.trajectory.length, error, ...refusedCounts(recs), ...keyFields(recs), ...contRow, source: 'mod' })
+        trace_id: qid, path, bytes: body.length, steps: trace.trajectory.length, error, ...refusedCounts(recs), ...keyFields(recs, salt), ...contRow, source: 'mod' })
       return !!partial && !error  // a partial trace that reached the sink took its follow-up with it
     }
     const traceFile = `${s.root}/tmp/ace-trace-${qid}.json`
     await writePrivate($, traceFile, pyDumps(trace))
     const row = async (sent: boolean) => ({ timestamp: await nowIso($), event: 'execution', hook, session_id: s.sessionId,
       project_id: s.project, agent_type: agentType, patterns_used_count: playbook.length, pattern_ids: playbook.slice(0, 20), /* log-row size bound (not a relevance rule; the server's 20-id rule is APPLIED_LOG_IDS_CAP) */
-      tools_executed: recs.length, ...refusedCounts(recs) /* refusal classes, counts only (lib/refused.ts) */, ...keyFields(recs) /* local log only: this row rides the launcher's argv to its child, which appends it to the log; never added to the trace */, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
+      tools_executed: recs.length, ...refusedCounts(recs) /* refusal classes, counts only (lib/refused.ts) */, ...keyFields(recs, salt) /* local log only: this row rides the launcher's argv to its child, which appends it to the log; never added to the trace */, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
       success: success ?? null, failed_steps, outcome_rule: OUTCOME_RULE, execution_time_seconds: Math.round((await $.clock.now() - t0) / 10) / 100, learning_sent: sent,
       used_ids_count: used.length, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), ...(usedIds.length ? { used_ids: usedIds } : {}) /* ids only; log-row size bound like pattern_ids */, used_source: source, used_evidence: usedEvidence, ...(capped ? { used_ids_capped: true } : {}), ...selfEvalFields(notRun, seAt),
       source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant : null, ...contRow,

@@ -1,52 +1,63 @@
 // What failed, as a count and a hash, on the task's end rows of the relevance log (execution, learn_skipped, trace_sinked; sub-agents alike):
-// failed_keys / refused_keys = at most 20 entries { k: first 12 hex of the UNSALTED SHA-256 of the step's recovery key, n, rec, last } (refused: + by),
-// failed_keys_n / refused_keys_n = the true number of keys when cut. LOCAL LOG ONLY: never in the trace, never in an argv / stdin of the engine, the
-// CLI or the queue; the one place it rides is the learn launcher's two row arguments (rowOk / rowFail), which its child appends to the local log.
+// failed_keys / refused_keys = at most 20 entries { k, n, rec, last } (refused: + by, class -> count), failed_keys_n / refused_keys_n = the true number of
+// keys when cut. k = the first 12 hex of SHA-256(<the data root's queue.key> + "\n" + "failed-keys-v1" + "\n" + <the step's recovery key>): the same
+// call gives the same k on this data root, another k on another. No readable value: the entries are left out, the counts stay. LOCAL LOG ONLY: never
+// in the trace, never in an argv / stdin / env of the engine, the CLI or the queue; the one place it rides is the learn launcher's two row arguments
+// (rowOk / rowFail), which its child appends to the local log. The value itself is in no row, trace, argv, stdin or env.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, REL, SID, done, execRow, host, settle, spawn, submit } from './helpers.ts'
+import { HUMAN, REL, ROOT, SID, done, execRow, host, settle, spawn, submit } from './helpers.ts'
+import { APPEND_SH, PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { keyFields } from '../lib/refused.ts'
 import { toolRec } from '../lib/trace.ts'
 import { sha256Hex } from '../lib/cohort.ts'
 
 const rec = (key: string, s: 'ok' | 'failed' | 'interrupted' | 'refused', rcls = 'rule'): any => ({ tool: 'Bash', action: 'a', result: 'r', start_ms: 0, end_ms: 1, seen: true, key,
   failed: s === 'failed', ...(s === 'interrupted' ? { intr: true, failed: true } : {}), ...(s === 'refused' ? { denied: true, rcls } : {}) })
-const K = (key: string) => sha256Hex(key).slice(0, 12)
+const A = 'a'.repeat(64), B = 'b'.repeat(64), KEYFILE = `${ROOT}/queue.key`
+const K = (key: string, salt = A) => sha256Hex(`${salt}\nfailed-keys-v1\n${key}`).slice(0, 12)
+const kf = (recs: any[], salt: string | null = A) => keyFields(recs, salt)
 
 // ---------- pure ----------
-test('the hash: the first 12 hex digits of the unsalted SHA-256 of the key string', () => {
-  expect(K('Bash:make')).toBe('c30347bb60dd')  // shasum -a 256 of the 9 bytes "Bash:make"
-  expect(keyFields([rec('Bash:make', 'failed')]).failed_keys![0]!.k).toBe('c30347bb60dd')
+// CHANGED (fix round): the hash was the unsalted SHA-256 of the key ('c30347bb60dd' for Bash:make); it is now salted with the data root's value
+test('the hash: the first 12 hex of SHA-256(value + "\\n" + "failed-keys-v1" + "\\n" + key); another value gives another k', () => {
+  expect(K('Bash:make')).toBe('a1b757fda18a')  // printf '<64 x a>\nfailed-keys-v1\nBash:make' | shasum -a 256
+  expect(kf([rec('Bash:make', 'failed')]).failed_keys![0]!.k).toBe('a1b757fda18a')
+  expect(kf([rec('Bash:make', 'failed')], B).failed_keys![0]!.k).toBe('12d010a3482f')
+})
+test('no value: the entries are left out, the counts stay', () => {
+  expect(kf([rec('Bash:make', 'failed'), rec('Bash:curl', 'refused')], null)).toEqual({ failed_keys_n: 1, refused_keys_n: 1 })
+  expect(kf([rec('Bash:make', 'ok')], null)).toEqual({})
 })
 test('the same command family failing twice and then ok -> one entry, n 2, rec true, last false', () => {
-  expect(keyFields([rec('Bash:make', 'failed'), rec('Bash:make', 'failed'), rec('Bash:make', 'ok')]))
+  expect(kf([rec('Bash:make', 'failed'), rec('Bash:make', 'failed'), rec('Bash:make', 'ok')]))
     .toEqual({ failed_keys: [{ k: K('Bash:make'), n: 2, rec: true, last: false }] })
 })
 test('the last step fails -> last true, rec false; an earlier ok does not recover a later failure', () => {
-  expect(keyFields([rec('Bash:make', 'ok'), rec('Bash:make', 'failed')])).toEqual({ failed_keys: [{ k: K('Bash:make'), n: 1, rec: false, last: true }] })
+  expect(kf([rec('Bash:make', 'ok'), rec('Bash:make', 'failed')])).toEqual({ failed_keys: [{ k: K('Bash:make'), n: 1, rec: false, last: true }] })
 })
 test('two different keys, in the order they first failed; ok and interrupted steps are no failure', () => {
-  expect(keyFields([rec('Bash:git', 'ok'), rec('file:/proj/a.py', 'failed'), rec('Bash:git', 'interrupted'), rec('Bash:make', 'failed'), rec('file:/proj/a.py', 'ok')]))
+  expect(kf([rec('Bash:git', 'ok'), rec('file:/proj/a.py', 'failed'), rec('Bash:git', 'interrupted'), rec('Bash:make', 'failed'), rec('file:/proj/a.py', 'ok')]))
     .toEqual({ failed_keys: [{ k: K('file:/proj/a.py'), n: 1, rec: true, last: false }, { k: K('Bash:make'), n: 1, rec: false, last: true }] })
 })
 test('a refused step is in refused_keys with its class, never in failed_keys', () => {
-  expect(keyFields([rec('Bash:curl', 'refused', 'hook'), rec('Bash:curl', 'failed'), rec('Bash:curl', 'refused', 'rule')])).toEqual({
+  expect(kf([rec('Bash:curl', 'refused', 'hook'), rec('Bash:curl', 'failed'), rec('Bash:curl', 'refused', 'rule'), rec('Bash:curl', 'refused', 'rule')])).toEqual({
     failed_keys: [{ k: K('Bash:curl'), n: 1, rec: false, last: false }],
-    refused_keys: [{ k: K('Bash:curl'), n: 2, rec: false, last: true, by: 'rule' }] })
+    refused_keys: [{ k: K('Bash:curl'), n: 3, rec: false, last: true, by: { hook: 1, rule: 2 } }] })
 })
 test('more than 20 distinct keys -> 20 entries and failed_keys_n with the true number', () => {
-  const r = keyFields(Array.from({ length: 23 }, (_, i) => rec(`Bash:p${i}`, 'failed')))
+  const r = kf(Array.from({ length: 23 }, (_, i) => rec(`Bash:p${i}`, 'failed')))
   expect([r.failed_keys!.length, r.failed_keys_n, r.failed_keys![19]!.k]).toEqual([20, 23, K('Bash:p19')])
 })
 test('no failed or refused step -> both fields absent', () => {
-  expect(keyFields([rec('Bash:make', 'ok')])).toEqual({})
-  expect(keyFields([])).toEqual({})
+  expect(kf([rec('Bash:make', 'ok')])).toEqual({})
+  expect(kf([])).toEqual({})
 })
 test('the key is the step record\'s own recovery key (lib/trace.ts stepKey); a record without one counts by its tool name', () => {
   const r = toolRec('Bash', { command: 'make all' }, 'Exit code 2', true, undefined, 0, 1, 'Exit code 2')
-  expect(keyFields([r]).failed_keys![0]!.k).toBe(K(r.key!))
-  expect(keyFields([{ ...rec('x', 'failed'), key: undefined, tool: 'Grep' }]).failed_keys![0]!.k).toBe(K('Grep'))
+  expect(kf([r]).failed_keys![0]!.k).toBe(K(r.key!))
+  expect(kf([{ ...rec('x', 'failed'), key: undefined, tool: 'Grep' }]).failed_keys![0]!.k).toBe(K('Grep'))
 })
 
 // ---------- end to end ----------
@@ -60,26 +71,35 @@ async function task($: any, h: any, calls: any[], prompt = HUMAN) {
   await settle(h, 1)
 }
 const keyOf = (command: string) => toolRec('Bash', { command }, 'x', false, undefined, 0, 1).key!
-// every place a k value or a field name of this change appears in what the host saw handed to a process, except the relevance log's own append
-function places(h: any, ks: string[]) {
+// every place a k value, the data root's value or a field name of this change appears in what the host saw: argv, stdin and env of every run, the queue,
+// every file the host holds. Excluded: the relevance log's own append (argv[0] /bin/sh, argv[2] APPEND_SH, argv[4] the log path), whose rows are
+// scanned without their own two fields (k values and names may sit only there); the value's own file and the private write that created it
+function places(h: any, ks: string[], salt = A) {
   const out: string[] = []
-  const hit = (t: unknown) => typeof t === 'string' && (ks.some(k => t.includes(k)) || /failed_keys|refused_keys/.test(t))
+  const hit = (t: unknown) => typeof t === 'string' && (ks.some(k => t.includes(k)) || t.includes(salt) || /failed_keys|refused_keys/.test(t))
   h.runs.forEach((r: any, i: number) => {
-    if (r.argv[0] === '/bin/sh' && r.argv[4] === REL) return  // APPEND_SH on the local relevance log
+    if (r.argv[0] === '/bin/sh' && r.argv[2] === APPEND_SH && r.argv[4] === REL) {
+      for (const l of String(r.stdin ?? '').split('\n').filter(Boolean)) { const o = JSON.parse(l); delete o.failed_keys; delete o.refused_keys; if (hit(JSON.stringify(o))) out.push(`run${i}.row`) }
+      return
+    }
+    if (r.argv[0] === '/bin/sh' && r.argv[2] === PRIVATE_WRITE_SH && String(r.argv[4]).startsWith(KEYFILE + '.')) return  // the value's creation
     r.argv.forEach((a: string, j: number) => { if (hit(a)) out.push(`run${i}.argv[${j}]`) })
     if (hit(r.stdin)) out.push(`run${i}.stdin`)
+    if (hit(JSON.stringify(r.env ?? {}))) out.push(`run${i}.env`)
   })
   for (const q of h.enqueued) if (hit(q.body) || q.argv.some(hit)) out.push('queue')
+  for (const [p, v] of [...h.files.entries(), ...h.wrote.entries()]) if (p !== KEYFILE && !String(p).startsWith(KEYFILE + '.') && hit(String(v))) out.push(`file:${p}`)
   return out
 }
+const KEYED = { [KEYFILE]: A + '\n' }
 
 test('a task: make fails twice then succeeds, curl is refused -> the execution row says so; the trace and every outgoing call do not', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }), toolResult: (e: any) => e.tool_use_id === 'f1' || e.tool_use_id === 'f2' ? FAIL : e.tool_use_id === 'd1' ? { deny: 'blocked by a guard' } : undefined })
+  const h = host(on, { files: KEYED, search: () => ({ stdout: S8 }), toolResult: (e: any) => e.tool_use_id === 'f1' || e.tool_use_id === 'f2' ? FAIL : e.tool_use_id === 'd1' ? { deny: 'blocked by a guard' } : undefined })
   await task($, h, [bash('make all', 'f1'), bash('make all', 'f2'), bash('make all', 'ok1'), bash('curl -s https://x.test', 'd1'), { tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }])
   const e = execRow(h)
   const km = K(keyOf('make all')), kc = K(keyOf('curl -s https://x.test'))
   expect(e.failed_keys).toEqual([{ k: km, n: 2, rec: true, last: false }])
-  expect(e.refused_keys).toEqual([{ k: kc, n: 1, rec: false, last: true, by: 'hook' }])
+  expect(e.refused_keys).toEqual([{ k: kc, n: 1, rec: false, last: true, by: { hook: 1 } }])
   expect(e.refused).toEqual({ hook: 1 })
   // the trace built for the same task: neither field, no k value
   const t = JSON.stringify(h.trace(h.learns()[0]!))
@@ -94,7 +114,7 @@ test('a task: make fails twice then succeeds, curl is refused -> the execution r
 })
 test('the same failing call in two tasks of two sessions gives the same k', async ($, on) => {
   let sid = SID
-  const h = host(on, { search: () => ({ stdout: S8 }), sid: () => sid, toolResult: (e: any) => e.tool_use_id === 'f1' ? FAIL : undefined })
+  const h = host(on, { files: KEYED, search: () => ({ stdout: S8 }), sid: () => sid, toolResult: (e: any) => e.tool_use_id === 'f1' ? FAIL : undefined })
   await task($, h, [bash('make all', 'f1'), { tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }])
   sid = 'sess-2'
   await submit($, HUMAN + ' in a new conversation')
@@ -109,14 +129,14 @@ test('the same failing call in two tasks of two sessions gives the same k', asyn
   expect(rows[0].failed_keys[0].k).toBe(K(keyOf('make all')))
 })
 test('a skipped task (no substantial work) carries the fields on its learn_skipped row', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }), toolResult: (e: any) => e.tool === 'Read' ? { result: { error: 'boom' }, isError: true, text: 'boom' } : undefined })
+  const h = host(on, { files: KEYED, search: () => ({ stdout: S8 }), toolResult: (e: any) => e.tool === 'Read' ? { result: { error: 'boom' }, isError: true, text: 'boom' } : undefined })
   await task($, h, [{ tool: 'Read', file_path: '/proj/a.py' }])
   const r = h.rows().find((x: any) => x.event === 'learn_skipped')
   expect([r.reason, r.failed_keys]).toEqual(['no_substantial_work', [{ k: K(toolRec('Read', { file_path: '/proj/a.py' }, 'x', false, undefined, 0, 1).key!), n: 1, rec: false, last: true }]])
   expect('refused_keys' in r).toBe(false)
 })
 test('a sinked trace: the trace_sinked row carries the fields, the sinked trace file does not', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_TRACE_SINK: 'file:/tmp/sink' }, toolResult: (e: any) => e.tool_use_id === 'f1' ? FAIL : undefined })
+  const h = host(on, { files: KEYED, search: () => ({ stdout: S8 }), env: { ACE_TRACE_SINK: 'file:/tmp/sink' }, toolResult: (e: any) => e.tool_use_id === 'f1' ? FAIL : undefined })
   await submit($)
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   await $.tool.call(bash('make all', 'f1') as any)
@@ -129,7 +149,7 @@ test('a sinked trace: the trace_sinked row carries the fields, the sinked trace 
   expect([sink[0].includes('failed_keys'), sink[0].includes(r.failed_keys[0].k)]).toEqual([false, false])
 })
 test('a sub-agent task: its execution row carries the fields, its trace does not', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }), toolResult: (e: any) => e.tool_use_id === 'f1' ? FAIL : undefined })
+  const h = host(on, { files: KEYED, search: () => ({ stdout: S8 }), toolResult: (e: any) => e.tool_use_id === 'f1' ? FAIL : undefined })
   await spawn($, 'review the domain shift python port for parity bugs')
   await $.turn.start({ text: 'review the domain shift python port for parity bugs', turnId: 'ta', agentId: 'agent-1' } as any)
   await $.tool.call({ ...bash('make all', 'f1'), agentId: 'agent-1' } as any)
@@ -139,4 +159,56 @@ test('a sub-agent task: its execution row carries the fields, its trace does not
   const e = execRow(h)
   expect([e.agent_type, e.failed_keys]).toEqual(['general-purpose', [{ k: K(keyOf('make all')), n: 1, rec: false, last: true }]])
   expect(JSON.stringify(h.trace(h.learns()[0]!)).includes('failed_keys')).toBe(false)
+})
+
+// ---------- the data root's value ----------
+const oneTask = async ($: any, h: any) => task($, h, [bash('make all', 'f1'), { tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }])
+const failing = (e: any) => e.tool_use_id === 'f1' ? FAIL : undefined
+test('another data root (another value): another k for the same call', async ($, on) => {
+  const h = host(on, { files: { [KEYFILE]: B + '\n' }, search: () => ({ stdout: S8 }), toolResult: failing })
+  await oneTask($, h)
+  expect(execRow(h).failed_keys[0].k).toBe(K(keyOf('make all'), B))
+  const L = h.runs.indexOf(h.learns()[0]!)
+  expect(places(h, [K(keyOf('make all'), B)], B)).toEqual([`run${L}.argv[7]`, `run${L}.argv[8]`])  // rowOk and rowFail only
+})
+test('no value yet: one is created in the data root (a private write, then a link that never replaces), and k uses it', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), toolResult: failing })
+  await oneTask($, h)
+  const v = String(h.files.get(KEYFILE) ?? '').trim()
+  expect(/^[0-9a-f]{64}$/.test(v)).toBe(true)
+  expect(execRow(h).failed_keys[0].k).toBe(K(keyOf('make all'), v))
+  expect(h.runs.some((r: any) => r.argv[0] === 'ln' && r.argv[2] === KEYFILE)).toBe(true)
+  expect([...h.files.keys()].filter((p: string) => p.startsWith(KEYFILE + '.'))).toEqual([])  // the temp file is gone
+  const L = h.runs.indexOf(h.learns()[0]!)
+  expect(places(h, [K(keyOf('make all'), v)], v)).toEqual([`run${L}.argv[7]`, `run${L}.argv[8]`])
+})
+test('two sessions create the value at the same moment: the one that lost the link reads and uses the other value', async ($, on) => {
+  let h: any
+  h = host(on, { search: () => ({ stdout: S8 }), toolResult: failing, beforeWrite: async (p: string) => { if (p.startsWith(KEYFILE + '.')) h.put(KEYFILE, B + '\n') } })
+  await oneTask($, h)
+  expect(h.files.get(KEYFILE)).toBe(B + '\n')
+  expect(execRow(h).failed_keys[0].k).toBe(K(keyOf('make all'), B))
+})
+test('a value that is not 64 hex digits is never replaced; the rows keep the counts only', async ($, on) => {
+  const h = host(on, { files: { [KEYFILE]: 'broken\n' }, search: () => ({ stdout: S8 }), toolResult: failing })
+  await oneTask($, h)
+  const e = execRow(h)
+  expect(['failed_keys' in e, e.failed_keys_n, h.files.get(KEYFILE)]).toEqual([false, 1, 'broken\n'])
+})
+test('a value that cannot be read: the rows keep the counts only', async ($, on) => {
+  const h = host(on, { files: KEYED, failRead: (p: string) => p === KEYFILE, search: () => ({ stdout: S8 }), toolResult: (e: any) => e.tool === 'Read' ? { result: { error: 'boom' }, isError: true, text: 'boom' } : undefined })
+  await task($, h, [{ tool: 'Read', file_path: '/proj/a.py' }])
+  const r = h.rows().find((x: any) => x.event === 'learn_skipped')
+  expect(['failed_keys' in r, r.failed_keys_n]).toEqual([false, 1])
+})
+test('the value is read once per load, at the task end path', async ($, on) => {
+  const h = host(on, { files: KEYED, search: () => ({ stdout: S8 }), toolResult: failing })
+  await oneTask($, h)
+  await submit($, HUMAN + ' again')
+  await $.turn.start({ text: HUMAN + ' again', turnId: 't2' } as any)
+  await $.tool.call(bash('make all', 'f1') as any)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/y.py', old_string: 'a', new_string: 'b' } as any)
+  await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
+  await settle(h, 2)
+  expect(h.reads.filter((p: string) => p === KEYFILE).length).toBe(1)
 })

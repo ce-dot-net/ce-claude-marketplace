@@ -5,7 +5,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { CWD, HUMAN, PRJ, PROOT, REL, ROOT, done, host, settle, spawn, submit } from './helpers.ts'
-import { lessonFate } from '../lib/render.ts'
+import { lessonFate, renderBudget, withoutIds, gateRaw, sortedRows, isValidPatternId } from '../lib/render.ts'
+import { APPEND_SH } from '../lib/sh.ts'
 import { switchFileFor } from '../lib/cohort.ts'
 
 const id = (i: number) => `ctx-${1000000000 + i}-aaaa`
@@ -16,10 +17,24 @@ const resp = (pats: any[], rid = 'a0b1c2d3-e4f5-4a6b-8c7d-0e1f2a3b4c5d') => JSON
 const searchRows = (h: any) => h.rows().filter((r: any) => r.event === 'search')
 const SECOND_PROMPT = 'and now please refactor the row writer in the relevance module'
 const listed = (f: any) => Object.entries(f).filter(([k, v]) => Array.isArray(v)).flatMap(([, v]) => v as string[])
-// nothing of a fate leaves the machine: no run other than the relevance log's own append (APPEND_SH on REL; the learn launcher names REL too and is
-// checked) carries a fate word or a fate key: not the engine, the CLI, the learn launcher, the receipt or the queue
-const leaks = (h: any) => h.runs.filter((r: any) => !(r.argv[0] === '/bin/sh' && r.argv[4] === REL)).map((r: any) => JSON.stringify([r.argv, r.stdin ?? '']))
-  .filter((t: string) => /fate|held_seen|held_gate|held_budget|held_control_arm|held_arm_unset|held_task_ended|held_other|held_no_id|held_dup/.test(t))
+// nothing of a fate leaves the machine. Excluded from the plain scan is exactly the relevance log's own append (argv[0] /bin/sh, argv[2] APPEND_SH,
+// argv[4] the log path); its rows are scanned too, without their own fate / fate_n. Every other run (engine, CLI, the learn launcher, which names
+// the log path too, receipt, queue) is scanned in argv, stdin and env, and so is every file the host holds ($.fs.write and the private writes)
+const FATE_RX = /fate|held_seen|held_gate|held_budget|held_control_arm|held_arm_unset|held_task_ended|held_other|held_no_id|held_dup/
+const isAppend = (r: any) => r.argv[0] === '/bin/sh' && r.argv[2] === APPEND_SH && r.argv[4] === REL
+const leaks = (h: any) => {
+  const out: string[] = []
+  h.runs.forEach((r: any, i: number) => {
+    if (isAppend(r)) {
+      for (const l of String(r.stdin ?? '').split('\n').filter(Boolean)) { const o = JSON.parse(l); delete o.fate; delete o.fate_n; if (FATE_RX.test(JSON.stringify(o))) out.push(`run${i}.row`) }
+      return
+    }
+    if (FATE_RX.test(JSON.stringify([r.argv, r.stdin ?? '']))) out.push(`run${i}`)
+    if (FATE_RX.test(JSON.stringify(r.env ?? {}))) out.push(`run${i}.env`)
+  })
+  for (const [p, v] of [...h.files.entries(), ...h.wrote.entries()]) if (FATE_RX.test(String(v))) out.push(`file:${p}`)
+  return out
+}
 
 // ---------- pure ----------
 test('lessonFate: seen, gate, shown partition the returned ids; numbers for invalid ids and repeats', () => {
@@ -138,4 +153,59 @@ test('action search: the control arm -> every id held_control_arm', async ($, on
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   await $.tool.call({ tool: 'Read', file_path: `${CWD}/src/foo.py` } as any)
   expect(actRow(h).fate).toEqual({ shown: [], held_seen: [], held_control_arm: [id(5), id(6)] })
+})
+
+// ---------- a broken row never costs the row (reader finding 1) ----------
+test('a null among the returned rows: the control-arm search row is still written, with the null counted as held_no_id', async ($, on) => {
+  const h = host(on, { env: { ACE_AB_CONTROL_PCT: '100' }, search: () => ({ stdout: resp([pat(1), null, pat(2)]) }) })
+  await submit($)
+  const r = searchRows(h)
+  expect(r.length).toBe(1)
+  expect(r[0].fate).toEqual({ shown: [], held_seen: [], held_control_arm: [id(1), id(2)], held_no_id: 1 })
+})
+test('a null among the rows of an action answer: the control row is still written', async ($, on) => {
+  const h = actHost(on, resp([pat(5), null, pat(6)]), { ACE_AB_CONTROL_PCT: '100' })
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+  await submit($)
+  await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  await $.tool.call({ tool: 'Read', file_path: `${CWD}/src/foo.py` } as any)
+  const r = actRow(h)
+  expect([r.ok, r.shown, r.fate]).toEqual([true, false, { shown: [], held_seen: [], held_control_arm: [id(5), id(6)], held_no_id: 1 }])
+})
+// what the code did before this branch with such an answer on the treatment arm (the render dereferences every row): the prompt hook's own error row,
+// no search row, no task state; the fate changes none of it (shown by one run of this test with the handlers of 700d2191)
+test('a null among the rows of a main prompt search: the same outcome as before the fate existed', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: resp([pat(1), null, pat(2)]) }) })
+  await submit($)
+  expect(searchRows(h).length).toBe(0)
+  expect(h.rows().filter((r: any) => r.event === 'error').map((r: any) => r.location)).toEqual(['mod.prompt.submit'])
+  expect(h.state()).toBe(undefined)
+})
+test('lessonFate never throws: non-object rows are held_no_id, a broken pool yields no field', () => {
+  expect((lessonFate({ similar_patterns: [null, 7, 'x', pat(1)] }, { shown: [id(1)] }) as any).fate).toEqual({ shown: [id(1)], held_seen: [], held_no_id: 3 })
+  expect(lessonFate({ similar_patterns: 'nope' } as any, {})).toEqual({})
+  expect(lessonFate(null, {})).toEqual({})
+})
+
+// ---------- held_budget is the residual reason (reader finding 7) ----------
+// Today's renderer drops a returned row for exactly these reasons: an invalid id, a repeat of an id, still visible (withoutIds), not admitted by the gate,
+// and the ceiling. held_budget is what is left. This pins it: for every made-up answer the admitted, unseen, first-occurrence rows in rank order must be
+// exactly the shown ids followed by the held_budget ids. A new drop reason inside the walk would take a row out of the middle: the shown ids would no
+// longer be a prefix, and this test fails instead of the row silently landing under held_budget.
+const residual = (pats: any[], seen: Set<string>) => {
+  const pool = JSON.parse(resp(pats))
+  const r = renderBudget(withoutIds(pool, seen), 'ace-patterns', 'agent-type="main"', '', undefined, pool)
+  const f: any = lessonFate(pool, { shown: r.ids, seen }).fate
+  const adm = gateRaw(sortedRows(pool)).rows, met = new Set<string>(), order: string[] = []
+  for (const p of sortedRows(pool)) if (isValidPatternId(p.id) && !met.has(p.id)) { met.add(p.id); if (adm.has(p) && !seen.has(p.id)) order.push(p.id) }
+  expect(order).toEqual([...f.shown, ...(f.held_budget ?? [])])
+  return f
+}
+test('the renderer drop reasons, one made-up answer each, and held_budget as the residual', () => {
+  expect(residual([pat(1), pat(2, { id: 'bad id' })], new Set())).toEqual({ shown: [id(1)], held_seen: [], held_no_id: 1 })
+  expect(residual([pat(1), pat(2, { id: id(1) })], new Set())).toEqual({ shown: [id(1)], held_seen: [], held_dup: 1 })
+  expect(residual([pat(1), pat(2)], new Set([id(1)]))).toEqual({ shown: [id(2)], held_seen: [id(1)] })
+  expect(residual([pat(1), gated(2)], new Set())).toEqual({ shown: [id(1)], held_seen: [], held_gate: [id(2)] })
+  expect(residual([pat(1, { content: 'x'.repeat(60000) }), pat(2, { content: 'y'.repeat(60000) }), pat(3)], new Set())).toEqual({ shown: [id(1)], held_seen: [], held_budget: [id(2), id(3)] })
+  residual([pat(1), gated(2), pat(3, { id: id(1) }), pat(4, { content: 'x'.repeat(94000) }), pat(5), pat(6, { id: 'no' }), pat(7)], new Set([id(5)]))
 })

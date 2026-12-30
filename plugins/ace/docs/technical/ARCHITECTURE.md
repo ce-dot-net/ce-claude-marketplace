@@ -154,11 +154,16 @@ the rule of the newest row (`pre-8.1.3` for older rows). The `search` and `actio
 `held_budget`, `held_control_arm`, `held_arm_unset`, `held_task_ended`, `held_other`), or `shown`; `held_no_id` / `held_dup` are counts.
 It is written to the local log only, never sent. The rows that end a task (`execution`, also of a sub-agent, `learn_skipped`,
 `trace_sinked`) carry `failed_keys` and `refused_keys` when the task had such steps (`lib/refused.ts` `keyFields`): at most 20 entries
-`{k, n, rec, last}` (`refused_keys` also `by`, the refusal class), `k` = the first 12 hex digits of the UNSALTED SHA-256 of the step's
-recovery key, so the same failing call has the same `k` in a later task or session on the machine; `failed_keys_n` / `refused_keys_n`
-give the true number of keys when cut. A refused step is never among the failed ones. The hash is not secret-strength (a command family is
-guessed by hashing candidates), which is why both fields are written to the local log only and never sent: the execution row rides the
-learn launcher's argv to its detached child, which appends it to the local log and hands the sender only the learn command; the trace
+`{k, n, rec, last}` (`refused_keys` also `by`, class -> count), `k` = the first 12 hex digits of SHA-256(<value> + "\n" + "failed-keys-v1" +
+"\n" + <the step's recovery key>), where <value> is the data root's `queue.key` (`io/fs.ts` `localValue`: the trace queue's per-install
+random key, 0600, never sent; created the queue's way when missing: a private write to a temp name, a link that never replaces, then read
+back; read once per load). So the same failing call has the same `k` in a later task or session on this data root and another `k` on another
+machine; without a readable value only `failed_keys_n` / `refused_keys_n` are written, never an unsalted hash. `failed_keys_n` /
+`refused_keys_n` also give the true number of keys when cut. A refused step is never among the failed ones. Both fields are written to the
+local log only and never sent: the execution row rides the learn launcher's argv to its detached child, which appends it to the local log and
+hands the sender only the learn command (tests/test_learn_child_rows.py runs the child for real); a launch that fails, and the no-python path,
+append the row directly. While a learn runs, that row with its hashes is visible to other users of the same machine in the process list, as
+the row's other fields already are; the hashes are salted with a value that never leaves the machine. The trace
 never carries them. `/ace-insights` shows a `repeats:` line from them. The user-rejection downvote (model-detected, no phrase list; `detect_source`, `model_conf`) and `applied_log_ids` are
 unchanged. Heuristics carry `ponytail:` comments (read-only list, MCP verb list, the tokenizer).
 

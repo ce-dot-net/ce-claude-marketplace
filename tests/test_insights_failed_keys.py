@@ -32,7 +32,7 @@ def test_keys_in_more_than_one_task_tasks_and_recovered():
 
 def test_refused_keys_and_old_rows_do_not_count_and_bad_shapes_do_not_break():
     rows = [end('t1', [(A, False)], ts=OLD), end('t2', [(A, False)]),
-            {'timestamp': NOW, 'event': 'execution', 'task_session_id': 't3', 'refused_keys': [{'k': A, 'n': 1, 'rec': False, 'last': True, 'by': 'rule'}]},
+            {'timestamp': NOW, 'event': 'execution', 'task_session_id': 't3', 'refused_keys': [{'k': A, 'n': 1, 'rec': False, 'last': True, 'by': {'rule': 1}}]},
             {'timestamp': NOW, 'event': 'execution', 'task_session_id': 't4', 'failed_keys': 'bad'},
             {'timestamp': NOW, 'event': 'execution', 'task_session_id': 't5', 'failed_keys': [7, {'k': ['x']}, {'k': 'not hex!'}]},
             {'timestamp': NOW, 'event': 'search', 'task_session_id': 't6', 'failed_keys': [{'k': A}]}]

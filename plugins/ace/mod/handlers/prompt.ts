@@ -12,7 +12,7 @@ import { FRAMING_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents } f
 import { HINT_LINE } from '../lib/declare'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { WEAK_REJECTION_MIN_CONF, type ModelVerdict, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
-import { type Gate, type Profile, lessonFate, renderBudget, rowCount, summaryRows, withoutIds } from '../lib/render'
+import { type Gate, type Profile, fateOf, renderBudget, rowCount, summaryRows, withoutIds } from '../lib/render'
 import { noteReceipt } from './show_receipt'
 import { endPending } from './action_trigger'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
@@ -183,8 +183,8 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   const armName: 'control' | 'treatment' | undefined = a ? (injects(a) ? 'treatment' : 'control') : undefined  // 8.4.25: named on the search row; unreadable = absent
   const controlPct = a?.controlPct ?? 0  // 8.4.3: frozen into the task state with the variant (stage c: the share that decided the arm)
   // `fate`: the relevance log's fate of every returned lesson (lib/render.ts lessonFate): log only, read by the search row and nothing else
-  const nothing = (rendered: string, renderedShown: number[] = [], renderedScores: ShownScore[] = [], renderedCredit: Record<string, number> = {}, renderedContents: Record<string, string> = {}, fate: ReturnType<typeof lessonFate> = {}) => ({ fate, cohort, renderedScores, renderedCredit, renderedContents, controlPct, context: null as string | null, gate: { ratio: null, admitted: 0, fallback: false, missing: 0, mode: null } as NoGate, arm: armName, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered, renderedShown, profile: undefined as Profile | undefined, shownScores: undefined as Record<string, [number | null, number | null]> | undefined })  // a control / empty render logs no profile
-  if (!injects(a)) return nothing('', [], [], {}, {}, lessonFate(resp, { all: a ? 'held_control_arm' : 'held_arm_unset' }))
+  const nothing = (rendered: string, renderedShown: number[] = [], renderedScores: ShownScore[] = [], renderedCredit: Record<string, number> = {}, renderedContents: Record<string, string> = {}, fate: ReturnType<typeof fateOf> = {}) => ({ fate, cohort, renderedScores, renderedCredit, renderedContents, controlPct, context: null as string | null, gate: { ratio: null, admitted: 0, fallback: false, missing: 0, mode: null } as NoGate, arm: armName, ids: [] as string[], rlog: {} as Record<string, number>, patterns: [] as any[], rendered, renderedShown, profile: undefined as Profile | undefined, shownScores: undefined as Record<string, [number | null, number | null]> | undefined })  // a control / empty render logs no profile
+  if (!injects(a)) return nothing('', [], [], {}, {}, fateOf(resp, { all: a ? 'held_control_arm' : 'held_arm_unset' }))
   // 8.4.12: every injected block ends with the framing line, then the hint line; both count inside the 95,000-char ceiling of the entry
   // (render.ts). A render that shows zero rows yields nothing: no block, no lines, no stored re-inject copy (each render on its own).
   const tail = '\n' + FRAMING_LINE + '\n' + HINT_LINE
@@ -201,11 +201,11 @@ export async function renderArm($: any, L: Load, resp: any, tag: string, attrs: 
   if (rendered && copy) for (const x of copy.ids as string[]) if (x in copy.rlog) renderedCredit[x] = copy.rlog[x]!  // the replay's own ids + log ids (applied credit once it is shown again)
   const renderedContents = rendered && copy ? injectedContents(copy.patterns, copy.ids) : {}
   const renderedScores = copy ? shownScoresOf(copy) : []  // the replayed rows (a re-inject after a compaction) keep their score entry too
-  if (!rowCount(resp)) return nothing(rendered, renderedShown, renderedScores, renderedCredit, renderedContents, lessonFate(pool, { seen: seenIds }))
+  if (!rowCount(resp)) return nothing(rendered, renderedShown, renderedScores, renderedCredit, renderedContents, fateOf(pool, { seen: seenIds }))
   // 8.4.12: the same relevance gate for the first block and a later block of a compaction segment, judged over the pool before dedupe
   // (the seen ids only leave the list of rows to show), no SEGMENT_BUDGET.
   const r = budgetRender(resp)
-  return { fate: lessonFate(pool, { shown: r.ids, seen: seenIds }), cohort, controlPct, arm: armName, context: textOf(r), gate: r.gate, ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, renderedShown, renderedScores, renderedCredit, renderedContents, profile: r.profile, shownScores: r.shownScores }
+  return { fate: fateOf(pool, { shown: r.ids, seen: seenIds }), cohort, controlPct, arm: armName, context: textOf(r), gate: r.gate, ids: r.ids, rlog: r.rlog, patterns: r.patterns, rendered, renderedShown, renderedScores, renderedCredit, renderedContents, profile: r.profile, shownScores: r.shownScores }
 }
 // the state keys of a render's arm: none when the arm flag was unreadable (the trace then omits render_variant)
 export const armState = (r: { cohort: string; controlPct: number }) => r.cohort === 'unset' ? {} : { renderVariant: r.cohort, renderControlPct: r.controlPct }

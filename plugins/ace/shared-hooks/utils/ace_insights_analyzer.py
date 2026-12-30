@@ -815,28 +815,47 @@ def repeats_line(rows) -> str:
 
 
 def held_line(rows) -> str:
-    """search / action_trigger rows with `fate` (8.4.35, local log only): answers that returned lessons and showed none of them. An answer held back
-    completely counts under 'already shown in the session' when every id was held_seen, else under its largest other reason (ties: the word's order);
-    held_no_id alone counts as held_no_id."""
+    """search / action_trigger rows with `fate` (local log only): answers that returned lessons and showed none of them.
+    Held back completely: 'already shown in the session' when every id was held_seen; else under its one reason other than held_seen, or 'mixed' when
+    there are several (the per-reason ids stay in the row); held_no_id alone counts as held_no_id. An answer of the experiment arm (held_control_arm /
+    held_arm_unset: nothing is shown on purpose) is no holdback of fitting lessons: counted apart. R = rows with `fate` where some lesson was returned.
+    A list missing from a row that carries `fate` is zero; a row WITHOUT `fate` that had an answer (an older plugin) is not known: counted apart."""
     from collections import Counter
-    fr = [e for e in rows if e.get("event") in ("search", "action_trigger") and isinstance(e.get("fate"), dict)]
-    seen = 0
+    arm = ("held_control_arm", "held_arm_unset")
+    fr, unknown = [], 0
+    for e in rows:
+        ev = e.get("event")
+        if ev not in ("search", "action_trigger"):
+            continue
+        if isinstance(e.get("fate"), dict):
+            fr.append(e)
+        elif (ev == "search" and e.get("patterns_returned") != 0) or (ev == "action_trigger" and e.get("ok") is True):
+            unknown += 1
+    seen, exp, answered = 0, 0, 0
     other = Counter()
     for e in fr:
         f, n = e["fate"], e.get("fate_n")
-        if _fate_n(f, n, "shown"):
-            continue
         sizes = {k: _fate_n(f, n, k) for k in _FATE_WORDS}
-        if not any(sizes.values()) and not (_int(f.get("held_no_id")) or 0):
+        no_id = (_int(f.get("held_no_id")) or 0) + (_int(f.get("held_dup")) or 0)
+        shown = _fate_n(f, n, "shown")
+        if not shown and not any(sizes.values()) and not no_id:
             continue  # nothing returned that this row can count
-        if sizes["held_seen"] and not any(v for k, v in sizes.items() if k != "held_seen"):
-            seen += 1
+        answered += 1
+        if shown:
             continue
-        rest = [(v, -i, k) for i, (k, v) in enumerate(sizes.items()) if k != "held_seen" and v]
-        other[max(rest)[2] if rest else "held_no_id"] += 1
+        rest = [k for k, v in sizes.items() if v and k != "held_seen"]
+        if rest and all(k in arm for k in rest):
+            exp += 1
+        elif not rest:
+            if sizes["held_seen"]:
+                seen += 1
+            else:
+                other["held_no_id"] += 1
+        else:
+            other[rest[0] if len(rest) == 1 else "mixed"] += 1
     by = ", ".join("%s %d" % kv for kv in sorted(other.items(), key=lambda kv: (-kv[1], kv[0]))) or "none"
-    return "held back: %d answers held back completely (already shown in the session %d, other reasons %d by reason %s), of %d answers that returned lessons" % (
-        seen + sum(other.values()), seen, sum(other.values()), by, len(fr))
+    return ("held back: %d answers held back completely (already shown in the session %d, other reasons %d by reason %s), of %d answers that returned "
+            "lessons; experiment arm: %d; rows without the field: %d") % (seen + sum(other.values()), seen, sum(other.values()), by, answered, exp, unknown)
 
 
 def mods_line(rows, hours) -> str:

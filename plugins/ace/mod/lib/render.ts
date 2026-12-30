@@ -127,8 +127,16 @@ export function validCacheMeta(resp: any): boolean {
 export const FATE_CAP = 60
 export type FateWord = 'held_seen' | 'held_gate' | 'held_budget' | 'held_control_arm' | 'held_arm_unset' | 'held_task_ended' | 'held_other'
 export function lessonFate(pool: any, o: { shown?: string[]; seen?: Set<string>; all?: FateWord }): { fate?: Record<string, string[] | number>; fate_n?: Record<string, number> } {
+  if (!pool || typeof pool !== 'object') return {}
   const meta: CacheMeta | undefined = pool?._cache
-  const ids: unknown[] = meta ? meta.ids : sortedRows(pool ?? {}).map(p => p?.id)
+  const rows0: unknown = meta ? undefined : pool?.similar_patterns
+  if (!meta && rows0 !== undefined && rows0 !== null && !Array.isArray(rows0)) return {}
+  // a row that is no object (null, a number, a string) is never sorted or gated here: it counts as a row without a valid id
+  const objs = meta ? [] : ((rows0 ?? []) as unknown[]).filter((p): p is object => !!p && typeof p === 'object')
+  const odd = meta ? 0 : ((rows0 ?? []) as unknown[]).length - objs.length
+  const clean = meta || !odd ? pool : { ...pool, similar_patterns: objs }
+  const ids: unknown[] = meta ? (Array.isArray(meta.ids) ? meta.ids : []) : [...sortedRows(clean).map((p: any) => p.id), ...Array(odd).fill(null)]
+  pool = clean
   if (!ids.length) return {}
   const shown = new Set((o.shown ?? []).filter(isValidPatternId) as string[])
   let adm: Set<unknown> | undefined
@@ -141,6 +149,8 @@ export function lessonFate(pool: any, o: { shown?: string[]; seen?: Set<string>;
     if (met.has(id)) { dup++; continue }
     met.add(id)
     if (shown.has(id)) continue
+    // held_budget is the RESIDUAL reason: an admitted, unseen, unshown first occurrence. Today the walk drops such a row only at the ceiling; a new drop
+    // reason in the renderer must get a word of its own here (tests/lesson_fate.test.ts pins the list: held_budget must be what follows the shown prefix)
     const w = o.all ?? (o.seen?.has(id) ? 'held_seen' : !admitted().has(id) ? (meta?.more ? 'held_other' : 'held_gate') : 'held_budget')
     ;(lists[w] ??= []).push(id)
   }
@@ -151,6 +161,10 @@ export function lessonFate(pool: any, o: { shown?: string[]; seen?: Set<string>;
   if (noId) fate.held_no_id = noId
   if (dup) fate.held_dup = dup
   return cut ? { fate, fate_n: n } : { fate }
+}
+// the one way the handlers call it: building the fate never changes or loses anything else (any failure: no field)
+export function fateOf(pool: any, o: Parameters<typeof lessonFate>[1]): ReturnType<typeof lessonFate> {
+  try { return lessonFate(pool, o) } catch { return {} }
 }
 export const rowCount = (resp: any): number => resp._cache ? (resp._cache as CacheMeta).n : (resp.similar_patterns || []).length
 export const returnedOf = (resp: any): any[] => resp._cache ? ({ length: (resp._cache as CacheMeta).n } as any[]) : (resp.similar_patterns || [])
