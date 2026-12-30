@@ -17,4 +17,11 @@ function captureTop(raw, into) {
   for (const k of TOP) { if (k in raw) into[k] = raw[k]; else delete into[k]; }
   return into;
 }
-module.exports = { originFields, captureTop };
+// The body of a /patterns/search request as sent: a plain-object body gets the origin fields merged and NO threshold (the server applies its own;
+// an older core may default one); any other shape is returned untouched.
+function searchBody(body, origin) {
+  if (!body || Object.getPrototypeOf(body) !== Object.prototype) return body;
+  const { threshold, ...rest } = body;  // eslint-disable-line no-unused-vars
+  return { ...rest, ...origin };
+}
+module.exports = { originFields, captureTop, searchBody };

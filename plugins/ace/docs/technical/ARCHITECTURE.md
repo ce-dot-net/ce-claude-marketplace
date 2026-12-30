@@ -341,6 +341,8 @@ line "ACE <version> is too old, please run /plugin update" (mod: the band, with 
 SessionStart message). Versions compare numerically, unknown forms are ignored. ACE never turns itself off, never
 updates itself and never fetches code because of it; it keeps learning. Shared cases: `tests-fixtures/client-policy`.
 
+`engine/search.js` makes one request per search (`POST /patterns/search`): no config request before it, and the body carries no `threshold` (the server applies its own; `searchBody` in `engine/origin.js` drops one a core may add) and no chosen `section`.
+
 ### Show receipt: when a delivery counts as shown
 
 A show receipt (`POST /retrieval/{id}/shown`, `mod/handlers/show_receipt.ts`) names only lessons the plugin handed to the host with that

@@ -6,7 +6,7 @@
 // for its retrieval-log stamp, sessions.db is never opened.
 const fs = require('fs');
 const { loadCoreOrExit, clientHeaders, errText } = require('./resolve.js');
-const { originFields, captureTop } = require('./origin.js');
+const { originFields, captureTop, searchBody } = require('./origin.js');
 
 const { AceClient, createContext } = loadCoreOrExit();
 
@@ -32,20 +32,16 @@ const { AceClient, createContext } = loadCoreOrExit();
   if (rawRequest) client.request = async (endpoint, method, body, ...rest) => {  // rest: core's opts (signal), passed on untouched
     const isSearch = typeof endpoint === 'string' && endpoint.startsWith('/patterns/search');
     // a plain-object body only (core 3.3.x: searchPatterns builds one); any other shape is sent untouched
-    if (isSearch && body && Object.getPrototypeOf(body) === Object.prototype) body = { ...body, ...origin };
+    if (isSearch) body = searchBody(body, origin);  // origin fields merged, no threshold: the server applies its own
     const r = await rawRequest(endpoint, method, body, ...rest);
     if (isSearch && r && typeof r === 'object') {
       captureTop(r, switches);  // the server keys an older core drops (8.1.4 client_policy, 8.4.3 followup_judging + feedback_unresolved, server_ms / degraded from 5.15.230)
     }
     return r;
   };
-  const config = await client.getConfig();
-  const threshold = config?.search_threshold ?? config?.constitution_threshold;
-  if (threshold === undefined) throw new Error('server gave no search_threshold');
+  // No config request: the server applies its own threshold when the body carries none and its search route never reads `section` (the core fills 'general').
   const result = await client.searchPatterns({
     query,
-    threshold,
-    section: (config?.runtime_settings || ctx.runtimeSettings).patternDefaultSection,
     top_k: input.top_k,  // 8.4.12: only an explicit top_k of the caller (the control-arm probe); no fixed number from the plugin, the config's search_top_k is not forwarded
     include_metadata: true,
     session_id: input.session_id,
