@@ -334,8 +334,20 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   try { const d = JSON.parse(text); return d?.org === b.org && d?.project === b.project ? text : undefined } catch { return undefined }
 }
 export function sw($: any, s: Sess, file: string) { return readSwitch($, s.root, s.org, s.project, file) }
-function writeSwitch($: any, s: Sess, file: string, body: object) {
-  return writePrivate($, `${s.root}/${switchFileFor(file, s.org, s.project)}`, JSON.stringify({ ...body, org: s.org ?? null, project: s.project }))
+// A switch is written only when it must be: its value (every field but `at`) changed, its stored `at` is SWITCH_REFRESH_S old or not a past
+// time, or the file is missing / cannot be parsed. One $.fs.read decides, no process start; a write is one private write as before. The
+// readers count a switch for 7 days (lib/cohort.ts SWITCH_MAX_AGE_S), so a daily refresh keeps an unchanged value well inside that.
+export const SWITCH_REFRESH_S = 86400
+const canon = (v: unknown) => JSON.stringify(v, (_k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : x)
+async function writeSwitch($: any, s: Sess, file: string, body: { at: number } & object) {
+  const p = `${s.root}/${switchFileFor(file, s.org, s.project)}`, { at, ...value } = { ...body, org: s.org ?? null, project: s.project }
+  let d: any
+  try { d = JSON.parse((await readText($, p)) as string) } catch { /* missing or broken: written */ }
+  if (d && typeof d === 'object' && !Array.isArray(d) && typeof d.at === 'number' && d.at <= at && at - d.at < SWITCH_REFRESH_S) {
+    const { at: _old, ...stored } = d
+    if (canon(stored) === canon(value)) return
+  }
+  return writePrivate($, p, JSON.stringify({ ...body, org: s.org ?? null, project: s.project }))
 }
 // The render shares of this binding (8.4.5: no full share any more; ACE_RENDER_FULL_PCT / render_full_pct are ignored).
 export async function cohortEnv($: any, s: Sess) {
