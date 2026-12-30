@@ -1,11 +1,11 @@
 // Mod health (counts only, never text): hook failures caught by `.catch` (register.ts), silent hot-path swallows, a previous
 // session that ended without session.end. Shipped as trace.metadata.mod_health, printed by /ace-doctor. Never throws.
-import { rm, run } from './fs'
+import { rm, run, writePrivate } from './fs'
 import { nowIso, relLog } from './log'
 import { UPDATE_LOCK_SH } from '../lib/sh'
 import type { Load, Sess } from './state'
 import { resetProc } from './life'
-import { type Parts, enterPart, newParts } from './parts'
+import { type Parts, PARTS_FILE, enterPart, newParts, partsFromText, partsRow } from './parts'
 
 export type Health = { failed: Map<string, number>; swallowed: Map<string, number>; stale: number; rows: Set<string>; beat: number; crashShown?: boolean; parts: Parts }  // parts: io/parts.ts fired counters
 export const newHealth = (): Health => { resetProc(); return { failed: new Map(), swallowed: new Map(), stale: 0, rows: new Set(), beat: 0, parts: newParts() } }
@@ -94,20 +94,36 @@ export async function register($: any, s: Sess, version: string) {
     await $.fs.write(`${s.sdir}/${REGISTERED}`, JSON.stringify({ plugin_version: version, started: await $.clock.now() }))
   } catch { /* never blocks the hook */ }
 }
-export async function markEnded($: any, L: Load, s: Sess) {
+// ended: 'session_end' (a real end) or 'unload' (this load goes, the session may go on in the next load): the load's one mod_parts row
+export async function markEnded($: any, L: Load, s: Sess, ended = 'session_end') {
   L.health.beat++  // stops the heartbeat timer
   try { await $.fs.write(`${s.sdir}/${ENDED}`, String(await $.clock.now())) } catch { /* the exit goes on */ }
+  try { await relLog($, s, { timestamp: await nowIso($), ...partsRow(L.health.parts, L.health.failed), ended, session_id: s.sessionId, source: 'mod' }) } catch { /* the exit goes on */ }
 }
 async function beat($: any, L: Load, s: Sess) {
   const done = enterPart(L.health?.parts, 'job.heartbeat')
   try { await $.fs.write(`${s.sdir}/${ALIVE}`, String(await $.clock.now())) } catch { /* heartbeat only */ }
   done()
 }
+// the counts so far, for a session that ends without session.end (staleScan / reloadGap read them): overwritten on every tick, the row body only
+async function beatParts($: any, L: Load, s: Sess) {
+  try { const { event: _e, ...body } = partsRow(L.health.parts, L.health.failed); await writePrivate($, `${s.sdir}/${PARTS_FILE}`, JSON.stringify({ v: 1, ...body })) } catch { /* heartbeat only */ }
+}
+// a session folder's heartbeat counts as its `mod_parts` row, ended no_end; the file goes after it (one row per file). Nothing when there is none.
+async function noEndRow($: any, s: Sess, dir: string, sid: string) {
+  try {
+    const f = `${dir}/${PARTS_FILE}`
+    if (!/^[A-Za-z0-9_.-]{1,100}$/.test(sid) || !await $.fs.exists(f)) return
+    const body = partsFromText(await $.fs.read(f).catch(() => undefined))
+    await rm($, f)
+    if (body) await relLog($, s, { timestamp: await nowIso($), event: 'mod_parts', ...body, ended: 'no_end', session_id: sid, source: 'mod' }).catch(() => undefined)
+  } catch { /* detection only */ }
+}
 function startBeat($: any, L: Load, s: Sess) {
   const gen = ++L.health.beat
   const tick = () => $.clock.after(BEAT_MS, async () => {
     if (L.health.beat !== gen || L.sess?.sdir !== s.sdir) return
-    await beat($, L, s); tick()
+    await beat($, L, s); await beatParts($, L, s); tick()
   })
   try { tick() } catch { /* no timer: the marker's own mtimes still age */ }
 }
@@ -126,7 +142,7 @@ async function reloadGap($: any, L: Load, s: Sess) {
     if (!await $.fs.exists(`${s.sdir}/${REGISTERED}`) || await $.fs.exists(`${s.sdir}/${ENDED}`)) return
     const now = await $.clock.now()
     const live = Math.max(...await Promise.all([ALIVE, REGISTERED].map(async n => Number((await $.fs.stat(`${s.sdir}/${n}`).catch(() => null))?.mtimeMs) || 0)))
-    if (live && now - live >= STALE_MS) L.health.stale = Math.min(L.health.stale + 1, COUNT_MAX)
+    if (live && now - live >= STALE_MS) { L.health.stale = Math.min(L.health.stale + 1, COUNT_MAX); await noEndRow($, s, s.sdir, s.sessionId) }
   } catch { /* detection only */ }
 }
 // a sibling session dir of this project: registered, not ended, no heartbeat or activity for STALE_MS -> `mod_stale_suspected`, once
@@ -147,6 +163,7 @@ async function staleScan($: any, L: Load, s: Sess) {
       if (!claim || claim.exitCode !== 0) continue  // another session got it
       L.health.stale = Math.min(L.health.stale + 1, COUNT_MAX)
       await relLog($, s, { timestamp: await nowIso($), event: 'mod_stale_suspected', hook: 'session.start', session_id: s.sessionId, source: 'mod' }).catch(() => undefined)
+      await noEndRow($, s, dir, String(d.name))  // its counts up to its last heartbeat, under its own folder name (= its session id)
     } catch { /* one removed or unreadable sibling does not stop the scan */ }
   }
 }

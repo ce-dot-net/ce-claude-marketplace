@@ -97,7 +97,7 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
       // SESSION (not at unload): the typed texts stay in their buffer for a later task of this conversation
       if (!unload) await countUnsent($, s).catch(() => {})  // 8.4.21: typed texts that never travelled are counted
       // LOAD (also at unload): mod-ended says this load ended cleanly (no false crash notice for a re-enable after 10 min); the next load's register() resets it
-      await markEnded($, L, s)  // a clean end: the next session.start of this project reads it
+      await markEnded($, L, s, unload ? 'unload' : 'session_end')  // a clean end: the next session.start of this project reads it
       if (!unload) {  // SESSION from here: the end rows and the folder removal
       // A detached learn may still run (it owns its lock): keep the dir until the lock is stale, as ace_session_end.py.
       // 8.4.17: a main task still on disk (and a learn-deferred file) when the session goes ends here: one row per session end (rows only)

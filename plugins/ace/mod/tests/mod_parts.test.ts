@@ -102,3 +102,70 @@ test('(P1) the slowest call is kept in milliseconds, the count saturates, the ne
   expect(listed).toContain(`+${P.reg.size - 1 - 12} more`)
 })
 
+test('(P2) session.end writes ONE mod_parts row: counts and names only, plugin_version, ended session_end', async ($, on) => {
+  const h = host(on, { files: { [MANIFEST]: '{"name":"ace","version":"9.8.7"}' } })
+  await start($)
+  await end($)
+  const r = h.rows().filter((x: any) => x.event === 'mod_parts')
+  expect(r.length).toBe(1)
+  expect(r[0].ended).toBe('session_end'); expect(r[0].plugin_version).toBe('9.8.7'); expect(r[0].session_id).toBe(SID)
+  expect(r[0].parts['session.start'].n).toBe(1); expect(r[0].parts['session.end'].n).toBe(1)
+  expect(r[0].never).toContain('session.compact')
+  expect(r[0].registered).toBe(r[0].seen + r[0].never.length)
+  expect(r[0].failed).toBe(0)
+  expect(r[0].registered).toBe(22)
+  expect([...r[0].never, ...Object.keys(r[0].parts)].filter(n => !n.startsWith('job.')).length >= 18).toBe(true)
+  textFree(r[0])
+})
+
+test('(P2) the heartbeat writes the counts to a small file in the session folder; the start alone does not', async ($, on) => {
+  const h = host(on, { mockClock: true })
+  await start($)
+  expect(h.files.has(`${SDIR}/${PARTS_FILE}`)).toBe(false)
+  await h.clock.advance(3 * MIN)
+  const txt = h.files.get(`${SDIR}/${PARTS_FILE}`)!
+  expect(typeof txt).toBe('string'); expect(txt.length < 8192).toBe(true)
+  const j = JSON.parse(txt)
+  expect(j.parts['session.start'].n).toBe(1); expect(j.parts['job.heartbeat'].n >= 2).toBe(true)
+  expect(txt).not.toContain(CWD); expect(txt).not.toContain(SID)
+})
+
+const OLD = `${PDIR}/sessions/old-sess`
+const FILE = JSON.stringify({ v: 1, parts: { 'session.start': { n: 1, slow_ms: 40 }, 'turn.start': { n: 3, slow_ms: 9 } }, never: ['session.compact'], registered: 3, seen: 2, failed: 1 })
+test('(P2) a session without its end: the stale scan writes its mod_parts row from the heartbeat file, ended no_end, exactly once', async ($, on) => {
+  const h = host(on, { files: { [`${OLD}/mod-registered`]: '{"plugin_version":"8.4.5","started":1}', [`${OLD}/${PARTS_FILE}`]: FILE } })
+  h.advance(30 * MIN)
+  await start($)
+  const r = h.rows().filter((x: any) => x.event === 'mod_parts')
+  expect(r.length).toBe(1)
+  expect(r[0].ended).toBe('no_end'); expect(r[0].session_id).toBe('old-sess')
+  expect(r[0].parts).toEqual({ 'session.start': { n: 1, slow_ms: 40 }, 'turn.start': { n: 3, slow_ms: 9 } })
+  expect([r[0].never, r[0].registered, r[0].seen, r[0].failed]).toEqual([['session.compact'], 3, 2, 1])
+  textFree(r[0])
+  await start($)
+  expect(h.rows().filter((x: any) => x.event === 'mod_parts').length).toBe(1)
+})
+
+test('(P2) a session shorter than one heartbeat without its end: stale noted, no mod_parts row (nothing is known); a hostile file is not copied', async ($, on) => {
+  const B = `${PDIR}/sessions/bad-sess`
+  const h = host(on, { files: { [`${OLD}/mod-registered`]: '{}', [`${B}/mod-registered`]: '{}',
+    [`${B}/${PARTS_FILE}`]: JSON.stringify({ v: 1, parts: { '/home/u/secret': { n: 1, slow_ms: 1 } }, never: ['x'.repeat(500)], registered: 1, seen: 1, failed: 0 }) } })
+  h.advance(30 * MIN)
+  await start($)
+  expect(h.rows().filter((x: any) => x.event === 'mod_stale_suspected').length).toBe(2)
+  const r = h.rows().filter((x: any) => x.event === 'mod_parts')
+  expect(r.length <= 1).toBe(true)
+  for (const x of r) { textFree(x); expect(JSON.stringify(x)).not.toContain('secret') }
+})
+
+test('(P2) the same session started again after a gap without its end (a crash unload, then a reload): its own file becomes its no_end row, once', async ($, on) => {
+  const h = host(on, { files: { [`${SDIR}/mod-registered`]: '{"plugin_version":"8.4.5","started":1}', [`${SDIR}/${PARTS_FILE}`]: FILE } })
+  h.advance(30 * MIN)
+  await start($)
+  const r = h.rows().filter((x: any) => x.event === 'mod_parts')
+  expect(r.length).toBe(1)
+  expect([r[0].ended, r[0].session_id, r[0].parts['turn.start'].n]).toEqual(['no_end', SID, 3])
+  expect(h.files.has(`${SDIR}/${PARTS_FILE}`)).toBe(false)
+  await start($)
+  expect(h.rows().filter((x: any) => x.event === 'mod_parts').length).toBe(1)
+})
