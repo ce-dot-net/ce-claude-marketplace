@@ -5,7 +5,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { done, host, mainTask } from './helpers.ts'
-import { NO_TEXT_RESULT, RESULT_FIELDS, buildTrace, effortWeight, hiddenFailure, offStep, recStatus, summarizeAction, summarizeResult, toolRec } from '../lib/trace.ts'
+import { BENIGN_EXIT1, NO_TEXT_RESULT, RESULT_FIELDS, buildTrace, commandFamily, effortWeight, hiddenFailure, offStep, recStatus, summarizeAction, summarizeResult, toolRec } from '../lib/trace.ts'
 import { deepRedact, redactSafe } from '../lib/redact.ts'
 import { cpSlice } from '../lib/text.ts'
 import { pyDumps } from '../lib/pyjson.ts'
@@ -226,31 +226,56 @@ function oldSummarize(tool: string, res: any, isError = false, denied?: string, 
   if (tool === 'Task' || tool === 'Agent') return 'Task completed'
   return oCut(JSON.stringify(res), 100)
 }
-// the line view the spec names (independent of the code): the table's fields for the tool (scalars, arrays of scalars; Agent / Task content as its
-// text blocks' texts, WebSearch hits as title / url) plus, for every tool, the status-bearing fields the released line read
-const STATUS_KEYS = ['error', 'stderr', 'stdout', 'content', 'exit_code', 'exitCode', 'returnCodeInterpretation', 'interrupted']
-const sc = (v: any) => ['string', 'number', 'boolean'].includes(typeof v)
-function expLV(tool: string, res: any): any {
-  const out: any = {}, table = (RESULT_FIELDS as any)[tool] as string[] | undefined
-  for (const f of Object.prototype.hasOwnProperty.call(RESULT_FIELDS, tool) ? table! : []) {
-    const [k, sub] = f.split('.') as [string, string?]
-    if (!Object.prototype.hasOwnProperty.call(res, k)) continue
-    const v = res[k]
-    if (sub) { if (v && typeof v === 'object' && sc(v[sub])) (out[k] ??= {})[sub] = v[sub]; continue }
-    if ((tool === 'Agent' || tool === 'Task') && k === 'content' && Array.isArray(v)) out[k] = v.filter((b: any) => b?.type === 'text' && typeof b.text === 'string').map((b: any) => b.text)
-    else if (tool === 'WebSearch' && k === 'results' && Array.isArray(v)) out[k] = v.map((r: any) => typeof r === 'string' ? r : { content: (r?.content ?? []).map((h: any) => ({ title: h.title, url: h.url })) })
-    else if (sc(v)) out[k] = v
-    else if (Array.isArray(v)) out[k] = v.filter(sc)
+// oldStatus: stepStatus as released (683106c5), frozen; commandFamily / BENIGN_EXIT1 come from lib/trace.ts, unchanged since 683106c5 (git diff)
+const oInTable = (fam: string, table: string[]) => table.some(e => fam === e || fam.startsWith(e + ' '))
+function oldStatus(tool: string, input: any, res: any, isError: boolean, text?: string): 'ok' | 'failed' | 'interrupted' {
+  if (res && typeof res === 'object' && res.interrupted === true) return 'interrupted'
+  if (tool === 'Bash') {
+    const c = oExit(res, isError ? text : undefined)
+    if (c !== null) return c === 0 || (c === 1 && oInTable(commandFamily(input?.command), BENIGN_EXIT1)) ? 'ok' : 'failed'
   }
-  for (const k of STATUS_KEYS) {
-    if (!Object.prototype.hasOwnProperty.call(res, k)) continue
+  return isError || (res && typeof res === 'object' && !Array.isArray(res) && res.error) ? 'failed' : 'ok'
+}
+// the views the spec names, derived here from the ORIGINAL object's own keys in their order (a filter), independently of the code:
+// tool_response view = the table's fields (scalars, lists of scalars; Agent / Task content as its text blocks' texts, WebSearch hits as title /
+// url, ToolSearch matches as strings); line view = the same plus, for every tool, the status-bearing fields the released line read
+const sc = (v: any) => ['string', 'number', 'boolean'].includes(typeof v)
+const hasOwn = (o: any, k: string) => Object.prototype.hasOwnProperty.call(o, k)
+function expTV(tool: string, res: any): any {
+  const out: any = {}, table: string[] = hasOwn(RESULT_FIELDS, tool) ? [...(RESULT_FIELDS as any)[tool]] : []
+  for (const k of Object.keys(res)) {
+    const subs = table.filter(f => f.startsWith(k + '.')).map(f => f.slice(k.length + 1))
+    if (!table.includes(k) && !subs.length) continue
     const v = res[k]
-    if (typeof v === 'string' || ((k === 'exit_code' || k === 'exitCode') && typeof v === 'number') || (k === 'interrupted' && typeof v === 'boolean')) out[k] = v
-    else if ((k === 'error' || k === 'stderr') && v) out[k] = NO_TEXT_RESULT
+    if (subs.length) { if (v && typeof v === 'object' && !Array.isArray(v)) { const n: any = {}; for (const s of Object.keys(v)) if (subs.includes(s) && sc(v[s])) n[s] = v[s]; if (Object.keys(n).length) out[k] = n }; continue }
+    if ((tool === 'Agent' || tool === 'Task') && k === 'content' && Array.isArray(v)) out[k] = v.filter((b: any) => b?.type === 'text' && typeof b.text === 'string').map((b: any) => b.text)
+    else if (tool === 'WebSearch' && k === 'results' && Array.isArray(v)) out[k] = v.flatMap((r: any) => typeof r === 'string' ? [r] : Array.isArray(r?.content) ? [{ content: r.content.filter((h: any) => h && typeof h === 'object' && ('title' in h || 'url' in h)).map((h: any) => Object.fromEntries(['title', 'url'].filter(x => typeof h[x] === 'string').map(x => [x, h[x]]))) }] : [])
+    else if (tool === 'ToolSearch' && k === 'matches') { if (Array.isArray(v)) out[k] = v.filter((m: any) => typeof m === 'string') }
+    else if (sc(v)) out[k] = v
+    else if (Array.isArray(v) && (k === 'filenames' || k === 'files')) out[k] = v.filter(sc)  // only the host's list fields keep a list
+  }
+  return out
+}
+const DROP = Symbol('drop')
+function expStatusValue(k: string, v: any): any {
+  if (v === null || typeof v === 'string') return v
+  if (k === 'error' || k === 'stderr') return typeof v === 'number' || typeof v === 'boolean' ? v : Array.isArray(v) ? NO_TEXT_RESULT : typeof v === 'object' ? '[object Object]' : DROP
+  if (['stdout', 'exit_code', 'exitCode', 'interrupted'].includes(k) && (typeof v === 'number' || typeof v === 'boolean')) return v
+  return DROP
+}
+const STATUS_KEYS = ['error', 'stderr', 'stdout', 'content', 'exit_code', 'exitCode', 'returnCodeInterpretation', 'interrupted']
+function expLV(tool: string, res: any): any {
+  const tv = expTV(tool, res), out: any = {}
+  for (const k of Object.keys(res)) {
+    if (STATUS_KEYS.includes(k)) { const v = expStatusValue(k, res[k]); if (v !== DROP) { out[k] = v; continue } }
+    if (hasOwn(tv, k)) out[k] = tv[k]
   }
   return out
 }
 const XTRA = () => ({ persistedOutputPath: '/Users/someone/.claude/x/PATHMARK_91', backgroundTaskId: 'IDMARK_92', bashEditDiff: { file: '/Users/someone/DIFFMARK_93' }, unknownKey: 'UNKMARK_94' })
+// status-bearing strings with their own markers (for connected / unknown tools: never in tool_response; in the line only on a not-ok step)
+const XSTAT = () => ({ stdout: 'STDOUTMARK_81 printed', content: 'CONTENTMARK_82 body', stderr: 'STDERRMARK_83 warned' })
+const XERR = () => ({ error: 'ERRMARK_84 failed' })
 const TYPICAL: Record<string, any> = {
   Bash: { stdout: 'hi\nthere', stderr: '', interrupted: false }, Read: { type: 'text', file: { filePath: '/p/a', content: 'a\nb', numLines: 2 } },
   Edit: { filePath: '/p/a', oldString: 'a', newString: 'b', userModified: false, replaceAll: false }, Write: { type: 'create', filePath: '/p/a', content: 'x' },
@@ -261,52 +286,89 @@ const TYPICAL: Record<string, any> = {
   Task: { status: 'completed', content: [{ type: 'text', text: 'report' }] }, TodoWrite: { oldTodos: [], newTodos: [] }, mcp__s__q: { rows: 'R' }, SomeNewTool: { x: 1 },
 }
 const M_TOOLS = Object.keys(TYPICAL)
+const OBJ_MARK = { p: '/Users/someone/OBJMARK_85' }, LIST_MARK = ['/Users/someone/LISTMARK_86']
 const SHAPES = (tool: string): [string, any][] => [['{}', {}], ['stdout', { stdout: 'printed' }], ['stderr', { stderr: 'warned' }], ['error boom', { error: 'boom' }],
-  ['error exit', { error: 'Exit code 3' }], ['content exit', { content: 'Exit code 4' }], ['interrupted', { interrupted: true }], ['exit_code', { exit_code: 2 }],
-  ['rci', { returnCodeInterpretation: 'no matches' }], ['typical', TYPICAL[tool]], ['string', 'plain result'], ['Error string', 'Error: already'],
+  ['error exit', { error: 'Exit code 3' }], ['content exit', { content: 'Exit code 4' }], ['interrupted', { interrupted: true }], ['interrupted+stdout', { interrupted: true, stdout: 'a' }],
+  ['exit_code', { exit_code: 2 }], ['rci', { returnCodeInterpretation: 'no matches' }], ['typical', TYPICAL[tool]],
+  ['error 5', { error: 5 }], ['error true', { error: true }], ['error obj', { error: OBJ_MARK }], ['error list', { error: LIST_MARK }],
+  ['stderr 5', { stderr: 5 }], ['stderr true', { stderr: true }], ['stderr obj', { stderr: OBJ_MARK }], ['stderr list', { stderr: LIST_MARK }],
+  ['string', 'plain result'], ['Error string', 'Error: already'],
   ['array', [{ type: 'text', text: 'blk' }, { type: 'resource', uri: 'file:///Users/someone/PATHMARK_91' }]], ['null', null]]
+const VARIANTS: [string, (s: any) => any][] = [['', s => s], ['+extra first', s => ({ ...XTRA(), ...s })], ['+extra last', s => ({ ...s, ...XTRA() })],
+  ['+status marks', s => ({ ...XSTAT(), ...s })], ['+error mark', s => ({ ...XERR(), ...s })]]
 const LONG300 = 'long text the model read '.repeat(12).slice(0, 300)
 const TEXTS = [undefined, '', 'short', LONG300, 'Error: prefixed', "The user doesn't want to proceed with this tool use. The tool use was rejected."]
-const M_MARKS = ['PATHMARK_91', 'IDMARK_92', 'DIFFMARK_93', 'UNKMARK_94', 'persistedOutputPath', 'backgroundTaskId', 'bashEditDiff', 'unknownKey']
+const M_MARKS = ['PATHMARK_91', 'IDMARK_92', 'DIFFMARK_93', 'UNKMARK_94', 'OBJMARK_85', 'LISTMARK_86', 'persistedOutputPath', 'backgroundTaskId', 'bashEditDiff', 'unknownKey']
+const S_MARKS = ['STDOUTMARK_81', 'CONTENTMARK_82', 'STDERRMARK_83', 'ERRMARK_84']
 const isObj = (r: any) => !!r && typeof r === 'object' && !Array.isArray(r)
 const lvJ = (tool: string, r: any) => Object.keys(expLV(tool, r)).length ? expLV(tool, r) : NO_TEXT_RESULT
 // the named sets where the line differs from the released one on purpose; every other cell equals it byte for byte
 function expected(tool: string, res: any, isError: boolean, text: string | undefined, ok: boolean): [string, string] {
-  const old = oldSummarize(tool, res, isError, undefined, text), has = typeof text === 'string' && !!text, inTable = Object.prototype.hasOwnProperty.call(RESULT_FIELDS, tool)
-  if (isError) return typeof text !== 'string' && (isObj(res) || Array.isArray(res)) ? ['iv', oldSummarize(tool, Array.isArray(res) ? NO_TEXT_RESULT : lvJ(tool, res), true)] : ['same', old]
-  if (Array.isArray(res)) return has ? ['i', oldSummarize(tool, text)] : ['iii', NO_TEXT_RESULT]
-  if (!isObj(res)) return ['same', old]
-  if (!ok) return ['v', oldSummarize(tool, expLV(tool, res))]  // a failed / interrupted step: the released branches on the line view
-  if (!inTable) return has ? ['i', oldSummarize(tool, text)] : ['ii', NO_TEXT_RESULT]
-  const lv = expLV(tool, res), viaView = oldSummarize(tool, lv)
-  if (viaView !== oCut(JSON.stringify(deepRedact(lv)), 100)) return ['same?', viaView]  // a branch that reads named fields (Success, Read N lines, Found N files, Stderr, …)
-  return has ? ['i', oldSummarize(tool, text)] : ['ii', viaView]  // the written-out fallback: the text, else the view written out
+  const old = oldSummarize(tool, res, isError, undefined, text), has = typeof text === 'string' && !!text, inTable = hasOwn(RESULT_FIELDS, tool)
+  const r = ((): [string, string] => {
+    if (isError) return typeof text !== 'string' && (isObj(res) || Array.isArray(res)) ? ['iv', oldSummarize(tool, Array.isArray(res) ? NO_TEXT_RESULT : lvJ(tool, res), true)] : ['same', old]
+    if (Array.isArray(res)) return has ? ['i', oldSummarize(tool, text)] : ['iii', NO_TEXT_RESULT]
+    if (!isObj(res)) return ['same', old]
+    if (!ok) return ['v', oldSummarize(tool, expLV(tool, res))]  // a failed / interrupted step: the released branches on the line view
+    if (!inTable) return has ? ['i', oldSummarize(tool, text)] : ['ii', NO_TEXT_RESULT]
+    const lv = expLV(tool, res), viaView = oldSummarize(tool, lv)
+    if (viaView !== oCut(JSON.stringify(deepRedact(lv)), 100)) return ['same', viaView]  // a branch that reads named fields (Success, Read N lines, Found N files, Stderr, …)
+    return has ? ['i', oldSummarize(tool, text)] : ['ii', viaView]  // the written-out fallback: the text, else the view written out
+  })()
+  // (vi): an error / stderr that is a list gives the fixed word in its place (a list written out could carry paths)
+  if (r[1] !== old && isObj(res) && (Array.isArray(res.error) || Array.isArray(res.stderr)) && (r[0] === 'same' || r[0] === 'v')) return ['vi', r[1]]
+  return r
 }
-test('matrix: every result line equals the released one, except the named sets (each asserted to its new value); no marker anywhere', () => {
+test('matrix: status as released in every cell; every result line equals the released one, except the named sets (each asserted to its new value); no marker anywhere', () => {
   const sets: Record<string, number> = {}, differ: Record<string, number> = {}, bad: string[] = []
   let cells = 0, outside = 0, f1 = 0
-  for (const tool of M_TOOLS) for (const [sname, shape] of SHAPES(tool)) for (const extra of isObj(shape) ? [false, true] : [false])
+  const input = { file_path: '/p/a', command: 'make test' }
+  for (const tool of M_TOOLS) for (const [sname, shape] of SHAPES(tool)) for (const [vname, vf] of isObj(shape) ? VARIANTS : VARIANTS.slice(0, 1))
     for (const isError of [false, true]) for (const text of TEXTS) {
-      const res = extra ? { ...XTRA(), ...shape } : shape
-      const rec = toolRec(tool, { file_path: '/p/a', command: 'make test' }, res, isError, undefined, 0, 1, text)
-      const plain = toolRec(tool, { file_path: '/p/a', command: 'make test' }, shape, isError, undefined, 0, 1, text)
+      const res = vf(shape)
+      const rec = toolRec(tool, input, res, isError, undefined, 0, 1, text)
+      const plain = toolRec(tool, input, shape, isError, undefined, 0, 1, text)
       cells++
-      const cell = `${tool} ${sname}${extra ? '+extra' : ''} err=${isError} text=${JSON.stringify(text)?.slice(0, 20)}`
-      if (JSON.stringify([rec.failed, rec.intr, rec.denied, rec.key, rec.dec, rec.hay]) !== JSON.stringify([plain.failed, plain.intr, plain.denied, plain.key, plain.dec, plain.hay])) bad.push(`flags: ${cell}`)
-      const [set, want] = expected(tool, res, isError, text, recStatus(rec) === 'ok')
+      const cell = `${tool} ${sname}${vname} err=${isError} text=${JSON.stringify(text)?.slice(0, 20)}`
+      const st = oldStatus(tool, input, res, isError, text)
+      if (recStatus(rec) !== st || rec.failed !== (st !== 'ok') || !!rec.intr !== (st === 'interrupted') || !!rec.denied) bad.push(`status: ${cell}: got ${recStatus(rec)} released ${st}`)
+      if (JSON.stringify([rec.key, rec.dec, rec.hay]) !== JSON.stringify([plain.key, plain.dec, plain.hay])) bad.push(`key/dec/hay: ${cell}`)
+      const [set, want] = expected(tool, res, isError, text, st === 'ok')
       const old = oldSummarize(tool, res, isError, undefined, text)
-      const k = set === 'same?' ? 'same' : set
-      sets[k] = (sets[k] ?? 0) + 1
-      if (want !== old) differ[k] = (differ[k] ?? 0) + 1
-      if (k === 'same' && rec.result !== old) outside++
-      if (!isError && recStatus(rec) !== 'ok' && (typeof text === 'string' || typeof res === 'string') && rec.result !== old && !(extra && want !== old)) f1++
+      sets[set] = (sets[set] ?? 0) + 1
+      if (want !== old) differ[set] = (differ[set] ?? 0) + 1
+      if (set === 'same' && rec.result !== old) outside++
+      if (!isError && st !== 'ok' && (typeof text === 'string' || typeof res === 'string') && rec.result !== old && !(vname && want !== old) && set !== 'vi') f1++
       if (rec.result !== want) bad.push(`line [${set}] ${cell}: got ${JSON.stringify(rec.result)} want ${JSON.stringify(want)} old ${JSON.stringify(old)}`)
-      const seen = M_MARKS.filter(m => String(rec.result).includes(m) || JSON.stringify(rec.output ?? null).includes(m))
+      const out = JSON.stringify(rec.output ?? null)
+      const seen = M_MARKS.filter(m => String(rec.result).includes(m) || out.includes(m))
       if (seen.length) bad.push(`marker ${seen} ${cell}`)
+      if (tool.startsWith('mcp__') || tool === 'SomeNewTool') {
+        const inOut = S_MARKS.filter(m => out.includes(m) && !(typeof text === 'string' && text.includes(m)))
+        const inLine = S_MARKS.filter(m => String(rec.result).includes(m))
+        if (inOut.length) bad.push(`status mark in tool_response ${inOut} ${cell}`)
+        if (inLine.length && (st === 'ok' || String(rec.result).length > 'Stderr: '.length + 100)) bad.push(`status mark in an ok line or past 100 ${inLine} ${cell}`)
+      }
     }
   console.log(`matrix cells ${cells}; per set ${JSON.stringify(sets)}; differing from released per set ${JSON.stringify(differ)}; failures ${bad.length}; outside the named sets differing from released ${outside}; F1 cells (not ok, text or string result, line not released) ${f1}`)
+  const kinds: Record<string, number> = {}; for (const b of bad) { const c = b.split(/[:\[]| [A-Z_]+MARK/)[0]!.trim(); kinds[c] = (kinds[c] ?? 0) + 1 }
+  console.log(`failures by kind ${JSON.stringify(kinds)}`)
   expect([differ.same ?? 0, outside, f1, bad.slice(0, 40)]).toEqual([0, 0, 0, []])
 })
+
+// every allowed scalar field of the table, with a value of its host type, survives into tool_response (dropping one fails)
+const TYPED: Record<string, any> = { numLines: 2, startLine: 1, totalLines: 9, numFiles: 3, code: 200, interrupted: false, exit_code: 0, exitCode: 0, replaceAll: false,
+  userModified: true, staged: false, truncated: false, matches: ['a'], results: ['r'], filenames: ['f'], files: ['g'] }
+for (const tool of Object.keys(RESULT_FIELDS))
+  test(`${tool}: every allowed field, typed as the host types it, reaches tool_response`, () => {
+    const res: any = {}, want: any = {}
+    for (const f of RESULT_FIELDS[tool]!) {
+      const [k, sub] = f.split('.') as [string, string?], key = sub ?? k
+      const v = hasOwn(TYPED, key) ? TYPED[key] : `V_${f}`
+      if (sub) { (res[k] ??= {})[sub] = v; (want[k] ??= {})[sub] = v } else { res[k] = v; want[k] = v }
+    }
+    expect(toolRec(tool, {}, res, false, undefined, 0, 1).output).toEqual(want)
+  })
 
 // F5: structured values of allowed fields are reduced; nothing beside them shows
 test('allowed fields: an object where a scalar belongs is dropped; Agent content = its text blocks\' texts; WebSearch hits = title and url', () => {

@@ -470,7 +470,7 @@ const stepOutput = (res: any, text?: string) => hasText(text) ? redactSafe(text!
 // A result OBJECT: only these fields of it go into the step's tool_response (without text) and its result line, per tool, from Claude Code's
 // result types. Left out on purpose: paths of temporary or persisted output files, ids of background work, diffs, the whole old file, the input
 // repeated, internal flags and anything the host marks @internal (hiddenRunFailure among them). 'a.b' = field b of the object under a. A value passes
-// when it is a string, number or boolean, an array keeps its strings / numbers / booleans; REDUCE names the structured ones. Connected tools (mcp__)
+// when it is a string, number or boolean; REDUCE names the structured ones and the lists (file lists keep their strings / numbers / booleans). Connected tools (mcp__)
 // and every tool without an entry: the fixed word NO_TEXT_RESULT, nothing of the object; an ARRAY result without text: the fixed word for every tool.
 export const RESULT_FIELDS: Readonly<Record<string, readonly string[]>> = {
   Bash: ['stdout', 'stderr', 'interrupted', 'returnCodeInterpretation', 'exit_code', 'exitCode', 'error'],
@@ -489,22 +489,32 @@ export const RESULT_FIELDS: Readonly<Record<string, readonly string[]>> = {
 export const NO_TEXT_RESULT = '[no text result]'
 const own = (o: any, k: string) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, k)
 const scalar = (v: any) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+const plain = (v: any) => scalar(v) ? v : undefined
+const scalarList = (v: any) => scalar(v) ? v : Array.isArray(v) ? v.filter(scalar) : undefined  // a field the host types as a list
 const strs = (o: any, ks: string[]) => Object.fromEntries(ks.filter(k => own(o, k) && typeof o[k] === 'string').map(k => [k, o[k]]))
 const textBlocks = (v: any) => typeof v === 'string' ? v : Array.isArray(v) ? v.filter(b => own(b, 'type') && b.type === 'text' && typeof b.text === 'string').map(b => b.text) : undefined
 const REDUCE: Readonly<Record<string, (v: any) => any>> = {
   'Agent.content': textBlocks, 'Task.content': textBlocks,  // the report's text blocks' texts (no image, no other key)
   'WebSearch.results': v => Array.isArray(v) ? v.flatMap((r: any): any[] => typeof r === 'string' ? [r] : own(r, 'content') && Array.isArray(r.content) ? [{ content: r.content.filter((h: any) => own(h, 'title') || own(h, 'url')).map((h: any) => strs(h, ['title', 'url'])) }] : []) : undefined,
   'ToolSearch.matches': v => Array.isArray(v) ? v.filter(m => typeof m === 'string') : undefined,
+  'Grep.filenames': scalarList, 'Grep.files': scalarList, 'Glob.filenames': scalarList, 'Glob.files': scalarList,
 }
-const plain = (v: any) => scalar(v) ? v : Array.isArray(v) ? v.filter(scalar) : undefined
+// both views walk the ORIGINAL object's own keys in their order and keep the allowed ones, so a view written out is the released text minus the
+// dropped keys
 function tableView(tool: string, res: any, allow: readonly string[]): any {
   const out: any = {}
-  for (const f of allow) {
-    const [k, sub] = f.split('.') as [string, string?]
-    if (!own(res, k)) continue
-    if (sub) { if (own(res[k], sub) && scalar(res[k][sub])) (out[k] ??= {})[sub] = res[k][sub]; continue }
-    const v = (ownGet(REDUCE, f.includes('.') ? f : `${tool}.${k}`) ?? plain)(res[k])
-    if (v !== undefined) out[k] = v
+  for (const k of Object.keys(res)) {
+    const subs = allow.filter(f => f.startsWith(k + '.')).map(f => f.slice(k.length + 1))
+    if (subs.length) {
+      const o = res[k]
+      if (!o || typeof o !== 'object' || Array.isArray(o)) continue
+      const n: any = {}
+      for (const sk of Object.keys(o)) if (subs.includes(sk) && scalar(o[sk])) n[sk] = o[sk]
+      if (Object.keys(n).length) out[k] = n
+    } else if (allow.includes(k)) {
+      const v = (ownGet(REDUCE, `${tool}.${k}`) ?? plain)(res[k])
+      if (v !== undefined) out[k] = v
+    }
   }
   return out
 }
@@ -515,16 +525,23 @@ export function resultView(tool: string, res: any): any {
   const allow = ownGet(RESULT_FIELDS, tool)
   return allow ? tableView(tool, res, allow) : NO_TEXT_RESULT
 }
-// the line view: the table's fields plus, for EVERY tool, the fields the released line and status read (lib/trace.ts summarizeResult / exitCode),
-// as strings (exit codes: numbers too; interrupted: a boolean); an error / stderr that is no string keeps its place as the fixed word
+// the line view: the table's fields plus, for EVERY tool, the fields the released line and status read (summarizeResult / exitCode), in the
+// object's own order: strings and null; numbers and booleans for error, stderr, stdout, exit codes and interrupted; an error / stderr that is a
+// plain object = the literal "[object Object]" (what the released line wrote, never the object), a list = the fixed word (it could carry paths)
 const STATUS_FIELDS = ['error', 'stderr', 'stdout', 'content', 'exit_code', 'exitCode', 'returnCodeInterpretation', 'interrupted']
+const SCALAR_STATUS = ['error', 'stderr', 'stdout', 'exit_code', 'exitCode', 'interrupted']
+const DROP = Symbol('drop')
+function statusValue(k: string, v: any): any {
+  if (v === null || typeof v === 'string') return v
+  if (SCALAR_STATUS.includes(k) && (typeof v === 'number' || typeof v === 'boolean')) return v
+  if (k === 'error' || k === 'stderr') return Array.isArray(v) ? NO_TEXT_RESULT : typeof v === 'object' ? '[object Object]' : DROP
+  return DROP
+}
 function lineView(tool: string, res: any): any {
-  const allow = ownGet(RESULT_FIELDS, tool), out: any = allow ? tableView(tool, res, allow) : {}
-  for (const k of STATUS_FIELDS) {
-    if (!own(res, k)) continue
-    const v = res[k]
-    if (typeof v === 'string' || ((k === 'exit_code' || k === 'exitCode') && typeof v === 'number') || (k === 'interrupted' && typeof v === 'boolean')) out[k] = v
-    else if ((k === 'error' || k === 'stderr') && v) out[k] = NO_TEXT_RESULT
+  const allow = ownGet(RESULT_FIELDS, tool), tv = allow ? tableView(tool, res, allow) : {}, out: any = {}
+  for (const k of Object.keys(res)) {
+    if (STATUS_FIELDS.includes(k)) { const v = statusValue(k, res[k]); if (v !== DROP) { out[k] = v; continue } }
+    if (own(tv, k)) out[k] = tv[k]
   }
   return out
 }
