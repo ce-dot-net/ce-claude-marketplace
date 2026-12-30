@@ -30,11 +30,22 @@ def test_interactive_and_count_unchanged():
     assert fields({"interactive": "yes", "human_prompt_count": -1}) == {}
 
 
-def test_search_js_captures_server_timing_keys_of_the_raw_body():
-    """Source pin (no core runs here): the top-level names captured from the raw /patterns/search body survive a core that rebuilds the result."""
-    import re
-    src = (Path(__file__).resolve().parent.parent / "engine" / "search.js").read_text()
-    names = re.search(r"for \(const k of \[([^\]]*)\]\) if \(k in r\)", src).group(1)
-    got = re.findall(r"'([a-z_]+)'", names)
-    assert "server_ms" in got and "degraded" in got
-    assert got[:2] == ["render_full_pct", "feedback_downvote"]  # the older names stay
+def capture(raws):
+    """engine/origin.js captureTop: the raw answers one after the other into ONE object (as search.js does); returns the object after each"""
+    js = "const {captureTop:c}=require(process.argv[1]);const into={};process.stdout.write(JSON.stringify(JSON.parse(process.argv[2]).map(r=>{c(r,into);return {...into}})))"
+    out = subprocess.run(["node", "-e", js, str(ORIGIN), json.dumps(raws)], capture_output=True, text=True, check=True).stdout
+    return json.loads(out)
+
+
+def test_capture_top_keeps_the_server_timing_names_and_nothing_unknown():
+    got = capture([{"server_ms": 5, "degraded": False, "future_key": 1, "similar_patterns": []}])
+    assert got == [{"server_ms": 5, "degraded": False}]
+
+
+def test_capture_top_old_answer_captures_nothing():
+    assert capture([{"similar_patterns": []}]) == [{}]
+
+
+def test_capture_top_a_later_answer_without_the_name_does_not_keep_the_earlier_value():
+    got = capture([{"server_ms": 5, "degraded": True, "render_full_pct": 3}, {"degraded": False}, {}])
+    assert got == [{"server_ms": 5, "degraded": True, "render_full_pct": 3}, {"degraded": False}, {}]

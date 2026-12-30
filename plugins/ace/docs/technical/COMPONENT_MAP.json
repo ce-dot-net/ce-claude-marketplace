@@ -1348,6 +1348,7 @@
     "mod/tests/second_search.test.ts",
     "mod/tests/security.test.ts",
     "mod/tests/self_eval_row.test.ts",
+    "mod/tests/server_timing.test.ts",
     "mod/tests/session.test.ts",
     "mod/tests/session_end_reason.test.ts",
     "mod/tests/session_unload.test.ts",

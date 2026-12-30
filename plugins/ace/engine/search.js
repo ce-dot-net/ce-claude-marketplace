@@ -6,7 +6,7 @@
 // for its retrieval-log stamp, sessions.db is never opened.
 const fs = require('fs');
 const { loadCoreOrExit, clientHeaders, errText } = require('./resolve.js');
-const { originFields } = require('./origin.js');
+const { originFields, captureTop } = require('./origin.js');
 
 const { AceClient, createContext } = loadCoreOrExit();
 
@@ -35,7 +35,7 @@ const { AceClient, createContext } = loadCoreOrExit();
     if (isSearch && body && Object.getPrototypeOf(body) === Object.prototype) body = { ...body, ...origin };
     const r = await rawRequest(endpoint, method, body, ...rest);
     if (isSearch && r && typeof r === 'object') {
-      for (const k of ['render_full_pct', 'feedback_downvote', 'feedback_upvote', 'client_policy', 'full_steps', 'followup_judging', 'feedback_unresolved', 'supports', 'server_ms', 'degraded']) if (k in r) switches[k] = r[k];  // the server keys an older core drops (8.1.4 client_policy, 8.4.3 followup_judging + feedback_unresolved)
+      captureTop(r, switches);  // the server keys an older core drops (8.1.4 client_policy, 8.4.3 followup_judging + feedback_unresolved, server_ms / degraded from 5.15.230)
     }
     return r;
   };

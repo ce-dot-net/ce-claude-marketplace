@@ -1332,7 +1332,7 @@ def render(out, header, days=30):
                 ' task ended first %d' % c['task_ended_first'] if side == 'action' else '',
                 ', '.join('%s %d' % kv for kv in c['empty'].items() if kv[1]) or 'none'))
             if side == 'prompt':
-                lines.append('  %s prompt server_ms (the server\'s own duration): %s, unknown (server sent none) %d, degraded %d' % (
+                lines.append('  %s prompt server_ms (the server\'s own duration): %s, unknown (none in the row) %d, degraded %d' % (
                     k, 'n %d median %s p90 %s' % (c['server_ms_n'], c['server_ms_median'], c['server_ms_p90']) if c['server_ms_n'] else 'unknown, no number',
                     c['server_ms_unknown'], c['server_ms_degraded']))
     return '\n'.join(lines) + '\n'

@@ -10,4 +10,11 @@ function originFields(input) {
   if (o.origin === 'action' && (input.arm === 'control' || input.arm === 'treatment')) o.arm = input.arm;
   return o;
 }
-module.exports = { originFields };
+// The top-level names captured from the raw /patterns/search body (a core before 3.4.0 rebuilds the result from a fixed field list and drops them).
+// A name the answer lacks is DELETED from `into`: a later answer never keeps an earlier one's value.
+const TOP = ['render_full_pct', 'feedback_downvote', 'feedback_upvote', 'client_policy', 'full_steps', 'followup_judging', 'feedback_unresolved', 'supports', 'server_ms', 'degraded'];
+function captureTop(raw, into) {
+  for (const k of TOP) { if (k in raw) into[k] = raw[k]; else delete into[k]; }
+  return into;
+}
+module.exports = { originFields, captureTop };

@@ -45,9 +45,11 @@ export function renderStats(context: string | null | undefined, gate: { ratio: n
 // answered in a reduced way (exactly true or false). Log row only, never injected or cached. Anything else (or an older server): the field is left out.
 export function serverTiming(resp: any): { server_ms?: number; degraded?: boolean } {
   const o: { server_ms?: number; degraded?: boolean } = {}
-  const m = num(resp?.server_ms)  // a parsed float is boxed (PyFloat): num() unboxes it
-  if (m !== undefined && Number.isFinite(m) && m >= 0 && m <= 600_000) o.server_ms = Math.round(m)
-  if (resp?.degraded === true || resp?.degraded === false) o.degraded = resp.degraded
+  try {  // a getter that throws must never break a search
+    const m = num(resp?.server_ms)  // a parsed float is boxed (PyFloat): num() unboxes it
+    if (m !== undefined && Number.isFinite(m) && m >= 0 && m <= 600_000) o.server_ms = Math.round(m)
+    if (resp?.degraded === true || resp?.degraded === false) o.degraded = resp.degraded
+  } catch { return {} }
   return o
 }
 export function serverFields(resp: any): { empty_reason?: 'no_use' | 'encode_timeout' | 'scored_too_few' | 'unjudged'; withheld_zero?: number; server_ms?: number; degraded?: boolean } {

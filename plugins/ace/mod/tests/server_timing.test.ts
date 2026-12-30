@@ -80,8 +80,17 @@ test('an odd server_ms leaves the field out and the search still injects', async
   const r = rowsOf(h, 'search')[0]
   expect([r.patterns_injected > 0, 'server_ms' in r, 'degraded' in r]).toEqual([true, false, false])
 })
-test('the fields are not in what the model gets', async ($, on) => {
-  host(on, { search: () => ({ stdout: withT(TIMED) }) })
+test('the fields are not in what the model gets, nor in the stored search cache', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: withT(TIMED) }) })
   const res: any = await submit($)
-  expect(JSON.stringify(res)).not.toMatch(/server_ms|degraded/)
+  const sub: any = await spawn($, 'review the domain shift python port for parity bugs')
+  expect(JSON.stringify(res).includes('ace-patterns')).toBe(true)  // an injected context text exists, so the check below looks at something
+  expect(JSON.stringify([res, sub])).not.toMatch(/server_ms|degraded/)
+  const cached = [...h.files.entries()].filter(([k]) => k.includes('/cache/search/'))
+  expect(cached.length).toBeGreaterThan(0)
+  for (const [, text] of cached) expect(String(text)).not.toMatch(/server_ms|degraded/)
+})
+test('serverTiming: a getter that throws gives {} and never breaks', () => {
+  const bad = { get server_ms(): number { throw new Error('x') }, degraded: true }
+  expect(serverTiming(bad)).toEqual({})
 })

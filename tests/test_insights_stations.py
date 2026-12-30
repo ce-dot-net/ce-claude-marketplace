@@ -1067,11 +1067,11 @@ def test_server_ms_none_carried_says_unknown_and_gives_no_number():
     p = out['timing']['2026-01-01 | not given']['prompt']
     assert (p['server_ms_n'], p['server_ms_median'], p['server_ms_p90'], p['server_ms_unknown'], p['server_ms_degraded']) == (0, None, None, 4, 1)
     line = [x for x in st.render(out, 'h').splitlines() if 'server_ms' in x and '2026-01-01' in x]
-    assert len(line) == 1 and 'unknown (server sent none) 4' in line[0] and 'median' not in line[0] and 'degraded 1' in line[0]
+    assert len(line) == 1 and 'unknown (none in the row) 4' in line[0] and 'median' not in line[0] and 'degraded 1' in line[0]
 
 
 def test_server_ms_line_with_values():
     rows = [_sv(i, server_ms=ms) for i, ms in enumerate([100, 300])] + [_sv(5)]
     out = st.result(st.stations(rows, [], START, END), st.timing(rows, START, END))
     line = [x for x in st.render(out, 'h').splitlines() if 'server_ms' in x and '2026-01-01' in x][0]
-    assert 'n 2' in line and 'median 200' in line and 'unknown (server sent none) 1' in line and 'degraded 0' in line
+    assert 'n 2' in line and 'median 200' in line and 'unknown (none in the row) 1' in line and 'degraded 0' in line
