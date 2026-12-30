@@ -436,7 +436,7 @@ def test_a_fitting_stock_lesson_without_its_creation_time_is_not_guessed(world):
 @pytest.mark.parametrize('case,station', [
     ('SENTTIME', 'earlier occurrence not sent'), ('NOUSEDIDS', '7 ids_not_logged'), ('NOLOG', '7 no_log_for_session'),
     ('SUBNOLOG', '7 subagent_not_in_log'), ('NOTASK', '7 task_not_found_for_call'), ('MAKE', st.B_COMMON), ('LS', st.B_COMMON),
-    ('DIGITAL', st.B_OTHER), ('GITCODE', 'B5'), ('READ', st.B_COMMON), ('SUBPARENT', st.SAME_SESSION), ('LATEOTHER', st.B_NONE),
+    ('DIGITAL', st.B_OTHER), ('GITCODE', 'B5'), ('READ', st.B_NOT_SHELL), ('SUBPARENT', st.SAME_SESSION), ('LATEOTHER', st.B_NONE),
     ('ATEXT', '7 text_not_logged')])
 def test_review_cases(world, case, station):
     assert unit(world['res'], world['u'][case])['station'] == station
@@ -465,7 +465,7 @@ def test_ids_are_shown_only_in_a_strict_shape():
 def test_cli_ids_withheld_header_and_history(world, tmp_path):
     rc, out, js = _cli(world)
     assert 'id withheld' in out and 'id withheld' in js and M not in out + js
-    assert 'history 30 days' in out
+    assert 'history: transcript files changed in the 30 days' in out
 
 
 def test_malformed_lines_are_skipped_and_counted(tmp_path):
@@ -673,3 +673,87 @@ def test_failed_means_the_plugin_status(tmp_path):
     assert ids['st-w0'] == '7 status_not_determinable'                     # exit 1 and no key: the benign list cannot be read
     assert ids['st-x1'] == st.FIRST                                        # no error flag, but the result carries an error: failed
     assert res['read']['benign_or_ok_by_status'] >= 2
+
+
+# ---------------- the second read's low findings ----------------
+@pytest.mark.parametrize('res,err,text,want', [
+    ({'returnCodeInterpretation': {'a': 1}}, True, 'boom', 'ok'),        # a truthy object: exit 0 in TypeScript
+    ({'returnCodeInterpretation': []}, True, 'boom', 'ok'),              # an empty array is truthy too
+    ({'exit_code': [0]}, True, 'boom', 'ok'),                            # Number([0]) = 0
+    ({'exit_code': []}, True, 'boom', 'ok'),                             # Number([]) = 0
+    ({'exit_code': [None]}, True, 'boom', 'ok'),                         # Number([null]) = 0
+    ({'exit_code': {}}, True, 'boom', 'failed'),                         # Number({}) = NaN: no code, the error flag decides
+    ({'exit_code': [True]}, False, None, 'ok'),                          # Number([true]) = NaN: no code
+    ({'exit_code': '1_0'}, False, None, 'ok'),                           # Number('1_0') = NaN
+    ({'exit_code': '٣'}, False, None, 'ok'),                        # Number of an Arabic-Indic digit = NaN
+    ('Exit code ٣', False, None, 'ok'),                             # \\d of TypeScript is ASCII only
+    ({}, True, 'Exit code ١\n', 'failed'),                          # not 'exit 1 of grep': no code at all
+])
+def test_status_of_object_codes_and_other_digits_matches_typescript(res, err, text, want):
+    assert st.step_status('Bash', 'Bash:npm test', res, err, text) == want
+    assert st.step_status('Bash', 'Bash:npm test', st._slim(res), err, text) == want  # the slimmed result keeps what the status reads
+
+
+def test_an_other_script_digit_is_no_exit_code():
+    assert st.exit_code(None, 'Exit code \u0661\n') is None and st.exit_code({'error': 'Exit code \uff11'}) is None
+    assert st.step_status('Bash', 'Bash:grep', {}, True, 'Exit code \u0661\n') == 'failed'  # not 'exit 1 of grep': no code at all
+
+
+def test_a_failed_step_that_is_no_shell_step_has_its_own_class(world):
+    assert st.B_NOT_SHELL == 'not a shell step' and st.B_NOT_SHELL in st.ORDER_B
+    assert unit(world['res'], world['u']['READ'])['station'] == st.B_NOT_SHELL
+
+
+def _growth_world(root, n):
+    """one earlier failure of 'zed', sent; a later session with n lesson blocks and 2.5 n repeats of the same failed step"""
+    d = P(root, 'g%d' % n)
+    d.session('ge', [('call', T(1, 10), 'ge-u0', 'Bash', 'zed one', 'boom')], mtime=1)
+    items = [('lessons', T(2, 10, i // 60, i % 60), [(U(5000 + i), 'note number %d' % i)]) for i in range(n)]
+    items += [('call', T(2, 12, i // 60, i % 60), 'gl-u%d' % i, 'Bash', 'zed one', 'boom') for i in range(n * 5 // 2)]
+    d.session('gl', items, mtime=2)
+    rows = [S('get', T(1, 9, 59), 'ge'), X('get', T(1, 10, 10), 'ge'), S('glt', T(2, 9, 59), 'gl'), X('glt', T(2, 23), 'gl')]
+    return rows, [str(d.d)]
+
+
+def test_program_word_is_tested_once_per_lesson_text(tmp_path, monkeypatch):
+    """the count of names_program calls (no clock): doubled sizes double it (before: per repeat against every earlier lesson, fourfold)"""
+    calls = []
+    real = st.names_program
+    monkeypatch.setattr(st, 'names_program', lambda k, t: calls.append(1) or real(k, t))
+
+    def cost(n):
+        rows, dirs = _growth_world(tmp_path, n)
+        del calls[:]
+        res = st.stations(rows, dirs, START, END, keyer=fake_keyer)
+        assert sum(1 for x in res['units'] if x['station'] == st.B_OTHER) == n * 5 // 2
+        return len(calls)
+    a, b = cost(40), cost(80)
+    assert a > 0 and b / a < 3.0, (a, b)
+
+
+def test_header_says_the_history_goes_by_the_file_time(world):
+    rc, out, js = _cli(world)
+    assert 'history: transcript files changed in the 30 days before the window start (by the file time, not the row time)' in out
+
+
+def _exit1_world(root):
+    d = P(root, 'p-x1')
+    d.session('x1-l', [('call', T(2, 12), 'x1-u1', 'Bash', 'zed one', 'Exit code 1\n'), ('call', T(2, 12, 1), 'x1-u2', 'Bash', 'zed two', 'Exit code 1\n')], mtime=1)
+    rows = [S('x1-t', T(2, 11, 59), 'x1-l', ret=2, top=[U(1)]), X('x1-t', T(2, 12, 10), 'x1-l'),
+            S('x2-t', T(2, 13), 'x1-l', ret=2, fate={'shown': [], 'held_gate': [U(2)]})]
+    log = root / 'x1.jsonl'
+    log.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+    return log, d.d
+
+
+def test_text_says_what_the_public_mode_cannot_determine(tmp_path):
+    import contextlib
+    import io
+    log, d = _exit1_world(tmp_path)
+    o = io.StringIO()
+    with contextlib.redirect_stdout(o):
+        ai.main(['--mode', 'stations', '--logs', str(log), '--transcripts', str(d), '--start', START, '--end', END, '--now', NOW])
+    out = o.getvalue()
+    assert 'shell failures with exit code 1: not determinable without the key helper (2 units, station 7 status_not_determinable); this is not "no failures"' in out
+    assert ('lesson flow of main tasks: needs rows of a plugin version that logs the lessons\' fate (field fate on the prompt search row); '
+            'main tasks from older rows: 1 of 2') in out

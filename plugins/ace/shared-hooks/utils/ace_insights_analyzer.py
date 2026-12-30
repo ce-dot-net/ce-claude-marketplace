@@ -1846,7 +1846,7 @@ def _stations_run(args) -> int:
     out = st.result(res, st.timing(rows, start, args.end, excl, versions))
     out["window"] = {"start": start, "end": args.end or st.iso(now), "excludes": [list(x) for x in excl], "history_days": args.history_days,
                      "kind_a": bool(args.causes), "stock": bool(args.stock_cache) and not args.no_search, "key": bool(args.key_helper)}
-    print(st.render(out, "window %s to %s%s; history %d days; kind A %s; stock %s; step key %s" % (
+    print(st.render(out, "window %s to %s%s; history: transcript files changed in the %d days before the window start (by the file time, not the row time); kind A %s; stock %s; step key %s" % (
         start, out["window"]["end"], "".join("; excluded %s to %s" % x for x in excl), args.history_days, "on" if args.causes else "off (no causes file)",
         "read" if out["window"]["stock"] else "not read", "helper" if args.key_helper else "not available (7 key_not_logged)"), args.history_days), end="")
     if args.json:
