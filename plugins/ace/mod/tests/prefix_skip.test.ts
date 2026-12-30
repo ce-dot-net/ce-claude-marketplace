@@ -4,7 +4,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, SDIR, done, host, settleLoose as settle, spawn, st8a, submit } from './helpers.ts'
+import { CWD, HUMAN, SDIR, done, host, settle, spawn, st8a, submit, until } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 
@@ -23,7 +23,7 @@ for (const [name, origin] of [['composer', { kind: 'composer' }], ['bridge', { k
     await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
     await $.prompt.submit({ text: TEXT, wait: false, origin, isMeta: false } as any)
     await turn($, TEXT)
-    await settle(h)
+    await until('a turn_end row (the turn end finished; no learn follows)', () => rowsOf(h, 'turn_end').length > 0)
     expect(rowsOf(h, 'search_skipped').map((r: any) => r.reason)).toContain('machine_prompt')
     expect(h.searches().length).toBe(0)
     expect(h.learns().length).toBe(0)

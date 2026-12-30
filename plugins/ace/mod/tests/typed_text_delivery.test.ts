@@ -7,7 +7,7 @@
 import { expect } from 'claude-code/testing'
 import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
-import { PRJ, ROOT, SDIR, defaults, host, mainTask, settleLoose as settle } from './helpers.ts'
+import { PRJ, ROOT, SDIR, defaults, host, mainTask, settle, until } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { test } from './t.ts'
 import { pendingHead, pendingMatches } from '../io/state.ts'
@@ -60,7 +60,7 @@ both('new host: a text without the event is not attached; it runs as its own tur
   const { p } = await slowCall($)
   h.advance(100); await typed($, P); h.advance(100)
   slow.release(); await p
-  await complete($, 't1'); await settle(h, 1)
+  await complete($, 't1'); await answerNow(); await settle(h, 1)
   await $.turn.start({ text: P, turnId: 't2' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
   await complete($, 't2', 'renamed'); await answerNow(); await settle(h, 2)
@@ -227,7 +227,7 @@ both('old host, immediate shape: the old trace carries the tool-end text unless 
   const { p } = await slowCall($)
   h.advance(100); await typed($, P); h.advance(100)
   slow.release(); await p
-  await complete($, 't1'); await settle(h, 1)
+  await complete($, 't1'); await until('the old learn is sent (plain) or its self-eval is pending (default): t2 must start inside that window', () => h.learns().length >= 1 || defaults.held.length >= 1)
   await $.turn.start({ text: P, turnId: 't2' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
   await complete($, 't2', 'renamed'); await answerNow(); await settle(h, 2)
@@ -242,7 +242,7 @@ both('a re-asked old event (resume, a newly hooking plugin) outside a running ma
   const { p } = await slowCall($)
   h.advance(100); await typed($, P); h.advance(100)
   slow.release(); await p
-  await complete($, 't1'); await settle(h, 1)
+  await complete($, 't1'); await answerNow(); await settle(h, 1)
   await delivered($, P)                                 // between turns: no main turn is running
   await $.turn.start({ text: P, turnId: 't2' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
@@ -256,7 +256,7 @@ both('a re-asked old event (resume, a newly hooking plugin) outside a running ma
 both('LIMIT: a re-asked old event with the same text as a newly waiting text of the running turn proves that text (indistinguishable)', async ($, on) => {
   const { h } = slowHost(on)
   await newHost($, h)
-  await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' } as any); await settle(h, 1)
+  await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' } as any); await answerNow(); await settle(h, 1)
   await $.prompt.submit({ text: 'a second task about the band, please', wait: false, origin: { kind: 'composer' } } as any)
   await $.turn.start({ text: 'a second task about the band, please', turnId: 't2' } as any)
   await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
@@ -299,7 +299,7 @@ both('own turn, exact match in NFD and NFC: a tool-end-marked text typed in NFD 
   const { p } = await slowCall($)
   h.advance(100); await typed($, NFD(P)); h.advance(100)
   slow.release(); await p
-  await complete($, 't1'); await settle(h, 1)
+  await complete($, 't1'); await until('the old learn is sent (plain) or its self-eval is pending (default): t2 must start inside that window', () => h.learns().length >= 1 || defaults.held.length >= 1)
   await $.turn.start({ text: NFC(P), turnId: 't2' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
   await complete($, 't2', 'renamed'); await answerNow(); await settle(h, 2)
@@ -367,7 +367,7 @@ both('a typed text with a line that starts like a machine prefix is not proven; 
   h.advance(100); await typed($, P); h.advance(100)
   await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
   await delivered($, P)
-  await complete($, 't1'); await settle(h, 1)
+  await complete($, 't1'); await answerNow(); await settle(h, 1)
   await $.turn.start({ text: P, turnId: 't2' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
   await complete($, 't2'); await answerNow(); await settle(h, 2)
