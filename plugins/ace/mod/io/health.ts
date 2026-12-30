@@ -85,6 +85,33 @@ export async function dropLine($: any, dir: string, nowMs: number, event: string
   return `${label.padEnd(8)} ${bad ? '?' : dropped > sent ? '✗' : '✓'} ${c}${bad ? ' (relevance log unreadable)' : ''}`
 }
 
+// the show receipt's visible gap: a search row of the last hour (older than a minute: its settle may still be running) that says `receipt: queued` for a
+// retrieval id, with no show_receipt row naming that id (enqueued / duplicate / dropped / skipped / not_shown) in the same tail. Counts only; null = unreadable.
+// Same stream technique as dropLine (grep -o of the two row shapes, the newest DROP_TAIL only).
+const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+export const GAP_RX = `"timestamp": ?"[^"]{1,40}", ?"event": ?"[a-z_]+".*"receipt": ?"queued", ?"retrieval_id": ?"${ID}"|"event": ?"show_receipt", ?"status": ?"[a-z_]+", ?"retrieval_id": ?"${ID}"`
+export async function unwrittenReceipts($: any, dir: string, nowMs: number): Promise<number | null> {
+  const queued = new Map<string, number>(), seen = new Set<string>()
+  for (const f of ['ace-relevance.1.jsonl', 'ace-relevance.jsonl']) {
+    const path = `${dir}/${f}`
+    try {
+      if (!await $.fs.exists(path)) continue
+      const r = await $.process.run(['/bin/sh', '-c', DROP_SH, 'sh', GAP_RX, path, String(DROP_TAIL)], { timeoutMs: 10_000 })
+      const st = /grep_status (\d+)\s*$/.exec(String(r.stdout ?? ''))
+      if (r.exitCode !== 0 || !st || Number(st[1]) > 1) return null
+      for (const l of String(r.stdout).split('\n')) {
+        const q = new RegExp(`^"timestamp": ?"([^"]{1,40})".*"receipt": ?"queued", ?"retrieval_id": ?"(${ID})"$`).exec(l)
+        if (q) { queued.set(q[2]!, Date.parse(q[1]!)); continue }
+        const w = new RegExp(`"event": ?"show_receipt", ?"status": ?"[a-z_]+", ?"retrieval_id": ?"(${ID})"`).exec(l)
+        if (w) seen.add(w[1]!)
+      }
+    } catch { return null }
+  }
+  let n = 0
+  for (const [rid, t] of queued) { const age = nowMs - t; if (age >= 60_000 && age < 3600_000 && !seen.has(rid)) n++ }
+  return n
+}
+
 // registration marker: once per session identity; a resumed dir that kept mod-ended is reset (fresh run). Evidence, never a dependency.
 export async function register($: any, s: Sess, version: string) {
   try {

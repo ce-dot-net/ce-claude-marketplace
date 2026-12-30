@@ -13,7 +13,7 @@ import { HINT_LINE } from '../lib/declare'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { WEAK_REJECTION_MIN_CONF, type ModelVerdict, classifyRejection, REJECTION_PROMPT_MAX, rejectionCacheKey, rejectionMinConf } from '../lib/rejection'
 import { type Gate, type Profile, fateOf, renderBudget, rowCount, summaryRows, withoutIds } from '../lib/render'
-import { flushReceipts, queueReceipt } from './show_receipt'
+import { type ReceiptCall, newReceiptCall, prepareForCall, settleCall } from './show_receipt'
 import { endPending } from './action_trigger'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
 import { redactSafe, redactedEmpty } from '../lib/redact'
@@ -249,7 +249,8 @@ export async function sinkNotice($: any, s: Sess): Promise<string | null> {
     return SINK_LINE
   } catch { return null }
 }
-export async function onPrompt($: any, L: Load, e: any): Promise<any> {
+// call: this hook call's own receipt object (handlers/show_receipt.ts): prepared here, settled by promptSubmit once it knows the context went out
+export async function onPrompt($: any, L: Load, e: any, call?: ReceiptCall & { ctx?: string }): Promise<any> {
   const s = await ensure($, L)
   if (!s) return e
   const t0 = await $.clock.now()
@@ -423,16 +424,18 @@ export async function onPrompt($: any, L: Load, e: any): Promise<any> {
   await noteVisible($, L, s, 'main', r.ids)
   await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, nonVoter: nonVoter || undefined, taskAnswerEnd: answerEnd,
     ...armState(r), contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
-  queueReceipt(L, s, { rid: sr.resp.retrieval_id, origin: 'prompt', ids: (r as any).ids ?? [], rlog: (r as any).rlog ?? {}, tsid })  // written after the hook returned (promptSubmit)
+  const receipt = await prepareForCall($, call, s, { rid: sr.resp.retrieval_id, origin: 'prompt', ids: (r as any).ids ?? [], rlog: (r as any).rlog ?? {}, tsid })  // memory only; promptSubmit settles it
   const returned = sr.resp.similar_patterns || []
   await relLog($, s, searchRow({ hook: 'UserPromptSubmit', sessionId: s.sessionId, userPrompt: utext, query, returned, injected: r.patterns,
     projectId: s.project, orgId: s.org, agentType: 'main', cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
     extra: { search_ms: sr.ms, start_ms: startMs, budget_ms: SEARCH_MS, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped,
-      searched_origin: e.origin?.kind ?? 'composer', origin: e.origin?.kind ?? null, context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...(r.arm ? { arm: r.arm } : {}), ...serverFields(sr.resp), ...r.fate, task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod' } }))
+      searched_origin: e.origin?.kind ?? 'composer', origin: e.origin?.kind ?? null, context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...(r.arm ? { arm: r.arm } : {}), ...serverFields(sr.resp), ...r.fate, task_session_id: tsid, mid_turn: defer || undefined, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod',
+      ...(receipt ? { receipt, retrieval_id: sr.resp.retrieval_id } : {}) } }))  // receipt queued + no show_receipt row for the id later = a visible gap (doctor)
   const processed = summaryRows(sr.resp)  // what the summary and the title read of every row; no strip, no second sort
   $.ui.log(statusLine({ injected: r.patterns.length, returned: returned.length, cohort: r.cohort, domains: topDomains(r.patterns) }))
   $.ui.log(searchSummary(processed), { to: 'debug' })
   L.pendingTitle = sessionTitle(processed, await readJson($, `${s.logs}/ace-review-result.json`))
+  if (call) call.ctx = r.context ?? ''  // the last step: from here this context is the hook's return
   return withEval(r.context ? [r.context] : [])
 }
 
@@ -443,9 +446,14 @@ export async function promptSubmit($: HookArgs<'prompt.submit'>[0], L: Load, e: 
   if (L.compacted) L.compacted = false
   L.learnedTurns.clear()  // a new prompt begins a new turn: its turn.complete learns once (handlers/turn.ts)
   let out: any = e
-  try { out = await onPrompt($, L, e) } catch (err) {
+  const call: ReceiptCall & { ctx?: string } = newReceiptCall()
+  try { out = await onPrompt($, L, e, call) } catch (err) {
+    out = e; call.ctx = undefined  // the original prompt goes on, without the context: nothing was shown
     if (L.sess) await relLog($, L.sess, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.prompt.submit', error: String(err).slice(0, 300), source: 'mod' })
   }
-  // the noted show receipt is written and drained only now, after the hook's last awaited step (also after a failure): never on its awaited path
-  try { return await next(out) } finally { void flushReceipts($, L) }
+  // this call's receipt is settled only after next(out) RESOLVED with the context still in out: written then (after the hook's last awaited step),
+  // else discarded with a not_shown row; never on the hook's awaited path, never another call's note
+  let handed = false
+  try { const res = await next(out); handed = call.ctx !== undefined && (call.ctx === '' || (Array.isArray(out?.context) && out.context.includes(call.ctx))); return res }
+  finally { void settleCall($, L, call, handed) }
 }

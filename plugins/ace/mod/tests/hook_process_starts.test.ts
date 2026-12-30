@@ -50,8 +50,11 @@ test('31st prompt of a session: no switch write, no receipt start of its own', a
   const mine = (r: any) => isReceipt(r) && (String(r.argv[4] ?? '').includes(uuid(31)) || String(r.stdin ?? '').includes(uuid(31)))
   const s = { ...summary(runs), own: runs.filter((r: any) => !isReceipt(r) || mine(r)).length }
   console.log('31st prompt:', JSON.stringify(s))
+  // the measured prompt is the 31st search: its own search row names uuid(31) (else the check by id above would be vacuous)
+  expect(h.rows().filter((r: any) => r.event === 'search').map((r: any) => r.retrieval_id).slice(-2)).toEqual([uuid(30), uuid(31)])
   expect(s.switches).toBe(0)
   expect(runs.filter(mine).length).toBe(0)  // nothing of its own receipt
+  expect(s.own).toBe(9)  // the hook's own starts (the 30th prompt's background settle excluded)
   expect(s.receipt).toBeLessThanOrEqual(2)  // at most the 30th prompt's write and row
 })
 const DIR = `${ROOT}/show-receipts-v2`
@@ -71,21 +74,62 @@ test('order of host calls: the hook returns, then the receipt is written, then t
   expect(send).toBeGreaterThan(write)  // on disk before its drain can claim it
   expect(after.filter((r: any) => r.argv[0] === 'node' && String(r.argv[1]).endsWith('/engine/show_receipt.js')).length).toBe(1)  // sent once
 })
-test('a receipt noted, then the hook fails: the receipt is still written to disk', async ($, on) => {
-  // the clock fails ONCE, at its first call after this task's state (with its retrieval id) is saved: that is the search row's hook_ms, after the note
+// CHANGED ON PURPOSE (fix round): this test pinned the WRONG behaviour ("the receipt is still written to disk" after the hook failed, although the
+// original prompt went on without the context). A receipt is written only for lessons really handed to the host with this prompt.
+test('a receipt noted, then the hook fails: NO receipt on disk, one not_shown row', async ($, on) => {
+  // the clock fails ONCE, at its second call after this task's state (with its retrieval id) is saved: the first is the receipt's gate (the switch's
+  // age), the second the search row's hook_ms, after the note
   const STATE = `${SDIR}/patterns-used-main.json`
-  let h: any, failed = false
-  h = mk(on, {}, 0, { receipt: () => ({ exitCode: 1 }), clockThrow: () => !failed && !!h?.files.get(STATE)?.includes(uuid(1)) && (failed = true) })
+  let h: any, n = 0, failed = false
+  h = mk(on, {}, 0, { clockThrow: () => !failed && !!h?.files.get(STATE)?.includes(uuid(1)) && ++n === 2 && (failed = true) })
   await start($)
-  const r0 = h.runs.length
   await submit($)
-  const ret = h.runs.length
   expect(failed).toBe(true)
   expect(h.rows().some((r: any) => r.event === 'error' && r.location === 'mod.prompt.submit')).toBe(true)  // the hook failed after its note
   expect(h.rows().some((r: any) => r.event === 'search')).toBe(false)  // before its search row
-  expect(h.runs.slice(r0, ret).filter(isReceipt).length).toBe(0)
   await end($)
-  const f = receiptFiles(h)
-  expect(f.length).toBe(1)
-  expect(JSON.parse(h.files.get(f[0]!)!)).toMatchObject({ retrieval_id: uuid(1), origin: 'prompt', state: 'pending', attempts: 1 })  // a failed send keeps it waiting
+  expect(receiptFiles(h)).toEqual([])
+  const rows = h.rows().filter((r: any) => r.event === 'show_receipt')
+  expect(rows.map((r: any) => [r.status, r.retrieval_id, r.origin])).toEqual([['not_shown', uuid(1), 'prompt']])
+  expect(Object.keys(rows[0]).some(k => /ids|log/.test(k))).toBe(false)  // no lesson ids, no text
+})
+test('next(out) rejects: no receipt on disk, one not_shown row', async ($, on) => {
+  const h = mk(on, {}, 0, { submitThrow: () => true }); await start($)
+  let threw = false
+  await submit($).catch(() => { threw = true })
+  expect(threw).toBe(true)
+  await end($)
+  expect(receiptFiles(h)).toEqual([])
+  expect(h.rows().filter((r: any) => r.event === 'show_receipt').map((r: any) => r.status)).toEqual(['not_shown'])
+})
+test('the search row says receipt queued with its retrieval id; the settle writes the enqueued row for the same id', async ($, on) => {
+  const h = mk(on); await start($)
+  await submit($); await end($)
+  const s = h.rows().find((r: any) => r.event === 'search')
+  expect([s.receipt, s.retrieval_id]).toEqual(['queued', uuid(1)])
+  expect(h.rows().filter((r: any) => r.event === 'show_receipt' && r.retrieval_id === uuid(1)).map((r: any) => r.status)).toEqual(['enqueued'])
+})
+test('two prompts interleaved: each receipt carries only its own lessons', async ($, on) => {
+  // two answers with disjoint lessons and log ids (1000s for uuid(1), 2000s for uuid(2))
+  const ans = (n: number) => { const o = JSON.parse(answer(n)); o.similar_patterns.forEach((p: any, i: number) => { p.id = `ctx-${n}00000000${i}-ab0${n}`; p.match_factors = { ...p.match_factors, retrieval_log_id: n * 1000 + i } }); return JSON.stringify(o) }
+  let k = 0
+  const h = host(on, { engine: () => ({ stdout: ans(++k) }), files: { [`${PROOT}/engine/search.js`]: '' } })
+  await start($)
+  await Promise.all([submit($, HUMAN + ' first of two'), submit($, HUMAN + ' second of two')])
+  await end($)
+  const byRid = Object.fromEntries(receiptFiles(h).map((f: string) => JSON.parse(h.files.get(f)!)).map((e: any) => [e.retrieval_id, e.shown_log_ids]))
+  expect(Object.keys(byRid).sort()).toEqual([uuid(1), uuid(2)].sort())
+  expect(byRid[uuid(1)].length > 0 && byRid[uuid(1)].every((x: number) => x >= 1000 && x < 2000)).toBe(true)
+  expect(byRid[uuid(2)].length > 0 && byRid[uuid(2)].every((x: number) => x >= 2000 && x < 3000)).toBe(true)
+})
+test('session end while a settled receipt is still unwritten: one not_written row with its count', async ($, on) => {
+  const h = mk(on, {}, 0, { mockClock: true, beforeWrite: (p: string) => p.startsWith(DIR + '/') ? new Promise(() => {}) : undefined })
+  await start($)
+  await submit($)
+  let ended = false
+  const e = end($).then(() => { ended = true })
+  for (let i = 0; i < 200 && !ended; i++) await h.clock.advance(4000)  // the 4 s bound, on the mock clock only
+  await e
+  expect(receiptFiles(h)).toEqual([])
+  expect(h.rows().filter((r: any) => r.event === 'show_receipt').map((r: any) => [r.status, r.count])).toEqual([['not_written', 1]])
 })

@@ -132,8 +132,8 @@ export type Load = {
   receiptAt?: number                             // 8.4.25: when the last receipt drain started (throttle)
   receiptIdle?: boolean                          // 8.4.25: the last drain left nothing pending and nothing was enqueued since
   receiptDrain?: Promise<void>                   // 8.4.25: the show receipt drain in flight (single flight; session.end awaits it)
-  receiptNotes?: { s: Sess; a: any }[]           // the prompt hook's receipts, noted in memory; written after the hook returned (handlers/show_receipt.ts flushReceipts)
-  receiptFlush?: Promise<void>                   // the last flush of those notes (session.end awaits it before its drain)
+  receiptFlush?: Promise<void>                   // the last settle of a hook call's receipt notes (handlers/show_receipt.ts settleCall; session.end awaits it)
+  receiptPending?: Map<object, Sess>             // notes settled as shown and not yet written (session.end counts them as not_written)
   pendingWhy?: string                            // wake continuation: why the next main turn.start is bound to nothing (no_record / not_a_wake), for its turn_end row
   turnWhy?: Map<string, string>                  // main turnId -> that reason (turn.start .. turn.complete)
   turnAnchorFrom?: Map<string, string>           // main turnId -> where turn.start took its anchor (prompt / pending / state), for the no_task_state row

@@ -1,5 +1,5 @@
 import { type Cmd, type Kit, json } from './kit'
-import { crashAnsweredLine, deadLines, dropLine, healthLines } from '../io/health'
+import { crashAnsweredLine, deadLines, dropLine, healthLines, unwrittenReceipts } from '../io/health'
 import { lifeLines } from '../io/life'
 import { classify, globalConfigPath, problemLine, readEnv } from '../context/index'
 import { cliRun } from '../io/cli'
@@ -28,7 +28,8 @@ export async function doctorCmd($: any, { c, cli, parts }: Kit): Promise<string>
     out.push(await deadLines($, await dataRoot($)))
     const root = await dataRoot($), now = await $.clock.now()
     out.push(await deliveryLine($, root, `${c.root}/.claude/data/logs`, now))
-    out.push(await dropLine($, `${c.root}/.claude/data/logs`, now, 'show_receipt', 'receipts'))  // a dropped receipt was silent for days
+    const gap = await unwrittenReceipts($, `${c.root}/.claude/data/logs`, now)  // a receipt queued by a search row but never written (a process that died before its write)
+    out.push(await dropLine($, `${c.root}/.claude/data/logs`, now, 'show_receipt', 'receipts') + ` · unwritten ${gap ?? '?'}`)  // a dropped receipt was silent for days
     const manifest = await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`).then((t: string) => JSON.parse(t), () => null)
     const pol = cc.bound ? clientPolicyLine(await readSwitch($, root, cc.orgId, cc.projectId, CLIENT_POLICY_FILE), String(manifest?.version ?? ''), now) : undefined
     if (pol) out.push(pol)

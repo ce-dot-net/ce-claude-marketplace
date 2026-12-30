@@ -10,6 +10,7 @@ import { injectedContents } from '../lib/evidence'
 import { shownScoresOf, shownUpdate } from '../lib/state'
 import { fullStepsOn, hiddenFailure, toolRec } from '../lib/trace'
 import { startAction, actionAtEnd } from './action_trigger'
+import { type ReceiptCall, newReceiptCall, settleCall } from './show_receipt'
 import { markDelivered } from '../io/usermsg'
 import { noteCheck, refusedBy, takeCall } from '../lib/refused'
 
@@ -17,7 +18,7 @@ import { noteCheck, refusedBy, takeCall } from '../lib/refused'
 // result's internal `handback` fields mention it), but it exists at runtime as `SubagentHandback({ message })`
 // for subagents: matched by name, the input read untyped.
 export const HANDBACK_TOOL = 'SubagentHandback'
-export async function lateInject($: any, L: Load, s: Sess, key: string): Promise<string | null> {
+export async function lateInject($: any, L: Load, s: Sess, key: string, call?: ReceiptCall & { ctx?: string }): Promise<string | null> {
   const q = L.late.get(key)
   if (q === undefined) return null
   const query = q.text
@@ -30,9 +31,10 @@ export async function lateInject($: any, L: Load, s: Sess, key: string): Promise
   const sr = await search($, s, query, tsid, LATE_MS, tsid, await searchOrigin($, L, s), L)
   const times = { start_ms: t0, arrived_ms: await $.clock.now() }  // epoch ms: the late search's start and its answer (or failure)
   if (!sr.resp) { await logSubagentError($, s, sr, { late: true, ...times }); return null }
-  const r = await subagentRender($, L, s, sr, query, st.agent_type ?? 'unknown', tsid, t0, st.parent_task_id, { late: true, ...textFields(q as any), ...times })
+  const r = await subagentRender($, L, s, sr, query, st.agent_type ?? 'unknown', tsid, t0, st.parent_task_id, { late: true, ...textFields(q as any), ...times }, call)
   await updateState($, L, s, key, { after, ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: shownScoresOf(r), renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', rendered: r.rendered, ...armState(r),
     contents: injectedContents(r.patterns, r.ids) })
+  if (call) call.ctx = r.context ?? ''  // the last step: toolCall returns it
   return r.context
 }
 // tool.check: the verdict is noted (flags only) and passed on unchanged; noting never breaks the check
@@ -82,12 +84,14 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
     if (s && typeof tu === 'string' && tu && LAUNCHING_TOOLS.has(e.tool as string) && (e.tool !== 'Bash' || (e as any).run_in_background === true)) { const tsid = (await readState($, s, key))?.task_session_id; if (typeof tsid === 'string' && tsid) await noteLaunch($, L, s, 'tools', tu, { task_session_id: tsid, key, tool: e.tool as string }) }
     if ((e.tool as string) === HANDBACK_TOOL && key !== 'main' && typeof (e as any).message === 'string') L.handback.set(key, (e as any).message)
   } catch { /* accumulation never breaks a tool call */ void noteSwallowed($, L, 'tool.accumulate') }
-  const contexts: string[] = []
+  const contexts: string[] = [], lc: ReceiptCall & { ctx?: string } = newReceiptCall()
   try {
-    const late = s && !r.deny ? await lateInject($, L, s, key) : null
+    const late = s && !r.deny ? await lateInject($, L, s, key, lc) : null
     if (late) contexts.push(late)
     const a = await actionAtEnd($, L, e, key, act, (L.tools.get(key) ?? []).length, r.deny || r.isError ? { denied: !!r.deny || quiet || word } : undefined)  // never waits for the search
     if (a) contexts.push(a)
   } catch { /* injection never breaks a tool call */ void noteSwallowed($, L, 'tool.inject') }
-  return contexts.length ? { ...r, context: [...(r.context ?? []), ...contexts] } : r
+  const ret = contexts.length ? { ...r, context: [...(r.context ?? []), ...contexts] } : r
+  void settleCall($, L, lc, lc.ctx !== undefined && (lc.ctx === '' || contexts.includes(lc.ctx)))  // the late search's receipt: only for a context this return carries
+  return ret
 }
