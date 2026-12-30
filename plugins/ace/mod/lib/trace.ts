@@ -928,8 +928,22 @@ export function feedbackDetect(d: { detect_source?: unknown; model_conf?: unknow
 // git_utils.parse_diff_stat
 export function parseDiffStat(out: string) {
   const last = out.trim().split('\n').pop() ?? ''
-  const g = (r: RegExp) => { const m = r.exec(last); return m ? Number(m[1]) : 0 }
-  return { insertions: g(/(\d+)\s+insertions?\(\+\)/), deletions: g(/(\d+)\s+deletions?\(-\)/) }
+  return { insertions: statCount(last, 'insertion', '(+)'), deletions: statCount(last, 'deletion', '(-)') }
+}
+// The number before `<word>` / `<word>s` + sign (whitespace between): the first digit run so followed, as the former `(\d+)\s+<word>s?\(...\)`
+// pattern found it. A match starts at the start of a digit run (a start inside it sees the same text after it), so each run is read once;
+// the pattern retried from every digit of a long run that no word follows (quadratic). 0 when none.
+export function statCount(line: string, word: string, sign: string): number {
+  const digits = /\d+/g
+  for (let m: RegExpExecArray | null; (m = digits.exec(line)); ) {
+    let k = digits.lastIndex
+    const w = k
+    while (k < line.length && /\s/.test(line[k]!)) k++
+    if (k === w || !line.startsWith(word, k)) continue
+    k += word.length
+    if (line.startsWith(sign, line[k] === 's' ? k + 1 : k)) return Number(m[0])
+  }
+  return 0
 }
 
 // ace_cli.run_learn / ace_engine.learn_command argv (never --pin-session; --no-stream so server 401/500 surface).
