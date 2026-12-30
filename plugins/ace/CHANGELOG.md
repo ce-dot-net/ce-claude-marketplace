@@ -5,6 +5,55 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.34] - 2026-12-30
+
+Refused tool calls are told apart by who refused them and a call a person declined sends no text, show receipts are no longer dropped, and the matching of Claude Code's refusal sentences runs in linear time.
+
+**Privacy note.** For every server, a call that a person declined in the permission dialog now sends no input, no output and no reason: the step says `Denied <tool>` / `Error: denied`. Before, the decline and the reason the person typed could travel as a failed step with its text. The search during work is not part of this: it sends its query when the step starts, before Claude Code decides whether the command may run.
+
+### Changed: refused tool calls
+
+- **Who refused a call is told apart:** a settings rule (`rule`), a hook (`hook`), the automatic permission check (`auto`), an ask nobody approved (`ask_unapproved`), a person's decline (`ask_declined`), or a party the plugin cannot name (`unknown`).
+- **Sent as `refused_by` only when the server announces the word `refused_by`.** Then a refused step carries the field and counts as denied, not failed; `rule`, `hook` (a command hook), `auto` and `ask_unapproved` keep the command and the redacted text Claude Code gave the model, `ask_declined` and `unknown` keep nothing. Without the word nothing new is sent and those steps are sent as before.
+- **No text for every server**, with or without the word: a call a person declined in the permission dialog, a call refused by another plugin's function hook at its permission check, and a call refused by a party the plugin cannot name.
+- **What the rule for a person's decline rests on.** Claude Code reports a decline as a tool error, in the same shape as a command that ran and failed. The plugin recognises it by three signs, each within the first 400 characters of the text: Claude Code's fixed refusal sentences (`The user doesn't want to proceed with this tool use`, `Permission for this tool use was denied`, `The user doesn't want to take this action right now`, `The agent proposed a plan that was rejected by the user`), its stored result for a declined call (`User rejected tool use`), and the words `the user said:`.
+- **The price.** A failed command whose own error text begins with one of these signs within its first 400 characters is sent without text too.
+- A command that was allowed or approved and then failed stays a failed step with its text.
+
+### Fixed: show receipts were dropped
+
+- **Receipts were being dropped.** The folder of sent markers had reached its hard stop of 2,000 files, and every new receipt was dropped as `queue_full`. Now only waiting receipts make the queue full (200).
+- **New folder, state in the file name.** The queue lives in a new folder `show-receipts-v2`: a waiting receipt is `<name>.json`, a sent one `<name>.sent` (kept one hour), a dead one `<name>.dead` (kept seven days), at most 2,000 markers. A prompt reads one listing of that folder and opens no queue file, except earlier entries of the same retrieval. The old folder is cleared at session end, 50 files per pass; a receipt still waiting there is moved into the new queue first.
+- On 26 and 27 December each prompt waited about 0.5 to 1 second longer while the old queue was filling.
+- **`/ace-doctor` shows a receipts line:** dropped and sent receipts of the last hour, with a cross when more were dropped than sent and a `?` when the log cannot be read.
+
+### Fixed: a long text of invisible marks could stall the hook
+
+- The matching of Claude Code's refusal sentences runs in linear time. Before, a text of many invisible marks (zero-width characters) or spaces could take seconds, and a hook that overruns its time is skipped. A mark as the only separator between two words of a sentence still matches.
+
+### Also in this version
+
+- **Sentence rule of the redaction.** The rule that hides a value told in a sentence counts on the original text only, so the first pass hides exactly what the rule means. A plain command-line flag with a harmless value stays readable after a secret word (`--limit=100`, `--timeout=30s`, `--format=json`); a flag named by a credential word, or with a number of more than 5 digits, stays hidden.
+- **Language help.** For Chinese, Japanese, Korean, Thai and other scripts written without spaces or without Latin sentence marks: the search text of a sub-agent brief splits their sentences, a sentence stays in the follow-up text, a lesson's "when" text is cut instead of dropped, and a pasted paragraph counts as prose. File names with combining marks (Hindi, Thai, names stored decomposed as on macOS) are sent with the search during work, in composed form; a path holding an invisible code point is withheld.
+- **Delivery proof.** A text typed into a running turn counts as delivered to that turn only on Claude Code's own event for a queued text (`queued_command`, from the engine itself). A text without that event stays waiting and becomes the text of its own turn. The comparison uses composed Unicode and unified line ends.
+- Two type warnings that failed the strict plugin validation are gone; no behaviour change.
+
+### For operators
+
+- New capability word `refused_by`, stored like every other server word; no setting. Nothing new is sent until the server announces it.
+- With `refused_by` announced, steps refused by a rule, a command hook, the automatic check or an unapproved ask move from `failed_steps` to `denied_steps`.
+- The local execution, `learn_skipped` and `trace_sinked` rows count the classes of refusal.
+- New queue folder `show-receipts-v2`; the old `show-receipts` folder empties itself over the next session ends and is then removed.
+
+### Known limits
+
+- The speed of the receipt repair is proven by counted file operations only, not by a clock.
+- One large mutation test runs at about 83 of its 120 seconds limit.
+- Eleven further places with quadratic run time on long input are known and are fixed in the next version.
+- The refusal rule rests on Claude Code's wording (checked for Claude Code 2.1.311 and 2.1.358); a later version that words a decline differently is not recognised until the plugin follows.
+- The delivery proof has not been run with a real person.
+- Where Claude Code does not report that a command ran before the call ends, a failure after a question that is not a person's decline is sent as a failed step with its text, as before.
+
 ## [8.4.33] - 2026-12-29
 
 The plugin treats people who do not write English or German the same way: more secrets are hidden in any language, short tasks in dense scripts are no longer skipped, the "Patterns used" line is read in any script, and a sentence a person types into a running turn is no longer lost or sent with two tasks.
