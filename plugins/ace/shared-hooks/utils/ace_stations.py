@@ -37,8 +37,10 @@ NOT_SENT = 'earlier occurrence not sent'
 B_NAMES, B_OTHER, B_NONE = 'a lesson naming the program was shown before the call', 'lessons were shown, none names the program', 'no lessons shown before the call'
 B_COMMON = 'program word too common to test'
 B_NOT_SHELL = 'not a shell step'  # a failed step of another tool (Read, Edit, an MCP tool ...): it has no program word
+K_SHOWN = 'lessons were shown before the step (which one, if any, was about it: not testable from a hash)'
 ORDER_I = ('server returned nothing', '3', '4', LATE, '5', 'used') + tuple('7 ' + r for r in REASONS7)
 ORDER_A = (FIRST, SAME_SESSION, NOT_SENT, '1', '2', '3', '4', LATE, '5', '6') + tuple('7 ' + r for r in REASONS7)
+ORDER_K = (FIRST, SAME_SESSION, NOT_SENT, LATE, K_SHOWN, B_NONE) + tuple('7 ' + r for r in REASONS7)
 ORDER_B = (FIRST, SAME_SESSION, NOT_SENT, B_NOT_SHELL, B_COMMON, 'B5', 'B6', LATE, B_OTHER, B_NONE) + tuple('7 ' + r for r in REASONS7)
 TEST_DIRS = re.compile(r'^/(?:private/)?(?:tmp|var/folders|var/tmp)(?:/|$)')
 CAP = 65536            # every text is cut to 64 KiB before any pattern runs
@@ -67,6 +69,13 @@ def P(ts):
 
 def iso(d):
     return d.strftime('%Y-%m-%dT%H:%M:%SZ') if d else None
+
+
+def epoch_ms(v):
+    """a logged time (epoch ms, a number) as a UTC time; anything else None"""
+    if not num(v) or not 0 < v < 1e14:
+        return None
+    return datetime.datetime.fromtimestamp(v / 1000, tz=datetime.timezone.utc)
 
 
 def _malformed(r):
@@ -214,6 +223,7 @@ class Log:
         self.first_inject = {}       # sid -> first time a row injected lessons
         self.first_unlisted = {}     # sid -> first time an injecting row listed no ids (no shown_ids, no fate)
         self.project = {}
+        self.action_listed = collections.Counter()  # delivered action answers: listed by shown_ids, by fate only, not listed
         for sid, rs in self.by_sess.items():
             st_t, st_id, seen, at, ar, sr_t, sr = [], [], set(), [], [], [], []
             for t, r in rs:
@@ -250,7 +260,10 @@ class Log:
                     _, shown, f = row_ids(r)
                     for i in shown:
                         self.first_shown[sid].setdefault(i, t)
-                    if (r.get('patterns_injected') or 0) > 0 or shown:
+                    delivered = ev == 'action_trigger' and r.get('shown') is True  # an action answer says delivery by its flag
+                    if delivered:
+                        self.action_listed['by_shown_ids' if isinstance(r.get('shown_ids'), list) else 'by_fate' if f is not None else 'not_listed'] += 1
+                    if (r.get('patterns_injected') or 0) > 0 or shown or delivered:
                         self.first_inject.setdefault(sid, t)
                         if 'shown_ids' not in r and f is None:
                             self.first_unlisted.setdefault(sid, t)
@@ -283,20 +296,27 @@ class Log:
         return bool(ts) and ts[-1] >= t_fail
 
     def in_flight(self, sid, tid, t, known=None):
-        """(late, time missing): an action search of the SAME task (its start lies in the task) that started at or before the step and
-        answered, gave up or delivered after it; kind A (known = fitting ids): only a row that lists a fitting id or carries no fate"""
+        """(late, time missing, path): an action search of the SAME task (its start lies in the task) that started at or before the step and
+        answered, gave up or delivered after it; kind A (known = fitting ids): only a row that lists a fitting id or carries no fate.
+        Start and answer from the row's start_ms / arrived_ms where logged (path 'logged'), else the estimate: row time minus search_ms, the
+        answer at the row's time (path 'estimate')"""
         ts, rs = self.actions.get(sid, ([], []))
         missing = False
         for j in range(bisect.bisect_right(ts, t), len(ts)):
             u, r = ts[j], rs[j]
             if (u - t).total_seconds() > 7200:
                 break
-            ms = r.get('search_ms')
-            if not num(ms):
-                if (u - t).total_seconds() <= 60 and self.task_of(sid, u) == tid:
-                    missing = True
-                continue
-            s0 = u - datetime.timedelta(milliseconds=ms)
+            s0, arr = epoch_ms(r.get('start_ms')), epoch_ms(r.get('arrived_ms'))
+            path = 'logged' if s0 is not None else 'estimate'
+            if s0 is None:
+                ms = r.get('search_ms')
+                if not num(ms):
+                    if (u - t).total_seconds() <= 60 and self.task_of(sid, u) == tid:
+                        missing = True
+                    continue
+                s0 = u - datetime.timedelta(milliseconds=ms)
+            if arr is not None and arr <= t:
+                continue  # the answer was there before the step
             if s0 > t or self.task_of(sid, s0) != tid:
                 continue
             if not (r.get('timed_out') is True or r.get('task_ended') is True or r.get('shown') is True):
@@ -305,8 +325,8 @@ class Log:
                 listed, _, f = row_ids(r)
                 if f is not None and not (listed & known):
                     continue
-            return True, False
-        return False, missing
+            return True, False, path
+        return False, missing, None
 
 
 # ---------------- kind I: the station of a main task, by its own prompt searches ----------------
@@ -898,7 +918,9 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
             if t0 is not None and t0 < t:
                 u['station'] = end_station(first)
                 continue
-            late, tmiss = log.in_flight(d['sid'], main_tid, t) if has_log and main_tid else (False, False)
+            late, tmiss, path = log.in_flight(d['sid'], main_tid, t) if has_log and main_tid else (False, False, None)
+            if late:
+                read['late_by_' + ('logged_times' if path == 'logged' else 'estimate')] += 1
             u['station'] = LATE if late else '7 time_not_logged' if tmiss else B_OTHER if any_shown else B_NONE
             continue
         k = c['_cause']
@@ -947,13 +969,105 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
         if not before_t:
             u['station'] = '1'
             continue
-        late, tmiss = log.in_flight(d['sid'], main_tid, t, known) if main_tid else (False, False)
+        late, tmiss, path = log.in_flight(d['sid'], main_tid, t, known) if main_tid else (False, False, None)
+        if late:
+            read['late_by_' + ('logged_times' if path == 'logged' else 'estimate')] += 1
         u['station'] = LATE if late else '7 time_not_logged' if tmiss else '2'
     read['not_seen_before'] = sum(1 for x in units if x['station'] == FIRST)
     read['repeated_inside_the_same_session_only'] = sum(1 for x in units if x['station'] == SAME_SESSION)
     read['earlier_not_sent'] = sum(1 for x in units if x['station'] == NOT_SENT)
     need = sorted({c['cause'] for d, c in fails if c['cause'] and inwin(c['t'])} - set((stock or {}).keys()))
-    return {'tasks': tasks, 'units': units, 'read': dict(read), 'causes_needing_stock': need}
+    for k_, v_ in log.action_listed.items():
+        read['action_deliveries_' + k_] += v_
+    return {'tasks': tasks, 'units': units, 'key_units': key_units(rows, log, inwin, versions, read), 'read': dict(read), 'causes_needing_stock': need}
+
+
+# ---------------- failed steps from the plugin's own failure keys (failed_keys on task end rows): no transcript, no helper ----------------
+_K_HEX = re.compile(r'[0-9a-f]{12}\Z')
+
+
+def key_units(rows, log, inwin, versions, read):
+    """one unit per (key, task or sub-agent run) of the failed_keys entries (the latest end row of the task wins). Equal hash = the same step key
+    on this machine (one salt). The unit's time: the entry's t (the latest such step's end, epoch ms), else its row's time (counted apart).
+    Stations: first / same session only (an earlier one in the same session, or n > 1 in the task) / earlier not sent / came too late /
+    lessons shown before the step / none shown; a hash names no program, so no 'names the program' test"""
+    ents = {}
+    for t_row, _, r in timed(rows):
+        ev, sid = r.get('event'), r.get('session_id')
+        if ev not in ('execution', 'learn_skipped', 'trace_sinked') or not isinstance(sid, str):
+            continue
+        for x in r.get('refused_keys') if isinstance(r.get('refused_keys'), list) else []:
+            if isinstance(x, dict) and isinstance(x.get('k'), str) and _K_HEX.match(x['k']) and inwin(epoch_ms(x.get('t')) or t_row):
+                read['refused_keys_in_window'] += 1
+        if not isinstance(r.get('failed_keys'), list):
+            continue
+        ag = r.get('agent_id') if isinstance(r.get('agent_id'), str) and r['agent_id'] else None
+        tid = r.get('task_session_id') if isinstance(r.get('task_session_id'), str) and r['task_session_id'] else None
+        if ag is None and tid is None:
+            read['failed_keys_without_task'] += 1
+            continue
+        for slot, x in enumerate(r['failed_keys']):
+            if not (isinstance(x, dict) and isinstance(x.get('k'), str) and _K_HEX.match(x['k'])):
+                read['failed_keys_bad_entry'] += 1
+                continue
+            tt = epoch_ms(x.get('t'))
+            ents[(x['k'], sid, ag, tid if ag is None else None)] = {'t': tt or t_row, 'logged': tt is not None, 'sid': sid, 'agent': ag, 'tid': tid,
+                                                                    'slot': slot, 'n': x.get('n'), 'k': x['k']}
+    by_k = collections.defaultdict(list)
+    for e in ents.values():
+        by_k[e['k']].append(e)
+    for lst in by_k.values():  # the same ordered walk as for transcript units; entries of the same instant do not see each other
+        lst.sort(key=lambda e: e['t'])
+        by, sent_by, tot, tot_sent, i = collections.Counter(), collections.Counter(), 0, 0, 0
+        while i < len(lst):
+            j = i
+            while j < len(lst) and lst[j]['t'] == lst[i]['t']:
+                j += 1
+            for e in lst[i:j]:
+                e['_other'], e['_other_sent'], e['_same'] = tot - by[e['sid']] > 0, tot_sent - sent_by[e['sid']] > 0, by[e['sid']] > 0
+            for e in lst[i:j]:
+                by[e['sid']] += 1
+                tot += 1
+                if log.sent(e['sid'], None if e['agent'] else e['tid'], e['agent'], e['t']):
+                    sent_by[e['sid']] += 1
+                    tot_sent += 1
+            i = j
+    out = []
+    for e in sorted(ents.values(), key=lambda e: (e['t'], e['sid'], str(e['tid']), e['slot'])):
+        t = e['t']
+        if not inwin(t):
+            continue
+        read['key_units_time_' + ('logged' if e['logged'] else 'from_row')] += 1
+        main_tid = None if e['agent'] else e['tid']
+        if main_tid:
+            ft = [r for _, r in log.by_task.get((e['sid'], main_tid), []) if is_prompt_search(r)]
+            grp = group_of(ft[0]) if ft else NOT_LINKED
+        else:
+            grp = SUBAGENT
+        u = {'id': e['tid'] or e['agent'], 'task': e['tid'], 'key_slot': e['slot'], 'kind': 'K', 't': iso(t), 'version': version_at(t, versions), 'group': grp}
+        out.append(u)
+        if not e['_other']:
+            u['station'] = SAME_SESSION if e['_same'] or (num(e['n']) and e['n'] > 1) else FIRST
+            continue
+        if not e['_other_sent']:
+            u['station'] = NOT_SENT
+            continue
+        late, tmiss, path = log.in_flight(e['sid'], main_tid, t) if main_tid else (False, False, None)
+        if late:
+            u['station'] = LATE
+            read['late_by_' + ('logged_times' if path == 'logged' else 'estimate')] += 1
+            continue
+        if tmiss:
+            u['station'] = '7 time_not_logged'
+            continue
+        if main_tid:
+            before = [r for u2, r in log.by_task.get((e['sid'], main_tid), []) if u2 <= t]
+        else:
+            before = [r for u2, r in log.by_sess.get(e['sid'], []) if u2 <= t and r.get('agent_id') == e['agent']]
+        shown = any(r.get('event') in ('search', 'action_trigger') and ((r.get('patterns_injected') or 0) > 0 or row_ids(r)[1]
+                                                                          or (r.get('event') == 'action_trigger' and r.get('shown') is True)) for r in before)
+        u['station'] = K_SHOWN if shown else B_NONE
+    return out
 
 
 def _first_hit(d, key, test):
@@ -982,25 +1096,41 @@ def timing(rows, start, end=None, excludes=(), versions=None):
     how many the server answered empty by its closed word"""
     s, e = P(start), P(end) if end else None
     xs = [(P(a), P(b)) for a, b in excludes]
-    cell = lambda: {'n': 0, 'ms': [], 'gave_up': 0, 'task_ended_first': 0, 'empty': dict.fromkeys(EMPTY_WORDS + ('other',), 0)}  # noqa: E731
-    tab = collections.defaultdict(lambda: {'prompt': cell(), 'action': cell()})
+    cell = lambda: {'n': 0, 'ms': [], 'gave_up': 0, 'task_ended_first': 0, 'empty': dict.fromkeys(EMPTY_WORDS + ('other',), 0),  # noqa: E731
+                    'ms_logged': 0, 'ms_estimate': 0}
+    tab = collections.defaultdict(lambda: {'prompt': cell(), 'action': cell(), 'late': cell()})
+    gave_tasks = collections.defaultdict(set)
     for t, _, r in timed(rows):
         if t < s or (e is not None and t >= e) or any(a <= t < b for a, b in xs):
             continue
         ev = r.get('event')
         key = '%s | %s' % (t.strftime('%Y-%m-%d'), version_at(t, versions))
+        late_sub = r.get('late') is True and r.get('hook') == 'SubagentStart'  # a sub-agent's late search (lateInject)
         if is_prompt_search(r):
             c = tab[key]['prompt']
-        elif ev == 'error' and r.get('hook') == 'UserPromptSubmit' and r.get('location') == 'mod.search':
-            tab[key]['prompt']['gave_up'] += 1
+        elif ev == 'error' and r.get('location') == 'mod.search' and (r.get('hook') == 'UserPromptSubmit' or late_sub):
+            c = tab[key]['late' if late_sub else 'prompt']
+            c['gave_up'] += 1
+            if not late_sub:  # since the plugin logs it: the error row's task id (one task can give up more than once)
+                if isinstance(r.get('task_session_id'), str) and r['task_session_id']:
+                    gave_tasks[key].add(r['task_session_id'])
+                else:
+                    c['gave_up_without_task_id'] = c.get('gave_up_without_task_id', 0) + 1
             continue
         elif ev == 'action_trigger' and r.get('tool_failed') is not True:
             c = tab[key]['action']
+        elif ev == 'search' and late_sub:
+            c = tab[key]['late']
         else:
             continue
         c['n'] += 1
-        if num(r.get('search_ms')):
+        a0, a1 = r.get('start_ms'), r.get('arrived_ms')
+        if num(a0) and num(a1) and a1 >= a0:  # the logged start to arrival, else the row's search_ms
+            c['ms'].append(a1 - a0)
+            c['ms_logged'] += 1
+        elif num(r.get('search_ms')):
             c['ms'].append(r['search_ms'])
+            c['ms_estimate'] += 1
         if r.get('timed_out') is True:
             c['gave_up'] += 1
         if r.get('task_ended') is True:
@@ -1011,6 +1141,8 @@ def timing(rows, start, end=None, excludes=(), versions=None):
     out = {}
     for k in sorted(tab):
         out[k] = {}
+        tab[k]['prompt']['gave_up_tasks'] = len(gave_tasks[k])
+        tab[k]['prompt'].setdefault('gave_up_without_task_id', 0)
         for side, c in tab[k].items():
             ms = c.pop('ms')
             c['with_time'] = len(ms)
@@ -1044,6 +1176,7 @@ def result(res, timing_tab):
         xs = [x for x in res['units'] if x['kind'] == kind]
         if xs or kind == 'B':
             by_kind[kind] = table(xs, order)
+    by_kind['K'] = table(res.get('key_units', []), ORDER_K)
     return {'tasks_by_station': table(res['tasks'], ORDER_I), 'units_by_station': by_kind, 'read': res['read'],
             'causes_needing_stock': [c if _WORD_ID.match(c) else WITHHELD for c in res['causes_needing_stock']],
             'timing': timing_tab, 'main_tasks': len(res['tasks']), 'main_tasks_without_fate': sum(1 for x in res['tasks'] if not x.get('fate'))}
@@ -1078,20 +1211,24 @@ def render(out, header, days=30):
                      'main tasks from older rows: %d of %d' % (nf, out['main_tasks']))
     lines += _lines('Main tasks by station (the task\'s own prompt searches)', out['tasks_by_station'], days)
     for kind, tab in out['units_by_station'].items():
-        name = 'Repeated mistakes, kind A (hand-made causes)' if kind == 'A' else 'Failed steps, kind B (the plugin\'s step key; %s, %s and %s together = no lesson about this key was shown or returned; %s and %s apart)' % (LATE, B_OTHER, B_NONE, B_COMMON, B_NOT_SHELL)
+        name = ("Failed steps from the plugin's own failure keys (failed_keys on task end rows, every tool; equal hash = the same step key on this machine; "
+                "a hash cannot be turned back into a program word, so no 'names the program' test here)") if kind == 'K' else \
+            'Repeated mistakes, kind A (hand-made causes)' if kind == 'A' else 'Failed steps, kind B (the plugin\'s step key; %s, %s and %s together = no lesson about this key was shown or returned; %s and %s apart)' % (LATE, B_OTHER, B_NONE, B_COMMON, B_NOT_SHELL)
         lines += _lines(name, tab, days)
     r = out['read']
     lines += ['', 'Read: ' + ', '.join('%s %d' % kv for kv in sorted(r.items()))]
     if out['causes_needing_stock']:
         lines.append('Causes with mistakes in the window and no stock answer: %d' % len(out['causes_needing_stock']))
-    lines += ['', 'Timing (per UTC day | server version): prompt and action searches, search_ms median / p90 (p90 from 10 values), gave up, server empty by word']
+    lines += ['', 'Timing (per UTC day | server version): prompt, action and sub-agent late searches, ms median / p90 (p90 from 10 values; the logged '
+              'start to arrival where the row has it, else search_ms), gave up, server empty by word']
     for k, v in out['timing'].items():
-        for side in ('prompt', 'action'):
-            c = v[side]
-            if not c['n'] and not c['gave_up']:
+        for side in ('prompt', 'action', 'late'):
+            c = v.get(side)
+            if not c or (not c['n'] and not c['gave_up']):
                 continue
-            lines.append('  %s %-6s n %d (with time %d) median %s p90 %s gave up %d%s empty %s' % (
-                k, side, c['n'], c['with_time'], c['median_ms'], c['p90_ms'], c['gave_up'],
+            lines.append('  %s %-6s n %d (with time %d: logged %d, search_ms %d) median %s p90 %s gave up %d%s%s empty %s' % (
+                k, side, c['n'], c['with_time'], c.get('ms_logged', 0), c.get('ms_estimate', 0), c['median_ms'], c['p90_ms'], c['gave_up'],
+                ' (tasks %d, rows without a task id %d)' % (c.get('gave_up_tasks', 0), c.get('gave_up_without_task_id', 0)) if side == 'prompt' and c['gave_up'] else '',
                 ' task ended first %d' % c['task_ended_first'] if side == 'action' else '',
                 ', '.join('%s %d' % kv for kv in c['empty'].items() if kv[1]) or 'none'))
     return '\n'.join(lines) + '\n'

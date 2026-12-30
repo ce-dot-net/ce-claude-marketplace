@@ -757,3 +757,107 @@ def test_text_says_what_the_public_mode_cannot_determine(tmp_path):
     assert 'shell failures with exit code 1: not determinable without the key helper (2 units, station 7 status_not_determinable); this is not "no failures"' in out
     assert ('lesson flow of main tasks: needs rows of a plugin version that logs the lessons\' fate (field fate on the prompt search row); '
             'main tasks from older rows: 1 of 2') in out
+
+
+# ---------------- the plugin's own new row fields (start_ms, arrived_ms, delivered_ms, shown_ids, task_session_id, key times t) ----------------
+def MS(ts):
+    import datetime as dt
+    return int(dt.datetime.fromisoformat(ts.replace('Z', '+00:00')).timestamp() * 1000)
+
+
+def test_came_too_late_from_the_logged_start_and_arrival(tmp_path):
+    rows = []
+    # written 5 s after the step with search_ms 100: by the estimate it started after the step; the logged start and arrival say late
+    new = repeated(tmp_path, rows, 'n1', 'vim one', 'boom', [], later_rows=[{}, A(T(2, 12, 0, 5), 'n1-l', 100, timed_out=True, ok=False,
+                                                                                    start_ms=MS(T(2, 11, 59, 58)), arrived_ms=MS(T(2, 12, 0, 4)))])
+    old = repeated(tmp_path, rows, 'o1', 'vim one', 'boom', [], later_rows=[{}, A(T(2, 12, 0, 5), 'o1-l', 100, timed_out=True, ok=False)])
+    # by the estimate late (9 s back from the row), by the logged times answered before the step: not late
+    early = repeated(tmp_path, rows, 'e1', 'vim one', 'boom', [], later_rows=[{}, A(T(2, 12, 0, 5), 'e1-l', 9000, shown=True,
+                                                                                      start_ms=MS(T(2, 11, 59, 50)), arrived_ms=MS(T(2, 11, 59, 55)))])
+    est = repeated(tmp_path, rows, 'm1', 'vim one', 'boom', [], later_rows=[{}, A(T(2, 12, 0, 5), 'm1-l', 9000, timed_out=True, ok=False)])
+    res = st.stations(rows, sorted(str(x) for x in tmp_path.iterdir()), START, END, keyer=fake_keyer)
+    got = {k: unit(res, v)['station'] for k, v in (('new', new), ('old', old), ('early', early), ('est', est))}
+    assert got == {'new': st.LATE, 'old': st.B_NONE, 'early': st.B_NONE, 'est': st.LATE}
+    assert (res['read'].get('late_by_logged_times'), res['read'].get('late_by_estimate')) == (1, 1)
+
+
+def test_timing_uses_start_to_arrival_where_logged():
+    rows = [A(T(1, 4), 'x', 5000, start_ms=MS(T(1, 4)) - 700, arrived_ms=MS(T(1, 4)) - 200),   # logged: 500 ms (not 5000)
+            A(T(1, 5), 'x', 300),                                                                # estimate: search_ms 300
+            {'event': 'search', 'hook': 'SubagentStart', 'agent_type': 'x', 'late': True, 'timestamp': T(1, 6), 'session_id': 'x',
+             'start_ms': MS(T(1, 6)) - 900, 'arrived_ms': MS(T(1, 6)) - 100},
+            {'event': 'error', 'hook': 'SubagentStart', 'location': 'mod.search', 'late': True, 'timestamp': T(1, 7), 'session_id': 'x',
+             'start_ms': MS(T(1, 7)) - 900, 'arrived_ms': MS(T(1, 7))},
+            {'event': 'error', 'hook': 'UserPromptSubmit', 'location': 'mod.search', 'timestamp': T(1, 8), 'session_id': 'x', 'task_session_id': 'tq'},
+            {'event': 'error', 'hook': 'UserPromptSubmit', 'location': 'mod.search', 'timestamp': T(1, 8, 1), 'session_id': 'x', 'task_session_id': 'tq'},
+            {'event': 'error', 'hook': 'UserPromptSubmit', 'location': 'mod.search', 'timestamp': T(1, 9), 'session_id': 'x'}]
+    c = st.timing(rows, START, END)['2026-01-01 | not given']
+    assert (c['action']['n'], c['action']['median_ms'], c['action']['ms_logged'], c['action']['ms_estimate']) == (2, 400, 1, 1)
+    assert (c['late']['n'], c['late']['median_ms'], c['late']['gave_up'], c['late']['ms_logged']) == (1, 800, 1, 1)
+    assert (c['prompt']['gave_up'], c['prompt']['gave_up_tasks'], c['prompt']['gave_up_without_task_id']) == (3, 1, 1)
+
+
+def test_action_answer_lessons_by_shown_ids():
+    rows = []
+    for sid, extra in (('new', {'shown_ids': [U(1), U(2)]}), ('old', {}), ('flag', {'patterns_injected': None})):
+        a = A(T(1, 1), sid, 300, shown=True, patterns_injected=2, delivered_step=1, task_session_id=sid + 't0')
+        a.update(extra)
+        if a.get('patterns_injected') is None:
+            del a['patterns_injected']
+        rows += [S(sid + 't0', T(1, 0, 59), sid), a, S(sid + 't1', T(1, 2), sid, ret=2, top=[U(1), U(2)])]
+    res = st.stations(rows, [], START, END)
+    assert {x['id']: x['station'] for x in res['tasks'] if x['id'].endswith('t1')} == {'newt1': '4', 'oldt1': '7 ids_not_logged', 'flagt1': '7 ids_not_logged'}
+    assert (res['read'].get('action_deliveries_by_shown_ids'), res['read'].get('action_deliveries_not_listed')) == (1, 2)
+
+
+def K(tid, ts, sess, keys, event='execution', sent=True, **kw):
+    r = {'event': event, 'hook': 'Stop', 'agent_type': 'main', 'timestamp': ts, 'session_id': sess, 'task_session_id': tid, 'failed_keys': keys,
+         'learning_sent': sent}
+    r.update(kw)
+    return r
+
+
+def FK(k, ts=None, n=1):
+    x = {'k': k, 'n': n, 'rec': False, 'last': True}
+    if ts:
+        x['t'] = MS(ts)
+    return x
+
+
+def _key_rows():
+    k1, k2, k3, k4, k5 = 'a' * 12, 'b' * 12, 'c' * 12, 'd' * 12, 'e' * 12
+    return [
+        S('e1t', T(1, 9, 59), 'e1'), K('e1t', T(1, 10, 10), 'e1', [FK(k1, T(1, 10)), FK(k3, T(1, 10)), FK(k4, T(1, 10))]),
+        S('e2t', T(1, 9, 59), 'e2'), K('e2t', T(1, 10, 10), 'e2', [FK(k2, T(1, 10))], event='learn_skipped', reason='trivial_task'),
+        # later: k1 with a lesson shown before its time; k2 earlier not sent; k3 old row without t (row time); k4 with no lesson
+        S('l1t', T(2, 11, 59), 'l1', inj=1, shown=[U(70)]), K('l1t', T(2, 12, 10), 'l1', [FK(k1, T(2, 12)), FK(k2, T(2, 12)), FK('Z' * 12, T(2, 12))]),
+        S('l2t', T(2, 11, 59), 'l2'), K('l2t', T(2, 12, 10), 'l2', [FK(k3), FK(k4, T(2, 12))]),
+        S('l3t', T(2, 11, 59), 'l3'), K('l3t', T(2, 12, 10), 'l3', [FK(k5, T(2, 12), n=2)]),            # twice in one task only
+        S('l4t', T(2, 13, 59), 'l4'), K('l4t', T(2, 14, 10), 'l4', [FK(k4, T(2, 14))]),                  # in flight at its time
+        A(T(2, 14, 0, 5), 'l4', 100, timed_out=True, ok=False, start_ms=MS(T(2, 13, 59, 59)), arrived_ms=MS(T(2, 14, 0, 4))),
+        K('l4t', T(2, 14, 20), 'l4', [], event='trace_sinked', refused_keys=[FK('f' * 12, T(2, 14))]),
+    ]
+
+
+def test_repeated_failures_from_the_plugins_own_keys_without_any_helper():
+    res = st.stations(_key_rows(), [], START, END)
+    got = {(x['task'], x['key_slot']): x['station'] for x in res['key_units']}
+    assert got == {('l1t', 0): st.K_SHOWN, ('l1t', 1): st.NOT_SENT, ('l2t', 0): st.B_NONE, ('l2t', 1): st.B_NONE, ('l3t', 0): st.SAME_SESSION,
+                   ('l4t', 0): st.LATE, ('e1t', 0): st.FIRST, ('e1t', 1): st.FIRST, ('e1t', 2): st.FIRST, ('e2t', 0): st.FIRST}
+    assert (res['read']['key_units_time_logged'], res['read']['key_units_time_from_row']) == (9, 1)
+    assert res['read']['refused_keys_in_window'] == 1 and res['read']['failed_keys_bad_entry'] == 1
+
+
+def test_cli_prints_the_key_table_apart_and_says_why_no_program_test(tmp_path):
+    import contextlib
+    import io
+    log = tmp_path / 'k.jsonl'
+    rows = _key_rows()
+    rows[0]['user_prompt'] = M
+    log.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+    o = io.StringIO()
+    with contextlib.redirect_stdout(o):
+        ai.main(['--mode', 'stations', '--logs', str(log), '--transcripts', str(tmp_path), '--start', START, '--end', END, '--now', NOW])
+    out = o.getvalue()
+    assert "Failed steps from the plugin's own failure keys" in out and 'a hash cannot be turned back into a program word' in out
+    assert st.K_SHOWN in out and M not in out and 'a' * 12 not in out
