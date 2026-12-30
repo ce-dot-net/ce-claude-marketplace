@@ -2,6 +2,7 @@
 import { readText, rm, run, writePrivate, readJson } from '../io/fs'
 import { interpreter } from '../io/python'
 import { healthMeta } from '../io/health'
+import { enterPart } from '../io/parts'
 import { SINK_WRITE_SH } from '../lib/sh'
 import { endRow, logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
@@ -335,7 +336,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       trace: traceFile, lock, log, rowOk: pyDumps(await row(true)), rowFail: pyDumps(await row(false)), errLog: `${s.root}/logs/ace-hook-errors.log`, python,
       retryRow: pyDumps({ event: 'learn_retry', hook, session_id: s.sessionId, conversation_id: s.sessionId, task_session_id: tsid ?? null,
         agent_id: agentId ?? null, source: 'mod' }), cwd: s.logRoot, queue })
+    const dispatched = enterPart(L.health?.parts, 'job.learn_dispatch')  // io/parts.ts: the launcher spawn
     const spawned = await run($, argv!, { env: aceEnv(s), timeoutMs: LAUNCHER_MS })
+    dispatched()
     let sent = !!spawned && spawned.exitCode === 0
     if (!spawned || spawned.exitCode !== 0) {
       // 8.1.4: the launcher may have started the child before it failed or was killed at LAUNCHER_MS; removing the

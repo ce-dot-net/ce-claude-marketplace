@@ -11,6 +11,7 @@ import { authHeld } from './auth'
 import { readJson, rm, run, writePrivate } from './fs'
 import { nowIso, relLog } from './log'
 import { sendReceipt } from './receipt_transport'
+import { enterPart } from './parts'
 import type { Load, Sess } from './state'
 
 export const RECEIPT_MAX = 200, MARKER_MAX = 2000, LEGACY_PER_PASS = 50, SENT_KEEP_MS = 3600_000, MAX_ATTEMPTS = 6, PER_RUN = 5, KEEP_MS = 7 * 86400_000, CLAIM_STALE_MS = 900_000, DRAIN_EVERY_MS = 60_000
@@ -105,10 +106,12 @@ async function legacyPass($: any, s: Sess, now: number) {
 export function drainReceipts($: any, L: Load, s: Sess, o: { force?: boolean; perRun?: number; legacy?: boolean } = {}): Promise<void> {
   if (L.receiptDrain) return L.receiptDrain
   const p = (async () => {
+    let done = () => {}
     try {
       const now = await $.clock.now()
       if (!o.force && (L.receiptIdle === true || (L.receiptAt !== undefined && now - L.receiptAt < DRAIN_EVERY_MS))) return
       if (!o.force) L.receiptAt = now  // only a delivery's drain is throttled; session start / end are not
+      done = enterPart(L.health?.parts, 'job.receipt_drain')  // a drain that runs (past the throttle) is counted (io/parts.ts)
       if ((await $.env.get('ACE_TRACE_SINK'))?.trim()) return
       if (o.legacy) await legacyPass($, s, now)  // before the listing: a waiting old entry moved here is sent in this same drain
       const ents = await listing($, receiptDir(s))
@@ -139,7 +142,7 @@ export function drainReceipts($: any, L: Load, s: Sess, o: { force?: boolean; pe
       const seen: { unavailable?: boolean } = {}
       for (const d of due.sort((a, b) => a.at - b.at).slice(0, o.perRun ?? PER_RUN)) await attempt($, s, d.name, now, seen)
       L.receiptIdle = pending === 0
-    } catch { /* fail-open */ }
+    } catch { /* fail-open */ } finally { done() }
   })().finally(() => { L.receiptDrain = undefined })
   L.receiptDrain = p
   return p

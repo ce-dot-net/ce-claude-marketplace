@@ -5,9 +5,10 @@ import { nowIso, relLog } from './log'
 import { UPDATE_LOCK_SH } from '../lib/sh'
 import type { Load, Sess } from './state'
 import { resetProc } from './life'
+import { type Parts, enterPart, newParts } from './parts'
 
-export type Health = { failed: Map<string, number>; swallowed: Map<string, number>; stale: number; rows: Set<string>; beat: number; crashShown?: boolean }
-export const newHealth = (): Health => { resetProc(); return { failed: new Map(), swallowed: new Map(), stale: 0, rows: new Set(), beat: 0 } }
+export type Health = { failed: Map<string, number>; swallowed: Map<string, number>; stale: number; rows: Set<string>; beat: number; crashShown?: boolean; parts: Parts }  // parts: io/parts.ts fired counters
+export const newHealth = (): Health => { resetProc(); return { failed: new Map(), swallowed: new Map(), stale: 0, rows: new Set(), beat: 0, parts: newParts() } }
 export const REGISTERED = 'mod-registered', ENDED = 'mod-ended', STALE_NOTED = 'mod-stale-noted', ALIVE = 'mod-alive'
 export const BEAT_MS = 120_000                  // the heartbeat of an idle session: its mod rewrites mod-alive
 export const STALE_MS = 600_000                 // no heartbeat/activity this long and no mod-ended: suspected stale (never "crashed")
@@ -97,12 +98,16 @@ export async function markEnded($: any, L: Load, s: Sess) {
   L.health.beat++  // stops the heartbeat timer
   try { await $.fs.write(`${s.sdir}/${ENDED}`, String(await $.clock.now())) } catch { /* the exit goes on */ }
 }
-async function beat($: any, s: Sess) { try { await $.fs.write(`${s.sdir}/${ALIVE}`, String(await $.clock.now())) } catch { /* heartbeat only */ } }
+async function beat($: any, L: Load, s: Sess) {
+  const done = enterPart(L.health?.parts, 'job.heartbeat')
+  try { await $.fs.write(`${s.sdir}/${ALIVE}`, String(await $.clock.now())) } catch { /* heartbeat only */ }
+  done()
+}
 function startBeat($: any, L: Load, s: Sess) {
   const gen = ++L.health.beat
   const tick = () => $.clock.after(BEAT_MS, async () => {
     if (L.health.beat !== gen || L.sess?.sdir !== s.sdir) return
-    await beat($, s); tick()
+    await beat($, L, s); tick()
   })
   try { tick() } catch { /* no timer: the marker's own mtimes still age */ }
 }
@@ -111,7 +116,7 @@ export async function enter($: any, L: Load, s: Sess) {
   try {
     await reloadGap($, L, s)
     await register($, s, s.clientId.slice(s.clientId.lastIndexOf('/') + 1))
-    await beat($, s); startBeat($, L, s)
+    await beat($, L, s); startBeat($, L, s)
     await staleScan($, L, s)
   } catch { /* detection only */ }
 }

@@ -1,0 +1,66 @@
+// Fired counters (counts and names only, never text, ids or paths): per hook of register.ts and per background job, how often it was
+// entered, when last, its slowest call. Per-load memory only; the counting path is synchronous and swallows every failure of its own,
+// so a hook runs exactly as before. The registered set is named where the hooks are registered (register.ts seed): "registered but never seen" is nameable.
+// The heartbeat (io/health.ts) copies the counts into PARTS_FILE of the session folder; session.end and the stale scan write `mod_parts` rows.
+export type Part = { n: number; at: number; slow: number }
+export type Parts = { reg: Set<string>; seen: Map<string, Part> }
+export const JOBS = ['job.heartbeat', 'job.receipt_drain', 'job.learn_dispatch', 'job.vote_send']
+export const PARTS_FILE = 'mod-parts.json', PARTS_FILE_MAX = 8192
+export const NAME_RE = /^[a-zA-Z.*_]{3,40}$/
+const KEYS_MAX = 40, COUNT_MAX = 9999, LIST_MAX = 12
+export const newParts = (): Parts => ({ reg: new Set(JOBS), seen: new Map() })
+
+// one call entered under these names; the returned function records its duration (the slowest one is kept). Never throws.
+export function enterPart(P: Parts | undefined, ...names: (string | undefined)[]): () => void {
+  try {
+    if (!P) return () => {}
+    const t0 = Date.now(), got: Part[] = []
+    for (const k of names) {
+      if (typeof k !== 'string' || !NAME_RE.test(k)) continue
+      const p = P.seen.get(k) ?? (P.seen.size < KEYS_MAX ? { n: 0, at: 0, slow: 0 } : undefined)
+      if (!p) continue
+      p.n = Math.min(p.n + 1, COUNT_MAX); p.at = t0
+      P.seen.set(k, p); got.push(p)
+    }
+    return () => { try { const ms = Date.now() - t0; for (const p of got) if (ms > p.slow) p.slow = ms } catch { /* counting only */ } }
+  } catch { return () => {} }
+}
+// the registered set, named where the hooks are registered (register.ts), before any of them fires
+export function seed(P: Parts, names: string[]) { try { for (const n of names) P.reg.add(n) } catch { /* counting only */ } }
+// a hook's result passed through untouched (the same value, the same promise); its settling records the duration. Never throws.
+export function track<T>(done: () => void, r: T): T {
+  try { if (r && typeof (r as any).then === 'function') (r as any).then(done, done); else done() } catch { /* counting only */ }
+  return r
+}
+const failedNames = (failed: Map<string, number>) => new Set([...failed].filter(([, v]) => v > 0).map(([k]) => k.slice(0, k.lastIndexOf(':'))))
+const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0)
+// the row / heartbeat file body: counts and names of the plugin's own events only
+export function partsRow(P: Parts, failed: Map<string, number>) {
+  const parts: Record<string, { n: number; slow_ms: number }> = {}
+  for (const [k, v] of P.seen) parts[k] = { n: v.n, slow_ms: v.slow }
+  const never = [...P.reg].filter(n => !P.seen.has(n)).sort()
+  return { event: 'mod_parts', parts, never, registered: P.reg.size, seen: P.reg.size - never.length, failed: sum(failed) }
+}
+// /ace-doctor: the current load. ✗ only for a part with a caught failure; "never seen" alone is not a fault.
+export function partsLine(P: Parts, failed: Map<string, number>): string {
+  const r = partsRow(P, failed), bad = [...failedNames(failed)].sort()
+  const list = r.never.length > LIST_MAX ? [...r.never.slice(0, LIST_MAX), `+${r.never.length - LIST_MAX} more`] : r.never
+  return `parts    ${bad.length ? `✗ failed: ${bad.join(', ')} · ` : '✓ '}${r.seen} of ${r.registered} seen in this session` +
+    (list.length ? ` · never seen: ${list.join(', ')}` : '') + ' (a call another plugin answers first never reaches ACE and is not counted)'
+}
+// a heartbeat file read back (another session's, or this one's from before a crash): only a well-formed body, else nothing
+export function partsFromText(t: unknown): Omit<ReturnType<typeof partsRow>, 'event'> | undefined {
+  try {
+    if (typeof t !== 'string' || t.length > PARTS_FILE_MAX) return undefined
+    const j = JSON.parse(t), int = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1e6
+    if (!j || j.v !== 1 || !j.parts || typeof j.parts !== 'object' || Array.isArray(j.parts) || !Array.isArray(j.never)) return undefined
+    const parts: Record<string, { n: number; slow_ms: number }> = {}
+    for (const [k, v] of Object.entries(j.parts) as [string, any][]) {
+      if (!NAME_RE.test(k) || !v || !int(v.n) || !int(v.slow_ms)) return undefined
+      parts[k] = { n: v.n, slow_ms: v.slow_ms }
+    }
+    if (Object.keys(parts).length > KEYS_MAX || j.never.length > KEYS_MAX || !j.never.every((n: unknown) => typeof n === 'string' && NAME_RE.test(n))) return undefined
+    if (!int(j.registered) || !int(j.seen) || !int(j.failed)) return undefined
+    return { parts, never: [...j.never], registered: j.registered, seen: j.seen, failed: j.failed }
+  } catch { return undefined }
+}
