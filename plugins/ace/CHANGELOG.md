@@ -5,6 +5,10 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- The local search log row carries `server_ms` (the server's own search duration) and `degraded` when a server from 5.15.230 sends them; the stations table shows their median, p90, unknown and degraded counts.
+
 ## [8.4.35] - 2026-12-30
 
 Project text and typed lessons are cleaned before the external program sees them, the program reaches only the configured server, receipts are written only for lessons that were really shown, and `/ace-insights` can say at which station a lesson was lost.

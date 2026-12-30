@@ -28,3 +28,13 @@ def test_everything_else_is_dropped():
 def test_interactive_and_count_unchanged():
     assert fields({"interactive": False, "human_prompt_count": 0}) == {"interactive": False, "human_prompt_count": 0}
     assert fields({"interactive": "yes", "human_prompt_count": -1}) == {}
+
+
+def test_search_js_captures_server_timing_keys_of_the_raw_body():
+    """Source pin (no core runs here): the top-level names captured from the raw /patterns/search body survive a core that rebuilds the result."""
+    import re
+    src = (Path(__file__).resolve().parent.parent / "engine" / "search.js").read_text()
+    names = re.search(r"for \(const k of \[([^\]]*)\]\) if \(k in r\)", src).group(1)
+    got = re.findall(r"'([a-z_]+)'", names)
+    assert "server_ms" in got and "degraded" in got
+    assert got[:2] == ["render_full_pct", "feedback_downvote"]  # the older names stay

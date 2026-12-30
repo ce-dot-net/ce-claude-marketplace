@@ -1170,7 +1170,7 @@ def timing(rows, start, end=None, excludes=(), versions=None):
     s, e = P(start), P(end) if end else None
     xs = [(P(a), P(b)) for a, b in excludes]
     cell = lambda: {'n': 0, 'ms': [], 'gave_up': 0, 'task_ended_first': 0, 'empty': dict.fromkeys(EMPTY_WORDS + ('other',), 0),  # noqa: E731
-                    'ms_logged': 0, 'ms_estimate': 0}
+                    'ms_logged': 0, 'ms_estimate': 0, 'sv': [], 'server_ms_unknown': 0, 'server_ms_degraded': 0}
     tab = collections.defaultdict(lambda: {'prompt': cell(), 'action': cell(), 'late': cell()})
     gave_tasks = collections.defaultdict(set)
     for t, _, r in timed(rows):
@@ -1197,6 +1197,13 @@ def timing(rows, start, end=None, excludes=(), versions=None):
         else:
             continue
         c['n'] += 1
+        if c is tab[key]['prompt'] and ev == 'search':  # the server's own duration (server 5.15.230+): a finite number 0..600000, no bool; else unknown
+            sv = r.get('server_ms')
+            if num(sv) and 0 <= sv <= 600000:
+                c['sv'].append(sv)
+            else:
+                c['server_ms_unknown'] += 1
+            c['server_ms_degraded'] += r.get('degraded') is True
         a0, a1 = r.get('start_ms'), r.get('arrived_ms')
         if num(a0) and num(a1) and a1 >= a0:  # the logged start to arrival, else the row's search_ms
             c['ms'].append(a1 - a0)
@@ -1221,6 +1228,10 @@ def timing(rows, start, end=None, excludes=(), versions=None):
             c['with_time'] = len(ms)
             c['median_ms'] = statistics.median(ms) if ms else None
             c['p90_ms'] = _p90(ms) if len(ms) >= 10 else None
+            sv = c.pop('sv')
+            c['server_ms_n'] = len(sv)
+            c['server_ms_median'] = statistics.median(sv) if sv else None
+            c['server_ms_p90'] = _p90(sv) if len(sv) >= 10 else None
             out[k][side] = c
     return out
 
@@ -1320,6 +1331,10 @@ def render(out, header, days=30):
                 ' (tasks %d, rows without a task id %d)' % (c.get('gave_up_tasks', 0), c.get('gave_up_without_task_id', 0)) if side == 'prompt' and c['gave_up'] else '',
                 ' task ended first %d' % c['task_ended_first'] if side == 'action' else '',
                 ', '.join('%s %d' % kv for kv in c['empty'].items() if kv[1]) or 'none'))
+            if side == 'prompt':
+                lines.append('  %s prompt server_ms (the server\'s own duration): %s, unknown (server sent none) %d, degraded %d' % (
+                    k, 'n %d median %s p90 %s' % (c['server_ms_n'], c['server_ms_median'], c['server_ms_p90']) if c['server_ms_n'] else 'unknown, no number',
+                    c['server_ms_unknown'], c['server_ms_degraded']))
     return '\n'.join(lines) + '\n'
 
 

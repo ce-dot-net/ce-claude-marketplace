@@ -664,7 +664,7 @@
    ],
    "unknown": [],
    "in_use": {
-    "limits": "asking which lessons were used: 15 s",
+    "limits": "asking which lessons were used: 15 s. The tool steps of a turn that ends without task state (for example an own turn opened by a text typed into a running task while the one pending slot is taken) are in no trace; counted over one week on one machine: at most 0.55 % of the main tool steps.",
     "asks_person": "nothing waits",
     "evidence": "mod/handlers/turn.ts:401"
    }

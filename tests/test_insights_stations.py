@@ -1045,3 +1045,33 @@ def test_number_strips_only_the_javascript_whitespace(v, want):
 def test_the_twin_comment_says_what_is_true():
     first = TWIN_FILE.read_text().splitlines()[0]
     assert 'GENERATED' not in first and 'copied' in first and 'test_insights_stations.py' in first
+
+
+# ---------------- the server's own duration (server_ms) and degraded answers ----------------
+def _sv(n, **kw):
+    return S('t%d' % n, T(1, 1, n), 's', **kw)
+
+
+def test_server_ms_median_p90_unknown_and_degraded():
+    rows = [_sv(i, server_ms=ms) for i, ms in enumerate([10, 20, 30, 40, 50, 60, 70, 80, 90, 100])]
+    rows += [_sv(20), _sv(21, server_ms='40'), _sv(22, server_ms=True), _sv(23, server_ms=None), _sv(24, server_ms=-5), _sv(25, server_ms=float('nan')),
+             _sv(26, degraded=True), _sv(27, server_ms=55, degraded=True), _sv(28, degraded=False, server_ms=5), _sv(29, degraded='yes')]
+    p = st.timing(rows, START, END)['2026-01-01 | not given']['prompt']
+    assert (p['server_ms_n'], p['server_ms_unknown'], p['server_ms_degraded']) == (12, 8, 2)
+    assert (p['server_ms_median'], p['server_ms_p90']) == (52.5, 90)  # 12 values: 5 10 20 30 40 50 55 60 70 80 90 100
+
+
+def test_server_ms_none_carried_says_unknown_and_gives_no_number():
+    rows = [_sv(1), _sv(2, server_ms=True), _sv(3, server_ms='9'), _sv(4, degraded=True)]
+    out = st.result(st.stations(rows, [], START, END), st.timing(rows, START, END))
+    p = out['timing']['2026-01-01 | not given']['prompt']
+    assert (p['server_ms_n'], p['server_ms_median'], p['server_ms_p90'], p['server_ms_unknown'], p['server_ms_degraded']) == (0, None, None, 4, 1)
+    line = [x for x in st.render(out, 'h').splitlines() if 'server_ms' in x and '2026-01-01' in x]
+    assert len(line) == 1 and 'unknown (server sent none) 4' in line[0] and 'median' not in line[0] and 'degraded 1' in line[0]
+
+
+def test_server_ms_line_with_values():
+    rows = [_sv(i, server_ms=ms) for i, ms in enumerate([100, 300])] + [_sv(5)]
+    out = st.result(st.stations(rows, [], START, END), st.timing(rows, START, END))
+    line = [x for x in st.render(out, 'h').splitlines() if 'server_ms' in x and '2026-01-01' in x][0]
+    assert 'n 2' in line and 'median 200' in line and 'unknown (server sent none) 1' in line and 'degraded 0' in line
