@@ -57,3 +57,8 @@ def test_rows_by_end_kind_counts_unload_and_other_values():
     rows = [parts('a', [], ended='unload'), parts('a', []), parts('b', [], ended='no_end'), parts('c', [], ended='\x1bweird')]
     l = line(rows)
     assert 'in 3 sessions' in l and l.endswith('rows by end: session_end 1, unload 1, no_end 1, other 1') and '\x1b' not in l
+
+
+def test_a_name_with_a_trailing_newline_is_not_a_name():
+    l = line([parts('a', ['session.compact\n']), parts('b', ['session.compact\n'])])
+    assert 'never seen in any session: none;' in l and 'session.compact\n' not in l

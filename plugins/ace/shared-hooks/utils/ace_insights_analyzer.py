@@ -789,7 +789,7 @@ def mods_line(rows, hours) -> str:
     m = max([_int(e.get("registered")) or 0 for e in mp] or [0])
     nev = None
     for e in mp:
-        names = {n for n in (e.get("never") if isinstance(e.get("never"), list) else []) if isinstance(n, str) and _PART_RE.match(n)}
+        names = {n for n in (e.get("never") if isinstance(e.get("never"), list) else []) if isinstance(n, str) and _PART_RE.fullmatch(n)}
         nev = names if nev is None else nev & names
     nev = sorted(nev or [])
     sids = {_sid(e.get("session_id")) for e in mp} - {None}

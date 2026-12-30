@@ -3,7 +3,7 @@
 // ace-cli is consumed as-is via $.process.run; state lives on disk.
 // Wiring only: one on(event, hook) per event; each hook hands its arguments and the per-load state to its handler.
 import type { Register } from 'claude-code'
-import { ensure, newLoad } from './io/state'
+import { type Load, ensure, newLoad } from './io/state'
 import { sessionStart, sessionEnd } from './handlers/session'
 import { sessionCompact } from './handlers/compact'
 import { promptCompose } from './handlers/compose'
@@ -17,14 +17,13 @@ import { toolJudge } from './handlers/permission'
 import { renderBand } from './ui/band'
 import { caught, noteSwallowed } from './io/health'
 import { noteQueuedCommand } from './io/usermsg'
-import { enterPart, seed, track } from './io/parts'
+import { HOOKS, enterPart, seed, track } from './io/parts'
 
 export const register: Register = (on) => {
   const L = newLoad(), P = L.health.parts
   // io/parts.ts fired counters: the registered set is named here, before any hook fires (the same names each hook below counts under; a glob
   // counts under its glob and the concrete next.event). Counting is synchronous and swallowed: track() hands the hook's own result back untouched.
-  seed(P, ['session.start', 'session.compact', 'prompt.compose', 'prompt.submit', 'classic.UserPromptSubmit', 'classic.Stop', 'classic.SubagentStop',
-    'classic.PostToolUse', 'classic.PostToolUseFailure', 'turn.start', 'agent.spawn', 'tool.call', 'tool.*', 'prompt.*', 'turn.complete', 'session.end', 'command.run', 'ui.render'])
+  seed(P, HOOKS)  // io/parts.ts HOOKS: the one list of these registrations' names (tests/test_register_parts_source.py holds the two together)
   on('session.start', ($, e, next) => track(enterPart(P, 'session.start'), sessionStart($, L, e, next))).catch(($, e, next) => caught($, L, 'session.start', e, next))
   on('session.compact', ($, e, next) => track(enterPart(P, 'session.compact'), sessionCompact($, L, e, next))).catch(($, e, next) => caught($, L, 'session.compact', e, next))
   on('prompt.compose', ($, e, next) => track(enterPart(P, 'prompt.compose'), promptCompose($, L, e, next))).catch(($, e, next) => caught($, L, 'prompt.compose', e, next))
@@ -48,14 +47,14 @@ export const register: Register = (on) => {
   // the host's proof that a queued text was delivered into the running turn (io/usermsg.ts noteQueuedCommand). Not named: a floor host that lacks
   // `prompt.attachment` refuses a module naming it, and a glob spans versions; the matcher keeps every other prompt.* event (none has this `type`) off it.
   // The attachment is passed on unchanged, always.
-  on('prompt.*', { type: 'queued_command' } as any, (async ($: any, e: any, next: any) => {
-    const done = enterPart(P, 'prompt.*', next.event)
-    if (next.event === 'prompt.attachment') try { const s = await ensure($, L); if (s && typeof e.text === 'string') await noteQueuedCommand($, L, s, e.text, e.agentId === undefined, typeof e.origin?.kind === 'string' ? e.origin.kind : undefined) } catch { void noteSwallowed($, L, 'prompt.attachment') }
-    done()
-    return next(e)
-  }) as any)
+  on('prompt.*', { type: 'queued_command' } as any, (($: any, e: any, next: any) => track(enterPart(P, 'prompt.*', next.event), promptAttachment($, L, e, next))) as any)
   on('turn.complete', ($, e, next) => track(enterPart(P, 'turn.complete'), turnComplete($, L, e, next))).catch(($, e, next) => caught($, L, 'turn.complete', e, next))
   on('session.end', ($, e, next) => track(enterPart(P, 'session.end'), sessionEnd($, L, e, next))).catch(($, e, next) => caught($, L, 'session.end', e, next))
   on('command.run', ($, e, next) => track(enterPart(P, 'command.run'), commandRun($, L, e, next))).catch(($, e, next) => caught($, L, 'command.run', e, next))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => track(enterPart(P, 'ui.render'), renderBand($, L, e, next))).catch(($, e, next) => caught($, L, 'ui.render', e, next))
+}
+// prompt.* (register above): the host's proof that a queued text was delivered into the running turn; the attachment is passed on unchanged, always
+async function promptAttachment($: any, L: Load, e: any, next: any) {
+  if (next.event === 'prompt.attachment') try { const s = await ensure($, L); if (s && typeof e.text === 'string') await noteQueuedCommand($, L, s, e.text, e.agentId === undefined, typeof e.origin?.kind === 'string' ? e.origin.kind : undefined) } catch { void noteSwallowed($, L, 'prompt.attachment') }
+  return next(e)
 }

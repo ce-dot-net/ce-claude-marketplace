@@ -3,7 +3,11 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { CWD, MIN, PDIR, PROOT, SDIR, SID, host } from './helpers.ts'
-import { enterPart, newParts, partsLine, partsRow, seed, track, JOBS, PARTS_FILE } from '../io/parts.ts'
+import { enterPart, newParts, partsClock, partsFromText, partsLine, partsRow, seed, track, HOOKS, GLOB_EVENTS, JOBS, PART_NAMES, PARTS_FILE } from '../io/parts.ts'
+import { drainReceipts } from '../io/receipt_queue.ts'
+import { queueVote } from '../io/vote.ts'
+import { done, mainTask, settle, st8a } from './helpers.ts'
+import S8 from './fixtures/search_8.ts'
 import { caught } from '../io/health.ts'
 import { newLoad } from '../io/state.ts'
 
@@ -109,7 +113,7 @@ test('(P3) /ace-doctor prints the parts line of the current load: session.start 
   const t = (await $.command.run({ command: 'ace-doctor', args: '', origin: { kind: 'composer' } } as any)).text as string
   const line = t.split('\n').find(l => l.startsWith('parts    '))!
   expect(line).toBeDefined()
-  expect(/✓ \d+ of \d+ seen in this session/.test(line)).toBe(true)
+  expect(/✓ \d+ of \d+ seen since the plugin was loaded in this session/.test(line)).toBe(true)
   expect(/never seen: [^(]*session\.compact/.test(line)).toBe(true)
   expect(/never seen: [^(]*session\.start\b/.test(line)).toBe(false)
   expect(/never seen: [^(]*command\.run/.test(line)).toBe(false)
@@ -203,4 +207,133 @@ test('(P2) the heartbeat file carries the session plugin version with the counts
   await start($)
   await h.clock.advance(3 * MIN)
   expect(JSON.parse(h.files.get(`${SDIR}/${PARTS_FILE}`)!).plugin_version).toBe('9.8.7')
+})
+
+// ---- review round: clamp, unload, size, membership, wording, track, the three jobs
+const endRow = async ($: any, h: any) => { await end($); return h.rows().filter((x: any) => x.event === 'mod_parts').pop() }
+
+test('(F1) a call of 2e6 ms is stored clamped at the reader limit: the file stays readable and its no_end row carries the clamped value', async ($, on) => {
+  const P = newParts(), real = partsClock.now
+  let t = 1_000
+  try { partsClock.now = () => t; const d = enterPart(P, 'turn.start'); t += 2_000_000; d() } finally { partsClock.now = real }
+  expect(P.seen.get('turn.start')!.slow).toBe(1_000_000)
+  const { event: _e, ...body } = partsRow(P, new Map())
+  const text = JSON.stringify({ v: 1, ...body })
+  expect(partsFromText(text)?.parts['turn.start']).toEqual({ n: 1, slow_ms: 1_000_000 })
+  const h = host(on, { files: { [`${OLD}/mod-registered`]: '{}', [`${OLD}/${PARTS_FILE}`]: text } })
+  h.advance(30 * MIN)
+  await start($)
+  expect(h.rows().find((x: any) => x.event === 'mod_parts' && x.ended === 'no_end')?.parts['turn.start']).toEqual({ n: 1, slow_ms: 1_000_000 })
+})
+
+for (const reason of ['unload', 'other'])
+  test(`(F2) the ${reason === 'unload' ? 'unload' : 'session_end'} row removes the heartbeat file: a later stale scan writes no second row for the same counts`, async ($, on) => {
+    const h = host(on, { mockClock: true })
+    await start($)
+    await h.clock.advance(3 * MIN)
+    expect(h.files.has(`${SDIR}/${PARTS_FILE}`)).toBe(true)
+    await $.session.end({ reason, sessionId: SID, resume: {} } as any)
+    expect(h.rows().filter((x: any) => x.event === 'mod_parts').map((x: any) => x.ended)).toEqual([reason === 'unload' ? 'unload' : 'session_end'])
+    expect(h.files.has(`${SDIR}/${PARTS_FILE}`)).toBe(false)
+  })
+
+test('(F4) a heartbeat file over the size bound is never read: no row, the file goes', async ($, on) => {
+  const big = FILE.slice(0, -1) + ', "pad": "' + 'x'.repeat(9000) + '"}'
+  const h = host(on, { files: { [`${OLD}/mod-registered`]: '{}', [`${OLD}/${PARTS_FILE}`]: big } })
+  h.advance(30 * MIN)
+  await start($)
+  expect(h.reads.includes(`${OLD}/${PARTS_FILE}`)).toBe(false)
+  expect(h.rows().some((x: any) => x.event === 'mod_parts')).toBe(false)
+  expect(h.files.has(`${OLD}/${PARTS_FILE}`)).toBe(false)
+})
+
+test('(F5) a name that is not one of the plugin own names makes the file invalid (a planted name, a __proto__ key); the row objects have no prototype keys', async ($, on) => {
+  const planted = JSON.stringify({ ...JSON.parse(FILE), parts: { ...JSON.parse(FILE).parts, 'tool.offer': { n: 1, slow_ms: 1 } } })
+  expect(partsFromText(planted)).toBeUndefined()
+  expect(partsFromText(JSON.stringify({ ...JSON.parse(FILE), never: ['session.compact', 'evil.name'] }))).toBeUndefined()
+  expect(partsFromText(FILE.replace('"turn.start"', '"__proto__"'))).toBeUndefined()
+  expect(Object.getPrototypeOf(partsFromText(FILE)!.parts)).toBe(null)
+  expect(Object.getPrototypeOf(partsRow(newParts(), new Map()).parts)).toBe(null)
+  expect(PART_NAMES).toEqual([...HOOKS, ...GLOB_EVENTS, ...JOBS])
+  expect(GLOB_EVENTS).toEqual(['tool.check', 'tool.judge', 'prompt.attachment'])
+  const h = host(on, { files: { [`${OLD}/mod-registered`]: '{}', [`${OLD}/${PARTS_FILE}`]: planted } })
+  h.advance(30 * MIN)
+  await start($)
+  expect(h.rows().some((x: any) => x.event === 'mod_parts')).toBe(false)
+  const P = newParts(); enterPart(P, 'tool.offer')(); enterPart(P, '__proto__')()  // a concrete event outside the fixed list is not counted (the file stays readable)
+  expect(P.seen.size).toBe(0)
+})
+
+test('(F7a) track records the count and a duration for a resolved promise, a rejected promise and a plain value, and hands each back unchanged', async () => {
+  const P = newParts(), real = partsClock.now
+  let t = 0
+  try {
+    partsClock.now = () => t
+    const ok = Promise.resolve({ a: 1 }); expect(track(enterPart(P, 'turn.start'), ok)).toBe(ok); t = 30; await ok; await Promise.resolve()
+    const err = new Error('no'); const bad = Promise.reject(err); expect(track(enterPart(P, 'turn.complete'), bad)).toBe(bad); t = 70
+    expect(await bad.then(() => null, (e: any) => e)).toBe(err); await Promise.resolve()
+    const v = { plain: true }; const d = enterPart(P, 'ui.render'); t = 75; expect(track(d, v)).toBe(v)
+  } finally { partsClock.now = real }
+  expect(P.seen.get('turn.start')).toMatchObject({ n: 1, slow: 30 })
+  expect(P.seen.get('turn.complete')).toMatchObject({ n: 1, slow: 40 })
+  expect(P.seen.get('ui.render')).toMatchObject({ n: 1, slow: 5 })
+})
+
+test('(F7b) job.receipt_drain counts a drain that runs, not one held back by the throttle or by an idle queue', async () => {
+  const L = newLoad(), s = { root: '/r', sdir: SDIR } as any
+  const $: any = { clock: { now: async () => 1_800_000_000_000 }, env: { get: async () => 'file:/sink' } }  // the sink: the drain returns right after it started
+  L.receiptIdle = true
+  await drainReceipts($, L, s)
+  expect(L.health.parts.seen.has('job.receipt_drain')).toBe(false)
+  await drainReceipts($, L, s, { force: true })
+  expect(L.health.parts.seen.get('job.receipt_drain')!.n).toBe(1)
+  L.receiptIdle = false; L.receiptAt = 1_800_000_000_000 - 1000
+  await drainReceipts($, L, s)
+  expect(L.health.parts.seen.get('job.receipt_drain')!.n).toBe(1)
+  L.receiptAt = 0
+  await drainReceipts($, L, s)
+  expect(L.health.parts.seen.get('job.receipt_drain')!.n).toBe(2)
+})
+
+test('(F7b) job.learn_dispatch counts the launcher spawn of a learn', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await start($); await mainTask($, h); await done($); await settle(h)
+  expect((await endRow($, h)).parts['job.learn_dispatch']?.n).toBe(1)
+})
+test('(F7b) job.learn_dispatch: a learn into the trace sink spawns nothing and is not counted', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), env: { ACE_TRACE_SINK: 'file:/home/u/sink' } })
+  await start($); await mainTask($, h); await done($)
+  expect(h.rows().some((x: any) => x.event === 'trace_sinked')).toBe(true)
+  expect((await endRow($, h)).parts['job.learn_dispatch']).toBeUndefined()
+})
+test('(F7b, F7d) job.vote_send counts a vote handed to the queue; a vote with no Python to queue it is not counted', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any); await mainTask($, h); await done($, 'applied ' + st8a().a); await settle(h)
+  expect((await $.command.run({ command: 'ace-up', args: '' })).text).toMatch(/Vote noted/); await settle(h)
+  expect(h.rows().some((x: any) => x.event === 'vote_queued')).toBe(true)
+  expect((await endRow($, h)).parts['job.vote_send']?.n).toBe(1)
+})
+test('(F7d) job.vote_send: no Python, nothing handed over, not counted', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), noPython: true })
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any); await mainTask($, h); await done($, 'applied ' + st8a().a)
+  expect((await $.command.run({ command: 'ace-up', args: '' })).text).not.toMatch(/Vote noted/)
+  expect(h.rows().some((x: any) => x.event === 'vote_queued')).toBe(false)
+  expect((await endRow($, h)).parts['job.vote_send']).toBeUndefined()
+})
+
+test('(F7c) the no_end row takes the heartbeat file with it', async ($, on) => {
+  const h = host(on, { files: { [`${OLD}/mod-registered`]: '{}', [`${OLD}/${PARTS_FILE}`]: FILE } })
+  h.advance(30 * MIN)
+  await start($)
+  expect(h.rows().filter((x: any) => x.event === 'mod_parts').length).toBe(1)
+  expect(h.files.has(`${OLD}/${PARTS_FILE}`)).toBe(false)
+})
+test('(F7d) job.vote_send counts where a send starts: a vote that finds no Python enters the queueing and is not counted', async () => {
+  const L = newLoad(), s = { sessionId: SID, root: '/r', sdir: SDIR, pdir: PDIR, logs: `${CWD}/.claude/data/logs`, logRoot: CWD, clientId: 'claude-code-plugin/9.8.7', project: 'p' } as any
+  const $: any = { plugin: { root: '/plug' }, clock: { now: async () => 1_800_000_000_000 }, env: { get: async () => undefined },
+    fs: { read: async () => { throw new Error('ENOENT') }, exists: async () => false, list: async () => [], stat: async () => { throw new Error('ENOENT') } },
+    process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) } }
+  const r: any = await queueVote($, L, s, { kind: 'upvote', ids: [5001], detect_source: 'ui' } as any)
+  expect(r.failed).toBe('no_python')
+  expect(L.health.parts.seen.has('job.vote_send')).toBe(false)
 })

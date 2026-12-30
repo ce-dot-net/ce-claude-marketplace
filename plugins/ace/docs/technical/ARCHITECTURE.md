@@ -336,12 +336,14 @@ There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hoo
 and four background jobs (`job.heartbeat`, `job.receipt_drain`, `job.learn_dispatch`, `job.vote_send`) count entries, the last entry and the
 longest call (`slow_ms`: the chain below included, since a hook that awaits `next()` also waits for the later hooks and the host; not the
 hook's own time). The registered set is named in `register.ts` before any hook fires (a source test holds the registrations, the seed list
-and the counters together). `/ace-doctor`: `parts    ✓ N of M seen in this session · longest call, the chain below included: <name> <ms> ms ·
+and the counters together). `/ace-doctor`: `parts    ✓ N of M seen since the plugin was loaded in this session · longest call, the chain below included: <name> <ms> ms ·
 never seen: …` (at most 12 names, then `+N more`; ✗ only for a part with a caught failure; a call another plugin answers first never
 reaches ACE and is not counted). Row `mod_parts` (`parts` {name: {n, slow_ms}}, `never`, `registered`, `seen`, `failed`, `ended`): one at
 `session.end` (`ended: session_end`, or `unload`); the heartbeat (every 120 s) copies the counts and the session's `plugin_version` to `mod-parts.json` in the session folder,
 and the stale scan writes that file as the session's row with `ended: no_end`, once (the file goes with it), with the dead session's version (none if the file has none). Lost: the counts after the last
-heartbeat; a session shorter than one heartbeat leaves no row. `/ace-insights` prints one `mods:` line from these rows (sessions are distinct session ids; the rows by `ended` kind are counted too).
+heartbeat; a session shorter than one heartbeat leaves no row. `/ace-insights` prints one `mods:` line from these rows (sessions are distinct session ids; the rows by `ended` kind are counted too). The counts are per load of the plugin. Only the plugin's own
+names (`PART_NAMES` in `io/parts.ts`) are counted or read back; `slow_ms` is clamped at 1,000,000; the `session_end` / `unload` row removes
+the heartbeat file. A `no_end` row is written when a later session's scan notes the dead one, so work that session left running and finished after it is not in it.
 
 The search during work (`handlers/action_trigger.ts`, from tool.call) starts before `next(e)`, so before the permission decision: a command
 that is then refused or declined has still been sent as its redacted query (with full steps off, as its first word). For a Bash step, with full steps on (`fullStepsEnabled`, the learn trace's

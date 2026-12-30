@@ -5,7 +5,7 @@ import { nowIso, relLog } from './log'
 import { UPDATE_LOCK_SH } from '../lib/sh'
 import type { Load, Sess } from './state'
 import { resetProc } from './life'
-import { type Parts, PARTS_FILE, enterPart, newParts, partsFromText, partsRow } from './parts'
+import { type Parts, PARTS_FILE, PARTS_FILE_MAX, enterPart, newParts, partsFromText, partsRow } from './parts'
 
 export type Health = { failed: Map<string, number>; swallowed: Map<string, number>; stale: number; rows: Set<string>; beat: number; crashShown?: boolean; parts: Parts }  // parts: io/parts.ts fired counters
 export const newHealth = (): Health => { resetProc(); return { failed: new Map(), swallowed: new Map(), stale: 0, rows: new Set(), beat: 0, parts: newParts() } }
@@ -99,6 +99,7 @@ export async function markEnded($: any, L: Load, s: Sess, ended = 'session_end')
   L.health.beat++  // stops the heartbeat timer
   try { await $.fs.write(`${s.sdir}/${ENDED}`, String(await $.clock.now())) } catch { /* the exit goes on */ }
   try { await relLog($, s, { timestamp: await nowIso($), ...partsRow(L.health.parts, L.health.failed), ended, session_id: s.sessionId, source: 'mod' }) } catch { /* the exit goes on */ }
+  await rm($, `${s.sdir}/${PARTS_FILE}`).catch(() => undefined)  // these counts are in the row now: a later stale scan must not write them again
 }
 async function beat($: any, L: Load, s: Sess) {
   const done = enterPart(L.health?.parts, 'job.heartbeat')
@@ -115,7 +116,8 @@ async function noEndRow($: any, s: Sess, dir: string, sid: string) {
   try {
     const f = `${dir}/${PARTS_FILE}`
     if (!/^[A-Za-z0-9_.-]{1,100}$/.test(sid) || !await $.fs.exists(f)) return
-    const body = partsFromText(await $.fs.read(f).catch(() => undefined))
+    const size = Number((await $.fs.stat(f).catch(() => null))?.size)
+    const body = Number.isFinite(size) && size >= 0 && size <= PARTS_FILE_MAX ? partsFromText(await $.fs.read(f).catch(() => undefined)) : undefined  // over the bound (or no size): never read
     await rm($, f)
     if (body) { const { plugin_version: pv, ...row } = body
       await relLog($, { ...s, pluginVersion: pv }, { timestamp: await nowIso($), event: 'mod_parts', ...row, ended: 'no_end', session_id: sid, source: 'mod' }).catch(() => undefined) }
