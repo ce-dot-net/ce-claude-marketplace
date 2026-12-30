@@ -1,10 +1,9 @@
 // A call a person declined in Claude Code's permission dialog (lib/refused.ts personDeclined): recognised by the host's own fixed sentences
 // (r.text, what the model read) and the short stored result `User rejected tool use` (r.result). Then nothing of the call is sent, for every
 // server, whatever the verdict or events. An ask nobody approved otherwise (a session without a person, a safety check) is sent as before.
-import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, host, settle, submit, done, needs, capGuard } from './helpers.ts'
+import { HUMAN, host, settle, submit, done, needs, capGuard, expect } from './helpers.ts'
 import { DECLINE_STARTS, DECLINE_WINDOW, personDeclined, refusedBy, refusedCounts } from '../lib/refused.ts'
 import { buildTrace, toolRec } from '../lib/trace.ts'
 

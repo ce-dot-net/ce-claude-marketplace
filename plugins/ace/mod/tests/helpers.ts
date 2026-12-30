@@ -1,6 +1,9 @@
 // Shared harness of the mod's `claude plugin test` suite: the in-memory engine (host) and the helpers the
 // area files share. Not a *.test.ts file, so the kit runs no test from it.
-import { expect, test, mock } from 'claude-code/testing'
+import { expect as kitExpect, test, mock } from 'claude-code/testing'
+// the kit's expect, counting its calls: needs() counts a test as executed only when its body made at least one assertion through this one
+let ASSERTS = 0
+export const expect: typeof kitExpect = new Proxy(kitExpect, { apply: (t, th, args) => { ASSERTS++; return Reflect.apply(t as any, th, args) } })
 import S100 from './fixtures/search_100.ts'
 import S8 from './fixtures/search_8.ts'
 import SEDGE from './fixtures/search_edge.ts'
@@ -386,30 +389,54 @@ export const execRow = (h: any) => JSON.parse(h.learns()[0]!.argv.find((x: strin
 
 // Host capabilities a test needs (Claude Code 2.1.311, the floor, lacks tool.judge / tool.check / the classic post events). The kit has no skip API
 // (no test.skip / skipIf / todo option, and `$` exists only inside a test), so the capability is read inside the test and a missing one is a COUNTED
-// skip with a visible line, never a silent return. `capGuard` (one test per file) is red when a host that has the capability ran none of its tests.
+// skip with a visible line, never a silent return. `capGuard` (one test per file, registered LAST) is red when a host that has the capability ran too few.
+// The kit exposes no host version to a test ($.session.version does not exist there), so the guard's independent source is BEHAVIOUR, not a property read:
+// it registers a hook for the event and raises it; "the host has it" means the hook fired. A detector (hasCap) that says "absent" then is red.
 const CAP_PATH: Record<string, string[]> = { judge: ['tool', 'judge'], check: ['tool', 'check'], post: ['classic', 'PostToolUseFailure'] }
 export const CAPS: Record<string, { ran: number; skipped: number }> = { judge: { ran: 0, skipped: 0 }, check: { ran: 0, skipped: 0 }, post: { ran: 0, skipped: 0 } }
+const REGISTERED: Record<string, number> = { judge: 0, check: 0, post: 0 }  // needs() tests registered in this file (one file = one child process)
 export const hasCap = ($: any, cap: string): boolean => typeof CAP_PATH[cap]!.reduce((o: any, k) => o?.[k], $) === 'function'
+// ran counts only a test that made at least one assertion (through helpers.ts expect, which counts its calls); one with none fails
 export const needs = (caps: string | string[], t: any) => (name: string, fn: ($: any, on: any) => Promise<unknown>) => {
   const cs = ([] as string[]).concat(caps)
+  for (const c of cs) REGISTERED[c]!++
   t(name, async ($: any, on: any) => {
     const miss = cs.filter(c => !hasCap($, c))
     if (miss.length) { for (const c of cs) CAPS[c]!.skipped++; console.log(`SKIPPED (host lacks ${miss.join('+')}): ${name}`); return }
+    const asserted = ASSERTS
     await fn($, on)
+    if (ASSERTS === asserted) throw new Error(`needs: the test made no assertion (it would count as executed): ${name}`)
     for (const c of cs) CAPS[c]!.ran++
   })
 }
-// the guard: on a host that HAS the capability (read here by its own typeof, not by hasCap) more than `min` of its tests ran. It also runs its own probe
-// through needs-style detection, so a detector that lies (reports absent) is red even when no earlier test registered.
-export const capGuard = (t: any, mins: Record<string, number>) => t(`capability guard: ${Object.keys(mins).join(', ')} ran on a host that has it`, async ($: any) => {
-  const raw: Record<string, boolean> = { judge: typeof $.tool?.judge === 'function', check: typeof $.tool?.check === 'function', post: typeof $.classic?.PostToolUseFailure === 'function' }
-  for (const [cap, min] of Object.entries(mins)) {
-    console.log(`capability ${cap}: host ${raw[cap] ? 'has' : 'lacks'} it, executed ${CAPS[cap]!.ran}, skipped ${CAPS[cap]!.skipped}`)
-    if (!raw[cap]) continue
-    expect(hasCap($, cap)).toBe(true)  // the detector agrees with the host
-    expect(CAPS[cap]!.ran).toBeGreaterThan(min)
-  }
-})
+// the hooks of a test are fixed at its first $ call: every probe hook is armed first, then the events are raised
+const ARM: Record<string, (on: any, hit: () => void) => void> = {
+  judge: (on, hit) => on('tool.judge', (() => { hit(); return { decision: 'allow' } }) as any),
+  check: (on, hit) => on('tool.check', (() => { hit(); return { decision: 'allow' } }) as any),
+  post: (on, hit) => on('classic.PostToolUseFailure', (() => { hit(); return {} }) as any),
+}
+const RAISE: Record<string, ($: any) => Promise<unknown>> = {
+  judge: $ => $.tool.judge({ tool: 'Bash', input: { command: 'probe' }, tool_use_id: 'probe-j' } as any),
+  check: $ => $.tool.check({ tool: 'Bash', input: { command: 'probe' }, tool_use_id: 'probe-c' } as any),
+  post: $ => $.classic.PostToolUseFailure({ tool_use_id: 'probe-p', tool_name: 'Bash', tool_input: {}, error: 'e', is_interrupt: false } as any),
+}
+// Throws at registration when no needs() test of its caps was registered before it (the guard reads their counters: it must come last in the file).
+export const capGuard = (t: any, mins: Record<string, number>) => {
+  for (const cap of Object.keys(mins)) if (!REGISTERED[cap]) throw new Error(`capGuard: no needs() test of capability '${cap}' was registered before it; register capGuard LAST in the file`)
+  t(`capability guard: ${Object.keys(mins).join(', ')} ran on a host that has it`, async ($: any, on: any) => {
+    const fired: Record<string, boolean> = {}
+    for (const cap of Object.keys(mins)) { fired[cap] = false; try { ARM[cap]!(on, () => { fired[cap] = true }) } catch { /* the event does not exist on this host */ } }
+    for (const cap of Object.keys(mins)) { try { await RAISE[cap]!($) } catch { /* absent */ } }
+    for (const [cap, min] of Object.entries(mins)) {
+      console.log(`capability ${cap}: host ${fired[cap] ? 'has' : 'lacks'} it, executed ${CAPS[cap]!.ran}, skipped ${CAPS[cap]!.skipped}`)
+      if (!fired[cap]) continue
+      expect(hasCap($, cap)).toBe(true)  // the detector agrees with the behaviour
+      expect(CAPS[cap]!.ran).toBeGreaterThan(min)
+    }
+    expect(Object.keys(mins).length).toBeGreaterThan(0)
+  })
+}
+
 // The host fake has no drain of the mod's detached work (a `void` send after a hook returned): this polls the fake's own counters (run, read, file, log,
 // learn, queue) on a 0 ms timer and returns when they were unchanged for 5 rounds in a row. A TIMER REMAINS (here, not in the tests); there is no guessed duration.
 // A negative test ("nothing is sent") uses it; a positive one waits for its own end state with `until` / `settle`.

@@ -6,7 +6,7 @@ import { expect } from 'claude-code/testing'
 import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { test } from './t.ts'
-import { HUMAN, PRJ, ROOT, SDIR, SID, defaults, host, mainTask, settle, submit, until } from './helpers.ts'
+import { HUMAN, PRJ, ROOT, SDIR, SID, defaults, host, mainTask, quiet, settle, submit, until } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 
 const ANN = (f: string) => ({ [`${ROOT}/${switchFileFor(f, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) })
@@ -31,6 +31,8 @@ const times = (h: any, text: string) => traces(h).reduce((n: number, t: any) => 
 const msgs = (t: any) => (t?.user_messages ?? []).map((m: any) => m.text)
 const bg = ($: any) => $.classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] } as any)
 const pause = () => new Promise(r => setTimeout(r, 5))
+// waits for n learns, then lets the host fake go quiet and pins the count: an extra (wrong) learn is seen, not only a missing one
+const settleExact = async (h: any, n: number) => { await settle(h, n); await quiet(h); expect(h.learns().length).toBe(n) }
 // a text typed while a main tool call is ALREADY running; that call ends after the typing (today: "delivered")
 async function typedDuringRunningCall($: any, h: any, text = P, turnId = 't1', call: any = { tool: 'Bash', command: 'slow' }) {
   const p = $.tool.call(call)
@@ -43,7 +45,7 @@ async function typedDuringRunningCall($: any, h: any, text = P, turnId = 't1', c
 async function ownTurn($: any, h: any, text = P, turnId = 't2', n = 2) {
   await $.turn.start({ text, turnId } as any)
   await $.tool.call(EDIT as any); await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
-  await complete($, turnId, 'renamed'); await answerNow(); await settle(h, n)
+  await complete($, turnId, 'renamed'); await answerNow(); await settleExact(h, n)
 }
 
 // ---------- DOUBLE ----------
@@ -58,9 +60,9 @@ test('DOUBLE: typed while a call ran, that call ended, the turn ended without it
     await complete($, 't1')
     expect([h.learns().length, defaults.held.length]).toEqual([0, 1])   // the old task's self-eval is pending
     await $.turn.start({ text: P, turnId: 't2' } as any)
-    await answerNow(); await settle(h, 1)
+    await answerNow(); await settleExact(h, 1)
     await $.tool.call(EDIT as any); await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
-    await complete($, 't2', 'renamed'); await answerNow(); await settle(h, 2)
+    await complete($, 't2', 'renamed'); await answerNow(); await settleExact(h, 2)
     expect(h.learns().length).toBe(2)
     expect(msgs(traces(h)[0])).toEqual([])
     expect(h.rows().filter((r: any) => r.event === 'user_messages_attached')[0]?.delivered ?? 0).toBe(0)
@@ -103,7 +105,7 @@ both('KEEP: a text delivered mid-turn (a call STARTED after the typing ended) st
   await complete($, 't1'); await answerNow()
   await submit($, Q); await $.turn.start({ text: Q, turnId: 't2' } as any)
   await $.tool.call(EDIT as any); await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
-  await complete($, 't2'); await answerNow(); await settle(h, 2)
+  await complete($, 't2'); await answerNow(); await settleExact(h, 2)
   expect(h.learns().length).toBe(2)
   expect(traces(h)[0].user_messages.map((m: any) => [m.text, m.after_step])).toEqual([[P, 3]])
   expect(traces(h)[1].task).toBe('User request: ' + Q)
@@ -115,7 +117,7 @@ both('KEEP: a text delivered mid-turn (a call STARTED after the typing ended) st
 async function nextPersonTask($: any, h: any, n: number) {
   await submit($, Q); await $.turn.start({ text: Q, turnId: 't9' } as any)
   await $.tool.call(EDIT as any); await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
-  await complete($, 't9'); await answerNow(); await settle(h, n)
+  await complete($, 't9'); await answerNow(); await settleExact(h, n)
 }
 const checkRows = (h: any) => h.rows().filter((r: any) => r.event === 'user_message_check').map((r: any) => r.reason)
 // [name, opener, the check row's reason for the typed text]. A notification with no task state opens a machine stretch (the text is stored with it): a guard.
@@ -162,7 +164,7 @@ both('LOST guard: a notification turn of a DEFERRED person task: the text typed 
   await $.prompt.submit({ text: NOTE, wait: false, origin: { kind: 'task-notification' }, isMeta: true } as any); await $.turn.start({ text: NOTE, turnId: 't3' } as any)
   h.advance(100); await typed($, P, 't3'); h.advance(100)
   await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
-  await complete($, 't3', 'all merged'); await answerNow(); await settle(h, 1)
+  await complete($, 't3', 'all merged'); await answerNow(); await settleExact(h, 1)
   await nextPersonTask($, h, 2)
   expect(times(h, P)).toBe(1)
 })
@@ -184,7 +186,7 @@ const um = (t: any) => (t?.user_messages ?? []).map((m: any) => m.text)
 const startAndLearn = async ($: any, h: any, text: string, turnId: string, n: number) => {
   await submit($, text); await $.turn.start({ text, turnId } as any)
   await $.tool.call(EDIT as any); await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
-  await complete($, turnId); await answerNow(); await settle(h, n)
+  await complete($, turnId); await answerNow(); await settleExact(h, n)
 }
 test('MATCH: a delivered "continue" stays with the old task when a later prompt only CONTAINS it (the old learn in its self-eval window)', async ($, on) => {
   await held(async () => {
@@ -195,7 +197,7 @@ test('MATCH: a delivered "continue" stays with the old task when a later prompt 
     await complete($, 't1')
     expect([h.learns().length, defaults.held.length]).toEqual([0, 1])
     await submit($, 'continue with step 2 of the plan'); await $.turn.start({ text: 'continue with step 2 of the plan', turnId: 't2' } as any)
-    await answerNow(); await settle(h, 1)
+    await answerNow(); await settleExact(h, 1)
     expect(um(traces(h)[0])).toEqual(['continue'])
   })
 })
@@ -219,7 +221,7 @@ both('SAME TASK: a short delivered text that runs as its own turn bound to the S
   await $.turn.start({ text: SHORT, turnId: 't2' } as any)   // no pending slot (below the minimum): bound to the deferred task
   await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
   await $.classic.Stop({ session_id: SID, background_tasks: [] } as any)
-  await complete($, 't2', 'all merged'); await answerNow(); await settle(h, 1)
+  await complete($, 't2', 'all merged'); await answerNow(); await settleExact(h, 1)
   await nextPersonTask($, h, 2)
   expect(times(h, SHORT)).toBe(1)
 })
@@ -231,7 +233,7 @@ both('ENDED TASK: a text typed into a turn whose task state is already gone is n
   await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
   await complete($, 't1'); await answerNow()
   await ownTurn($, h, P, 't2', 1)  // the old task has no state: not learned
-  await nextPersonTask($, h, h.learns().length + 1)
+  await nextPersonTask($, h, 2)  // the old task has no state and its own turn was learned: 1, then this one
   expect(times(h, P)).toBe(1)
 })
 both('ENDED TASK, own turn skipped: a text typed into an anchored turn whose state is gone is sent exactly once (never buffered AND queued)', async ($, on) => {
@@ -244,6 +246,6 @@ both('ENDED TASK, own turn skipped: a text typed into an anchored turn whose sta
   await $.turn.start({ text: P, turnId: 't2' } as any)
   await $.tool.call({ tool: 'Read', file_path: '/proj/a.md' } as any)   // a read only: its own task is skipped
   await complete($, 't2'); await answerNow()
-  await nextPersonTask($, h, h.learns().length + 1)
+  await nextPersonTask($, h, 1)  // the old task has no state and its own turn was skipped: this is the only learn
   expect(times(h, P)).toBe(1)
 })

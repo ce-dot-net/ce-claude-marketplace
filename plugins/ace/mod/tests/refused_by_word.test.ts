@@ -3,10 +3,9 @@
 // (a classic or mod hook verdict, and another plugin's tool.call deny) and auto steps keep the command and the machine's reason through the
 // existing redaction and size cuts, and so does an ask nobody approved (ask_unapproved, a machine's text); ask_declined (a person declined, Claude
 // Code's own sentences) / unknown steps keep nothing (the privacy part). Without the word: as today (refused_by.test.ts).
-import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, host, settle, submit, done, needs, capGuard } from './helpers.ts'
+import { HUMAN, host, settle, submit, done, needs, capGuard, expect } from './helpers.ts'
 import { buildTrace, toolRec } from '../lib/trace.ts'
 
 const SECRET = 'sk-ant-api03-SECRETSECRET1234567890abcdef'

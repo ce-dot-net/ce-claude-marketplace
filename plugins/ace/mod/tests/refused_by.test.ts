@@ -3,10 +3,9 @@
 // server: a call a person declined (Claude Code's own fixed sentences, refused_declined.test.ts) carries no input, no output and no reason,
 // the same form as a denied step. A person's "no" and anything they typed never reaches the trace, the eval input or the records on disk.
 // An ask nobody approved otherwise (a machine-written text, no person) is sent as the released plugin sends it.
-import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, host, settle, submit, done, needs, capGuard } from './helpers.ts'
+import { HUMAN, host, settle, submit, done, needs, capGuard, expect } from './helpers.ts'
 import { CALLS_MAX, noteCheck, noteJudge, noteRan, refusedBy, takeCall } from '../lib/refused.ts'
 import { buildTrace, toolRec } from '../lib/trace.ts'
 import { selfEvalPrompt } from '../lib/evidence.ts'

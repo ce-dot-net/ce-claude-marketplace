@@ -1,9 +1,8 @@
 // The client sends no top-level trace `timestamp` and no per-lesson `applied_evidence` on any path (full, partial, deferred, parked, queued, sub-agent,
 // permission, feedback-only; the machine stretch: ./main_stretch.test.ts). An old applied-evidence-classes.json saying on changes nothing (never read).
-import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, spawn, submit, settle, needs, capGuard } from './helpers.ts'
+import { HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, spawn, submit, settle, needs, capGuard, expect } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { buildTrace } from '../lib/trace.ts'
 import { sha256Hex } from '../lib/cohort.ts'
