@@ -31,7 +31,7 @@ export async function guardEnv($: any, out: string): Promise<Record<string, stri
 }
 // the host names the guard lets through (for the answer)
 export const hostsOf = (allow: string) => allow.split(',').map(o => { try { return new URL(o).host } catch { return '' } }).filter(Boolean)
-export async function allowedHosts($: any): Promise<string[]> { return hostsOf((await guardEnv($, '')).ACE_NET_ALLOW) }
+export async function allowedHosts($: any): Promise<string[]> { return hostsOf((await guardEnv($, '')).ACE_NET_ALLOW ?? '') }
 export type GuardCount = { refused: number, hosts: string[] }
 // the count after the run (pure): the guard writes the file at load, so no file (undefined) or a malformed one = null (unknown, said as such)
 export function parseGuardCount(raw: string | undefined): GuardCount | null {
