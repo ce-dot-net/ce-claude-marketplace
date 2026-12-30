@@ -94,7 +94,8 @@ test('(P1) a hook that throws is counted as entered and the existing failure cou
 
 test('(P1) the slowest call is kept in milliseconds, the count saturates, the never list is bounded at 12 names', async () => {
   const P = newParts()
-  const d = enterPart(P, 'job.heartbeat'); const t = Date.now(); while (Date.now() - t < 15) { /* spin */ } d()
+  let now = 1000; const real = partsClock.now; partsClock.now = () => now  // the injected clock: no spinning on the real one
+  try { const d = enterPart(P, 'job.heartbeat'); now += 15; d() } finally { partsClock.now = real }
   expect(P.seen.get('job.heartbeat')!.slow >= 10).toBe(true)
   enterPart(P, 'job.heartbeat')()
   expect(P.seen.get('job.heartbeat')!.n).toBe(2)
