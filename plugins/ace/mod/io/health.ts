@@ -85,13 +85,19 @@ export async function dropLine($: any, dir: string, nowMs: number, event: string
   return `${label.padEnd(8)} ${bad ? '?' : dropped > sent ? '✗' : '✓'} ${c}${bad ? ' (relevance log unreadable)' : ''}`
 }
 
-// the show receipt's visible gap: a search row of the last hour (older than a minute: its settle may still be running) that says `receipt: queued` for a
-// (retrieval id, hook call id), with no show_receipt row naming that same pair (enqueued / duplicate / dropped / skipped / not_shown) in the same tail. The
-// call id tells two calls of one retrieval id apart (a cached answer repeats the id). Counts only; null = unreadable. Same stream technique as dropLine.
+// the show receipt's visible gap and its "not shown" share, from ONE grep per log file (the newest DROP_TAIL rows, same stream technique as dropLine):
+// unwritten = search rows of the last hour (older than a minute: its settle may still be running) that say `receipt: queued` for a (retrieval id, hook call
+// id) with no show_receipt row naming that same pair in the tail (the call id tells two calls of one retrieval id apart: a cached answer repeats the id);
+// notShown / settled = the hook calls' show_receipt rows of the last hour (enqueued / duplicate / dropped / skipped / not_shown) and how many say not_shown.
+// The not-shown share watches the exact comparison of our context with the host's answer: a host that rewraps the context turns every receipt into not_shown.
+// null = unreadable. Counts only.
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-export const GAP_RX = `"timestamp": ?"[^"]{1,40}", ?"event": ?"[a-z_]+".*"receipt": ?"queued", ?"retrieval_id": ?"${ID}", ?"receipt_call": ?[0-9]{1,17}|"event": ?"show_receipt", ?"status": ?"[a-z_]+", ?"retrieval_id": ?"${ID}", ?"receipt_call": ?[0-9]{1,17}`
-export async function unwrittenReceipts($: any, dir: string, nowMs: number): Promise<number | null> {
+export const GAP_RX = `"timestamp": ?"[^"]{1,40}", ?"event": ?"[a-z_]+".*"receipt": ?"queued", ?"retrieval_id": ?"${ID}", ?"receipt_call": ?[0-9]{1,17}|"timestamp": ?"[^"]{1,40}", ?"event": ?"show_receipt", ?"status": ?"[a-z_]+", ?"retrieval_id": ?"${ID}", ?"receipt_call": ?[0-9]{1,17}`
+export type ReceiptCounts = { unwritten: number; notShown: number; settled: number }
+export async function receiptCounts($: any, dir: string, nowMs: number): Promise<ReceiptCounts | null> {
   const queued = new Map<string, number>(), seen = new Set<string>()
+  let notShown = 0, settled = 0
+  const recent = (t: number) => { const age = nowMs - t; return age >= 0 && age < 3600_000 }
   for (const f of ['ace-relevance.1.jsonl', 'ace-relevance.jsonl']) {
     const path = `${dir}/${f}`
     try {
@@ -100,16 +106,23 @@ export async function unwrittenReceipts($: any, dir: string, nowMs: number): Pro
       const st = /grep_status (\d+)\s*$/.exec(String(r.stdout ?? ''))
       if (r.exitCode !== 0 || !st || Number(st[1]) > 1) return null
       for (const l of String(r.stdout).split('\n')) {
+        const w = new RegExp(`"timestamp": ?"([^"]{1,40})", ?"event": ?"show_receipt", ?"status": ?"([a-z_]+)", ?"retrieval_id": ?"(${ID})", ?"receipt_call": ?([0-9]{1,17})`).exec(l)
+        if (w) { seen.add(`${w[3]} ${w[4]}`); if (recent(Date.parse(w[1]!))) { settled++; if (w[2] === 'not_shown') notShown++ } continue }
         const q = new RegExp(`"timestamp": ?"([^"]{1,40})".*"receipt": ?"queued", ?"retrieval_id": ?"(${ID})", ?"receipt_call": ?([0-9]{1,17})`).exec(l)
-        if (q) { queued.set(`${q[2]} ${q[3]}`, Date.parse(q[1]!)); continue }
-        const w = new RegExp(`"event": ?"show_receipt", ?"status": ?"[a-z_]+", ?"retrieval_id": ?"(${ID})", ?"receipt_call": ?([0-9]{1,17})`).exec(l)
-        if (w) seen.add(`${w[1]} ${w[2]}`)
+        if (q) queued.set(`${q[2]} ${q[3]}`, Date.parse(q[1]!))
       }
     } catch { return null }
   }
-  let n = 0
-  for (const [key, t] of queued) { const age = nowMs - t; if (age >= 60_000 && age < 3600_000 && !seen.has(key)) n++ }
-  return n
+  let unwritten = 0
+  for (const [key, t] of queued) { const age = nowMs - t; if (age >= 60_000 && age < 3600_000 && !seen.has(key)) unwritten++ }
+  return { unwritten, notShown, settled }
+}
+export async function unwrittenReceipts($: any, dir: string, nowMs: number): Promise<number | null> { return (await receiptCounts($, dir, nowMs))?.unwritten ?? null }
+// the doctor's receipts line: dropLine's counts + unwritten + not shown J of T; ✗ also when not_shown is more than half of at least five settled calls
+export function receiptLine(drop: string, c: ReceiptCounts | null): string {
+  if (!c) return `${drop} · unwritten ? · not shown ?`
+  const bad = c.settled >= 5 && c.notShown * 2 > c.settled
+  return `${bad ? drop.replace(/^(\S+\s+)✓ /, '$1✗ ') : drop} · unwritten ${c.unwritten} · not shown ${c.notShown} of ${c.settled}`
 }
 
 // registration marker: once per session identity; a resumed dir that kept mod-ended is reset (fresh run). Evidence, never a dependency.

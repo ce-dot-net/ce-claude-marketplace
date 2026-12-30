@@ -507,7 +507,8 @@ test('doctor unwritten: a queued row younger than a minute or older than an hour
   expect([await unwritten(gap, T0MS + 30_000), await unwritten(gap, T0MS + 2 * 3600_000)]).toEqual([0, 0])
   expect(await (H as any).unwrittenReceipts(grepHost('', 2), '/l', T0MS)).toBe(null)
   const t = (await $.command.run({ command: 'ace-doctor', args: '', origin: { kind: 'composer' } } as any)).text as string
-  expect(t).toMatch(/^receipts .* · unwritten (\d+|\?)$/m)
+  // CHANGED (not-shown share): the line now ends with `not shown J of T` after `unwritten N`
+  expect(t).toMatch(/^receipts .* · unwritten (\d+|\?) · not shown (\d+ of \d+|\?)$/m)
 })
 test('doctor unwritten: two prompts with the same retrieval id, the second call\'s receipt lost -> unwritten 1', async ($, on) => {
   const h = mk({ on }); await start($)
@@ -531,4 +532,27 @@ test('doctor unwritten: two prompts with the same retrieval id, the FIRST call\'
   const lost = lines.filter(l => !(/"event": ?"show_receipt"/.test(l) && JSON.parse(l).receipt_call === calls[0]))
   expect(lost.some(l => /"event": ?"show_receipt"/.test(l) && JSON.parse(l).receipt_call === calls[1])).toBe(true)
   expect(await unwritten(lost, T0MS + 120_000)).toBe(1)
+})
+// /ace-doctor: the share of not_shown among the settled receipt calls of the last hour (a host that rewraps the context would turn every receipt into not_shown)
+const settledRow = (i: number, status: string) => pyDumps({ timestamp: new Date(T0MS - 60_000 * (i + 1)).toISOString(), event: 'show_receipt', status, retrieval_id: RID, receipt_call: 1000 + i, origin: 'prompt', session_id: SID, source: 'mod' })
+const lineOf = async (statuses: string[]) => {
+  const c = await (H as any).receiptCounts(grepOf(statuses.map((st, i) => settledRow(i, st))), '/l', T0MS)
+  return (H as any).receiptLine(await dropLine(grepHost(''), '/l', T0MS, 'show_receipt', 'receipts'), c)
+}
+const E = 'enqueued', N = 'not_shown'
+for (const [name, sts, share, cross] of [['0 of 6', [E, E, E, E, E, E], '0 of 6', false], ['1 of 6', [N, E, E, E, E, E], '1 of 6', false],
+  ['4 of 6: the cross', [N, N, N, N, E, E], '4 of 6', true], ['4 of 4: no cross (fewer than five)', [N, N, N, N], '4 of 4', false]] as [string, string[], string, boolean][])
+  test(`doctor not shown ${name}`, async () => {
+    const l = await lineOf(sts)
+    expect([l.endsWith(`not shown ${share}`), l.includes('✗')]).toEqual([true, cross])
+  })
+test('doctor not shown: an unreadable log is ?', async () => {
+  const l = (H as any).receiptLine(await dropLine(grepHost(''), '/l', T0MS, 'show_receipt', 'receipts'), await (H as any).receiptCounts(grepHost('', 2), '/l', T0MS))
+  expect(l.endsWith('unwritten ? · not shown ?')).toBe(true)
+})
+test('doctor: the not-shown share adds no process start: /ace-doctor runs 14 before and after on this host', async ($, on) => {
+  const h = mk({ on }); await start($); await submit($)
+  const r0 = h.runs.length
+  await $.command.run({ command: 'ace-doctor', args: '', origin: { kind: 'composer' } } as any)
+  expect(h.runs.length - r0).toBe(14)  // measured with the code before the share (the share rides in the receipt counts' existing grep)
 })

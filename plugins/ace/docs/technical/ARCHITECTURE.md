@@ -347,7 +347,8 @@ hook call; one function (`shownBy`) decides it from the host's answer. Where the
 answer that is no refusal and still holds our lessons; where the host gives none (a sub-agent's start beyond the refusal, the late inject
 at a tool call's end, the search command), "handed over to the host" is the furthest point the plugin can see, and the receipt stands.
 A receipt not written is visible: the search row says `receipt: queued` and every such call ends in one `show_receipt` row
-(`not_shown` when it was not shown); `/ace-doctor` counts the rest as `unwritten`.
+(`not_shown` when it was not shown); `/ace-doctor` counts the rest as `unwritten`. Its receipts line also shows `not shown J of T` (the hook calls of the
+last hour) and a ✗ when more than half of at least five were not shown: the comparison with the host's answer is exact, so a host that rewraps the context shows here the same day.
 
 A task that ends without a learn writes `pointed_ids` / `pointed_n` / `shown_n` on its `learn_skipped` row: the token test on the answer text
 (the task's prompt is no evidence), not the learn's own evidence; an answer that quotes the shown lesson block points to those lessons, by design (the row is diagnostic).
