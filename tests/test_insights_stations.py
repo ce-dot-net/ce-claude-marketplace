@@ -96,13 +96,14 @@ class P:
 CAUSES = [{'id': c, 'kind': 'k', 'tool': 'Bash', 'use': {'re': r'\b%s\b' % c.lower(), 'flags': ''},
            'err': {'re': r'^%s: bad thing' % c.lower(), 'flags': 'm'},
            'fit': [{'re': c.lower(), 'flags': 'i'}, {'re': 'remedy', 'flags': 'i'}], 'query': c.lower() + ' error'}
-          for c in ('CA', 'CB', 'CC', 'CD', 'CE', 'CF', 'CG', 'CH', 'CI')]
+          for c in ('CA', 'CB', 'CC', 'CD', 'CE', 'CF', 'CG', 'CH', 'CI', 'CJ')]
 FIT = lambda c: '%s needs the remedy word' % c.lower()  # noqa: E731
 STOCK = {'CA': {'asked_at': T(2, 0), 'lessons': [{'id': U(900), 'created_at': T(1, 1), 'text': 'other ' + M}]},              # none fits: 1
          'CB': {'asked_at': T(2, 0), 'lessons': [{'id': U(901), 'created_at': T(1, 1), 'text': FIT('cb') + M}]},            # fits, before: 2
          'CF': {'asked_at': T(2, 0), 'lessons': [{'id': U(902), 'created_at': T(1, 1), 'text': FIT('cf') + M}]},            # fits: then in flight -> late
          'CC': {'asked_at': T(2, 0), 'lessons': [{'id': U(903), 'created_at': T(1, 1), 'text': FIT('cc') + M}]},
-         'CD': {'asked_at': T(2, 0), 'lessons': [{'id': U(904), 'created_at': T(1, 1), 'text': FIT('cd') + M}]}}
+         'CD': {'asked_at': T(2, 0), 'lessons': [{'id': U(904), 'created_at': T(1, 1), 'text': FIT('cd') + M}]},
+         'CJ': {'asked_at': T(2, 0), 'lessons': [{'id': U(908), 'created_at': T(1, 1), 'text': FIT('cj') + M}]}}
 
 
 def fake_keyer(items):
@@ -114,21 +115,23 @@ def fake_keyer(items):
     return out
 
 
-def repeated(root, rows, case, cmd, err, later_items, early_sent=True, later_end=None, sub=None, later_rows=()):
+def repeated(root, rows, case, cmd, err, later_items, early_sent=True, later_end=None, sub=None, later_rows=(), early_x_t=None, later_log=True,
+             later_search_t=None, sub_end=()):
     """one earlier session (the same step failed, its task sent or not) and one later session with the unit at day 2, 12:00"""
     e, l = case + '-e', case + '-l'
     proj = P(root, 'p-' + case)
     proj.session(e, [('call', T(1, 10), case + '-u0', 'Bash', cmd, err)], mtime=1)
-    rows += [S(e + 't', T(1, 9, 59), e), X(e + 't', T(1, 10, 10), e) if early_sent else E('learn_skipped', e + 't', T(1, 10, 10), e, hook='Stop', reason='trivial_task')]
+    rows += [S(e + 't', T(1, 9, 59), e), X(e + 't', early_x_t or T(1, 10, 10), e) if early_sent else E('learn_skipped', e + 't', T(1, 10, 10), e, hook='Stop', reason='trivial_task')]
     items = later_items + [('call', T(2, 12), case + '-u1', 'Bash', cmd, err)]
     if sub:
         proj.session(l, [('call', T(2, 11), case + '-m0', 'Read', '', None)], mtime=2)
         proj.session(l, items, sub=sub, mtime=3)
     else:
         proj.session(l, items, mtime=2)
-    rows += [S(l + 't', T(2, 11, 59), l, **(later_rows[0] if later_rows else {}))]
-    rows += later_end if later_end is not None else [X(l + 't', T(2, 12, 10), l)]
-    rows += list(later_rows[1:])
+    if later_log:
+        rows += [S(l + 't', later_search_t or T(2, 11, 59), l, **(later_rows[0] if later_rows else {}))]
+        rows += later_end if later_end is not None else [X(l + 't', T(2, 12, 10), l)]
+        rows += list(later_rows[1:]) + list(sub_end)
     return case + '-u1'
 
 
@@ -151,16 +154,21 @@ def world(tmp_path_factory):
              S('k-fgate', T(1, 11), 'ks8', ret=2, fate={'shown': [], 'held_seen': [U(30)], 'held_budget': [U(32)]}),
              S('k-noids', T(1, 12), 'ks9', ret=2),
              S('k-machine', T(1, 13), 'ks10', ret=0, origin='peer')]
+    rows += [S('k-noret', T(1, 14), 'ks11')]
     for r in rows:
         if r['task_session_id'] == 'k-noids':
             del r['top_patterns']
+        if r['task_session_id'] == 'k-noret':
+            del r['patterns_returned']
     pa = projects
     u = {}
     # ---- kind A (hand-made causes)
     u['A1'] = repeated(pa, rows, 'a1', 'ca run', 'ca: bad thing', [])
     u['A2'] = repeated(pa, rows, 'a2', 'cb run', 'cb: bad thing', [])
     u['A3'] = repeated(pa, rows, 'a3', 'cc run', 'cc: bad thing', [], later_rows=[{'ret': 2, 'top': [U(903), U(5)]}])
-    u['A4'] = repeated(pa, rows, 'a4', 'cd run', 'cd: bad thing', [], sub='s4', later_rows=[{'inj': 1, 'shown': [U(904)]}])
+    u['A4'] = repeated(pa, rows, 'a4', 'cd run', 'cd: bad thing', [], sub='s4', later_rows=[
+        {'inj': 1, 'shown': [U(904)]}, {'event': 'search', 'hook': 'SubagentStart', 'timestamp': T(2, 11, 59, 40), 'session_id': 'a4-l',
+                                        'patterns_injected': 0, 'patterns_returned': 1, 'top_patterns': [{'id': U(904)}]}])
     u['ALATE'] = repeated(pa, rows, 'al', 'cf run', 'cf: bad thing', [], later_rows=[{}, A(T(2, 12, 0, 5), 'al-l', 9000, shown=True, delivered_step=2)])
     u['A5'] = repeated(pa, rows, 'a5', 'ce run', 'ce: bad thing', [('lessons', T(2, 11, 59, 30), [(U(905), FIT('ce'))])])
     u['A6'] = repeated(pa, rows, 'a6', 'cg run', 'cg: bad thing', [('lessons', T(2, 11, 59, 30), [(U(906), FIT('cg'))])],
@@ -174,9 +182,9 @@ def world(tmp_path_factory):
     rows += [S('ar-lt', T(2, 11, 59), 'ar-l'), X('ar-lt', T(2, 12, 10), 'ar-l')]
     # ---- kind B (the step key)
     pb = projects
-    u['B6'] = repeated(pb, rows, 'b6', 'zed one', 'boom', [('lessons', T(2, 11, 59, 30), [(U(950), 'use zed with care')])],
+    u['B6'] = repeated(pb, rows, 'b6', 'zed one', 'boom', [('lessons', T(2, 11, 59, 30), [(U(950), 'use `zed` with care')])],
                        later_end=[X('b6-lt', T(2, 12, 10), 'b6-l', used=[U(950)])])
-    u['B5'] = repeated(pb, rows, 'b5', 'yak one', 'boom', [('lessons', T(2, 11, 59, 30), [(U(951), 'use yak with care')])])
+    u['B5'] = repeated(pb, rows, 'b5', 'yak one', 'boom', [('lessons', T(2, 11, 59, 30), [(U(951), 'use `yak` with care')])])
     u['BOTHER'] = repeated(pb, rows, 'bo', 'xen one', 'boom', [('lessons', T(2, 11, 59, 30), [(U(952), 'unrelated words')])])
     u['BNONE'] = repeated(pb, rows, 'bn', 'wok one', 'boom', [])
     u['BLATE'] = repeated(pb, rows, 'bl', 'vim one', 'boom', [], later_rows=[{}, A(T(2, 12, 0, 5), 'bl-l', 9000, timed_out=True, ok=False)])
@@ -186,6 +194,38 @@ def world(tmp_path_factory):
     P(projects, 'p-bf').session('bf-l', [('call', T(2, 12), 'bf-u1', 'Bash', 'sol one', 'boom')], mtime=6)
     rows += [S('bf-lt', T(2, 11, 59), 'bf-l'), X('bf-lt', T(2, 12, 10), 'bf-l')]
     P(projects, 'p-tmp').session('tmp-l', [('call', T(2, 12), 'tmp-u1', 'Bash', 'zed one', 'boom')], cwd='/tmp/x', mtime=7)   # a test run: left out
+    # ---- review round: one case per finding
+    named = lambda w, n: [('lessons', T(2, 11, 59, 30), [(U(n), 'run `%s` with care' % w)])]  # noqa: E731
+    u['SENTTIME'] = repeated(pb, rows, 'st', 'pip one', 'boom', [], early_x_t=T(1, 9, 59, 59))           # the learn row lies BEFORE the earlier failure
+    u['NOUSEDIDS'] = repeated(pb, rows, 'nu', 'zip one', 'boom', named('zip', 960),
+                              later_end=[{k: v for k, v in X('nu-lt', T(2, 12, 10), 'nu-l', used=[U(960)]).items() if k != 'used_ids'}])
+    u['NOLOG'] = repeated(pb, rows, 'nl', 'tar one', 'boom', named('tar', 961), later_log=False)
+    u['SUBNOLOG'] = repeated(pb, rows, 'sn', 'rsync one', 'boom', named('rsync', 962), sub='s9')
+    u['NOTASK'] = repeated(pb, rows, 'nt', 'curl one', 'boom', named('curl', 963), later_search_t=T(2, 12, 30))
+    u['MAKE'] = repeated(pb, rows, 'mk', 'make one', 'boom', named('make', 964))
+    u['LS'] = repeated(pb, rows, 'lz', 'ls one', 'boom', named('ls', 965))
+    u['DIGITAL'] = repeated(pb, rows, 'dg', 'git one', 'boom', [('lessons', T(2, 11, 59, 30), [(U(966), 'a digital note, see git-lfs docs')])])
+    u['GITCODE'] = repeated(pb, rows, 'gc', 'git two', 'boom', [('lessons', T(2, 11, 59, 30), [(U(967), 'before `git push` pull')])])
+    pr = P(projects, 'p-rd')                                                                              # a file tool: no program word
+    pr.session('rd-e', [('call', T(1, 10), 'rd-u0', 'Read', '', 'boom')], mtime=1)
+    pr.session('rd-l', [('lessons', T(2, 11, 59, 30), [(U(968), 'read the file first')]), ('call', T(2, 12), 'rd-u1', 'Read', '', 'boom')], mtime=2)
+    rows += [S('rd-et', T(1, 9, 59), 'rd-e'), X('rd-et', T(1, 10, 10), 'rd-e'), S('rd-lt', T(2, 11, 59), 'rd-l'), X('rd-lt', T(2, 12, 10), 'rd-l')]
+    u['READ'] = 'rd-u1'
+    ps = P(projects, 'p-sp')                                                                              # a sub-agent repeats its parent's failure
+    ps.session('sp-l', [('call', T(2, 11), 'sp-u0', 'Bash', 'qux one', 'boom')], mtime=2)
+    ps.session('sp-l', [('call', T(2, 12), 'sp-u1', 'Bash', 'qux one', 'boom')], sub='s1', mtime=3)
+    rows += [S('sp-lt', T(2, 10, 59), 'sp-l'), X('sp-lt', T(2, 12, 10), 'sp-l')]
+    u['SUBPARENT'] = 'sp-u1'
+    u['LATEOTHER'] = repeated(pb, rows, 'lo', 'nim one', 'boom', [], later_rows=[{}, A(T(2, 12, 0, 5), 'lo-l', 3700000, timed_out=True, ok=False),
+                              S('lo-prev', T(2, 10, 50), 'lo-l')])                                     # the action search started in the task before
+    u['ATEXT'] = repeated(pa, rows, 'at', 'cj run', 'cj: bad thing', [],
+                          later_rows=[{'inj': 1, 'fate': {'shown': [U(908)]}}])                         # the row says shown, the transcript has no text
+    P(projects, 'p-www').session('www-l', [('call', T(2, 12), 'www-u1', 'Bash', 'sol two', 'boom')], cwd='/var/www/app', mtime=8)
+    rows += [S('www-lt', T(2, 11, 59), 'www-l')]
+    P(projects, 'p-id').session('id-l', [('call', T(1, 0, 30), 'toolu_bad ' + M + ' words', 'Bash', 'odd one', 'boom')], mtime=1)
+    rows += [S('task ' + M + ' sentence', T(1, 0, 10), 'id-l', ret=0)]
+    bad = P(projects, 'p-unread').session('ur-l', [('call', T(2, 12), 'ur-u1', 'Bash', 'sol three', 'boom')], mtime=9)
+    bad.chmod(0)
     log = root / 'log.jsonl'
     log.write_text(''.join(json.dumps(r) + '\n' for r in rows))
     stock = root / 'stock.json'
@@ -212,7 +252,7 @@ def task(res, tid):
 @pytest.mark.parametrize('tid,station', [
     ('k-nothing', 'server returned nothing'), ('k-gate', '3'), ('k-seen', '4'), ('k-cut', '7 ids_not_logged'), ('k-unused', '5'),
     ('k-first', 'used'), ('k-open', '7 no_end_row'), ('k-skip', '7 learn_skipped'), ('k-late', 'came too late'),
-    ('k-fseen', '4'), ('k-fgate', '3'), ('k-noids', '7 ids_not_logged')])
+    ('k-fseen', '4'), ('k-fgate', '3'), ('k-noids', '7 ids_not_logged'), ('k-noret', '7 returned_not_logged')])
 def test_main_task_station(world, tid, station):
     assert task(world['res'], tid)['station'] == station
 
@@ -239,15 +279,15 @@ def test_kind_b_class(world, case, station):
 
 def test_first_time_refused_no_key_and_test_runs(world):
     r = world['res']
-    assert unit(r, 'af-u1')['station'] == 'first time' and unit(r, 'bf-u1')['station'] == 'first time'
+    assert unit(r, 'af-u1')['station'] == st.FIRST and unit(r, 'bf-u1')['station'] == st.FIRST
     assert unit(r, world['u']['BNOKEY'])['station'] == '7 key_not_logged'
     assert r['read']['refused'] == 1 and not any(x['id'] == 'ar-u1' for x in r['units'])
     assert not any(x['id'] == 'tmp-u1' for x in r['units']) and r['read']['sessions_left_out_test_runs'] == 1
-    assert {x['station'] for x in r['units'] if x['id'].endswith('-u0') and not x['id'].startswith('bk')} == {'first time'}  # the earlier occurrences themselves
+    assert {x['station'] for x in r['units'] if x['id'].endswith('-u0') and not x['id'].startswith(('bk', 'sp'))} == {st.FIRST}  # the earlier occurrences
     assert r['read']['failed'] == len(r['units']) and r['read']['refused'] == 1
 
 
-# ---------------- the task rule moved from the measuring tool taskcount.py: same numbers on the same made-up rows ----------------
+# ---------------- the task rule moved from the earlier standalone count: same numbers on the same made-up rows ----------------
 def _tc_rows():
     t = lambda h, m: '2026-01-01T%02d:%02d:00.000Z' % (h, m)  # noqa: E731
     s = lambda tid, ts, sess='s1', origin='composer', inj=1, ret=None, **kw: dict(  # noqa: E731
@@ -271,8 +311,8 @@ def _tc_rows():
     return rows
 
 
-def test_task_rule_equals_taskcount():
-    """golden numbers: taskcount.analyze(rows, '2026-01-01T10:00:00Z', '2026-01-01T11:00:00Z', [('…10:44:00Z', '…10:45:30Z')], 60) on these rows"""
+def test_task_rule_equals_the_earlier_count():
+    """golden numbers of the earlier standalone count on these rows: analyze(rows, '2026-01-01T10:00:00Z', '2026-01-01T11:00:00Z', [('…10:44:00Z', '…10:45:30Z')], 60) on these rows"""
     pt = st.main_tasks(_tc_rows(), '2026-01-01T10:00:00Z', '2026-01-01T11:00:00Z', [('2026-01-01T10:44:00Z', '2026-01-01T10:45:30Z')], 60)
     assert len(pt) == 12
     c = {k: sum(1 for p in pt.values() if p['cls'] == k) for k in st.CLASSES}
@@ -358,8 +398,10 @@ def _holds(text, hashes):
 
 
 def test_shipped_code_and_fixtures_hold_no_private_material():
-    for f in (UT / 'ace_stations.py', Path(__file__)):
+    import re as _re
+    for f in (UT / 'ace_stations.py', UT / 'ace_insights_analyzer.py', Path(__file__)):
         s = f.read_text()
+        assert not _re.search(r'\b(?:org|prj)_[A-Za-z0-9]{7,}', s), f.name  # made-up fixtures use none
         assert ('/Us' + 'ers/') not in s and ('/ho' + 'me/') not in s, f.name
         assert not _holds(s, PRIVATE_H), f.name
 
@@ -386,3 +428,213 @@ def test_a_fitting_stock_lesson_without_its_creation_time_is_not_guessed(world):
     res = st.stations([json.loads(x) for x in world['log'].read_text().splitlines()], sorted(str(x) for x in world['projects'].iterdir()), START, END,
                       causes=st.load_causes(str(world['causes'])), stock=stock, keyer=fake_keyer, now=NOW)
     assert unit(res, world['u']['A2'])['station'] == '7 time_not_logged'
+
+
+# ---------------- review round ----------------
+@pytest.mark.parametrize('case,station', [
+    ('SENTTIME', 'earlier occurrence not sent'), ('NOUSEDIDS', '7 ids_not_logged'), ('NOLOG', '7 no_log_for_session'),
+    ('SUBNOLOG', '7 subagent_not_in_log'), ('NOTASK', '7 task_not_found_for_call'), ('MAKE', st.B_COMMON), ('LS', st.B_COMMON),
+    ('DIGITAL', st.B_OTHER), ('GITCODE', 'B5'), ('READ', st.B_COMMON), ('SUBPARENT', st.SAME_SESSION), ('LATEOTHER', st.B_NONE),
+    ('ATEXT', '7 text_not_logged')])
+def test_review_cases(world, case, station):
+    assert unit(world['res'], world['u'][case])['station'] == station
+
+
+def test_var_www_is_no_test_run_and_unreadable_is_counted(world):
+    assert unit(world['res'], 'www-u1')['station'] == st.FIRST
+    assert world['res']['read']['transcripts_unreadable'] == 1
+
+
+def test_names_program_is_a_command_token():
+    assert st.names_program('Bash:git push', 'before `git push` pull') and st.names_program('Bash:git', '$ git status')
+    assert st.names_program('Bash:git', 'git status first')
+    assert not st.names_program('Bash:git', 'a digital note') and not st.names_program('Bash:git', 'see git-lfs docs')
+    assert not st.names_program('Bash:git', 'we use git here')  # prose, not a command-like token
+    assert st.program_testable('Bash:git') and not st.program_testable('Bash:make') and not st.program_testable('Bash:ls')
+    assert not st.program_testable('Read') and not st.program_testable('Bash:go')
+
+
+def test_ids_are_shown_only_in_a_strict_shape():
+    assert st.safe_id(U(1)) == U(1) and st.safe_id('toolu_01AbC') == 'toolu_01AbC'
+    for bad in ('toolu_bad words', 'task ' + M, 'x' * 300, None, ['a'], 'toolu_' + 'a' * 100):
+        assert st.safe_id(bad) == 'id withheld'
+
+
+def test_cli_ids_withheld_header_and_history(world, tmp_path):
+    rc, out, js = _cli(world)
+    assert 'id withheld' in out and 'id withheld' in js and M not in out + js
+    assert 'history 30 days' in out
+
+
+def test_malformed_lines_are_skipped_and_counted(tmp_path):
+    d = tmp_path / 'proj'
+    d.mkdir()
+    lines = [{'type': 'user', 'cwd': '/w', 'sessionId': 'm1', 'timestamp': T(2, 1)},
+             {'type': 'user', 'sessionId': 'm1', 'timestamp': T(2, 1), 'message': {'content': [{'type': 'tool_result', 'tool_use_id': ['x'], 'is_error': True}]}},
+             {'type': 'attachment', 'sessionId': 'm1', 'timestamp': T(2, 1), 'attachment': '<ace-patterns shown="1"> - x'},
+             {'type': 'assistant', 'sessionId': 'm1', 'timestamp': T(2, 2), 'message': {'content': [{'type': 'tool_use', 'id': 'toolu_1', 'name': 'Bash', 'input': {'command': 'zed'}}]}},
+             {'type': 'user', 'sessionId': 'm1', 'timestamp': T(2, 2), 'message': {'content': [{'type': 'tool_result', 'tool_use_id': 'toolu_1', 'is_error': True, 'content': 'boom'}]}}]
+    (d / 'm1.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in lines) + 'not json at all\n')
+    rows = [S('m1t', T(2, 0), 'm1', origin=['x']), S('m2t', T(2, 0), 'm1', searched_origin={'a': 1})]
+    res = st.stations(rows, [str(d)], START, END, keyer=fake_keyer)
+    assert res['read']['lines_skipped'] >= 2 and len(res['units']) == 1
+    assert {t['group'] for t in res['tasks']} == {st.OTHER}
+
+
+def test_unreadable_subagent_folder_prints_no_path(tmp_path, capsys):
+    d = tmp_path / 'proj'
+    (d / 's1' / 'subagents').mkdir(parents=True)
+    (d / 's1' / 'subagents').chmod(0)
+    try:
+        assert st.transcript_files([str(d)], None) == []
+    finally:
+        (d / 's1' / 'subagents').chmod(0o700)
+    o = capsys.readouterr()
+    assert str(tmp_path) not in o.out + o.err
+
+
+def test_text_parsing_grows_linearly():
+    import time
+    def cost(n):
+        s = ('<ace-patterns-x' + ' a' * 50) * n + '\n' + (' ' * 40 + '-') * n
+        t0 = time.perf_counter()
+        for _ in range(3):
+            st.lesson_entries(s)
+            st.delivered_text(s)
+        return time.perf_counter() - t0
+    cost(200)
+    a, b = min(cost(2000) for _ in range(2)), min(cost(4000) for _ in range(2))
+    assert b / max(a, 1e-6) < 3.0, (a, b)
+
+
+def _many(n, sessions, root):
+    d = root / ('g%d' % n)
+    d.mkdir(parents=True)
+    rows = []
+    per = n // sessions
+    for k in range(sessions):
+        sid = 'g%d-%d' % (n, k)
+        lines = [{'type': 'user', 'cwd': '/w', 'sessionId': sid, 'timestamp': T(2, 0)}]
+        for i in range(per):
+            ts = '2026-01-02T%02d:%02d:%02d.000Z' % (1 + k * 20 // sessions, (i // 60) % 60, i % 60)
+            uid = 'toolu_%d%05d%05d' % (n, k, i)
+            lines += [{'type': 'assistant', 'sessionId': sid, 'timestamp': ts, 'message': {'content': [{'type': 'tool_use', 'id': uid, 'name': 'Bash', 'input': {'command': 'zed x'}}]}},
+                      {'type': 'user', 'sessionId': sid, 'timestamp': ts, 'message': {'content': [{'type': 'tool_result', 'tool_use_id': uid, 'is_error': True, 'content': 'boom'}]}}]
+        (d / (sid + '.jsonl')).write_text(''.join(json.dumps(x) + '\n' for x in lines))
+        rows += [S(sid + 't', T(2, 0, k % 60), sid), X(sid + 't', T(2, 23), sid)]
+        rows += [S(sid + 'x%d' % j, T(2, 0, k % 60, j % 60), sid) for j in range(10)]
+    return rows, [str(d)]
+
+
+def test_kind_ii_grows_near_linearly(tmp_path):
+    import time
+    def cost(n):
+        rows, dirs = _many(n, 100, tmp_path / str(time.time_ns()))
+        t0 = time.perf_counter()
+        st.stations(rows, dirs, START, END, keyer=fake_keyer)
+        return time.perf_counter() - t0
+    a = cost(2000)
+    b = cost(4000)
+    assert b / max(a, 1e-6) < 3.0, (a, b)  # linear doubles; the old walk grew fourfold
+
+
+def test_key_helper_failure_is_reported(world, tmp_path):
+    h = tmp_path / 'bad.py'
+    h.write_text('#!%s\nimport sys\nsys.exit(3)\n' % sys.executable)
+    h.chmod(0o700)
+    rc, out, js = _cli(world, '--key-helper', str(h))
+    assert json.loads(js)['read']['key_helper_failed'] > 0 and 'key helper failed' in out
+
+
+def test_no_transcripts_and_config_dir(world, tmp_path, monkeypatch):
+    import contextlib
+    import io
+    e = tmp_path / 'empty'
+    e.mkdir()
+    o = io.StringIO()
+    with contextlib.redirect_stdout(o):
+        ai.main(['--mode', 'stations', '--logs', str(world['log']), '--transcripts', str(e), '--start', START, '--end', END, '--now', NOW])
+    assert 'no transcripts found for this project' in o.getvalue()
+    monkeypatch.setenv('CLAUDE_CONFIG_DIR', str(tmp_path / 'cfg'))
+    assert st.project_dir_of('/a/b') == str(tmp_path / 'cfg' / 'projects' / '-a-b')
+
+
+def test_json_is_private_and_never_through_a_link(world, tmp_path):
+    import contextlib
+    import io
+    target = tmp_path / 'target.json'
+    target.write_text('keep')
+    link = tmp_path / 'link.json'
+    link.symlink_to(target)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = ai.main(['--mode', 'stations', '--logs', str(world['log']), '--transcripts', str(world['projects'] / 'p-af'),
+                      '--start', START, '--end', END, '--now', NOW, '--json', str(link)])
+    assert target.read_text() == 'keep' and rc != 0
+    j = tmp_path / 'open.json'
+    j.write_text('{}')
+    j.chmod(0o644)
+    with contextlib.redirect_stdout(io.StringIO()):
+        ai.main(['--mode', 'stations', '--logs', str(world['log']), '--transcripts', str(world['projects'] / 'p-af'),
+                 '--start', START, '--end', END, '--now', NOW, '--json', str(j)])
+    assert (j.stat().st_mode & 0o777) == 0o600
+
+
+def _frozen_rule(rows, start, end, excludes, grace):
+    """a frozen copy of the earlier standalone count's task rule (kept here, never imported): tid -> (end class, group, shown, has last, used)"""
+    import datetime as dt
+    cls_ = st.CLASSES
+    kind_ev = {'learn_skipped': cls_[2], 'machine_task_closed_by_peer': cls_[3], 'task_replaced': cls_[4], 'turn_dropped': cls_[5],
+               'session_end_pending': cls_[6], 'learn_deferred': cls_[7], 'turn_end': cls_[8]}
+    p = lambda x: dt.datetime.fromisoformat(x.replace('Z', '+00:00'))  # noqa: E731
+    s0, e0 = p(start), p(end)
+    xs = [(p(a), p(b)) for a, b in excludes]
+    lim = e0 + dt.timedelta(minutes=grace)
+    exc = lambda t: any(a <= t < b for a, b in xs)  # noqa: E731
+    tr = sorted(((p(r['timestamp']), i, r) for i, r in enumerate(rows)), key=lambda x: (x[0], x[1]))
+    ps = lambda r: r.get('event') == 'search' and r.get('hook') == 'UserPromptSubmit' and r.get('agent_type', 'main') in (None, 'main')  # noqa: E731
+    im = lambda r: r.get('hook') not in ('SubagentStop', 'SubagentStart') and r.get('agent_type', 'main') in (None, 'main')  # noqa: E731
+    first = {}
+    for t, _, r in tr:
+        if ps(r) and r.get('task_session_id') and r['task_session_id'] not in first:
+            first[r['task_session_id']] = (t, r)
+    tasks = [k for k, (t, _) in first.items() if s0 <= t < e0 and not exc(t)]
+    out = {}
+    for tid in tasks:
+        trs = [(t, r) for t, _, r in tr if not exc(t) and t <= lim and r.get('task_session_id') == tid]
+        kinds, ex = {}, []
+        for t, r in trs:
+            if r.get('event') == 'execution' and im(r):
+                ex.append(r)
+                kinds.setdefault(cls_[1] if r.get('partial') else cls_[0], []).append(r)
+            elif r.get('event') in kind_ev and im(r):
+                kinds.setdefault(kind_ev[r['event']], []).append(r)
+        c = next((k for k in cls_ if k in kinds), cls_[-1])
+        full, part = [x for x in ex if not x.get('partial')], [x for x in ex if x.get('partial')]
+        last = full[-1] if c == cls_[0] else part[-1] if c == cls_[1] else None
+        o = first[tid][1].get('searched_origin') or first[tid][1].get('origin')
+        g = st.PERSON if o in ('composer', 'bridge') else st.MACHINE if o in ('peer', 'peer-send-message', 'coordinator', 'scheduled-trigger', 'task-notification', 'hand-back') else st.OTHER
+        u = last is not None and ((last.get('used_ids_count') if isinstance(last.get('used_ids_count'), int) else len(last.get('used_ids') or [])) > 0)
+        out[tid] = (c, g, any((r.get('patterns_injected') or 0) > 0 for t, r in trs if ps(r)), last is not None, u)
+    return out
+
+
+def test_task_rule_equals_the_frozen_earlier_rule_on_random_rows():
+    import random
+    rnd = random.Random(20261230)
+    evs = ['search', 'search', 'execution', 'learn_skipped', 'task_replaced', 'turn_end', 'learn_deferred', 'turn_dropped', 'session_end_pending',
+           'machine_task_closed_by_peer', 'partial_trace_taken']
+    for _ in range(200):
+        rows = []
+        for i in range(rnd.randint(1, 40)):
+            r = {'event': rnd.choice(evs), 'timestamp': '2026-01-01T%02d:%02d:00.000Z' % (rnd.randint(9, 12), rnd.randint(0, 59)),
+                 'task_session_id': rnd.choice('abcdefg'), 'session_id': rnd.choice(('s1', 's2')),
+                 'hook': rnd.choice(('UserPromptSubmit', 'Stop', 'SubagentStop', None)), 'agent_type': rnd.choice(('main', 'main', None, 'x')),
+                 'searched_origin': rnd.choice(('composer', 'peer', None)), 'patterns_injected': rnd.randint(0, 2)}
+            if r['event'] == 'execution':
+                r['partial'] = rnd.random() < 0.3
+                r['used_ids_count'] = rnd.randint(0, 2)
+            rows.append(r)
+        ex = [('2026-01-01T10:40:00Z', '2026-01-01T10:45:00Z')]
+        got = {k: (v['cls'], v['group'], v['shown'], v['last'] is not None, v['used'])
+               for k, v in st.main_tasks(rows, '2026-01-01T10:00:00Z', '2026-01-01T11:00:00Z', ex, 60).items()}
+        assert got == _frozen_rule(rows, '2026-01-01T10:00:00Z', '2026-01-01T11:00:00Z', ex, 60)

@@ -1,11 +1,12 @@
 """--mode stations of the insights analyzer: for every main task of the window and for every failed step that repeats an earlier
 mistake, the ONE station where the lesson flow got stuck (the first that applies in the order below; 7 with a closed reason when a fact
 is missing). Reads the local relevance log and, read-only, local transcripts; prints and writes counts, closed words, timestamps,
-server versions and ids only: never a prompt, command, error or lesson text.
+server versions and ids of a strict shape only: never a prompt, command, error or lesson text.
 
 Optional local additions (none ships with the plugin): --causes (hand-made causes: call / error / two fit patterns), --stock-cache
 (lessons of the stock, fetched by a separate local script), --key-helper (a local program that prints the plugin's step key per call).
 Without them only the log and the transcripts are read: no network, no process."""
+import bisect
 import collections
 import datetime
 import json
@@ -13,7 +14,7 @@ import os
 import re
 import statistics
 
-# ---------------- the task rule (moved here from the model-free measuring tool): a main task = a task_session_id whose FIRST prompt
+# ---------------- the task rule (moved here from the earlier standalone count): a main task = a task_session_id whose FIRST prompt
 # search lies in the window and in no excluded span; rows of the task up to grace minutes after the end decide its end class ----------------
 CLASSES = ('learned, full trace', 'learned, partial trace', 'learn skipped', 'closed by a peer message (machine task)',
            'replaced', 'turn dropped', 'session end pending', 'deferred, not yet learned', 'turn ended, nothing else',
@@ -30,11 +31,25 @@ EMPTY_WORDS = ('no_use', 'unjudged', 'encode_timeout', 'scored_too_few')  # the 
 REASONS7 = ('ids_not_logged', 'returned_not_logged', 'no_end_row', 'learn_skipped', 'no_log_for_session', 'stock_not_asked', 'subagent_not_in_log',
             'task_not_found_for_call', 'transcript_unreadable', 'key_not_logged', 'time_not_logged', 'text_not_logged')
 LATE = 'came too late'
-ORDER_I = ('server returned nothing', '3', '4', LATE, '5', 'used') + tuple('7 ' + r for r in REASONS7)
-ORDER_A = ('first time', 'earlier occurrence not sent', '1', '2', '3', '4', LATE, '5', '6') + tuple('7 ' + r for r in REASONS7)
+FIRST = 'not seen before in the files read'
+SAME_SESSION = 'repeated inside the same session only (a sub-agent counts as its parent session)'
+NOT_SENT = 'earlier occurrence not sent'
 B_NAMES, B_OTHER, B_NONE = 'a lesson naming the program was shown before the call', 'lessons were shown, none names the program', 'no lessons shown before the call'
-ORDER_B = ('first time', 'earlier occurrence not sent', 'B5', 'B6', LATE, B_OTHER, B_NONE) + tuple('7 ' + r for r in REASONS7)
-TEST_DIRS = re.compile(r'^/(private/)?(var|tmp)(/|$)')
+B_COMMON = 'program word too common to test'
+ORDER_I = ('server returned nothing', '3', '4', LATE, '5', 'used') + tuple('7 ' + r for r in REASONS7)
+ORDER_A = (FIRST, SAME_SESSION, NOT_SENT, '1', '2', '3', '4', LATE, '5', '6') + tuple('7 ' + r for r in REASONS7)
+ORDER_B = (FIRST, SAME_SESSION, NOT_SENT, B_COMMON, 'B5', 'B6', LATE, B_OTHER, B_NONE) + tuple('7 ' + r for r in REASONS7)
+TEST_DIRS = re.compile(r'^/(?:private/)?(?:tmp|var/folders|var/tmp)(?:/|$)')
+CAP = 65536            # every text is cut to 64 KiB before any pattern runs
+LINE_MAX = 16 << 20    # a transcript line longer than 16 MiB is skipped (counted)
+WITHHELD = 'id withheld'
+_SAFE_ID = re.compile(r'(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|toolu_[A-Za-z0-9]{1,64})\Z')
+_UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z')
+
+
+def safe_id(v):
+    """an id only in a strict shape (a uuid, or toolu_ + letters / digits, bounded); anything else: the closed word"""
+    return v if isinstance(v, str) and _SAFE_ID.match(v) else WITHHELD
 
 
 def num(v):
@@ -63,6 +78,8 @@ def _malformed(r):
 
 def group_of(row):
     o = row.get('searched_origin') or row.get('origin')
+    if not isinstance(o, str):
+        return OTHER
     return PERSON if o in _PERSON_KINDS else MACHINE if o in _MACHINE_KINDS else OTHER
 
 
@@ -142,7 +159,6 @@ def version_at(t, versions):
 
 
 # ---------------- ids listed by a search / action row ----------------
-_ID = re.compile(r'^[A-Za-z0-9_.:-]{6,80}\Z')
 
 
 def row_ids(r):
@@ -175,7 +191,125 @@ def fate_word(f, i):
 
 
 # ---------------- kind I: the station of a main task, by its own prompt searches ----------------
-def _search_station(r, seen_before, seen_logged):
+
+
+# ---------------- the log by session, indexed once ----------------
+class Log:
+    def __init__(self, rows):
+        self.by_sess = collections.defaultdict(list)
+        for t, _, r in timed(rows):
+            if r.get('session_id'):
+                self.by_sess[r['session_id']].append((t, r))
+        self.starts = {}            # sid -> ([t], [tid]) of the task starts (first main UserPromptSubmit search / skip row per task)
+        self.by_task = collections.defaultdict(list)   # (sid, tid) -> [(t, row)]
+        self.ends_task = collections.defaultdict(list)  # (sid, tid) -> main execution rows
+        self.ends_agent = collections.defaultdict(list)  # (sid, agent) -> execution rows
+        self.skip_task, self.skip_agent = set(), set()
+        self.sent_task = collections.defaultdict(list)   # (sid, tid) -> times of sent rows
+        self.sent_agent = collections.defaultdict(list)
+        self.actions = {}            # sid -> ([t], [row])
+        self.searches = {}           # sid -> ([t], [row]) of search / action rows
+        self.first_shown = collections.defaultdict(dict)  # sid -> id -> first time a row delivered it
+        self.first_inject = {}       # sid -> first time a row injected lessons
+        self.first_unlisted = {}     # sid -> first time an injecting row listed no ids (no shown_ids, no fate)
+        self.project = {}
+        for sid, rs in self.by_sess.items():
+            st_t, st_id, seen, at, ar, sr_t, sr = [], [], set(), [], [], [], []
+            for t, r in rs:
+                tid, ev, ag = r.get('task_session_id'), r.get('event'), r.get('agent_id')
+                if sid not in self.project and isinstance(r.get('project_id'), str):
+                    self.project[sid] = r['project_id']
+                if tid and is_main(r) and ev in ('search', 'search_skipped') and r.get('hook') == 'UserPromptSubmit' and tid not in seen:
+                    seen.add(tid)
+                    st_t.append(t)
+                    st_id.append(tid)
+                if tid:
+                    self.by_task[(sid, tid)].append((t, r))
+                sent = (ev == 'execution' and r.get('learning_sent') is not False) or (ev == 'trace_sinked' and r.get('error') is None)
+                if ag is not None:
+                    if ev == 'execution':
+                        self.ends_agent[(sid, ag)].append(r)
+                    if ev == 'learn_skipped':
+                        self.skip_agent.add((sid, ag))
+                    if sent:
+                        self.sent_agent[(sid, ag)].append(t)
+                elif tid and is_main(r):
+                    if ev == 'execution':
+                        self.ends_task[(sid, tid)].append(r)
+                    if ev == 'learn_skipped':
+                        self.skip_task.add((sid, tid))
+                    if sent:
+                        self.sent_task[(sid, tid)].append(t)
+                if ev == 'action_trigger':
+                    at.append(t)
+                    ar.append(r)
+                if ev in ('search', 'action_trigger'):
+                    sr_t.append(t)
+                    sr.append(r)
+                    _, shown, f = row_ids(r)
+                    for i in shown:
+                        self.first_shown[sid].setdefault(i, t)
+                    if (r.get('patterns_injected') or 0) > 0 or shown:
+                        self.first_inject.setdefault(sid, t)
+                        if 'shown_ids' not in r and f is None:
+                            self.first_unlisted.setdefault(sid, t)
+            self.starts[sid] = (st_t, st_id)
+            self.actions[sid] = (at, ar)
+            self.searches[sid] = (sr_t, sr)
+
+    def task_of(self, sid, t):
+        """the main task the call at t lies in: the latest task whose first main prompt row lies at or before t"""
+        ts, ids = self.starts.get(sid, ([], []))
+        i = bisect.bisect_right(ts, t)
+        return ids[i - 1] if i else None
+
+    def shown_before(self, sid, i, t):
+        u = self.first_shown.get(sid, {}).get(i)
+        return u is not None and u < t
+
+    def end_row(self, sid, tid=None, agent=None):
+        """(execution row or None, skipped): main = the task's last main execution; sub-agent = the execution of its agent id"""
+        if agent is not None:
+            ex = self.ends_agent.get((sid, agent), [])
+            return (ex[-1] if ex else None), (sid, agent) in self.skip_agent
+        ex = self.ends_task.get((sid, tid), [])
+        return (ex[-1] if ex else None), (sid, tid) in self.skip_task
+
+    def sent(self, sid, tid, agent, t_fail):
+        """'sent' = an execution row with learning_sent not false, or a trace_sinked row without error, of the task (main) / of the agent id,
+        written at or after the failure"""
+        ts = self.sent_agent.get((sid, agent), []) if agent is not None else self.sent_task.get((sid, tid), []) if tid else []
+        return bool(ts) and ts[-1] >= t_fail
+
+    def in_flight(self, sid, tid, t, known=None):
+        """(late, time missing): an action search of the SAME task (its start lies in the task) that started at or before the step and
+        answered, gave up or delivered after it; kind A (known = fitting ids): only a row that lists a fitting id or carries no fate"""
+        ts, rs = self.actions.get(sid, ([], []))
+        missing = False
+        for j in range(bisect.bisect_right(ts, t), len(ts)):
+            u, r = ts[j], rs[j]
+            if (u - t).total_seconds() > 7200:
+                break
+            ms = r.get('search_ms')
+            if not num(ms):
+                if (u - t).total_seconds() <= 60 and self.task_of(sid, u) == tid:
+                    missing = True
+                continue
+            s0 = u - datetime.timedelta(milliseconds=ms)
+            if s0 > t or self.task_of(sid, s0) != tid:
+                continue
+            if not (r.get('timed_out') is True or r.get('task_ended') is True or r.get('shown') is True):
+                continue
+            if known is not None:
+                listed, _, f = row_ids(r)
+                if f is not None and not (listed & known):
+                    continue
+            return True, False
+        return False, missing
+
+
+# ---------------- kind I: the station of a main task, by its own prompt searches ----------------
+def _search_station(r, t, sid, log):
     """one prompt search that returned lessons and showed none"""
     if r.get('timed_out') is True:
         return LATE
@@ -188,18 +322,18 @@ def _search_station(r, seen_before, seen_logged):
             return '3'
         if 'held_task_ended' in held:
             return LATE
-    ret = r.get('patterns_returned')
-    top = r.get('top_patterns')
-    if not isinstance(top, list) or not seen_logged:
-        return '7 ids_not_logged' if seen_before or not isinstance(top, list) else '3'
+    ret, top = r.get('patterns_returned'), r.get('top_patterns')
+    had = log.first_inject.get(sid) is not None and log.first_inject[sid] < t
+    unl = log.first_unlisted.get(sid)
+    if not isinstance(top, list) or (had and unl is not None and unl < t):
+        return '7 ids_not_logged' if had or not isinstance(top, list) else '3'
     ids = [p.get('id') for p in top if isinstance(p, dict) and isinstance(p.get('id'), str)]
-    if not seen_before or any(i not in seen_before for i in ids):
+    if not had or any(not log.shown_before(sid, i, t) for i in ids):
         return '3'
     return '4' if num(ret) and ret <= len(ids) and ids else '7 ids_not_logged'
 
 
-def task_station(p, session_rows):
-    """session_rows: (t, row) of the task's session, time order"""
+def task_station(p, log):
     sts = [r for _, r in p['searches_t']]
     if any(r.get('timed_out') is True for r in sts) and not p['shown']:
         return LATE
@@ -212,38 +346,39 @@ def task_station(p, session_rows):
         return 'server returned nothing'
     if all(r.get('patterns_returned') is None and r.get('fate') is None for _, r in got):
         return '7 returned_not_logged'
-    res = []
-    for t, r in got:
-        earlier = [x for u, x in session_rows if u < t and x.get('event') in ('search', 'action_trigger')]
-        seen = set().union(*[row_ids(x)[1] for x in earlier]) if earlier else set()
-        had = any((x.get('patterns_injected') or 0) > 0 or row_ids(x)[1] for x in earlier)
-        logged = all('shown_ids' in x or isinstance(x.get('fate'), dict) for x in earlier if (x.get('patterns_injected') or 0) > 0)
-        res.append(_search_station(r, seen if had else set(), logged))
+    res = [_search_station(r, t, p['sess'], log) for t, r in got]
     det = [x for x in res if not x.startswith('7')]
     return min(det, key=ORDER_I.index) if det else res[0]
 
 
 # ---------------- transcripts ----------------
+def projects_base():
+    c = os.environ.get('CLAUDE_CONFIG_DIR')
+    return os.path.join(c, 'projects') if c else os.path.expanduser('~/.claude/projects')
+
+
 def project_dir_of(cwd, base=None):
-    """~/.claude/projects/<the working folder with every character other than a letter or digit as '-'>"""
-    base = base or os.path.expanduser('~/.claude/projects')
-    return os.path.join(base, re.sub(r'[^A-Za-z0-9]', '-', cwd))
+    """<config dir>/projects/<the working folder with every character other than a letter or digit as '-'>"""
+    return os.path.join(base or projects_base(), re.sub(r'[^A-Za-z0-9]', '-', cwd))
+
+
+def _listdir(d):
+    try:
+        return os.listdir(d)
+    except OSError:  # never a path in a message
+        return []
 
 
 def transcript_files(dirs, newer_than):
     out = []
     for d in dirs:
-        try:
-            names = os.listdir(d)
-        except OSError:
-            continue
-        for n in names:
+        for n in _listdir(d):
             f = os.path.join(d, n)
             if n.endswith('.jsonl') and os.path.isfile(f):
                 out.append(f)
             elif os.path.isdir(os.path.join(f, 'subagents')):
                 sd = os.path.join(f, 'subagents')
-                out += [os.path.join(sd, g) for g in os.listdir(sd) if g.endswith('.jsonl')]
+                out += [os.path.join(sd, g) for g in _listdir(sd) if g.endswith('.jsonl')]
     res = []
     for f in out:
         try:
@@ -255,92 +390,147 @@ def transcript_files(dirs, newer_than):
     return [f for _, f in sorted(res)]
 
 
-_ENTRY = re.compile(r'^\s*-\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b(.*)$', re.M)
-_BLOCK = re.compile(r'<ace-patterns[a-z-]*\b[^>]*>(.*?)(</ace-patterns[a-z-]*>|$)', re.S)
-
-
 def _text(c):
     if isinstance(c, str):
-        return c
+        return c[:CAP]
     if isinstance(c, list):
-        return '\n'.join(x if isinstance(x, str) else str(x.get('text', '')) if isinstance(x, dict) else '' for x in c)
+        return '\n'.join(x if isinstance(x, str) else str(x.get('text', '')) if isinstance(x, dict) else '' for x in c)[:CAP]
     return ''
 
 
+def _blocks(s):
+    """(header, body) of every lesson block, by plain find (linear): a header is at most 400 characters"""
+    i = 0
+    while True:
+        i = s.find('<ace-patterns', i)
+        if i < 0:
+            return
+        j = s.find('>', i, i + 400)
+        if j < 0:
+            i += 13
+            continue
+        k = s.find('</ace-patterns', j)
+        yield s[i:j], s[j + 1:k if k >= 0 else len(s)]
+        i = j + 1 if k < 0 else k + 14
+
+
+def delivered_text(s):
+    """a delivered lesson text: a block whose header carries shown="""
+    return any('shown=' in h for h, _ in _blocks(s[:CAP]))
+
+
 def lesson_entries(s):
-    """[(id, text)] of the lesson blocks in a delivered text (the text stays inside the process)"""
+    """[(id, text)] of the lesson blocks in a delivered text (the text stays inside the process); linear"""
     out = []
-    for b in _BLOCK.finditer(s):
-        out += [(m.group(1), m.group(2)) for m in _ENTRY.finditer(b.group(1))]
+    for _, body in _blocks(s[:CAP]):
+        for line in body.split('\n'):
+            x = line.lstrip()
+            if not x.startswith('-'):
+                continue
+            x = x[1:].lstrip()
+            if len(x) >= 36 and _UUID.match(x[:36]):
+                out.append((x[:36], x[36:]))
     return out
 
 
 def read_transcript(path):
-    """{sid, sub, agent, project, cwd, calls: [...], lessons: [(t, [(id, text)])]} or None when unreadable"""
+    """{sid, sub, agent, project, cwd, calls: [...], lessons: [(t, [(id, text)])], skipped} or None when unreadable"""
     sub = os.sep + 'subagents' + os.sep in path
     agent = re.sub(r'^agent-|\.jsonl$', '', os.path.basename(path)) if sub else None
     proj = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(path))) if sub else os.path.dirname(path))
     sid = os.path.basename(os.path.dirname(os.path.dirname(path))) if sub else os.path.basename(path)[:-6]
-    d = {'sid': sid, 'sub': sub, 'agent': agent, 'project': proj, 'cwd': None, 'calls': [], 'lessons': [], 'path': path}
+    d = {'sid': sid, 'sub': sub, 'agent': agent, 'project': proj, 'cwd': None, 'calls': [], 'lessons': [], 'skipped': 0}
     open_ = {}
     try:
         fh = open(path, encoding='utf-8', errors='replace')
     except OSError:
         return None
     with fh:
-        for line in fh:
-            if d['cwd'] is None and '"cwd"' in line:
-                m = re.search(r'"cwd":\s*"((?:[^"\\]|\\.)*)"', line)
-                if m:
-                    d['cwd'] = m.group(1)
-                    if TEST_DIRS.match(d['cwd']):
-                        d['test_run'] = True
-                        return d
-            if '<ace-patterns' not in line and '"tool_use' not in line and '"tool_result' not in line:
-                continue
-            if line.startswith('{"type":"api-request'):
-                continue
-            try:
-                j = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(j, dict):
-                continue
-            t = P(j.get('timestamp'))
-            typ = j.get('type')
-            if '<ace-patterns' in line and t is not None:
-                txt = ''
-                if typ == 'attachment' and str((j.get('attachment') or {}).get('type', '')).startswith('hook_'):
-                    a = j['attachment']
-                    txt = _text(a.get('content')) or str(a.get('stdout') or '')
-                elif typ == 'user':
-                    c = (j.get('message') or {}).get('content')
-                    txt = c if isinstance(c, str) else '\n'.join(x.get('text', '') for x in c if isinstance(x, dict) and x.get('type') == 'text') if isinstance(c, list) else ''
-                    if not re.search(r'<ace-patterns[a-z-]*[^>]*shown=', txt):
-                        txt = ''
-                if txt:
-                    e = lesson_entries(txt)
-                    if e:
-                        d['lessons'].append((t, e))
-            if typ not in ('assistant', 'user'):
-                continue
-            c = (j.get('message') or {}).get('content')
-            for x in c if isinstance(c, list) else []:
-                if not isinstance(x, dict):
+        try:
+            for line in fh:
+                if len(line) > LINE_MAX:
+                    d['skipped'] += 1
                     continue
-                if x.get('type') == 'tool_use' and isinstance(x.get('id'), str):
-                    open_[x['id']] = {'id': x['id'], 'tool': str(x.get('name')), 'input': x.get('input') if isinstance(x.get('input'), dict) else {}, 't': t}
-                elif x.get('type') == 'tool_result' and x.get('tool_use_id') in open_:
-                    call = open_.pop(x['tool_use_id'])
-                    pd = j.get('permissionDecision') if isinstance(j.get('permissionDecision'), dict) else {}
-                    call['refused'] = j.get('toolDenialKind') is not None or pd.get('decision') == 'reject'
-                    call['failed'] = x.get('is_error') is True
-                    if call['failed']:
-                        call['result'] = _text(x.get('content'))
-                    else:
-                        call['input'] = None
-                    d['calls'].append(call)
+                try:
+                    if _line(d, line, open_):
+                        return d
+                except (ValueError, TypeError, AttributeError, KeyError, RecursionError):
+                    d['skipped'] += 1
+        except OSError:
+            return None
     return d
+
+
+def _line(d, line, open_):
+    """one transcript line; True = a test run (stop reading)"""
+    if d['cwd'] is None and '"cwd"' in line:
+        m = re.search(r'"cwd":\s*"([^"\\]{0,4096})"', line)
+        if m:
+            d['cwd'] = m.group(1)
+            if TEST_DIRS.match(d['cwd']):
+                d['test_run'] = True
+                return True
+    has_l = '<ace-patterns' in line
+    if not has_l and '"tool_use' not in line and '"tool_result' not in line:
+        return False
+    if line.startswith('{"type":"api-request'):
+        return False
+    try:
+        j = json.loads(line)
+    except ValueError:
+        d['skipped'] += 1
+        return False
+    if not isinstance(j, dict):
+        d['skipped'] += 1
+        return False
+    t = P(j.get('timestamp'))
+    typ = j.get('type')
+    if has_l and t is not None:
+        txt = ''
+        a = j.get('attachment')
+        if typ == 'attachment':
+            if not isinstance(a, dict):
+                d['skipped'] += 1
+            elif str(a.get('type', '')).startswith('hook_'):
+                txt = _text(a.get('content')) or str(a.get('stdout') or '')[:CAP]
+        elif typ == 'user':
+            c = (j.get('message') or {}).get('content') if isinstance(j.get('message'), dict) else None
+            txt = (c[:CAP] if isinstance(c, str) else '\n'.join(str(x.get('text', '')) for x in c if isinstance(x, dict) and x.get('type') == 'text')[:CAP]
+                   if isinstance(c, list) else '')
+            if not delivered_text(txt):
+                txt = ''
+        if txt:
+            e = lesson_entries(txt)
+            if e:
+                d['lessons'].append((t, e))
+    if typ not in ('assistant', 'user'):
+        return False
+    msg = j.get('message') if isinstance(j.get('message'), dict) else {}
+    c = msg.get('content')
+    for x in c if isinstance(c, list) else []:
+        if not isinstance(x, dict):
+            continue
+        if x.get('type') == 'tool_use' and isinstance(x.get('id'), str):
+            inp = x.get('input') if isinstance(x.get('input'), dict) else {}
+            open_[x['id']] = {'id': x['id'], 'tool': str(x.get('name'))[:200], 't': t,
+                              'input': {k: v[:CAP] for k, v in inp.items() if k in ('command', 'file_path', 'notebook_path', 'path', 'pattern', 'glob') and isinstance(v, str)}}
+        elif x.get('type') == 'tool_result':
+            k = x.get('tool_use_id')
+            if not isinstance(k, str):
+                d['skipped'] += 1
+                continue
+            if k not in open_:
+                continue
+            call = open_.pop(k)
+            pd = j.get('permissionDecision') if isinstance(j.get('permissionDecision'), dict) else {}
+            call['refused'] = j.get('toolDenialKind') is not None or pd.get('decision') == 'reject'
+            call['failed'] = x.get('is_error') is True
+            if call['failed']:
+                call['result'] = _text(x.get('content'))
+            else:
+                call['input'] = None
+            d['calls'].append(call)
+    return False
 
 
 # ---------------- causes (kind A) and the stock cache ----------------
@@ -361,12 +551,12 @@ def load_causes(path):
 
 
 def _arg(inp):
-    return ' '.join(v for v in (inp.get(k) for k in ('command', 'file_path', 'path', 'pattern', 'glob')) if isinstance(v, str))
+    return ' '.join(v for v in (inp.get(k) for k in ('command', 'file_path', 'path', 'pattern', 'glob')) if isinstance(v, str))[:CAP]
 
 
 def cause_of(call, causes):
     """the first cause the failed call makes: its call pattern, its own error line in the result, and that line not merely in the command"""
-    arg, res = _arg(call['input'] or {}), call.get('result') or ''
+    arg, res = _arg(call['input'] or {}), (call.get('result') or '')[:CAP]
     for c in causes:
         if c['tool'] != 'any' and call['tool'] != c['tool']:
             continue
@@ -379,79 +569,66 @@ def cause_of(call, causes):
 
 
 def fits(c, text):
+    text = text[:CAP]
     return bool(c['fit'][0].search(text) and c['fit'][1].search(text))
 
 
-# ---------------- the log by session ----------------
-class Log:
-    def __init__(self, rows):
-        self.by_sess = collections.defaultdict(list)
-        for t, _, r in timed(rows):
-            if r.get('session_id'):
-                self.by_sess[r['session_id']].append((t, r))
-
-    def task_of(self, sid, t):
-        """the main task of the session that the call at t lies in: the latest task whose first main row lies at or before t"""
-        starts = {}
-        for u, r in self.by_sess.get(sid, []):
-            tid = r.get('task_session_id')
-            if tid and is_main(r) and r.get('event') in ('search', 'search_skipped') and r.get('hook') == 'UserPromptSubmit':
-                starts.setdefault(tid, u)
-        best = [(u, tid) for tid, u in starts.items() if u <= t]
-        return max(best)[1] if best else None
-
-    def task_rows(self, sid, tid):
-        return [(u, r) for u, r in self.by_sess.get(sid, []) if r.get('task_session_id') == tid]
-
-    def end_row(self, sid, tid=None, agent=None):
-        """(execution row or None, skipped): main = the task's last main execution; sub-agent = the SubagentStop execution of its agent id"""
-        rs = self.by_sess.get(sid, [])
-        if agent is not None:
-            ex = [r for _, r in rs if r.get('event') == 'execution' and r.get('agent_id') == agent]
-            sk = any(r.get('event') == 'learn_skipped' and r.get('agent_id') == agent for _, r in rs)
-        else:
-            ex = [r for _, r in rs if r.get('event') == 'execution' and is_main(r) and r.get('task_session_id') == tid]
-            sk = any(r.get('event') == 'learn_skipped' and is_main(r) and r.get('task_session_id') == tid for _, r in rs)
-        return (ex[-1] if ex else None), sk
-
-    def sent(self, sid, tid=None, agent=None):
-        """'sent' = an execution row with learning_sent not false, or a trace_sinked row without error, of the task (main) / of the agent id"""
-        for _, r in self.by_sess.get(sid, []):
-            mine = r.get('agent_id') == agent if agent is not None else (r.get('task_session_id') == tid and is_main(r))
-            if not mine or tid is None and agent is None:
-                continue
-            if r.get('event') == 'execution' and r.get('learning_sent') is not False:
-                return True
-            if r.get('event') == 'trace_sinked' and r.get('error') is None:
-                return True
-        return False
-
-    def in_flight(self, sid, t):
-        """(late, time missing): an action search of the session that started before the step and answered (or gave up) after it"""
-        missing = False
-        for u, r in self.by_sess.get(sid, []):
-            if r.get('event') != 'action_trigger' or u <= t:
-                continue
-            ms = r.get('search_ms')
-            if not num(ms):
-                if (u - t).total_seconds() <= 60:
-                    missing = True
-                continue
-            if u - datetime.timedelta(milliseconds=ms) <= t and (r.get('timed_out') is True or r.get('task_ended') is True or r.get('shown') is True):
-                return True, False
-        return False, missing
+# ---------------- the program word of a step key ----------------
+# ordinary English words that are also programs: a lesson "naming" them says nothing (closed list)
+COMMON_PROGRAMS = frozenset((
+    'make', 'go', 'read', 'test', 'time', 'find', 'cat', 'sort', 'head', 'tail', 'cut', 'more', 'less', 'kill', 'date', 'env', 'set', 'file',
+    'diff', 'ls', 'cp', 'mv', 'rm', 'cd', 'echo', 'open', 'which', 'type', 'true', 'false', 'yes', 'wait', 'join', 'paste', 'split', 'look',
+    'watch', 'top', 'man', 'tee', 'touch', 'comm', 'expand', 'fold', 'link', 'unlink', 'nice', 'sleep', 'stat', 'say', 'run', 'list', 'show',
+    'help', 'info', 'mail', 'print', 'printf', 'history', 'export', 'source', 'exec', 'eval', 'let', 'local', 'trap', 'shift', 'jobs', 'who',
+    'install', 'patch', 'script', 'units', 'view', 'write', 'base', 'start', 'stop', 'tr', 'od', 'du', 'df', 'ps', 'id', 'su'))
 
 
-# ---------------- kind II: repeated failed steps ----------------
 def _program(key):
     k = key[5:] if key.startswith('Bash:') else key
     return re.split(r'[\s#]', k, maxsplit=1)[0]
 
 
-def _names(word, text):
-    return bool(word) and re.search(r'(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])' % re.escape(word), text, re.I) is not None
+def program_testable(key):
+    """only shell keys; the program word at least 3 characters and not an ordinary word"""
+    if not isinstance(key, str) or not key.startswith('Bash:'):
+        return False
+    w = _program(key)
+    return len(w) >= 3 and w.lower() not in COMMON_PROGRAMS
 
 
+_SEP = re.compile(r'[\s;&|()<>]+')
+
+
+def names_program(key, text):
+    """the program word stands as a command-like token: the first token of a line (after a list mark, '$ ' or '> '), a token after '$ ',
+    or a token inside a code span; never inside a word (digital, git-lfs) or in prose"""
+    w = _program(key)
+    if not w:
+        return False
+    text = text[:CAP]
+    for line in text.split('\n'):
+        x = line.strip()
+        while x[:2] in ('- ', '* ', '$ ', '> '):
+            x = x[2:].lstrip()
+        if x.split(' ', 1)[0] == w:
+            return True
+    i = 0
+    while True:
+        i = text.find('$ ' + w, i)
+        if i < 0:
+            break
+        tail = text[i + 2 + len(w):i + 3 + len(w)]
+        if tail == '' or tail in ' \t\n;&|`':
+            return True
+        i += 2
+    parts = text.split('`')
+    for span in parts[1::2]:
+        if len(span) <= 400 and w in _SEP.split(span):
+            return True
+    return False
+
+
+# ---------------- kind II: repeated failed steps ----------------
 def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, stock=None, keyer=None, versions=None, now=None,
              grace_minutes=60, newer_than=None):
     s, e = P(start), P(end) if end else None
@@ -462,7 +639,7 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
     tasks = []
     for tid, p in main_tasks(rows, start, end, excludes, grace_minutes).items():
         tasks.append({'id': tid, 't': iso(p['first_t']), 'group': p['group'], 'version': version_at(p['first_t'], versions),
-                      'station': task_station(p, log.by_sess.get(p['sess'], []))})
+                      'station': task_station(p, log)})
     # kind II
     read = collections.Counter()
     seen_ids, files = set(), transcript_files(transcript_dirs, newer_than)
@@ -472,6 +649,7 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
         if d is None:
             read['transcripts_unreadable'] += 1
             continue
+        read['lines_skipped'] += d['skipped']
         if d.get('test_run'):
             read['sessions_left_out_test_runs'] += 1
             continue
@@ -496,7 +674,6 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
                 read['tool_calls_in_window'] += 1
             if c['failed']:
                 fails.append((d, c))
-    # kind A first, then the step key for the rest
     for d, c in fails:
         k = cause_of(c, causes) if causes else None
         c['cause'] = k['id'] if k else None
@@ -505,48 +682,70 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
     keys = keyer([{'tool': c['tool'], 'input': {'command': (c['input'] or {}).get('command')} if c['tool'] == 'Bash' else {}} for _, c in rest]) if (keyer and rest) else [None] * len(rest)
     for (d, c), k in zip(rest, keys):
         c['key'] = k if isinstance(k, str) and k else None
-    occ = collections.defaultdict(list)  # (project, A:cause / B:key) -> [(t, d, c)]
+    # one ordered walk per (project, cause / key): earlier occurrences in OTHER sessions, any of them sent, earlier ones in the same session
+    occ = collections.defaultdict(list)
     for d, c in fails:
         m = ('A:' + c['cause']) if c['cause'] else ('B:' + c['key']) if c.get('key') else None
         if m:
             occ[(d['project'], m)].append((c['t'], d, c))
+    for lst in occ.values():
+        lst.sort(key=lambda x: x[0])
+        by, sent_by, tot, tot_sent = collections.Counter(), collections.Counter(), 0, 0
+        i = 0
+        while i < len(lst):  # calls at the same instant do not see each other
+            j = i
+            while j < len(lst) and lst[j][0] == lst[i][0]:
+                j += 1
+            for t2, d2, c2 in lst[i:j]:
+                c2['_other'] = tot - by[d2['sid']] > 0
+                c2['_other_sent'] = tot_sent - sent_by[d2['sid']] > 0
+                c2['_same'] = by[d2['sid']] > 0
+            for t2, d2, c2 in lst[i:j]:
+                ok = log.sent(d2['sid'], None if d2['sub'] else log.task_of(d2['sid'], t2), d2['agent'] if d2['sub'] else None, t2)
+                by[d2['sid']] += 1
+                tot += 1
+                if ok:
+                    sent_by[d2['sid']] += 1
+                    tot_sent += 1
+            i = j
     fitting = collections.defaultdict(set)  # cause -> ids of delivered lesson texts that fit (any transcript)
     if causes:
         for d in trs:
             for _, es in d['lessons']:
-                for i, txt in es:
+                for i_, txt in es:
                     for k in causes:
                         if fits(k, txt):
-                            fitting[k['id']].add(i)
+                            fitting[k['id']].add(i_)
     units = []
+    key_failed = bool(keyer) and getattr(keyer, 'failed', False)
     for d, c in fails:
         t = c['t']
         if not inwin(t):
             continue
         read['failed'] += 1
         kind = 'A' if c['cause'] else 'B'
-        u = {'id': c['id'], 'kind': kind, 't': iso(t), 'version': version_at(t, versions), 'session': d['sid']}
+        u = {'id': c['id'], 'kind': kind, 't': iso(t), 'version': version_at(t, versions)}
         units.append(u)
-        main_tid = None if d['sub'] else log.task_of(d['sid'], t)
-        p_tid = main_tid if not d['sub'] else log.task_of(d['sid'], t)
+        tid = log.task_of(d['sid'], t)
+        main_tid = None if d['sub'] else tid
         grp = SUBAGENT if d['sub'] else NOT_LINKED
-        if p_tid and not d['sub']:
-            ft = [r for _, r in log.task_rows(d['sid'], p_tid) if is_prompt_search(r)]
+        if main_tid:
+            ft = [r for _, r in log.by_task.get((d['sid'], main_tid), []) if is_prompt_search(r)]
             grp = group_of(ft[0]) if ft else NOT_LINKED
         u['group'] = grp
         if kind == 'B' and not c.get('key'):
             u['station'] = '7 key_not_logged'
+            if key_failed:
+                read['key_helper_failed'] += 1
             continue
-        m = ('A:' + c['cause']) if kind == 'A' else ('B:' + c['key'])
-        earlier = [(t2, d2, c2) for t2, d2, c2 in occ[(d['project'], m)] if t2 < t and d2['sid'] != d['sid']]
-        if not earlier:
-            u['station'] = 'first time'
+        if not c.get('_other'):
+            u['station'] = SAME_SESSION if c.get('_same') else FIRST
             continue
-        if not any(log.sent(d2['sid'], None if d2['sub'] else log.task_of(d2['sid'], t2), d2['agent'] if d2['sub'] else None) for t2, d2, _ in earlier):
-            u['station'] = 'earlier occurrence not sent'
+        if not c.get('_other_sent'):
+            u['station'] = NOT_SENT
             continue
         read['repeated_' + kind] += 1
-        shown = [(i, txt) for u2, es in d['lessons'] if u2 < t for i, txt in es]
+        shown = [(i_, txt) for u2, es in d['lessons'] if u2 < t for i_, txt in es]
         has_log = bool(log.by_sess.get(d['sid']))
 
         def end_station(ids):
@@ -557,18 +756,28 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
             ex, sk = log.end_row(d['sid'], main_tid, d['agent'] if d['sub'] else None)
             if ex is None:
                 return '7 subagent_not_in_log' if d['sub'] and not sk else '7 learn_skipped' if sk else '7 no_end_row'
-            used = {i for i in (ex.get('used_ids') or []) if isinstance(i, str)}
+            if not isinstance(ex.get('used_ids'), list):
+                n = ex.get('used_ids_count')
+                if not (num(n) and n == 0):
+                    return '7 ids_not_logged'  # used ids not listed: used or not is not known
+                used = set()
+            else:
+                used = {i_ for i_ in ex['used_ids'] if isinstance(i_, str)}
             return ('6' if kind == 'A' else 'B6') if used & ids else ('5' if kind == 'A' else 'B5')
 
-        late, tmiss = log.in_flight(d['sid'], t) if has_log else (False, False)
         if kind == 'B':
-            w = _program(c['key'])
-            named = {i for i, txt in shown if _names(w, txt)}
-            u['station'] = (end_station(named) if named else LATE if late else '7 time_not_logged' if tmiss
-                            else B_OTHER if shown else B_NONE)
+            if not program_testable(c['key']):
+                u['station'] = B_COMMON
+                continue
+            named = {i_ for i_, txt in shown if names_program(c['key'], txt)}
+            if named:
+                u['station'] = end_station(named)
+                continue
+            late, tmiss = log.in_flight(d['sid'], main_tid, t) if has_log and main_tid else (False, False)
+            u['station'] = LATE if late else '7 time_not_logged' if tmiss else B_OTHER if shown else B_NONE
             continue
         k = c['_cause']
-        fit_shown = {i for i, txt in shown if fits(k, txt)}
+        fit_shown = {i_ for i_, txt in shown if fits(k, txt)}
         if fit_shown:
             u['station'] = end_station(fit_shown)
             continue
@@ -578,23 +787,30 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
         if not has_log:
             u['station'] = '7 no_log_for_session'
             continue
-        srows = [(u2, r) for u2, r in log.by_sess.get(d['sid'], []) if u2 <= t and r.get('event') in ('search', 'action_trigger')]
-        if not d['sub']:
-            srows = [(u2, r) for u2, r in srows if r.get('task_session_id') in (main_tid, None)]
+        if d['sub']:
+            sts, srs = log.searches.get(d['sid'], ([], []))
+            srows = list(zip(sts[:bisect.bisect_right(sts, t)], srs))
+        else:
+            srows = [(u2, r) for u2, r in log.by_task.get((d['sid'], main_tid), []) if u2 <= t and r.get('event') in ('search', 'action_trigger')]
         hit = None
         for u2, r in srows:
-            listed, _, f = row_ids(r)
-            for i in listed & known:
+            listed, rshown, f = row_ids(r)
+            for i_ in sorted(listed & known):
                 if f is not None:
-                    w = fate_word(f, i)
-                    hit = hit or ('4' if w == 'held_seen' else LATE if w in ('held_task_ended', 'shown') else '3' if w else None)
+                    w = fate_word(f, i_)
+                    h = ('4' if w == 'held_seen' else LATE if w == 'held_task_ended' else '7 text_not_logged' if w == 'shown'
+                         else '3' if w else None)
+                elif i_ in rshown and d['sub'] and r.get('hook') != 'SubagentStart':
+                    h = None  # delivered to the main agent, not to this sub-agent: counts as shown earlier in the session for a later row
+                elif i_ in rshown:
+                    h = '7 text_not_logged'  # this row delivered it by the log; the transcript holds no fitting text before the call
                 else:
-                    before = set().union(*[row_ids(x)[1] for v, x in log.by_sess.get(d['sid'], []) if v < u2]) if u2 else set()
-                    hit = hit or ('4' if i in before or i in row_ids(r)[1] else '3')  # delivered in the session (by the log), not in this transcript
+                    h = '4' if log.shown_before(d['sid'], i_, u2) else '3'
+                hit = hit or h
         if hit:
             u['station'] = hit
             continue
-        sp = next((r.get('project_id') for _, r in log.by_sess.get(d['sid'], []) if isinstance(r.get('project_id'), str)), None)
+        sp = log.project.get(d['sid'])
         if cache is None or (cache.get('project') is not None and cache.get('project') != sp):  # a stock answer counts for its own server project only
             u['station'] = '7 stock_not_asked'
             continue
@@ -603,9 +819,14 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
         if not before_t and any(P(x.get('created_at')) is None for x in fit_l):
             u['station'] = '7 time_not_logged'  # a fitting stock lesson without its creation time: 1 or 2 is not known
             continue
-        u['station'] = '1' if not before_t else LATE if late else '7 time_not_logged' if tmiss else '2'
-    read['first_time'] = sum(1 for x in units if x['station'] == 'first time')
-    read['earlier_not_sent'] = sum(1 for x in units if x['station'] == 'earlier occurrence not sent')
+        if not before_t:
+            u['station'] = '1'
+            continue
+        late, tmiss = log.in_flight(d['sid'], main_tid, t, known) if main_tid else (False, False)
+        u['station'] = LATE if late else '7 time_not_logged' if tmiss else '2'
+    read['not_seen_before'] = sum(1 for x in units if x['station'] == FIRST)
+    read['repeated_inside_the_same_session_only'] = sum(1 for x in units if x['station'] == SAME_SESSION)
+    read['earlier_not_sent'] = sum(1 for x in units if x['station'] == NOT_SENT)
     need = sorted({c['cause'] for d, c in fails if c['cause'] and inwin(c['t'])} - set((stock or {}).keys()))
     return {'tasks': tasks, 'units': units, 'read': dict(read), 'causes_needing_stock': need}
 
@@ -646,7 +867,7 @@ def timing(rows, start, end=None, excludes=(), versions=None):
             c['task_ended_first'] += 1
         er = r.get('empty_reason')
         if er is not None:
-            c['empty'][er if er in EMPTY_WORDS else 'other'] += 1
+            c['empty'][er if isinstance(er, str) and er in EMPTY_WORDS else 'other'] += 1
     out = {}
     for k in sorted(tab):
         out[k] = {}
@@ -659,20 +880,22 @@ def timing(rows, start, end=None, excludes=(), versions=None):
     return out
 
 
-# ---------------- output: counts, shares, closed words, ids ----------------
+# ---------------- output: counts, shares, closed words, ids of a strict shape ----------------
 def table(items, order, cols=('version', 'group')):
     n = len(items)
     rows = {}
     for stn in order:
-        xs = sorted((x for x in items if x['station'] == stn), key=lambda x: (x['t'] or '', x['id']))
+        xs = sorted((x for x in items if x['station'] == stn), key=lambda x: (x['t'] or '', str(x['id'])))
         if not xs:
             continue
-        rows[stn] = {'n': len(xs), 'share': round(len(xs) / n, 4) if n else None, 'examples': [x['id'] for x in xs[:3]],
+        rows[stn] = {'n': len(xs), 'share': round(len(xs) / n, 4) if n else None, 'examples': [safe_id(x['id']) for x in xs[:3]],
                      'by': {c: dict(collections.Counter(x[c] for x in xs)) for c in cols}}
-    other = sorted({x['station'] for x in items} - set(order))
-    for stn in other:
+    for stn in sorted({x['station'] for x in items} - set(order)):
         rows[stn] = {'n': sum(1 for x in items if x['station'] == stn)}
     return rows
+
+
+_WORD_ID = re.compile(r'[A-Za-z0-9_-]{1,24}\Z')
 
 
 def result(res, timing_tab):
@@ -682,27 +905,33 @@ def result(res, timing_tab):
         if xs or kind == 'B':
             by_kind[kind] = table(xs, order)
     return {'tasks_by_station': table(res['tasks'], ORDER_I), 'units_by_station': by_kind, 'read': res['read'],
-            'causes_needing_stock': res['causes_needing_stock'], 'timing': timing_tab, 'main_tasks': len(res['tasks'])}
+            'causes_needing_stock': [c if _WORD_ID.match(c) else WITHHELD for c in res['causes_needing_stock']],
+            'timing': timing_tab, 'main_tasks': len(res['tasks'])}
 
 
-def _lines(title, tab):
+def _lines(title, tab, days):
     tot = sum(v['n'] for v in tab.values())
     out = ['', title + ' (%d units; station | number | share | three example ids | by server version | by group)' % tot]
     for stn, v in tab.items():
-        out.append('  %-45s %5d  %6s  %s  | %s | %s' % (stn, v['n'], '%.1f%%' % (100 * v['share']) if v.get('share') is not None else '-',
+        name = '%s (%d days)' % (stn, days) if stn == FIRST else stn
+        out.append('  %-45s %5d  %6s  %s  | %s | %s' % (name, v['n'], '%.1f%%' % (100 * v['share']) if v.get('share') is not None else '-',
                                                      ' '.join(v.get('examples', [])),
                                                      ', '.join('%s %d' % kv for kv in sorted(v.get('by', {}).get('version', {}).items())),
                                                      ', '.join('%s %d' % kv for kv in sorted(v.get('by', {}).get('group', {}).items()))))
     return out
 
 
-def render(out, header):
+def render(out, header, days=30):
     lines = ['[ACE stations] ' + header,
              'Each unit gets one station: the first that applies; 7 = a needed fact is not in the logs (closed reason). Counts only: no causal claim.']
-    lines += _lines('Main tasks by station (the task\'s own prompt searches)', out['tasks_by_station'])
+    if not out['read'].get('transcripts'):
+        lines.append('no transcripts found for this project')
+    if out['read'].get('key_helper_failed'):
+        lines.append('key helper failed: %d units without a key' % out['read']['key_helper_failed'])
+    lines += _lines('Main tasks by station (the task\'s own prompt searches)', out['tasks_by_station'], days)
     for kind, tab in out['units_by_station'].items():
-        name = 'Repeated mistakes, kind A (hand-made causes)' if kind == 'A' else 'Failed steps, kind B (the plugin\'s step key; %s, %s and %s together = no lesson about this key was shown or returned)' % (LATE, B_OTHER, B_NONE)
-        lines += _lines(name, tab)
+        name = 'Repeated mistakes, kind A (hand-made causes)' if kind == 'A' else 'Failed steps, kind B (the plugin\'s step key; %s, %s and %s together = no lesson about this key was shown or returned; %s apart)' % (LATE, B_OTHER, B_NONE, B_COMMON)
+        lines += _lines(name, tab, days)
     r = out['read']
     lines += ['', 'Read: ' + ', '.join('%s %d' % kv for kv in sorted(r.items()))]
     if out['causes_needing_stock']:
@@ -721,14 +950,19 @@ def render(out, header):
 
 
 def key_helper_keyer(key_helper):
-    """the step key from a local helper program (one JSON line {tool, input} in, one JSON string or null out per call); any failure: no keys"""
+    """the step key from a local helper program (one JSON line {tool, input} in, one JSON string or null out per call); any failure: no keys,
+    and keyer.failed is set (reported as 'key helper failed')"""
     import subprocess
 
     def keyer(items):
         try:
             p = subprocess.run([key_helper], input=''.join(json.dumps(x) + '\n' for x in items), capture_output=True, text=True, timeout=600)
             ks = [json.loads(x) for x in p.stdout.splitlines()] if p.returncode == 0 else []
-        except (OSError, ValueError, Exception):
+        except Exception:  # noqa: BLE001  any failure of the local helper: no keys
             ks = []
-        return ks if len(ks) == len(items) else [None] * len(items)
+        if len(ks) != len(items):
+            keyer.failed = True
+            return [None] * len(items)
+        return ks
+    keyer.failed = False
     return keyer

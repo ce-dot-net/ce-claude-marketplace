@@ -1817,7 +1817,15 @@ def _log_paths(args):
 
 
 def _stations_main(args) -> int:
-    """--mode stations (ace_stations.py): counts, closed words, server versions and ids only"""
+    """--mode stations (ace_stations.py): counts, closed words, server versions and ids only; any failure: a closed word and the error TYPE"""
+    try:
+        return _stations_run(args)
+    except Exception as exc:  # noqa: BLE001  never a message text (it could hold a path)
+        print("stations not possible (error class: %s)" % re.sub(r"[^A-Za-z0-9_]", "", type(exc).__name__)[:60])
+        return 1
+
+
+def _stations_run(args) -> int:
     import json as _json
     import os
     from datetime import datetime as _dt, timedelta as _td, timezone as _tz
@@ -1836,13 +1844,18 @@ def _stations_main(args) -> int:
                       stock=None if args.no_search else load(args.stock_cache), keyer=st.key_helper_keyer(args.key_helper) if args.key_helper else None,
                       versions=versions, newer_than=newer)
     out = st.result(res, st.timing(rows, start, args.end, excl, versions))
-    out["window"] = {"start": start, "end": args.end or st.iso(now), "excludes": [list(x) for x in excl],
+    out["window"] = {"start": start, "end": args.end or st.iso(now), "excludes": [list(x) for x in excl], "history_days": args.history_days,
                      "kind_a": bool(args.causes), "stock": bool(args.stock_cache) and not args.no_search, "key": bool(args.key_helper)}
-    print(st.render(out, "window %s to %s%s; kind A %s; stock %s; step key %s" % (
-        start, out["window"]["end"], "".join("; excluded %s to %s" % x for x in excl), "on" if args.causes else "off (no causes file)",
-        "read" if out["window"]["stock"] else "not read", "helper" if args.key_helper else "not available (7 key_not_logged)")), end="")
+    print(st.render(out, "window %s to %s%s; history %d days; kind A %s; stock %s; step key %s" % (
+        start, out["window"]["end"], "".join("; excluded %s to %s" % x for x in excl), args.history_days, "on" if args.causes else "off (no causes file)",
+        "read" if out["window"]["stock"] else "not read", "helper" if args.key_helper else "not available (7 key_not_logged)"), args.history_days), end="")
     if args.json:
-        fd = os.open(args.json, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:  # 0600 always, never through a symbolic link
+            fd = os.open(args.json, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        except OSError:
+            print("json not written (refused: a link or not writable)")
+            return 1
+        os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w") as fh:
             _json.dump(out, fh, indent=1, sort_keys=True)
     return 0
@@ -1866,9 +1879,9 @@ def main(argv=None) -> int:
     ap.add_argument("--now", default=None, help="stations: the run clock (ISO; default the machine's UTC clock)")
     ap.add_argument("--exclude", action="append", default=[], metavar="ISO,ISO", help="stations: a span left out of every count (repeatable)")
     ap.add_argument("--json", default=None, metavar="FILE", help="stations: also write the counts as JSON (0600)")
-    ap.add_argument("--history-days", type=int, default=1, help="stations: read transcripts changed up to N days before the window start")
+    ap.add_argument("--history-days", type=int, default=30, help="stations: read transcripts changed up to N days before the window start")
     ap.add_argument("--transcripts", nargs="+", default=None, metavar="DIR", help="stations: transcript project folders (default: the current project's)")
-    ap.add_argument("--causes", default=None, metavar="FILE", help="stations: a LOCAL file of hand-made causes (kind A); without it kind B only")
+    ap.add_argument("--causes", default=None, metavar="FILE", help="stations: a LOCAL file of hand-made causes (kind A); without it kind B only. Its patterns run as given: a slow pattern is not made safe")
     ap.add_argument("--stock-cache", default=None, metavar="FILE", help="stations: a LOCAL cache of stock lessons per cause, written by a separate script")
     ap.add_argument("--no-search", action="store_true", help="stations: do not read the stock cache (kind A stock questions go to 7 stock_not_asked)")
     ap.add_argument("--key-helper", default=None, metavar="PROGRAM", help="stations: a LOCAL program printing the plugin's step key per call")
