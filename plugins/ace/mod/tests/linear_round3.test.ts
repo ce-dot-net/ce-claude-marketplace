@@ -114,7 +114,7 @@ test('stripApproved, cutTrailingAssign, acctHome: exactly the old values (test s
 test('round 3: each rewrite is linear on its old worst input', () => {
   expectLinear(f => 'ACE_REVIEW: 50 ' + '1'.repeat(Math.floor(200_000 * f)) + 'x', parseAceReview, 'parseAceReview: digit run')
   expectLinear(f => '{' + 'label '.repeat(Math.floor(30_000 * f)), stripFakeReply, 'stripFakeReply: { and label repeated')
-  expectLinear(f => { const k = Math.floor(30_000 * f); return '{'.repeat(k) + 'label' + '}'.repeat(k) }, stripFakeReply, 'stripFakeReply: nesting')
+  expectLinear(f => { const k = Math.floor(15_000 * f); return '{label'.repeat(k) + '}'.repeat(k) }, stripFakeReply, 'stripFakeReply: one level cut per old round')
   expectLinear(f => '1'.repeat(Math.floor(200_000 * f)) + 'x', parseDiffStat, 'parseDiffStat: digit run')
   expectLinear(f => '1'.repeat(Math.floor(200_000 * f)) + 'x', cliChecksTopology, 'version: digit run')
   expectLinear(f => ' '.repeat(Math.floor(200_000 * f)) + 'a --approved', stripApproved, 'stripApproved')
