@@ -9,7 +9,7 @@
    Not caught: patterns built at run time in any other way; overlap across an alternation, a lookaround or a back-reference; nested
    quantifiers such as `(a+)+`; an atom pair separated by anything but group brackets (`\\s*,?\\s*` is not seen); classes Python cannot
    translate (`\\p{..}` is read as a letter or digit class).
-2. The eleven quadratic spots of the 2026-12-30 survey: each old pattern (or the old loop), as a literal string, no longer occurs in its file.
+2. The eleven quadratic spots of the 2026-12-30 survey and two more of the git config (the url line, the slash trim): each old pattern (or the old loop), as a literal string, no longer occurs in its file.
 (A Python test: a mod test file cannot read a source file as text.)"""
 import re
 from pathlib import Path
@@ -17,7 +17,7 @@ from pathlib import Path
 MOD = Path(__file__).resolve().parents[1] / 'plugins/ace/mod'
 
 OLD_SPOTS = {
-    'context/resolve.ts': [r'/^\s*gitdir:\s*(.+?)\s*$/'],
+    'context/resolve.ts': [r'/^\s*gitdir:\s*(.+?)\s*$/', r'/^url\s*=\s*(.+)$/', r'/^\/+|\/+$/g'],
     'io/usermsg.ts': [r"text.replace(/\s+$/, '')"],
     'lib/humanpart.ts': [r'/\S+$/'],
     'lib/paste.ts': [r'/<pasted_content\s+(?:[^<>]*>|(?=[^\s>/]))/gi', r'/\[(?:redacted(?::[^\]\s]*)?|pasted block, \d+ chars)\]/g'],

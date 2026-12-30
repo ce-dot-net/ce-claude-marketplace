@@ -111,14 +111,34 @@ export async function git(cwd: string, read: Reader, realpath: (p: string) => st
   }
 }
 
+// The value of one trimmed config line `url = <value>` (key case-sensitive, whitespace around '='), null when it is none: the value of the
+// former line pattern (the rest after '=' without its leading whitespace; null when that holds a line terminator; a rest of whitespace only
+// gives its last character unless that is a line terminator), in linear time. The pattern gave back the whitespace after '=' one character at
+// a time and ran its group to the end again each time (2.4 s on one 60k line of the repository's config).
+export function urlValue(s: string): string | null {
+  if (!s.startsWith('url')) return null
+  const a = s.slice(3).trimStart()
+  if (!a.startsWith('=')) return null
+  const r = a.slice(1), v = r.trimStart()
+  if (v) return LINE_END.test(v) ? null : v
+  return r && !LINE_END.test(r[r.length - 1]!) ? r[r.length - 1]! : null
+}
+// the text without its leading and its trailing run of '/': two index scans, the text of the former anchored pattern pair, which retried from
+// every '/' inside a run that a character ends (2.1 s on a 64k path)
+export function trimSlashes(p: string): string {
+  let a = 0, b = p.length
+  while (a < b && p[a] === '/') a++
+  while (b > a && p[b - 1] === '/') b--
+  return p.slice(a, b)
+}
 export function originUrl(text: string | null): string | null {
   let section: string | null = null
   for (const line of (text ?? '').split(/\r?\n/)) {
     const s = line.trim()
     if (s.startsWith('[')) { section = s; continue }
     if (section === '[remote "origin"]') {
-      const m = /^url\s*=\s*(.+)$/.exec(s)
-      if (m) return m[1]!.trim()
+      const v = urlValue(s)
+      if (v !== null) return v.trim()
     }
   }
   return null
@@ -142,7 +162,7 @@ export function normalizeRemote(url: string | null): string | null {
   host = host.toLowerCase()
   const a = ALIAS_RE.exec(host)
   if (a) host = a[1]!
-  path = path.replace(/^\/+|\/+$/g, '')
+  path = trimSlashes(path)
   if (path.endsWith('.git')) path = path.slice(0, -4)
   return host && path ? `${host}/${path}` : null
 }
