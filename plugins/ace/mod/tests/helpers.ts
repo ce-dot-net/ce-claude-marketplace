@@ -16,6 +16,7 @@ import { renderCohort, switchFileFor } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { FRAMING_LINE, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { HINT_LINE } from '../lib/declare.ts'
+import { UPDATE_LAUNCHER } from '../lib/update.ts'
 import { ACCT_HOME_SH, IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH, CLAIM_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
 import { flushRejections } from '../handlers/prompt.ts'
@@ -79,6 +80,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   sinkFail?: boolean  // Round 10 / T4: the ACE_TRACE_SINK write fails (SINK_WRITE_SH exit 1)
   statFail?: (path: string) => string | undefined  // 8.4.14: a fs.stat that fails with this message (a non-ENOENT I/O error)
   onClaim?: (claimPath: string) => void  // 8.4.14: runs right after this denial won the debounce claim (another racer acts before its stamp write)
+  launcher?: (argv: string[]) => Promise<unknown> | undefined  // the detached update launcher's run answers only when this settles (a test holds it open); default: at once
   onLock?: (lockPath: string) => void  // round 8 L1: runs right after this session took the update lock
   version?: (argv: string[]) => string | null  // round 5 F12: `<path> --version` stdout (null = the call fails); default '2.1.319 (Claude Code)'
   readText?: (path: string) => string  // round 5: the Read tool's model-facing (line-numbered) text
@@ -212,6 +214,7 @@ export function host(on: any, o: Opts = {}) {
     if (argv[0] === '/bin/sh' && argv[2] === CLAIM_SH) { if (files.has(argv[4])) return res(1, ''); put(argv[4], ''); o.onClaim?.(argv[4]); return res(0, '') }  // exclusive mkdir (the shell: one racer wins)
     if (argv[0] === '/bin/sh' && argv[2] === ACCT_HOME_SH) return o.acctHomeRun ? o.acctHomeRun(res) : res(0, `u:x:501:20:U:${HOME}:/bin/sh\n`)  // acctHomeRun: a failed or pending lookup  // 8.4.21: the OS account home (the consent file's place)
     if (argv[0] === '/bin/sh' && argv[2] === IS_EXEC_SH) return res(files.has(argv[4]) && !(o.notExec ?? []).includes(argv[4]) ? 0 : 1, '')
+    if (o.launcher && argv[3] === UPDATE_LAUNCHER) return Promise.resolve(o.launcher(argv)).then(() => res(0, ''))
     if (argv[1] === 'plugin' && argv[2] === 'update') return Promise.resolve(o.update?.(argv)).then((a: any = {}) => { if (a?.killed) throw new Error('ace: $.process.run aborted: still running after timeoutMs'); return res(a?.exitCode ?? 0, 'updated', '') })
     if (argv.length === 2 && argv[1] === '--version') { const v = o.version ? o.version(argv) : '2.1.319 (Claude Code)'; return v === null ? res(1, '') : res(0, v + '\n') }  // round 5 F12
     if (argv[0] === '/bin/sh' && argv[2] === SINK_WRITE_SH) { if (o.sinkFail) return res(1, ''); put(argv[4], init.stdin ?? ''); return res(0, '') }  // F9 (real sh: tests/test_python_sink_round5.py)

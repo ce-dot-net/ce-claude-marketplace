@@ -6,7 +6,7 @@ import { test } from './t.ts'
 import { CLIENT_POLICY_FILE } from '../lib/cohort.ts'
 import { UPDATE_ARGS, UPDATE_LAUNCHER, UPDATE_LOCK, UPDATE_MS, UPDATE_WATCHDOG, UPDATE_PLUGIN, UPDATE_STATE_FILE, updateBinaryCandidates } from '../lib/update.ts'
 import { flushUpdates } from '../io/update.ts'
-import { CWD, HOME, PROOT, ROOT, SID, SW, bound, host as host0, quiet } from './helpers.ts'
+import { CWD, HOME, PROOT, ROOT, SID, SW, bound, host as host0, quiet, until } from './helpers.ts'
 
 const T = 1_800_000_000  // host clock, seconds
 const MANIFEST = { [`${PROOT}/.claude-plugin/plugin.json`]: '{"name": "ace", "version": "8.1.4"}' }
@@ -219,14 +219,16 @@ test('F10: the owner nonce is written into the lock; after a click run the mod r
 })
 
 // ---- round 6 (F11 redone): session.end never waits for an update (hooks get ~1.5 s): the automatic run is detached ----
-test('F11: session.end returns while the automatic update (a detached launcher) is out: it started the update at session start, none at the end', async ($, on) => {
-  const h = host(on, { files: { ...MANIFEST, ...POL(EVIL) } })
-  await start($, false)
-  expect(updates(h)[0].viaLauncher).toBe(true)
-  const before = updates(h).length
-  // no clock reading: session.end must settle on its own; `blocked` wins only if the host went quiet with it still waiting
+test('F11: session.end returns while the automatic update is still out (its launcher run is held open by the fake): no wait, no clock', async ($, on) => {
+  let release!: () => void, launched = false, finished = false
+  const h = host(on, { files: { ...MANIFEST, ...POL(EVIL) }, launcher: () => new Promise<void>(r => { launched = true; release = () => { finished = true; r() } }) })
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
+  await until('the update launcher run has started (and is held open)', () => launched)
+  expect(rows(h).length).toBe(0)  // the update is out: no result row yet
+  // `blocked` wins only if the host went quiet with session.end still waiting (it would be waiting for the held launcher)
   const first = await Promise.race([$.session.end({ reason: 'other', sessionId: SID, resume: {} } as any).then(() => 'returned'), quiet(h).then(() => 'blocked')])
-  expect([first, updates(h).length]).toEqual(['returned', before])  // returned, and the end started no update of its own
+  expect([first, finished, rows(h).length]).toEqual(['returned', false, 0])  // returned while the launcher side is still pending
+  release(); await until('the started row (the launcher answered)', () => rows(h).length > 0)
   expect(rows(h)[0]).toMatchObject({ result: 'started' })
 })
 
