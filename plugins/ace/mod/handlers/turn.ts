@@ -298,7 +298,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       tools_executed: recs.length, ...refusedCounts(recs) /* refusal classes, counts only (lib/refused.ts) */, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
       success: success ?? null, failed_steps, outcome_rule: OUTCOME_RULE, execution_time_seconds: Math.round((await $.clock.now() - t0) / 10) / 100, learning_sent: sent,
       used_ids_count: used.length, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), ...(usedIds.length ? { used_ids: usedIds } : {}) /* ids only; log-row size bound like pattern_ids */, used_source: source, used_evidence: usedEvidence, ...(capped ? { used_ids_capped: true } : {}), ...selfEvalFields(notRun, seAt),
-      source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant : null, ...contRow })  // 8.1.0 audit
+      source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant : null, ...contRow,
+      ...(s.pluginVersion ? { plugin_version: s.pluginVersion } : {}) })  // 8.1.0 audit; plugin_version as relLog adds it: the learn child appends this row itself
     const log = `${s.logs}/ace-relevance.jsonl`
     const python = (await interpreter($, s.root)) ?? ''
     const verbosity = await $.env.get('ACE_VERBOSITY') || 'detailed'
@@ -335,7 +336,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     const argv = detachedLearnArgv({ learnArgv: learnCmd,
       trace: traceFile, lock, log, rowOk: pyDumps(await row(true)), rowFail: pyDumps(await row(false)), errLog: `${s.root}/logs/ace-hook-errors.log`, python,
       retryRow: pyDumps({ event: 'learn_retry', hook, session_id: s.sessionId, conversation_id: s.sessionId, task_session_id: tsid ?? null,
-        agent_id: agentId ?? null, source: 'mod' }), cwd: s.logRoot, queue })
+        agent_id: agentId ?? null, source: 'mod', ...(s.pluginVersion ? { plugin_version: s.pluginVersion } : {}) }), cwd: s.logRoot, queue })
     const dispatched = enterPart(L.health?.parts, 'job.learn_dispatch')  // io/parts.ts: the launcher spawn
     const spawned = await run($, argv!, { env: aceEnv(s), timeoutMs: LAUNCHER_MS })
     dispatched()
