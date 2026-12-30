@@ -1,3 +1,11 @@
+// THE MEASURE (checked 2026-12-30 on Claude Code 2.1.358's test kit): this file reads the WALL clock (performance.now), because nothing else exists here:
+//  - processor time: the kit's sandbox has no `process` and no `Bun` (both undefined), `performance` has `now` only, Temporal.Now is the wall clock, and a
+//    test file may import only its own files and "claude-code" (`import 'node:process'` is refused: "a hooks module imports its own files by relative path");
+//  - counted work: the functions judged here (redact, parseDeclaration, humanPart ...) are regex-driven; the units a regex visits cannot be counted from outside
+//    and the product carries no counters (none are added for tests).
+// So no absolute time is ever asserted: only the SHAPE of the cost over sizes (fitted exponent, 4x-size ratio), on per-size minima. A caller that CAN count its
+// work passes a counter as the `now` option (the injected clock): the helpers then judge counted work and read no clock at all. timing.test.ts proves the
+// helpers on such injected clocks (linear passes, quadratic fails near slope 2, a jumping wall clock over linear work passes).
 // Load-proof complexity assertions. A wall-clock bound ("< 2 s") flakes on a loaded host and says nothing about complexity.
 // The mod sandbox has only the wall clock (no process.cpuUsage), so the assertion is made independent of the load instead:
 //  - the cost is measured at 4 input sizes (1/8, 1/4, 1/2, 1 of full) and the EXPONENT is fitted: the least-squares slope of

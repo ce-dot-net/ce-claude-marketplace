@@ -60,3 +60,20 @@ test('expectLinear: a run too cheap to be a complexity problem (< floorMs / 4) s
   const q = fake(n => n * n * 1e-12)  // 1 ms at N = 1e6
   expect(() => expectLinear(mk(1_000_000), q.run, 'cheap', { now: q.now })).not.toThrow()
 })
+
+// The three cases named for the measure: a linear model passes; a quadratic one fails with a fitted slope near 2; and a WALL clock that jumps (a loaded host:
+// some measurements are stretched many times over while the work itself stays linear) does NOT fail a linear model: the judgment rests on per-size minima.
+const slopeOf = (fn: () => unknown) => { try { fn(); return null } catch (e) { const m = /slope (-?[\d.]+)/.exec(String((e as Error).message)); return m ? Number(m[1]) : NaN } }
+test('measure: linear passes, quadratic fails with a slope near 2', () => {
+  const N = 60_000, k = 1e-8, l = fake(n => n * N * k), q = fake(n => n * n * k)
+  expect(slopeOf(() => expectLinear(mk(N), l.run, 'lin', { now: l.now }))).toBe(null)
+  const s = slopeOf(() => expectLinear(mk(N), q.run, 'quad', { now: q.now, budgetMs: 0, floorMs: 1 }))!
+  expect([s > 1.8, s < 2.2]).toEqual([true, true])
+})
+test('measure: a wall clock that jumps while the work stays linear does not fail (a third of all runs stretched up to 10x, plus 50 ms stalls)', () => {
+  const N = 60_000, k = 1e-8
+  let t = 0, seed = 777
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
+  const run = (n: number) => { const work = n * N * k; t += work * (rnd() < 1 / 3 ? 1 + 9 * rnd() : 1) + (rnd() < 0.002 ? 50 : 0) }
+  for (const helper of [expectLinear, expectGrowth] as const) expect(() => helper(mk(N), run, 'jumpy linear', { now: () => t })).not.toThrow()
+})
