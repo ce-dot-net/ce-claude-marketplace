@@ -1807,20 +1807,76 @@ def _project_labels(paths) -> dict:
     return labels
 
 
+def _log_paths(args):
+    if args.logs:
+        return list(args.logs)
+    if args.all_logs:
+        return find_logs(args.all_logs)
+    p = _resolve_relevance_path()
+    return [str(p)] if p else []
+
+
+def _stations_main(args) -> int:
+    """--mode stations (ace_stations.py): counts, closed words, server versions and ids only"""
+    import json as _json
+    import os
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    import ace_stations as st
+    now = st.P(args.now) if args.now else _dt.now(_tz.utc)
+    start = args.start or st.iso(now - _td(days=args.days))
+    newer = (st.P(start) - _td(days=args.history_days)).timestamp()  # transcripts changed since N days before the window start (earlier occurrences)
+    rows = []
+    for lp in _log_paths(args):
+        rows += [e for e in _load_relevance_log(lp) if isinstance(e, dict)]
+    load = lambda f: _json.load(open(f, encoding="utf-8")) if f else None  # noqa: E731
+    excl = [tuple(x.split(",", 1)) for x in args.exclude]
+    versions = load(args.server_versions)
+    dirs = args.transcripts or [st.project_dir_of(os.getcwd())]
+    res = st.stations(rows, dirs, start, args.end, excl, causes=st.load_causes(args.causes) if args.causes else None,
+                      stock=None if args.no_search else load(args.stock_cache), keyer=st.key_helper_keyer(args.key_helper) if args.key_helper else None,
+                      versions=versions, newer_than=newer)
+    out = st.result(res, st.timing(rows, start, args.end, excl, versions))
+    out["window"] = {"start": start, "end": args.end or st.iso(now), "excludes": [list(x) for x in excl],
+                     "kind_a": bool(args.causes), "stock": bool(args.stock_cache) and not args.no_search, "key": bool(args.key_helper)}
+    print(st.render(out, "window %s to %s%s; kind A %s; stock %s; step key %s" % (
+        start, out["window"]["end"], "".join("; excluded %s to %s" % x for x in excl), "on" if args.causes else "off (no causes file)",
+        "read" if out["window"]["stock"] else "not read", "helper" if args.key_helper else "not available (7 key_not_logged)")), end="")
+    if args.json:
+        fd = os.open(args.json, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            _json.dump(out, fh, indent=1, sort_keys=True)
+    return 0
+
+
 def main(argv=None) -> int:
     """the CLI; the default (no option but --mode / --hours) reads the project log as before (the mod's /ace-insights and /ace-recap).
     --hours counts back from NOW (the clock of the machine), as before; nothing else reads the clock."""
     import argparse
 
     ap = argparse.ArgumentParser(description="ACE Insights / Recap CLI")
-    ap.add_argument("--mode", choices=["recap", "text", "html"], default="recap")
+    ap.add_argument("--mode", choices=["recap", "text", "html", "stations"], default="recap")
     ap.add_argument("--hours", type=int, default=12)
     ap.add_argument("--split", nargs="+", default=None, metavar="ISO", help="print used per window, split at these ISO times (e.g. two)")
     ap.add_argument("--logs", nargs="+", default=None, help="read these jsonl files instead of the project log")
     ap.add_argument("--all-logs", nargs="+", default=None, metavar="ROOT", help="read every project log below these roots (at most 7 levels deep)")
     ap.add_argument("--sink-dir", default=None, metavar="DIR", help="read the trace sink's files (ace-trace-*.json) for the counts of sinked tasks")
+    ap.add_argument("--days", type=int, default=7, help="stations: the window, counted back from now")
+    ap.add_argument("--start", default=None, help="stations: the window's start (ISO), instead of --days")
+    ap.add_argument("--end", default=None, help="stations: the window's end (ISO)")
+    ap.add_argument("--now", default=None, help="stations: the run clock (ISO; default the machine's UTC clock)")
+    ap.add_argument("--exclude", action="append", default=[], metavar="ISO,ISO", help="stations: a span left out of every count (repeatable)")
+    ap.add_argument("--json", default=None, metavar="FILE", help="stations: also write the counts as JSON (0600)")
+    ap.add_argument("--history-days", type=int, default=1, help="stations: read transcripts changed up to N days before the window start")
+    ap.add_argument("--transcripts", nargs="+", default=None, metavar="DIR", help="stations: transcript project folders (default: the current project's)")
+    ap.add_argument("--causes", default=None, metavar="FILE", help="stations: a LOCAL file of hand-made causes (kind A); without it kind B only")
+    ap.add_argument("--stock-cache", default=None, metavar="FILE", help="stations: a LOCAL cache of stock lessons per cause, written by a separate script")
+    ap.add_argument("--no-search", action="store_true", help="stations: do not read the stock cache (kind A stock questions go to 7 stock_not_asked)")
+    ap.add_argument("--key-helper", default=None, metavar="PROGRAM", help="stations: a LOCAL program printing the plugin's step key per call")
+    ap.add_argument("--server-versions", default=None, metavar="FILE", help="stations: a LOCAL table [[from ISO, label], ...] of the server versions")
     args = ap.parse_args(argv)
 
+    if args.mode == "stations":
+        return _stations_main(args)
     if args.mode not in ("recap", "text"):
         # HTML mode is the existing path; users should run /ace-insights, not /ace-recap.
         print("[ACE] HTML mode is served by /ace-insights, not /ace-recap.")
