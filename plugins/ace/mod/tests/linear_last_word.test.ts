@@ -1,5 +1,5 @@
-// lib/humanpart.ts dropLastWord: a prompt cut at 200,000 code points loses the word at the cut. The old pattern below retried from every start
-// inside one long token (16 s at 100k); the scan from the end must give exactly its value.
+// lib/humanpart.ts dropLastWord: a prompt cut at 200,000 code points loses the word at the cut. The old pattern below scanned from every start of a
+// long token that whitespace follows to that whitespace (bun 5.65 s at 100k); the scan from the end must give exactly its value.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { expectLinear } from './timing.ts'
@@ -18,5 +18,7 @@ test('dropLastWord: exactly the old trailing-token strip on test, generated and 
 
 test('dropLastWord: linear on one very long token; extractHuman drops the cut token of a 200,001-character one', () => {
   expectLinear(f => 'x'.repeat(Math.floor(200_000 * f)), dropLastWord, 'one long token')
+  expectLinear(f => 'x'.repeat(Math.floor(200_000 * f)) + ' ', dropLastWord, 'a long token, then one space (the old worst)')
+  expectLinear(f => 'x'.repeat(Math.floor(199_000 * f)) + ' ' + 'y'.repeat(200_001), extractHuman, 'extractHuman: long token, space, a token cut at the cap')
   expect(extractHuman('x'.repeat(200_001))).toBe('')
 })

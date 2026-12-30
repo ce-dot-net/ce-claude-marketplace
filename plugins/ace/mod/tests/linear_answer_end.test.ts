@@ -1,5 +1,6 @@
 // io/usermsg.ts lastParagraphs: the end of the newest main answer (any length). Its first step dropped trailing whitespace with the old pattern
-// below, which retried from every start inside a whitespace run that a letter ends (16 s at 100k); trimEnd must give exactly its value.
+// below, which retried from every start inside a whitespace run that a letter ends (node 16.4 s at 100k; in bun through exec/test); trimEnd must give
+// exactly its value.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { expectLinear } from './timing.ts'

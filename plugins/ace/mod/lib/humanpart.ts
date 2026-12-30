@@ -62,8 +62,8 @@ function keepLine(orig: string, t: string): boolean {
   return letters >= 0.4 * all  // mostly digits / symbols: a table, a dump, a hash list
 }
 
-// the text without its trailing run of non-whitespace (\S, code units), scanned from the end once: a trailing-token pattern retried from every start
-// inside one long token (16 s at 100k)
+// the text without its trailing run of non-whitespace (\S, code units), scanned from the end once: a trailing-token pattern scanned from every start
+// of a long token that whitespace follows to that whitespace and failed (quadratic: bun 5.65 s at 100k, 22.5 s at 200k; node 16.7 s at 100k)
 export function dropLastWord(s: string): string {
   let i = s.length
   while (i > 0 && !/\s/.test(s[i - 1]!)) i--
