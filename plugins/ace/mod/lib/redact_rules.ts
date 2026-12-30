@@ -27,8 +27,7 @@
 // '[redacted]' per hidden run (a run touching a pass-1 label merges into it). No exemption of any kind: every character 8.4.8 hides
 // stays hidden (property test, no exception list).
 export const REDACT_BLOCK = 500
-// German credential words: key names exactly like 'password' (8.4.21), except the extent after 'Schlüssel' / 'Schluessel': its value only, not the
-// block (lib/redact.ts schlValueEnd; the word, its matching and its separators are unchanged). 'pin' only at a word boundary (lib/redact.ts pinWord: 'spin' stays).
+// German credential words: key names exactly like 'password' (8.4.21). 'pin' only at a word boundary (lib/redact.ts pinWord: 'spin' stays).
 // exported for the test that every one of them is on the key word list (lib/redact_key_words.ts), so the two cannot drift apart
 export const DE = 'passwort|kennwort|zugangsdaten|schl(?:ü|ue)ssel|geheimnis'
 const DE_FLAG = `${DE}|(?<![a-z])pin(?:code)?(?![a-z])`

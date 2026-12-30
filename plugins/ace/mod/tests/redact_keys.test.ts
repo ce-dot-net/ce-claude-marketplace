@@ -51,9 +51,7 @@ test('normal german sentences, hashes, versions, paths, ids and plain uuids stay
   expect(KEPT.filter(t => redact(t) !== t)).toEqual([])
 })
 
-// Parity: a German credential word is a key exactly like 'password': same output in every key shape. By decision 'schlüssel' / 'schluessel' leaves
-// this parity in its extent only (it stays a secret-class word of the shared list, a key word in every shape below): it opens a VALUE, not a block
-// (redact_schluessel.test.ts), so a quoted value followed by more on its line is hidden to its closing quote. NARROW names those shapes with the output.
+// Parity: a German credential word is a key exactly like 'password': same output in every key shape.
 const WORDS = ['passwort', 'Passwort', 'kennwort', 'zugangsdaten', 'schlüssel', 'schluessel', 'geheimnis', 'pin', 'pincode', 'PIN']
 const cap = (w: string) => w[0]!.toUpperCase() + w.slice(1)
 const SHAPES: [string, (w: string) => string][] = [
@@ -70,12 +68,10 @@ const SHAPES: [string, (w: string) => string][] = [
   ['umlaut prefix', w => `lösch_${w}: nurklein`], ['umlaut in env', w => `TOKEN_${w.toUpperCase()}_ÄNDERUNG=nurklein`],
 ]
 const swap = (s: string, w: string) => s.split('PASSWORD').join(w.toUpperCase()).split('Password').join(cap(w)).split('password').join(w)
-const NARROW: Record<string, (w: string) => string> = { json: w => `{"${w}": [redacted], "port": 5432}`, 'single quoted': w => `{'${w}': [redacted]}` }
-const SCHL = new Set(['schlüssel', 'schluessel'])
 for (const w of WORDS)
   test(`parity with password: ${w}`, () => {
     const got: string[][] = [], want: string[][] = []
-    for (const [name, shape] of SHAPES) { got.push([name, redact(shape(w))]); want.push([name, SCHL.has(w) && NARROW[name] ? NARROW[name]!(w) : swap(redact(shape('password')), w)]) }
+    for (const [name, shape] of SHAPES) { got.push([name, redact(shape(w))]); want.push([name, swap(redact(shape('password')), w)]) }
     expect(got).toEqual(want)
     expect([secretKey(w), secretKey(`${w}_neu`), secretKey(`user${cap(w)}`)]).toEqual([true, true, true])
     expect(deepRedact({ [w]: 'nurklein', a: { [`${w}_neu`]: ['y'] }, env: [{ name: w, value: 'z' }] })).toEqual({ [w]: '[redacted]', a: { [`${w}_neu`]: '[redacted]' }, env: [{ name: w, value: '[redacted]' }] })

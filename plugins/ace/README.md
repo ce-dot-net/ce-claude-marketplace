@@ -66,8 +66,6 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   token prefixes (AWS, Google, GitLab, Stripe, Hugging Face, GitHub, Slack, npm, `sk-` keys, JWTs), PEM private
   keys, `.env`-style lines (also behind a `grep -n`, `cat -n` or YAML `- ` prefix), `user:password@host`, `.netrc`,
   `.pgpass`, docker `auth`, Netscape cookie-jar lines, PHP `define('..._KEY', ...)` and long high-entropy strings.
-  After the German word for key (`Schlüssel`) the plugin hides the value on that line (or the quoted value, or the block
-  directly under the word), not the following lines; a secret a few lines below it with no key word of its own is no longer covered.
   Your prompt is also stored redacted in the local task state.
 - **Redaction of prompt-derived text**: search queries on every automatic path (prompt, subagent spawn,
   a resumed run's first tool call) and the typed `/ace-search` query, the relevance log fields

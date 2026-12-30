@@ -59,12 +59,7 @@ test('the reported inputs: a combining mark glued to a secret name, value on a l
 
 test('mutated English / German key words and secret name segments, same-line and later-line forms', () => {
   const texts: string[] = []
-  // by decision the German word for key opens a VALUE (lib/redact.ts schlValueEnd): in the JSON form what follows its closed quote (', "port": 1}')
-  // is readable now; the value itself stays hidden wherever v8.4.30 hid it
-  const SCHL_JSON = FORMS[2]!, schl: string[] = []
-  for (const w of EN) for (const m of mutate(w)) for (const f of FORMS) (f === SCHL_JSON && /^schl(?:ü|ue)ssel$/.test(w) ? schl : texts).push(f(m))
-  expect(schl.length).toBe(48)
-  expect(schl.filter(t => !released(t).includes(V) && redactSafe(t).includes(V))).toEqual([])
+  for (const w of EN) for (const m of mutate(w)) for (const f of FORMS) texts.push(f(m))
   for (const s of SEGS) for (const w of [s, s.toLowerCase()]) for (const m of mutate(w)) for (const f of [...SEG_FORMS, ...FORMS]) texts.push(f(m))
   expect(readableAgain(texts)).toEqual([])
   expect(texts.length).toBeGreaterThan(20_000)
