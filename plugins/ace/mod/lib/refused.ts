@@ -71,7 +71,7 @@ export function refusedCounts(recs: { rcls?: string }[]): { refused?: Record<str
 // the order it first failed / was refused: n = how often, rec = a LATER step with the same key ended ok, last = the task's last step with this key failed /
 // was refused. At most KEY_CAP entries; *_n = the true number of keys when cut. Absent when none.
 // k = the first 12 hex digits of SHA-256(<salt> + "\n" + "failed-keys-v1" + "\n" + <key>). salt = the data root's own random value (io/fs.ts localValue:
-// the queue's per-install key, never sent, 0600): the same call gives the same k in later tasks and sessions on this data root, and another k on another
+// `<data root>/local-salt`, its own file, never sent, 0600): the same call gives the same k in later tasks and sessions on this data root, and another k on another
 // machine, so a low-variety key (a command family) cannot be guessed from a hash seen in the process list or in a shared log. No salt (the value could not
 // be read or created): the entries are LEFT OUT (never an unsalted hash), only the counts failed_keys_n / refused_keys_n stay.
 // The fields are written to the local relevance log only, never sent (no trace, no search, no receipt, no vote).

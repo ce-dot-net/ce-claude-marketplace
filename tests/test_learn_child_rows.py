@@ -154,9 +154,9 @@ def test_a_failed_send_appends_the_fail_row_queues_the_trace_and_a_later_replay_
 
 # ---------- the data root's value (mod/io/fs.ts localValue): the same steps as the mod, in a real shell ----------
 def create_value(root, value):
-    """what the mod does when the data root has no queue.key: PRIVATE_WRITE_SH to a temp name beside it, `ln` (link(2): never replaces), remove the temp,
+    """what the mod does when the data root has no local-salt: PRIVATE_WRITE_SH to a temp name beside it, `ln` (link(2): never replaces), remove the temp,
     then read back what is there"""
-    key = root / "queue.key"
+    key = root / "local-salt"
     tmp = "%s.%s.tmp" % (key, os.urandom(4).hex())
     subprocess.run(["/bin/sh", "-c", _sh_const("PRIVATE_WRITE_SH"), "sh", tmp], input=(value + "\n").encode(), check=True, timeout=10)
     subprocess.run(["ln", tmp, str(key)], timeout=10, stderr=subprocess.DEVNULL)  # exit code not trusted: the read decides
@@ -164,12 +164,19 @@ def create_value(root, value):
     return key.read_text().strip()
 
 
-def test_the_value_file_is_0600_a_lost_race_keeps_the_first_and_the_queue_reads_the_same_value(tmp_path):
+def test_the_salt_file_is_0600_and_a_lost_race_keeps_the_first(tmp_path):
     root = tmp_path / "ace-data"
     root.mkdir()
     a, b = "a" * 64, "b" * 64
     assert create_value(root, a) == a
     assert create_value(root, b) == a  # the second creator lost the link: it reads and uses the first value
-    assert oct(os.stat(root / "queue.key").st_mode & 0o777) == "0o600"
-    assert sorted(p.name for p in root.iterdir()) == ["queue.key"]
-    assert Q.load_key(root / "trace-queue") == bytes.fromhex(a)  # the queue helper accepts it as its own (the same per-install value)
+    assert oct(os.stat(root / "local-salt").st_mode & 0o777) == "0o600"
+    assert sorted(p.name for p in root.iterdir()) == ["local-salt"]
+
+
+def test_the_mod_never_names_the_queue_s_key():
+    """queue.key is the trace queue's integrity key; its only writer is the queue helper. No mod source (tests excluded) names it."""
+    mod = PLUGIN / "mod"
+    hits = [str(p.relative_to(mod)) for p in mod.rglob("*") if p.is_file() and "tests" not in p.relative_to(mod).parts and "node_modules" not in p.parts
+            and "queue.key" in p.read_text(errors="replace")]
+    assert hits == []

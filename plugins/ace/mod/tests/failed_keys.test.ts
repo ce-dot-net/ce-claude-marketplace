@@ -1,6 +1,6 @@
 // What failed, as a count and a hash, on the task's end rows of the relevance log (execution, learn_skipped, trace_sinked; sub-agents alike):
 // failed_keys / refused_keys = at most 20 entries { k, n, rec, last } (refused: + by, class -> count), failed_keys_n / refused_keys_n = the true number of
-// keys when cut. k = the first 12 hex of SHA-256(<the data root's queue.key> + "\n" + "failed-keys-v1" + "\n" + <the step's recovery key>): the same
+// keys when cut. k = the first 12 hex of SHA-256(<the data root's local-salt> + "\n" + "failed-keys-v1" + "\n" + <the step's recovery key>): the same
 // call gives the same k on this data root, another k on another. No readable value: the entries are left out, the counts stay. LOCAL LOG ONLY: never
 // in the trace, never in an argv / stdin / env of the engine, the CLI or the queue; the one place it rides is the learn launcher's two row arguments
 // (rowOk / rowFail), which its child appends to the local log. The value itself is in no row, trace, argv, stdin or env.
@@ -15,7 +15,7 @@ import { sha256Hex } from '../lib/cohort.ts'
 
 const rec = (key: string, s: 'ok' | 'failed' | 'interrupted' | 'refused', rcls = 'rule'): any => ({ tool: 'Bash', action: 'a', result: 'r', start_ms: 0, end_ms: 1, seen: true, key,
   failed: s === 'failed', ...(s === 'interrupted' ? { intr: true, failed: true } : {}), ...(s === 'refused' ? { denied: true, rcls } : {}) })
-const A = 'a'.repeat(64), B = 'b'.repeat(64), KEYFILE = `${ROOT}/queue.key`
+const A = 'a'.repeat(64), B = 'b'.repeat(64), KEYFILE = `${ROOT}/local-salt`, QUEUE_KEY = `${ROOT}/queue.key`
 const K = (key: string, salt = A) => sha256Hex(`${salt}\nfailed-keys-v1\n${key}`).slice(0, 12)
 const kf = (recs: any[], salt: string | null = A) => keyFields(recs, salt)
 
@@ -211,4 +211,14 @@ test('the value is read once per load, at the task end path', async ($, on) => {
   await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
   await settle(h, 2)
   expect(h.reads.filter((p: string) => p === KEYFILE).length).toBe(1)
+})
+test('a data root holding the queue\'s queue.key and no salt: queue.key stays byte-identical and untouched, a new local-salt is created beside it', async ($, on) => {
+  const Q = 'c'.repeat(64) + '\n'
+  const h = host(on, { files: { [QUEUE_KEY]: Q }, search: () => ({ stdout: S8 }), toolResult: failing })
+  await oneTask($, h)
+  const v = String(h.files.get(KEYFILE) ?? '').trim()
+  expect([h.files.get(QUEUE_KEY), /^[0-9a-f]{64}$/.test(v), v === 'c'.repeat(64)]).toEqual([Q, true, false])
+  expect(execRow(h).failed_keys[0].k).toBe(K(keyOf('make all'), v))
+  expect(h.reads.includes(QUEUE_KEY)).toBe(false)
+  expect(h.runs.some((r: any) => r.argv.some((a: string) => typeof a === 'string' && a.includes('queue.key')))).toBe(false)
 })

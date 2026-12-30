@@ -321,7 +321,7 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
 - **What failed, as a count and a hash (relevance log `failed_keys` / `refused_keys`).** The row that ends a task (`execution`, also of a
   sub-agent, `learn_skipped`, `trace_sinked`) lists, when the task had such steps, at most 20 entries per field: `k` (the first 12 hex digits of
   a SHA-256 of the step's recovery key, `Bash:<command family>`, `file:<redacted path>` or the tool name, salted with a random value of this
-  install: the trace queue's own key in the plugin data folder, `queue.key`, 0600, which never leaves the machine), `n` (how often it failed or
+  install: its own file `local-salt` in the plugin data folder, 64 hex digits, 0600, which never leaves the machine), `n` (how often it failed or
   was refused), `rec` (a later step with the same key ended ok) and `last` (the task's last step with that key failed or was refused);
   `refused_keys` also `by`, each refusal class with its count; `failed_keys_n` / `refused_keys_n` when cut. The same failing call gets the same
   `k` in later tasks and sessions with the same data folder, and another `k` on another machine. When that value cannot be read or created,

@@ -155,9 +155,9 @@ the rule of the newest row (`pre-8.1.3` for older rows). The `search` and `actio
 It is written to the local log only, never sent. The rows that end a task (`execution`, also of a sub-agent, `learn_skipped`,
 `trace_sinked`) carry `failed_keys` and `refused_keys` when the task had such steps (`lib/refused.ts` `keyFields`): at most 20 entries
 `{k, n, rec, last}` (`refused_keys` also `by`, class -> count), `k` = the first 12 hex digits of SHA-256(<value> + "\n" + "failed-keys-v1" +
-"\n" + <the step's recovery key>), where <value> is the data root's `queue.key` (`io/fs.ts` `localValue`: the trace queue's per-install
-random key, 0600, never sent; created the queue's way when missing: a private write to a temp name, a link that never replaces, then read
-back; read once per load). So the same failing call has the same `k` in a later task or session on this data root and another `k` on another
+"\n" + <the step's recovery key>), where <value> is the data root's own salt file `local-salt` (`io/fs.ts` `localValue`: 32 random bytes as 64 hex
+digits, 0600, never sent; the mod never reads or touches the queue's `queue.key`; created when missing: a private write to a temp name, a link
+that never replaces, then read back; a file that is not 64 hex digits is refused, never replaced; read once per load). So the same failing call has the same `k` in a later task or session on this data root and another `k` on another
 machine; without a readable value only `failed_keys_n` / `refused_keys_n` are written, never an unsalted hash. `failed_keys_n` /
 `refused_keys_n` also give the true number of keys when cut. A refused step is never among the failed ones. Both fields are written to the
 local log only and never sent: the execution row rides the learn launcher's argv to its detached child, which appends it to the local log and
