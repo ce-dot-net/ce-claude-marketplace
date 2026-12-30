@@ -24,6 +24,7 @@ export function stripApproved(args: string): { args: string, approved: boolean }
   if (at < 0) return { args, approved: false }
   const m = toks[at]!, from = m.index!, to = from + m[0].length
   // drop the token with the whitespace run before it (after it for the first token), keep the rest byte-for-byte
-  const head = args.slice(0, from).replace(/\s+$/, ''), tail = args.slice(to)
-  return { args: (head ? head + tail : tail.replace(/^\s+/, '')).replace(/\s+$/, ''), approved: true }
+  // trimEnd, not a trailing-whitespace pattern (that retried from every start of a whitespace run a letter ends: quadratic on typed arguments)
+  const head = args.slice(0, from).trimEnd(), tail = args.slice(to)
+  return { args: (head ? head + tail : tail.replace(/^\s+/, '')).trimEnd(), approved: true }
 }

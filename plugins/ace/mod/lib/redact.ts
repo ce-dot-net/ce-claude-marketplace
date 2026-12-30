@@ -538,8 +538,18 @@ function redactPem(t: string): string {
 }
 
 // ---------- layer 6: .env lines ----------
+// the text without a trailing `=` and the spaces or tabs around it (unchanged when it does not end so): the cut of the former trailing pattern,
+// by index; the pattern retried from every space of a run before the '=' (quadratic on a long run in a .env line)
+export function cutTrailingAssign(s: string): string {
+  let q = s.length
+  while (q > 0 && (s[q - 1] === ' ' || s[q - 1] === '\t')) q--
+  if (q === 0 || s[q - 1] !== '=') return s
+  let p = q - 1
+  while (p > 0 && (s[p - 1] === ' ' || s[p - 1] === '\t')) p--
+  return s.slice(0, p)
+}
 const envLine = (m: string, head: string, value: string) => {
-  const segs = head.replace(ENV_STRIP, '').replace(/[ \t]*=[ \t]*$/, '').toUpperCase().split('_')
+  const segs = cutTrailingAssign(head.replace(ENV_STRIP, '')).toUpperCase().split('_')
   if (value.startsWith('[redacted') || !segs.some(x => ENV_SEGS.has(x)) || ENV_HARMLESS.has(segs[segs.length - 1]!)) return m
   return head + '[redacted:env]'
 }
