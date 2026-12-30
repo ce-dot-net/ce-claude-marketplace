@@ -24,6 +24,7 @@ not older than the pin, else none (one message naming `/ace-install-cli`; never 
 CC installs with `--ignore-scripts`, so an async SessionStart
 row runs `npm rebuild better-sqlite3` once per plugin version. `tests/test_cli_contract.py` checks every flag and field against the
 pinned CLI; the `ace-cli-watch` workflow opens a PR when npm has a newer version.
+The network guard `engine/net_guard.cjs` (preloaded with `NODE_OPTIONS=--require`, env from `mod/io/net_guard.ts`) lets an ace-cli run reach only the configured ACE server (ACE_SERVER_URL, else the config's serverUrl, plus the login's refresh server) and refuses and counts every other host; no command uses it yet.
 
 ### State layout (`CLAUDE_PLUGIN_DATA`)
 

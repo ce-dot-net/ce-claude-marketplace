@@ -12,7 +12,7 @@ export const DEAD_HEAD_BYTES = 1024      // last_error is the 5th key of a queue
 // stderr only, never stdout (pattern text may say anything); 401 as a whole number only (not a UUID or 0.7401)
 export const isAuthFailure = (stderr: string) => /unauthorized|\b401\b|not logged in|no api token|token_expired|session expired|log in again|ace-cli login/i.test(stderr)
 type Root = { root: string }
-async function cfgPath($: any): Promise<string> {
+export async function cfgPath($: any): Promise<string> {  // also the network guard's config read (io/net_guard.ts)
   const x = await $.env.get('XDG_CONFIG_HOME')
   return await $.env.get('ACE_CONFIG_PATH') || `${x || `${await $.env.get('HOME') ?? ''}/.config`}/ace/config.json`
 }
