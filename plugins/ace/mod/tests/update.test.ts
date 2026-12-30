@@ -6,7 +6,7 @@ import { test } from './t.ts'
 import { CLIENT_POLICY_FILE } from '../lib/cohort.ts'
 import { UPDATE_ARGS, UPDATE_LAUNCHER, UPDATE_LOCK, UPDATE_MS, UPDATE_WATCHDOG, UPDATE_PLUGIN, UPDATE_STATE_FILE, updateBinaryCandidates } from '../lib/update.ts'
 import { flushUpdates } from '../io/update.ts'
-import { CWD, HOME, PROOT, ROOT, SID, SW, bound, host as host0 } from './helpers.ts'
+import { CWD, HOME, PROOT, ROOT, SID, SW, bound, host as host0, quiet } from './helpers.ts'
 
 const T = 1_800_000_000  // host clock, seconds
 const MANIFEST = { [`${PROOT}/.claude-plugin/plugin.json`]: '{"name": "ace", "version": "8.1.4"}' }
@@ -219,13 +219,14 @@ test('F10: the owner nonce is written into the lock; after a click run the mod r
 })
 
 // ---- round 6 (F11 redone): session.end never waits for an update (hooks get ~1.5 s): the automatic run is detached ----
-test('F11: session.end returns at once while an automatic update is out (no wait, the update was started detached)', async ($, on) => {
+test('F11: session.end returns while the automatic update (a detached launcher) is out: it started the update at session start, none at the end', async ($, on) => {
   const h = host(on, { files: { ...MANIFEST, ...POL(EVIL) } })
   await start($, false)
   expect(updates(h)[0].viaLauncher).toBe(true)
-  const t0 = Date.now()
-  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
-  expect(Date.now() - t0).toBeLessThan(1000)
+  const before = updates(h).length
+  // no clock reading: session.end must settle on its own; `blocked` wins only if the host went quiet with it still waiting
+  const first = await Promise.race([$.session.end({ reason: 'other', sessionId: SID, resume: {} } as any).then(() => 'returned'), quiet(h).then(() => 'blocked')])
+  expect([first, updates(h).length]).toEqual(['returned', before])  // returned, and the end started no update of its own
   expect(rows(h)[0]).toMatchObject({ result: 'started' })
 })
 
