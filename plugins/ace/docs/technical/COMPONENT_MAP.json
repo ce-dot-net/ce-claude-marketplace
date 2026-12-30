@@ -1381,6 +1381,7 @@
     "mod/tests/trivial_command_gate.test.ts",
     "mod/tests/turn.test.ts",
     "mod/tests/turn_row_diagnostics.test.ts",
+    "mod/tests/typed_clean.test.ts",
     "mod/tests/typed_judge_paths.test.ts",
     "mod/tests/typed_text.test.ts",
     "mod/tests/typed_text_delivery.test.ts",

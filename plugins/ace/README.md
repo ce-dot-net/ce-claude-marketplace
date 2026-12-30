@@ -417,6 +417,8 @@ that holds only what it reads (JavaScript / TypeScript source files, the root do
 a file whose redaction fails. The copy is removed afterwards. The program can reach only the configured ACE server; other hosts
 are refused and counted. The history modes run only when a scan of the window finds no value; commit messages and diffs then go
 as they are. The preview shows what is copied, left out and hidden. Details: `mod/io/bootstrap_copy.ts`.
+A lesson you type (`/ace-learn`, `/ace-delta`) and every entry of an import (`/ace-import-patterns`) are redacted the same way
+before they are sent; the preview says how many values were hidden.
 
 ### 5. Start Coding!
 

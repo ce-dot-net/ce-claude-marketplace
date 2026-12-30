@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/ace-bootstrap` runs the program under a network guard: it reaches only the configured ACE server; other hosts (the language library's data download) are refused and counted.
 - `/ace-bootstrap` history modes run only when a scan of the window finds no value in commit messages or added lines; otherwise they are refused with the count.
 - `/ace-bootstrap` says plainly when the login has expired.
+- A lesson typed into `/ace-learn` or `/ace-delta` and every entry of `/ace-import-patterns` are redacted before the program sees them; the preview says how many values were hidden. An import reaches the program on stdin, never as the file.
 
 ## [8.4.33] - 2026-12-29
 
