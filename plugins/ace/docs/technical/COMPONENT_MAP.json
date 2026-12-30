@@ -1105,7 +1105,7 @@
     "shared-hooks/utils/ace_stations.py"
    ],
    "entry": [
-    "shared-hooks/utils/ace_insights_analyzer.py:1864",
+    "shared-hooks/utils/ace_insights_analyzer.py:1740",
     "shared-hooks/utils/ace_graph_builder.py:679"
    ],
    "called_by": [
@@ -1126,14 +1126,14 @@
     {
      "who": "project-binding",
      "what": "find the log folder",
-     "evidence": "shared-hooks/utils/ace_insights_analyzer.py:1751"
+     "evidence": "shared-hooks/utils/ace_insights_analyzer.py:1627"
     }
    ],
    "hooks": [],
    "reads": [
     {
      "store": "file: ace-relevance.jsonl",
-     "evidence": "shared-hooks/utils/ace_insights_analyzer.py:1727"
+     "evidence": "shared-hooks/utils/ace_insights_analyzer.py:1603"
     },
     {
      "store": "file: ace-cli cache SQLite database",
@@ -1157,7 +1157,7 @@
    "background": [],
    "on_path": "no: reporting only",
    "smell": [
-    "file over 1,000 lines: shared-hooks/utils/ace_insights_analyzer.py:1864"
+    "file over 1,000 lines: shared-hooks/utils/ace_insights_analyzer.py:1740"
    ],
    "unknown": []
   },

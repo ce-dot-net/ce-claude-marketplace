@@ -30,20 +30,12 @@ _SKIP_REASONS = {"trivial_task", "no_substantial_work", "no_task_state", "state_
 _SOURCES = {"model", "tokens", "both", "none", "unknown"}
 _SEARCH_SKIP = {"machine_prompt", "prompt_too_short", "fork_inherits_context", "ace_command", "redacted_empty", "opt_out", "no_binding", "no_org",
                 "disabled", "unresolved_off", "permission_gate"}
-_ENGINE_WHY = {"ok", "timeout", "auth_held", "cache_hit", "no engine"}
 _CTX_SOURCE = {"repo_file", "settings_file", "none"}
 _CTX_STATE = {"ok", "server_error", "not_logged_in", "unbound", "cli_missing", "unavailable", "off", "expired", "failed", "running", "started"}
-_CACHE_MISS = {"absent", "expired", "used_by_this_agent", "empty", "schema"}
 
 
 def _closed(v, allowed) -> str:
     return v if isinstance(v, str) and v in allowed else "other"
-
-
-def _engine_label(v) -> str:
-    if isinstance(v, str) and v.startswith("lib failed"):
-        return "lib_failed"
-    return _closed(v, _ENGINE_WHY).replace(" ", "_")
 
 
 def _is_perm(e) -> bool:
@@ -489,50 +481,11 @@ def _link(entries, splits=None):
               "errors": len(errs), "native_crash_after_answer": sum(1 for e in rows if ev_of(e) == "native_crash_after_answer"),
               "search_skipped": sum(1 for e in rows if ev_of(e) == "search_skipped"),
               "bad_value": bad, "named_agent_prompts": sum(1 for e in srch if e.get("hook") == "UserPromptSubmit" and _is_sub(e) and not e.get("agent_id"))}
-    search["cache"] = _cache_stats(rows, srch)
-    last = None
-    for t in tasks.values():
-        ex = t["exec"]
-        if ex is not None and (last is None or (_when(ex) or floor) >= (_when(last["exec"]) or floor)):
-            last = t
-    last_task = None
-    if last is not None:
-        ex = last["exec"]
-        tm = _when(ex)
-        last_task = {"time": tm.strftime("%Y-%m-%dT%H:%M:%SZ") if tm else "unknown", "tools": _int(ex.get("tools_executed")),
-                     "used": _used_of(ex), "shown": _int(ex.get("patterns_used_count")), "source": _label(ex.get("used_source") or "none"),
-                     "success": ex.get("success") if isinstance(ex.get("success"), bool) else None, "learning_sent": ex.get("learning_sent") is True,
-                     "outcome": last["cls"]}
     sub["outcomes_unlinked"] = sub_unlinked
     for k_, t_ in tasks.items():
         t_["key"] = k_
-    return ({"domain_shift": _domain_stats(rows), "last_task": last_task, "main": main, "sub": sub, "search": search, "outcomes": dict(outcomes), "outcomes_unlinked": unlinked, "permission": dict(perm), "windows": windows, "no_timestamp": no_ts},
+    return ({"main": main, "sub": sub, "search": search, "outcomes": dict(outcomes), "outcomes_unlinked": unlinked, "permission": dict(perm), "windows": windows, "no_timestamp": no_ts},
             tasks, units, rows)
-
-
-def _domain_stats(rows) -> dict:
-    """searches after a domain shift (event domain_shift), apart from main and sub searches"""
-    from collections import Counter
-    ds = [e for e in rows if isinstance(e.get("event"), str) and e["event"] == "domain_shift"]
-    shown = lambda e: _int(e.get("rendered_n")) if _int(e.get("rendered_n")) is not None else _int(e.get("patterns_injected"))
-    rn = [x for x in (_int(e.get("rendered_n")) for e in ds) if x is not None]
-    return {"n": len(ds), "rendered": sum(1 for e in ds if (shown(e) or 0) > 0), "rendered_n_mean": _mean(rn),
-            "gate_mode": dict(Counter(e["gate_mode"] for e in ds if isinstance(e.get("gate_mode"), str) and e["gate_mode"] in _GATE_MODES)),
-            "cache_hit": sum(1 for e in ds if e.get("cache_hit") is True), "failed": sum(1 for e in ds if e.get("search_succeeded") is False),
-            "in_subagents": sum(1 for e in ds if e.get("agent_id"))}
-
-
-def _cache_stats(rows, srch) -> dict:
-    """the local search-reuse cache: flags on search / domain-shift rows and the search_cache_* events"""
-    from collections import Counter
-    evs = lambda name: [e for e in rows if isinstance(e.get("event"), str) and e["event"] == name]
-    ages = [x for x in (_int(e.get("cache_age_s")) for e in evs("search_cache_hit")) if x is not None]
-    miss = evs("search_cache_miss")
-    return {"flag_search": sum(1 for e in srch if e.get("cache_hit") is True),
-            "flag_domain_shift": sum(1 for e in evs("domain_shift") if e.get("cache_hit") is True),
-            "hit": len(evs("search_cache_hit")), "miss": len(miss), "store": len(evs("search_cache_store")),
-            "store_failed": len(evs("search_cache_store_failed")), "age_mean": _mean(ages), "age_median": _median(ages),
-            "miss_reason": dict(Counter(_closed(e.get("reason"), _CACHE_MISS) for e in miss))}
 
 
 def _share(a, b) -> str:
@@ -540,18 +493,6 @@ def _share(a, b) -> str:
     if not b:
         return "%d/0 (n/a)" % a
     return "%d/%d (n < 20)" % (a, b) if b < 20 else "%d/%d (%.1f%%)" % (a, b, 100.0 * a / b)
-
-
-_WHAT_CHANGED_OLD = [
-    "What changed (log definition breaks the reader must respect; rows carry plugin_version since 8.4.24, rows of the learn child such as execution take "
-    "their task's version, rows without one are 'before 8.4.24 / unknown'; tables split by version, never across a break):",
-    "  8.4.9: step status (ok/failed/denied/interrupted/unknown) in the trace only; log metrics unchanged.",
-    "  8.4.10: expanded redaction changes the token-matching input: used share, used_source and delivery counts are not comparable across it.",
-    "  8.4.12: relevance gate replaces the size budget, no cap of 20; shown, used and applied counts, gate and pool fields break; mod-only learning.",
-    "  8.4.13: gate_ratio is null, no top-one fallback: gate shares and fallback exposure break.",
-    "  8.4.16: crash recovery: search availability and crash/error rates break (coverage only).",
-    "  8.4.17: task-end rows (task_replaced, session_end_pending, turn_dropped), task_session_id on skip/lost rows: rows before it link by session order.",
-]
 
 
 def _window_lines(windows, splits, no_ts=None) -> list:
@@ -587,7 +528,7 @@ def relevance_report(entries: List[Dict[str, Any]], splits=None, sink=None) -> s
 
 def _relevance_report_body(entries: List[Dict[str, Any]], splits=None, sink=None) -> str:
     """layout: per project (several logs) > headline per origin group (newest version era) > by plugin version > by session mode >
-    the older detail lines (headline versions only) > the newer rows' blocks > repeated showing > rows not read > What changed"""
+    the older detail lines (headline versions only) > the newer rows' blocks > repeated showing > rows not read"""
     entries = list(entries)
     recs, rows, modes = _records(entries, sink)
     era, why = _headline_era(recs)
@@ -605,7 +546,7 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None, sink=None
     out += _detail_lines(detail, splits)
     rec_by = {r["tsid"]: r for r in recs if r["tsid"] and r["kind"] == "main"}
     out += ["New rows (counts only, every version of the rows read; no shares):"]
-    for blk in (evidence_block(rows, rec_by), vote_block(rows, modes), action_block(rows), turn_end_block(rows, rec_by), session_end_block(rows),
+    for blk in (evidence_block(rows, rec_by), vote_block(rows, modes), action_block(rows), turn_end_block(rows, rec_by),
                 peer_block(rows), skip_block(rows), midturn_block(rows), offer_block(rows), receipt_block(rows)):
         out += blk
     out += [""] + shown_block(recs) + [""] + repeat_block(recs, era) + [""] + unknown_events_line(entries)
@@ -613,11 +554,7 @@ def _relevance_report_body(entries: List[Dict[str, Any]], splits=None, sink=None
     if nid:
         out.append("execution rows without a task id (old rows; attached to the latest earlier task of their session without one, else their own task): %d" % nid)
     pv = _version_rows_line(entries)
-    return "\n".join(out + ([pv] if pv else []) + [""] + _what_changed())
-
-
-def _what_changed() -> list:
-    return _WHAT_CHANGED_OLD + ["  " + t for _, t in _BREAKS]
+    return "\n".join(out + ([pv] if pv else []))
 
 
 def _version_rows_line(entries):
@@ -670,7 +607,6 @@ def _detail_lines(entries, splits=None) -> list:
            "  nothing fitting found (server empty_reason no_use): %d · nothing shown (no reason given): %d · server had no time: search timed out (empty_reason encode_timeout) %d · scorer saw too few candidates (empty_reason scored_too_few) %d · unjudged (scorer gave no complete reply) %d · zero used because (executions with used 0): shown but not used %d · nothing fitting found %d · nothing shown %d · search timed out %d · scorer saw too few %d · shown unknown %d · unjudged (scorer gave no complete reply) %d" % (
                m["nothing_fitting"], m["nothing_shown"], m["search_timeout"], m["scored_too_few"], m["unjudged"], m["zero_used_because"].get("shown_not_used", 0), m["zero_used_because"].get("nothing_fitting", 0), m["zero_used_because"].get("nothing_shown", 0), m["zero_used_because"].get("search_timeout", 0), m["zero_used_because"].get("scored_too_few", 0), m["zero_used_because"].get("unknown", 0), m["zero_used_because"].get("unjudged", 0)),
            "  lessons withheld by the server as no use (withheld_zero): %d over %d searches" % (m["withheld_total"], m["withheld_rows"]),
-           "  named-agent prompts (agent_type not main, counted with subagents): %d" % q["named_agent_prompts"],
            "  Subagents: %d executions · tasks with used %d · lessons used %d · shown %d · skip rows %s (apart, not in the main share)" % (
                s["executions"], s["used_tasks"], s["used_total"], s["shown_total"], ", ".join("%s %d" % kv for kv in sorted(s["skip_rows"].items())) or "none"),
            ] + _window_lines(d.get("windows"), splits, d.get("no_timestamp")) + [
@@ -678,15 +614,8 @@ def _detail_lines(entries, splits=None) -> list:
            "  gate_mode: %s · rendered_n mean %s median %s · pool_n mean %s · hidden_in_gaps_n mean %s" % (
                ", ".join("%s %d" % kv for kv in sorted(q["gate_mode"].items())) or "none", f(q["rendered_n_mean"]), f(q["rendered_n_median"]),
                f(q["pool_n_mean"]), f(q["hidden_in_gaps_n_mean"])),
-           "  cache_hit %d · late %d · errors %d · search_skipped %d · native_crash_after_answer %d · bad_value %d (field present, not a count 0..1e9, ignored)" % (
-               q["cache_hit"], q["late"], q["errors"], q["search_skipped"], q["native_crash_after_answer"], q["bad_value"]),
-           "  Domain-shift searches (apart from main and sub): %d · rendered %d (rendered_n mean %s) · gate_mode %s · cache_hit %d · search failed %d · in subagents %d" % (
-               d["domain_shift"]["n"], d["domain_shift"]["rendered"], f(d["domain_shift"]["rendered_n_mean"]),
-               ", ".join("%s %d" % kv for kv in sorted(d["domain_shift"]["gate_mode"].items())) or "none", d["domain_shift"]["cache_hit"],
-               d["domain_shift"]["failed"], d["domain_shift"]["in_subagents"]),
-           "  Search cache: cache_hit flags on search rows %d, on domain-shift rows %d · search_cache_hit %d (cache_age_s mean %s median %s) · miss %d (%s) · store %d · store_failed %d" % (
-               q["cache"]["flag_search"], q["cache"]["flag_domain_shift"], q["cache"]["hit"], f(q["cache"]["age_mean"]), f(q["cache"]["age_median"]),
-               q["cache"]["miss"], ", ".join("%s %d" % kv for kv in sorted(q["cache"]["miss_reason"].items())) or "none", q["cache"]["store"], q["cache"]["store_failed"]),
+           "  late %d · errors %d · search_skipped %d · native_crash_after_answer %d · bad_value %d (field present, not a count 0..1e9, ignored)" % (
+               q["late"], q["errors"], q["search_skipped"], q["native_crash_after_answer"], q["bad_value"]),
            "", "Learn outcome per main task (one class each): " + (", ".join("%s %d" % (k, c) for k, c in sorted(o.items())) or "none"),
            "  rows without a task in the window: %d" % d["outcomes_unlinked"],
            "Subagent learn outcome per run (one class each): " + (", ".join("%s %d" % kv for kv in sorted(s["outcomes"].items())) or "none")
@@ -706,8 +635,8 @@ def _is_main_search(e):
 
 def generate_text_report(entries, hours: int = 12, splits=None, sink=None) -> str:
     """The recap / insights text (one output for /ace:ace-recap, /ace-insights and the mod command), on the v8 log
-    schema: tasks by task_session_id, "used" = used_ids_count of patterns_used_count, plus evidenced use per arm,
-    learn health, skips/rejections, context mix and the domain-shift cache."""
+    schema: tasks by the task rule of --mode stations, "used" = used_ids_count of patterns_used_count, plus learn health,
+    skips, context mix and the domain-shift cache hits."""
     from collections import Counter
     from datetime import datetime as _dt, timedelta as _td
     if not entries:
@@ -723,36 +652,16 @@ def generate_text_report(entries, hours: int = 12, splits=None, sink=None) -> st
     if not recent:
         return "[ACE Recap] No events in last %dh." % hours
     by = lambda ev: [e for e in recent if e.get("event") == ev]
-    _hs = lambda v: v if isinstance(v, str) else "other"  # a wrong-typed value never reaches a Counter key or the text
     searches = [e for e in recent if _is_main_search(e)]
-    execs = [e for e in by("execution") if (e.get("agent_type") or "main") == "main"]
-    tasks = {}
-    for e in searches + execs:
-        k = _sid(e.get("task_session_id"))
-        if k:
-            tasks.setdefault(k, {}).update({"search": e} if e.get("event") == "search" else {"exec": e})
-    out = ["[ACE Recap] Last %dh: Tasks: %d (all versions, incl. queued prompts) · Main searches: %d" % (hours, len(tasks), len(searches))]
+    try:  # the task rule of --mode stations over ALL rows: a task whose first main prompt search lies before the window is not counted
+        import ace_stations as _st
+        n_tasks = "%d" % len(_st.main_tasks(entries, _st.iso(cutoff.astimezone(timezone.utc))))
+    except Exception:  # noqa: BLE001  never a message text
+        n_tasks = "unknown"
+    out = ["[ACE Recap] Last %dh: Tasks: %s · Main searches: %d" % (hours, n_tasks, len(searches)),
+           "  a task = one task id whose first main prompt search lies in these hours (the task rule of --mode stations); "
+           "a task that began earlier is not counted, its searches here are"]
     out.append(relevance_report(recent, splits=splits, sink=sink))
-    try:
-        last = analyze_relevance(recent)["last_task"]
-    except Exception:
-        last = None
-    if last:  # counts and labels only: no prompt text
-        ok = last["success"]
-        out.append("Last task: %s · tools executed %s · outcome %s" % (last["time"], last["tools"] if last["tools"] is not None else "unknown", last["outcome"]))
-        out.append("  used %s/%s (%s) · result %s · learning %s" % (last["used"] if last["used"] is not None else 0, last["shown"] or 0, last["source"],
-                   "unknown" if ok is None else "succeeded" if ok else "failed", "sent" if last["learning_sent"] else "NOT sent"))
-    out.append("\nEvidenced use per arm (main tasks):")
-    for arm in ("budget", "full", "control", "budget+layout_a", "budget+layout_a+hint", "full+layout_a", "full+layout_a+hint"):  # layout (a) arms: own rows
-        rows = [e for e in execs if e.get("render_cohort") == arm]
-        if rows:
-            src = Counter(_hs(e.get("used_source")) for e in rows if (_int(e.get("used_ids_count")) or 0) > 0)
-            out.append("  %s: %d/%d tasks with evidenced use (tokens %d, model %d, both %d)" % (
-                arm, sum(1 for e in rows if (_int(e.get("used_ids_count")) or 0) > 0), len(rows),
-                src.get("tokens", 0), src.get("model", 0), src.get("both", 0)))
-    lib = sum(1 for e in searches if e.get("engine") == "lib")
-    cli = sum(1 for e in searches if e.get("engine") == "cli")
-    errs = Counter(_engine_label(e.get("engine_reason")) for e in searches if e.get("engine_reason") not in (None, "ok", "no engine", "cache_hit"))
     perm_rows = [e for e in recent if _is_perm(e)]
     plain = [e for e in recent if not _is_perm(e)]
     side = lambda sub: [e for e in plain if _row_sub(e) == sub]
@@ -764,13 +673,10 @@ def generate_text_report(entries, hours: int = 12, splits=None, sink=None) -> st
             sum(1 for e in rs if e.get("event") == "learn_dispatched" and (_int(e.get("applied_log_ids_count", e.get("applied_log_ids"))) or 0) == 0),
             sum(1 for e in rs if e.get("event") == "learn_lost"), sum(1 for e in rs if e.get("event") == "learn_parked")))  # 8.4.1
     out.append("  learn retries: %d · permission-gate rows (lost or parked): %d" % (len(by("learn_retry")), sum(1 for e in perm_rows if e.get("event") in ("learn_lost", "learn_parked"))))
-    out.append("  engine lib %d · cli %d%s" % (lib, cli, ("; errors: " + ", ".join("%s %d" % kv for kv in errs.most_common(3))) if errs else ""))
     skips = Counter(_closed(e.get("reason"), _SKIP_REASONS | _SEARCH_SKIP) for e in by("search_skipped") + by("learn_skipped"))
-    rej = by("rejection_detected")
     ctx = Counter("%s/%s" % (_closed(e.get("source"), _CTX_SOURCE), _closed(e.get("state"), _CTX_STATE)) for e in by("context"))
     ds = by("domain_shift")
     out.append("\nSkips: " + (", ".join("%s %d" % kv for kv in skips.most_common()) or "none"))
-    out.append("Rejections: rejections %d (downvotes sent %d)" % (len(rej), sum(1 for e in rej if e.get("downvote_sent"))))
     out.append("Binding: context: " + (", ".join("%s %d" % kv for kv in ctx.most_common()) or "none"))
     out.append("Domain shift: domain-shift cache hits: %d/%d" % (sum(1 for e in ds if e.get("cache_hit") is True), len(ds)))
     out.append(mods_line(recent, hours))
@@ -1243,12 +1149,14 @@ def headline_block(recs, era, why="", hint=None) -> list:
         if unk:
             out.append("  sinked tasks with unknown counts: %d (the trace_sinked row carries no counts; give --sink-dir DIR to read the sink's trace files)" % unk)
     priv = sorted({r["version"] for r in recs if r["era"][0] == 2}, key=_vkey)
-    if priv:
-        out.append("private builds (never the headline; their own rows):")
-        out += _table(["version", "group"] + _COLS, [x for v in priv for x in _group_table([r for r in recs if r["version"] == v], lead=[_vlabel(v)])])
-        unk = sum(1 for r in recs if r["era"][0] == 2 and not r["countable"] and r["reason"] == "sinked without counts")
+    if priv:  # their rows are printed once, in 'By plugin version'; here a pointer before the fixed line (or at the end without a headline)
+        pr = [r for r in recs if r["era"][0] == 2]
+        lines = ["  private builds: %d tasks (%s), their own rows in 'By plugin version' below" % (len(pr), ", ".join(_vlabel(v) for v in priv))]
+        unk = sum(1 for r in pr if not r["countable"] and r["reason"] == "sinked without counts")
         if unk:  # sink sessions run on private builds: their unknown counts are said here too
-            out.append("  sinked tasks with unknown counts: %d (the trace_sinked row carries no counts; give --sink-dir DIR to read the sink's trace files)" % unk)
+            lines.append("  sinked tasks with unknown counts: %d (the trace_sinked row carries no counts; give --sink-dir DIR to read the sink's trace files)" % unk)
+        i = out.index(FIXED_USED_LINE) if FIXED_USED_LINE in out else len(out)
+        out[i:i] = lines
     return out
 
 
@@ -1426,7 +1334,6 @@ def evidence_block(rows, rec_by) -> list:
 
 
 _VOTE_EVENTS = ("vote_cast", "vote_queued", "vote_dropped", "vote_refused", "vote_flushed", "vote_parked", "vote_held", "vote_delivered", "vote_consumed", "vote_reclaimed")
-_VOTE_STEPS = {"vote_cast", "vote_queued", "learn_requeued", "vote_held"}
 _SENDER = ("learn_lost", "learn_expired", "learn_requeued")
 
 
@@ -1438,18 +1345,13 @@ def vote_block(rows, sess_mode) -> list:
     vr = [e for e in rows if e.get("event") in _VOTE_EVENTS]
     if not (seen or rj or up or vr):
         return ["Reactions and votes: none in this log"]
-    out = ["Reactions and votes (one vote = one reaction id; the LAST row of it and of its trace decides; steps vote_cast, vote_queued, learn_requeued, vote_held mean still on the way):"]
+    out = ["Reactions and votes (counts of rows; a vote's rows join by its reaction id, its sender rows by the vote's trace id):"]
     head = [e for e in seen if sess_mode.get(_sid(e.get("session_id"))) is False]
     rest = [e for e in seen if sess_mode.get(_sid(e.get("session_id"))) is not False]
     out.append("  reaction_seen %d (path: %s) · headless chances (interactive false) %d, apart" % (len(rest), _kv(Counter(_word(e.get("path")) for e in rest)), len(head)))
     fw = lambda e: "none" if e.get("failed") is None else _word(e.get("failed"))
     out.append("  rejection_check %d by failed: %s · upvote_check %d by failed: %s" % (len(rj), _kv(Counter(fw(e) for e in rj)), len(up), _kv(Counter(fw(e) for e in up))))
-    ev = Counter(e["event"] for e in vr)
-    drop = Counter(_word(e.get("reason")) for e in vr if e["event"] == "vote_dropped")
-    ref = Counter(_word(e.get("reason")) for e in vr if e["event"] == "vote_refused")
-    out.append("  vote rows: " + " · ".join("%s %d%s" % (n, ev[n], (" (%s)" % _kv(drop)) if n == "vote_dropped" and ev[n] else (" (%s)" % _kv(ref)) if n == "vote_refused" and ev[n] else "")
-                                         for n in _VOTE_EVENTS))
-    chains, tlink, sender, orphan = defaultdict(list), {}, Counter(), 0
+    tlink, sender, orphan = {}, Counter(), 0
     for e in rows:  # time order; a sender row (queue / learn child) joins the vote whose trace id it carries, in whichever log file it landed
         n = e.get("event")
         if n not in _VOTE_EVENTS and n not in _SENDER:
@@ -1465,20 +1367,9 @@ def vote_block(rows, sess_mode) -> list:
         else:
             orphan += 1 if n == "vote_delivered" else 0
             continue
-        chains[key].append(e)
         if tid:
             tlink.setdefault(tid, key)
-    ends, way = Counter(), Counter()
-    pos = {id(e): i for i, e in enumerate(rows)}  # rows are in time order
-    for key in chains:
-        last = max(chains[key], key=lambda x: pos.get(id(x), -1))
-        n = last["event"]
-        if n in _VOTE_STEPS:
-            way[n] += 1
-        else:
-            ends[n + (":" + _word(last.get("reason")) if n in ("vote_dropped", "vote_refused") else "")] += 1
     out.append("  rows joined by the vote's trace id: %s · vote_delivered without its vote in the rows read: %d" % (_kv(sender), orphan))
-    out.append("  per vote (%d): ended %s · still on the way: %s" % (len(chains), _kv(ends), _kv(way)))
     no_id = Counter(e["event"] for e in vr if not _sid(e.get("reaction_id")) and not _sid(e.get("trace_id")))
     if no_id:
         out.append("  vote rows without a reaction or trace id: %s" % _kv(no_id))
@@ -1550,21 +1441,6 @@ def turn_end_block(rows, rec_by) -> list:
         a = _word(e.get("attached"))
         by[_group_of_row(e, rec_by)][a + (":" + _word(e.get("reason")) if e.get("reason") is not None else "")] += 1
     return ["Turn ends (turn_end rows, by attached word and origin group):"] + ["  %s: %s" % (g, _kv(by[g])) for g in GROUPS + ("not linked",) if g in by]
-
-
-def session_end_block(rows) -> list:
-    from collections import Counter
-    se = [e for e in rows if e.get("event") == "session_end"]
-    oc = [e for e in rows if e.get("event") in ("session_folder_removed", "session_folder_kept")]
-    if not se and not oc:
-        return ["Session ends (session_end rows): none in this log"]
-    rs = Counter("%s (will_remove %s)" % (_word(e.get("reason")), "yes" if e.get("will_remove") is True else "no" if e.get("will_remove") is False else "unknown") for e in se)
-    fin, got = Counter(_sid(e.get("session_id")) for e in se if e.get("will_remove") is True), Counter(_sid(e.get("session_id")) for e in oc)
-    cut = sum(max(0, n - got.get(s, 0)) for s, n in fin.items())
-    kept = Counter(_word(e.get("why")) for e in oc if e["event"] == "session_folder_kept")
-    return ["Session ends:", "  session_end %d: %s" % (len(se), _kv(rs)),
-            "  outcome rows: session_folder_removed %d · session_folder_kept %d (why: %s) · final ends without an outcome row (the host cut the handler) %d" % (
-                sum(1 for e in oc if e["event"] == "session_folder_removed"), sum(kept.values()), _kv(kept), cut)]
 
 
 def peer_block(rows) -> list:

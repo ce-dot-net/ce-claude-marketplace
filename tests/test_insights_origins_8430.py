@@ -232,16 +232,13 @@ def test_c3_interactive_and_headless_apart():
     assert [(r[0], r[1], r[2]) for r in tab] == [('interactive', 'person (typed)', '1'), ('headless', 'person (typed)', '1'), ('mode unknown', 'person (typed)', '1')]
 
 
-def test_d_what_changed_runs_to_8430_and_names_no_private_build():
+def test_d_the_definition_breaks_run_to_8430_and_the_footer_is_gone():
     t = ai.relevance_report([search('a', 1)])
-    assert 'rows carry no plugin version' not in t and 'rows carry plugin_version since 8.4.24' in t
-    for k in ('  8.4.17:', '  8.4.18:', '  8.4.23:', '  8.4.25:', '  8.4.26: token evidence no longer counts tokens already in the task brief',
-              '  8.4.27:', '  8.4.28:', "  8.4.29: before it a session start deleted other sessions' folders", '  8.4.30:'):
-        assert k in t, k
-    assert t.index('What changed') < t.index('  8.4.17:') < t.index('  8.4.18:') < t.index('  8.4.29:') < t.index('  8.4.30:')
-    w = t[t.index('What changed'):]
-    for gone in ('unreleased', 'this branch', '8.4.99', '8.4.101', '8.4.90'):
-        assert gone not in w, gone
+    assert 'What changed' not in t                                   # the footer left the ordinary output; the breaks still split the tables
+    assert [v for v, _ in ai._BREAKS] == [(8, 4, 18), (8, 4, 23), (8, 4, 25), (8, 4, 26), (8, 4, 27), (8, 4, 28), (8, 4, 29), (8, 4, 30)]
+    for _, x in ai._BREAKS:
+        for gone in ('unreleased', 'this branch', '8.4.99', '8.4.101', '8.4.90'):
+            assert gone not in x, gone
     b = dict(ai._BREAKS)[(8, 4, 30)]
     for k in ('machine stretches', 'person task counts', 'domain_shift', 'sub-agent', 'full steps off'):
         assert k in b, k
@@ -281,9 +278,8 @@ def test_e2_reaction_and_vote_funnel_last_row_decides():
     t = ai.relevance_report(vote_rows())
     assert 'reaction_seen 1 (path: typed 1) · headless chances (interactive false) 1, apart' in t
     assert 'rejection_check 1 by failed: none 1 · upvote_check 1 by failed: model_no 1' in t
-    assert 'vote rows: vote_cast 4 · vote_queued 0 · vote_dropped 1 (expired 1) · vote_refused 1 (voted 1) · vote_flushed 2 · vote_parked 0 · vote_held 0 · vote_delivered 1' in t
     assert "rows joined by the vote's trace id: learn_requeued 1, vote_delivered 1 · vote_delivered without its vote in the rows read: 0" in t
-    assert 'per vote (5): ended vote_delivered 1, vote_dropped:expired 1, vote_refused:voted 1 · still on the way: learn_requeued 1, vote_cast 1' in t
+    assert 'vote rows:' not in t and 'per vote' not in t             # the two lines left the ordinary output
 
 
 def test_e3_action_search():
@@ -306,14 +302,12 @@ def test_e4_turn_ends_by_attached_word_and_group():
     assert tab[1:] == ['  person (typed): own 1', '  sub-agent: own 1', '  not linked: cleared:aborted 1']
 
 
-def test_e5_session_ends_and_their_outcome_rows():
+def test_e5_session_end_rows_print_no_block_and_still_give_the_mode():
     rows = [ev('session_end', sess='s1', reason='clear', will_remove=True, interactive=True), ev('session_folder_removed', sess='s1', reason='clear'),
-            ev('session_end', sess='s2', reason='logout', will_remove=True),
-            ev('session_end', sess='s3', reason='other', will_remove=False, kept_why='reason'),
             ev('session_end', sess='s4', reason='resume', will_remove=True), ev('session_folder_kept', sess='s4', reason='resume', why='busy')]
     t = ai.relevance_report(rows)
-    assert 'session_end 4: clear (will_remove yes) 1, logout (will_remove yes) 1, other (will_remove no) 1, resume (will_remove yes) 1' in t
-    assert 'session_folder_removed 1 · session_folder_kept 1 (why: busy 1) · final ends without an outcome row (the host cut the handler) 1' in t
+    assert 'Session ends' not in t and 'session_end 2' not in t and 'session_folder' not in t
+    assert ai._sess_modes(rows) == {'s1': True}                      # the mode table still reads session_end.interactive
 
 
 def test_e6_machine_tasks_closed_by_a_peer_and_their_skips():
@@ -335,7 +329,7 @@ def test_e8_a_block_without_rows_is_one_line():
     t = ai.relevance_report([search('only', 1, origin='composer')])
     for k in ('Evidence (used_evidence, declaration rows): none in this log', 'Reactions and votes: none in this log',
               'Action search (action_trigger rows): none in this log', 'Turn ends (turn_end rows): none in this log',
-              'Session ends (session_end rows): none in this log', 'Machine tasks closed by a peer message: none in this log',
+              'Machine tasks closed by a peer message: none in this log',
               'Prompt skips (search_skipped): none in this log'):
         assert k in t, k
 
@@ -392,7 +386,7 @@ def test_f2_all_logs_per_project_table_and_the_vote_join_across_files(tmp_path, 
     assert out.index('Per project') < out.index('Did the search results help?')
     tab = [cells(x) for x in block(out, 'Per project')[2:]]
     assert [(r[0], r[2], r[3]) for r in tab] == [('a/proj1', 'person (typed)', '2'), ('b/proj2', 'person (typed)', '1')]
-    assert 'per vote (1): ended vote_delivered 1' in out
+    assert "rows joined by the vote's trace id: vote_delivered 1 · vote_delivered without its vote in the rows read: 0" in out  # the join across files
     assert 'marker_event' not in out and 'logs read: 3 files of 2 projects' in out
     assert str(tmp_path) not in out                            # the project is its last two path parts only
 
