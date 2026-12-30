@@ -6,6 +6,7 @@
 // event before tool.call ends, as measured on 2.1.311 and 2.1.358 for a failed shell command; a later one is too late for that step (and is
 // dropped: it never re-creates an entry). Where it never comes at all, an error after an ask is an ordinary failed step (as released).
 // A person's "no" in the permission dialog is told apart by the host's own words (personDeclined), whatever the verdict or events.
+import { sha256Hex } from './cohort'
 export type RefusedBy = 'rule' | 'hook' | 'auto' | 'ask_declined' | 'ask_unapproved' | 'unknown'
 // Claude Code's fixed sentences for a call a person declined (dialog, plan rejection), read from the binaries of 2.1.311 and 2.1.358.
 // The model reads the sentence (tool.call r.text); the transcript stores DECLINE_RESULT (r.result).
@@ -63,6 +64,39 @@ export function refusedCounts(recs: { rcls?: string }[]): { refused?: Record<str
   const c: Record<string, number> = {}
   for (const r of recs) if (r.rcls) c[r.rcls] = (c[r.rcls] ?? 0) + 1
   return Object.keys(c).length ? { refused: c } : {}
+}
+// The local log's "what failed" of one task, by the step's recovery key (lib/trace.ts stepKey: `Bash:<command family>`, `file:<redacted path>`, or the
+// tool name; a record without one counts by its tool name, as taskOutcome does). failed_keys: steps that failed (not refused, not interrupted); refused_keys:
+// steps with a refusal class (rcls), counted apart and never among failed, `by` = the class of the key's last refused step. Per key, in the order it first
+// failed / was refused: n = how often, rec = a LATER step with the same key ended ok, last = the task's last step with this key failed / was refused.
+// At most KEY_CAP entries; *_n = the true number of keys when cut. Absent when none.
+// k = the first 12 hex digits of the UNSALTED SHA-256 of the key string, on purpose: the same failing call gives the same k in a later task and a later
+// session on this machine, so repeats can be counted. It is NOT secret-strength: a key of low variety (a command family such as `Bash:make`) is guessed
+// by hashing candidates. That is why these fields are written to the local relevance log only and never sent (no trace, no search, no receipt, no vote).
+export const KEY_CAP = 20
+type KeyEntry = { k: string; n: number; rec: boolean; last: boolean; by?: string }
+export function keyFields(recs: { tool: string; key?: string; failed?: boolean; denied?: true; intr?: true; seen?: true; rcls?: string }[]): {
+  failed_keys?: KeyEntry[]; failed_keys_n?: number; refused_keys?: KeyEntry[]; refused_keys_n?: number } {
+  const groups = { failed: new Map<string, KeyEntry>(), refused: new Map<string, KeyEntry>() }
+  for (const r of recs) {
+    const key = r.key ?? r.tool
+    const kind = r.rcls ? 'refused' : r.failed && !r.denied && !r.intr ? 'failed' : null
+    const ok = !kind && r.seen && !r.denied && !r.intr && !r.failed
+    for (const [g, m] of Object.entries(groups)) {
+      const e = m.get(key)
+      if (g === kind) {
+        if (e) { e.n++; e.last = true } else m.set(key, { k: sha256Hex(key).slice(0, 12), n: 1, rec: false, last: true })
+        if (kind === 'refused') m.get(key)!.by = r.rcls
+      } else if (e) { e.last = false; if (ok) e.rec = true }
+    }
+  }
+  const out: ReturnType<typeof keyFields> = {}
+  for (const [g, m] of Object.entries(groups) as ['failed' | 'refused', Map<string, KeyEntry>][]) {
+    if (!m.size) continue
+    out[`${g}_keys`] = [...m.values()].slice(0, KEY_CAP)
+    if (m.size > KEY_CAP) out[`${g}_keys_n`] = m.size
+  }
+  return out
 }
 export type CallSeen = { check?: 'allow' | 'deny' | 'ask'; rule?: true; hook?: true; plugin?: true; judgeDeny?: true; ran?: true }
 type Mem = { calls?: Map<string, CallSeen>; postSeen?: boolean; callsEnded?: Set<string> }

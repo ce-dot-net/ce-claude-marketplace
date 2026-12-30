@@ -775,6 +775,7 @@ def generate_text_report(entries, hours: int = 12, splits=None, sink=None) -> st
     out.append("Domain shift: domain-shift cache hits: %d/%d" % (sum(1 for e in ds if e.get("cache_hit") is True), len(ds)))
     out.append(mods_line(recent, hours))
     out.append(held_line(recent))
+    out.append(repeats_line(recent))
     return "\n".join(out)
 
 
@@ -787,6 +788,30 @@ def _fate_n(f, n, k):
     c = _int(n.get(k)) if isinstance(n, dict) else None
     v = f.get(k)
     return c if c is not None else (len(v) if isinstance(v, list) else 0)
+
+
+_K_RE = re.compile(r"^[0-9a-f]{12}$")
+
+
+def repeats_line(rows) -> str:
+    """failed_keys on the task end rows (execution / learn_skipped / trace_sinked, local log only): a key (k = 12 hex of the step's recovery key) that
+    failed in more than one task (task_session_id) of the window; T = the tasks those keys failed in; recovered = rec true in at least one of its entries.
+    refused_keys are not failures and are not counted here."""
+    tasks, recovered = {}, set()
+    for e in rows:
+        if e.get("event") not in ("execution", "learn_skipped", "trace_sinked") or not isinstance(e.get("failed_keys"), list):
+            continue
+        t = _sid(e.get("task_session_id"))
+        for x in e["failed_keys"]:
+            k = x.get("k") if isinstance(x, dict) else None
+            if not isinstance(k, str) or not _K_RE.match(k) or t is None:
+                continue
+            tasks.setdefault(k, set()).add(t)
+            if x.get("rec") is True:
+                recovered.add(k)
+    rep = [k for k, ts in tasks.items() if len(ts) > 1]
+    return "repeats: %d keys failed in more than one task of the window (in %d tasks), of which %d were recovered at least once" % (
+        len(rep), len(set().union(*(tasks[k] for k in rep))) if rep else 0, sum(1 for k in rep if k in recovered))
 
 
 def held_line(rows) -> str:

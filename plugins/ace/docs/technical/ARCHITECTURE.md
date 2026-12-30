@@ -152,7 +152,14 @@ The execution row in `ace-relevance.jsonl` carries `failed_steps` and `outcome_r
 the rule of the newest row (`pre-8.1.3` for older rows). The `search` and `action_trigger` rows carry `fate` (and `fate_n` when a list is cut at
 60 ids): every returned lesson id under the one closed reason it was not shown for (`lib/render.ts` `lessonFate`: `held_seen`, `held_gate`,
 `held_budget`, `held_control_arm`, `held_arm_unset`, `held_task_ended`, `held_other`), or `shown`; `held_no_id` / `held_dup` are counts.
-It is written to the local log only, never sent. The user-rejection downvote (model-detected, no phrase list; `detect_source`, `model_conf`) and `applied_log_ids` are
+It is written to the local log only, never sent. The rows that end a task (`execution`, also of a sub-agent, `learn_skipped`,
+`trace_sinked`) carry `failed_keys` and `refused_keys` when the task had such steps (`lib/refused.ts` `keyFields`): at most 20 entries
+`{k, n, rec, last}` (`refused_keys` also `by`, the refusal class), `k` = the first 12 hex digits of the UNSALTED SHA-256 of the step's
+recovery key, so the same failing call has the same `k` in a later task or session on the machine; `failed_keys_n` / `refused_keys_n`
+give the true number of keys when cut. A refused step is never among the failed ones. The hash is not secret-strength (a command family is
+guessed by hashing candidates), which is why both fields are written to the local log only and never sent: the execution row rides the
+learn launcher's argv to its detached child, which appends it to the local log and hands the sender only the learn command; the trace
+never carries them. `/ace-insights` shows a `repeats:` line from them. The user-rejection downvote (model-detected, no phrase list; `detect_source`, `model_conf`) and `applied_log_ids` are
 unchanged. Heuristics carry `ponytail:` comments (read-only list, MCP verb list, the tokenizer).
 
 ### Trace delivery (8.1.4)
