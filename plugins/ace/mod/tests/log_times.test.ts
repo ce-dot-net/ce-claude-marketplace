@@ -101,6 +101,11 @@ test('failed_keys / refused_keys entries: t = the end time of the key\'s latest 
   expect('t' in r.failed_keys![1]!).toBe(false)
   expect(r.refused_keys![0]!.t).toBe(3_000)
 })
+test('failed_keys: the latest matching step has no end time -> no t (never an earlier step\'s time)', () => {
+  const rec = (end_ms?: number) => ({ tool: 'Bash', key: 'Bash:make', seen: true, failed: true, ...(end_ms === undefined ? {} : { end_ms }) })
+  const r = keyFields([rec(1_000), rec(undefined)], 'a'.repeat(64))
+  expect([r.failed_keys![0]!.n, 't' in r.failed_keys![0]!]).toEqual([2, false])
+})
 
 // MARKER: every text the handlers see carries a marker; none of the new fields holds any of it
 const MK = { prompt: 'QQPROMPTMARK', cmd: 'QQCMDMARK', path: 'QQPATHMARK', err: 'QQERRMARK', lesson: 'QQLESSONMARK' }

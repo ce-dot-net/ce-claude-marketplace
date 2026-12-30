@@ -95,7 +95,7 @@ export function keyFields(recs: KeyRec[], salt: string | null, why: 'no_salt' | 
       if (g === kind) {
         const x = e ?? { k: salt ? sha256Hex(`${salt}\n${KEY_LABEL}\n${key}`).slice(0, 12) : '', n: 0, rec: false, last: true }
         x.n++; x.last = true
-        if (typeof r.end_ms === 'number' && Number.isFinite(r.end_ms)) x.t = r.end_ms  // the latest such step's end (epoch ms); no time = no t
+        if (typeof r.end_ms === 'number' && Number.isFinite(r.end_ms)) x.t = r.end_ms; else delete x.t  // the LATEST such step's end (epoch ms); no time = no t
         if (kind === 'refused') { const by = x.by ??= {}; by[r.rcls!] = (by[r.rcls!] ?? 0) + 1 }
         m.set(key, x)
       } else if (e) { e.last = false; if (ok) e.rec = true }
