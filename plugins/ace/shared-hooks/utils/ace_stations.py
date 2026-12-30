@@ -38,7 +38,8 @@ B_NAMES, B_OTHER, B_NONE = 'a lesson naming the program was shown before the cal
 B_COMMON = 'program word too common to test'
 B_NOT_SHELL = 'not a shell step'  # a failed step of another tool (Read, Edit, an MCP tool ...): it has no program word
 K_SHOWN = 'lessons were shown before the step (which one, if any, was about it: not testable from a hash)'
-ORDER_I = ('server returned nothing', '3', '4', LATE, '5', 'used') + tuple('7 ' + r for r in REASONS7)
+SHORT_POINTED, SHORT_NOT_POINTED, NOTHING = 'short answer: pointed to', 'short answer: not pointed to', 'nothing to say'  # learn skips, never 'used' / '5'
+ORDER_I = ('server returned nothing', NOTHING, '3', '4', LATE, '5', 'used', SHORT_POINTED, SHORT_NOT_POINTED) + tuple('7 ' + r for r in REASONS7)
 ORDER_A = (FIRST, SAME_SESSION, NOT_SENT, '1', '2', '3', '4', LATE, '5', '6') + tuple('7 ' + r for r in REASONS7)
 ORDER_K = (FIRST, SAME_SESSION, NOT_SENT, LATE, K_SHOWN, B_NONE) + tuple('7 ' + r for r in REASONS7)
 ORDER_B = (FIRST, SAME_SESSION, NOT_SENT, B_NOT_SHELL, B_COMMON, 'B5', 'B6', LATE, B_OTHER, B_NONE) + tuple('7 ' + r for r in REASONS7)
@@ -151,6 +152,7 @@ def main_tasks(rows, start, end=None, excludes=(), grace_minutes=60):
         st = [(t, r) for t, r in by[tid] if is_prompt_search(r)]
         fr = first[tid][1]
         out[tid] = {'sess': fr.get('session_id'), 'group': group_of(fr), 'first': fr, 'first_t': first[tid][0], 'searches_t': st,
+                    'skip': kinds['learn skipped'][-1] if kinds.get('learn skipped') else None,
                     'shown': any((r.get('patterns_injected') or 0) > 0 for _, r in st), 'cls': cls, 'last': last,
                     'used': last is not None and used_of(last) > 0}
     return out
@@ -355,6 +357,14 @@ def _search_station(r, t, sid, log):
 
 
 def task_station(p, log):
+    if p['cls'] == 'learn skipped' and p.get('skip') is not None:
+        k = p['skip']
+        sn, pn = k.get('shown_n'), k.get('pointed_n')
+        if num(sn):  # the skip row's own count of lessons shown to the task, and how many of them the answer's words point to
+            return (SHORT_POINTED if num(pn) and pn > 0 else SHORT_NOT_POINTED) if sn > 0 else NOTHING
+        fi, kt = log.first_inject.get(p['sess']), P(k.get('timestamp'))  # older row: nothing injected in the task nor earlier in the session
+        if not p['shown'] and (fi is None or (kt is not None and fi >= kt)):
+            return NOTHING
     sts = [r for _, r in p['searches_t']]
     if any(r.get('timed_out') is True for r in sts) and not p['shown']:
         return LATE
@@ -761,11 +771,13 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
     log = Log(rows)
     # kind I
     tasks = []
+    read = collections.Counter()
     for tid, p in main_tasks(rows, start, end, excludes, grace_minutes).items():
+        if p['cls'] == 'learn skipped' and p.get('skip') is not None and not num(p['skip'].get('shown_n')):
+            read['learn_skips_without_the_new_fields'] += 1
         tasks.append({'id': tid, 't': iso(p['first_t']), 'group': p['group'], 'version': version_at(p['first_t'], versions),
                       'station': task_station(p, log), 'fate': any('fate' in r for _, r in p['searches_t'])})
     # kind II
-    read = collections.Counter()
     seen_ids, files = set(), transcript_files(transcript_dirs, newer_than)
     trs = []
     for f in files:
@@ -1197,9 +1209,15 @@ def _lines(title, tab, days):
     return out
 
 
+def _pct(a, b):
+    return '(n/a)' if not b else '(n < 20)' if b < 20 else '(%.1f%%)' % (100.0 * a / b)
+
+
 def render(out, header, days=30):
     lines = ['[ACE stations] ' + header,
              'Each unit gets one station: the first that applies; 7 = a needed fact is not in the logs (closed reason). Counts only: no causal claim.']
+    if out['read'].get('learn_skips_without_the_new_fields'):
+        lines.append('learn-skipped main tasks from rows without shown_n / pointed_n: %d' % out['read']['learn_skips_without_the_new_fields'])
     if not out['read'].get('transcripts'):
         lines.append('no transcripts found for this project')
     if out['read'].get('key_helper_failed'):
@@ -1213,6 +1231,14 @@ def render(out, header, days=30):
         lines.append("lesson flow of main tasks: needs rows of a plugin version that logs the lessons' fate (field fate on the prompt search row); "
                      'main tasks from older rows: %d of %d' % (nf, out['main_tasks']))
     lines += _lines('Main tasks by station (the task\'s own prompt searches)', out['tasks_by_station'], days)
+    tb = out['tasks_by_station']
+    n_all = sum(v['n'] for v in tb.values())
+    n7 = sum(v['n'] for k, v in tb.items() if k.startswith('7'))
+    n_can = n_all - tb.get(NOTHING, {}).get('n', 0)
+    lines.append("  short answer: pointed to / not pointed to are learn skips (no learn ran): never counted as used or as 5; 'pointed to' is the "
+                 "plugin's token test on the answer's words")
+    lines.append('  not determinable (7): %d of %d main tasks %s; of the %d that could have said something (all but %s): %d %s' % (
+        n7, n_all, _pct(n7, n_all), n_can, NOTHING, n7, _pct(n7, n_can)))
     for kind, tab in out['units_by_station'].items():
         name = ("Failed steps from the plugin's own failure keys (failed_keys on task end rows, every tool; equal hash = the same step key on this machine; "
                 "a hash cannot be turned back into a program word, so no 'names the program' test here)") if kind == 'K' else \

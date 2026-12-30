@@ -875,3 +875,38 @@ def test_cli_prints_the_key_table_apart_and_says_why_no_program_test(tmp_path):
     out = o.getvalue()
     assert "Failed steps from the plugin's own failure keys" in out and 'a hash cannot be turned back into a program word' in out
     assert st.K_SHOWN in out and M not in out and 'a' * 12 not in out
+
+
+# ---------------- learn skips with the plugin's new fields (shown_n, pointed_n, pointed_ids on learn_skipped) ----------------
+def _skip_rows():
+    sk = lambda tid, ts, sess, **kw: E('learn_skipped', tid, ts, sess, hook='Stop', reason='trivial_task', **kw)  # noqa: E731
+    return [
+        S('sp', T(1, 1), 'q1', inj=2, shown=[U(1), U(2)]), sk('sp', T(1, 1, 5), 'q1', shown_n=2, pointed_n=1, pointed_ids=[U(1)]),
+        S('sn', T(1, 2), 'q2', inj=1, shown=[U(3)]), sk('sn', T(1, 2, 5), 'q2', shown_n=1, pointed_n=0, pointed_ids=[]),
+        S('s0', T(1, 3), 'q3', ret=0), sk('s0', T(1, 3, 5), 'q3', shown_n=0, pointed_n=0),
+        S('o0', T(1, 4), 'q4', ret=0), sk('o0', T(1, 4, 5), 'q4'),                                            # older row, nothing shown
+        S('o1', T(1, 5), 'q5', inj=1, shown=[U(4)]), sk('o1', T(1, 5, 5), 'q5'),                              # older row, shown
+        S('ox', T(1, 6), 'q5', ret=0), sk('ox', T(1, 6, 5), 'q5'),                       # older row, shown earlier in the session: not 'nothing to say'
+        S('u1', T(1, 7), 'q6', inj=1, shown=[U(5)]), X('u1', T(1, 7, 5), 'q6', used=[U(5)]),
+        S('u5', T(1, 8), 'q7', inj=1, shown=[U(6)]), X('u5', T(1, 8, 5), 'q7'),
+        S('n7', T(1, 9), 'q8', inj=1, shown=[U(7)])]
+
+
+def test_learn_skips_by_the_new_fields_and_older_rows():
+    res = st.stations(_skip_rows(), [], START, END)
+    got = {x['id']: x['station'] for x in res['tasks']}
+    assert got == {'sp': st.SHORT_POINTED, 'sn': st.SHORT_NOT_POINTED, 's0': st.NOTHING, 'o0': st.NOTHING, 'o1': '7 learn_skipped',
+                   'ox': 'server returned nothing', 'u1': 'used', 'u5': '5', 'n7': '7 no_end_row'}
+    assert (st.SHORT_POINTED, st.SHORT_NOT_POINTED, st.NOTHING) == ('short answer: pointed to', 'short answer: not pointed to', 'nothing to say')
+    assert res['read']['learn_skips_without_the_new_fields'] == 3
+
+
+def test_short_answers_are_never_used_and_the_not_determinable_share_has_two_bases():
+    out = st.result(st.stations(_skip_rows(), [], START, END), {})
+    tab = out['tasks_by_station']
+    assert tab['used']['n'] == 1 and tab['5']['n'] == 1                        # the two short-answer classes add to neither
+    txt = st.render(out, 'h')
+    assert ("short answer: pointed to / not pointed to are learn skips (no learn ran): never counted as used or as 5; 'pointed to' is the "
+            "plugin's token test on the answer's words") in txt
+    assert 'not determinable (7): 2 of 9 main tasks (n < 20); of the 7 that could have said something (all but nothing to say): 2 (n < 20)' in txt
+    assert 'learn-skipped main tasks from rows without shown_n / pointed_n: 3' in txt
