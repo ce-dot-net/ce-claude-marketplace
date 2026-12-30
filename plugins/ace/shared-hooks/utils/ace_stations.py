@@ -615,8 +615,11 @@ def exit_code(res, text=None):
     return None
 
 
-def step_status(tool, key, res, is_error, text=None):
-    """'ok' | 'failed' | 'interrupted' by the plugin's rule; None when a shell exit 1 meets no key (the benign list cannot be read)"""
+def step_status(tool, key, res, is_error, text=None, denied=None):
+    """'ok' | 'failed' | 'interrupted' | 'denied' by the plugin's rule (recStatus of toolRec); None when a shell exit 1 meets no key (the benign
+    list cannot be read). The transcript reader takes refused calls out before (they never reach this)"""
+    if denied:  # recStatus: denied before interrupted
+        return 'denied'
     if isinstance(res, dict) and res.get('interrupted') is True:
         return 'interrupted'
     if tool == 'Bash':
