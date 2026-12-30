@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { SW, bound, done, host, settleLoose as settle, spawn, submit } from './helpers.ts'
+import { SW, bound, done, host, settle, spawn, submit } from './helpers.ts'
 import { FULL_STEPS_FILE } from '../lib/cohort.ts'
 import { searchCmd } from '../commands/search.ts'
 
@@ -30,7 +30,7 @@ for (const how of ['env', 'server'])
     await $.tool.call({ tool: 'Bash', command: 'deploy --target ARGSECRET_1' } as any)
     await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z' } as any)
     await done($)
-    await settle(h, 2)
+    await settle(h, 1)  // the one learn (after the self-eval answer)
     expect(h.modelCalls.length).toBe(1)
     const sent: string = h.modelCalls[0].prompt
     expect([sent.includes('ARGSECRET_1'), sent.includes('Bash: Ran a command'), sent.includes('Ran deploy')]).toEqual([false, true, false])  // `deploy` is in no fixed program list
