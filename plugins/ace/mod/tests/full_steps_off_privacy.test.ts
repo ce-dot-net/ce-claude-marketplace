@@ -5,7 +5,7 @@ import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import OFF_CASES from './fixtures/off_form_cases.ts'
 import { host, mainTask, done } from './helpers.ts'
-import { buildTrace, offStep, toolRec } from '../lib/trace.ts'
+import { NO_TEXT_RESULT, buildTrace, offStep, toolRec } from '../lib/trace.ts'
 import { pyDumps } from '../lib/pyjson.ts'
 
 const T = (tools: any[], fullSteps?: boolean) => buildTrace({ userPrompt: 'fix it', answer: 'a', playbookUsed: [], agentType: 'main', appliedLogIds: [], effort: 'normal', tools, fullSteps } as any).trace
@@ -52,7 +52,7 @@ test('full steps ON: the full form is unchanged (labels, tool_input, tool_respon
   const t = T(recs(true))
   expect(t.trajectory.map((s: any) => s.action).slice(0, 3)).toEqual(['cat :: cat /Users/alice/private/notes.txt --flag ARGVALUE123', 'make build :: make build', 'make test :: make test'])
   expect(t.trajectory.map((s: any) => s.result).slice(0, 3)).toEqual(['LINE_ONE_OF_OUTPUT', 'Stderr: STDERR_TEXT_42', 'Error: Exit code 2\nERRTEXT_77'])
-  expect([t.trajectory[0].tool_input.command, t.trajectory[3].tool_response.rows]).toEqual(['cat /Users/alice/private/notes.txt --flag ARGVALUE123', 'ROWDATA_55'])
+  expect([t.trajectory[0].tool_input.command, t.trajectory[3].tool_response]).toEqual(['cat /Users/alice/private/notes.txt --flag ARGVALUE123', NO_TEXT_RESULT])  // a connected tool's object without text: the fixed word (lib/trace.ts RESULT_FIELDS; was its whole object)
 })
 
 test('off form mapping: the shared cases (the Python replay strip reads the same file)', () => {

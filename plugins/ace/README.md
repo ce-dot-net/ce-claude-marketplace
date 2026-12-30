@@ -8,7 +8,7 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
 
 - **Every step in full (mod chain).** With the mod active (Claude Code with mod support), each tool call is a step with its
   complete input (`tool_input`) and output (`tool_response`), no 50-step limit and no per-step cut. Only the tool's own input keys are kept (an allowlist for the built-in tools;
-  for MCP and unknown tools their arguments without Claude Code's event and request fields).
+  for MCP and unknown tools their arguments without Claude Code's event and request fields). When a call's result has no text for the model, the step carries only named fields of the result for the tools listed in the code, and a fixed word (`[no text result]`) for all other tools; nothing Claude Code keeps for itself (paths of output files, ids of background work) is sent.
 - **Whole texts.** `task` (your request), `result.summary` (the closing answer or a subagent's handback report) are
   no longer cut to 2,000 / 4,000 characters. The mod does this.
 - **What a refused tool call sends depends on who refused it.** A call refused by another plugin's function hook (its
@@ -42,7 +42,7 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   `tests` for failed tests, `other` for the rest). Only when the server announces `hidden_failure`, an `ok` shell step
   that Claude Code marked carries `hidden_failure` with Claude Code's own word, `tests` or `other`, and nothing else. ACE
   reads no words of the output itself. The mark covers those four kinds of command only, is internal to Claude Code
-  and may vanish with an update, and older Claude Code versions (2.1.311) do not have it: then nothing is marked. It
+  and may vanish with an update, and only recent versions of Claude Code have it: otherwise nothing is marked. It
   never changes a step's status, `failed_steps`, `denied_steps` or the task's success; a failed, refused or
   interrupted step is never marked. With full steps off the mark is sent too: it is a fixed word of Claude Code, not
   text of the command or its output. Without the word the trace is the same as without the mark. The rows that end a

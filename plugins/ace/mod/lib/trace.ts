@@ -450,8 +450,43 @@ const stepInput = (tool: string, input: any) => {
   const allow = TOOL_INPUT_KEYS[tool]
   return deepRedact(Object.fromEntries(Object.entries(input).filter(([k]) => allow ? allow.includes(k) : !EVENT_KEYS.has(k))))
 }
-// What the model saw: the result's text when there is one, else the structured result; a denial is its message.
-const stepOutput = (res: any, text?: string) => typeof text === 'string' && text ? redactSafe(text) : deepRedact(res ?? null)  // a denied call never gets here (toolRec)
+// What the model saw: the result's text when there is one, else the structured result (resultView: named fields only); a denial is its message.
+const hasText = (text?: string) => typeof text === 'string' && !!text
+const stepOutput = (res: any, text?: string) => hasText(text) ? redactSafe(text!) : deepRedact(res ?? null)  // a denied call never gets here (toolRec)
+
+// A result OBJECT with no text for the model: only these fields of it go into the step (tool_response and the result line), per tool, from Claude
+// Code's result types. Left out on purpose: paths of temporary or persisted output files, ids of background work, diffs, the whole old file, the
+// input repeated, internal flags and anything the host marks @internal (hiddenRunFailure among them). 'a.b' = field b of the object under a.
+// Connected tools (mcp__) and every tool without an entry: the fixed word NO_TEXT_RESULT, nothing of the object. Strings, arrays and null pass as before.
+export const RESULT_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  Bash: ['stdout', 'stderr', 'interrupted', 'returnCodeInterpretation', 'exit_code', 'exitCode', 'error'],
+  ToolSearch: ['query', 'matches'],
+  Read: ['type', 'file.filePath', 'file.content', 'file.numLines', 'file.startLine', 'file.totalLines'],
+  Edit: ['filePath', 'replaceAll', 'userModified', 'staged', 'message'],
+  Write: ['type', 'filePath', 'userModified', 'staged'],
+  NotebookEdit: ['notebook_path', 'cell_id', 'cell_type', 'edit_mode', 'error'],
+  Grep: ['mode', 'filenames', 'numFiles', 'content', 'numLines'],
+  Glob: ['filenames', 'numFiles', 'truncated'],
+  WebFetch: ['url', 'code', 'codeText', 'result'],
+  WebSearch: ['query', 'results'],
+  Agent: ['status', 'content'],
+  Task: ['status', 'content'],
+}
+export const NO_TEXT_RESULT = '[no text result]'
+const own = (o: any, k: string) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, k)
+export function resultView(tool: string, res: any, text?: string): any {
+  if (hasText(text) || !res || typeof res !== 'object' || Array.isArray(res)) return res
+  const allow = own(RESULT_FIELDS, tool) ? RESULT_FIELDS[tool]! : null
+  if (!allow) return NO_TEXT_RESULT
+  const out: any = {}
+  for (const f of allow) {
+    const [k, sub] = f.split('.') as [string, string?]
+    if (!own(res, k)) continue
+    if (!sub) out[k] = res[k]
+    else if (own(res[k], sub)) (out[k] ??= {})[sub] = res[k][sub]
+  }
+  return out
+}
 
 // The host's own mark (Claude Code's Bash result object, hiddenRunFailure?: "tests" | "other"): the HOST's reading of the printed text of a test run, a
 // build, a type check or a linter that reports a failure while the exit code can be another program's (after a pipe). It covers those four kinds only,
@@ -461,11 +496,9 @@ const stepOutput = (res: any, text?: string) => typeof text === 'string' && text
 const HOST_MARK = 'hiddenRunFailure'
 export function hiddenFailure(tool: string, rec: ToolRec, res: any): 'tests' | 'other' | undefined {
   if (tool !== 'Bash' || rec.failed || rec.denied || rec.intr || !res || typeof res !== 'object' || Array.isArray(res)) return undefined
-  const v = Object.prototype.hasOwnProperty.call(res, HOST_MARK) ? res[HOST_MARK] : undefined
+  const v = Object.getOwnPropertyDescriptor(res, HOST_MARK)?.value  // an own data property only: a getter, an inherited or a nested one is no mark
   return v === 'tests' || v === 'other' ? v : undefined
 }
-// the host's key never travels inside the step's own text (tool_response / result): the mark is the only place it may show, and only under the word
-const withoutHostMark = (res: any) => { if (!res || typeof res !== 'object' || Array.isArray(res) || !Object.prototype.hasOwnProperty.call(res, HOST_MARK)) return res; const { [HOST_MARK]: _, ...rest } = res; return rest }
 // the local log's task end rows: how many steps carried each mark, word or not; absent when none
 export function hiddenCounts(recs: { hf?: string }[]): { hidden?: { tests: number; other: number } } {
   const tests = recs.filter(r => r.hf === 'tests').length, other = recs.filter(r => r.hf === 'other').length
@@ -476,8 +509,8 @@ export function hiddenCounts(recs: { hf?: string }[]): { hidden?: { tests: numbe
 // by: who refused the call (lib/refused.ts), passed only while the server announces refused_by: the step is then denied (not failed) and carries
 // refused_by; the text it keeps is the caller's choice (denied set: none; else the redacted command and reason, as any failed step)
 export function toolRec(tool: string, input: any, res: any, isError: boolean, denied: string | undefined, t0: number, t1: number, text?: string, full = true, by?: string): ToolRec {
-  res = withoutHostMark(res)
-  const status = stepStatus(tool, input, res, isError, denied, text)
+  const status = stepStatus(tool, input, res, isError, denied, text)  // the status reads the host's object as handed over; the step's text only its named fields
+  res = resultView(tool, res, text)
   // round 5 C1: a DENIED call (the user or a policy refused it) sends nothing of its input: no tool_input / tool_response, the
   // action names the tool only, no local haystack (ace_permission_denied.py: never ship the payload of a denied call)
   if (denied) return offRec({ tool, action: `Denied ${tool}`, result: summarizeResult(tool, res, isError, denied, text), failed: false, denied: true, seen: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(by ? { refused_by: by } : {}) }, full)

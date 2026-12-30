@@ -115,9 +115,10 @@ sequences, run by both suites; tables in ONE place per chain, a test keeps them 
    `tool.call` result object carries Claude Code's own `hiddenRunFailure` with exactly `"tests"` or `"other"` carries that word as
    `hidden_failure`, only while the server announces the word; any other value, type or shape, a failed, refused or interrupted step, and every
    other tool: no mark. It is the host's reading of printed text (test runs, builds, type checks and linters only, after a pipe), internal to the
-   host, absent on older hosts (2.1.311 has none, 2.1.358 has it); the mod reads no words of the output. It never changes the status,
+   host, present in recent versions of Claude Code only; the mod reads no words of the output. It never changes the status,
    `failed_steps`, `denied_steps` or `success`. With full steps off it is still sent (a closed word, not text). The host's key itself is
-   dropped from the result before the step's `tool_response` / `result` is built. The task end rows count it locally (`hidden`).
+   never one of the named fields a step's `tool_response` / `result` is built from. The task end rows count it locally (`hidden`).
+   When a call's result has no text for the model, the step carries only named fields of the result for the tools listed in `lib/trace.ts` `RESULT_FIELDS`, and a fixed word (`[no text result]`) for all other tools; nothing Claude Code keeps for itself (paths of output files, ids of background work) is sent.
 7. A failed step is recovered by a LATER successful step with the same key: Bash = the same key (2b); Edit, Write,
    MultiEdit, NotebookEdit = the same path (across those tools); any other tool, MCP tools included = the same tool name.
 8. `success` is false only when an unrecovered failed step is decisive, or the run's last step was interrupted.
