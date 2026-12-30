@@ -10,6 +10,7 @@ import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, host, submit } from './helpers.ts'
 
 const WORDS = Object.keys(CAPABILITY_CONTRACTS)
+const TURN_END_STARTS = 7  // the turn-end hook of a skipped task with shown lessons, before the pointed ids were added (measured on this host): must not rise
 const uuid = (n: number) => `0000000${n % 10}-0000-4000-8000-${String(n).padStart(12, '0')}`
 // each answer its own retrieval id (a new receipt per prompt), the same announced words every time (unchanged switches)
 const answer = (n: number) => { const o = JSON.parse(S8 as string); o.retrieval_id = uuid(n); o.supports = WORDS; return JSON.stringify(o) }
@@ -151,4 +152,18 @@ test('next(out) resolves with ours among other blocks: the receipt is written', 
   const h = mk(on, {}, 0, { submitAnswer: (e: any) => ({ text: e.text, context: ['another plugin\'s block', ...(e.context ?? [])] }) }); await start($)
   await submit($); await end($)
   expect([receiptFiles(h).length, statuses(h)]).toEqual([1, ['enqueued', 'sent']])
+})
+
+// the turn-end hook of a skipped task (no tools: no_substantial_work), with shown lessons: its process starts between the start of turn.complete and its return
+test('turn end of a skipped task: counted process starts', async ($, on) => {
+  // without the show_receipt word: no receipt send of the prompt runs beside the measured hook
+  const noRc = () => { const o = JSON.parse(answer(1)); o.supports = WORDS.filter(w => w !== 'show_receipt'); return { stdout: JSON.stringify(o) } }
+  const h = host(on, { engine: noRc, files: { [`${PROOT}/engine/search.js`]: '' } }); await start($)
+  await submit($); await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
+  const r0 = h.runs.length
+  await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' } as any)
+  const runs = h.runs.slice(r0)
+  console.log('turn end, skipped task:', runs.length, JSON.stringify(runs.map((r: any) => r.argv[0] === '/bin/sh' ? 'sh:' + String(r.argv[4] ?? '').split('/').pop() : r.argv[0])))
+  expect(h.rows().find((r: any) => r.event === 'learn_skipped')?.reason).toBe('no_substantial_work')
+  expect(runs.length).toBeLessThanOrEqual(TURN_END_STARTS)
 })

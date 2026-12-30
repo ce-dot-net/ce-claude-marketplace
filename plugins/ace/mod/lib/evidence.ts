@@ -127,10 +127,10 @@ const UNIVERSAL = new Set(('git status diff log add commit checkout push pull sh
 export function toolHaystack(inputs: any[]): string {
   const parts: string[] = []
   for (const ti of inputs ?? []) if (ti && typeof ti === 'object') for (const k of TOOL_INPUT_KEYS) if (typeof ti[k] === 'string' && ti[k]) parts.push(ti[k])
-  // redacted WHOLE (before lowercasing: case-sensitive rules; through control characters), then cut to 4000 and lowercased;
-  // the caller keeps 2000 (trace.ts toolRec)
-  return redactSafe(parts.join('\n')).slice(0, 4000).toLowerCase()
+  return textHaystack(parts.join('\n'))  // the caller keeps 2000 (trace.ts toolRec)
 }
+// any text as the token test's haystack: redacted WHOLE (before lowercasing: case-sensitive rules; through control characters), then cut to 4000 and lowercased
+export const textHaystack = (text: string): string => redactSafe(String(text ?? '')).slice(0, 4000).toLowerCase()
 const qualifies = (w: string) => {
   if (cps(w).length < 4 || TOKEN_STOP.has(w)) return false
   if (w.includes('/') || w.includes('_') || w.includes('::') || /[a-z][A-Z]/.test(w)) return true

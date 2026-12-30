@@ -9,7 +9,7 @@ import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io
 import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Inflight, type Load, type Sess, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeFollowup, takeTools, followupTargetFile, followupMode, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
 import { appliedControlPct, normalizeVariant } from '../lib/cohort'
-import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf } from '../lib/evidence'
+import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf, textHaystack } from '../lib/evidence'
 import { DECLARED_CLASSES, NO_DECLARATION, evidenceByLogId, runIntake, weakRejectable } from '../lib/declare'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
 import { answerTail } from '../lib/rejection'
@@ -144,7 +144,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (partial?.outcome) { partial.outcome.why = 'skipped'; partial.outcome.skip = skip }
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_skipped', session_id: s.sessionId, task_session_id: state.task_session_id ?? null, reason: skip, source: 'mod' }).catch(() => {})
     await reap($, L, s, key, state)
-    await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, ...refusedCounts(recs), ...hiddenCounts(recs), ...keys() /* local log only (lib/refused.ts) */, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, ...contRow, source: 'mod' })
+    await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, ...refusedCounts(recs), ...hiddenCounts(recs), ...keys() /* local log only (lib/refused.ts) */, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, ...contRow, ...pointedFields(state, joinAnswers(deferred?.answer, usedText)), source: 'mod' })
     return false
   }
   if (typed?.raw.length) (L.umInflight ??= new Set()).add(fly = { raw: typed.raw, gone: new Set() })  // until dispatch: a turn that runs one of them as its own text takes it (dropPromoted)
@@ -422,9 +422,19 @@ export async function selfEval($: any, s: Sess, task: string, answer: string, id
   return { ids: used, review, outcome }
 }
 // Interrupted, refused, or ended by an API error (StopFailure in place of Stop): no outcome to credit (v7.1.3 orphan ruling).
-export async function abstain($: any, L: Load, s: Sess, key: string, state: any, reason: string, hook: string) {
+// a task that ends without a learn: the shown lessons its answer's own words point to, by the learn's own token test (lib/evidence.ts usedPatternIds, the
+// answer as the haystack; a token in the task's own prompt is no evidence). Everything is already in memory (the state, the answer): no read, no process
+// start. Ids and counts only: pointed_ids (valid ids, at most 20, as the execution row's used_ids), pointed_n (all of them), shown_n (patterns_used_count's number).
+export function pointedFields(state: any, answer: string): { shown_n: number; pointed_n: number; pointed_ids?: string[] } {
+  const shown: string[] = Array.isArray(state?.pattern_ids) ? state.pattern_ids : []
+  if (!shown.length) return { shown_n: 0, pointed_n: 0 }
+  const ids = usedPatternIds(shown, state.pattern_contents ?? {}, answer, textHaystack(answer), { exclude: normWs(state.user_prompt ?? '').toLowerCase() })
+  const valid = ids.filter(isValidPatternId).slice(0, 20)
+  return { shown_n: shown.length, pointed_n: ids.length, ...(valid.length ? { pointed_ids: valid } : {}) }
+}
+export async function abstain($: any, L: Load, s: Sess, key: string, state: any, reason: string, hook: string, answer = '') {
   await reap($, L, s, key, state)
-  if (state) await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: `turn_${reason}`, agent_id: key === 'main' ? null : key, task_session_id: state.task_session_id ?? null, source: 'mod' })
+  if (state) await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: `turn_${reason}`, agent_id: key === 'main' ? null : key, task_session_id: state.task_session_id ?? null, ...pointedFields(state, answer), source: 'mod' })
 }
 
 export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookArgs<'turn.start'>[1], next: HookArgs<'turn.start'>[2]) {
@@ -622,7 +632,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
         if (anchor && (await deferredAnchor($, L, s)) === anchor) te = { task_session_id: anchor, attached: 'deferred', tools, reason: 'aborted' }
         else {
           te = { task_session_id: anchor ?? null, attached: 'cleared', tools, reason: 'aborted' }
-          await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop')
+          await clearDeferred($, L, s); await abstain($, L, s, 'main', state, e.reason, 'Stop', String(e.answer ?? ''))
         }
       }
       else if (running && state) {  // §16 P2: state, tools and F-080 ids stay for the Stop after the notification
@@ -662,7 +672,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       te = aborted ? { task_session_id: st?.task_session_id ?? null, attached: 'cleared', tools, reason: 'aborted' }
         : st ? { task_session_id: st.task_session_id ?? null, attached: ownOf(st, false), tools, ...seqOf(st) }
         : { task_session_id: null, attached: 'cleared', tools, reason: await disabled($, s) ? 'disabled' : 'no_state' }
-      if (aborted) await abstain($, L, s, agentId, st, e.reason, 'SubagentStop')
+      if (aborted) await abstain($, L, s, agentId, st, e.reason, 'SubagentStop', String(e.answer ?? ''))
       else await learn($, L, s, agentId, handback || e.answer, 'SubagentStop', effort, handback ? 4000 : 2000,  // the cap only when full steps are off
         [handback, e.answer].filter(Boolean).join('\n'))  // §31: handback report + closing message, as ace_after_task
     }
