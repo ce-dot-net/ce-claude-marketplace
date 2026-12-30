@@ -774,10 +774,44 @@ def generate_text_report(entries, hours: int = 12, splits=None, sink=None) -> st
     out.append("Binding: context: " + (", ".join("%s %d" % kv for kv in ctx.most_common()) or "none"))
     out.append("Domain shift: domain-shift cache hits: %d/%d" % (sum(1 for e in ds if e.get("cache_hit") is True), len(ds)))
     out.append(mods_line(recent, hours))
+    out.append(held_line(recent))
     return "\n".join(out)
 
 
 _PART_RE = re.compile(r"^[a-zA-Z.*_]{3,40}$")
+_FATE_WORDS = ("held_seen", "held_gate", "held_budget", "held_control_arm", "held_arm_unset", "held_task_ended", "held_other")
+
+
+def _fate_n(f, n, k):
+    """the true size of fate list k: fate_n's count when the row cut the list (more than 60 ids), else the list's length; anything else 0"""
+    c = _int(n.get(k)) if isinstance(n, dict) else None
+    v = f.get(k)
+    return c if c is not None else (len(v) if isinstance(v, list) else 0)
+
+
+def held_line(rows) -> str:
+    """search / action_trigger rows with `fate` (8.4.35, local log only): answers that returned lessons and showed none of them. An answer held back
+    completely counts under 'already shown in the session' when every id was held_seen, else under its largest other reason (ties: the word's order);
+    held_no_id alone counts as held_no_id."""
+    from collections import Counter
+    fr = [e for e in rows if e.get("event") in ("search", "action_trigger") and isinstance(e.get("fate"), dict)]
+    seen = 0
+    other = Counter()
+    for e in fr:
+        f, n = e["fate"], e.get("fate_n")
+        if _fate_n(f, n, "shown"):
+            continue
+        sizes = {k: _fate_n(f, n, k) for k in _FATE_WORDS}
+        if not any(sizes.values()) and not (_int(f.get("held_no_id")) or 0):
+            continue  # nothing returned that this row can count
+        if sizes["held_seen"] and not any(v for k, v in sizes.items() if k != "held_seen"):
+            seen += 1
+            continue
+        rest = [(v, -i, k) for i, (k, v) in enumerate(sizes.items()) if k != "held_seen" and v]
+        other[max(rest)[2] if rest else "held_no_id"] += 1
+    by = ", ".join("%s %d" % kv for kv in sorted(other.items(), key=lambda kv: (-kv[1], kv[0]))) or "none"
+    return "held back: %d answers held back completely (already shown in the session %d, other reasons %d by reason %s), of %d answers that returned lessons" % (
+        seen + sum(other.values()), seen, sum(other.values()), by, len(fr))
 
 
 def mods_line(rows, hours) -> str:

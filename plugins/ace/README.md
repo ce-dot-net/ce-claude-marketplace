@@ -311,6 +311,13 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   evidence>` when present (no JSON keys, counters, domain or scores). Line breaks and control characters in a lesson become a space and a
   `</` or `<ace-patterns` in it is written `&lt;`, so a lesson cannot forge the end of the block or a fake row. 8.4.5
   removes the mod's `full` arm (`ACE_RENDER_FULL_PCT` / `render_full_pct`).
+- **Why a lesson was not shown (relevance log `fate`).** Every `search` row (prompt, sub-agent start, a resumed run's late search) and every
+  `action_trigger` row with an answer carries `fate`: the returned lesson ids by closed reason, `shown`, `held_seen` (still visible in this
+  session since the last compaction), `held_gate` (not admitted by the relevance gate), `held_budget` (after the 95,000-char ceiling),
+  `held_control_arm` / `held_arm_unset` (the arm shows nothing), `held_task_ended` (an action answer whose task ended first) and `held_other`
+  (a cached answer's row the code cannot attribute), plus the numbers `held_no_id` (rows without a valid id) and `held_dup` (repeats). Each list
+  holds at most 60 ids; `fate_n` gives the true sizes when one is cut. Ids only, no text. `fate` is written to the local log only: it is never
+  sent, neither in a search request, a show receipt, a vote nor a learn trace. `/ace-insights` shows a `held back:` line from it.
 - **Local search reuse (sub-agent only; the main prompt and a late search are never cached).** A search result is reused for
   15 minutes when the org, project, kind and normalized query are the same and the agent has not been served it yet (`ACE_LOCAL_REUSE`
   = `subagent`, the default, or empty for none; the value `domain` belonged to the file-name search removed in 8.4.30 and is ignored). The cache directory is pruned at session start and on every write (entries past

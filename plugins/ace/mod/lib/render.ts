@@ -117,6 +117,41 @@ export function validCacheMeta(resp: any): boolean {
   } catch { return false }
 }
 
+// ---------- the fate of every returned lesson (LOG ONLY: the relevance log's search / action_trigger rows; never sent, never stored) ----------
+// Closed words, in the order the code decides (handlers/prompt.ts renderArm, handlers/action_trigger.ts deliverAction, renderCompact below):
+//   held_arm_unset / held_control_arm: the arm shows nothing (unreadable / control); held_task_ended: an action answer whose task ended first;
+//   held_seen: still visible in this session / segment (withoutIds); held_gate: not admitted by gateRaw (rerank mode: no rerank_score), or a row a
+//   reduced cache entry did not store while every admitted row is stored; held_budget: admitted but after the walk broke at the ceiling;
+//   held_other: a row a cache entry did not store while admitted rows lie beyond its prefix (gate or ceiling, not known here).
+// held_no_id (a row without a valid id) and held_dup (a repeat of an id already counted) are numbers. Every valid id is in exactly one list.
+export const FATE_CAP = 60
+export type FateWord = 'held_seen' | 'held_gate' | 'held_budget' | 'held_control_arm' | 'held_arm_unset' | 'held_task_ended' | 'held_other'
+export function lessonFate(pool: any, o: { shown?: string[]; seen?: Set<string>; all?: FateWord }): { fate?: Record<string, string[] | number>; fate_n?: Record<string, number> } {
+  const meta: CacheMeta | undefined = pool?._cache
+  const ids: unknown[] = meta ? meta.ids : sortedRows(pool ?? {}).map(p => p?.id)
+  if (!ids.length) return {}
+  const shown = new Set((o.shown ?? []).filter(isValidPatternId) as string[])
+  let adm: Set<unknown> | undefined
+  const admitted = () => adm ??= new Set([...(meta ? pool.similar_patterns ?? [] : gateRaw(sortedRows(pool)).rows)].map((p: any) => p?.id))
+  const lists: Record<string, string[]> = { shown: [], held_seen: [] }, met = new Set<string>()
+  let noId = 0, dup = 0
+  for (const x of ids) {
+    if (!isValidPatternId(x)) { noId++; continue }
+    const id = x as string
+    if (met.has(id)) { dup++; continue }
+    met.add(id)
+    if (shown.has(id)) continue
+    const w = o.all ?? (o.seen?.has(id) ? 'held_seen' : !admitted().has(id) ? (meta?.more ? 'held_other' : 'held_gate') : 'held_budget')
+    ;(lists[w] ??= []).push(id)
+  }
+  lists.shown = [...shown].filter(id => met.has(id))
+  const fate: Record<string, string[] | number> = {}, n: Record<string, number> = {}
+  let cut = false
+  for (const [k, v] of Object.entries(lists)) { fate[k] = v.slice(0, FATE_CAP); if (v.length) n[k] = v.length; if (v.length > FATE_CAP) cut = true }
+  if (noId) fate.held_no_id = noId
+  if (dup) fate.held_dup = dup
+  return cut ? { fate, fate_n: n } : { fate }
+}
 export const rowCount = (resp: any): number => resp._cache ? (resp._cache as CacheMeta).n : (resp.similar_patterns || []).length
 export const returnedOf = (resp: any): any[] => resp._cache ? ({ length: (resp._cache as CacheMeta).n } as any[]) : (resp.similar_patterns || [])
 // How far past the ceiling the stored prefix reaches: TWO ceilings of lessons. A render with nothing deduped breaks inside the first; dedupe of up to a whole

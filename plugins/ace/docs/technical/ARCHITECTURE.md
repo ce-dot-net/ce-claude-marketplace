@@ -149,7 +149,10 @@ positional password of a tool not listed above) cannot be recognized and is sent
 Over-redaction loses the rest of the line after any keyword (`tokens:`, `api_key` in code, `pass:`).
 
 The execution row in `ace-relevance.jsonl` carries `failed_steps` and `outcome_rule: "8.1.3"`; `/ace-doctor` shows
-the rule of the newest row (`pre-8.1.3` for older rows). The user-rejection downvote (model-detected, no phrase list; `detect_source`, `model_conf`) and `applied_log_ids` are
+the rule of the newest row (`pre-8.1.3` for older rows). The `search` and `action_trigger` rows carry `fate` (and `fate_n` when a list is cut at
+60 ids): every returned lesson id under the one closed reason it was not shown for (`lib/render.ts` `lessonFate`: `held_seen`, `held_gate`,
+`held_budget`, `held_control_arm`, `held_arm_unset`, `held_task_ended`, `held_other`), or `shown`; `held_no_id` / `held_dup` are counts.
+It is written to the local log only, never sent. The user-rejection downvote (model-detected, no phrase list; `detect_source`, `model_conf`) and `applied_log_ids` are
 unchanged. Heuristics carry `ponytail:` comments (read-only list, MCP verb list, the tokenizer).
 
 ### Trace delivery (8.1.4)
