@@ -20,8 +20,30 @@ export function parseAceReview(msg: string): { quality_pct: number; time_saved: 
   msg = readMarks(msg || '')
   const m = /ACE_REVIEW:\s*(\d+)/.exec(msg || '')
   if (!m) return null
-  const t = /\d+m\d*s? saved|\d+s saved|\d+ ?min/.exec(msg)
-  return { quality_pct: Number(m[1]), time_saved: t ? t[0].replace(' saved', '') : '' }
+  const t = timeSaved(msg)
+  return { quality_pct: Number(m[1]), time_saved: t !== null ? t.replace(' saved', '') : '' }
+}
+// The first `<digits>m<digits>s saved` / `<digits>m saved` / `<digits>s saved` / `<digits> min` / `<digits>min` of the text, the match of the former
+// three-way pattern: a match always starts at the start of a digit run (a start inside the run sees the same text after it), so each run is read
+// once and only the text right after it is looked at. The pattern retried from every digit of a long run that no unit follows (11.7 s at 100k).
+const DIGITS = /\d+/g
+const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9'
+export function timeSaved(msg: string): string | null {
+  DIGITS.lastIndex = 0
+  for (let m: RegExpExecArray | null; (m = DIGITS.exec(msg)); ) {
+    const e = DIGITS.lastIndex
+    let end = -1
+    if (msg[e] === 'm') {
+      let f = e + 1
+      while (isDigit(msg[f])) f++
+      if (msg[f] === 's' ? msg.startsWith(' saved', f + 1) : msg.startsWith(' saved', f)) end = msg[f] === 's' ? f + 7 : f + 6
+    }
+    if (end < 0 && msg.startsWith('s saved', e)) end = e + 7
+    if (end < 0 && msg[e] === ' ' && msg.startsWith('min', e + 1)) end = e + 4
+    if (end < 0 && msg.startsWith('min', e)) end = e + 3
+    if (end >= 0) return msg.slice(m.index, end)
+  }
+  return null
 }
 
 // patterns_used_state.eval_stats: mean confidence of the INJECTED x100 (truncated, 0..100; non-number 0), distinct RETURNED domains
