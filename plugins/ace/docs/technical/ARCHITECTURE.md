@@ -6,6 +6,8 @@ This document provides a comprehensive analysis of how the ACE (Agentic Context 
 
 **Current Version**: 8.0.0 (plugin-data state, single-spawn CLI, slim hook topology)
 
+**Component map**: [COMPONENT_MAP.json](COMPONENT_MAP.json) puts every tracked file of the plugin in exactly one component, with cited `file:line` evidence (checked by `tests/test_component_map.py`); a commit that adds, removes or moves a file updates the map in the same commit.
+
 ---
 
 ## v8.0.0: Plugin-Data State, Single-Spawn CLI, Slim Hook Topology
