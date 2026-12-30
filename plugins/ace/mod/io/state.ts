@@ -3,7 +3,7 @@
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_ASYNC_FILE, serverActionTriggerAsync, SHOW_RECEIPT_FILE, serverShowReceipt, REFUSED_BY_FILE, serverRefusedBy, HIDDEN_FAILURE_FILE, serverHiddenFailure, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, switchRefreshS, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_ASYNC_FILE, serverActionTriggerAsync, SHOW_RECEIPT_FILE, serverShowReceipt, REFUSED_BY_FILE, serverRefusedBy, HIDDEN_FAILURE_FILE, serverHiddenFailure, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
 import type { CallSeen } from '../lib/refused'
@@ -336,16 +336,15 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   try { const d = JSON.parse(text); return d?.org === b.org && d?.project === b.project ? text : undefined } catch { return undefined }
 }
 export function sw($: any, s: Sess, file: string) { return readSwitch($, s.root, s.org, s.project, file) }
-// A switch is written only when it must be: its value (every field but `at`) changed, its stored `at` is SWITCH_REFRESH_S old or not a past
-// time, or the file is missing / cannot be parsed. One $.fs.read decides, no process start; a write is one private write as before. The
-// readers count a switch for 7 days (lib/cohort.ts SWITCH_MAX_AGE_S), so a daily refresh keeps an unchanged value well inside that.
-export const SWITCH_REFRESH_S = 86400
+// A switch is written only when it must be: its value (every field but `at`) changed, its stored `at` is its refresh age old (lib/cohort.ts switchRefreshS:
+// a quarter of its reader's window, at most a day) or not a past time, or the file is missing / cannot be parsed. One $.fs.read decides, no process start; a
+// write is one private write as before. Without a search a switch lapses at window minus refresh age after the last search at the latest (lib/cohort.ts SWITCH_WINDOW_S).
 const canon = (v: unknown) => JSON.stringify(v, (_k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : x)
 async function writeSwitch($: any, s: Sess, file: string, body: { at: number; [k: string]: unknown }) {
   const p = `${s.root}/${switchFileFor(file, s.org, s.project)}`, { at, ...value } = { ...body, org: s.org ?? null, project: s.project }
   let d: any
   try { d = JSON.parse((await readText($, p)) as string) } catch { /* missing or broken: written */ }
-  if (d && typeof d === 'object' && !Array.isArray(d) && typeof d.at === 'number' && d.at <= at && at - d.at < SWITCH_REFRESH_S) {
+  if (d && typeof d === 'object' && !Array.isArray(d) && typeof d.at === 'number' && d.at <= at && at - d.at < switchRefreshS(file)) {
     const { at: _old, ...stored } = d
     if (canon(stored) === canon(value)) return
   }

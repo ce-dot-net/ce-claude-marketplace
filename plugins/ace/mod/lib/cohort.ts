@@ -75,8 +75,15 @@ export const RENDER_CONTROL_PCT_FILE = 'render-control-pct.json'
 export const serverControlPct = (resp: any): number | undefined => validPct(resp?.render_control_pct) ? resp.render_control_pct : undefined
 export const storedControlPct = (text: string | undefined, nowMs: number): number | undefined => storedPct(text, nowMs)
 
-// A stored server switch is used while < 7 days old. A stored share {pct, at (epoch s), org, project}: an int 0-100.
-const SWITCH_MAX_AGE_S = 7 * 86400
+// ONE table: every server switch file and the window (s) its reader counts it for. The readers below use these values (SWITCH_MAX_AGE_S, WEAK_REJECTION_MAX_AGE_S
+// are read FROM it) and io/state.ts writeSwitch refreshes an unchanged switch once it is switchRefreshS old: a quarter of its window, at most one day. Without a
+// search a switch lapses at its window after its stored time, so at the latest window minus refresh age after the last search that did not rewrite it (seven-day
+// switches: six days; the six-hour switch: 4.5 hours). tests/switch_write_rule.test.ts pins every reader to its window; tests/test_switch_windows.py pins the Python
+// twins (ace_trace_queue.py WEAK_MAX_AGE, plugin_data_dir.py RENDER_FULL_PCT_MAX_AGE) to it and reads this line as JSON: keep it one line.
+export const SWITCH_WINDOW_S: Record<string, number> = {"render-control-pct.json": 604800, "feedback-downvote.json": 604800, "feedback-upvote.json": 604800, "full-steps.json": 604800, "client-policy.json": 604800, "followup-judging.json": 604800, "feedback-unresolved.json": 604800, "vote-scope.json": 604800, "user-messages.json": 604800, "partial-traces.json": 604800, "task-answer-end.json": 604800, "action-trigger-async.json": 604800, "show-receipt.json": 604800, "weak-rejection.json": 21600, "refused-by.json": 604800, "hidden-failure.json": 604800}
+export const switchRefreshS = (file: string): number => Math.min(86400, Math.floor((SWITCH_WINDOW_S[file] ?? 86400) / 4))
+// A stored server switch is used while younger than its window. A stored share {pct, at (epoch s), org, project}: an int 0-100.
+export const SWITCH_MAX_AGE_S = SWITCH_WINDOW_S['feedback-downvote.json']!
 const validPct = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100
 function storedPct(text: string | undefined, nowMs: number): number | undefined {
   try {
@@ -158,7 +165,7 @@ export const serverRefusedBy = supported(CAP.refused_by)
 // refused_by; no env knob. Without it the trace is what it was before the mark existed.
 export const HIDDEN_FAILURE_FILE = CAPABILITY_CONTRACTS.hidden_failure.file
 export const serverHiddenFailure = supported(CAP.hidden_failure)
-export const WEAK_REJECTION_MAX_AGE_S = 6 * 3600
+export const WEAK_REJECTION_MAX_AGE_S = SWITCH_WINDOW_S['weak-rejection.json']!  // the vote age limit (6 h)
 export function storedWeakRejection(text: string | undefined, nowMs: number): boolean {
   try { const d = JSON.parse(text as string), age = typeof d?.at === 'number' ? nowMs / 1000 - d.at : NaN; return d?.on === true && age < WEAK_REJECTION_MAX_AGE_S && age > -300 } catch { return false }
 }

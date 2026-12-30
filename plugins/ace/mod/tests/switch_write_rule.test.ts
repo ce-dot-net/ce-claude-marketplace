@@ -1,8 +1,10 @@
-// A server switch file is written only when it must be (io/state.ts writeSwitch): its value (every field but `at`) changed, its stored time is a
-// day old (SWITCH_REFRESH_S) or not a past time, or the file is missing / cannot be parsed. The readers still count a switch for seven days.
+// A server switch file is written only when it must be (io/state.ts writeSwitch): its value (every field but `at`) changed, its stored time is its refresh
+// age old (lib/cohort.ts switchRefreshS: a quarter of its reader's window, at most a day) or not a past time, or the file is missing / cannot be parsed.
+// Every reader counts a switch for its window in lib/cohort.ts SWITCH_WINDOW_S (seven days; weak_rejection six hours).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { SHOW_RECEIPT_FILE, UNRESOLVED_FILE, FEEDBACK_DOWNVOTE_FILE, switchFileFor } from '../lib/cohort.ts'
+import * as C from '../lib/cohort.ts'
+const { SHOW_RECEIPT_FILE, UNRESOLVED_FILE, FEEDBACK_DOWNVOTE_FILE, switchFileFor } = C
 import * as St from '../io/state.ts'
 const { downvoteEnabled, showReceiptAnnounced, storeFullPct, unresolvedEnabled } = St
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
@@ -23,7 +25,63 @@ const stored = (on: boolean, at: number) => JSON.stringify({ on, at, org: 'org_a
 const writesTo = (runs: string[][], p: string) => runs.filter(a => a[0] === '/bin/sh' && a[2] === PRIVATE_WRITE_SH && a[4] === p).length
 const ON = { similar_patterns: [], supports: ['show_receipt'] }
 
-test('the refresh age is one day', () => { expect((St as any).SWITCH_REFRESH_S).toBe(D) })
+// CHANGED (fix round): was `SWITCH_REFRESH_S === 86400` for every switch; the refresh age is now per switch, tied to its reader's window
+test('the refresh age: one day for a seven-day switch, 1.5 h for the six-hour weak_rejection switch', () => {
+  expect([(C as any).switchRefreshS?.(SHOW_RECEIPT_FILE), (C as any).switchRefreshS?.(C.WEAK_REJECTION_FILE)]).toEqual([D, 1.5 * H])
+})
+// every switch file the mod writes, the stored value that means "on", and the mod's own reader of it (io/state.ts): true = the stored value is seen
+const POL = { min_plugin_version: '1.0.0' }
+const PIN: Record<string, [object, ($: any) => Promise<boolean>]> = {
+  [C.RENDER_CONTROL_PCT_FILE]: [{ pct: 50 }, async $ => (await St.cohortEnv($, S)).ACE_AB_CONTROL_PCT === '50'],
+  [C.FEEDBACK_DOWNVOTE_FILE]: [{ on: true }, $ => St.downvoteEnabled($, S)],
+  [C.FEEDBACK_UPVOTE_FILE]: [{ on: true }, $ => St.upvoteEnabled($, S)],
+  [C.FULL_STEPS_FILE]: [{ on: false }, async $ => !(await St.fullStepsEnabled($, S))],
+  [C.CLIENT_POLICY_FILE]: [{ policy: POL }, async $ => C.storedClientPolicy(await St.readSwitch($, S.root, S.org, S.project, C.CLIENT_POLICY_FILE), await $.clock.now())?.min_plugin_version === '1.0.0'],
+  [C.FOLLOWUP_FILE]: [{ mode: 'shadow' }, async $ => (await St.followupMode($, S)) === 'shadow'],
+  [C.UNRESOLVED_FILE]: [{ on: true }, $ => St.unresolvedEnabled($, S)],
+  [C.VOTE_SCOPE_FILE]: [{ on: true }, $ => St.voteScopeEnabled($, S)],
+  [C.USER_MESSAGES_FILE]: [{ on: true }, $ => St.userMessagesAnnounced($, S)],
+  [C.PARTIAL_TRACES_FILE]: [{ on: true }, $ => St.partialTracesAnnounced($, S)],
+  [C.TASK_ANSWER_END_FILE]: [{ on: true }, $ => St.taskAnswerEndAnnounced($, S)],
+  [C.ACTION_TRIGGER_ASYNC_FILE]: [{ on: true }, $ => St.actionTriggerAnnounced($, S)],
+  [C.SHOW_RECEIPT_FILE]: [{ on: true }, $ => St.showReceiptAnnounced($, S)],
+  [C.WEAK_REJECTION_FILE]: [{ on: true }, $ => St.weakRejectionAnnounced($, S)],
+  [C.REFUSED_BY_FILE]: [{ on: true }, $ => St.refusedByAnnounced($, S)],
+  [C.HIDDEN_FAILURE_FILE]: [{ on: true }, $ => St.hiddenFailureAnnounced($, S)],
+}
+test('the window table names every switch file, each refresh age is below half its window', () => {
+  const W = (C as any).SWITCH_WINDOW_S ?? {}
+  expect(Object.keys(W).sort()).toEqual(Object.keys(PIN).sort())
+  for (const f of Object.keys(PIN)) expect((C as any).switchRefreshS(f) < W[f] / 2).toBe(true)
+})
+test('every reader counts its switch exactly for the window of the table: on one second before it, off at it', async () => {
+  const W = (C as any).SWITCH_WINDOW_S ?? {}
+  for (const [f, [body, seen]] of Object.entries(PIN)) {
+    const at = (age: number) => fake({ [`${ROOT}/${switchFileFor(f, 'org_a', 'prj_a')}`]: JSON.stringify({ ...body, at: T0S - age, org: 'org_a', project: 'prj_a' }) }).$
+    expect([f, await seen(at(W[f] - 1)), await seen(at(W[f]))]).toEqual([f, true, false])
+  }
+})
+test('weak_rejection announced on every search, a search every ten minutes for 24 hours: announced at every search', async () => {
+  const f = fake(), off: number[] = []
+  for (let m = 0; m <= 24 * 60; m += 10) {
+    f.clock.s = T0S + m * 60
+    await storeFullPct(f.$, S, { similar_patterns: [], supports: ['weak_rejection'] }, true)
+    if (!(await St.weakRejectionAnnounced(f.$, S))) off.push(m)
+  }
+  expect(off).toEqual([])
+})
+test('no search after a write: a seven-day switch is still announced after six days, not after seven; worst case lapses window minus refresh age after the last search', async () => {
+  const f = fake()
+  await storeFullPct(f.$, S, ON, true)
+  f.clock.s = T0S + 6 * D; expect(await showReceiptAnnounced(f.$, S)).toBe(true)
+  f.clock.s = T0S + 7 * D; expect(await showReceiptAnnounced(f.$, S)).toBe(false)
+  const g = fake()
+  await storeFullPct(g.$, S, ON, true)
+  g.clock.s = T0S + D - 1; await storeFullPct(g.$, S, ON, true)  // just under the refresh age: not rewritten, the last search
+  expect(JSON.parse(g.fs.get(F)!).at).toBe(T0S)
+  g.clock.s = T0S + 7 * D - 1; expect(await showReceiptAnnounced(g.$, S)).toBe(true)  // 6 d + 1 s after the last search
+  g.clock.s = T0S + 7 * D; expect(await showReceiptAnnounced(g.$, S)).toBe(false)
+})
 test('unchanged value stored two days ago: rewritten with the new time', async () => {
   const f = fake({ [F]: stored(true, T0S - 2 * D) })
   await storeFullPct(f.$, S, ON, true)
