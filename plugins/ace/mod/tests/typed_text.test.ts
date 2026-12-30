@@ -6,7 +6,7 @@ import { expect } from 'claude-code/testing'
 import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { test } from './t.ts'
-import { HUMAN, PRJ, ROOT, SDIR, SID, defaults, host, mainTask, settleLoose as settle, submit } from './helpers.ts'
+import { HUMAN, PRJ, ROOT, SDIR, SID, defaults, host, mainTask, settle, submit, until } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 
 const ANN = (f: string) => ({ [`${ROOT}/${switchFileFor(f, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) })
@@ -39,10 +39,11 @@ async function typedDuringRunningCall($: any, h: any, text = P, turnId = 't1', c
   h.slow.release(); await p
 }
 // the text then runs as its OWN turn, with work of its own, and is learned
-async function ownTurn($: any, h: any, text = P, turnId = 't2') {
+// n: the learns there are when its turn is learned (an old task that was skipped or never learned leaves only this one)
+async function ownTurn($: any, h: any, text = P, turnId = 't2', n = 2) {
   await $.turn.start({ text, turnId } as any)
   await $.tool.call(EDIT as any); await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
-  await complete($, turnId, 'renamed'); await answerNow(); await settle(h, 2)
+  await complete($, turnId, 'renamed'); await answerNow(); await settle(h, n)
 }
 
 // ---------- DOUBLE ----------
@@ -72,6 +73,7 @@ both('DOUBLE deferred: the old task waits for background work and is learned lat
   await mainTask($, h)
   await typedDuringRunningCall($, h)
   await bg($); await complete($, 't1', 'waiting for the agent')
+  await until('a learn_deferred row (the path finished)', () => h.rows().some((r: any) => r.event === 'learn_deferred'))
   expect(h.learns().length).toBe(0)
   await ownTurn($, h)
   expect(h.learns().length).toBe(2)
@@ -85,9 +87,9 @@ both('DOUBLE skipped: the old task is not learned (no substantial work), its "de
   await submit($); await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   await typedDuringRunningCall($, h, P, 't1', { tool: 'Read', file_path: '/slow' })   // a read only: no substantial work
   await complete($, 't1'); await answerNow()
+  await until('a learn_skipped row (the path finished)', () => h.rows().some((r: any) => r.event === 'learn_skipped'))
   expect(h.learns().length).toBe(0)
-  await ownTurn($, h)
-  await settle(h, 1)
+  await ownTurn($, h, P, 't2', 1)  // the old task was skipped: this turn is the only learn
   expect(h.learns().length).toBe(1)
   expect(traces(h)[0].task).toBe('User request: ' + P)
   expect(msgs(traces(h)[0]).includes(P)).toBe(false)   // (its own unlearned prompt HUMAN travels on, as before)
@@ -139,7 +141,7 @@ for (const [name, open, why] of openers) {
     await $.tool.call({ tool: 'Bash', command: 'git status' } as any)
     h.advance(100); await typed($, P); h.advance(100)
     await complete($, 't1', 'machine answer'); await answerNow()
-    await ownTurn($, h)
+    await ownTurn($, h, P, 't2', 1)  // the machine turn is not learned
     await nextPersonTask($, h, 2)
     expect(times(h, P)).toBe(1)
   })
@@ -203,6 +205,7 @@ both('MATCH: a skipped task\'s delivered "continue" (queued) is not taken by a l
   h.advance(100); await typed($, 'continue'); h.advance(100)
   await $.tool.call({ tool: 'Read', file_path: '/proj/a.md' } as any)   // delivered; a read only: the task is skipped
   await complete($, 't1'); await answerNow()
+  await until('a learn_skipped row (the path finished)', () => h.rows().some((r: any) => r.event === 'learn_skipped'))
   expect(h.learns().length).toBe(0)
   await startAndLearn($, h, 'please continue with the release notes', 't2', 1)
   expect(um(traces(h)[0]).includes('continue')).toBe(true)
@@ -227,7 +230,7 @@ both('ENDED TASK: a text typed into a turn whose task state is already gone is n
   h.advance(100); await typed($, P); h.advance(100)
   await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
   await complete($, 't1'); await answerNow()
-  await ownTurn($, h, P, 't2')
+  await ownTurn($, h, P, 't2', 1)  // the old task has no state: not learned
   await nextPersonTask($, h, h.learns().length + 1)
   expect(times(h, P)).toBe(1)
 })

@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { PRJ, ROOT, host, mainTask, settleLoose as settle } from './helpers.ts'
+import { PRJ, ROOT, host, mainTask, settle } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 
 const ANN = { [`${ROOT}/${switchFileFor(USER_MESSAGES_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }
@@ -25,8 +25,9 @@ test('QUEUED: three texts typed behind one running call each run as their own tu
   for (const [i, t] of TEXTS.entries()) {
     await $.turn.start({ text: t, turnId: `q${i}` } as any)
     await $.tool.call({ tool: 'Edit', file_path: `/proj/q${i}.py`, old_string: 'a', new_string: 'b' } as any)
-    await complete($, `q${i}`); await settle(h, i + 2)
+    await complete($, `q${i}`)
   }
+  await settle(h, 2)  // the true count: the old task and the last own turn; the first two own turns send no learn of their own (their texts ride on the last trace) - see the report
   expect(traces(h)[0].user_messages).toBe(undefined)
   for (const t of TEXTS) expect(traces(h).reduce((n: number, x: any) => n + JSON.stringify(x).split(t).length - 1, 0)).toBe(1)
 })
