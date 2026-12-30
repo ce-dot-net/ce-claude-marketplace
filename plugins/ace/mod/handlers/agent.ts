@@ -26,7 +26,7 @@ export const searchTextOf = (prompt: string, description: unknown): { text: stri
 }
 // the search row's text-free fields: the form (closed word: dense | head500 | head500_fallback | description_only) and the code points sent
 export const textFields = (q: { text: string; form: SentForm }) => ({ query_form: q.form, query_len: cpLen(q.text) })
-export async function logSubagentError($: any, s: Sess, sr: any) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, source: 'mod' }) }
+export async function logSubagentError($: any, s: Sess, sr: any, extra: Record<string, unknown> = {}) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, ...extra, source: 'mod' }) }
 export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: string, agentType: string, tsid: string, t0: number, parent: string | undefined, extra: any) {
   const attr = `agent-type="${String(agentType).replace(/"/g, '&quot;')}"`
   // stage c: no dedupe here: a subagent starts with its own, empty context (the main conversation's injections are not in it)

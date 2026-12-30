@@ -77,8 +77,8 @@ export function refusedCounts(recs: { rcls?: string }[]): { refused?: Record<str
 // The fields are written to the local relevance log only, never sent (no trace, no search, no receipt, no vote).
 export const KEY_CAP = 20
 export const KEY_LABEL = 'failed-keys-v1'
-type KeyEntry = { k: string; n: number; rec: boolean; last: boolean; by?: Record<string, number> }
-type KeyRec = { tool: string; key?: string; failed?: boolean; denied?: true; intr?: true; seen?: true; rcls?: string }
+type KeyEntry = { k: string; n: number; rec: boolean; last: boolean; t?: number; by?: Record<string, number> }
+type KeyRec = { tool: string; key?: string; failed?: boolean; denied?: true; intr?: true; seen?: true; rcls?: string; end_ms?: number }
 const keyKind = (r: KeyRec) => r.rcls ? 'refused' : r.failed && !r.denied && !r.intr ? 'failed' : null
 // whether the task has anything to hash: the salt is looked up only then (handlers/turn.ts)
 export const hasKeys = (recs: KeyRec[]) => recs.some(r => keyKind(r) !== null)
@@ -95,6 +95,7 @@ export function keyFields(recs: KeyRec[], salt: string | null, why: 'no_salt' | 
       if (g === kind) {
         const x = e ?? { k: salt ? sha256Hex(`${salt}\n${KEY_LABEL}\n${key}`).slice(0, 12) : '', n: 0, rec: false, last: true }
         x.n++; x.last = true
+        if (typeof r.end_ms === 'number' && Number.isFinite(r.end_ms)) x.t = r.end_ms  // the latest such step's end (epoch ms); no time = no t
         if (kind === 'refused') { const by = x.by ??= {}; by[r.rcls!] = (by[r.rcls!] ?? 0) + 1 }
         m.set(key, x)
       } else if (e) { e.last = false; if (ok) e.rec = true }

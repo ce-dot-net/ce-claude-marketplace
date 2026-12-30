@@ -28,8 +28,9 @@ export async function lateInject($: any, L: Load, s: Sess, key: string): Promise
   const after = (L.tools.get(key) ?? []).length  // the carrying step is recorded; taken before the search, a parallel tool finishing meanwhile is a LATER step
   const tsid: string = st.task_session_id
   const sr = await search($, s, query, tsid, LATE_MS, tsid, await searchOrigin($, L, s), L)
-  if (!sr.resp) { await logSubagentError($, s, sr); return null }
-  const r = await subagentRender($, L, s, sr, query, st.agent_type ?? 'unknown', tsid, t0, st.parent_task_id, { late: true, ...textFields(q as any) })
+  const times = { start_ms: t0, arrived_ms: await $.clock.now() }  // epoch ms: the late search's start and its answer (or failure)
+  if (!sr.resp) { await logSubagentError($, s, sr, { late: true, ...times }); return null }
+  const r = await subagentRender($, L, s, sr, query, st.agent_type ?? 'unknown', tsid, t0, st.parent_task_id, { late: true, ...textFields(q as any), ...times })
   await updateState($, L, s, key, { after, ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: shownScoresOf(r), renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', rendered: r.rendered, ...armState(r),
     contents: injectedContents(r.patterns, r.ids) })
   return r.context

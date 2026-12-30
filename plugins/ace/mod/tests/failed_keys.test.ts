@@ -33,20 +33,21 @@ test('no value: the entries are left out, the counts stay', () => {
   expect(kf([rec('Bash:make', 'ok')], null)).toEqual({})
 })
 test('the same command family failing twice and then ok -> one entry, n 2, rec true, last false', () => {
+// CHANGED (log times): every entry carries t = the end time (epoch ms) of the key's latest such step; the fixture steps end at 1, a real call at its clock
   expect(kf([rec('Bash:make', 'failed'), rec('Bash:make', 'failed'), rec('Bash:make', 'ok')]))
-    .toEqual({ failed_keys: [{ k: K('Bash:make'), n: 2, rec: true, last: false }] })
+    .toEqual({ failed_keys: [{ k: K('Bash:make'), n: 2, rec: true, last: false, t: 1 }] })
 })
 test('the last step fails -> last true, rec false; an earlier ok does not recover a later failure', () => {
-  expect(kf([rec('Bash:make', 'ok'), rec('Bash:make', 'failed')])).toEqual({ failed_keys: [{ k: K('Bash:make'), n: 1, rec: false, last: true }] })
+  expect(kf([rec('Bash:make', 'ok'), rec('Bash:make', 'failed')])).toEqual({ failed_keys: [{ k: K('Bash:make'), n: 1, rec: false, last: true, t: 1 }] })
 })
 test('two different keys, in the order they first failed; ok and interrupted steps are no failure', () => {
   expect(kf([rec('Bash:git', 'ok'), rec('file:/proj/a.py', 'failed'), rec('Bash:git', 'interrupted'), rec('Bash:make', 'failed'), rec('file:/proj/a.py', 'ok')]))
-    .toEqual({ failed_keys: [{ k: K('file:/proj/a.py'), n: 1, rec: true, last: false }, { k: K('Bash:make'), n: 1, rec: false, last: true }] })
+    .toEqual({ failed_keys: [{ k: K('file:/proj/a.py'), n: 1, rec: true, last: false, t: 1 }, { k: K('Bash:make'), n: 1, rec: false, last: true, t: 1 }] })
 })
 test('a refused step is in refused_keys with its class, never in failed_keys', () => {
   expect(kf([rec('Bash:curl', 'refused', 'hook'), rec('Bash:curl', 'failed'), rec('Bash:curl', 'refused', 'rule'), rec('Bash:curl', 'refused', 'rule')])).toEqual({
-    failed_keys: [{ k: K('Bash:curl'), n: 1, rec: false, last: false }],
-    refused_keys: [{ k: K('Bash:curl'), n: 3, rec: false, last: true, by: { hook: 1, rule: 2 } }] })
+    failed_keys: [{ k: K('Bash:curl'), n: 1, rec: false, last: false, t: 1 }],
+    refused_keys: [{ k: K('Bash:curl'), n: 3, rec: false, last: true, t: 1, by: { hook: 1, rule: 2 } }] })
 })
 test('more than 20 distinct keys -> 20 entries and failed_keys_n with the true number', () => {
   const r = kf(Array.from({ length: 23 }, (_, i) => rec(`Bash:p${i}`, 'failed')))
@@ -100,8 +101,8 @@ test('a task: make fails twice then succeeds, curl is refused -> the execution r
   await task($, h, [bash('make all', 'f1'), bash('make all', 'f2'), bash('make all', 'ok1'), bash('curl -s https://x.test', 'd1'), { tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }])
   const e = execRow(h)
   const km = K(keyOf('make all')), kc = K(keyOf('curl -s https://x.test'))
-  expect(e.failed_keys).toEqual([{ k: km, n: 2, rec: true, last: false }])
-  expect(e.refused_keys).toEqual([{ k: kc, n: 1, rec: false, last: true, by: { hook: 1 } }])
+  expect(e.failed_keys).toEqual([{ k: km, n: 2, rec: true, last: false, t: expect.any(Number) }])
+  expect(e.refused_keys).toEqual([{ k: kc, n: 1, rec: false, last: true, t: expect.any(Number), by: { hook: 1 } }])
   expect(e.refused).toEqual({ hook: 1 })
   // the trace built for the same task: neither field, no k value
   const t = JSON.stringify(h.trace(h.learns()[0]!))
@@ -134,7 +135,7 @@ test('a skipped task (no substantial work) carries the fields on its learn_skipp
   const h = host(on, { files: KEYED, search: () => ({ stdout: S8 }), toolResult: (e: any) => e.tool === 'Read' ? { result: { error: 'boom' }, isError: true, text: 'boom' } : undefined })
   await task($, h, [{ tool: 'Read', file_path: '/proj/a.py' }])
   const r = h.rows().find((x: any) => x.event === 'learn_skipped')
-  expect([r.reason, r.failed_keys]).toEqual(['no_substantial_work', [{ k: K(toolRec('Read', { file_path: '/proj/a.py' }, 'x', false, undefined, 0, 1).key!), n: 1, rec: false, last: true }]])
+  expect([r.reason, r.failed_keys]).toEqual(['no_substantial_work', [{ k: K(toolRec('Read', { file_path: '/proj/a.py' }, 'x', false, undefined, 0, 1).key!), n: 1, rec: false, last: true, t: expect.any(Number) }]])
   expect('refused_keys' in r).toBe(false)
 })
 test('a sinked trace: the trace_sinked row carries the fields, the sinked trace file does not', async ($, on) => {
@@ -145,7 +146,7 @@ test('a sinked trace: the trace_sinked row carries the fields, the sinked trace 
   await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
   await done($)
   const r = h.rows().find((x: any) => x.event === 'trace_sinked')
-  expect(r.failed_keys).toEqual([{ k: K(keyOf('make all')), n: 1, rec: false, last: true }])
+  expect(r.failed_keys).toEqual([{ k: K(keyOf('make all')), n: 1, rec: false, last: true, t: expect.any(Number) }])
   const sink = [...h.files.entries()].filter(([p]: any) => p.startsWith('/tmp/sink/')).map(([, v]: any) => v)
   expect(sink.length).toBe(1)
   expect([sink[0].includes('failed_keys'), sink[0].includes(r.failed_keys[0].k)]).toEqual([false, false])
@@ -159,7 +160,7 @@ test('a sub-agent task: its execution row carries the fields, its trace does not
   await done($, 'ok', 'agent-1')
   await settle(h)
   const e = execRow(h)
-  expect([e.agent_type, e.failed_keys]).toEqual(['general-purpose', [{ k: K(keyOf('make all')), n: 1, rec: false, last: true }]])
+  expect([e.agent_type, e.failed_keys]).toEqual(['general-purpose', [{ k: K(keyOf('make all')), n: 1, rec: false, last: true, t: expect.any(Number) }]])
   expect(JSON.stringify(h.trace(h.learns()[0]!)).includes('failed_keys')).toBe(false)
 })
 
