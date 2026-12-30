@@ -23,3 +23,13 @@ export function differ<T>(inputs: string[], old: (s: string) => T, now: (s: stri
   }
   return bad
 }
+// EVERY concatenation of 0..maxLen pieces (pieces^0 + ... + pieces^maxLen strings): the small exhaustive half of an old-against-new test
+export function allStrings(pieces: string[], maxLen: number): string[] {
+  let level = [''], out = ['']
+  for (let n = 1; n <= maxLen; n++) {
+    const next: string[] = []
+    for (const s of level) for (const p of pieces) next.push(s + p)
+    out = out.concat(next); level = next
+  }
+  return out
+}
