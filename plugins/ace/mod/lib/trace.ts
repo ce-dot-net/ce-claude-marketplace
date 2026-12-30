@@ -14,13 +14,20 @@ import { deepRedact, redact, redactSafe } from './redact'  // secret redaction (
 // what stays is machine text and shell commands (the same in every language)
 const TRIVIAL = [/<command-message>ace[:\-]/i,
   /git\s+(status|log|diff|branch|show)\s*$/i, /^ls\s/i, /^cat\s/i, /^head\s/i, /^tail\s/i,
-  /caveat:.*messages below were generated/i, /^plugin\s*$/i]
+  /^plugin\s*$/i]
+// 'caveat:' and, later on the same line, 'messages below were generated' (case ignored; a line ends at \n \r U+2028 U+2029). One indexOf per
+// line instead of a pattern that ran to the line's end and back from every 'caveat:' on it (2.2 s at 100k). Only the first 'caveat:' of a line
+// counts: a later one leaves less room after it.
+export const caveatLine = (t: string) => t.toLowerCase().split(/[\n\r\u2028\u2029]/).some(l => {
+  const i = l.indexOf('caveat:')
+  return i >= 0 && l.includes('messages below were generated', i + 7)
+})
 // an ace command (the names isNoTaskCommand calls ace: ace, ace-x, ace:x) or /plugin is trivial only as the WHOLE trimmed text: one line, the slash
 // command first, at most its own arguments; a bare name (ace-status) only alone. A mention in a sentence or a command plus more lines is real work.
 const COMMAND_ONLY = /^(?:\/(?:ace(?:[:-][\w:-]*)?|plugin)(?:[ \t][^\n]*)?|ace[:-][\w:-]+)$/
 // Python re.search without MULTILINE/DOTALL: '.' stops at newlines, '^'/'$' anchor the whole string.
 export const isTrivialTask = (t: string, extra: string[] = []) =>
-  isMachinePrompt(t.toLowerCase(), extra) || TRIVIAL.some(r => r.test(t.toLowerCase())) || COMMAND_ONLY.test(t.toLowerCase().trim())
+  isMachinePrompt(t.toLowerCase(), extra) || TRIVIAL.some(r => r.test(t.toLowerCase())) || caveatLine(t.toLowerCase()) || COMMAND_ONLY.test(t.toLowerCase().trim())
 
 const STATE_CHANGING = ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit']
 // v8: a state-changing tool, or a research task of >= MIN_RESEARCH_CALLS calls of any kind (Read/Grep/WebFetch/Agent...)
@@ -176,11 +183,13 @@ const normHash = (text: string) => sha256Hex(text.split(/[ \t\n\r\x0b\x0c]+/).fi
 const suspicious = (tok: string) => tok.includes('://') || tok.includes('@') || LONG_RUN.test(tok) || redact(tok) !== tok
 const count = (x: string, c: string) => x.split(c).length - 1
 // A word without quotes, braces and unbalanced outer parentheses ('make)' -> 'make', 'f()' stays).
-function clean(x: string): string {
+// Counted once, then trimmed by index: a recount per removed bracket made a word of closing brackets quadratic (2.6 s at 20k).
+export function clean(x: string): string {
   x = pyStrip(x.replace(/["']/g, ''), '{}')
-  while (x.endsWith(')') && count(x, ')') > count(x, '(')) x = x.slice(0, -1)
-  while (x.startsWith('(') && count(x, '(') > count(x, ')')) x = x.slice(1)
-  return x
+  let open = count(x, '('), close = count(x, ')'), a = 0, b = x.length
+  while (b > a && x[b - 1] === ')' && close > open) { b--; close-- }
+  while (a < b && x[a] === '(' && open > close) { a++; open-- }
+  return x.slice(a, b)
 }
 const writesTo = (t: string) => !!t && t !== '/dev/null' && !t.startsWith('&')
 
