@@ -5,12 +5,13 @@ import { logSubagentError, subagentRender, textFields } from './agent'
 import { armState } from './prompt'
 import { LATE_MS, search } from '../io/spawn'
 import { LAUNCHING_TOOLS, noteLaunch } from '../io/continuation'
-import { type Load, type Sess, disabled, ensure, readState, searchOrigin, updateState, type HookArgs, recordTool } from '../io/state'
+import { type Load, type Sess, disabled, ensure, readState, refusedByAnnounced, searchOrigin, updateState, type HookArgs, recordTool } from '../io/state'
 import { injectedContents } from '../lib/evidence'
 import { shownScoresOf, shownUpdate } from '../lib/state'
 import { fullStepsOn, toolRec } from '../lib/trace'
 import { startAction, actionAtEnd } from './action_trigger'
 import { markDelivered } from '../io/usermsg'
+import { noteCheck, refusedBy, takeCall } from '../lib/refused'
 
 // The subagent report tool. CC 2.1.316's typed tool table (claude-code-tools) has no entry for it (only the Agent
 // result's internal `handback` fields mention it), but it exists at runtime as `SubagentHandback({ message })`
@@ -33,20 +34,39 @@ export async function lateInject($: any, L: Load, s: Sess, key: string): Promise
     contents: injectedContents(r.patterns, r.ids) })
   return r.context
 }
+// tool.check: the verdict is noted (flags only) and passed on unchanged; noting never breaks the check
+export async function toolCheck(L: Load, e: any, next: (e: any) => Promise<any>) {
+  const r = await next(e)
+  try { noteCheck(L, e?.tool_use_id, r) } catch { /* the verdict passes untouched */ }
+  return r
+}
 export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs<'tool.call'>[1], next: HookArgs<'tool.call'>[2]) {
   const t0 = Date.now()
   const act = await startAction($, L, e)  // BEFORE the tool runs: the search runs beside it
   const r: any = await next(e)
+  // who refused it (lib/refused.ts): taken here whatever happens below, so the memory ends with the call
+  const seen = takeCall(L, (e as any).tool_use_id)
+  const by = r.deny ? 'hook' : refusedBy(seen, !!r.isError, r.result, !!L.postSeen, r.text)
+  // privacy, every server: another plugin's refusal (its tool.call deny, its tool.check verdict), a call a person declined (Claude Code's own fixed
+  // sentences, lib/refused.ts personDeclined) and a check deny naming nobody = the denied form: no input, output or reason. An ask nobody approved
+  // otherwise (ask_unapproved) keeps the released failed step (and, with the word, the rule / hook / auto treatment)
+  const quiet = !!r.deny || by === 'ask_declined' || by === 'unknown' || (by === 'hook' && !!seen?.plugin)  // another plugin's function hook at tool.check too
   const key = (e as any).agentId ?? 'main'
   if (key === 'main') { L.mainSeen++; if (L.turnSeen !== undefined) L.turnSeen++ }
   else { const m = L.agentTurnSeen ??= new Map(); m.set(key, (m.get(key) ?? 0) + 1) }
-  let s: Sess | null = null
+  let s: Sess | null = null, word = false
   try {
     s = await ensure($, L)
     if (s) {
       // opt-out: nothing full built or kept on disk either; round 8 I4: the env is read once per load
       if (L.fullStepsEnv === undefined) L.fullStepsEnv = fullStepsOn(await $.env.get('ACE_TRACE_FULL_STEPS'))
-      const rec = toolRec(e.tool, e, r.result, !!r.isError, r.deny, t0, Date.now(), typeof r.text === 'string' ? r.text : undefined, L.fullStepsEnv)
+      // contract, only while the server announces refused_by (read for refused calls only): the step carries refused_by and is denied; a rule /
+      // hook / auto refusal keeps the command and the machine's text through the usual redaction; the denied form stays the denied form
+      word = !!by && await refusedByAnnounced($, s).catch(() => false)  // an unreadable word is not announced: the step is still recorded
+      const text = typeof r.text === 'string' ? r.text : undefined
+      const rec = word && !quiet ? toolRec(e.tool, e, r.result, true, undefined, t0, Date.now(), text, L.fullStepsEnv, by)
+        : toolRec(e.tool, e, r.result, !!r.isError, r.deny ?? (quiet ? 'refused' : undefined), t0, Date.now(), text, L.fullStepsEnv, word ? by : undefined)
+      if (by) rec.rcls = by  // local only (the relevance log's per-task counts), never sent
       await recordTool($, L, s, key, rec)
       // 8.4.21 proof of delivery: this main step ended after a typed text of the SAME turn, so that text was delivered with its result (io/usermsg.ts)
       if (key === 'main' && L.umWait && L.mainTurn !== undefined) await markDelivered($, L, s, await $.clock.now(), (L.tools.get('main') ?? []).length)
@@ -61,7 +81,7 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
   try {
     const late = s && !r.deny ? await lateInject($, L, s, key) : null
     if (late) contexts.push(late)
-    const a = await actionAtEnd($, L, e, key, act, (L.tools.get(key) ?? []).length, r.deny || r.isError ? { denied: !!r.deny } : undefined)  // never waits for the search
+    const a = await actionAtEnd($, L, e, key, act, (L.tools.get(key) ?? []).length, r.deny || r.isError ? { denied: !!r.deny || quiet || word } : undefined)  // never waits for the search
     if (a) contexts.push(a)
   } catch { /* injection never breaks a tool call */ void noteSwallowed($, L, 'tool.inject') }
   return contexts.length ? { ...r, context: [...(r.context ?? []), ...contexts] } : r

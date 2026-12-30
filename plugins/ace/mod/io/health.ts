@@ -59,6 +59,31 @@ export async function healthLines($: any, dir: string): Promise<string> {
   return n ? `mod      ✗ ${counts} (rows in the relevance log; run claude --debug-file for the engine lines)` : 'mod      ✓ no hook failures, swallows or stale sessions logged'
 }
 
+// a kind of work whose rows of the last hour say "dropped" more often than "sent" (by the rows' timestamps): ✗ with both counts, counts only.
+// The same stream technique as healthLines (grep -o of the row heads, the newest DROP_TAIL only), never a whole-file read. Rows come from
+// receiptRow-shaped writers: timestamp, event, status are the first three keys.
+// a pipe's status is tail's (no pipefail in a POSIX sh): grep's own status is printed as the LAST line, inside the pipe, and parsed (1 = no match, 2+ = unreadable)
+export const DROP_TAIL = 20_000, DROP_SH = '{ grep -h -o -E "$1" "$2"; echo "grep_status $?"; } | tail -n "$3"'
+export async function dropLine($: any, dir: string, nowMs: number, event: string, label: string): Promise<string> {
+  let dropped = 0, sent = 0, bad = false
+  for (const f of ['ace-relevance.1.jsonl', 'ace-relevance.jsonl']) {
+    const path = `${dir}/${f}`
+    try {
+      if (!await $.fs.exists(path)) continue
+      const r = await $.process.run(['/bin/sh', '-c', DROP_SH, 'sh', `"timestamp": ?"[^"]{1,40}", ?"event": ?"${event}", ?"status": ?"(dropped|sent)"`, path, String(DROP_TAIL)], { timeoutMs: 10_000 })
+      const st = /grep_status (\d+)\s*$/.exec(String(r.stdout ?? ''))
+      if (r.exitCode !== 0 || !st || Number(st[1]) > 1) { bad = true; continue }
+      for (const m of String(r.stdout).matchAll(/"timestamp": ?"([^"]{1,40})", ?"event": ?"[a-z_]+", ?"status": ?"(dropped|sent)"/g)) {
+        const age = nowMs - Date.parse(m[1]!)
+        if (!(age >= 0 && age < 3600_000)) continue  // a future or older row is not counted
+        if (m[2] === 'dropped') dropped++; else sent++
+      }
+    } catch { bad = true }
+  }
+  const c = `last hour dropped ${dropped} · sent ${sent}`
+  return `${label.padEnd(8)} ${bad ? '?' : dropped > sent ? '✗' : '✓'} ${c}${bad ? ' (relevance log unreadable)' : ''}`
+}
+
 // registration marker: once per session identity; a resumed dir that kept mod-ended is reset (fresh run). Evidence, never a dependency.
 export async function register($: any, s: Sess, version: string) {
   try {

@@ -1,6 +1,6 @@
 // The show receipt: on every context delivery (and on "nothing shown": control arm, fully filtered, no rows) ONE small queue entry per retrieval_id, sent by io/receipt_queue.ts.
 // Independent of the learn trace. Never throws, never waits for the send.
-import { drainReceipts, receiptDir, receiptFile, receiptNames, receiptRow, RECEIPT_HARD_MAX, RECEIPT_MAX } from '../io/receipt_queue'
+import { drainReceipts, receiptBase, receiptDir, receiptNames, receiptRow, RECEIPT_MAX } from '../io/receipt_queue'
 import { readJson, writePrivate } from '../io/fs'
 import { type Load, type Sess, disabled, enqueue, showReceiptAnnounced } from '../io/state'
 import { pyDumps } from '../lib/pyjson'
@@ -19,24 +19,19 @@ export async function noteReceipt($: any, L: Load, s: Sess, a: { rid: unknown; o
     if (delivered > 0 && !ids.length) { await receiptRow($, s, 'skipped', { reason: 'no_log_ids', origin: a.origin }); return }  // shown, but no exact ids: no false "nothing shown"
     const rid = a.rid
     await enqueue(L, `receipt:${s.root}`, async () => {
-      const file = receiptFile(s, rid, ids)
-      if (await $.fs.exists(file).catch(() => false)) return  // the same pair (id, id set): never again (a sent one stays as a tombstone)
-      const names = await receiptNames($, s)
+      // ONE listing decides everything: no queue file is opened to count or classify (only the earlier entries of the same retrieval id below)
+      const names = await receiptNames($, s), base = receiptBase(rid, ids)
+      if (['.json', '.sent', '.dead'].some(x => names.includes(base + x))) return  // the same pair: waiting, sent within the hour, or dead
       // the same retrieval id again: a receipt only for ids its earlier entries do not cover (the server unions; the full delivered set is sent)
-      const earlier = names.filter(n => n.startsWith(rid + '.'))
+      const earlier = names.filter(n => n.startsWith(rid + '.') && /\.(json|sent|dead)$/.test(n))
       if (earlier.length) {
         const have = new Set<number>()
         for (const n of earlier) for (const x of (await readJson($, `${receiptDir(s)}/${n}`))?.shown_log_ids ?? []) have.add(Number(x))
         if (ids.every(x => have.has(x))) return
       }
-      let full = names.length >= RECEIPT_HARD_MAX
-      if (!full && names.length >= RECEIPT_MAX) {  // only PENDING entries count toward the bound (sent / dead tombstones do not)
-        let pending = 0
-        for (const n of names) if ((await readJson($, `${receiptDir(s)}/${n}`))?.state === 'pending') pending++
-        full = pending >= RECEIPT_MAX
-      }
+      const full = names.filter(n => n.endsWith('.json')).length >= RECEIPT_MAX  // only WAITING names count (markers never block)
       if (full) { await receiptRow($, s, 'dropped', { reason: 'queue_full', origin: a.origin }); return }
-      await writePrivate($, file, pyDumps({ v: 1, retrieval_id: rid, shown_log_ids: ids, nothing_shown: !ids.length, origin: a.origin, ...(a.tsid ? { session_id: a.tsid } : {}),
+      await writePrivate($, `${receiptDir(s)}/${base}.json`, pyDumps({ v: 1, retrieval_id: rid, shown_log_ids: ids, nothing_shown: !ids.length, origin: a.origin, ...(a.tsid ? { session_id: a.tsid } : {}),
         org: s.org ?? null, project: s.project, state: 'pending', attempts: 0, next_at: 0, created_at: await $.clock.now() }))
       L.receiptIdle = false
       await receiptRow($, s, 'enqueued', { origin: a.origin, ids: ids.length, nothing_shown: !ids.length })

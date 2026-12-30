@@ -7,6 +7,8 @@ import { readMarks } from './marks'
 
 export type ToolRec = { tool: string; action: string; result: string; failed: boolean; start_ms: number; end_ms: number
   hay?: string  // hay: the call's toolHaystack (item H2 used check), never sent in the trace
+  rcls?: string  // lib/refused.ts: who refused the call, whatever the server word; local only (lib/refused.ts refusedCounts), never sent
+  refused_by?: string  // lib/refused.ts: who refused the call, set only while the server announces the word refused_by; sent as the step's refused_by
   key?: string; dec?: boolean; intr?: true; denied?: true; seen?: true  // seen: a result was observed (trace.ts recStatus, the step status); denied: refused by a permission rule (end-outcome-2: not a failure); 8.1.3 outcome: recovery key, decisive step, interrupted (lib/trace.ts taskOutcome)
   input?: unknown; output?: unknown }  // full steps: the redacted tool input / output, sent as the step's tool_input / tool_response
 

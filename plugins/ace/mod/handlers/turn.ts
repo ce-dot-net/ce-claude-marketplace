@@ -17,12 +17,13 @@ import { isValidPatternId } from '../lib/render'
 import { BUDGET_MS, BUDGET_WAITED_MS, staleCheck } from '../lib/stale'
 import { FALLBACK_ON_3, OUTCOME_RULE, buildTrace, offStep, recStatus, detachedLearnArgv, hardCapBytes, hasStretchWork, hasSubstantialWork, textCapChars, isTrivialTask, isUuid, learnArgv, reclaimTrace } from '../lib/trace'
 import { enqueueVerified } from '../io/vote'
+import { refusedCounts } from '../lib/refused'
 import { countAlias, countAnswer, noteTarget, readCount, readTarget, resetAnswers } from '../io/reaction'
 import { learnLine } from '../ui/status'
 import { SUBAGENT_QUERY_MAX, cpSlice, normWs } from '../lib/text'
 import { anchorRun, checkPlaceholder } from './agent'
 import { continueTask, continuationOf, isSent, noteLastTask, noteSent, readLastTask, wakeKind } from '../io/continuation'
-import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, settleTyped, userMessagesGate, writeDoubleBooked, type Taken } from '../io/usermsg'
+import { doubleBookedFile, queueOwnText, dropOwnRecords, restoreTyped, snapshotTyped, dropPromoted, dropUserMessages, noteAnswer, queueEntries, takeQueue, withKinds, partialTracesGate, shapeFollowUp, taskAnswerEndOpen, takeDoubleBooked, takeUserMessages, settleTyped, userMessagesGate, writeDoubleBooked, hostDelivers, type Taken } from '../io/usermsg'
 
 // Reap a finished task's state; main keeps rendered-main.txt for the SessionStart compact re-inject (patterns_used_state).
 export async function reap($: any, L: Load, s: Sess, key: string, state: any) {
@@ -61,6 +62,7 @@ async function userMessagesRow($: any, s: Sess, typed: (NonNullable<Taken> & { q
   const c = typed.counts
   await relLog($, s, { timestamp: await nowIso($), event: 'user_messages_attached', session_id: s.sessionId, task_session_id: tsid ?? null, sent, delivered: typed.entries.length, undelivered: typed.undelivered, queued_taken: typed.queued ?? 0,
     not_human: c.not_human, origin_unknown: c.origin_unknown, machine_text: c.machine_text, empty_after_redaction: c.empty_after_redaction, omitted, kinds: c.kinds,
+    ...typed.proof, qc_unmatched: c.qc_unmatched ?? 0,  // how the delivered ones were proven (io/usermsg.ts noteQueuedCommand, markDelivered)
     total_chars: (kept ?? []).reduce((n, m) => n + [...m.text].length, 0), omitted_chars: omittedChars ?? 0,
     pasted_chars: (kept ?? []).reduce((n, m) => n + (m.pasted_chars ?? 0), 0), pasted_prose_chars: (kept ?? []).reduce((n, m) => n + (m.pasted_prose_chars ?? 0), 0), truncated_chars: (kept ?? []).reduce((n, m) => n + (m.truncated_chars ?? 0), 0), ...(dropped ? { dropped } : {}), source: 'mod' }).catch(() => {})
 }
@@ -139,7 +141,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (partial?.outcome) { partial.outcome.why = 'skipped'; partial.outcome.skip = skip }
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_skipped', session_id: s.sessionId, task_session_id: state.task_session_id ?? null, reason: skip, source: 'mod' }).catch(() => {})
     await reap($, L, s, key, state)
-    await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, ...contRow, source: 'mod' })
+    await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, ...refusedCounts(recs), agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, ...contRow, source: 'mod' })
     return false
   }
   if (typed?.raw.length) (L.umInflight ??= new Set()).add(fly = { raw: typed.raw, gone: new Set() })  // until dispatch: a turn that runs one of them as its own text takes it (dropPromoted)
@@ -235,7 +237,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     if (key === 'main' && park && state.task_session_id) await dropOwnRecords($, L, s, state.task_session_id)
     typed = settleTyped(L, fly, typed)
     const pool = [...(typed?.entries ?? []), ...(queued?.entries ?? []), ...(follow ? [{ after_step: recs.length, ...follow, source: 'follow_up_that_dropped_the_deferral' }] : [])]
-    const typedT: Taken = typed ?? (pool.length || queued?.dropped ? { entries: [], undelivered: 0, counts: { kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 }, raw: [] } : undefined)
+    const typedT: Taken = typed ?? (pool.length || queued?.dropped ? { entries: [], undelivered: 0, counts: { kinds: {}, not_human: 0, origin_unknown: 0, machine_text: 0, empty_after_redaction: 0 }, raw: [], proof: { proof_host_event: 0, proof_tool_end: 0, inf_dropped: 0, host_known: await hostDelivers($, L, s) } } : undefined)
     const umGate = typedT ? (park ? 'parked' : await userMessagesGate($, L, s)) : null
     const userMessages = typedT && !umGate ? withKinds(pool, await taskAnswerEndOpen($, L, s)).sort((x, y) => String(x.ts).localeCompare(String(y.ts))) : undefined
     const dbl = key === 'main' && !partial ? await takeDoubleBooked($, s, tsid) : undefined
@@ -285,14 +287,14 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
       await rm($, lock).catch(() => {})
       if (!error) await noteSent($, L, s, tsid)  // "sent" (io/continuation.ts noteSent): handed over, not proven stored; the server resolves continuation_of at read time
       await relLog($, s, { timestamp: await nowIso($), event: 'trace_sinked', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null,
-        trace_id: qid, path, bytes: body.length, steps: trace.trajectory.length, error, ...contRow, source: 'mod' })
+        trace_id: qid, path, bytes: body.length, steps: trace.trajectory.length, error, ...refusedCounts(recs), ...contRow, source: 'mod' })
       return !!partial && !error  // a partial trace that reached the sink took its follow-up with it
     }
     const traceFile = `${s.root}/tmp/ace-trace-${qid}.json`
     await writePrivate($, traceFile, pyDumps(trace))
     const row = async (sent: boolean) => ({ timestamp: await nowIso($), event: 'execution', hook, session_id: s.sessionId,
       project_id: s.project, agent_type: agentType, patterns_used_count: playbook.length, pattern_ids: playbook.slice(0, 20), /* log-row size bound (not a relevance rule; the server's 20-id rule is APPLIED_LOG_IDS_CAP) */
-      tools_executed: recs.length, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
+      tools_executed: recs.length, ...refusedCounts(recs) /* refusal classes, counts only (lib/refused.ts) */, state_changing_tools: recs.filter(r => ['Edit', 'Write', 'Bash', 'mcp__', 'NotebookEdit'].some(x => r.tool.includes(x))).length,
       success: success ?? null, failed_steps, outcome_rule: OUTCOME_RULE, execution_time_seconds: Math.round((await $.clock.now() - t0) / 10) / 100, learning_sent: sent,
       used_ids_count: used.length, ...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {}), ...(usedIds.length ? { used_ids: usedIds } : {}) /* ids only; log-row size bound like pattern_ids */, used_source: source, used_evidence: usedEvidence, ...(capped ? { used_ids_capped: true } : {}), ...selfEvalFields(notRun, seAt),
       source: 'mod', agent_id: agentId ?? null, task_session_id: tsid ?? null, render_cohort: variant ? variant : null, ...contRow })  // 8.1.0 audit

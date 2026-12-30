@@ -13,10 +13,10 @@ import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, execRow, host, mainTask,
 const T0S = 1_800_000_000
 const SWF = `${ROOT}/${C.switchFileFor('show-receipt.json', 'org_t', PRJ)}`
 const ON = { [SWF]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) }
-const DIR = `${ROOT}/show-receipts`, SCRIPT = `${PROOT}/engine/show_receipt.js`
+const DIR = `${ROOT}/show-receipts-v2`, SCRIPT = `${PROOT}/engine/show_receipt.js`
 const R = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`
 const sends = (h: any) => h.runs.filter((r: any) => r.argv[0] === 'node' && r.argv[1] === SCRIPT)
-const entries = (h: any) => [...h.files.entries()].filter(([k]) => k.startsWith(DIR + '/') && k.endsWith('.json')).map(([k, v]: any) => ({ k, e: JSON.parse(v) }))
+const entries = (h: any) => [...h.files.entries()].filter(([k]) => k.startsWith(DIR + '/') && /\.(json|sent|dead)$/.test(k)).map(([k, v]: any) => ({ k, e: JSON.parse(v) }))
 const until = async (f: () => boolean) => { for (let i = 0; i < 400 && !f(); i++) await new Promise(r => setTimeout(r, 5)) }
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
 const end = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
@@ -40,9 +40,9 @@ test('A1 session end: a hung transport does not hold the exit (deadline), and at
   for (let i = 0; i < 40 && !ended; i++) { h.clock.advance(1000); await new Promise(r => setTimeout(r, 5)) }
   expect(ended).toBe(true)
 })
-test('A2 sent tombstones do not count toward the 200 bound', async ($, on) => {
+test('A2 sent markers do not count toward the 200 bound', async ($, on) => {
   const files: any = {}
-  for (let n = 1; n <= 250; n++) Object.assign(files, put(n, { state: 'sent', sent_at: 1_800_000_000_000 }))
+  for (let n = 1; n <= 250; n++) files[`${DIR}/${R(n)}.sent`] = pyDumps(seed(n, { state: 'sent', sent_at: 1_800_000_000_000 }))  // 8.4.34: a sent entry is a .sent name
   const h = mk({ on, files }); await start($); await submit($)
   await until(() => sends(h).length >= 1)
   expect(entries(h).some(x => x.e.retrieval_id === JSON.parse(S8).retrieval_id)).toBe(true)

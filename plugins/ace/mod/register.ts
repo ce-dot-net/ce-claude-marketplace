@@ -3,19 +3,20 @@
 // ace-cli is consumed as-is via $.process.run; state lives on disk.
 // Wiring only: one on(event, hook) per event; each hook hands its arguments and the per-load state to its handler.
 import type { Register } from 'claude-code'
-import { newLoad } from './io/state'
+import { ensure, newLoad } from './io/state'
 import { sessionStart, sessionEnd } from './handlers/session'
 import { sessionCompact } from './handlers/compact'
 import { promptCompose } from './handlers/compose'
 import { promptSubmit } from './handlers/prompt'
-import { classicUserPromptSubmit, classicStop, classicSubagentStop } from './handlers/classic'
+import { classicUserPromptSubmit, classicStop, classicSubagentStop, classicPostTool } from './handlers/classic'
 import { turnStart, turnComplete } from './handlers/turn'
 import { agentSpawn } from './handlers/agent'
-import { toolCall } from './handlers/tool'
+import { toolCall, toolCheck } from './handlers/tool'
 import { commandRun } from './handlers/command'
 import { toolJudge } from './handlers/permission'
 import { renderBand } from './ui/band'
-import { caught } from './io/health'
+import { caught, noteSwallowed } from './io/health'
+import { noteQueuedCommand } from './io/usermsg'
 
 export const register: Register = (on) => {
   const L = newLoad()
@@ -26,6 +27,9 @@ export const register: Register = (on) => {
   on('classic.UserPromptSubmit', ($, e, next) => classicUserPromptSubmit($, L, e, next)).catch(($, e, next) => caught($, L, 'classic.UserPromptSubmit', e, next))
   on('classic.Stop', ($, e, next) => classicStop($, L, e, next)).catch(($, e, next) => caught($, L, 'classic.Stop', e, next))
   on('classic.SubagentStop', ($, e, next) => classicSubagentStop($, L, e, next)).catch(($, e, next) => caught($, L, 'classic.SubagentStop', e, next))
+  // the proof a call ran (lib/refused.ts): both known on the floor (2.1.311); only the id is read, everything passes through
+  on('classic.PostToolUse', ($, e, next) => classicPostTool(L, e, next)).catch(($, e, next) => caught($, L, 'classic.PostToolUse', e, next))
+  on('classic.PostToolUseFailure', ($, e, next) => classicPostTool(L, e, next)).catch(($, e, next) => caught($, L, 'classic.PostToolUseFailure', e, next))
   on('turn.start', ($, e, next) => turnStart($, L, e, next)).catch(($, e, next) => caught($, L, 'turn.start', e, next))
   on('agent.spawn', ($, e, next) => agentSpawn($, L, e, next)).catch(($, e, next) => caught($, L, 'agent.spawn', e, next))
   on('tool.call', ($, e, next) => toolCall($, L, e, next)).catch(($, e, next) => caught($, L, 'tool.call', e, next))
@@ -33,7 +37,16 @@ export const register: Register = (on) => {
   // the documented way to span versions (types: "hook a glob such as `prompt.*` and test `next.event`"): the `{ input }` matcher keeps only tool.check and tool.judge (the events whose input has an `input` key: tool.call has none, ace hears it on its own
   // on('tool.call'); tool.run is heard by nobody), so tool.offer / tool.describe / tool.list (a worker hop each, ~1,100 per turn)
   // never reach ace; the others pass straight through.
-  on('tool.*', { input: /(?:)/ }, ($, e, next: any) => next.event === 'tool.judge' ? toolJudge($, L, e as any, next) : next(e)).catch(($, e, next: any) => next.event === 'tool.judge' ? caught($, L, 'tool.judge', e, next) : undefined)
+  // tool.check: its verdict is noted by tool_use_id (lib/refused.ts: who refused a call that tool.call then sees as an error), passed on unchanged.
+  // tool.run is NOT heard: it is not an event on the floor (2.1.311), and naming it refuses the whole module; the classic post events say a call ran.
+  on('tool.*', { input: /(?:)/ }, ($, e, next: any) => next.event === 'tool.judge' ? toolJudge($, L, e as any, next) : next.event === 'tool.check' ? toolCheck(L, e, next) : next(e)).catch(($, e, next: any) => next.event === 'tool.judge' ? caught($, L, 'tool.judge', e, next) : undefined)
+  // the host's proof that a queued text was delivered into the running turn (io/usermsg.ts noteQueuedCommand). Not named: a floor host that lacks
+  // `prompt.attachment` refuses a module naming it, and a glob spans versions; the matcher keeps every other prompt.* event (none has this `type`) off it.
+  // The attachment is passed on unchanged, always.
+  on('prompt.*', { type: 'queued_command' } as any, (async ($: any, e: any, next: any) => {
+    if (next.event === 'prompt.attachment') try { const s = await ensure($, L); if (s && typeof e.text === 'string') await noteQueuedCommand($, L, s, e.text, e.agentId === undefined, typeof e.origin?.kind === 'string' ? e.origin.kind : undefined) } catch { void noteSwallowed($, L, 'prompt.attachment') }
+    return next(e)
+  }) as any)
   on('turn.complete', ($, e, next) => turnComplete($, L, e, next)).catch(($, e, next) => caught($, L, 'turn.complete', e, next))
   on('session.end', ($, e, next) => sessionEnd($, L, e, next)).catch(($, e, next) => caught($, L, 'session.end', e, next))
   on('command.run', ($, e, next) => commandRun($, L, e, next)).catch(($, e, next) => caught($, L, 'command.run', e, next))

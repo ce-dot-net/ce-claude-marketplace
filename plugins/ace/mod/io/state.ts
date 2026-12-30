@@ -3,9 +3,10 @@
 import type { EventName, Hook } from 'claude-code'
 import { type Health, enter, newHealth } from './health'
 import { appendPrivate, readJson, readText, rm, writePrivate } from './fs'
-import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_ASYNC_FILE, serverActionTriggerAsync, SHOW_RECEIPT_FILE, serverShowReceipt, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
+import { type Cohort, appliedControlPct, renderCohort, sha256Hex, switchFileFor, CLIENT_POLICY_FILE, FEEDBACK_DOWNVOTE_FILE, FEEDBACK_UPVOTE_FILE, FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, USER_MESSAGES_FILE, serverUserMessages, TASK_ANSWER_END_FILE, serverTaskAnswerEnd, ACTION_TRIGGER_ASYNC_FILE, serverActionTriggerAsync, SHOW_RECEIPT_FILE, serverShowReceipt, REFUSED_BY_FILE, serverRefusedBy, WEAK_REJECTION_FILE, serverWeakRejection, storedWeakRejection, PARTIAL_TRACES_FILE, serverPartialTraces, serverVoteScope, type FollowupMode, serverFollowup, storedFollowup, serverUnresolved, storedUnresolved, FULL_STEPS_FILE, RENDER_CONTROL_PCT_FILE, serverControlPct, storedControlPct, serverFullSteps, storedFullSteps, serverDownvote, serverUpvote, storedDownvote, storedUpvote, validClientPolicy } from '../lib/cohort'
 import { nowIso, relLog } from './log'
 import { REJECTION_PREV_MAX_AGE_S, type ToolRec } from '../lib/evidence'
+import type { CallSeen } from '../lib/refused'
 import { num, pyDumps } from '../lib/pyjson'
 import { redactSafe } from '../lib/redact'
 import { cpSlice } from '../lib/text'
@@ -96,6 +97,9 @@ export type Load = {
   stopEffort: string | undefined                // classic.Stop's effort for the turn.complete learn
   turnAnchor: Map<string, string | null>        // main turnId -> tsid (null = machine turn)
   tools: Map<string, ToolRec[]>                 // write-through cache of mod-tools-<key>.json; key: 'main' or agentId
+  calls?: Map<string, CallSeen>                 // lib/refused.ts: tool.check / tool.judge verdict flags and `ran` by tool_use_id, until the call's tool.call ends
+  postSeen?: boolean                            // lib/refused.ts: this load heard classic.PostToolUse / PostToolUseFailure
+  callsEnded?: Set<string>                      // lib/refused.ts: ids whose tool.call ended (bounded): a late post event is dropped
   toolBudgetFull?: Set<string>                  // round 9 N5: keys whose records cannot be cut further this task
   fullStepsEnv?: boolean                        // round 8 I4: ACE_TRACE_FULL_STEPS, read once per load
   toolBytes?: Map<string, number>               // round 5 F8: running JSON size of tools.get(key)
@@ -123,7 +127,8 @@ export type Load = {
   acctHome?: string                              // 8.4.21: the OS account home (io/usermsg.ts), resolved once per load
   mainTurn?: string                              // 8.4.21: the main turn in flight (turn.start .. turn.complete): the turn a mid-turn text can be delivered into (io/usermsg.ts)
   umWait?: boolean                               // 8.4.21: this load holds a typed text still waiting for its delivery (tool.call looks at the buffer only then)
-  umInflight?: Set<Inflight>                     // per main learn: the typed texts it took and has not dispatched yet; gone: those a later turn ran as its own text (io/usermsg.ts)
+  qcHost?: boolean                               // the host raises prompt.attachment queued_command (seen in this session or on this host version): io/usermsg.ts hostDelivers
+  umInflight?: Set<Inflight>                   // per main learn: the typed texts it took and has not dispatched yet; gone: those a later turn ran as its own text (io/usermsg.ts)
   receiptAt?: number                             // 8.4.25: when the last receipt drain started (throttle)
   receiptIdle?: boolean                          // 8.4.25: the last drain left nothing pending and nothing was enqueued since
   receiptDrain?: Promise<void>                   // 8.4.25: the show receipt drain in flight (single flight; session.end awaits it)
@@ -232,10 +237,17 @@ export const pendingFile830 = (s: Sess) => `${s.sdir}/mod-pending-main.json`
 // round 6: the waiting prompt as sha256 of its first 200 chars (+ length), never as text; turn.start looks for that window in
 // its text. ponytail: one hash per position, the first PENDING_SCAN positions only (the prompt sits at or near the start).
 export const PENDING_HEAD = 200, PENDING_SCAN = 4096
-export const pendingHead = (text: string, state: string) => ({ head: sha256Hex(text.slice(0, PENDING_HEAD)), n: Math.min(text.length, PENDING_HEAD), state })
-export function pendingMatches(pend: any, text: string): boolean {
-  if (typeof pend?.text === 'string' && pend.text) return text.includes(pend.text.slice(0, PENDING_HEAD))  // a file written before round 6
+// the hash sees Unicode NFC with line ends unified (\r\n, \r -> \n): a prompt typed decomposed and its turn text composed compare equal (io/usermsg.ts hashForm);
+// a head written before this form still matches a text that NFC and the line ends leave as it is (ASCII without \r)
+// only the part a scan can reach is normalised: PENDING_SCAN + PENDING_HEAD hash-form characters come from at most 4x as many raw ones (NFC composes at most a
+// few code units into one; \r\n is two). ponytail: a cut inside a combining run at that far end changes only positions beyond the window.
+const HEAD_RAW = 4 * (PENDING_SCAN + PENDING_HEAD)
+const headForm = (text: string) => text.slice(0, HEAD_RAW).normalize('NFC').replace(/\r\n?/g, '\n')
+export const pendingHead = (raw: string, state: string) => { const text = headForm(raw); return { head: sha256Hex(text.slice(0, PENDING_HEAD)), n: Math.min(text.length, PENDING_HEAD), state } }
+export function pendingMatches(pend: any, raw: string): boolean {
+  if (typeof pend?.text === 'string' && pend.text) return raw.includes(pend.text.slice(0, PENDING_HEAD))  // a file written before round 6
   if (typeof pend?.head !== 'string' || !Number.isInteger(pend.n) || pend.n < 1) return false
+  const text = headForm(raw)
   for (let i = 0; i + pend.n <= text.length && i <= PENDING_SCAN; i++) if (sha256Hex(text.slice(i, i + pend.n)) === pend.head) return true
   return false
 }
@@ -304,7 +316,7 @@ export async function readSwitch($: any, root: string, org: string | null | unde
   // MIGRATION (one-shot): the pre-8.4.5 global <root>/<file> goes to the FIRST binding that reads it (same value, same `at`) and is
   // deleted; a later binding finds nothing (default until its own search). Remove once no install can still hold an 8.4.4 file.
   // followup / unresolved were per binding from their start (8.4.3): their pre-hash global files are never read
-  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE || file === PARTIAL_TRACES_FILE || file === ACTION_TRIGGER_ASYNC_FILE || file === SHOW_RECEIPT_FILE || file === WEAK_REJECTION_FILE)) return undefined
+  if (text === undefined && (file === FOLLOWUP_FILE || file === UNRESOLVED_FILE || file === VOTE_SCOPE_FILE || file === USER_MESSAGES_FILE || file === PARTIAL_TRACES_FILE || file === ACTION_TRIGGER_ASYNC_FILE || file === SHOW_RECEIPT_FILE || file === WEAK_REJECTION_FILE || file === REFUSED_BY_FILE)) return undefined
   if (text === undefined) {
     const old = await readText($, `${root}/${file}`)
     if (old === undefined) return undefined
@@ -425,6 +437,8 @@ export async function storeFullPct($: any, s: Sess, resp: any, engine = false) {
   try { if (atr !== undefined || engine) await writeSwitch($, s, ACTION_TRIGGER_ASYNC_FILE, { on: atr ?? false, at }) } catch { /* keep the old value */ }
   const sr = serverShowReceipt(resp)  // 8.4.25: same rule again
   try { if (sr !== undefined || engine) await writeSwitch($, s, SHOW_RECEIPT_FILE, { on: sr ?? false, at }) } catch { /* keep the old value */ }
+  const rb = serverRefusedBy(resp)  // same rule again
+  try { if (rb !== undefined || engine) await writeSwitch($, s, REFUSED_BY_FILE, { on: rb ?? false, at }) } catch { /* keep the old value */ }
   const wr = serverWeakRejection(resp)  // same rule again
   try { if (wr !== undefined || engine) await writeSwitch($, s, WEAK_REJECTION_FILE, { on: wr ?? false, at }) } catch { /* keep the old value */ }
   if (resp && typeof resp === 'object' && 'client_policy' in resp) {  // 8.1.4 (dormant): invalid -> dropped, reason logged
@@ -460,6 +474,7 @@ export async function userMessagesAnnounced($: any, s: Sess): Promise<boolean> {
 export async function taskAnswerEndAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, TASK_ANSWER_END_FILE), await $.clock.now()) }  // 8.4.22
 export async function actionTriggerAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, ACTION_TRIGGER_ASYNC_FILE), await $.clock.now()) }  // 8.4.24
 export async function showReceiptAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, SHOW_RECEIPT_FILE), await $.clock.now()) }  // 8.4.25
+export async function refusedByAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, REFUSED_BY_FILE), await $.clock.now()) }  // lib/refused.ts
 export async function weakRejectionAnnounced($: any, s: Sess): Promise<boolean> { return storedWeakRejection(await sw($, s, WEAK_REJECTION_FILE), await $.clock.now()) }  // 6 h, write time and send time alike
 export async function partialTracesAnnounced($: any, s: Sess): Promise<boolean> { return storedUnresolved(await sw($, s, PARTIAL_TRACES_FILE), await $.clock.now()) }  // 8.4.21
 // 8.4.3: the stored feedback_unresolved capability (server-only, no env knob)

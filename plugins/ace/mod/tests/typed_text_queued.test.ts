@@ -1,10 +1,5 @@
-// EXPECTED TO FAIL, not picked up by the runner (the name does not end .test.ts). Rename to *.test.ts to run it.
-// Several texts typed behind ONE running tool call, queued by the host: the first runs as its own turn (closing the old task), the others later, each as its own
-// turn. At the old task's learn the mod sees for each of them only "a main call ended after the typing" (marked delivered), and the pinned rule
-// (user_messages.test.ts 'the delivering tool may have started before the typing (it ended after it): that is proof') counts that as delivery. Which of them
-// the model really received with that tool result is not in any event the mod uses. Candidate host signals, not used and not probed: the `prompt.attachment`
-// event with type `queued_command` (the engine injecting a queued text for the model) and `session.append` with door `queue` (the transcript's queue-operation
-// records); see the report. Not built on an assumption.
+// The host proves each delivery: a `prompt.attachment` of type `queued_command` per text it injects into the running turn (typed_text_delivery.test.ts).
+// This session is a NEW host (a machine text's event arrived in the first turn); a text without its own event is not delivered, whatever tool ended.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
@@ -21,6 +16,7 @@ test('QUEUED: three texts typed behind one running call each run as their own tu
   const h = host(on, { search: () => ({ stdout: S8 }), files: { ...ANN, '/home/u/.config/ace/config.json': JSON.stringify({ userMessages: true }) },
     toolResult: (e: any) => e.command === 'slow' ? new Promise(r => { slow.release = () => r({ result: { stdout: 'ok', stderr: '', interrupted: false } }) }) as any : undefined })
   await mainTask($, h)
+  await $.prompt.attachment({ type: 'queued_command', text: '<task-notification><task-id>b1</task-id></task-notification>', origin: { kind: 'engine' } } as any)
   const p = $.tool.call({ tool: 'Bash', command: 'slow' } as any)
   await new Promise(r => setTimeout(r, 5))
   for (const t of TEXTS) { h.advance(100); await $.prompt.submit({ text: t, wait: false, origin: { kind: 'composer' }, turnId: 't1' } as any) }
@@ -31,6 +27,6 @@ test('QUEUED: three texts typed behind one running call each run as their own tu
     await $.tool.call({ tool: 'Edit', file_path: `/proj/q${i}.py`, old_string: 'a', new_string: 'b' } as any)
     await complete($, `q${i}`); await settle(h, i + 2)
   }
-  expect(traces(h)[0].user_messages).toBe(undefined)   // FAILS today: all three, counted delivered at step 3
+  expect(traces(h)[0].user_messages).toBe(undefined)
   for (const t of TEXTS) expect(traces(h).reduce((n: number, x: any) => n + JSON.stringify(x).split(t).length - 1, 0)).toBe(1)
 })

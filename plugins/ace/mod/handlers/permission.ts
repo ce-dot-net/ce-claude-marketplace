@@ -15,9 +15,11 @@ import { pyDumps } from '../lib/pyjson'
 import { safeComponent as safe } from '../lib/state'
 import { FALLBACK_ON_3, detachedLearnArgv, learnArgv, reclaimTrace } from '../lib/trace'
 import { DEBOUNCE_S, isInfraReason, permissionTrace } from '../lib/permission'
+import { noteJudge } from '../lib/refused'
 
 export async function toolJudge($: HookArgs<'tool.judge'>[0], L: Load, e: HookArgs<'tool.judge'>[1], next: HookArgs<'tool.judge'>[2]) {
   const r: any = await next(e)
+  try { noteJudge(L, (e as any).tool_use_id, r) } catch { /* the verdict passes untouched */ }
   if (r?.decision === 'deny' && !r.plugin && !isInfraReason(r.reason)) void gate($, L, e as any).catch(() => undefined)
   return r
 }
