@@ -354,6 +354,8 @@ A receipt not written is visible: the search row says `receipt: queued` and ever
 last hour) and a ✗ when more than half of at least five were not shown: the comparison with the host's answer is exact, so a host that rewraps the context shows here the same day.
 
 From server 5.15.230 the search row also carries `server_ms` (the server's own search duration in ms, a number from 0 to 600000, stored rounded) and `degraded` (the server answered in a reduced way, exactly true or false), read by `serverTiming` in `mod/io/log.ts` for the prompt, sub-agent, late and action searches; they go into the local log row only, never into what the model gets or the cache, and an older server or an odd value leaves them out (the stations table says unknown). In `--mode stations` a side line beside the main table counts the main tasks in used / 5 whose end rows are all partial traces (an execution row with `partial` true, with or without `deferred`; a `deferred`-only row is the full learn after the background work) as judged at an interim end, per group, in the JSON as `interim_end`.
+The search row of the main prompt also carries `query_len`, the length in code points of the text sent as the search (after redaction and abbreviation expansion), as the sub-agent and action rows do; the text itself is never in the row.
+
 
 A task that ends without a learn writes `pointed_ids` / `pointed_n` / `shown_n` on its `learn_skipped` row: the token test on the answer text
 (the task's prompt is no evidence), not the learn's own evidence; an answer that quotes the shown lesson block points to those lessons, by design (the row is diagnostic).
