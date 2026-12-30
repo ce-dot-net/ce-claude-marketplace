@@ -92,3 +92,10 @@ def test_action_without_arm_omits_the_field(tmp_path, monkeypatch):
 def test_root_session_id_never_reaches_the_request_body(tmp_path, monkeypatch, sid):
     body = _search_body(tmp_path, monkeypatch, {"root_session_id": sid})
     assert "root_session_id" not in body
+
+
+@needs_node
+def test_a_threshold_an_older_core_defaults_leaves_the_engine_no_more(tmp_path, monkeypatch):
+    """the fake core puts threshold 0.7 into the body it hands to client.request: the engine's wrapper (searchBody) takes it out"""
+    monkeypatch.setenv("ACE_FAKE_CORE_DEFAULT_THRESHOLD", "1")
+    assert "threshold" not in _search_body(tmp_path, monkeypatch, {})

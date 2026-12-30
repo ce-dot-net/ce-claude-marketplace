@@ -3,7 +3,8 @@
 
 search.js: stdin JSON {query, project, org, session_id?, top_k?} -> stdout EXACTLY the
   `ace-cli search --json` object (the core searchPatterns result), exit 0. Uses the core's
-  createContext + AceClient (getConfig -> threshold/top_k/section like the CLI ->
+  createContext + AceClient (NO config request, no threshold, no section: the server applies
+  its own threshold, the core fills the section ->
   searchPatterns with session_id for the server-side stamp, include_metadata, expandNeighbors).
   Never opens sessions.db. X-ACE-Client: claude-code-plugin/<plugin.json version>.
   Gate failure -> exit 3 (no stdout JSON); runtime/server failure -> exit 1, error on stderr.
@@ -85,7 +86,7 @@ def test_search_recovers_feedback_unresolved_from_the_raw_body_on_older_core(fak
     assert json.loads(r.stdout)["feedback_unresolved"] is True
 
 
-def test_search_passes_query_session_topk_and_context(fake_core):
+def test_search_passes_query_session_topk_and_context_without_threshold_or_config(fake_core):
     bin_dir, log = fake_core
     r = _search_js(bin_dir, {"query": "fix hook json", "org": "org_a", "project": "prj_b",
                              "session_id": "tsid-42", "top_k": 8}, ACE_FAKE_CORE_LOG=str(log))
@@ -97,7 +98,9 @@ def test_search_passes_query_session_topk_and_context(fake_core):
     assert s["query"] == "fix hook json"
     assert s["session_id"] == "tsid-42"
     assert s["top_k"] == 8
-    assert s["threshold"] == 0.5  # server config search_threshold, like ace-cli
+    # no threshold and no section from the engine (the server applies its own threshold, the core fills the section), and no config request
+    assert s.get("threshold") is None and s.get("section") is None
+    assert not [x for x in rows if x["op"] == "config"]
     assert s.get("include_metadata") is True
 
 

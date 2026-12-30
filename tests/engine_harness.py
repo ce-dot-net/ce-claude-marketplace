@@ -81,7 +81,7 @@ const mode = () => process.env.ACE_FAKE_CORE_MODE || 'ok';
 function log(o) { if (process.env.ACE_FAKE_CORE_LOG) fs.appendFileSync(process.env.ACE_FAKE_CORE_LOG, JSON.stringify(o) + '\n'); }
 class AceClient {
   constructor(ctx, opts) { this.ctx = ctx; this.opts = opts || {}; log({ op: 'ctor', ctx, customHeaders: this.opts.customHeaders || null }); }
-  async getConfig() { return { search_threshold: 0.5, search_top_k: 100, runtime_settings: { learningEnabled: true, patternDefaultSection: 'general' } }; }
+  async getConfig() { log({ op: 'config' }); return { search_threshold: 0.5, search_top_k: 100, runtime_settings: { learningEnabled: true, patternDefaultSection: 'general' } }; }
   async searchPatterns(p) {
     log({ op: 'search', params: p });
     if (mode() === 'crash') process.exit(7);
@@ -93,7 +93,8 @@ class AceClient {
     if (mode() === 'empty') return { ...RESP, similar_patterns: [], count: 0 };
     // raw_*: the raw /patterns/search body carries switches; raw_new = core >= 3.4.0 passes them through.
     if (mode() === 'raw_new' || mode() === 'raw_old') {
-      await this.request('/patterns/search', 'POST', p);
+      // ACE_FAKE_CORE_DEFAULT_THRESHOLD: an older core that puts a default threshold into the body it hands to request
+      await this.request('/patterns/search', 'POST', process.env.ACE_FAKE_CORE_DEFAULT_THRESHOLD ? { ...p, threshold: 0.7 } : p);
       return mode() === 'raw_new' ? { ...RESP, feedback_downvote: true, render_full_pct: 0 } : RESP;
     }
     return RESP;
