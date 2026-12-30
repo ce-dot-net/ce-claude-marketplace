@@ -2,7 +2,6 @@
 // lazy group at every split of a whitespace run (7 s on one 64 KiB file); the new code must give exactly its value, in linear time.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { expectLinear } from './timing.ts'
 import { MISC, SPACES, differ, strings } from './slow_gen.ts'
 import { git, gitdirOf } from '../context/resolve.ts'
 
@@ -19,9 +18,6 @@ test('gitdirOf: exactly the old pattern on test inputs, generated inputs and the
   expect(all.length).toBeGreaterThan(1200)
 })
 
-test('gitdirOf: linear on `gitdir: a`, a long run of spaces, `b` (64 KiB, the cut of a repository file)', () => {
-  expectLinear(f => 'gitdir: a' + ' '.repeat(Math.floor(65536 * f)) + 'b', gitdirOf, 'gitdirOf')
-})
 
 test('git(): the worst .git file still resolves (its target read like the old pattern did)', async () => {
   const worst = 'gitdir: a' + ' '.repeat(65000) + 'b'

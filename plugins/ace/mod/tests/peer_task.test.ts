@@ -7,7 +7,6 @@ import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, dsSearches, host, settle
 import { sha256Hex } from '../lib/cohort.ts'
 import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
-import { expectLinear } from './timing.ts'
 
 const LAUNCH = `${SDIR}/launches.json`
 const launches = (h: any) => JSON.parse(h.files.get(LAUNCH) ?? '{}')

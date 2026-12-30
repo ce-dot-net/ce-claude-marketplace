@@ -3,7 +3,6 @@
 // exactly its value.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { expectLinear } from './timing.ts'
 import { MISC, SPACES, differ, strings } from './slow_gen.ts'
 import { lastParagraphs } from '../io/usermsg.ts'
 
@@ -22,7 +21,3 @@ test('answer end: trimEnd is exactly the old trailing-whitespace strip on test, 
 
 // blind to a revert in bun: its non-global replace of a trailing-whitespace pattern has a fast path (the quadratic shows through exec/test and in
 // node). The guard against a revert is the source test's literal list (tests/test_slow_patterns_source.py, io/usermsg.ts).
-test('answer end: lastParagraphs is linear on one long whitespace run then a letter', () => {
-  expectLinear(f => ' '.repeat(Math.floor(200_000 * f)) + 'a', lastParagraphs, 'spaces then a letter')
-  expectLinear(f => ' \t\n'.repeat(Math.floor(70_000 * f)) + 'a', lastParagraphs, 'mixed whitespace then a letter')
-})

@@ -5,7 +5,6 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { classifyDeclaration, parseDeclaration, weakRejectable } from '../lib/declare.ts'
 import { parseAceReview, parseUsedIds } from '../lib/evidence.ts'
-import { expectLinear } from './timing.ts'
 
 const A = 'ctx-alpha', B = 'ctx-beta', U = '991ab739-8c9e-59fb-898d-c8da48c89c90', SHOWN = [A, B, U]
 const P = (msg: string) => parseDeclaration(msg, SHOWN)
@@ -78,10 +77,6 @@ test('negative: words that are not ids stay unread; an id glued to text is no id
   expect(P(`Patterns used： ${fw('ctx-gamma')}`).not_shown).toBe(1)  // id-shaped, not shown: counted, not declared
   expect(P(`Patterns used：\n${A} はリトライの規則を使った`).items).toEqual([])  // an id followed by a sentence is no list item
   expect(P(`Patterns used： ｎｏｎｅ`).none).toBe(true)
-})
-test('linear: a long full-width / mark-heavy message', () => {
-  expectLinear((f: number) => (`${fw(A)}、\u200f${'（'.repeat(40)} 规则 ${B}， `).repeat(Math.round(1000 * f)) + `\nPatterns used：\n` + (`－ ${fw(A)}：${'＊'.repeat(500)}\u200b${'（'.repeat(500)}\n`).repeat(60),
-    (msg: string) => parseDeclaration(msg, SHOWN), 'parseDeclaration wide')
 })
 
 // ---- R6: the weak downvote list

@@ -6,8 +6,6 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { HUMAN, SDIR, host, mainTask, spawn, submit } from './helpers.ts'
-import { expectLinear } from './timing.ts'
-import { compactLesson } from '../lib/render.ts'
 
 const base = () => JSON.parse(S8)
 const answer = (o: any) => ({ stdout: JSON.stringify(o) })
@@ -227,11 +225,6 @@ test('6: a cut drops a trailing partial word and keeps the ellipsis; a 30000-cha
   expect(w2.endsWith('…')).toBe(true)
 })
 
-// what the old "< 3000 ms" bound protected: a very long `when` must not blow up the render. As growth: the lesson line's cost over text sizes up to 4x the
-// 20,000-unit read cap is at most linear (linear up to the cap, flat beyond it); the equality above shows the cap itself.
-test('6: the cost of rendering a lesson line grows at most linearly with the length of `when` (up to 4x the read cap)', { timeoutMs: 120_000 }, () => {
-  expectLinear((f: number) => ({ id: 'ctx-1000000000-aaaa', section: 's', content: 'c', when: 'lorem ipsum '.repeat(Math.round(80_000 / 12 * f)) }), compactLesson, 'compactLesson when')
-})
 
 test('6: when counts in the block size (rendered_chars) and the budget walk', async ($, on) => {
   const g = rig(on, withWhen(undefined))

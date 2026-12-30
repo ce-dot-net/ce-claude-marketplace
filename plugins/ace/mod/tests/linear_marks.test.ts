@@ -2,7 +2,6 @@
 // below scanned their label class to the end again from every '[redacted:' (1.75 s at 100k); dropMarks must give exactly their text.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { expectLinear } from './timing.ts'
 import { MISC, SPACES, differ, strings } from './slow_gen.ts'
 import { dropMarks, redactedEmpty } from '../lib/redact.ts'
 
@@ -21,7 +20,3 @@ test('dropMarks: exactly the old mark replace (both mark sets) and redactedEmpty
   expect(all.length).toBeGreaterThan(800)
 })
 
-test('dropMarks / redactedEmpty: linear on the mark opening repeated', () => {
-  expectLinear(f => '[redacted:'.repeat(Math.floor(20_000 * f)), s => redactedEmpty(null, s), 'redactedEmpty')
-  expectLinear(f => '[redacted:'.repeat(Math.floor(20_000 * f)), s => dropMarks(s, true), 'dropMarks pasted')
-})

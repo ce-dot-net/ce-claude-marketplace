@@ -2,7 +2,6 @@
 // tag's end at every split of the whitespace run after an unclosed tag (7.8 s at 50k); the new one must find exactly the same matches.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { expectLinear } from './timing.ts'
 import { MISC, SPACES, differ, strings } from './slow_gen.ts'
 import { pasteOpens, shapeTask } from '../lib/paste.ts'
 
@@ -21,7 +20,3 @@ test('OPEN: exactly the old matches on test, generated and worst inputs', () => 
   expect(all.length).toBeGreaterThan(1000)
 })
 
-test('OPEN: linear on an unclosed tag followed by spaces, alone and through shapeTask', () => {
-  expectLinear(f => '<pasted_content' + ' '.repeat(Math.floor(100_000 * f)), s => pasteOpens(s).length, 'OPEN')
-  expectLinear(f => `${PROSE} <pasted_content x> <pasted_content` + ' '.repeat(Math.floor(100_000 * f)), s => shapeTask(s, 8000), 'shapeTask')
-})

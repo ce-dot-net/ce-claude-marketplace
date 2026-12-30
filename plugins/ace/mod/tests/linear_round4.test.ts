@@ -3,7 +3,6 @@
 //  trigger's roots, the update paths, the sink dir), lib/stale.ts dropEndMarks / dropLastToken (lessonNames, staleCheck).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { expectLinear } from './timing.ts'
 import { MISC, SPACES, allStrings, differ, strings } from './slow_gen.ts'
 import { learnLine, minutesOf, sessionTitle } from '../ui/status.ts'
 import { dropTrailingSlashes } from '../lib/text.ts'
@@ -47,10 +46,3 @@ test('dropTrailingSlashes, dropEndMarks, dropLastToken: exactly the old trims (g
   expect(sl.length + em.length + lt.length).toBeGreaterThan(80000)
 })
 
-test('round 4: linear on the old worst inputs, alone and through their callers', () => {
-  expectLinear(f => '1'.repeat(Math.floor(200_000 * f)) + 'x', t => learnLine({ quality_pct: 80, time_saved: t }), 'learnLine: digit run')
-  expectLinear(f => 'a' + '/'.repeat(Math.floor(200_000 * f)) + 'x', p => summarizeAction('Edit', { file_path: p }), 'summarizeAction: Edit path')
-  expectLinear(f => 'git a' + '/'.repeat(Math.floor(100_000 * f)) + 'x', bashStep, 'bashStep: subcommand token')
-  expectLinear(f => 'a' + '.'.repeat(Math.floor(200_000 * f)) + 'x', lessonNames, 'lessonNames: dots inside a chunk')
-  expectLinear(f => 'x'.repeat(Math.floor(200_000 * f)) + ' ', dropLastToken, 'dropLastToken: token then one space')
-})

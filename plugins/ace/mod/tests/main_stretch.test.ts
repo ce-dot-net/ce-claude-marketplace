@@ -8,7 +8,6 @@ import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, host, settle, spawn, submit, until } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
-import { expectLinear } from './timing.ts'
 
 const LAUNCH = `${SDIR}/launches.json`
 const launches = (h: any) => JSON.parse(h.files.get(LAUNCH) ?? '{}')
@@ -133,7 +132,6 @@ test('parser: garbage, an empty block and a huge text are an unresolved stretch,
   for (const t of ['', '<<<task-id>>>', '<task-notification></task-notification>', '<task-id></task-id><tool-use-id> </tool-use-id>', '<summary>' + 'x'.repeat(10)])
     expect(notificationIds(t)).toEqual({ toolUseId: undefined, taskId: undefined, agentId: undefined, status: undefined })
   expect(typeof jobText('<summary>' + 'x'.repeat(10))).toBe('string')
-  expectLinear((f: number) => ('<summary><status><task-id><tool-use-id ' + 'y'.repeat(40)).repeat(Math.round(20000 * f)), (t: string) => { notificationIds(t); jobText(t); agentFrom(t) }, 'notification parser')
 })
 
 // ---------- M1 / M2 ----------

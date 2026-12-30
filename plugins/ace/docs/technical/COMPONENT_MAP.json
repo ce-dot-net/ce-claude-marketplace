@@ -1173,6 +1173,7 @@
    "name": "Test suites",
    "purpose": "Bun tests for the mod and pytest tests for the engine, including frozen copies of older redaction and trace code used as comparison.",
    "files": [
+    "mod/tests-bun/growth.bun.ts",
     "mod/tests/abi_crash.test.ts",
     "mod/tests/ace_test_origin.test.ts",
     "mod/tests/action_trigger.test.ts",
@@ -1374,8 +1375,6 @@
     "mod/tests/task_end_once.test.ts",
     "mod/tests/task_end_rows.test.ts",
     "mod/tests/task_tools.test.ts",
-    "mod/tests/timing.test.ts",
-    "mod/tests/timing.ts",
     "mod/tests/token_budget.test.ts",
     "mod/tests/tool.test.ts",
     "mod/tests/trace_timestamp.test.ts",
