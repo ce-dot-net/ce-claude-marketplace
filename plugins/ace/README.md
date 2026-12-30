@@ -36,6 +36,17 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   writes one standalone `permission_gate` trace that names the tool and at most the command family (`git push`;
   `unknown` when a word of it would carry a secret), never a reason. With full steps off the step's result is a fixed
   word (`failed`, `exit <n>`, `denied`) and no refusal text is sent.
+- **A command that looked fine by its exit code but whose output reported a failure (`hidden_failure`).** A shell step is
+  `ok` or `failed` by its exit code alone, and after a pipe that code is the last program's. Recent Claude Code versions
+  mark such a step themselves (their own reading of the printed text of a test run, a build, a type check or a linter;
+  `tests` for failed tests, `other` for the rest). Only when the server announces `hidden_failure`, an `ok` shell step
+  that Claude Code marked carries `hidden_failure` with Claude Code's own word, `tests` or `other`, and nothing else. ACE
+  reads no words of the output itself. The mark covers those four kinds of command only, is internal to Claude Code
+  and may vanish with an update, and older Claude Code versions (2.1.311) do not have it: then nothing is marked. It
+  never changes a step's status, `failed_steps`, `denied_steps` or the task's success; a failed, refused or
+  interrupted step is never marked. With full steps off the mark is sent too: it is a fixed word of Claude Code, not
+  text of the command or its output. Without the word the trace is the same as without the mark. The rows that end a
+  task in the local log count the marks (`hidden`: `tests` and `other`), whether or not the word is announced.
 - **The search during work** (one extra search at the first relevant tool step of a task, when the server offers it).
   With full steps on, the search during work sends the redacted command, up to 400 characters; with full steps off it
   sends the command's first word and the beginning of the task text, as before; never the rest of the command. With full
@@ -328,6 +339,9 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   only the counts `failed_keys_n` / `refused_keys_n` are written. Both fields are written to the local log only and never sent. While a learn
   runs, the execution row with these hashes is visible to other users of the same machine in the process list, as the row's other fields
   already are; the hashes there are salted with a value that never leaves the machine. `/ace-insights` shows a `repeats:` line from them.
+- **Steps Claude Code marked as a hidden failure (relevance log `hidden`).** The same rows that end a task carry `hidden: {tests, other}`,
+  how many `ok` shell steps Claude Code marked (see `hidden_failure` above), whether or not the server announces the word; absent when none.
+  Counts only, written to the local log only.
 - **Local search reuse (sub-agent only; the main prompt and a late search are never cached).** A search result is reused for
   15 minutes when the org, project, kind and normalized query are the same and the agent has not been served it yet (`ACE_LOCAL_REUSE`
   = `subagent`, the default, or empty for none; the value `domain` belonged to the file-name search removed in 8.4.30 and is ignored). The cache directory is pruned at session start and on every write (entries past

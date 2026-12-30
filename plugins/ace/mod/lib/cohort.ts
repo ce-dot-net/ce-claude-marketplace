@@ -120,6 +120,7 @@ export const CAPABILITY_CONTRACTS = {
   show_receipt: { file: 'show-receipt.json', contract: 'POST /retrieval/{id}/shown with the log ids the client actually showed' },
   weak_rejection: { file: 'weak-rejection.json', contract: 'downvote with detect_source model_weak on declared_own / declared_bare ids only' },
   refused_by: { file: 'refused-by.json', contract: "trace step refused_by on refused calls only, status denied; rule / classic hook / auto / ask_unapproved keep the redacted command and reason; ask_declined, another plugin's hook and unknown carry no text" },
+  hidden_failure: { file: 'hidden-failure.json', contract: "trace step hidden_failure 'tests' or 'other' on ok Bash steps only: the host's own hiddenRunFailure passed on exactly; status, counts and outcome unchanged" },
 } as const
 export type CapabilityWord = keyof typeof CAPABILITY_CONTRACTS
 // the table's words as values (CAP.x === 'x'), so a reader names its word only through the table
@@ -153,6 +154,10 @@ export const serverWeakRejection = supported(CAP.weak_rejection)
 // denied steps with their redacted text; ask_declined, another plugin's hook and unknown carry none. Same rules as user_messages; no env knob. Without it those steps stay failed steps with text and no field.
 export const REFUSED_BY_FILE = CAPABILITY_CONTRACTS.refused_by.file
 export const serverRefusedBy = supported(CAP.refused_by)
+// hidden_failure: the server reads the trace step's hidden_failure (lib/trace.ts hiddenFailure: the host's own mark on an ok Bash step). Same rules as
+// refused_by; no env knob. Without it the trace is what it was before the mark existed.
+export const HIDDEN_FAILURE_FILE = CAPABILITY_CONTRACTS.hidden_failure.file
+export const serverHiddenFailure = supported(CAP.hidden_failure)
 export const WEAK_REJECTION_MAX_AGE_S = 6 * 3600
 export function storedWeakRejection(text: string | undefined, nowMs: number): boolean {
   try { const d = JSON.parse(text as string), age = typeof d?.at === 'number' ? nowMs / 1000 - d.at : NaN; return d?.on === true && age < WEAK_REJECTION_MAX_AGE_S && age > -300 } catch { return false }

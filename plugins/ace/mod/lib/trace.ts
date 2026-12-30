@@ -453,10 +453,30 @@ const stepInput = (tool: string, input: any) => {
 // What the model saw: the result's text when there is one, else the structured result; a denial is its message.
 const stepOutput = (res: any, text?: string) => typeof text === 'string' && text ? redactSafe(text) : deepRedact(res ?? null)  // a denied call never gets here (toolRec)
 
+// The host's own mark (Claude Code's Bash result object, hiddenRunFailure?: "tests" | "other"): the HOST's reading of the printed text of a test run, a
+// build, a type check or a linter that reports a failure while the exit code can be another program's (after a pipe). It covers those four kinds only,
+// it is internal to the host (it may vanish or change with a host update) and older hosts (2.1.311, the floor) do not have it. The plugin reads no
+// words of the output itself: it passes on exactly the host's two values, on an ok Bash step only (a failed, refused or interrupted step: none), and
+// the mark never changes the step's status, the failed / denied counts or the outcome. Any other value, type or shape: no mark.
+const HOST_MARK = 'hiddenRunFailure'
+export function hiddenFailure(tool: string, rec: ToolRec, res: any): 'tests' | 'other' | undefined {
+  if (tool !== 'Bash' || rec.failed || rec.denied || rec.intr || !res || typeof res !== 'object' || Array.isArray(res)) return undefined
+  const v = Object.prototype.hasOwnProperty.call(res, HOST_MARK) ? res[HOST_MARK] : undefined
+  return v === 'tests' || v === 'other' ? v : undefined
+}
+// the host's key never travels inside the step's own text (tool_response / result): the mark is the only place it may show, and only under the word
+const withoutHostMark = (res: any) => { if (!res || typeof res !== 'object' || Array.isArray(res) || !Object.prototype.hasOwnProperty.call(res, HOST_MARK)) return res; const { [HOST_MARK]: _, ...rest } = res; return rest }
+// the local log's task end rows: how many steps carried each mark, word or not; absent when none
+export function hiddenCounts(recs: { hf?: string }[]): { hidden?: { tests: number; other: number } } {
+  const tests = recs.filter(r => r.hf === 'tests').length, other = recs.filter(r => r.hf === 'other').length
+  return tests || other ? { hidden: { tests, other } } : {}
+}
+
 // text: the tool.call result's text (a failed Bash call's "Exit code N" first line lives only there).
 // by: who refused the call (lib/refused.ts), passed only while the server announces refused_by: the step is then denied (not failed) and carries
 // refused_by; the text it keeps is the caller's choice (denied set: none; else the redacted command and reason, as any failed step)
 export function toolRec(tool: string, input: any, res: any, isError: boolean, denied: string | undefined, t0: number, t1: number, text?: string, full = true, by?: string): ToolRec {
+  res = withoutHostMark(res)
   const status = stepStatus(tool, input, res, isError, denied, text)
   // round 5 C1: a DENIED call (the user or a policy refused it) sends nothing of its input: no tool_input / tool_response, the
   // action names the tool only, no local haystack (ace_permission_denied.py: never ship the payload of a denied call)
@@ -662,7 +682,7 @@ export function buildTrace(a: {
   const textCaps: TextCapHit[] = []
   const trace: any = {
     task: `User request: ${taskText(a.userPrompt, a.fullSteps, a.textCap ?? TEXT_HARD_CAP_CHARS, textCaps)}`,
-    trajectory: a.tools.map((t, k) => ({ step: k + 1, tool: t.tool, ...stepLabels(t, a.fullSteps), status: recStatus(t), ...(t.refused_by ? { refused_by: t.refused_by } : {}), start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
+    trajectory: a.tools.map((t, k) => ({ step: k + 1, tool: t.tool, ...stepLabels(t, a.fullSteps), status: recStatus(t), ...(t.refused_by ? { refused_by: t.refused_by } : {}), ...(t.hidden_failure ? { hidden_failure: t.hidden_failure } : {}), start_ms: t.start_ms, end_ms: t.end_ms, duration_ms: t.end_ms - t.start_ms,
       ...(a.fullSteps !== false && t.input !== undefined ? { tool_input: t.input } : {}), ...(a.fullSteps !== false && t.output !== undefined ? { tool_response: t.output } : {}) })),
     result: { ...(success === undefined ? {} : { success }), failed_steps, ...(denied_steps ? { denied_steps } : {}), output: `Executed ${a.tools.length} tool calls`, summary: null as string | null,
       plugin_version: a.pluginVersion ?? '0.0.0', outcome_rule: rule },  // 8.1.4: inside result (the server keeps result)

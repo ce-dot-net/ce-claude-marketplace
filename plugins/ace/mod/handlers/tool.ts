@@ -5,10 +5,10 @@ import { logSubagentError, subagentRender, textFields } from './agent'
 import { armState } from './prompt'
 import { LATE_MS, search } from '../io/spawn'
 import { LAUNCHING_TOOLS, noteLaunch } from '../io/continuation'
-import { type Load, type Sess, disabled, ensure, readState, refusedByAnnounced, searchOrigin, updateState, type HookArgs, recordTool } from '../io/state'
+import { type Load, type Sess, disabled, ensure, hiddenFailureAnnounced, readState, refusedByAnnounced, searchOrigin, updateState, type HookArgs, recordTool } from '../io/state'
 import { injectedContents } from '../lib/evidence'
 import { shownScoresOf, shownUpdate } from '../lib/state'
-import { fullStepsOn, toolRec } from '../lib/trace'
+import { fullStepsOn, hiddenFailure, toolRec } from '../lib/trace'
 import { startAction, actionAtEnd } from './action_trigger'
 import { markDelivered } from '../io/usermsg'
 import { noteCheck, refusedBy, takeCall } from '../lib/refused'
@@ -67,6 +67,10 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
       const rec = word && !quiet ? toolRec(e.tool, e, r.result, true, undefined, t0, Date.now(), text, L.fullStepsEnv, by)
         : toolRec(e.tool, e, r.result, !!r.isError, r.deny ?? (quiet ? 'refused' : undefined), t0, Date.now(), text, L.fullStepsEnv, word ? by : undefined)
       if (by) rec.rcls = by  // local only (the relevance log's per-task counts), never sent
+      // the host's own mark on an ok Bash step (lib/trace.ts hiddenFailure: its reading of printed text, test runs / builds / type checks / linters only,
+      // internal to the host, absent on older hosts); counted locally always, sent only while the server announces hidden_failure; never a status change
+      const hf = hiddenFailure(e.tool as string, rec, r.result)
+      if (hf) { rec.hf = hf; if (await hiddenFailureAnnounced($, s).catch(() => false)) rec.hidden_failure = hf }
       await recordTool($, L, s, key, rec)
       // 8.4.21 proof of delivery: this main step ended after a typed text of the SAME turn, so that text was delivered with its result (io/usermsg.ts)
       if (key === 'main' && L.umWait && L.mainTurn !== undefined) await markDelivered($, L, s, await $.clock.now(), (L.tools.get('main') ?? []).length)

@@ -36,6 +36,8 @@ const PINS: Record<string, [string, string]> = {
     '82c29e43e5f9c4ae2f2feaddadf04ed751e73be3a5820ac38401ecd6daf45e1c'],
   refused_by: ['95b7d284c33c89ce85328f8a8551560e7d161d960ad039899e97ad522bfe15e8',  // not released yet (this branch): the descriptor changed with ask_unapproved / ask_declined, the same word
     'b43aa6eededfdf65dfed9605900c8f651882bb488f69ff790056a109c0525f78'],
+  hidden_failure: ['d14312629a77ef99fa53f0a730acf81c3efafd9ae35fe4de55ded90d8940230d',  // not released yet (this branch): the host's own hiddenRunFailure as the ok Bash step's mark
+    '15b9093a52d2b5d0ead5ec8602b806277ab64920d58e31dc58ffc75d3252f4ff'],
 }
 test('CAPABILITY_CONTRACTS: each word\'s descriptor and file are pinned; words and files distinct; the old words are not in it', () => {
   const table: Record<string, { file: string; contract: string }> = (C as any).CAPABILITY_CONTRACTS ?? {}
@@ -73,12 +75,12 @@ test('an old-name file saying on (a neighbour) is never read; an old file is lef
 test('every capability word is read through the table: no exported function of lib/cohort.ts names a word literally; files come from the table', () => {
   const table: Record<string, { file: string }> = (C as any).CAPABILITY_CONTRACTS ?? {}
   const words = [...Object.keys(table), ...OLD_WORDS]
-  expect(Object.keys(table).length).toBe(8)
+  expect(Object.keys(table).length).toBe(9)
   for (const [name, f] of Object.entries(C)) if (typeof f === 'function') for (const w of words)
     expect([name, w, (f as any).toString().includes(`'${w}'`) || (f as any).toString().includes(`"${w}"`)]).toEqual([name, w, false])
-  expect([C.VOTE_SCOPE_FILE, C.USER_MESSAGES_FILE, C.PARTIAL_TRACES_FILE, C.TASK_ANSWER_END_FILE, C.ACTION_TRIGGER_ASYNC_FILE, C.SHOW_RECEIPT_FILE, C.WEAK_REJECTION_FILE, C.REFUSED_BY_FILE])
-    .toEqual(['vote_scope', 'user_messages', 'partial_traces', 'task_answer_end', 'action_trigger_async', 'show_receipt', 'weak_rejection', 'refused_by'].map(w => table[w]?.file))
+  expect([C.VOTE_SCOPE_FILE, C.USER_MESSAGES_FILE, C.PARTIAL_TRACES_FILE, C.TASK_ANSWER_END_FILE, C.ACTION_TRIGGER_ASYNC_FILE, C.SHOW_RECEIPT_FILE, C.WEAK_REJECTION_FILE, C.REFUSED_BY_FILE, C.HIDDEN_FAILURE_FILE])
+    .toEqual(['vote_scope', 'user_messages', 'partial_traces', 'task_answer_end', 'action_trigger_async', 'show_receipt', 'weak_rejection', 'refused_by', 'hidden_failure'].map(w => table[w]?.file))
   for (const [w, fn] of [['vote_scope', C.serverVoteScope], ['user_messages', C.serverUserMessages], ['partial_traces', C.serverPartialTraces], ['task_answer_end', C.serverTaskAnswerEnd],
-    ['action_trigger_async', C.serverActionTriggerAsync], ['show_receipt', C.serverShowReceipt], ['weak_rejection', C.serverWeakRejection], ['refused_by', C.serverRefusedBy]] as const)
+    ['action_trigger_async', C.serverActionTriggerAsync], ['show_receipt', C.serverShowReceipt], ['weak_rejection', C.serverWeakRejection], ['refused_by', C.serverRefusedBy], ['hidden_failure', C.serverHiddenFailure]] as const)
     expect([w, fn({ supports: [w] }), fn({ supports: [] }), fn({})]).toEqual([w, true, false, undefined])
 })

@@ -111,6 +111,13 @@ sequences, run by both suites; tables in ONE place per chain, a test keeps them 
    grep, `command -v`, which, type, pgrep, pidof or jq is no failed step at all (so `rstest tests | grep FAIL` with
    exit 1 is none).
 6. Every other failed step counts in `failed_steps`, test runners included.
+   `hidden_failure` (capability word `hidden_failure`, `lib/trace.ts` `hiddenFailure`, set in `handlers/tool.ts`): an `ok` Bash step whose
+   `tool.call` result object carries Claude Code's own `hiddenRunFailure` with exactly `"tests"` or `"other"` carries that word as
+   `hidden_failure`, only while the server announces the word; any other value, type or shape, a failed, refused or interrupted step, and every
+   other tool: no mark. It is the host's reading of printed text (test runs, builds, type checks and linters only, after a pipe), internal to the
+   host, absent on older hosts (2.1.311 has none, 2.1.358 has it); the mod reads no words of the output. It never changes the status,
+   `failed_steps`, `denied_steps` or `success`. With full steps off it is still sent (a closed word, not text). The host's key itself is
+   dropped from the result before the step's `tool_response` / `result` is built. The task end rows count it locally (`hidden`).
 7. A failed step is recovered by a LATER successful step with the same key: Bash = the same key (2b); Edit, Write,
    MultiEdit, NotebookEdit = the same path (across those tools); any other tool, MCP tools included = the same tool name.
 8. `success` is false only when an unrecovered failed step is decisive, or the run's last step was interrupted.
@@ -153,7 +160,8 @@ the rule of the newest row (`pre-8.1.3` for older rows). The `search` and `actio
 60 ids): every returned lesson id under the one closed reason it was not shown for (`lib/render.ts` `lessonFate`: `held_seen`, `held_gate`,
 `held_budget`, `held_control_arm`, `held_arm_unset`, `held_task_ended`, `held_other`), or `shown`; `held_no_id` / `held_dup` are counts.
 It is written to the local log only, never sent. The rows that end a task (`execution`, also of a sub-agent, `learn_skipped`,
-`trace_sinked`) carry `failed_keys` and `refused_keys` when the task had such steps (`lib/refused.ts` `keyFields`): at most 20 entries
+`trace_sinked`) carry `hidden: {tests, other}` when a step had Claude Code's `hiddenRunFailure` mark (`lib/trace.ts` `hiddenCounts`, counts only,
+word or not), and `failed_keys` and `refused_keys` when the task had such steps (`lib/refused.ts` `keyFields`): at most 20 entries
 `{k, n, rec, last}` (`refused_keys` also `by`, class -> count), `k` = the first 12 hex digits of SHA-256(<value> + "\n" + "failed-keys-v1" +
 "\n" + <the step's recovery key>), where <value> is the data root's own salt file `local-salt` (`io/fs.ts` `localValue`: 32 random bytes as 64 hex
 digits, 0600, never sent; the mod never reads or touches the queue's `queue.key`; created when missing: a private write to a temp name, a link
