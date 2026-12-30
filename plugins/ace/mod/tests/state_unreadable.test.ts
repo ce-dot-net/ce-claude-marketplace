@@ -2,7 +2,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, SDIR, done, host, settle, spawn, submit } from './helpers.ts'
+import { HUMAN, SDIR, done, host, settleLoose as settle, spawn, submit } from './helpers.ts'
 
 const EDIT = { tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' }
 const STATE = `${SDIR}/patterns-used-main.json`

@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { SW, bound, done, host, settle, spawn, submit } from './helpers.ts'
+import { SW, bound, done, host, settleLoose as settle, spawn, submit } from './helpers.ts'
 import { FULL_STEPS_FILE } from '../lib/cohort.ts'
 import { searchCmd } from '../commands/search.ts'
 

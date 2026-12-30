@@ -4,7 +4,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, SDIR, done, host, settle, spawn, st8a, submit } from './helpers.ts'
+import { CWD, HUMAN, SDIR, done, host, settleLoose as settle, spawn, st8a, submit } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 

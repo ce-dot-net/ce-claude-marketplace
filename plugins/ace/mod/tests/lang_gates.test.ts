@@ -5,7 +5,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, host, settle } from './helpers.ts'
+import { CWD, host, settle, until } from './helpers.ts'
 import { skipReason } from '../lib/text.ts'
 
 const LANGS = ['en', 'ru', 'ja', 'zh', 'ar', 'he', 'hi', 'th', 'pt', 'ko'] as const
@@ -53,7 +53,7 @@ test('G1: a short Chinese task typed by the person is searched (the prompt path 
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
   await $.prompt.submit({ text: '修复登录错误', wait: false, origin: { kind: 'composer' } } as any)
-  await settle(h)
+  await until('1 search', () => h.searches().length >= 1)
   expect(h.rows().filter((r: any) => r.event === 'search_skipped').map((r: any) => r.reason)).toEqual([])
   expect(h.searches().length).toBe(1)
 })

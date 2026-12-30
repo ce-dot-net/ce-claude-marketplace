@@ -4,7 +4,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { sha256Hex } from '../lib/cohort.ts'
-import { HOME, HUMAN, PROOT, ROOT, SDIR, cliOf, done, host, mainTask, settle, spawn, submit } from './helpers.ts'
+import { HOME, HUMAN, PROOT, ROOT, SDIR, cliOf, done, host, mainTask, settle, spawn, submit, until } from './helpers.ts'
 
 const CFG = `${HOME}/.config/ace/config.json`
 const ENGINE = { [`${PROOT}/engine/search.js`]: '' }
@@ -57,7 +57,7 @@ test('learn: held -> no Haiku self-eval; vote files an older version left are un
     search: () => ({ stdout: S8 }), selfEval: true })
   await mainTask($, h)
   await done($)
-  await settle(h)
+  await until('1 queued (held: parked, not sent)', () => h.enqueued.length >= 1)
   expect(h.modelCalls.length).toBe(0)
   expect([h.files.has(`${SDIR}/pending-downvote.json`), h.files.has(`${SDIR}/pending-upvote.json`)]).toEqual([true, true])
   expect(h.enqueued.length).toBe(1)

@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, dsSearches, host, settle, spawn, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, dsSearches, host, settleLoose as settle, spawn, submit } from './helpers.ts'
 import { sha256Hex } from '../lib/cohort.ts'
 import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'

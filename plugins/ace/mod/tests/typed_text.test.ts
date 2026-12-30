@@ -6,7 +6,7 @@ import { expect } from 'claude-code/testing'
 import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
 import { test } from './t.ts'
-import { HUMAN, PRJ, ROOT, SDIR, SID, defaults, host, mainTask, settle, submit } from './helpers.ts'
+import { HUMAN, PRJ, ROOT, SDIR, SID, defaults, host, mainTask, settleLoose as settle, submit } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 
 const ANN = (f: string) => ({ [`${ROOT}/${switchFileFor(f, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) })

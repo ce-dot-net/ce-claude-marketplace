@@ -7,7 +7,7 @@
 import { expect } from 'claude-code/testing'
 import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
-import { PRJ, ROOT, SDIR, defaults, host, mainTask, settle } from './helpers.ts'
+import { PRJ, ROOT, SDIR, defaults, host, mainTask, settleLoose as settle } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { test } from './t.ts'
 import { pendingHead, pendingMatches } from '../io/state.ts'

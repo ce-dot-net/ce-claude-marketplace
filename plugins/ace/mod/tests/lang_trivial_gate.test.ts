@@ -5,7 +5,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, host, settle } from './helpers.ts'
+import { CWD, host, settleLoose as settle } from './helpers.ts'
 import { isTrivialTask } from '../lib/trace.ts'
 
 const LANGS = ['en', 'ru', 'ja', 'zh', 'ar', 'he', 'hi', 'th', 'pt', 'ko'] as const
