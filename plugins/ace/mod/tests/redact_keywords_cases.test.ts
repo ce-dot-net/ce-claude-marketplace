@@ -40,18 +40,22 @@ function hidden(t: string, o: string): Uint8Array | null {
   return m
 }
 test('differential: no character v8.4.30 hides is readable (key word cases, the matrix cells, the targeted cells)', () => {
-  const texts = [...cases.map(c => c.input), ...cells().map((c: any) => c.input), ...TARGETED.cells.map((c: any) => c.in)].filter((t: unknown) => typeof t === 'string' && t)
-  const bad: string[] = [], T = { same: 0, discarded: 0, compared: 0 }  // discarded: v8.4.30's output the alignment helper cannot place (nothing is compared for it)
+  // each text carries the source that produced it (its class), so the discarded count is pinned per class
+  const tagged: [string, string][] = [...cases.map((c): [unknown, string] => [c.input, 'keyword-case']), ...cells().map((c: any): [unknown, string] => [c.input, 'matrix-cell']), ...TARGETED.cells.map((c: any): [unknown, string] => [c.in, 'targeted-cell'])]
+    .filter(([t]) => typeof t === 'string' && t) as [string, string][]
+  const texts = tagged.map(x => x[0]), tagOf = new Map<string, string>(tagged)
+  const bad: string[] = [], T = { same: 0, discarded: 0, compared: 0, by: {} as Record<string, number> }  // discarded: v8.4.30's output the alignment helper cannot place (nothing is compared for it)
   for (const t of texts as string[]) {
     const r = released(t)
     if (r === t) { T.same++; continue }
     const mr = hidden(t, r), mn = hidden(t, redactSafe(t))
-    if (!mr) { T.discarded++; continue }
+    if (!mr) { T.discarded++; const g = tagOf.get(t) ?? 'untagged'; T.by[g] = (T.by[g] ?? 0) + 1; continue }
     T.compared++
     if (!mn) { bad.push('unplaced ' + JSON.stringify(t).slice(0, 60)); continue }
     for (let i = 0; i < t.length; i++) if (mr[i] && !mn[i]) { bad.push(JSON.stringify(t).slice(0, 60)); i = t.length }
   }
   expect(bad).toEqual([])
-  expect([texts.length, T]).toEqual([19424, { same: 924, discarded: 3, compared: 18497 }])  // today's numbers: 3 texts are not compared (their output cannot be placed)
+  // today's numbers, discarded per class: 3 targeted cells are not compared (their output cannot be placed). A text two sources share counts under the later source.
+  try { expect([texts.length, T]).toEqual([19424, { same: 924, discarded: 3, compared: 18497, by: { 'targeted-cell': 3 } }]) } catch (e) { throw new Error(`pinned numbers of fixture 'key word cases + matrix cells + targeted cells' changed: ${(e as Error).message}\nre-pin on a deliberate fixture change`) }
   expect(texts.length).toBeGreaterThan(1000)
 })

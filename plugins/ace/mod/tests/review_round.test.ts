@@ -6,6 +6,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
+import { PER_RUN } from '../io/receipt_queue.ts'
 import * as C from '../lib/cohort.ts'
 import { pyDumps } from '../lib/pyjson.ts'
 import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, execRow, host, mainTask, quiet, settle, submit, until } from './helpers.ts'
@@ -44,6 +45,7 @@ test('A2 sent markers do not count toward the 200 bound', async ($, on) => {
   for (let n = 1; n <= 250; n++) files[`${DIR}/${R(n)}.sent`] = pyDumps(seed(n, { state: 'sent', sent_at: 1_800_000_000_000 }))  // 8.4.34: a sent entry is a .sent name
   const h = mk({ on, files }); await start($); await submit($)
   await until('a receipt send', () => sends(h).length >= 1)
+  await quiet(h)
   expect(entries(h).some(x => x.e.retrieval_id === JSON.parse(S8).retrieval_id)).toBe(true)
 })
 test('A3 one bad id is dropped, the receipt keeps the good ones', async ($, on) => {
@@ -57,15 +59,17 @@ test('A3 one bad id is dropped, the receipt keeps the good ones', async ($, on) 
 test('A5 a fractional number read back (PyFloat) in next_at is a number: the entry is due and sent', async ($, on) => {
   const h = mk({ on, files: put(1, { next_at: 1000.5, attempts: 0, created_at: 1_800_000_000_000.5 }) }); await start($)
   await until('a receipt send', () => sends(h).length >= 1)
+  await quiet(h)
   expect(sends(h).length).toBe(1)
 })
-test('A6 a burst of 50 deliveries causes one drain (one batch of at most 5 sends)', async ($, on) => {
+test('A6 a burst of 50 deliveries causes one drain (exactly one send: the throttle holds the other 49)', async ($, on) => {
   let i = 0
   const h = mk({ on, opts: { search: () => ({ stdout: withRid(R(100 + i++), 3) }) } }); await start($)
   for (let k = 0; k < 50; k++) await submit($, `prompt number ${k} with a long enough text for a search`)
   await until('50 queued receipts', () => entries(h).length >= 50)
   await quiet(h)
-  expect(sends(h).length).toBeLessThanOrEqual(5)
+  expect(sends(h).length).toBe(1)  // exactly one: the first prompt's drain finds one entry and sets the throttle, the other 49 wait; zero would be red
+  expect(sends(h).length).toBeLessThanOrEqual(PER_RUN)  // and never more than one batch (receipt_queue.ts PER_RUN, line 17)
   expect(entries(h).length).toBe(50)
 })
 test('A7 /ace-test: the engine gate exits 3: the unmarked ace-cli search, named in the line', async ($, on) => {

@@ -96,6 +96,8 @@ test('independent of learn: aborted turn and a replaced task each keep their rec
   await quiet(h)
   expect(sends(h).length).toBe(1)
   expect(entries(h).map(x => x.e.retrieval_id).sort()).toEqual([RID, R2].sort())
+  await end($); await quiet(h)  // the session end drains the second (throttled) receipt
+  expect(sends(h).map(r => body(r).retrieval_id)).toEqual([RID, R2])
 })
 test('independent of learn: full trace queue, failing queue, state over 3 MiB', async ($, on) => {
   const files: any = { [`${SDIR}/patterns-used-main.json`]: JSON.stringify({ task_session_id: 'old', user_prompt: 'x'.repeat(3.2 * 1024 * 1024) }) }
@@ -127,6 +129,9 @@ test('fully filtered result (everything already visible): nothing shown, sent', 
   await quiet(h)
   expect(sends(h).length).toBe(1)
   expect([entryOf(h, R2)!.shown_log_ids, entryOf(h, R2)!.nothing_shown]).toEqual([[], true])
+  await end($); await quiet(h)  // the session end drains the second (throttled) receipt
+  expect(sends(h).map(r => body(r).retrieval_id)).toEqual([RID, R2])
+  expect(body(sends(h)[1]!).shown_log_ids).toEqual([])
 })
 test('trigger at action: receipt origin action, also on the control arm (nothing shown)', async ($, on) => {
   const ACT = `${ROOT}/${C.switchFileFor('action-trigger-async.json', 'org_t', PRJ)}`

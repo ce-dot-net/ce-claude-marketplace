@@ -77,7 +77,7 @@ test('unload part 1b: a learned task that named a lesson (the vote target carrie
   keptB = Object.fromEntries(h.files)
 })
 test('unload part 2b: a typed reaction after the reload finds the surviving target and casts', async ($, on) => {
-  expect(Object.keys(kept).length).toBeGreaterThan(0)  // the part 1 snapshot is here (the kit loads the module once per test: no standalone part 2)
+  expect(Object.keys(keptB).length).toBeGreaterThan(0)  // the part 1 snapshot is here (the kit loads the module once per test: no standalone part 2)
   const h = host(on, { search: () => ({ stdout: S8 }), files: keptB, env: { ACE_FEEDBACK_DOWNVOTE: '1' } })
   await start($)
   const text = (await $.command.run({ command: 'ace-down', args: '' })).text as string
