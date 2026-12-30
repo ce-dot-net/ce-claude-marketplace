@@ -310,10 +310,9 @@ function expected(tool: string, res: any, isError: boolean, text: string | undef
     if (Array.isArray(res)) return has ? ['i', oldSummarize(tool, text)] : ['iii', NO_TEXT_RESULT]
     if (!isObj(res)) return ['same', old]
     if (!ok) return ['v', oldSummarize(tool, expLV(tool, res))]  // a failed / interrupted step: the released branches on the line view
-    if (!inTable) return has ? ['i', oldSummarize(tool, text)] : ['ii', NO_TEXT_RESULT]
     const lv = expLV(tool, res), viaView = oldSummarize(tool, lv)
-    if (viaView !== oCut(JSON.stringify(deepRedact(lv)), 100)) return ['same', viaView]  // a branch that reads named fields (Success, Read N lines, Found N files, Stderr, …)
-    return has ? ['i', oldSummarize(tool, text)] : ['ii', viaView]  // the written-out fallback: the text, else the view written out
+    if (viaView !== oCut(JSON.stringify(deepRedact(lv)), 100)) return ['same', viaView]  // an own branch on the line view (Stderr, Success, Read N lines, Found N files, …), every tool
+    return has ? ['i', oldSummarize(tool, text)] : ['ii', inTable ? viaView : NO_TEXT_RESULT]  // the written-out fallback: the text, else the view written out / the fixed word
   })()
   // (vi): an error / stderr that is a list gives the fixed word in its place (a list written out could carry paths)
   if (r[1] !== old && isObj(res) && (Array.isArray(res.error) || Array.isArray(res.stderr)) && (r[0] === 'same' || r[0] === 'v')) return ['vi', r[1]]
@@ -341,13 +340,17 @@ test('matrix: status as released in every cell; every result line equals the rel
       if (!isError && st !== 'ok' && (typeof text === 'string' || typeof res === 'string') && rec.result !== old && !(vname && want !== old) && set !== 'vi') f1++
       if (rec.result !== want) bad.push(`line [${set}] ${cell}: got ${JSON.stringify(rec.result)} want ${JSON.stringify(want)} old ${JSON.stringify(old)}`)
       const out = JSON.stringify(rec.output ?? null)
+      const wantOut = typeof text === 'string' && text ? redactSafe(text) : typeof res === 'string' ? redactSafe(res) : res === null ? null
+        : Array.isArray(res) || !hasOwn(RESULT_FIELDS, tool) ? NO_TEXT_RESULT : deepRedact(expTV(tool, res))
+      if (JSON.stringify(rec.output) !== JSON.stringify(wantOut)) bad.push(`tool_response ${cell}: got ${out.slice(0, 120)} want ${JSON.stringify(wantOut).slice(0, 120)}`)
       const seen = M_MARKS.filter(m => String(rec.result).includes(m) || out.includes(m))
       if (seen.length) bad.push(`marker ${seen} ${cell}`)
       if (tool.startsWith('mcp__') || tool === 'SomeNewTool') {
         const inOut = S_MARKS.filter(m => out.includes(m) && !(typeof text === 'string' && text.includes(m)))
         const inLine = S_MARKS.filter(m => String(rec.result).includes(m))
         if (inOut.length) bad.push(`status mark in tool_response ${inOut} ${cell}`)
-        if (inLine.length && (st === 'ok' || String(rec.result).length > 'Stderr: '.length + 100)) bad.push(`status mark in an ok line or past 100 ${inLine} ${cell}`)
+        // an ok step: only its released Stderr line may carry the stderr text
+        if (inLine.length && ((st === 'ok' && !(rec.result === old && rec.result.startsWith('Stderr: ') && inLine.every(m => m === 'STDERRMARK_83'))) || String(rec.result).length > 'Stderr: '.length + 100)) bad.push(`status mark in an ok line or past 100 ${inLine} ${cell}`)
       }
     }
   console.log(`matrix cells ${cells}; per set ${JSON.stringify(sets)}; differing from released per set ${JSON.stringify(differ)}; failures ${bad.length}; outside the named sets differing from released ${outside}; F1 cells (not ok, text or string result, line not released) ${f1}`)
@@ -381,4 +384,48 @@ test('allowed fields: an object where a scalar belongs is dropped; Agent content
   const s = toolRec('ToolSearch', {}, { query: 'q', matches: ['A', { path: '/Users/someone/PATHMARK_91' }, 3] }, false, undefined, 0, 1)
   expect(s.output).toEqual({ query: 'q', matches: ['A'] })
   for (const r of [b, a, w, s]) expect(['PATHMARK', 'IDMARK', 'IMGMARK'].filter(m => JSON.stringify(r).includes(m))).toEqual([])
+})
+
+// the table as a literal: widening or narrowing RESULT_FIELDS fails here
+const TABLE_LITERAL = {
+  Bash: ['stdout', 'stderr', 'interrupted', 'returnCodeInterpretation', 'exit_code', 'exitCode', 'error'],
+  ToolSearch: ['query', 'matches'],
+  Read: ['type', 'file.filePath', 'file.content', 'file.numLines', 'file.startLine', 'file.totalLines'],
+  Edit: ['filePath', 'replaceAll', 'userModified', 'staged', 'message'],
+  Write: ['type', 'filePath', 'userModified', 'staged'],
+  NotebookEdit: ['notebook_path', 'cell_id', 'cell_type', 'edit_mode', 'error'],
+  Grep: ['mode', 'filenames', 'files', 'numFiles', 'content', 'numLines'],
+  Glob: ['filenames', 'files', 'numFiles', 'truncated'],
+  WebFetch: ['url', 'code', 'codeText', 'result'],
+  WebSearch: ['query', 'results'],
+  Agent: ['status', 'content'],
+  Task: ['status', 'content'],
+}
+test('RESULT_FIELDS is exactly the literal list', () => { expect(JSON.parse(JSON.stringify(RESULT_FIELDS))).toEqual(TABLE_LITERAL) })
+test('keys that must not appear are dropped, per tool', () => {
+  const P = '/Users/someone/.claude/x/PATHMARK_91'
+  const cases: [string, any][] = [
+    ['ToolSearch', { query: 'q', matches: ['a'], total_deferred_tools: 7 }],
+    ['Agent', { status: 'completed', content: 'r', prompt: 'PROMPTMARK_99', outputFile: P }],
+    ['Edit', { filePath: '/p/a', oldString: 'OLDMARK_97', originalFile: 'ORIGMARK_96', structuredPatch: [{ lines: ['PATCHMARK_95'] }] }],
+    ['Write', { type: 'create', filePath: '/p/a', content: 'WRITEMARK_94' }],
+    ['WebFetch', { url: 'https://u.test/', code: 200, result: 'r', bytes: 12345 }],
+    ['Read', { type: 'parts', file: { filePath: '/p/a', outputDir: P, content: 'c' } }],
+    ['Bash', { stdout: 'o', stderr: '', interrupted: false, rawOutputPath: P, backgroundOutputPath: P, persistedOutputPath: P, backgroundCwdHint: P, bashEditDiff: { files: [P] }, viewedImagePaths: [P] }],
+  ]
+  for (const [tool, res] of cases) {
+    const out = JSON.stringify(toolRec(tool, {}, res, false, undefined, 0, 1).output)
+    expect([tool, ['total_deferred_tools', 'prompt', 'outputFile', 'oldString', 'originalFile', 'structuredPatch', 'bytes', 'outputDir', 'rawOutputPath', 'backgroundOutputPath', 'persistedOutputPath', 'backgroundCwdHint', 'viewedImagePaths', 'bashEditDiff', 'MARK'].filter(k => out.includes(k))]).toEqual([tool, []])
+  }
+  // Write's content is the input again: absent; Grep's content (a string field) is kept
+  expect(toolRec('Write', {}, { type: 'create', filePath: '/p/a', content: 'x' }, false, undefined, 0, 1).output).toEqual({ type: 'create', filePath: '/p/a' })
+})
+test('a list in a field that is no list is dropped; an inherited key is not taken; a getter on an allowed field is read once like any own value', () => {
+  expect(toolRec('Grep', {}, { mode: 'content', content: ['/Users/someone/PATHMARK_91'], numLines: 3 }, false, undefined, 0, 1).output).toEqual({ mode: 'content', numLines: 3 })
+  expect(toolRec('Read', {}, { type: 'text', file: { filePath: '/p/a', content: 'c', numLines: [1, 2] } }, false, undefined, 0, 1).output).toEqual({ type: 'text', file: { filePath: '/p/a', content: 'c' } })
+  const inherited = Object.assign(Object.create({ stdout: 'INHERITMARK_93' }), { stderr: '', interrupted: false })
+  const ri = toolRec('Bash', {}, inherited, false, undefined, 0, 1)
+  expect([ri.output, ri.result]).toEqual([{ stderr: '', interrupted: false }, 'Success'])
+  const getter = Object.defineProperty({ stderr: '', interrupted: false }, 'stdout', { get: () => 'from a getter', enumerable: true })
+  expect(toolRec('Bash', {}, getter, false, undefined, 0, 1).output).toEqual({ stderr: '', interrupted: false, stdout: 'from a getter' })  // JSON.stringify reads it the same way
 })

@@ -546,8 +546,8 @@ function lineView(tool: string, res: any): any {
   return out
 }
 // The step's result line. As released for strings, null, a denial and an error with text. An object: the released branches read the line view; an
-// ok step's written-out-object branch gives the text's beginning (else the view written out); a tool outside the table, ok: the text or the fixed
-// word. An error without text, object or array: "Error: " + the view written out, or the fixed word. An array, ok: the text or the fixed word.
+// ok step's written-out-object branch gives the text's beginning, else the view written out (outside the table: the fixed
+// word). An error without text, object or array: "Error: " + the view written out, or the fixed word. An array, ok: the text or the fixed word.
 function stepLine(tool: string, res: any, isError: boolean, denied: string | undefined, text: string | undefined, ok: boolean): string {
   if (denied || !res || typeof res !== 'object') return summarizeResult(tool, res, isError, denied, text)
   if (isError) {
@@ -555,8 +555,10 @@ function stepLine(tool: string, res: any, isError: boolean, denied: string | und
     return summarizeResult(tool, Object.keys(lv).length ? lv : NO_TEXT_RESULT, true, undefined, text)  // with text: the text, as released
   }
   if (Array.isArray(res)) return hasText(text) ? summarizeResult(tool, text) : NO_TEXT_RESULT
-  if (ok && !ownGet(RESULT_FIELDS, tool)) return hasText(text) ? summarizeResult(tool, text) : NO_TEXT_RESULT
-  return summarizeResult(tool, lineView(tool, res), false, undefined, undefined, ok && hasText(text) ? redactSafe(text!) : undefined)
+  // an ok step: every own branch of the released line (Stderr, Success, Read N lines, …) on the line view, any tool; only the written-out-object
+  // branch gives the text's beginning, else the view written out (a tool in the table) or the fixed word (outside it)
+  const fb = !ok ? undefined : hasText(text) ? redactSafe(text!) : ownGet(RESULT_FIELDS, tool) ? undefined : NO_TEXT_RESULT
+  return summarizeResult(tool, lineView(tool, res), false, undefined, undefined, fb)
 }
 
 // The host's own mark (Claude Code's Bash result object, hiddenRunFailure?: "tests" | "other"): the HOST's reading of the printed text of a test run, a
