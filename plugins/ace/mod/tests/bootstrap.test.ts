@@ -3,6 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { parseBootstrapArgs } from '../lib/bootstrap_args.ts'
+const SUBJ = '\x1eACE-SUBJECT\x1e', COMMIT = '\x1eACE-COMMIT\x1e'  // io/bootstrap_copy.ts SUBJ / COMMIT (literal: the red run uses the code before them)
 import { bootstrapReport, reportLine } from '../lib/reports.ts'
 import { CWD, HOME, PRJ, cliOf, host } from './helpers.ts'
 
@@ -212,7 +213,7 @@ test('a 401 of the program: one plain line, login expired', async ($, on) => {
 })
 
 test('history modes: a value in the window: git-history is refused whole; hybrid, both and no mode run only the files part, with the count', async ($, on) => {
-  const dirty = (argv: string[]) => argv.includes('show') ? 'fix login\n' + 'diff --git a/a b/a\n@@ -0,0 +1 @@\n+const password = "hunter2xyz"\n' : argv.includes('log') ? 'a1b2c3d4e5f6a7b8\n' : gitStub(50)(argv)
+  const dirty = (argv: string[]) => argv.includes('show') ? SUBJ + 'fix login\n' + 'diff --git a/a b/a\n@@ -0,0 +1 @@\n+const password = "hunter2xyz"\n' : argv.includes('log') ? `${COMMIT}a1b2c3d4e5f6a7b8\na\0` : gitStub(50)(argv)
   const h: any = host(on, { files: PROJ, git: dirty, cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? { stdout: OK } : undefined) })
   await start($)
   for (const m of ['hybrid', 'both', 'git-history', '']) {
@@ -228,22 +229,23 @@ test('a clean history: hybrid runs local-files on the copy, then git-history on 
   await run($, 'hybrid --days-back 14 --approved')
   const b = cliRuns(h, 'bootstrap').map((r: any) => [flagOf(cliOf(r.argv)!, '--mode'), flagOf(cliOf(r.argv)!, '--repo-path')!.includes('/ace-boot-')])
   expect(b).toEqual([['local-files', true], ['git-history', false]])
-  expect(h.runs.some((r: any) => r.argv[0] === 'git' && r.argv.includes('log') && r.argv.includes('--since=15 days ago'))).toBe(true)  // one day more than passed
+  expect(h.runs.some((r: any) => r.argv[0] === 'git' && r.argv.includes('log') && r.argv.includes('--since=16 days ago'))).toBe(true)  // two days more than passed
 })
 
 // ---- fix round: the history scan reads what the program reads (the call WITHOUT a mode = hybrid)
 const H1 = 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0', H2 = 'b1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0'
 const hunk = (lines: string) => `diff --git a/db.js b/db.js\nnew file mode 100644\n--- /dev/null\n+++ b/db.js\n@@ -0,0 +1,3 @@\n${lines}`
 const SHOWS: Record<string, string> = {
-  'a value in a commit subject': 'fix login with password hunter2xyzq\n' + hunk('+const n = 1\n'),
-  'a value in an added line of an old commit': 'add db\n' + hunk('+const token = "abcDEF123456ghiJKL"\n+x\n'),
-  'a value in a file deleted since': 'add old config loader\n' + hunk('+module.exports = { apiKey: "sk_live_ZQ8wLm3pXv7tR2nB" }\n'),
-  'a two-line value (key on one line, value on the next)': 'add db\n' + hunk('+const password =\n+  "Hq7zLm2pXw9vT4"\n'),
-  "a merge commit's combined diff": 'Merge branch x\n\ndiff --cc a.js\nindex 1,2..3\n--- a/a.js\n+++ b/a.js\n@@@ -1,1 -1,1 +1,2 @@@\n  x\n++const secret = "Zq8wLm3pXv7tR2"\n',
-  'an added line that starts with ++': 'add loop\n' + hunk('+++i; const token = "abcDEF123456ghiJKL"\n'),
+  'a value in a commit subject': SUBJ + 'fix login with password hunter2xyzq\n' + hunk('+const n = 1\n'),
+  'a value in an added line of an old commit': SUBJ + 'add db\n' + hunk('+const token = "abcDEF123456ghiJKL"\n+x\n'),
+  'a value in a file deleted since': SUBJ + 'add old config loader\n' + hunk('+module.exports = { apiKey: "sk_live_ZQ8wLm3pXv7tR2nB" }\n'),
+  'a two-line value (key on one line, value on the next)': SUBJ + 'add db\n' + hunk('+const password =\n+  "Hq7zLm2pXw9vT4"\n'),
+  "a merge commit's combined diff": SUBJ + 'Merge branch x\n\ndiff --cc a.js\nindex 1,2..3\n--- a/a.js\n+++ b/a.js\n@@@ -1,1 -1,1 +1,2 @@@\n  x\n++const secret = "Zq8wLm3pXv7tR2"\n',
+  'an added line that starts with ++': SUBJ + 'add loop\n' + hunk('+++i; const token = "abcDEF123456ghiJKL"\n'),
 }
-const histGit = (show: string) => (argv: string[]) => argv.includes('show') ? (argv.includes(H2) ? show : 'clean subject\n' + hunk('+const n = 2\n'))
-  : argv.includes('log') ? `${H1}\n${H2}\n` : gitStub(50)(argv)
+const LOG = (names = 'db.js') => `${COMMIT}${H1}\nsrc/a.js\0\0${COMMIT}${H2}\n${names}\0`
+const histGit = (show: string, names?: string) => (argv: string[]) => argv.includes('show') ? (argv.includes(H2) ? show : SUBJ + 'clean subject\n' + hunk('+const n = 2\n'))
+  : argv.includes('log') ? LOG(names) : gitStub(50)(argv)
 const OK2 = (h: any) => (a: string[]) => status(1)(a) ?? (a[0] === 'bootstrap' ? (h.files.set(h.runs[h.runs.length - 1].env.ACE_NET_GUARD_OUT, '{"refused":0,"hosts":[],"loaded":true}'), { stdout: OK }) : undefined)
 for (const [name, show] of Object.entries(SHOWS)) test(`no mode: ${name} stops the history part with one line; the files part on the copy runs and its result is shown`, async ($, on) => {
   const h: any = host(on, { files: PROJ, git: histGit(show), cli: a => OK2(h)(a) })
@@ -256,16 +258,17 @@ for (const [name, show] of Object.entries(SHOWS)) test(`no mode: ${name} stops t
 })
 
 test('no mode, a clean window: both parts run and BOTH results are shown; the program gets the window explicitly; the scan reads one day more, the same limit, git show per commit', async ($, on) => {
-  const h: any = host(on, { files: PROJ, git: histGit('clean\n' + hunk('+const n = 3\n')), cli: a => OK2(h)(a) })
+  const h: any = host(on, { files: PROJ, git: histGit(SUBJ + 'clean\n' + hunk('+const n = 3\n')), cli: a => OK2(h)(a) })
   await start($)
   const t = await run($, '--approved')
   expect(t).toContain('Files part: Bootstrap done: 3 patterns extracted')
   expect(t).toContain('History part: Bootstrap done: 3 patterns extracted')
   const gh = cliRuns(h, 'bootstrap').map((r: any) => cliOf(r.argv)!).find((a: string[]) => flagOf(a, '--mode') === 'git-history')!
   expect([flagOf(gh, '--days-back'), flagOf(gh, '--commit-limit')]).toEqual(['90', '500'])
-  const log = h.runs.find((r: any) => r.argv[0] === 'git' && r.argv.includes('log') && r.argv.includes('--pretty=format:%H')).argv
-  expect([log.includes('--since=91 days ago'), log[log.indexOf('-n') + 1]]).toEqual([true, '500'])
-  expect(h.runs.filter((r: any) => r.argv[0] === 'git' && r.argv.includes('show')).map((r: any) => r.argv[r.argv.length - 1])).toEqual([H1, H2, H1, H2])  // the preview's scan, then the run's
+  const logs = h.runs.filter((r: any) => r.argv[0] === 'git' && r.argv.includes('log') && r.argv.includes('--name-only'))
+  expect(logs.length).toBe(1)  // ONE scan for the preview and the run (the run reuses it: same HEAD, same window)
+  expect([logs[0].argv.includes('--since=92 days ago'), logs[0].argv[logs[0].argv.indexOf('-n') + 1], logs[0].argv.includes('--no-show-signature')]).toEqual([true, '500', true])
+  expect(h.runs.filter((r: any) => r.argv[0] === 'git' && r.argv.includes('show')).map((r: any) => r.argv[r.argv.length - 1])).toEqual([H1, H2])  // N show calls for N commits
 })
 
 test('git-history by name with a value: refused whole, nothing runs', async ($, on) => {
@@ -315,4 +318,39 @@ test('a failing program: one closed error word, never its text', async ($, on) =
   const t = await run($, 'local-files --approved')
   expect(t).toContain('failed (exit 1, server error)')
   expect(t).not.toContain('/secret/path')
+})
+
+// ---- last round: the preview's scan binds the run; the subject behind a marker; file names; the program's own join
+test("the preview's stop binds: the history turns clean (a new HEAD) before the run, the history still does not run", async ($, on) => {
+  let dirty = true, head = 'abc123'
+  const git = (argv: string[]) => argv.includes('rev-parse') && argv.includes('HEAD') && !argv.includes('--abbrev-ref') ? head + '\n'
+    : histGit(dirty ? SHOWS['a value in a commit subject']! : SUBJ + 'clean\n' + hunk('+const n = 3\n'))(argv)
+  const h: any = host(on, { files: PROJ, git, cli: a => OK2(h)(a) })
+  await start($)
+  expect(await run($, '')).toContain('Only the files part runs')
+  expect(flagOf(h.pending().argv, '--mode')).toBe('local-files')
+  dirty = false; head = 'def456'
+  const ui = await $.ui.mount(BAND); await ui.press({ key: 'confirm' }); for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)); await ui.unmount()  // the button runs the STORED pending
+  expect(cliRuns(h, 'bootstrap').map((r: any) => flagOf(cliOf(r.argv)!, '--mode'))).toEqual(['local-files'])
+})
+const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
+
+for (const [name, show, names] of [
+  ['signature lines before the subject', 'gpg: Signature made Mon\ngpg: Good signature from "x"\n' + SUBJ + 'fix login with password hunter2xyzq\n' + hunk('+const n = 1\n'), undefined],
+  ['a value only in a file name', SUBJ + 'add notes\n' + hunk('+const n = 1\n'), 'config/password=hunter2xyzq.txt'],
+  ['an e-mail address only in a file name', SUBJ + 'add notes\n' + hunk('+const n = 1\n'), 'notes/jane.doe@acme-corp.de.txt'],
+  ["a value adjacent only in the program's join of a combined diff", SUBJ + 'Merge branch y\n\ndiff --cc a.js\n--- a/a.js\n+++ b/a.js\n@@@ -1,1 -1,1 +1,2 @@@\n+-const password =\n++  "Hq7zLm2pXw9vT4"\n', undefined],
+] as const) test(`no mode: ${name} stops the history part`, async ($, on) => {
+  const h: any = host(on, { files: PROJ, git: histGit(show, names), cli: a => OK2(h)(a) })
+  await start($)
+  const t = await run($, '--approved')
+  expect(t).toMatch(/History part: [1-9]\d* values in the history of the window/)
+  expect(cliRuns(h, 'bootstrap').map((r: any) => flagOf(cliOf(r.argv)!, '--mode'))).toEqual(['local-files'])
+})
+
+test('a show without the subject marker is an unread history: refused, never read as clean', async ($, on) => {
+  const h: any = host(on, { files: PROJ, git: histGit('no marker here\n' + hunk('+const n = 1\n')), cli: a => OK2(h)(a) })
+  await start($)
+  expect(await run($, '--approved')).toContain('History part: The history of the window could not be scanned completely')
+  expect(cliRuns(h, 'bootstrap').map((r: any) => flagOf(cliOf(r.argv)!, '--mode'))).toEqual(['local-files'])
 })

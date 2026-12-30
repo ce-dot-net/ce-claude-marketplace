@@ -75,16 +75,22 @@ export async function planCopy($: any, root: string, maxSource = SOURCE_DEFAULT)
   return { files, left, hidden, largeNames }
 }
 
-// The history the program would read, scanned with the same redaction: the same commit list (`git log`, one day more than the window passed,
-// the same commit limit), then per commit `git show <hash>` (the program's own call; a merge gives a combined diff). Checked: each subject on
-// its own, the commit's added lines as ONE text (a two-line value), and that text as the program cuts it. Headers are told from content by
-// the hunk state (an added line that starts with `++` is content). values = the texts the redaction changes; complete = false when git
-// failed or an output was cut (then the history is not read). ponytail: one `git show` per commit (up to the limit, 1000 at deep).
-export function historyValues(show: string): number {
-  const lines = show.split('\n'), subject = lines[0] ?? ''
+// The history the program would read, scanned with the same redaction. ONE `git log` over the window (two days more than passed: the program
+// passes a UTC date, the scan a relative time; the same commit limit) gives the commit list and each commit's file names (`-z`, unquoted);
+// then per commit ONE `git show <hash>` (the program's own call; a merge gives a combined diff). Checked: each subject (behind a marker,
+// never by line position: a signature cannot shift it), each file name and the joined list, the added lines as ONE text (a two-line value)
+// and as the program cuts it, and the text the program joins (every line whose FIRST column is `+`). Headers are told from content by the
+// hunk state (an added line that starts with `++` is content). values = the texts the cleaning changes; complete = false when git failed,
+// an output was cut or a marker is missing (then the history is not read). ponytail: one `git show` per commit (up to 1000 at deep).
+export const SUBJ = '\x1eACE-SUBJECT\x1e', COMMIT = '\x1eACE-COMMIT\x1e'
+const n0 = (t: string) => { const c = cleanText(t); return c ? c.hidden : 1 }
+export function historyValues(show: string): number | null {
+  const at = show.indexOf(SUBJ)
+  if (at < 0) return null
+  const nl = show.indexOf('\n', at), subject = show.slice(at + SUBJ.length, nl < 0 ? undefined : nl), lines = (nl < 0 ? '' : show.slice(nl + 1)).split('\n')
   const added: string[] = []
   let cols = 0  // 0 = not in a hunk; else the number of prefix columns (1 diff, 2+ combined)
-  for (const l of lines.slice(1)) {
+  for (const l of lines) {
     if (l.startsWith('diff ')) { cols = 0; continue }
     const m = /^(@{2,}) /.exec(l)
     if (m) { cols = m[1]!.length - 1; continue }
@@ -93,22 +99,43 @@ export function historyValues(show: string): number {
     if (pre.includes('+') && !pre.includes('-')) added.push(l.slice(cols))
   }
   const code = added.join('\n')
-  const texts = [subject, code, code.substring(0, PROGRAM_CUT), `Bug fix (${subject}):\n\n${code.substring(0, PROGRAM_CUT)}`]
-  let n = 0
-  for (const t of texts) { if (!t) continue; const c = cleanText(t); n += c ? c.hidden : 1 }
-  return n
+  const prog = lines.filter(l => l.startsWith('+') && !l.startsWith('+++')).map(l => l.slice(1)).join('\n')  // the program's own join (code-extractor.js)
+  const texts = [subject, code, code.substring(0, PROGRAM_CUT), prog, prog.substring(0, PROGRAM_CUT), `Bug fix (${subject}):\n\n${prog.substring(0, PROGRAM_CUT)}`]
+  return texts.reduce((n, t) => n + (t ? n0(t) : 0), 0)
 }
-export async function scanHistory($: any, root: string, days: number, commits: number): Promise<{ values: number, complete: boolean }> {
-  const r = await run($, ['git', '-C', root, 'log', `--since=${days + 1} days ago`, '--pretty=format:%H', '-n', String(commits)], { timeoutMs: 60_000 })
+// `git log -z --name-only --pretty=format:<COMMIT>%H` -> [{hash, files}]; null when the shape is not that
+export function parseLog(out: string): { hash: string, files: string[] }[] | null {
+  const recs = out.split(COMMIT).slice(1), list: { hash: string, files: string[] }[] = []
+  for (const r of recs) {
+    const m = /^([0-9a-f]{7,64})(?:\n|\0|$)/.exec(r)
+    if (!m) return null
+    list.push({ hash: m[1]!, files: r.slice(m[0].length).split('\0').filter(Boolean) })
+  }
+  return out.trim() && !recs.length ? null : list
+}
+export type Scan = { values: number, complete: boolean }
+export async function scanHistory($: any, root: string, days: number, commits: number): Promise<Scan> {
+  const r = await run($, ['git', '-C', root, 'log', '--no-show-signature', `--since=${days + 2} days ago`, '-n', String(commits), '-z', '--name-only', `--pretty=format:${COMMIT}%H`], { timeoutMs: 60_000 })
   if (r && r.exitCode !== 0 && /not a git repository/i.test(String(r.stderr ?? ''))) return { values: 0, complete: true }  // no history: nothing to send
   if (!r || r.exitCode !== 0 || r.isStdoutTruncated) return { values: 0, complete: false }
+  const list = parseLog(String(r.stdout ?? ''))
+  if (!list) return { values: 0, complete: false }
   let values = 0
-  for (const h of String(r.stdout ?? '').split('\n').map(x => x.trim()).filter(x => /^[0-9a-f]{7,64}$/.test(x))) {
-    const s = await run($, ['git', '-C', root, 'show', '--no-color', '--no-ext-diff', '--format=%s', h], { timeoutMs: 30_000 })
+  for (const c of list) {
+    for (const f of c.files) values += n0(f)
+    if (c.files.length) values += n0(c.files.join(', '))
+    const s = await run($, ['git', '-C', root, 'show', '--no-show-signature', '--no-color', '--no-ext-diff', `--format=${SUBJ}%s`, c.hash], { timeoutMs: 30_000 })
     if (!s || s.exitCode !== 0 || s.isStdoutTruncated) return { values, complete: false }
-    values += historyValues(String(s.stdout ?? ''))
+    const v = historyValues(String(s.stdout ?? ''))
+    if (v === null) return { values, complete: false }
+    values += v
   }
   return { values, complete: true }
+}
+// the key a scan holds for: the project's HEAD and the window (a new commit or another window scans again)
+export async function scanKey($: any, root: string, w: { days: number, commits: number }): Promise<string> {
+  const r = await run($, ['git', '-C', root, 'rev-parse', 'HEAD'], { timeoutMs: 10_000 })
+  return `${r && r.exitCode === 0 ? String(r.stdout ?? '').trim() : 'none'}|${w.days}|${w.commits}`
 }
 // the window of a call: --days-back / --commit-limit, else the level's preset (medium when none)
 export function windowOf(argv: string[]): { days: number, commits: number } {
@@ -136,8 +163,10 @@ export async function runBootstrap($: any, c: any, p: any): Promise<Done> {
   } catch { /* no tmp yet */ }
   const lines: string[] = []
   let history = HISTORY_MODES.includes(mode)
+  if (p.historyStop) lines.push(`History part: ${p.historyStop}`)  // the preview stopped it: the pending is local-files, never re-enabled
   if (history) {
-    const h = await scanHistory($, root, win.days, win.commits)
+    const key = await scanKey($, root, win)
+    const h: Scan = p.scan && p.scan.key === key ? p.scan : await scanHistory($, root, win.days, win.commits)  // one scan per call
     const stop = !h.complete ? HISTORY_UNREAD : h.values > 0 ? historyRefused(h.values) : ''
     if (stop && mode === 'git-history') return { ok: false, toast: 'ACE: bootstrap not started', out: stop }
     if (stop) { lines.push(`History part: ${stop}`); history = false }
