@@ -14,7 +14,7 @@ import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, floorHost, probeSessionInfo, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct, hinted, unhint, TAIL } from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct, hinted, unhint, TAIL, floorTest } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
 // ---------- prompt.submit: search, pin, render, state ----------
@@ -83,10 +83,8 @@ test('state: patterns-used-main.json is byte-identical to the Python writer (sha
     .split(tsid).join('__TSID__')).toBe(G.state_main_8)
 })
 
-test('host probe: does Claude Code have session.info (2.1.311 does not)', async ($, on) => { await probeSessionInfo($, on) })
-
-test('8.4.6 state: the prompt handler stores Claude Code\'s prompt id (prompt_id, after search_project) for the Python Stop\'s rebind anchor (shared fixture state_main_8_prompt)', async ($, on) => {
-  if (floorHost()) return  // Claude Code 2.1.311 has no session.info: no prompt id to store (see helpers.ts)
+floorTest(test, '8.4.6 state: the prompt handler stores Claude Code\'s prompt id (prompt_id, after search_project) for the Python Stop\'s rebind anchor (shared fixture state_main_8_prompt)', async ($, on, floor) => {
+  if (floor) { console.log('SKIPPED (host lacks session.info): prompt id'); return }  // Claude Code 2.1.311 has no session.info: no prompt id to store (see helpers.ts)
   const h = host(on, { search: () => ({ stdout: S8 }), promptId: () => 'pid-guarded-1' })
   await submit($)
   const tsid = h.pin(h.searches()[0]!)!
@@ -95,8 +93,8 @@ test('8.4.6 state: the prompt handler stores Claude Code\'s prompt id (prompt_id
   expect(text.replace(MOD_SHOWN, '').replace(/, "prompt_at": "[^"]*"/, '').replace(pyDumps(GC.main_8 + TAIL), pyDumps(G.full_main_8 + TAIL)).split(tsid).join('__TSID__')).toBe(G.state_main_8_prompt)  // 8.4.12: the compact render stands in for the Python JSON render
 })
 
-test('8.4.6 R4: a lagging prompt id (the same id on two consecutive prompts) is never stored for the second task', async ($, on) => {
-  if (floorHost()) return  // Claude Code 2.1.311 has no session.info: no prompt id to store (see helpers.ts)
+floorTest(test, '8.4.6 R4: a lagging prompt id (the same id on two consecutive prompts) is never stored for the second task', async ($, on, floor) => {
+  if (floor) { console.log('SKIPPED (host lacks session.info): prompt id'); return }  // Claude Code 2.1.311 has no session.info: no prompt id to store (see helpers.ts)
   let pid = 'pid-1'
   const h = host(on, { search: () => ({ stdout: S8 }), promptId: () => pid })
   await submit($)

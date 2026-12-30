@@ -313,6 +313,7 @@ export const isFloorLoadError = (m: string): boolean => { const ls = m.split('\n
 let floor = false
 export const floorHost = () => floor
 export async function probeSessionInfo($: any, on: any): Promise<void> {
+  floor = false
   on('session.info', () => ({ value: {} }) as any)
   try { await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any) } catch (e) {
     const m = String((e as any)?.message ?? e)
@@ -320,6 +321,17 @@ export async function probeSessionInfo($: any, on: any): Promise<void> {
     floor = isFloorLoadError(m)
     if (!floor && /hooks module did not load/.test(m)) throw e
   }
+}
+// A test that depends on the host having session.info registers its OWN probe test right before it (its own host, its own result): it passes alone, after
+// any other test, and in a file without a shared first "host probe" test. On the floor the body is not run (a printed, counted skip); a probe that did not run is an error.
+export const FLOOR_SKIPPED: string[] = []
+export const floorTest = (t: any, name: string, fn: ($: any, on: any, floor: boolean) => Promise<unknown>) => {
+  let floorOfPair: boolean | undefined
+  t(`host probe for: ${name}`, async ($: any, on: any) => { await probeSessionInfo($, on); floorOfPair = floorHost() })
+  t(name, async ($: any, on: any) => {
+    if (floorOfPair === undefined) throw new Error('floorTest: its own host probe did not run')
+    await fn($, on, floorOfPair)
+  })
 }
 export const submit = ($: any, text = HUMAN, kind = 'composer') => $.prompt.submit({ text, wait: false, origin: { kind } } as any)
 export const spawn = ($: any, prompt: string, extra: any = {}) => $.agent.spawn({ prompt, description: 'x', subagentType: 'general-purpose',
