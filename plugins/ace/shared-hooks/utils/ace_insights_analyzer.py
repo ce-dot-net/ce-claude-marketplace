@@ -1726,7 +1726,7 @@ def _stations_run(args) -> int:
     dirs = args.transcripts or [st.project_dir_of(os.getcwd())]
     res = st.stations(rows, dirs, start, args.end, excl, causes=st.load_causes(args.causes) if args.causes else None,
                       stock=None if args.no_search else load(args.stock_cache), keyer=st.key_helper_keyer(args.key_helper) if args.key_helper else None,
-                      versions=versions, newer_than=newer)
+                      versions=versions, newer_than=newer, early_end=args.early_end)
     out = st.result(res, st.timing(rows, start, args.end, excl, versions))
     out["window"] = {"start": start, "end": args.end or st.iso(now), "excludes": [list(x) for x in excl], "history_days": args.history_days,
                      "kind_a": bool(args.causes), "stock": bool(args.stock_cache) and not args.no_search, "key": bool(args.key_helper)}
@@ -1762,6 +1762,7 @@ def main(argv=None) -> int:
     ap.add_argument("--end", default=None, help="stations: the window's end (ISO)")
     ap.add_argument("--now", default=None, help="stations: the run clock (ISO; default the machine's UTC clock)")
     ap.add_argument("--exclude", action="append", default=[], metavar="ISO,ISO", help="stations: a span left out of every count (repeatable)")
+    ap.add_argument("--early-end", choices=["old", "new"], default="new", help="stations: new = a task whose end row is deferred or partial gets its own station; old = counted as before")
     ap.add_argument("--json", default=None, metavar="FILE", help="stations: also write the counts as JSON (0600)")
     ap.add_argument("--history-days", type=int, default=30, help="stations: read transcripts changed up to N days before the window start")
     ap.add_argument("--transcripts", nargs="+", default=None, metavar="DIR", help="stations: transcript project folders (default: the current project's)")

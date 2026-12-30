@@ -1075,3 +1075,61 @@ def test_server_ms_line_with_values():
     out = st.result(st.stations(rows, [], START, END), st.timing(rows, START, END))
     line = [x for x in st.render(out, 'h').splitlines() if 'server_ms' in x and '2026-01-01' in x][0]
     assert 'n 2' in line and 'median 200' in line and 'unknown (none in the row) 1' in line and 'degraded 0' in line
+
+
+# ---------------- a task closed before the real work: its own station ----------------
+def _early_rows():
+    sh = lambda tid, ts, sess, n: S(tid, ts, sess, inj=1, shown=[U(n)])  # noqa: E731
+    return [
+        sh('e1', T(1, 1), 'r1', 1), X('e1', T(1, 1, 5), 'r1', deferred=True),                                    # deferred end, no full end
+        sh('e2', T(1, 2), 'r2', 2), X('e2', T(1, 2, 5), 'r2', used=[U(2)], partial=True),                        # partial end, a lesson used
+        sh('e3', T(1, 3), 'r3', 3), X('e3', T(1, 3, 5), 'r3', deferred=True), X('e3', T(1, 3, 9), 'r3', used=[U(3)]),   # full end later, used
+        sh('e4', T(1, 4), 'r4', 4), X('e4', T(1, 4, 5), 'r4', deferred=True), X('e4', T(1, 4, 9), 'r4'),          # full end later, none used
+        S('e6', T(1, 6), 'r6', ret=0), X('e6', T(1, 6, 5), 'r6', deferred=True),                                 # server returned nothing
+        sh('e7', T(1, 7), 'r7', 7), X('e7', T(1, 7, 5), 'r7', used=[U(7)])]                                      # a plain full end
+
+
+def _early(flag=None):
+    return {x['id']: x['station'] for x in (st.stations(_early_rows(), [], START, END) if flag is None else
+                                            st.stations(_early_rows(), [], START, END, early_end=flag))['tasks']}
+
+
+def test_early_end_is_its_own_station_red_cases():
+    got = _early()
+    assert got['e1'] == st.EARLY == 'ended early, no judgement'            # (1) not "5"
+    assert got['e2'] == st.EARLY                                           # (2) not "used"
+    assert got['e3'] == 'used' and got['e4'] == '5'                        # (3), (4): the later full end decides
+    assert got['e6'] == 'server returned nothing'                          # (6) decided earlier: keeps its place
+    assert got['e7'] == 'used'
+
+
+def test_early_end_old_counts_as_before():
+    got = _early('old')                                                    # (5)
+    assert got['e1'] == '5' and got['e2'] == 'used' and got['e3'] == 'used' and got['e4'] == '5' and got['e6'] == 'server returned nothing'
+
+
+def test_early_end_totals_subcount_text_and_json_key():
+    res = st.stations(_early_rows(), [], START, END)
+    out = st.result(res, {})
+    tab = out['tasks_by_station']
+    assert sum(v['n'] for v in tab.values()) == out['main_tasks'] == 6      # (7) every task in exactly one station
+    e = tab[st.EARLY]
+    assert e['n'] == 2 and e['of_these_used'] == 1 and e['by']['version'] and e['by']['group']
+    assert tab['used']['n'] == 2 and tab['5']['n'] == 1
+    txt = st.render(out, 'h')                                              # (8)
+    assert 'ended early, no judgement' in txt and 'of these with a lesson counted as used: 1' in txt
+    old = st.result(st.stations(_early_rows(), [], START, END, early_end='old'), {})['tasks_by_station']
+    assert st.EARLY not in old and old['used']['n'] == 3 and old['5']['n'] == 2
+
+
+def test_cli_early_end_flag(tmp_path):
+    log = tmp_path / 'l.jsonl'
+    log.write_text(''.join(json.dumps(r) + '\n' for r in _early_rows()))
+    import contextlib
+    import io
+    for flag, want in (('new', True), ('old', False), (None, True)):
+        js = tmp_path / ('o%s.json' % flag)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = ai.main(['--mode', 'stations', '--logs', str(log), '--transcripts', str(tmp_path), '--start', START, '--end', END,
+                          '--now', NOW, '--json', str(js)] + (['--early-end', flag] if flag else []))
+        assert rc == 0 and (st.EARLY in json.loads(js.read_text())['tasks_by_station']) is want

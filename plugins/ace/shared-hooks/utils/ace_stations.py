@@ -45,7 +45,8 @@ REPEAT_NOTE = '  a failed command is not a mistake: it can be waiting, a questio
 K_NO_TIME = 'time of the step not logged'  # a failure key entry without its own t: no shown / late test at the end row's time
 K_SHOWN = 'lessons were shown before the step (which one, if any, was about it: not testable from a hash)'
 SHORT_POINTED, SHORT_NOT_POINTED, NOTHING = 'short answer: pointed to', 'short answer: not pointed to', 'nothing to say'  # learn skips, never 'used' / '5'
-ORDER_I = ('server returned nothing', NOTHING, '3', '4', LATE, '5', 'used', SHORT_POINTED, SHORT_NOT_POINTED) + tuple('7 ' + r for r in REASONS7)
+EARLY = 'ended early, no judgement'  # the task's end row is deferred or partial and no full end row came: it says nothing about the lessons
+ORDER_I = ('server returned nothing', NOTHING, '3', '4', LATE, '5', 'used', EARLY, SHORT_POINTED, SHORT_NOT_POINTED) + tuple('7 ' + r for r in REASONS7)
 ORDER_A = (FIRST, SAME_SESSION, NOT_SENT, '1', '2', '3', '4', LATE, '5', '6') + tuple('7 ' + r for r in REASONS7)
 ORDER_K = (FIRST, SAME_SESSION, NOT_SENT, K_NO_TIME, LATE, K_SHOWN, B_NONE) + tuple('7 ' + r for r in REASONS7)
 ORDER_B = (NEVER_RAN, FIRST, SAME_SESSION, NOT_SENT, B_NOT_SHELL, B_COMMON, 'B5', 'B6', LATE, B_OTHER, B_NONE) + tuple('7 ' + r for r in REASONS7)
@@ -160,7 +161,10 @@ def main_tasks(rows, start, end=None, excludes=(), grace_minutes=60):
         out[tid] = {'sess': fr.get('session_id'), 'group': group_of(fr), 'first': fr, 'first_t': first[tid][0], 'searches_t': st,
                     'skip': kinds['learn skipped'][-1] if kinds.get('learn skipped') else None,
                     'shown': any((r.get('patterns_injected') or 0) > 0 for _, r in st), 'cls': cls, 'last': last,
-                    'used': last is not None and used_of(last) > 0}
+                    'used': last is not None and used_of(last) > 0,
+                    # early end: an end row exists, every one is partial or deferred (execution rows with partial / deferred true,
+                    # written at turn.ts: `...(partial ? { partial: true } : {}), ...(deferred ? { deferred: true } : {})`)
+                    'early': last is not None and not any(not x.get('partial') and x.get('deferred') is not True for x in execs)}
     return out
 
 
@@ -378,7 +382,13 @@ def skip_fields(k):
     return None, None, True
 
 
-def task_station(p, log, read=None):
+def task_station(p, log, read=None, early_end=True):
+    """the station of one main task: the first rule that applies. Order: server returned nothing, nothing to say, 3, 4, came too late,
+    the 7 reasons (no end row, learn skipped ...) and the short-answer lines all keep their place; only the last step, where a task with
+    shown lessons and an end row was split into 'used' / '5', first asks whether the end is early (every end row of the task in the
+    window is partial or deferred, no full one): then EARLY, used or not (the used count stays visible as a sub-count). It sits there
+    because only a task that reached used / 5 was judged by its end row; the earlier stations never looked at it. early_end=False is the
+    rule as before this station (the two run side by side)"""
     read = read if read is not None else collections.Counter()
     sts = [r for _, r in p['searches_t']]
     if p['cls'] == 'learn skipped' and p.get('skip') is not None:
@@ -404,6 +414,8 @@ def task_station(p, log, read=None):
     if p['shown']:
         if p['last'] is None:
             return '7 learn_skipped' if p['cls'] == 'learn skipped' else '7 no_end_row'
+        if early_end and p.get('early'):
+            return EARLY
         return 'used' if p['used'] else '5'
     got = [(t, r) for t, r in p['searches_t'] if not (num(r.get('patterns_returned')) and r['patterns_returned'] == 0)]
     if not got:
@@ -802,7 +814,7 @@ def names_program(key, text):
 
 # ---------------- kind II: repeated failed steps ----------------
 def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, stock=None, keyer=None, versions=None, now=None,
-             grace_minutes=60, newer_than=None):
+             grace_minutes=60, newer_than=None, early_end='new'):
     s, e = P(start), P(end) if end else None
     xs = [(P(a), P(b)) for a, b in excludes]
     inwin = lambda t: t is not None and s <= t and (e is None or t < e) and not any(a <= t < b for a, b in xs)  # noqa: E731
@@ -812,7 +824,8 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
     read = collections.Counter()
     for tid, p in main_tasks(rows, start, end, excludes, grace_minutes).items():
         tasks.append({'id': tid, 't': iso(p['first_t']), 'group': p['group'], 'version': version_at(p['first_t'], versions),
-                      'station': task_station(p, log, read), 'fate': any('fate' in r for _, r in p['searches_t'])})
+                      'station': task_station(p, log, read, early_end != 'old'), 'used': p['used'],
+                      'fate': any('fate' in r for _, r in p['searches_t'])})
     # kind II
     seen_ids, files = set(), transcript_files(transcript_dirs, newer_than)
     trs = []
@@ -1246,6 +1259,8 @@ def table(items, order, cols=('version', 'group')):
             continue
         rows[stn] = {'n': len(xs), 'share': round(len(xs) / n, 4) if n else None, 'examples': [safe_id(x['id']) for x in xs[:3]],
                      'by': {c: dict(collections.Counter(x[c] for x in xs)) for c in cols}}
+        if stn == EARLY:
+            rows[stn]['of_these_used'] = sum(1 for x in xs if x.get('used'))
     for stn in sorted({x['station'] for x in items} - set(order)):
         rows[stn] = {'n': sum(1 for x in items if x['station'] == stn)}
     return rows
@@ -1277,6 +1292,8 @@ def _lines(title, tab, days):
                                                      ' '.join(v.get('examples', [])),
                                                      ', '.join('%s %d' % kv for kv in sorted(v.get('by', {}).get('version', {}).items())),
                                                      ', '.join('%s %d' % kv for kv in sorted(v.get('by', {}).get('group', {}).items()))))
+        if 'of_these_used' in v:
+            out.append('    of these with a lesson counted as used: %d' % v['of_these_used'])
     return out
 
 
