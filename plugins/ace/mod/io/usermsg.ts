@@ -391,7 +391,7 @@ export const lastAnswerFile = (s: Sess) => `${s.sdir}/last-answer.json`
 // No such break, or a block that may have begun before the window (an unclosed PEM header, an odd number of ``` fences, an indented first line): null.
 const ANSWER_TAIL = 8000
 function lastChars(text: string): { win: string; cut: boolean } | null {
-  const s = text.replace(/\s+$/, '')
+  const s = text.trimEnd()  // not a trailing-whitespace pattern: it retried from every start inside a whitespace run that a letter ends (16 s at 100k)
   if (s.length <= ANSWER_TAIL) return { win: s, cut: false }
   const t = s.replace(/\n[ \t\r]*(?:\n[ \t\r]*)+/g, '\n\n')
   if (t.length <= ANSWER_TAIL) return { win: t, cut: false }
