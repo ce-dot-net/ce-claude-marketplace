@@ -442,6 +442,11 @@ def test_review_cases(world, case, station):
     assert unit(world['res'], world['u'][case])['station'] == station
 
 
+AS_ROOT = hasattr(os, 'geteuid') and os.geteuid() == 0
+ROOT_WHY = 'run as root: a chmod 0 file or folder stays readable, so unreadable cannot be made here'
+
+
+@pytest.mark.skipif(AS_ROOT, reason=ROOT_WHY)
 def test_var_www_is_no_test_run_and_unreadable_is_counted(world):
     assert unit(world['res'], 'www-u1')['station'] == st.FIRST
     assert world['res']['read']['transcripts_unreadable'] == 1
@@ -483,6 +488,7 @@ def test_malformed_lines_are_skipped_and_counted(tmp_path):
     assert {t['group'] for t in res['tasks']} == {st.OTHER}
 
 
+@pytest.mark.skipif(AS_ROOT, reason=ROOT_WHY)
 def test_unreadable_subagent_folder_prints_no_path(tmp_path, capsys):
     d = tmp_path / 'proj'
     (d / 's1' / 'subagents').mkdir(parents=True)
@@ -528,16 +534,32 @@ def _many(n, sessions, root):
     return rows, [str(d)]
 
 
+def _lines_run(fn):
+    """the number of executed lines of ace_stations while fn runs (sys.settrace: no clock, the same count on a loaded machine)"""
+    n = [0]
+    src = st.__file__
+
+    def tr(frame, event, arg):
+        if frame.f_code.co_filename != src:
+            return None
+        if event == 'line':
+            n[0] += 1
+        return tr
+    old = sys.gettrace()
+    sys.settrace(tr)
+    try:
+        fn()
+    finally:
+        sys.settrace(old)
+    return n[0]
+
+
 def test_kind_ii_grows_near_linearly(tmp_path):
-    import time
     def cost(n):
-        rows, dirs = _many(n, 100, tmp_path / str(time.time_ns()))
-        t0 = time.perf_counter()
-        st.stations(rows, dirs, START, END, keyer=fake_keyer)
-        return time.perf_counter() - t0
-    a = cost(2000)
-    b = cost(4000)
-    assert b / max(a, 1e-6) < 3.0, (a, b)  # linear doubles; the old walk grew fourfold
+        rows, dirs = _many(n, 20, tmp_path / ('n%d' % n))
+        return _lines_run(lambda: st.stations(rows, dirs, START, END, keyer=fake_keyer))
+    a, b = cost(800), cost(1600)
+    assert a > 0 and b / a < 2.5, (a, b)  # linear doubles; a walk over every earlier occurrence grows fourfold
 
 
 def test_key_helper_failure_is_reported(world, tmp_path):
@@ -856,7 +878,7 @@ def _key_rows():
 def test_repeated_failures_from_the_plugins_own_keys_without_any_helper():
     res = st.stations(_key_rows(), [], START, END)
     got = {(x['task'], x['key_slot']): x['station'] for x in res['key_units']}
-    assert got == {('l1t', 0): st.K_SHOWN, ('l1t', 1): st.NOT_SENT, ('l2t', 0): st.B_NONE, ('l2t', 1): st.B_NONE, ('l3t', 0): st.SAME_SESSION,
+    assert got == {('l1t', 0): st.K_SHOWN, ('l1t', 1): st.NOT_SENT, ('l2t', 0): st.K_NO_TIME, ('l2t', 1): st.B_NONE, ('l3t', 0): st.SAME_SESSION,
                    ('l4t', 0): st.LATE, ('e1t', 0): st.FIRST, ('e1t', 1): st.FIRST, ('e1t', 2): st.FIRST, ('e2t', 0): st.FIRST}
     assert (res['read']['key_units_time_logged'], res['read']['key_units_time_from_row']) == (9, 1)
     assert res['read']['refused_keys_in_window'] == 1 and res['read']['failed_keys_bad_entry'] == 1
@@ -954,3 +976,72 @@ def test_the_repeated_failure_tables_say_a_failed_command_is_no_mistake(world):
     for kind in ('kind A', 'kind B', "the plugin's own failure keys"):
         i = next(k for k, x in enumerate(out.splitlines()) if x.startswith('Repeated failed commands (not: mistakes), ' + kind))
         assert out.splitlines()[i + 1] == '  a failed command is not a mistake: it can be waiting, a question or the work being checked'
+
+
+# ---------------- second read of the round: learn skips never hide a station; key times; small fixes ----------------
+def test_a_skip_with_nothing_shown_keeps_the_station_that_says_where_lessons_got_stuck():
+    sk = lambda tid, ts, sess, **kw: E('learn_skipped', tid, ts, sess, hook='Stop', reason='trivial_task', **kw)  # noqa: E731
+    rows = [S('h1', T(1, 1), 'r1', ret=3, top=[U(90), U(91)]), sk('h1', T(1, 1, 5), 'r1', shown_n=0, pointed_n=0),     # held back: 3
+            S('h2', T(1, 2), 'r2', ret=3, top=[U(92)]), sk('h2', T(1, 2, 5), 'r2'),                                     # older row: 3
+            S('h3', T(1, 3), 'r3', ret=0, timed_out=True), sk('h3', T(1, 3, 5), 'r3', shown_n=0, pointed_n=0),           # gave up: late
+            S('h4', T(1, 4), 'r4', ret=0), sk('h4', T(1, 4, 5), 'r4', shown_n=0, pointed_n=0),                          # nothing at all
+            S('h5', T(1, 5), 'r5', inj=1, shown=[U(93)]), sk('h5', T(1, 5, 5), 'r5', shown_n=0, pointed_n=0)]           # the row disagrees
+    odd = [{'shown_n': -1, 'pointed_n': 0}, {'shown_n': 'x', 'pointed_n': 0}, {'shown_n': True, 'pointed_n': 0}, {'shown_n': 1.5, 'pointed_n': 0},
+           {'shown_n': float('nan'), 'pointed_n': 0}, {'shown_n': 1, 'pointed_n': 3}]
+    for i, f in enumerate(odd):
+        rows += [S('d%d' % i, T(1, 10 + i), 'z%d' % i, inj=1, shown=[U(100 + i)]), sk('d%d' % i, T(1, 10 + i, 5), 'z%d' % i, **f)]
+    res = st.stations(rows, [], START, END)
+    got = {x['id']: x['station'] for x in res['tasks']}
+    assert {k: got[k] for k in ('h1', 'h2', 'h3', 'h4', 'h5')} == {'h1': '3', 'h2': '3', 'h3': st.LATE, 'h4': st.NOTHING, 'h5': '7 learn_skipped'}
+    assert all(got['d%d' % i] == '7 learn_skipped' for i in range(6))           # odd values: as an older row with lessons shown
+    assert (res['read']['skip_row_disagrees'], res['read']['skip_fields_odd']) == (1, 6)
+    assert res['read']['learn_skips_without_the_new_fields'] == 7                  # h2 and the six odd rows
+
+
+def test_seconds_are_no_epoch_ms_and_are_counted(tmp_path):
+    assert st.epoch_ms(1.7e9) is None and st.epoch_ms(1.7e12) is not None
+    rows = [S('tt', T(2, 11, 59), 'tq'), A(T(2, 12, 0, 5), 'tq', 100, timed_out=True, ok=False, start_ms=1767355200, arrived_ms=1767355205),
+            K('tt', T(2, 12, 10), 'tq', [FK('a' * 12)])]
+    rows[-1]['failed_keys'][0]['t'] = 1767355200
+    res = st.stations(rows, [], START, END)
+    assert res['read']['times_not_usable'] == 3
+
+
+def test_the_key_table_groups_per_project():
+    rows = _key_rows()
+    for r in rows:
+        r['_ace_project'] = 'p/one' if r.get('session_id') in ('e1', 'e2') else 'p/two'
+    got = {(x['task'], x['key_slot']): x['station'] for x in st.stations(rows, [], START, END)['key_units']}
+    assert got[('l1t', 0)] == st.FIRST and got[('l2t', 1)] == st.FIRST         # the same hash in another project is no repeat
+    assert got[('l4t', 0)] == st.LATE                                            # l2 -> l4 inside p/two: a repeat
+
+
+def test_cli_key_table_note_names_the_data_roots(tmp_path):
+    import contextlib
+    import io
+    log = tmp_path / 'k.jsonl'
+    log.write_text(''.join(json.dumps(r) + '\n' for r in _key_rows()))
+    o = io.StringIO()
+    with contextlib.redirect_stdout(o):
+        ai.main(['--mode', 'stations', '--logs', str(log), '--transcripts', str(tmp_path), '--start', START, '--end', END, '--now', NOW])
+    assert 'keys of different data roots never match; grouped per project' in o.getvalue()
+
+
+def test_the_header_names_the_error_type_when_the_task_count_fails(monkeypatch):
+    from datetime import datetime, timezone
+    def boom(*a, **k):
+        raise ValueError('x')
+    monkeypatch.setattr(st, 'main_tasks', boom)
+    now = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+    line = ai.generate_text_report([dict(S('a', now, 's'), timestamp=now)], hours=1).splitlines()[0]
+    assert line == '[ACE Recap] Last 1h: Tasks: unknown (error class: ValueError) · Main searches: 1'
+
+
+@pytest.mark.parametrize('v,want', [('\x1c1', None), ('\x851', None), ('\ufeff1', 1.0), ('\u20001\u3000', 1.0), ('\xa0 2\t', 2.0), ('1\x1f', None)])
+def test_number_strips_only_the_javascript_whitespace(v, want):
+    assert st._js_number(v) == want
+
+
+def test_the_twin_comment_says_what_is_true():
+    first = TWIN_FILE.read_text().splitlines()[0]
+    assert 'GENERATED' not in first and 'copied' in first and 'test_insights_stations.py' in first

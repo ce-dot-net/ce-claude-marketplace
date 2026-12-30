@@ -42,11 +42,12 @@ NEVER_RAN = 'call that never ran'  # the host refused the call before running it
 _NEVER_RAN = re.compile(r'<tool_use_error>(?:Error: No such tool available: |InputValidationError)')
 REPEAT_TITLE = 'Repeated failed commands (not: mistakes), '
 REPEAT_NOTE = '  a failed command is not a mistake: it can be waiting, a question or the work being checked'
+K_NO_TIME = 'time of the step not logged'  # a failure key entry without its own t: no shown / late test at the end row's time
 K_SHOWN = 'lessons were shown before the step (which one, if any, was about it: not testable from a hash)'
 SHORT_POINTED, SHORT_NOT_POINTED, NOTHING = 'short answer: pointed to', 'short answer: not pointed to', 'nothing to say'  # learn skips, never 'used' / '5'
 ORDER_I = ('server returned nothing', NOTHING, '3', '4', LATE, '5', 'used', SHORT_POINTED, SHORT_NOT_POINTED) + tuple('7 ' + r for r in REASONS7)
 ORDER_A = (FIRST, SAME_SESSION, NOT_SENT, '1', '2', '3', '4', LATE, '5', '6') + tuple('7 ' + r for r in REASONS7)
-ORDER_K = (FIRST, SAME_SESSION, NOT_SENT, LATE, K_SHOWN, B_NONE) + tuple('7 ' + r for r in REASONS7)
+ORDER_K = (FIRST, SAME_SESSION, NOT_SENT, K_NO_TIME, LATE, K_SHOWN, B_NONE) + tuple('7 ' + r for r in REASONS7)
 ORDER_B = (NEVER_RAN, FIRST, SAME_SESSION, NOT_SENT, B_NOT_SHELL, B_COMMON, 'B5', 'B6', LATE, B_OTHER, B_NONE) + tuple('7 ' + r for r in REASONS7)
 TEST_DIRS = re.compile(r'^/(?:private/)?(?:tmp|var/folders|var/tmp)(?:/|$)')
 CAP = 65536            # every text is cut to 64 KiB before any pattern runs
@@ -79,7 +80,7 @@ def iso(d):
 
 def epoch_ms(v):
     """a logged time (epoch ms, a number) as a UTC time; anything else None"""
-    if not num(v) or not 0 < v < 1e14:
+    if not num(v) or not 1e11 <= v < 1e14:  # below 1e11 (March 1973 in ms) is a time in seconds or no time: not usable
         return None
     return datetime.datetime.fromtimestamp(v / 1000, tz=datetime.timezone.utc)
 
@@ -231,6 +232,7 @@ class Log:
         self.first_unlisted = {}     # sid -> first time an injecting row listed no ids (no shown_ids, no fate)
         self.project = {}
         self.action_listed = collections.Counter()  # delivered action answers: listed by shown_ids, by fate only, not listed
+        self.bad_times = 0  # start_ms / arrived_ms present but no usable epoch ms
         for sid, rs in self.by_sess.items():
             st_t, st_id, seen, at, ar, sr_t, sr = [], [], set(), [], [], [], []
             for t, r in rs:
@@ -259,6 +261,7 @@ class Log:
                     if sent:
                         self.sent_task[(sid, tid)].append(t)
                 if ev == 'action_trigger':
+                    self.bad_times += sum(1 for f in ('start_ms', 'arrived_ms') if r.get(f) is not None and epoch_ms(r[f]) is None)
                     at.append(t)
                     ar.append(r)
                 if ev in ('search', 'action_trigger'):
@@ -360,16 +363,42 @@ def _search_station(r, t, sid, log):
     return '4' if num(ret) and ret <= len(ids) and ids else '7 ids_not_logged'
 
 
-def task_station(p, log):
+def _count(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
+def skip_fields(k):
+    """(shown_n, pointed_n, odd) of a learn_skipped row: both whole counts >= 0 with pointed <= shown, else (None, None) (as an older row);
+    odd = a field was there but not such a value"""
+    sn, pn = k.get('shown_n'), k.get('pointed_n')
+    if sn is None and pn is None:
+        return None, None, False
+    if _count(sn) and _count(pn) and pn <= sn:
+        return sn, pn, False
+    return None, None, True
+
+
+def task_station(p, log, read=None):
+    read = read if read is not None else collections.Counter()
+    sts = [r for _, r in p['searches_t']]
     if p['cls'] == 'learn skipped' and p.get('skip') is not None:
         k = p['skip']
-        sn, pn = k.get('shown_n'), k.get('pointed_n')
-        if num(sn):  # the skip row's own count of lessons shown to the task, and how many of them the answer's words point to
-            return (SHORT_POINTED if num(pn) and pn > 0 else SHORT_NOT_POINTED) if sn > 0 else NOTHING
-        fi, kt = log.first_inject.get(p['sess']), P(k.get('timestamp'))  # older row: nothing injected in the task nor earlier in the session
-        if not p['shown'] and (fi is None or (kt is not None and fi >= kt)):
+        sn, pn, odd = skip_fields(k)
+        read['skip_fields_odd'] += odd
+        if sn is None:  # missing or odd: an older-style row
+            read['learn_skips_without_the_new_fields'] += 1
+        elif sn == 0 and p['shown']:  # the log's own search rows show an injection: they win (counted)
+            read['skip_row_disagrees'] += 1
+            sn = pn = None
+        if sn is not None and sn > 0:  # the skip row's own count of lessons shown to the task, and how many the answer's words point to
+            return SHORT_POINTED if pn > 0 else SHORT_NOT_POINTED
+        # nothing to say ONLY when no search returned anything to hold back, none gave up, nothing was shown (older row: nor earlier in the
+        # session before the skip); else the normal path below says where lessons got stuck
+        fi, kt = log.first_inject.get(p['sess']), P(k.get('timestamp'))
+        returned_nothing = bool(sts) and all(num(r.get('patterns_returned')) and r['patterns_returned'] == 0 for r in sts)
+        if (not p['shown'] and returned_nothing and not any(r.get('timed_out') is True for r in sts)
+                and (sn == 0 or fi is None or (kt is not None and fi >= kt))):
             return NOTHING
-    sts = [r for _, r in p['searches_t']]
     if any(r.get('timed_out') is True for r in sts) and not p['shown']:
         return LATE
     if p['shown']:
@@ -574,6 +603,9 @@ BENIGN_EXIT1 = ('grep', 'egrep', 'fgrep', 'rg', 'diff', 'cmp', 'test', '[', '[['
 _EXIT_TEXT = re.compile(r'Exit code ([0-9]+)')  # ASCII digits only, as \d of the TypeScript pattern
 
 
+_JS_WS = '\t\n\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'  # JavaScript's StrWhiteSpaceChar
+
+
 def _js_number(v):
     """JavaScript Number(v) for the shapes a result field takes (bool, number, string, list); None = NaN"""
     if isinstance(v, bool):
@@ -581,7 +613,9 @@ def _js_number(v):
     if isinstance(v, (int, float)):
         return v if v == v and v not in (float('inf'), float('-inf')) else None
     if isinstance(v, str):
-        x = v.strip()
+        x = v.strip(_JS_WS)
+        if any(ch.isspace() for ch in x):  # Python's float() also strips \x1c-\x1f and \x85; Number() does not
+            return None
         if not x:
             return 0
         if not x.isascii() or '_' in x:  # Python's float() takes other scripts' digits and '1_0'; Number() does not
@@ -777,10 +811,8 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
     tasks = []
     read = collections.Counter()
     for tid, p in main_tasks(rows, start, end, excludes, grace_minutes).items():
-        if p['cls'] == 'learn skipped' and p.get('skip') is not None and not num(p['skip'].get('shown_n')):
-            read['learn_skips_without_the_new_fields'] += 1
         tasks.append({'id': tid, 't': iso(p['first_t']), 'group': p['group'], 'version': version_at(p['first_t'], versions),
-                      'station': task_station(p, log), 'fate': any('fate' in r for _, r in p['searches_t'])})
+                      'station': task_station(p, log, read), 'fate': any('fate' in r for _, r in p['searches_t'])})
     # kind II
     seen_ids, files = set(), transcript_files(transcript_dirs, newer_than)
     trs = []
@@ -1010,6 +1042,8 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
     read['repeated_inside_the_same_session_only'] = sum(1 for x in units if x['station'] == SAME_SESSION)
     read['earlier_not_sent'] = sum(1 for x in units if x['station'] == NOT_SENT)
     need = sorted({c['cause'] for d, c in fails if c['cause'] and inwin(c['t'])} - set((stock or {}).keys()))
+    if log.bad_times:
+        read['times_not_usable'] += log.bad_times
     for k_, v_ in log.action_listed.items():
         read['action_deliveries_' + k_] += v_
     return {'tasks': tasks, 'units': units, 'key_units': key_units(rows, log, inwin, versions, read), 'read': dict(read), 'causes_needing_stock': need}
@@ -1044,11 +1078,14 @@ def key_units(rows, log, inwin, versions, read):
                 read['failed_keys_bad_entry'] += 1
                 continue
             tt = epoch_ms(x.get('t'))
-            ents[(x['k'], sid, ag, tid if ag is None else None)] = {'t': tt or t_row, 'logged': tt is not None, 'sid': sid, 'agent': ag, 'tid': tid,
+            if x.get('t') is not None and tt is None:
+                read['times_not_usable'] += 1
+            proj = r.get('_ace_project') if isinstance(r.get('_ace_project'), str) else '-'  # one salt per data root: group per project
+            ents[(proj, x['k'], sid, ag, tid if ag is None else None)] = {'proj': proj, 't': tt or t_row, 'logged': tt is not None, 'sid': sid, 'agent': ag, 'tid': tid,
                                                                     'slot': slot, 'n': x.get('n'), 'k': x['k']}
     by_k = collections.defaultdict(list)
     for e in ents.values():
-        by_k[e['k']].append(e)
+        by_k[(e['proj'], e['k'])].append(e)
     for lst in by_k.values():  # the same ordered walk as for transcript units; entries of the same instant do not see each other
         lst.sort(key=lambda e: e['t'])
         by, sent_by, tot, tot_sent, i = collections.Counter(), collections.Counter(), 0, 0, 0
@@ -1084,6 +1121,9 @@ def key_units(rows, log, inwin, versions, read):
             continue
         if not e['_other_sent']:
             u['station'] = NOT_SENT
+            continue
+        if not e['logged']:  # the row's time is the task end: shown / late at that time would take in everything of the task
+            u['station'] = K_NO_TIME
             continue
         late, tmiss, path = log.in_flight(e['sid'], main_tid, t) if main_tid else (False, False, None)
         if late:
@@ -1260,7 +1300,7 @@ def render(out, header, days=30):
     lines.append('  not determinable (7): %d of %d main tasks %s; of the %d that could have said something (all but %s): %d %s' % (
         n7, n_all, _pct(n7, n_all), n_can, NOTHING, n7, _pct(n7, n_can)))
     for kind, tab in out['units_by_station'].items():
-        name = REPEAT_TITLE + ("the plugin's own failure keys (failed_keys on task end rows, every tool; equal hash = the same step key on this machine; "
+        name = REPEAT_TITLE + ("the plugin's own failure keys (failed_keys on task end rows, every tool; equal hash = the same step key on this machine; keys of different data roots never match; grouped per project; "
                 "a hash cannot be turned back into a program word, so no 'names the program' test here)") if kind == 'K' else \
             REPEAT_TITLE + 'kind A (hand-made causes)' if kind == 'A' else REPEAT_TITLE + 'kind B (the plugin\'s step key; %s, %s and %s together = no lesson about this key was shown or returned; %s and %s apart)' % (LATE, B_OTHER, B_NONE, B_COMMON, B_NOT_SHELL)
         lines += _lines(name, tab, days)

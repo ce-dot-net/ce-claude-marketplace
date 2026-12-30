@@ -762,6 +762,9 @@
    "id": "delivery-queue",
    "name": "Learn delivery and retry queue",
    "purpose": "Sends traces and show receipts to the server, holds what failed in a signed local queue and replays it later.",
+   "limits": [
+    "Where the host gives an answer (a typed prompt), a receipt needs an answer that is no refusal and still holds our lessons; where the host gives none (a sub-agent's start beyond the refusal, the late inject at a tool call's end, the search command), \"handed over to the host\" is the furthest point the plugin can see, and the receipt stands."
+   ],
    "files": [
     "engine/learn.js",
     "engine/show_receipt.js",
@@ -1105,7 +1108,7 @@
     "shared-hooks/utils/ace_stations.py"
    ],
    "entry": [
-    "shared-hooks/utils/ace_insights_analyzer.py:1740",
+    "shared-hooks/utils/ace_insights_analyzer.py:1748",
     "shared-hooks/utils/ace_graph_builder.py:679"
    ],
    "called_by": [
@@ -1126,14 +1129,14 @@
     {
      "who": "project-binding",
      "what": "find the log folder",
-     "evidence": "shared-hooks/utils/ace_insights_analyzer.py:1627"
+     "evidence": "shared-hooks/utils/ace_insights_analyzer.py:1630"
     }
    ],
    "hooks": [],
    "reads": [
     {
      "store": "file: ace-relevance.jsonl",
-     "evidence": "shared-hooks/utils/ace_insights_analyzer.py:1603"
+     "evidence": "shared-hooks/utils/ace_insights_analyzer.py:1606"
     },
     {
      "store": "file: ace-cli cache SQLite database",
@@ -1157,7 +1160,7 @@
    "background": [],
    "on_path": "no: reporting only",
    "smell": [
-    "file over 1,000 lines: shared-hooks/utils/ace_insights_analyzer.py:1740"
+    "file over 1,000 lines: shared-hooks/utils/ace_insights_analyzer.py:1748"
    ],
    "unknown": []
   },
@@ -1356,6 +1359,7 @@
     "mod/tests/step_status_property.test.ts",
     "mod/tests/step_status_shapes.test.ts",
     "mod/tests/step_status_table.test.ts",
+    "mod/tests/pointed_ids.test.ts",
     "mod/tests/switch_write_rule.test.ts",
     "mod/tests/switches.test.ts",
     "mod/tests/switches_binding.test.ts",

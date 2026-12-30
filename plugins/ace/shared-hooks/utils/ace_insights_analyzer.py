@@ -656,8 +656,8 @@ def generate_text_report(entries, hours: int = 12, splits=None, sink=None) -> st
     try:  # the task rule of --mode stations over ALL rows: a task whose first main prompt search lies before the window is not counted
         import ace_stations as _st
         n_tasks = "%d" % len(_st.main_tasks(entries, _st.iso(cutoff.astimezone(timezone.utc))))
-    except Exception:  # noqa: BLE001  never a message text
-        n_tasks = "unknown"
+    except Exception as exc:  # noqa: BLE001  never a message text: the error's type name only
+        n_tasks = "unknown (error class: %s)" % re.sub(r"[^A-Za-z0-9_]", "", type(exc).__name__)[:60]
     out = ["[ACE Recap] Last %dh: Tasks: %s · Main searches: %d" % (hours, n_tasks, len(searches)),
            "  a task = one task id whose first main prompt search lies in these hours (the task rule of --mode stations); "
            "a task that began earlier is not counted, its searches here are"]
@@ -1524,7 +1524,10 @@ def receipt_block(rows) -> list:
     return ["Show receipts (one receipt = one enqueued, skipped or dropped row; the rows carry no receipt id): %d · by origin: %s · enqueued with lessons %d, with nothing shown %d" % (
                 len(rec), _kv(Counter(_word(e.get("origin")) for e in rec)), sum(1 for e in enq if (_int(e.get("ids")) or 0) > 0), sum(1 for e in enq if e.get("nothing_shown") is True)),
             "  rows: %d by status: %s · with a failure word: %s" % (len(sr), _kv(Counter(_word(e.get("status")) for e in sr)), _kv(fail)),
-            "  showings that need a receipt: prompt searches %d, action searches %d · no join by retrieval id: show_receipt rows and prompt search rows carry none, so 'with / without receipt' is not countable per showing" % (ps, acts)]
+            "  showings that need a receipt: prompt searches %d, action searches %d · no join by retrieval id: show_receipt rows and prompt search rows carry none, so 'with / without receipt' is not countable per showing" % (ps, acts),
+            "  not shown by the host (not_shown rows, no receipt): %d · not written at the session end: up to %d (count_up_to, older rows count)" % (
+                sum(1 for e in sr if e.get("status") == "not_shown"),
+                sum((_int(e.get("count_up_to")) if _int(e.get("count_up_to")) is not None else _int(e.get("count")) or 0) for e in sr if e.get("status") == "not_written"))]
 
 
 def shown_block(recs) -> list:
@@ -1710,8 +1713,13 @@ def _stations_run(args) -> int:
     start = args.start or st.iso(now - _td(days=args.days))
     newer = (st.P(start) - _td(days=args.history_days)).timestamp()  # transcripts changed since N days before the window start (earlier occurrences)
     rows = []
-    for lp in _log_paths(args):
-        rows += [e for e in _load_relevance_log(lp) if isinstance(e, dict)]
+    paths = _log_paths(args)
+    labels = _project_labels(paths)
+    for lp in paths:
+        for e in _load_relevance_log(lp):
+            if isinstance(e, dict):
+                e["_ace_project"] = labels[lp]  # the reader's own tag: the failure key table groups per project
+                rows.append(e)
     load = lambda f: _json.load(open(f, encoding="utf-8")) if f else None  # noqa: E731
     excl = [tuple(x.split(",", 1)) for x in args.exclude]
     versions = load(args.server_versions)

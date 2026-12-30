@@ -490,3 +490,14 @@ def test_robust_wrong_types_never_raise():
             t = ai.relevance_report(rows)
             assert 'Relevance analysis not possible' not in t, (f, bad)
             assert 'Did the search results help?' in t
+
+
+def test_e10_show_receipts_count_right_on_rows_of_both_generations():
+    old = [ev('show_receipt', status='enqueued', origin='prompt', ids=2), ev('show_receipt', status='sent'), ev('show_receipt', status='skipped', reason='no_ids'),
+           ev('show_receipt', status='not_written', count=2)]
+    new = [ev('show_receipt', status='enqueued', origin='prompt', ids=1, retrieval_id='r1', receipt_call=7), ev('show_receipt', status='sent', receipt_call=7),
+           ev('show_receipt', status='not_shown', retrieval_id='r2', receipt_call=8, origin='prompt'), ev('show_receipt', status='not_written', count_up_to=3),
+           search('rc', 1, receipt='queued', retrieval_id='r1', receipt_call=7)]
+    tab = block(ai.relevance_report(old + new), 'Show receipts')
+    assert tab[0].startswith('Show receipts (one receipt = one enqueued, skipped or dropped row; the rows carry no receipt id): 3 ')
+    assert '  not shown by the host (not_shown rows, no receipt): 1 · not written at the session end: up to 5 (count_up_to, older rows count)' in tab
