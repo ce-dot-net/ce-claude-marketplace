@@ -82,6 +82,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   notExec?: string[]  // round 4b: files that exist but are not executable (IS_EXEC_SH answers 1)
   toolResult?: (e: any) => any  // 8.4.12: the core's tool.call answer for a call (a failed / interrupted / denied tool); undefined = the default stub
   spawnDeny?: boolean  // agent.spawn answers { deny }
+  submitAnswer?: (e: any) => any  // what the core's prompt.submit answers instead (a { drop }, a stripped or replaced context)
   submitThrow?: () => boolean  // the core's prompt.submit throws (next(out) of the mod's prompt hook rejects)
   receipt?: (stdin?: string) => SearchAnswer | Promise<SearchAnswer>  // 8.4.25: engine/show_receipt.js answers (the show receipt send); default exit 0
   spawn?: (argv: string[]) => AsyncGenerator<{ stream: 'stdout' | 'stderr', text: string }, { code: number | null, signal: string | null }> }  // $.process.spawn (the streamed device login)
@@ -256,7 +257,7 @@ export function host(on: any, o: Opts = {}) {
   on('ui.log', (_$: any, e: any) => { if (e.to !== 'debug') logs.push(e.text); else debug.push(e.text); return { value: undefined } })
   on('ui.status', (_$: any, e: any) => { statuses.push(e.text); return { value: undefined } })
   on('ui.toast', (_$: any, e: any) => { toasts.push(e.text); return { value: undefined } })
-  on('prompt.submit', (_$: any, e: any) => { if (o.submitThrow?.()) throw new Error('core refused the prompt'); return { text: e.text, context: e.context } })
+  on('prompt.submit', (_$: any, e: any) => { if (o.submitThrow?.()) throw new Error('core refused the prompt'); return o.submitAnswer ? o.submitAnswer(e) : { text: e.text, context: e.context } })
   on('agent.spawn', async (_$: any, e: any) => {
     const agentId = e.resume?.agentId ?? `agent-${++spawnN}`
     if (o.early) await o.early(agentId)

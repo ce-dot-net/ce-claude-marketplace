@@ -86,10 +86,10 @@ export async function dropLine($: any, dir: string, nowMs: number, event: string
 }
 
 // the show receipt's visible gap: a search row of the last hour (older than a minute: its settle may still be running) that says `receipt: queued` for a
-// retrieval id, with no show_receipt row naming that id (enqueued / duplicate / dropped / skipped / not_shown) in the same tail. Counts only; null = unreadable.
-// Same stream technique as dropLine (grep -o of the two row shapes, the newest DROP_TAIL only).
+// (retrieval id, hook call id), with no show_receipt row naming that same pair (enqueued / duplicate / dropped / skipped / not_shown) in the same tail. The
+// call id tells two calls of one retrieval id apart (a cached answer repeats the id). Counts only; null = unreadable. Same stream technique as dropLine.
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-export const GAP_RX = `"timestamp": ?"[^"]{1,40}", ?"event": ?"[a-z_]+".*"receipt": ?"queued", ?"retrieval_id": ?"${ID}"|"event": ?"show_receipt", ?"status": ?"[a-z_]+", ?"retrieval_id": ?"${ID}"`
+export const GAP_RX = `"timestamp": ?"[^"]{1,40}", ?"event": ?"[a-z_]+".*"receipt": ?"queued", ?"retrieval_id": ?"${ID}", ?"receipt_call": ?[0-9]{1,17}|"event": ?"show_receipt", ?"status": ?"[a-z_]+", ?"retrieval_id": ?"${ID}", ?"receipt_call": ?[0-9]{1,17}`
 export async function unwrittenReceipts($: any, dir: string, nowMs: number): Promise<number | null> {
   const queued = new Map<string, number>(), seen = new Set<string>()
   for (const f of ['ace-relevance.1.jsonl', 'ace-relevance.jsonl']) {
@@ -100,15 +100,15 @@ export async function unwrittenReceipts($: any, dir: string, nowMs: number): Pro
       const st = /grep_status (\d+)\s*$/.exec(String(r.stdout ?? ''))
       if (r.exitCode !== 0 || !st || Number(st[1]) > 1) return null
       for (const l of String(r.stdout).split('\n')) {
-        const q = new RegExp(`^"timestamp": ?"([^"]{1,40})".*"receipt": ?"queued", ?"retrieval_id": ?"(${ID})"$`).exec(l)
-        if (q) { queued.set(q[2]!, Date.parse(q[1]!)); continue }
-        const w = new RegExp(`"event": ?"show_receipt", ?"status": ?"[a-z_]+", ?"retrieval_id": ?"(${ID})"`).exec(l)
-        if (w) seen.add(w[1]!)
+        const q = new RegExp(`"timestamp": ?"([^"]{1,40})".*"receipt": ?"queued", ?"retrieval_id": ?"(${ID})", ?"receipt_call": ?([0-9]{1,17})`).exec(l)
+        if (q) { queued.set(`${q[2]} ${q[3]}`, Date.parse(q[1]!)); continue }
+        const w = new RegExp(`"event": ?"show_receipt", ?"status": ?"[a-z_]+", ?"retrieval_id": ?"(${ID})", ?"receipt_call": ?([0-9]{1,17})`).exec(l)
+        if (w) seen.add(`${w[1]} ${w[2]}`)
       }
     } catch { return null }
   }
   let n = 0
-  for (const [rid, t] of queued) { const age = nowMs - t; if (age >= 60_000 && age < 3600_000 && !seen.has(rid)) n++ }
+  for (const [key, t] of queued) { const age = nowMs - t; if (age >= 60_000 && age < 3600_000 && !seen.has(key)) n++ }
   return n
 }
 

@@ -6,7 +6,7 @@ import { parseBootstrapArgs } from '../lib/bootstrap_args'
 import { refreshUnbound } from '../handlers/context'
 import { localState, problemLine } from '../context/index'
 import { type Load, dataRoot, ensure, resolveContextOnce } from '../io/state'
-import { newReceiptCall, prepareForCall, settleCall } from '../handlers/show_receipt'
+import { NO_ANSWER, THROW, newReceiptCall, prepareForCall, settleCall } from '../handlers/show_receipt'
 import { search, searchCmd } from './search'
 import { patterns, patternsCmd } from './patterns'
 import { top, topCmd } from './top'
@@ -71,12 +71,12 @@ export async function runCommand($: any, L: Load, cmd: Cmd, args: string, mayApp
   // the read-only tune (no args / show) stays allowed
   const readOnly = cmd.name === 'tune' && /^(show)?$/.test(a.args.trim())
   if (AUTH_GUARDED[cmd.name] && !readOnly && await authHeld($, { root: await dataRoot($) })) return withHint(noAuthLine(AUTH_GUARDED[cmd.name]!))
-  const rc = newReceiptCall()  // /ace-search's receipt: settled only once its text is the command's answer
+  const rc = newReceiptCall('command')  // /ace-search's receipt: settled once its text is the command's answer; the host answers nothing after it (NO_ANSWER)
   const k: Kit = { c, args: a.args, cli: kitCli($, c), approved: a.approved && mayApprove, sess: () => ensure($, L).catch(() => null), parts: () => partsLine(L.health.parts, L.health.failed),
     ...(cmd.name === 'search' ? { shown: async (rid: unknown, logIds: unknown[], delivered: number) => { const s = await ensure($, L).catch(() => null); if (s) await prepareForCall($, rc, s, { rid, origin: 'command', logIds, delivered }) } } : {}) }
   const before = ((await $.state.get({ plugin: 'ace', key: 'pending' })) as any).value
-  try { const text = withHint(cap(await approveOrHint($, k, cmd, before, await dispatch($, cmd.name, k), p => bandAction($, L, p)))); void settleCall($, L, rc, true); return text }
-  catch (err) { void settleCall($, L, rc, false); return `ACE ▼ ${cmd.name} failed: ${String(err).slice(0, 300)}` }
+  try { const text = withHint(cap(await approveOrHint($, k, cmd, before, await dispatch($, cmd.name, k), p => bandAction($, L, p)))); rc.ctx = ''; void settleCall($, L, rc, NO_ANSWER); return text }
+  catch (err) { void settleCall($, L, rc, THROW); return `ACE ▼ ${cmd.name} failed: ${String(err).slice(0, 300)}` }
 }
 
 // A switch, not a table of functions: `$` reaches only function declarations (the mods loader's rule).

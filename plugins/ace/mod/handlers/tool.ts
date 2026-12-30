@@ -10,7 +10,7 @@ import { injectedContents } from '../lib/evidence'
 import { shownScoresOf, shownUpdate } from '../lib/state'
 import { fullStepsOn, hiddenFailure, toolRec } from '../lib/trace'
 import { startAction, actionAtEnd } from './action_trigger'
-import { type ReceiptCall, newReceiptCall, settleCall } from './show_receipt'
+import { type ReceiptCall, NO_ANSWER, newReceiptCall, settleCall } from './show_receipt'
 import { markDelivered } from '../io/usermsg'
 import { noteCheck, refusedBy, takeCall } from '../lib/refused'
 
@@ -18,7 +18,7 @@ import { noteCheck, refusedBy, takeCall } from '../lib/refused'
 // result's internal `handback` fields mention it), but it exists at runtime as `SubagentHandback({ message })`
 // for subagents: matched by name, the input read untyped.
 export const HANDBACK_TOOL = 'SubagentHandback'
-export async function lateInject($: any, L: Load, s: Sess, key: string, call?: ReceiptCall & { ctx?: string }): Promise<string | null> {
+export async function lateInject($: any, L: Load, s: Sess, key: string, call?: ReceiptCall): Promise<string | null> {
   const q = L.late.get(key)
   if (q === undefined) return null
   const query = q.text
@@ -84,7 +84,7 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
     if (s && typeof tu === 'string' && tu && LAUNCHING_TOOLS.has(e.tool as string) && (e.tool !== 'Bash' || (e as any).run_in_background === true)) { const tsid = (await readState($, s, key))?.task_session_id; if (typeof tsid === 'string' && tsid) await noteLaunch($, L, s, 'tools', tu, { task_session_id: tsid, key, tool: e.tool as string }) }
     if ((e.tool as string) === HANDBACK_TOOL && key !== 'main' && typeof (e as any).message === 'string') L.handback.set(key, (e as any).message)
   } catch { /* accumulation never breaks a tool call */ void noteSwallowed($, L, 'tool.accumulate') }
-  const contexts: string[] = [], lc: ReceiptCall & { ctx?: string } = newReceiptCall()
+  const contexts: string[] = [], lc: ReceiptCall = newReceiptCall('late')
   try {
     const late = s && !r.deny ? await lateInject($, L, s, key, lc) : null
     if (late) contexts.push(late)
@@ -92,6 +92,9 @@ export async function toolCall($: HookArgs<'tool.call'>[0], L: Load, e: HookArgs
     if (a) contexts.push(a)
   } catch { /* injection never breaks a tool call */ void noteSwallowed($, L, 'tool.inject') }
   const ret = contexts.length ? { ...r, context: [...(r.context ?? []), ...contexts] } : r
-  void settleCall($, L, lc, lc.ctx !== undefined && (lc.ctx === '' || contexts.includes(lc.ctx)))  // the late search's receipt: only for a context this return carries
+  // the late search's receipt: only for a context this return carries. The host answers nothing about a tool result's context (no later answer to
+  // inspect): this return is the furthest point the plugin can see (NO_ANSWER)
+  if (lc.ctx !== undefined && lc.ctx !== '' && !contexts.includes(lc.ctx)) lc.ctx = undefined
+  void settleCall($, L, lc, NO_ANSWER)
   return ret
 }

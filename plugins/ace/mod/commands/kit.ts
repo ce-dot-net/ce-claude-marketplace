@@ -62,7 +62,6 @@ export async function approveOrHint($: any, k: Kit, cmd: Cmd, before: any, text:
 }
 export { cap }
 export const oneLine = (t: unknown, n = 160) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
-export function patternLines(ps: any[]): string {
-  return ps.map((p, i) => `${i + 1}. ${oneLine(p.content, 400)}\n   ${p.domain ?? '-'} · ${p.section ?? '-'} · reward ${p.cumulative_v15_reward ?? 0}`
-    + (p.match_factors?.bandit_rank ?? p.bandit_rank ? ` · rank ${p.match_factors?.bandit_rank ?? p.bandit_rank}` : '')).join('\n')
-}
+export const patternLine = (p: any, i: number) => `${i + 1}. ${oneLine(p.content, 400)}\n   ${p.domain ?? '-'} · ${p.section ?? '-'} · reward ${p.cumulative_v15_reward ?? 0}`
+    + (p.match_factors?.bandit_rank ?? p.bandit_rank ? ` · rank ${p.match_factors?.bandit_rank ?? p.bandit_rank}` : '')
+export function patternLines(ps: any[]): string { return ps.map(patternLine).join('\n') }

@@ -24,10 +24,10 @@ export async function prepareReceipt($: any, s: Sess, a: Note): Promise<Prepared
     return { origin: a.origin, rid: a.rid, ids, ...(a.tsid ? { tsid: a.tsid } : {}) }
   } catch { return null }
 }
-// the entry and its row. byCall: a hook call's own note (handlers settle it): its rows carry the retrieval id and a same pair already queued says
+// the entry and its row. callId (byCall): a hook call's own note (handlers settle it): its rows carry the retrieval id and a same pair already queued says
 // `duplicate`, so every such note ends in exactly one row (the doctor's unwritten count). True = past the gates (the point where the drain starts).
-async function writeReceipt($: any, L: Load, s: Sess, p: Prepared, byCall: boolean): Promise<boolean> {
-  const tag = byCall ? { retrieval_id: p.rid } : {}
+async function writeReceipt($: any, L: Load, s: Sess, p: Prepared, callId?: number): Promise<boolean> {
+  const byCall = callId !== undefined, tag = byCall ? { retrieval_id: p.rid, receipt_call: callId } : {}
   if (p.skip) { await receiptRow($, s, 'skipped', { ...tag, reason: p.skip, origin: p.origin }); return false }
   const rid = p.rid, ids = p.ids
   await enqueue(L, `receipt:${s.root}`, async () => {
@@ -55,17 +55,33 @@ async function writeReceipt($: any, L: Load, s: Sess, p: Prepared, byCall: boole
 export async function noteReceipt($: any, L: Load, s: Sess, a: Note): Promise<void> {
   try {
     const p = await prepareReceipt($, s, a)
-    if (p && await writeReceipt($, L, s, p, false)) void drainReceipts($, L, s)  // not awaited: a send never delays the prompt or the tool
+    if (p && await writeReceipt($, L, s, p)) void drainReceipts($, L, s)  // not awaited: a send never delays the prompt or the tool
   } catch { /* fail-open */ }
 }
-// A hook call that hands its context to the host LATER (prompt.submit, agent.spawn: through next(out); a tool's late inject and /ace-search: through its
-// return): the receipt is prepared during the call (memory only, no file, no row, no process start) and kept in THAT call's own object. The call settles it
-// itself once it knows: shown = the context really went out with the call's own return path; then the entry is written and drained after the hook. Not
-// shown (the hook fell back to the original prompt, next threw, the context was dropped): the note is discarded with one `show_receipt` row `not_shown`
-// (retrieval id, origin, no lesson ids, no text). A call's settle writes only its own notes. Settles run one after the other (L.receiptFlush); session.end
-// awaits them within its bound and counts what is still unwritten (`not_written`).
-export type ReceiptCall = { notes: { s: Sess; p: Prepared }[]; settled?: boolean }
-export const newReceiptCall = (): ReceiptCall => ({ notes: [] })
+// A hook call that hands its context to the host LATER (prompt.submit and agent.spawn through next(out); a tool's late inject and /ace-search through
+// their own return): the receipt is prepared during the call (memory only, no file, no row, no process start) in THAT call's own object, and the call
+// hands it, with the host's answer, to settleCall. shownBy below is the ONE place where "shown" is decided.
+// THE LIMIT: where the host gives an answer (a typed prompt), a receipt needs an answer that is no refusal and still holds our lessons; where the host
+// gives none (a sub-agent's start beyond the refusal, the late inject at a tool call's end, the search command), "handed over to the host" is the furthest
+// point the plugin can see, and the receipt stands.
+// Shown: written then (after the hook), drained. Not shown: discarded with one `show_receipt` row `not_shown` (retrieval id, call, origin; no lesson ids,
+// no text). A call's settle writes only its own notes; settles run one after the other (L.receiptFlush); session.end awaits them within its bound.
+export type ReceiptCall = { origin: Origin; notes: { s: Sess; p: Prepared }[]; ctx?: string; id: number; settled?: boolean }
+// the host's answer as the call has it: the value next(out) resolved to, THROW (next threw / the hook failed before handing over), or NO_ANSWER for the
+// origins whose context goes out in the plugin's own return (the host answers nothing about it)
+export const THROW = 'throw', NO_ANSWER = 'no_answer_origin'
+let seq = 0
+const LOAD_ID = Date.now() * 1000  // the hook call's own id: this load's start (ms) * 1000 + a counter, a number (never text); it tells two calls of one retrieval id apart
+export const newReceiptCall = (origin: Origin): ReceiptCall => ({ origin, notes: [], id: LOAD_ID + (++seq % 1000) })
+// ctx: the context the call handed on (set at its last step; '' = a receipt of "nothing shown"; undefined = the call never got there)
+export function shownBy(origin: Origin, ctx: string | undefined, answer: unknown): boolean {
+  if (ctx === undefined || answer === THROW) return false
+  const a: any = answer
+  if (origin === 'prompt') return !!a && typeof a === 'object' && !('drop' in a) && (ctx === '' || (Array.isArray(a.context) && a.context.includes(ctx)))  // PromptSubmitResult: { text, context? } | { drop }
+  if (origin === 'agent') return !!a && typeof a === 'object' && !a.deny && typeof a.agentId === 'string' && a.agentId !== ''  // AgentSpawnResult: { model, agentId? } | { deny }; no agentId = none started
+  if (origin === 'late' || origin === 'command') return answer === NO_ANSWER  // our own return is the furthest point visible
+  return false
+}
 export async function prepareForCall($: any, call: ReceiptCall | undefined, s: Sess, a: Note): Promise<'queued' | undefined> {
   if (!call) return undefined
   const p = await prepareReceipt($, s, a)
@@ -73,25 +89,28 @@ export async function prepareForCall($: any, call: ReceiptCall | undefined, s: S
   call.notes.push({ s, p })
   return p.skip ? undefined : 'queued'
 }
-export function settleCall($: any, L: Load, call: ReceiptCall, shown: boolean): Promise<void> {
+export function settleCall($: any, L: Load, call: ReceiptCall, answer: unknown): Promise<void> {
   if (call.settled || !call.notes.length) return L.receiptFlush ?? Promise.resolve()
   call.settled = true
+  const shown = shownBy(call.origin, call.ctx, answer)
   const notes = call.notes.splice(0)
   const pend = L.receiptPending ??= new Map()
   if (shown) for (const n of notes) pend.set(n, n.s)
   const p: Promise<void> = (L.receiptFlush ?? Promise.resolve()).then(async () => {
     for (const n of notes) {
       try {
-        if (!shown) { await receiptRow($, n.s, 'not_shown', { retrieval_id: n.p.rid, origin: n.p.origin }); continue }
-        if (await writeReceipt($, L, n.s, n.p, true)) void drainReceipts($, L, n.s)
+        if (!shown) { await receiptRow($, n.s, 'not_shown', { retrieval_id: n.p.rid, receipt_call: call.id, origin: n.p.origin }); continue }
+        if (await writeReceipt($, L, n.s, n.p, call.id)) void drainReceipts($, L, n.s)
       } catch { /* fail-open */ } finally { pend.delete(n) }
     }
   }).catch(() => {}).finally(() => { if (L.receiptFlush === p) L.receiptFlush = undefined })
   return L.receiptFlush = p
 }
 // session.end: the settles still running are awaited (bounded by the caller); what is still unwritten after that is counted, one row per session
+// UP TO: a settle that lost the 4 s race may still finish afterwards (the process lives on): the row never under-counts, it may over-count, so its field
+// says `count_up_to`
 export async function unwrittenAtExit($: any, L: Load): Promise<void> {
   const by = new Map<Sess, number>()
   for (const s of L.receiptPending?.values() ?? []) by.set(s, (by.get(s) ?? 0) + 1)
-  for (const [s, n] of by) await receiptRow($, s, 'not_written', { count: n })
+  for (const [s, n] of by) await receiptRow($, s, 'not_written', { count_up_to: n })
 }

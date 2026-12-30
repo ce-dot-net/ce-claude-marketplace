@@ -106,8 +106,8 @@ test('the search row says receipt queued with its retrieval id; the settle write
   const h = mk(on); await start($)
   await submit($); await end($)
   const s = h.rows().find((r: any) => r.event === 'search')
-  expect([s.receipt, s.retrieval_id]).toEqual(['queued', uuid(1)])
-  expect(h.rows().filter((r: any) => r.event === 'show_receipt' && r.retrieval_id === uuid(1)).map((r: any) => r.status)).toEqual(['enqueued'])
+  expect([s.receipt, s.retrieval_id, Number.isSafeInteger(s.receipt_call)]).toEqual(['queued', uuid(1), true])
+  expect(h.rows().filter((r: any) => r.event === 'show_receipt' && r.retrieval_id === uuid(1)).map((r: any) => [r.status, r.receipt_call])).toEqual([['enqueued', s.receipt_call]])
 })
 test('two prompts interleaved: each receipt carries only its own lessons', async ($, on) => {
   // two answers with disjoint lessons and log ids (1000s for uuid(1), 2000s for uuid(2))
@@ -131,5 +131,24 @@ test('session end while a settled receipt is still unwritten: one not_written ro
   for (let i = 0; i < 200 && !ended; i++) await h.clock.advance(4000)  // the 4 s bound, on the mock clock only
   await e
   expect(receiptFiles(h)).toEqual([])
-  expect(h.rows().filter((r: any) => r.event === 'show_receipt').map((r: any) => [r.status, r.count])).toEqual([['not_written', 1]])
+  // CHANGED (fix round): the field is count_up_to (was count): a settle that lost the race may still finish, so the row never under-counts
+  expect(h.rows().filter((r: any) => r.event === 'show_receipt').map((r: any) => [r.status, r.count_up_to])).toEqual([['not_written', 1]])
+})
+
+// the HOST'S answer decides (handlers/show_receipt.ts shownBy): next(out) resolves to the prompt that entered, or { drop }
+const statuses = (h: any) => h.rows().filter((r: any) => r.event === 'show_receipt').map((r: any) => r.status)
+test('next(out) resolves { drop } (a later hook or a settings hook blocked the prompt): no receipt, one not_shown row', async ($, on) => {
+  const h = mk(on, {}, 0, { submitAnswer: () => ({ drop: 'blocked by a settings hook' }) }); await start($)
+  await submit($); await end($)
+  expect([receiptFiles(h), statuses(h)]).toEqual([[], ['not_shown']])
+})
+test('next(out) resolves with a context that no longer holds ours (stripped by a lower hook): no receipt, one not_shown row', async ($, on) => {
+  const h = mk(on, {}, 0, { submitAnswer: (e: any) => ({ text: e.text, context: ['another plugin\'s block'] }) }); await start($)
+  await submit($); await end($)
+  expect([receiptFiles(h), statuses(h)]).toEqual([[], ['not_shown']])
+})
+test('next(out) resolves with ours among other blocks: the receipt is written', async ($, on) => {
+  const h = mk(on, {}, 0, { submitAnswer: (e: any) => ({ text: e.text, context: ['another plugin\'s block', ...(e.context ?? [])] }) }); await start($)
+  await submit($); await end($)
+  expect([receiptFiles(h).length, statuses(h)]).toEqual([1, ['enqueued', 'sent']])
 })

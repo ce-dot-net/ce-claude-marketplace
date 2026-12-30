@@ -7,7 +7,7 @@ import { nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '.
 import { SEARCH_MS, hitResult, reuseGet, reuseStore, search } from '../io/spawn'
 import { type Load, type Sess, readState, searchOrigin, updateState, uuid, type HookArgs, disabled, ensure } from '../io/state'
 import { injectedContents } from '../lib/evidence'
-import { type ReceiptCall, newReceiptCall, prepareForCall, settleCall } from './show_receipt'
+import { type ReceiptCall, THROW, newReceiptCall, prepareForCall, settleCall } from './show_receipt'
 import { type StateUpdate, shownScoresOf, shownUpdate } from '../lib/state'
 import { cpLen, skipReason, subagentBrief, subagentQuery } from '../lib/text'
 import { type SentForm, subagentSearch } from '../lib/search_text'
@@ -37,7 +37,7 @@ export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: s
     projectId: s.project, orgId: s.org, agentType, cohort: cohortLabel(r), hookMs: await $.clock.now() - t0, nowIso: await nowIso($),
     extra: { search_ms: sr.ms, pin_ms: sr.pinMs, pin_failed: sr.pinFailed || undefined, pin_skipped: sr.pinSkipped, context_chars: r.context?.length ?? 0, ...renderStats(r.context, r.gate, r.patterns.length, r.profile), ...serverFields(sr.resp),
       ...((r as any).arm ? { arm: (r as any).arm } : {}), ...r.fate, task_session_id: tsid, parent_task_id: parent ?? null, engine: sr.engine, engine_reason: sr.engineWhy, source: 'mod', ...extra,
-      ...(receipt ? { receipt, retrieval_id: sr.resp.retrieval_id } : {}) } }))
+      ...(receipt ? { receipt, retrieval_id: sr.resp.retrieval_id, receipt_call: call!.id } : {}) } }))
   return r
 }
 // A run whose prompt no hook can rewrite (a resume, a wake, a workflow placeholder): its own task, a fresh pin (§12),
@@ -64,7 +64,7 @@ export async function checkPlaceholder($: any, L: Load, s: Sess, agentId: string
   const tsid = (await readState($, s, agentId))?.task_session_id ?? null
   await relLog($, s, { timestamp: await nowIso($), event: 'workflow_placeholder', hook: 'SubagentStart', session_id: s.sessionId, agent_id: agentId, task_session_id: tsid, source: 'mod' })
 }
-export async function beforeSpawn($: any, L: Load, s: Sess, e: any, call?: ReceiptCall & { ctx?: string }) {
+export async function beforeSpawn($: any, L: Load, s: Sess, e: any, call?: ReceiptCall) {
   const t0 = await $.clock.now()
   const tsid = uuid()     // §12: every subagent is its own ACE session; the parent's id is correlation only
   const parent = await readState($, s, e.parentAgentId ?? 'main')
@@ -98,7 +98,7 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any, call?: Recei
 export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: HookArgs<'agent.spawn'>[1], next: HookArgs<'agent.spawn'>[2]) {
   for (const k of L.learnedTurns) if (!k.startsWith('main:')) L.learnedTurns.delete(k)  // a (re)spawned agent runs a new turn: its turn.complete learns once
   let out: any = e, pending: any = null
-  const call: ReceiptCall & { ctx?: string } = newReceiptCall()
+  const call: ReceiptCall = newReceiptCall('agent')
   try {
     const s = await ensure($, L)
     const forkSearch = String(await $.env.get('ACE_SUBAGENT_INJECT_FORKS') ?? '') === '1'
@@ -127,10 +127,10 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
       }
     }
   } catch { pending = null; out = e; call.ctx = undefined; void noteSwallowed($, L, 'agent.before') }
-  // the receipt only once next(out) RESOLVED, not denied, with the context still in the prompt it was given; else not_shown (handlers/show_receipt.ts)
-  let res: any
-  try { res = await next(out) } catch (err) { void settleCall($, L, call, false); throw err }
-  void settleCall($, L, call, call.ctx !== undefined && !!res && !res.deny && (call.ctx === '' || String(out?.prompt ?? '').includes(call.ctx)))
+  // the receipt with the host's answer (handlers/show_receipt.ts shownBy): started (agentId), not denied. The answer does not echo the prompt, so beyond
+  // the refusal "handed over to the host" is the furthest point visible
+  let res: any = THROW
+  try { res = await next(out) } finally { void settleCall($, L, call, res) }
   try {
     const s = L.sess
     if (pending && s && res.agentId && !res.deny) {

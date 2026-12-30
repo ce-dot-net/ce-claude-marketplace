@@ -340,6 +340,15 @@ line "ACE <version> is too old, please run /plugin update" (mod: the band, with 
 SessionStart message). Versions compare numerically, unknown forms are ignored. ACE never turns itself off, never
 updates itself and never fetches code because of it; it keeps learning. Shared cases: `tests-fixtures/client-policy`.
 
+### Show receipt: when a delivery counts as shown
+
+A show receipt (`POST /retrieval/{id}/shown`, `mod/handlers/show_receipt.ts`) names only lessons the plugin handed to the host with that
+hook call; one function (`shownBy`) decides it from the host's answer. Where the host gives an answer (a typed prompt), a receipt needs an
+answer that is no refusal and still holds our lessons; where the host gives none (a sub-agent's start beyond the refusal, the late inject
+at a tool call's end, the search command), "handed over to the host" is the furthest point the plugin can see, and the receipt stands.
+A receipt not written is visible: the search row says `receipt: queued` and every such call ends in one `show_receipt` row
+(`not_shown` when it was not shown); `/ace-doctor` counts the rest as `unwritten`.
+
 ### Hook topology (8.4.12: the mod only)
 
 There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hook any more; `.claude-plugin/plugin.json` `hooks` points at `mod/hooks.json`
