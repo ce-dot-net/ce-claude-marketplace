@@ -130,18 +130,26 @@ def adjacent_overlaps(body):
 
 
 def loose_builds(src):
-    """`new RegExp(` calls (to the end of their line) that map and join per-character pieces with a repeated class"""
-    bad = []
-    for line in src.splitlines():
-        k = line.find('new RegExp(')
-        if k >= 0 and '.map(' in line[k:] and '.join(' in line[k:] and re.search(r"\]\+|\]\*|\]\{\d+,\}|\\\\s\+|\\\\s\*", line[k:]):
-            bad.append(line.strip())
+    """`new RegExp(` calls (the text up to the balanced closing bracket, over lines; brackets inside strings are counted too) that map and join
+    per-character pieces with a repeated class"""
+    bad, k = [], src.find('new RegExp(')
+    while k >= 0:
+        depth, j = 0, k + len('new RegExp')
+        while j < len(src):
+            depth += {'(': 1, ')': -1}.get(src[j], 0)
+            if depth == 0: break
+            j += 1
+        call = src[k:j + 1]
+        if '.map(' in call and '.join(' in call and re.search(r"\]\+|\]\*|\]\{\d+,\}|\\\\s\+|\\\\s\*", call):
+            bad.append(' '.join(call.split()))
+        k = src.find('new RegExp(', k + 1)
     return bad
 
 
 def test_guards_catch_their_shapes():
     old_loose = "const loose = (p: string) => new RegExp([...p].map(c => c === ' ' ? `[\\\\s${ZW}]+` : c).join(''), 'i')"
     assert loose_builds(old_loose)
+    assert loose_builds("const loose = (p: string) => new RegExp([...p].map(c => c === ' ' ? `[\\\\s${ZW}]+` : c === \"'\" ? \"['\\\\u2019]\"\n  : c).join(''), 'i')")
     assert not loose_builds("const plain = (p: string) => new RegExp([...p].map(c => c === ' ' ? '\\\\s?' : c).join(''), 'i')")
     assert adjacent_overlaps(regex_literals(r"const m = /^\s*gitdir:\s*(.+?)\s*$/.exec(t)")[0])
     assert adjacent_overlaps(r'\[redacted(?::[^\]]*\s+)?\]')
