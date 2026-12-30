@@ -41,15 +41,17 @@ function hidden(t: string, o: string): Uint8Array | null {
 }
 test('differential: no character v8.4.30 hides is readable (key word cases, the matrix cells, the targeted cells)', () => {
   const texts = [...cases.map(c => c.input), ...cells().map((c: any) => c.input), ...TARGETED.cells.map((c: any) => c.in)].filter((t: unknown) => typeof t === 'string' && t)
-  const bad: string[] = []
+  const bad: string[] = [], T = { same: 0, discarded: 0, compared: 0 }  // discarded: v8.4.30's output the alignment helper cannot place (nothing is compared for it)
   for (const t of texts as string[]) {
     const r = released(t)
-    if (r === t) continue
+    if (r === t) { T.same++; continue }
     const mr = hidden(t, r), mn = hidden(t, redactSafe(t))
-    if (!mr) continue
+    if (!mr) { T.discarded++; continue }
+    T.compared++
     if (!mn) { bad.push('unplaced ' + JSON.stringify(t).slice(0, 60)); continue }
     for (let i = 0; i < t.length; i++) if (mr[i] && !mn[i]) { bad.push(JSON.stringify(t).slice(0, 60)); i = t.length }
   }
   expect(bad).toEqual([])
+  expect([texts.length, T]).toEqual([19424, { same: 924, discarded: 3, compared: 18497 }])  // today's numbers: 3 texts are not compared (their output cannot be placed)
   expect(texts.length).toBeGreaterThan(1000)
 })

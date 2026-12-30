@@ -27,13 +27,18 @@ function hidden(t: string, o: string): Uint8Array | null {
   return m
 }
 // the inputs on which a character v8.4.30 hides is readable here (or the output cannot be placed)
-function readableAgain(texts: string[]): string[] {
+// T counts what happened to every text: same (v8.4.30 left it alone), discarded (the alignment helper cannot place v8.4.30's output: nothing is compared), compared.
+// Every test pins its tally, so the comparable subset cannot shrink to nothing while the test stays green.
+type Tally = { same: number; discarded: number; compared: number }
+const newTally = (): Tally => ({ same: 0, discarded: 0, compared: 0 })
+function readableAgain(texts: string[], T: Tally = newTally()): string[] {
   const bad: string[] = []
   for (const t of texts) {
     const r = released(t)
-    if (r === t) continue
+    if (r === t) { T.same++; continue }
     const mr = hidden(t, r), mn = hidden(t, redactSafe(t))
-    if (!mr) continue
+    if (!mr) { T.discarded++; continue }
+    T.compared++
     if (!mn || mr.some((x, i) => x === 1 && mn[i] === 0)) bad.push(JSON.stringify(t).slice(0, 80))
   }
   return bad
@@ -54,14 +59,18 @@ const SEG_FORMS: ((w: string) => string)[] = [
 ]
 
 test('the reported inputs: a combining mark glued to a secret name, value on a later line', () => {
-  expect(readableAgain(['́salt:\n\nZq9xK7wP\n\nTAIL', 'x ́salt lautet:\n\nZq9xK7wP', 'DATABASE_́DSN: \n>-\n  Zq9xK7wP', 'DATABASE_̈DSN:\r\n  Zq9xK7wP'])).toEqual([])
+  const T = newTally()
+  expect(readableAgain(['́salt:\n\nZq9xK7wP\n\nTAIL', 'x ́salt lautet:\n\nZq9xK7wP', 'DATABASE_́DSN: \n>-\n  Zq9xK7wP', 'DATABASE_̈DSN:\r\n  Zq9xK7wP'], T)).toEqual([])
+  expect(T).toEqual({ same: 0, discarded: 1, compared: 3 })  // one of the four reported inputs is not compared today (its output cannot be placed): that stays one
 })
 
 test('mutated English / German key words and secret name segments, same-line and later-line forms', () => {
   const texts: string[] = []
   for (const w of EN) for (const m of mutate(w)) for (const f of FORMS) texts.push(f(m))
   for (const s of SEGS) for (const w of [s, s.toLowerCase()]) for (const m of mutate(w)) for (const f of [...SEG_FORMS, ...FORMS]) texts.push(f(m))
-  expect(readableAgain(texts)).toEqual([])
+  const T = newTally()
+  expect(readableAgain(texts, T)).toEqual([])
+  expect([texts.length, T]).toEqual([23136, { same: 19206, discarded: 1032, compared: 2898 }])  // today's numbers: a growing discarded share or a shrinking compared set is red
   expect(texts.length).toBeGreaterThan(20_000)
 })
 
@@ -81,10 +90,16 @@ const mutatedTexts = (base: string[]) => {
   return texts
 }
 const PARTS = 8
+const PART_TALLY: Tally[] = [
+  { same: 24178, discarded: 0, compared: 12470 }, { same: 34932, discarded: 0, compared: 19980 }, { same: 34996, discarded: 0, compared: 19940 }, { same: 34942, discarded: 0, compared: 19970 },
+  { same: 34942, discarded: 0, compared: 19970 }, { same: 34933, discarded: 0, compared: 19979 }, { same: 34994, discarded: 0, compared: 19918 }, { same: 35902, discarded: 216, compared: 18074 },
+]
 const partRange = (n: number, i: number) => [Math.floor(n * i / PARTS), Math.floor(n * (i + 1) / PARTS)] as const
 for (let i = 0; i < PARTS; i++) test(`mutated shared case and fixture inputs, part ${i + 1} of ${PARTS}`, () => {
   const base = sharedBase(), [from, to] = partRange(base.length, i)
-  expect(readableAgain(mutatedTexts(base.slice(from, to)))).toEqual([])
+  const T = newTally()
+  expect(readableAgain(mutatedTexts(base.slice(from, to)), T)).toEqual([])
+  expect(T).toEqual(PART_TALLY[i]!)  // today's numbers per part
 })
 test('mutated shared case and fixture inputs: the parts together are exactly the texts of the whole', () => {
   const base = sharedBase(), whole = mutatedTexts(base), parts: string[] = []
