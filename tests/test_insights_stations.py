@@ -873,7 +873,7 @@ def test_cli_prints_the_key_table_apart_and_says_why_no_program_test(tmp_path):
     with contextlib.redirect_stdout(o):
         ai.main(['--mode', 'stations', '--logs', str(log), '--transcripts', str(tmp_path), '--start', START, '--end', END, '--now', NOW])
     out = o.getvalue()
-    assert "Failed steps from the plugin's own failure keys" in out and 'a hash cannot be turned back into a program word' in out
+    assert "Repeated failed commands (not: mistakes), the plugin's own failure keys" in out and 'a hash cannot be turned back into a program word' in out
     assert st.K_SHOWN in out and M not in out and 'a' * 12 not in out
 
 
@@ -910,3 +910,47 @@ def test_short_answers_are_never_used_and_the_not_determinable_share_has_two_bas
             "plugin's token test on the answer's words") in txt
     assert 'not determinable (7): 2 of 9 main tasks (n < 20); of the 7 that could have said something (all but nothing to say): 2 (n < 20)' in txt
     assert 'learn-skipped main tasks from rows without shown_n / pointed_n: 3' in txt
+
+
+# ---------------- hand check of 21 cases: three faults and the table titles ----------------
+def test_an_end_row_written_before_the_step_is_no_end_of_the_unit(tmp_path):
+    rows = []
+    # the task's only execution row lies 30 s BEFORE the failed step: the unit's end is unknown
+    u = repeated(tmp_path, rows, 'eb', 'zed one', 'boom', [('lessons', T(2, 11, 59, 20), [(U(980), 'use `zed` with care')])],
+                 later_end=[X('eb-lt', T(2, 11, 59, 30), 'eb-l', used=[U(980)])])
+    ok = repeated(tmp_path, rows, 'ea', 'zed one', 'boom', [('lessons', T(2, 11, 59, 20), [(U(981), 'use `zed` with care')])],
+                  later_end=[X('ea-lt', T(2, 11, 59, 30), 'ea-l'), X('ea-lt', T(2, 12, 10), 'ea-l', used=[U(981)])])
+    res = st.stations(rows, sorted(str(x) for x in tmp_path.iterdir()), START, END, keyer=fake_keyer)
+    assert unit(res, u)['station'] == '7 no_end_row' and unit(res, ok)['station'] == 'B6'
+
+
+def test_a_used_lesson_naming_the_program_in_prose_counts(tmp_path):
+    rows = []
+    used = repeated(tmp_path, rows, 'pu', 'zed one', 'boom', [('lessons', T(2, 11, 59, 20), [(U(982), 'we call zed here only after a build')])],
+                    later_end=[X('pu-lt', T(2, 12, 10), 'pu-l', used=[U(982)])])
+    shown = repeated(tmp_path, rows, 'ps', 'zed one', 'boom', [('lessons', T(2, 11, 59, 20), [(U(983), 'we call zed here only after a build')])])
+    inword = repeated(tmp_path, rows, 'pw', 'zed one', 'boom', [('lessons', T(2, 11, 59, 20), [(U(984), 'the zedx tool and zed-like names')])],
+                      later_end=[X('pw-lt', T(2, 12, 10), 'pw-l', used=[U(984)])])
+    res = st.stations(rows, sorted(str(x) for x in tmp_path.iterdir()), START, END, keyer=fake_keyer)
+    assert (unit(res, used)['station'], unit(res, shown)['station'], unit(res, inword)['station']) == ('B6', st.B_OTHER, st.B_OTHER)
+
+
+NO_TOOL = '<tool_use_error>Error: No such tool available: GetTask. GetTask is not a tool you can call.</tool_use_error>'
+NO_INPUT = '<tool_use_error>InputValidationError: Bash failed due to the following issue: The required parameter `command` is missing</tool_use_error>'
+
+
+def test_a_call_the_host_never_ran_has_its_own_class_apart_from_failed_steps(tmp_path):
+    d = P(tmp_path, 'p-nr')
+    d.session('nr-e', [('call', T(1, 10), 'nr-u0', 'GetTask', '', NO_TOOL)], mtime=1)
+    d.session('nr-l', [('call', T(2, 12), 'nr-u1', 'GetTask', '', NO_TOOL), ('call', T(2, 12, 1), 'nr-u2', 'Bash', 'zed one', NO_INPUT)], mtime=2)
+    rows = [S('nr-et', T(1, 9, 59), 'nr-e'), X('nr-et', T(1, 10, 10), 'nr-e'), S('nr-lt', T(2, 11, 59), 'nr-l'), X('nr-lt', T(2, 12, 10), 'nr-l')]
+    res = st.stations(rows, [str(d.d)], START, END, keyer=fake_keyer)
+    assert {x['id']: x['station'] for x in res['units']} == {'nr-u0': st.NEVER_RAN, 'nr-u1': st.NEVER_RAN, 'nr-u2': st.NEVER_RAN}
+    assert st.NEVER_RAN == 'call that never ran' and res['read']['calls_that_never_ran'] == 3 and res['read'].get('failed', 0) == 0
+
+
+def test_the_repeated_failure_tables_say_a_failed_command_is_no_mistake(world):
+    rc, out, js = _cli(world, '--causes', str(world['causes']))
+    for kind in ('kind A', 'kind B', "the plugin's own failure keys"):
+        i = next(k for k, x in enumerate(out.splitlines()) if x.startswith('Repeated failed commands (not: mistakes), ' + kind))
+        assert out.splitlines()[i + 1] == '  a failed command is not a mistake: it can be waiting, a question or the work being checked'

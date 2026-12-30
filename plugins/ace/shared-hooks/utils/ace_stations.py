@@ -37,12 +37,17 @@ NOT_SENT = 'earlier occurrence not sent'
 B_NAMES, B_OTHER, B_NONE = 'a lesson naming the program was shown before the call', 'lessons were shown, none names the program', 'no lessons shown before the call'
 B_COMMON = 'program word too common to test'
 B_NOT_SHELL = 'not a shell step'  # a failed step of another tool (Read, Edit, an MCP tool ...): it has no program word
+NEVER_RAN = 'call that never ran'  # the host refused the call before running it: counted apart from failed steps
+# the host's own result texts for such a call (Claude Code 2.1.358: an unknown tool name, or input that failed the tool's check)
+_NEVER_RAN = re.compile(r'<tool_use_error>(?:Error: No such tool available: |InputValidationError)')
+REPEAT_TITLE = 'Repeated failed commands (not: mistakes), '
+REPEAT_NOTE = '  a failed command is not a mistake: it can be waiting, a question or the work being checked'
 K_SHOWN = 'lessons were shown before the step (which one, if any, was about it: not testable from a hash)'
 SHORT_POINTED, SHORT_NOT_POINTED, NOTHING = 'short answer: pointed to', 'short answer: not pointed to', 'nothing to say'  # learn skips, never 'used' / '5'
 ORDER_I = ('server returned nothing', NOTHING, '3', '4', LATE, '5', 'used', SHORT_POINTED, SHORT_NOT_POINTED) + tuple('7 ' + r for r in REASONS7)
 ORDER_A = (FIRST, SAME_SESSION, NOT_SENT, '1', '2', '3', '4', LATE, '5', '6') + tuple('7 ' + r for r in REASONS7)
 ORDER_K = (FIRST, SAME_SESSION, NOT_SENT, LATE, K_SHOWN, B_NONE) + tuple('7 ' + r for r in REASONS7)
-ORDER_B = (FIRST, SAME_SESSION, NOT_SENT, B_NOT_SHELL, B_COMMON, 'B5', 'B6', LATE, B_OTHER, B_NONE) + tuple('7 ' + r for r in REASONS7)
+ORDER_B = (NEVER_RAN, FIRST, SAME_SESSION, NOT_SENT, B_NOT_SHELL, B_COMMON, 'B5', 'B6', LATE, B_OTHER, B_NONE) + tuple('7 ' + r for r in REASONS7)
 TEST_DIRS = re.compile(r'^/(?:private/)?(?:tmp|var/folders|var/tmp)(?:/|$)')
 CAP = 65536            # every text is cut to 64 KiB before any pattern runs
 LINE_MAX = 16 << 20    # a transcript line longer than 16 MiB is skipped (counted)
@@ -241,14 +246,14 @@ class Log:
                 sent = (ev == 'execution' and r.get('learning_sent') is not False) or (ev == 'trace_sinked' and r.get('error') is None)
                 if ag is not None:
                     if ev == 'execution':
-                        self.ends_agent[(sid, ag)].append(r)
+                        self.ends_agent[(sid, ag)].append((t, r))
                     if ev == 'learn_skipped':
                         self.skip_agent.add((sid, ag))
                     if sent:
                         self.sent_agent[(sid, ag)].append(t)
                 elif tid and is_main(r):
                     if ev == 'execution':
-                        self.ends_task[(sid, tid)].append(r)
+                        self.ends_task[(sid, tid)].append((t, r))
                     if ev == 'learn_skipped':
                         self.skip_task.add((sid, tid))
                     if sent:
@@ -283,13 +288,12 @@ class Log:
         u = self.first_shown.get(sid, {}).get(i)
         return u is not None and u < t
 
-    def end_row(self, sid, tid=None, agent=None):
-        """(execution row or None, skipped): main = the task's last main execution; sub-agent = the execution of its agent id"""
-        if agent is not None:
-            ex = self.ends_agent.get((sid, agent), [])
-            return (ex[-1] if ex else None), (sid, agent) in self.skip_agent
-        ex = self.ends_task.get((sid, tid), [])
-        return (ex[-1] if ex else None), (sid, tid) in self.skip_task
+    def end_row(self, sid, tid=None, agent=None, t=None):
+        """(execution row or None, skipped): main = the task's last main execution; sub-agent = the execution of its agent id; only a row
+        written at or after t (the step) counts: an earlier one is no end of the unit"""
+        ex = self.ends_agent.get((sid, agent), []) if agent is not None else self.ends_task.get((sid, tid), [])
+        ex = [r for u, r in ex if t is None or u >= t]
+        return (ex[-1] if ex else None), ((sid, agent) in self.skip_agent if agent is not None else (sid, tid) in self.skip_task)
 
     def sent(self, sid, tid, agent, t_fail):
         """'sent' = an execution row with learning_sent not false, or a trace_sinked row without error, of the task (main) / of the agent id,
@@ -799,7 +803,7 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
         d['_lt'], d['_hit'] = [x[0] for x in d['lessons']], {}
     read['sessions'] = len({d['sid'] for d in trs if not d['sub']})
     read['sub_agents'] = sum(1 for d in trs if d['sub'])
-    fails = []
+    fails, never = [], []
     for d in trs:
         for c in d['calls']:
             if c['t'] is None:
@@ -811,6 +815,12 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
                 continue
             if inwin(c['t']):
                 read['tool_calls_in_window'] += 1
+            if c['is_error'] and _NEVER_RAN.match(c.get('result') or ''):  # never ran: no failed step, no repeat walk
+                if inwin(c['t']):
+                    read['calls_that_never_ran'] += 1
+                    never.append({'id': c['id'], 'kind': 'B', 't': iso(c['t']), 'version': version_at(c['t'], versions),
+                                  'group': SUBAGENT if d['sub'] else NOT_LINKED, 'station': NEVER_RAN})
+                continue
             if c['input'] is not None:
                 fails.append((d, c))  # may not be ok: the status decides below
     keys = keyer([{'tool': c['tool'], 'input': {'command': (c['input'] or {}).get('command')} if c['tool'] == 'Bash' else {}} for _, c in fails]) if (keyer and fails) else [None] * len(fails)
@@ -865,7 +875,7 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
                     for k in causes:
                         if fits(k, txt):
                             fitting[k['id']].add(i_)
-    units = []
+    units = list(never)
     key_failed = bool(keyer) and getattr(keyer, 'failed', False)
     for d, c in undecided:
         if inwin(c['t']):
@@ -908,7 +918,7 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
                 return '7 no_log_for_session'
             if not d['sub'] and main_tid is None:
                 return '7 task_not_found_for_call'
-            ex, sk = log.end_row(d['sid'], main_tid, d['agent'] if d['sub'] else None)
+            ex, sk = log.end_row(d['sid'], main_tid, d['agent'] if d['sub'] else None, t)
             if ex is None:
                 return '7 subagent_not_in_log' if d['sub'] and not sk else '7 learn_skipped' if sk else '7 no_end_row'
             if not isinstance(ex.get('used_ids'), list):
@@ -930,8 +940,16 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
                 continue
             w = _program(c['key'])
             t0, first = _first_hit(d, ('B', w), lambda txt, k_=c['key']: names_program(k_, txt))
+            word = re.compile(r'(?<![A-Za-z0-9_-])' + re.escape(w) + r'(?![A-Za-z0-9_-])')
+            t1, prose = _first_hit(d, ('Bw', w), lambda txt, r_=word: bool(r_.search(txt[:CAP])))  # the word anywhere: counts for USED lessons only
+            both = dict(prose)
+            for i_, v in first.items():
+                both[i_] = min(v, both.get(i_, v))
             if t0 is not None and t0 < t:
-                u['station'] = end_station(first)
+                u['station'] = end_station(both)
+                continue
+            if t1 is not None and t1 < t and end_station(prose) == 'B6':  # a used lesson names it in prose
+                u['station'] = 'B6'
                 continue
             late, tmiss, path = log.in_flight(d['sid'], main_tid, t) if has_log and main_tid else (False, False, None)
             if late:
@@ -1200,6 +1218,8 @@ def result(res, timing_tab):
 def _lines(title, tab, days):
     tot = sum(v['n'] for v in tab.values())
     out = ['', title + ' (%d units; station | number | share | three example ids | by server version | by group)' % tot]
+    if title.startswith(REPEAT_TITLE):
+        out.append(REPEAT_NOTE)
     for stn, v in tab.items():
         name = '%s (%d days)' % (stn, days) if stn == FIRST else stn
         out.append('  %-45s %5d  %6s  %s  | %s | %s' % (name, v['n'], '%.1f%%' % (100 * v['share']) if v.get('share') is not None else '-',
@@ -1240,9 +1260,9 @@ def render(out, header, days=30):
     lines.append('  not determinable (7): %d of %d main tasks %s; of the %d that could have said something (all but %s): %d %s' % (
         n7, n_all, _pct(n7, n_all), n_can, NOTHING, n7, _pct(n7, n_can)))
     for kind, tab in out['units_by_station'].items():
-        name = ("Failed steps from the plugin's own failure keys (failed_keys on task end rows, every tool; equal hash = the same step key on this machine; "
+        name = REPEAT_TITLE + ("the plugin's own failure keys (failed_keys on task end rows, every tool; equal hash = the same step key on this machine; "
                 "a hash cannot be turned back into a program word, so no 'names the program' test here)") if kind == 'K' else \
-            'Repeated mistakes, kind A (hand-made causes)' if kind == 'A' else 'Failed steps, kind B (the plugin\'s step key; %s, %s and %s together = no lesson about this key was shown or returned; %s and %s apart)' % (LATE, B_OTHER, B_NONE, B_COMMON, B_NOT_SHELL)
+            REPEAT_TITLE + 'kind A (hand-made causes)' if kind == 'A' else REPEAT_TITLE + 'kind B (the plugin\'s step key; %s, %s and %s together = no lesson about this key was shown or returned; %s and %s apart)' % (LATE, B_OTHER, B_NONE, B_COMMON, B_NOT_SHELL)
         lines += _lines(name, tab, days)
     r = out['read']
     lines += ['', 'Read: ' + ', '.join('%s %d' % kv for kv in sorted(r.items()))]
