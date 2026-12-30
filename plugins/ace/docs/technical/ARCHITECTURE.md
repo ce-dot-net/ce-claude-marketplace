@@ -332,6 +332,15 @@ There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hoo
 | session.end | `handlers/session.ts` | removes the session dir unless a learn lock is fresh |
 | command.run | `handlers/command.ts` | every `/ace-*` command (`commands/index.ts`, registered by `registerCommands`) |
 
+**Fired counters** (`io/parts.ts`, counts and names only, per-load memory): every registration above (a glob also under the concrete event)
+and four background jobs (`job.heartbeat`, `job.receipt_drain`, `job.learn_dispatch`, `job.vote_send`) count entries, the last entry and the
+slowest call. The registered set is named in `register.ts` before any hook fires. `/ace-doctor`: `parts    ✓ N of M seen in this session ·
+never seen: …` (at most 12 names, then `+N more`; ✗ only for a part with a caught failure; a call another plugin answers first never
+reaches ACE and is not counted). Row `mod_parts` (`parts` {name: {n, slow_ms}}, `never`, `registered`, `seen`, `failed`, `ended`): one at
+`session.end` (`ended: session_end`, or `unload`); the heartbeat (every 120 s) copies the counts to `mod-parts.json` in the session folder,
+and the stale scan writes that file as the session's row with `ended: no_end`, once (the file goes with it). Lost: the counts after the last
+heartbeat; a session shorter than one heartbeat leaves no row. `/ace-insights` prints one `mods:` line from these rows.
+
 The search during work (`handlers/action_trigger.ts`, from tool.call) starts before `next(e)`, so before the permission decision: a command
 that is then refused or declined has still been sent as its redacted query (with full steps off, as its first word). For a Bash step, with full steps on (`fullStepsEnabled`, the learn trace's
 reading) the whole command after `redactSafe`, cut to 400 code points; with full steps on no task text is sent. With full steps off the v8.4.30 text:

@@ -10,7 +10,7 @@ import { dataRoot, readSwitch } from '../io/state'
 import { CLIENT_POLICY_FILE, clientPolicyLine } from '../lib/cohort'
 // Local checks plus one status call: binding (source, path, tried, warnings), CLI, auth/server, global projectId warning.
 export const doctor: Cmd = { name: 'doctor', md: 'ace-doctor', description: 'Diagnose binding, CLI, login and server' }
-export async function doctorCmd($: any, { c, cli }: Kit): Promise<string> {
+export async function doctorCmd($: any, { c, cli, parts }: Kit): Promise<string> {
     const out: string[] = []
     const cc: any = c
     out.push(cc.bound ? `binding  ✓ ${cc.projectId} (org ${cc.orgId}) via ${cc.source}${cc.path ? ` · ${cc.path}` : ''}`
@@ -23,6 +23,7 @@ export async function doctorCmd($: any, { c, cli }: Kit): Promise<string> {
     out.push(`log root ${c.root}`)
     out.push(await logCounts($, `${c.root}/.claude/data/logs`))
     out.push(await healthLines($, `${c.root}/.claude/data/logs`))
+    if (parts) { try { out.push(parts()) } catch { /* the other lines stand */ } }  // this load's hooks and jobs: seen, never seen, failed
     out.push(...await lifeLines($, await dataRoot($)))  // 8.4.12: refused process.run, earlier sessions that never ended
     out.push(await deadLines($, await dataRoot($)))
     const root = await dataRoot($), now = await $.clock.now()

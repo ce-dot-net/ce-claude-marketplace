@@ -102,6 +102,20 @@ test('(P1) the slowest call is kept in milliseconds, the count saturates, the ne
   expect(listed).toContain(`+${P.reg.size - 1 - 12} more`)
 })
 
+test('(P3) /ace-doctor prints the parts line of the current load: session.start seen, session.compact never seen', async ($, on) => {
+  host(on)
+  await start($)
+  const t = (await $.command.run({ command: 'ace-doctor', args: '', origin: { kind: 'composer' } } as any)).text as string
+  const line = t.split('\n').find(l => l.startsWith('parts    '))!
+  expect(line).toBeDefined()
+  expect(/✓ \d+ of \d+ seen in this session/.test(line)).toBe(true)
+  expect(/never seen: [^(]*session\.compact/.test(line)).toBe(true)
+  expect(/never seen: [^(]*session\.start\b/.test(line)).toBe(false)
+  expect(/never seen: [^(]*command\.run/.test(line)).toBe(false)
+  expect(line).toContain('(a call another plugin answers first never reaches ACE and is not counted)')
+  expect(/ of 22 seen/.test(line)).toBe(true)  // 18 registrations of register.ts + 4 background jobs
+})
+
 test('(P2) session.end writes ONE mod_parts row: counts and names only, plugin_version, ended session_end', async ($, on) => {
   const h = host(on, { files: { [MANIFEST]: '{"name":"ace","version":"9.8.7"}' } })
   await start($)

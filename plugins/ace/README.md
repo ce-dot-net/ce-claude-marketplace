@@ -492,7 +492,7 @@ Your token expired. Run `/ace-configure` to update.
 ### Hook not firing
 
 The mod is the only hook chain (`.claude-plugin/plugin.json` `hooks` points at `mod/hooks.json`). Run `/ace-doctor`: it shows the mod's health
-(failed hooks, an earlier session that never ended, a refused process start).
+(failed hooks, an earlier session that never ended, a refused process start) and the `parts` line: which hooks and background jobs ran in this session and which were never seen.
 
 ## 🔄 Migration from v4.x
 

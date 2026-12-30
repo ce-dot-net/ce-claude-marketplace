@@ -773,7 +773,30 @@ def generate_text_report(entries, hours: int = 12, splits=None, sink=None) -> st
     out.append("Rejections: rejections %d (downvotes sent %d)" % (len(rej), sum(1 for e in rej if e.get("downvote_sent"))))
     out.append("Binding: context: " + (", ".join("%s %d" % kv for kv in ctx.most_common()) or "none"))
     out.append("Domain shift: domain-shift cache hits: %d/%d" % (sum(1 for e in ds if e.get("cache_hit") is True), len(ds)))
+    out.append(mods_line(recent, hours))
     return "\n".join(out)
+
+
+_PART_RE = re.compile(r"^[a-zA-Z.*_]{3,40}$")
+
+
+def mods_line(rows, hours) -> str:
+    """the mod's fired counters (mod_parts rows, one per session end or per session without a proper end): parts seen, sessions, failures,
+    names never seen in any session. M = the most parts a row registered; never seen in any session = in the never list of every row."""
+    mp = [e for e in rows if e.get("event") == "mod_parts"]
+    if not mp:
+        return "mods: no mod_parts rows in the last %dh (older plugin, or no session ended yet)" % hours
+    m = max([_int(e.get("registered")) or 0 for e in mp] or [0])
+    nev = None
+    for e in mp:
+        names = {n for n in (e.get("never") if isinstance(e.get("never"), list) else []) if isinstance(n, str) and _PART_RE.match(n)}
+        nev = names if nev is None else nev & names
+    nev = sorted(nev or [])
+    sids = {_sid(e.get("session_id")) for e in mp} - {None}
+    failed = {_sid(e.get("session_id")) for e in mp if (_int(e.get("failed")) or 0) > 0} - {None}
+    no_end = {_sid(e.get("session_id")) for e in mp if e.get("ended") == "no_end"} - {None}
+    return "mods: %d of %d parts seen in the last %dh in %d sessions, %d with a failure; never seen in any session: %s; sessions without a proper end: %d" % (
+        max(0, m - len(nev)), m, hours, len(sids), len(failed), ", ".join(nev) or "none", len(no_end))
 
 
 # ---------------------------------------------------------------------------
@@ -1490,7 +1513,7 @@ _KNOWN_EVENTS = {"search", "execution", "domain_shift", "learn_dispatched", "tra
                  "search_cache_hit", "search_cache_miss", "search_cache_store", "search_cache_store_failed", "context", "learn_retry", "learn_parked",
                  "rejection_detected", "declaration", "reaction_seen", "rejection_check", "upvote_check", "learn_requeued", "learn_expired", "action_trigger",
                  "turn_end", "session_end", "session_folder_removed", "session_folder_kept", "machine_task_closed_by_peer",
-                 "user_message_check", "vote_row_shown", "show_receipt"} | set(_VOTE_EVENTS)
+                 "user_message_check", "vote_row_shown", "show_receipt", "mod_parts"} | set(_VOTE_EVENTS)
 
 
 def midturn_block(rows) -> list:
