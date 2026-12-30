@@ -20,7 +20,7 @@ KEPT_SCRIPTS = ["ace-python", "ace_statusline.sh"]
 # The INDEPENDENT inventory of the kept Python (hard-coded, never derived from the files present). Every module here must exist on disk, every .py on disk
 # must be listed, and every import of every kept file must be stdlib or listed.
 LOCAL = {"ace_trace_queue", "ace_cli_installer", "ace_insights_analyzer", "ace_graph_builder", "ace_requeue_dead", "ace_cli", "ace_engine", "ace_env",
-         "ace_project_context", "ace_relevance_logger", "plugin_data_dir", "trace_truncate"}
+         "ace_project_context", "ace_relevance_logger", "ace_stations", "plugin_data_dir", "trace_truncate"}
 
 
 def _imported(path):
