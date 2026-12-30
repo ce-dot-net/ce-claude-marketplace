@@ -10,7 +10,9 @@
    quantifiers such as `(a+)+`; an atom pair separated by anything but group brackets (`\\s*,?\\s*` is not seen); classes Python cannot
    translate (`\\p{..}` is read as a letter or digit class).
 2. The quadratic spots fixed since the 2026-12-30 survey (its eleven, two of the git config, and the third round: the time-saved phrase, the fake-reply
-   cut, the diff-stat counts, the CLI version, the trailing whitespace of typed arguments, the .env line's trailing '=', the home path's slashes): each old pattern (or the old loop), as a literal string, no longer occurs in its file.
+   cut, the diff-stat counts, the CLI version, the trailing whitespace of typed arguments, the .env line's trailing '=', the home path's slashes; round 4: the learn line's minutes, the
+   trailing slashes of model paths and env values, the stale-check lesson trims). The guard against a revert where a growth test is blind (bun's
+   fast path for a non-global trailing-whitespace replace: lib/approved.ts, io/usermsg.ts) is this list: each old pattern (or the old loop), as a literal string, no longer occurs in its file.
    Compared with ALL whitespace removed from both sides, so a re-added pattern with other spacing (or split over lines) is still seen.
 What it cannot catch, plainly: a pattern rebuilt in another form (another class order, other escapes, a `new RegExp('...')` string or `RegExp(`
 without `new`, a per-character piece made in a helper function, a `split().join()` builder); the loose-shape rule (a) and the overlap rule (b) read
@@ -41,8 +43,19 @@ EXTRA = {  # second literals of files already listed above
     'lib/trace.ts': [r'/(\d+)\s+insertions?\(\+\)/', r'/(\d+)\s+deletions?\(-\)/'],
     'lib/redact.ts': [r'/[ \t]*=[ \t]*$/'],
 }
-for _f, _olds in EXTRA.items():
-    OLD_SPOTS[_f] = OLD_SPOTS[_f] + _olds
+ROUND4 = {  # the minutes of the learn line, the trailing-slash trims of model paths and env values, the stale lesson trims
+    'ui/status.ts': [r'/(\d+)\s*m/'],
+    'lib/trace.ts': [r".replace(/\/+$/, '')"],
+    'io/usermsg.ts': [r".replace(/\/+$/, '')"],
+    'handlers/action_trigger.ts': [r".replace(/\/+$/, '')"],
+    'lib/update.ts': [r".replace(/\/+$/, '')"],
+    'handlers/turn.ts': [r".replace(/\/+$/, '')"],
+    'handlers/permission.ts': [r".replace(/\/+$/, '')"],
+    'lib/stale.ts': [r'/[.!?]+$/', r'/\S+$/'],
+}
+for _extra in (EXTRA, ROUND4):
+    for _f, _olds in _extra.items():
+        OLD_SPOTS[_f] = OLD_SPOTS.get(_f, []) + _olds
 NO_WS = re.compile(r'\s+')
 
 

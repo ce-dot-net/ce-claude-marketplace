@@ -117,6 +117,8 @@ test('round 3: each rewrite is linear on its old worst input', () => {
   expectLinear(f => { const k = Math.floor(15_000 * f); return '{label'.repeat(k) + '}'.repeat(k) }, stripFakeReply, 'stripFakeReply: one level cut per old round')
   expectLinear(f => '1'.repeat(Math.floor(200_000 * f)) + 'x', parseDiffStat, 'parseDiffStat: digit run')
   expectLinear(f => '1'.repeat(Math.floor(200_000 * f)) + 'x', cliChecksTopology, 'version: digit run')
+  // blind to a revert in bun: its non-global replace of a trailing-whitespace pattern has a fast path (the quadratic shows through exec/test and in
+  // node). The guard against a revert is the source test's literal list (tests/test_slow_patterns_source.py, lib/approved.ts).
   expectLinear(f => ' '.repeat(Math.floor(200_000 * f)) + 'a --approved', stripApproved, 'stripApproved')
   expectLinear(f => 'A' + ' '.repeat(Math.floor(200_000 * f)) + 'x', cutTrailingAssign, 'cutTrailingAssign')
   expectLinear(f => 'u:x:1:1::/' + '/'.repeat(Math.floor(200_000 * f)) + 'a:/bin/sh', acctHome, 'acctHome')
