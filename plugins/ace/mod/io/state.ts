@@ -341,7 +341,7 @@ export function sw($: any, s: Sess, file: string) { return readSwitch($, s.root,
 // readers count a switch for 7 days (lib/cohort.ts SWITCH_MAX_AGE_S), so a daily refresh keeps an unchanged value well inside that.
 export const SWITCH_REFRESH_S = 86400
 const canon = (v: unknown) => JSON.stringify(v, (_k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : x)
-async function writeSwitch($: any, s: Sess, file: string, body: { at: number } & object) {
+async function writeSwitch($: any, s: Sess, file: string, body: { at: number; [k: string]: unknown }) {
   const p = `${s.root}/${switchFileFor(file, s.org, s.project)}`, { at, ...value } = { ...body, org: s.org ?? null, project: s.project }
   let d: any
   try { d = JSON.parse((await readText($, p)) as string) } catch { /* missing or broken: written */ }
