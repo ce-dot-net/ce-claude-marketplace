@@ -141,8 +141,7 @@ credential, authorization, api key, `*_KEY`, pass) followed by `:` or `=` redact
 line and on to the next blank line (at most 500 characters), so quotes, escapes, `$(...)` and backticks in the value
 never end it; inside a `scheme://` token (a URL query) the value ends at `&`, `#` or whitespace. After the German word for key
 (`Schlüssel`) only the value goes: a quoted value to its closing quotation mark (also `„…“`, `‚…‘`, `»…«`), else the rest of
-its line, or the block directly under the word (a value whose line continues, with an open bracket, a trailing backslash or a
-here-doc opener, or whose closing quote is ambiguous keeps the block); a secret a few lines below it with no key word of its own is no longer covered. `--password`/`--token`/
+its line, or the block directly under the word; a secret a few lines below it with no key word of its own is no longer covered. `--password`/`--token`/
 `--secret`/`--api-key`, `mysql`/`sshpass`/`7z -p`, `zip`/`unzip -P`, `ssh-keygen -N`, `openssl -k`/`-pass`/`-passin`/
 `-passout`, `htpasswd`, curl/wget `-u user:pass` and `Bearer` redact to the end of the line; `Cookie:`/`Set-Cookie:`/
 `X-*-Token:`/`X-API-Key:` headers are keys; the `echo`/`printf` stage piped into `--password-stdin`/`--with-token` is

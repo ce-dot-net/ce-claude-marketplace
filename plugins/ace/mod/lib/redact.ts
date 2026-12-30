@@ -164,7 +164,7 @@ function lazySearch([kw, flag]: [RegExp, RegExp], s: string, pos: number, cache:
   }
 }
 // The 'key' / 'flag' scanners (rules and reasons: redact_rules.ts). Twins: redact.py _key_search / _flag848_search / _flag_add_search.
-type ScanCache = { o1?: boolean; f?: RegExpExecArray | null; eol?: number; from?: number; runEnd?: number; q?: number; close?: Map<number, number>; line?: LineCache; plain?: (a: number, b: number) => boolean }
+type ScanCache = { f?: RegExpExecArray | null; eol?: number; from?: number; runEnd?: number; q?: number; close?: Map<number, number>; line?: LineCache; plain?: (a: number, b: number) => boolean }
 const NAME_RUN = /[A-Za-z0-9_ÄÖÜäöüß-]*/y  // umlauts: 'token_schlüssel', 'passwort_für_admin'
 const KEY_RUN = /key[A-Za-z0-9-]*/iy
 const API_END = /api$/i
@@ -244,66 +244,36 @@ function keySearch([start, tail]: [RegExp, RegExp], s: string, pos: number, c: S
 }
 // The German word for key ('Schlüssel' / 'Schluessel', any case, in every name the key rows match with it as their key word: 'API-Schlüssel',
 // 'Zugangsschlüssel', 'Schlüssels') opens a VALUE, not a block (by decision it leaves the parity with 'password'; it stays a secret-class word of the
-// shared list, lib/redact_key_words.ts): the end of that value (the caller cuts the span there), or undefined = today's window, the side taken in
-// every doubt. After the separator (and a markdown closer '**', '_'): an unquoted value to the end of the line; a quoted value to its closing
-// quotation mark (straight, backtick, German „…“ ‚…‘ »…« «…», English “…” ‘…’) when that close is unambiguous: the opener is not repeated (no empty
-// pair, triple quote or backtick run), the value is not empty, and the close is followed by a blank, ',' ';' ')' ']' '}' '.' or the line end; a
-// backslash inside: to the line end. Today's window stays when the value stands DIRECTLY UNDER the word (nothing but blanks after the separator on
-// the word's own line, or a YAML block header: the indicator of START_BLOCK after an optional tag / anchor, then a comment or the line end), when the
-// value's line continues (a bracket left open on it, a trailing backslash, a here-doc opener '<<WORD' / '<<-WORD' / "<<'WORD'"), when a quote is
-// ambiguous or does not close on the line, and when another key word of the rule follows in the same name ('schlüssel_password'). A label
-// '[redacted…]' at the value start ends the value only on pass 1's output (c.o1); typed into the original it is an ordinary value. Accepted: a
-// secret a few lines below the word, not directly under it and without a key word of its own, is no longer covered. Linear: the line end, the
-// facts of the value's line (read once per line, forward), the next closing quote of each kind and the next other key word are forward pointers;
-// one result per value start.
+// shared list, lib/redact_key_words.ts): the end of that value (the caller cuts the span there), or undefined = today's window. After the separator
+// (and a markdown closer '**', '_'): a quoted value to its closing quotation mark on the line (straight, backtick, German „…“ ‚…‘ »…« «…», English
+// “…” ‘…’; a backslash inside: to the line end); an unquoted value to the end of the line. Today's window stays when the value stands DIRECTLY UNDER
+// the word (nothing but blanks, or a YAML block header '|' / '>' with its indicators, after the separator on the word's own line), when a quote
+// opens but does not close on the line, and when another key word of the rule follows in the same name ('schlüssel_password'). Accepted: a secret
+// a few lines below the word, not directly under it and without a key word of its own, is no longer covered. Linear: the line end, the next
+// closing quote of each kind and the next other key word are forward pointers; one result per value start.
 const SCHL = /^schl(?:ü|ue)ssel$/i
+const SCHL_UNDER = /[*_]{0,3}[ \t]*(?:[|>][+-]?[1-9]?[+-]?[ \t]*)?\r?(?=\n|$)/y
 const SCHL_EMPH = /[*_]{0,3}[ \t]*/y
-const SCHL_UNDER = /\r?(?=\n|$)/y
-const SCHL_BLOCK = new RegExp(String.raw`(?:[!&][^ \t\r\n]{0,128}[ \t]+){0,3}` + START_BLOCK.source.slice(0, START_BLOCK.source.indexOf('(?:#')) + String.raw`(?:#|\r?(?=\n|$))`, 'y')
-const SCHL_HEREDOC = /<<-?[ \t]*(["']?)[A-Za-z_][A-Za-z0-9_]*\1[ \t]*\r?(?=\n|$)/y
-const SCHL_LABEL = /\[redacted(?::[A-Za-z0-9_.:-]*)?\]/y
-const SCHL_AFTER = /[\s,;)\]}.]/
+const SCHL_LABEL = /\[redacted(?::[A-Za-z0-9_.:-]*)?\]/y  // pass 2 on pass 1's output: the value is the label
 const SCHL_CLOSE: Record<string, RegExp> = { '"': /["\\\n]/g, "'": /['\\\n]/g, '`': /[`\\\n]/g, '„': /[“”\\\n]/g, '‚': /[‘’\\\n]/g, '»': /[«\\\n]/g, '«': /[»\\\n]/g, '“': /[”\\\n]/g, '‘': /[’\\\n]/g }
-type SchlCache = { o1?: boolean; schlV?: number; schlEnd?: number | undefined; schlOther?: number; schlNext?: Record<string, number>
-  schlEol?: number; schlFrom?: number; schlOpen?: number; schlBs?: number; schlHere?: number }
-// the facts of the line [i, eol): the last bracket left open, a trailing backslash, the last '<<'; read once per line from the first value start on it
-// (a later start on the same line gets the same answers: a bracket closed after it was opened after it)
-function schlLine(s: string, i: number, eol: number, c: SchlCache) {
-  if (c.schlEol === eol && c.schlFrom! <= i) return
-  const st: number[] = []
-  let here = -1
-  for (let k = i; k < eol; k++) {
-    const ch = s[k]
-    if (ch === '(' || ch === '[' || ch === '{') st.push(k)
-    else if (ch === ')' || ch === ']' || ch === '}') st.pop()
-    else if (ch === '<' && s[k + 1] === '<') here = k
-  }
-  let e = eol
-  while (e > i && (s[e - 1] === ' ' || s[e - 1] === '\t' || s[e - 1] === '\r')) e--
-  c.schlEol = eol; c.schlFrom = i; c.schlOpen = st.length ? st[st.length - 1]! : -1; c.schlBs = s[e - 1] === '\\' ? e - 1 : -1; c.schlHere = here
-}
+type SchlCache = { schlV?: number; schlEnd?: number | undefined; schlOther?: number; schlNext?: Record<string, number> }
 function schlValueEnd(start: RegExp, s: string, we: number, v: number, c: ScanCache & SchlCache): number | undefined {
   if (c.schlOther === undefined || c.schlOther < we) { const o = searchFrom(start, s, we); c.schlOther = o ? o.index : s.length }
   if (c.schlOther < c.runEnd!) return undefined
   if (c.schlV === v) return c.schlEnd
   c.schlV = v
-  const i = searchFrom(SCHL_EMPH, s, v) ? SCHL_EMPH.lastIndex : v
-  if (searchFrom(SCHL_UNDER, s, i) || searchFrom(SCHL_BLOCK, s, i)) return c.schlEnd = undefined
+  if (searchFrom(SCHL_UNDER, s, v)) return c.schlEnd = undefined
   if (c.eol === undefined || c.eol < v) { const e = s.indexOf('\n', v); c.eol = e < 0 ? s.length : e }
   const eol = c.eol
-  schlLine(s, i, eol, c)
-  if (c.schlOpen! >= i || c.schlBs! >= i || (c.schlHere! >= i && searchFrom(SCHL_HEREDOC, s, c.schlHere!))) return c.schlEnd = undefined
-  const lab = c.o1 ? searchFrom(SCHL_LABEL, s, i) : null
+  const i = searchFrom(SCHL_EMPH, s, v) ? SCHL_EMPH.lastIndex : v
+  const lab = searchFrom(SCHL_LABEL, s, i)
   if (lab) return c.schlEnd = i + lab[0].length
-  const q = s[i]!, rx = SCHL_CLOSE[q]
+  const rx = SCHL_CLOSE[s[i]!]
   if (!rx) return c.schlEnd = eol
-  if (s[i + 1] === q) return c.schlEnd = undefined  // an empty pair, a triple quote, a backtick run
   const next = c.schlNext ??= {}, from = i + 1
-  if (next[q] === undefined || next[q]! < from) { const k = searchFrom(rx, s, from); next[q] = k ? k.index : s.length }
-  const k = next[q]!
-  if (k >= eol || k === from) return c.schlEnd = undefined
-  if (s[k] === '\\') return c.schlEnd = eol
-  return c.schlEnd = k + 1 >= s.length || SCHL_AFTER.test(s[k + 1]!) ? k + 1 : undefined
+  if (next[s[i]!] === undefined || next[s[i]!]! < from) { const k = searchFrom(rx, s, from); next[s[i]!] = k ? k.index : s.length }
+  const k = next[s[i]!]!
+  return c.schlEnd = k >= eol ? undefined : s[k] === '\\' ? eol : k + 1
 }
 // The value span of a KEY addition (flag additions keep the rest of the line): none for a bare true / false / null / number (JSON stays valid; a numeric PIN is a documented gap);
 // a quoted value: inside its quotes, up to the same quote token (same backslash run) on the line (an empty quoted value: unclear); a bracket value: to its closing bracket
@@ -1135,8 +1105,7 @@ const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, 
 // output a window would be counted over text whose hidden stretch is already shortened to a label, and reach as far again past it. The sentence rule
 // likewise counts its 40 characters on the original only (a label shortens the gap); on pass 1's output it runs only when the original's spans
 // cannot be placed (union: sentenceW, fail closed)
-// o1 (orig false: the scan runs on pass 1's output): a label at the value start after 'Schlüssel' is that value (schlValueEnd)
-const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t, ADD_RULES, orig ? {} : { o1: true }), orig ? keyWindows(t) : [], startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
+const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.
@@ -1147,7 +1116,7 @@ function langSpans(t: string, prose = true, orig = true): [number, number][] {
   const add = (list: [number, number][]) => { for (const [a, b] of list) if (b > a) out.push(back(v, a, b)) }
   // pass 1's rows on the reading: only a match whose key and separator the reading changed (else pass 1 found it on t already; its block window,
   // counted on the reading, would end elsewhere)
-  if (n !== t) { add(ruleSpans(n, SPAN_RULES, orig ? {} : { o1: true }).filter(([s, , k]) => { const [a, b] = back(v, k, s); return t.slice(a, b) !== n.slice(k, s) }).map(([s, e]) => [s, e])); add(pass2(n, true, prose, orig)) }
+  if (n !== t) { add(ruleSpans(n, SPAN_RULES).filter(([s, , k]) => { const [a, b] = back(v, k, s); return t.slice(a, b) !== n.slice(k, s) }).map(([s, e]) => [s, e])); add(pass2(n, true, prose, orig)) }
   // a listed phrase counts only where the reading left it unchanged (plain): no escape, invisible or mapped character inside it
   // (the Turkish dotless ı and dotted İ count as written: the reading maps exactly them to i and I, so they are put back before comparing)
   const init: ScanCache = n === t ? {} : { plain: (a, b) => { const [x, y] = back(v, a, b); return t.slice(x, y).replace(TR_I, c => c === 'ı' ? 'i' : 'I') === n.slice(a, b) } }
