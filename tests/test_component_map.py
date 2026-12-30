@@ -8,6 +8,7 @@ the map in the same commit (docs/technical/ARCHITECTURE.md).
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,10 @@ GENERATED = re.compile(r"(^|/)__pycache__/|(^|/)\.in_use$")
 
 
 def tracked() -> list:
-    out = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", "plugins/ace"], capture_output=True, check=True).stdout
+    try:
+        out = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", "plugins/ace"], capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        pytest.fail("the component map test needs a git checkout: it lists the plugin's tracked files with git ls-files.", pytrace=False)
     names = [n[len("plugins/ace/"):] for n in out.decode("utf-8").split("\0") if n]
     return [n for n in names if not GENERATED.search(n)]
 
@@ -105,6 +109,12 @@ def test_a_named_file_that_does_not_exist_a_double_id_and_a_line_past_the_end_ar
     assert "ABSENT mod/gone.ts (%s)" % a["id"] in got
     assert "ID %s" % a["id"] in got
     assert any(x.startswith("CITE %s: mod/register.ts:999999 past the end" % a["id"]) for x in got)
+
+
+def test_without_a_git_checkout_it_says_so_in_one_sentence(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "REPO", tmp_path)
+    with pytest.raises(pytest.fail.Exception, match="needs a git checkout"):
+        tracked()
 
 
 def test_a_file_in_two_components_is_found(comps, files):
