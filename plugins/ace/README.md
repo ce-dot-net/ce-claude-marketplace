@@ -8,7 +8,7 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
 
 - **Every step in full (mod chain).** With the mod active (Claude Code with mod support), each tool call is a step with its
   complete input (`tool_input`) and output (`tool_response`), no 50-step limit and no per-step cut. Only the tool's own input keys are kept (an allowlist for the built-in tools;
-  for MCP and unknown tools their arguments without Claude Code's event and request fields). When a call's result has no text for the model, the step carries only named fields of the result for the tools listed in the code, and a fixed word (`[no text result]`) for all other tools; nothing Claude Code keeps for itself (paths of output files, ids of background work) is sent.
+  for MCP and unknown tools their arguments without Claude Code's event and request fields). When a call's result has no text for the model, the step carries only named fields of the result for the tools listed in the code, and a fixed word (`[no text result]`) for all other tools; nothing Claude Code keeps for itself (paths of output files, ids of background work) is sent The short result line of a connected or unknown tool (and of Grep / Glob without a file list) comes from the text the model read, never from the stored object; a failed or refused step's line is unchanged.
 - **Whole texts.** `task` (your request), `result.summary` (the closing answer or a subagent's handback report) are
   no longer cut to 2,000 / 4,000 characters. The mod does this.
 - **What a refused tool call sends depends on who refused it.** A call refused by another plugin's function hook (its

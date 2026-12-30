@@ -58,6 +58,9 @@ export function summarizeAction(tool: string, i: any): string {
 // Mirrors summarize_tool_response on the PostToolUse tool_response shape; the mod sees the tool's
 // structured result plus isError/deny, so failed and denied calls (which Python only sees via
 // PostToolUseFailure / not at all) are recorded too.
+// A table looked up by a tool / level name: its OWN keys only (a name like constructor or __proto__ is no entry).
+function ownGet<T>(t: Readonly<Record<string, T>>, k: string): T | undefined { return Object.prototype.hasOwnProperty.call(t, k) ? t[k] : undefined }
+
 export function summarizeResult(tool: string, res: any, isError = false, denied?: string, text?: string): string {
   if (denied) return 'Error: denied'  // round 6: a tool.call deny (another plugin's function hook) never sends its reason (it can echo the command); a refusal CC reports as a tool error (PreToolUse command hook, settings deny rule, auto-mode check) is isError and keeps its redacted text below
   // 8.1.3: secrets out before any cut
@@ -74,7 +77,7 @@ export function summarizeResult(tool: string, res: any, isError = false, denied?
   if (tool === 'Read') { const c = res.file?.content ?? res.content ?? ''; return `Read ${c ? c.split('\n').length : 0} lines` }
   if (tool === 'Bash' && exitCode(res)) return `Exit code ${exitCode(res)}`
   if (tool === 'Bash') { const first = String(res.stdout || '').split('\n')[0]!; return res.stdout ? (cut(first, 60) || 'Success') : 'Success' }
-  if (tool === 'Grep' || tool === 'Glob') { const f = res.filenames ?? res.files; return Array.isArray(f) ? `Found ${f.length} files` : cut(JSON.stringify(res), 100) }
+  if (tool === 'Grep' || tool === 'Glob') { const f = res.filenames ?? res.files; return Array.isArray(f) ? `Found ${f.length} files` : cut(typeof text === 'string' && text ? redactSafe(text) : JSON.stringify(res), 100) }  // no file list: the text the model read
   if (tool === 'Task' || tool === 'Agent') return 'Task completed'
   return cut(JSON.stringify(res), 100)
 }
@@ -403,7 +406,7 @@ export function offStep(tool: unknown, status: unknown, action: unknown, result:
   const act = st === 'denied' || a === `Denied ${t}` ? `Denied ${t}`
     : t === 'Bash' ? `Ran ${offCommand(a.includes(' :: ') ? a.slice(a.indexOf(' :: ') + 4) : a.startsWith('Ran ') ? a.slice(4) : '')}`  // the command part of the full label, or an off-form step again
     : t === 'Read' || t === 'Edit' || t === 'Write' ? (/^(Read|Edited|Wrote) /.test(a) ? a : t)
-    : OFF_WORD[t] ?? `Called ${t}`
+    : ownGet(OFF_WORD, t) ?? `Called ${t}`
   if (st !== 'ok' && st !== 'failed') return [act, st]
   const m = t === 'Bash' ? /^(?:(?:Error: )?Exit code |exit )(\d{1,3})(?!\d)/.exec(r)
     : st === 'ok' && t === 'Read' ? /^(?:Read )?(\d+) lines$/.exec(r) : st === 'ok' && (t === 'Grep' || t === 'Glob') ? /^(?:Found )?(\d+) files$/.exec(r) : null
@@ -447,7 +450,7 @@ const EVENT_KEYS = new Set(['tool', 'agentId', 'agent_id', 'toolUseId', 'tool_us
   'sessionId', 'session_id', 'toolName', 'tool_name', 'hookEventName', 'hook_event_name', 'permissionMode', 'permission_mode'])
 const stepInput = (tool: string, input: any) => {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return deepRedact(input ?? null)
-  const allow = TOOL_INPUT_KEYS[tool]
+  const allow = ownGet(TOOL_INPUT_KEYS, tool)
   return deepRedact(Object.fromEntries(Object.entries(input).filter(([k]) => allow ? allow.includes(k) : !EVENT_KEYS.has(k))))
 }
 // What the model saw: the result's text when there is one, else the structured result (resultView: named fields only); a denial is its message.
@@ -474,9 +477,11 @@ export const RESULT_FIELDS: Readonly<Record<string, readonly string[]>> = {
 }
 export const NO_TEXT_RESULT = '[no text result]'
 const own = (o: any, k: string) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, k)
-export function resultView(tool: string, res: any, text?: string): any {
-  if (hasText(text) || !res || typeof res !== 'object' || Array.isArray(res)) return res
-  const allow = own(RESULT_FIELDS, tool) ? RESULT_FIELDS[tool]! : null
+// with or without text: a tool in the table is read through its named fields only (status aside); outside the table the object is never read
+// (toolRec: the result line from the text the model read, else the fixed word)
+export function resultView(tool: string, res: any): any {
+  if (!res || typeof res !== 'object' || Array.isArray(res)) return res
+  const allow = ownGet(RESULT_FIELDS, tool)
   if (!allow) return NO_TEXT_RESULT
   const out: any = {}
   for (const f of allow) {
@@ -510,12 +515,14 @@ export function hiddenCounts(recs: { hf?: string }[]): { hidden?: { tests: numbe
 // refused_by; the text it keeps is the caller's choice (denied set: none; else the redacted command and reason, as any failed step)
 export function toolRec(tool: string, input: any, res: any, isError: boolean, denied: string | undefined, t0: number, t1: number, text?: string, full = true, by?: string): ToolRec {
   const status = stepStatus(tool, input, res, isError, denied, text)  // the status reads the host's object as handed over; the step's text only its named fields
-  res = resultView(tool, res, text)
+  const view = resultView(tool, res)
+  // the result line: a tool outside the table with text = the text's beginning (an error line already reads the text first: unchanged)
+  const line = hasText(text) && !ownGet(RESULT_FIELDS, tool) ? text : view
   // round 5 C1: a DENIED call (the user or a policy refused it) sends nothing of its input: no tool_input / tool_response, the
   // action names the tool only, no local haystack (ace_permission_denied.py: never ship the payload of a denied call)
-  if (denied) return offRec({ tool, action: `Denied ${tool}`, result: summarizeResult(tool, res, isError, denied, text), failed: false, denied: true, seen: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(by ? { refused_by: by } : {}) }, full)
-  const rec: ToolRec = { tool, action: summarizeAction(tool, input), result: summarizeResult(tool, res, isError, denied, text), failed: status !== 'ok', seen: true,
-    start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(full ? { input: stepInput(tool, input), output: stepOutput(res, text) } : {}) }  // round 8 I4: off = no payload work
+  if (denied) return offRec({ tool, action: `Denied ${tool}`, result: summarizeResult(tool, line, isError, denied, text), failed: false, denied: true, seen: true, start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(by ? { refused_by: by } : {}) }, full)
+  const rec: ToolRec = { tool, action: summarizeAction(tool, input), result: summarizeResult(tool, line, isError, denied, text), failed: status !== 'ok', seen: true,
+    start_ms: t0, end_ms: t1, ...stepKey(tool, input), ...(full ? { input: stepInput(tool, input), output: stepOutput(view, text) } : {}) }  // round 8 I4: off = no payload work
   if (status === 'interrupted') rec.intr = true
   if (by) { rec.denied = true; rec.failed = false; rec.refused_by = by }
   const hay = cpSlice(toolHaystack([input]), 2000)
@@ -525,7 +532,7 @@ export function toolRec(tool: string, input: any, res: any, isError: boolean, de
 
 // ---------- ace_after_task + trace_truncate ----------
 const EFFORT_WEIGHT: Record<string, number> = { auto: 1, low: 1, normal: 1, high: 1.5, xhigh: 2, max: 2 }
-export const effortWeight = (level: string) => EFFORT_WEIGHT[level] ?? 1
+export const effortWeight = (level: string) => ownGet(EFFORT_WEIGHT, level) ?? 1
 
 // Full steps (no per-step cut, no step-count cap; the server sets its own budgets). ONE hard safety cap against MiB monsters,
 // in pyDumps bytes (ensure_ascii: chars = bytes): env ACE_TRACE_HARD_CAP_BYTES, default 4 MiB (under ace_trace_queue MAX_FILE 5 MiB).

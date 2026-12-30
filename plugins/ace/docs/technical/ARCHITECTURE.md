@@ -118,7 +118,7 @@ sequences, run by both suites; tables in ONE place per chain, a test keeps them 
    host, present in recent versions of Claude Code only; the mod reads no words of the output. It never changes the status,
    `failed_steps`, `denied_steps` or `success`. With full steps off it is still sent (a closed word, not text). The host's key itself is
    never one of the named fields a step's `tool_response` / `result` is built from. The task end rows count it locally (`hidden`).
-   When a call's result has no text for the model, the step carries only named fields of the result for the tools listed in `lib/trace.ts` `RESULT_FIELDS`, and a fixed word (`[no text result]`) for all other tools; nothing Claude Code keeps for itself (paths of output files, ids of background work) is sent.
+   When a call's result has no text for the model, the step carries only named fields of the result for the tools listed in `lib/trace.ts` `RESULT_FIELDS`, and a fixed word (`[no text result]`) for all other tools; nothing Claude Code keeps for itself (paths of output files, ids of background work) is sent The short result line of a connected or unknown tool (and of Grep / Glob without a file list) comes from the text the model read, never from the stored object; a failed or refused step's line is unchanged.
 7. A failed step is recovered by a LATER successful step with the same key: Bash = the same key (2b); Edit, Write,
    MultiEdit, NotebookEdit = the same path (across those tools); any other tool, MCP tools included = the same tool name.
 8. `success` is false only when an unrecovered failed step is decisive, or the run's last step was interrupted.

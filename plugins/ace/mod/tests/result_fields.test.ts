@@ -5,7 +5,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { done, host, mainTask } from './helpers.ts'
-import { NO_TEXT_RESULT, RESULT_FIELDS, buildTrace, hiddenFailure, offStep, recStatus, summarizeAction, summarizeResult, toolRec } from '../lib/trace.ts'
+import { NO_TEXT_RESULT, RESULT_FIELDS, buildTrace, effortWeight, hiddenFailure, offStep, recStatus, summarizeAction, summarizeResult, toolRec } from '../lib/trace.ts'
 import { redactSafe } from '../lib/redact.ts'
 import { pyDumps } from '../lib/pyjson.ts'
 
@@ -62,7 +62,7 @@ test('strings, arrays and null: as before', () => {
 })
 
 // the released behaviour of a step with text: tool_response = the redacted text, result = summarizeResult on the whole object; every other field the same
-for (const tool of ['Bash', 'Read', 'mcp__srv__query', 'SomeNewTool', 'ToolSearch'])
+for (const tool of ['Bash', 'Read'])
   test(`${tool}: with text -> the whole step as released`, () => {
     const res = tool === 'Bash' ? { stdout: 'ok', stderr: '', interrupted: false } : { rows: 'R', query: 'q', matches: ['a'], file: { content: 'a\nb' } }
     const text = `line one ${SECRET}\nline two`
@@ -122,4 +122,69 @@ test('no leak through the host: Bash, Read, a connected tool and an unknown tool
   for (const c of h.modelCalls) add('model', c)
   for (const [p, v] of [...h.files.entries(), ...h.wrote.entries()]) add(`file:${p}`, String(v))
   expect([...seen]).toEqual([])
+})
+
+// a step WITH text: a tool outside the table (connected, unknown) and Grep / Glob without filenames build the result line from the text the model
+// read (redacted, cut as before), never from the object; a tool in the table reads its named fields only
+const LONG = `first words the model read ${SECRET} ` + 'z'.repeat(200)
+for (const [tool, res] of [['mcp__srv__query', { persistedOutputPath: '/Users/someone/.claude/x/PATHMARK_91', rows: 'R' }],
+  ['SomeNewTool', { persistedOutputPath: '/Users/someone/.claude/x/PATHMARK_91', unknownKey: 'UNKMARK_94' }],
+  ['Grep', { persistedOutputPath: '/Users/someone/.claude/x/PATHMARK_91', content: 'c' }],
+  ['Glob', { persistedOutputPath: '/Users/someone/.claude/x/PATHMARK_91' }],
+  ['mcp__srv__query', [{ persistedOutputPath: '/Users/someone/.claude/x/PATHMARK_91' }]]] as const)
+  test(`${tool}${Array.isArray(res) ? ' (array result)' : ''}: with text -> the result line is the beginning of the text, no key of the object`, () => {
+    const rec = toolRec(tool, {}, res, false, undefined, 0, 1, LONG)
+    expect(rec.result).toBe(summarizeResult(tool, LONG))  // the text path: redacted, cut at 100 code points plus "..."
+    expect([rec.result.startsWith('first words the model read '), rec.result.includes(SECRET), rec.result.length === 103, leaks(JSON.stringify(rec))]).toEqual([true, false, true, []])
+    expect(rec.output).toBe(redactSafe(LONG))
+  })
+test('ToolSearch with text: the result line reads its named fields only', () => {
+  const rec = toolRec('ToolSearch', {}, { persistedOutputPath: '/Users/someone/.claude/x/PATHMARK_91', query: 'q', matches: ['a'], total_deferred_tools: 9 }, false, undefined, 0, 1, 'text')
+  expect([rec.result, leaks(JSON.stringify(rec))]).toEqual(['{"query":"q","matches":["a"]}', []])
+})
+test('a failed connected tool with text: the error line from the text as before', () => {
+  const rec = toolRec('mcp__s__q', {}, { ...EXTRA() }, true, undefined, 0, 1, 'boom happened')
+  expect([rec.result, leaks(JSON.stringify(rec))]).toEqual(['Error: boom happened', []])
+})
+
+// a tool named like an inherited key of a plain object: built as an unknown tool, nothing throws
+for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty'])
+  test(`a tool named ${name}: the step as for an unknown tool`, () => {
+    const as = (r: any, n: string) => JSON.parse(JSON.stringify(r).split(JSON.stringify(n).slice(1, -1)).join('NAME'))
+    for (const [res, text] of [[{ rows: 'R', ...EXTRA() }, undefined], [{ rows: 'R' }, 'the text'], ['plain', undefined]] as const) {
+      const input = { a: 1, tool: name }
+      const rec = toolRec(name, input, res, false, undefined, 0, 1, text)
+      const ref = toolRec('SomeNewTool', { a: 1, tool: 'SomeNewTool' }, res, false, undefined, 0, 1, text)
+      expect(as(rec, name)).toEqual(as(ref, 'SomeNewTool'))
+      expect(as(toolRec(name, input, res, false, undefined, 0, 1, text, false), name)).toEqual(as(toolRec('SomeNewTool', { a: 1 }, res, false, undefined, 0, 1, text, false), 'SomeNewTool'))
+    }
+    expect(offStep(name, 'ok', name, 'x')).toEqual([`Called ${name}`, 'ok'])
+    expect(effortWeight(name)).toBe(1)
+    expect(pyDumps(T([toolRec(name, { a: 1 }, { rows: 'R' }, false, undefined, 0, 1)])).includes('"tool_input": {"a": 1}')).toBe(true)
+  })
+
+// failed and refused steps: the line exactly as before (the server reads its start). A machine error of a connected tool: "Error: " + the host's text
+for (const text of ['Connection refused: CONNMARK_96 at host', 'Error: already prefixed CONNMARK_96'])
+  test(`a connected tool's machine error "${text.slice(0, 18)}…": the line as before, "Error: " then the host's text`, () => {
+    const res = { persistedOutputPath: '/Users/someone/.claude/x/PATHMARK_91', rows: 'R' }
+    const rec = toolRec('mcp__x__y', {}, res, true, undefined, 0, 1, text)
+    expect(rec.result).toBe(summarizeResult('mcp__x__y', res, true, undefined, text))  // the released computation on the whole object
+    expect(rec.result).toBe('Error: ' + text)
+  })
+const DECLINES = ["The user doesn't want to proceed with this tool use. The tool use was rejected. PERSONMARK_77",
+  'Permission for this tool use was denied. The tool use was rejected. PERSONMARK_77',
+  "The user doesn't want to take this action right now. Stop what you are doing. PERSONMARK_77",
+  'The agent proposed a plan that was rejected by the user. PERSONMARK_77']
+test('a connected tool a person declined (the four host sentences): the closed form, no text', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), toolResult: (e: any) => /^d\d$/.test(e.tool_use_id)
+    ? { isError: true, text: DECLINES[Number(e.tool_use_id.slice(1))], result: { persistedOutputPath: '/Users/someone/.claude/x/PATHMARK_91' } } : undefined })
+  await mainTask($, h, [{ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' },
+    ...DECLINES.map((_, i) => ({ tool: 'mcp__x__y', q: 'QMARK_97', tool_use_id: `d${i}` }))])
+  await done($)
+  const t = h.trace(h.learns()[0]!)
+  for (const s of t.trajectory.slice(1)) {
+    expect([s.action, s.result, s.status, 'tool_input' in s, 'tool_response' in s]).toEqual(['Denied mcp__x__y', 'Error: denied', 'denied', false, false])
+  }
+  const body = JSON.stringify(t)
+  expect(['PERSONMARK_77', 'QMARK_97', 'PATHMARK_91'].filter(m => body.includes(m))).toEqual([])
 })
