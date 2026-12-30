@@ -1594,7 +1594,7 @@ _KNOWN_EVENTS = {"search", "execution", "domain_shift", "learn_dispatched", "tra
                  "search_cache_hit", "search_cache_miss", "search_cache_store", "search_cache_store_failed", "context", "learn_retry", "learn_parked",
                  "rejection_detected", "declaration", "reaction_seen", "rejection_check", "upvote_check", "learn_requeued", "learn_expired", "action_trigger",
                  "turn_end", "session_end", "session_folder_removed", "session_folder_kept", "machine_task_closed_by_peer",
-                 "user_message_check", "vote_row_shown", "show_receipt", "mod_parts"} | set(_VOTE_EVENTS)
+                 "user_message_check", "vote_row_shown", "show_receipt", "mod_parts", "compaction"} | set(_VOTE_EVENTS)
 
 
 def midturn_block(rows) -> list:

@@ -370,6 +370,11 @@ and the stale scan writes that file as the session's row with `ended: no_end`, o
 heartbeat; a session shorter than one heartbeat leaves no row. `/ace-insights` prints one `mods:` line from these rows (sessions are distinct session ids; the rows by `ended` kind are counted too). The counts are per load of the plugin. Only the plugin's own
 names (`PART_NAMES` in `io/parts.ts`) are counted or read back; `slow_ms` is clamped at 1,000,000; the `session_end` / `unload` row removes
 the heartbeat file. A `no_end` row is written when a later session's scan notes the dead one, so work that session left running and finished after it is not in it.
+Row `compaction` (`handlers/compact.ts`, local only, closed fields, no text): one per compaction the `session.compact` hook sees (main or
+sub-agent, any trigger, skipped or not), written after `next(e)`: `trigger` (`manual`, `auto`, `plugin`, `precompute`, anything else `other`),
+`agent` (a sub-agent's compaction), `skipped` (the result says skip; never its reason), `reset` (the plugin reset its visible list),
+`lessons_back` (the number of lesson ids in the re-insert copy it holds then), the session fields and `plugin_version`. A compaction that
+throws leaves no row.
 
 The search during work (`handlers/action_trigger.ts`, from tool.call) starts before `next(e)`, so before the permission decision: a command
 that is then refused or declined has still been sent as its redacted query (with full steps off, as its first word). For a Bash step, with full steps on (`fullStepsEnabled`, the learn trace's
