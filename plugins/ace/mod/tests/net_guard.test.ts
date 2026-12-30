@@ -32,12 +32,15 @@ test('guardEnvOf without a config file (or an unreadable one): the default serve
   expect(guardEnvOf(PROOT, '{nope', undefined, '/o').ACE_NET_ALLOW).toBe(DEFAULT_SERVER)
 })
 
-test('parseGuardCount: no file = nothing refused; a count is read with host names only; garbage = unknown', () => {
-  expect(parseGuardCount(undefined)).toEqual({ refused: 0, hosts: [] })
-  expect(parseGuardCount(JSON.stringify({ refused: 5, hosts: ['raw.githubusercontent.com:443', 'bad host/with path'] }))).toEqual({ refused: 5, hosts: ['raw.githubusercontent.com:443'] })
+test('parseGuardCount: no file = unknown (the guard writes it at load); without loaded = unknown; a count is read with host names only; garbage = unknown', () => {
+  expect(parseGuardCount(undefined)).toBe(null)
+  expect(parseGuardCount('{"refused":0,"hosts":[]}')).toBe(null)
+  expect(parseGuardCount('{"refused":0,"hosts":[],"loaded":true}')).toEqual({ refused: 0, hosts: [] })
+  expect(parseGuardCount(JSON.stringify({ refused: 5, hosts: ['raw.githubusercontent.com:443', 'bad host/with path'], loaded: true }))).toEqual({ refused: 5, hosts: ['raw.githubusercontent.com:443'] })
   expect(parseGuardCount('{"refused":"x"}')).toBe(null)
   expect(parseGuardCount('nope')).toBe(null)
   expect(guardLine({ refused: 5, hosts: ['raw.githubusercontent.com:443'] })).toBe('Network guard: 5 connection(s) to other hosts refused (raw.githubusercontent.com:443).')
   expect(guardLine({ refused: 0, hosts: [] })).toBe('Network guard: no other host was contacted.')
   expect(guardLine(null)).toBe('Network guard: count unknown.')
+  expect(guardLine({ refused: 0, hosts: [] }, ['ace.self.example:8443'])).toBe('Network guard: only ace.self.example:8443 allowed; no other host was contacted.')
 })

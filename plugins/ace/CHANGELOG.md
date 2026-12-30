@@ -11,9 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `/ace-bootstrap` hands the program a private cleaned copy instead of the project: only the files it reads, every text redacted; links, dot files, `.git` and secrets-named files left out; the copy removed afterwards. The preview counts what is copied, left out and hidden.
 - `/ace-bootstrap` runs the program under a network guard: it reaches only the configured ACE server; other hosts (the language library's data download) are refused and counted.
-- `/ace-bootstrap` history modes run only when a scan of the window finds no value in commit messages or added lines; otherwise they are refused with the count.
+- `/ace-bootstrap` history part runs only when a scan of the commits the program reads (each subject, the added lines as one text, merges included) finds no value; otherwise only the files part runs and the answer says how many values stopped the history. The window is always passed to the program explicitly.
+- `/ace-bootstrap` answers with each part's result, the allowed server and the guard's count; a missing count is said as unknown; a failed program run is named by one closed word.
+- `/ace-bootstrap` deletes only copies left over for more than an hour; a file left out for its size is named; more secrets file names are never copied.
 - `/ace-bootstrap` says plainly when the login has expired.
-- A lesson typed into `/ace-learn` or `/ace-delta` and every entry of `/ace-import-patterns` are redacted before the program sees them; the preview says how many values were hidden. An import reaches the program on stdin, never as the file.
+- A lesson typed into `/ace-learn` or `/ace-delta` and every entry of `/ace-import-patterns` are redacted before the program sees them (in JSON also by key: a value under a secret-named key, a name/value pair, a secret used as a key; the typed-line hint repeats only the cleaned words); the preview says how many values were hidden. An import reaches the program on stdin, never as the file.
 
 ## [8.4.33] - 2026-12-29
 

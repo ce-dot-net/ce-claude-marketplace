@@ -4,8 +4,8 @@
 // (net.Socket.prototype.connect, which http / https / tls / node-fetch / cross-fetch all end in), plus UDP sends.
 //   ACE_NET_ALLOW      comma-separated origins (scheme://host[:port][/prefix]); only host and port count (a path prefix is a proxy's
 //                      route, not another host). Nothing valid given = every connect is refused.
-//   ACE_NET_GUARD_OUT  a file this writes after every refusal: {"refused": N, "hosts": ["host:port", ...]} (host names only, at
-//                      most 10, no paths, no bodies), 0600. The mod reads it after the run.
+//   ACE_NET_GUARD_OUT  a file this writes at load and after every refusal: {"refused": N, "hosts": ["host:port", ...], "loaded": true}
+//                      (host names only, at most 10, no paths, no bodies), 0600. The mod reads it after the run.
 // A refused call fails the way a network error fails (fetch: TypeError "fetch failed" with an ECONNREFUSED cause; a socket: an
 // ECONNREFUSED 'error', emitted only when someone listens, else a plain close), so a library falls back to its bundled data; nothing
 // here ever throws into the program.
@@ -28,13 +28,15 @@ function parseAllow(v) {
 }
 const ALLOW = parseAllow(process.env.ACE_NET_ALLOW);
 const OUT = process.env.ACE_NET_GUARD_OUT || '';
-const state = { refused: 0, hosts: [] };
+const state = { refused: 0, hosts: [], loaded: true };
 
+const save = () => { if (OUT) { try { fs.writeFileSync(OUT, JSON.stringify(state), { mode: 0o600 }); } catch { /* the count is best effort; a refusal stands */ } } };
+save();  // at load: a count file that exists proves the guard ran (missing = unknown, never "nothing refused")
 function note(host) {
   state.refused += 1;
   const h = String(host).replace(/[^A-Za-z0-9.:\-\[\]_]/g, '?').slice(0, 260);
   if (state.hosts.length < 10 && !state.hosts.includes(h)) state.hosts.push(h);
-  if (OUT) { try { fs.writeFileSync(OUT, JSON.stringify(state), { mode: 0o600 }); } catch { /* the count is best effort; the refusal stands */ } }
+  save();
 }
 const allowed = (host, port) => ALLOW.has(`${normHost(host)}:${Number(port)}`);
 const refusal = (host, port) => Object.assign(new Error(`connect ECONNREFUSED ${host}:${port} (refused by the ACE network guard)`),

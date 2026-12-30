@@ -71,7 +71,7 @@ def test_under_the_guard_the_foreign_host_is_refused_on_all_three_paths_and_coun
     r = probe([["foreign", foreign.url + "/x"]], allow=cfg.url, out=out)
     assert r["foreign"] == {"fetch": "err:ECONNREFUSED", "http": "err:ECONNREFUSED", "net": "err:ECONNREFUSED"}
     assert foreign.requests == []
-    assert count(out) == {"refused": 3, "hosts": [f"127.0.0.1:{foreign.port}"]}
+    assert count(out) == {"refused": 3, "hosts": [f"127.0.0.1:{foreign.port}"], "loaded": True}
     assert oct(out.stat().st_mode & 0o777) == "0o600"
 
 
@@ -81,7 +81,7 @@ def test_under_the_guard_the_configured_server_passes_on_all_three_paths(pair, t
     r = probe([["cfg", cfg.url + "/api/v1/config"]], allow=cfg.url, out=out)
     assert r["cfg"] == {"fetch": "ok:200", "http": "ok:200", "net": "ok"}
     assert [q["path"] for q in cfg.requests] == ["/api/v1/config", "/api/v1/config"]
-    assert not out.exists()  # nothing refused, nothing written
+    assert count(out) == {"refused": 0, "hosts": [], "loaded": True}  # written at load: the guard ran, nothing refused
 
 
 def test_a_refused_socket_without_an_error_listener_is_no_crash(pair, tmp_path):
@@ -111,7 +111,7 @@ def test_a_host_that_only_starts_with_the_configured_name_is_refused_before_any_
     out = tmp_path / "guard.json"
     r = probe([["evil", "http://server.example.evil:8443/x"]], allow="http://server.example:8443", out=out)
     assert set(r["evil"].values()) == {"err:ECONNREFUSED"}  # a lookup would have said ENOTFOUND
-    assert count(out) == {"refused": 3, "hosts": ["server.example.evil:8443"]}
+    assert count(out) == {"refused": 3, "hosts": ["server.example.evil:8443"], "loaded": True}
 
 
 def test_another_port_on_the_configured_host_is_refused(pair, tmp_path):
@@ -156,7 +156,7 @@ def test_cross_fetch_the_language_library_client_is_refused_and_counted(pair, tm
     assert r.returncode == 0, r.stderr[-2000:]
     assert json.loads(r.stdout) == {"cfg": "ok:200", "foreign": "err:ECONNREFUSED"}
     assert foreign.requests == []
-    assert count(out) == {"refused": 1, "hosts": [f"127.0.0.1:{foreign.port}"]}
+    assert count(out) == {"refused": 1, "hosts": [f"127.0.0.1:{foreign.port}"], "loaded": True}
 
 
 # Every host named in the program's code (cli, core, the language library), read from the installed files. A new version that adds
@@ -202,4 +202,4 @@ def test_an_expired_login_refreshes_against_the_configured_server_under_the_guar
         after = [q for q in srv.requests[paths.index("/api/v1/auth/refresh") + 1:]]
         assert after and all("FAKEREFRESHED" in q["headers"].get("Authorization", "") for q in after)
         assert r.returncode == 0, r.stderr[-1500:]
-        assert not out.exists()  # nothing else was tried: no refusal
+        assert count(out) == {"refused": 0, "hosts": [], "loaded": True}  # nothing else was tried: no refusal

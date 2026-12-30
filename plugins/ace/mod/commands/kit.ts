@@ -5,6 +5,7 @@ import { cap, cliRun, type CliResult } from '../io/cli'
 import { execExport, execPending } from '../io/pending'
 import { releaseAuth } from '../io/auth'
 import { dataRoot } from '../io/state'
+import { cleanText } from '../lib/clean'
 import type { AcePending } from '../types/index.d'
 
 const PENDING = { plugin: 'ace', key: 'pending' } as const
@@ -48,7 +49,7 @@ export async function approveOrHint($: any, k: Kit, cmd: Cmd, before: any, text:
   if (!text.includes(CONFIRM_MARK)) return text
   const p: any = ((await $.state.get(PENDING)) as any).value
   if (!p) return text
-  const line = `/${cmd.md} ${k.args.trim()}`.trim() + ' --approved'
+  const line = `/${cmd.md} ${cleanText(k.args.trim())?.text ?? '[redacted]'}`.trim() + ' --approved'  // the person's words, cleaned: the hint never echoes a value
   if (!k.approved) return `${text}\nOr type: ${line}`
   if (band && BAND_KINDS.includes(p.kind)) return band(p)
   if (band && p.kind === 'bind') return same(before, p) ? band(p)

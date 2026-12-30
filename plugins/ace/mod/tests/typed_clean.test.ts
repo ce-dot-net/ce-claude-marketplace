@@ -22,8 +22,7 @@ for (const [name, args, sub] of [
     const t = await run($, name, `${args} --approved`)
     expect(h.runs.filter((r: any) => cliOf(r.argv)?.[0] === sub).length).toBe(1)
     expect(seen(h)).not.toContain(PW)
-    expect(preview.split('\nOr type:')[0]).not.toContain(PW)  // the preview itself; the typed-line hint echoes the person's own words back (local)
-    void t
+    expect(preview + t).not.toContain(PW)  // the preview and the typed-line hint
   })
 }
 
@@ -41,4 +40,19 @@ test('import: every entry is redacted; the program gets the cleaned playbook on 
   expect(JSON.parse(imp[0].stdin).playbook.strategies[1].content).toBe('plain lesson')
   expect(seen(h)).not.toContain(PW)
   expect(seen(h)).not.toContain(PW2)
+})
+
+for (const [label, bullet] of [
+  ['a value under a secret-named key', { content: 'connect first', password: PW }],
+  ['a {name, value} pair', { content: 'set env', env: [{ name: 'API_KEY', value: PW }] }],
+  ['a secret used as a key', { content: 'map', [`ghp_${'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'}`]: 'x' }],
+] as const) test(`delta: ${label} is cleaned key-aware before the program`, async ($, on) => {
+  const h: any = host(on, { cli: ok })
+  await start($)
+  const args = `add ${JSON.stringify([bullet])}`
+  const preview = await run($, 'delta', args)
+  expect(preview).toMatch(/[1-9]\d* values hidden/)
+  await run($, 'delta', `${args} --approved`)
+  expect(seen(h)).not.toContain(PW)
+  expect(seen(h)).not.toContain('A1b2C3d4E5f6G7h8I9j0')
 })

@@ -415,8 +415,8 @@ that holds only what it reads (JavaScript / TypeScript source files, the root do
 `requirements.txt`), every text redacted. Links, dot files and folders, `.git`, and secrets-named files (`.env*`, `*.pem`, `*.key`,
 `id_rsa*`, `*.p12`, `*.pfx`, `credentials*`, `secrets*`, `*.keystore`, `.npmrc`, `.netrc`, `.pypirc`) are left out, and so is
 a file whose redaction fails. The copy is removed afterwards. The program can reach only the configured ACE server; other hosts
-are refused and counted. The history modes run only when a scan of the window finds no value; commit messages and diffs then go
-as they are. The preview shows what is copied, left out and hidden. Details: `mod/io/bootstrap_copy.ts`.
+are refused and counted. The history part (the default mode hybrid, both, git-history) runs only when a scan of the commits the program reads
+finds no value; otherwise only the files part runs. Commit messages and diffs that pass the scan go as they are. The preview shows what is copied, left out and hidden. Details: `mod/io/bootstrap_copy.ts`.
 A lesson you type (`/ace-learn`, `/ace-delta`) and every entry of an import (`/ace-import-patterns`) are redacted the same way
 before they are sent; the preview says how many values were hidden.
 

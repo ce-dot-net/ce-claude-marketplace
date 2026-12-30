@@ -29,19 +29,21 @@ export async function guardEnv($: any, out: string): Promise<Record<string, stri
   const cfg = await $.fs.read(await cfgPath($)).then(String, () => undefined)
   return guardEnvOf($.plugin.root, cfg, await $.env.get('ACE_SERVER_URL'), out)
 }
+// the host names the guard lets through (for the answer)
+export const hostsOf = (allow: string) => allow.split(',').map(o => { try { return new URL(o).host } catch { return '' } }).filter(Boolean)
+export async function allowedHosts($: any): Promise<string[]> { return hostsOf((await guardEnv($, '')).ACE_NET_ALLOW) }
 export type GuardCount = { refused: number, hosts: string[] }
-// the count after the run (pure): no file (undefined) = nothing refused; a malformed file = null (unknown, said as such)
+// the count after the run (pure): the guard writes the file at load, so no file (undefined) or a malformed one = null (unknown, said as such)
 export function parseGuardCount(raw: string | undefined): GuardCount | null {
-  if (raw === undefined) return { refused: 0, hosts: [] }
+  if (raw === undefined) return null
   try {
     const d = JSON.parse(raw)
-    if (!Number.isInteger(d?.refused) || d.refused < 0 || !Array.isArray(d.hosts)) return null
+    if (d?.loaded !== true || !Number.isInteger(d?.refused) || d.refused < 0 || !Array.isArray(d.hosts)) return null
     return { refused: d.refused, hosts: d.hosts.filter((h: unknown) => typeof h === 'string' && /^[A-Za-z0-9.:\-[\]_?]{1,260}$/.test(h)).slice(0, 10) }
   } catch { return null }
 }
 export async function readGuardCount($: any, out: string): Promise<GuardCount | null> {
   try { return parseGuardCount(await $.fs.exists(out) ? String(await $.fs.read(out)) : undefined) } catch { return null }
 }
-export const guardLine = (g: GuardCount | null) => g === null ? 'Network guard: count unknown.'
-  : g.refused === 0 ? 'Network guard: no other host was contacted.'
-  : `Network guard: ${g.refused} connection(s) to other hosts refused (${g.hosts.join(', ')}).`
+export const guardLine = (g: GuardCount | null, allowed: string[] = []) => (allowed.length ? `Network guard: only ${allowed.join(', ')} allowed; ` : 'Network guard: ')
+  + (g === null ? 'count unknown.' : g.refused === 0 ? 'no other host was contacted.' : `${g.refused} connection(s) to other hosts refused (${g.hosts.join(', ')}).`)
