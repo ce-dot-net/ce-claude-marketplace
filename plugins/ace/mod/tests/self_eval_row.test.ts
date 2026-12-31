@@ -92,8 +92,8 @@ test('not_run_hook: a sub-agent learn', async ($, on) => {
 for (const [name, late] of [['an aborted call settling', () => ({ isAnswered: false, reason: 'aborted' })],
   ['a real answer landing', said(`ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${ID(2)}`)]] as const)
   test(`snapshot: ${name} after the session-end flush started -> flushed, no self_eval_ids, the trace on token evidence, one learn`, async ($, on) => {
-    let release: ((v: any) => void) | undefined
-    const h = host(on, { search: () => ({ stdout: search() }), selfEval: true, model: () => new Promise(r => { release = r }),
+    let release: ((v: any) => void) | undefined, started = false
+    const h = host(on, { search: () => ({ stdout: search() }), selfEval: true, model: () => { started = true; return new Promise(r => { release = r }) },
       beforeWrite: async (p: string) => { if (/\/tmp\/ace-trace-/.test(p) && release) { release(late()); release = undefined; await drain() } } })  // drained: the late answer was taken in before the trace is written
     await submit($)
     await $.turn.start({ text: 'go', turnId: 't1' } as any)
@@ -101,7 +101,7 @@ for (const [name, late] of [['an aborted call settling', () => ({ isAnswered: fa
     await done($, `done\nPatterns used: ${ID(0)}`)
     await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
     await settle(h); await drain()  // one learn: a second one would be there by now
-    expect(release).toBeUndefined()  // the answer did land while the flushed learn was being built
+    expect([started, release]).toEqual([true, undefined])  // the model call started, and its answer did land while the flushed learn was being built
     const t = h.trace(h.learns()[0]!)
     expect([fields(execRow(h)), h.learns().length, t.evidence_source, t.applied_log_ids]).toEqual([{ self_eval: 'flushed' }, 1, 'token', [LOG(0), LOG(1)]])
   })

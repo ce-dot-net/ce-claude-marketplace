@@ -254,13 +254,7 @@ export function host(on0: any, o: Opts = {}) {
   // hook refuses it (the bounded phrase wait cannot be set)
   if (!clk) on('clock.sleep', (_$: any, e: any, ctx: any) => {  // the host passes the abort signal as the THIRD argument (ctx.signal), not on the event
     if (o.clockSleepRefused) throw new Error('sleep refused')
-    return new Promise<{ value: undefined }>((ok, no) => {
-      const sig = ctx?.signal ?? e?.options?.signal ?? e?.signal
-      if (sig?.aborted) return no(new Error('aborted'))
-      ACT.timers++
-      const t = setTimeout(() => { ACT.timers--; ACT.n++; ok({ value: undefined }) }, Math.max(0, Number(e?.ms) || 0))
-      sig?.addEventListener?.('abort', () => { clearTimeout(t); ACT.timers--; ACT.n++; no(new Error('aborted')) })
-    })
+    return fakeSleep(Number(e?.ms) || 0, ctx?.signal ?? e?.options?.signal ?? e?.signal)
   })
   on('ui.log', (_$: any, e: any) => { if (e.to !== 'debug') logs.push(e.text); else debug.push(e.text); return { value: undefined } })
   on('ui.status', (_$: any, e: any) => { statuses.push(e.text); return { value: undefined } })
@@ -446,7 +440,18 @@ export const capGuard = (t: any, mins: Record<string, number>) => {
 // real sleeps (clock.sleep without the mock clock) are counted in ACT.timers. The mod's detached work is a chain of `await $.x()` calls, so when a
 // macrotask yield (a 0 ms setTimeout: every microtask ran, nothing waited) sees no new call and no real sleep pending, nothing can still change: that is the
 // drain the fake offers. Timers of the mock clock move only when a test advances it (h.clock.advance), so they never count here.
-export const ACT = { n: 0, timers: 0 }
+export const ACT = { n: 0, timers: 0, created: 0, aborted: 0 }
+// the fake's real sleep (clock.sleep without the mock clock): ends after its ms or rejects when its signal aborts; each timer settles exactly once (an abort
+// after it ended changes nothing, the running count never goes below zero); created / aborted are counted
+export function fakeSleep(ms: number, sig?: AbortSignal): Promise<{ value: undefined }> {
+  return new Promise((ok, no) => {
+    if (sig?.aborted) return no(new Error('aborted'))
+    ACT.timers++; ACT.created++
+    let open = true
+    const t = setTimeout(() => { if (!open) return; open = false; ACT.timers--; ACT.n++; ok({ value: undefined }) }, Math.max(0, ms))
+    sig?.addEventListener?.('abort', () => { if (!open) return; open = false; clearTimeout(t); ACT.timers--; ACT.aborted++; ACT.n++; no(new Error('aborted')) })
+  })
+}
 const wrapHandler = (fn: any) => fn?.constructor?.name === 'AsyncGeneratorFunction' ? async function* (this: any, ...a: any[]) { ACT.n++; return yield* fn.apply(this, a) }
   : function (this: any, ...a: any[]) {
     ACT.n++
