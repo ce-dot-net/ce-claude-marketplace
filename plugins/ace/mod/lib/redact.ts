@@ -35,6 +35,7 @@ import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_M
 
 import { back, keyClass, listedName, norm, OPEN_SECRET } from './redact_words'
 import { homeSpans, maskHome } from './home'
+import { PyFloat } from './pyjson'
 export { ENTROPY_LEN_FACTOR, ENTROPY_MIN, REDACT_BLOCK, SWITCH_MIN } from './redact_rules'
 
 // ---------- layer 1: stdin bodies ----------
@@ -1453,7 +1454,7 @@ export function deepRedact(v: any, depth = 0): any { return deepWalk(v, depth, D
 export function deepRedactPass1(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_PASS1) }
 function deepWalk(v: any, depth: number, f: Deep): any {
   if (typeof v === 'string') return f.str(v)
-  if (v === null || typeof v !== 'object') return v
+  if (v === null || typeof v !== 'object' || v instanceof PyFloat) return v  // 8.4.38: a parsed fraction (a stored record) stays a number
   if (depth > 50) return '[redacted]'  // ponytail: absurd nesting is dropped, never sent unchecked
   if (Array.isArray(v)) return v.map(x => deepWalk(x, depth + 1, f))
   // Round 10 / M3: {name|key: <secret name>, value: x} (MCP HTTP headers, env arrays): the value goes
@@ -1555,7 +1556,7 @@ export function controlReadings(t: unknown): { text: string; blocked: boolean; c
 }
 // 8.4.38: a control character or sequence inside a home, or right next to it, in any reading (S: each a space, RAW: control bytes deleted, G: each
 // deleted) refuses the text; only a plain colour code (ESC [ digits ; m) right before a home is an ordinary boundary there (a coloured path listing);
-// right after a home the reading with the control bytes deleted leaves its bare ESC next to the home, so the text may be refused (fails safe). Each reading keeps the place in n of every character; one sorted merge of home spans and controls (linear).
+// right after a home the reading with the control bytes deleted leaves its bare ESC next to the home, so the text is refused (fails safe). Each reading keeps the place in n of every character; one sorted merge of home spans and controls (linear).
 const SGR = /^\x1b\[[0-9;]*m$/
 function homeTouched(n: string): boolean {
   const reading = (rx: RegExp, rep: string) => {

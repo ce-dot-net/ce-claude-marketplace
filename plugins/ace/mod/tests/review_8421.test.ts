@@ -7,6 +7,7 @@ import S8 from './fixtures/search_8.ts'
 import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, settle, submit, drain as wait } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, TASK_ANSWER_END_FILE, USER_MESSAGES_FILE, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
+import { pyDumps } from '../lib/pyjson.ts'
 
 const T0S = 1_800_000_000
 const sw = (f: string, on = true) => ({ [`${ROOT}/${switchFileFor(f, 'org_t', PRJ)}`]: JSON.stringify({ on, at: T0S, org: 'org_t', project: PRJ }) })
@@ -156,4 +157,17 @@ both('b1 (reading c): the stored typed texts and the stored prompt and answer en
   expect(traces(h).length).toBe(1)
   const t = JSON.stringify(traces(h)[0])
   expect([t.includes('jdoe'), t.includes('<HOME>/app/x.ts')]).toEqual([false, true])
+})
+// 8.4.38 (reading e): the re-cleaning of a stored record keeps its numbers as stored: a fraction, a whole float, an integer, null and nested lists leave
+// byte for byte as 8.4.37 sends them when nothing is to be hidden (a parsed fraction is a PyFloat box, never walked into)
+both('b1 (reading e): numbers of a stored record leave byte for byte as stored (fraction, 1.0, integer, null, nested lists)', async ($, on) => {
+  const INPUT = '{"lat": 52.52, "w": 1.0, "n": 3, "z": null, "l": [[1.5, 2], [null, "a"]], "e": 1e-07}'
+  const raw = `{"org": "org_t", "project": "${PRJ}", "task": "task-n", "at": ${T0S * 1000}, "state": {"task_session_id": "task-n", "user_prompt": "${HUMAN}", "pattern_ids": []}, `
+    + `"tools": [{"tool": "mcp__geo__lookup", "action": "Called lookup", "result": "Success", "failed": false, "start_ms": 1, "end_ms": 2, "input": ${INPUT}}]}`
+  const h = host(on, mk({ files: { [`${PEND}/task-n.json`]: raw } }))
+  await start($); await wait()
+  expect(h.learns().length).toBe(1)
+  const text: string = h.files.get(h.flag(h.learnArgv(h.learns()[0]), '--transcript'))
+  // 8.4.37 writes the record with pyDumps and reads its tool records back with JSON.parse (io/state.ts parseToolRecs): 1.0 leaves as 1 there too
+  expect([text.includes('"v"'), text.includes(pyDumps(JSON.parse(INPUT)))]).toEqual([false, true])
 })
