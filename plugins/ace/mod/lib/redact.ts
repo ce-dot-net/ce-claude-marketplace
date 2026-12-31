@@ -34,7 +34,7 @@ import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_M
   START_LONE, START_OPEN_REF, START_VF, START_VF_NAME, START_VF_JSON, START_VF_JSON_HEAD, NETRC_LINES, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm, OPEN_SECRET } from './redact_words'
-import { homeNames, maskHome } from './home'
+import { homeSpans, maskHome } from './home'
 export { ENTROPY_LEN_FACTOR, ENTROPY_MIN, REDACT_BLOCK, SWITCH_MIN } from './redact_rules'
 
 // ---------- layer 1: stdin bodies ----------
@@ -1572,11 +1572,33 @@ export function controlReadings(t: unknown): { text: string; blocked: boolean; c
   if (!HAS_CONTROL.test(n)) return { text: n, blocked: false, controls: false }
   const RAW = n.replace(CONTROL_BYTE, ''), G = n.replace(CONTROL, ''), S = n.replace(CONTROL, ' ')
   if ([n, RAW, G, S].some(x => redactCore(x) !== x)) return { text: '', blocked: true, controls: true }
-  // 8.4.38: a home whose name a control sits in or next to: every name the deleted readings mask must be masked in the shown one, else blocked
-  // counted per name: a clean occurrence of the same user does not cover a control-split one
-  const count = (x: string) => homeNames(x).reduce((m, h) => m.set(h, (m.get(h) ?? 0) + 1), new Map<string, number>())
-  const shown = count(S)
-  return [RAW, G].some(x => [...count(x)].some(([h, k]) => k > (shown.get(h) ?? 0))) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
+  // 8.4.38: fail closed when a control character or sequence lies inside or right next to a home in any reading (S, RAW, G); else the shown reading
+  return homeTouched(n) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
+}
+// the readings S (each control or sequence one space), RAW (only control bytes deleted), G (each deleted), each with the index in n of every character
+// and the controls' places in n; true when a home span of a reading (lib/home.ts homeSpans) overlaps or touches one of those places
+function homeTouched(n: string): boolean {
+  const reading = (rx: RegExp, rep: string) => {
+    let t = '', at: number[] = [], last = 0
+    const ctl: [number, number][] = []
+    for (const m of n.matchAll(new RegExp(rx.source, 'g'))) {
+      for (let i = last; i < m.index!; i++) { t += n[i]; at.push(i) }
+      if (rep) { t += rep; at.push(m.index!) }
+      ctl.push([m.index!, m.index! + m[0].length]); last = m.index! + m[0].length
+    }
+    for (let i = last; i < n.length; i++) { t += n[i]; at.push(i) }
+    return { t, at, ctl }
+  }
+  for (const { t, at, ctl } of [reading(CONTROL, ' '), reading(CONTROL_BYTE, ''), reading(CONTROL, '')]) {
+    // both lists sorted by start, one merge pass (linear): a control touches a span when it starts at or before the span's end and ends at or after its start
+    const spans = homeSpans(t).map(([a, b]): [number, number] => [at[a]!, at[b - 1]! + 1]).sort((x, y) => x[0] - y[0])
+    let k = 0
+    for (const [na, nb] of spans) {
+      while (k < ctl.length && ctl[k]![1] < na) k++
+      if (k < ctl.length && ctl[k]![0] <= nb) return true
+    }
+  }
+  return false
 }
 // a KEY (deepRedact's key classifier, a {name, value} pair's name, the personal-data key kinds) with a control character: each reading of it is classified
 const keyForms = (k: string): string[] => {

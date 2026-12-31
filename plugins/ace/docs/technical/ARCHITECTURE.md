@@ -165,7 +165,7 @@ read, a free-text path is read whole up to a blank. Stays readable, by design: a
 The home folder is written `<HOME>` after the secret rules (`lib/home.ts` maskHome, called by `lib/redact.ts` redact and redactSafe; the forms of the ACE
 server's live code of 5.15.237): POSIX, JSON-escaped, Windows, Claude Code project folder and percent-encoded forms, in a web address the query, the
 fragment and a `/@fs/` path (its route stays); system and service accounts and a name of digits only stay; a UNC path, `~name`, the later parts of a dashed
-name before an unlisted folder and a percent-encoded web address stay readable. A text whose control character sits at a home is refused whole. A masked home counts as no hidden value (`lib/clean.ts`).
+name before an unlisted folder and a percent-encoded web address stay readable. A text with a control character or sequence inside or right next to a home, in any of its readings, is refused whole (`lib/redact.ts` homeTouched). A masked home counts as no hidden value (`lib/clean.ts`).
 
 The execution row in `ace-relevance.jsonl` carries `failed_steps` and `outcome_rule: "8.1.3"`; `/ace-doctor` shows
 the rule of the newest row (`pre-8.1.3` for older rows). The `search` and `action_trigger` rows carry `fate` (and `fate_n` when a list is cut at

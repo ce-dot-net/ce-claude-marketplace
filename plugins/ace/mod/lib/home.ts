@@ -44,9 +44,7 @@ const TEXT_ESCAPE_END = /(?:\\[nrt]|\x1b\[[0-9;]{0,16}m)$/
 const BEHIND_MARK = /<HOME>(?:[^\s"'`=,;:|()[\]{}<>\\]|\\(?![nrt]))*$/
 
 const before = (s: string, at: number, n: number) => s.slice(Math.max(0, at - n), at)
-let found: string[] | null = null  // homeNames: the names masked by one maskHome call
-const masked = (n: string) => { found?.push(n); return HOME_MARK }
-const homeRepl = (m0: string, n: string | undefined) => !n || kept(n) ? m0 : masked(n)
+const homeRepl = (m0: string, n: string | undefined) => !n || kept(n) ? m0 : HOME_MARK
 function posixRepl(s: string, m0: string, n: string | undefined, at: number): string {
   const b = before(s, at, 128)
   if (BEHIND_MARK.test(b)) return m0
@@ -66,14 +64,14 @@ function dashRepl(s: string, m0: string, k: string, n: string, at: number): stri
     AFTER_NAME.lastIndex = at + m0.length
     if (!(b.endsWith('/') || b.endsWith('\\') || b.endsWith('%2f') || b.endsWith('%5c') || AFTER_NAME.test(s))) return m0
   }
-  return kept(n) || kept(n.replace(/-/g, ' ')) ? m0 : masked(n)
+  return kept(n) || kept(n.replace(/-/g, ' ')) ? m0 : HOME_MARK
 }
 const unquote = (x: string) => { try { return decodeURIComponent(x) } catch { return x } }
 function pctRepl(s: string, m0: string, n: string, at: number): string {
   const b = before(s, at, 300)
   if (!PCT_START.test(b)) return m0  // inside a longer encoded path (src%2Fhome%2F..), or right behind <HOME>
   if (b.slice(-3).toLowerCase() === '%3a' && WEB_TOKEN.test(b) && !ENC_DRIVE.test(b)) return m0  // a colon inside an encoded web route
-  return kept(unquote(n)) ? m0 : masked(unquote(n))
+  return kept(unquote(n)) ? m0 : HOME_MARK
 }
 function maskPaths(t: string): string {
   t = t.replace(WIN_HOME, (m0, ...a) => homeRepl(m0, a[a.length - 1].n))
@@ -98,8 +96,28 @@ export function maskHome(text: string): string {
   }
   return out + maskPaths(text.slice(last))
 }
-// the user names one maskHome call masks (lib/redact.ts redactSafe: a control character at a home must not leave a name readable)
-export function homeNames(text: string): string[] {
-  found = []
-  try { maskHome(text); return found } finally { found = null }
+// where a home is masked, as [start, end) of the text: each form read on the text as given (not chained); lib/redact.ts controlReadings refuses a
+// text whose control character lies inside or right next to one of these in any of its readings
+export function homeSpans(text: string): [number, number][] {
+  if (typeof text !== 'string' || !/users|home/i.test(text)) return []
+  const out: [number, number][] = []
+  const scan = (seg: string, base: number) => {
+    const at = (rx: RegExp, keep: (m0: string, g: any, i: number) => boolean) => {
+      rx.lastIndex = 0
+      for (let m; (m = rx.exec(seg)); ) { if (!keep(m[0], m.groups ?? {}, m.index)) out.push([base + m.index, base + m.index + m[0].length]); if (!m[0]) rx.lastIndex++ }
+    }
+    at(WIN_HOME, (m0, g) => homeRepl(m0, g.n) === m0)
+    at(POSIX_HOME, (m0, g, i) => posixRepl(seg, m0, g.n, i) === m0)
+    at(DASH_HOME, (m0, g, i) => dashRepl(seg, m0, g.k, g.n, i) === m0)
+    if (seg.includes('%')) at(PCT_HOME, (m0, g, i) => pctRepl(seg, m0, g.n, i) === m0)
+  }
+  let last = 0
+  HTTP_URL.lastIndex = 0
+  for (let m; (m = HTTP_URL.exec(text)); ) {
+    scan(text.slice(last, m.index), last)
+    if (maskUrl(m[0]) !== m[0]) out.push([m.index, m.index + m[0].length])  // a masked part inside an address: the whole address counts
+    last = m.index + m[0].length
+  }
+  scan(text.slice(last), last)
+  return out
 }

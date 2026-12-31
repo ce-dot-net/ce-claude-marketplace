@@ -85,3 +85,11 @@ test('<HOME>: the same user once clean and once control-split is still refused (
   for (const t of ['cat /Users/alice/a.ts /Users/\x1b[0malice/b.ts', 'cat /Users/alice/a.ts /Users/al\x1b[0mice/b.ts'])
     expect([JSON.stringify(t), /alice|al |ice\//.test(redactSafe(t))]).toEqual([JSON.stringify(t), false])
 })
+
+test('<HOME>: a control inside or right next to a home in any reading refuses the text whole (decoys, review of 8e2702d3)', () => {
+  const CM = '[redacted:control-text]'
+  for (const t of ['cat /Users/alice/a.ts /Users/\x07alice/b.ts', 'cat /Users/alice/a.ts /Users/al\x1b[0mice/b.ts', 'cat /Users/al\x07/x /Users/al\x07ice/b.ts',
+    'cat /Users/al\x1b[0m /Users/al\x1b[0mice/b.ts', 'cat /Users/bob\x07/x', 'cat \x1b[1m/home/bob/x'])
+    expect([JSON.stringify(t), redactSafe(t)]).toEqual([JSON.stringify(t), CM])
+  expect(redactSafe('\x1b[1;32mPASS\x1b[0m tests in /Users/alice/repo/a.test.ts')).toBe(' PASS  tests in <HOME>/repo/a.test.ts')
+})

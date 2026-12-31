@@ -11,7 +11,7 @@
 // printed by the first self-test). A fit's SMALLEST-size run (1/8) must cost at least MIN_CALLS (200) x EMPTY_NS, so all four points lie well above timer and loop noise on any machine: a
 // cheaper one is given a larger input automatically (doubling, up to MAX_SCALE = 1024 x); still cheaper: the fit THROWS "not measurable"; nothing is waved through. expectFlat bounds a cost by FLOOR_CALLS x EMPTY_NS.
 import { describe, expect, test } from 'bun:test'
-import { deepRedact, redact, dropMarks, redactedEmpty, cutTrailingAssign } from '../lib/redact.ts'
+import { deepRedact, redact, dropMarks, redactedEmpty, cutTrailingAssign, redactSafe } from '../lib/redact.ts'
 import { declaredIds, parseDeclaration } from '../lib/declare.ts'
 import { lastParagraphs } from '../io/usermsg.ts'
 import { dropLastWord, extractHuman, humanPart } from '../lib/humanpart.ts'
@@ -508,6 +508,7 @@ describe('8.4.38 home masking and path reads', () => {
   test('maskHome: one long http route grows linearly', () => { expectGrowth(f => 'https://h/' + 'a/'.repeat(500_000 * f) + 'home/x', maskHome, 'https://h/<a/...>') })
   test('redact: 1 MB of command lines with a home path grows linearly', () => { expectGrowth(f => fill('cat /Users/jdoe/src/a.ts\n', 1_000_000 * f), redact, 'cat <home path> lines') })
   test('redact: a label token of repeated "a?" (read whole) grows linearly', () => { expectGrowth(f => 'token/' + 'a?'.repeat(500_000 * f), redact, 'token/<a? ...>') })
+  test('redactSafe: many colour codes and many homes apart (the control-touch check) grows linearly', () => { expectGrowth(f => fill('\x1b[0m a /Users/jdoe/x ', 1_000_000 * f), redactSafe, 'colour + home') })
   test('redact: keys/ + a long run of quotes + x (the closing-quote scan) grows linearly', () => { expectGrowth(f => 'keys/' + '"'.repeat(1_000_000 * f) + 'x', redact, 'keys/<" ...>x') })
   test('redact: a label path before "://" grows linearly', () => { expectGrowth(f => 'token/' + 'aB3/'.repeat(250_000 * f) + '://h', redact, 'token/<aB3/ ...>://h') })
 })
