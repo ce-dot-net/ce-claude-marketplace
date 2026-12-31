@@ -1554,8 +1554,8 @@ export function controlReadings(t: unknown): { text: string; blocked: boolean; c
   return homeTouched(n) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }  // 8.4.38
 }
 // 8.4.38: a control character or sequence inside a home, or right next to it, in any reading (S: each a space, RAW: control bytes deleted, G: each
-// deleted) refuses the text; only a plain colour code (ESC [ digits ; m) right before a home or right after it is an ordinary boundary there (a coloured
-// path listing). Each reading keeps the place in n of every character; one sorted merge of home spans and controls (linear).
+// deleted) refuses the text; only a plain colour code (ESC [ digits ; m) right before a home is an ordinary boundary there (a coloured path listing);
+// right after a home the reading with the control bytes deleted leaves its bare ESC next to the home, so the text may be refused (fails safe). Each reading keeps the place in n of every character; one sorted merge of home spans and controls (linear).
 const SGR = /^\x1b\[[0-9;]*m$/
 function homeTouched(n: string): boolean {
   const reading = (rx: RegExp, rep: string) => {
