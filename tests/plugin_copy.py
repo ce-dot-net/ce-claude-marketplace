@@ -5,8 +5,6 @@ The hooks then find the REAL ace-cli next to their own code and the fakes on PAT
 repo plugin has node_modules, tests run the hooks from a throw-away copy without it; otherwise from the repo itself.
 """
 import atexit
-import os
-import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -19,9 +17,7 @@ def hermetic_root(src=None) -> Path:
     src = Path(src or REPO_PLUGIN)
     if not (src / "node_modules").exists():
         return src
-    # one copy per TEST (its node id): PYTEST_CURRENT_TEST ends in the phase (" (setup)", " (call)", " (teardown)"), which is cut off, so a
-    # conftest that sets CLAUDE_PLUGIN_ROOT in setup and the test body see the same folder; no folder is shared between two tests
-    key = (str(src), re.sub(r" \((?:setup|call|teardown)\)$", "", os.environ.get("PYTEST_CURRENT_TEST") or ""))
+    key = str(src)
     if key not in _copies:
         d = Path(tempfile.mkdtemp(prefix="ace-plugin-copy-"))
         atexit.register(shutil.rmtree, str(d), True)
