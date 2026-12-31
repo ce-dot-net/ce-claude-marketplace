@@ -2,12 +2,11 @@
 // a diff / YAML / JSON line is judged like text at the start of a line; DSN / CONN / CONNECTION_STRING names are secret-like; a YAML
 // name / value pair and the pgpass form count at every start; a URL password with a second '@' or a quote goes whole. Fixture:
 // tests-fixtures/redact-starts/cases.json via ./fixtures/redact_starts_cases.ts (generated; tests/test_redact_starts.py guards the sync).
-// Linear time: adversarial runs up to 256,000 chars (timing.ts). Twin: tests/test_redact_starts.py.
+// Linear time: adversarial runs up to 256,000 chars (the growth fits in mod/tests-bun/growth.bun.ts). Twin: tests/test_redact_starts.py.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { redact, redactPass1, startSpans } from '../lib/redact.ts'
 import { CASES } from './fixtures/redact_starts_cases.ts'
-import { expectLinear } from './timing.ts'
 
 const left = (o: string, s: string) => o.includes(s) || o.includes(JSON.stringify(s).slice(1, -1))
 const of = (kind: string) => CASES.cases.filter((c: any) => c.kind === kind)
@@ -30,15 +29,6 @@ test('what 8.4.9 removes stays removed: every pass-1 label is in the final outpu
     for (const lab of new Set(redactPass1(c.input).match(/\[redacted(?::[A-Za-z0-9_.:-]*)?\]/g) ?? [])) if (!o.includes(lab)) bad.push(`${c.id}: ${lab}`)
   }
   expect(bad).toEqual([])
-})
-// = ADVERSARIAL in tests/test_redact_starts.py
-const ADVERSARIAL = ['"', "'", 'a', 'echo ', 'echo -n ', 'printf ', '<<< ', '\\n', 'name: x\n', '- name: DB_PASSWORD\n', 'name: A_SALT\\n',
-  'echo DATABASE_DSN=', '"A_SALT": ', '"A_SALT"', "'x=", 'export ', 'export A', 'a:1:b:c:', ':1:', 'x://', 'x://a', "x://a'b",
-  'x://a@', "a://b'c@", 'x://"', ' \t', '-', '- ', '+', '12\t', '"echo ', '\\"', '$A', '${A}', '<a>', 'A_SALT=$', 'A_'.repeat(3) + '=',
-  'A_SALT: |\n', '  A_SALT: |\n  ${X}\n', '- name: A_SALT\n  value: >-\n', 'A_SALT=os.getenv("', 'A_SALT=$(', 'x://a\\"b@',
-  "\\tTRUE\\t\\tTRUE\\t1\\t\\tv", "define(\\\"A_KEY\\\",\\\"v", "define(\"A_KEY\",\"v\\\" "]
-test('linear time: adversarial runs up to 64k chars', { timeoutMs: 600_000 }, () => {
-  for (const unit of ADVERSARIAL) expectLinear(f => unit.repeat(Math.floor(64_000 * f / unit.length)), redact, unit)
 })
 // the security check's three findings on the first version (= tests/test_redact_starts.py CHECK_*)
 test('security check: prefixed block scalars, lone quotes and near-references go; empty values and references stay', () => {

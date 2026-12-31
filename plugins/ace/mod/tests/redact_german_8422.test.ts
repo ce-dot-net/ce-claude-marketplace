@@ -21,10 +21,3 @@ test('compounds are hidden as in 8.4.21, in text and in structured data', () => 
   }
 })
 
-test('1 MB of inflected key lines stays linear', () => {
-  for (const unit of ['Passwörter', 'Passwörter: a ', 'Kennwörter:\n', 'PINs: 1 ', 'passwörter_']) {
-    const text = unit.repeat(Math.ceil(1_000_000 / unit.length)).slice(0, 1_000_000)
-    const start = Date.now(); redact(text)
-    expect([unit, Date.now() - start < 3000]).toEqual([unit, true])
-  }
-})

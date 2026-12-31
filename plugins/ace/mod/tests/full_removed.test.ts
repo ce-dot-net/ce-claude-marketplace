@@ -9,7 +9,7 @@ import { cpLen } from '../lib/text.ts'
 import { CEILING } from '../lib/render.ts'
 import { FRAMING_LINE } from '../lib/evidence.ts'
 import { HINT_LINE } from '../lib/declare.ts'
-import { HUMAN, PDIR, SDIR, SW, bound, done, host, mainTask, settle, spawn, submit } from './helpers.ts'
+import { HUMAN, PDIR, SDIR, SW, bound, done, host, mainTask, settle, spawn, submit, until } from './helpers.ts'
 
 
 const CAP = CEILING
@@ -86,7 +86,8 @@ for (const sink of [false, true])
     await mainTask($, h)
     h.files.set(`${SDIR}/patterns-used-main.json`, JSON.stringify({ ...h.state()!, render_variant: 'compact' }))
     await done($)
-    await settle(h)
+    if (sink) await until('the sinked trace file', () => [...h.files.keys()].some(k => k.startsWith('/tmp/ace-sink/ace-trace-')))
+    else await settle(h)
     const t = sink ? JSON.parse([...h.files.entries()].find(([k]) => k.startsWith('/tmp/ace-sink/ace-trace-'))![1]) : h.trace(h.learns()[0]!)
     expect(['render_variant' in t, 'render_control_pct' in t]).toEqual([false, false])
     await submit($, HUMAN + ' fresh')

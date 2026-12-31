@@ -49,6 +49,7 @@ test('an interactive other part 1: the vote target survives the end (the session
   kept = Object.fromEntries(h.files)
 })
 test('an interactive other part 2: the process restarted under the same id; a typed reaction casts on the surviving target', async ($, on) => {
+  expect(Object.keys(kept).length).toBeGreaterThan(0)  // the part 1 snapshot is here (the kit loads the module once per test: no standalone part 2)
   const h = host(on, { search: () => ({ stdout: S8 }), files: kept, env: { ACE_FEEDBACK_DOWNVOTE: '1' } })
   await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
   expect((await $.command.run({ command: 'ace-down', args: '' })).text).toMatch(/Vote noted/)

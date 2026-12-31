@@ -135,8 +135,12 @@ test('S3 part 1: a sub-agent learned; the module memory ends with this test', as
   await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
   await done($, 'first', 'agent-1')
   reloaded = Object.fromEntries(h.files)
+  // part 1 itself shows what the reload relies on: the sub-agent's record on disk names its type and its task id
+  const rec = Object.entries(reloaded).filter(([k]) => /agent-1/.test(k) && !k.endsWith('.jsonl')).map(([, v]) => v).join('\n')
+  expect([rec.includes('Explore'), rec.includes(reloadedFirst)]).toEqual([true, true])
 })
 test('S3 part 2: after the reload (no agent type in memory) the wake is still continued; type and origin fields come from the record', async ($, on) => {
+  expect(Object.keys(reloaded).length).toBeGreaterThan(0)  // part 1 did not run: this test cannot stand alone (the kit loads the module once per test)
   const h = mk(on, { files: reloaded })  // no session.start in this load: L.interactive is unknown here
   await wake($, NOTE)
   const st = h.state('agent-1')!

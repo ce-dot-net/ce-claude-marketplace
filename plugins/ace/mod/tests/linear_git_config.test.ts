@@ -3,7 +3,6 @@
 // (urlValue, trimSlashes) must give exactly the old values, in linear time.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { expectLinear } from './timing.ts'
 import { MISC, SPACES, differ, strings } from './slow_gen.ts'
 import { normalizeRemote, originUrl, trimSlashes, urlValue } from '../context/resolve.ts'
 
@@ -68,7 +67,3 @@ test('trimSlashes / normalizeRemote: exactly the old key on test, generated and 
   expect(paths.length + urls.length).toBeGreaterThan(1200)
 })
 
-test('originUrl and normalizeRemote: linear on their worst config line and path (64 KiB, the reader cap)', () => {
-  expectLinear(f => '[remote "origin"]\nurl =' + ' '.repeat(Math.floor(65_000 * f)) + 'x\u2028\n', originUrl, 'url line')
-  expectLinear(f => 'https://h/x' + '/'.repeat(Math.floor(65_000 * f)) + 'x', normalizeRemote, 'slash run')
-})

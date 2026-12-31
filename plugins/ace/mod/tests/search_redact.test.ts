@@ -104,6 +104,23 @@ test('relevance log: search_query is the redacted query sent and user_prompt is 
   expect(rows.map((x: any) => x.search_query)).toEqual(sent.map(q => q.slice(0, 100)))
   for (const x of rows) expect([clean(x.user_prompt), clean(x.search_query)]).toEqual([true, true])
 })
+// 8.4.36: the main prompt's search row carries query_len, the length in code points of the text actually sent (redacted, abbreviations expanded), never the text
+test('relevance log: query_len of the main prompt row is the code-point length of the redacted, expanded query sent (not of the raw prompt)', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  await submit($, SECRET)
+  const sent = h.searches()[0]!.stdin as string
+  const row = h.rows().find((x: any) => x.event === 'search' && x.hook === 'UserPromptSubmit')!
+  expect([row.query_len, row.query_len === [...sent].length, row.query_len === [...SECRET].length]).toEqual([[...sent].length, true, false])
+  expect(typeof row.query_len).toBe('number')  // the length only (the row's search_query keeps its first 100 characters, as before)
+})
+test('relevance log: query_len counts code points in a dense script (Chinese and an emoji outside the BMP)', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }) })
+  const ZH = '请把登录模块的错误处理改成统一的异常类并补上测试 \u{1F600}\u{1F600} 谢谢'
+  await submit($, ZH)
+  const sent = h.searches()[0]!.stdin as string
+  const row = h.rows().find((x: any) => x.event === 'search' && x.hook === 'UserPromptSubmit')!
+  expect([row.query_len, sent.length > [...sent].length]).toEqual([[...sent].length, true])  // UTF-16 units would read larger
+})
 test('relevance log: a normal prompt keeps user_prompt byte-identical', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await submit($, NORMAL)

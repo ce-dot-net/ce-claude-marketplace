@@ -5,10 +5,9 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, host, settle, spawn, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, host, settle, spawn, submit, until } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
-import { expectLinear } from './timing.ts'
 
 const LAUNCH = `${SDIR}/launches.json`
 const launches = (h: any) => JSON.parse(h.files.get(LAUNCH) ?? '{}')
@@ -32,14 +31,15 @@ const read = ($: any, file = '/proj/README.md') => $.tool.call({ tool: 'Read', f
 const work = async ($: any, tag = 's') => { for (let i = 0; i < 3; i++) await bash($, `${tag} step ${i}`) }
 const complete = ($: any, turnId: string, o: any = {}) => $.turn.complete({ answer: 'checked', durationMs: 5, isAborted: false, turnId, reason: 'answer', ...o } as any)
 // a typed main task that launches a background Bash (tool_use_id toolu_bg1) and is learned
-async function launched($: any, h: any, tu = 'toolu_bg1') {
+// side: where the host is expected to send the launching task's trace: 'sent' (a learn) or 'sinked' (the sink dir), never either
+async function launched($: any, h: any, tu = 'toolu_bg1', side: 'sent' | 'sinked' = 'sent') {
   await submit($)
   const id = h.state()!.task_session_id
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   await bash($, 'npm test', { tool_use_id: tu, run_in_background: true })
   await $.tool.call({ tool: 'Edit', file_path: '/proj/x.py', old_string: 'a', new_string: 'b' } as any)
   await done($)
-  await settle(h)
+  await until(`the launching task's trace is ${side}`, () => side === 'sent' ? h.learns().length >= 1 : [...h.files.keys()].some((k: string) => k.startsWith('/sink/ace-trace-')))
   return id
 }
 // a second background job of the SAME (already learned) task: its launch entry as a call of that task would have written it
@@ -132,7 +132,6 @@ test('parser: garbage, an empty block and a huge text are an unresolved stretch,
   for (const t of ['', '<<<task-id>>>', '<task-notification></task-notification>', '<task-id></task-id><tool-use-id> </tool-use-id>', '<summary>' + 'x'.repeat(10)])
     expect(notificationIds(t)).toEqual({ toolUseId: undefined, taskId: undefined, agentId: undefined, status: undefined })
   expect(typeof jobText('<summary>' + 'x'.repeat(10))).toBe('string')
-  expectLinear((f: number) => ('<summary><status><task-id><tool-use-id ' + 'y'.repeat(40)).repeat(Math.round(20000 * f)), (t: string) => { notificationIds(t); jobText(t); agentFrom(t) }, 'notification parser')
 })
 
 // ---------- M1 / M2 ----------
@@ -232,10 +231,12 @@ test('M4 after a stretch ends last-main-applied.json is the launcher\'s record w
 // machine task): what stays is the id the stretch works under, and that is what its trace carries
 test('M5 sink trace: session_id equals the stretch\'s own task id; two stretches, two fresh ids, neither the launching task\'s', async ($, on) => {
   const h = mk(on, { env: { ACE_TRACE_SINK: 'file:/sink' } })
-  const first = await launched($, h)
+  const first = await launched($, h, 'toolu_bg1', 'sinked')
   const ids: string[] = []
   for (const [i, f] of [['n1', '/proj/ace-cli/notes.md'], ['n2', '/proj/claude-plugins/notes.md']] as const)
     await stretch($, note({ tu: 'toolu_bg1' }), i, async (x: any) => { await read(x, f); await work(x); ids.push(h.state()!.task_session_id) })
+  const sinkedN = () => [...h.files.keys()].filter(k => k.startsWith('/sink/ace-trace-')).length
+  await until('3 sinked traces (the launcher and two stretches)', () => sinkedN() >= 3)
   const sunk = [...h.files.keys()].filter(k => k.startsWith('/sink/ace-trace-')).map(k => JSON.parse(h.files.get(k)!)).filter((t: any) => t.task_origin === 'task-notification')
   expect(sunk.length).toBe(2)
   expect(new Set(sunk.map((t: any) => t.session_id))).toEqual(new Set(ids))
@@ -446,7 +447,7 @@ test('F5d a job launched by a typed task that was skipped (trivial): no continua
   const h = mk(on)
   await submit($, 'ls -la src/parser/'); await $.turn.start({ text: 'x', turnId: 't1' } as any)
   await bash($, 'npm test', { tool_use_id: 'toolu_bg1', run_in_background: true })
-  await done($); await settle(h)
+  await done($); await until('a learn_skipped row (no learn follows)', () => rowsOf(h, 'learn_skipped').length > 0)
   expect(rowsOf(h, 'learn_skipped').map((r: any) => r.reason)).toEqual(['trivial_task'])
   await stretch($, note({ tu: 'toolu_bg1' }), 'n1')
   await settle(h)
@@ -510,6 +511,7 @@ test('R2-3a a notification that opens a turn before the launching typed task\'s 
   await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   await bash($, 'npm test', { tool_use_id: 'toolu_bg1', run_in_background: true })
   await done($)  // the learn waits for the self-evaluation: not dispatched yet
+  await until('the self-evaluation call is pending (the learn is held)', () => h.modelCalls.length >= 1)
   expect(h.learns().length).toBe(0)
   await stretch($, note({ tu: 'toolu_bg1' }), 'n1')
   await settle(h, 1)

@@ -1,26 +1,15 @@
-// Key words of other languages and the match reading (lib/redact_words.ts): 1 MB of hostile input grows linearly (judged by timing.ts).
+// Key words of other languages and the match reading (lib/redact_words.ts): 1 MB of hostile input grows linearly (judged by the growth fits in mod/tests-bun/growth.bun.ts).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { redact } from '../lib/redact.ts'
-import { expectGrowth } from './timing.ts'
 import { redact as released } from './redact_8430/redact.ts'
 
 const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
-const UNITS = ['senha: a ', 'senha:', 'x_senha_', 'senha', 'senha=\n', 'mot de passe de ', 'mot ', 'mot_de_', '密码', '密码：', 'x密码', '--senha ', '--senha-',
-  'ｓｅｎｈａ：', 'ｐａｓｓｗｏｒｄ：a ', '​', 'a​:', ' ', 'a\\u00e9', '\\u5bc6\\u7801: ', 'ſ', 'ı:', 'токен = (', 'токен: (', 'токен=', 'токен: a b ',
-  'كلمة ', 'كلمة المرور:\n\n', 'aB', 'a1', 'contraseña', 'senha:\n\n\n', 'x.токен = {', 'senha\\": \\"', '- name: senha\n  value: ',
-  '--a=1,--b=2,', '--senha=1,--x=2,', 'кот пёс: ', 'кот пёс ', 'кот пёс:\n', '密码 密码：', 'mot de passe de passe ']
-for (const unit of UNITS)
-  test(`key words: 1 MB of ${JSON.stringify(unit)} grows linearly`, { timeoutMs: 600_000 }, () => { expectGrowth(f => fill(unit, 1_000_000 * f), redact, unit) })
 
 // a long run of repeated released key words before a separator, also ending in a letter the released name run does not take (the released-word
 // check reads the run once)
 const RUN_BOUND: Record<string, number> = { 'token: x': 52, 'tokené: x': 36, 'passwortж: x': 16, 'x-keyé: x': 40, 'pin_é: x': 28, 'senhatokené: x': 38 }
 const RUNS: [string, string][] = [['token', ': x'], ['token', 'é: x'], ['passwort', 'ж: x'], ['x-key', 'é: x'], ['pin_', 'é: x'], ['senhatoken', 'é: x']]
-for (const [unit, end] of RUNS)
-  test(`key words: 1 MB run of ${JSON.stringify(unit + end)} before a separator grows linearly`, { timeoutMs: 600_000 }, () => {
-    expectGrowth(f => fill(unit, 1_000_000 * f) + end, redact, unit + ' run')
-  })
 
 // The bar for the dense forms, load-proof: (a) RATIO to the released engine (frozen copy redact_8430/) on the same text in the same process, the
 // runs interleaved, best of 3 each, the released time floored at 5 ms; the bound per class is about twice the ratio measured on this class, at

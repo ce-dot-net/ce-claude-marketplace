@@ -341,6 +341,8 @@ line "ACE <version> is too old, please run /plugin update" (mod: the band, with 
 SessionStart message). Versions compare numerically, unknown forms are ignored. ACE never turns itself off, never
 updates itself and never fetches code because of it; it keeps learning. Shared cases: `tests-fixtures/client-policy`.
 
+`engine/search.js` makes one request per search (`POST /patterns/search`): no config request before it, and the body carries no `threshold` (the server applies its own; `searchBody` in `engine/origin.js` drops one a core may add) and no chosen `section`.
+
 ### Show receipt: when a delivery counts as shown
 
 A show receipt (`POST /retrieval/{id}/shown`, `mod/handlers/show_receipt.ts`) names only lessons the plugin handed to the host with that
@@ -350,6 +352,10 @@ at a tool call's end, the search command), "handed over to the host" is the furt
 A receipt not written is visible: the search row says `receipt: queued` and every such call ends in one `show_receipt` row
 (`not_shown` when it was not shown); `/ace-doctor` counts the rest as `unwritten`. Its receipts line also shows `not shown J of T` (the hook calls of the
 last hour) and a ✗ when more than half of at least five were not shown: the comparison with the host's answer is exact, so a host that rewraps the context shows here the same day.
+
+From server 5.15.230 the search row also carries `server_ms` (the server's own search duration in ms, a number from 0 to 600000, stored rounded) and `degraded` (the server answered in a reduced way, exactly true or false), read by `serverTiming` in `mod/io/log.ts` for the prompt, sub-agent, late and action searches; they go into the local log row only, never into what the model gets or the cache, and an older server or an odd value leaves them out (the stations table says unknown). In `--mode stations` a side line beside the main table counts the main tasks in used / 5 whose end rows are all partial traces (an execution row with `partial` true, with or without `deferred`; a `deferred`-only row is the full learn after the background work) as judged at an interim end, per group, in the JSON as `interim_end`.
+The search row of the main prompt also carries `query_len`, the length in code points of the text sent as the search (after redaction and abbreviation expansion), as the sub-agent and action rows do; the text itself is never in the row.
+
 
 A task that ends without a learn writes `pointed_ids` / `pointed_n` / `shown_n` on its `learn_skipped` row: the token test on the answer text
 (the task's prompt is no evidence), not the learn's own evidence; an answer that quotes the shown lesson block points to those lessons, by design (the row is diagnostic).

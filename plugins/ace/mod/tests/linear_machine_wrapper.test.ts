@@ -2,7 +2,6 @@
 // '>' (1 s at 100k); the indexOf loop must give exactly the old text.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { expectLinear } from './timing.ts'
 import { MISC, SPACES, differ, strings } from './slow_gen.ts'
 import { stripMachineWrapper } from '../lib/text.ts'
 
@@ -24,6 +23,3 @@ test('stripMachineWrapper: exactly the old text on test, generated and worst inp
   expect(all.length).toBeGreaterThan(600)
 })
 
-test('stripMachineWrapper: linear on an opener repeated without its >', () => {
-  expectLinear(f => '<agent-message'.repeat(Math.floor(15_000 * f)), stripMachineWrapper, 'opener without >')
-})

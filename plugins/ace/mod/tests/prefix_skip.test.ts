@@ -4,7 +4,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, SDIR, done, host, settle, spawn, st8a, submit } from './helpers.ts'
+import { CWD, HUMAN, SDIR, done, host, settle, spawn, st8a, submit, until } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 
@@ -23,7 +23,8 @@ for (const [name, origin] of [['composer', { kind: 'composer' }], ['bridge', { k
     await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
     await $.prompt.submit({ text: TEXT, wait: false, origin, isMeta: false } as any)
     await turn($, TEXT)
-    await settle(h)
+    // no learn_skipped row exists on this path (the turn is not a wake: handlers/turn.ts ends it before the no-state row at :107); the turn_end row is its end marker
+    await until('the turn_end row of this turn (not_a_wake; no learn follows)', () => rowsOf(h, 'turn_end').some((r: any) => r.reason === 'not_a_wake'))
     expect(rowsOf(h, 'search_skipped').map((r: any) => r.reason)).toContain('machine_prompt')
     expect(h.searches().length).toBe(0)
     expect(h.learns().length).toBe(0)
@@ -49,7 +50,8 @@ const vhost = (on: any) => {
   return host(on, { defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_MACHINE_PROMPT_PREFIXES: 'relay note:', ACE_FEEDBACK_DOWNVOTE: '1', ACE_FEEDBACK_UPVOTE: '1' },
     model: () => ({ isAnswered: true, text: JSON.stringify({ label: 'reject', confidence: 0.95 }) }) })
 }
-const flush = async (hh: any) => { await hh.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
+// clock.advance(1) + flushRejections() drain the one deferred judge call (handlers/prompt.ts:122); no timer needed
+const flush = async (hh: any) => { await hh.clock.advance(1); await flushRejections() }
 const casts = (hh: any) => hh.rows().filter((r: any) => r.event === 'vote_cast')
 const judged = (hh: any) => hh.modelCalls.filter((c: any) => c.system === REJECTION_SYSTEM).length
 async function taskA($: any, hh: any) {
@@ -67,7 +69,9 @@ test('A learned, then a declared-prefix prompt with a rejecting text: no vote, n
   await taskA($, hh)
   const count = hh.files.get(COUNT), m0 = judged(hh), r0 = hh.rows().length
   expect(count).toBeTruthy()
-  await $.prompt.submit({ text: 'relay note: plomvar treskel, the change again', wait: false, origin: { kind: 'composer' }, isMeta: false } as any); await flush(hh)
+  await $.prompt.submit({ text: 'relay note: plomvar treskel, the change again', wait: false, origin: { kind: 'composer' }, isMeta: false } as any)
+  await until('this prompt\'s own search_skipped machine_prompt row', () => hh.rows().slice(r0).some((r: any) => r.event === 'search_skipped' && r.hook === 'UserPromptSubmit' && r.reason === 'machine_prompt'))
+  await flush(hh)
   const rows = hh.rows().slice(r0)  // this prompt's rows only (task A's own prompt was a reaction chance too)
   expect([casts(hh).length, judged(hh) - m0, hh.files.get(COUNT) === count, rows.filter((r: any) => ['rejection_check', 'reaction_seen', 'reaction_skipped', 'followup_check'].includes(r.event)).length]).toEqual([0, 0, true, 0])
   expect(hh.files.has(`${SDIR}/pending-followup.json`)).toBe(false)

@@ -5,6 +5,36 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.36] - 2026-12-31
+
+Prompt searches make one request instead of two, `/ace-insights --mode stations` shows the server's own search time, and tests that could pass without checking anything were repaired.
+
+### What a user notices
+
+- **Searches are a little faster.** A prompt search now makes one request to the server instead of two: the plugin no longer asks for the server's settings first; the server applies its own threshold. About 0.1 to 0.2 s per search, measured on three calls. Same lessons, same order (checked on the server's own logs: same candidates, same answer).
+- **`/ace-insights --mode stations` says more.** The local search log keeps the server's own search time and whether the server answered in a reduced way (from server 5.15.230 on), and the stations table shows their median, 90th percentile and counts; where a server sends nothing it says "unknown". Beside the main table, one line counts the tasks that were judged while background work was still running, so "shown but not used" can be read with and without them.
+- **The local log of a prompt search records the length of the text that was sent** (never the text), as it already did for helper and action searches.
+
+### Faster
+
+- A prompt search makes one request instead of two: the engine no longer asks the server for its config first and sends no threshold or section (the server applies its own threshold).
+
+### Logs and `/ace-insights`
+
+- The search row of the main prompt carries `query_len`, the length in code points of the text sent as the search (after redaction and abbreviation expansion), like the sub-agent and action rows; never the text.
+- The local search log row carries `server_ms` (the server's own search duration) and `degraded` when a server from 5.15.230 sends them; the stations table shows their median, p90, unknown and degraded counts.
+- `--mode stations`: beside the main table, a side line counts the main tasks in `used` and `5` whose end rows are all partial traces (no full end row yet: background work was still running), per group and in the JSON as `interim_end`; the main table itself is unchanged.
+
+### Inside (no change in behaviour)
+
+- Tests that could pass without checking anything were repaired: tests that skipped silently on hosts without a capability now count their skips and fail when nothing ran; waits that could never fail now wait for the real end of their path; time limits in seconds are gone: growth with input size is measured in processor time in a separate file run by `bun test`.
+
+### Known limits (unchanged, now written down)
+
+- The tool steps of a turn that ends without task state are in no trace (at most 0.55 % of main tool steps in one week of measured use).
+- A turn that ends in an error or is aborted is not learned (at most 0.3 % of changing steps in the measured days).
+- A main task is treated as unfinished while any helper of the session is still running, also one started by an earlier task (about 7 % of a week's main tasks); a fix is designed for a later version.
+
 ## [8.4.35] - 2026-12-30
 
 Project text and typed lessons are cleaned before the external program sees them, the program reaches only the configured server, receipts are written only for lessons that were really shown, and `/ace-insights` can say at which station a lesson was lost.

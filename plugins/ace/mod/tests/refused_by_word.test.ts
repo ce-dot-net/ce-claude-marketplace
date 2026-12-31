@@ -3,10 +3,9 @@
 // (a classic or mod hook verdict, and another plugin's tool.call deny) and auto steps keep the command and the machine's reason through the
 // existing redaction and size cuts, and so does an ask nobody approved (ask_unapproved, a machine's text); ask_declined (a person declined, Claude
 // Code's own sentences) / unknown steps keep nothing (the privacy part). Without the word: as today (refused_by.test.ts).
-import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, host, settle, submit, done } from './helpers.ts'
+import { HUMAN, host, settle, submit, done, needs, capGuard, expect } from './helpers.ts'
 import { buildTrace, toolRec } from '../lib/trace.ts'
 
 const SECRET = 'sk-ant-api03-SECRETSECRET1234567890abcdef'
@@ -15,10 +14,10 @@ const REASON = `blocked by policy REASONMARK_5 key ${SECRET} ` + 'y'.repeat(300)
 const ERR = `Permission denied. ${REASON}`
 const WORD = (on: boolean) => JSON.stringify({ ...JSON.parse(S8), supports: on ? ['refused_by'] : [] })
 
-// executed end-to-end cases: the last test of this file fails when the kit has the functions and none ran (no silent no-op)
-const RAN = { check: 0, judge: 0 }
-const xtest = (name: string, fn: ($: any, on: any) => Promise<unknown>, needJudge = false) =>
-  test(name, async ($, on) => { if (typeof ($ as any).tool?.check !== 'function' || (needJudge && typeof ($ as any).tool?.judge !== 'function')) return; await fn($, on); RAN.check++; if (needJudge) RAN.judge++ })
+// Claude Code 2.1.311 (the floor) may lack $.tool.check / $.tool.judge / the classic post events: there these tests are COUNTED SKIPS with a printed line
+// (needs, helpers.ts); the last test (capGuard) is red when a host that has the capability ran too few of them (no silent no-op)
+const xtest = (name: string, fn: ($: any, on: any) => Promise<unknown>, needJudge = false) => needs(needJudge ? ['check', 'judge'] : 'check', test)(name, fn)
+const ptest = (name: string, fn: ($: any, on: any) => Promise<unknown>, needJudge = false) => needs(needJudge ? ['check', 'post', 'judge'] : ['check', 'post'], test)(name, fn)
 function setup(on: any, word: boolean, check: any, result?: any) {
   const h = host(on, { search: () => ({ stdout: WORD(word) }), toolResult: (e: any) => e.tool_use_id === 'tu-1' ? result ?? { result: ERR, isError: true, text: ERR } : undefined })
   on('tool.check', (_$: any, e: any) => e.tool_use_id === 'tu-1' && check ? check : { decision: 'allow' })
@@ -115,8 +114,7 @@ test('the hard byte cap still applies to a kept refusal\'s payloads', () => {
   expect([t.trajectory[1].refused_by, String(t.trajectory[1].tool_response).startsWith('<truncated:'), t.metadata.trace_truncated]).toEqual(['hook', true, true])
 })
 
-xtest('word on: an ask, not ran, after a post event in this load, a machine text -> refused_by ask_unapproved, text kept, redacted and cut', async ($, on) => {
-  if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return
+ptest('word on: an ask, not ran, after a post event in this load, a machine text -> refused_by ask_unapproved, text kept, redacted and cut', async ($, on) => {
   const h = setup(on, true, { decision: 'ask', reason: REASON })
   const { t } = await task($, h, async () => { await $.classic.PostToolUseFailure({ tool_use_id: 'tu-0', tool_name: 'Bash', tool_input: {}, error: 'e' } as any); await bash($) })
   kept(t.trajectory[0], 'ask_unapproved', false)  // the kit's own ask text (it holds no reason)
@@ -134,21 +132,18 @@ xtest('word on: a person declined (the host sentence + the stored result) -> ref
 })
 // the memory is cleaned at the call's end (moved here from refused_by.test.ts: without the word these classes all stay failed steps)
 const pf = ($: any, id: string) => $.classic.PostToolUseFailure({ tool_use_id: id, tool_name: 'Bash', tool_input: {}, error: 'e' } as any)
-xtest('word on: a judge deny of one call does not reach a later call of the same id (auto, then ask_unapproved)', async ($, on) => {
-  if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return
+ptest('word on: a judge deny of one call does not reach a later call of the same id (auto, then ask_unapproved)', async ($, on) => {
   const h = setup(on, true, { decision: 'ask', reason: 'x' })
   on('tool.judge', () => ({ decision: 'deny', reason: 'x' }) as any)
   const { t } = await task($, h, async () => { await pf($, 'tu-0'); await $.tool.judge({ tool: 'Bash', input: { command: CMD }, tool_use_id: 'tu-1' } as any); await bash($); await bash($) }, 2)
   expect(t.trajectory.map((s: any) => s.refused_by)).toEqual(['auto', 'ask_unapproved'])
 }, true)
-xtest('word on: `ran` of one call, and a post event after a call ended, do not reach a later call of the same id', async ($, on) => {
-  if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return
+ptest('word on: `ran` of one call, and a post event after a call ended, do not reach a later call of the same id', async ($, on) => {
   const h = setup(on, true, { decision: 'ask', reason: 'x' })
   const { t } = await task($, h, async () => { await pf($, 'tu-1'); await bash($); await bash($); await pf($, 'tu-1'); await bash($) })
   expect(t.trajectory.map((s: any) => [s.status, s.refused_by])).toEqual([['failed', undefined], ['denied', 'ask_unapproved'], ['denied', 'ask_unapproved']])
 })
-xtest('word on: an ask the person approved, the command ran and failed -> no field, failed with text', async ($, on) => {
-  if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return
+ptest('word on: an ask the person approved, the command ran and failed -> no field, failed with text', async ($, on) => {
   const h = setup(on, true, { decision: 'ask', reason: 'x' })
   const { t } = await task($, h, async () => { await $.classic.PostToolUseFailure({ tool_use_id: 'tu-1', tool_name: 'Bash', tool_input: {}, error: 'e' } as any); await bash($) })
   expect([t.trajectory[0].status, 'refused_by' in t.trajectory[0], t.trajectory[0].tool_input.command.includes('CMDMARK_41')]).toEqual(['failed', false, true])
@@ -172,7 +167,4 @@ xtest('word on: a judge deny noted for an id whose check verdict is allow, then 
   const { t } = await task($, h, async () => { await $.tool.judge({ tool: 'Bash', input: { command: CMD }, tool_use_id: 'tu-1' } as any); await bash($) }, 2)
   expect([t.trajectory[0].status, 'refused_by' in t.trajectory[0], t.trajectory[0].tool_input.command.includes('CMDMARK_41')]).toEqual(['failed', false, true])
 }, true)
-test('no silent no-op: on a kit with $.tool.check (and $.tool.judge) the end-to-end cases above ran', async ($) => {
-  if (typeof ($ as any).tool?.check === 'function') expect(RAN.check).toBeGreaterThan(8)
-  if (typeof ($ as any).tool?.judge === 'function') expect(RAN.judge).toBeGreaterThan(1)
-})
+capGuard(test, { check: 8, judge: 1, post: 3 })

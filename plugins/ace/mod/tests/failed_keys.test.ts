@@ -7,7 +7,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, REL, ROOT, SID, done, execRow, host, settle, spawn, submit } from './helpers.ts'
+import { HUMAN, REL, ROOT, SID, done, execRow, host, settle, spawn, submit, until } from './helpers.ts'
 import { APPEND_SH, PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { keyFields } from '../lib/refused.ts'
 import { localValue } from '../io/fs.ts'
@@ -66,12 +66,13 @@ test('the key is the step record\'s own recovery key (lib/trace.ts stepKey); a r
 // ---------- end to end ----------
 const FAIL = { result: { stdout: '', stderr: 'boom', interrupted: false }, isError: true, text: 'Exit code 2\nboom' }
 const bash = (command: string, id: string) => ({ tool: 'Bash', command, tool_use_id: id })
-async function task($: any, h: any, calls: any[], prompt = HUMAN) {
+async function task($: any, h: any, calls: any[], prompt = HUMAN, skipped = false) {
   await submit($, prompt)
   await $.turn.start({ text: prompt, turnId: 't1' } as any)
   for (const c of calls) await $.tool.call(c as any)
   await done($)
-  await settle(h, 1)
+  if (skipped) await until('a learn_skipped row', () => h.rows().some((r: any) => r.event === 'learn_skipped'))  // a skipped task sends nothing
+  else await settle(h, 1)
 }
 const keyOf = (command: string) => toolRec('Bash', { command }, 'x', false, undefined, 0, 1).key!
 // every place a k value, the data root's value or a field name of this change appears in what the host saw: argv, stdin and env of every run, the queue,
@@ -133,7 +134,7 @@ test('the same failing call in two tasks of two sessions gives the same k', asyn
 })
 test('a skipped task (no substantial work) carries the fields on its learn_skipped row', async ($, on) => {
   const h = host(on, { files: KEYED, search: () => ({ stdout: S8 }), toolResult: (e: any) => e.tool === 'Read' ? { result: { error: 'boom' }, isError: true, text: 'boom' } : undefined })
-  await task($, h, [{ tool: 'Read', file_path: '/proj/a.py' }])
+  await task($, h, [{ tool: 'Read', file_path: '/proj/a.py' }], HUMAN, true)
   const r = h.rows().find((x: any) => x.event === 'learn_skipped')
   expect([r.reason, r.failed_keys]).toEqual(['no_substantial_work', [{ k: K(toolRec('Read', { file_path: '/proj/a.py' }, 'x', false, undefined, 0, 1).key!), n: 1, rec: false, last: true, t: expect.any(Number) }]])
   expect('refused_keys' in r).toBe(false)
@@ -200,7 +201,7 @@ test('a value that is not 64 hex digits is never replaced; the rows keep the cou
 })
 test('a value that cannot be read: the rows keep the counts only', async ($, on) => {
   const h = host(on, { files: KEYED, failRead: (p: string) => p === KEYFILE, search: () => ({ stdout: S8 }), toolResult: (e: any) => e.tool === 'Read' ? { result: { error: 'boom' }, isError: true, text: 'boom' } : undefined })
-  await task($, h, [{ tool: 'Read', file_path: '/proj/a.py' }])
+  await task($, h, [{ tool: 'Read', file_path: '/proj/a.py' }], HUMAN, true)
   const r = h.rows().find((x: any) => x.event === 'learn_skipped')
   expect(['failed_keys' in r, r.failed_keys_n, r.keys_omitted]).toEqual([false, 1, 'no_salt'])
 })

@@ -3,7 +3,6 @@
 //  - clean (the command analysis, one word): the old loop recounted the brackets per removed one (2.6 s at 20k).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { expectLinear } from './timing.ts'
 import { MISC, SPACES, differ, strings } from './slow_gen.ts'
 import { bashStep, caveatLine, clean, isTrivialTask } from '../lib/trace.ts'
 
@@ -36,9 +35,3 @@ test('clean: exactly the old bracket trim on test, generated and worst inputs', 
   expect(all.length).toBeGreaterThan(700)
 })
 
-test('caveatLine / isTrivialTask and clean / bashStep: linear on their worst words', () => {
-  expectLinear(f => 'caveat:'.repeat(Math.floor(28_000 * f)), caveatLine, 'caveat: repeated')
-  expectLinear(f => 'caveat:'.repeat(Math.floor(28_000 * f)), t => isTrivialTask(t), 'isTrivialTask')
-  expectLinear(f => ')'.repeat(Math.floor(200_000 * f)), clean, 'closing brackets')
-  expectLinear(f => 'echo ' + ')'.repeat(Math.floor(50_000 * f)), bashStep, 'bashStep')
-})

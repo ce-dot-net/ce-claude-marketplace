@@ -41,8 +41,19 @@ export function renderStats(context: string | null | undefined, gate: { ratio: n
 }
 // 8.4.18: two fixed top-level fields of a search answer, logged as numbers / a closed value only (never text): empty_reason exactly 'no_use' or exactly 'encode_timeout' / 'scored_too_few' / 'unjudged' (8.4.21: the scorer gave no complete reply) (8.4.19: technical failures on the server, not
 // "nothing fitting"; anything else is left out), withheld_zero an integer 0..1e6 (anything else is left out). Absent = absent: nothing is defaulted.
-export function serverFields(resp: any): { empty_reason?: 'no_use' | 'encode_timeout' | 'scored_too_few' | 'unjudged'; withheld_zero?: number } {
-  const o: { empty_reason?: 'no_use' | 'encode_timeout' | 'scored_too_few' | 'unjudged'; withheld_zero?: number } = {}
+// server 5.15.230: server_ms = the server's own search duration (a finite number 0..600000, stored rounded to an integer), degraded = the server
+// answered in a reduced way (exactly true or false). Log row only, never injected or cached. Anything else (or an older server): the field is left out.
+export function serverTiming(resp: any): { server_ms?: number; degraded?: boolean } {
+  const o: { server_ms?: number; degraded?: boolean } = {}
+  try {  // a getter that throws must never break a search
+    const m = num(resp?.server_ms)  // a parsed float is boxed (PyFloat): num() unboxes it
+    if (m !== undefined && Number.isFinite(m) && m >= 0 && m <= 600_000) o.server_ms = Math.round(m)
+    if (resp?.degraded === true || resp?.degraded === false) o.degraded = resp.degraded
+  } catch { return {} }
+  return o
+}
+export function serverFields(resp: any): { empty_reason?: 'no_use' | 'encode_timeout' | 'scored_too_few' | 'unjudged'; withheld_zero?: number; server_ms?: number; degraded?: boolean } {
+  const o: { empty_reason?: 'no_use' | 'encode_timeout' | 'scored_too_few' | 'unjudged'; withheld_zero?: number; server_ms?: number; degraded?: boolean } = serverTiming(resp)
   const er = resp?.empty_reason
   if (er === 'no_use' || er === 'encode_timeout' || er === 'scored_too_few' || er === 'unjudged') o.empty_reason = er
   const w = resp?.withheld_zero

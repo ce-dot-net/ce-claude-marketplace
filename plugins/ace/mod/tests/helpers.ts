@@ -1,6 +1,9 @@
 // Shared harness of the mod's `claude plugin test` suite: the in-memory engine (host) and the helpers the
 // area files share. Not a *.test.ts file, so the kit runs no test from it.
-import { expect, test, mock } from 'claude-code/testing'
+import { expect as kitExpect, test, mock } from 'claude-code/testing'
+// the kit's expect, counting its calls: needs() counts a test as executed only when its body made at least one assertion through this one
+let ASSERTS = 0
+export const expect: typeof kitExpect = new Proxy(kitExpect, { apply: (t, th, args) => { ASSERTS++; return Reflect.apply(t as any, th, args) } })
 import S100 from './fixtures/search_100.ts'
 import S8 from './fixtures/search_8.ts'
 import SEDGE from './fixtures/search_edge.ts'
@@ -13,6 +16,7 @@ import { renderCohort, switchFileFor } from '../lib/cohort.ts'
 import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { FRAMING_LINE, evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { HINT_LINE } from '../lib/declare.ts'
+import { UPDATE_LAUNCHER } from '../lib/update.ts'
 import { ACCT_HOME_SH, IS_EXEC_SH, PRIVATE_APPEND_SH, PRIVATE_WRITE_SH, REALPATH_SH, REMOVE_SHADOW_SH, REPO_WRITE_SH, SINK_WRITE_SH, UPDATE_LOCK_SH, CLAIM_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
 import { flushRejections } from '../handlers/prompt.ts'
@@ -76,6 +80,7 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
   sinkFail?: boolean  // Round 10 / T4: the ACE_TRACE_SINK write fails (SINK_WRITE_SH exit 1)
   statFail?: (path: string) => string | undefined  // 8.4.14: a fs.stat that fails with this message (a non-ENOENT I/O error)
   onClaim?: (claimPath: string) => void  // 8.4.14: runs right after this denial won the debounce claim (another racer acts before its stamp write)
+  launcher?: (argv: string[]) => Promise<unknown> | undefined  // the detached update launcher's run answers only when this settles (a test holds it open); default: at once
   onLock?: (lockPath: string) => void  // round 8 L1: runs right after this session took the update lock
   version?: (argv: string[]) => string | null  // round 5 F12: `<path> --version` stdout (null = the call fails); default '2.1.319 (Claude Code)'
   readText?: (path: string) => string  // round 5: the Read tool's model-facing (line-numbered) text
@@ -209,6 +214,7 @@ export function host(on: any, o: Opts = {}) {
     if (argv[0] === '/bin/sh' && argv[2] === CLAIM_SH) { if (files.has(argv[4])) return res(1, ''); put(argv[4], ''); o.onClaim?.(argv[4]); return res(0, '') }  // exclusive mkdir (the shell: one racer wins)
     if (argv[0] === '/bin/sh' && argv[2] === ACCT_HOME_SH) return o.acctHomeRun ? o.acctHomeRun(res) : res(0, `u:x:501:20:U:${HOME}:/bin/sh\n`)  // acctHomeRun: a failed or pending lookup  // 8.4.21: the OS account home (the consent file's place)
     if (argv[0] === '/bin/sh' && argv[2] === IS_EXEC_SH) return res(files.has(argv[4]) && !(o.notExec ?? []).includes(argv[4]) ? 0 : 1, '')
+    if (o.launcher && argv[3] === UPDATE_LAUNCHER) return Promise.resolve(o.launcher(argv)).then(() => res(0, ''))
     if (argv[1] === 'plugin' && argv[2] === 'update') return Promise.resolve(o.update?.(argv)).then((a: any = {}) => { if (a?.killed) throw new Error('ace: $.process.run aborted: still running after timeoutMs'); return res(a?.exitCode ?? 0, 'updated', '') })
     if (argv.length === 2 && argv[1] === '--version') { const v = o.version ? o.version(argv) : '2.1.319 (Claude Code)'; return v === null ? res(1, '') : res(0, v + '\n') }  // round 5 F12
     if (argv[0] === '/bin/sh' && argv[2] === SINK_WRITE_SH) { if (o.sinkFail) return res(1, ''); put(argv[4], init.stdin ?? ''); return res(0, '') }  // F9 (real sh: tests/test_python_sink_round5.py)
@@ -313,6 +319,7 @@ export const isFloorLoadError = (m: string): boolean => { const ls = m.split('\n
 let floor = false
 export const floorHost = () => floor
 export async function probeSessionInfo($: any, on: any): Promise<void> {
+  floor = false
   on('session.info', () => ({ value: {} }) as any)
   try { await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any) } catch (e) {
     const m = String((e as any)?.message ?? e)
@@ -320,6 +327,17 @@ export async function probeSessionInfo($: any, on: any): Promise<void> {
     floor = isFloorLoadError(m)
     if (!floor && /hooks module did not load/.test(m)) throw e
   }
+}
+// A test that depends on the host having session.info registers its OWN probe test right before it (its own host, its own result): it passes alone, after
+// any other test, and in a file without a shared first "host probe" test. On the floor the body is not run (a printed, counted skip); a probe that did not run is an error.
+export const FLOOR_SKIPPED: string[] = []
+export const floorTest = (t: any, name: string, fn: ($: any, on: any, floor: boolean) => Promise<unknown>) => {
+  let floorOfPair: boolean | undefined
+  t(`host probe for: ${name}`, async ($: any, on: any) => { await probeSessionInfo($, on); floorOfPair = floorHost() })
+  t(name, async ($: any, on: any) => {
+    if (floorOfPair === undefined) throw new Error('floorTest: its own host probe did not run')
+    await fn($, on, floorOfPair)
+  })
 }
 export const submit = ($: any, text = HUMAN, kind = 'composer') => $.prompt.submit({ text, wait: false, origin: { kind } } as any)
 export const spawn = ($: any, prompt: string, extra: any = {}) => $.agent.spawn({ prompt, description: 'x', subagentType: 'general-purpose',
@@ -372,7 +390,73 @@ export const done = ($: any, answer = 'done', agentId?: string) =>
 
 export const execRow = (h: any) => JSON.parse(h.learns()[0]!.argv.find((x: string) => x.includes('"event": "execution"') && x.includes('"learning_sent": true')))
 
-export const settle = async (h: any, n = 1) => { for (let i = 0; i < 200 && h.learns().length < n; i++) await new Promise(r => setTimeout(r, 5)) }
+// Host capabilities a test needs (Claude Code 2.1.311, the floor, lacks tool.judge / tool.check / the classic post events). The kit has no skip API
+// (no test.skip / skipIf / todo option, and `$` exists only inside a test), so the capability is read inside the test and a missing one is a COUNTED
+// skip with a visible line, never a silent return. `capGuard` (one test per file, registered LAST) is red when a host that has the capability ran too few.
+// The kit exposes no host version to a test ($.session.version does not exist there), so the guard's independent source is BEHAVIOUR, not a property read:
+// it registers a hook for the event and raises it; "the host has it" means the hook fired. A detector (hasCap) that says "absent" then is red.
+const CAP_PATH: Record<string, string[]> = { judge: ['tool', 'judge'], check: ['tool', 'check'], post: ['classic', 'PostToolUseFailure'] }
+export const CAPS: Record<string, { ran: number; skipped: number }> = { judge: { ran: 0, skipped: 0 }, check: { ran: 0, skipped: 0 }, post: { ran: 0, skipped: 0 } }
+const REGISTERED: Record<string, number> = { judge: 0, check: 0, post: 0 }  // needs() tests registered in this file (one file = one child process)
+export const hasCap = ($: any, cap: string): boolean => typeof CAP_PATH[cap]!.reduce((o: any, k) => o?.[k], $) === 'function'
+// ran counts only a test that made at least one assertion (through helpers.ts expect, which counts its calls); one with none fails
+export const needs = (caps: string | string[], t: any) => (name: string, fn: ($: any, on: any) => Promise<unknown>) => {
+  const cs = ([] as string[]).concat(caps)
+  for (const c of cs) REGISTERED[c]!++
+  t(name, async ($: any, on: any) => {
+    const miss = cs.filter(c => !hasCap($, c))
+    if (miss.length) { for (const c of cs) CAPS[c]!.skipped++; console.log(`SKIPPED (host lacks ${miss.join('+')}): ${name}`); return }
+    const asserted = ASSERTS
+    await fn($, on)
+    if (ASSERTS === asserted) throw new Error(`needs: the test made no assertion (it would count as executed): ${name}`)
+    for (const c of cs) CAPS[c]!.ran++
+  })
+}
+// the hooks of a test are fixed at its first $ call: every probe hook is armed first, then the events are raised
+const ARM: Record<string, (on: any, hit: () => void) => void> = {
+  judge: (on, hit) => on('tool.judge', (() => { hit(); return { decision: 'allow' } }) as any),
+  check: (on, hit) => on('tool.check', (() => { hit(); return { decision: 'allow' } }) as any),
+  post: (on, hit) => on('classic.PostToolUseFailure', (() => { hit(); return {} }) as any),
+}
+const RAISE: Record<string, ($: any) => Promise<unknown>> = {
+  judge: $ => $.tool.judge({ tool: 'Bash', input: { command: 'probe' }, tool_use_id: 'probe-j' } as any),
+  check: $ => $.tool.check({ tool: 'Bash', input: { command: 'probe' }, tool_use_id: 'probe-c' } as any),
+  post: $ => $.classic.PostToolUseFailure({ tool_use_id: 'probe-p', tool_name: 'Bash', tool_input: {}, error: 'e', is_interrupt: false } as any),
+}
+// Throws at registration when no needs() test of its caps was registered before it (the guard reads their counters: it must come last in the file).
+export const capGuard = (t: any, mins: Record<string, number>) => {
+  for (const cap of Object.keys(mins)) if (!REGISTERED[cap]) throw new Error(`capGuard: no needs() test of capability '${cap}' was registered before it; register capGuard LAST in the file`)
+  t(`capability guard: ${Object.keys(mins).join(', ')} ran on a host that has it`, async ($: any, on: any) => {
+    const fired: Record<string, boolean> = {}
+    for (const cap of Object.keys(mins)) { fired[cap] = false; try { ARM[cap]!(on, () => { fired[cap] = true }) } catch { /* the event does not exist on this host */ } }
+    for (const cap of Object.keys(mins)) { try { await RAISE[cap]!($) } catch { /* absent */ } }
+    for (const [cap, min] of Object.entries(mins)) {
+      console.log(`capability ${cap}: host ${fired[cap] ? 'has' : 'lacks'} it, executed ${CAPS[cap]!.ran}, skipped ${CAPS[cap]!.skipped}`)
+      if (!fired[cap]) continue
+      expect(hasCap($, cap)).toBe(true)  // the detector agrees with the behaviour
+      expect(CAPS[cap]!.ran).toBeGreaterThan(min)
+    }
+    expect(Object.keys(mins).length).toBeGreaterThan(0)
+  })
+}
+
+// The host fake has no drain of the mod's detached work (a `void` send after a hook returned): this polls the fake's own counters (run, read, file, log,
+// learn, queue) on a 0 ms timer and returns when they were unchanged for 5 rounds in a row. A TIMER REMAINS (here, not in the tests); there is no guessed duration.
+// A negative test ("nothing is sent") uses it; a positive one waits for its own end state with `until` / `settle`.
+export const quiet = async (h: any) => {
+  const fp = () => [h.runs.length, h.reads.length, h.files.size, h.logs.length, h.learns().length, h.enqueued.length, h.spawns?.length].join()
+  let last = fp(), n = 0
+  for (let i = 0; i < 1000 && n < 5; i++) { await new Promise(r => setTimeout(r, 0)); const f = fp(); if (f === last) n++; else { n = 0; last = f } }
+}
+
+// Waits until cond() holds. The host fake offers no drain, so this still polls on a 5 ms timer; but running out of rounds is an ERROR naming what was
+// waited for (it used to return silently, and the test went on to assert on whatever was there).
+export const until = async (what: string | (() => string), cond: () => boolean) => {
+  for (let i = 0; i < 200; i++) { if (cond()) return; await new Promise(r => setTimeout(r, 5)) }
+  if (!cond()) throw new Error(`settle: ${typeof what === 'function' ? what() : what} after 200 rounds`)
+}
+// Waits for n learns (a path that sends nothing, parks or skips waits for its own end state with `until`).
+export const settle = (h: any, n = 1) => until(() => `${h.learns().length} of ${n} learns`, () => h.learns().length >= n)
 
 
 

@@ -160,7 +160,11 @@ def main_tasks(rows, start, end=None, excludes=(), grace_minutes=60):
         out[tid] = {'sess': fr.get('session_id'), 'group': group_of(fr), 'first': fr, 'first_t': first[tid][0], 'searches_t': st,
                     'skip': kinds['learn skipped'][-1] if kinds.get('learn skipped') else None,
                     'shown': any((r.get('patterns_injected') or 0) > 0 for _, r in st), 'cls': cls, 'last': last,
-                    'used': last is not None and used_of(last) > 0}
+                    'used': last is not None and used_of(last) > 0,
+                    # interim end: an end row exists and every one is partial (turn.ts:229/302 write partial true on a partial trace, with
+                    # deferred true as well when a deferred task is learned before its notification). A row with deferred true and no partial is
+                    # the full learn after the background work (turn.ts:665): a full end
+                    'interim': last is not None and all(x.get('partial') for x in execs)}
     return out
 
 
@@ -812,7 +816,8 @@ def stations(rows, transcript_dirs, start, end=None, excludes=(), causes=None, s
     read = collections.Counter()
     for tid, p in main_tasks(rows, start, end, excludes, grace_minutes).items():
         tasks.append({'id': tid, 't': iso(p['first_t']), 'group': p['group'], 'version': version_at(p['first_t'], versions),
-                      'station': task_station(p, log, read), 'fate': any('fate' in r for _, r in p['searches_t'])})
+                      'station': task_station(p, log, read), 'interim': p['interim'],
+                      'fate': any('fate' in r for _, r in p['searches_t'])})
     # kind II
     seen_ids, files = set(), transcript_files(transcript_dirs, newer_than)
     trs = []
@@ -1170,7 +1175,7 @@ def timing(rows, start, end=None, excludes=(), versions=None):
     s, e = P(start), P(end) if end else None
     xs = [(P(a), P(b)) for a, b in excludes]
     cell = lambda: {'n': 0, 'ms': [], 'gave_up': 0, 'task_ended_first': 0, 'empty': dict.fromkeys(EMPTY_WORDS + ('other',), 0),  # noqa: E731
-                    'ms_logged': 0, 'ms_estimate': 0}
+                    'ms_logged': 0, 'ms_estimate': 0, 'sv': [], 'server_ms_unknown': 0, 'server_ms_degraded': 0}
     tab = collections.defaultdict(lambda: {'prompt': cell(), 'action': cell(), 'late': cell()})
     gave_tasks = collections.defaultdict(set)
     for t, _, r in timed(rows):
@@ -1197,6 +1202,13 @@ def timing(rows, start, end=None, excludes=(), versions=None):
         else:
             continue
         c['n'] += 1
+        if c is tab[key]['prompt'] and ev == 'search':  # the server's own duration (server 5.15.230+): a finite number 0..600000, no bool; else unknown
+            sv = r.get('server_ms')
+            if num(sv) and 0 <= sv <= 600000:
+                c['sv'].append(sv)
+            else:
+                c['server_ms_unknown'] += 1
+            c['server_ms_degraded'] += r.get('degraded') is True
         a0, a1 = r.get('start_ms'), r.get('arrived_ms')
         if num(a0) and num(a1) and a1 >= a0:  # the logged start to arrival, else the row's search_ms
             c['ms'].append(a1 - a0)
@@ -1221,6 +1233,10 @@ def timing(rows, start, end=None, excludes=(), versions=None):
             c['with_time'] = len(ms)
             c['median_ms'] = statistics.median(ms) if ms else None
             c['p90_ms'] = _p90(ms) if len(ms) >= 10 else None
+            sv = c.pop('sv')
+            c['server_ms_n'] = len(sv)
+            c['server_ms_median'] = statistics.median(sv) if sv else None
+            c['server_ms_p90'] = _p90(sv) if len(sv) >= 10 else None
             out[k][side] = c
     return out
 
@@ -1243,6 +1259,17 @@ def table(items, order, cols=('version', 'group')):
 _WORD_ID = re.compile(r'[A-Za-z0-9_-]{1,24}\Z')
 
 
+def interim_end(tasks):
+    """main tasks in used / 5 whose end rows are all partial (no full end row in the window): judged while background work was still running"""
+    out = {'used': 0, '5': 0, 'by_group': {}}
+    for x in tasks:
+        if x.get('interim') and x['station'] in ('used', '5'):
+            out[x['station']] += 1
+            g = out['by_group'].setdefault(x['group'], {'used': 0, '5': 0})
+            g[x['station']] += 1
+    return out
+
+
 def result(res, timing_tab):
     by_kind = {}
     for kind, order in (('A', ORDER_A), ('B', ORDER_B)):
@@ -1252,7 +1279,7 @@ def result(res, timing_tab):
     by_kind['K'] = table(res.get('key_units', []), ORDER_K)
     return {'tasks_by_station': table(res['tasks'], ORDER_I), 'units_by_station': by_kind, 'read': res['read'],
             'causes_needing_stock': [c if _WORD_ID.match(c) else WITHHELD for c in res['causes_needing_stock']],
-            'timing': timing_tab, 'main_tasks': len(res['tasks']), 'main_tasks_without_fate': sum(1 for x in res['tasks'] if not x.get('fate'))}
+            'interim_end': interim_end(res['tasks']), 'timing': timing_tab, 'main_tasks': len(res['tasks']), 'main_tasks_without_fate': sum(1 for x in res['tasks'] if not x.get('fate'))}
 
 
 def _lines(title, tab, days):
@@ -1293,6 +1320,11 @@ def render(out, header, days=30):
     lines += _lines('Main tasks by station (the task\'s own prompt searches)', out['tasks_by_station'], days)
     tb = out['tasks_by_station']
     n_all = sum(v['n'] for v in tb.values())
+    ie = out['interim_end']
+    lines.append('  judged at an interim end (background work still running): used %d, shown not used %d' % (ie['used'], ie['5']))
+    lines += ['    %s: used %d, shown not used %d' % (g, v['used'], v['5']) for g, v in sorted(ie['by_group'].items())]
+    x5 = tb.get('5', {}).get('n', 0)
+    lines.append('  shown but not used: %d of %d tasks; without those judged at an interim end: %d' % (x5, n_all, x5 - ie['5']))
     n7 = sum(v['n'] for k, v in tb.items() if k.startswith('7'))
     n_can = n_all - tb.get(NOTHING, {}).get('n', 0)
     lines.append("  short answer: pointed to / not pointed to are learn skips (no learn ran): never counted as used or as 5; 'pointed to' is the "
@@ -1320,6 +1352,10 @@ def render(out, header, days=30):
                 ' (tasks %d, rows without a task id %d)' % (c.get('gave_up_tasks', 0), c.get('gave_up_without_task_id', 0)) if side == 'prompt' and c['gave_up'] else '',
                 ' task ended first %d' % c['task_ended_first'] if side == 'action' else '',
                 ', '.join('%s %d' % kv for kv in c['empty'].items() if kv[1]) or 'none'))
+            if side == 'prompt':
+                lines.append('  %s prompt server_ms (the server\'s own duration): %s, unknown (none in the row) %d, degraded %d' % (
+                    k, 'n %d median %s p90 %s' % (c['server_ms_n'], c['server_ms_median'], c['server_ms_p90']) if c['server_ms_n'] else 'unknown, no number',
+                    c['server_ms_unknown'], c['server_ms_degraded']))
     return '\n'.join(lines) + '\n'
 
 

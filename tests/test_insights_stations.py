@@ -1045,3 +1045,99 @@ def test_number_strips_only_the_javascript_whitespace(v, want):
 def test_the_twin_comment_says_what_is_true():
     first = TWIN_FILE.read_text().splitlines()[0]
     assert 'GENERATED' not in first and 'copied' in first and 'test_insights_stations.py' in first
+
+
+# ---------------- the server's own duration (server_ms) and degraded answers ----------------
+def _sv(n, **kw):
+    return S('t%d' % n, T(1, 1, n), 's', **kw)
+
+
+def test_server_ms_median_p90_unknown_and_degraded():
+    rows = [_sv(i, server_ms=ms) for i, ms in enumerate([10, 20, 30, 40, 50, 60, 70, 80, 90, 100])]
+    rows += [_sv(20), _sv(21, server_ms='40'), _sv(22, server_ms=True), _sv(23, server_ms=None), _sv(24, server_ms=-5), _sv(25, server_ms=float('nan')),
+             _sv(26, degraded=True), _sv(27, server_ms=55, degraded=True), _sv(28, degraded=False, server_ms=5), _sv(29, degraded='yes')]
+    p = st.timing(rows, START, END)['2026-01-01 | not given']['prompt']
+    assert (p['server_ms_n'], p['server_ms_unknown'], p['server_ms_degraded']) == (12, 8, 2)
+    assert (p['server_ms_median'], p['server_ms_p90']) == (52.5, 90)  # 12 values: 5 10 20 30 40 50 55 60 70 80 90 100
+
+
+def test_server_ms_none_carried_says_unknown_and_gives_no_number():
+    rows = [_sv(1), _sv(2, server_ms=True), _sv(3, server_ms='9'), _sv(4, degraded=True)]
+    out = st.result(st.stations(rows, [], START, END), st.timing(rows, START, END))
+    p = out['timing']['2026-01-01 | not given']['prompt']
+    assert (p['server_ms_n'], p['server_ms_median'], p['server_ms_p90'], p['server_ms_unknown'], p['server_ms_degraded']) == (0, None, None, 4, 1)
+    line = [x for x in st.render(out, 'h').splitlines() if 'server_ms' in x and '2026-01-01' in x]
+    assert len(line) == 1 and 'unknown (none in the row) 4' in line[0] and 'median' not in line[0] and 'degraded 1' in line[0]
+
+
+def test_server_ms_line_with_values():
+    rows = [_sv(i, server_ms=ms) for i, ms in enumerate([100, 300])] + [_sv(5)]
+    out = st.result(st.stations(rows, [], START, END), st.timing(rows, START, END))
+    line = [x for x in st.render(out, 'h').splitlines() if 'server_ms' in x and '2026-01-01' in x][0]
+    assert 'n 2' in line and 'median 200' in line and 'unknown (none in the row) 1' in line and 'degraded 0' in line
+
+
+# ---------------- tasks judged at an interim end: every end row partial (with or without deferred), no non-partial end row (mod turn.ts:229/302;
+# a deferred-only row is the full learn after the background work: turn.ts:665) ----------------
+def _interim_rows():
+    sh = lambda tid, ts, sess, n, **kw: S(tid, ts, sess, inj=1, shown=[U(n)], **kw)  # noqa: E731
+    return [
+        sh('u1', T(1, 1), 'r1', 1), X('u1', T(1, 1, 5), 'r1', used=[U(1)], deferred=True),                         # deferred only = a full end: not interim
+        sh('n1', T(1, 2), 'r2', 2), X('n1', T(1, 2, 5), 'r2', partial=True, deferred=True),                        # both marks, none used
+        sh('u2', T(1, 3), 'r3', 3), X('u2', T(1, 3, 5), 'r3', used=[U(3)], partial=True),                          # partial only, used
+        sh('m1', T(1, 4), 'r4', 4), X('m1', T(1, 4, 5), 'r4', partial=True, deferred=True), X('m1', T(1, 4, 9), 'r4', deferred=True),   # partial, then deferred only: not interim
+        sh('f1', T(1, 5), 'r5', 5), X('f1', T(1, 5, 5), 'r5', deferred=True), X('f1', T(1, 5, 9), 'r5', used=[U(5)]),  # a full end later
+        sh('f2', T(1, 6), 'r6', 6, origin='peer'), X('f2', T(1, 6, 5), 'r6', partial=True, deferred=True), X('f2', T(1, 6, 9), 'r6'),
+        S('z1', T(1, 7), 'r7', ret=0), X('z1', T(1, 7, 5), 'r7', partial=True, deferred=True),                     # server returned nothing
+        sh('pu', T(1, 8), 'r8', 8, origin='peer'), X('pu', T(1, 8, 5), 'r8', used=[U(8)], partial=True, deferred=True),
+        sh('pn', T(1, 9), 'r9', 9, origin='peer'), X('pn', T(1, 9, 5), 'r9', partial=True)]
+
+
+def _interim():
+    res = st.stations(_interim_rows(), [], START, END)
+    return {x['id']: x['station'] for x in res['tasks']}, st.result(res, {})
+
+
+def test_main_table_is_the_old_rule_and_the_side_count_is_beside_it():
+    got, out = _interim()
+    assert got == {'u1': 'used', 'n1': '5', 'u2': 'used', 'm1': '5', 'f1': 'used', 'f2': '5', 'z1': 'server returned nothing', 'pu': 'used', 'pn': '5'}
+    tab = out['tasks_by_station']
+    assert sum(v['n'] for v in tab.values()) == out['main_tasks'] == 9
+    assert tab['used']['n'] == 4 and tab['5']['n'] == 4
+    assert out['interim_end'] == {'used': 2, '5': 2, 'by_group': {st.PERSON: {'used': 1, '5': 1}, st.MACHINE: {'used': 1, '5': 1}}}
+
+
+def test_a_full_end_after_a_deferred_one_and_an_earlier_station_are_not_counted():
+    res = st.stations([r for r in _interim_rows() if r['task_session_id'] in ('f1', 'f2', 'z1')], [], START, END)
+    assert st.result(res, {})['interim_end'] == {'used': 0, '5': 0, 'by_group': {}}
+
+
+def test_each_kind_alone_is_counted_once():
+    for tid, want in (('u1', {'used': 0, '5': 0}), ('n1', {'used': 0, '5': 1}), ('u2', {'used': 1, '5': 0}), ('m1', {'used': 0, '5': 0})):
+        res = st.stations([r for r in _interim_rows() if r['task_session_id'] == tid], [], START, END)
+        o = st.result(res, {})['interim_end']
+        assert {k: o[k] for k in ('used', '5')} == want
+
+
+def test_side_lines_and_the_sentence_with_and_without_the_count():
+    txt = st.render(_interim()[1], 'h')
+    assert 'judged at an interim end (background work still running): used 2, shown not used 2' in txt
+    assert '    person (typed): used 1, shown not used 1' in txt and '    peer or notification: used 1, shown not used 1' in txt
+    assert 'shown but not used: 4 of 9 tasks; without those judged at an interim end: 2' in txt
+    rows = [r for r in _interim_rows() if r['task_session_id'] in ('f1', 'f2')]
+    none = st.render(st.result(st.stations(rows, [], START, END), {}), 'h')
+    assert 'used 0, shown not used 0' in none and 'shown but not used: 1 of 2 tasks; without those judged at an interim end: 1' in none
+    assert 'ended early' not in txt and 'no judgement' not in txt
+
+
+def test_the_early_end_flag_is_gone_and_the_json_has_the_object(tmp_path):
+    import contextlib
+    import io
+    log = tmp_path / 'l.jsonl'
+    log.write_text(''.join(json.dumps(r) + '\n' for r in _interim_rows()))
+    js = tmp_path / 'o.json'
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert ai.main(['--mode', 'stations', '--logs', str(log), '--transcripts', str(tmp_path), '--start', START, '--end', END, '--now', NOW, '--json', str(js)]) == 0
+    assert json.loads(js.read_text())['interim_end']['used'] == 2
+    with pytest.raises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+        ai.main(['--mode', 'stations', '--early-end', 'old'])

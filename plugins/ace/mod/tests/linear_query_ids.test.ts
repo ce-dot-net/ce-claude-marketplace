@@ -3,7 +3,6 @@
 //  - trimQuotes: the old anchored pattern pair retried from every start inside a trailing run that a letter ends (16 s at 100k).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { expectLinear } from './timing.ts'
 import { MISC, SPACES, differ, strings } from './slow_gen.ts'
 import { normalizeQuery } from '../lib/state.ts'
 import { parseUsedIds, trimQuotes } from '../lib/evidence.ts'
@@ -39,7 +38,3 @@ test('trimQuotes / parseUsedIds: exactly the old ids on test, generated and wors
   expect(toks.length + replies.length).toBeGreaterThan(1100)
 })
 
-test('normalizeQuery and parseUsedIds: linear on their worst inputs', () => {
-  expectLinear(f => '<task-id>'.repeat(Math.floor(22_000 * f)), normalizeQuery, 'task-id opener repeated')
-  expectLinear(f => 'ACE_USED: ' + ')'.repeat(Math.floor(200_000 * f)) + 'a', t => parseUsedIds(t, IDS), 'closing brackets then a letter')
-})

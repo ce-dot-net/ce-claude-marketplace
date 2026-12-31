@@ -3,11 +3,10 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, dsSearches, host, settle, spawn, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, UUID4, done, dsSearches, host, settle, spawn, submit, until } from './helpers.ts'
 import { sha256Hex } from '../lib/cohort.ts'
 import { PARTIAL_TRACES_FILE, USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
-import { expectLinear } from './timing.ts'
 
 const LAUNCH = `${SDIR}/launches.json`
 const launches = (h: any) => JSON.parse(h.files.get(LAUNCH) ?? '{}')
@@ -204,6 +203,7 @@ test('R6-3a an OPEN machine task with 0 tool calls: not sent to the partial lear
   await meta($, PEER, 'peer'); const first = h.state()!.task_session_id
   await $.turn.start({ text: PEER, turnId: 't0' } as any)  // nothing done yet
   await meta($, PEER2, 'peer')
+  await until('the closed-by-peer row (no learn follows)', () => closedRows(h).length > 0)
   expect(h.learns().length).toBe(0)
   expect(closedRows(h).map((r: any) => [r.was, r.task_session_id, r.tools, r.sent, r.why])).toEqual([['open', first, 0, false, 'no_work']])
   expect(rowsOf(h, 'partial_trace_skipped', 'learn_skipped').length).toBe(0)
@@ -307,7 +307,7 @@ test('R7-1 a one-call machine STRETCH closed by a peer message: no trace, row se
   const stretchId = h.state()!.task_session_id
   await $.turn.start({ text: note(), turnId: 'n1' } as any)
   await bash($, 'one call')
-  await meta($, PEER2, 'peer'); await settle(h)
+  await meta($, PEER2, 'peer'); await until('the closed-by-peer row (no trace follows)', () => closedRows(h).length > 0)
   expect(h.learns().length).toBe(0)
   expect(closedRows(h).map((r: any) => [r.task_session_id, r.sent, r.why])).toEqual([[stretchId, false, 'below_gate']])
 })
@@ -346,7 +346,7 @@ test('R8 a stretch with 3 calls incl. a Bash but an EMPTY task text closed by a 
   expect(h.state()!.user_prompt ?? '').toBe('')
   await $.turn.start({ text: EMPTY, turnId: 'n1' } as any)
   await work($)
-  await meta($, PEER2, 'peer'); await settle(h)
+  await meta($, PEER2, 'peer'); await until('the closed-by-peer row (no trace follows)', () => closedRows(h).length > 0)
   expect(h.learns().length).toBe(0)
   expect(closedRows(h).map((r: any) => [r.task_session_id, r.sent, r.why])).toEqual([[stretchId, false, 'trivial_task']])
 })

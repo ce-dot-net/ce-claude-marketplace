@@ -3,10 +3,9 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { NORMAL, PII_NORMAL, PII_SECRETS, SECRETS } from './fixtures/secret_cases.ts'
-import { expectLinear, prefix } from './timing.ts'
 
 // Suite wall time: the hostile strings below were built at 1-4 MB and fitted at 1/8..1 of that. A quarter of each (the same text, cut) gives the same
-// fitted exponent (timing.ts: log-log slope, load-proof) at a quarter of the cost; a quadratic rule still costs seconds on 250k-1M chars.
+// fitted exponent (the growth fits in mod/tests-bun/growth.bun.ts: log-log slope, load-proof) at a quarter of the cost; a quadratic rule still costs seconds on 250k-1M chars.
 const slim = (s: string, q = 4) => s.slice(0, Math.ceil(s.length / q))
 import { deepRedact, redact, secretKeyCache, shannon } from '../lib/redact.ts'
 import { IBAN_LEN } from '../lib/redact_rules.ts'
@@ -49,10 +48,6 @@ test('shannon entropy helper', () => {
   expect(shannon('aaaa')).toBe(0)
   expect(shannon('abcd')).toBe(2)
 })
-test('the new rules stay linear on hostile 2 MB inputs (scaling at equal work, see timing.ts)', { timeoutMs: 120_000 }, () => {  // fitted on the first quarter (500 KB)
-  for (const big of ['A1b2'.repeat(500_000), 'user:'.repeat(400_000), 'X_AUTH='.repeat(300_000), '-----BEGIN PRIVATE KEY-----'.repeat(70_000), ('a'.repeat(19) + ' ').repeat(100_000)])
-    expectLinear(prefix(slim(big)), redact, big.slice(0, 12))
-})
 test('C3: .env lines are found behind a tool prefix (Read/cat -n numbers, grep -n file:line:, YAML "- "), labelled env', () => {
   const pre = SECRETS.filter(([k, text]) => k === 'env' && /^(\s*\d+[\t→]|[^\s:]+:\d+:|\s*- )/.test(text))
   expect(pre.length).toBe(4)
@@ -65,10 +60,6 @@ for (const kind of ['netrc', 'pgpass', 'docker-auth', 'cookie-jar', 'php-define'
     expect(cases.length).toBeGreaterThan(0)
     for (const [, text, secret] of cases) expect([redact(text).includes(`[redacted:${kind}]`), redact(text).includes(secret)]).toEqual([true, false])
   })
-test('F4: the new format rules stay linear on hostile 2 MB inputs (scaling at equal work, see timing.ts)', { timeoutMs: 120_000 }, () => {
-  for (const big of ['machine x login y '.repeat(120_000), 'a:1:b:c:'.repeat(250_000), '"auth": "'.repeat(200_000), 'd\tTRUE\t/\tTRUE\t1\tn\t'.repeat(100_000), "define('A_KEY', '".repeat(120_000)])
-    expectLinear(prefix(slim(big)), redact, big.slice(0, 12))
-})
 
 // ---- Shopify (Round 7): shpat_ / shpca_ / shppa_ / shpss_ + >= 32 hex (either case); same rule as ace_after_task.py ----
 test('Shopify (Round 7): all 8 fixture tokens become [redacted:prefix:shopify], no hex rest after the label', () => {
@@ -113,16 +104,8 @@ test('redaction stays linear on long outputs with many secrets (2 MB, 20k key li
   const r = redact(mk(1))
   expect(r.includes('abc')).toBe(false)
   expect(r.split('[redacted]').length - 1).toBe(20_000)
-  expectLinear(f => mk(f / 4), redact)  // fitted at 5k key lines (the 20k run above proves the count and the finish)
 })
 
-test('redaction of --password-stdin / --with-token stdin bodies stays linear on hostile 50 KB inputs (scaling at equal work, see timing.ts)', { timeoutMs: 120_000 }, () => {
-  // built at n (full: 50 KB, was 200 KB) so the trigger flag stays at the tail of every size
-  const texts: ((n: number) => string)[] = [n => '<<< a '.repeat(n / 6) + '\n--password-stdin', n => '<<< a '.repeat(n / 6), n => '<'.repeat(n) + '\n--with-token', n => 'x --with-token <<'.repeat(n / 17),
-    n => '--password-stdin <<E\n' + 'a\n'.repeat(n / 2), n => '--with-token ' + '<<< "'.repeat(n / 5),
-    n => 'a \\\n'.repeat(n / 4) + '--with-token', n => '<<< $(\n'.repeat(n / 7) + '--with-token']
-  texts.forEach((t, i) => expectLinear(f => t(Math.floor(50_000 * f)), redact, `stdin ${i}`))  // linear is ~4 ms; a quadratic regression takes seconds
-})
 
 // ---- Round 12 / I3.1: the JSON name/value rule on long one-line JSON (unrolled value group; the old `(?:[^"\\\n]|\\.)*` was
 // ~350x slower in JSC and stopped matching above ~540k chars: fail-open) ----
@@ -130,7 +113,6 @@ const nvPair = (v: string) => '{"name": "API_KEY", "value": "' + v + '"}'
 test('Round 12 / I3.1: a 4 MB one-line JSON with 40 name/value pairs stays linear and every value goes', { timeoutMs: 120_000 }, () => {
   const big = '[' + Array.from({ length: 40 }, () => nvPair('a'.repeat(100_000))).join(', ') + ']'
   const r = redact(big)
-  expectLinear(f => '[' + Array.from({ length: Math.floor(40 * f) }, () => nvPair('a'.repeat(25_000))).join(', ') + ']', redact)  // fitted at 1 MB (the 4 MB run above proves every value goes)
   expect([r.split('[redacted:name-value]').length - 1, r.includes('a'.repeat(1000))]).toEqual([40, false])
 })
 test('Round 12 / I3.1: a 600k-char API_KEY value is redacted (no fail-open above ~540k)', () => {
@@ -178,18 +160,6 @@ test('Round 13: deepRedact PII keys', () => {
   expect(deepRedact({ email: 'dev at host', Mail: 'ops@intranet', phone: 491701234567, Tel: '+49 30 1234 5678', iban: 'XX12 3456', fax: true, mobile: 'n/a', note: 'x' }))
     .toEqual({ email: 'dev at host', Mail: '[redacted:email]', phone: '[redacted:phone]', Tel: '[redacted:phone]', iban: '[redacted:iban]', fax: true, mobile: 'n/a', note: 'x' })
 })
-// Round 18b / B2: key values that made the IBAN-shaped value alternative backtrack (Opus hostile18 seeds, 1 MB each)
-const R18_KEY_SEEDS: Record<string, string> = { run40: 'iban: DE12' + 'A'.repeat(40) + ' ', run33: 'iban: DE12' + 'A'.repeat(33) + ' ', run33_x: 'iban=DE12' + 'AB1'.repeat(11) + 'Z\n',
-  mixed: 'iban: DE12' + 'A1B2'.repeat(10) + '/x ', short: 'iban: DE12ABCDABCDABCD-x ', sp: 'iban: DE12 ABCD ABCD ABCD ABCD ABCD ABCD ABCD ABCDX ', mail: 'mail=AB12' + 'C'.repeat(40) + ' ',
-  tel: 'tel: AB12' + 'C1'.repeat(20) + ';x ' }
-const R13_HOSTILE: Record<string, string> = { ...Object.fromEntries(Object.entries(R18_KEY_SEEDS).map(([k, s]) => ['key_' + k, s.repeat(Math.ceil(1_000_000 / s.length)).slice(0, 1_000_000)])),
-  dot_chain: 'a@' + 'a.'.repeat(100_000) + '1', long_local: 'a@' + 'a'.repeat(1_000_000), many_at: 'a@b.'.repeat(1_000_000),
-  many_plus: '+1 '.repeat(1_300_000), digit_run: '+' + '1'.repeat(4_000_000), upper_run: 'AB12' + 'C'.repeat(4_000_000), kw_spam: 'tel '.repeat(1_000_000),
-  key_spam: 'phone: '.repeat(570_000), real_emails: 'x@acme-corp.io '.repeat(280_000), iban_spam: 'DE89 3704 0044 0532 0130 00 '.repeat(140_000) }
-for (const [k, v] of Object.entries(R13_HOSTILE))
-  test(`Round 13: the PII layer stays linear on hostile input: ${k}`, { timeoutMs: 120_000 }, () => {
-    expectLinear(prefix(slim(v)), redact)
-  })
 
 // ---- Round 14 (review of the PII layer): suffix keys, spaced values behind a key, file-name / date / IP / decimal false alarms, no
 // 'call' keyword, prototype-safe lookups, float parity. Fixture cases: cases.json "pii" (appended) ----
@@ -206,12 +176,6 @@ test('Round 14: documented limits', () => {
   expect(redact('+49\u00a030\u00a01234567')).toBe('[redacted:phone]')                    // NBSP as a separator (optional fix 8)
   expect(redact('Tel.:\u00a0030\u00a01234567')).toBe('Tel.:\u00a0[redacted:phone]')
 })
-const R14_HOSTILE: Record<string, string> = { suffix_spam: 'Telefonnummer '.repeat(300_000), spaced_key: 'iban: de89 '.repeat(360_000),
-  spaced_key2: 'phone_number: 1 2 3 4 5 6 7 8 9 '.repeat(125_000), file_at: 'logo@2x.png '.repeat(330_000), date_plus: '+2026-11-24 10:00:00 '.repeat(190_000) }
-for (const [k, v] of Object.entries(R14_HOSTILE))
-  test(`Round 14: linear on hostile input: ${k}`, { timeoutMs: 120_000 }, () => {
-    expectLinear(prefix(slim(v)), redact)
-  })
 
 // ---- Round 15 (review of round 14): IBAN groups without a digit and lower case, German deepRedact keys and arrays under a PII key,
 // German compound keywords, more date / CIDR rejects, narrow spaces. Fixture: cases.json "pii" ----
@@ -228,12 +192,6 @@ test('Round 15: deepRedact German keys and arrays under a PII key', () => {
     .toEqual({ telefon: P, Telefonnummer: P, handynummer: P, mobil: P, rufnummer: P, whatsapp: P, mobilnummer: P, 'handy-nr': P,
       phone: [P, [P, { n: P }], 'n/a'], iban: ['[redacted:iban]'], fax: { n: P }, mobile: [P, true, null] })
 })
-const R15_HOSTILE: Record<string, string> = { prefix_spam: 'Mobiltelefonnummer '.repeat(220_000), prefix_nostem: 'Firmenhandyxyzabcde '.repeat(200_000),
-  iban_lower: 'gb82 west '.repeat(400_000), iban_key_words: 'iban: gb00 west 1234 and more '.repeat(130_000), dates_plus: '+24.11.2026 10:00:00 '.repeat(190_000) }
-for (const [k, v] of Object.entries(R15_HOSTILE))
-  test(`Round 15: linear on hostile input: ${k}`, { timeoutMs: 120_000 }, () => {
-    expectLinear(prefix(slim(v)), redact)
-  })
 // ---- Round 16 (review of round 15): an unkeyed IBAN is cut to its country length before the checks, NBSP / tab in an IBAN, keyword
 // keys in deepRedact, English '...phone' keys, dotted numbers behind 'Tel/', 'cell' only with ':' / '#' / 'no', a keyed IBAN that does
 // not validate loses all its groups, an address with a real TLD before '(' / '[' ----
@@ -355,8 +313,5 @@ test('Round 18c: call 030.1234567 is redacted, decimals stay', () => {
   expect([redact('call 030.1234567'), redact('Call (030.1234567)')]).toEqual(['call [redacted:phone]', 'Call ([redacted:phone])'])
   const stay = ['call settled in 12.5 ms', 'call 0.5', 'call 09.30 am', '+49.301234567', '+4930.1234567', '+0.123456789']
   expect(stay.filter(t => redact(t) !== t)).toEqual([])
-})
-test('Round 15: deepRedact on large arrays under PII keys stays linear', { timeoutMs: 120_000 }, () => {
-  expectLinear(f => ({ phone: Array(Math.floor(25_000 * f)).fill('030 1234567'), x: Array(Math.floor(12_500 * f)).fill({ tel: '0301234567' }) }), deepRedact)
 })
 

@@ -19,7 +19,7 @@ import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct, hinted } from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct, hinted, until } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
 // ---------- agent.spawn: §12 own ACE session per subagent ----------
@@ -329,8 +329,9 @@ test('a turn.start that lands while the spawn state is still being written is no
   const h = host(on, { search: () => ({ stdout: S8 }), beforeWrite: async (path) => {
     if (fired || !path.endsWith('patterns-used-agent-1.json')) return
     fired = true
+    const reads0 = h.reads.filter(x => x === path).length
     racing = Promise.resolve($.turn.start({ text: 'review the domain shift python port for parity bugs', turnId: 'r1', agentId: 'agent-1' } as any))
-    await new Promise(r => setTimeout(r, 20))  // the turn.start runs to its state read before the write lands
+    await until('the racing turn.start has read the state path (it finds nothing: the write has not landed)', () => h.reads.filter(x => x === path).length > reads0)  // the barrier: the read happened, then the write lands
   } })
   await spawn($, 'review the domain shift python port for parity bugs')
   await racing

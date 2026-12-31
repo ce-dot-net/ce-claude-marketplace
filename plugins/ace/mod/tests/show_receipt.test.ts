@@ -33,7 +33,7 @@ import * as C from '../lib/cohort.ts'
 import * as H from '../io/health.ts'
 import * as S from '../handlers/show_receipt.ts'
 import { pyDumps, pyLoads } from '../lib/pyjson.ts'
-import { CWD, HUMAN, PRJ, PROOT, REL, ROOT, SDIR, SID, done, host, mainTask, spawn, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, PROOT, REL, ROOT, SDIR, SID, done, host, mainTask, spawn, submit, quiet, until as strictUntil } from './helpers.ts'
 
 const T0S = 1_800_000_000
 const SCRIPT = `${PROOT}/engine/show_receipt.js`
@@ -50,7 +50,8 @@ const sends = (h: any) => h.runs.filter((r: any) => r.argv[0] === 'node' && r.ar
 const body = (r: any) => JSON.parse(r.stdin)
 const entries = (h: any) => [...h.files.entries()].filter(([k]) => k.startsWith(DIR + '/') && /\.(json|sent|dead)$/.test(k)).map(([k, v]: any) => ({ k, e: JSON.parse(v) }))
 const entryOf = (h: any, rid = RID) => entries(h).find(x => x.e?.retrieval_id === rid)?.e
-const until = async (f: () => boolean) => { for (let i = 0; i < 400 && !f(); i++) await new Promise(r => setTimeout(r, 5)) }
+// strict: running out of rounds is an error naming the condition (it used to return silently)
+const until = (f: () => boolean) => strictUntil(f.toString(), f)
 const start = ($: any, interactive = true) => $.session.start({ cwd: CWD, surface: null, isInteractive: interactive } as any)
 const end = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
 const rowsOf = (h: any) => h.rows().filter((r: any) => r.event === 'show_receipt')
@@ -91,8 +92,12 @@ test('independent of learn: aborted turn and a replaced task each keep their rec
   await submit($); await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
   await $.turn.complete({ answer: '', durationMs: 5, isAborted: true, turnId: 't1', reason: 'abort' } as any)
   await submit($, 'a second and different task text for the replaced task')
-  await until(() => sends(h).length >= 2)
+  await until(() => entries(h).length >= 2)  // both receipts are queued (the first prompt's drain throttles the second's send; the session end sends it)
+  await quiet(h)
+  expect(sends(h).length).toBe(1)
   expect(entries(h).map(x => x.e.retrieval_id).sort()).toEqual([RID, R2].sort())
+  await end($); await quiet(h)  // the session end drains the second (throttled) receipt
+  expect(sends(h).map(r => body(r).retrieval_id)).toEqual([RID, R2])
 })
 test('independent of learn: full trace queue, failing queue, state over 3 MiB', async ($, on) => {
   const files: any = { [`${SDIR}/patterns-used-main.json`]: JSON.stringify({ task_session_id: 'old', user_prompt: 'x'.repeat(3.2 * 1024 * 1024) }) }
@@ -120,8 +125,13 @@ test('fully filtered result (everything already visible): nothing shown, sent', 
   const seq = [S8, withRid(R2)]; let i = 0
   const h = mk({ on, opts: { search: () => ({ stdout: seq[Math.min(i++, 1)]! }) } }); await start($)
   await submit($); await submit($, 'another different task text to search again please')
-  await until(() => sends(h).length >= 2)
+  await until(() => entries(h).length >= 2)  // both receipts are queued (the first prompt's drain throttles the second's send; the session end sends it)
+  await quiet(h)
+  expect(sends(h).length).toBe(1)
   expect([entryOf(h, R2)!.shown_log_ids, entryOf(h, R2)!.nothing_shown]).toEqual([[], true])
+  await end($); await quiet(h)  // the session end drains the second (throttled) receipt
+  expect(sends(h).map(r => body(r).retrieval_id)).toEqual([RID, R2])
+  expect(body(sends(h)[1]!).shown_log_ids).toEqual([])
 })
 test('trigger at action: receipt origin action, also on the control arm (nothing shown)', async ($, on) => {
   const ACT = `${ROOT}/${C.switchFileFor('action-trigger-async.json', 'org_t', PRJ)}`
@@ -209,7 +219,7 @@ test('pair tombstone: the same retrieval id with NEW ids is a second receipt wit
   const seq = [slice(RID, 3), slice(RID, 6), slice(RID, 6)]; let i = 0
   const h = mk({ on, opts: { search: () => ({ stdout: seq[Math.min(i++, 2)]! }) } }); await start($)
   await submit($); await submit($, 'a second prompt with a long enough text here'); await submit($, 'a third prompt with yet another long enough text')
-  await until(() => sends(h).length >= 2)
+  await until(() => entries(h).length >= 2)  // both receipts are queued (the first prompt's drain throttles the second's send; the session end sends it)
   await end($)
   const got = sends(h).map(r => body(r).shown_log_ids)
   expect(got.length).toBe(2)

@@ -1,6 +1,6 @@
 """Every string a person can see is English: one version, no switch by language.
 
-Scans the string literals (not comments) of the shipped sources: the mod (plugins/ace/mod, tests excluded), the engine
+Scans the string literals (not comments) of the shipped sources: the mod (plugins/ace/mod, tests and tests-bun excluded), the engine
 scripts and the Python helpers. A literal fails when it holds an umlaut / sharp s or a word from a closed list of German
 words. This lives on the Python side because the mod test kit has no file access to read sources.
 
@@ -110,7 +110,7 @@ def py_literals(src):
 def sources():
     for p in sorted((PLUGIN / 'mod').rglob('*.ts')):
         rel = p.relative_to(PLUGIN).as_posix()
-        if not rel.startswith('mod/tests/'):
+        if not rel.startswith(('mod/tests/', 'mod/tests-bun/')):  # test inputs, not shown to a person
             yield rel, p
     for p in sorted((PLUGIN / 'engine').glob('*.js')):
         yield p.relative_to(PLUGIN).as_posix(), p

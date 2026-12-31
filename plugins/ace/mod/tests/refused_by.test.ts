@@ -3,10 +3,9 @@
 // server: a call a person declined (Claude Code's own fixed sentences, refused_declined.test.ts) carries no input, no output and no reason,
 // the same form as a denied step. A person's "no" and anything they typed never reaches the trace, the eval input or the records on disk.
 // An ask nobody approved otherwise (a machine-written text, no person) is sent as the released plugin sends it.
-import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, host, settle, submit, done } from './helpers.ts'
+import { HUMAN, host, settle, submit, done, needs, capGuard, expect } from './helpers.ts'
 import { CALLS_MAX, noteCheck, noteJudge, noteRan, refusedBy, takeCall } from '../lib/refused.ts'
 import { buildTrace, toolRec } from '../lib/trace.ts'
 import { selfEvalPrompt } from '../lib/evidence.ts'
@@ -111,11 +110,9 @@ test('memory: bounded (the oldest go first), ids that are not strings are ignore
 })
 
 // ---------- end to end: tool.check verdict -> tool.call error -> trace, eval input, disk ----------
-// Claude Code 2.1.311 (the floor) may lack $.tool.check / $.tool.judge: those tests pass vacuously there (register_floor.test.ts proves the module loads)
-// executed end-to-end cases, by need: the last test of this file fails when the kit has the functions and none ran (no silent no-op)
-const RAN = { check: 0, judge: 0, post: 0 }
-const xtest = (name: string, fn: ($: any, on: any) => Promise<unknown>, needJudge = false) =>
-  test(name, async ($, on) => { if (typeof ($ as any).tool?.check !== 'function' || (needJudge && typeof ($ as any).tool?.judge !== 'function')) return; await fn($, on); RAN.check++; if (needJudge) RAN.judge++ })
+// Claude Code 2.1.311 (the floor) may lack $.tool.check / $.tool.judge: there these tests are COUNTED SKIPS with a printed line (needs, helpers.ts),
+// and the last test (capGuard) is red when a host that has the capability ran too few of them (no silent no-op)
+const xtest = (name: string, fn: ($: any, on: any) => Promise<unknown>, needJudge = false) => needs(needJudge ? ['check', 'judge'] : 'check', test)(name, fn)
 type V = { check?: any; judge?: any; post?: boolean }  // post: the host raised classic.PostToolUseFailure for the id (the call ran)
 function setup(on: any, verdicts: Record<string, V>, results: Record<string, any> = {}) {
   const h = host(on, { search: () => ({ stdout: S8 }), selfEval: true, model: () => ({ isAnswered: true, text: 'ACE_REVIEW: 70% | 1m saved | ok\nACE_USED: none' }),
@@ -228,8 +225,7 @@ test('the self-eval input of a denied-form step names the tool only', () => {
 })
 
 // ---------- the proof a call ran: classic.PostToolUse / PostToolUseFailure ----------
-const ptest = (name: string, fn: ($: any, on: any) => Promise<unknown>, needJudge = false) =>
-  xtest(name, async ($, on) => { if (typeof ($ as any).classic?.PostToolUseFailure !== 'function') return; await fn($, on); RAN.post++ }, needJudge)
+const ptest = (name: string, fn: ($: any, on: any) => Promise<unknown>, needJudge = false) => needs(needJudge ? ['check', 'post', 'judge'] : ['check', 'post'], test)(name, fn)
 ptest('an ask the person approved, then the command failed (a post event for its id): an ordinary failed step with its text; failed_steps', async ($, on) => {
   const v = { ...ASK, post: true }
   const h = setup(on, { 'tu-1': v })
@@ -296,8 +292,4 @@ ptest('a post event for a call that already ended leaves nothing behind: the nex
   const { t } = await task($, h, async () => { await call($, 'tu-0', { post: true }); await call($, 'tu-1', ASK); await post($, 'tu-1'); await call($, 'tu-1', ASK) })
   expect(t.trajectory.map((x: any) => x.status)).toEqual(['ok', 'failed', 'failed'])  // the class (no `ran` left behind) is checked in refused_by_word.test.ts
 })
-test('no silent no-op: on a kit with $.tool.check (and $.tool.judge, the post events) the end-to-end cases above ran', async ($) => {
-  if (typeof ($ as any).tool?.check === 'function') expect(RAN.check).toBeGreaterThan(10)
-  if (typeof ($ as any).tool?.judge === 'function') expect(RAN.judge).toBeGreaterThan(1)
-  if (typeof ($ as any).classic?.PostToolUseFailure === 'function') expect(RAN.post).toBeGreaterThan(4)
-})
+capGuard(test, { check: 10, judge: 1, post: 4 })

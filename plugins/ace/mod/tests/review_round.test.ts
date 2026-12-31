@@ -6,9 +6,10 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
+import { PER_RUN } from '../io/receipt_queue.ts'
 import * as C from '../lib/cohort.ts'
 import { pyDumps } from '../lib/pyjson.ts'
-import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, execRow, host, mainTask, settle, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, execRow, host, mainTask, quiet, settle, submit, until } from './helpers.ts'
 
 const T0S = 1_800_000_000
 const SWF = `${ROOT}/${C.switchFileFor('show-receipt.json', 'org_t', PRJ)}`
@@ -17,7 +18,6 @@ const DIR = `${ROOT}/show-receipts-v2`, SCRIPT = `${PROOT}/engine/show_receipt.j
 const R = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`
 const sends = (h: any) => h.runs.filter((r: any) => r.argv[0] === 'node' && r.argv[1] === SCRIPT)
 const entries = (h: any) => [...h.files.entries()].filter(([k]) => k.startsWith(DIR + '/') && /\.(json|sent|dead)$/.test(k)).map(([k, v]: any) => ({ k, e: JSON.parse(v) }))
-const until = async (f: () => boolean) => { for (let i = 0; i < 400 && !f(); i++) await new Promise(r => setTimeout(r, 5)) }
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
 const end = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
 const seed = (n: number, o: any = {}) => ({ v: 1, retrieval_id: R(n), shown_log_ids: [n + 1], nothing_shown: false, origin: 'prompt', org: 'org_t', project: PRJ, state: 'pending', attempts: 0, next_at: 0, created_at: 1_800_000_000_000, ...o })
@@ -28,7 +28,7 @@ const withRid = (rid: string, n = 8) => { const d = JSON.parse(S8); return JSON.
 test('A1 session end: a hung transport does not hold the exit (deadline), and at most 2 receipts are sent', async ($, on) => {
   let hang = false
   const h = mk({ on, opts: { mockClock: true, receipt: () => hang ? new Promise<any>(() => {}) : { exitCode: 0 } } }); await start($)
-  for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 5))
+  await quiet(h)  // the start's own detached work is done before the entries are seeded
   for (let n = 1; n <= 5; n++) h.put(`${DIR}/${R(n)}.json`, pyDumps(seed(n)))
   const before = sends(h).length
   await end($)
@@ -37,14 +37,15 @@ test('A1 session end: a hung transport does not hold the exit (deadline), and at
   hang = true
   let ended = false
   const p = end($).then(() => { ended = true })
-  for (let i = 0; i < 40 && !ended; i++) { h.clock.advance(1000); await new Promise(r => setTimeout(r, 5)) }
+  await until('the hung session end returns once the mock clock passes its deadline', () => { void h.clock.advance(1000); return ended })
   expect(ended).toBe(true)
 })
 test('A2 sent markers do not count toward the 200 bound', async ($, on) => {
   const files: any = {}
   for (let n = 1; n <= 250; n++) files[`${DIR}/${R(n)}.sent`] = pyDumps(seed(n, { state: 'sent', sent_at: 1_800_000_000_000 }))  // 8.4.34: a sent entry is a .sent name
   const h = mk({ on, files }); await start($); await submit($)
-  await until(() => sends(h).length >= 1)
+  await until('a receipt send', () => sends(h).length >= 1)
+  await quiet(h)
   expect(entries(h).some(x => x.e.retrieval_id === JSON.parse(S8).retrieval_id)).toBe(true)
 })
 test('A3 one bad id is dropped, the receipt keeps the good ones', async ($, on) => {
@@ -52,21 +53,24 @@ test('A3 one bad id is dropped, the receipt keeps the good ones', async ($, on) 
   const pats = d.similar_patterns.slice(0, 6).map((p: any, i: number) => ({ ...p, match_factors: { ...p.match_factors, retrieval_log_id: i < 5 ? bad[i] : 1234 } }))
   const h = mk({ on, opts: { search: () => ({ stdout: JSON.stringify({ ...d, similar_patterns: pats }) }) } }); await start($)
   await $.command.run({ command: 'ace-search', args: 'jq quoting in the statusline script', origin: { kind: 'composer' } } as any)
-  await until(() => sends(h).length >= 1)
+  await until('a receipt send', () => sends(h).length >= 1)
   expect(entries(h)[0]!.e.shown_log_ids).toEqual([1234])
 })
 test('A5 a fractional number read back (PyFloat) in next_at is a number: the entry is due and sent', async ($, on) => {
   const h = mk({ on, files: put(1, { next_at: 1000.5, attempts: 0, created_at: 1_800_000_000_000.5 }) }); await start($)
-  await until(() => sends(h).length >= 1)
+  await until('a receipt send', () => sends(h).length >= 1)
+  await quiet(h)
   expect(sends(h).length).toBe(1)
 })
-test('A6 a burst of 50 deliveries causes one drain (one batch of at most 5 sends)', async ($, on) => {
+test('A6 a burst of 50 deliveries causes one drain (exactly one send: the throttle holds the other 49)', async ($, on) => {
   let i = 0
   const h = mk({ on, opts: { search: () => ({ stdout: withRid(R(100 + i++), 3) }) } }); await start($)
   for (let k = 0; k < 50; k++) await submit($, `prompt number ${k} with a long enough text for a search`)
-  await new Promise(r => setTimeout(r, 50))
-  expect(sends(h).length).toBeLessThanOrEqual(5)
-  expect(entries(h).length).toBeGreaterThan(20)
+  await until('50 queued receipts', () => entries(h).length >= 50)
+  await quiet(h)
+  expect(sends(h).length).toBe(1)  // exactly one: the first prompt's drain finds one entry and sets the throttle, the other 49 wait; zero would be red
+  expect(sends(h).length).toBeLessThanOrEqual(PER_RUN)  // and never more than one batch (receipt_queue.ts PER_RUN, line 17)
+  expect(entries(h).length).toBe(50)
 })
 test('A7 /ace-test: the engine gate exits 3: the unmarked ace-cli search, named in the line', async ($, on) => {
   const cli = (argv: string[]) => argv.includes('--version') ? { stdout: '4.3.4\n' } : argv.includes('status') ? { stdout: JSON.stringify({ playbook: { total_patterns: 7 } }) } : undefined
@@ -104,7 +108,8 @@ test('B2 a partial trace whose delayed dispatch fails gives the typed follow-up 
   const h = host(on, mkd({ opts: { selfEval: true, learnExit: 1, queueExit: 1, model: modelSeen([]) } })); await start($)
   await delegate($, h, () => `${MARK} answer`)
   await submit($, 'GitHub CI is no gate for server releases')
-  await new Promise(r => setTimeout(r, 150))
+  await until('the typed follow-up is back in the queue', () => [...h.files.keys()].some(k => /user-messages-queue/.test(k)))
+  await quiet(h)
   expect([...h.files.keys()].some(k => k.endsWith('double-booked.json'))).toBe(false)
   expect([...h.files.keys()].some(k => /user-messages-queue/.test(k))).toBe(true)
 })

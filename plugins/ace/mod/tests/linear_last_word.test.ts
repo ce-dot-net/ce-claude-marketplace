@@ -2,7 +2,6 @@
 // long token that whitespace follows to that whitespace (bun 5.65 s at 100k); the scan from the end must give exactly its value.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { expectLinear } from './timing.ts'
 import { MISC, SPACES, differ, strings } from './slow_gen.ts'
 import { dropLastWord, extractHuman } from '../lib/humanpart.ts'
 
@@ -16,9 +15,6 @@ test('dropLastWord: exactly the old trailing-token strip on test, generated and 
   expect(all.length).toBeGreaterThan(600)
 })
 
-test('dropLastWord: linear on one very long token; extractHuman drops the cut token of a 200,001-character one', () => {
-  expectLinear(f => 'x'.repeat(Math.floor(200_000 * f)), dropLastWord, 'one long token')
-  expectLinear(f => 'x'.repeat(Math.floor(200_000 * f)) + ' ', dropLastWord, 'a long token, then one space (the old worst)')
-  expectLinear(f => 'x'.repeat(Math.floor(199_000 * f)) + ' ' + 'y'.repeat(200_001), extractHuman, 'extractHuman: long token, space, a token cut at the cap')
+test('extractHuman drops the cut token of a 200,001-character one', () => {
   expect(extractHuman('x'.repeat(200_001))).toBe('')
 })

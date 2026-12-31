@@ -5,7 +5,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, host, settle } from './helpers.ts'
+import { CWD, host, settle, until } from './helpers.ts'
 import { isTrivialTask } from '../lib/trace.ts'
 
 const LANGS = ['en', 'ru', 'ja', 'zh', 'ar', 'he', 'hi', 'th', 'pt', 'ko'] as const
@@ -52,7 +52,7 @@ for (const [name, set] of [['question', QUESTION], ['show', SHOW]] as const) {
     const h = host(on, { search: () => ({ stdout: S8 }) })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
     for (const l of LANGS) await task($, set[l], `t-${l}`, 'real')
-    await settle(h)
+    await settle(h, LANGS.length)
     expect(skips(h)).toEqual([])
     expect(h.learns().length).toBe(LANGS.length)
   })
@@ -60,7 +60,7 @@ for (const [name, set] of [['question', QUESTION], ['show', SHOW]] as const) {
     const h = host(on, { search: () => ({ stdout: S8 }) })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
     for (const l of LANGS) await task($, set[l], `t-${l}`, 'one_read')
-    await settle(h)
+    await until(`${LANGS.length} learn_skipped rows`, () => skips(h).length >= LANGS.length)
     expect(skips(h)).toEqual(LANGS.map(() => 'no_substantial_work'))
     expect(h.learns().length).toBe(0)
   })

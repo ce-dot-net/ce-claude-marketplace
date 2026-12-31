@@ -664,7 +664,7 @@
    ],
    "unknown": [],
    "in_use": {
-    "limits": "asking which lessons were used: 15 s",
+    "limits": "asking which lessons were used: 15 s. The tool steps of a turn that ends without task state (for example an own turn opened by a text typed into a running task while the one pending slot is taken) are in no trace; counted over one week on one machine: at most 0.55 % of the main tool steps.",
     "asks_person": "nothing waits",
     "evidence": "mod/handlers/turn.ts:401"
    }
@@ -1173,6 +1173,7 @@
    "name": "Test suites",
    "purpose": "Bun tests for the mod and pytest tests for the engine, including frozen copies of older redaction and trace code used as comparison.",
    "files": [
+    "mod/tests-bun/growth.bun.ts",
     "mod/tests/abi_crash.test.ts",
     "mod/tests/ace_test_origin.test.ts",
     "mod/tests/action_trigger.test.ts",
@@ -1348,6 +1349,7 @@
     "mod/tests/second_search.test.ts",
     "mod/tests/security.test.ts",
     "mod/tests/self_eval_row.test.ts",
+    "mod/tests/server_timing.test.ts",
     "mod/tests/session.test.ts",
     "mod/tests/session_end_reason.test.ts",
     "mod/tests/session_unload.test.ts",
@@ -1373,8 +1375,6 @@
     "mod/tests/task_end_once.test.ts",
     "mod/tests/task_end_rows.test.ts",
     "mod/tests/task_tools.test.ts",
-    "mod/tests/timing.test.ts",
-    "mod/tests/timing.ts",
     "mod/tests/token_budget.test.ts",
     "mod/tests/tool.test.ts",
     "mod/tests/trace_timestamp.test.ts",

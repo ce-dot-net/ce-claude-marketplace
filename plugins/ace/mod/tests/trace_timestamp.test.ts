@@ -1,9 +1,8 @@
 // The client sends no top-level trace `timestamp` and no per-lesson `applied_evidence` on any path (full, partial, deferred, parked, queued, sub-agent,
 // permission, feedback-only; the machine stretch: ./main_stretch.test.ts). An old applied-evidence-classes.json saying on changes nothing (never read).
-import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, spawn, submit } from './helpers.ts'
+import { HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, spawn, submit, settle, needs, capGuard, expect } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { buildTrace } from '../lib/trace.ts'
 import { sha256Hex } from '../lib/cohort.ts'
@@ -88,14 +87,14 @@ test('a subagent trace: no timestamp', async ($, on) => {
   expect(gone(sent(h))).toEqual(NONE)
 })
 
-test('a classifier denial during a task: no timestamp', async ($, on) => {
-  if (typeof ($ as any).tool?.judge !== 'function') return  // Claude Code 2.1.311 (floor) has no tool.judge; naming it in on() would refuse the module
+// Claude Code 2.1.311 (floor) has no tool.judge; naming it in on() would refuse the module: there a counted skip with a printed line (needs), capGuard is red when a host that has it ran none
+needs('judge', test)('a classifier denial during a task: no timestamp', async ($, on) => {
   const h = host(on, mk())
   on('tool.judge', () => ({ decision: 'deny', reason: '[Rule] blocked' }) as any)
   await mainTask($, h)
   h.advance(HOUR)
   await ($ as any).tool.judge({ tool: 'Bash', input: { command: 'rm x' }, tool_use_id: 'tu-1' })
-  await new Promise(r => setTimeout(r, 50))
+  await settle(h)
   expect([sent(h).agent_type, ...gone(sent(h))]).toEqual(['permission_gate', ...NONE])
 })
 
@@ -114,3 +113,4 @@ test('buildTrace has no timestamp and no applied_evidence input: a caller passin
     promptAt: '2026-12-21T17:05:00.000Z', appliedEvidence: { 7: 'declared_own' } } as any).trace
   expect([t.applied_log_ids, ...gone(t)]).toEqual([[7], ...NONE])
 })
+capGuard(test, { judge: 0 })

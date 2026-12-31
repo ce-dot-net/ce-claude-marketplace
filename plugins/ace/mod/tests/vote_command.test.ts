@@ -4,7 +4,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
-import { CWD, PRJ, ROOT, SDIR, cmd, done, host as baseHost, floorHost, isFloorLoadError, probeSessionInfo, mainTask, queuedVote, st8a, submit, voteTrace } from './helpers.ts'
+import { CWD, PRJ, ROOT, SDIR, cmd, done, host as baseHost, isFloorLoadError, mainTask, queuedVote, st8a, submit, voteTrace, floorTest } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { isNoTaskCommand } from '../lib/text.ts'
 
@@ -29,15 +29,13 @@ test('the floor probe matches only the exact floor load error', async () => {
   expect([isFloorLoadError(L + ' extra'), isFloorLoadError(L + '\nother'), isFloorLoadError(L.replace('session.info', 'session.usage')), isFloorLoadError('boom')]).toEqual([false, false, false, false])
 })
 
-test('host probe: does Claude Code have session.info (2.1.311 does not)', async ($, on) => { await probeSessionInfo($, on) })
-
-test('both commands are registered, immediate, with short aliases', async ($, on) => {
+floorTest(test, 'both commands are registered, immediate, with short aliases', async ($, on, floor) => {
   const hh = host(on, base()); await start($); await tick()
   expect(hh.registered.filter((n: string) => ['ace', 'ace-up', 'ace-down'].includes(n))).toEqual(['ace', 'ace-up', 'ace-down'])
   const spec = (n: string) => hh.regSpecs.find((s: any) => s.name === n)
   expect([spec('ace-up').immediate, spec('ace-down').immediate]).toEqual([true, true])
   // Claude Code 2.1.311 (the floor, see helpers.ts) drops spec aliases: there they come back undefined; everywhere else they must arrive
-  expect([spec('ace-up').aliases, spec('ace-down').aliases]).toEqual(floorHost() ? [undefined, undefined] : [['aup'], ['adown']])
+  expect([spec('ace-up').aliases, spec('ace-down').aliases]).toEqual(floor ? [undefined, undefined] : [['aup'], ['adown']])
 })
 
 test('an alias the engine refuses: the primary name is still registered (no alias)', async ($, on) => {
