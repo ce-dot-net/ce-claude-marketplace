@@ -40,3 +40,15 @@ test('the closing quote after a masked value stays: the mask covers the value on
     expect([t, cleanName(t)]).toEqual([t, want])
   }
 })
+
+test('a comma key/ value spares no run that a secret label before it in the same name hides (review of a336c3cf)', () => {
+  for (const [t, v] of [['password_Hunter2xyz,key/abc', 'Hunter2xyz'], ['db_password-Hunter2xyz,keys/abc.json', 'Hunter2xyz'], ['tokenWq2Zm8Xt5,key/Zz9Yy8Xx7', 'Wq2Zm8Xt5']] as const)
+    for (const o of [redactSafe(t), redactSafe(`see ${t} now`), cleanName(t)]) expect([t, o.includes(v), o.includes('Zz9Yy8Xx7')]).toEqual([t, false, false])
+})
+
+test('reading a: a labelled value before the comma goes (a1), ordinary file links and query numbers stay (a8)', () => {
+  const V = 'Wq2Zm8Xt5Vb1'
+  for (const t of [`cat ./token-${V},keys/abc`, `tmp/${V}.token,key/abc`, `./api_key_${V},key/x`, `${V},key/token`, `${V}="key/token"`])
+    for (const o of [redactSafe(t), cleanName(t)]) expect([t, o.includes(V)]).toEqual([t, false])
+  for (const t of ['./token/index.ts?raw', 'src/auth/token.ts#L10-L20', 'GET /api/tokens?page=2&limit=50']) expect(redactSafe(t)).toBe(t)
+})

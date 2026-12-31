@@ -170,10 +170,10 @@ const PEM = '-----BEGIN RSA PRIVATE KEY-----\r\nMIIEowIBAAKCAQEAxyzABCDEFGHIJKLM
 test('controlReadings: CRLF is a newline, a text without controls is unchanged, a harmless coloured text reads with spaces', () => {
   expect(controlReadings('a\r\nb\tc')).toEqual({ text: 'a\nb\tc', blocked: false, controls: false })
   expect(controlReadings(`the key ${KEY} fails`)).toEqual({ text: `the key ${KEY} fails`, blocked: false, controls: false })  // no control: the normal path (the caller redacts)
-  expect(controlReadings('\x1b[32mPASS\x1b[0m 12 tests\nx\x9b31my\x1bPdcs\x1b\\z')).toEqual({ text: ' PASS  12 tests\nx y z', blocked: false, controls: true })
+  expect(controlReadings('\x1b[32KPASS\x1b[0K 12 tests\nx\x9b31my\x1bPdcs\x1b\\z')).toEqual({ text: ' PASS  12 tests\nx y z', blocked: false, controls: true })
 })
-for (const [name, t] of [['a key split by SGR', `token ${KEY.slice(0, 20)}\x1b[0m${KEY.slice(20)} done`],
-  ['a coloured password label above its value', `\x1b[1mpassword:\x1b[0m\n${PW}`], ['a coloured here-doc line', `cat <<EOF > .env\n\x1b[33mAPI_KEY=${ENVV}\x1b[0m\nEOF`],
+for (const [name, t] of [['a key split by SGR', `token ${KEY.slice(0, 20)}\x1b[0K${KEY.slice(20)} done`],
+  ['a coloured password label above its value', `\x1b[1Kpassword:\x1b[0K\n${PW}`], ['a coloured here-doc line', `cat <<EOF > .env\n\x1b[33KAPI_KEY=${ENVV}\x1b[0K\nEOF`],
   ['ESC ( B between a password cue and its colon', `password\x1b(B: ${PW}`], ['ESC[2K ESC[1G before a key', `progress\x1b[2K\x1b[1G${KEY}`]] as const)
   test(`controlReadings: ${name} is blocked (either reading hides a secret)`, () => {
     expect(controlReadings(t)).toEqual({ text: '', blocked: true, controls: true })
@@ -186,10 +186,10 @@ test('controlReadings: a key after a lone CR is no control case; the normal rule
 const fill = (x: string) => `please check why the deploy fails again\n${x}\nand tell me`
 for (const [name, brief, secret] of [
   ['Password: CRLF, the value on the next line', fill(`the config says\r\nPassword:\r\n${PW}\r\nthanks`), PW],
-  ['a coloured password label above its value', fill(`\x1b[1mpassword:\x1b[0m\n${PW}`), PW],
+  ['a coloured password label above its value', fill(`\x1b[1Kpassword:\x1b[0K\n${PW}`), PW],
   ['a CRLF PEM block', fill(PEM), 'MIIEowIBAAKCAQEA'],
-  ['a coloured here-doc line', fill(`cat <<EOF > .env\n\x1b[33mAPI_KEY=${ENVV}\x1b[0m\nEOF`), ENVV],
-  ['a key split by SGR', fill(`the key ${KEY.slice(0, 20)}\x1b[0m${KEY.slice(20)} fails`), KEY.slice(20)],
+  ['a coloured here-doc line', fill(`cat <<EOF > .env\n\x1b[33KAPI_KEY=${ENVV}\x1b[0K\nEOF`), ENVV],
+  ['a key split by SGR', fill(`the key ${KEY.slice(0, 20)}\x1b[0K${KEY.slice(20)} fails`), KEY.slice(20)],
   ['a key after a lone CR', fill(`the key fails\r${KEY} again`), KEY.slice(20)],
 ] as const) {
   test(`spawn, ${name}: the secret is in no search stdin; with controls the brief is not searched at all (description only)`, async ($, on) => {
@@ -210,13 +210,13 @@ for (const [name, brief, secret] of [
   })
 }
 test('the blocked cases above really are blocked (with controls) and the CRLF-only ones are not', () => {
-  expect([fill(`\x1b[1mpassword:\x1b[0m\n${PW}`)].map(b => controlReadings(b).blocked)).toEqual([true])
+  expect([fill(`\x1b[1Kpassword:\x1b[0K\n${PW}`)].map(b => controlReadings(b).blocked)).toEqual([true])
   // CRLF-only and lone-CR texts take the normal path (a lone CR is a line break; was blocked)
   expect([fill(`the config says\r\nPassword:\r\n${PW}\r\nthanks`), fill(PEM), fill(`the key fails\r${KEY} again`)].map(b => controlReadings(b).blocked)).toEqual([false, false, false])
 })
 test('spawn: a harmless coloured brief is searched, readable, with spaces where the controls were', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
-  const b = 'please check why \x1b[32mPASS\x1b[0m 12 tests is printed twice'
+  const b = 'please check why \x1b[32KPASS\x1b[0K 12 tests is printed twice'
   await spawn($, b, { description: 'Check output' })
   expect(h.searches().map((r: any) => r.stdin)).toEqual([redact(subagentSearchText('please check why  PASS  12 tests is printed twice', 'Check output'))])
   expect(String(h.searches()[0]!.stdin)).not.toContain('\x1b')
@@ -237,8 +237,8 @@ test('spawn: a CRLF brief WITH a secret but no other control takes the normal pa
   expect(subRow(h).query_form).not.toBe('description_only')
 })
 for (const [name, brief] of [
-  ['a key split by a colour code (dense)', `Fix \`src/deploy_x.ts\` where the key sk-ant-api03-${'Q'.repeat(10)}\x1b[0m${'Q'.repeat(30)} fails at start.`],
-  ['a password cue split by an escape (token-free: the fallback 500)', `please check why pass\x1b[1mword\x1b[0m: hunter2hunter2X fails at login again today`],
+  ['a key split by a colour code (dense)', `Fix \`src/deploy_x.ts\` where the key sk-ant-api03-${'Q'.repeat(10)}\x1b[0K${'Q'.repeat(30)} fails at start.`],
+  ['a password cue split by an escape (token-free: the fallback 500)', `please check why pass\x1b[1Kword\x1b[0K: hunter2hunter2X fails at login again today`],
   ['ESC ( B inside a key (dense)', `Fix \`src/deploy_x.ts\` where the key sk-ant-api03-${'Q'.repeat(10)}\x1b(B${'Q'.repeat(30)} fails at start.`],
   ['ESC M and 8-bit CSI between a password cue and its colon (fallback)', `please check why password\x1bM\x9b31m: hunter2hunter2X fails at login again today`],
   ['a CR directly before a token-shaped secret (fallback)', `please check why the deploy key fails today\rsk-ant-api03-${'Q'.repeat(40)} again`],
@@ -261,7 +261,7 @@ for (const [name, t] of [
     expect(controlReadings(t).blocked).toBe(true)
   })
 test('controlReadings: a harmless coloured text still passes, read with spaces', () => {
-  expect(controlReadings('\x1b[1mbuild\x1b[0m ok in 3 s')).toEqual({ text: ' build  ok in 3 s', blocked: false, controls: true })
+  expect(controlReadings('\x1b[1Kbuild\x1b[0K ok in 3 s')).toEqual({ text: ' build  ok in 3 s', blocked: false, controls: true })
 })
 
 // ---------- review: the head is cut by code points, the description-only text is capped; the dense scoring is bounded ----------
@@ -274,7 +274,7 @@ test('the description head is cut at 200 code points: an astral character across
   expect(q).not.toContain('tail words')
 })
 test('description_only: the description is capped at the same 200 code points', () => {
-  const r = subagentSearch(`token sk-ant-api03-${'Q'.repeat(10)}\x1b[0m${'Q'.repeat(30)} fails`, 'x'.repeat(5000))
+  const r = subagentSearch(`token sk-ant-api03-${'Q'.repeat(10)}\x1b[0K${'Q'.repeat(30)} fails`, 'x'.repeat(5000))
   expect([r.form, [...r.text].length]).toEqual(['description_only', 200])
 })
 test('the dense scoring reads at most DENSE_SCAN_MAX code points of the brief (>= the largest measured brief): a 200,000-character identifier-dense brief builds the same text as its first DENSE_SCAN_MAX', () => {

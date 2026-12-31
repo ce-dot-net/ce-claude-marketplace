@@ -999,20 +999,29 @@ export function pathLabelSpans1(p: string): [number, number][] {
       // the label's own runs: a label run, or a key after api / private / '_' (and that api / private), or the whole part key / keys
       const own = new Set<number>(), within = new Set<number>(), words = runs.filter(([, r]) => !sep(r)).length
       let named = 0  // 8.4.38: a quoted key / keys value after '=' / ':', or one after ',': the name before that separator stays
+      // the last run that is no separator, and the first label run seen so far: each found once (linear on 'key,key,..')
+      let lastWord = -1, firstLab = Infinity
+      runs.forEach(([, r], k) => { if (!sep(r)) lastWord = k })
+      const lab = (set: Set<number>, i: number) => { set.add(i); if (i < firstLab) firstLab = i }
       runs.forEach(([, r], k) => {
-        if (letterRun(r) && exactLabel(r)) own.add(k)
-        else if (letterRun(r) && labelRun(r)) within.add(k)
+        if (letterRun(r) && exactLabel(r)) lab(own, k)
+        else if (letterRun(r) && labelRun(r)) lab(within, k)
         if (keyRun(r)) {
           const gap = runs[k - 1]?.[1] === '_' || runs[k - 1]?.[1] === '-', w = gap ? k - 2 : k - 1, prev = runs[w]?.[1]?.toLowerCase()
           let q = k - 1
           while (q >= 0 && /^["'`]$/.test(runs[q]![1])) q--
-          const last = runs.slice(k + 1).every(([, r]) => sep(r)), at = runs[q]?.[1]
+          const last = k >= lastWord, at = runs[q]?.[1]
           // key / keys as the part's only word run (a quote around it does not count) or as the whole value after '=' / ':' ('x=key/<v>')
-          if (words === 1 || ((runs[k - 1]?.[1] === '=' || runs[k - 1]?.[1] === ':') && last)) own.add(k)
+          if (words === 1 || ((runs[k - 1]?.[1] === '=' || runs[k - 1]?.[1] === ':') && last)) lab(own, k)
           // the same value quoted ('KEY_DIR="keys/<v>"', "x='key/<v>'", 'f:"key/<v>"') or after a comma ('a,key/<v>')
-          else if (last && (at === ',' || (q < k - 1 && (at === '=' || at === ':')))) { own.add(k); named = Math.max(named, q) }
-          else if (prev === 'api' || prev === 'private') { own.add(k); own.add(w) }
-          else if (runs[k - 1]?.[1] === '_' && w >= 0 && letterRun(runs[w]![1])) own.add(k)
+          // the name before the separator stays only when no label stands in it ('password_<v>,key/<w>': both values go)
+          // ... and only when that name is made of letters ('KEY_DIR', '--dir', 'x'): a name with digits may itself be a value ('<v>,key/token')
+          else if (last && (at === ',' || (q < k - 1 && (at === '=' || at === ':')))) {
+            lab(own, k)
+            if (firstLab >= q && runs.slice(0, q).every(([, r]) => sep(r) || letterRun(r))) named = Math.max(named, q)
+          }
+          else if (prev === 'api' || prev === 'private') { lab(own, k); lab(own, w) }
+          else if (runs[k - 1]?.[1] === '_' && w >= 0 && letterRun(runs[w]![1])) lab(own, k)
         }
       })
       if (own.size || within.size || labelStem(stem)) {
@@ -1080,7 +1089,9 @@ export function pathLabelSpans(t: string): [number, number][] {
       for (const [x, y] of pathLabelSpans1(tok.slice(0, sch))) out.push([base + x, base + y])
       at = sch + 3; while (at < tok.length && !'/?#'.includes(tok[at]!)) at++
     }
-    else if (/[?#&]/.test(tok)) for (const [x, y] of pathLabelSpans1(tok)) out.push([base + x, base + y])
+    // ... but a span of that whole read is kept only when a piece after a ? # & or = in it has the secret shape ('token/a?<v>'): a file link
+    // ('token/index.ts?raw', 'token.ts#L10-L20') and plain query values ('?page=2&limit=50') are read in their pieces only, as before
+    else if (/[?#&]/.test(tok)) for (const [x, y] of pathLabelSpans1(tok)) if (tok.slice(x, y).split(/[?#&=]/).slice(1).some(shapeOf)) out.push([base + x, base + y])
     for (const piece of tok.slice(at).matchAll(/[^?#&]+/g))
       for (const [x, y] of pathLabelSpans1(piece[0]!)) out.push([base + at + piece.index! + x, base + at + piece.index! + y])
     }
@@ -1567,8 +1578,10 @@ const ESC_SEQ = /(?:\x1b\[|\x9b)[0-?]*[ -\/]*[@-~]|(?:\x1b[\]PX^_]|[\x90\x98\x9d
 const CONTROL = new RegExp(ESC_SEQ.source + '|[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]', 'g')
 const HAS_CONTROL = new RegExp(CONTROL.source)
 const CONTROL_BYTE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
+// 8.4.38 (the server side's decision): plain colour / style codes (ESC [ digits and ';' m) are removed first; the readings below see the text without them
+const COLOUR = /\x1b\[[0-9;]*m/g
 export function controlReadings(t: unknown): { text: string; blocked: boolean; controls: boolean } {
-  const n = String(t ?? '').replace(/\r\n?/g, '\n')
+  const n = String(t ?? '').replace(/\r\n?/g, '\n').replace(COLOUR, '')
   if (!HAS_CONTROL.test(n)) return { text: n, blocked: false, controls: false }
   const RAW = n.replace(CONTROL_BYTE, ''), G = n.replace(CONTROL, ''), S = n.replace(CONTROL, ' ')
   if ([n, RAW, G, S].some(x => redactCore(x) !== x)) return { text: '', blocked: true, controls: true }
@@ -1608,5 +1621,8 @@ const keyForms = (k: string): string[] => {
 export function redactSafe<T>(text: T): T {
   if (typeof text !== 'string' || !text) return text
   const c = controlReadings(text)
-  return (!c.controls ? redact(c.text) : c.blocked ? CONTROL_MARK : maskHome(c.text)) as any
+  if (!c.controls) return redact(c.text) as any
+  if (c.blocked) return CONTROL_MARK as any
+  const m = maskHome(c.text)  // as in redact(): a masked text goes through the rules once more
+  return (m === c.text ? m : redactCore(m)) as any
 }

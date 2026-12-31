@@ -134,3 +134,14 @@ both('(6) launcher failed, partial trace queued: the next task is flagged double
   const t2 = JSON.parse(h.enqueued.at(-1)!.body!)   // the launcher failed: the finished traces are in the queue
   expect([t2.user_messages_double_booked_with, (t2.user_messages ?? []).length]).toEqual([tsid, 0])
 })
+// 8.4.38 (reading b1): a stored deferred task written before the home masking is cleaned again before it leaves
+both('b1: a stored deferred record is cleaned again: a home folder in its step input, action or result leaves as <HOME>', async ($, on) => {
+  const raw = JSON.stringify({ org: 'org_t', project: PRJ, task: 'task-h', at: T0S * 1000, state: { task_session_id: 'task-h', user_prompt: HUMAN, pattern_ids: [] },
+    tools: [{ tool: 'Edit', action: 'Edited /Users/jdoe/src/file.ts', result: 'Success in /Users/jdoe/src', failed: false, start_ms: 1, end_ms: 2,
+      input: { file_path: '/Users/jdoe/src/file.ts', old_string: 'a', new_string: 'b' }, output: { filePath: '/Users/jdoe/src/file.ts' } }] })
+  const h = host(on, mk({ files: { [`${PEND}/task-h.json`]: raw } }))
+  await start($); await wait()
+  expect(traces(h).length).toBe(1)
+  const t = JSON.stringify(traces(h)[0])
+  expect([t.includes('jdoe'), t.includes('<HOME>/src/file.ts')]).toEqual([false, true])
+})

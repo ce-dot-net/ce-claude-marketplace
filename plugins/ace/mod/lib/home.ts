@@ -28,7 +28,8 @@ const POSIX_HOME = new RegExp(String.raw`${POSIX_SEP}(?:Users|home)${POSIX_SEP}(
 const SUB = String.raw`-(?:(?:repos|Documents|Desktop|Downloads|Projects|projects|code|Code|dev|src|git|work|workspace|Developer|Library|AppData|OneDrive|source)(?![\p{L}\p{N}_])|-)`
 const AFTER_NAME = new RegExp(SUB, 'uy')
 const W = String.raw`[\p{L}\p{N}_]`
-const DASH_HOME = new RegExp(String.raw`(?:(?<![\p{L}\p{N}_\-])|(?<=%2[Ff])|(?<=%5[Cc]))(?:[A-Za-z]-)?-(?<k>Users|home)-(?<n>(?:ec2-user|Default-User|All-Users|www-data)(?!${W})|${W}{1,64}(?:-${W}{1,64}){0,2}?(?=${SUB})|${W}{1,64})`, 'gu')
+// also behind a mount root folded into the name (-mnt-c-Users-.., -cygdrive-c-.., -Volumes-<X>-Users-.., -System-Volumes-Data-Users-..)
+const DASH_HOME = new RegExp(String.raw`(?:(?<![\p{L}\p{N}_\-])|(?<=%2[Ff])|(?<=%5[Cc])|(?<=-(?:mnt|cygdrive)-[a-z])|(?<=-Volumes-[\p{L}\p{N}_.]{1,64})|(?<=-System-Volumes-Data))(?:[A-Za-z]-)?-(?<k>Users|home)-(?<n>(?:ec2-user|Default-User|All-Users|www-data)(?!${W})|${W}{1,64}(?:-${W}{1,64}){0,2}?(?=${SUB})|${W}{1,64})`, 'gu')
 const PCT_HOME = new RegExp(String.raw`(?:%2[Ff](?:[Uu][Ss][Ee][Rr][Ss]|[Hh][Oo][Mm][Ee])%2[Ff]|%5[Cc][Uu][Ss][Ee][Rr][Ss]%5[Cc])(?<n>(?:(?!%(?:2[Ff]|5[Cc]|22|27|26|3[Ff]|23|3[Aa]|0[Aa]|0[Dd]))%[0-9A-Fa-f]{2}|[^%/\\\s"'\x60<>:;,|?*()\[\]{}&#=$]){1,128})`, 'g')
 // an http(s) address: scheme, host and route up to the first ? or # (a bracket pair belongs to it; a run of , ; ) ] } ends it when a home follows)
 const HTTP_URL = new RegExp(String.raw`[Hh][Tt][Tt][Pp][Ss]?:(?:\\{0,3}/){2}(?:[\[({]{1,2}[^\s"'\x60<>|?#\[\](){}\\]*[\])}]{1,2}|(?!\\[nrt])[^\s"'\x60<>|?#,;)\]}]|[,;)\]}]+(?![,;)\]}]|\\{0,3}/(?:Users|home)(?![\w-])|[A-Za-z]:[\\/]))*`, 'g')
@@ -38,21 +39,32 @@ const WEB_TOKEN = /(?:^|[\s"'`<>])[Hh][Tt][Tt][Pp][Ss]?%3[Aa]%2[Ff]%2[Ff](?:(?!%
 const ENC_DRIVE = /(?:^|[^A-Za-z0-9]|%[0-9A-Fa-f]{2})[A-Za-z]%3[Aa]$/
 // a bracket group right before a path that makes it a folder ($(pwd)/home, app/(group)/home, [locale]/home); [INFO] /home is a label
 const FOLDER_BRACKET = /(?:[$/][[({]{1,2}[^[\](){}]{0,64}|[[({]{1,2}(?:\$|\.\.\.|@)?[a-z_][\w.-]{0,64})[\])}]{1,2}$/
-const PATH_BREAK = /[\s"'`=,;()[\]{}<>|]/
+// also ? & + ^ (a query, a shell chain, a regex start), typographic quotes and the full-width colon
+const PATH_BREAK = /[\s"'`=,;()[\]{}<>|?&+^\u201c\u201d\u2018\u2019\u201e\u00ab\u00bb\uff1a]/
 const MOUNT_ROOT = /(?:\/(?:mnt|cygdrive)\/[a-z]|(?<![\w.-])\/[a-z]|\/(?:var|export|nfs|data)|\/System\/Volumes\/Data|\/Volumes\/[^/\n"']{1,64}|(?<![\w./-])[ab])$/
-const TEXT_ESCAPE_END = /(?:\\[nrt]|\x1b\[[0-9;]{0,16}m)$/
+const TEXT_ESCAPE_END = /(?:\\[nrt]|\x1b\[[0-9;]{0,16}m|\\(?:u001[bB]|x1[bB]|e|033)\[[0-9;]{0,16}m)$/  // also a colour code written out (JSON \u001b[32m)
 const BEHIND_MARK = /<HOME>(?:[^\s"'`=,;:|()[\]{}<>\\]|\\(?![nrt]))*$/
 
 const before = (s: string, at: number, n: number) => s.slice(Math.max(0, at - n), at)
-const homeRepl = (m0: string, n: string | undefined) => !n || kept(n) ? m0 : HOME_MARK
+// a name of several words: the further words only after a capitalised first word that is no kept account ('Jane Doe'); else the first word alone is
+// the name and the words after it stay ('cp -r /home/jdoe Backup/', 'GET /home/user HTTP/1.1')
+function homeRepl(m0: string, n: string | undefined): string {
+  if (!n) return m0
+  const sp = n.indexOf(' ')
+  if (sp < 0 || kept(n)) return kept(n) ? m0 : HOME_MARK
+  const first = n.slice(0, sp)
+  if (kept(first)) return m0
+  return /^\p{Lu}/u.test(first) ? HOME_MARK : HOME_MARK + n.slice(sp)
+}
 function posixRepl(s: string, m0: string, n: string | undefined, at: number): string {
   const b = before(s, at, 128)
   if (BEHIND_MARK.test(b)) return m0
-  const token = b.split(PATH_BREAK).pop()!.replace(/\\\//g, '/')
+  const token = b.replace(/%(?:20|22|09)/gi, ' ').split(PATH_BREAK).pop()!.replace(/\\\//g, '/')
   if (token.includes('://')) return homeRepl(m0, n)  // file:, vscode: and the like hold a path (http(s) never gets here)
   if (!TEXT_ESCAPE_END.test(b) && !MOUNT_ROOT.test(b)) {
     // a sigil right before the slash is no folder ('@/Users/..', '**/home/..', '_/home/..'): stripped before the tail is judged
-    const tail = token.slice(token.lastIndexOf(':') + 1).replace(/[@*_~!#+]+$/, '')
+    const tail0 = token.slice(token.lastIndexOf(':') + 1).replace(/[@*_~!#+]+$/, '')
+    const tail = /[^\x00-\u024f]$/u.test(tail0) ? '' : tail0  // a word of a non-Latin script right before the slash is text, no folder
     if (FOLDER_BRACKET.test(b) || (tail && !tail.startsWith('-'))) return m0  // a folder inside another path (src/home/..); -I/home/.. is a flag
   }
   return homeRepl(m0, n)

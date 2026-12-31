@@ -5,6 +5,7 @@ import { test } from './t.ts'
 import { deepRedact, redact, redactSafe } from '../lib/redact.ts'
 import { cleanName, cleanText } from '../lib/clean.ts'
 import { maskHome } from '../lib/home.ts'
+import { looksSecret } from '../commands/paths.ts'
 
 const V = 'Wq2Zm8Xt5Vb1'
 const MASKED: [string, string][] = [
@@ -75,21 +76,45 @@ test('<HOME> runs after the secret rules, in every outgoing path (redact, redact
 })
 
 test('<HOME> with a control sequence or byte at the home (review of 12564dfe): never readable in any reading', () => {
-  for (const t of ['cat /Users/\x1b[0mjdoe/x.ts', 'cat /Users/jd\x1b[0moe/x.ts', 'cat /\x1b[0mUsers/jdoe/x.ts', 'cat /Users/jd\x07oe/x.ts', 'cat /Users/\x00jdoe/x'])
+  for (const t of ['cat /Users/\x1b[0mjdoe/x.ts', 'cat /Users/jd\x1b[0moe/x.ts', 'cat /\x1b[0mUsers/jdoe/x.ts', 'cat /Users/jd\x07oe/x.ts', 'cat /Users/\x00jdoe/x',
+    'gcc -I\x07/home/jdoe/inc', '/Volumes/X\x07/Users/jdoe/x', 'file://host\x07/Users/jdoe/x', '-Users-jdoe\x07-src-x', '-Users-jdoe-\x07repos-x', '-Users-jdoe\x1b]0;t\x07-repos-x'])
     expect([JSON.stringify(t), /jd|oe\//.test(redactSafe(t))]).toEqual([JSON.stringify(t), false])
   // a colour code outside the home keeps the text readable, home masked
-  expect(redactSafe('\x1b[32mopen /Users/jdoe/x.ts\x1b[0m')).toBe(' open <HOME>/x.ts ')
+  expect(redactSafe('\x1b[32mopen /Users/jdoe/x.ts\x1b[0m')).toBe('open <HOME>/x.ts')
+  // plain colour / style codes are removed first (the server side's decision), then the text is redacted: a home or a secret split by one is found
+  for (const [t, want] of [['\x1b[2m/Users/jdoe/x\x1b[22m', '<HOME>/x'], ['gcc -I\x1b[0m/home/jdoe/inc', 'gcc -I<HOME>/inc'], ['-Users-jdoe\x1b[1m-repos-x', '<HOME>-repos-x'],
+    ['/Volumes/X\x1b[0m/Users/jdoe/x', '/Volumes/X<HOME>/x']] as const) expect([JSON.stringify(t), redactSafe(t)]).toEqual([JSON.stringify(t), want])
+  const sec = redactSafe('password=Hunt\x1b[0mer2xyzQ9')
+  expect([sec.includes('Hunt'), sec.includes('er2xyz'), sec === '[redacted:control-text]']).toEqual([false, false, false])
+  // a home in a control-text path goes through the rules once more, as in redact()
+  expect(redactSafe('\x1b[0m' + 'cat /Users/jdoe/token=Wq2Zm8Xt5Vb1')).not.toContain('Wq2Zm8Xt5Vb1')
 })
 
 test('<HOME>: the same user once clean and once control-split is still refused (names counted, review of 5289140d)', () => {
-  for (const t of ['cat /Users/alice/a.ts /Users/\x1b[0malice/b.ts', 'cat /Users/alice/a.ts /Users/al\x1b[0mice/b.ts'])
+  for (const t of ['cat /Users/alice/a.ts /Users/\x07alice/b.ts', 'cat /Users/alice/a.ts /Users/al\x07ice/b.ts', 'cat /Users/alice/a.ts /Users/al\x1b[0mice/b.ts'])
     expect([JSON.stringify(t), /alice|al |ice\//.test(redactSafe(t))]).toEqual([JSON.stringify(t), false])
 })
 
 test('<HOME>: a control inside or right next to a home in any reading refuses the text whole (decoys, review of 8e2702d3)', () => {
   const CM = '[redacted:control-text]'
-  for (const t of ['cat /Users/alice/a.ts /Users/\x07alice/b.ts', 'cat /Users/alice/a.ts /Users/al\x1b[0mice/b.ts', 'cat /Users/al\x07/x /Users/al\x07ice/b.ts',
-    'cat /Users/al\x1b[0m /Users/al\x1b[0mice/b.ts', 'cat /Users/bob\x07/x', 'cat \x1b[1m/home/bob/x'])
+  for (const t of ['cat /Users/alice/a.ts /Users/\x07alice/b.ts', 'cat /Users/alice/a.ts /Users/al\x1b[0Kice/b.ts', 'cat /Users/al\x07/x /Users/al\x07ice/b.ts',
+    'cat /Users/al\x1b[2K /Users/al\x1b[2Kice/b.ts', 'cat /Users/bob\x07/x', 'cat \x1b[1K/home/bob/x'])
     expect([JSON.stringify(t), redactSafe(t)]).toEqual([JSON.stringify(t), CM])
-  expect(redactSafe('\x1b[1;32mPASS\x1b[0m tests in /Users/alice/repo/a.test.ts')).toBe(' PASS  tests in <HOME>/repo/a.test.ts')
+  expect(redactSafe('\x1b[1;32mPASS\x1b[0m tests in /Users/alice/repo/a.test.ts')).toBe('PASS tests in <HOME>/repo/a.test.ts')
+  expect(redactSafe('\x1b[2KPASS tests in /Users/alice/repo/a.test.ts')).toBe(' PASS tests in <HOME>/repo/a.test.ts')
+})
+
+test('reading a: more words only after a capitalised, unkept first word (a2); query, quote and script contexts (a4, a5); mount project folders (a6)', () => {
+  for (const [t, want] of [['cp -r /home/jdoe Backup/', 'cp -r <HOME> Backup/'], ['GET /home/user HTTP/1.1', 'GET /home/user HTTP/1.1'], ['/home/ubuntu Backup/x', '/home/ubuntu Backup/x'],
+    ['C:\\Users\\Jane Doe\\x', '<HOME>\\x'],
+    ['http://localhost:3000/a?/Users/jdoe/x', 'http://localhost:3000/a?<HOME>/x'], ['http://h.test/s?q=open%20/Users/jdoe/x.ts', 'http://h.test/s?q=open%20<HOME>/x.ts'],
+    ['http://h.test/s?q=open+/Users/jdoe/x.ts', 'http://h.test/s?q=open+<HOME>/x.ts'], ['http://h.test/s?x=%22/Users/jdoe/x%22', 'http://h.test/s?x=%22<HOME>/x%22'],
+    ['cd /x &&/Users/jdoe/bin/run', 'cd /x &&<HOME>/bin/run'], ['\u201c/Users/jdoe/x.ts\u201d', '\u201c<HOME>/x.ts\u201d'], ['\u6587\u4ef6\u5728/Users/jdoe/x.ts', '\u6587\u4ef6\u5728<HOME>/x.ts'],
+    ['\u8def\u5f84\uff1a/Users/jdoe/x.ts', '\u8def\u5f84\uff1a<HOME>/x.ts'], ['rg "^/Users/jdoe/"', 'rg "^<HOME>/"'], ['{"t": "\\u001b[32m/Users/jdoe/x"}', '{"t": "\\u001b[32m<HOME>/x"}'],
+    ['~/.claude/projects/-mnt-c-Users-jdoe-repos-app/x.jsonl', '~/.claude/projects/-mnt-c<HOME>-repos-app/x.jsonl'], ['-Volumes-Data-Users-jdoe-repos-app', '-Volumes-Data<HOME>-repos-app']] as const)
+    expect([t, maskHome(t)]).toEqual([t, want])
+})
+
+test('reading b2: a typed command argument the cleaning changes is refused also when it only names a home folder', () => {
+  expect([looksSecret('C--Users-jdoe-repos-demo'), looksSecret('/Users/jdoe/x'), looksSecret('architecture'), looksSecret('0.7')]).toEqual([true, true, false, false])
 })

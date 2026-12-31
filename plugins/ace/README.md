@@ -74,6 +74,7 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   (the route itself stays readable). System and service accounts (`shared`, `public`, `default`, `ubuntu`, `runner`, `node`,
   `app`, `postgres`, `user`, `git`, `admin`, `root` and the like) and a name of digits only stay. Stays readable: a UNC path,
   `~name`, the later parts of a dashed name before an unlisted folder, a web address written percent-encoded.
+  Further limits: a name of several words is masked whole only when it starts with a capital and is no kept account, and only when a separator ends it (a lower-case or apostrophe name, `jane doe`, `Jane O'Brien`, `/Users/Jane\ Doe`, keeps its later words); `/users/<name>` in lower case, `//Users/<name>`, `\\wsl$\...\home\<name>`, `/srv/home/<name>`, `/host_mnt/Users/<name>` and a tar listing's `Users/<name>/x` stay readable; app routes such as `/home/about` and service homes such as `jenkins`, `codespace`, `gitpod` or `pi` are masked; a relative folder named `a` or `b` right before `/home/` or `/Users/` is read as a diff's `a/` `b/` and the name after it is masked (as on the server); the trace sink path of `ACE_TRACE_SINK` is written to the local log as given.
 - **Redaction of prompt-derived text**: search queries on every automatic path (prompt, subagent spawn,
   a resumed run's first tool call) and the typed `/ace-search` query, the relevance log fields
   `user_prompt` / `search_query` / `file_path`, the tool records (haystack, file keys, action names) and the

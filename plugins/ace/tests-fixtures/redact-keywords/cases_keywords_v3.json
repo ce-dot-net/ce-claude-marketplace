@@ -12757,5 +12757,92 @@
    "Parola chiave: redazione"
   ],
   "note": "8.4.38: parola (Italian for password) is on the shared list; parola chiave (keyword) stays: its key is chiave"
+ },
+ {
+  "id": "v8438:hide.path.label_value_comma_key.17",
+  "source": "v8438",
+  "input": "cat ./token-Wq2Zm8Xt5Vb1,keys/abc",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "token-",
+   ",keys/"
+  ],
+  "note": "8.4.38 review: a labelled value before the comma of a key/ path goes, as in 8.4.37"
+ },
+ {
+  "id": "v8438:hide.path.label_value_comma_key_ext.18",
+  "source": "v8438",
+  "input": "tmp/Wq2Zm8Xt5Vb1.token,key/abc",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   ".token,key/"
+  ],
+  "note": "8.4.38 review: a labelled value before the comma of a key/ path goes, as in 8.4.37"
+ },
+ {
+  "id": "v8438:hide.path.value_comma_key_token.19",
+  "source": "v8438",
+  "input": "Wq2Zm8Xt5Vb1,key/token",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   ",key/token"
+  ],
+  "note": "8.4.38 review: a labelled value before the comma of a key/ path goes, as in 8.4.37"
+ },
+ {
+  "id": "v8438:hide.path.password_comma_key.20",
+  "source": "v8438",
+  "input": "password_Hunter2xyz,key/abc",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2xyz"
+  ],
+  "must_keep": [
+   "password_",
+   ",key/"
+  ],
+  "note": "8.4.38 review: a labelled value before the comma of a key/ path goes, as in 8.4.37"
+ },
+ {
+  "id": "v8438:keep.path.query_raw.21",
+  "source": "v8438",
+  "input": "./token/index.ts?raw",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "./token/index.ts?raw"
+  ],
+  "note": "8.4.38 review: a file link and plain query values below a label stay readable"
+ },
+ {
+  "id": "v8438:keep.path.line_anchor.22",
+  "source": "v8438",
+  "input": "src/auth/token.ts#L10-L20",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "src/auth/token.ts#L10-L20"
+  ],
+  "note": "8.4.38 review: a file link and plain query values below a label stay readable"
+ },
+ {
+  "id": "v8438:keep.path.query_numbers.23",
+  "source": "v8438",
+  "input": "GET /api/tokens?page=2&limit=50",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "GET /api/tokens?page=2&limit=50"
+  ],
+  "note": "8.4.38 review: a file link and plain query values below a label stay readable"
  }
 ]

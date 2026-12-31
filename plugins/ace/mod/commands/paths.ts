@@ -29,6 +29,6 @@ export async function insideRoot($: any, root: string, arg: string): Promise<Che
 }
 // argv values a user typed: never an option, never a path or metacharacter.
 // C744: a typed value the shared cleaning changes is refused before it leaves (tune, top, patterns)
-export const looksSecret = (v: string | undefined) => !!v && cleanText(v)?.hidden !== 0
+export const looksSecret = (v: string | undefined) => !!v && cleanText(v)?.text !== v  // any change, also a home folder masked as <HOME> (counted 0 hidden)
 export const SECRET_ARG = 'ACE ▼ not sent: a value looks like a secret (a key, token or password); nothing was run.'
 export const safeToken = (v: string) => /^[A-Za-z0-9._:-]+$/.test(v) && !v.startsWith('-')

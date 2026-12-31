@@ -894,8 +894,8 @@
     "mod/lib/redact_words.ts"
    ],
    "entry": [
-    "mod/lib/redact.ts:1415",
-    "mod/lib/redact.ts:1608"
+    "mod/lib/redact.ts:1426",
+    "mod/lib/redact.ts:1621"
    ],
    "called_by": [
     {
@@ -926,7 +926,7 @@
    "background": [],
    "on_path": "supports: every text on capture, write and find passes here first",
    "smell": [
-    "file over 1,000 lines: mod/lib/redact.ts:1612"
+    "file over 1,000 lines: mod/lib/redact.ts:1628"
    ],
    "unknown": [
     "coverage of the rules; only entry points and callers were read"
@@ -1364,6 +1364,7 @@
     "mod/tests/slow_gen.ts",
     "mod/tests/stage_c.test.ts",
     "mod/tests/stale_check.test.ts",
+    "mod/tests/stale_timer_abort.test.ts",
     "mod/tests/state_unreadable.test.ts",
     "mod/tests/statusline_sync.test.ts",
     "mod/tests/step_status.test.ts",

@@ -12,7 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The home folder in a path is written `<HOME>` before anything leaves your machine (search queries, learning traces, tool rows, the /ace-bootstrap copy's names, the project logs), in the forms the ACE server masks: Mac and Linux, Windows (also a name of several words), Claude Code project folders, JSON-escaped and percent-encoded paths, and in a web address the query, the fragment and Vite's `/@fs/` path (the address's route stays as written). System and service accounts such as `shared`, `public`, `ubuntu`, `runner`, `node`, `app`, `postgres`, `user`, `git`, `admin` or `root`, and a name of digits only, stay readable. Stays readable: a UNC path, `~name`, the later parts of a dashed name before an unlisted folder, and a web address written percent-encoded. A text with a control character at a home folder is refused whole, as other control-hidden secrets are.
 - A quoted `key/` or `keys/` path after a name with `=` or `:`, or one after a comma (`KEY_DIR="keys/<value>"`, `x='key/<value>'`, `a,key/<value>`), now hides the value; the name and the closing quote stay.
 - In a command, the text before a `://` in the same word and a value after a `?`, `#` or `&` in a path that is no web address are now read by the path rule.
-- `.sol` is a kept extension (a line number after `ERC20.sol:42:` stays); `parola` (Italian for password) is on the shared key word list.
+- `.sol` is a kept extension (a line number after `ERC20.sol:42:` stays); `parola` (Italian for password) is on the shared key word list (also in code and prose: `const parola = parole[i]` and `la parola: ciao` lose their value).
+- A plain colour or style code (ESC [ digits m) is removed before the redaction reads a text; any other control sequence inside or right next to a home folder refuses the whole text, as control-hidden secrets are.
+- /ace-patterns, /ace-top and /ace-tune refuse a typed argument the cleaning changes in any way (also one that only names your home folder).
+- A learning trace kept for a later session start is cleaned again before it is sent.
+- Named limits of the home masking: a name of several words is masked whole only when it starts with a capital and is no kept account, and only when a separator ends it (a lower-case or apostrophe name, `jane doe`, `Jane O'Brien`, `/Users/Jane\ Doe`, keeps its later words); `/users/<name>` in lower case, `//Users/<name>`, `\\wsl$\...\home\<name>`, `/srv/home/<name>`, `/host_mnt/Users/<name>` and a tar listing's `Users/<name>/x` stay readable; app routes such as `/home/about` and service homes such as `jenkins`, `codespace`, `gitpod` or `pi` are masked; a relative folder named `a` or `b` right before `/home/` or `/Users/` is read as a diff's `a/` `b/` and the name after it is masked (as on the server); the trace sink path of `ACE_TRACE_SINK` is written to the local log as given.
+
+### Inside
+
+- Test files that need an earlier test of the same file to pass (each should run alone; for the next version): `vote_command.test.ts` (the test at line 31) and `trace_timestamp.test.ts` (the test at line 116).
 
 ## [8.4.37] - 2026-12-31
 

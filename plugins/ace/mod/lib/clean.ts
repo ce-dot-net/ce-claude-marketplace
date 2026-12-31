@@ -1,6 +1,7 @@
 // Text the person or the project supplies, cleaned before ace-cli sees it: redactSafe (the trace text's redaction), deepRedact for JSON
 // (key-aware: a value under a secret-named key, a {name|key, value} pair, a secret used as a key), and the number of values hidden.
-// Any change by the cleaning counts at least one hidden value (the stop never depends on a marker difference).
+// Any change by the cleaning counts at least one hidden value (the stop never depends on a marker difference), except a change that only masks
+// the home folder as <HOME> (lib/home.ts): that counts 0.
 import { CONTROL_MARK, deepRedact, PATH_EXT, pathLabelSpans1, redactSafe } from './redact'
 import { maskHome } from './home'
 
