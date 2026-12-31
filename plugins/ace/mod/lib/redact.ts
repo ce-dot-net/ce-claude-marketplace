@@ -34,6 +34,7 @@ import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_M
   START_LONE, START_OPEN_REF, START_VF, START_VF_NAME, START_VF_JSON, START_VF_JSON_HEAD, NETRC_LINES, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm, OPEN_SECRET } from './redact_words'
+import { maskHome } from './home'
 export { ENTROPY_LEN_FACTOR, ENTROPY_MIN, REDACT_BLOCK, SWITCH_MIN } from './redact_rules'
 
 // ---------- layer 1: stdin bodies ----------
@@ -1400,10 +1401,14 @@ function union(orig: string, o1: string, spans: [number, number][], spans1: [num
 const MARKER_ROW = /(?:\[redacted\]){2,}/g
 
 // ---------- public API ----------
+// 8.4.38: then the home folder as <HOME> (lib/home.ts, the server's forms); a masked text goes through the rules once more (as on the server: a
+// second call changes nothing). redactCore = the rules alone (the control-text check and the key-name test: a home is no secret).
 export function redact<T>(text: T): T {
   if (typeof text !== 'string' || !text) return text
-  return redactWith(text, true) as any
+  const o = redactWith(text, true), m = maskHome(o)
+  return (m === o ? o : redactWith(m, true)) as any
 }
+const redactCore = (text: string) => text ? redactWith(text, true) : text
 function redactWith(text: string, prose: boolean): string {
   const o1 = redactPass1(text)
   const spans = pass2w(text, prose), spans1 = o1 === text ? spans : pass2w(o1, prose, false)  // o1 === text: the same spans
@@ -1439,7 +1444,7 @@ export function redactPass1(text: string): string {
 export const secretKeyCache = new Map<string, boolean>()
 export const secretKey = (k: string) => {
   let v = secretKeyCache.get(k)
-  if (v === undefined) { v = redact(`${k}=x`) !== `${k}=x`; if (secretKeyCache.size < 10_000) secretKeyCache.set(k, v) }
+  if (v === undefined) { v = redactCore(`${k}=x`) !== `${k}=x`; if (secretKeyCache.size < 10_000) secretKeyCache.set(k, v) }
   return v
 }
 // Pass 1 (8.4.8's behaviour): a secret name by 8.4.8's vocabulary only (8.4.8's redact = pass 1); name / value pairs and deepRedactPass1 use it.
@@ -1557,7 +1562,7 @@ export function controlReadings(t: unknown): { text: string; blocked: boolean; c
   const n = String(t ?? '').replace(/\r\n?/g, '\n')
   if (!HAS_CONTROL.test(n)) return { text: n, blocked: false, controls: false }
   const RAW = n.replace(CONTROL_BYTE, ''), G = n.replace(CONTROL, ''), S = n.replace(CONTROL, ' ')
-  return [n, RAW, G, S].some(x => redact(x) !== x) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
+  return [n, RAW, G, S].some(x => redactCore(x) !== x) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
 }
 // a KEY (deepRedact's key classifier, a {name, value} pair's name, the personal-data key kinds) with a control character: each reading of it is classified
 const keyForms = (k: string): string[] => {
@@ -1567,5 +1572,5 @@ const keyForms = (k: string): string[] => {
 export function redactSafe<T>(text: T): T {
   if (typeof text !== 'string' || !text) return text
   const c = controlReadings(text)
-  return (!c.controls ? redact(c.text) : c.blocked ? CONTROL_MARK : c.text) as any
+  return (!c.controls ? redact(c.text) : c.blocked ? CONTROL_MARK : maskHome(c.text)) as any
 }

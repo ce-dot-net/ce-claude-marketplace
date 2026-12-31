@@ -162,6 +162,9 @@ Paths and file names (the trace's changed files and step paths, the /ace-bootstr
 (`lib/redact.ts` pathLabelSpans1, `lib/clean.ts` cleanName): the folder right before a part that is or holds a secret label, the rest of that name and
 every following part are hidden (extension kept, and after a listed extension a line number or test name) unless made only of common code words; a URL's path, query and fragment are
 read, a free-text path is read whole up to a blank. Stays readable, by design: a value with no secret label nearby (under `auth/` or `pin/`, a hash, a bare key body, a bare name with no folder or extension, a label word the shared list does not know), a value standing as its own word in a command (`cd src/token && cat <value>.ts`), and a value in front of a label that is followed by `=` or `:` in the same name (`tmp/<value>-token=1`, `./<value>.token:/run/t`).
+The home folder is written `<HOME>` after the secret rules (`lib/home.ts` maskHome, called by `lib/redact.ts` redact and redactSafe; the forms of the ACE
+server from 5.15.237): POSIX, JSON-escaped, Windows, Claude Code project folder, percent-encoded and web-address forms; system accounts stay; a UNC path,
+`~name` and the later parts of a dashed name before an unlisted folder stay readable. A masked home counts as no hidden value (`lib/clean.ts`).
 
 The execution row in `ace-relevance.jsonl` carries `failed_steps` and `outcome_rule: "8.1.3"`; `/ace-doctor` shows
 the rule of the newest row (`pre-8.1.3` for older rows). The `search` and `action_trigger` rows carry `fate` (and `fate_n` when a list is cut at

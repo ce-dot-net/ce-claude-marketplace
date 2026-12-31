@@ -48,11 +48,11 @@ test('off form: a denied call says denied, an interrupted one interrupted; Glob 
   expect(pyDumps(t).includes('ARG_')).toBe(false)
 })
 
-test('full steps ON: the full form is unchanged (labels, tool_input, tool_response)', () => {
+test('full steps ON: the full form is unchanged (labels, tool_input, tool_response; the home folder as <HOME>)', () => {
   const t = T(recs(true))
-  expect(t.trajectory.map((s: any) => s.action).slice(0, 3)).toEqual(['cat :: cat /Users/alice/private/notes.txt --flag ARGVALUE123', 'make build :: make build', 'make test :: make test'])
+  expect(t.trajectory.map((s: any) => s.action).slice(0, 3)).toEqual(['cat :: cat <HOME>/private/notes.txt --flag ARGVALUE123', 'make build :: make build', 'make test :: make test'])
   expect(t.trajectory.map((s: any) => s.result).slice(0, 3)).toEqual(['LINE_ONE_OF_OUTPUT', 'Stderr: STDERR_TEXT_42', 'Error: Exit code 2\nERRTEXT_77'])
-  expect([t.trajectory[0].tool_input.command, t.trajectory[3].tool_response]).toEqual(['cat /Users/alice/private/notes.txt --flag ARGVALUE123', NO_TEXT_RESULT])  // a connected tool's object without text: the fixed word (lib/trace.ts RESULT_FIELDS; was its whole object)
+  expect([t.trajectory[0].tool_input.command, t.trajectory[3].tool_response]).toEqual(['cat <HOME>/private/notes.txt --flag ARGVALUE123', NO_TEXT_RESULT])  // 8.4.38: the home folder as <HOME>  // a connected tool's object without text: the fixed word (lib/trace.ts RESULT_FIELDS; was its whole object)
 })
 
 test('off form mapping: the shared cases (the Python replay strip reads the same file)', () => {

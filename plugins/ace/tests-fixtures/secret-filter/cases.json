@@ -1,5 +1,5 @@
 {
- "_doc": "secret-filter fixture (mod lib/redact.ts redact, shared-hooks/utils/redact.py redact): RECIPES, not values. A part is a literal string or {g, n}: r62/r64/rUP/rlow/rhex/rHEX n chars, uuid, b36s, rdig (n decimal digits), drawn from one xorshift32 stream (seed 2463534242) in this order: SECRETS first, then NORMAL, then pii.secrets, then pii.normal. secrets: text = pre + secret + post, the secret part must be gone after redact; normal: must stay byte-identical. pii (Round 13): secrets must be gone and labelled [redacted:<email|phone|iban>]; pii.normal must carry no PII label. Fake domains: random labels or reserved ones only; the only IBAN is the official example DE89 3704 0044 0532 0130 00.",
+ "_doc": "secret-filter fixture (mod lib/redact.ts redact, shared-hooks/utils/redact.py redact): RECIPES, not values. A part is a literal string or {g, n}: r62/r64/rUP/rlow/rhex/rHEX n chars, uuid, b36s, rdig (n decimal digits), drawn from one xorshift32 stream (seed 2463534242) in this order: SECRETS first, then NORMAL, then pii.secrets, then pii.normal. secrets: text = pre + secret + post, the secret part must be gone after redact; normal: must stay byte-identical. pii (Round 13): secrets must be gone and labelled [redacted:<email|phone|iban>]; pii.normal must carry no PII label. home (8.4.38): [input, expected] pairs, no recipe parts (the stream is unchanged): a home folder is masked as <HOME> (lib/home.ts) after the secret rules; the /home/dev/... path moved here from normal. Fake domains: random labels or reserved ones only; the only IBAN is the official example DE89 3704 0044 0532 0130 00.",
  "secrets": [
   {
    "kind": "prefix:openai",
@@ -1218,9 +1218,6 @@
     "g": "rhex",
     "n": 64
    }
-  ],
-  [
-   "/home/dev/repos/github_com/ce-dot-net/ce-claude-marketplace/plugins/ace/mod/lib/trace.ts"
   ],
   [
    "data:image/png;base64,",
@@ -3906,5 +3903,11 @@
     "+4930.1234567"
    ]
   ]
- }
+ },
+ "home": [
+  [
+   "/home/dev/repos/github_com/ce-dot-net/ce-claude-marketplace/plugins/ace/mod/lib/trace.ts",
+   "<HOME>/repos/github_com/ce-dot-net/ce-claude-marketplace/plugins/ace/mod/lib/trace.ts"
+  ]
+ ]
 }

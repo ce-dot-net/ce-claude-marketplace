@@ -30,6 +30,7 @@ import { dropLastToken, lessonNames } from '../lib/stale.ts'
 import { compactLesson } from '../lib/render.ts'
 import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
 import { build, hostileCases } from '../tests/hostile_gen.ts'
+import { maskHome } from '../lib/home.ts'
 
 const FRACS = [1 / 8, 1 / 4, 1 / 2, 1]
 const LIMIT = 1.25, BLOCK_MS = 10, REPEATS = 7, FLOOR_CALLS = 20, MIN_CALLS = 200, MAX_SCALE = 1024
@@ -493,6 +494,21 @@ describe('C744 path and value-first linear scans', () => {
   test('one long line of repeated quoted "value: x" grows linearly', () => {
     expectGrowth(f => fill('"value: x" ', 1_000_000 * f), redact, 'one line of "value: x"')
   })
+})
+
+// 8.4.38: the <HOME> masking (lib/home.ts) on its anchors repeated (each match reads a bounded window before it), and the path rule's new reads
+// (a token without '://' read whole when it holds ? # &; the text before '://' read as one piece)
+describe('8.4.38 home masking and path reads', () => {
+  const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
+  for (const unit of ['/Users/jdoe/x ', '/home/', '/home/a', 'C:\\Users\\Jane Doe\\', '-Users-a-', '-home-jdoe-repos', '%2FUsers%2Fa', 'x=%2Fhome%2Fjdoe%2F', '<HOME>/home/a', 'a/home/b/', '\\/Users\\/a'])
+    test(`maskHome: 1 MB of ${JSON.stringify(unit)} grows linearly`, () => { expectGrowth(f => fill(unit, 1_000_000 * f), maskHome, unit) })
+  test('maskHome: one http address with a long run of "," before a home grows linearly', () => {
+    expectGrowth(f => 'http://h' + ','.repeat(1_000_000 * f) + '/Users/jdoe/x', maskHome, 'http://h<,...>/Users')
+  })
+  test('maskHome: one long http route grows linearly', () => { expectGrowth(f => 'https://h/' + 'a/'.repeat(500_000 * f) + 'home/x', maskHome, 'https://h/<a/...>') })
+  test('redact: 1 MB of command lines with a home path grows linearly', () => { expectGrowth(f => fill('cat /Users/jdoe/src/a.ts\n', 1_000_000 * f), redact, 'cat <home path> lines') })
+  test('redact: a label token of repeated "a?" (read whole) grows linearly', () => { expectGrowth(f => 'token/' + 'a?'.repeat(500_000 * f), redact, 'token/<a? ...>') })
+  test('redact: a label path before "://" grows linearly', () => { expectGrowth(f => 'token/' + 'aB3/'.repeat(250_000 * f) + '://h', redact, 'token/<aB3/ ...>://h') })
 })
 
 test('report: every fit with its margin', () => {

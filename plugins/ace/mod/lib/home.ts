@@ -1,0 +1,96 @@
+// 8.4.38: home folders name the user. maskHome writes "<HOME>" for the home part of a path, in the forms the server masks from 5.15.237
+// (ace_server/redaction.py _mask_home_paths, ported; it runs AFTER the secret rules: lib/redact.ts redact). Masked:
+// - POSIX /Users/<name> and /home/<name>, also JSON-escaped (\/Users\/<name>); not inside another path (src/home/x), but after a mount root
+//   (/mnt/c, /cygdrive/c, /Volumes/<X>, /var, /export, /nfs, /data, /System/Volumes/Data), a diff's a/ b/, a one-letter flag (-I/home/..), file://
+//   and other non-web addresses;
+// - Windows <drive>:\Users\<name> (also C:/Users, JSON-escaped C:\\Users), a name of several words only when a separator ends it;
+// - Claude Code project folders -Users-<name>-.., -home-<name>-.., C--Users-<name>-..: up to three dashed segments when a usual home sub-folder
+//   (or "--", a dot folder) follows, else the first segment only; -home- only behind a path separator or before such a sub-folder;
+// - percent-encoded paths (%2FUsers%2F<name>, %5CUsers%5C<name>);
+// - inside an http(s) address: the query and fragment like plain text, the route only when the home starts right after the host
+//   (http://localhost:5173/Users/<name>/..) or after Vite's /@fs/; any other route stays (https://site/docs/home/intro).
+// System accounts that name no person stay (compared lower-case). Named limits: a UNC path (\\server\Users\<name>), ~name, a dashed name before an
+// unlisted folder (its later segments stay). A second masking changes nothing (a home right behind <HOME> and its path is no new home).
+// Linear: each pattern is anchored on a literal (Users / home / %2F / %5C / http) and every look-behind window is bounded.
+export const HOME_MARK = '<HOME>'
+const SYSTEM = new Set(['shared', 'public', 'default', 'default user', 'all users', 'ubuntu', 'ec2-user', 'vagrant', 'linuxbrew', 'runner', 'runneradmin',
+  'circleci', 'vscode', 'node'])
+const kept = (n: string) => SYSTEM.has(n.toLowerCase())
+const NAME_CH = String.raw`[^/\\\s"'\x60<>:;,|?*()\[\]{}&#]`
+const NAME = String.raw`(?![$%])${NAME_CH}{0,127}(?<!\.)`  // no $USER / %USERNAME%, no sentence period
+const POSIX_SEP = String.raw`\\{0,3}/`  // also JSON-escaped "\/"
+const WIN_SEP = String.raw`(?:\\{0,3}/|\\{1,4})`  // "\", JSON-escaped "\\", or "/"
+const MORE = String.raw`(?: [A-Z][^=/\\\s"'\x60<>:;,|?*()\[\]{}&#]{0,63}){1,2}`  // more words, only when a separator ends them
+const WIN_HOME = new RegExp(String.raw`(?:(?<![A-Za-z])|(?<=\\[nrt]))[A-Za-z]:${WIN_SEP}[Uu][Ss][Ee][Rr][Ss]${WIN_SEP}(?<n>${NAME}(?:${MORE}(?=[\\/]))?)`, 'g')
+const POSIX_HOME = new RegExp(String.raw`${POSIX_SEP}(?:Users|home)${POSIX_SEP}(?<n>${NAME}(?:${MORE}(?=${POSIX_SEP}))?)`, 'g')
+const SUB = String.raw`-(?:(?:repos|Documents|Desktop|Downloads|Projects|projects|code|Code|dev|src|git|work|workspace|Developer|Library|AppData|OneDrive|source)(?![\p{L}\p{N}_])|-)`
+const AFTER_NAME = new RegExp(SUB, 'uy')
+const W = String.raw`[\p{L}\p{N}_]`
+const DASH_HOME = new RegExp(String.raw`(?:(?<![\p{L}\p{N}_\-])|(?<=%2[Ff])|(?<=%5[Cc]))(?:[A-Za-z]-)?-(?<k>Users|home)-(?<n>(?:ec2-user|Default-User|All-Users)(?!${W})|${W}{1,64}(?:-${W}{1,64}){0,2}?(?=${SUB})|${W}{1,64})`, 'gu')
+const PCT_HOME = new RegExp(String.raw`(?:%2[Ff](?:[Uu][Ss][Ee][Rr][Ss]|[Hh][Oo][Mm][Ee])%2[Ff]|%5[Cc][Uu][Ss][Ee][Rr][Ss]%5[Cc])(?<n>(?:(?!%(?:2[Ff]|5[Cc]|22|27|26|3[Ff]|23|3[Aa]|0[Aa]|0[Dd]))%[0-9A-Fa-f]{2}|[^%/\\\s"'\x60<>:;,|?*()\[\]{}&#=$]){1,128})`, 'g')
+// an http(s) address: scheme, host and route up to the first ? or # (a bracket pair belongs to it; a run of , ; ) ] } ends it when a home follows)
+const HTTP_URL = new RegExp(String.raw`[Hh][Tt][Tt][Pp][Ss]?:(?:\\{0,3}/){2}(?:[\[({]{1,2}[^\s"'\x60<>|?#\[\](){}\\]*[\])}]{1,2}|(?!\\[nrt])[^\s"'\x60<>|?#,;)\]}]|[,;)\]}]+(?![,;)\]}]|\\{0,3}/(?:Users|home)(?![\w-])|[A-Za-z]:[\\/]))*`, 'g')
+const URL_HOST_HOME = new RegExp(String.raw`^([Hh][Tt][Tt][Pp][Ss]?:(?:\\{0,3}/){2}[^/\\]*)(${POSIX_SEP}(?:Users|home)${POSIX_SEP}(?<n>${NAME}))`)
+const PCT_START = new RegExp(String.raw`(?:^|[\s"'\x60=:,;(\[{|&?#/\\<+]|(?<!<HOME)>|\\[nrt]|(?<![A-Za-z])(?![Hh][Tt][Tt][Pp][Ss]?%3[Aa])[A-Za-z][\w+.\-]{0,31}%3[Aa]%2[Ff]%2[Ff][\w.\-]{0,255}|%(?:09|0[Aa]|0[Dd]|20|22|26|27|28|2[Cc]|3[Aa]|3[Bb]|3[Cc]|3[Dd]|3[Ee]|3[Ff]|5[Bb]|7[Bb]|7[Cc])|(?:(?<![A-Za-z])|(?<=%2[Ff]))[A-Za-z]%3[Aa])$`)
+const WEB_TOKEN = /(?:^|[\s"'`<>])[Hh][Tt][Tt][Pp][Ss]?%3[Aa]%2[Ff]%2[Ff](?:(?!%(?:3[Ff]|23|3[Dd]|20|22|27|09|0[Aa]|0[Dd]|26|2[Cc]|3[Bb]|7[Cc]))[^\s"'`<>?#,;|&=])*$/
+const ENC_DRIVE = /(?:^|[^A-Za-z0-9]|%[0-9A-Fa-f]{2})[A-Za-z]%3[Aa]$/
+// a bracket group right before a path that makes it a folder ($(pwd)/home, app/(group)/home, [locale]/home); [INFO] /home is a label
+const FOLDER_BRACKET = /(?:[$/][[({]{1,2}[^[\](){}]{0,64}|[[({]{1,2}(?:\$|\.\.\.|@)?[a-z_][\w.-]{0,64})[\])}]{1,2}$/
+const PATH_BREAK = /[\s"'`=,;()[\]{}<>|]/
+const MOUNT_ROOT = /(?:\/(?:mnt|cygdrive)\/[a-z]|(?<![\w.-])\/[a-z]|\/(?:var|export|nfs|data)|\/System\/Volumes\/Data|\/Volumes\/[^/\n"']{1,64}|(?<![\w./-])[ab])$/
+const TEXT_ESCAPE_END = /(?:\\[nrt]|\x1b\[[0-9;]{0,16}m)$/
+const BEHIND_MARK = /<HOME>(?:[^\s"'`=,;:|()[\]{}<>\\]|\\(?![nrt]))*$/
+
+const before = (s: string, at: number, n: number) => s.slice(Math.max(0, at - n), at)
+const homeRepl = (m0: string, n: string | undefined) => !n || kept(n) ? m0 : HOME_MARK
+function posixRepl(s: string, m0: string, n: string | undefined, at: number): string {
+  const b = before(s, at, 128)
+  if (BEHIND_MARK.test(b)) return m0
+  const token = b.split(PATH_BREAK).pop()!.replace(/\\\//g, '/')
+  if (token.includes('://')) return homeRepl(m0, n)  // file:, vscode: and the like hold a path (http(s) never gets here)
+  if (!TEXT_ESCAPE_END.test(b) && !MOUNT_ROOT.test(b)) {
+    const tail = token.slice(token.lastIndexOf(':') + 1)
+    if (FOLDER_BRACKET.test(b) || (tail && !tail.startsWith('-'))) return m0  // a folder inside another path (src/home/..); -I/home/.. is a flag
+  }
+  return homeRepl(m0, n)
+}
+function dashRepl(s: string, m0: string, k: string, n: string, at: number): string {
+  if (s.endsWith(HOME_MARK, at)) return m0
+  if (k === 'home') {
+    const b = before(s, at, 3).toLowerCase()
+    AFTER_NAME.lastIndex = at + m0.length
+    if (!(b.endsWith('/') || b.endsWith('\\') || b.endsWith('%2f') || b.endsWith('%5c') || AFTER_NAME.test(s))) return m0
+  }
+  return kept(n) || kept(n.replace(/-/g, ' ')) ? m0 : HOME_MARK
+}
+const unquote = (x: string) => { try { return decodeURIComponent(x) } catch { return x } }
+function pctRepl(s: string, m0: string, n: string, at: number): string {
+  const b = before(s, at, 300)
+  if (!PCT_START.test(b)) return m0  // inside a longer encoded path (src%2Fhome%2F..), or right behind <HOME>
+  if (b.slice(-3).toLowerCase() === '%3a' && WEB_TOKEN.test(b) && !ENC_DRIVE.test(b)) return m0  // a colon inside an encoded web route
+  return kept(unquote(n)) ? m0 : HOME_MARK
+}
+function maskPaths(t: string): string {
+  t = t.replace(WIN_HOME, (m0, ...a) => homeRepl(m0, a[a.length - 1].n))
+  t = t.replace(POSIX_HOME, (m0, ...a) => posixRepl(a[a.length - 2], m0, a[a.length - 1].n, a[a.length - 3]))
+  t = t.replace(DASH_HOME, (m0, ...a) => { const g = a[a.length - 1]; return dashRepl(a[a.length - 2], m0, g.k, g.n, a[a.length - 3]) })
+  return t.includes('%') ? t.replace(PCT_HOME, (m0, ...a) => pctRepl(a[a.length - 2], m0, a[a.length - 1].n, a[a.length - 3])) : t
+}
+// an http(s) address: /@fs/ (Vite's local file) is read as plain text; else a home right after the host, and an encoded drive path inside it
+function maskUrl(u: string): string {
+  if (u.replace(/\\\//g, '/').includes('/@fs/')) return maskPaths(u)
+  const h = URL_HOST_HOME.exec(u)
+  if (h && !kept(h.groups!.n!) && h.groups!.n) u = h[1] + HOME_MARK + u.slice(h[0].length)
+  return u.includes('%') ? u.replace(PCT_HOME, (m0, ...a) => ENC_DRIVE.test(before(a[a.length - 2], a[a.length - 3], 300)) ? pctRepl(a[a.length - 2], m0, a[a.length - 1].n, a[a.length - 3]) : m0) : u
+}
+export function maskHome(text: string): string {
+  if (typeof text !== 'string' || !/users|home/i.test(text)) return text
+  let out = '', last = 0
+  HTTP_URL.lastIndex = 0
+  for (let m; (m = HTTP_URL.exec(text)); ) {
+    out += maskPaths(text.slice(last, m.index)) + maskUrl(m[0])
+    last = m.index + m[0].length
+    if (m[0].length === 0) HTTP_URL.lastIndex++
+  }
+  return out + maskPaths(text.slice(last))
+}
