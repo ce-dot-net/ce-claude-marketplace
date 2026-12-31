@@ -46,8 +46,10 @@ const TEXT_ESCAPE_END = /(?:\\[nrt]|\x1b\[[0-9;]{0,16}m|\\(?:u001[bB]|x1[bB]|e|0
 const BEHIND_MARK = /<HOME>(?:[^\s"'`=,;:|()[\]{}<>\\]|\\(?![nrt]))*$/
 
 const before = (s: string, at: number, n: number) => s.slice(Math.max(0, at - n), at)
-// a name of several words: the further words only after a capitalised first word that is no kept account ('Jane Doe'); else the first word alone is
-// the name and the words after it stay ('cp -r /home/jdoe Backup/', 'GET /home/user HTTP/1.1')
+// a Windows name is masked whole unless the whole name is a kept account
+const winRepl = (m0: string, n: string | undefined) => !n || kept(n) ? m0 : HOME_MARK
+// POSIX (a command line): the further words of a name only after a capitalised first word that is no kept account ('Jane Doe'); else the first word
+// alone is the name and the words after it stay ('cp -r /home/jdoe Backup/', 'GET /home/user HTTP/1.1')
 function homeRepl(m0: string, n: string | undefined): string {
   if (!n) return m0
   const sp = n.indexOf(' ')
@@ -64,7 +66,8 @@ function posixRepl(s: string, m0: string, n: string | undefined, at: number): st
   if (!TEXT_ESCAPE_END.test(b) && !MOUNT_ROOT.test(b)) {
     // a sigil right before the slash is no folder ('@/Users/..', '**/home/..', '_/home/..'): stripped before the tail is judged
     const tail0 = token.slice(token.lastIndexOf(':') + 1).replace(/[@*_~!#+]+$/, '')
-    const tail = /[^\x00-\u024f]$/u.test(tail0) ? '' : tail0  // a word of a non-Latin script right before the slash is text, no folder
+    // a word of a non-Latin script right before the slash is text, no folder, unless a slash stands earlier in the same word ('src/组件/home/..')
+    const tail = /[^\x00-\u024f]$/u.test(tail0) && !tail0.includes('/') ? '' : tail0
     if (FOLDER_BRACKET.test(b) || (tail && !tail.startsWith('-'))) return m0  // a folder inside another path (src/home/..); -I/home/.. is a flag
   }
   return homeRepl(m0, n)
@@ -86,7 +89,7 @@ function pctRepl(s: string, m0: string, n: string, at: number): string {
   return kept(unquote(n)) ? m0 : HOME_MARK
 }
 function maskPaths(t: string): string {
-  t = t.replace(WIN_HOME, (m0, ...a) => homeRepl(m0, a[a.length - 1].n))
+  t = t.replace(WIN_HOME, (m0, ...a) => winRepl(m0, a[a.length - 1].n))
   t = t.replace(POSIX_HOME, (m0, ...a) => posixRepl(a[a.length - 2], m0, a[a.length - 1].n, a[a.length - 3]))
   t = t.replace(DASH_HOME, (m0, ...a) => { const g = a[a.length - 1]; return dashRepl(a[a.length - 2], m0, g.k, g.n, a[a.length - 3]) })
   return t.includes('%') ? t.replace(PCT_HOME, (m0, ...a) => pctRepl(a[a.length - 2], m0, a[a.length - 1].n, a[a.length - 3])) : t
@@ -118,7 +121,7 @@ export function homeSpans(text: string): [number, number][] {
       rx.lastIndex = 0
       for (let m; (m = rx.exec(seg)); ) { if (!keep(m[0], m.groups ?? {}, m.index)) out.push([base + m.index, base + m.index + m[0].length]); if (!m[0]) rx.lastIndex++ }
     }
-    at(WIN_HOME, (m0, g) => homeRepl(m0, g.n) === m0)
+    at(WIN_HOME, (m0, g) => winRepl(m0, g.n) === m0)
     at(POSIX_HOME, (m0, g, i) => posixRepl(seg, m0, g.n, i) === m0)
     at(DASH_HOME, (m0, g, i) => dashRepl(seg, m0, g.k, g.n, i) === m0)
     if (seg.includes('%')) at(PCT_HOME, (m0, g, i) => pctRepl(seg, m0, g.n, i) === m0)

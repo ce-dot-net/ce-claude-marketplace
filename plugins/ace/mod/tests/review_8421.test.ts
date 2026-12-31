@@ -145,3 +145,15 @@ both('b1: a stored deferred record is cleaned again: a home folder in its step i
   const t = JSON.stringify(traces(h)[0])
   expect([t.includes('jdoe'), t.includes('<HOME>/src/file.ts')]).toEqual([false, true])
 })
+both('b1 (reading c): the stored typed texts and the stored prompt and answer end are cleaned again too', async ($, on) => {
+  const H = 'see /Users/jdoe/notes/a.md please'
+  const raw = JSON.stringify({ org: 'org_t', project: PRJ, task: 'task-t', at: T0S * 1000,
+    state: { task_session_id: 'task-t', user_prompt: 'fix /Users/jdoe/app/x.ts now', task_answer_end: 'done in /Users/jdoe/app', pattern_ids: [] },
+    tools: [{ tool: 'Edit', action: 'Edited a', result: 'Success', failed: false, start_ms: 1, end_ms: 2 }],
+    typed: { entries: [{ task: 'task-t', turn: 't9', ts: T0S * 1000, text: H, truncated: false, head: H, n: 1, answer_end: 'look at /Users/jdoe/b.md' }], records: [], dropped: 0 } })
+  const h = host(on, mk({ files: { [`${PEND}/task-t.json`]: raw } }))
+  await start($); await wait()
+  expect(traces(h).length).toBe(1)
+  const t = JSON.stringify(traces(h)[0])
+  expect([t.includes('jdoe'), t.includes('<HOME>/app/x.ts')]).toEqual([false, true])
+})

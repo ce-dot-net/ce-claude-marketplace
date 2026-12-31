@@ -12794,7 +12794,7 @@
    "Wq2Zm8Xt5Vb1"
   ],
   "must_keep": [
-   ",key/token"
+   "/token"
   ],
   "note": "8.4.38 review: a labelled value before the comma of a key/ path goes, as in 8.4.37"
  },

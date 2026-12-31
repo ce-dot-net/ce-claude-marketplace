@@ -165,7 +165,7 @@ const PROJ: Record<string, string> = {
   [`${CWD}/src/a.js`]: FN(`    const password = "${PW}"`), [`${CWD}/src/b.ts`]: FN('    await g()'), [`${CWD}/src/c.py`]: 'password = "x"',
   [`${CWD}/.env`]: `K=${PW}`, [`${CWD}/credentials.json`]: `{"k":"${PW}"}`, [`${CWD}/node_modules/x/i.js`]: FN('x'),
   [`${CWD}/docs/a.md`]: '# A', [`${CWD}/docs/1/2/3/deep.md`]: '# too deep', [`${CWD}/README.md`]: '# R', [`${CWD}/package.json`]: '{}',
-  [`${CWD}/src/ctl.js`]: FN(`    const m = "\x1b[31K"; const password = "${PW}"`),
+  [`${CWD}/src/ctl.js`]: FN(`    const m = "\x1b[2K"; const password = "${PW}"`),
 }
 const OK = JSON.stringify({ success: true, patternsExtracted: 3, patternsAfterDedup: 3 })
 const copyOf = (h: any) => [...h.files.keys()].filter((k: string) => k.includes('/ace-boot-'))

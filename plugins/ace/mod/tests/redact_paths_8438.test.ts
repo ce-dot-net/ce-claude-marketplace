@@ -52,3 +52,15 @@ test('reading a: a labelled value before the comma goes (a1), ordinary file link
     for (const o of [redactSafe(t), cleanName(t)]) expect([t, o.includes(V)]).toEqual([t, false])
   for (const t of ['./token/index.ts?raw', 'src/auth/token.ts#L10-L20', 'GET /api/tokens?page=2&limit=50']) expect(redactSafe(t)).toBe(t)
 })
+
+// reading c (last round, simpler rules): the name before a separator is judged as in 8.4.37; after ? # & only a closed list stays
+test('reading c 2/4: no exception for the name before a separator: what 8.4.37 hides stays hidden, what it keeps stays', () => {
+  for (const [t, want] of [['QzXwVbNmKjHg,key/token', '[redacted]/token'], ['correcthorse="key/password"', '[redacted]/password"'], ['i18n="keys/common.json"', 'i18n="keys/common.json"']] as const)
+    expect([t, redactSafe(t)]).toEqual([t, want])
+})
+test('reading c 3: after ? # & only line anchors, ?raw, short numbers, word=number and plain lower-case anchors stay; file name and extension as in 8.4.37', () => {
+  for (const [t, want] of [['src/token/util.ts#L10C5-L20C9', 'src/token/util.ts#L10C5-L20C9'], ['docs/tokens/guide.md#section-3', 'docs/tokens/[redacted].md#section-3'],
+    ['./token/index.ts?raw', './token/index.ts?raw'], ['src/auth/token.ts#L10-L20', 'src/auth/token.ts#L10-L20'], ['GET /api/tokens?page=2&limit=50', 'GET /api/tokens?page=2&limit=50'],
+    ['cat token/index.ts?v=abcdefghij', 'cat token/index.ts?[redacted]']] as const)
+    expect([t, redactSafe(t)]).toEqual([t, want])
+})

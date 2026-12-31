@@ -118,3 +118,17 @@ test('reading a: more words only after a capitalised, unkept first word (a2); qu
 test('reading b2: a typed command argument the cleaning changes is refused also when it only names a home folder', () => {
   expect([looksSecret('C--Users-jdoe-repos-demo'), looksSecret('/Users/jdoe/x'), looksSecret('architecture'), looksSecret('0.7')]).toEqual([true, true, false, false])
 })
+
+// reading c 1: a colour code is judged both ways (removed, and read as a blank): a secret or a home only one reading finds refuses the text
+test('reading c 1: a colour code that joins or splits a secret or a home refuses the text; a kept text keeps its columns apart', () => {
+  const CM = '[redacted:control-text]', HF = 'hf' + '\u005f' + 'Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv'
+  for (const t of ['password\x1b[0m\x1b[32mHunter2xyz\x1b[0m', 'Bearer\x1b[0mTq7Lm3Zx9Rb2', '| password\x1b[0m|\x1b[32mHunter2xyz\x1b[0m |', 'deploy\x1b[0m' + HF, 'src\x1b[0m/Users/kim/x'])
+    expect([JSON.stringify(t), redactSafe(t)]).toEqual([JSON.stringify(t), CM])
+  expect(redactSafe('NAME\x1b[0m\x1b[1mVALUE\x1b[0m\x1b[1mAGE')).toBe('NAME VALUE AGE')
+})
+// reading c 4: a non-Latin word before /home counts as text only when no slash stands earlier in the same word; a Windows name is masked whole
+test('reading c 4: src/<non-Latin>/home/<x> stays; a Windows name of several words is masked whole unless it is a kept account', () => {
+  for (const t of ['src/\u7ec4\u4ef6/home/index.ts', 'src/\u043a\u043e\u043c\u043f/home/index.ts', 'src/\u03b1\u03b2/home/x.ts', 'src/\u90e8\u54c1/Users/x.ts'])
+    expect([t, maskHome(t)]).toEqual([t, t])
+  for (const [t, want] of [['C:\\Users\\Admin Team\\x', '<HOME>\\x'], ['C:\\Users\\Default User\\x', 'C:\\Users\\Default User\\x']] as const) expect([t, maskHome(t)]).toEqual([t, want])
+})

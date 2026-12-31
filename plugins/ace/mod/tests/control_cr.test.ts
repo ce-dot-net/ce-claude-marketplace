@@ -15,7 +15,7 @@ test('done<CR><token-shaped secret>: the secret starts a line and the normal rul
 })
 test('a NUL or an SGR inside a key still gives the marker', () => {
   expect(redactSafe('the key is Zq9xT4mW8pL2vK7n\x00R3sB6yH1cF5jD0gA thanks')).toBe(CONTROL_MARK)
-  expect(redactSafe('AKIAQ7ZK\x1b[31K3M5XW2RT9PLB')).toBe(CONTROL_MARK)
+  expect(redactSafe('AKIAQ7ZK\x1b[31m3M5XW2RT9PLB')).toBe(CONTROL_MARK)
 })
 const TOK = 'ghp_' + 'Zq9xT4mW8pL2vK7nR3sB6yH1cF5jD0gA1234'
 test('a token-shaped secret directly BEFORE a lone CR is redacted', () => {

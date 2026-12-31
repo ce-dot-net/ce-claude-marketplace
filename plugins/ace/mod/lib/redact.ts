@@ -986,7 +986,7 @@ function quoteEnd(stem: string): number {
 // the spans to hide in one path (offsets within it); [] when no part is a label
 export function pathLabelSpans1(p: string): [number, number][] {
   const out: [number, number][] = []
-  let off = 0, labelled = false
+  let off = 0, labelled = false, valueNext = false
   let prev: [number, string] | null = null  // the part right before: its offset and stem
   for (const part of p.split(/[\/\\]/)) {  // '/' and '\\' (a Windows path) separate parts
     // kept as they are: a line number after a file ('x.sol:42:') or a test name after '::', then the extension (closed list)
@@ -998,11 +998,13 @@ export function pathLabelSpans1(p: string): [number, number][] {
       const runs = [...stem.matchAll(LABEL_TOKEN)].map(m => [m.index!, m[0]] as [number, string])
       // the label's own runs: a label run, or a key after api / private / '_' (and that api / private), or the whole part key / keys
       const own = new Set<number>(), within = new Set<number>(), words = runs.filter(([, r]) => !sep(r)).length
-      let named = 0  // 8.4.38: a quoted key / keys value after '=' / ':', or one after ',': the name before that separator stays
-      // the last run that is no separator, and the first label run seen so far: each found once (linear on 'key,key,..')
-      let lastWord = -1, firstLab = Infinity
+      // 8.4.38: a quoted key / keys value after '=' / ':', or one after ',' ('KEY_DIR="keys/<v>"', 'a,key/<v>'): only the part after it is
+      // hidden as a value (valueNext); this part itself is judged exactly as in 8.4.37 (no exception for the name before the separator)
+      let quotedKey = false
+      // the last run that is no separator, found once (linear on 'key,key,..')
+      let lastWord = -1
       runs.forEach(([, r], k) => { if (!sep(r)) lastWord = k })
-      const lab = (set: Set<number>, i: number) => { set.add(i); if (i < firstLab) firstLab = i }
+      const lab = (set: Set<number>, i: number) => { set.add(i) }
       runs.forEach(([, r], k) => {
         if (letterRun(r) && exactLabel(r)) lab(own, k)
         else if (letterRun(r) && labelRun(r)) lab(within, k)
@@ -1013,26 +1015,21 @@ export function pathLabelSpans1(p: string): [number, number][] {
           const last = k >= lastWord, at = runs[q]?.[1]
           // key / keys as the part's only word run (a quote around it does not count) or as the whole value after '=' / ':' ('x=key/<v>')
           if (words === 1 || ((runs[k - 1]?.[1] === '=' || runs[k - 1]?.[1] === ':') && last)) lab(own, k)
-          // the same value quoted ('KEY_DIR="keys/<v>"', "x='key/<v>'", 'f:"key/<v>"') or after a comma ('a,key/<v>')
-          // the name before the separator stays only when no label stands in it ('password_<v>,key/<w>': both values go)
-          // ... and only when that name is made of letters ('KEY_DIR', '--dir', 'x'): a name with digits may itself be a value ('<v>,key/token')
-          else if (last && (at === ',' || (q < k - 1 && (at === '=' || at === ':')))) {
-            lab(own, k)
-            if (firstLab >= q && runs.slice(0, q).every(([, r]) => sep(r) || letterRun(r))) named = Math.max(named, q)
-          }
+          // the same value quoted ('KEY_DIR="keys/<v>"', "x='key/<v>'", 'f:"key/<v>"') or after a comma ('a,key/<v>'): the next part is a value
+          else if (last && (at === ',' || (q < k - 1 && (at === '=' || at === ':')))) quotedKey = true
           else if (prev === 'api' || prev === 'private') { lab(own, k); lab(own, w) }
           else if (runs[k - 1]?.[1] === '_' && w >= 0 && letterRun(runs[w]![1])) lab(own, k)
         }
       })
       if (own.size || within.size || labelStem(stem)) {
-        labelled = true
+        labelled = true; valueNext = false
         // the folder right before the label part, unless harmless ('<v>/password.txt'; every earlier folder too changed 0.72 % of real path parts)
         if (prev && prev[1] && !harmlessStem(prev[1])) out.push([prev[0], prev[0] + prev[1].length])
         // the rest of the label's own name: each run that is no separator, label or harmless word; neighbours merge into one span
         // a key name ('MY_SERVICE_PASSWORD=<v>', 'clave-secreta=<v>': a label before the first '=' or ':') stays whole; the value after it goes
         // a ':' of a trailing ':<digits>' / '::<name>' tail (a rejected line or test suffix) is no key separator: that tail is judged as name
         const tail = colonTail(stem), eq = runs.findIndex(([at, r]) => (r === '=' || r === ':') && at < tail)
-        const keyEnd = Math.max(named, eq > 0 && (runs.some((_, k) => k < eq && (own.has(k) || within.has(k))) || labelStem(stem.slice(0, runs[eq]![0]))) ? eq : 0)
+        const keyEnd = eq > 0 && (runs.some((_, k) => k < eq && (own.has(k) || within.has(k))) || labelStem(stem.slice(0, runs[eq]![0]))) ? eq : 0
         let a = -1, b = -1
         runs.forEach(([at, r], k) => {
           if (sep(r) || k < keyEnd) return
@@ -1048,12 +1045,23 @@ export function pathLabelSpans1(p: string): [number, number][] {
           b = at + r.length
         })
         if (a >= 0) out.push([off + a, off + b])
-      } else prev = [off, stem]
+      } else if (valueNext) {  // the part after a quoted / comma key/ : a value unless harmless, and every part after it as under a label
+        const v = stem.slice(0, quoteEnd(stem))
+        if (v && !harmlessStem(v)) out.push([off, off + v.length])
+        labelled = true
+      } else { prev = [off, stem]; valueNext = quotedKey }
     }
     off += part.length + 1
   }
   return out
 }
+// 8.4.38: after a ? # & in a path that is no URL only a closed list stays readable: a line anchor (L10, L10-L20, L10C5-L20C9), 'raw', a number of at most 6
+// digits, word=number, and an anchor of plain lower-case words and numbers of at most 3 digits joined by '-' ('section-3'); an empty piece too
+const AFTER_KEEP = /^(?:|L\d{1,6}(?:C\d{1,4})?(?:-L\d{1,6}(?:C\d{1,4})?)?|raw|\d{1,6}|[a-z][a-z0-9_]{0,31}=\d{1,6}|[a-z]+(?:-(?:[a-z]+|\d{1,3}))*)$/
+const afterKept = (piece: string) => AFTER_KEEP.test(piece)
+// where the hidden part of a span [x, y) of a token starts, from the token's first ? # & (fd, found once): right after it when it lies in the span, x when
+// the span lies after it, -1 when the span lies before it
+const afterDelim = (fd: number, x: number, y: number): number => fd < 0 || fd >= y ? -1 : fd < x ? x : fd + 1
 // pass 2: every path-like token of a FREE text through the label rule: a token runs to a blank, a backtick, '<' or '>' (commas, '=', quotes and
 // backslashes stay in it: 'secrets/db,prod,<v>.txt', 'secrets/"<v>".txt', 'C:\\keys\\token\\<v>'), cut only at JSON structure ('":"', '","',
 // '"}', an escaped '\\n' '\\r' '\\"'; a raw Windows folder starting with n or r right after a label is cut there too: a known limit), and is read when it holds '/' or '\\' or ends in a listed extension
@@ -1089,9 +1097,15 @@ export function pathLabelSpans(t: string): [number, number][] {
       for (const [x, y] of pathLabelSpans1(tok.slice(0, sch))) out.push([base + x, base + y])
       at = sch + 3; while (at < tok.length && !'/?#'.includes(tok[at]!)) at++
     }
-    // ... but a span of that whole read is kept only when a piece after a ? # & or = in it has the secret shape ('token/a?<v>'): a file link
-    // ('token/index.ts?raw', 'token.ts#L10-L20') and plain query values ('?page=2&limit=50') are read in their pieces only, as before
-    else if (/[?#&]/.test(tok)) for (const [x, y] of pathLabelSpans1(tok)) if (tok.slice(x, y).split(/[?#&=]/).slice(1).some(shapeOf)) out.push([base + x, base + y])
+    // ... fail closed after the first ? # & of a span of that whole read: what follows is hidden unless every piece is on a closed list (afterKept);
+    // the text before it (a file name and its extension) is judged by the piece reading below, exactly as in 8.4.37
+    else if (/[?#&]/.test(tok)) {
+      const fd = tok.search(/[?#&]/)
+      for (const [x, y] of pathLabelSpans1(tok)) {
+        const d = afterDelim(fd, x, y)
+        if (d >= 0 && !tok.slice(d, y).split(/[?#&]/).every(afterKept)) out.push([base + d, base + y])
+      }
+    }
     for (const piece of tok.slice(at).matchAll(/[^?#&]+/g))
       for (const [x, y] of pathLabelSpans1(piece[0]!)) out.push([base + at + piece.index! + x, base + at + piece.index! + y])
     }
@@ -1578,10 +1592,18 @@ const ESC_SEQ = /(?:\x1b\[|\x9b)[0-?]*[ -\/]*[@-~]|(?:\x1b[\]PX^_]|[\x90\x98\x9d
 const CONTROL = new RegExp(ESC_SEQ.source + '|[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]', 'g')
 const HAS_CONTROL = new RegExp(CONTROL.source)
 const CONTROL_BYTE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
-// 8.4.38 (the server side's decision): plain colour / style codes (ESC [ digits and ';' m) are removed first; the readings below see the text without them
-const COLOUR = /\x1b\[[0-9;]*m/g
+// 8.4.38: plain colour / style codes (ESC [ digits and ';' m, a run of them as one) are judged twice: removed, and read as a blank. A secret or a
+// home that only one of the two readings finds refuses the text (as before 8.4.38); else the codes go, a run between two word characters as a blank
+// (coloured columns stay apart). The readings below see the text without them.
+const COLOUR = /(?:\x1b\[[0-9;]*m)+/g
+const judged = (x: string) => maskHome(redactCore(x)).replace(/\s+/g, '')
 export function controlReadings(t: unknown): { text: string; blocked: boolean; controls: boolean } {
-  const n = String(t ?? '').replace(/\r\n?/g, '\n').replace(COLOUR, '')
+  let n = String(t ?? '').replace(/\r\n?/g, '\n')
+  if (n.includes('\x1b[')) {
+    const A = n.replace(COLOUR, ''), B = n.replace(COLOUR, ' ')
+    if (A !== n && judged(A) !== judged(B)) return { text: '', blocked: true, controls: true }
+    n = n.replace(COLOUR, (m, i: number, str: string) => isWordCh(str[i - 1]) && isWordCh(str[i + m.length]) ? ' ' : '')
+  }
   if (!HAS_CONTROL.test(n)) return { text: n, blocked: false, controls: false }
   const RAW = n.replace(CONTROL_BYTE, ''), G = n.replace(CONTROL, ''), S = n.replace(CONTROL, ' ')
   if ([n, RAW, G, S].some(x => redactCore(x) !== x)) return { text: '', blocked: true, controls: true }
