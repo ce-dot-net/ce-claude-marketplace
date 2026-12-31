@@ -1,5 +1,5 @@
 {
- "_doc": "secret-filter fixture (mod lib/redact.ts redact, shared-hooks/utils/redact.py redact): RECIPES, not values. A part is a literal string or {g, n}: r62/r64/rUP/rlow/rhex/rHEX n chars, uuid, b36s, rdig (n decimal digits), drawn from one xorshift32 stream (seed 2463534242) in this order: SECRETS first, then NORMAL, then pii.secrets, then pii.normal. secrets: text = pre + secret + post, the secret part must be gone after redact; normal: must stay byte-identical. pii (Round 13): secrets must be gone and labelled [redacted:<email|phone|iban>]; pii.normal must carry no PII label. home (8.4.38): [input, expected] pairs (an input equal to its expected stays readable: kept accounts, http(s) routes), no recipe parts (the stream is unchanged): a home folder is masked as <HOME> (lib/home.ts) after the secret rules; the /home/dev/... path moved here from normal. Fake domains: random labels or reserved ones only; the only IBAN is the official example DE89 3704 0044 0532 0130 00.",
+ "_doc": "secret-filter fixture (mod lib/redact.ts redact, shared-hooks/utils/redact.py redact): RECIPES, not values. A part is a literal string or {g, n}: r62/r64/rUP/rlow/rhex/rHEX n chars, uuid, b36s, rdig (n decimal digits), drawn from one xorshift32 stream (seed 2463534242) in this order: SECRETS first, then NORMAL, then pii.secrets, then pii.normal. secrets: text = pre + secret + post, the secret part must be gone after redact; normal: must stay byte-identical. pii (Round 13): secrets must be gone and labelled [redacted:<email|phone|iban>]; pii.normal must carry no PII label. home (8.4.38): [input, expected, optional note] (an input equal to its expected stays readable: kept accounts, http(s) routes), no recipe parts (the stream is unchanged): a home folder is masked as <HOME> (lib/home.ts) after the secret rules; the /home/dev/... path moved here from normal. Fake domains: random labels or reserved ones only; the only IBAN is the official example DE89 3704 0044 0532 0130 00.",
  "secrets": [
   {
    "kind": "prefix:openai",
@@ -4027,7 +4027,8 @@
   ],
   [
    "https://h.test/a#/Users/alice/x",
-   "https://h.test/a#<HOME>/x"
+   "https://h.test/a#<HOME>/x",
+   "note: a path after # is plain text and masked; the server keeps it today and follows in its next change (server follows)"
   ],
   [
    "http://localhost:5173/@fs/Users/alice/app/x.ts",
