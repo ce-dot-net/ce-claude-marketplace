@@ -5,6 +5,14 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Privacy
+
+- A quoted `key/` or `keys/` path after a name with `=` or `:`, or one after a comma (`KEY_DIR="keys/<value>"`, `x='key/<value>'`, `a,key/<value>`), now hides the value; the name stays.
+- In a command, the text before a `://` in the same word and a value after a `?`, `#` or `&` in a path that is no web address are now read by the path rule.
+- `.sol` is a kept extension (a line number after `ERC20.sol:42:` stays); `parola` (Italian for password) is on the shared key word list.
+
 ## [8.4.37] - 2026-12-31
 
 Fewer tasks are lost as "outcome unknown", fewer things leave your machine readable, and the "used" count is more honest.

@@ -1,0 +1,34 @@
+// 8.4.38: the five quoted key/ forms and the two named path limits of 8.4.37 (text before '://' in one word, a value after ? # & in a path that
+// is no URL), '.sol' on the kept extension list, 'parola' on the shared key word list. Values are invented.
+import { expect } from 'claude-code/testing'
+import { test } from './t.ts'
+import { redact, redactSafe } from '../lib/redact.ts'
+import { cleanName } from '../lib/clean.ts'
+
+const V = 'Wq2Zm8Xt5Vb1'
+
+test('the five quoted key/ forms: the value goes, the name before it stays', () => {
+  for (const [t, keep] of [[`KEY_DIR="keys/${V}"`, 'KEY_DIR="keys/'], [`--dir="keys/${V}"`, '--dir="keys/'], [`x='key/${V}'`, "x='key/"],
+    [`f:"key/${V}"`, 'f:"key/'], [`a,key/${V}`, 'a,key/'], [`cp KEY_DIR="keys/${V}" /tmp`, 'cp KEY_DIR="keys/']] as const) {
+    const o = redactSafe(t)
+    expect([t, o.includes(V), o.includes(keep)]).toEqual([t, false, true])
+    expect([t, cleanName(t).includes(V)]).toEqual([t, false])
+  }
+})
+
+test('named limits closed: text before "://" in one word, a value after ? # & in a path that is no URL', () => {
+  for (const t of [`run token/${V}://host/x`, `cat token/a?${V}`, `cat keys/x&${V}`, `cat secrets/x#${V}.txt`])
+    expect([t, redactSafe(t).includes(V)]).toEqual([t, false])
+  for (const t of ['open https://example.com/a?b=1&c=2#top', 'git clone git://example.com/repo.git', 'see docs/a?b.md and src/x#y.ts'])
+    expect(redactSafe(t)).toBe(t)
+})
+
+test('.sol is a kept extension: a line suffix after it stays', () => {
+  expect(cleanName('token/ERC20.sol:42:')).toBe('token/[redacted].sol:42:')
+  expect(redactSafe('src/token/ERC20.sol:42: error')).toBe('src/token/[redacted].sol:42: error')
+})
+
+test('parola (Italian for password) opens a value; "parola chiave" (keyword) stays readable', () => {
+  for (const t of [`parola: ${V}`, `parola=${V}`, `{"parola": "${V}"}`]) expect([t, redact(t).includes(V)]).toEqual([t, false])
+  expect(redact('Parola chiave: redazione')).toBe('Parola chiave: redazione')
+})

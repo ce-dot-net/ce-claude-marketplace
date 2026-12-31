@@ -926,7 +926,7 @@ const HARMLESS_WORDS = new Set(['index', 'main', 'test', 'tests', 'spec', 'readm
   'adapter', 'bridge', 'utility', 'stub', 'spy', 'mixin', 'context', 'container', 'repository', 'repo', 'entity', 'dto', 'e2e', 'cy', 'variable', 'output', 'path', 'dsn', 'gitignore', 'gitkeep', 'gitattributes', 'dockerignore', 'desktop', 'project', 'proj', 'tokenizer', 'tokenize', 'tokenized', 'tokenization', 'aws', 'gcp', 'azure', 'github', 'gitlab'])
 const LABEL_TOKEN = /\[redacted[^\]\s]*\]|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[\p{L}\p{M}]+|[0-9]+|[^\p{L}\p{M}0-9]/gu
 // the closed list of kept extensions: the copy's (io/bootstrap_copy.ts KEEP_EXT) and other common source and config files
-export const PATH_EXT = /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|md|mdx|json|txt|ya?ml|toml|py|swift|kt|java|go|rs|rb|php|cs|c|h|cpp|hpp|m|mm|sh|sql|html?|css|scss|vue|svelte|xml|ini|cfg|conf|lock|gradle|dart|tf|hcl)$/i
+export const PATH_EXT = /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|md|mdx|json|txt|ya?ml|toml|py|swift|kt|java|go|rs|rb|php|cs|c|h|cpp|hpp|m|mm|sh|sql|html?|css|scss|vue|svelte|xml|ini|cfg|conf|lock|gradle|dart|tf|hcl|sol)$/i
 // the kept tail of a part, found by one backward scan (linear): a line / column number (':' + 1-6 digits, two groups at most, an optional ':'
 // after) or a test name after '::' (starting with test / Test, or made of harmless words), and only when the body before it ends in a listed
 // extension; else '' (the tail stays in the stem and is judged)
@@ -988,13 +988,19 @@ export function pathLabelSpans1(p: string): [number, number][] {
       const runs = [...stem.matchAll(LABEL_TOKEN)].map(m => [m.index!, m[0]] as [number, string])
       // the label's own runs: a label run, or a key after api / private / '_' (and that api / private), or the whole part key / keys
       const own = new Set<number>(), within = new Set<number>(), words = runs.filter(([, r]) => !sep(r)).length
+      let named = 0  // 8.4.38: a quoted key / keys value after '=' / ':', or one after ',': the name before that separator stays
       runs.forEach(([, r], k) => {
         if (letterRun(r) && exactLabel(r)) own.add(k)
         else if (letterRun(r) && labelRun(r)) within.add(k)
         if (keyRun(r)) {
           const gap = runs[k - 1]?.[1] === '_' || runs[k - 1]?.[1] === '-', w = gap ? k - 2 : k - 1, prev = runs[w]?.[1]?.toLowerCase()
+          let q = k - 1
+          while (q >= 0 && /^["'`]$/.test(runs[q]![1])) q--
+          const last = runs.slice(k + 1).every(([, r]) => sep(r)), at = runs[q]?.[1]
           // key / keys as the part's only word run (a quote around it does not count) or as the whole value after '=' / ':' ('x=key/<v>')
-          if (words === 1 || ((runs[k - 1]?.[1] === '=' || runs[k - 1]?.[1] === ':') && runs.slice(k + 1).every(([, r]) => sep(r)))) own.add(k)
+          if (words === 1 || ((runs[k - 1]?.[1] === '=' || runs[k - 1]?.[1] === ':') && last)) own.add(k)
+          // the same value quoted ('KEY_DIR="keys/<v>"', "x='key/<v>'", 'f:"key/<v>"') or after a comma ('a,key/<v>')
+          else if (last && (at === ',' || (q < k - 1 && (at === '=' || at === ':')))) { own.add(k); named = Math.max(named, q) }
           else if (prev === 'api' || prev === 'private') { own.add(k); own.add(w) }
           else if (runs[k - 1]?.[1] === '_' && w >= 0 && letterRun(runs[w]![1])) own.add(k)
         }
@@ -1007,7 +1013,7 @@ export function pathLabelSpans1(p: string): [number, number][] {
         // a key name ('MY_SERVICE_PASSWORD=<v>', 'clave-secreta=<v>': a label before the first '=' or ':') stays whole; the value after it goes
         // a ':' of a trailing ':<digits>' / '::<name>' tail (a rejected line or test suffix) is no key separator: that tail is judged as name
         const tail = colonTail(stem), eq = runs.findIndex(([at, r]) => (r === '=' || r === ':') && at < tail)
-        const keyEnd = eq > 0 && (runs.some((_, k) => k < eq && (own.has(k) || within.has(k))) || labelStem(stem.slice(0, runs[eq]![0]))) ? eq : 0
+        const keyEnd = Math.max(named, eq > 0 && (runs.some((_, k) => k < eq && (own.has(k) || within.has(k))) || labelStem(stem.slice(0, runs[eq]![0]))) ? eq : 0)
         let a = -1, b = -1
         runs.forEach(([at, r], k) => {
           if (sep(r) || k < keyEnd) return
@@ -1056,12 +1062,17 @@ export function pathLabelSpans(t: string): [number, number][] {
     for (const q of pieces(t.slice(a, e))) {
     const tok = q[1], base = a + q[0]
     if (tok.length < 3 || (!/[\/\\]/.test(tok) && !PATH_EXT.test(tok.slice(0, trimEnd(tok))))) continue
-    // a URL: scheme and host are cut ('://' found once, no backtracking); its path, query and fragment pieces (split at '?' '#' '&') are each read
+    // a URL: scheme and host are cut ('://' found once, no backtracking); its path, query and fragment pieces (split at '?' '#' '&') are each read,
+    // and the text before the '://' as one piece (8.4.38: 'token/<v>://host'); a token without '://' is read whole too ('token/a?<v>' is no query)
     const sch = tok.indexOf('://')
     let at = 0
-    if (sch > 0) { at = sch + 3; while (at < tok.length && !'/?#'.includes(tok[at]!)) at++ }
+    if (sch > 0) {
+      for (const [x, y] of pathLabelSpans1(tok.slice(0, sch))) out.push([base + x, base + y])
+      at = sch + 3; while (at < tok.length && !'/?#'.includes(tok[at]!)) at++
+    }
+    else if (/[?#&]/.test(tok)) for (const [x, y] of pathLabelSpans1(tok)) out.push([base + x, base + y])
     for (const piece of tok.slice(at).matchAll(/[^?#&]+/g))
-      for (const [x, y] of pathLabelSpans1(piece[0])) out.push([base + at + piece.index! + x, base + at + piece.index! + y])
+      for (const [x, y] of pathLabelSpans1(piece[0]!)) out.push([base + at + piece.index! + x, base + at + piece.index! + y])
     }
   }
   return out

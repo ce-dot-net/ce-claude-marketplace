@@ -1325,6 +1325,7 @@
     "mod/tests/redact_lang_unsafe_timing.test.ts",
     "mod/tests/redact_linebreak_8422.test.ts",
     "mod/tests/redact_matrix.test.ts",
+    "mod/tests/redact_paths_8438.test.ts",
     "mod/tests/redact_sentence_rule.test.ts",
     "mod/tests/redact_starts.test.ts",
     "mod/tests/redact_timing_1m.test.ts",
