@@ -894,8 +894,8 @@
     "mod/lib/redact_words.ts"
    ],
    "entry": [
-    "mod/lib/redact.ts:1407",
-    "mod/lib/redact.ts:1580"
+    "mod/lib/redact.ts:1415",
+    "mod/lib/redact.ts:1590"
    ],
    "called_by": [
     {
@@ -926,7 +926,7 @@
    "background": [],
    "on_path": "supports: every text on capture, write and find passes here first",
    "smell": [
-    "file over 1,000 lines: mod/lib/redact.ts:1580"
+    "file over 1,000 lines: mod/lib/redact.ts:1590"
    ],
    "unknown": [
     "coverage of the rules; only entry points and callers were read"

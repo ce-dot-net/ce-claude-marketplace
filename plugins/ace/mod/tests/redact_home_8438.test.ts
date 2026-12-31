@@ -80,3 +80,8 @@ test('<HOME> with a control sequence or byte at the home (review of 12564dfe): n
   // a colour code outside the home keeps the text readable, home masked
   expect(redactSafe('\x1b[32mopen /Users/jdoe/x.ts\x1b[0m')).toBe(' open <HOME>/x.ts ')
 })
+
+test('<HOME>: the same user once clean and once control-split is still refused (names counted, review of 5289140d)', () => {
+  for (const t of ['cat /Users/alice/a.ts /Users/\x1b[0malice/b.ts', 'cat /Users/alice/a.ts /Users/al\x1b[0mice/b.ts'])
+    expect([JSON.stringify(t), /alice|al |ice\//.test(redactSafe(t))]).toEqual([JSON.stringify(t), false])
+})

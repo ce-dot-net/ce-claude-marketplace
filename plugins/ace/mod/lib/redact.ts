@@ -975,6 +975,14 @@ const labelStem = (stem: string) => !!stem && !WEAK.test(stem) && keyClass(stem,
 // a part's stem under a label is harmless: every word run a harmless word or a label, a plain version (v2, v1.2), separators; nothing else
 const harmlessStem = (stem: string): boolean => /^v[0-9]+(?:\.[0-9]+)*$/i.test(stem)
   || (stem.match(LABEL_TOKEN) ?? []).every(r => sep(r) || (letterRun(r) && (harmlessWord(r) || exactLabel(r))))
+// where a stem's trailing closing quotes (and blanks after them) start, by one backward scan; the stem's length when it ends in no quote
+function quoteEnd(stem: string): number {
+  let i = stem.length
+  while (i > 0 && /\s/.test(stem[i - 1]!)) i--
+  const e = i
+  while (i > 0 && '"\'`'.includes(stem[i - 1]!)) i--
+  return i < e ? i : stem.length
+}
 // the spans to hide in one path (offsets within it); [] when no part is a label
 export function pathLabelSpans1(p: string): [number, number][] {
   const out: [number, number][] = []
@@ -985,7 +993,7 @@ export function pathLabelSpans1(p: string): [number, number][] {
     const sfx = pathSuffix(part), body = part.slice(0, part.length - sfx.length)
     const ext = PATH_EXT.exec(body)?.[0] ?? '', stem = body.slice(0, body.length - ext.length)
     // 8.4.38: a closing quote after the value stays ('KEY_DIR="keys/[redacted]"'): the mask covers the value only
-    if (labelled) { const v = stem.replace(/["'`]+\s*$/, ''); if (v && !harmlessStem(v)) out.push([off, off + v.length]) }
+    if (labelled) { const v = stem.slice(0, quoteEnd(stem)); if (v && !harmlessStem(v)) out.push([off, off + v.length]) }
     else {
       const runs = [...stem.matchAll(LABEL_TOKEN)].map(m => [m.index!, m[0]] as [number, string])
       // the label's own runs: a label run, or a key after api / private / '_' (and that api / private), or the whole part key / keys
@@ -1565,8 +1573,10 @@ export function controlReadings(t: unknown): { text: string; blocked: boolean; c
   const RAW = n.replace(CONTROL_BYTE, ''), G = n.replace(CONTROL, ''), S = n.replace(CONTROL, ' ')
   if ([n, RAW, G, S].some(x => redactCore(x) !== x)) return { text: '', blocked: true, controls: true }
   // 8.4.38: a home whose name a control sits in or next to: every name the deleted readings mask must be masked in the shown one, else blocked
-  const shown = new Set(homeNames(S))
-  return [RAW, G].some(x => homeNames(x).some(h => !shown.has(h))) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
+  // counted per name: a clean occurrence of the same user does not cover a control-split one
+  const count = (x: string) => homeNames(x).reduce((m, h) => m.set(h, (m.get(h) ?? 0) + 1), new Map<string, number>())
+  const shown = count(S)
+  return [RAW, G].some(x => [...count(x)].some(([h, k]) => k > (shown.get(h) ?? 0))) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
 }
 // a KEY (deepRedact's key classifier, a {name, value} pair's name, the personal-data key kinds) with a control character: each reading of it is classified
 const keyForms = (k: string): string[] => {
