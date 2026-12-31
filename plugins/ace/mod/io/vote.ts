@@ -68,7 +68,7 @@ export async function queueVote($: any, L: Load | undefined, s: Sess, v: Vote): 
     const { trace } = buildTrace({ userPrompt: '', tools: [], answer: '', playbookUsed: [], agentType: 'main', appliedLogIds: [],
       ...(v.kind === 'downvote' ? { downvote: v.ids, downvoteDetect: det } : { upvote: v.ids, upvoteDetect: det }), voteScopeOn: await voteScopeEnabled($, s),
       // the server's headless gate runs on the feedback-only path too: the session's real flag and human prompt count, as buildTrace gets them in handlers/turn.ts
-      interactive: L?.interactive, ...await readOrigin($, s).catch(() => ({})), effort: await $.env.get('CLAUDE_EFFORT') || 'normal',
+      interactive: L?.interactive, ...await readOrigin($, s).catch(() => ({})),
       pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: L ? healthMeta(L) : undefined, evidenceSource: 'none' })
     const python = (await interpreter($, s.root)) ?? ''
     if (!python.trim()) return { failed: 'no_python' }

@@ -158,7 +158,7 @@ def test_unknown_evidence_when_the_row_has_no_word():
 def test_action_search_is_split_at_8427():
     rows = [ev('action_trigger', ok=False, timed_out=True, plugin_version='8.4.25', search_ms=750),
             ev('action_trigger', ok=True, arm='treatment', shown=True, delivered_step=1, plugin_version='8.4.28', search_ms=2500)]
-    tab = block(ai.relevance_report(rows), 'Action search')
+    tab = block(ai.relevance_report(rows), 'Search while an action runs, for the next steps')  # the label as renamed in 29fbb26e
     assert any(x.startswith('  before 8.4.27 (blocking, 750 ms; rows without a version too): started 1 · delivered 0') for x in tab)
     assert any(x.startswith('  8.4.27 and later (non-blocking, 6 s): started 1 · delivered 1 (step 1 1)') for x in tab)
 

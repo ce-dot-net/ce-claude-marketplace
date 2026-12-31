@@ -1,6 +1,7 @@
 // agent.spawn: the subagent search + inject (fork, resume and workflow-placeholder rules), and the anchors a run
 // gets when no hook can rewrite its prompt.
 import { returnedOf } from '../lib/render'
+import { closedError, closedText } from '../lib/clean'
 import { armState, cohortLabel, renderArm } from './prompt'
 import { noteSwallowed } from '../io/health'
 import { nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '../io/log'
@@ -26,7 +27,7 @@ export const searchTextOf = (prompt: string, description: unknown): { text: stri
 }
 // the search row's text-free fields: the form (closed word: dense | head500 | head500_fallback | description_only) and the code points sent
 export const textFields = (q: { text: string; form: SentForm }) => ({ query_form: q.form, query_len: cpLen(q.text) })
-export async function logSubagentError($: any, s: Sess, sr: any, extra: Record<string, unknown> = {}) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, ...extra, source: 'mod' }) }
+export async function logSubagentError($: any, s: Sess, sr: any, extra: Record<string, unknown> = {}) { return relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'SubagentStart', location: 'mod.search', ...closedError(sr.error), ...(sr.stderrClosed ?? closedText(sr.stderr)), pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, ...extra, source: 'mod' }) }
 // call: the hook call's own receipt object; the call settles it once its context went out (agentSpawn after next, toolCall at its return)
 export async function subagentRender($: any, L: Load, s: Sess, sr: any, query: string, agentType: string, tsid: string, t0: number, parent: string | undefined, extra: any, call?: ReceiptCall) {
   const attr = `agent-type="${String(agentType).replace(/"/g, '&quot;')}"`
@@ -95,6 +96,12 @@ export async function beforeSpawn($: any, L: Load, s: Sess, e: any, call?: Recei
       contents: injectedContents(r.patterns, r.ids) } }
 }
 
+// a helper the main task resumes is its own: its id leaves the task's before_running (only a helper NOT in it defers the task)
+async function ownResumed($: any, L: Load, s: Sess, id: string) {
+  const st = await readState($, s, 'main')
+  if (!Array.isArray(st?.before_running) || !st.before_running.includes(id)) return
+  await updateState($, L, s, 'main', { before: st.before_running.filter((x: unknown) => x !== id), expectTask: st.task_session_id ?? null })
+}
 export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: HookArgs<'agent.spawn'>[1], next: HookArgs<'agent.spawn'>[2]) {
   for (const k of L.learnedTurns) if (!k.startsWith('main:')) L.learnedTurns.delete(k)  // a (re)spawned agent runs a new turn: its turn.complete learns once
   let out: any = e, pending: any = null
@@ -117,6 +124,8 @@ export async function agentSpawn($: HookArgs<'agent.spawn'>[0], L: Load, e: Hook
         const key = e.resume.agentId
         L.agentTypes.set(key, e.subagentType)
         const kind = wakeKind(e.prompt)  // woken by its own notification / a reminder after its task ended: that task continues (io/continuation.ts)
+        // the main task resumes a helper (SendMessage): it runs again under the same id (docs, probe 2026-12-31), now as this task's own work
+        if (e.parentAgentId === undefined && kind === 'none') await ownResumed($, L, s, key).catch(() => {})
         if (!(await readState($, s, key)) && !(kind !== 'none' && await continueTask($, L, s, key, e.prompt, kind))) {
           const parent = await readState($, s, e.parentAgentId ?? 'main')
           await anchorRun($, L, s, key, e.prompt, e.description, e.subagentType, parent?.task_session_id ?? undefined)

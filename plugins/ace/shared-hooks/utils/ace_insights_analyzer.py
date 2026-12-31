@@ -408,8 +408,12 @@ def _link(entries, splits=None):
             sub_unlinked += 1
         else:
             u["out"].add(lab)
+    absorbed: Dict[str, str] = {}  # a prompt taken into a running turn (task_absorbed): its id -> the running task's id
     for i, e in enumerate(rows):  # pass 3: learn outcomes
         ev = ev_of(e)
+        if ev == "task_absorbed" and _sid(e.get("task_session_id")) and _sid(e.get("into")):
+            absorbed[e["task_session_id"]] = e["into"]
+            continue
         if ev not in _OUT_EVENT and ev != "learn_skipped":
             continue
         if _is_perm(e):  # the permission gate's own trace: never a task's outcome
@@ -452,7 +456,11 @@ def _link(entries, splits=None):
     outcomes = Counter()
     for t in tasks.values():
         t["cls"] = _classify(t["out"])
-        if not _queued(t):  # 8.4.18: a queued prompt has no outcome of its own
+    for k, into in absorbed.items():  # an absorbed prompt ends with the task it went into: it takes that task's class, and that task's ONE outcome counts it
+        if k in tasks and into in tasks and into != k and tasks[into]["out"]:
+            tasks[k]["cls"], tasks[k]["absorbed"] = tasks[into]["cls"], True
+    for t in tasks.values():
+        if not _queued(t) and not t.get("absorbed"):  # 8.4.18: a queued prompt has no outcome of its own; C744: an absorbed one is counted once, with its host
             outcomes[t["cls"]] += 1
     main = _main_stats(list(tasks.values()))
     sub = _sub_stats(list(units.values()))
@@ -1421,10 +1429,10 @@ def action_block(rows) -> list:
     """split at 8.4.27 (before: the tool result waited up to 750 ms; from it: the answer is delivered with a later tool end); rows without a version go before"""
     at = [e for e in rows if e.get("event") == "action_trigger"]
     if not at:
-        return ["Action search (action_trigger rows): none in this log"]
+        return ["Search while an action runs, for the next steps (action_trigger rows): none in this log"]
     old = [e for e in at if (_ver(e.get("plugin_version")) or (0, 0, 0)) < (8, 4, 27)]
     new = [e for e in at if (_ver(e.get("plugin_version")) or (0, 0, 0)) >= (8, 4, 27)]
-    out = ["Action search (action_trigger rows; delivered_step = main tool ends between start and delivery; split at the 8.4.27 break, never added):"]
+    out = ["Search while an action runs, for the next steps (action_trigger rows; delivered_step = main tool ends between start and delivery; split at the 8.4.27 break, never added):"]
     for name, part in (("before 8.4.27 (blocking, 750 ms; rows without a version too)", old), ("8.4.27 and later (non-blocking, 6 s)", new)):
         if part:
             out += ["  %s: %s" % (name, x) if i == 0 else "    " + x for i, x in enumerate(_action_lines(part))]
@@ -1524,7 +1532,7 @@ def receipt_block(rows) -> list:
     return ["Show receipts (one receipt = one enqueued, skipped or dropped row; the rows carry no receipt id): %d · by origin: %s · enqueued with lessons %d, with nothing shown %d" % (
                 len(rec), _kv(Counter(_word(e.get("origin")) for e in rec)), sum(1 for e in enq if (_int(e.get("ids")) or 0) > 0), sum(1 for e in enq if e.get("nothing_shown") is True)),
             "  rows: %d by status: %s · with a failure word: %s" % (len(sr), _kv(Counter(_word(e.get("status")) for e in sr)), _kv(fail)),
-            "  showings that need a receipt: prompt searches %d, action searches %d · no join by retrieval id: show_receipt rows and prompt search rows carry none, so 'with / without receipt' is not countable per showing" % (ps, acts),
+            "  showings that need a receipt: prompt searches %d, searches while an action runs %d · no join by retrieval id: show_receipt rows and prompt search rows carry none, so 'with / without receipt' is not countable per showing" % (ps, acts),
             "  not shown by the host (not_shown rows, no receipt): %d · not written at the session end: up to %d (count_up_to, older rows count)" % (
                 sum(1 for e in sr if e.get("status") == "not_shown"),
                 sum((_int(e.get("count_up_to")) if _int(e.get("count_up_to")) is not None else _int(e.get("count")) or 0) for e in sr if e.get("status") == "not_written"))]

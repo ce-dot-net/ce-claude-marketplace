@@ -116,10 +116,10 @@ test('8.1.3: the trace carries result.success (end outcome) and result.failed_st
   expect([red.trace.result.success, red.trace.result.failed_steps]).toEqual([false, 1])
 })
 
-test('8.2.1: render_path "mod" travels with render_variant, omitted with it', () => {
+test('render_variant travels when known, omitted when not (render_path is no longer sent)', () => {
   const a = { userPrompt: 'fix it', answer: 'done', playbookUsed: [], agentType: 'main', appliedLogIds: [], nowIso: 'x', effort: 'normal', tools: [] }
   const known = buildTrace({ ...a, renderVariant: 'full' }).trace
-  expect([known.render_variant, known.render_path]).toEqual(['full', 'mod'])
+  expect([known.render_variant, 'render_path' in known]).toEqual(['full', false])
   const unknown = buildTrace(a).trace
   expect(['render_variant' in unknown, 'render_path' in unknown]).toEqual([false, false])
 })

@@ -303,8 +303,6 @@ test('turn.complete subagent: learn with the SUBAGENT pin, parent_task_id, own l
   expect(t.agent_id).toBe('agent-1')
   expect(t.agent_type).toBe('general-purpose')
   expect(t.result.success).toBe(true)
-  expect(t.effort_level).toBe('high')
-  expect(t.effort_weight).toBe(1.5)
   expect(L.files.has(`${SDIR}/learn-inflight-agent-1.lock`)).toBe(true)
 })
 

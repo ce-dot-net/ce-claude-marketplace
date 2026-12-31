@@ -23,7 +23,7 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   without text too. An ask that nobody approved otherwise (for example in a session where nobody can be asked) is sent
   as before: a failed step with the command and Claude Code's redacted text; only with `refused_by` announced it is marked `ask_unapproved` and counted
   as denied. This is about the step in the task
-  trace: the search during work, where the server offers it, has sent its query before that decision (see that
+  trace: the search while an action runs, for the next steps, where the server offers it, has sent its query before that decision (see that
   bullet). A refusal by a PreToolUse command
   hook, a settings deny rule or the auto-mode permission check, or Claude Code's own `Blocked:` after the call was
   allowed, reaches ACE as the tool's error: a step that carries the command and the redacted text Claude Code gave the model (the
@@ -47,8 +47,8 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   interrupted step is never marked. With full steps off the mark is sent too: it is a fixed word of Claude Code, not
   text of the command or its output. Without the word the trace is the same as without the mark. The rows that end a
   task in the local log count the marks (`hidden`: `tests` and `other`), whether or not the word is announced.
-- **The search during work** (one extra search at the first relevant tool step of a task, when the server offers it).
-  With full steps on, the search during work sends the redacted command, up to 400 characters; with full steps off it
+- **The search while an action runs, for the next steps** (one extra search at the first relevant tool step of a task, when the server offers it).
+  With full steps on, the search while an action runs, for the next steps sends the redacted command, up to 400 characters; with full steps off it
   sends the command's first word and the beginning of the task text, as before; never the rest of the command. With full
   steps on no task text is sent. The first word is a lowercase program name at the start of the command (`npm`, `git`);
   a command that starts otherwise (`FOO=1 npm test`, `./run.sh`, `/usr/bin/env ...`) sends only the word `run`. The
@@ -106,8 +106,8 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
 
 **Known limits of the redaction.** It cannot recognize a secret without a key name, a known prefix or a known file
 format: short tokens (under 20 characters), all-lowercase or all-hex tokens, a password typed as plain prose or
-command argument without a keyword, a `.netrc` entry spread over several lines (`machine`, `login` and `password`
-on lines of their own), a `name:` / `value:` pair with a blank line between the two lines (`- name: DB_PASSWORD`, an empty
+command argument without a keyword, a `.netrc` entry whose `password` line comes more than four lines after its `machine`
+(or `default`) line or has other words between them, a `name:` / `value:` pair with a blank line between the two lines (`- name: DB_PASSWORD`, an empty
 line, then `value: x`: only directly adjacent lines count), a YAML flow-style pair on one line (`{name: DB_PASSWORD,
 value: x}`), a JSON name/value value that is never closed (broken JSON such as `{"name": "API_KEY", "value": "abc\"`, where
 the last quote is escaped), a percent-escaped key or separator (`%3D`), a value behind a word that is not on the key word
@@ -138,9 +138,7 @@ part is letters looks like an address (`next@14.0.0-canary.abc` is redacted), an
 is only partly matched behind a key, and an IBAN whose country letters are separated from the check digits (`de 89 3704 …`) is
 not recognized as one. `cell` counts as a phone keyword only with a following `:`, `#`, `No` or `Nr` (`cell size 1000000` stays), and an address
 right before `(` or `[` stays when its TLD has more than 3 letters (a method call such as `x@y.name(`; `jane@firma.de(…)` is
-redacted). Known parity differences between the chains (not new): an integer of 1e21 or more in structured data (`{"tel": 1e21}`:
-Python reads an integer and redacts it, TS writes `1e+21` and does not), and a list nested 51 or more levels deep (Python
-`[redacted]`, TS the value). Fail-closed on purpose: a word ending in `phone` before a key colon and 6+ digits (`microphone: 192000`,
+redacted). Fail-closed on purpose: a word ending in `phone` before a key colon and 6+ digits (`microphone: 192000`,
 `saxophone=1234567`, `iPhone: 20261124`, `const phone2 = 123456`) is redacted. Real numbers and addresses lost with the removed false
 alarms: a dotted number of at most 7 digits behind a keyword and `/` (`Tel/030.7871`, `Fax/0711.812`, `Tel/123.45.67`), a `+`
 number read as a decimal or a date (`+49.301234567`, `+4930.1234567`, `+31.6.2012 3456`), an address with a TLD of more than 3
@@ -348,7 +346,7 @@ docs/technical/ARCHITECTURE.md "Task outcome (8.1.3)".
   = `subagent`, the default, or empty for none; the value `domain` belonged to the file-name search removed in 8.4.30 and is ignored). The cache directory is pruned at session start and on every write (entries past
   the 15 minutes, orphan `.used-*` files; no size cap). The relevance log says what it did: `search_cache_hit` (`cache_age_s`),
   `search_cache_miss` (`reason`: `absent`, `expired`, `used_by_this_agent`, `empty`) and `search_cache_store`.
-- **What each learn trace carries:** `render_variant` (`budget` or `control`, omitted when unknown; 8.4.5: no `full`), `render_path` (`mod`, the chain that rendered; only next to `render_variant`),
+- **What each learn trace carries:** `render_variant` (`budget` or `control`, omitted when unknown; 8.4.5: no `full`), 
   `conversation_id` (the Claude Code session id; subagents share it), the per-task pin as `session_id`; mod chain only,
   each omitted when unknown: `interactive` (session.start `isInteractive`), `prompt_origin` (the conversation's first
   prompt's origin kind, max 64 chars, `unclassified` without one) and `human_prompt_count` (composer + bridge prompts
@@ -386,7 +384,7 @@ only after `/ace-install-cli` and its confirm button. Without npm/node, offline-
 If the CLI is there but better-sqlite3's native binding is missing or broken (8.1.2), the same background step runs only
 `npm rebuild better-sqlite3`; if that fails ACE works RAM-only, with no band: `/ace-doctor` shows `SQLite cache: active | off (reason)`.
 
-**Requirements:** Claude Code >= 2.1.311, Node.js (for the CLI), macOS, Linux or WSL2. Windows is not supported (use WSL2).
+**Requirements:** Claude Code >= 2.1.311, Node.js (Node >= the pinned CLI's `engines.node`, today 20) for ace-cli and the engine scripts that search and learn; the trace queue, its replay and the redaction need no Node. macOS, Linux or WSL2. Windows is not supported (use WSL2).
 
 **Statusline:** `~/.claude/ace_statusline.sh` is a user copy of the plugin script (install/refresh with `/ace:ace-statusline-setup update`). It reads the repo-root log through the plugin core, so subfolders and worktrees show the same task; a binding problem shows `ACE ▼ <state>` instead of the stats.
 
@@ -415,8 +413,9 @@ that holds only what it reads (JavaScript / TypeScript source files, the root do
 `requirements.txt`), every text redacted. Links, dot files and folders, `.git`, and secrets-named files (`.env*`, `*.pem`, `*.key`,
 `id_rsa*`, `*.p12`, `*.pfx`, `credentials*`, `secrets*`, `*.keystore`, `.npmrc`, `.netrc`, `.pypirc`) are left out, and so is
 a file whose redaction fails. The copy is removed afterwards. The program can reach only the configured ACE server; other hosts
-are refused and counted. The history part (the default mode hybrid, both, git-history) runs only when a scan of the commits the program reads
-finds no value; otherwise only the files part runs. Commit messages and diffs that pass the scan go as they are. The preview shows what is copied, left out and hidden. Details: `mod/io/bootstrap_copy.ts`.
+are refused and counted. The history part is off: `git-history` is refused, and `hybrid`, `both` and the default run only the files
+part, because the program's history mode reads the real project folder (commits, author names, file names, diffs), not the cleaned copy.
+A file or folder name that holds a secret label (such as `token`, `password`, `secret`, `api_key`), sits below one or is the folder right before one, is copied under its redacted name unless it is made only of common code words. Stays readable, by design: a value with no secret label nearby (under `auth/` or `pin/`, a hash, a bare key body, a bare name with no folder or extension, a label word the shared list does not know), a value standing as its own word in a command (`cd src/token && cat <value>.ts`), and a value in front of a label that is followed by `=` or `:` in the same name (`tmp/<value>-token=1`, `./<value>.token:/run/t`), and a quoted `key/` or `keys/` path after a name with `=` or `:` or after a comma (`KEY_DIR="keys/<value>"`, `x='key/<value>'`, `a,key/<value>`). The preview shows what is copied, left out and hidden. Details: `mod/io/bootstrap_copy.ts`.
 A lesson you type (`/ace-learn`, `/ace-delta`) and every entry of an import (`/ace-import-patterns`) are redacted the same way
 before they are sent; the preview says how many values were hidden.
 
@@ -614,7 +613,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.36
+**Version**: v8.4.37
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the learn queue helper (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough: the detached learn and the queue need it). Windows not supported (WSL2 works).
 **Architecture**: mod + Python learn-queue helper + CLI/engine (no MCP)

@@ -300,6 +300,20 @@ test('an agent resumed after its learn: fresh pin, resume prompt searched at the
   expect(t.playbook_used.length > 0).toBe(true)
 })
 
+test('a late search row and a late error row name the agent (agent_id), so a sub-agent\'s search joins its end row', async ($, on) => {
+  let fail = false
+  const h = host(on, { search: () => fail ? { exitCode: 1, stderr: 'boom' } : { stdout: S8 } })
+  await spawn($, 'now also cover the workflow spawn path please', { resume: { agentId: 'agent-4' } })
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'agent-4' } as any)
+  const ok = h.rows().filter((r: any) => r.hook === 'SubagentStart' && r.event === 'search' && r.late === true)
+  expect(ok.map((r: any) => r.agent_id)).toEqual(['agent-4'])
+  fail = true
+  await spawn($, 'and the placeholder path after that please', { resume: { agentId: 'agent-5' } })
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'agent-5' } as any)
+  const err = h.rows().filter((r: any) => r.hook === 'SubagentStart' && r.event === 'error' && r.late === true)
+  expect(err.map((r: any) => r.agent_id)).toEqual(['agent-5'])
+})
+
 test('a resume with an empty prompt: no search but still anchored', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await spawn($, '', { resume: { agentId: 'agent-7' }, description: 'continue the port work' })

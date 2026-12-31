@@ -1,6 +1,7 @@
 // A user-given path for a command (export target, import source): it must stay inside the repo root (c.root) by
 // text AND by the realpath of its parent dir, and the target must not be a symlink (security review 8.1.0).
 import { normPath } from '../context/resolve'
+import { cleanText } from '../lib/clean'
 import { run } from '../io/fs'
 
 export type Checked = { ok: true, abs: string, rel: string, exists: boolean } | { ok: false, why: string }
@@ -27,4 +28,7 @@ export async function insideRoot($: any, root: string, arg: string): Promise<Che
   return { ok: true, abs, rel, exists: !!await $.fs.exists(abs).catch(() => false) }
 }
 // argv values a user typed: never an option, never a path or metacharacter.
+// C744: a typed value the shared cleaning changes is refused before it leaves (tune, top, patterns)
+export const looksSecret = (v: string | undefined) => !!v && cleanText(v)?.hidden !== 0
+export const SECRET_ARG = 'ACE ▼ not sent: a value looks like a secret (a key, token or password); nothing was run.'
 export const safeToken = (v: string) => /^[A-Za-z0-9._:-]+$/.test(v) && !v.startsWith('-')

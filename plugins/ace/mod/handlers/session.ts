@@ -3,7 +3,7 @@ import { endDeferred, recoverDeferred } from './turn'
 // and the session dir is removed unless a detached learn still holds its lock.
 import { countUnsent } from '../io/usermsg'
 import { rm } from '../io/fs'
-import { type HookArgs, type Load, actionTriggerAnnounced, deferFile, ensure, noteFolder, pendingFile, pendingFile830, readState, resolveSession } from '../io/state'
+import { type HookArgs, type Load, actionTriggerAnnounced, noteSeen, readSeen, deferFile, ensure, noteFolder, pendingFile, pendingFile830, pendingMatches, readState, resolveSession } from '../io/state'
 import { startContext } from './context'
 import { registerCommands } from '../commands/index'
 import { dropRetired } from '../io/retired'
@@ -29,6 +29,8 @@ export async function sessionStart($: HookArgs<'session.start'>[0], L: Load, e: 
     L.sess = await resolveSession($, e.cwd, L)
     if (L.sess) {
       await noteFolder($, L, L.sess)
+      // a NEW session begins with no helper seen running; a second start of the same session (a plugin reload or update) keeps the list it has
+      if (L.folderCreated === L.sess.sdir && !(await readSeen($, L, L.sess).catch(() => undefined))) await noteSeen($, L, L.sess, [])
       await enter($, L, L.sess)
       if (L.interactive !== false && await actionTriggerAnnounced($, L.sess)) lookupHome($, L)  // ready before the first file step when the announcement is already stored
       await crashNotice($, L, L.sess)  // 8.4.12: an earlier session that never ended: one line, a counter
@@ -109,12 +111,17 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
           const deferred = await $.fs.exists(deferFile(s)).catch(() => false)
           await endRow($, L, s, { event: 'session_end_pending', deferred, ...(deferred ? { count: 1 } : {}), task_session_id: tsid })
         }
-      // 8.4.18: a queued prompt still waiting in the pending slot ends with the session too (its id never became a task)
+      // 8.4.18: a queued prompt still waiting in the pending slot ends with the session too (its id never became a task). Typed into a running task (the slot
+      // names it: `into`) and never given a turn of its own: it went into that task (task_absorbed). An older slot without `into`: session_end_pending as before
       for (const f of [pendingFile(s), pendingFile830(s)]) {  // 8.3.0 file too
         const pend = await readJson($, f).catch(() => null)
         const pid = (() => { try { return pyLoads(pend?.state)?.task_session_id } catch { return null } })()
-        await endRow($, L, s, { event: 'session_end_pending', deferred: false, queued: true, task_session_id: pid })
+        // C744: absorbed only when the host's queued_command for this text was seen in this load (L.absorbSeen); a slot that never reached the task
+        // (taken back, turn aborted) ends as session_end_pending
+        if (typeof pend?.into === 'string' && pend.into && (L.absorbSeen ?? []).some(x => x.into === pend.into && pendingMatches(pend, x.t))) await endRow($, L, s, { event: 'task_absorbed', task_session_id: pid, into: pend.into, at: 'session_end' })
+        else await endRow($, L, s, { event: 'session_end_pending', deferred: false, queued: true, task_session_id: pid })
       }
+      L.absorbSeen = undefined  // C744: cleared with the session
       const now = await $.clock.now()
       const entries: any[] = await $.fs.list(s.sdir).catch(() => [])
       let busy = false
@@ -140,7 +147,7 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
   try { await unwrittenAtExit($, L) } catch { /* never block the exit */ }
   // LOAD (also at unload): this load's memory
   L.tools.clear(); L.toolBytes?.clear(); L.toolBudgetFull?.clear(); L.turnAnchor.clear(); L.spawnPrompts.clear(); L.late.clear(); L.agentTypes.clear(); L.earlyStart.clear()
-  L.agentEffort.clear(); L.sess = null
+  L.sess = null
   L.reprobeGen++  // 8.2.4: stops a server_error re-probe chain
   return next(e)
 }

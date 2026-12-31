@@ -9,6 +9,7 @@ import { authHeld, holdAuth, isAuthFailure, releaseAuth } from './auth'  // 8.4.
 import { REUSE_TTL_MS, reuseEnabled, reuseKey } from '../lib/state'
 import { parseDiffStat } from '../lib/trace'
 import { redactSafe } from '../lib/redact'
+import { cleanName, closedText } from '../lib/clean'
 import { cpSlice } from '../lib/text'
 import { serverReachable } from '../handlers/context'
 
@@ -154,7 +155,7 @@ export async function search($: any, s: Sess, query: string, pin: string | undef
   // A kill alone may be a slow server. Only a re-run that then answers in less time than the pin was given points
   // at the pin. ponytail: server latency varies, so a false 30-min backoff is possible; a lock probe would need the sqlite path.
   if (killedPin && !r.threw && r.exitCode === 0) await $.fs.write(backoffPath, '')
-  return { resp, error, ms: await $.clock.now() - t0, pinFailed, pinSkipped, pinMs, stderr: cpSlice(redactSafe(String(r.stderr)), 300), engine: 'cli', engineWhy }  // the row's stderr_sample: redacted whole, then cut
+  return { resp, error, ms: await $.clock.now() - t0, pinFailed, pinSkipped, pinMs, stderr: cpSlice(redactSafe(String(r.stderr)), 300), stderrClosed: closedText(String(r.stderr ?? '')), engine: 'cli', engineWhy }  // the row's stderr_sample: redacted whole, then cut
 }
 // DESIGN §32: hybrid local reuse of ace_search_cache (SubagentStart only; the main prompt search never reads it).
 // A hit = same project, exact normalized query, < 15 min, >= 1 pattern, not yet served to this agent. Server results refresh it.
@@ -219,6 +220,7 @@ export const hitResult = (resp: any) => ({ resp, error: undefined, ms: 0, pinFai
 // no author, author_email, branch or commit message. Python twin: git_utils.get_git_context (same FIX_RE, ASCII \b).
 export const FIX_RE = /\b(revert|fix|fixes|fixed|hotfix|bugfix)\b/i
 export const commitIsFix = (subject: string): boolean => FIX_RE.test(subject ?? '')
+export { cleanName } from '../lib/clean'  // C744: the one cleaned path (lib/clean.ts), also the trace's file names
 export async function gitContext($: any, cwd: string) {
   const git = async (...a: string[]) => run($, ['git', ...a], { cwd })
   const inside = await git('rev-parse', '--is-inside-work-tree')
@@ -228,14 +230,15 @@ export async function gitContext($: any, cwd: string) {
   const out = (r: any) => (r && r.exitCode === 0 ? String(r.stdout).trim() : undefined)
   const commit = out(hash)
   if (!commit) return undefined
-  let names = await git('diff', '--name-only', `${commit}~1`, commit)
-  if (!names || names.exitCode !== 0) names = await git('show', '--name-only', '--format=', commit)
+  // -z: the names as they are (no core.quotePath octal escapes the shared rule could not read), NUL-separated
+  let names = await git('diff', '--name-only', '-z', `${commit}~1`, commit)
+  if (!names || names.exitCode !== 0) names = await git('show', '--name-only', '-z', '--format=', commit)
   const ctx: any = { commit_hash: commit }
   const set = (k: string, v: string | undefined) => { if (v !== undefined) ctx[k] = v }
   ctx.commit_is_fix = commitIsFix((out(msg) ?? '').split('\n')[0]!)  // the subject itself is never sent
   set('timestamp', out(ts))
   Object.assign(ctx, parseDiffStat(out(stat) ?? ''))
-  ctx.files_changed = (out(names) ?? '').split('\n').filter(Boolean)
+  ctx.files_changed = (names && names.exitCode === 0 ? String(names.stdout ?? '') : '').split('\0').map(n => n.replace(/^\n+/, '')).filter(Boolean).map(cleanName)  // C744: through the shared cleaning
   return ctx
 }
 // The trace's git at Stop: gitContext + session_commits from the task's start_head (state, '' = no HEAD at task start; absent = no list).

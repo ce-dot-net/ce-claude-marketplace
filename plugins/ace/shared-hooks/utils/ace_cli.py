@@ -103,6 +103,18 @@ def clean_stderr(text) -> str:
     return '\n'.join(l for l in (text or '').splitlines() if not _NOTIFIER.search(l)).strip()
 
 
+_ERR_CODE = re.compile(r'"code"\s*:\s*"([a-z0-9_]{1,40})"')
+_ERR_STATUS = re.compile(r'"status"\s*:\s*(\d{3})\b')
+
+
+def _closed(text) -> dict:
+    """C744: what the log keeps of a server or ace-cli text: its length, and the structured error's class and HTTP status when the
+    CLI printed one ({"error":{"code","status"}}); never the text (the log sits in the user's repository)."""
+    t = _text(text) if not isinstance(text, str) else text
+    c, st = _ERR_CODE.search(t or ''), _ERR_STATUS.search(t or '')
+    return {"chars": len(t or ''), "error_class": c.group(1) if c else None, "http_status": int(st.group(1)) if st else None}
+
+
 def _log_cli_error(location: str, returncode: int, stdout_sample: str, stderr_sample: str,
                     query: str = None, project_id: str = None, extra: dict = None,
                     hook_event_name: str = "UserPromptSubmit") -> None:
@@ -115,10 +127,12 @@ def _log_cli_error(location: str, returncode: int, stdout_sample: str, stderr_sa
             "location": location,
             "project_id": project_id,
             "returncode": returncode,
-            "stdout_sample": stdout_sample[:300] if stdout_sample else '',
-            "stderr_sample": stderr_sample[:300] if stderr_sample else '',
-            "query_sample": query[:100] if query else '',
+            "stdout_chars": len(stdout_sample or ''),
+            "stderr_chars": len(stderr_sample or ''),
+            "query_chars": len(query or ''),
         }
+        both = _closed((stdout_sample or '') + '\n' + (stderr_sample or ''))
+        entry["error_class"], entry["http_status"] = both["error_class"], both["http_status"]
         if extra:
             entry.update(extra)
         import sys as _sys
@@ -185,7 +199,9 @@ def _log_engine(engine, reason, hook_event_name, **fields) -> None:
 
 
 def _failure_reason(result) -> str:
-    return "exit %s: %s" % (result.returncode, _text(result.stderr).strip()[:200])
+    """exit code, error class, HTTP status and the length of stderr: never its text (C744)"""
+    c = _closed(result.stderr)
+    return "exit %s: %s status %s (%d chars)" % (result.returncode, c["error_class"] or "unknown", c["http_status"] or "-", c["chars"])
 
 
 def _auth_fp() -> str:
@@ -285,7 +301,7 @@ def _learn(trace, *, retrieval_id, applied_log_ids, org, project, verbosity, tim
         import plugin_data_dir
         _tmp = str(plugin_data_dir.private_dir(plugin_data_dir.data_root() / 'tmp'))  # §24: traces hold prompts
     except Exception as e:  # never the system tmp: the trace holds the prompt (hard rule, §24)
-        _log_engine("lib", "learn skipped: no private tmp dir: %s" % str(e)[:200], hook_event_name, ok=False, ms=_ms(t0))
+        _log_engine("lib", "learn skipped: no private tmp dir: %s" % type(e).__name__, hook_event_name, ok=False, ms=_ms(t0))
         return None, _ms(t0), None, 'nothing sent: no private tmp dir', False
     # named by the queue id: the orphan sweep can tell a held or queued trace from a lost one
     # (".json." inside the name: <= 8.4.9 reads the id as what stands before the first ".json")
@@ -315,7 +331,7 @@ def _learn(trace, *, retrieval_id, applied_log_ids, org, project, verbosity, tim
                 _log_engine("lib", "timeout", hook_event_name, ok=False, ms=_ms(t0))
                 raise
             except OSError as e:
-                reason = "lib failed: spawn failed: %s" % str(e)[:200]
+                reason = "lib failed: spawn failed: %s" % type(e).__name__
                 _log_engine("lib", reason, hook_event_name, ok=False, ms=_ms(t0))
             else:
                 ok = result.returncode == 0

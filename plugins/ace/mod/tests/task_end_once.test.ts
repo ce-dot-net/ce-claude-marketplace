@@ -9,7 +9,7 @@ import { HUMAN, SDIR, done, host, mainTask, settle, submit } from './helpers.ts'
 const STATE = `${SDIR}/patterns-used-main.json`
 const PEND = `${SDIR}/mod-pending-main.v2.json`
 const rowsOf = (h: any, ...ev: string[]) => h.rows().filter((l: any) => ev.includes(l.event))
-const ends = (h: any, tsid: string) => rowsOf(h, 'task_replaced', 'session_end_pending', 'turn_dropped', 'learn_skipped', 'learn_dispatched').filter((l: any) => l.task_session_id === tsid)
+const ends = (h: any, tsid: string) => rowsOf(h, 'task_absorbed', 'task_replaced', 'session_end_pending', 'turn_dropped', 'learn_skipped', 'learn_dispatched').filter((l: any) => l.task_session_id === tsid)
 const mk = () => (on: any) => host(on, { search: () => ({ stdout: S8 }) })
 const queue = ($: any, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, turnId: 't1' } as any)
 const pendId = (h: any) => JSON.parse(JSON.parse(h.files.get(PEND)!).state).task_session_id
@@ -56,7 +56,7 @@ test('a pending slot overwritten by the next queued prompt is marked queued', as
   expect(ends(h, b).map((l: any) => [l.by, l.queued])).toEqual([['pending_slot', true]])
 })
 
-test('session end with a waiting pending slot ends that queued id too', async ($, on) => {
+test('session end with a waiting pending slot ends that queued id too (C744: session_end_pending, no attachment was seen)', async ($, on) => {
   const h = mk()(on)
   await mainTask($, h)
   const a = h.state()!.task_session_id

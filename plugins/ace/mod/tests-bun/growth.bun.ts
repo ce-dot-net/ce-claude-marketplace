@@ -460,6 +460,41 @@ describe('redact_lang_unsafe_timing.test.ts', () => {
     T(`unsafe step: 1 MB of ${JSON.stringify(unit)} grows linearly`, () => { expectGrowth(f => fill(unit, 1_000_000 * f), redact, unit) })
 })
 
+// C744: the value-first reading of pass 2 (lib/redact.ts startSpans valueFirst): repeated 'value: |' headers, nested and side by side, and a
+// header inside an already scanned block, never rescan the same block (processor time; the fit, never a wall-clock bound)
+describe('C744 value-first block scalars', () => {
+  const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
+  for (const unit of ['value: |\n  value: |\n    value: |\n      x\n', '- value: |\n    Qz7fAkEp9Lm\n  name: port\n', '  - value: |\n      a\n      value: |\n        b\n'])
+    test(`repeated ${JSON.stringify(unit)} grows linearly`, () => { expectGrowth(f => fill(unit, 1_000_000 * f), redact, unit) })
+})
+// C744 review of 0cbd6cb3: the path label rule (pathLabelSpans; it replaced the key-word folder rule whose regex backtracked exponentially) on a
+// label folder followed by a long lower-case stem, and the value-first reading on ONE long line of repeated quoted 'value: x' (each start
+// re-scanned the line to its end)
+describe('C744 path and value-first linear scans', () => {
+  const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
+  test('key-word folder + a 240-letter lower-case stem ending in "1-" grows linearly', () => {
+    expectGrowth(f => fill('token/' + 'a'.repeat(240) + '1- ', 1_000_000 * f), redact, 'token/<240 a>1-')
+  })
+  test('a part of repeated ":1" ending in "x" (the line-number suffix scan) grows linearly', () => {
+    expectGrowth(f => 'token/' + ':1'.repeat(500_000 * f) + 'x', redact, 'token/<:1 ...>x')
+  })
+  test('a token of repeated "." ending in "x" (the trailing punctuation scan) grows linearly', () => {
+    expectGrowth(f => '.'.repeat(1_000_000 * f) + 'x', redact, '<. ...>x')
+  })
+  test('a long run with no "://" before a "/" (the URL scheme search) grows linearly', () => {
+    expectGrowth(f => 'a'.repeat(1_000_000 * f) + '/x', redact, '<a...>/x')
+  })
+  test('one path token of 1 MB under a label (no blank: one token, many parts) grows linearly', () => {
+    expectGrowth(f => 'token/' + fill('aB3/', 1_000_000 * f), redact, 'token/<aB3/ ...>')
+  })
+  test('1 MB of "value: x" lines (no escaped line break anywhere) grows linearly', () => {
+    expectGrowth(f => fill('value: x\n', 1_000_000 * f), redact, '"value: x" lines')
+  })
+  test('one long line of repeated quoted "value: x" grows linearly', () => {
+    expectGrowth(f => fill('"value: x" ', 1_000_000 * f), redact, 'one line of "value: x"')
+  })
+})
+
 test('report: every fit with its margin', () => {
   const fit = [...SLOPES].sort((p, q) => q[1] - p[1])
     .map(([l, sl, r, c, m, k]) => `FIT slope ${sl.toFixed(2)} limit ${LIMIT} margin ${(LIMIT - sl).toFixed(2)} top/eighth ${r.toFixed(1)} enlarged x${k} smallest-cost ${c.toFixed(0)} empty runs  medians ms ${m.map(t => t.toFixed(3)).join(' / ')} steps ${m.slice(1).map((t, i) => (t / m[i]!).toFixed(1)).join(' / ')}  ${l.replace(/\n/g, '\\n')}`)

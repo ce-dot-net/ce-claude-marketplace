@@ -168,7 +168,7 @@ test('tool records: no file under the session dir holds a raw token from a tool 
   for (const [k, v] of h.files) if (k.startsWith(SDIR)) expect([k, v.includes(TOKEN) || v.includes(TOKEN.toLowerCase())]).toEqual([k, false])
   const recs = [...h.files].filter(([k]) => k.startsWith(`${SDIR}/mod-tools-main`)).flatMap(([, v]) => v.split('\n').filter(Boolean).map(l => JSON.parse(l)))
   expect(recs.some((r: any) => r.hay === 'pytest -q tests/test_ledger.py')).toBe(true)  // an ordinary command's hay is byte-identical (lowercased as before)
-  expect(recs.some((r: any) => /^file:\/proj\/keys\/\[redacted[^\]]*\]\/conf\.py$/.test(r.key))).toBe(true)
+  expect(recs.some((r: any) => /^file:\/proj\/keys\/\[redacted[^\]]*\]\/\[redacted[^\]]*\]\.py$/.test(r.key))).toBe(true)  // label rule: 'conf' is no harmless word
   await done($, 'finished')
 })
 

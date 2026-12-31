@@ -56,6 +56,15 @@ const CASES: { name: string; o: any; applied: number[]; source: string; ev: Reco
     applied: [5000, 5002], source: 'both', ev: { 5000: 'self_eval', 5002: 'declared_own' } },
   { name: 'prose after "none" names an id: mentioned, never declared', o: { tools: [cmd(1)], answer: `Patterns used: none\n${ID(1)} was not useful` },
     applied: [5001], source: 'token', ev: { 5001: 'mentioned' } },
+  // an id only inside a none declaration line is no message evidence; named elsewhere in the answer it still is; a normal declaration as before
+  { name: 'none declaration naming an id: not used', o: { tools: [cmd(1)], answer: `done\nPatterns used: None. ${ID(2)} wasn't relevant` },
+    applied: [5001], source: 'token', ev: { 5001: 'token' } },
+  { name: 'German none declaration naming an id: not used', o: { tools: [cmd(1)], answer: `fertig\nPatterns used: keine – ${ID(2)} passte nicht` },
+    applied: [5001], source: 'token', ev: { 5001: 'token' } },
+  { name: 'none declaration, the id also named in the body: mentioned', o: { tools: [cmd(1)], answer: `I applied ${ID(2)} to the config.\nPatterns used: None. ${ID(2)} wasn't relevant` },
+    applied: [5001, 5002], source: 'token', ev: { 5001: 'token', 5002: 'mentioned' } },
+  { name: 'normal per-line declaration: declared as before', o: { tools: [cmd(1)], answer: `done\nPatterns used:\n${ID(2)}: took X` },
+    applied: [5001, 5002], source: 'token', ev: { 5001: 'token', 5002: 'declared_bare' } },
 ]
 for (const c of CASES) test('golden: ' + c.name, async ($, on) => {
   const { h, t } = await flow(on, $, c.o)

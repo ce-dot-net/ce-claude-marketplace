@@ -186,12 +186,13 @@ ERRORS_LOG_MAX = 5 * 1024 * 1024
 
 
 def append_error(line: str) -> None:
-    """Append one line to logs/ace-hook-errors.log; rotate (1 backup) at 5 MB. Never raises."""
+    """Append one line to logs/ace-hook-errors.log (0600: it can hold server text); rotate (1 backup) at 5 MB. Never raises."""
     try:
         p = errors_log()
         if p.exists() and p.stat().st_size > ERRORS_LOG_MAX:
             os.replace(p, str(p) + ".1")
-        with open(p, "a") as f:
+        with os.fdopen(os.open(str(p), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
+            os.chmod(str(p), 0o600)  # an older 0644 file too
             f.write(line.rstrip("\n") + "\n")
     except Exception:
         pass

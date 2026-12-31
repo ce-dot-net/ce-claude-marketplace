@@ -3,8 +3,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { parseBootstrapArgs } from '../lib/bootstrap_args.ts'
-const SUBJ = '\x1eACE-SUBJECT\x1e', COMMIT = '\x1eACE-COMMIT\x1e'  // io/bootstrap_copy.ts SUBJ / COMMIT (literal: the red run uses the code before them)
 import { bootstrapReport, reportLine } from '../lib/reports.ts'
+import { leftLine, planCopy } from '../io/bootstrap_copy.ts'
 import { CWD, HOME, PRJ, cliOf, host } from './helpers.ts'
 
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
@@ -36,23 +36,23 @@ test('args: invalid values, conflicts, unknown flags and extra words are refused
   expect(parseBootstrapArgs('hybrid --mode hybrid')).toEqual({ ok: true, mode: 'hybrid', flags: [] })  // the same value twice is no conflict
 })
 
-test('nothing given: the mode is always passed (hybrid, the program\'s own default), no --thoroughness; both forms reach the CLI', async ($, on) => {
+test('nothing given: the mode is always passed (C744: local-files, the history part of the default hybrid is off), no --thoroughness; both forms reach the CLI', async ($, on) => {
   const h = host(on, { cli: status(7), git: gitStub(50) })
   await start($)
   const t = await run($)
   expect(t).toContain('mode hybrid')
   const a = h.pending().argv
   expect(a[0]).toBe('bootstrap')
-  expect(flagOf(a, '--mode')).toBe('hybrid')
+  expect(flagOf(a, '--mode')).toBe('local-files')
   expect(a).not.toContain('--thoroughness')
   expect(flagOf(a, '--repo-path')).toBe(CWD)
   expect(flagOf(a, '--project')).toBe(PRJ)
   await run($, 'docs-only light')
   const p = h.pending().argv
   expect(p.slice(p.indexOf('--mode'), p.indexOf('--mode') + 4)).toEqual(['--mode', 'docs-only', '--thoroughness', 'light'])
-  await run($, '--mode git-history --thoroughness deep --commit-limit 250 --days-back 60 --max-files 10')
+  await run($, '--mode local-files --thoroughness deep --commit-limit 250 --days-back 60 --max-files 10')
   const b = h.pending().argv
-  expect([flagOf(b, '--mode'), flagOf(b, '--thoroughness'), flagOf(b, '--commit-limit'), flagOf(b, '--days-back'), flagOf(b, '--max-files')]).toEqual(['git-history', 'deep', '250', '60', '10'])
+  expect([flagOf(b, '--mode'), flagOf(b, '--thoroughness'), flagOf(b, '--commit-limit'), flagOf(b, '--days-back'), flagOf(b, '--max-files')]).toEqual(['local-files', 'deep', '250', '60', '10'])
   expect(h.pending().report).toBe('bootstrap')
   expect(cliRuns(h, 'bootstrap').length).toBe(0)
 })
@@ -92,7 +92,7 @@ test('the window follows the arguments: --days-back wins over the level', async 
   expect(h.runs.some((r: any) => r.argv.includes('--since=14 days ago'))).toBe(true)
 })
 
-test('the preview names the cleaned copy for hybrid, both, local-files, the unset default and docs-only; the history modes say diffs go as they are', async ($, on) => {
+test('the preview names the cleaned copy for hybrid, both, local-files, the unset default and docs-only; git-history is refused (C744: history off)', async ($, on) => {
   host(on, { cli: status(0), git: gitStub(50) })
   await start($)
   for (const m of ['hybrid', 'both', 'local-files', '', 'docs-only']) {
@@ -102,8 +102,7 @@ test('the preview names the cleaned copy for hybrid, both, local-files, the unse
   }
   expect(await run($, 'docs-only')).toContain('docs only')
   const g = await run($, 'git-history')
-  expect(g).toContain('diffs')
-  expect(g).toContain('no value found')
+  expect(g).toContain('git-history is off')
   expect(g).not.toContain('files copied')
 })
 
@@ -212,72 +211,6 @@ test('a 401 of the program: one plain line, login expired', async ($, on) => {
   expect(await run($, 'local-files --approved')).toContain('login expired, please run /ace-login')
 })
 
-test('history modes: a value in the window: git-history is refused whole; hybrid, both and no mode run only the files part, with the count', async ($, on) => {
-  const dirty = (argv: string[]) => argv.includes('show') ? SUBJ + 'fix login\n' + 'diff --git a/a b/a\n@@ -0,0 +1 @@\n+const password = "hunter2xyz"\n' : argv.includes('log') ? `${COMMIT}a1b2c3d4e5f6a7b8\na\0` : gitStub(50)(argv)
-  const h: any = host(on, { files: PROJ, git: dirty, cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? { stdout: OK } : undefined) })
-  await start($)
-  for (const m of ['hybrid', 'both', 'git-history', '']) {
-    const t = await run($, `${m} --approved`)
-    expect([m, /[1-9]\d* values in the history of the window; history mode not started/.test(t)]).toEqual([m, true])
-  }
-  expect(cliRuns(h, 'bootstrap').map((r: any) => flagOf(cliOf(r.argv)!, '--mode'))).toEqual(['local-files', 'local-files', 'local-files'])
-})
-
-test('a clean history: hybrid runs local-files on the copy, then git-history on the project; git log argv-only in the same window', async ($, on) => {
-  const h: any = host(on, { files: PROJ, git: gitStub(50), cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? { stdout: OK } : undefined) })
-  await start($)
-  await run($, 'hybrid --days-back 14 --approved')
-  const b = cliRuns(h, 'bootstrap').map((r: any) => [flagOf(cliOf(r.argv)!, '--mode'), flagOf(cliOf(r.argv)!, '--repo-path')!.includes('/ace-boot-')])
-  expect(b).toEqual([['local-files', true], ['git-history', false]])
-  expect(h.runs.some((r: any) => r.argv[0] === 'git' && r.argv.includes('log') && r.argv.includes('--since=16 days ago'))).toBe(true)  // two days more than passed
-})
-
-// ---- fix round: the history scan reads what the program reads (the call WITHOUT a mode = hybrid)
-const H1 = 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0', H2 = 'b1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0'
-const hunk = (lines: string) => `diff --git a/db.js b/db.js\nnew file mode 100644\n--- /dev/null\n+++ b/db.js\n@@ -0,0 +1,3 @@\n${lines}`
-const SHOWS: Record<string, string> = {
-  'a value in a commit subject': SUBJ + 'fix login with password hunter2xyzq\n' + hunk('+const n = 1\n'),
-  'a value in an added line of an old commit': SUBJ + 'add db\n' + hunk('+const token = "abcDEF123456ghiJKL"\n+x\n'),
-  'a value in a file deleted since': SUBJ + 'add old config loader\n' + hunk('+module.exports = { apiKey: "sk_live_ZQ8wLm3pXv7tR2nB" }\n'),
-  'a two-line value (key on one line, value on the next)': SUBJ + 'add db\n' + hunk('+const password =\n+  "Hq7zLm2pXw9vT4"\n'),
-  "a merge commit's combined diff": SUBJ + 'Merge branch x\n\ndiff --cc a.js\nindex 1,2..3\n--- a/a.js\n+++ b/a.js\n@@@ -1,1 -1,1 +1,2 @@@\n  x\n++const secret = "Zq8wLm3pXv7tR2"\n',
-  'an added line that starts with ++': SUBJ + 'add loop\n' + hunk('+++i; const token = "abcDEF123456ghiJKL"\n'),
-}
-const LOG = (names = 'db.js') => `${COMMIT}${H1}\nsrc/a.js\0\0${COMMIT}${H2}\n${names}\0`
-const histGit = (show: string, names?: string) => (argv: string[]) => argv.includes('show') ? (argv.includes(H2) ? show : SUBJ + 'clean subject\n' + hunk('+const n = 2\n'))
-  : argv.includes('log') ? LOG(names) : gitStub(50)(argv)
-const OK2 = (h: any) => (a: string[]) => status(1)(a) ?? (a[0] === 'bootstrap' ? (h.files.set(h.runs[h.runs.length - 1].env.ACE_NET_GUARD_OUT, '{"refused":0,"hosts":[],"loaded":true}'), { stdout: OK }) : undefined)
-for (const [name, show] of Object.entries(SHOWS)) test(`no mode: ${name} stops the history part with one line; the files part on the copy runs and its result is shown`, async ($, on) => {
-  const h: any = host(on, { files: PROJ, git: histGit(show), cli: a => OK2(h)(a) })
-  await start($)
-  const t = await run($, '--approved')
-  expect(t).toMatch(/History part: [1-9]\d* values in the history of the window; history mode not started\./)
-  expect(cliRuns(h, 'bootstrap').map((r: any) => flagOf(cliOf(r.argv)!, '--mode'))).toEqual(['local-files'])
-  expect(t).toContain('Bootstrap done: 3 patterns extracted')
-  expect(t).not.toMatch(/hunter2|abcDEF|Hq7z|Zq8w|sk_live/)
-})
-
-test('no mode, a clean window: both parts run and BOTH results are shown; the program gets the window explicitly; the scan reads one day more, the same limit, git show per commit', async ($, on) => {
-  const h: any = host(on, { files: PROJ, git: histGit(SUBJ + 'clean\n' + hunk('+const n = 3\n')), cli: a => OK2(h)(a) })
-  await start($)
-  const t = await run($, '--approved')
-  expect(t).toContain('Files part: Bootstrap done: 3 patterns extracted')
-  expect(t).toContain('History part: Bootstrap done: 3 patterns extracted')
-  const gh = cliRuns(h, 'bootstrap').map((r: any) => cliOf(r.argv)!).find((a: string[]) => flagOf(a, '--mode') === 'git-history')!
-  expect([flagOf(gh, '--days-back'), flagOf(gh, '--commit-limit')]).toEqual(['90', '500'])
-  const logs = h.runs.filter((r: any) => r.argv[0] === 'git' && r.argv.includes('log') && r.argv.includes('--name-only'))
-  expect(logs.length).toBe(1)  // ONE scan for the preview and the run (the run reuses it: same HEAD, same window)
-  expect([logs[0].argv.includes('--since=92 days ago'), logs[0].argv[logs[0].argv.indexOf('-n') + 1], logs[0].argv.includes('--no-show-signature')]).toEqual([true, '500', true])
-  expect(h.runs.filter((r: any) => r.argv[0] === 'git' && r.argv.includes('show')).map((r: any) => r.argv[r.argv.length - 1])).toEqual([H1, H2])  // N show calls for N commits
-})
-
-test('git-history by name with a value: refused whole, nothing runs', async ($, on) => {
-  const h: any = host(on, { files: PROJ, git: histGit(SHOWS['a value in a commit subject']!), cli: a => OK2(h)(a) })
-  await start($)
-  expect(await run($, 'git-history --approved')).toMatch(/values in the history of the window; history mode not started/)
-  expect(cliRuns(h, 'bootstrap').length).toBe(0)
-})
-
 test('guard: a missing count file is "count unknown", never "no other host"; the answer names the allowed host', async ($, on) => {
   const h: any = host(on, { files: PROJ, git: gitStub(50), cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? { stdout: OK } : undefined) })
   await start($)
@@ -320,37 +253,161 @@ test('a failing program: one closed error word, never its text', async ($, on) =
   expect(t).not.toContain('/secret/path')
 })
 
-// ---- last round: the preview's scan binds the run; the subject behind a marker; file names; the program's own join
-test("the preview's stop binds: the history turns clean (a new HEAD) before the run, the history still does not run", async ($, on) => {
-  let dirty = true, head = 'abc123'
-  const git = (argv: string[]) => argv.includes('rev-parse') && argv.includes('HEAD') && !argv.includes('--abbrev-ref') ? head + '\n'
-    : histGit(dirty ? SHOWS['a value in a commit subject']! : SUBJ + 'clean\n' + hunk('+const n = 3\n'))(argv)
-  const h: any = host(on, { files: PROJ, git, cli: a => OK2(h)(a) })
-  await start($)
-  expect(await run($, '')).toContain('Only the files part runs')
-  expect(flagOf(h.pending().argv, '--mode')).toBe('local-files')
-  dirty = false; head = 'def456'
-  const ui = await $.ui.mount(BAND); await ui.press({ key: 'confirm' }); for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)); await ui.unmount()  // the button runs the STORED pending
-  expect(cliRuns(h, 'bootstrap').map((r: any) => flagOf(cliOf(r.argv)!, '--mode'))).toEqual(['local-files'])
-})
-const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
+// C744: the secret shapes of the brief, all invented, in the files the program reads.
+const C744: [string, string, string][] = [
+  ['a password key', 'password=Hunter2-invented-0000', 'Hunter2-invented-0000'],
+  ['an AWS-like key id', 'const id = "AKIAINVENTED0000TEST"', 'AKIAINVENTED0000TEST'],
+  ['a PEM private key', '-----BEGIN RSA PRIVATE KEY-----\nMIIEinventedBODYinventedBODY0000\n-----END RSA PRIVATE KEY-----', 'MIIEinventedBODY'],
+  ['URL userinfo', 'const url = "postgres://user:invented-pg-0000@host/db"', 'invented-pg-0000'],
+  ['a .env line', 'DB_PASSWORD=invented-env-0000', 'invented-env-0000'],
+]
+for (const [label, value, secret] of C744) {
+  test(`C744 copy: ${label} in a source file and a doc never reaches the copy; an ordinary file is copied unchanged`, async ($, on) => {
+    let snap: [string, string][] = []
+    const files = { ...PROJ, [`${CWD}/src/a.js`]: FN(`    // ${value.split('\n').join('\n    // ')}`), [`${CWD}/docs/a.md`]: `# Setup\n\n${value}\n` }
+    const h: any = host(on, { files, git: gitStub(50),
+      cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? (snap = copyOf(h).map((k: string) => [k, h.files.get(k)]), { stdout: OK }) : undefined) })
+    await start($)
+    await run($, 'local-files --approved')
+    expect(snap.length).toBeGreaterThan(0)
+    expect(snap.filter(([, v]) => v.includes(secret)).map(([k]) => k)).toEqual([])
+    expect(snap.find(([k]) => k.endsWith('/repo/src/b.ts'))?.[1]).toBe(FN('    await g()'))
+  })
+}
 
-for (const [name, show, names] of [
-  ['signature lines before the subject', 'gpg: Signature made Mon\ngpg: Good signature from "x"\n' + SUBJ + 'fix login with password hunter2xyzq\n' + hunk('+const n = 1\n'), undefined],
-  ['a value only in a file name', SUBJ + 'add notes\n' + hunk('+const n = 1\n'), 'config/password=hunter2xyzq.txt'],
-  ['an e-mail address only in a file name', SUBJ + 'add notes\n' + hunk('+const n = 1\n'), 'notes/jane.doe@acme-corp.de.txt'],
-  ["a value adjacent only in the program's join of a combined diff", SUBJ + 'Merge branch y\n\ndiff --cc a.js\n--- a/a.js\n+++ b/a.js\n@@@ -1,1 -1,1 +1,2 @@@\n+-const password =\n++  "Hq7zLm2pXw9vT4"\n', undefined],
-] as const) test(`no mode: ${name} stops the history part`, async ($, on) => {
-  const h: any = host(on, { files: PROJ, git: histGit(show, names), cli: a => OK2(h)(a) })
+// C744: a value only in a copied file's own path (a file name, a folder name) never reaches the copy: each name the shared cleaning changes
+// is copied under its cleaned form (content cleaned as always), named in the result in that form; ordinary names stay as they are.
+test('C744 copy: a value in a file or folder name is copied under its cleaned name, named in the result; ordinary names unchanged', async ($, on) => {
+  let snap: string[] = []
+  const files = { ...PROJ, [`${CWD}/docs/password=Hunter2-invented-0000.md`]: '# notes', [`${CWD}/src/AKIAINVENTED0000TEST/k.js`]: FN('    await k()'),
+    [`${CWD}/src/sk-SK-translations.ts`]: FN('    await t()') }
+  const h: any = host(on, { files, git: gitStub(50),
+    cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? (snap = copyOf(h).map((k: string) => k.replace(/^.*\/ace-boot-[^/]+\/repo\//, '')), { stdout: OK }) : undefined) })
   await start($)
-  const t = await run($, '--approved')
-  expect(t).toMatch(/History part: [1-9]\d* values in the history of the window/)
-  expect(cliRuns(h, 'bootstrap').map((r: any) => flagOf(cliOf(r.argv)!, '--mode'))).toEqual(['local-files'])
+  const t = await run($, 'local-files --approved')
+  expect(snap.filter(k => /Hunter2-invented-0000|AKIAINVENTED0000TEST/.test(k))).toEqual([])
+  expect(snap).toContain('src/b.ts')
+  expect(snap.length).toBe(8)  // the 5 ordinary files and the 3 renamed ones: nothing left out for its name
+  expect(t).toMatch(/3 names cleaned \(.*docs\/password=\[redacted.*\)/)
+  expect(t).toContain('left out: 0 links, 2 secrets names')
+  expect(JSON.stringify(h.runs.map((r: any) => r.argv)) + t).not.toMatch(/Hunter2-invented-0000|AKIAINVENTED0000TEST/)
 })
 
-test('a show without the subject marker is an unread history: refused, never read as clean', async ($, on) => {
-  const h: any = host(on, { files: PROJ, git: histGit('no marker here\n' + hunk('+const n = 1\n')), cli: a => OK2(h)(a) })
+// C744: the walk's entry cap is said in the result (count and a plain line), never a silent stop; a small injected cap, not 20,000 files
+test('C744 walk cap: past the cap the walk stops and the result says so', async () => {
+  const fake: any = { fs: { list: async (d: string) => d === '/r' ? ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'].map(name => ({ name, kind: 'file', size: 10 })) : [],
+    read: async () => FN('    await g()') } }
+  const plan = await planCopy(fake, '/r', 50, 3)
+  expect(plan.files.map((f: any) => f.rel)).toEqual(['a.ts', 'b.ts', 'c.ts'])
+  expect(leftLine(plan)).toContain('Walk stopped after 3 entries: the rest of the project was not read.')
+  expect(leftLine(await planCopy(fake, '/r', 50, 10))).not.toContain('Walk stopped')
+})
+
+// C744: a key word in a FOLDER name and the value in the FILE name is read as one (the output path, its segments as words): the file is
+// copied under a neutral name, named in the result; per-segment cleaning alone missed it.
+test('C744 copy: a key word in the folder and the value in the file name never reach the copy', async ($, on) => {
+  let snap: string[] = []
+  const files = { ...PROJ, [`${CWD}/src/password/Hunter2-invented-0000.ts`]: FN('    await p()'), [`${CWD}/src/auth/password/reset.ts`]: FN('    await r()') }
+  const h: any = host(on, { files, git: gitStub(50),
+    cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? (snap = copyOf(h).map((k: string) => k.replace(/^.*\/ace-boot-[^/]+\/repo\//, '')), { stdout: OK }) : undefined) })
   await start($)
-  expect(await run($, '--approved')).toContain('History part: The history of the window could not be scanned completely')
-  expect(cliRuns(h, 'bootstrap').map((r: any) => flagOf(cliOf(r.argv)!, '--mode'))).toEqual(['local-files'])
+  const t = await run($, 'local-files --approved')
+  expect(snap.filter(k => k.includes('Hunter2-invented-0000'))).toEqual([])
+  expect(snap).toContain('src/auth/password/reset.ts')  // an ordinary path stays as it is
+  expect(snap).toContain('src/password/[redacted].ts')  // C744: the extension stays
+  expect(t).toMatch(/1 names cleaned \(src\/password\/\[redacted\]\.ts\)/)
+  expect(JSON.stringify(h.runs.map((r: any) => r.argv)) + t).not.toContain('Hunter2-invented-0000')
+})
+test('C744 copy: a value in a middle folder after a key word folder never reaches the copy (the value folder is the one renamed)', async ($, on) => {
+  let snap: string[] = []
+  const files = { ...PROJ, [`${CWD}/src/password/Hunter2-invented-0000/index.ts`]: FN('    await i()') }
+  const h: any = host(on, { files, git: gitStub(50),
+    cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? (snap = copyOf(h).map((k: string) => k.replace(/^.*\/ace-boot-[^/]+\/repo\//, '')), { stdout: OK }) : undefined) })
+  await start($)
+  const t = await run($, 'local-files --approved')
+  expect(snap.filter(k => k.includes('Hunter2-invented-0000'))).toEqual([])
+  expect(snap).toContain('src/password/[redacted]/index.ts')
+  expect(t).not.toContain('Hunter2-invented-0000')
+})
+
+// C744: the history modes are OFF. ace-cli's history mode reads the real project folder (git log subjects, author names, numstat names incl.
+// a renamed file's old name, git show added lines, its project DNA of the folder), which no scan here covers in full: a value in a commit
+// body, author, removed or context line, old name, older commit, other branch, tag, note or stash would not stop it. So history is never
+// read and never sent; the preview claims nothing about history.
+const histRuns = (h: any) => h.runs.filter((r: any) => r.argv[0] === 'git' && (r.argv.includes('log') || r.argv.includes('show')))
+test('C744 history off: git-history is refused with one plain line; nothing runs, the history is never read', async ($, on) => {
+  const h: any = host(on, { files: PROJ, git: gitStub(50), cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? { stdout: OK } : undefined) })
+  await start($)
+  const t = await run($, 'git-history') + await run($, 'git-history --approved')
+  expect(t).toContain('ACE: git-history is off')
+  expect(cliRuns(h, 'bootstrap').length).toBe(0)
+  expect(histRuns(h).length).toBe(0)
+})
+for (const args of ['hybrid', 'both', ''] as const) test(`C744 history off: ${args || 'no mode'} runs only the files part on the copy and says the history part is off`, async ($, on) => {
+  const h: any = host(on, { files: PROJ, git: gitStub(50), cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? { stdout: OK } : undefined) })
+  await start($)
+  const preview = await run($, args)
+  const t = await run($, `${args} --approved`.trim())
+  expect(preview).toContain('History part: off')
+  expect(preview).not.toMatch(/scan found no value|go to the ACE server as they are/)
+  expect(t).toContain('History part: off')
+  expect(cliRuns(h, 'bootstrap').map((r: any) => [flagOf(cliOf(r.argv)!, '--mode'), flagOf(cliOf(r.argv)!, '--repo-path')!.includes('/ace-boot-')])).toEqual([['local-files', true]])
+  expect(histRuns(h).length).toBe(0)
+})
+
+// C744: a renamed file KEEPS its extension, so the program still reads it as what it is ('token=[redacted].tsx', not 'token=[redacted]')
+test('C744 copy: a file renamed for a value in its name keeps its extension', async ($, on) => {
+  let snap: string[] = []
+  const files = { ...PROJ, [`${CWD}/docs/password=Hunter2-invented-0000.md`]: '# notes', [`${CWD}/src/app/token=Hunter2-invented-0000.tsx`]: FN('    await t()'),
+    [`${CWD}/src/sk-SK-translations.ts`]: FN('    await s()'), [`${CWD}/src/password/Hunter2-invented-0000.ts`]: FN('    await p()') }
+  const h: any = host(on, { files, git: gitStub(50),
+    cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? (snap = copyOf(h).map((k: string) => k.replace(/^.*\/ace-boot-[^/]+\/repo\//, '')), { stdout: OK }) : undefined) })
+  await start($)
+  await run($, 'local-files --approved')
+  expect(snap).toContain('docs/password=[redacted].md')
+  expect(snap.filter(k => k.startsWith('src/app/'))).toEqual(['src/app/token=[redacted].tsx'])
+  expect(snap).toContain('src/[redacted].ts')
+  expect(snap).toContain('src/password/[redacted].ts')
+  expect(snap.filter(k => k.includes('Hunter2-invented-0000'))).toEqual([])
+})
+
+// C744 review of 0cbd6cb3: only an extension on a closed list is re-added (a tail like '.Hunter2abc' is part of the value), and "names cleaned"
+// counts copied files only (a renamed file the program does not read, or a folder, is not listed)
+test('C744 copy: no secret tail comes back as an extension; names cleaned lists copied files only', async ($, on) => {
+  let snap: string[] = []
+  const files = { ...PROJ, [`${CWD}/docs/password=Hunter2abc0.md`]: '# a', [`${CWD}/src/token=Hunter2-invented-0000.Zq9xK7wP`]: 'x', [`${CWD}/src/AKIAINVENTED0000TEST/k.js`]: FN('    await k()') }
+  const h: any = host(on, { files, git: gitStub(50),
+    cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? (snap = copyOf(h).map((k: string) => k.replace(/^.*\/ace-boot-[^/]+\/repo\//, '')), { stdout: OK }) : undefined) })
+  await start($)
+  const t = await run($, 'local-files --approved')
+  expect(JSON.stringify(snap) + t).not.toMatch(/Hunter2|Zq9xK7wP|AKIAINVENTED/)
+  const listed = /(\d+) names cleaned \(([^)]*)\)/.exec(t)
+  expect(listed && listed[2]!.split(', ').every(n => snap.includes(n))).toBe(true)
+})
+
+// C744: the same key-word folder check in the copy: a value segment after 'token/' / 'api_key/' gets a neutral name (closed-list extension kept)
+test('C744 copy: a key-word folder followed by a value segment; ordinary names under key-word folders unchanged', async ($, on) => {
+  let snap: string[] = []
+  const files = { ...PROJ, [`${CWD}/src/token/Hunter2-invented-0000/x.ts`]: FN('    await x()'), [`${CWD}/src/api_key/Hunter2-invented-0000.ts`]: FN('    await y()'),
+    [`${CWD}/src/auth/password/reset.ts`]: FN('    await r()'), [`${CWD}/src/token/index.ts`]: FN('    await i()') }
+  const h: any = host(on, { files, git: gitStub(50),
+    cli: a => status(1)(a) ?? (a[0] === 'bootstrap' ? (snap = copyOf(h).map((k: string) => k.replace(/^.*\/ace-boot-[^/]+\/repo\//, '')), { stdout: OK }) : undefined) })
+  await start($)
+  const t = await run($, 'local-files --approved')
+  expect(JSON.stringify(snap) + t).not.toContain('Hunter2-invented-0000')
+  expect(snap).toContain('src/auth/password/reset.ts')
+  expect(snap).toContain('src/token/index.ts')
+  expect(snap.some(k => /^src\/token\/\[redacted\][^/]*\/\[redacted\]\.ts$/.test(k))).toBe(true)  // label rule: 'x' is no harmless word
+  expect(snap.some(k => /^src\/api_key\/\[redacted\][^/]*\.ts$/.test(k))).toBe(true)
+})
+
+// C744 label rule in the copy: a value below a secret label at any depth (or in the label's own name) never reaches the copy; harmless names stay
+test('C744 planCopy label rule: values at or below a label are renamed; harmless names under labels stay', async () => {
+  const files = ['src/password/prod/eu/Zk7Qm2Xv9Tb4.ts', 'src/secrets/lowercasevalue.ts', 'src/token-9876543210.ts', 'src/keys/Wq2Zm8Xt5Vb1.ts', 'src/password/reset.ts', 'src/token/index.ts', 'src/auth/login.ts']
+  const tree: Record<string, Set<string>> = {}
+  for (const f of files) { const s = f.split('/'); for (let i = 0; i < s.length; i++) { const d = '/r' + (i ? '/' + s.slice(0, i).join('/') : ''); (tree[d] ??= new Set()).add(s[i]!) } }
+  const fake: any = { fs: { list: async (d: string) => [...(tree[d] ?? [])].map(name => ({ name, kind: tree[`${d}/${name}`] ? 'dir' : 'file', size: 10 })), read: async () => FN('    await g()') } }
+  const rels = (await planCopy(fake, '/r', 50)).files.map((f: any) => f.rel)
+  expect(rels.filter((r: string) => /Zk7Qm2Xv9Tb4|lowercasevalue|9876543210|Wq2Zm8Xt5Vb1/.test(r))).toEqual([])
+  for (const keep of ['src/password/reset.ts', 'src/token/index.ts', 'src/auth/login.ts']) expect(rels).toContain(keep)
 })

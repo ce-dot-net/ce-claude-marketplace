@@ -1,5 +1,5 @@
-// Trigger at action: ONE extra search at the first relevant Read / Edit / Write / Bash of a task (interactive MAIN agent only), started BEFORE the tool
-// runs (handlers/tool.ts). The tool result never waits for it: settled when that tool ends, it is delivered with it (delivered_step 0); still running,
+// The search while an action runs, for the next steps: ONE extra search at the first relevant Read / Edit / Write / Bash of a task (interactive MAIN
+// agent only), started when the tool is called (handlers/tool.ts); the model reads its answer only with a tool result. The tool result never waits for it: settled when that tool ends, it is delivered with it (delivered_step 0); still running,
 // it stays pending on the load (one at most) and comes with the first later MAIN tool end that finds it settled (delivered_step = main tool ends since).
 // A pending answer whose task ended (new task start, new claim, or the state moved on) is shown nowhere: one row task_ended + an empty receipt.
 // Engine only, own 6000 ms budget (a slower answer is dropped), no retry, no ace-cli fallback, fail-open.

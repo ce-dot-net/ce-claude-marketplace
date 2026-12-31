@@ -69,7 +69,7 @@ export function relLog($: any, s: Sess, obj: any) {
 // session_end_pending, 1 turn_dropped (the state stays after it: it is NOT an end). endRow writes a row only when its rank is above the
 // one already written for that id in this load: a repeated turn_dropped, or a turn_dropped after a task_replaced, is not written;
 // a task_replaced after a turn_dropped is (the later real end supersedes it). A reload starts the memory over (a log reader keeps the highest rank per id).
-const END_RANK: Record<string, number> = { turn_dropped: 1, task_replaced: 2, session_end_pending: 2 }
+const END_RANK: Record<string, number> = { turn_dropped: 1, task_replaced: 2, session_end_pending: 2, task_absorbed: 2 }  // task_absorbed: a queued prompt's id taken into the running task (handlers/prompt.ts absorbPending)
 export async function endRow($: any, L: { ended?: Map<string, number> }, s: Sess, row: Record<string, unknown> & { event: string }) {
   const id = row.task_session_id, rank = END_RANK[row.event]
   if (typeof id !== 'string' || !id || !rank) return

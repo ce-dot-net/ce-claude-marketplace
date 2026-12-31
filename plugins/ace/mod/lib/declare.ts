@@ -95,15 +95,7 @@ const NONE_WORDS = new Set(['none', 'keine', 'n/a', '-'])
 // none. Items in shown order.
 export function parseDeclaration(message: string | undefined, shown: string[]): Declaration {
   const lines = String(message ?? '').split('\n'), set = new Set(shown)
-  let h = -1, rest = ''
-  for (let i = lines.length - 1; i >= 0 && h < 0; i--) {
-    const l = readLine(lines[i]!)
-    if (l === null || !l.includes(':')) continue  // cheap native tests first (a header has a colon)
-    const c = l.replace(/\s+/g, ' ').trim()
-    if (!c.toLowerCase().includes('patterns used')) continue
-    const m = PATTERNS_USED_LINE.exec(c)
-    if (m) { h = i; rest = m[1]! }
-  }
+  const { h, rest } = headerOf(lines)
   const out = (o: Partial<Declaration>): Declaration => ({ found: true, form: 'single_line', items: [], not_shown: 0, none: false, items_truncated: false, ...o })
   if (h < 0) return out({ found: false })
   if (NONE_WORDS.has(cleanId(rest.trim()).toLowerCase())) return out({ none: true })
@@ -135,6 +127,27 @@ export function parseDeclaration(message: string | undefined, shown: string[]): 
     items: shown.filter(id => words.has(id)).map(id => ({ id, words: words.get(id)! })), not_shown: unknown.size, items_truncated: truncated })
 }
 export const declaredIds = (message: string | undefined, shown: string[]): string[] => parseDeclaration(message, shown).items.map(x => x.id)
+// the last "Patterns used:" header line: its index (-1 = none) and its rest
+function headerOf(lines: string[]): { h: number; rest: string } {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = readLine(lines[i]!)
+    if (l === null || !l.includes(':')) continue  // cheap native tests first (a header has a colon)
+    const c = l.replace(/\s+/g, ' ').trim()
+    if (!c.toLowerCase().includes('patterns used')) continue
+    const m = PATTERNS_USED_LINE.exec(c)
+    if (m) return { h: i, rest: m[1]! }
+  }
+  return { h: -1, rest: '' }
+}
+// the final message without its header line when the declaration is none ("Patterns used: None. <id> wasn't relevant"): an id only
+// there is no message evidence (handlers/turn.ts); the lines after it, and ids anywhere else, stay
+export function withoutNoneHeader(message: string | undefined, shown: string[]): string {
+  const msg = String(message ?? '')
+  if (!parseDeclaration(msg, shown).none) return msg
+  const lines = msg.split('\n')
+  lines.splice(headerOf(lines).h, 1)
+  return lines.join('\n')
+}
 
 export type DeclareInput = {
   task_text: string                         // the task's own text (trace.task without its "User request: " prefix)

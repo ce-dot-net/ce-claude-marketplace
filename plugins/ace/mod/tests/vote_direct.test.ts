@@ -480,11 +480,14 @@ test('an enqueue that timed out after the entry was written counts: noted, queue
   expect(await run($, 'ace-up')).toMatch(/Vote noted/)
   expect(voteRows(hh)).toEqual(['vote_cast', 'vote_queued'])
 })
+// an exception after the claim: the trace build is made to throw by the plain (not mock) clock, armed by the build's own read of the vote-scope switch, which happens
+// after the claim exists (the build's `voteScopeEnabled` reads the switch, then the clock)
 test('an exception after the claim (the trace build throws): ONE vote_dropped exception, the claim released', async ($, on) => {
-  const hh = host(on, base()); await start($); await tick(); seed(hh)
-  Object.defineProperty(hh.env, 'CLAUDE_EFFORT', { get() { throw new Error('boom') }, configurable: true })
+  let armed = false, fired = false, hh: any  // one-shot: the vote_dropped row itself reads the clock
+  hh = host(on, base({ mockClock: false, clockThrow: () => armed && !fired && (fired = true), failRead: (p: string) => { if (p === SW(VOTE_SCOPE_FILE) && hh?.files.has(claimDir())) armed = true; return false } }))
+  await start($); await tick(); seed(hh)
   expect(await run($, 'ace-up')).toMatch(/could not be noted \(try again\)/)
-  expect([voteRows(hh), hh.files.has(claimDir())]).toEqual([['vote_dropped:exception'], false])
+  expect([fired, voteRows(hh), hh.files.has(claimDir())]).toEqual([true, ['vote_dropped:exception'], false])
 })
 
 // ---------- review round 1 ----------
