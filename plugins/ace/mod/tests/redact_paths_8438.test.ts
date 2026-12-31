@@ -32,3 +32,11 @@ test('parola (Italian for password) opens a value; "parola chiave" (keyword) sta
   for (const t of [`parola: ${V}`, `parola=${V}`, `{"parola": "${V}"}`]) expect([t, redact(t).includes(V)]).toEqual([t, false])
   expect(redact('Parola chiave: redazione')).toBe('Parola chiave: redazione')
 })
+
+test('the closing quote after a masked value stays: the mask covers the value only', () => {
+  for (const [t, want] of [[`KEY_DIR="keys/${V}"`, 'KEY_DIR="keys/[redacted]"'], [`x='key/${V}'`, "x='key/[redacted]'"], [`f:"key/${V}"`, 'f:"key/[redacted]"'],
+    [`cp KEY_DIR="keys/${V}" /tmp`, 'cp KEY_DIR="keys/[redacted]" /tmp']] as const) {
+    expect([t, redactSafe(t)]).toEqual([t, want])
+    expect([t, cleanName(t)]).toEqual([t, want])
+  }
+})

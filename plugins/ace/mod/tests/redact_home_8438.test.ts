@@ -25,8 +25,14 @@ const MASKED: [string, string][] = [
   ['path=%2FUsers%2Fjdoe%2Fx', 'path=<HOME>%2Fx'],
   ['file:///Users/jdoe/x.ts', 'file://<HOME>/x.ts'],
   ['http://localhost:5173/@fs/Users/jdoe/app/x.ts', 'http://localhost:5173/@fs<HOME>/app/x.ts'],
-  ['https://example.com/Users/jdoe/x', 'https://example.com<HOME>/x'],
   ['https://example.com/a?next=/home/jdoe/x', 'https://example.com/a?next=<HOME>/x'],
+  ['https://h.test/a#/Users/jdoe/x', 'https://h.test/a#<HOME>/x'],
+  ['HTTP://localhost:5173/@fs/Users/jdoe/x.ts', 'HTTP://localhost:5173/@fs<HOME>/x.ts'],
+  // a sigil before the slash is no folder (review of 12564dfe); a real folder stays (src/home/<name> in KEPT)
+  ['import x from "@/Users/jdoe/x.ts"', 'import x from "@<HOME>/x.ts"'],
+  ['see @/home/jdoe/x', 'see @<HOME>/x'],
+  ['**/Users/jdoe/x**', '**<HOME>/x**'],
+  ['_/home/jdoe/x', '_<HOME>/x'],
   ['gcc -I/home/jdoe/inc -c a.c', 'gcc -I<HOME>/inc -c a.c'],
   ['/mnt/c/Users/jdoe/x', '/mnt/c<HOME>/x'],
   ['/cygdrive/c/Users/jdoe/x', '/cygdrive/c<HOME>/x'],
@@ -41,7 +47,10 @@ const KEPT = ['/home/ubuntu/x', '/Users/Shared/x', 'C:\\Users\\Public\\x', 'C:\\
   '/home/RunnerAdmin/x', '/home/ec2-user/x', '/home/vagrant/x', '/home/linuxbrew/.linuxbrew', '/home/circleci/project', '/home/vscode/x', '/home/node/app',
   '/Users/default/x', '-Users-Shared-repos-x',
   // named limits and no home at all
-  '\\\\srv\\Users\\jdoe\\x', '~jdoe/x', '-home-jdoe-foo-bar', 'src/home/jdoe/x', '/home', 'https://example.com/docs/home/intro', 'see $HOME/x and /Users/$USER/x']
+  '\\\\srv\\Users\\jdoe\\x', '~jdoe/x', '-home-jdoe-foo-bar', 'src/home/jdoe/x', '/home', 'https://example.com/docs/home/intro', 'see $HOME/x and /Users/$USER/x',
+  // the server's live code (5.15.237): more kept accounts, a name of digits only, and an http(s) route stays readable (only /@fs/ in it is masked)
+  '/home/app/x', '/home/postgres/x', '/home/jovyan/work', '/home/user/x', '/home/git/x', '/home/admin/x', '/home/deploy/x', '/home/www-data/x', '/home/root/x',
+  '/home/1000/x', '-home-www-data-repos-x', 'https://h.test:8080/Users/alice/x', 'https://site/home/feed', 'HTTPS://H.TEST/Users/alice/x', '{"u": "https:\\/\\/h.test\\/Users\\/alice\\/x"}']
 
 test('<HOME>: the server forms are masked', () => {
   for (const [t, want] of MASKED) expect([t, maskHome(t)]).toEqual([t, want])
@@ -63,4 +72,11 @@ test('<HOME> runs after the secret rules, in every outgoing path (redact, redact
   // a masked home is no hidden secret: a path setting is not refused as one
   expect(cleanText('/Users/jdoe/repos/app')).toEqual({ text: '<HOME>/repos/app', hidden: 0 })
   expect(cleanText(`/Users/jdoe/token=${V}`)?.hidden).toBeGreaterThan(0)
+})
+
+test('<HOME> with a control sequence or byte at the home (review of 12564dfe): never readable in any reading', () => {
+  for (const t of ['cat /Users/\x1b[0mjdoe/x.ts', 'cat /Users/jd\x1b[0moe/x.ts', 'cat /\x1b[0mUsers/jdoe/x.ts', 'cat /Users/jd\x07oe/x.ts', 'cat /Users/\x00jdoe/x'])
+    expect([JSON.stringify(t), /jd|oe\//.test(redactSafe(t))]).toEqual([JSON.stringify(t), false])
+  // a colour code outside the home keeps the text readable, home masked
+  expect(redactSafe('\x1b[32mopen /Users/jdoe/x.ts\x1b[0m')).toBe(' open <HOME>/x.ts ')
 })

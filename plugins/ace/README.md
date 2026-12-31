@@ -70,9 +70,10 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
 - **Home folder as `<HOME>`** (`mod/lib/home.ts`, after the secret rules, the same forms the ACE server masks): `/Users/<name>`,
   `/home/<name>` (also JSON-escaped, behind `/mnt/c`, `/Volumes/<X>`, `/var`, `/data`, a diff's `a/` `b/` or a flag such as
   `-I`), `C:\Users\<name>` (a name of several words when a separator ends it), Claude Code project folders
-  (`-Users-<name>-repos-...`), percent-encoded paths and, inside a web address, the query, the fragment and a home right
-  after the host or after `/@fs/`. System accounts (`shared`, `public`, `default`, `ubuntu`, `runner`, `node` and the like)
-  stay. Stays readable: a UNC path, `~name`, the later parts of a dashed name before an unlisted folder.
+  (`-Users-<name>-repos-...`), percent-encoded paths and, inside a web address, the query, the fragment and a `/@fs/` path
+  (the route itself stays readable). System and service accounts (`shared`, `public`, `default`, `ubuntu`, `runner`, `node`,
+  `app`, `postgres`, `user`, `git`, `admin`, `root` and the like) and a name of digits only stay. Stays readable: a UNC path,
+  `~name`, the later parts of a dashed name before an unlisted folder, a web address written percent-encoded.
 - **Redaction of prompt-derived text**: search queries on every automatic path (prompt, subagent spawn,
   a resumed run's first tool call) and the typed `/ace-search` query, the relevance log fields
   `user_prompt` / `search_query` / `file_path`, the tool records (haystack, file keys, action names) and the

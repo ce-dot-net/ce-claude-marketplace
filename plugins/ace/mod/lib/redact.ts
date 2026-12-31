@@ -34,7 +34,7 @@ import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_M
   START_LONE, START_OPEN_REF, START_VF, START_VF_NAME, START_VF_JSON, START_VF_JSON_HEAD, NETRC_LINES, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm, OPEN_SECRET } from './redact_words'
-import { maskHome } from './home'
+import { homeNames, maskHome } from './home'
 export { ENTROPY_LEN_FACTOR, ENTROPY_MIN, REDACT_BLOCK, SWITCH_MIN } from './redact_rules'
 
 // ---------- layer 1: stdin bodies ----------
@@ -984,7 +984,8 @@ export function pathLabelSpans1(p: string): [number, number][] {
     // kept as they are: a line number after a file ('x.sol:42:') or a test name after '::', then the extension (closed list)
     const sfx = pathSuffix(part), body = part.slice(0, part.length - sfx.length)
     const ext = PATH_EXT.exec(body)?.[0] ?? '', stem = body.slice(0, body.length - ext.length)
-    if (labelled) { if (stem && !harmlessStem(stem)) out.push([off, off + stem.length]) }
+    // 8.4.38: a closing quote after the value stays ('KEY_DIR="keys/[redacted]"'): the mask covers the value only
+    if (labelled) { const v = stem.replace(/["'`]+\s*$/, ''); if (v && !harmlessStem(v)) out.push([off, off + v.length]) }
     else {
       const runs = [...stem.matchAll(LABEL_TOKEN)].map(m => [m.index!, m[0]] as [number, string])
       // the label's own runs: a label run, or a key after api / private / '_' (and that api / private), or the whole part key / keys
@@ -1562,7 +1563,10 @@ export function controlReadings(t: unknown): { text: string; blocked: boolean; c
   const n = String(t ?? '').replace(/\r\n?/g, '\n')
   if (!HAS_CONTROL.test(n)) return { text: n, blocked: false, controls: false }
   const RAW = n.replace(CONTROL_BYTE, ''), G = n.replace(CONTROL, ''), S = n.replace(CONTROL, ' ')
-  return [n, RAW, G, S].some(x => redactCore(x) !== x) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
+  if ([n, RAW, G, S].some(x => redactCore(x) !== x)) return { text: '', blocked: true, controls: true }
+  // 8.4.38: a home whose name a control sits in or next to: every name the deleted readings mask must be masked in the shown one, else blocked
+  const shown = new Set(homeNames(S))
+  return [RAW, G].some(x => homeNames(x).some(h => !shown.has(h))) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
 }
 // a KEY (deepRedact's key classifier, a {name, value} pair's name, the personal-data key kinds) with a control character: each reading of it is classified
 const keyForms = (k: string): string[] => {

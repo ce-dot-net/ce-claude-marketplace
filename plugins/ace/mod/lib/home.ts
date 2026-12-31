@@ -7,15 +7,17 @@
 // - Claude Code project folders -Users-<name>-.., -home-<name>-.., C--Users-<name>-..: up to three dashed segments when a usual home sub-folder
 //   (or "--", a dot folder) follows, else the first segment only; -home- only behind a path separator or before such a sub-folder;
 // - percent-encoded paths (%2FUsers%2F<name>, %5CUsers%5C<name>);
-// - inside an http(s) address: the query and fragment like plain text, the route only when the home starts right after the host
-//   (http://localhost:5173/Users/<name>/..) or after Vite's /@fs/; any other route stays (https://site/docs/home/intro).
-// System accounts that name no person stay (compared lower-case). Named limits: a UNC path (\\server\Users\<name>), ~name, a dashed name before an
+// - inside an http(s) address (any case, also JSON-escaped https:\/\/): the query and fragment like plain text; the route stays readable, also
+//   right after the host and port (https://h.test:8080/Users/<name>/x), except Vite's /@fs/ path to a local file.
+// System, service and CI accounts that name no person stay (compared lower-case), and a name of digits only (a route id or uid): the server's
+// live code (5.15.237), which decides where its contract text differed. Limit: an encoded web address (https%3A%2F%2F..) is read as the server
+// reads it today (still changing there). Named limits: a UNC path (\\server\Users\<name>), ~name, a dashed name before an
 // unlisted folder (its later segments stay). A second masking changes nothing (a home right behind <HOME> and its path is no new home).
 // Linear: each pattern is anchored on a literal (Users / home / %2F / %5C / http) and every look-behind window is bounded.
 export const HOME_MARK = '<HOME>'
 const SYSTEM = new Set(['shared', 'public', 'default', 'default user', 'all users', 'ubuntu', 'ec2-user', 'vagrant', 'linuxbrew', 'runner', 'runneradmin',
-  'circleci', 'vscode', 'node'])
-const kept = (n: string) => SYSTEM.has(n.toLowerCase())
+  'circleci', 'vscode', 'node', 'app', 'postgres', 'jovyan', 'user', 'git', 'admin', 'deploy', 'www-data', 'root'])
+const kept = (n: string) => SYSTEM.has(n.toLowerCase()) || /^[0-9]+$/.test(n)
 const NAME_CH = String.raw`[^/\\\s"'\x60<>:;,|?*()\[\]{}&#]`
 const NAME = String.raw`(?![$%])${NAME_CH}{0,127}(?<!\.)`  // no $USER / %USERNAME%, no sentence period
 const POSIX_SEP = String.raw`\\{0,3}/`  // also JSON-escaped "\/"
@@ -26,11 +28,11 @@ const POSIX_HOME = new RegExp(String.raw`${POSIX_SEP}(?:Users|home)${POSIX_SEP}(
 const SUB = String.raw`-(?:(?:repos|Documents|Desktop|Downloads|Projects|projects|code|Code|dev|src|git|work|workspace|Developer|Library|AppData|OneDrive|source)(?![\p{L}\p{N}_])|-)`
 const AFTER_NAME = new RegExp(SUB, 'uy')
 const W = String.raw`[\p{L}\p{N}_]`
-const DASH_HOME = new RegExp(String.raw`(?:(?<![\p{L}\p{N}_\-])|(?<=%2[Ff])|(?<=%5[Cc]))(?:[A-Za-z]-)?-(?<k>Users|home)-(?<n>(?:ec2-user|Default-User|All-Users)(?!${W})|${W}{1,64}(?:-${W}{1,64}){0,2}?(?=${SUB})|${W}{1,64})`, 'gu')
+const DASH_HOME = new RegExp(String.raw`(?:(?<![\p{L}\p{N}_\-])|(?<=%2[Ff])|(?<=%5[Cc]))(?:[A-Za-z]-)?-(?<k>Users|home)-(?<n>(?:ec2-user|Default-User|All-Users|www-data)(?!${W})|${W}{1,64}(?:-${W}{1,64}){0,2}?(?=${SUB})|${W}{1,64})`, 'gu')
 const PCT_HOME = new RegExp(String.raw`(?:%2[Ff](?:[Uu][Ss][Ee][Rr][Ss]|[Hh][Oo][Mm][Ee])%2[Ff]|%5[Cc][Uu][Ss][Ee][Rr][Ss]%5[Cc])(?<n>(?:(?!%(?:2[Ff]|5[Cc]|22|27|26|3[Ff]|23|3[Aa]|0[Aa]|0[Dd]))%[0-9A-Fa-f]{2}|[^%/\\\s"'\x60<>:;,|?*()\[\]{}&#=$]){1,128})`, 'g')
 // an http(s) address: scheme, host and route up to the first ? or # (a bracket pair belongs to it; a run of , ; ) ] } ends it when a home follows)
 const HTTP_URL = new RegExp(String.raw`[Hh][Tt][Tt][Pp][Ss]?:(?:\\{0,3}/){2}(?:[\[({]{1,2}[^\s"'\x60<>|?#\[\](){}\\]*[\])}]{1,2}|(?!\\[nrt])[^\s"'\x60<>|?#,;)\]}]|[,;)\]}]+(?![,;)\]}]|\\{0,3}/(?:Users|home)(?![\w-])|[A-Za-z]:[\\/]))*`, 'g')
-const URL_HOST_HOME = new RegExp(String.raw`^([Hh][Tt][Tt][Pp][Ss]?:(?:\\{0,3}/){2}[^/\\]*)(${POSIX_SEP}(?:Users|home)${POSIX_SEP}(?<n>${NAME}))`)
+const FS_HOME = new RegExp(String.raw`(@fs)${POSIX_SEP}(?:Users|home)${POSIX_SEP}(?<n>${NAME})`, 'g')
 const PCT_START = new RegExp(String.raw`(?:^|[\s"'\x60=:,;(\[{|&?#/\\<+]|(?<!<HOME)>|\\[nrt]|(?<![A-Za-z])(?![Hh][Tt][Tt][Pp][Ss]?%3[Aa])[A-Za-z][\w+.\-]{0,31}%3[Aa]%2[Ff]%2[Ff][\w.\-]{0,255}|%(?:09|0[Aa]|0[Dd]|20|22|26|27|28|2[Cc]|3[Aa]|3[Bb]|3[Cc]|3[Dd]|3[Ee]|3[Ff]|5[Bb]|7[Bb]|7[Cc])|(?:(?<![A-Za-z])|(?<=%2[Ff]))[A-Za-z]%3[Aa])$`)
 const WEB_TOKEN = /(?:^|[\s"'`<>])[Hh][Tt][Tt][Pp][Ss]?%3[Aa]%2[Ff]%2[Ff](?:(?!%(?:3[Ff]|23|3[Dd]|20|22|27|09|0[Aa]|0[Dd]|26|2[Cc]|3[Bb]|7[Cc]))[^\s"'`<>?#,;|&=])*$/
 const ENC_DRIVE = /(?:^|[^A-Za-z0-9]|%[0-9A-Fa-f]{2})[A-Za-z]%3[Aa]$/
@@ -42,14 +44,17 @@ const TEXT_ESCAPE_END = /(?:\\[nrt]|\x1b\[[0-9;]{0,16}m)$/
 const BEHIND_MARK = /<HOME>(?:[^\s"'`=,;:|()[\]{}<>\\]|\\(?![nrt]))*$/
 
 const before = (s: string, at: number, n: number) => s.slice(Math.max(0, at - n), at)
-const homeRepl = (m0: string, n: string | undefined) => !n || kept(n) ? m0 : HOME_MARK
+let found: string[] | null = null  // homeNames: the names masked by one maskHome call
+const masked = (n: string) => { found?.push(n); return HOME_MARK }
+const homeRepl = (m0: string, n: string | undefined) => !n || kept(n) ? m0 : masked(n)
 function posixRepl(s: string, m0: string, n: string | undefined, at: number): string {
   const b = before(s, at, 128)
   if (BEHIND_MARK.test(b)) return m0
   const token = b.split(PATH_BREAK).pop()!.replace(/\\\//g, '/')
   if (token.includes('://')) return homeRepl(m0, n)  // file:, vscode: and the like hold a path (http(s) never gets here)
   if (!TEXT_ESCAPE_END.test(b) && !MOUNT_ROOT.test(b)) {
-    const tail = token.slice(token.lastIndexOf(':') + 1)
+    // a sigil right before the slash is no folder ('@/Users/..', '**/home/..', '_/home/..'): stripped before the tail is judged
+    const tail = token.slice(token.lastIndexOf(':') + 1).replace(/[@*_~!#+]+$/, '')
     if (FOLDER_BRACKET.test(b) || (tail && !tail.startsWith('-'))) return m0  // a folder inside another path (src/home/..); -I/home/.. is a flag
   }
   return homeRepl(m0, n)
@@ -61,14 +66,14 @@ function dashRepl(s: string, m0: string, k: string, n: string, at: number): stri
     AFTER_NAME.lastIndex = at + m0.length
     if (!(b.endsWith('/') || b.endsWith('\\') || b.endsWith('%2f') || b.endsWith('%5c') || AFTER_NAME.test(s))) return m0
   }
-  return kept(n) || kept(n.replace(/-/g, ' ')) ? m0 : HOME_MARK
+  return kept(n) || kept(n.replace(/-/g, ' ')) ? m0 : masked(n)
 }
 const unquote = (x: string) => { try { return decodeURIComponent(x) } catch { return x } }
 function pctRepl(s: string, m0: string, n: string, at: number): string {
   const b = before(s, at, 300)
   if (!PCT_START.test(b)) return m0  // inside a longer encoded path (src%2Fhome%2F..), or right behind <HOME>
   if (b.slice(-3).toLowerCase() === '%3a' && WEB_TOKEN.test(b) && !ENC_DRIVE.test(b)) return m0  // a colon inside an encoded web route
-  return kept(unquote(n)) ? m0 : HOME_MARK
+  return kept(unquote(n)) ? m0 : masked(unquote(n))
 }
 function maskPaths(t: string): string {
   t = t.replace(WIN_HOME, (m0, ...a) => homeRepl(m0, a[a.length - 1].n))
@@ -76,11 +81,10 @@ function maskPaths(t: string): string {
   t = t.replace(DASH_HOME, (m0, ...a) => { const g = a[a.length - 1]; return dashRepl(a[a.length - 2], m0, g.k, g.n, a[a.length - 3]) })
   return t.includes('%') ? t.replace(PCT_HOME, (m0, ...a) => pctRepl(a[a.length - 2], m0, a[a.length - 1].n, a[a.length - 3])) : t
 }
-// an http(s) address: /@fs/ (Vite's local file) is read as plain text; else a home right after the host, and an encoded drive path inside it
+// an http(s) address: /@fs/ (Vite's local file) is read as plain text; else the route stays, only an encoded drive path inside it is masked
 function maskUrl(u: string): string {
-  if (u.replace(/\\\//g, '/').includes('/@fs/')) return maskPaths(u)
-  const h = URL_HOST_HOME.exec(u)
-  if (h && !kept(h.groups!.n!) && h.groups!.n) u = h[1] + HOME_MARK + u.slice(h[0].length)
+  // also after a redaction mark: the user:password@host rule (8.4.8) reads 'host/@fs' as a user name and leaves '[redacted]@fs/..'
+  if (/[/\]]@fs\//.test(u.replace(/\\\//g, '/'))) return maskPaths(u.replace(FS_HOME, (m0, fs, ...a) => fs + homeRepl(m0.slice(fs.length), a[a.length - 1].n)))
   return u.includes('%') ? u.replace(PCT_HOME, (m0, ...a) => ENC_DRIVE.test(before(a[a.length - 2], a[a.length - 3], 300)) ? pctRepl(a[a.length - 2], m0, a[a.length - 1].n, a[a.length - 3]) : m0) : u
 }
 export function maskHome(text: string): string {
@@ -93,4 +97,9 @@ export function maskHome(text: string): string {
     if (m[0].length === 0) HTTP_URL.lastIndex++
   }
   return out + maskPaths(text.slice(last))
+}
+// the user names one maskHome call masks (lib/redact.ts redactSafe: a control character at a home must not leave a name readable)
+export function homeNames(text: string): string[] {
+  found = []
+  try { maskHome(text); return found } finally { found = null }
 }
