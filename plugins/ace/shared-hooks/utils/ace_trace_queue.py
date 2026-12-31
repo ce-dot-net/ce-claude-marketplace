@@ -58,6 +58,11 @@ MAX_KEY_GEN = 3            # the largest key_gen in a file (<= 8.4.9 rejects mor
 IN_PROGRESS_WAIT = 75 * 60  # "duplicate in progress": the first request is still writing
 QUOTA_WAIT = 12 * 3600      # 429 without Retry-After
 PER_RUN = 5
+# C744: an entry this version writes holds a trace the mod built and cleaned; it carries clean = CLEAN with its OWN signature (clean_sig, over
+# the id, the mark and the entry's hmac), outside the signed part an older version checks, so an older session still verifies it unchanged.
+# An entry without a valid mark (written by an older version, a swept leftover job file, a revived dead entry of an older version) is never
+# resent: it is dropped once with a learn_lost row (reason old_version_dropped), votes in it too.
+CLEAN = 744
 LOG_TAIL = 4 * 1024 * 1024  # the sweep's look into the project log: its last bytes, rows longer than LOG_LINE skipped
 LOG_LINE = 64 * 1024
 CLAIM_STALE = 900   # a replayer sends at most 5 x 60 s; an older claim is a crashed one
@@ -454,6 +459,17 @@ def _signed_part(entry_id, e):
     return {"id": entry_id, "created_at": e.get("created_at"), "meta": e.get("meta"), "trace": e.get("trace")}
 
 
+def _clean_part(entry_id, e):
+    """C744: what the mark's own signature covers (never part of _signed_part: an older version verifies the entry without it)"""
+    return {"id": entry_id, "clean": e.get("clean"), "hmac": e.get("hmac")}
+
+
+def marked(entry_id, e, key):
+    """C744: the entry carries this version's mark with a valid signature of its own"""
+    return (e.get("clean") == CLEAN and isinstance(e.get("clean_sig"), str) and e["clean_sig"].isascii() and key is not None
+            and _hmac.compare_digest(e["clean_sig"], sign(key, _clean_part(entry_id, e))))
+
+
 def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
@@ -495,6 +511,7 @@ def _valid_entry(e):
             and _int(e.get("forbidden_n", 0)) is not None and e.get("forbidden_n", 0) >= 0
             and (e.get("last_error") is None or isinstance(e.get("last_error"), str))
             and _valid_meta(e.get("meta"), e.get("trace")) and isinstance(e.get("trace"), dict)
+            and _int(e.get("clean", 0)) is not None and (e.get("clean_sig") is None or isinstance(e.get("clean_sig"), str))
             and isinstance(e.get("hmac"), str) and len(e["hmac"]) == 64)
 
 
@@ -514,7 +531,8 @@ def _load(path, name, key):
     e = _read_raw(path)
     if not _valid_entry(e):
         return None, "invalid"
-    if not key or not _hmac.compare_digest(e["hmac"], sign(key, _signed_part(stem, e))):
+    # C744: a non-ASCII signature makes compare_digest raise (it stopped every replay): it is one unsigned entry, the rest go on
+    if not key or not e["hmac"].isascii() or not _hmac.compare_digest(e["hmac"], sign(key, _signed_part(stem, e))):
         return None, "unsigned"
     e = dict(e)
     e["id"] = stem
@@ -648,11 +666,16 @@ def _put(qdir, entry_id, entry, name=None):
 
 # ---------- the original send ----------
 
-def _entry(key, entry_id, trace, meta, now, cls):
-    """A new signed entry after (or, for hold(), during) the first send: possibly delivered until proven otherwise."""
+def _entry(key, entry_id, trace, meta, now, cls, clean=False):
+    """A new signed entry after (or, for hold(), during) the first send: possibly delivered until proven otherwise. C744: clean=True only
+    for a trace this version's mod built and cleaned (the mod's launcher and hand-over); any other trace (a swept legacy learn-job file)
+    gets no mark, so the replay drops it unsent."""
     e = {"v": 1, "created_at": now, "next_at": now, "attempts": 1, "last_error": cls, "key_gen": 0, "answered": False,
          "sent_at": now, "meta": meta, "trace": json.loads(json.dumps(trace, default=str))}
     e["hmac"] = sign(key, _signed_part(entry_id, e))
+    if clean:
+        e["clean"] = CLEAN
+        e["clean_sig"] = sign(key, _clean_part(entry_id, e))
     return e
 
 
@@ -666,7 +689,7 @@ def _after_send(e, cls, output, now):
         e["forbidden_n"] = 1
 
 
-def hold(qdir, entry_id, trace, meta, now=None, on=None):
+def hold(qdir, entry_id, trace, meta, now=None, on=None, clean=False):
     """Write-ahead for a KEYED first send: the entry sits claimed in inflight/ until settle() / release(). A sender that
     dies leaves a claim that replay() takes back after CLAIM_STALE (longer than any send) and sends with the same key.
     Returns the claim path, or None (queue off or unusable: the send goes on unprotected)."""
@@ -677,7 +700,7 @@ def hold(qdir, entry_id, trace, meta, now=None, on=None):
     if key is None or not _safe_dir(str(qdir)) or not _safe_dir(os.path.join(str(qdir), "inflight")):
         return None
     name = os.path.join("inflight", "%s.%d.json" % (entry_id, int(now)))
-    if _put(qdir, entry_id, _entry(key, entry_id, trace, meta, now, "child_killed"), name):
+    if _put(qdir, entry_id, _entry(key, entry_id, trace, meta, now, "child_killed", clean), name):
         return None
     return os.path.join(str(qdir), name)
 
@@ -698,7 +721,7 @@ def release(qdir, entry_id, held):
         drop(held if os.path.lexists(held) else os.path.join(str(qdir), entry_id + ".json"))
 
 
-def settle(qdir, entry_id, trace, meta, code, output, now=None, on=None, keyed=True, held=None):
+def settle(qdir, entry_id, trace, meta, code, output, now=None, on=None, keyed=True, held=None, clean=False):
     """After the ORIGINAL send of a built trace: rows to log (the trace is queued, sent to dead/, or lost). `held` = hold()'s
     claim: it is resolved here."""
     def keep(cls, reason):  # the claim becomes the queued entry; if even that fails it stays for replay() to take back
@@ -716,7 +739,7 @@ def settle(qdir, entry_id, trace, meta, code, output, now=None, on=None, keyed=T
                 release(qdir, entry_id, held)
             return []
     now = time.time() if now is None else now
-    rows = _settle(qdir, entry_id, trace, meta, code, output, now, on, keyed)
+    rows = _settle(qdir, entry_id, trace, meta, code, output, now, on, keyed, clean)
     if held:
         if (rows and rows[0].get("reason") in ("write_failed", "unsafe_dir", "no_key")
                 and classify(code, output, keyed=keyed)[0] == "requeue"):  # a local failure, and a resend is safe
@@ -732,7 +755,7 @@ def settle(qdir, entry_id, trace, meta, code, output, now=None, on=None, keyed=T
     return rows
 
 
-def _settle(qdir, entry_id, trace, meta, code, output, now, on, keyed):
+def _settle(qdir, entry_id, trace, meta, code, output, now, on, keyed, clean=False):
     action, cls = classify(code, output, keyed=keyed, feedback_only=is_feedback_only(trace))
     if action == "ok":
         return [_row(cls, entry_id, meta, 1, trace=trace)] if cls else []
@@ -747,7 +770,7 @@ def _settle(qdir, entry_id, trace, meta, code, output, now, on, keyed):
     key = load_key(qdir)
     if key is None:
         return [_row("learn_lost", entry_id, meta, 1, cls, "no_key" if _safe_dir(str(qdir)) else "unsafe_dir")]
-    e = _entry(key, entry_id, trace, meta, now, cls)
+    e = _entry(key, entry_id, trace, meta, now, cls, clean)
     _after_send(e, cls, output, now)
     maybe = action == "requeue" and not keyed and e["sent_at"] is not None  # ace-cli: never a second random key
     if action == "dead" or maybe:
@@ -898,7 +921,7 @@ def _settle_replay(qdir, name, claimed, e, res, now, sent_before):
     return _row("learn_lost", e["id"], e["meta"], att, cls, "rejected" if action == "dead" else "gave_up", trace=e["trace"])
 
 
-def replay(qdir, send, now=None, limit=PER_RUN, token_mtime=token_mtime):
+def replay(qdir, send, now=None, limit=PER_RUN, token_mtime=token_mtime, log=None):
     """Send due entries oldest first, at most `limit`; send(entry) -> (exit_code_or_None, output[, keyed]). The entry carries
     never_sent and going_unkeyed(), which a sender calls before it uses a key of its own.
     A broken or unsigned file goes to dead/ and never blocks the others. attempts rises BEFORE the send, so a replayer
@@ -942,6 +965,14 @@ def replay(qdir, send, now=None, limit=PER_RUN, token_mtime=token_mtime):
             if e["attempts"] >= MAX_ATTEMPTS:
                 _to_dead(qdir, claimed, e["id"], now, entry=e)
                 rows.append(_row("learn_lost", e["id"], e["meta"], e["attempts"], e.get("last_error"), "gave_up", e["trace"]))
+                continue
+            if not marked(e["id"], e, key):  # C744: an older version's entry (its cleaning was weaker): dropped once, never sent
+                r = _row("learn_lost", e["id"], e["meta"], e["attempts"], "old_version", "old_version_dropped", e["trace"])
+                if log:  # written at the drop, before the file goes: a kill after it leaves no uncounted drop
+                    log(dict(r))
+                else:
+                    rows.append(r)
+                drop(claimed)
                 continue
             strip = False
             if is_weak(e["trace"]) and not weak_rejection_on(os.path.dirname(qdir), e["meta"], now):
@@ -1062,7 +1093,7 @@ def sweep_orphans(data_root, now=None, stale=HANDOVER_STALE, logs=None):
         except OSError:
             continue
         key = key or load_key(qdir)
-        ok = (isinstance(job, dict) and isinstance(job.get("sig"), str) and key is not None and _hmac.compare_digest(
+        ok = (isinstance(job, dict) and isinstance(job.get("sig"), str) and job["sig"].isascii() and key is not None and _hmac.compare_digest(
             job["sig"], sign(key, {k: v for k, v in job.items() if k != "sig"})) and isinstance(job.get("trace"), dict))
         meta = {"org": job.get("org"), "project": job.get("project"), "retrieval_id": job.get("retrieval_id"),
                 "applied_log_ids": job.get("applied_log_ids") or [], "hook": job.get("hook_event_name"),
@@ -1155,7 +1186,7 @@ def _enqueue(path, job_text, due_now=False):
     job = json.loads(job_text)
     body = _read_raw(path)
     rows = settle(os.path.join(job["root"], "trace-queue"), job["id"], body, job["meta"], None,
-                  "nothing sent: launcher failed", on=job.get("on", True))
+                  "nothing sent: launcher failed", on=job.get("on", True), clean=True)  # the mod built and cleaned it
     if due_now:
         p = os.path.join(job["root"], "trace-queue", job["id"] + ".json")
         e = _read_raw(p)
@@ -1347,7 +1378,11 @@ def _main(argv):
                                   org=m.get("org"), project=m.get("project"), timeout=REPLAY_TIMEOUT,
                                   hook_event_name="replay", idempotency_key=e["key"], on_unkeyed=unkeyed)
 
-    for r in replay(plugin_data_dir.data_root() / "trace-queue", send):
+    def emit(r):
+        ev = r.pop("event")
+        log_event(ev, **r)
+
+    for r in replay(plugin_data_dir.data_root() / "trace-queue", send, log=emit):
         ev = r.pop("event")
         log_event(ev, **r)
 

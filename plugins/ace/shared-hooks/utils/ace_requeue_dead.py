@@ -51,6 +51,7 @@ def drive(root, qdir, key, o, reasons, out):
     """Loop: requeue what fits, replay once, pause, wait for backoff; stop on the conditions in the docs."""
     stop = os.path.join(root, "requeue.stop")
     ours, sent, idle = set(), 0, 0
+    old = set()  # C744: requeued entries without this version's mark: the replay drops them, never sends them
     verbose = o.verbose
     for run in range(1, o.max_runs + 1):
         if os.path.exists(stop):
@@ -66,6 +67,8 @@ def drive(root, qdir, key, o, reasons, out):
                 out("requeue failed: %s" % fail)
                 return 1
             ours.add(e["id"])
+            if not Q.marked(e["id"], e, key):
+                old.add(e["id"])
             added += 1
             if verbose:
                 out("requeue %s" % e["id"])
@@ -82,12 +85,13 @@ def drive(root, qdir, key, o, reasons, out):
         dead = _dir_entries(qdir, "dead", key)
         inflight = _dir_entries(qdir, "inflight", key)
         new_auth = {i for i, e in dead.items() if e and e.get("last_error") == "auth"} - auth_before
-        sent = sum(1 for i in ours if i not in top and i not in dead and i not in inflight)
+        gone = [i for i in ours if i not in top and i not in dead and i not in inflight]
+        sent, dropped = sum(1 for i in gone if i not in old), sum(1 for i in gone if i in old)
         due = sum(1 for e in top.values() if e and e["next_at"] <= now)
         waiting = [e for e in top.values() if e and e["next_at"] > now]
         wait_to = min((e["next_at"] for e in waiting if e["created_at"] + Q.REPLAY_WINDOW > e["next_at"]), default=None)
-        out("%s run=%d requeued=%d sent=%d in_queue=%d due=%d in_dead=%d no_access=%d waiting_until=%s"
-            % (_utc(now), run, added, sent, len(top) + len(inflight), due, len(dead),
+        out("%s run=%d requeued=%d sent=%d dropped_old_version=%d in_queue=%d due=%d in_dead=%d no_access=%d waiting_until=%s"
+            % (_utc(now), run, added, sent, dropped, len(top) + len(inflight), due, len(dead),
                sum(1 for e in dead.values() if e and e.get("last_error") == "no_access"),
                _utc(wait_to) if wait_to else "-"))
         if new_auth:
@@ -224,12 +228,14 @@ def main(argv=None, now=None):
     if o.drive:
         drive._prev = None
         return drive(root, qdir, key, o, reasons, out)
-    done, fail = [], None
+    done, fail, old = [], None, set()
     for e in chosen:
         fail = requeue(qdir, e, now)
         if fail:
             break
         done.append(e["id"])
+        if not Q.marked(e["id"], e, key):  # C744: the replay drops it, never sends it
+            old.add(e["id"])
     out("requeued=%d%s" % (len(done), " failed=%s" % fail if fail else ""))
     if fail or not done or o.no_replay:
         return 1 if fail else 0
@@ -247,8 +253,9 @@ def main(argv=None, now=None):
     for n in Q._names(os.path.join(qdir, "dead")):
         e, _ = Q._load(os.path.join(qdir, "dead", n), n, key)
         cnt[e.get("last_error") if e else "unreadable"] += 1
-    out("after replay: sent=%d still_queued=%d back_in_dead=%d"
-        % (sum(1 for i in done if i not in queued and i not in dead),
+    out("after replay: sent=%d dropped_old_version=%d still_queued=%d back_in_dead=%d"
+        % (sum(1 for i in done if i not in queued and i not in dead and i not in old),
+           sum(1 for i in done if i not in queued and i not in dead and i in old),
            sum(1 for i in done if i in queued), sum(1 for i in done if i in dead)))
     out("dead by last_error now: " + (", ".join("%s=%d" % kv for kv in sorted(cnt.items())) or "-"))
     return 0

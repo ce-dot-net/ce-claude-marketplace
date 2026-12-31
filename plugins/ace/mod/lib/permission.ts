@@ -1,6 +1,7 @@
 // The permission_gate trace (ace_permission_denied.py, v6.5.0 item 15): a classifier denial is a user-boundary signal, never a task. No payload leaves:
 // the call is named by a structural fingerprint only (a Bash command family, or the input's key names). Pure; the send is handlers/permission.ts.
 import { offCommand, visibleFamily } from './trace'
+import { redactSafe } from './redact'
 
 export const DEBOUNCE_S = 60  // max one trace per tool per 60 s
 // the phrases of a classifier infrastructure failure, never of a genuine policy deny (ace_permission_denied._INFRA_MARKERS + the documented reason)
@@ -17,7 +18,7 @@ export function fingerprint(tool: string, input: unknown, full = true): string {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return 'input=non-dict'
   const i = input as Record<string, unknown>
   if (tool === 'Bash') { const cmd = String(i.command ?? ''); return `verb=${pyStr(!full ? offCommand(cmd) : cmd ? visibleFamily(cmd) : '')}` }
-  return `input_keys=[${Object.keys(i).sort().map(pyStr).join(', ')}]`
+  return `input_keys=[${Object.keys(i).map(k => redactSafe(k)).sort().map(pyStr).join(', ')}]`
 }
 export function permissionTrace(a: { tool: string; input: unknown; sessionId?: string; pluginVersion: string; variant?: string; controlPct?: number; fullSteps?: boolean }) {
   const full = a.fullSteps !== false, fp = full || a.tool === 'Bash' ? fingerprint(a.tool, a.input, full) : ''
@@ -28,6 +29,6 @@ export function permissionTrace(a: { tool: string; input: unknown; sessionId?: s
     playbook_used: [], agent_type: 'permission_gate', chain: 'mod',
   }
   if (a.sessionId) trace.conversation_id = a.sessionId.slice(0, 512)
-  if (a.variant) { trace.render_variant = a.variant; trace.render_path = 'mod'; trace.render_control_pct = a.controlPct ?? 0 }
+  if (a.variant) { trace.render_variant = a.variant; trace.render_control_pct = a.controlPct ?? 0 }
   return trace
 }

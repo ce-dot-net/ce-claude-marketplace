@@ -242,14 +242,19 @@ def _rebuilds(b):
 
 
 
-def test_error_rows_filter_the_notifier_and_keep_the_real_error(tmp_path):
+def test_error_rows_keep_no_server_or_cli_text_only_its_length_and_class(tmp_path):
+    """C744 (was: ..._filter_the_notifier_and_keep_the_real_error): the log sits in the user's repository, so an error row keeps the exit
+    code, the error class, the HTTP status and the LENGTH of the program's text, never the text itself (an invented value in it)."""
     b = Box3d(tmp_path, local=True)
+    err = 'boom password=Hunter2-invented-0000 {"error":{"code":"server_error","status":502,"message":"x"}}'
     b.py("import ace_cli; print(json.dumps(ace_cli._learn({'task': 't'}, retrieval_id=None, applied_log_ids=None, org='o', project='p', verbosity='detailed', timeout=300, hook_event_name='Stop', idempotency_key=None)[0]))",
-         FAKE_CLI_NOTIFY=1, FAKE_CLI_RC=1, FAKE_CLI_STDERR="boom-real-error")
+         FAKE_CLI_NOTIFY=1, FAKE_CLI_RC=1, FAKE_CLI_STDERR=err)
     rows = [r for r in b.relevance() if r.get("location") == "ace_cli_learn_nonzero_exit"]
     assert rows, b.relevance()
-    assert "boom-real-error" in rows[-1]["stderr_sample"], rows[-1]["stderr_sample"]
-    assert "npm install -g" not in rows[-1]["stderr_sample"]
+    assert "Hunter2-invented-0000" not in json.dumps(b.relevance())
+    assert "npm install -g" not in json.dumps(b.relevance())
+    assert rows[-1]["returncode"] == 1 and rows[-1]["stderr_chars"] > 0
+    assert rows[-1]["error_class"] == "server_error" and rows[-1]["http_status"] == 502
 
 
 # ── the plugin root is where the code lives, not what the shared env file says ─────────────────

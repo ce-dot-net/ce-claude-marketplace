@@ -87,6 +87,7 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "real_engine: real @ace-sdk/core vs the fake server; opt in with -m real_engine")
     config.addinivalue_line("markers", "live_server: talks to the real ACE server; opt in with -m live_server")
     config.addinivalue_line("markers", "perf: wall-clock timing checks (load-sensitive); opt in with -m perf")
+    config.addinivalue_line("markers", "old_entries: Q.settle / Q.hold keep their production default (clean=False: an older version's entry)")
     config.addinivalue_line(
         "markers", "real_ace_cli: run without the fake ace-cli on PATH (opt out of the hermetic fake)"
     )
@@ -175,6 +176,18 @@ def _hermetic_test(request, monkeypatch, tmp_path):
             "PATH", os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep)
                                    if p != fake and not (Path(p).name == "fake-bin" and "ace-tests-" in p))  # xdist: the controller's too
         )
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _queue_entries_of_this_version(request, monkeypatch):
+    """C744: the replay drops an entry without this version's mark. Tests that build entries with Q.settle / Q.hold stand in for the mod's own
+    paths (which pass clean=True), so there the default is clean=True; a test marked old_entries keeps the production default (clean=False)."""
+    q = sys.modules.get("ace_trace_queue")
+    if q is not None and not request.node.get_closest_marker("old_entries"):
+        for name in ("settle", "hold"):
+            f = getattr(q, name)
+            monkeypatch.setattr(q, name, (lambda f: lambda *a, **k: f(*a, **{"clean": True, **k}))(f))
     yield
 
 

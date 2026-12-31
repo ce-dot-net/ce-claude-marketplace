@@ -4,7 +4,7 @@
 // 8.4.2 code (4c8fb1b). last-main-applied.json is compared without its new retrieval_id field (8.4.3 adds it; nothing reads it without the capability).
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { GOLDEN, JUDGED_GATES, SCENARIOS, SWITCHES, snapshot } from './vote_scenarios.ts'
+import { GOLDEN, JUDGED_GATES, SCENARIOS, SWITCHES, dropTraceFields, snapshot } from './vote_scenarios.ts'
 import JG from './fixtures/vote_golden_judge_gates.ts'
 
 for (const [name, sc] of Object.entries(SCENARIOS))
@@ -36,7 +36,7 @@ const judged = async ($: any, on: any, name: string, state: string, files: Recor
   const { h, snap } = await snapshot($, on, JUDGED_GATES[name]!, files, {}, respExtra)
   const got = { ...snap, votes: h.enqueued.map((q: any) => JSON.parse(q.body ?? '{}').feedback ?? null).filter((f: any) => f !== null) }
   if (!(key in JG)) console.log('GOLDEN_JUDGE ' + JSON.stringify({ [key]: got }))
-  expect(got).toEqual((JG as any)[key])
+  expect(got).toEqual(dropTraceFields((JG as any)[key]))
 }
 for (const name of Object.keys(JUDGED_GATES)) {
   for (const [sw, files] of Object.entries(SWITCHES))

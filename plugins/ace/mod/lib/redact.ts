@@ -21,7 +21,7 @@
 // deepRedact applies redact() to every string of a structured value and drops the whole value under a secret-named key.
 // ponytail: over-redacts on purpose (a key span takes the rest of the line), never under-redacts.
 // KNOWN LIMITS (README): bare secrets with no key word and no known format (a lowercase or hex token, anything under 20 chars, an
-// unlabelled value in prose), hex-only key material (SHAs and UUIDs must stay readable), a .netrc password on its own line.
+// unlabelled value in prose), hex-only key material (SHAs and UUIDs must stay readable), a .netrc password more than four lines after its machine line.
 // Personal data: names and postal addresses, quoted local parts (outside the PII key rule), bare national
 // phone numbers without a keyword, and a '+' diff constant of 11-15 digits with a valid country code (redacted: a false alarm).
 // The only redaction since 8.4.12 (the Python redact.py is gone); fixture tests-fixtures/secret-filter/cases.json (redact.test.ts). Comments below that name
@@ -31,7 +31,7 @@ import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_M
   EXAMPLE_DOMAINS, EXAMPLE_TLDS, FORMAT_RULES, IBAN_LEN, IBAN_SEP, KW_VERSION, KW_VERSION_DIGITS_MAX, KW_CALL_PHONE, EMAIL_CALL_TLD_MAX, PII_KEY_PHONE, NV_RULES, OBJECT_ID, PHONE_CC, PHONE_REJECT, PII_KEY_KIND, PII_KEY_SUFFIX, PII_RULES,
   ADD_MAX_SPANS, ADD_RULES, PREFIX_RULES, REDACT_BLOCK, SECRET_RULES, SPAN_RULES, SWITCH_MIN, URL_CRED,
   KEY_SHAPES, JWT_TAIL, PHONE_KW_INTL, PROSE_ATTACHED, PROSE_DIRECT, PROSE_EN, PROSE_EN_COPULA, PROSE_GAP, PROSE_KEEP, PROSE_UUID, PROSE_VERSION, PROSE_PATH, PROSE_SEGMENT, PROSE_TOKEN, EMAIL_LOCAL, EMAIL_DOMAIN, EMAIL_SHORT, CRED_PROSE, CRED_VALUE, START, START_BLOCK, START_EMPTY, START_NV_JSON, START_ENV, START_HEAD, START_LINE_HEAD, START_NV, START_NV_848, START_NV_JSON_848, START_PGPASS, START_NAME_X, START_PLACEHOLDER, START_SEGS,
-  START_LONE, START_OPEN_REF, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
+  START_LONE, START_OPEN_REF, START_VF, START_VF_NAME, START_VF_JSON, START_VF_JSON_HEAD, NETRC_LINES, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm, OPEN_SECRET } from './redact_words'
 export { ENTROPY_LEN_FACTOR, ENTROPY_MIN, REDACT_BLOCK, SWITCH_MIN } from './redact_rules'
@@ -566,9 +566,12 @@ function redactFormats(s: string): string {
 
 // ---------- layer 9: name / value pairs ----------
 function redactNameValue(s: string): string {
-  for (const [, rx, tg] of NV_RULES)
-    s = s.replace(rx, (m: string, a: string, n: string, b: string, v: string, ...g: any[]) =>
-      !v || v.startsWith('[redacted') || !secretKey848(n) ? m : `${a}${n}${b}[redacted:name-value]${tg ? g[tg - 5] : ''}`)
+  for (const [, rx, tg, valueFirst] of NV_RULES)
+    s = s.replace(rx, (m: string, a: string, x: string, b: string, y: string, ...g: any[]) => {
+      const [n, v] = valueFirst ? [y, x] : [x, y], tail = tg ? g[tg - 5] : ''
+      if (!v || v.startsWith('[redacted') || !secretKey848(n)) return m
+      return valueFirst ? `${a}[redacted:name-value]${b}${n}${tail}` : `${a}${n}${b}[redacted:name-value]${tail}`
+    })
   return s
 }
 
@@ -742,7 +745,7 @@ function addSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], boole
 
 // ---------- pass 2, starts (8.4.10): the line-start shapes at every START (rules: redact_rules.ts START_*) ----------
 // Twin: redact.py _start_spans / _url_at_spans.
-const envSecretX = (n: string) => { const u = n.toUpperCase(), s = u.split('_'); return (s.some(x => START_SEGS.has(x)) || START_NAME_X.test(u)) && !ENV_HARMLESS.has(s[s.length - 1]!) && s[s.length - 1] !== 'SOCK' }
+export const envSecretX = (n: string) => { const u = n.toUpperCase(), s = u.split('_'); return (s.some(x => START_SEGS.has(x)) || START_NAME_X.test(u)) && !ENV_HARMLESS.has(s[s.length - 1]!) && s[s.length - 1] !== 'SOCK' }
 function noValue(t: string, s: number, v: number): boolean {
   if (searchFrom(START_EMPTY, t, v) || searchFrom(START_PLACEHOLDER, t, v) || t.startsWith('[redacted', v)) return true
   // the string opened right before the name (at s) and not closed by a quoted name: its closing quote is no part of the value
@@ -801,12 +804,77 @@ export function startSpans(t: string, view = false): [number, number][] {
     if ((m = searchFrom(START_PGPASS, t, p))) return p + m[0].length
     return -1
   }
+  const named = (n: string) => secretKey848(n) || envSecretX(n) || listedName(n, !view)  // the gate of the readings above
+  // C744: the value BEFORE the name (pass 2 only). JSON: the span is the value string. YAML: the value (or its block scalar) when the name / key
+  // line follows at the COLUMN OF THE VALUE KEY. Columns are counted after the line's tool prefix and, when the header line carries a diff
+  // mark (' ', '+' or '-' right after the prefix, as block() reads it), after ONE such mark on every line (a YAML '- ' item stays aligned the
+  // same way). A block scalar ends at the first non-blank line at or left of that column. Linear: each block scan stops at that line, so the
+  // scans of nested headers (deeper columns) together read at most the input once per column level; the line's bounds and its next escaped
+  // line break are cached (positions only move forward). A JSON-escaped '\n' / '\r\n' ends the value too (as START_NV reads it).
+  let lineS = -1, lineE = -1, escNext = -2
+  const lineOf = (v: number) => {
+    if (!(v >= lineS && v <= lineE)) { lineS = t.lastIndexOf('\n', v - 1) + 1; const n = t.indexOf('\n', v); lineE = n < 0 ? t.length : n }
+  }
+  const nextEsc = (v: number): number => {  // the next '\n' (backslash n) at or after v on v's line, or -1; ONE forward-only search over the text (linear)
+    if (escNext !== -1 && escNext < v) escNext = t.indexOf('\\n', v)
+    return escNext >= v && escNext < lineE ? escNext : -1
+  }
+  // the line at ls: [content start (after its tool prefix and one diff mark), indentation]; ONE place decides both
+  const lineAt = (ls: number, num: boolean, d: boolean): [number, number] => {
+    let i = ls
+    if (num) { const m = searchFrom(START_NUM, t, i); if (m) i += m[0].length }
+    if (d && (t[i] === ' ' || t[i] === '+' || t[i] === '-')) i++
+    let c = 0; while (t[i + c] === ' ' || t[i + c] === '\t') c++
+    return [i, c]
+  }
+  const colOf = (ls: number, num: boolean, d: boolean): number => lineAt(ls, num, d)[1]
+  const valueFirst = (p: number): [number, number] | null => {
+    let m = searchFrom(START_VF_JSON, t, p)
+    if (m) { if (!named(m[2]!)) return null; const vs = p + searchFrom(START_VF_JSON_HEAD, t, p)![0].length; return m[1] ? [vs, vs + m[1].length] : null }
+    if (!(m = searchFrom(START_VF, t, p))) return null
+    const v = p + m[0].length
+    lineOf(v)
+    const ls0 = lineS, num0 = searchFrom(START_NUM, t, ls0)
+    const base = num0 && ls0 + num0[0].length <= p ? ls0 + num0[0].length : ls0, num = base !== ls0
+    const d = base < p && (t[base] === ' ' || t[base] === '+' || t[base] === '-')  // a diff mark on the header (block()'s d)
+    const col = p - base - (d ? 1 : 0)  // the value key's column after prefix and mark
+    let e = lineE < t.length ? lineE : -1
+    const k = nextEsc(v)
+    if (k >= 0) {  // an escaped line break inside one physical line: the name right after it
+      const ve = k >= v + 2 && t[k - 2] === '\\' && t[k - 1] === 'r' ? k - 2 : k, after = k + 2
+      const nm = searchFrom(START_VF_NAME, t, after + (searchFrom(START_HEAD, t, after)?.[0].length ?? 0))
+      if (nm && named(nm[1]!) && ve > v) return [v, ve]  // else a literal '\n' in the value: the real line break below decides
+    }
+    if (e < 0) return null  // a name must follow on a later line
+    if (searchFrom(START_BLOCK, t, v)) {  // the block's lines: indented right of col; it ends at the first non-blank line at or left of col
+      let q = e, first = -1
+      while (q < t.length) {
+        const ls = q + 1, n = t.indexOf('\n', ls), ne = n < 0 ? t.length : n
+        const [lead, c] = lineAt(ls, num, d)
+        const nonBlank = lead + c < ne && t[lead + c] !== '\r' && !(num && !searchFrom(START_NUM, t, ls))
+        if (nonBlank && c <= col) break
+        if (nonBlank && first < 0) first = ls
+        q = ne
+      }
+      if (first < 0 || q >= t.length) return null  // an empty block, or nothing after it
+      e = q
+    }
+    const ls = e + 1
+    if (colOf(ls, num, d) !== col) return null  // the name / key line sits at the value key's column
+    const h = searchFrom(START_LINE_HEAD, t, ls)![0].length, nm = searchFrom(START_VF_NAME, t, ls + h)
+    return nm && named(nm[1]!) ? [v, e] : null
+  }
   const at = (s: number) => {
     if (s < skip) return
     const p0 = s + searchFrom(START_HEAD, t, s)![0].length, p1 = s + searchFrom(START_LINE_HEAD, t, s)![0].length
     let v = shape(p0)
     if (v < 0 && p1 !== p0) v = shape(p1)
-    if (v < 0 || noValue(t, s, v)) return
+    if (v < 0) {
+      const r = valueFirst(p0) ?? (p1 !== p0 ? valueFirst(p1) : null)
+      if (r && !noValue(t, s, r[0])) { out.push(r); skip = r[1] }
+      return
+    }
+    if (noValue(t, s, v)) return
     let e = t.indexOf('\n', v); if (e < 0) e = t.length
     if (searchFrom(START_BLOCK, t, v)) {  // a block scalar: its lines below; a body that is one placeholder ('${API_TOKEN}') is no value
       const [e2, k, count] = block(t, v, e)
@@ -823,6 +891,186 @@ export function startSpans(t: string, view = false): [number, number][] {
   at(0)
   START.lastIndex = 0
   for (let m; (m = START.exec(t)); ) at(m.index + m[0].length)
+  return out
+}
+// C744 (pass 2): THE LABEL RULE for paths and file names (no shape test of the value). A part (between '/') that IS or CONTAINS a secret label
+// hides the rest of its own name, and every FOLLOWING part at any depth is hidden, unless made only of harmless words; the extension (a closed
+// list) stays. A label is a word run holding password, passwd, passphrase, secret, token, bearer, credential, apikey or privatekey (a plural too),
+// a run pwd, the pairs api + key and private + key, a key joined by '_' ('signing_key': the shared rule's '_key'), key / keys as the whole part,
+// a run pwd or cred(s), and the other languages' secret words and phrases of the shared list (keyClass 'secret'). 'auth', 'pin' and other weak names are no labels. No exception
+// for digits, case or punctuation: over-hiding a name costs learning little. Linear: one pass over the parts and their runs.
+const LABEL_IN = /password|passwd|passphrase|secret|token|bearer|credential|apikey|privatekey/
+// the words a name under a label may be made of: common words of code and project layout (never fitted to a list of test paths)
+const HARMLESS_WORDS = new Set(['index', 'main', 'test', 'tests', 'spec', 'readme', 'license', 'changelog', 'example', 'sample', 'template', 'default',
+  'config', 'configuration', 'settings', 'setup', 'init', 'util', 'utils', 'helper', 'common', 'shared', 'core', 'base', 'type', 'schema', 'model',
+  'view', 'controller', 'service', 'provider', 'handler', 'router', 'route', 'api', 'client', 'server', 'app', 'src', 'lib', 'doc', 'docs', 'asset',
+  'static', 'public', 'private', 'script', 'tool', 'bin', 'build', 'dist', 'tmp', 'temp', 'cache', 'data', 'store', 'state', 'hook', 'component',
+  'page', 'layout', 'style', 'mock', 'fixture', 'manager', 'reset', 'rotate', 'rotation', 'refresh', 'revoke', 'verify', 'validate', 'validator',
+  'validation', 'generate', 'generator', 'create', 'update', 'delete', 'remove', 'list', 'get', 'set', 'new', 'old', 'edit', 'form', 'input',
+  'field', 'button', 'modal', 'dialog', 'card', 'policy', 'policies', 'role', 'user', 'account', 'admin', 'login', 'logout', 'signin', 'signup',
+  'session', 'auth', 'oauth', 'jwt', 'vault', 'storage', 'backup', 'local', 'dev', 'prod', 'production', 'staging', 'stage', 'development', 'env',
+  'environment', 'docker', 'deploy', 'deployment', 'migration', 'seed', 'db', 'database', 'sql', 'query', 'queries', 'parser', 'parse', 'encoder',
+  'decoder', 'encode', 'decode', 'crypto', 'hash', 'hasher', 'cipher', 'encrypt', 'decrypt', 'sign', 'signer', 'signing', 'interface', 'error',
+  'event', 'log', 'logger', 'metric', 'monitor', 'health', 'status', 'check', 'enum', 'constant', 'module', 'package', 'plugin', 'middleware',
+  'guard', 'strategy', 'resolver', 'mapper', 'factory', 'builder', 'loader', 'reader', 'writer', 'file', 'name', 'id', 'key', 'value', 'item',
+  'entry', 'access', 'refresh', 'expire', 'expiry', 'store', 'request', 'response', 'context', 'option', 'param', 'result', 'action', 'command',
+  'cli', 'web', 'http', 'url', 'json', 'yaml', 'xml', 'html', 'css', 'fetch', 'load', 'save', 'read', 'write', 'open', 'close', 'start', 'stop',
+  'run', 'runner', 'job', 'task', 'worker', 'queue', 'flow', 'step', 'form', 'field', 'show', 'hide', 'toggle', 'strength', 'meter', 'policy',
+  'forgot', 'change', 'confirm', 'match', 'input', 'random', 'issue', 'exchange', 'header', 'cookie', 'secure', 'safe', 'util', 'types', 'd', 'e2e',
+  'unit', 'integration', 'snapshot', 'story', 'demo', 'count', 'counter', 'counting', 'usage', 'limit', 'budget', 'estimate', 'estimator', 'scan',
+  'scanner', 'detect', 'detector', 'detection', 'filter', 'mask', 'redact', 'redaction', 'sanitize', 'sanitizer', 'track', 'tracker', 'stat', 'stats',
+  'report', 'analysis', 'analyzer', 'cost', 'price', 'pricing', 'size', 'max', 'min', 'total', 'util', 'test', 'by', 'to', 'from', 'for', 'of', 'and',
+  'with', 'in', 'on', 'is', 'has', 'no', 'not', 'all', 'one', 'per', 'tab', 'menu', 'icon', 'item', 'panel', 'screen', 'widget', 'container',
+  'native', 'device', 'map', 'operation', 'processor', 'profile', 'section', 'fetcher', 'resource', 'add', 'scope', 'custom', 'internal', 'mobile',
+  'implementation', 'impl', 'document', 'fake', 'reference', 'empty', 'prefix', 'timer', 'archive', 'function', 'watcher', 'extension', 'wrapper',
+  'adapter', 'bridge', 'utility', 'stub', 'spy', 'mixin', 'context', 'container', 'repository', 'repo', 'entity', 'dto', 'e2e', 'cy', 'variable', 'output', 'path', 'dsn', 'gitignore', 'gitkeep', 'gitattributes', 'dockerignore', 'desktop', 'project', 'proj', 'tokenizer', 'tokenize', 'tokenized', 'tokenization', 'aws', 'gcp', 'azure', 'github', 'gitlab'])
+const LABEL_TOKEN = /\[redacted[^\]\s]*\]|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[\p{L}\p{M}]+|[0-9]+|[^\p{L}\p{M}0-9]/gu
+// the closed list of kept extensions: the copy's (io/bootstrap_copy.ts KEEP_EXT) and other common source and config files
+export const PATH_EXT = /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|md|mdx|json|txt|ya?ml|toml|py|swift|kt|java|go|rs|rb|php|cs|c|h|cpp|hpp|m|mm|sh|sql|html?|css|scss|vue|svelte|xml|ini|cfg|conf|lock|gradle|dart|tf|hcl)$/i
+// the kept tail of a part, found by one backward scan (linear): a line / column number (':' + 1-6 digits, two groups at most, an optional ':'
+// after) or a test name after '::' (starting with test / Test, or made of harmless words), and only when the body before it ends in a listed
+// extension; else '' (the tail stays in the stem and is judged)
+const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9'
+// where a trailing ':<digits>' (any count of groups, an optional ':' after) or '::<name>' tail of a stem starts (stem.length: none); one backward scan
+function colonTail(stem: string): number {
+  let i = stem.length, groups = 0
+  if (stem[i - 1] === ':') i--
+  for (;;) { let j = i; while (j > 0 && isDigit(stem[j - 1])) j--; if (j < i && stem[j - 1] === ':') { i = j - 1; groups++ } else break }
+  if (groups) return i
+  const dc = stem.lastIndexOf('::')
+  return dc >= 0 && !stem.includes(':', dc + 2) ? dc : stem.length
+}
+function pathSuffix(part: string): string {
+  const dc = part.lastIndexOf('::')
+  if (dc > 0) {
+    const name = part.slice(dc + 2)
+    if (/^[A-Za-z0-9_.[\]-]+$/.test(name) && (/^test/i.test(name) || harmlessStem(name)) && PATH_EXT.test(part.slice(0, dc))) return part.slice(dc)
+    return ''
+  }
+  let i = part.length
+  if (part[i - 1] === ':') i--
+  let groups = 0
+  while (groups < 2) {
+    let j = i
+    while (j > 0 && i - j < 7 && isDigit(part[j - 1])) j--
+    if (j === i || i - j > 6 || part[j - 1] !== ':') break
+    i = j - 1; groups++
+  }
+  return groups && PATH_EXT.test(part.slice(0, i)) ? part.slice(i) : ''
+}
+const letterRun = (r: string) => /^[\p{L}\p{M}]+$/u.test(r)
+const sep = (r: string) => !/[\p{L}\p{M}0-9]/u.test(r) || r.startsWith('[redacted')
+const one = (l: string) => (l.length > 3 && l.endsWith('s') ? [l, l.slice(0, -1)] : [l])
+const harmlessWord = (r: string) => one(r.toLowerCase()).some(w => HARMLESS_WORDS.has(w))
+const labelRun = (r: string) => { const l = r.toLowerCase(); return LABEL_IN.test(l) || /^(?:pwds?|creds?)$/.test(l) || keyClass(r, 0, r.length, false) === 'secret' }
+const keyRun = (r: string) => /^keys?$/i.test(r)
+// a run that IS a label word (a plural too): only such a run is kept; a run that merely contains one is a label whose rest is hidden
+const LABEL_IS = /^(?:password|passwd|passphrase|secret|token|bearer|credential|apikey|privatekey|pwd|cred)s?$/
+const exactLabel = (r: string) => LABEL_IS.test(r.toLowerCase()) || keyClass(r, 0, r.length, false) === 'secret'
+// the whole part read by the shared key-name test (the other languages' words and phrases), weak names exempt
+const WEAK = /^(?:auth|pin|pins|pincode)$/i
+// (the wider key-name tests secretKey848 / envSecretX read session, private, cookie ... as labels: 1.25 % of real path parts changed, not used)
+const labelStem = (stem: string) => !!stem && !WEAK.test(stem) && keyClass(stem, 0, stem.length, false) === 'secret'
+// a part's stem under a label is harmless: every word run a harmless word or a label, a plain version (v2, v1.2), separators; nothing else
+const harmlessStem = (stem: string): boolean => /^v[0-9]+(?:\.[0-9]+)*$/i.test(stem)
+  || (stem.match(LABEL_TOKEN) ?? []).every(r => sep(r) || (letterRun(r) && (harmlessWord(r) || exactLabel(r))))
+// the spans to hide in one path (offsets within it); [] when no part is a label
+export function pathLabelSpans1(p: string): [number, number][] {
+  const out: [number, number][] = []
+  let off = 0, labelled = false
+  let prev: [number, string] | null = null  // the part right before: its offset and stem
+  for (const part of p.split(/[\/\\]/)) {  // '/' and '\\' (a Windows path) separate parts
+    // kept as they are: a line number after a file ('x.sol:42:') or a test name after '::', then the extension (closed list)
+    const sfx = pathSuffix(part), body = part.slice(0, part.length - sfx.length)
+    const ext = PATH_EXT.exec(body)?.[0] ?? '', stem = body.slice(0, body.length - ext.length)
+    if (labelled) { if (stem && !harmlessStem(stem)) out.push([off, off + stem.length]) }
+    else {
+      const runs = [...stem.matchAll(LABEL_TOKEN)].map(m => [m.index!, m[0]] as [number, string])
+      // the label's own runs: a label run, or a key after api / private / '_' (and that api / private), or the whole part key / keys
+      const own = new Set<number>(), within = new Set<number>(), words = runs.filter(([, r]) => !sep(r)).length
+      runs.forEach(([, r], k) => {
+        if (letterRun(r) && exactLabel(r)) own.add(k)
+        else if (letterRun(r) && labelRun(r)) within.add(k)
+        if (keyRun(r)) {
+          const gap = runs[k - 1]?.[1] === '_' || runs[k - 1]?.[1] === '-', w = gap ? k - 2 : k - 1, prev = runs[w]?.[1]?.toLowerCase()
+          // key / keys as the part's only word run (a quote around it does not count) or as the whole value after '=' / ':' ('x=key/<v>')
+          if (words === 1 || ((runs[k - 1]?.[1] === '=' || runs[k - 1]?.[1] === ':') && runs.slice(k + 1).every(([, r]) => sep(r)))) own.add(k)
+          else if (prev === 'api' || prev === 'private') { own.add(k); own.add(w) }
+          else if (runs[k - 1]?.[1] === '_' && w >= 0 && letterRun(runs[w]![1])) own.add(k)
+        }
+      })
+      if (own.size || within.size || labelStem(stem)) {
+        labelled = true
+        // the folder right before the label part, unless harmless ('<v>/password.txt'; every earlier folder too changed 0.72 % of real path parts)
+        if (prev && prev[1] && !harmlessStem(prev[1])) out.push([prev[0], prev[0] + prev[1].length])
+        // the rest of the label's own name: each run that is no separator, label or harmless word; neighbours merge into one span
+        // a key name ('MY_SERVICE_PASSWORD=<v>', 'clave-secreta=<v>': a label before the first '=' or ':') stays whole; the value after it goes
+        // a ':' of a trailing ':<digits>' / '::<name>' tail (a rejected line or test suffix) is no key separator: that tail is judged as name
+        const tail = colonTail(stem), eq = runs.findIndex(([at, r]) => (r === '=' || r === ':') && at < tail)
+        const keyEnd = eq > 0 && (runs.some((_, k) => k < eq && (own.has(k) || within.has(k))) || labelStem(stem.slice(0, runs[eq]![0]))) ? eq : 0
+        let a = -1, b = -1
+        runs.forEach(([at, r], k) => {
+          if (sep(r) || k < keyEnd) return
+          if (own.has(k) || (letterRun(r) && harmlessWord(r))) { if (a >= 0) { out.push([off + a, off + b]); a = -1 } return }
+          const lm = within.has(k) ? LABEL_IN.exec(r.toLowerCase()) : null
+          if (lm) {  // only the label inside the run stays: the text before it joins the open span, the text after it opens a new one
+            if (lm.index > 0) { if (a < 0) a = at; b = at + lm.index }
+            if (a >= 0) { out.push([off + a, off + b]); a = -1 }
+            if (lm.index + lm[0].length < r.length) { a = at + lm.index + lm[0].length; b = at + r.length }
+            return
+          }
+          if (a < 0) a = at
+          b = at + r.length
+        })
+        if (a >= 0) out.push([off + a, off + b])
+      } else prev = [off, stem]
+    }
+    off += part.length + 1
+  }
+  return out
+}
+// pass 2: every path-like token of a FREE text through the label rule: a token runs to a blank, a backtick, '<' or '>' (commas, '=', quotes and
+// backslashes stay in it: 'secrets/db,prod,<v>.txt', 'secrets/"<v>".txt', 'C:\\keys\\token\\<v>'), cut only at JSON structure ('":"', '","',
+// '"}', an escaped '\\n' '\\r' '\\"'; a raw Windows folder starting with n or r right after a label is cut there too: a known limit), and is read when it holds '/' or '\\' or ends in a listed extension
+const PATH_CH = /[\/\\.]/g
+const pathBound = (c: string) => c === '`' || c === '<' || c === '>' || /\s/.test(c)
+const JSON_CUT = /"\s*[:,]\s*"|"\s*[}\]]|[{\[]\s*"|(?<!\\)\\[nr"]/g  // also an escaped line break or quote of a JSON string (not '\\\\n')
+// the end of a token without its trailing punctuation (one backward scan)
+const trimEnd = (t: string) => { let e = t.length; while (e > 0 && '"\'),;:.]'.includes(t[e - 1]!)) e--; return e }
+const pieces = (tok: string): [number, string][] => {
+  const out: [number, string][] = []
+  let last = 0
+  for (const c of tok.matchAll(JSON_CUT)) { out.push([last, tok.slice(last, c.index!)]); last = c.index! + c[0].length }
+  out.push([last, tok.slice(last)])
+  return out
+}
+export function pathLabelSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  // only the tokens around a '/', '\\' or '.' are read (a text without them costs one scan); each token is found by scanning out from it once
+  PATH_CH.lastIndex = 0
+  for (let m, from = 0; (m = PATH_CH.exec(t)); ) {
+    let a = m.index, e = m.index + 1
+    while (a > from && !pathBound(t[a - 1]!)) a--
+    while (e < t.length && !pathBound(t[e]!)) e++
+    from = e; PATH_CH.lastIndex = e
+    for (const q of pieces(t.slice(a, e))) {
+    const tok = q[1], base = a + q[0]
+    if (tok.length < 3 || (!/[\/\\]/.test(tok) && !PATH_EXT.test(tok.slice(0, trimEnd(tok))))) continue
+    // a URL: scheme and host are cut ('://' found once, no backtracking); its path, query and fragment pieces (split at '?' '#' '&') are each read
+    const sch = tok.indexOf('://')
+    let at = 0
+    if (sch > 0) { at = sch + 3; while (at < tok.length && !'/?#'.includes(tok[at]!)) at++ }
+    for (const piece of tok.slice(at).matchAll(/[^?#&]+/g))
+      for (const [x, y] of pathLabelSpans1(piece[0])) out.push([base + at + piece.index! + x, base + at + piece.index! + y])
+    }
+  }
+  return out
+}
+// C744 (pass 2): the multi-line .netrc entry whose lines carry a tool's line prefix (NETRC_LINES)
+function netrcSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  NETRC_LINES.lastIndex = 0
+  for (let m; (m = NETRC_LINES.exec(t)); ) out.push([m.index + m[1]!.length, m.index + m[0].length])
   return out
 }
 const isAlnumCh = (c: string | undefined) => c !== undefined && /[A-Za-z0-9]/.test(c)
@@ -1065,7 +1313,7 @@ const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, 
 // output a window would be counted over text whose hidden stretch is already shortened to a label, and reach as far again past it. The sentence rule
 // likewise counts its 40 characters on the original only (a label shortens the gap); on pass 1's output it runs only when the original's spans
 // cannot be placed (union: sentenceW, fail closed)
-const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
+const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), pathLabelSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.

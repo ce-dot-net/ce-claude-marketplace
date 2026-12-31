@@ -328,7 +328,7 @@ def test_e7_prompt_skips_by_reason_kind_meta():
 def test_e8_a_block_without_rows_is_one_line():
     t = ai.relevance_report([search('only', 1, origin='composer')])
     for k in ('Evidence (used_evidence, declaration rows): none in this log', 'Reactions and votes: none in this log',
-              'Action search (action_trigger rows): none in this log', 'Turn ends (turn_end rows): none in this log',
+              'Search while an action runs, for the next steps (action_trigger rows): none in this log', 'Turn ends (turn_end rows): none in this log',
               'Machine tasks closed by a peer message: none in this log',
               'Prompt skips (search_skipped): none in this log'):
         assert k in t, k

@@ -49,7 +49,7 @@ test('a legacy arm file saying full renders budget and never crashes', async ($,
   const r: any = await submit($)
   expect([h.state()!.render_variant, r.context[0].length <= CAP]).toEqual(['budget', true])
 })
-test('a legacy task state labelled full keeps its historical label: render_variant full + render_path mod (a fresh task never gets full)', async ($, on) => {
+test('a legacy task state labelled full keeps its historical label: render_variant full (a fresh task never gets full)', async ($, on) => {
   const h = host(on, { defaultArm: true, search: () => ({ stdout: S100 }) })
   await mainTask($, h)
   const st = h.state()!
@@ -57,7 +57,7 @@ test('a legacy task state labelled full keeps its historical label: render_varia
   await done($)
   await settle(h)
   const t = h.trace(h.learns()[0]!)
-  expect([t.render_variant, t.render_path, t.render_control_pct]).toEqual(['full', 'mod', 0])
+  expect([t.render_variant, t.render_control_pct]).toEqual(['full', 0])
   await submit($, HUMAN + ' fresh')
   expect(h.state()!.render_variant).toBe('budget')
 })

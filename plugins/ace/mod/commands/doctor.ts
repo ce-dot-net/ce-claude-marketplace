@@ -117,10 +117,12 @@ export async function deliveryLine($: any, root: string, logs: string, nowMs: nu
       } catch { /* skip */ }
     }
   }
+  const old = [...lost.values()].filter(r => r === 'old_version_dropped').length  // C744: an older version's queued trace, dropped, never sent
   const why = new Map<string, number>()
   for (const r of lost.values()) why.set(r, (why.get(r) ?? 0) + 1)
   const reasons = [...why].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([k, v]) => `${k} ${v}`).join(', ')
   return `delivery queue ${ages.length} · oldest ${ages.length ? ageText(Math.max(...ages)) : '-'} · 7d replayed ${replayed} · dead ${dead} · expired ${expired}` +
     (unsent.length ? ` · unsent oldest ${ageText(Math.max(...unsent))}` : '') + (near ? ` · near 23h ${near}` : '') +
-    (lost.size ? ` · lost ${lost.size} (${reasons})` : '')
+    (lost.size ? ` · lost ${lost.size} (${reasons})` : '') +
+    (old ? ` · dropped unsent (written by an older version) ${old}` : '')
 }

@@ -33,6 +33,9 @@ def mk(qdir, key, age_h, reason="auth", sub="dead", bad_hmac=False):
     e = {"v": 1, "created_at": NOW - age_h * H, "next_at": NOW - age_h * H, "attempts": 2, "last_error": reason,
          "key_gen": 0, "answered": False, "meta": META, "trace": {"task": "x"}}
     e["hmac"] = "0" * 64 if bad_hmac else Q.sign(key, Q._signed_part(i, e))
+    if not bad_hmac:  # C744: an entry of this version carries the mark with its own signature (else it counts as an older version's)
+        e["clean"] = Q.CLEAN
+        e["clean_sig"] = Q.sign(key, Q._clean_part(i, e))
     d = os.path.join(qdir, sub) if sub else qdir
     Q._write(os.path.join(d, i + ".json"), Q._dump(e))
     return i

@@ -11527,5 +11527,1028 @@
    "the passphrase is"
   ],
   "note": "a run that only looks like a flag (capitals in the name) is no plain flag: hidden"
+ },
+ {
+  "id": "c744:hide.yaml_nv.value_first.1",
+  "source": "c744",
+  "input": "env:\n- value: Qz7fAkEp9Lm\n  name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744:hide.json_nv.value_first.2",
+  "source": "c744",
+  "input": "[{\"value\": \"Qz7fAkEp9Lm\", \"name\": \"password\"}]",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "c744:hide.yaml_nv.key_field.3",
+  "source": "c744",
+  "input": "- key: api_token\n  value: Qz7fAkEp9Lm\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "api_token"
+  ]
+ },
+ {
+  "id": "c744:hide.netrc.multi_line.4",
+  "source": "c744",
+  "input": "machine example.com\nlogin alice\npassword Qz7fAkEp9Lm\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "machine example.com",
+   "login alice"
+  ]
+ },
+ {
+  "id": "c744:hide.netrc.multi_line.indented.5",
+  "source": "c744",
+  "input": "machine x\n  login y\n  password Qz7fAkEp9Lm\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "login y"
+  ]
+ },
+ {
+  "id": "c744:hide.netrc.multi_line.default.6",
+  "source": "c744",
+  "input": "default\n\tlogin y\n\tpassword Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "login y"
+  ]
+ },
+ {
+  "id": "c744:hide.netrc.multi_line.login_on_machine_line.7",
+  "source": "c744",
+  "input": "machine x login y\npassword Qz7fAkEp9Lm",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "machine x login y"
+  ]
+ },
+ {
+  "id": "c744:keep.yaml_nv.value_first.plain_name.8",
+  "source": "c744",
+  "input": "- value: 8080\n  name: port\n",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "8080",
+   "port"
+  ]
+ },
+ {
+  "id": "c744:keep.netrc.password_word_in_prose.9",
+  "source": "c744",
+  "input": "machine room notes\nthe password policy changed",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "password policy changed"
+  ]
+ },
+ {
+  "id": "c744p2:hide.yaml_nv.value_first.block_scalar.1",
+  "source": "c744p2",
+  "input": "- value: |\n    Qz7fAkEp9Lm\n  name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p2:hide.yaml_nv.value_first.cat_n.2",
+  "source": "c744p2",
+  "input": "     1\t- value: Qz7fAkEp9Lm\n     2\t  name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p2:hide.yaml_nv.value_first.grep_prefix.3",
+  "source": "c744p2",
+  "input": "k.yaml:3:- value: Qz7fAkEp9Lm\nk.yaml:4:  name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p2:hide.json_nv.value_first.escaped.4",
+  "source": "c744p2",
+  "input": "{\\\"value\\\": \\\"Qz7fAkEp9Lm\\\", \\\"name\\\": \\\"password\\\"}",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "c744p2:hide.yaml_nv.key_field.cat_n.5",
+  "source": "c744p2",
+  "input": "     1\t- key: api_token\n     2\t  value: Qz7fAkEp9Lm\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "api_token"
+  ]
+ },
+ {
+  "id": "c744p2:hide.netrc.multi_line.cat_n.lowercase.6",
+  "source": "c744p2",
+  "input": "     1\tmachine x\n     2\tlogin y\n     3\tpassword hunter2longvalue\n",
+  "group": "hide",
+  "must_hide": [
+   "hunter2longvalue"
+  ],
+  "must_keep": [
+   "login y"
+  ]
+ },
+ {
+  "id": "c744p2:hide.netrc.multi_line.grep_prefix.lowercase.7",
+  "source": "c744p2",
+  "input": ".netrc:1:machine x\n.netrc:2:login y\n.netrc:3:password hunter2longvalue\n",
+  "group": "hide",
+  "must_hide": [
+   "hunter2longvalue"
+  ],
+  "must_keep": [
+   "login y"
+  ]
+ },
+ {
+  "id": "c744p2:hide.yaml_nv.value_first.senha.8",
+  "source": "c744p2",
+  "input": "- value: Qz7fAkEp9Lm\n  name: senha\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "senha"
+  ]
+ },
+ {
+  "id": "c744p2:hide.yaml_nv.value_first.contrasena.9",
+  "source": "c744p2",
+  "input": "- value: Qz7fAkEp9Lm\n  name: contraseña\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "contraseña"
+  ]
+ },
+ {
+  "id": "c744p2:hide.yaml_nv.value_first.db_connstr.10",
+  "source": "c744p2",
+  "input": "- value: Qz7fAkEp9Lm\n  name: DB_CONNSTR\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_CONNSTR"
+  ]
+ },
+ {
+  "id": "c744p2:keep.yaml_nv.value_first.cat_n.plain_name.11",
+  "source": "c744p2",
+  "input": "     1\t- value: 8080\n     2\t  name: port\n",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "8080",
+   "port"
+  ]
+ },
+ {
+  "id": "c744p3:hide.yaml_nv.value_first.block.indented_item.next_item.1",
+  "source": "c744p3",
+  "input": "env:\n  - value: |\n      Qz7fAkEp9Lm\n    name: DB_PASSWORD\n  - value: x\n    name: port\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p3:hide.yaml_nv.value_first.block.indented_item.last.2",
+  "source": "c744p3",
+  "input": "env:\n  - value: |\n      Qz7fAkEp9Lm\n    name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p3:hide.yaml_nv.value_first.block.indented_item.cat_n.3",
+  "source": "c744p3",
+  "input": "     1\tenv:\n     2\t  - value: |\n     3\t      Qz7fAkEp9Lm\n     4\t    name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p3:hide.yaml_nv.value_first.block.indented_item.grep_n.4",
+  "source": "c744p3",
+  "input": "k.yaml:1:env:\nk.yaml:2:  - value: |\nk.yaml:3:      Qz7fAkEp9Lm\nk.yaml:4:    name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p3:hide.yaml_nv.value_first.escaped_newline.5",
+  "source": "c744p3",
+  "input": "\"- value: Qz7fAkEp9Lm\\n  name: DB_PASSWORD\\n\"",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p3:hide.yaml_nv.value_first.escaped_crlf.6",
+  "source": "c744p3",
+  "input": "\"value: Qz7fAkEp9Lm\\r\\nname: password\"",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "password"
+  ]
+ },
+ {
+  "id": "c744p3:hide.path.key_folder.token.7",
+  "source": "c744p3",
+  "input": "token/Hunter2-invented-0000/x.js",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2-invented-0000"
+  ],
+  "must_keep": [
+   "token/",
+   ".js"
+  ]
+ },
+ {
+  "id": "c744p3:hide.path.key_folder.api_key_ext.8",
+  "source": "c744p3",
+  "input": "docs/api_key/Hunter2-invented-0000.md",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2-invented-0000"
+  ],
+  "must_keep": [
+   "api_key/",
+   ".md"
+  ]
+ },
+ {
+  "id": "c744p3:readable_by_design.path.key_folder.auth.9",
+  "source": "c744p3",
+  "input": "auth/Hunter2-invented-0000",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "auth/Hunter2-invented-0000"
+  ],
+  "note": "C744 label rule: auth/ and pin/ are no secret labels (values with no label nearby stay readable)"
+ },
+ {
+  "id": "c744p3:hide.path.key_folder.private_key.10",
+  "source": "c744p3",
+  "input": "private_key/Hunter2-invented-0000/k.pem.txt",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2-invented-0000"
+  ],
+  "must_keep": [
+   "private_key/"
+  ]
+ },
+ {
+  "id": "c744p3:hide.path.key_folder.access_token.11",
+  "source": "c744p3",
+  "input": "access_token/Hunter2-invented-0000",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2-invented-0000"
+  ],
+  "must_keep": [
+   "access_token/"
+  ]
+ },
+ {
+  "id": "c744p3:readable_by_design.path.key_folder.pin.12",
+  "source": "c744p3",
+  "input": "pin/Hunter2-invented-0000/a.ts",
+  "group": "readable_by_design",
+  "must_hide": [],
+  "must_keep": [
+   "pin/Hunter2-invented-0000/a.ts"
+  ],
+  "note": "C744 label rule: auth/ and pin/ are no secret labels (values with no label nearby stay readable)"
+ },
+ {
+  "id": "c744p3:keep.path.key_folder.plain_word.13",
+  "source": "c744p3",
+  "input": "auth/password/reset.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "auth/password/reset.ts"
+  ]
+ },
+ {
+  "id": "c744p3:keep.path.key_folder.index.14",
+  "source": "c744p3",
+  "input": "src/token/index.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "src/token/index.ts"
+  ]
+ },
+ {
+  "id": "c744p3:keep.path.key_folder.camel_identifier.15",
+  "source": "c744p3",
+  "input": "src/auth/token/RefreshToken2.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "src/auth/token/",
+   ".ts"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p3:keep.path.key_folder.camel_identifier_digit.16",
+  "source": "c744p3",
+  "input": "src/api_key/ApiKey2Input.tsx",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "src/api_key/",
+   ".tsx"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p3:hide.path.key_folder.after_backtick.17",
+  "source": "c744p3",
+  "input": "see `token/Hunter2-invented-0000/x.js` here",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2-invented-0000"
+  ],
+  "must_keep": [
+   "token/"
+  ]
+ },
+ {
+  "id": "c744p3:hide.path.key_folder.after_comma.18",
+  "source": "c744p3",
+  "input": "a,token/Hunter2-invented-0000",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2-invented-0000"
+  ],
+  "must_keep": [
+   "token/"
+  ]
+ },
+ {
+  "id": "c744p3:hide.path.key_folder.in_brackets.19",
+  "source": "c744p3",
+  "input": "[token/Hunter2-invented-0000]",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2-invented-0000"
+  ],
+  "must_keep": [
+   "token/"
+  ]
+ },
+ {
+  "id": "c744p3:hide.path.key_folder.digit_folder.20",
+  "source": "c744p3",
+  "input": "api_key2/Hunter2-invented-0000/a.ts",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2-invented-0000"
+  ],
+  "must_keep": [
+   "api_key"
+  ]
+ },
+ {
+  "id": "c744p3:hide.path.key_folder.digit_inside_folder.21",
+  "source": "c744p3",
+  "input": "oauth2_token/Hunter2-invented-0000",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2-invented-0000"
+  ],
+  "must_keep": [
+   "_token/"
+  ]
+ },
+ {
+  "id": "c744p3:keep.path.integrity_hash.22",
+  "source": "c744p3",
+  "input": "\"integrity\": \"sha512-O/pwKGu1rFwAyUbWgJRiAKT0+AH3qvm9YmkMOh68rblIT5BzJiDIXKKWkIzwiYt4/ZlAj0+BlNXWy/BI1MZT60==\"",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "sha512-O/pwKGu1rFwAyUbWgJRiAKT0+AH3qvm9YmkMOh68rblIT5BzJiDIXKKWkIzwiYt4/ZlAj0+BlNXWy/BI1MZT60=="
+  ]
+ },
+ {
+  "id": "c744p4:hide.yaml_nv.value_first.diff_plus.1",
+  "source": "c744p4",
+  "input": "+- value: Qz7fAkEp9Lm\n+  name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p4:hide.yaml_nv.value_first.diff_plus_block.2",
+  "source": "c744p4",
+  "input": "+- value: |\n+    Qz7fAkEp9Lm\n+  name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p4:hide.yaml_nv.value_first.diff_minus_item.3",
+  "source": "c744p4",
+  "input": "-- value: Qz7fAkEp9Lm\n-  name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p4:hide.yaml_nv.value_first.diff_plus_context.4",
+  "source": "c744p4",
+  "input": "+- value: Qz7fAkEp9Lm\n   name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p4:hide.yaml_nv.value_first.nested_in_unhidden_block.5",
+  "source": "c744p4",
+  "input": "     1\t- value: |\n     2\t    - value: Qz7fAkEp9Lm\n     3\t      name: DB_PASSWORD\n     4\t  name: port\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD",
+   "port"
+  ]
+ },
+ {
+  "id": "c744p4:keep.path.key_folder.oauth2_flow.6",
+  "source": "c744p4",
+  "input": "auth/OAuth2-Flow.md",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "auth/OAuth2-Flow.md"
+  ]
+ },
+ {
+  "id": "c744p4:keep.path.key_folder.erc20_test.7",
+  "source": "c744p4",
+  "input": "token/ERC20.test.js",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "token/",
+   ".js"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p4:keep.path.key_folder.sha256_hasher.8",
+  "source": "c744p4",
+  "input": "auth/SHA256Hasher.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "auth/SHA256Hasher.ts"
+  ]
+ },
+ {
+  "id": "c744p4:hide.path.key_folder.src_token_value.9",
+  "source": "c744p4",
+  "input": "src/token/Hunter2-invented-0000.ts",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2-invented-0000"
+  ],
+  "must_keep": [
+   "src/token/",
+   ".ts"
+  ]
+ },
+ {
+  "id": "c744p5:hide.path.key_folder.mixed_case_value.1",
+  "source": "c744p5",
+  "input": "token/aB3xKQ9zLm4",
+  "group": "hide",
+  "must_hide": [
+   "aB3xKQ9zLm4"
+  ],
+  "must_keep": [
+   "token/"
+  ]
+ },
+ {
+  "id": "c744p5:hide.path.key_folder.upper_groups_value.2",
+  "source": "c744p5",
+  "input": "token/ABCD-1234-EFGH-5678",
+  "group": "hide",
+  "must_hide": [
+   "ABCD-1234-EFGH-5678"
+  ],
+  "must_keep": [
+   "token/"
+  ]
+ },
+ {
+  "id": "c744p5:keep.path.key_folder.index_plain.3",
+  "source": "c744p5",
+  "input": "src/token/index.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "src/token/index.ts"
+  ]
+ },
+ {
+  "id": "c744p5:keep.path.key_folder.reset_plain.4",
+  "source": "c744p5",
+  "input": "auth/password/reset.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "auth/password/reset.ts"
+  ]
+ },
+ {
+  "id": "c744p5:hide.yaml_nv.value_first.diff_block_blank_line.grep_prefix.5",
+  "source": "c744p5",
+  "input": "k.yaml:1:+- value: |\nk.yaml:2:+    Qz7fAkEp9Lm\nk.yaml:3:+\nk.yaml:4:+    more\nk.yaml:5:+  name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p5:hide.yaml_nv.value_first.diff_block_blank_line.n_prefix.6",
+  "source": "c744p5",
+  "input": "3:+- value: |\n4:+    Qz7fAkEp9Lm\n5:+\n6:+    more\n7:+  name: DB_PASSWORD\n",
+  "group": "hide",
+  "must_hide": [
+   "Qz7fAkEp9Lm"
+  ],
+  "must_keep": [
+   "DB_PASSWORD"
+  ]
+ },
+ {
+  "id": "c744p6:hide.path.key_folder.plausible_words_only.1",
+  "source": "c744p6",
+  "input": "token/Hunter2-invented-000",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2-invented-000"
+  ],
+  "must_keep": [
+   "token/"
+  ]
+ },
+ {
+  "id": "c744p6:hide.path.key_folder.plausible_words_only_2.2",
+  "source": "c744p6",
+  "input": "password/Tiger-Monkey-42",
+  "group": "hide",
+  "must_hide": [
+   "Tiger-Monkey-42"
+  ],
+  "must_keep": [
+   "password/"
+  ]
+ },
+ {
+  "id": "c744p6:hide.path.key_folder.repeated_version_capitals.3",
+  "source": "c744p6",
+  "input": "token/K7M2-P9Q4-R3T8",
+  "group": "hide",
+  "must_hide": [
+   "K7M2-P9Q4-R3T8"
+  ],
+  "must_keep": [
+   "token/"
+  ]
+ },
+ {
+  "id": "c744p6:hide.path.key_folder.version_capitals_no_known_word.4",
+  "source": "c744p6",
+  "input": "token/K7M2-Tiger9-R3T8",
+  "group": "hide",
+  "must_hide": [
+   "K7M2-Tiger9-R3T8"
+  ],
+  "must_keep": [
+   "token/"
+  ]
+ },
+ {
+  "id": "c744p6:keep.path.key_folder.json_v2.5",
+  "source": "c744p6",
+  "input": "token/JsonV2Parser.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "token/",
+   ".ts"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:hide.path.mixed_value_folder.1",
+  "source": "c744p7",
+  "input": "src/token/Zk7Qm2Xv9Tb4/a.ts",
+  "group": "hide",
+  "must_hide": [
+   "Zk7Qm2Xv9Tb4"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "c744p7:hide.path.mixed_value_file_after_key_folder.2",
+  "source": "c744p7",
+  "input": "private_key/Wq2Zm8Xt5Vb1.txt",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "c744p7:hide.path.key_word_in_file_name.3",
+  "source": "c744p7",
+  "input": "tmp/token-Kx8Lm2Qv7.json",
+  "group": "hide",
+  "must_hide": [
+   "Kx8Lm2Qv7"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.4",
+  "source": "c744p7",
+  "input": "auth/WebAuthn4JRegistration.java",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "auth/WebAuthn4JRegistration.java"
+  ]
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.5",
+  "source": "c744p7",
+  "input": "auth/VerifyEmail2FAController.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "auth/VerifyEmail2FAController.ts"
+  ]
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.6",
+  "source": "c744p7",
+  "input": "secret/ESP32_S3_DevKitC1.ino",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "secret/"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.7",
+  "source": "c744p7",
+  "input": "secret/SecretManagerV1Beta1Client.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "secret/",
+   ".ts"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.8",
+  "source": "c744p7",
+  "input": "secrets/aws_secretsmanager_v2.tf",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "secrets/",
+   ".tf"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.9",
+  "source": "c744p7",
+  "input": "secret/externalsecret-v1beta1.yaml",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "secret/",
+   ".yaml"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.10",
+  "source": "c744p7",
+  "input": "secret/sealed-secret-crd-v0.24.5.yaml",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "secret/",
+   ".yaml"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.11",
+  "source": "c744p7",
+  "input": "secret/rotate90Days.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "secret/",
+   ".ts"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.12",
+  "source": "c744p7",
+  "input": "secret/kv2_engine.hcl",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "secret/",
+   ".hcl"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.13",
+  "source": "c744p7",
+  "input": "password/argon2id.md",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "password/",
+   ".md"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.14",
+  "source": "c744p7",
+  "input": "password/Pbkdf2Hasher.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "password/",
+   ".ts"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.15",
+  "source": "c744p7",
+  "input": "password/bcrypt12.md",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "password/",
+   ".md"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.16",
+  "source": "c744p7",
+  "input": "password/reset_step2.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "password/",
+   ".ts"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.17",
+  "source": "c744p7",
+  "input": "password/resetFlow01.cy.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "password/",
+   ".ts"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.18",
+  "source": "c744p7",
+  "input": "password/test_scrypt_n16384.py",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "password/",
+   ".py"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.19",
+  "source": "c744p7",
+  "input": "password/zxcvbn-v4.4.2.js",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "password/",
+   ".js"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.20",
+  "source": "c744p7",
+  "input": "password/CommonPasswords10k.txt",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "password/",
+   ".txt"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.reader_harmless.21",
+  "source": "c744p7",
+  "input": "x = access_token_Ttl30Seconds",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "x = access_token_Ttl30Seconds"
+  ]
+ },
+ {
+  "id": "c744p7:hide.prefix.digitalocean.22",
+  "source": "c744p7",
+  "input": "export DO=dop\u005fv1_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "group": "hide",
+  "must_hide": [
+   "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "c744p7:hide.prefix.supabase.23",
+  "source": "c744p7",
+  "input": "key sbp\u005f0123456789abcdef0123456789abcdef01234567 here",
+  "group": "hide",
+  "must_hide": [
+   "0123456789abcdef0123456789abcdef01234567"
+  ],
+  "must_keep": []
+ },
+ {
+  "id": "c744p7:keep.path.camel_vendor_name.24",
+  "source": "c744p7",
+  "input": "token/Paypal3Checkout.ts",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "token/",
+   ".ts"
+  ],
+  "note": "C744 label rule: a name below a secret label is hidden unless made only of common code words (digits, case and short names are no exception); over-hiding accepted"
+ },
+ {
+  "id": "c744p7:keep.path.ticket_number_with_known_word.25",
+  "source": "c744p7",
+  "input": "auth/Aop1361AuthTest.kt",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "auth/Aop1361AuthTest.kt"
+  ]
+ },
+ {
+  "id": "c744p7:hide.path.camel_passphrase.26",
+  "source": "c744p7",
+  "input": "token/TigerMonkey42",
+  "group": "hide",
+  "must_hide": [
+   "TigerMonkey42"
+  ],
+  "must_keep": [
+   "token/"
+  ],
+  "note": "C744 label rule: a passphrase below a label is hidden"
  }
 ]

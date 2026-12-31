@@ -1,4 +1,4 @@
-// The search error row's stderr sample is redacted (through control characters) before it is cut; with full steps off by EITHER switch the
+// The search error row keeps no program text (C744: its length, error class and HTTP status only); with full steps off by EITHER switch the
 // self-evaluation prompt lists the off-form step labels (no command text). Synthetic secrets only.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -15,10 +15,23 @@ for (const [name, err] of [['a URL credential across code point 300', 'e'.repeat
   test(`search error row: stderr_sample holds no half of ${name}`, async ($, on) => {
     const h = host(on, { search: () => ({ exitCode: 1, stdout: '', stderr: err }) })
     await spawn($, 'review the domain shift python port for parity bugs')
-    const rows = h.rows().filter((r: any) => 'stderr_sample' in r)
+    const rows = h.rows().filter((r: any) => r.location === 'mod.search')
     expect(rows.length > 0).toBe(true)
     expect(leaks(JSON.stringify(rows))).toEqual([])
   })
+
+// C744 (reading of 47e4ff04): the error rows of the main and the sub-agent search keep a closed error word and the length of the program's
+// text, never the text (the log sits in the user's repository)
+test('search error rows: no program text, only its length, error class and HTTP status', async ($, on) => {
+  const err = 'boom password=Hunter2-invented-0000 {"error":{"code":"server_error","status":502,"message":"x"}}'
+  const h = host(on, { search: () => ({ exitCode: 1, stdout: '', stderr: err }) })
+  await spawn($, 'review the domain shift python port for parity bugs')
+  await submit($, 'please review the parser and the band for parity bugs today')
+  const rows = h.rows().filter((r: any) => r.location === 'mod.search')
+  expect(rows.length >= 2).toBe(true)  // the sub-agent's and the main prompt's
+  expect(JSON.stringify(rows)).not.toMatch(/Hunter2|boom|stderr_sample/)
+  expect(rows.every((r: any) => r.stderr_chars > 0 && r.error_class === 'server_error' && r.http_status === 502)).toBe(true)
+})
 
 for (const how of ['env', 'server'])
   test(`self-evaluation prompt: full steps off by the ${how} switch -> the off-form labels, no command text`, async ($, on) => {
@@ -43,4 +56,14 @@ test('/ace-search: a control-split secret in the typed query is never sent', asy
   const k: any = { args: `deploy key ${KA}\x00${KB}`, cli: async (_a: string[], o?: { stdin?: string }) => { sent.push(o?.stdin ?? ''); return { exitCode: 0, stdout: '{"similar_patterns":[]}', stderr: '' } } }
   await searchCmd({}, k)
   expect(leaks(sent.join('\n'))).toEqual([])
+})
+
+// C744 (review of e16e5013): a server answer that carries an error STRING (exit 0) is logged as ONE closed word with its length, never the text
+test('search error row: a string error from the server is a closed word, never the text', async ($, on) => {
+  const h = host(on, { search: () => ({ exitCode: 0, stdout: JSON.stringify({ error: 'boom password=Hunter2-invented-0000 at /srv/x' }) }) })
+  await submit($, 'please review the parser and the band for parity bugs today')
+  const rows = h.rows().filter((r: any) => r.location === 'mod.search')
+  expect(rows.length > 0).toBe(true)
+  expect(JSON.stringify(rows)).not.toMatch(/Hunter2|boom|\/srv\/x/)
+  expect(rows.every((r: any) => r.error === 'server_error' && r.error_chars > 0)).toBe(true)
 })

@@ -7,7 +7,8 @@ import { APPEND_SH } from './sh'
 import { sha256Hex } from './cohort'
 import { switchOff } from './switches'
 import { shapeTask } from './paste'
-import { deepRedact, redact, redactSafe } from './redact'  // secret redaction (redactSafe: also through control characters): lib/redact.ts (rules: lib/redact_rules.ts)
+import { deepRedact, redact, redactSafe } from './redact'
+import { cleanName } from './clean'  // secret redaction (redactSafe: also through control characters): lib/redact.ts (rules: lib/redact_rules.ts)
 
 // ---------- ace_after_task ----------
 // no words of one language: a question or a list/show request is judged by its work (hasSubstantialWork), in every language alike;
@@ -42,7 +43,7 @@ export const hasSubstantialWork = (tools: ToolRec[]) =>
   tools.length >= MIN_RESEARCH_CALLS || tools.some(t => DELEGATING.has(t.tool) || STATE_CHANGING.some(s => t.tool.includes(s)))
 
 // One trajectory step, summarized when the call settles (results can be huge; Python keeps them in sqlite).
-const base = (p: any) => redactSafe(dropTrailingSlashes(String(p ?? 'unknown file')).split('/').pop() ?? '')
+const base = (p: any) => cleanName(dropTrailingSlashes(String(p ?? 'unknown file'))).split('/').pop() ?? ''  // C744: the base of THE cleaned path (lib/clean.ts)
 // cuts by code point (never a lone surrogate at the cut); n code points fit in 2n units, so only those are read
 const cpHead = (s: string, n: number) => s.length > n ? cpSlice(s.slice(0, 2 * n), n) : s
 const cut = (s: string, n: number) => { const h = cpHead(s, n); return h.length < s.length ? h + '...' : s }
@@ -375,7 +376,7 @@ function stepStatus(tool: string, input: any, res: any, isError: boolean, denied
 function stepKey(tool: string, input: any): { key: string; dec: boolean } {
   if (tool === 'Bash') { const [, dec, k] = bashStep(input?.command); return { key: `Bash:${k}`, dec } }
   const path = input?.file_path || input?.notebook_path
-  return { key: FILE_TOOLS.includes(tool) && path ? `file:${redactSafe(String(path))}` : tool, dec: DECISIVE_TOOLS.includes(tool) || mcpWrites(tool) }
+  return { key: FILE_TOOLS.includes(tool) && path ? `file:${cleanName(String(path))}` : tool, dec: DECISIVE_TOOLS.includes(tool) || mcpWrites(tool) }
 }
 
 // success is False only for an unrecovered failed decisive step (a LATER ok step with the same key recovers it) or a
@@ -458,10 +459,13 @@ const TOOL_INPUT_KEYS: Record<string, string[]> = {
 // fallback); a new metadata key Claude Code adds to the event would pass for them until it is listed here.
 const EVENT_KEYS = new Set(['tool', 'agentId', 'agent_id', 'toolUseId', 'tool_use_id', 'consent', 'requestMeta', 'request_meta',
   'sessionId', 'session_id', 'toolName', 'tool_name', 'hookEventName', 'hook_event_name', 'permissionMode', 'permission_mode'])
+const PATH_KEYS = ['file_path', 'notebook_path', 'path']
 const stepInput = (tool: string, input: any) => {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return deepRedact(input ?? null)
   const allow = ownGet(TOOL_INPUT_KEYS, tool)
-  return deepRedact(Object.fromEntries(Object.entries(input).filter(([k]) => allow ? allow.includes(k) : !EVENT_KEYS.has(k))))
+  const out = deepRedact(Object.fromEntries(Object.entries(input).filter(([k]) => allow ? allow.includes(k) : !EVENT_KEYS.has(k))))
+  for (const k of PATH_KEYS) if (typeof input[k] === 'string' && out && typeof out === 'object' && k in out) out[k] = cleanName(input[k])  // C744: the same cleaned path as the action
+  return out
 }
 // What the model saw: the result's text when there is one, else the structured result (resultView: named fields only); a denial is its message.
 const hasText = (text?: string) => typeof text === 'string' && !!text
@@ -597,8 +601,6 @@ export function toolRec(tool: string, input: any, res: any, isError: boolean, de
 }
 
 // ---------- ace_after_task + trace_truncate ----------
-const EFFORT_WEIGHT: Record<string, number> = { auto: 1, low: 1, normal: 1, high: 1.5, xhigh: 2, max: 2 }
-export const effortWeight = (level: string) => ownGet(EFFORT_WEIGHT, level) ?? 1
 
 // Full steps (no per-step cut, no step-count cap; the server sets its own budgets). ONE hard safety cap against MiB monsters,
 // in pyDumps bytes (ensure_ascii: chars = bytes): env ACE_TRACE_HARD_CAP_BYTES, default 4 MiB (under ace_trace_queue MAX_FILE 5 MiB).
@@ -755,7 +757,7 @@ export function trimPayloads(recs: ToolRec[], budget: number, bytes: number): Bu
 const EVIDENCE_SOURCE = { none: 'none', model: 'self_eval', tokens: 'token', both: 'both' } as const
 export function buildTrace(a: {
   userPrompt: string; tools: ToolRec[]; answer: string; playbookUsed: string[]; agentType: string; tsid?: string; agentId?: string
-  parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; shownSearches?: unknown; renderVariant?: string; renderControlPct?: number; effort: string; git?: any
+  parentTaskId?: string; retrievalId?: string; appliedLogIds: number[]; shownSearches?: unknown; renderVariant?: string; renderControlPct?: number; git?: any
   conversationId?: string
   voteScopeOn?: boolean  // 8.4.5: the server advertised vote_scope: evidenced votes carry the marker too
   downvote?: number[]  // the previous main task's evidenced ids after a user rejection
@@ -798,7 +800,7 @@ export function buildTrace(a: {
   }
   if (a.tsid) trace.session_id = a.tsid
   if (a.continuationOf) trace.continuation_of = { task_session_id: a.continuationOf.task_session_id, seq: a.continuationOf.seq }
-  if (a.renderVariant) { trace.render_variant = a.renderVariant; trace.render_path = 'mod'; trace.render_control_pct = a.renderControlPct ?? 0 } // §31: only when known; 8.2.1: which chain rendered
+  if (a.renderVariant) { trace.render_variant = a.renderVariant; trace.render_control_pct = a.renderControlPct ?? 0 } // §31: only when known; 8.2.1: which chain rendered
   if (a.conversationId) trace.conversation_id = a.conversationId.slice(0, 512) // §31: the stable CC session id
   if (a.interactive !== undefined) trace.interactive = a.interactive  // 8.2.2: session.start isInteractive, never defaulted
   if (a.promptOrigin !== undefined) trace.prompt_origin = a.promptOrigin.slice(0, 64)  // the first prompt's origin.kind
@@ -830,8 +832,6 @@ export function buildTrace(a: {
   const tae = a.taskAnswerEnd  // 8.4.22: its own field, outside the user_messages total: it never pushes out one of his texts
   if (typeof tae === 'string' && tae.trim() && [...tae].length <= ANSWER_END_MAX) trace.task_answer_end = tae
   if (a.userMessagesOmitted) trace.user_messages_omitted = (trace.user_messages_omitted ?? 0) + a.userMessagesOmitted  // 8.4.21: nothing when absent or empty
-  trace.effort_level = a.effort
-  trace.effort_weight = effortWeight(a.effort)
   // server "144": GitContext.commit_hash is REQUIRED (git {} / {session_commits: []} / null hash = 422, the whole trace lost): no hash, no git key
   if (typeof a.git?.commit_hash === 'string' && a.git.commit_hash) trace.git = a.git
   if (a.answer) trace.result.summary = a.fullSteps === false ? cpSlice(redactSafe(a.answer), a.legacySummaryCap ?? 2000)
@@ -992,7 +992,7 @@ if queue:
         qdir=os.path.join(q['root'],'trace-queue')
         if '--idempotency-key' in cmds:  # keyed: the sender's argv says so, not the fallback behind it
             with open(own) as f:
-                held=Q.hold(qdir,q['id'],json.load(f),q['meta'],on=q.get('on',True))
+                held=Q.hold(qdir,q['id'],json.load(f),q['meta'],on=q.get('on',True),clean=True)
     except Exception:
         pass
 res=trace+'.result'
@@ -1034,7 +1034,7 @@ if queue:
                 f.seek(cut or 0)  # judge only the sender that made the last attempt (ace-cli after the engine's exit 3)
                 out=f.read().decode('utf-8','replace')
             at=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())
-            for r in Q.settle(qdir,q['id'],body,q['meta'],code,out,on=q.get('on',True),keyed='--idempotency-key' in (cmds if cut is None else fb),held=held):
+            for r in Q.settle(qdir,q['id'],body,q['meta'],code,out,on=q.get('on',True),keyed='--idempotency-key' in (cmds if cut is None else fb),held=held,clean=True):
                 rows.append(json.dumps(dict(timestamp=at,**r,session_id=q['meta'].get('session_id'),source='mod')))
         else:
             Q.release(qdir,q['id'],held)
@@ -1056,7 +1056,10 @@ except Exception:
 if code!=0 and errlog:
     try:
         os.makedirs(os.path.dirname(errlog),exist_ok=True)
-        with open(res,errors='replace') as f, open(errlog,'a') as g:
+        if os.path.exists(errlog) and os.path.getsize(errlog)>5242880:
+            os.replace(errlog,errlog+'.1')
+        with open(res,errors='replace') as f, os.fdopen(os.open(errlog,os.O_WRONLY|os.O_CREAT|os.O_APPEND,0o600),'a') as g:
+            os.chmod(errlog,0o600)
             g.write('ace-cli learn (mod) exit %d: %s'%(code,f.read()[-500:])+chr(10))
     except OSError:
         pass
@@ -1090,5 +1093,4 @@ export function detachedLearnArgv(j: { learnArgv: string[]; trace: string; lock:
 
 // ace_after_task._delegated_running (§16 P2): a running subagent/workflow of this task defers the main learn.
 // Monitors, shells, teammates, crons are long-lived and never defer.
-export const delegatedRunning = (bg: unknown): boolean => Array.isArray(bg)
-  && bg.some((b: any) => b && typeof b === 'object' && (b.type === 'subagent' || b.type === 'workflow') && b.status === 'running')
+export const deferringEntry = (b: any): boolean => !!b && typeof b === 'object' && (b.type === 'subagent' || b.type === 'workflow') && b.status === 'running'

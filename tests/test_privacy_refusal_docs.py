@@ -37,7 +37,7 @@ def test_architecture_names_the_tool_call_deny_not_every_permission_rule():
     assert "PreToolUse command hook" in ARCH
 
 
-ACTION_PRIVACY = ("with full steps on, the search during work sends the redacted command, up to 400 characters; "
+ACTION_PRIVACY = ("with full steps on, the search while an action runs, for the next steps sends the redacted command, up to 400 characters; "
                   "with full steps off it sends the command's first word and the beginning of the task text, as before; "
                   "never the rest of the command")
 
@@ -64,7 +64,7 @@ def test_readme_and_architecture_state_the_trivial_rule():
 
 
 def _work_bullet():
-    return " ".join(README.split("- **The search during work**", 1)[1].split("\n- **", 1)[0].split())
+    return " ".join(README.split("- **The search while an action runs, for the next steps**", 1)[1].split("\n- **", 1)[0].split())
 
 
 def test_readme_says_the_first_command_is_sent_whether_or_not_the_task_is_learned():
@@ -144,7 +144,7 @@ def test_readme_and_architecture_say_the_search_during_work_runs_before_the_deci
     flat = _flat(README)
     assert ("The query is sent when the step starts, before Claude Code decides whether the command may run, so a command that "
             "is then refused, or that you decline, has still been sent as that redacted query (or, with full steps off, as its first word).") in flat
-    assert ("This is about the step in the task trace: the search during work, where the server offers it, has sent its query "
+    assert ("This is about the step in the task trace: the search while an action runs, for the next steps, where the server offers it, has sent its query "
             "before that decision (see that bullet).") in flat
     assert ("starts before `next(e)`, so before the permission decision: a command that is then refused or declined has still been "
             "sent as its redacted query (with full steps off, as its first word).") in _flat(ARCH)

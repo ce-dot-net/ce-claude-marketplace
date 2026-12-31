@@ -53,3 +53,11 @@ test('replaces doctor_line: only plain reason words are printed and a future row
   const out = await line({ 'ace-relevance.jsonl': rows })
   expect(out.endsWith(' · expired 0 · lost 10 (unknown 9, gave_up 1)')).toBe(true)
 })
+
+// C744: a queued trace written by an older version is dropped unsent (learn_lost old_version_dropped): the delivery line counts them in plain words
+test('C744 delivery line: traces of an older version dropped unsent are counted', async () => {
+  const row = (trace_id: string, reason: string) => ({ event: 'learn_lost', reason, trace_id, timestamp: iso(NOW - 100) })
+  const out = await line({ 'ace-relevance.jsonl': [row('a', 'old_version_dropped'), row('b', 'old_version_dropped'), row('c', 'rejected')] })
+  expect(out).toContain('lost 3')
+  expect(out).toContain('dropped unsent (written by an older version) 2')
+})

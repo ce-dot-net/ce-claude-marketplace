@@ -106,9 +106,10 @@ def test_adr_render_variant_reaches_the_server():
 
 
 def test_adr_effort_is_stored_not_evaluated():
-    # round 6: server inventory (types.py:354): stored, not evaluated yet (the old "dropped server-side" was wrong)
+    # round 6: server inventory (types.py:354): stored, not evaluated (the old "dropped server-side" was wrong)
+    # next version: the mod no longer sends them; the ADR keeps the history and says so
     t = ADR.read_text()
-    assert re.search(r"effort_(?:level|weight)[^\n]*stores them[^\n]*does not evaluate", t)
+    assert re.search(r"effort_(?:level|weight)[^\n]*stored them without evaluating[^\n]*no longer sent", t)
     assert not re.search(r"effort_(?:level|weight)[^\n]*dropped server-side", t)
 
 

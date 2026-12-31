@@ -128,13 +128,14 @@ def world(tmp_path):
 
 
 def _send_that_times_out(w, trace):
-    """One keyed send cut off after 3 s, then the queue's verdict (the mod child's own limit is 310 s: too long to wait for)."""
+    """One keyed send cut off after 3 s, then the queue's verdict (the mod child's own limit is 310 s: too long to wait for). It stands in for
+    the mod's launcher, which marks the entry as a trace the mod built and cleaned (clean=True, C744); unmarked, the replay drops it."""
     code = ("import json,sys,uuid; sys.path.insert(0, sys.argv[1]); import ace_cli, ace_trace_queue as Q, plugin_data_dir\n"
             "from ace_relevance_logger import log_event\n"
             "trace, qid = json.loads(sys.argv[2]), uuid.uuid4().hex\n"
             "m = {'org': 'org_fake', 'project': 'prj_fake', 'retrieval_id': None, 'applied_log_ids': [], 'hook': 'Stop', 'agent_type': 'main'}\n"
             "rc, out, keyed = ace_cli.learn_once(trace, org=m['org'], project=m['project'], timeout=3, hook_event_name='Stop', idempotency_key=qid)\n"
-            "for r in Q.settle(str(plugin_data_dir.data_root() / 'trace-queue'), qid, trace, m, rc, out, keyed=keyed):\n"
+            "for r in Q.settle(str(plugin_data_dir.data_root() / 'trace-queue'), qid, trace, m, rc, out, keyed=keyed, clean=True):\n"
             "    log_event(r.pop('event'), **r)\n")
     p = subprocess.run([sys.executable, "-c", code, str(w.plugin / "shared-hooks" / "utils"), json.dumps(trace)],
                        cwd=str(w.proj), env=w.env(), capture_output=True, text=True, timeout=180)

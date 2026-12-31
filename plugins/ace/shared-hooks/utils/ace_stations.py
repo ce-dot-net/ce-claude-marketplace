@@ -142,7 +142,7 @@ def main_tasks(rows, start, end=None, excludes=(), grace_minutes=60):
     for t, _, r in tr:
         if not excluded(t) and (limit is None or t <= limit) and r.get('task_session_id') in keep:
             by[r['task_session_id']].append((t, r))
-    out = {}
+    out, absorbed = {}, {}
     for tid in tasks:
         kinds, execs = collections.defaultdict(list), []
         for t, r in by[tid]:
@@ -152,6 +152,8 @@ def main_tasks(rows, start, end=None, excludes=(), grace_minutes=60):
                 kinds[CLASSES[1] if r.get('partial') else CLASSES[0]].append(r)
             elif ev in _KIND_EVENT and is_main(r):
                 kinds[_KIND_EVENT[ev]].append(r)
+            elif ev == 'task_absorbed' and isinstance(r.get('into'), str):
+                absorbed[tid] = r['into']
         cls = next((c for c in CLASSES if c in kinds), CLASSES[-1])
         full, part = [x for x in execs if not x.get('partial')], [x for x in execs if x.get('partial')]
         last = full[-1] if cls == CLASSES[0] else part[-1] if cls == CLASSES[1] else None
@@ -165,6 +167,12 @@ def main_tasks(rows, start, end=None, excludes=(), grace_minutes=60):
                     # deferred true as well when a deferred task is learned before its notification). A row with deferred true and no partial is
                     # the full learn after the background work (turn.ts:665): a full end
                     'interim': last is not None and all(x.get('partial') for x in execs)}
+    # a prompt typed into a running turn and taken into it (task_absorbed {into}) ends with that task: its end class, end row and use are the host's
+    # (a host whose first search is not in the window is not known here: the absorbed id keeps its own class)
+    for tid, into in absorbed.items():
+        h = out.get(into)
+        if h is not None and into != tid:
+            out[tid].update({k: h[k] for k in ('cls', 'last', 'used', 'interim', 'skip')})
     return out
 
 

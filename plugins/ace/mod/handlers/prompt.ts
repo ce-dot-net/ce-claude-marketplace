@@ -1,12 +1,13 @@
 // prompt.submit: the main search -> cohort render -> inject, the patterns-used state, the rejection downvote,
 // the status line and session title.
 import { python } from '../commands/py'
+import { closedError, closedText } from '../lib/clean'
 import { readJson, readText, rm, writePrivate } from '../io/fs'
 import { endRow, nowIso, relLog, renderStats, searchRow, serverFields, skipLog } from '../io/log'
 import { SEARCH_MS, headSha, search, sizeClass } from '../io/spawn'
 import { heldSince, noteDeadAuth } from '../io/auth'
 import { type Answer, answerGate, castReaction, noteAnswerGate, noteReactionSeen, noteReactionSkipped, readAnswers, readTarget, refuseReaction, resetAnswers, resolveTarget } from '../io/reaction'
-import { type Load, type Sess, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, readState, searchOrigin, unresolvedEnabled, updateState, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
+import { type Load, type Sess, loadTools, pendingMatches, readSeen, weakRejectionAnnounced, contextDropReset, conversationArm, injects, noteVisible, visibleIds, clearDeferred, dataRoot, clearTools, cohortEnv, deferredAnchor, disabled, downvoteEnabled, ensure, followupMode, followupTargetFile, pendingFollowupFile, notePrompt, pendingFile, pendingFile830, pendingHead, readState, searchOrigin, unresolvedEnabled, updateState, voteScopeEnabled, uuid, type HookArgs } from '../io/state'
 import { type Cohort } from '../lib/cohort'
 import { FRAMING_LINE, REJECTION_PREV_MAX_AGE_S, evalStats, injectedContents } from '../lib/evidence'
 import { HINT_LINE } from '../lib/declare'
@@ -17,7 +18,7 @@ import { type ReceiptCall, THROW, newReceiptCall, prepareForCall, settleCall } f
 import { endPending } from './action_trigger'
 import { type ShownScore, type StateUpdate, logIdsOf, mergeState, shownScoresOf, shownUpdate } from '../lib/state'
 import { redactSafe, redactedEmpty } from '../lib/redact'
-import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, wrapperOf, cpLen, cps, expandAbbreviations, isNoTaskCommand, originKindWord, skipReason, stripMachineWrapper, voterOrigin } from '../lib/text'
+import { LEARNED_MACHINE_ORIGINS, MACHINE_ORIGINS, isMachinePrompt, wrapperOf, cpLen, cps, expandAbbreviations, isNoTaskCommand, originKindWord, skipReason, stripMachineWrapper, voterOrigin } from '../lib/text'
 import { searchErrorLine, searchSummary, sessionTitle, statusLine, topDomains } from '../ui/status'
 import { humanPart } from '../lib/humanpart'
 import { unknownPasteShape } from '../lib/paste'
@@ -361,14 +362,19 @@ export async function onPrompt($: any, L: Load, e: any, call?: ReceiptCall): Pro
     if (!defer) {
       const old = (await readState($, s, 'main'))?.task_session_id
       await updateState($, L, s, 'main', u, true)
+      L.absorbSeen = undefined  // C744: a new main task: texts taken into an older task absorb nothing here
       await replaced('human_prompt', old)  // 8.4.18: written only once the state is really replaced (an error before it leaves the old task, whose end is its own)
       endPending($, L)  // a trigger-at-action answer still pending for the old task: one task_ended row when its search ends, never shown
       return
     }
     // round 6: a prefix hash, not the prompt (turn.start only compares); ponytail: one slot, of two queued prompts the first is not learned
     const prev = await readJson($, pendingFile(s))
-    if (prev) await replaced('pending_slot', slotId(prev), true)
-    return writePrivate($, pendingFile(s), JSON.stringify(pendingHead(text, pyDumps(mergeState(undefined, u)))))
+    if (prev) await endRow($, L, s, { event: 'task_replaced', by: 'pending_slot', task_session_id: slotId(prev), queued: true, into: typeof prev.into === 'string' ? prev.into : running })
+    // into: the running task this text was typed into (its end row names it when the text is absorbed, overwritten or still waiting at session end)
+    await writePrivate($, pendingFile(s), JSON.stringify({ ...pendingHead(text, pyDumps(mergeState(undefined, u))), into: running }))
+    // C744: the host took this text in before its search answered: absorbed now, with its lessons (not lost to a session-end row)
+    const head = pendingHead(text, ''), seen = (L.absorbSeen ?? []).find(x => x.into === running && pendingMatches(head, x.t))
+    if (seen !== undefined) { L.absorbSeen = (L.absorbSeen ?? []).filter(x => x !== seen); await absorbPending($, L, s, seen.t, 'engine') }
   }
   if (!defer) {
     // a message from another session closes a MACHINE task that is deferred or still open: learned as it stands first (handlers/turn.ts closeMachineTask)
@@ -384,6 +390,7 @@ export async function onPrompt($: any, L: Load, e: any, call?: ReceiptCall): Pro
     // own text it is in the same way. Whether it ran on its own or reached that turn is unknown here: learned = its task text, else it travels on (queue)
     else if (ownMid && !L.turnAnchor.get(e.turnId)) await queueOwnText($, L, s, text, tsid).catch(() => {})
     L.pendingMain = tsid
+    L.midTurnTask = midTurn ? tsid : undefined  // typed into a running turn bound to no task: its `before` is read again at its own turn start
     L.pendingWhy = undefined
     L.mainSeen = 0
     // a command the PERSON typed that opens a real task (it got this far: not skipped, a task state follows) is the person's prompt: the count starts
@@ -409,20 +416,21 @@ export async function onPrompt($: any, L: Load, e: any, call?: ReceiptCall): Pro
 
   const utext = machineKind ? body : e.text  // the task's own text: the inner text of a machine message
   const query = expandAbbreviations(redactSafe(body))  // a secret or a personal datum in the prompt never leaves in the search query
+  const before = await readSeen($, L, s).catch(() => undefined)  // the helper ids already running at this task's start (they never defer it)
   const head = headSha($, s.cwd).catch(() => null)  // 8.4.6: HEAD at task start, read while the search runs ('' = none)
   const origin = await searchOrigin($, L, s)
   const startMs = await $.clock.now()  // the search row's start_ms: this hook's clock (epoch ms) as the search starts
   const sr = await search($, s, query, tsid, SEARCH_MS, tsid, origin, L)  // notePrompt ran first: the count includes this prompt
   if (!sr.resp) {
-    await save({ tsid, userPrompt: utext, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, nonVoter: nonVoter || undefined, taskAnswerEnd: answerEnd, rendered: '' })  // nothing rendered: no label (§31 omit); '' = no re-inject copy
-    await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.search', budget_ms: SEARCH_MS, size_class: sizeClass(L), error: sr.error ?? null, stderr_sample: sr.stderr, pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, project_id: s.project, task_session_id: tsid, hook_ms: await $.clock.now() - t0, source: 'mod' })
+    await save({ tsid, userPrompt: utext, hook: 'UserPromptSubmit', startHead: (await head) ?? '', before, promptId, taskOrigin: machineKind, nonVoter: nonVoter || undefined, taskAnswerEnd: answerEnd, rendered: '' })  // nothing rendered: no label (§31 omit); '' = no re-inject copy
+    await relLog($, s, { timestamp: await nowIso($), event: 'error', hook: 'UserPromptSubmit', location: 'mod.search', budget_ms: SEARCH_MS, size_class: sizeClass(L), ...closedError(sr.error), ...(sr.stderrClosed ?? closedText(sr.stderr)), pin_failed: sr.pinFailed || undefined, pin_ms: sr.pinMs, session_id: s.sessionId, project_id: s.project, task_session_id: tsid, hook_ms: await $.clock.now() - t0, source: 'mod' })
     $.ui.log(searchErrorLine(sr.error, sr.stderr))
     return withEval([])
   }
   await contextDropReset($, L, s)  // 8.4.5: a context drop (a compaction session.compact did not report) starts a new segment
   const r = await renderArm($, L, sr.resp, 'ace-patterns', 'agent-type="main"', s, await visibleIds($, s, 'main'))
   await noteVisible($, L, s, 'main', r.ids)
-  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', promptId, taskOrigin: machineKind, nonVoter: nonVoter || undefined, taskAnswerEnd: answerEnd,
+  await save({ ids: r.ids, retrievalId: sr.resp.retrieval_id || null, rlog: r.rlog, shown: shownUpdate(sr.resp.retrieval_id, r, sr.engine === 'cache'), scores: [...shownScoresOf(r), ...(r.renderedScores ?? [])], renderedShown: r.renderedShown, renderedCredit: r.renderedCredit, renderedContents: r.renderedContents, renderedCached: sr.engine === 'cache', tsid, userPrompt: utext, rendered: r.rendered, hook: 'UserPromptSubmit', startHead: (await head) ?? '', before, promptId, taskOrigin: machineKind, nonVoter: nonVoter || undefined, taskAnswerEnd: answerEnd,
     ...armState(r), contents: injectedContents(r.patterns, r.ids), evalStats: evalStats(r.patterns, sr.resp.similar_patterns || []) })
   const receipt = await prepareForCall($, call, s, { rid: sr.resp.retrieval_id, origin: 'prompt', ids: (r as any).ids ?? [], rlog: (r as any).rlog ?? {}, tsid })  // memory only; promptSubmit settles it
   const returned = sr.resp.similar_patterns || []
@@ -455,4 +463,39 @@ export async function promptSubmit($: HookArgs<'prompt.submit'>[0], L: Load, e: 
   // awaited step; never on its awaited path, never another call's note
   let res: any = THROW
   try { res = await next(out); return res } finally { void settleCall($, L, call, res) }
+}
+
+// prompt.attachment queued_command (main, the engine's): the host took a queued text INTO the running turn (probe 2026-12-31: the event follows the end of the
+// running tool call, no turn.start follows). A waiting pending slot whose text it holds (its head hash, pendingMatches) is ABSORBED by the running task:
+// its search joins that task's state as one more search (shown_searches: its own retrieval_id and log ids -> trace shown_by_retrieval, settled by the server;
+// its new lessons with delivered_after = the steps done now, so only LATER steps credit them; the running task's own retrieval_id and log ids are kept), the
+// slot goes, and the pending id ends in ONE row task_absorbed {into}. Ids only, no consent gate (no text travels). A slot whose search had not finished when
+// the text was taken is not there yet: it ends at session end (handlers/session.ts).
+export async function absorbPending($: any, L: Load, s: Sess, text: string, origin?: string): Promise<void> {
+  if ((origin !== undefined && origin !== 'engine') || L.mainTurn === undefined) return
+  if (text.split('\n').some(l => isMachinePrompt(l, s.extraPrefixes))) return  // the same proof rule as a typed text's delivery (io/usermsg.ts noteQueuedCommand): a machine-looking line proves nothing
+  const pend = await readJson($, pendingFile(s))
+  // C744: the slot is not written yet (its search still runs): remember that the host took this text in; the slot absorbs when it is written
+  if (!pend || !pendingMatches(pend, text)) {
+    const into = pend ? undefined : (await readState($, s, 'main'))?.task_session_id  // remembered for the running task only
+    if (typeof into === 'string' && into) L.absorbSeen = [...(L.absorbSeen ?? []), { t: text, into }].slice(-5)
+    return
+  }
+  let st: any
+  try { st = pyLoads(pend.state) } catch { return }
+  const host = await readState($, s, 'main'), into = host?.task_session_id, pid = st?.task_session_id
+  if (typeof into !== 'string' || !into || typeof pid !== 'string' || !pid || pid === into) return
+  const after = (await loadTools($, L, s, 'main').catch(() => [])).length
+  const rid = typeof st.retrieval_id === 'string' && st.retrieval_id ? st.retrieval_id : undefined
+  const ids: string[] = Array.isArray(st.pattern_ids) ? st.pattern_ids : []
+  const had = new Set<string>(Array.isArray(host.pattern_ids) ? host.pattern_ids : [])
+  const rl = st.retrieval_log_ids && typeof st.retrieval_log_ids === 'object' ? st.retrieval_log_ids : {}
+  const rlog = Object.fromEntries(ids.filter(id => !had.has(id) && Number.isInteger(num(rl[id]))).map(id => [id, num(rl[id])!]))  // the running task's own credit ids stay
+  const shown = Array.isArray(st.shown_searches) ? st.shown_searches.find((x: any) => x?.retrieval_id === rid) : undefined
+  const scores = rid && Array.isArray(st.shown_scores?.[rid]) ? st.shown_scores[rid] : undefined
+  await updateState($, L, s, 'main', { ids, rlog, after, expectTask: into, contents: st.pattern_contents ?? {},
+    ...(shown ? { shown: { retrieval_id: shown.retrieval_id, log_ids: (shown.log_ids ?? []).map((x: unknown) => num(x)).filter((x: unknown) => Number.isInteger(x)), ...(shown.cached === true ? { cached: true as const } : {}) } } : {}),
+    ...(scores ? { scores } : {}) })
+  await rm($, pendingFile(s))
+  await endRow($, L, s, { event: 'task_absorbed', task_session_id: pid, into, retrieval_id: rid ?? null, after_step: after })
 }

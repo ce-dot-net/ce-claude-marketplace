@@ -231,6 +231,10 @@ def load_graph(db_path, min_weight=2, max_edges=1500):
 # - The JSON blob is fully inline; the CDN is only needed for the JS renderer
 
 _CDN_SCRIPT = "https://unpkg.com/cytoscape@3.29.2/dist/cytoscape.min.js"
+# C744: subresource integrity of exactly that file (sha384 of the unpkg copy, identical to dist/cytoscape.min.js in the npm tarball
+# cytoscape-3.29.2.tgz); a changed or missing file is not run and the page says so instead of staying empty
+_CDN_SRI = "sha384-vKDpbchiENJgrT4a9JrbKAaqX3EYX5V4ba/znU7XxBJgjdE/LyG/6McGtRdnDOnl"
+_CDN_FAILED = "The graph library (cytoscape 3.29.2 from unpkg.com) could not be loaded or did not match its checksum; the graph cannot be drawn."
 
 
 def build_graph_html(graph_dict, project_name=None):
@@ -401,7 +405,7 @@ def build_graph_html(graph_dict, project_name=None):
 <div id="tooltip"></div>
 <div id="legend"><h4>Legend</h4><div id="legend-items"></div></div>
 
-<script src="{cdn}"></script>
+<script src="{cdn}" integrity="{sri}" crossorigin="anonymous" onerror="document.getElementById('cy').textContent = {failed_js}"></script>
 <script>
 // ── inline data (safely JSON-encoded) ──────────────────────────────────────
 var graphData = {graph_json};
@@ -668,6 +672,8 @@ applyFilters();
             if truncated_note else ""
         ),
         cdn=_CDN_SCRIPT,
+        sri=_CDN_SRI,
+        failed_js=_html.escape(json.dumps(_CDN_FAILED), quote=True),
         graph_json=graph_json,
         cy_json=cy_json,
         domains_json=domains_json,
@@ -697,7 +703,10 @@ def main(argv=None):
     g = load_graph(db, min_weight=a.min_weight, max_edges=a.max_edges)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(build_graph_html(g, project_name=a.name), encoding="utf-8")
+    # C744: the page holds pattern text: owner only (0600, an older 0644 page too)
+    with os.fdopen(os.open(str(out), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        os.chmod(str(out), 0o600)
+        f.write(build_graph_html(g, project_name=a.name))
     meta = g["meta"]
     hubs = sorted(g["nodes"], key=lambda n: n["degree"], reverse=True)[:5]
     print("ACE Knowledge Graph: %s (%s)" % (a.name or a.project, a.project))

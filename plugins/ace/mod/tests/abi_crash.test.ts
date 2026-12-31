@@ -28,7 +28,7 @@ test('engine exit 139: the crash line (never "no results"), no ace-cli fallback;
   expect(line(h, /local client/)).toBe('❌ [ACE] ' + CRASH(139))
   expect(h.logs.some((l: string) => /no results/.test(l))).toBe(false)
   expect(cli).toBe(0)
-  expect(h.rows().find((r: any) => r.error === 'native_crash')?.stderr_sample).toContain('exit 139')
+  expect(h.rows().find((r: any) => r.error === 'native_crash')?.stderr_chars).toBeGreaterThan(0)  // C744: the length, never the text ('exit 139')
   await submit($, 'second prompt, search must run again please')
   expect(engine).toBe(2)
 })

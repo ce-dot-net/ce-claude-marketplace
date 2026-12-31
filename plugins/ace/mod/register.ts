@@ -7,7 +7,7 @@ import { type Load, ensure, newLoad } from './io/state'
 import { sessionStart, sessionEnd } from './handlers/session'
 import { sessionCompact } from './handlers/compact'
 import { promptCompose } from './handlers/compose'
-import { promptSubmit } from './handlers/prompt'
+import { absorbPending, promptSubmit } from './handlers/prompt'
 import { classicUserPromptSubmit, classicStop, classicSubagentStop, classicPostTool } from './handlers/classic'
 import { turnStart, turnComplete } from './handlers/turn'
 import { agentSpawn } from './handlers/agent'
@@ -55,6 +55,11 @@ export const register: Register = (on) => {
 }
 // prompt.* (register above): the host's proof that a queued text was delivered into the running turn; the attachment is passed on unchanged, always
 async function promptAttachment($: any, L: Load, e: any, next: any) {
-  if (next.event === 'prompt.attachment') try { const s = await ensure($, L); if (s && typeof e.text === 'string') await noteQueuedCommand($, L, s, e.text, e.agentId === undefined, typeof e.origin?.kind === 'string' ? e.origin.kind : undefined) } catch { void noteSwallowed($, L, 'prompt.attachment') }
+  if (next.event === 'prompt.attachment') {
+    const kind = typeof e.origin?.kind === 'string' ? e.origin.kind : undefined
+    try { const s = await ensure($, L); if (s && typeof e.text === 'string') await noteQueuedCommand($, L, s, e.text, e.agentId === undefined, kind) } catch { void noteSwallowed($, L, 'prompt.attachment') }
+    // the same proof ends a waiting queued prompt's id: absorbed by the running task (handlers/prompt.ts absorbPending; ids only, no consent gate)
+    try { const s = await ensure($, L); if (s && typeof e.text === 'string' && e.agentId === undefined) await absorbPending($, L, s, e.text, kind) } catch { void noteSwallowed($, L, 'prompt.attachment') }
+  }
   return next(e)
 }

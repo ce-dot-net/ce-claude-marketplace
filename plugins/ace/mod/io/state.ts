@@ -75,9 +75,10 @@ export async function resolveSession($: any, cwd: string, L?: Load): Promise<Ses
     pluginVersion: typeof manifest?.version === 'string' && /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/.test(manifest.version) ? manifest.version : undefined }  // 8.4.24: on every relevance row (relLog)
 }
 // Per-load state, created in register (a reload starts over). What a learn needs is on disk: the F-080 state, the tool
-// records, a mid-turn prompt. Lost on a reload: the Stop effort, title, in-flight claims, pending late searches.
+// records, a mid-turn prompt. Lost on a reload: the title, in-flight claims, pending late searches.
 export type Inflight = { raw: any[]; gone: Set<any> }  // one main learn's taken typed texts (io/usermsg.ts settleTyped)
 export type Load = {
+  absorbSeen?: { t: string, into: string }[]   // C744: queued_command texts the host took into the running task (into) before their pending slot was written (memory only, at most 5; cleared when a new main task starts and at session end)
   lastCount?: number                            // patterns the newest server answer returned (size_class of a timeout row)
   health: Health                                // io/health.ts: mod_health counters of this load
   sess: Sess | null
@@ -94,7 +95,6 @@ export type Load = {
   pendingMain: string | null | undefined        // set by prompt.submit, bound to the next main turn.start
   pendingTitle: string | undefined              // classic.UserPromptSubmit answers it
   learnedTurns: Set<string>                     // turn.complete keys already learned: one learn per turn
-  stopEffort: string | undefined                // classic.Stop's effort for the turn.complete learn
   turnAnchor: Map<string, string | null>        // main turnId -> tsid (null = machine turn)
   tools: Map<string, ToolRec[]>                 // write-through cache of mod-tools-<key>.json; key: 'main' or agentId
   calls?: Map<string, CallSeen>                 // lib/refused.ts: tool.check / tool.judge verdict flags and `ran` by tool_use_id, until the call's tool.call ends
@@ -108,13 +108,16 @@ export type Load = {
   late: Map<string, { text: string; form: string }>  // agentId -> the search text (redacted) and its form word: a run whose prompt no hook can rewrite gets its patterns at its first tool call
   agentTypes: Map<string, string>               // agents this load saw spawn (a turn.start of one without state is a wake)
   earlyStart: Map<string, string>               // agentId -> turn.start text, heard before its agent.spawn settled
-  agentEffort: Map<string, string>              // classic.SubagentStop's effort for that agent's turn.complete
   reuseUsed: Set<string>                         // §32: `${entry}\0${agent}` already served to that agent
   mainSeen: number                              // item 4: main tool.call events of the current task (diagnostic: tools_mismatch)
   deadSeen?: number                             // 8.4.1: newest trace-queue/dead entry mtime io/auth.ts noteDeadAuth already read
   compacted: boolean                             // item A: a main compaction ran; prompt.compose re-adds the patterns
   ctxTokens?: { sid: string; t: number }        // 8.4.5: the context size ($.session.usage) at the last main prompt, per session id
-  stopDefer: string[] | null                    // classic.Stop: background task types while delegated work runs (§16 P2)
+  stopBg: { id: string | null; type: string; status: string }[] | null  // classic.Stop: the background_tasks entries (id null = none), read at the turn end
+  seenKey?: string                              // what the seen file holds for the session now (session id + sorted ids): an unchanged set is not written again
+  midTurnTask?: string                          // a task whose prompt was typed into a running turn bound to no task: turn.start reads its `before` again
+  seenSid?: string                              // the session id whose list seenRunning holds
+  seenRunning?: string[]                        // ids of the running subagent/workflow entries at the last main turn end (also in the session folder); undefined = unknown
   deferred: string | undefined                  // tsid of the main task whose learn waits for its delegated work
   handback: Map<string, string>                 // agentId -> last SubagentHandback message (§16 P1)
   queues: Map<string, Promise<unknown>>         // per state file: parallel hooks read-merge-write in turn
@@ -515,6 +518,25 @@ export async function takeFollowup($: any, s: Sess, carryingRid: string | null |
   if ((await followupMode($, s)) === 'off') return undefined
   return followupField(d)
 }
+// The ids of the subagent/workflow helpers running at the last main turn end (ids only, 0600): a task's `before` (state before_running) is this set at its
+// start, so a helper of an EARLIER task never defers it. undefined = unknown (no Stop yet in this folder): the task is decided as before. A session start begins empty.
+export const seenRunningFile = (s: Sess) => `${s.sdir}/seen-running.json`
+export async function readSeen($: any, L: Load, s: Sess): Promise<string[] | undefined> {
+  if (L.seenRunning && L.seenSid === s.sessionId) return L.seenRunning  // the cache holds one session's list: after /clear (a new id, same load) the new folder is read
+  const d = await readJson($, seenRunningFile(s)).catch(() => undefined)
+  if (!Array.isArray(d) || !d.every((x: unknown) => typeof x === 'string')) return undefined
+  L.seenKey = seenKey(s, d); L.seenSid = s.sessionId
+  return (L.seenRunning = d)
+}
+export const SEEN_MAX = 64, SEEN_ID_MAX = 100  // at most this many ids, each at most this long (a longer id is left out: its helper then counts as the task's own, as before)
+const seenKey = (s: Sess, ids: string[]) => `${s.sessionId}\0${[...ids].sort().join('\0')}`
+export async function noteSeen($: any, L: Load, s: Sess, all: string[]): Promise<void> {
+  const ids = all.filter(x => x.length <= SEEN_ID_MAX).slice(0, SEEN_MAX)
+  L.seenRunning = ids; L.seenSid = s.sessionId
+  const key = seenKey(s, ids)
+  if (L.seenKey === key) return
+  try { await writePrivate($, seenRunningFile(s), JSON.stringify(ids)); L.seenKey = key } catch { L.seenKey = undefined /* memory still holds it */ }
+}
 // §16 P2: the deferral survives a mod reload on disk (tsid only).
 export const deferFile = (s: Sess) => `${s.sdir}/learn-deferred`
 // 8.4.25: the ORIGINAL answer of a delegating task (its first Stop, deferred), kept local (0600, redacted, first 4000 code points) until the task is learned or dropped
@@ -552,9 +574,9 @@ export async function clearDeferred($: any, L: Load, s: Sess) {
 export type HookArgs<E extends EventName> = Parameters<Hook<E>>
 // Per-load state, fresh in each register (a reload starts over).
 export function newLoad(): Load {
-  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, stopEffort: undefined, learnedTurns: new Set(),
+  return { health: newHealth(), sess: null, env0: undefined, ctx: undefined, ctxCwd: undefined, ctxState: undefined, ctxLogged: false, verifying: undefined, reprobeGen: 0, pendingMain: undefined, pendingTitle: undefined, learnedTurns: new Set(),
     turnAnchor: new Map(), tools: new Map(), spawnPrompts: new Map(), placeholders: new Set(), late: new Map(), agentTypes: new Map(),
-    earlyStart: new Map(), agentEffort: new Map(), queues: new Map(),
-    stopDefer: null, deferred: undefined, handback: new Map(), reuseUsed: new Set(), compacted: false, mainSeen: 0,
+    earlyStart: new Map(), queues: new Map(),
+    stopBg: null, deferred: undefined, handback: new Map(), reuseUsed: new Set(), compacted: false, mainSeen: 0,
     humanPrompt: false, interactive: undefined, pendingLearns: new Set() }
 }

@@ -25,9 +25,9 @@
    "entry": [
     "mod/register.ts:22",
     "mod/handlers/session.ts:25",
-    "mod/handlers/session.ts:75",
+    "mod/handlers/session.ts:77",
     "mod/io/state.ts:62",
-    "mod/io/state.ts:148"
+    "mod/io/state.ts:150"
    ],
    "called_by": [
     {
@@ -36,34 +36,34 @@
     },
     {
      "who": "retrieval-inject, task-capture, feedback-votes, commands-ui (session record)",
-     "evidence": "mod/io/state.ts:148"
+     "evidence": "mod/io/state.ts:150"
     }
    ],
    "calls": [
     {
      "who": "delivery-queue",
      "what": "replay and sweep the learn queue at session start",
-     "evidence": "mod/handlers/session.ts:50"
+     "evidence": "mod/handlers/session.ts:52"
     },
     {
      "who": "delivery-queue",
      "what": "send show receipts left over",
-     "evidence": "mod/handlers/session.ts:47"
+     "evidence": "mod/handlers/session.ts:49"
     },
     {
      "who": "engine-cli-bridge",
      "what": "auto update, non-interactive only",
-     "evidence": "mod/handlers/session.ts:48"
+     "evidence": "mod/handlers/session.ts:50"
     },
     {
      "who": "commands-ui",
      "what": "register slash commands",
-     "evidence": "mod/handlers/session.ts:51"
+     "evidence": "mod/handlers/session.ts:53"
     },
     {
      "who": "commands-ui",
      "what": "refresh installed statusline copy",
-     "evidence": "mod/handlers/session.ts:38"
+     "evidence": "mod/handlers/session.ts:40"
     },
     {
      "who": "project-binding",
@@ -112,13 +112,13 @@
    "reads": [
     {
      "store": "file: plugin data session folders",
-     "evidence": "mod/io/health.ts:156"
+     "evidence": "mod/io/health.ts:196"
     }
    ],
    "writes": [
     {
      "store": "file: session heartbeat and registration markers",
-     "evidence": "mod/io/health.ts:94"
+     "evidence": "mod/io/health.ts:134"
     },
     {
      "store": "file: mod crash counter",
@@ -130,11 +130,11 @@
    "background": [
     {
      "what": "heartbeat file written on activity",
-     "evidence": "mod/io/health.ts:104"
+     "evidence": "mod/io/health.ts:146"
     },
     {
      "what": "old session folders swept",
-     "evidence": "mod/io/health.ts:216"
+     "evidence": "mod/io/health.ts:253"
     }
    ],
    "on_path": "supports: every station needs the hooks wired and a session record",
@@ -158,25 +158,25 @@
    "entry": [
     "mod/io/fs.ts:6",
     "mod/io/fs.ts:17",
-    "mod/io/log.ts:53",
+    "mod/io/log.ts:64",
     "shared-hooks/utils/ace_relevance_logger.py:23",
     "shared-hooks/utils/plugin_data_dir.py:95"
    ],
    "called_by": [
     {
      "who": "nearly every mod component",
-     "evidence": "mod/io/log.ts:53"
+     "evidence": "mod/io/log.ts:64"
     },
     {
      "who": "delivery-queue (python)",
-     "evidence": "shared-hooks/utils/ace_trace_queue.py:1319"
+     "evidence": "shared-hooks/utils/ace_trace_queue.py:1350"
     }
    ],
    "calls": [
     {
      "who": "/bin/sh",
      "what": "append or atomically write a file",
-     "evidence": "mod/io/log.ts:54"
+     "evidence": "mod/io/log.ts:65"
     },
     {
      "who": "redaction",
@@ -194,7 +194,7 @@
    "writes": [
     {
      "store": "file: <project>/.claude/data/logs/ace-relevance.jsonl",
-     "evidence": "mod/io/log.ts:54"
+     "evidence": "mod/io/log.ts:65"
     },
     {
      "store": "file: ~/.claude/plugins/data/ace-* (private files, 0600)",
@@ -206,7 +206,7 @@
    "background": [],
    "on_path": "supports: storage and measurement for all stations",
    "smell": [
-    "the same relevance log is written by a TypeScript writer and a Python writer: mod/io/log.ts:54, shared-hooks/utils/ace_relevance_logger.py:41"
+    "the same relevance log is written by a TypeScript writer and a Python writer: mod/io/log.ts:65, shared-hooks/utils/ace_relevance_logger.py:41"
    ],
    "unknown": []
   },
@@ -298,8 +298,8 @@
     "mod/lib/stale.ts"
    ],
    "entry": [
-    "mod/handlers/prompt.ts:439",
-    "mod/handlers/agent.ts:95",
+    "mod/handlers/prompt.ts:450",
+    "mod/handlers/agent.ts:105",
     "mod/handlers/compose.ts:16",
     "mod/handlers/action_trigger.ts:44"
    ],
@@ -310,29 +310,29 @@
     },
     {
      "who": "task-capture (tool.call late search)",
-     "evidence": "mod/handlers/tool.ts:29"
+     "evidence": "mod/handlers/tool.ts:31"
     }
    ],
    "calls": [
     {
      "who": "engine-cli-bridge",
      "what": "server search",
-     "evidence": "mod/handlers/prompt.ts:414"
+     "evidence": "mod/handlers/prompt.ts:423"
     },
     {
      "who": "delivery-queue",
      "what": "note a show receipt",
-     "evidence": "mod/handlers/prompt.ts:426"
+     "evidence": "mod/handlers/prompt.ts:435"
     },
     {
      "who": "redaction",
      "what": "redact the query first",
-     "evidence": "mod/handlers/agent.ts:69"
+     "evidence": "mod/handlers/agent.ts:72"
     },
     {
      "who": "feedback-votes",
      "what": "judge whether the prompt rejects the last answer",
-     "evidence": "mod/handlers/prompt.ts:95"
+     "evidence": "mod/handlers/prompt.ts:96"
     }
    ],
    "hooks": [
@@ -356,13 +356,13 @@
    "reads": [
     {
      "store": "file: search reuse cache",
-     "evidence": "mod/io/spawn.ts:193"
+     "evidence": "mod/io/spawn.ts:194"
     }
    ],
    "writes": [
     {
      "store": "file: session folder (pending search, prompt id)",
-     "evidence": "mod/handlers/prompt.ts:349"
+     "evidence": "mod/handlers/prompt.ts:351"
     }
    ],
    "leaves_machine": [],
@@ -370,14 +370,14 @@
    "background": [],
    "on_path": "yes: find, fit, avoid (also keeps the typed prompt for capture)",
    "smell": [
-    "handler carries two jobs, search and feedback on the previous turn: mod/handlers/prompt.ts:95, mod/handlers/prompt.ts:414",
+    "handler carries two jobs, search and feedback on the previous turn: mod/handlers/prompt.ts:95, mod/handlers/prompt.ts:418",
     "handlers import each other sideways and a command helper: mod/handlers/prompt.ts:3, mod/handlers/prompt.ts:25"
    ],
    "unknown": [],
    "in_use": {
     "limits": "search 25 s, late search 17 s, action search 6 s",
     "asks_person": "the question waits for the search, about 2 to 3 s, and before it for the check whether it rejects the last answer, up to 8 s",
-    "evidence": "mod/io/spawn.ts:15"
+    "evidence": "mod/io/spawn.ts:16"
    }
   },
   {
@@ -402,17 +402,17 @@
     "shared-hooks/utils/ace_engine.py"
    ],
    "entry": [
-    "mod/io/spawn.ts:90",
+    "mod/io/spawn.ts:91",
     "mod/io/cli.ts:8",
     "mod/io/installer.ts:7",
     "mod/io/update.ts:107",
-    "engine/search.js:45",
+    "engine/search.js:43",
     "shared-hooks/utils/ace_cli_installer.py:590"
    ],
    "called_by": [
     {
      "who": "retrieval-inject",
-     "evidence": "mod/handlers/prompt.ts:414"
+     "evidence": "mod/handlers/prompt.ts:423"
     },
     {
      "who": "commands-ui",
@@ -420,19 +420,19 @@
     },
     {
      "who": "delivery-queue (engine selection)",
-     "evidence": "shared-hooks/utils/ace_cli.py:309"
+     "evidence": "shared-hooks/utils/ace_cli.py:325"
     }
    ],
    "calls": [
     {
      "who": "ACE server",
      "what": "pattern search via @ace-sdk/core",
-     "evidence": "engine/search.js:45"
+     "evidence": "engine/search.js:43"
     },
     {
      "who": "ace-cli",
      "what": "search fallback",
-     "evidence": "mod/io/spawn.ts:121"
+     "evidence": "mod/io/spawn.ts:122"
     },
     {
      "who": "npm",
@@ -453,17 +453,17 @@
     },
     {
      "store": "file: search reuse cache",
-     "evidence": "mod/io/spawn.ts:193"
+     "evidence": "mod/io/spawn.ts:194"
     }
    ],
    "writes": [
     {
      "store": "file: cache/search/*.json",
-     "evidence": "mod/io/spawn.ts:207"
+     "evidence": "mod/io/spawn.ts:208"
     },
     {
      "store": "file: pin-backoff marker",
-     "evidence": "mod/io/spawn.ts:137"
+     "evidence": "mod/io/spawn.ts:138"
     },
     {
      "store": "file: plugin node_modules (install, native binding swap)",
@@ -474,12 +474,12 @@
     {
      "what": "search query text, session id, interactive flags",
      "to": "ACE server",
-     "evidence": "engine/search.js:45"
+     "evidence": "engine/search.js:43"
     },
     {
      "what": "search query on stdin of ace-cli",
      "to": "ACE server",
-     "evidence": "mod/io/spawn.ts:121"
+     "evidence": "mod/io/spawn.ts:122"
     },
     {
      "what": "package requests",
@@ -539,11 +539,11 @@
     "mod/lib/script.ts"
    ],
    "entry": [
-    "mod/handlers/turn.ts:430",
-    "mod/handlers/turn.ts:539",
-    "mod/handlers/tool.ts:44",
+    "mod/handlers/turn.ts:458",
+    "mod/handlers/turn.ts:570",
+    "mod/handlers/tool.ts:46",
     "mod/handlers/permission.ts:21",
-    "mod/lib/trace.ts:756",
+    "mod/lib/trace.ts:758",
     "mod/io/usermsg.ts:149"
    ],
    "called_by": [
@@ -553,7 +553,7 @@
     },
     {
      "who": "retrieval-inject (closes tasks, deferred answers)",
-     "evidence": "mod/handlers/prompt.ts:25"
+     "evidence": "mod/handlers/prompt.ts:26"
     },
     {
      "who": "feedback-votes (builds vote traces)",
@@ -564,7 +564,7 @@
     {
      "who": "delivery-queue",
      "what": "detached learn send",
-     "evidence": "mod/handlers/turn.ts:338"
+     "evidence": "mod/handlers/turn.ts:343"
     },
     {
      "who": "delivery-queue",
@@ -574,7 +574,7 @@
     {
      "who": "redaction",
      "what": "trace redaction",
-     "evidence": "mod/lib/trace.ts:57"
+     "evidence": "mod/lib/trace.ts:58"
     },
     {
      "who": "Claude model (Haiku)",
@@ -584,7 +584,7 @@
     {
      "who": "retrieval-inject",
      "what": "late search on first tool call",
-     "evidence": "mod/handlers/tool.ts:29"
+     "evidence": "mod/handlers/tool.ts:31"
     }
    ],
    "hooks": [
@@ -626,11 +626,11 @@
    "writes": [
     {
      "store": "file: session state and deferred answers",
-     "evidence": "mod/handlers/turn.ts:631"
+     "evidence": "mod/handlers/turn.ts:679"
     },
     {
      "store": "file: ace-review-result.json in project logs",
-     "evidence": "mod/handlers/turn.ts:421"
+     "evidence": "mod/handlers/turn.ts:426"
     }
    ],
    "leaves_machine": [
@@ -654,12 +654,12 @@
    "background": [
     {
      "what": "self-eval not awaited after the turn",
-     "evidence": "mod/handlers/turn.ts:388"
+     "evidence": "mod/handlers/turn.ts:393"
     }
    ],
    "on_path": "yes: capture (also write: hands the trace to delivery)",
    "smell": [
-    "one 780-line handler mixes capture, send and self-eval: mod/handlers/turn.ts:338, mod/handlers/turn.ts:407",
+    "one 780-line handler mixes capture, send and self-eval: mod/handlers/turn.ts:343, mod/handlers/turn.ts:407",
     "library builds a Python launcher script as a string: mod/lib/trace.ts:1068"
    ],
    "unknown": [],
@@ -691,7 +691,7 @@
     },
     {
      "who": "retrieval-inject",
-     "evidence": "mod/handlers/prompt.ts:95"
+     "evidence": "mod/handlers/prompt.ts:96"
     },
     {
      "who": "session-lifecycle (command.run)",
@@ -780,20 +780,20 @@
     "shared-hooks/utils/trace_truncate.py"
    ],
    "entry": [
-    "shared-hooks/utils/ace_trace_queue.py:1355",
-    "shared-hooks/utils/ace_cli.py:254",
-    "mod/handlers/show_receipt.ts:14",
+    "shared-hooks/utils/ace_trace_queue.py:1390",
+    "shared-hooks/utils/ace_cli.py:270",
+    "mod/handlers/show_receipt.ts:55",
     "mod/io/receipt_queue.ts:106",
     "engine/learn.js:87"
    ],
    "called_by": [
     {
      "who": "task-capture",
-     "evidence": "mod/handlers/turn.ts:338"
+     "evidence": "mod/handlers/turn.ts:343"
     },
     {
      "who": "session-lifecycle",
-     "evidence": "mod/handlers/session.ts:50"
+     "evidence": "mod/handlers/session.ts:52"
     },
     {
      "who": "feedback-votes",
@@ -801,7 +801,7 @@
     },
     {
      "who": "retrieval-inject",
-     "evidence": "mod/handlers/prompt.ts:426"
+     "evidence": "mod/handlers/prompt.ts:435"
     }
    ],
    "calls": [
@@ -818,14 +818,14 @@
     {
      "who": "engine-cli-bridge",
      "what": "choose engine or CLI",
-     "evidence": "shared-hooks/utils/ace_cli.py:299"
+     "evidence": "shared-hooks/utils/ace_cli.py:315"
     }
    ],
    "hooks": [],
    "reads": [
     {
      "store": "file: trace-queue/ and dead/",
-     "evidence": "shared-hooks/utils/ace_trace_queue.py:901"
+     "evidence": "shared-hooks/utils/ace_trace_queue.py:924"
     },
     {
      "store": "file: ACE token file (hash and mtime only)",
@@ -835,15 +835,15 @@
    "writes": [
     {
      "store": "file: trace-queue/<id>.json",
-     "evidence": "shared-hooks/utils/ace_trace_queue.py:1157"
+     "evidence": "shared-hooks/utils/ace_trace_queue.py:1188"
     },
     {
      "store": "file: show-receipt queue",
-     "evidence": "mod/handlers/show_receipt.ts:25"
+     "evidence": "mod/handlers/show_receipt.ts:47"
     },
     {
      "store": "file: private tmp trace file",
-     "evidence": "shared-hooks/utils/ace_cli.py:292"
+     "evidence": "shared-hooks/utils/ace_cli.py:308"
     }
    ],
    "leaves_machine": [
@@ -860,24 +860,24 @@
     {
      "what": "same trace when the engine is unusable",
      "to": "ACE server via ace-cli",
-     "evidence": "shared-hooks/utils/ace_cli.py:302"
+     "evidence": "shared-hooks/utils/ace_cli.py:318"
     }
    ],
    "models": [],
    "background": [
     {
      "what": "queue replay at each session start",
-     "evidence": "mod/handlers/session.ts:50"
+     "evidence": "mod/handlers/session.ts:52"
     },
     {
      "what": "detached learn child after a task",
-     "evidence": "mod/handlers/turn.ts:338"
+     "evidence": "mod/handlers/turn.ts:343"
     }
    ],
    "on_path": "yes: write, keep",
    "smell": [
-    "file over 1,000 lines: shared-hooks/utils/ace_trace_queue.py:1355 (queue, signing, classification, CLI in one file)",
-    "ace_requeue_dead.py has no caller in the plugin, manual tool only: shared-hooks/utils/ace_requeue_dead.py:169"
+    "file over 1,000 lines: shared-hooks/utils/ace_trace_queue.py:1390 (queue, signing, classification, CLI in one file)",
+    "ace_requeue_dead.py has no caller in the plugin, manual tool only: shared-hooks/utils/ace_requeue_dead.py:173"
    ],
    "unknown": []
   },
@@ -893,17 +893,17 @@
     "mod/lib/redact_words.ts"
    ],
    "entry": [
-    "mod/lib/redact.ts:1144",
-    "mod/lib/redact.ts:1308"
+    "mod/lib/redact.ts:1385",
+    "mod/lib/redact.ts:1549"
    ],
    "called_by": [
     {
      "who": "retrieval-inject",
-     "evidence": "mod/handlers/agent.ts:24"
+     "evidence": "mod/handlers/agent.ts:25"
     },
     {
      "who": "task-capture",
-     "evidence": "mod/lib/trace.ts:75"
+     "evidence": "mod/lib/trace.ts:76"
     },
     {
      "who": "local-storage-log",
@@ -925,7 +925,7 @@
    "background": [],
    "on_path": "supports: every text on capture, write and find passes here first",
    "smell": [
-    "file over 1,000 lines: mod/lib/redact.ts:1110"
+    "file over 1,000 lines: mod/lib/redact.ts:1554"
    ],
    "unknown": [
     "coverage of the rules; only entry points and callers were read"
@@ -988,7 +988,7 @@
     },
     {
      "who": "session-lifecycle",
-     "evidence": "mod/handlers/session.ts:51"
+     "evidence": "mod/handlers/session.ts:53"
     },
     {
      "who": "Claude Code status line setting",
@@ -999,7 +999,7 @@
     {
      "who": "ace-cli",
      "what": "bootstrap, clear, delta, learn, search, status, tune, import",
-     "evidence": "mod/commands/search.ts:9"
+     "evidence": "mod/commands/search.ts:10"
     },
     {
      "who": "ace-cli",
@@ -1039,7 +1039,7 @@
     },
     {
      "store": "file: import JSON file",
-     "evidence": "mod/commands/import_patterns.ts:12"
+     "evidence": "mod/commands/import_patterns.ts:13"
     }
    ],
    "writes": [
@@ -1060,17 +1060,17 @@
     {
      "what": "search text typed by the person",
      "to": "ACE server via ace-cli",
-     "evidence": "mod/commands/search.ts:9"
+     "evidence": "mod/commands/search.ts:10"
     },
     {
-     "what": "manual learning text",
+     "what": "manual learning text, cleaned on this machine first (cleanText)",
      "to": "ACE server via ace-cli",
-     "evidence": "mod/commands/learn.ts:7"
+     "evidence": "mod/commands/learn.ts:11"
     },
     {
-     "what": "imported playbook file",
+     "what": "imported playbook, every entry cleaned on this machine first (cleanDeep)",
      "to": "ACE server via ace-cli",
-     "evidence": "mod/commands/import_patterns.ts:15"
+     "evidence": "mod/commands/import_patterns.ts:19"
     },
     {
      "what": "browser-less login",
@@ -1078,14 +1078,14 @@
      "evidence": "mod/ui/band.ts:121"
     },
     {
-     "what": "bootstrap: function bodies of up to 50 source files, up to 20 documents, commit diffs, NOT cleaned on this machine; only after a yes, with a warning; the server cleans them before a model sees them",
+     "what": "bootstrap: function bodies of up to 50 source files and up to 20 documents, read from a cleaned copy made on this machine (every text redacted; links, dot files and secrets files left out); the git history modes are off; only after a yes, with a warning",
      "to": "ACE server via ace-cli",
      "evidence": "mod/commands/bootstrap.ts:36"
     },
     {
-     "what": "a lesson typed by hand and an imported lesson file: not cleaned on this machine",
+     "what": "a lesson typed by hand (/ace-learn) and an imported playbook file (/ace-import-patterns): both cleaned on this machine before anything is sent (typed text by cleanText, every import entry by cleanDeep; the program reads the cleaned playbook on stdin, never the file)",
      "to": "ACE server via ace-cli",
-     "evidence": "mod/commands/learn.ts:7"
+     "evidence": "mod/commands/import_patterns.ts:14"
     }
    ],
    "models": [],
@@ -1099,7 +1099,7 @@
    "unknown": [],
    "in_use": {
     "asks_person": "bootstrap, clear, import and login ask before they act",
-    "evidence": "mod/commands/bootstrap.ts:46"
+    "evidence": "mod/commands/bootstrap.ts:54"
    }
   },
   {
@@ -1112,8 +1112,8 @@
     "shared-hooks/utils/ace_stations.py"
    ],
    "entry": [
-    "shared-hooks/utils/ace_insights_analyzer.py:1748",
-    "shared-hooks/utils/ace_graph_builder.py:679"
+    "shared-hooks/utils/ace_insights_analyzer.py:1756",
+    "shared-hooks/utils/ace_graph_builder.py:685"
    ],
    "called_by": [
     {
@@ -1133,7 +1133,7 @@
     {
      "who": "project-binding",
      "what": "find the log folder",
-     "evidence": "shared-hooks/utils/ace_insights_analyzer.py:1630"
+     "evidence": "shared-hooks/utils/ace_insights_analyzer.py:1638"
     }
    ],
    "hooks": [],
@@ -1150,7 +1150,7 @@
    "writes": [
     {
      "store": "file: graph HTML",
-     "evidence": "shared-hooks/utils/ace_graph_builder.py:700"
+     "evidence": "shared-hooks/utils/ace_graph_builder.py:707"
     }
    ],
    "leaves_machine": [
@@ -1164,7 +1164,7 @@
    "background": [],
    "on_path": "no: reporting only",
    "smell": [
-    "file over 1,000 lines: shared-hooks/utils/ace_insights_analyzer.py:1748"
+    "file over 1,000 lines: shared-hooks/utils/ace_insights_analyzer.py:1756"
    ],
    "unknown": []
   },
@@ -1284,6 +1284,7 @@
     "mod/tests/off_form_closed.test.ts",
     "mod/tests/outcome.test.ts",
     "mod/tests/outcome_denial.test.ts",
+    "mod/tests/own_background.test.ts",
     "mod/tests/partial_trace.test.ts",
     "mod/tests/paste.test.ts",
     "mod/tests/peer_task.test.ts",
@@ -1371,12 +1372,14 @@
     "mod/tests/switches.test.ts",
     "mod/tests/switches_binding.test.ts",
     "mod/tests/t.ts",
+    "mod/tests/task_absorbed.test.ts",
     "mod/tests/task_answer_end.test.ts",
     "mod/tests/task_end_once.test.ts",
     "mod/tests/task_end_rows.test.ts",
     "mod/tests/task_tools.test.ts",
     "mod/tests/token_budget.test.ts",
     "mod/tests/tool.test.ts",
+    "mod/tests/trace_dropped_fields.test.ts",
     "mod/tests/trace_timestamp.test.ts",
     "mod/tests/trivial_command_gate.test.ts",
     "mod/tests/turn.test.ts",
@@ -1416,7 +1419,7 @@
     "tests/test_zz_no_real_log_pollution.py"
    ],
    "entry": [
-    "mod/tests/helpers.ts:40",
+    "mod/tests/helpers.ts:44",
     "tests/conftest.py:12"
    ],
    "called_by": [],
@@ -1424,7 +1427,7 @@
     {
      "who": "all mod components",
      "what": "tests them",
-     "evidence": "mod/tests/helpers.ts:184"
+     "evidence": "mod/tests/helpers.ts:192"
     }
    ],
    "hooks": [],
@@ -1609,7 +1612,7 @@
    "called_by": [
     {
      "who": "engine-cli-bridge (loads the CLI and core)",
-     "evidence": "mod/io/spawn.ts:56"
+     "evidence": "mod/io/spawn.ts:57"
     }
    ],
    "calls": [],

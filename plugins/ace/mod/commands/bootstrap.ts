@@ -2,7 +2,7 @@ import { type Cmd, type Kit, confirm, json } from './kit'
 import { cliIds } from '../context/index'
 import { run } from '../io/fs'
 import { parseBootstrapArgs } from '../lib/bootstrap_args'
-import { HISTORY_MODES, HISTORY_UNREAD, SOURCE_DEFAULT, historyRefused, leftLine, planCopy, scanHistory, scanKey, windowOf } from '../io/bootstrap_copy'
+import { HISTORY_MODES, HISTORY_OFF, HISTORY_REFUSED, SOURCE_DEFAULT, leftLine, planCopy } from '../io/bootstrap_copy'
 export const bootstrap: Cmd = { name: 'bootstrap', md: 'ace-bootstrap', description: 'Build the playbook from the codebase (preview + confirm)', argumentHint: '[mode] [thoroughness] | --mode X --thoroughness Y', bound: true }
 const DAYS: Record<string, number> = { light: 30, medium: 90, deep: 180 }  // the CLI's git window per level (--days-back overrides)
 
@@ -33,40 +33,25 @@ async function facts($: any, root: string, days: number, cli: Kit['cli']): Promi
   lines.push(`Playbook now: ${patterns === null ? 'unknown' : `${patterns} patterns`}`)
   return { lines, commits, patterns }
 }
-// What leaves the machine: the program reads a cleaned copy (io/bootstrap_copy.ts), never the project; the history modes read the real
-// history only when a scan of the window found no value.
-function leaveLine(mode: string): string {
-  const copy = 'the program reads a private cleaned copy (only source files with functions, the root documents, docs/*.md, package.json, requirements.txt; every text redacted; links, dot and secrets files left out) and reaches only the configured ACE server'
-  if (mode === 'docs-only') return `Note: ${copy}; docs only, no source code.`
-  if (mode === 'git-history') return 'Warning: commit messages and diffs of the window go to the ACE server as they are (the scan found no value in them); no source files.'
-  if (mode === 'local-files') return `Note: ${copy}.`
-  return `Note: ${copy}. Warning: then commit messages and diffs of the window go as they are (the scan found no value in them).`
-}
+// What leaves the machine: the program reads a cleaned copy (io/bootstrap_copy.ts), never the project; the history modes are off (C744).
+const LEAVE = 'Note: the program reads a private cleaned copy (only source files with functions, the root documents, docs/*.md, package.json, requirements.txt; every text redacted; links, dot and secrets files left out) and reaches only the configured ACE server.'
 
 export async function bootstrapCmd($: any, { c, args, cli }: Kit): Promise<string> {
     const a = parseBootstrapArgs(args)
     if (!a.ok) return a.usage
     const days = Number(a.flags[a.flags.indexOf('--days-back') + 1]) || (a.level ? DAYS[a.level]! : 90)
-    const mode = a.mode ?? 'hybrid'  // always passed: the program's own default (hybrid) reads the history
+    const mode = a.mode ?? 'hybrid'  // the program's own default (hybrid) would read the history
+    if (mode === 'git-history') return HISTORY_REFUSED  // C744: the history modes are off
+    const runMode = HISTORY_MODES.includes(mode) ? 'local-files' : mode  // always passed explicitly
     const f = await facts($, c.root, days, cli)
     const warn: string[] = []
-    if (mode !== 'git-history') warn.push(leftLine(await planCopy($, c.root, Number(a.flags[a.flags.indexOf('--max-files') + 1]) || SOURCE_DEFAULT)))
-    let historyOk = true, scan: any, historyStop: string | undefined
-    if (HISTORY_MODES.includes(mode)) {
-      const w = windowOf([...a.flags, ...(a.level ? ['--thoroughness', a.level] : [])])
-      const h = await scanHistory($, c.root, w.days, w.commits)
-      scan = { key: await scanKey($, c.root, w), values: h.values, complete: h.complete }  // kept in the pending: the run reuses it for the same HEAD and window
-      const stop = !h.complete ? HISTORY_UNREAD : h.values > 0 ? historyRefused(h.values) : ''
-      if (stop && mode === 'git-history') return `ACE: ${stop} Use local-files or docs-only.`
-      if (stop) { historyOk = false; historyStop = stop; warn.push(`History part: ${stop} Only the files part runs.`) }
-      else warn.push('History scan: no value found in the window.')
-    }
-    warn.push(leaveLine(historyOk ? mode : 'local-files'))
+    if (runMode !== mode) warn.push(HISTORY_OFF)
+    warn.push(leftLine(await planCopy($, c.root, Number(a.flags[a.flags.indexOf('--max-files') + 1]) || SOURCE_DEFAULT)))
+    warn.push(mode === 'docs-only' ? `${LEAVE} docs only, no source code.` : LEAVE)
     if (f.patterns !== null && f.patterns >= 100) warn.push(`Playbook already has ${f.patterns} patterns: online learning is usually better.`)
     if (f.commits !== null && f.commits < 20) warn.push(`Only ${f.commits} commits in the window: online learning is usually better.`)
-    // the preview's stop binds the action: a stopped history part makes the pending local-files
-    const argv = ['bootstrap', '--json', '--mode', historyOk ? mode : 'local-files', ...(a.level ? ['--thoroughness', a.level] : []), ...a.flags, '--repo-path', c.root, ...cliIds(c)]
-    return confirm($, { label: 'Start bootstrap', kind: 'cli', argv, report: 'bootstrap', ...(scan ? { scan } : {}), ...(historyStop ? { historyStop } : {}),
+    const argv = ['bootstrap', '--json', '--mode', runMode, ...(a.level ? ['--thoroughness', a.level] : []), ...a.flags, '--repo-path', c.root, ...cliIds(c)]
+    return confirm($, { label: 'Start bootstrap', kind: 'cli', argv, report: 'bootstrap', ...(runMode !== mode ? { historyOff: true } : {}),
       preview: [`Bootstrap of ${c.root} into ${(c as any).projectId}: mode ${mode}, depth ${a.level ?? 'server default'} (merged with the playbook)`,
         ...f.lines, ...warn].join('\n') })
 }

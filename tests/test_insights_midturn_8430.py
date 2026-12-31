@@ -44,7 +44,7 @@ def test_1c_show_receipts_counted_join_not_possible():
     assert ('Show receipts (one receipt = one enqueued, skipped or dropped row; the rows carry no receipt id): 3 · by origin: prompt 3 · '
             'enqueued with lessons 1, with nothing shown 1') in t
     assert '  rows: 5 by status: enqueued 2, dead 1, sent 1, skipped 1 · with a failure word: max_attempts 1, no_log_ids 1' in t
-    assert 'showings that need a receipt: prompt searches 1, action searches 1' in t
+    assert 'showings that need a receipt: prompt searches 1, searches while an action runs 1' in t
     assert 'no join by retrieval id: show_receipt rows and prompt search rows carry none' in t
 
 

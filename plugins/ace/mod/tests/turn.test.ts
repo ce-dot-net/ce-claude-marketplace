@@ -264,16 +264,15 @@ test('item 2: a dispatched main learn shows one line beneath the answer; skips a
   expect(((await done($, 'sub done', 'agent-1')) as any).text).toBe('sub done')
 })
 
-// 8.4.12 (3b-2): ONE learn per turn, mod only. turn.complete is the learner; classic.Stop / classic.SubagentStop only record effort and the
+// 8.4.12 (3b-2): ONE learn per turn, mod only. turn.complete is the learner; classic.Stop / classic.SubagentStop only record the
 // background-task deferral and are not delivered on a guarded seat (Team/Enterprise: classic.* filtered), so both shapes must learn exactly once.
 const stopEv = (answer: string, extra: Record<string, unknown> = {}) => ({ hook_event_name: 'Stop', session_id: SID, last_assistant_message: answer, ...extra })
-test('guarded seat, only turn.complete delivered: the mod learns it once, chain mod, effort falls back to normal', async ($, on) => {
+test('guarded seat, only turn.complete delivered: the mod learns it once, chain mod', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await mainTask($, h)
   expect(((await done($, 'finished')) as any).text).toBe('ACE · learning sent')
   await settle(h)
   expect(h.learns().map(l => h.trace(l).chain)).toEqual(['mod'])
-  expect(h.trace(h.learns()[0]).effort_level).toBe('normal')
 })
 test('guarded seat, a subagent stop: turn.complete learns it once', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
@@ -284,7 +283,7 @@ test('guarded seat, a subagent stop: turn.complete learns it once', async ($, on
   await settle(h)
   expect(h.learns().length).toBe(1)
 })
-test('both events delivered (normal seat): classic.Stop records the effort, turn.complete learns once, with it', async ($, on) => {
+test('both events delivered (normal seat): classic.Stop records the deferral only, turn.complete learns once', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await mainTask($, h)
   h.advance(5 * MIN)  // a long turn
@@ -292,9 +291,8 @@ test('both events delivered (normal seat): classic.Stop records the effort, turn
   await done($, 'all done')
   await settle(h)
   expect(h.learns().map(l => h.trace(l).chain)).toEqual(['mod'])
-  expect(h.trace(h.learns()[0]).effort_level).toBe('high')
 })
-test('classic.SubagentStop records the agent\'s effort; its turn.complete learns once and the main learn is the only other one', async ($, on) => {
+test('classic.SubagentStop records nothing the trace needs; its turn.complete learns once and the main learn is the only other one', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await mainTask($, h)
   await spawn($, 'review the domain shift python port for parity bugs')
@@ -340,7 +338,7 @@ test('turn.complete main: detached learn (--no-stream, F-080 flags, --timeout 30
   expect(L.argv[0] === 'ace-cli').toBe(false)  // never the bare learn: always through the detaching launcher
 })
 
-test('trace parity with ace_after_task.py: fields, effort from classic.Stop, git context, render_variant', async ($, on) => {
+test('trace parity with ace_after_task.py: fields, git context, render_variant (no effort_level / effort_weight / render_path)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await mainTask($, h)
   await ($ as any).classic.Stop({ session_id: SID, stop_hook_active: false, last_assistant_message: 'all done', effort: { level: 'high' } })
@@ -358,12 +356,9 @@ test('trace parity with ace_after_task.py: fields, effort from classic.Stop, git
   expect(t.agent_type).toBe('main')
   expect(t.session_id).toBe(tsid)
   expect(t.render_variant).toBe('budget')
-  expect(t.render_path).toBe('mod')  // 8.2.1: which chain rendered
   expect(t.conversation_id).toBe(SID)  // §31: the stable CC session id
   expect(t.retrieval_id).toBe(JSON.parse(S8).retrieval_id)
   expect(t.applied_log_ids).toEqual([])  // §31: 'all done' uses no pattern; the server wants [] not omitted
-  expect(t.effort_level).toBe('high')
-  expect(t.effort_weight).toBe(1.5)
   expect(t.git.commit_hash).toBe('abc123')
   expect('branch' in t.git).toBe(false)  // git minimisation: no branch / author / author_email / commit_message in the trace
 })

@@ -72,7 +72,7 @@ test('evidence (local): self_eval beats mentioned', async ($, on) => {
 
 // ---- the gate, the control arm, the empty list
 // the trace keys of a one-step task with lessons, as before this feature (the byte-for-byte equality of off traces is held by the 8.4.2 golden suite, vote_scenarios.ts)
-const KEYS = ['task', 'trajectory', 'result', 'playbook_used', 'agent_type', 'chain', 'session_id', 'render_variant', 'render_path', 'render_control_pct', 'conversation_id', 'prompt_origin', 'human_prompt_count', 'metadata', 'retrieval_id', 'applied_log_ids', 'shown_by_retrieval', 'evidence_source', 'effort_level', 'effort_weight', 'git']
+const KEYS = ['task', 'trajectory', 'result', 'playbook_used', 'agent_type', 'chain', 'session_id', 'render_variant', 'render_control_pct', 'conversation_id', 'prompt_origin', 'human_prompt_count', 'metadata', 'retrieval_id', 'applied_log_ids', 'shown_by_retrieval', 'evidence_source', 'git']
 for (const caps of [false, true]) test(`trace keys: an answer ${caps ? 'naming' : 'without'} applied_evidence_classes -> the same keys (no applied_evidence, no timestamp)`, async ($, on) => {
   const { t } = await flow(on, $, { caps, answer: `Patterns used: ${ID(0)}` })
   expect([Object.keys(t), t.applied_log_ids, t.evidence_source]).toEqual([KEYS, [LOG(0)], 'token'])
@@ -162,4 +162,26 @@ test('M2: the weak touch test ignores the prompt: a late lesson with a self-eval
 test('new word: an old applied-evidence.json saying on and answers carrying only the OLD word: no applied_evidence map on the trace', async ($, on) => {
   const { t } = await flow(on, $, { caps: false, files: { [`${ROOT}/${switchFileFor('applied-evidence.json', 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }, answer: `Patterns used: ${ID(0)}`, oldWord: true })
   expect('applied_evidence' in t).toBe(false)
+})
+test('execution row: used_kinds keyed by exactly used_ids (declared > self_eval > mentioned > token), self_eval_used_ids, counts = the tally', async ($, on) => {
+  const { h } = await flow(on, $, { caps: false, model: [ID(2)], answer: `see ${ID(5)}\nPatterns used: ${ID(0)}`, tools: [cmd(1)] })
+  const row = execRow(h)
+  expect(row.used_kinds).toEqual({ [ID(0)]: 'declared', [ID(1)]: 'token', [ID(2)]: 'self_eval', [ID(5)]: 'mentioned' })
+  expect([Object.keys(row.used_kinds).sort(), row.self_eval_used_ids, row.self_eval_ids]).toEqual([[...row.used_ids].sort(), [ID(2)], 1])
+  const tally: Record<string, number> = { declared: 0, mentioned: 0, self_eval: 0, token: 0 }
+  for (const k of Object.values(row.used_kinds) as string[]) tally[k]++
+  expect(tally).toEqual(row.used_evidence)
+})
+test('execution row: an id only inside a none declaration line is not in used_ids / used_kinds', async ($, on) => {
+  const r1 = execRow((await flow(on, $, { caps: false, answer: `done\nPatterns used: None. ${ID(2)} wasn't relevant`, tools: [cmd(1)] })).h)
+  expect([r1.used_ids, r1.used_kinds]).toEqual([[ID(1)], { [ID(1)]: 'token' }])
+})
+test('execution row: a none declaration line, the id also named in the body: mentioned', async ($, on) => {
+  const r2 = execRow((await flow(on, $, { caps: false, answer: `I applied ${ID(2)} to the config.\nPatterns used: keine – ${ID(2)} passte nicht`, tools: [cmd(1)] })).h)
+  expect(r2.used_kinds).toEqual({ [ID(1)]: 'token', [ID(2)]: 'mentioned' })
+})
+test('execution row: nothing used -> no used_kinds, no self_eval_used_ids', async ($, on) => {
+  const { h } = await flow(on, $, {})
+  const row = execRow(h)
+  expect(['used_ids' in row, 'used_kinds' in row, 'self_eval_used_ids' in row]).toEqual([false, false, false])
 })

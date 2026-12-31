@@ -5,6 +5,84 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.37] - 2026-12-31
+
+Fewer tasks are lost as "outcome unknown", fewer things leave your machine readable, and the "used" count is more honest.
+
+### What a user notices
+
+- More finished tasks are learned with their real outcome: a task now waits only for background helpers it started or resumed itself, not for helpers of earlier tasks.
+- /ace-tune, /ace-top and /ace-patterns refuse a value that looks like a secret, with a plain line.
+- /ace-bootstrap no longer reads git history (only the cleaned copy of your files); a file whose name holds a secret is copied under a cleaned name; the result says when the walk stopped at its limit.
+- /ace-doctor counts queued learning data of an older version that was dropped unsent.
+- The /ace-graph page checks its graph library against a fixed checksum and says so when it cannot load it.
+
+### Privacy (summary)
+
+- File and folder names behind a secret label (password, secret, token, key, credential and the like) are masked wherever a path leaves the machine (learning data, setup copy, commands, web addresses); the extension stays, and parts made only of ordinary code words stay readable.
+- /ace-learn tells ace-cli not to add the folder's git data (branch, commit subject, author, file names).
+- Field names of a refused tool go through the redaction.
+- The project log keeps no ace-cli or server text, only exit code, error class, HTTP status and length.
+- Learning data queued by an older version is dropped once, never resent.
+- The redaction also hides value-first name/value pairs (YAML, JSON), `key:`/`value:` pairs and multi-line .netrc entries.
+- The hook error log and the graph page are readable only by you.
+
+### Inside (summary)
+
+- A shown lesson named only on a "Patterns used: None. <id> …" line no longer counts as used.
+- A message you type while Claude works, taken into the running turn, now ends in one log row pointing to that turn; its lessons count toward the running task, judged by the steps after it arrived.
+- The search started when an action begins is described as what it is: Claude reads its answer with the action's result, so it serves the next steps.
+- Local log rows: deferral reasons (`own_n`, `foreign_n`, `bg_rule`), per-lesson evidence kind (`used_kinds`, `self_eval_used_ids`), `agent_id` on a helper's late search row. Nothing new is sent.
+- The learning trace no longer carries `effort_level`, `effort_weight` and `render_path`.
+
+### Known limits
+
+- A task interrupted while its helper still runs, and an older helper that starts a child helper, still make the next task wait (it is learned later, not with a wrong outcome).
+- Lessons for a resumed helper still arrive at its first tool call.
+- The action search's lessons can only help steps after the action they were found for.
+- Stays readable, by design: a value with no secret label nearby (under `auth/` or `pin/`, a hash, a bare key body, a bare name with no folder or extension, a label word the shared list does not know), a value standing as its own word in a command, a value in front of a label that is followed by `=` or `:` in the same name, and a quoted `key/` or `keys/` path after a name with `=` or `:` or after a comma. Also readable for now: in a command, the text before a `://` in the same word, a value after a `?`, `#` or `&` inside a path that is no URL, and a raw Windows-style folder starting with n or r right after a label. Only the folder right before a label is masked, not every earlier one. A masked file name loses its meaning for learning.
+
+### Learning
+
+- A main task is deferred only by background helpers it started itself: a helper already running when the task began (its id seen at the earlier main turn end) no longer turns it into a partial trace with an unknown outcome; `learn_deferred` gains `own_n` and `foreign_n`, the turn-end row `foreign_running` and `bg_rule`; a prompt that waited in the queue takes the helper ids seen when it is promoted.
+- A plugin reload or update in the middle of a session keeps the list of helpers already running; before, the next task was deferred for a helper of an earlier task.
+- A helper of an earlier task that the current task resumes (SendMessage) counts as the current task's own work: the task waits for it instead of being learned while it runs.
+- Wake-up turns (a helper's notification) are again decided by any running helper: the small wake-up turns of one batch are joined and learned once, not dropped one by one.
+- A prompt typed while a turn without a task runs reads the running helpers again when its own turn starts.
+- After `/clear` (a new session in the same Claude Code run) the new session starts with an empty list of running helpers, not the old session's.
+- A prompt typed while a turn runs that Claude Code takes into that running turn now ends in one log row (`task_absorbed`, with `into` = the running task) instead of staying open; its shown lessons count toward the running task, judged only by the steps after it arrived, and travel in that task's trace under their own search id. One still waiting at session end is absorbed only if Claude Code had already taken it into the turn (otherwise `session_end_pending`), one overwritten by a later typed prompt keeps `task_replaced` and names `into`, and /ace-insights counts the task it went into once, with that task's outcome.
+
+### Privacy
+
+- /ace-learn tells ace-cli not to add the folder's git context (branch, last commit subject, author, changed file names); only the redacted lesson is sent.
+- The learning trace sends the names of the changed files through the secret redaction; a name holding a secret is sent in redacted form.
+- Changed file names with non-ASCII or special characters are read as they are (not in git's quoted form), and a secret split between a folder name and a file name is caught, in the learning trace (its changed files and each step's action and file path, one cleaned path) and in the /ace-bootstrap copy. In a path or file name (also in a URL's path, query or fragment and in a command), the folder right before a secret label (a folder or name part such as `token`, `password`, `secret`, `api_key` or `key`, also in other languages), the rest of that label's own name and the parts after it are hidden, keeping the extension (and, after a listed extension, a line number or test name), unless they are made only of common code words. Stays readable, by design: a value with no secret label nearby (under `auth/` or `pin/`, a hash, a bare key body, a bare name with no folder or extension, a label word the shared list does not know), a value standing as its own word in a command (`cd src/token && cat <value>.ts`), and a value in front of a label that is followed by `=` or `:` in the same name (`tmp/<value>-token=1`, `./<value>.token:/run/t`), and a quoted `key/` or `keys/` path after a name with `=` or `:` or after a comma (`KEY_DIR="keys/<value>"`, `x='key/<value>'`, `a,key/<value>`). Also readable, named limits for the next version: in a command, the text before a `://` in the same word (a URL glued to a path), and a value after a `?`, `#` or `&` inside a path that is no URL.
+- A permission-denied trace with full steps on sends the input key names through the secret redaction.
+- A queued trace written by an older version (also a leftover job file or a revived dead entry) is dropped once and never sent; traces of this version carry a mark with its own signature that older versions still accept.
+- The project log keeps no ace-cli or server text any more: exit code, error class, HTTP status and the text's length only.
+- The hook error log and the /ace-graph page are readable only by you (0600, older files too); the error log written by the learn child rotates at 5 MB.
+- The redaction also hides a name/value pair with the value first (YAML `value:` then `name:`, JSON `"value"` before `"name"`, also in block scalars, behind `cat -n` and `file:N:` line prefixes and in escaped JSON) with the same name check as name-first pairs, a YAML `key:`/`value:` pair, and a .netrc entry over several (also prefixed) lines.
+- The learning trace no longer carries `effort_level`, `effort_weight` and `render_path`; the server does not read them (`prompt_origin` stays). The effort read from the Stop event and `CLAUDE_EFFORT` went with them.
+
+### Commands
+
+- /ace-tune, /ace-top and /ace-patterns refuse a value that looks like a secret, with a plain line; nothing is sent.
+- /ace-bootstrap no longer runs the history part: git-history is refused, and hybrid, both and the default run only the files part on the cleaned copy, because ace-cli's history mode reads the real project folder.
+- /ace-bootstrap copies a file or folder whose name holds a secret under its redacted name (a file keeps its extension) and names it so in the result; a walk that stops at its entry limit is said in the result.
+- /ace-doctor counts queued traces of an older version that were dropped unsent.
+- The /ace-graph page checks its graph library (cytoscape 3.29.2 from unpkg) against a fixed checksum and says so when it cannot load it.
+
+### Logs and `/ace-insights`
+
+- A sub-agent's late search row (and its error row) names the agent (agent_id), so its search joins the agent's end row.
+- The turn-end row says `bg_rule: no_task` when a helper runs but the turn belongs to no task (it said `no_before`); the turn-end row and the task state no longer carry `before_from`.
+- The local execution row names the kind of evidence for each used lesson (`used_kinds`: declared, self_eval, mentioned or token) and lists the lessons the self-evaluation named as used (`self_eval_used_ids`); nothing new is sent.
+- A shown id named only on a "Patterns used: None. <id> wasn't relevant" line (or keine / n/a / -) no longer counts as used; named elsewhere in the answer it still does.
+
+### Inside (no change in behaviour)
+
+- The search during work is now described as what it is, "the search while an action runs, for the next steps" (README, ARCHITECTURE, /ace-insights labels); the model reads its answer only with a tool result.
+
 ## [8.4.36] - 2026-12-31
 
 Prompt searches make one request instead of two, `/ace-insights --mode stations` shows the server's own search time, and tests that could pass without checking anything were repaired.

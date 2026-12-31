@@ -78,6 +78,7 @@ test('current == frozen 8.4.8 on ToolRec, taskOutcome and the whole trace, excep
       if (JSON.stringify(taskOutcome(c, rule)) !== JSON.stringify(seq.length ? F.taskOutcome(f, rule) : { ...F.taskOutcome(f, rule), success: undefined })) bad.push(['outcome', rule, seq])  // 8.4.16: no tool data -> no success key (frozen 8.4.8 said true)
     for (const extra of [{}, { fullSteps: false }, { hardCap: 3_000 }, { outcomeRule: 'end-outcome-1' }]) {
       const ct = B(buildTrace, recs(seq, toolRec), extra), ft = B(F.buildTrace, frozenRecs(seq, c), extra)
+      for (const k of ['effort_level', 'effort_weight', 'render_path']) delete ft[k]  // the frozen 8.4.8 trace still sends these three; the current one does not (the server reads none of them)
       // full steps off: the off form of every step is new on purpose (lib/trace.ts offStep): the frozen labels are mapped the same way
       if ('fullSteps' in extra) ft.trajectory.forEach((x: any, i: number) => { if (!x._truncation_marker) [x.action, x.result] = offStep(x.tool, ct.trajectory[i]?.status, x.action, x.result) })
       if (!seq.length) delete ft.result.success  // 8.4.16: the frozen 8.4.8 trace says success true without tool data

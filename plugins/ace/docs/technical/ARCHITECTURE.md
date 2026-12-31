@@ -158,6 +158,10 @@ test: 300 random sequences with a secret vs a harmless word at the same place gi
 Known limits: a secret without a keyword or a known prefix (a bare value, a secret on the line BEFORE its keyword, a
 positional password of a tool not listed above) cannot be recognized and is sent; do not write secrets into commands.
 Over-redaction loses the rest of the line after any keyword (`tokens:`, `api_key` in code, `pass:`).
+Paths and file names (the trace's changed files and step paths, the /ace-bootstrap copy's names, paths in a command) follow the label rule
+(`lib/redact.ts` pathLabelSpans1, `lib/clean.ts` cleanName): the folder right before a part that is or holds a secret label, the rest of that name and
+every following part are hidden (extension kept, and after a listed extension a line number or test name) unless made only of common code words; a URL's path, query and fragment are
+read, a free-text path is read whole up to a blank. Stays readable, by design: a value with no secret label nearby (under `auth/` or `pin/`, a hash, a bare key body, a bare name with no folder or extension, a label word the shared list does not know), a value standing as its own word in a command (`cd src/token && cat <value>.ts`), and a value in front of a label that is followed by `=` or `:` in the same name (`tmp/<value>-token=1`, `./<value>.token:/run/t`), and a quoted `key/` or `keys/` path after a name with `=` or `:` or after a comma (`KEY_DIR="keys/<value>"`, `x='key/<value>'`, `a,key/<value>`).
 
 The execution row in `ace-relevance.jsonl` carries `failed_steps` and `outcome_rule: "8.1.3"`; `/ace-doctor` shows
 the rule of the newest row (`pre-8.1.3` for older rows). The `search` and `action_trigger` rows carry `fate` (and `fate_n` when a list is cut at
@@ -224,11 +228,14 @@ retry_after, error_code, path}`. Exit 0 only for 2xx with `stored !== false` and
 6 = answered but not proven stored; failures also print the ace-cli shaped `{"error":{"code","status","message"}}`.
 
 **Queue.** `<data>/trace-queue/<id>.json` = `{v, created_at, next_at, attempts, last_error, key_gen, answered, sent_at,
-meta, trace, hmac}` (plus `unsent`, `forbidden_n`, `regen`). The id is ONLY the file name (32 hex or a uuid); content never decides a path or a key. `trace` is the
+meta, trace, hmac}` (plus `unsent`, `forbidden_n`, `regen`, and since C744 `clean`, `clean_sig`). The id is ONLY the file name (32 hex or a uuid); content never decides a path or a key. `trace` is the
 exact, already redacted body that was sent; `meta` = org, project, retrieval_id, applied_log_ids, hook, agent_type,
 session_id (typed, bounded, nothing else). `hmac` = HMAC-SHA256 over {id, created_at, meta, trace} with a per-install
 random key `<data>/queue.key` (0600, created once by an atomic link, never in a trace or log; a broken or symlinked key
-is refused, never replaced). Every file is schema-checked and verified before a send; a file that fails goes to `dead/`
+is refused, never replaced). C744: an entry this version writes (its trace built and redacted by today's mod) carries `clean` = 744 with its OWN
+signature `clean_sig` = HMAC over {id, clean, hmac}, outside the signed part, so an older version still verifies the entry unchanged; an entry
+without a valid mark (an older version's, a swept job file, a revived dead entry) is never resent: the replay drops it once with a `learn_lost`
+row `old_version_dropped`, written before the file is removed; a non-ASCII signature is one `unsigned` entry. Every file is schema-checked and verified before a send; a file that fails goes to `dead/`
 under a safe name (`invalid` / `unsigned`, one row) and never blocks the others. Dir 0700, files 0600, atomic temp +
 rename (`O_EXCL|O_NOFOLLOW`), symlinks never used. Caps: 200 files, 5 MB per file, 50 MB in all (`queue_full` /
 `too_large`). The key sent is the id, or `<id>-r<n>` after `stored: false` (a new key each time).
@@ -276,7 +283,7 @@ window moves to `dead/` with a `learn_expired` row (`maybe_delivered_expired`, o
 `dead/` entries leave after 7 days, or earlier, oldest first, beyond 200 files / 50 MB; each removal is a
 `learn_removed` row (`dead_age` / `dead_full`). Both bounds are applied by every replay run and by every send that
 writes to `dead/` (a held login runs no replay). The only way back into the queue: a rejected-token entry after a new
-login, or `ace_requeue_dead.py`.
+login, or `ace_requeue_dead.py` (which reports an entry without this version's mark as `dropped_old_version`, not as sent).
 
 **Write-ahead.** Before an engine (keyed) send both chains put the entry claimed into `inflight/` (`hold`), and resolve it
 after the answer. A sender that dies leaves the claim: after 15 min (longer than any send) it goes back into the queue and is
@@ -293,14 +300,15 @@ Replay runs detached from the async SessionStart rows (startup, resume, clear, c
 entries oldest first, at most 5 per run, 60 s per send. Two replayers claim by renaming into `inflight/`.
 
 **Orphans.** The async SessionStart row also sweeps leftovers of a killed learn child older than 30 min: a signed
-Python job file (`learn-job-*.json`, signed with the same key; the child never started, nothing was sent) is queued;
+Python job file (`learn-job-*.json`, signed with the same key; the child never started, nothing was sent) is queued without the C744 mark, so
+the replay drops it unsent (`old_version_dropped`);
 `ace-trace-*` files in the plugin data `tmp` dir (`.owned`, `.parent`, a Python temp file: the child may have sent) whose id is not held, queued or dead, and unsigned jobs, are a
 `learn_lost` row with `reason: child_killed`.
 
 **Rows** (both chains, same fields, no trace content, no command text): `learn_requeued`, `learn_replayed`,
 `learn_lost`, `learn_expired`, `learn_removed` with `reason` (send_failed, replay_failed, rejected, maybe_sent, gave_up, queue_disabled,
 queue_full, too_large, unsafe_dir, write_failed, enqueue_failed, max_age, window, maybe_delivered_expired, dead_age, dead_full, bad_id, invalid_meta, no_key,
-invalid, unsigned, replay_error, child_killed, engine_missing), `error_class`, `attempts`, `trace_id` (= queue id), `agent_type`,
+invalid, unsigned, replay_error, child_killed, engine_missing, old_version_dropped), `error_class`, `attempts`, `trace_id` (= queue id), `agent_type`,
 `hook`, `project_id`. `/ace-doctor`: `delivery queue N · oldest X · 7d replayed A · dead B · expired C`, plus
 `· unsent oldest X`, `· near 23h N` and
 `· lost N (reason n, ...)` when there are any (`learn_lost` / `learn_expired` of 7 days, once per trace; a later requeue or
@@ -314,8 +322,8 @@ ace-cli fallback send is logged (`child_killed`), not replayed. A DB error in th
 
 **`result.plugin_version` and `result.outcome_rule`.** Last confirmed with the server: it keeps task, trajectory, result,
 playbook_used, timestamp, git of a trace. The plugin sends more top-level fields (`mod/lib/trace.ts` `buildTrace`:
-agent_type, session_id, render_variant, render_path, conversation_id, interactive, prompt_origin, human_prompt_count,
-agent_id, parent_agent_id, retrieval_id, applied_log_ids, used_ids_* (Python chain only since 8.4.5), feedback, effort_level, effort_weight); for several
+agent_type, session_id, render_variant, conversation_id, interactive, prompt_origin, human_prompt_count,
+agent_id, parent_agent_id, retrieval_id, applied_log_ids, used_ids_* (Python chain only since 8.4.5), feedback; effort_level, effort_weight and render_path are no longer sent, the server reads none of them); for several
 of them the server's use is unconfirmed, so do not rely on them being stored. Both fields therefore live inside `result`, in every automatic trace (Stop, SubagentStop, mod
 turn.complete, PermissionDenied). `plugin_version` = the manifest version (x.y.z, the same as in
 `X-ACE-Client: claude-code-plugin/<version>`). `outcome_rule` is one value of a fixed list
@@ -374,7 +382,7 @@ There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hoo
 | tool.call | `handlers/tool.ts` | the tool row (success, failed, interrupted, denied) |
 | tool.judge | `handlers/permission.ts` | the `permission_gate` trace of a classifier deny |
 | turn.complete | `handlers/turn.ts` | **the one learn of a turn** (main and subagent), once per turn |
-| classic.Stop / classic.SubagentStop | `handlers/classic.ts` | effort and the background-task deferral for that learn; not delivered on guarded seats (Team/Enterprise, managed settings) |
+| classic.Stop / classic.SubagentStop | `handlers/classic.ts` | effort and the background-task deferral for that learn (only a running subagent/workflow whose id was not already running when the task began defers it: the ids seen at the earlier main turn end are the task's `before_running`, kept in `seen-running.json` in the session folder, and an unknown set or an entry without an id decides as before); not delivered on guarded seats (Team/Enterprise, managed settings) |
 | session.end | `handlers/session.ts` | removes the session dir unless a learn lock is fresh |
 | command.run | `handlers/command.ts` | every `/ace-*` command (`commands/index.ts`, registered by `registerCommands`) |
 
@@ -396,7 +404,7 @@ sub-agent, any trigger, skipped or not), written after `next(e)`: `trigger` (`ma
 `lessons_back` (the number of lesson ids in the re-insert copy it holds then), the session fields and `plugin_version`. A compaction that
 throws leaves no row.
 
-The search during work (`handlers/action_trigger.ts`, from tool.call) starts before `next(e)`, so before the permission decision: a command
+The search while an action runs, for the next steps (`handlers/action_trigger.ts`, from tool.call) starts before `next(e)`, so before the permission decision: a command
 that is then refused or declined has still been sent as its redacted query (with full steps off, as its first word). For a Bash step, with full steps on (`fullStepsEnabled`, the learn trace's
 reading) the whole command after `redactSafe`, cut to 400 code points; with full steps on no task text is sent. With full steps off the v8.4.30 text:
 `run <first word>` and the redacted task, cut at 400, never the rest of the command. The first word is a lowercase program name at the start

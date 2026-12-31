@@ -93,7 +93,7 @@ export const PREFIX_RULES: [string, RegExp][] = [
 export const KEY_SHAPES = new RegExp([
   String.raw`sk-ant-[a-z]{2,8}[0-9]{2}-[A-Za-z0-9_-]{8,}`, String.raw`sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}`, String.raw`sk-[A-Za-z0-9]{32,}`,
   String.raw`pat-[a-z]{2,3}[0-9]-[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}`,
-  String.raw`AQ\.[A-Za-z0-9_-]{30,}`, String.raw`AIza[0-9A-Za-z_-]{35}`, String.raw`gh[pousr]_[A-Za-z0-9]{30,}`, String.raw`github_pat_[A-Za-z0-9_]{40,}`,
+  String.raw`AQ\.[A-Za-z0-9_-]{30,}`, String.raw`AIza[0-9A-Za-z_-]{35}`, String.raw`dop_v1_[0-9a-f]{64}`, String.raw`sbp_[0-9a-f]{40}`,  /* C744: DigitalOcean, Supabase */ String.raw`gh[pousr]_[A-Za-z0-9]{30,}`, String.raw`github_pat_[A-Za-z0-9_]{40,}`,
   String.raw`lin_(?:api|oauth)_[A-Za-z0-9]{32,}`, String.raw`cf(?:ut|at|k)_[A-Za-z0-9]{40,}`, String.raw`xox[abeoprs]-[0-9]{6,}-[A-Za-z0-9-]{8,}`,
   String.raw`xapp-[0-9]-[A-Z0-9]{8,}-[A-Za-z0-9-]{8,}`, String.raw`(?:AKIA|ASIA)(?=[A-Z]{0,15}[0-9])[0-9A-Z]{16}`, String.raw`[rs]k_(?:live|test)_[0-9A-Za-z]{16,}`,
   String.raw`whsec_[0-9A-Za-z]{24,}`, String.raw`pylf_v[0-9]_[a-z]{2,4}_[A-Za-z0-9_-]{20,}`,
@@ -175,10 +175,17 @@ export const START_HEAD = /[ \t]*(?:-[ \t]+)?/y
 // the released (v8.4.30) readings of START_NV / START_NV_JSON, tried first; the readings below take names in any script beside them
 export const START_NV_848 = /name:[ \t]*(?:\\?["'])?([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/y
 export const START_NV_JSON_848 = /(?:name|key)\\?"[ \t]*:[ \t]*\\?"([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})\\?"[ \t]*,[ \t]*\\?"value\\?"[ \t]*:[ \t]*(?=\\?")/y
-export const START_NV = /name:[ \t]*(?:\\?["'])?([\p{L}_][\p{L}\p{M}\p{N}_.-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/yu
+export const START_NV = /(?:name|key):[ \t]*(?:\\?["'])?([\p{L}_][\p{L}\p{M}\p{N}_.-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/yu
 // a JSON name / value object inside a string ({\"name\": \"X\", \"value\": \"Y\"}: escaped quotes), read from the quote before 'name'
 export const START_NV_JSON = /(?:name|key)\\?"[ \t]*:[ \t]*\\?"([\p{L}_][\p{L}\p{M}\p{N}_.-]{0,127})\\?"[ \t]*,[ \t]*\\?"value\\?"[ \t]*:[ \t]*(?=\\?")/yu
 // a YAML block scalar indicator as the whole value ('|', '>-', '|+2', a comment after it): the value is the lines below that are more indented
+// C744 (pass 2 only; pass 1 frozen): the value BEFORE the name. YAML: 'value: Y' at a line start (after the line prefixes of START_LINE_HEAD),
+// the name on the line after the value (or after its block scalar), after that line's prefix; JSON (also escaped): "value": "Y", then
+// "name"|"key": "X" (the value runs over escaped characters, never over an escaped quote). The same name gate as START_NV.
+export const START_VF = /value:[ \t]*(?=[^ \t\r\n])/y
+export const START_VF_NAME = /(?:name|key):[ \t]*(?:\\?["'])?([\p{L}_][\p{L}\p{M}\p{N}_.-]{0,127})/yu
+export const START_VF_JSON_HEAD = /value\\?"[ \t]*:[ \t]*\\?"/y
+export const START_VF_JSON = /value\\?"[ \t]*:[ \t]*\\?"((?:[^"\\\n]|\\[^"\n])*)\\?"[ \t]*,[ \t]*\\?"(?:name|key)\\?"[ \t]*:[ \t]*\\?"([\p{L}_][\p{L}\p{M}\p{N}_.-]{0,127})\\?"/yu
 export const START_BLOCK = /[|>][-+0-9]{0,2}[ \t]*(?:#[^\n]*)?(?=\r?\n)/y
 export const START_ENV = /(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)(?:\\?["'])?[ \t]*([=:])(?![=:])[ \t]*/y
 export const START_PGPASS = /[^ \t\r\n:"'\\]{1,253}:(?:[0-9]{1,5}|\*):[^ \t\r\n:"'\\]{1,128}:[^ \t\r\n:"'\\]{1,128}:(?=[^ \t\r\n])/y
@@ -230,8 +237,14 @@ export const URL_CRED = new RegExp(String.raw`(^|[${JS_WS}"'(=,;])([A-Za-z0-9._~
 // a numeric or * port); docker config.json "auth" / "identitytoken"; Netscape cookie jar (value = the 7th tab field; round 9 N6: the
 // fields stop at CR too); PHP define('…KEY|SECRET|PASSWORD|TOKEN|SALT|AUTH…', '…').
 const TOOL_PREFIX = String.raw`(?:[ \t]*\d+[\t→]|[^${JS_WS}:]{1,256}:\d+:)?`
+// C744 (pass 2): the multi-line .netrc entry with a tool's line prefix (Read number + tab or arrow, grep file:N:) on any line, like pgpass
+// and cookie-jar: group 1 = the head, the value after it.
+export const NETRC_LINES = new RegExp(String.raw`^(${TOOL_PREFIX}[ \t]*(?:machine[ \t]+[^ \t\n]+|default)(?:[ \t]+(?:login|account|port)[ \t]+[^ \t\n]+){0,2}[ \t]*\r?\n(?:${TOOL_PREFIX}[ \t]*(?:login|account|port)[ \t]+[^ \t\n]+(?:[ \t]+(?:login|account|port)[ \t]+[^ \t\n]+)?[ \t]*\r?\n){0,4}${TOOL_PREFIX}[ \t]*password[ \t]+)([^ \t\n]+)`, 'gm')
 export const FORMAT_RULES: [string, RegExp, number, number][] = [
   ['netrc', /\b((?:machine[ \t]+[^ \t\n]+[ \t]+)?login[ \t]+[^ \t\n]+[ \t]+password[ \t]+)([^ \t\n]+)/g, 2, 0],  // exact token order; prose stays
+  // C744: an entry over several lines: 'machine M' (or 'default'), at most 4 lines of login / account / port pairs (one or two per line), then
+  // 'password X' at a line start. Fixed structure, no nested repeat (linear).
+  ['netrc', /^([ \t]*(?:machine[ \t]+[^ \t\n]+|default)(?:[ \t]+(?:login|account|port)[ \t]+[^ \t\n]+){0,2}[ \t]*\r?\n(?:[ \t]*(?:login|account|port)[ \t]+[^ \t\n]+(?:[ \t]+(?:login|account|port)[ \t]+[^ \t\n]+)?[ \t]*\r?\n){0,4}[ \t]*password[ \t]+)([^ \t\n]+)/gm, 2, 0],
   ['pgpass', new RegExp(String.raw`^(${TOOL_PREFIX}[^${JS_WS}:]{1,253}:(?:\d{1,5}|\*):[^${JS_WS}:]{1,128}:[^${JS_WS}:]{1,128}:)([^${JS_WS}]+)$`, 'gm'), 2, 0],
   ['docker-auth', /("(?:auth|identitytoken)"[ \t]*:[ \t]*")([^"\n]{4,})(")/g, 2, 3],
   ['cookie-jar', new RegExp(String.raw`^(${TOOL_PREFIX}(?:#HttpOnly_)?[^\t\n\r]+\t(?:TRUE|FALSE)\t[^\t\n\r]*\t(?:TRUE|FALSE)\t\d+\t[^\t\n\r]*\t)([^\n\r]+)$`, 'gm'), 2, 0],
@@ -243,9 +256,13 @@ export const FORMAT_RULES: [string, RegExp, number, number][] = [
 // value runs over escaped characters; Round 12: as an unrolled loop `[^"\\\n]*(?:\\[^\n][^"\\\n]*)*`, linear in JSC too and without
 // the old fail-open above ~540k chars). [kind, rule, tail group]: group 2 = the name, group 4 = the value; when the name is a secret
 // name (secretKey, the same test as a KEY=value line) the match becomes groups 1-3 + label + tail group. Linear: bounded name, one line each.
-export const NV_RULES: [string, RegExp, number][] = [
-  ['yaml', /^([ \t]*(?:-[ \t]+)?name:[ \t]*["']?)([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})(["']?[ \t]*\r?\n[ \t]*(?:-[ \t]+)?value:[ \t]*)([^ \t\r\n\u2028\u2029][^\r\n\u2028\u2029]*)/gm, 0],
+// C744: also 'key:' as the YAML name field, and the value BEFORE the name (YAML 'value: Y' + next line 'name: X'; JSON {"value": "Y",
+// "name"|"key": "X"}): [kind, rule, tail group, value first]; a value-first rule has group 2 = the value, group 4 = the name.
+export const NV_RULES: [string, RegExp, number, boolean?][] = [
+  ['yaml', /^([ \t]*(?:-[ \t]+)?(?:name|key):[ \t]*["']?)([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})(["']?[ \t]*\r?\n[ \t]*(?:-[ \t]+)?value:[ \t]*)([^ \t\r\n\u2028\u2029][^\r\n\u2028\u2029]*)/gm, 0],
   ['json', /("(?:name|key)"[ \t]*:[ \t]*")([^"\n]{1,128})("[ \t]*,[ \t]*"value"[ \t]*:[ \t]*")([^"\\\n]*(?:\\[^\n][^"\\\n]*)*)(")/g, 5],
+  ['yaml', /^([ \t]*(?:-[ \t]+)?value:[ \t]*)([^ \t\r\n\u2028\u2029][^\r\n\u2028\u2029]*)(\r?\n[ \t]*(?:-[ \t]+)?(?:name|key):[ \t]*["']?)([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})/gm, 0, true],
+  ['json', /("value"[ \t]*:[ \t]*")([^"\\\n]*(?:\\[^\n][^"\\\n]*)*)("[ \t]*,[ \t]*"(?:name|key)"[ \t]*:[ \t]*")([^"\n]{1,128})(")/g, 5, true],
 ]
 
 // ---- layer 10: personal data (Round 13, write '[redacted:email]' / '[redacted:phone]' / '[redacted:iban]') ----

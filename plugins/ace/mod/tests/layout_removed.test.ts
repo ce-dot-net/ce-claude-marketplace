@@ -33,7 +33,7 @@ test('the state after a tool step and the trace carry no render_layout either; t
   await done($, 'finished the change')
   await settle(h)
   const t = h.trace(h.learns()[0]!)
-  expect([t.render_variant, t.render_path, 'render_layout' in t]).toEqual(['budget', 'mod', false])
+  expect([t.render_variant, 'render_layout' in t]).toEqual(['budget', false])
   expect(execRow(h).render_cohort).toBe('budget')
 })
 test('a search answer render_layout_a_pct is ignored: no switch file is written, nothing changes', async ($, on) => {

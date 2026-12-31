@@ -5,7 +5,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { done, host, mainTask } from './helpers.ts'
-import { BENIGN_EXIT1, NO_TEXT_RESULT, RESULT_FIELDS, buildTrace, commandFamily, effortWeight, hiddenFailure, offStep, recStatus, summarizeAction, summarizeResult, toolRec } from '../lib/trace.ts'
+import { BENIGN_EXIT1, NO_TEXT_RESULT, RESULT_FIELDS, buildTrace, commandFamily, hiddenFailure, offStep, recStatus, summarizeAction, summarizeResult, toolRec } from '../lib/trace.ts'
 import { deepRedact, redactSafe } from '../lib/redact.ts'
 import { cpSlice } from '../lib/text.ts'
 import { pyDumps } from '../lib/pyjson.ts'
@@ -164,7 +164,6 @@ for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty'])
       expect(as(toolRec(name, input, res, false, undefined, 0, 1, text, false), name)).toEqual(as(toolRec('SomeNewTool', { a: 1 }, res, false, undefined, 0, 1, text, false), 'SomeNewTool'))
     }
     expect(offStep(name, 'ok', name, 'x')).toEqual([`Called ${name}`, 'ok'])
-    expect(effortWeight(name)).toBe(1)
     expect(pyDumps(T([toolRec(name, { a: 1 }, { rows: 'R' }, false, undefined, 0, 1)])).includes('"tool_input": {"a": 1}')).toBe(true)
   })
 

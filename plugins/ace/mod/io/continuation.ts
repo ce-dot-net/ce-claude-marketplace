@@ -184,6 +184,7 @@ export async function startStretch($: any, L: Load, s: Sess, origin: 'task-notif
     await writeLaunches($, s, d)
   }).catch(() => { launcher = undefined; raw = undefined; resolved = 'none'; shared = false })
   await clearTools($, L, s, 'main')
+  // no `before`: any running helper defers a stretch (as before), so the wake-up turns of one batch join and are learned once
   await updateState($, L, s, 'main', { tsid, userPrompt: text, hook: 'UserPromptSubmit', taskOrigin: origin, machineStretch: true,
     ...(launcher && seq > 0 ? { continuationOf: launcher, continuationSeq: seq } : {}), ...(raw ? { stretchOf: raw } : {}) }, true)
   return { tsid, resolved, shared }

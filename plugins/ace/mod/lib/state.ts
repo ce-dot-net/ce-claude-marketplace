@@ -78,6 +78,7 @@ export type StateUpdate = { shown?: ShownSearch; scores?: ShownScore[]; rendered
   machineStretch?: boolean  // a machine stretch (io/continuation.ts): learned only with >= 3 calls and a state-changing one
   stretchOf?: string  // a main stretch: the task that made its launching call, sent or not (io/reaction.ts answer count; never in a trace)
   nonVoter?: boolean  // the task's prompt may not vote (lib/text.ts voterOrigin: sdk, channel, slack-ping, ...): its turn never moves the vote target
+  before?: string[]  // the helper ids already running when the task began (io/state.ts readSeen): only a helper NOT in it defers the task
   startHead?: string; promptId?: string; taskOrigin?: string }  // 8.4.6 promptId: Claude Code's prompt_id of the task (the Python Stop's rebind anchor)  // 8.4.6: HEAD at task start ('' = none): the base of git.session_commits  // mod-only: a fork's parent retrieval_id (ACE_FORK_RETRIEVAL_ID=1) -> trace.fork_of  // 8.2.6: the binding the search ran with = where the learn goes
 export function mergeState(prior: any, u: StateUpdate): any {
   const p = prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : {}
@@ -112,6 +113,8 @@ export function mergeState(prior: any, u: StateUpdate): any {
   if (typeof to === 'string' && to) state.task_origin = to
   const sh = u.startHead ?? p.start_head  // 8.4.6 (Python key order: after pattern_contents)
   if (typeof sh === 'string') state.start_head = sh
+  const bf = u.before ?? p.before_running  // mod-only
+  if (Array.isArray(bf) && bf.every(x => typeof x === 'string')) state.before_running = bf
   const es = u.evalStats ?? p.eval_stats  // self-eval numbers of the task's search, read by Stop (Python key order)
   if (es && typeof es === 'object' && !Array.isArray(es)) state.eval_stats = es
   if (state.retrieval_id) {  // 8.2.6 (Python key order): only a search that produced a retrieval_id binds the learn

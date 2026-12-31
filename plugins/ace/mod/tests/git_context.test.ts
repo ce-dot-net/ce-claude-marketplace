@@ -6,8 +6,9 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { SDIR, SID, done, host, mainTask, settle, submit } from './helpers.ts'
-import { commitIsFix, gitContext } from '../io/spawn.ts'
-import { buildTrace } from '../lib/trace.ts'
+import { cleanName, commitIsFix, gitContext } from '../io/spawn.ts'
+import { buildTrace, toolRec } from '../lib/trace.ts'
+import { redactSafe } from '../lib/redact.ts'
 
 // a $ whose process.run answers git by argv; null = the spawn failed
 const fake = (ans: (a: string[]) => { exitCode: number; stdout: string } | null) =>
@@ -153,4 +154,97 @@ test('git minimisation: the trace git object has no forbidden key', async ($, on
   const g = h.trace(h.learns()[0]!).git
   expect(Object.keys(g).every(k => [...ALLOWED, 'session_commits'].includes(k))).toBe(true)
   expect([g.commit_is_fix, g.session_commits]).toEqual([true, []])
+})
+
+// C744: the changed files' names (git diff --name-only) go through the shared cleaning: a name it changes goes in cleaned form; nothing raw
+// reaches the trace, the trace file the launcher hands over, or the launcher's arguments (its queue job included). Invented values only.
+const SECRET_NAMES = ['docs/password=Hunter2-invented-0000.md', 'AKIAINVENTED0000TEST/x.js', 'src/plain.ts']
+const namesRepo = (a: string[]) => a[1] === 'diff' && a.includes('--name-only') ? SECRET_NAMES.join('\0') + '\0' : fakeRepo({ c0: null }, { v: 'c0' })(a)
+test('C744 trace: a value in a changed file or folder name never reaches the trace, its file or the launcher; ordinary names unchanged', async ($, on) => {
+  const h = host(on, { search: () => ({ stdout: S8 }), git: namesRepo })
+  const t = await task($, h, () => {})
+  expect(t.git.files_changed).toContain('src/plain.ts')
+  expect(t.git.files_changed.length).toBe(3)
+  const all = JSON.stringify([t, h.learns().map((r: any) => r.argv)])
+  expect(all).not.toMatch(/Hunter2-invented-0000|AKIAINVENTED0000TEST/)
+})
+test('C744 gitContext: ordinary changed names are sent unchanged', async () => {
+  const g = await gitContext(fake(a => a[0] === 'rev-parse' && a[1] === '--is-inside-work-tree' ? { exitCode: 0, stdout: 'true\n' } : a[0] === 'rev-parse' ? { exitCode: 0, stdout: 'c1\n' }
+    : a[0] === 'diff' && a.includes('--name-only') ? { exitCode: 0, stdout: 'src/a.ts\0docs/token-refresh.md\0auth/password-reset.ts\0' } : { exitCode: 0, stdout: '' }), '/p')
+  expect(g.files_changed).toEqual(['src/a.ts', 'docs/token-refresh.md', 'auth/password-reset.ts'])
+})
+// C744: the value segment is the one replaced, wherever it sits (not only the last); ordinary names unchanged
+test('C744 cleanName: a value in a middle segment after a key word folder never stays', () => {
+  const c = cleanName('password/Hunter2-invented-0000/index.ts')
+  expect(c).not.toContain('Hunter2-invented-0000')
+  expect(c).toBe('password/[redacted]/index.ts')
+  expect(cleanName('auth/password/reset.ts')).toBe('auth/password/reset.ts')
+})
+// C744: a key-word folder (a segment the redaction's key-name test reads as a secret key) and the segment after it, read as `<word>=<segment>`
+// by the existing redactSafe: a value segment goes (its extension from the closed list stays); ordinary names stay
+test('C744 cleanName: a key-word folder followed by a value segment', () => {
+  expect(cleanName('token/Hunter2-invented-0000/x.ts')).toBe('token/[redacted]/[redacted].ts')  // label rule: 'x' is no harmless word
+  expect(cleanName('api_key/Hunter2-invented-0000.json')).toBe('api_key/[redacted].json')
+  expect(cleanName('auth/password/reset.ts')).toBe('auth/password/reset.ts')
+  expect(cleanName('src/token/index.ts')).toBe('src/token/index.ts')
+})
+
+// C744 (reading of 47e4ff04): the trace step's action and its tool_input name the SAME cleaned path (one function, lib/clean.ts cleanName):
+// the folder rule's value never shows in the action's base name
+test('C744 trace step: action and tool_input use one cleaned path', () => {
+  for (const tool of ['Edit', 'Write', 'Read']) {
+    const r: any = toolRec(tool, { file_path: '/repo/src/token/Hunter2-invented-0000.ts', old_string: 'a', new_string: 'b', content: 'c' }, { filePath: 'x' }, false, undefined, 0, 1)
+    expect(JSON.stringify([r.action, r.input])).not.toContain('Hunter2-invented-0000')
+    expect(r.action).toBe(`${tool === 'Edit' ? 'Edited' : tool === 'Write' ? 'Wrote' : 'Read'} [redacted].ts`)
+    expect(r.input.file_path).toBe('/repo/src/token/[redacted].ts')
+  }
+  const plain: any = toolRec('Edit', { file_path: '/repo/src/token/index.ts', old_string: 'a', new_string: 'b' }, {}, false, undefined, 0, 1)
+  expect([plain.action, plain.input.file_path]).toEqual(['Edited index.ts', '/repo/src/token/index.ts'])
+})
+
+// C744 label rule: in a path, from a part that IS or CONTAINS a secret label (password, secret, token, bearer, credential, api_key, private_key,
+// key/keys as a whole part, the other languages' secret words), every following part and the rest of the label's own name are hidden (extension
+// kept) unless made only of known harmless words. Values are generated here (invented), of every kind: mixed, lower-case, digits, punctuation.
+const gen = (seed: number) => { let x = seed; return (n: number, abc: string) => Array.from({ length: n }, () => abc[(x = (x * 1103515245 + 12345) % 2147483648) % abc.length]).join('') }
+const R = gen(744)
+const VALUES = [R(11, 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'), R(10, 'abcdefghijklmnopqrstuvwxyz'), R(12, '0123456789'), R(9, 'abcdefghjkmn') + '!#' + R(3, '23456789')]
+const AT = (v: string) => [`password/${v}.txt`, `src/secrets/prod/eu/${v}.ts`, `a/token/b/${v}.txt`, `app/key/${v}.ts`, `keys/${v}`, `bearer/${v}.json`, `tmp/${v}-token.txt`,
+  `tmp/token-${v}.json`, `tmp/${v}.password.txt`, `token-${v}.ts`, `config/api_key/${v}.md`, `private_key/${v}.pem`, `passwort/${v}.txt`, `x/credentials/${v}.yaml`,
+  `access_key/${v}.txt`, `signing_key/${v}.txt`, `creds/${v}.json`, `kennwort/${v}.txt`, `schlüssel/${v}.txt`, `src/api-key/${v}.ts`,
+  `token/(group)/${v}.ts`, `token/[id]/${v}.ts`, `my token/${v}.ts`, `token,x/${v}.ts`, `token=1/${v}.ts`, `secret/a b/${v}`, `password/x=${v}.txt`]
+test('C744 label rule (cleanName): a value at or below a secret label is never readable, whatever its shape', () => {
+  for (const v of VALUES) for (const p of AT(v)) expect([p, cleanName(p).includes(v)]).toEqual([p, false])
+})
+test('C744 label rule (cleanName): harmless names stay; auth and pin are no labels', () => {
+  for (const p of ['src/token/index.ts', 'auth/password/reset.ts', 'src/auth/login.ts', 'secrets/README.md', 'src/token/v2/index.ts', 'pin/v2/Pin2Field.tsx',
+    'src/secrets/test/index.spec.ts', 'docs/token-refresh.md', 'src/token/TokenService.ts', 'src/credentials/provider.py'])
+    expect(cleanName(p)).toBe(p)
+  expect(cleanName('src/tokenizer/vocab.json')).toBe('src/tokenizer/[redacted].json')  // a word holding a label is a label (tokenizer: a harmless word itself)
+  expect(cleanName('Kq8sWd3fGh6j/password.txt')).toBe('[redacted]/password.txt')  // the folder right before a label
+  for (const p of ['src/token/index.ts:42:', 'tests/test_token.py::test_refresh_ok', 'secrets/.gitignore', 'src/token/index.ts:42:7:', 'token/test_index.py::test_name'])
+    expect(cleanName(p)).toBe(p)
+  // a line / test suffix is kept only after a listed extension, with 1-6 digit numbers (two groups at most) or a test / harmless name
+  for (const [p, v] of [['token/index::Vb4nMk7jLp1o', 'Vb4nMk7jLp1o'], ['token/x.ts:83920155', '83920155'], ['token/x.ts::Vb4nMk7jLp1o', 'Vb4nMk7jLp1o'],
+    ['token/index:839201', '839201'], ['token/x.ts:1:2:839201', '839201']] as const) expect([p, cleanName(p).includes(v)]).toEqual([p, false])
+  // key / keys as the whole first part also after a quote or 'x=' (only word runs count)
+  for (const t of ['"keys/prod/Pl5oKi8uJy2h.pem"', "'key/Pl5oKi8uJy2h.txt'", 'x=key/Pl5oKi8uJy2h.ts', 'cat "keys/Pl5oKi8uJy2h"', JSON.stringify({ a: 'see "keys/Pl5oKi8uJy2h.pem"' })])
+    expect([t, redactSafe(t).includes('Pl5oKi8uJy2h')]).toEqual([t, false])
+  // a rejected suffix's ':' is no key separator: the value before a label in the same name still goes
+  for (const p of ['tmp/Wq3eRt6yUi9o-token.pem:42:', 'tmp/Wq3eRt6yUi9o-token:42', 'tmp/Wq3eRt6yUi9o-token.ts:12345678', 'tmp/Wq3eRt6yUi9o-token::Name'])
+    expect([p, cleanName(p).includes('Wq3eRt6yUi9o'), redactSafe(`cat ${p}`).includes('Wq3eRt6yUi9o')]).toEqual([p, false, false])
+  // a run that only CONTAINS a label word is a label, never harmless: its rest is hidden, in the label's own part and below it
+  for (const v of ['zkqtokenmvbx', 'qwsecretzxp']) for (const p of [`tmp/${v}.txt`, `password/${v}.txt`]) expect([p, cleanName(p).includes(v)]).toEqual([p, false])
+  expect(cleanName('tmp/token-Zk7Qm2Xv9Tb4.json')).toBe('tmp/token-[redacted].json')
+  expect(cleanName('password/prod/Zk7Qm2Xv9Tb4.txt')).toBe('password/prod/[redacted].txt')
+})
+// the label rule in free text (a command, a URL): only a URL's path is read; a session link with no label stays
+test('C744 label rule (text): a value below a label in a URL path or a command is hidden; a plain link stays', () => {
+  for (const v of VALUES) for (const t of [`https://example.com/token/${v}`, `https://example.com/reset-password/${v}?a=1`, `cat src/secrets/prod/${v}.ts`, `see "token/(group)/${v}.ts"`,
+    `https://example.com/app#/reset/token/${v}`, `https://example.com/login?next=/token/${v}`, `https://example.com/a?x=1&next=/secret/${v}`,
+    `cat secrets/db,prod,${v}.txt`, `cat secrets/"${v}".txt`, `ls secret/user=svc,pw=${v}`, `type C:\\keys\\token\\${v}`, `open ${v}/password.txt`,
+    JSON.stringify({ filePath: `/r/secrets/db,prod,${v}.txt` })])
+    expect([t, redactSafe(t).includes(v)]).toEqual([t, false])
+  for (const t of ['https://claude.ai/code/session_01SgZVg6eZgqccKkNGWxjoEK', 'open src/token/index.ts and docs/token-refresh.md',
+    'src/token/index.ts:42: error', 'pytest tests/test_token.py::test_refresh_ok', 'cat secrets/.gitignore', 'git add src/auth/password/reset.ts'])
+    expect(redactSafe(t)).toBe(t)
 })
