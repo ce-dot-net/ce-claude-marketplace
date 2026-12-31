@@ -66,8 +66,8 @@ function posixRepl(s: string, m0: string, n: string | undefined, at: number): st
   if (!TEXT_ESCAPE_END.test(b) && !MOUNT_ROOT.test(b)) {
     // a sigil right before the slash is no folder ('@/Users/..', '**/home/..', '_/home/..'): stripped before the tail is judged
     const tail0 = token.slice(token.lastIndexOf(':') + 1).replace(/[@*_~!#+]+$/, '')
-    // a word of a non-Latin script right before the slash is text, no folder, unless a slash stands earlier in the same word ('src/组件/home/..')
-    const tail = /[^\x00-\u024f]$/u.test(tail0) && !tail0.includes('/') ? '' : tail0
+    // a word of a non-Latin script right before the slash is text, no folder (also 'src/组件/home/..', a named limit: masked)
+    const tail = /[^\x00-\u024f]$/u.test(tail0) ? '' : tail0
     if (FOLDER_BRACKET.test(b) || (tail && !tail.startsWith('-'))) return m0  // a folder inside another path (src/home/..); -I/home/.. is a flag
   }
   return homeRepl(m0, n)

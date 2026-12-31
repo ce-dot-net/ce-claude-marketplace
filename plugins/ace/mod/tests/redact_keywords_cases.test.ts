@@ -55,7 +55,7 @@ test('differential: no character v8.4.30 hides is readable (key word cases, the 
     for (let i = 0; i < t.length; i++) if (mr[i] && !mn[i]) { bad.push(JSON.stringify(t).slice(0, 60)); i = t.length }
   }
   expect(bad).toEqual([])
-  // today's numbers (8.4.38: +23 shared cases, all unchanged by v8.4.30), discarded per class: 3 targeted cells are not compared (their output cannot be placed). A text two sources share counts under the later source.
-  try { expect([texts.length, T]).toEqual([19535, { same: 1034, discarded: 3, compared: 18498, by: { 'targeted-cell': 3 } }]) } catch (e) { throw new Error(`pinned numbers of fixture 'key word cases + matrix cells + targeted cells' changed: ${(e as Error).message}\nre-pin on a deliberate fixture change`) }
+  // today's numbers, discarded per class: 3 targeted cells are not compared (their output cannot be placed). A text two sources share counts under the later source.
+  try { expect([texts.length, T]).toEqual([19512, { same: 1011, discarded: 3, compared: 18498, by: { 'targeted-cell': 3 } }]) } catch (e) { throw new Error(`pinned numbers of fixture 'key word cases + matrix cells + targeted cells' changed: ${(e as Error).message}\nre-pin on a deliberate fixture change`) }
   expect(texts.length).toBeGreaterThan(1000)
 })

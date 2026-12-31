@@ -927,7 +927,7 @@ const HARMLESS_WORDS = new Set(['index', 'main', 'test', 'tests', 'spec', 'readm
   'adapter', 'bridge', 'utility', 'stub', 'spy', 'mixin', 'context', 'container', 'repository', 'repo', 'entity', 'dto', 'e2e', 'cy', 'variable', 'output', 'path', 'dsn', 'gitignore', 'gitkeep', 'gitattributes', 'dockerignore', 'desktop', 'project', 'proj', 'tokenizer', 'tokenize', 'tokenized', 'tokenization', 'aws', 'gcp', 'azure', 'github', 'gitlab'])
 const LABEL_TOKEN = /\[redacted[^\]\s]*\]|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[\p{L}\p{M}]+|[0-9]+|[^\p{L}\p{M}0-9]/gu
 // the closed list of kept extensions: the copy's (io/bootstrap_copy.ts KEEP_EXT) and other common source and config files
-export const PATH_EXT = /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|md|mdx|json|txt|ya?ml|toml|py|swift|kt|java|go|rs|rb|php|cs|c|h|cpp|hpp|m|mm|sh|sql|html?|css|scss|vue|svelte|xml|ini|cfg|conf|lock|gradle|dart|tf|hcl|sol)$/i
+export const PATH_EXT = /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|md|mdx|json|txt|ya?ml|toml|py|swift|kt|java|go|rs|rb|php|cs|c|h|cpp|hpp|m|mm|sh|sql|html?|css|scss|vue|svelte|xml|ini|cfg|conf|lock|gradle|dart|tf|hcl)$/i
 // the kept tail of a part, found by one backward scan (linear): a line / column number (':' + 1-6 digits, two groups at most, an optional ':'
 // after) or a test name after '::' (starting with test / Test, or made of harmless words), and only when the body before it ends in a listed
 // extension; else '' (the tail stays in the stem and is judged)
@@ -975,54 +975,33 @@ const labelStem = (stem: string) => !!stem && !WEAK.test(stem) && keyClass(stem,
 // a part's stem under a label is harmless: every word run a harmless word or a label, a plain version (v2, v1.2), separators; nothing else
 const harmlessStem = (stem: string): boolean => /^v[0-9]+(?:\.[0-9]+)*$/i.test(stem)
   || (stem.match(LABEL_TOKEN) ?? []).every(r => sep(r) || (letterRun(r) && (harmlessWord(r) || exactLabel(r))))
-// where a stem's trailing closing quotes (and blanks after them) start, by one backward scan; the stem's length when it ends in no quote
-function quoteEnd(stem: string): number {
-  let i = stem.length
-  while (i > 0 && /\s/.test(stem[i - 1]!)) i--
-  const e = i
-  while (i > 0 && '"\'`'.includes(stem[i - 1]!)) i--
-  return i < e ? i : stem.length
-}
 // the spans to hide in one path (offsets within it); [] when no part is a label
 export function pathLabelSpans1(p: string): [number, number][] {
   const out: [number, number][] = []
-  let off = 0, labelled = false, valueNext = false
+  let off = 0, labelled = false
   let prev: [number, string] | null = null  // the part right before: its offset and stem
   for (const part of p.split(/[\/\\]/)) {  // '/' and '\\' (a Windows path) separate parts
     // kept as they are: a line number after a file ('x.sol:42:') or a test name after '::', then the extension (closed list)
     const sfx = pathSuffix(part), body = part.slice(0, part.length - sfx.length)
     const ext = PATH_EXT.exec(body)?.[0] ?? '', stem = body.slice(0, body.length - ext.length)
-    // 8.4.38: a closing quote after the value stays ('KEY_DIR="keys/[redacted]"'): the mask covers the value only
-    if (labelled) { const v = stem.slice(0, quoteEnd(stem)); if (v && !harmlessStem(v)) out.push([off, off + v.length]) }
+    if (labelled) { if (stem && !harmlessStem(stem)) out.push([off, off + stem.length]) }
     else {
       const runs = [...stem.matchAll(LABEL_TOKEN)].map(m => [m.index!, m[0]] as [number, string])
       // the label's own runs: a label run, or a key after api / private / '_' (and that api / private), or the whole part key / keys
       const own = new Set<number>(), within = new Set<number>(), words = runs.filter(([, r]) => !sep(r)).length
-      // 8.4.38: a quoted key / keys value after '=' / ':', or one after ',' ('KEY_DIR="keys/<v>"', 'a,key/<v>'): only the part after it is
-      // hidden as a value (valueNext); this part itself is judged exactly as in 8.4.37 (no exception for the name before the separator)
-      let quotedKey = false
-      // the last run that is no separator, found once (linear on 'key,key,..')
-      let lastWord = -1
-      runs.forEach(([, r], k) => { if (!sep(r)) lastWord = k })
-      const lab = (set: Set<number>, i: number) => { set.add(i) }
       runs.forEach(([, r], k) => {
-        if (letterRun(r) && exactLabel(r)) lab(own, k)
-        else if (letterRun(r) && labelRun(r)) lab(within, k)
+        if (letterRun(r) && exactLabel(r)) own.add(k)
+        else if (letterRun(r) && labelRun(r)) within.add(k)
         if (keyRun(r)) {
           const gap = runs[k - 1]?.[1] === '_' || runs[k - 1]?.[1] === '-', w = gap ? k - 2 : k - 1, prev = runs[w]?.[1]?.toLowerCase()
-          let q = k - 1
-          while (q >= 0 && /^["'`]$/.test(runs[q]![1])) q--
-          const last = k >= lastWord, at = runs[q]?.[1]
           // key / keys as the part's only word run (a quote around it does not count) or as the whole value after '=' / ':' ('x=key/<v>')
-          if (words === 1 || ((runs[k - 1]?.[1] === '=' || runs[k - 1]?.[1] === ':') && last)) lab(own, k)
-          // the same value quoted ('KEY_DIR="keys/<v>"', "x='key/<v>'", 'f:"key/<v>"') or after a comma ('a,key/<v>'): the next part is a value
-          else if (last && (at === ',' || (q < k - 1 && (at === '=' || at === ':')))) quotedKey = true
-          else if (prev === 'api' || prev === 'private') { lab(own, k); lab(own, w) }
-          else if (runs[k - 1]?.[1] === '_' && w >= 0 && letterRun(runs[w]![1])) lab(own, k)
+          if (words === 1 || ((runs[k - 1]?.[1] === '=' || runs[k - 1]?.[1] === ':') && runs.slice(k + 1).every(([, r]) => sep(r)))) own.add(k)
+          else if (prev === 'api' || prev === 'private') { own.add(k); own.add(w) }
+          else if (runs[k - 1]?.[1] === '_' && w >= 0 && letterRun(runs[w]![1])) own.add(k)
         }
       })
       if (own.size || within.size || labelStem(stem)) {
-        labelled = true; valueNext = false
+        labelled = true
         // the folder right before the label part, unless harmless ('<v>/password.txt'; every earlier folder too changed 0.72 % of real path parts)
         if (prev && prev[1] && !harmlessStem(prev[1])) out.push([prev[0], prev[0] + prev[1].length])
         // the rest of the label's own name: each run that is no separator, label or harmless word; neighbours merge into one span
@@ -1045,23 +1024,12 @@ export function pathLabelSpans1(p: string): [number, number][] {
           b = at + r.length
         })
         if (a >= 0) out.push([off + a, off + b])
-      } else if (valueNext) {  // the part after a quoted / comma key/ : a value unless harmless, and every part after it as under a label
-        const v = stem.slice(0, quoteEnd(stem))
-        if (v && !harmlessStem(v)) out.push([off, off + v.length])
-        labelled = true
-      } else { prev = [off, stem]; valueNext = quotedKey }
+      } else prev = [off, stem]
     }
     off += part.length + 1
   }
   return out
 }
-// 8.4.38: after a ? # & in a path that is no URL only a closed list stays readable: a line anchor (L10, L10-L20, L10C5-L20C9), 'raw', a number of at most 6
-// digits, word=number, and an anchor of plain lower-case words and numbers of at most 3 digits joined by '-' ('section-3'); an empty piece too
-const AFTER_KEEP = /^(?:|L\d{1,6}(?:C\d{1,4})?(?:-L\d{1,6}(?:C\d{1,4})?)?|raw|\d{1,6}|[a-z][a-z0-9_]{0,31}=\d{1,6}|[a-z]+(?:-(?:[a-z]+|\d{1,3}))*)$/
-const afterKept = (piece: string) => AFTER_KEEP.test(piece)
-// where the hidden part of a span [x, y) of a token starts, from the token's first ? # & (fd, found once): right after it when it lies in the span, x when
-// the span lies after it, -1 when the span lies before it
-const afterDelim = (fd: number, x: number, y: number): number => fd < 0 || fd >= y ? -1 : fd < x ? x : fd + 1
 // pass 2: every path-like token of a FREE text through the label rule: a token runs to a blank, a backtick, '<' or '>' (commas, '=', quotes and
 // backslashes stay in it: 'secrets/db,prod,<v>.txt', 'secrets/"<v>".txt', 'C:\\keys\\token\\<v>'), cut only at JSON structure ('":"', '","',
 // '"}', an escaped '\\n' '\\r' '\\"'; a raw Windows folder starting with n or r right after a label is cut there too: a known limit), and is read when it holds '/' or '\\' or ends in a listed extension
@@ -1089,25 +1057,12 @@ export function pathLabelSpans(t: string): [number, number][] {
     for (const q of pieces(t.slice(a, e))) {
     const tok = q[1], base = a + q[0]
     if (tok.length < 3 || (!/[\/\\]/.test(tok) && !PATH_EXT.test(tok.slice(0, trimEnd(tok))))) continue
-    // a URL: scheme and host are cut ('://' found once, no backtracking); its path, query and fragment pieces (split at '?' '#' '&') are each read,
-    // and the text before the '://' as one piece (8.4.38: 'token/<v>://host'); a token without '://' is read whole too ('token/a?<v>' is no query)
+    // a URL: scheme and host are cut ('://' found once, no backtracking); its path, query and fragment pieces (split at '?' '#' '&') are each read
     const sch = tok.indexOf('://')
     let at = 0
-    if (sch > 0) {
-      for (const [x, y] of pathLabelSpans1(tok.slice(0, sch))) out.push([base + x, base + y])
-      at = sch + 3; while (at < tok.length && !'/?#'.includes(tok[at]!)) at++
-    }
-    // ... fail closed after the first ? # & of a span of that whole read: what follows is hidden unless every piece is on a closed list (afterKept);
-    // the text before it (a file name and its extension) is judged by the piece reading below, exactly as in 8.4.37
-    else if (/[?#&]/.test(tok)) {
-      const fd = tok.search(/[?#&]/)
-      for (const [x, y] of pathLabelSpans1(tok)) {
-        const d = afterDelim(fd, x, y)
-        if (d >= 0 && !tok.slice(d, y).split(/[?#&]/).every(afterKept)) out.push([base + d, base + y])
-      }
-    }
+    if (sch > 0) { at = sch + 3; while (at < tok.length && !'/?#'.includes(tok[at]!)) at++ }
     for (const piece of tok.slice(at).matchAll(/[^?#&]+/g))
-      for (const [x, y] of pathLabelSpans1(piece[0]!)) out.push([base + at + piece.index! + x, base + at + piece.index! + y])
+      for (const [x, y] of pathLabelSpans1(piece[0])) out.push([base + at + piece.index! + x, base + at + piece.index! + y])
     }
   }
   return out
@@ -1435,12 +1390,11 @@ function union(orig: string, o1: string, spans: [number, number][], spans1: [num
 const MARKER_ROW = /(?:\[redacted\]){2,}/g
 
 // ---------- public API ----------
-// 8.4.38: then the home folder as <HOME> (lib/home.ts, the server's forms); a masked text goes through the rules once more (as on the server: a
-// second call changes nothing). redactCore = the rules alone (the control-text check and the key-name test: a home is no secret).
+// 8.4.38: the one rule this version adds: after the secret rules the home folder becomes <HOME> (lib/home.ts maskHome). redactCore = the rules alone,
+// exactly 8.4.37's redact (the key-name test and the control-text readings use it: a home is no secret)
 export function redact<T>(text: T): T {
   if (typeof text !== 'string' || !text) return text
-  const o = redactWith(text, true), m = maskHome(o)
-  return (m === o ? o : redactWith(m, true)) as any
+  return maskHome(redactWith(text, true)) as any
 }
 const redactCore = (text: string) => text ? redactWith(text, true) : text
 function redactWith(text: string, prose: boolean): string {
@@ -1592,45 +1546,35 @@ const ESC_SEQ = /(?:\x1b\[|\x9b)[0-?]*[ -\/]*[@-~]|(?:\x1b[\]PX^_]|[\x90\x98\x9d
 const CONTROL = new RegExp(ESC_SEQ.source + '|[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]', 'g')
 const HAS_CONTROL = new RegExp(CONTROL.source)
 const CONTROL_BYTE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
-// 8.4.38: plain colour / style codes (ESC [ digits and ';' m, a run of them as one) are judged twice: removed, and read as a blank. A secret or a
-// home that only one of the two readings finds refuses the text (as before 8.4.38); else the codes go, a run between two word characters as a blank
-// (coloured columns stay apart). The readings below see the text without them.
-const COLOUR = /(?:\x1b\[[0-9;]*m)+/g
-const judged = (x: string) => maskHome(redactCore(x)).replace(/\s+/g, '')
 export function controlReadings(t: unknown): { text: string; blocked: boolean; controls: boolean } {
-  let n = String(t ?? '').replace(/\r\n?/g, '\n')
-  if (n.includes('\x1b[')) {
-    const A = n.replace(COLOUR, ''), B = n.replace(COLOUR, ' ')
-    if (A !== n && judged(A) !== judged(B)) return { text: '', blocked: true, controls: true }
-    n = n.replace(COLOUR, (m, i: number, str: string) => isWordCh(str[i - 1]) && isWordCh(str[i + m.length]) ? ' ' : '')
-  }
+  const n = String(t ?? '').replace(/\r\n?/g, '\n')
   if (!HAS_CONTROL.test(n)) return { text: n, blocked: false, controls: false }
   const RAW = n.replace(CONTROL_BYTE, ''), G = n.replace(CONTROL, ''), S = n.replace(CONTROL, ' ')
   if ([n, RAW, G, S].some(x => redactCore(x) !== x)) return { text: '', blocked: true, controls: true }
-  // 8.4.38: fail closed when a control character or sequence lies inside or right next to a home in any reading (S, RAW, G); else the shown reading
-  return homeTouched(n) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
+  return homeTouched(n) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }  // 8.4.38
 }
-// the readings S (each control or sequence one space), RAW (only control bytes deleted), G (each deleted), each with the index in n of every character
-// and the controls' places in n; true when a home span of a reading (lib/home.ts homeSpans) overlaps or touches one of those places
+// 8.4.38: a control character or sequence inside a home, or right next to it, in any reading (S: each a space, RAW: control bytes deleted, G: each
+// deleted) refuses the text; only a plain colour code (ESC [ digits ; m) right before a home or right after it is an ordinary boundary there (a coloured
+// path listing). Each reading keeps the place in n of every character; one sorted merge of home spans and controls (linear).
+const SGR = /^\x1b\[[0-9;]*m$/
 function homeTouched(n: string): boolean {
   const reading = (rx: RegExp, rep: string) => {
-    let t = '', at: number[] = [], last = 0
-    const ctl: [number, number][] = []
+    let t = '', last = 0
+    const at: number[] = [], ctl: [number, number, number][] = []
     for (const m of n.matchAll(new RegExp(rx.source, 'g'))) {
       for (let i = last; i < m.index!; i++) { t += n[i]; at.push(i) }
       if (rep) { t += rep; at.push(m.index!) }
-      ctl.push([m.index!, m.index! + m[0].length]); last = m.index! + m[0].length
+      ctl.push([m.index!, m.index! + m[0].length, SGR.test(m[0]) ? 1 : 0]); last = m.index! + m[0].length
     }
     for (let i = last; i < n.length; i++) { t += n[i]; at.push(i) }
     return { t, at, ctl }
   }
   for (const { t, at, ctl } of [reading(CONTROL, ' '), reading(CONTROL_BYTE, ''), reading(CONTROL, '')]) {
-    // both lists sorted by start, one merge pass (linear): a control touches a span when it starts at or before the span's end and ends at or after its start
     const spans = homeSpans(t).map(([a, b]): [number, number] => [at[a]!, at[b - 1]! + 1]).sort((x, y) => x[0] - y[0])
     let k = 0
     for (const [na, nb] of spans) {
       while (k < ctl.length && ctl[k]![1] < na) k++
-      if (k < ctl.length && ctl[k]![0] <= nb) return true
+      for (let j = k; j < ctl.length && ctl[j]![0] <= nb; j++) { const [ca, cb, sgr] = ctl[j]!; if (!(sgr && (cb === na || ca === nb))) return true }
     }
   }
   return false
@@ -1642,9 +1586,11 @@ const keyForms = (k: string): string[] => {
 }
 export function redactSafe<T>(text: T): T {
   if (typeof text !== 'string' || !text) return text
+  return maskHome(redactSafeCore(text))  as any  // 8.4.38: then the home folder as <HOME>
+}
+// 8.4.37's redactSafe (the rules alone; a control at a home still refuses): lib/clean.ts cleanName cleans a path part by part with it, then masks once
+export function redactSafeCore(text: string): string {
+  if (!text) return text
   const c = controlReadings(text)
-  if (!c.controls) return redact(c.text) as any
-  if (c.blocked) return CONTROL_MARK as any
-  const m = maskHome(c.text)  // as in redact(): a masked text goes through the rules once more
-  return (m === c.text ? m : redactCore(m)) as any
+  return !c.controls ? redactCore(c.text) : c.blocked ? CONTROL_MARK : c.text
 }

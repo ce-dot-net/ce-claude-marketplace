@@ -894,8 +894,8 @@
     "mod/lib/redact_words.ts"
    ],
    "entry": [
-    "mod/lib/redact.ts:1440",
-    "mod/lib/redact.ts:1643"
+    "mod/lib/redact.ts:1395",
+    "mod/lib/redact.ts:1587"
    ],
    "called_by": [
     {
@@ -926,7 +926,7 @@
    "background": [],
    "on_path": "supports: every text on capture, write and find passes here first",
    "smell": [
-    "file over 1,000 lines: mod/lib/redact.ts:1650"
+    "file over 1,000 lines: mod/lib/redact.ts:1596"
    ],
    "unknown": [
     "coverage of the rules; only entry points and callers were read"
@@ -1327,7 +1327,6 @@
     "mod/tests/redact_lang_unsafe_timing.test.ts",
     "mod/tests/redact_linebreak_8422.test.ts",
     "mod/tests/redact_matrix.test.ts",
-    "mod/tests/redact_paths_8438.test.ts",
     "mod/tests/redact_sentence_rule.test.ts",
     "mod/tests/redact_starts.test.ts",
     "mod/tests/redact_timing_1m.test.ts",

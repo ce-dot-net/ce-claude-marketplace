@@ -98,15 +98,15 @@ test('U12: the plain plurals of the secret words are key words', () => {
   for (const t of ['parole: ' + V, 'leyndarmálin: ' + V, 'sekretit: ' + V]) expect(redact(t)).toBe(t)
 })
 
-// three more secret words (ko, zh, ru genitive), and parola (it: password; 8.4.38); 暗号 (ja: encryption) and mdp (fr 'mot de passe', but in code
-// the usual name of a Markov decision process) are not key words
-test('more secret words: 암호, 密匙, пароля, parola; 暗号 and mdp stay ordinary', () => {
+// three more secret words (ko, zh, ru genitive); 暗号 (ja: encryption), parola (it: word) and mdp (fr 'mot de passe', but in code the usual name of a
+// Markov decision process) are not key words
+test('more secret words: 암호, 密匙, пароля; 暗号, parola and mdp stay ordinary', () => {
   const bad: string[] = []
-  for (const w of ['암호', '密匙', 'пароля', 'Пароля', 'parola'])
+  for (const w of ['암호', '密匙', 'пароля', 'Пароля'])
     for (const t of [`${w}: ${V}`, `{"${w}": "${V}"}`, `--${w}=${V}`, `${w}：${V}`]) if (redact(t).includes(V)) bad.push(t)
   for (const t of ['새 암호: ' + V, '我的密匙：' + V, 'Сброс пароля: ' + V]) if (redact(t).includes(V)) bad.push(t)
   expect(bad).toEqual([])
-  for (const t of ['暗号: ' + V, '暗号化：AES', 'mdp = GridWorld()', 'mdp: S, A, P, R', 'mdp: ' + V]) expect(redact(t)).toBe(t)
+  for (const t of ['暗号: ' + V, '暗号化：AES', 'parola: ' + V, 'mdp = GridWorld()', 'mdp: S, A, P, R', 'mdp: ' + V]) expect(redact(t)).toBe(t)
 })
 // Turkish dotless ı and dotted İ inside a listed phrase: the plain-form check of a phrase takes exactly these two letters as i and I (the reading
 // maps them so); an escape, an invisible character or a full-width letter inside a phrase still keeps it from counting. şifreleri: the possessive plural

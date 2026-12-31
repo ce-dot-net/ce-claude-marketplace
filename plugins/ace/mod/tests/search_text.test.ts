@@ -167,22 +167,16 @@ test('straddling code point 500, a token-free brief: the fallback text is the fi
 // neither -> S; either -> blocked (subagentSearch: the description alone, form description_only, or no search with the skip row control_secret)
 const KEY = 'sk-ant-api03-' + 'Q'.repeat(40), PW = 'hunter2hunter2X', ENVV = 'Zq8vN3mT6pR1sW4xY7bC0dF2gH5jK9L'
 const PEM = '-----BEGIN RSA PRIVATE KEY-----\r\nMIIEowIBAAKCAQEAxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdef\r\n-----END RSA PRIVATE KEY-----'
-test('controlReadings: CRLF is a newline, a text without controls is unchanged, a harmless coloured text loses its colour codes (8.4.38)', () => {
+test('controlReadings: CRLF is a newline, a text without controls is unchanged, a harmless coloured text reads with spaces', () => {
   expect(controlReadings('a\r\nb\tc')).toEqual({ text: 'a\nb\tc', blocked: false, controls: false })
   expect(controlReadings(`the key ${KEY} fails`)).toEqual({ text: `the key ${KEY} fails`, blocked: false, controls: false })  // no control: the normal path (the caller redacts)
-  expect(controlReadings('\x1b[32mPASS\x1b[0m 12 tests\nx\x9b31my\x1bPdcs\x1b\\z')).toEqual({ text: 'PASS 12 tests\nx y z', blocked: false, controls: true })
+  expect(controlReadings('\x1b[32mPASS\x1b[0m 12 tests\nx\x9b31my\x1bPdcs\x1b\\z')).toEqual({ text: ' PASS  12 tests\nx y z', blocked: false, controls: true })
 })
 for (const [name, t] of [['a key split by SGR', `token ${KEY.slice(0, 20)}\x1b[0m${KEY.slice(20)} done`],
+  ['a coloured password label above its value', `\x1b[1mpassword:\x1b[0m\n${PW}`], ['a coloured here-doc line', `cat <<EOF > .env\n\x1b[33mAPI_KEY=${ENVV}\x1b[0m\nEOF`],
   ['ESC ( B between a password cue and its colon', `password\x1b(B: ${PW}`], ['ESC[2K ESC[1G before a key', `progress\x1b[2K\x1b[1G${KEY}`]] as const)
   test(`controlReadings: ${name} is blocked (either reading hides a secret)`, () => {
     expect(controlReadings(t)).toEqual({ text: '', blocked: true, controls: true })
-  })
-// 8.4.38: a colour code both readings agree on (removed, or read as a blank) is removed and the normal rules redact the rest; a code that joins or
-// splits a secret is still blocked (the key split by SGR above)
-for (const [name, t, secret] of [['a coloured password label above its value', `\x1b[1mpassword:\x1b[0m\n${PW}`, PW], ['a coloured here-doc line', `cat <<EOF > .env\n\x1b[33mAPI_KEY=${ENVV}\x1b[0m\nEOF`, ENVV]] as const)
-  test(`controlReadings: ${name} loses its colour codes and the normal rules hide the value`, () => {
-    const c = controlReadings(t)
-    expect([c.blocked, c.controls, c.text.includes('\x1b'), redact(c.text).includes(secret)]).toEqual([false, false, false, false])
   })
 // a lone CR is a line break (lib/redact.ts controlReadings, step 1): a key after it starts a line and the normal rules redact it (was: blocked)
 test('controlReadings: a key after a lone CR is no control case; the normal rules redact it', () => {
@@ -216,15 +210,15 @@ for (const [name, brief, secret] of [
   })
 }
 test('the blocked cases above really are blocked (with controls) and the CRLF-only ones are not', () => {
-  expect([fill(`the key ${KEY.slice(0, 20)}\x1b[0m${KEY.slice(20)} fails`)].map(b => controlReadings(b).blocked)).toEqual([true])
+  expect([fill(`\x1b[1mpassword:\x1b[0m\n${PW}`)].map(b => controlReadings(b).blocked)).toEqual([true])
   // CRLF-only and lone-CR texts take the normal path (a lone CR is a line break; was blocked)
   expect([fill(`the config says\r\nPassword:\r\n${PW}\r\nthanks`), fill(PEM), fill(`the key fails\r${KEY} again`)].map(b => controlReadings(b).blocked)).toEqual([false, false, false])
 })
-test('spawn: a harmless coloured brief is searched, readable, without its colour codes (8.4.38)', async ($, on) => {
+test('spawn: a harmless coloured brief is searched, readable, with spaces where the controls were', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   const b = 'please check why \x1b[32mPASS\x1b[0m 12 tests is printed twice'
   await spawn($, b, { description: 'Check output' })
-  expect(h.searches().map((r: any) => r.stdin)).toEqual([redact(subagentSearchText('please check why PASS 12 tests is printed twice', 'Check output'))])
+  expect(h.searches().map((r: any) => r.stdin)).toEqual([redact(subagentSearchText('please check why  PASS  12 tests is printed twice', 'Check output'))])
   expect(String(h.searches()[0]!.stdin)).not.toContain('\x1b')
 })
 test('spawn: a plain CRLF brief without secrets is searched as if it had newlines', async ($, on) => {
@@ -266,8 +260,8 @@ for (const [name, t] of [
   test(`controlReadings: ${name} is blocked`, () => {
     expect(controlReadings(t).blocked).toBe(true)
   })
-test('controlReadings: a harmless coloured text still passes, without its colour codes (8.4.38)', () => {
-  expect(controlReadings('\x1b[1mbuild\x1b[0m ok in 3 s')).toEqual({ text: 'build ok in 3 s', blocked: false, controls: false })
+test('controlReadings: a harmless coloured text still passes, read with spaces', () => {
+  expect(controlReadings('\x1b[1mbuild\x1b[0m ok in 3 s')).toEqual({ text: ' build  ok in 3 s', blocked: false, controls: true })
 })
 
 // ---------- review: the head is cut by code points, the description-only text is capped; the dense scoring is bounded ----------

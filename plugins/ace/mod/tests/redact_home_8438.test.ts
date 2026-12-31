@@ -70,8 +70,8 @@ test('<HOME> runs after the secret rules, in every outgoing path (redact, redact
   expect(deepRedact({ file_path: '/Users/jdoe/a.ts', n: ['C:\\Users\\jdoe\\b.ts'] })).toEqual({ file_path: '<HOME>/a.ts', n: ['<HOME>\\b.ts'] })
   expect(cleanName('/Users/jdoe/src/token/index.ts')).toBe('<HOME>/src/token/index.ts')
   expect(/jdoe|Wq2Zm8/.test(cleanName(`/Users/jdoe/keys/${V}.ts`))).toBe(false)
-  // a masked home is no hidden secret: a path setting is not refused as one
-  expect(cleanText('/Users/jdoe/repos/app')).toEqual({ text: '<HOME>/repos/app', hidden: 0 })
+  // lib/clean.ts is 8.4.37's: any change counts at least one hidden value, a masked home too (a typed argument naming a home is refused, b2)
+  expect(cleanText('/Users/jdoe/repos/app')).toEqual({ text: '<HOME>/repos/app', hidden: 1 })
   expect(cleanText(`/Users/jdoe/token=${V}`)?.hidden).toBeGreaterThan(0)
 })
 
@@ -80,17 +80,16 @@ test('<HOME> with a control sequence or byte at the home (review of 12564dfe): n
     'gcc -I\x07/home/jdoe/inc', '/Volumes/X\x07/Users/jdoe/x', 'file://host\x07/Users/jdoe/x', '-Users-jdoe\x07-src-x', '-Users-jdoe-\x07repos-x', '-Users-jdoe\x1b]0;t\x07-repos-x'])
     expect([JSON.stringify(t), /jd|oe\//.test(redactSafe(t))]).toEqual([JSON.stringify(t), false])
   // a colour code outside the home keeps the text readable, home masked
-  expect(redactSafe('\x1b[32mopen /Users/jdoe/x.ts\x1b[0m')).toBe('open <HOME>/x.ts')
-  // plain colour / style codes are removed first (the server side's decision), then the text is redacted: a home or a secret split by one is found
-  for (const [t, want] of [['\x1b[2m/Users/jdoe/x\x1b[22m', '<HOME>/x'], ['gcc -I\x1b[0m/home/jdoe/inc', 'gcc -I<HOME>/inc'], ['-Users-jdoe\x1b[1m-repos-x', '<HOME>-repos-x'],
-    ['/Volumes/X\x1b[0m/Users/jdoe/x', '/Volumes/X<HOME>/x']] as const) expect([JSON.stringify(t), redactSafe(t)]).toEqual([JSON.stringify(t), want])
-  const sec = redactSafe('password=Hunt\x1b[0mer2xyzQ9')
-  expect([sec.includes('Hunt'), sec.includes('er2xyz'), sec === '[redacted:control-text]']).toEqual([false, false, false])
-  // a home in a control-text path goes through the rules once more, as in redact()
+  expect(redactSafe('\x1b[32mopen /Users/jdoe/x.ts\x1b[0m')).toBe(' open <HOME>/x.ts ')  // as 8.4.37: each code reads as a space
+  // final round: colour codes are handled as in 8.4.37 (read as a space, or the text refused); only a colour code right before or right after a home is a
+  // boundary for the home; one inside the root or the name, or next to the folder of a context form, refuses the text
+  expect(redactSafe('\x1b[2m/Users/jdoe/x\x1b[22m')).toBe(' <HOME>/x ')
+  for (const t of ['gcc -I\x1b[0m/home/jdoe/inc', '-Users-jdoe\x1b[1m-repos-x', '/Volumes/X\x1b[0m/Users/jdoe/x']) expect([JSON.stringify(t), /jdoe/.test(redactSafe(t))]).toEqual([JSON.stringify(t), false])
+  expect(redactSafe('password=Hunt\x1b[0mer2xyzQ9')).toBe('[redacted:control-text]')  // as 8.4.37
   expect(redactSafe('\x1b[0m' + 'cat /Users/jdoe/token=Wq2Zm8Xt5Vb1')).not.toContain('Wq2Zm8Xt5Vb1')
 })
 
-test('<HOME>: the same user once clean and once control-split is still refused (names counted, review of 5289140d)', () => {
+test('<HOME>: the same user once clean and once control-split is still refused (review of 5289140d)', () => {
   for (const t of ['cat /Users/alice/a.ts /Users/\x07alice/b.ts', 'cat /Users/alice/a.ts /Users/al\x07ice/b.ts', 'cat /Users/alice/a.ts /Users/al\x1b[0mice/b.ts'])
     expect([JSON.stringify(t), /alice|al |ice\//.test(redactSafe(t))]).toEqual([JSON.stringify(t), false])
 })
@@ -100,7 +99,7 @@ test('<HOME>: a control inside or right next to a home in any reading refuses th
   for (const t of ['cat /Users/alice/a.ts /Users/\x07alice/b.ts', 'cat /Users/alice/a.ts /Users/al\x1b[0Kice/b.ts', 'cat /Users/al\x07/x /Users/al\x07ice/b.ts',
     'cat /Users/al\x1b[2K /Users/al\x1b[2Kice/b.ts', 'cat /Users/bob\x07/x', 'cat \x1b[1K/home/bob/x'])
     expect([JSON.stringify(t), redactSafe(t)]).toEqual([JSON.stringify(t), CM])
-  expect(redactSafe('\x1b[1;32mPASS\x1b[0m tests in /Users/alice/repo/a.test.ts')).toBe('PASS tests in <HOME>/repo/a.test.ts')
+  expect(redactSafe('\x1b[1;32mPASS\x1b[0m tests in /Users/alice/repo/a.test.ts')).toBe(' PASS  tests in <HOME>/repo/a.test.ts')
   expect(redactSafe('\x1b[2KPASS tests in /Users/alice/repo/a.test.ts')).toBe(' PASS tests in <HOME>/repo/a.test.ts')
 })
 
@@ -119,16 +118,18 @@ test('reading b2: a typed command argument the cleaning changes is refused also 
   expect([looksSecret('C--Users-jdoe-repos-demo'), looksSecret('/Users/jdoe/x'), looksSecret('architecture'), looksSecret('0.7')]).toEqual([true, true, false, false])
 })
 
-// reading c 1: a colour code is judged both ways (removed, and read as a blank): a secret or a home only one reading finds refuses the text
-test('reading c 1: a colour code that joins or splits a secret or a home refuses the text; a kept text keeps its columns apart', () => {
+// reading c 1 (final): colour codes as in 8.4.37: a code that joins or splits a secret refuses the text; a code right before a home is a boundary
+test('reading c 1 (final): a colour code that joins or splits a secret refuses the text, as in 8.4.37; columns read as spaces', () => {
   const CM = '[redacted:control-text]', HF = 'hf' + '\u005f' + 'Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv'
-  for (const t of ['password\x1b[0m\x1b[32mHunter2xyz\x1b[0m', 'Bearer\x1b[0mTq7Lm3Zx9Rb2', '| password\x1b[0m|\x1b[32mHunter2xyz\x1b[0m |', 'deploy\x1b[0m' + HF, 'src\x1b[0m/Users/kim/x'])
+  for (const t of ['password\x1b[0m\x1b[32mHunter2xyz\x1b[0m', 'Bearer\x1b[0mTq7Lm3Zx9Rb2', '| password\x1b[0m|\x1b[32mHunter2xyz\x1b[0m |', 'deploy\x1b[0m' + HF])
     expect([JSON.stringify(t), redactSafe(t)]).toEqual([JSON.stringify(t), CM])
-  expect(redactSafe('NAME\x1b[0m\x1b[1mVALUE\x1b[0m\x1b[1mAGE')).toBe('NAME VALUE AGE')
+  expect(redactSafe('NAME\x1b[0m\x1b[1mVALUE\x1b[0m\x1b[1mAGE')).toBe('NAME  VALUE  AGE')
+  expect(redactSafe('src\x1b[0m/Users/kim/x')).toBe('src <HOME>/x')
 })
-// reading c 4: a non-Latin word before /home counts as text only when no slash stands earlier in the same word; a Windows name is masked whole
-test('reading c 4: src/<non-Latin>/home/<x> stays; a Windows name of several words is masked whole unless it is a kept account', () => {
-  for (const t of ['src/\u7ec4\u4ef6/home/index.ts', 'src/\u043a\u043e\u043c\u043f/home/index.ts', 'src/\u03b1\u03b2/home/x.ts', 'src/\u90e8\u54c1/Users/x.ts'])
-    expect([t, maskHome(t)]).toEqual([t, t])
+// final round: a non-Latin word right before /home or /Users is text, so the home is masked, also after an earlier slash ('src/组件/home/index.ts':
+// a named limit, it loses 'index.ts'); a Windows name is masked whole unless it is a kept account
+test('reading c 4 (final): a non-Latin word before /home or /Users masks the home; a Windows name of several words is masked whole unless kept', () => {
+  for (const [t, want] of [['src/\u7ec4\u4ef6/home/index.ts', 'src/\u7ec4\u4ef6<HOME>'], ['\u6587\u4ef6\u5728/Users/jdoe/x.ts', '\u6587\u4ef6\u5728<HOME>/x.ts']] as const)
+    expect([t, maskHome(t)]).toEqual([t, want])
   for (const [t, want] of [['C:\\Users\\Admin Team\\x', '<HOME>\\x'], ['C:\\Users\\Default User\\x', 'C:\\Users\\Default User\\x']] as const) expect([t, maskHome(t)]).toEqual([t, want])
 })

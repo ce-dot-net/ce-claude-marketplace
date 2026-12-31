@@ -31,6 +31,7 @@ import { compactLesson } from '../lib/render.ts'
 import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
 import { build, hostileCases } from '../tests/hostile_gen.ts'
 import { maskHome } from '../lib/home.ts'
+import { cleanName } from '../lib/clean.ts'
 
 const FRACS = [1 / 8, 1 / 4, 1 / 2, 1]
 const LIMIT = 1.25, BLOCK_MS = 10, REPEATS = 7, FLOOR_CALLS = 20, MIN_CALLS = 200, MAX_SCALE = 1024
@@ -498,7 +499,7 @@ describe('C744 path and value-first linear scans', () => {
 
 // 8.4.38: the <HOME> masking (lib/home.ts) on its anchors repeated (each match reads a bounded window before it), and the path rule's new reads
 // (a token without '://' read whole when it holds ? # &; the text before '://' read as one piece)
-describe('8.4.38 home masking and path reads', () => {
+describe('8.4.38 home masking', () => {
   const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
   for (const unit of ['/Users/jdoe/x ', '/home/', '/home/a', 'C:\\Users\\Jane Doe\\', '-Users-a-', '-home-jdoe-repos', '%2FUsers%2Fa', 'x=%2Fhome%2Fjdoe%2F', '<HOME>/home/a', 'a/home/b/', '\\/Users\\/a'])
     test(`maskHome: 1 MB of ${JSON.stringify(unit)} grows linearly`, () => { expectGrowth(f => fill(unit, 1_000_000 * f), maskHome, unit) })
@@ -506,18 +507,11 @@ describe('8.4.38 home masking and path reads', () => {
     expectGrowth(f => 'http://h' + ','.repeat(1_000_000 * f) + '/Users/jdoe/x', maskHome, 'http://h<,...>/Users')
   })
   test('maskHome: one long http route grows linearly', () => { expectGrowth(f => 'https://h/' + 'a/'.repeat(500_000 * f) + 'home/x', maskHome, 'https://h/<a/...>') })
+  test('cleanName: "a,key/" + repeated "x/" grows linearly', () => { expectGrowth(f => 'a,key/' + 'x/'.repeat(500_000 * f), cleanName, 'a,key/<x/ ...>') })
   test('redact: 1 MB of command lines with a home path grows linearly', () => { expectGrowth(f => fill('cat /Users/jdoe/src/a.ts\n', 1_000_000 * f), redact, 'cat <home path> lines') })
-  test('redact: a label token of repeated "a?" (read whole) grows linearly', () => { expectGrowth(f => 'token/' + 'a?'.repeat(500_000 * f), redact, 'token/<a? ...>') })
   test('redactSafe: many colour codes and many homes apart (the control-touch check) grows linearly', () => { expectGrowth(f => fill('\x1b[0m a /Users/jdoe/x ', 1_000_000 * f), redactSafe, 'colour + home') })
   test('redactSafe: many erase-line codes and homes apart (not colour: the control-touch check) grows linearly', () => { expectGrowth(f => fill('\x1b[2K a /Users/jdoe/x ', 1_000_000 * f), redactSafe, 'erase-line + home') })
-  test('redactSafe: many colour codes inside homes (removed first) grows linearly', () => { expectGrowth(f => fill('/Users/jd\x1b[1;32moe/x ', 1_000_000 * f), redactSafe, 'colour inside home') })
-  test('redact: "a/" + repeated "key," (the comma key/ check per key) grows linearly', () => { expectGrowth(f => 'a/' + 'key,'.repeat(250_000 * f), redact, 'a/<key, ...>') })
-  test('redact: "a/" + repeated "key," + "?b" (the whole-token read) grows linearly', () => { expectGrowth(f => 'a/' + 'key,'.repeat(250_000 * f) + '?b', redact, 'a/<key, ...>?b') })
-  test('redactSafe: colour codes between words and secrets (judged twice) grows linearly', () => { expectGrowth(f => fill('ab\x1b[1mcd password=Zq\x1b[0m9x ', 1_000_000 * f), redactSafe, 'colour judged twice') })
-  test('redact: a label token of repeated "a?b/" (the closed list after ? # &) grows linearly', () => { expectGrowth(f => 'token/' + 'a?b/'.repeat(250_000 * f), redact, 'token/<a?b/ ...>') })
-  test('redact: repeated "x,key/" parts (a value after a comma key/) grows linearly', () => { expectGrowth(f => 'x,key/'.repeat(170_000 * f) + 'v', redact, '<x,key/ ...>v') })
-  test('redact: keys/ + a long run of quotes + x (the closing-quote scan) grows linearly', () => { expectGrowth(f => 'keys/' + '"'.repeat(1_000_000 * f) + 'x', redact, 'keys/<" ...>x') })
-  test('redact: a label path before "://" grows linearly', () => { expectGrowth(f => 'token/' + 'aB3/'.repeat(250_000 * f) + '://h', redact, 'token/<aB3/ ...>://h') })
+  test('redactSafe: many colour codes inside homes (each refuses the text) grows linearly', () => { expectGrowth(f => fill('/Users/jd\x1b[1;32moe/x ', 1_000_000 * f), redactSafe, 'colour inside home') })
 })
 
 test('report: every fit with its margin', () => {
