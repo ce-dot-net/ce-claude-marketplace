@@ -146,6 +146,7 @@ function oracle(rows: Row[]): { ids: string[]; log: Record<string, number> } {
   return { ids, log }
 }
 test('oracle: 600 seeded random pools (ranks, interleaved rerank, missing scores, duplicates, exact ties, zero / negative refs) give the same rows and credit as the production gate', () => {
+  seed = 20261215  // the test's own seed: it never depends on what ran before
   for (let t = 0; t < 600; t++) {
     const n = 1 + Math.floor(rnd() * 14), ref = pick([1, 0.2, 0.0187, 0.3, 0.5, 0, -0.4, undefined]) as number | undefined
     const rrMode = pick(['none', 'none', 'prefix', 'interleaved', 'junk'])

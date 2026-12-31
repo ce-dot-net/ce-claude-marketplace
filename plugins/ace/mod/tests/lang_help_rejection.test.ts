@@ -4,12 +4,11 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { done, host, mainTask, st8a, submit } from './helpers.ts'
+import { done, host, mainTask, st8a, submit, settleClock as settle } from './helpers.ts'
 import { ans } from './vote_scenarios.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { REJECTION_PROMPT_MAX, REJECTION_SYSTEM } from '../lib/rejection.ts'
 
-const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const base = () => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, model: ans('neutral', 0.9) })
 const checks = (h: any, text: string) => h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...text].length).map((x: any) => x.failed)
 const judgedWith = (h: any, text: string) => h.modelCalls.filter((c: any) => c.system === REJECTION_SYSTEM && String(c.prompt).includes('<user_message>\n' + text + '\n</user_message>')).length

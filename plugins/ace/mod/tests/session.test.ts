@@ -13,7 +13,7 @@ import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct } from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct, drain, until } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
 // ---------- data dir, no markers ----------
@@ -62,7 +62,7 @@ test('prompt.submit writes no mod-title file (no Python UserPromptSubmit reads i
 })
 
 test('§31 a subagent credits ids named in its SubagentHandback report and in its closing message', async ($, on) => {
-  const h = host(on, { search: () => ({ stdout: S8 }) })
+  const h = host(on, { mockClock: true, search: () => ({ stdout: S8 }) })
   const st8 = JSON.parse(G.state_main_8), [a, b] = Object.keys(st8.retrieval_log_ids)
   await spawn($, 'review the domain shift python port for parity bugs')
   await $.tool.call({ tool: 'Write', file_path: '/proj/y.py', content: 'z', agentId: 'agent-1' } as any)
@@ -95,7 +95,8 @@ test('learn gate: a state-changing tool, or >= 3 tool calls of any kind (researc
 test('session.start spawns the queue script once: --session-start --sweep in the session cwd (never awaited, never throws)', async ($, on) => {
   const h = host(on, { search: () => ({ stdout: S8 }) })
   await $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
-  for (let i = 0; i < 100 && !h.runs.some((r: any) => r.argv.includes('--session-start')); i++) await new Promise(r => setTimeout(r, 5))
+  await until('the queue script spawn (--session-start)', () => h.runs.some((r: any) => r.argv.includes('--session-start')))
+  await drain()  // once: a second spawn would be there by now
   const q = h.runs.filter((r: any) => r.argv.includes('--session-start'))
   expect(q.length).toBe(1)
   expect(q[0].argv.slice(1)).toEqual([`${PROOT}/shared-hooks/utils/ace_trace_queue.py`, '--session-start', '--sweep', '--cwd', CWD])

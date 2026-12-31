@@ -8,7 +8,7 @@ import { LINES } from '../context/index.ts'
 import { UNBOUND_RECHECK_MS, newLoad } from '../io/state.ts'
 import { refreshUnbound } from '../handlers/context.ts'
 import { flagHint } from '../lib/approved.ts'
-import { CWD, HOME, cliOf, host as baseHost } from './helpers.ts'
+import { CWD, HOME, cliOf, host as baseHost, tick } from './helpers.ts'
 // 8.4.2: the band falls through to next(e) when it shows nothing; the 2.1.311 test kit has no ui.render implementation behind it
 // ("$.ui.mount: no implementation for ui.render"), newer kits do. A test-only stub: nothing rendered. Mod code unchanged.
 declare const h: any
@@ -16,7 +16,6 @@ const host = (on: any, o: any = {}) => { on('ui.render', async (x: any, e: any, 
 
 const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
-const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace-${name}`, args, origin: { kind: "composer" } } as any)).text as string
 const runs = (h: any, sub: string) => h.runs.filter((r: any) => cliOf(r.argv)?.[0] === sub).length
 const ST = (a: string[]) => a[0] === 'status' ? { stdout: '{"playbook":{"total_patterns":3}}' } : undefined

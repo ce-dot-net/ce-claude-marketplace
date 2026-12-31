@@ -6,7 +6,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HOME, PRJ, ROOT, SDIR, SID, done, host, mainTask, queuedVote, st8a, submit, voteTrace } from './helpers.ts'
+import { CWD, HOME, PRJ, ROOT, SDIR, SID, done, host, mainTask, queuedVote, st8a, submit, voteTrace, settleClock as settle } from './helpers.ts'
 import { GOLDEN, NEUTRAL, SCENARIOS, T0S, ans, snapshot } from './vote_scenarios.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { UNRESOLVED_FILE as UJ, serverUnresolved, storedUnresolved, sha256Hex, switchFileFor } from '../lib/cohort.ts'
@@ -19,7 +19,6 @@ const CAP_FILE = `${ROOT}/${switchFileFor(UJ, 'org_t', PRJ)}`
 const resp = (extra: Record<string, unknown> = {}) => () => { const o = JSON.parse(S8); Object.assign(o, { feedback_unresolved: true }, extra); return { stdout: JSON.stringify(o) } }
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: o.search ?? resp(o.resp), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) },
   files: { ...(o.files ?? {}) }, model: o.model ?? ans('reject', 0.93) })  // the judge: a reject at 0.93 unless a test says otherwise
-const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const checks = (h: any, text: string) => h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...text].length)
 const CAP_ON = { [CAP_FILE]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) }
 const LMA = `${SDIR}/last-main-applied.json`, PD = `${SDIR}/pending-downvote.json`, PU = `${SDIR}/pending-upvote.json`

@@ -5,7 +5,7 @@ import { test } from './t.ts'
 import { COMMANDS, findCommand } from '../commands/index.ts'
 import { OUT_CAP } from '../io/cli.ts'
 import { LINES } from '../context/index.ts'
-import { CWD, PRJ, PROOT, cliOf, host } from './helpers.ts'
+import { CWD, PRJ, PROOT, cliOf, drain, host } from './helpers.ts'
 
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
 const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace-${name}`, args, origin: { kind: "composer" } } as any)).text as string
@@ -56,7 +56,7 @@ test('an injection canary in pattern text is shown as text, never executed', asy
 test('unbound: a bound command answers the one problem line and calls nothing', async ($, on) => {
   const h = host(on, { noSettings: true })
   await start($)
-  for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2))  // 8.2.5: SessionStart's own background CLI probe settles first
+  await drain()  // 8.2.5: SessionStart's own background CLI probe settles first (named last resort: it leaves no row)
   const n = h.runs.length
   expect(await run($, 'search', 'x')).toBe(LINES.unbound)
   expect(await run($, 'clear')).toBe(LINES.unbound)

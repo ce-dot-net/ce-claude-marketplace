@@ -6,16 +6,14 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { FOLLOWUP_FILE, UNRESOLVED_FILE, VOTE_SCOPE_FILE, WEAK_REJECTION_FILE, sha256Hex } from '../lib/cohort.ts'
-import { CWD, HOME, PDIR, ROOT, SDIR, SID, SW, cmd, done, host as baseHost, mainTask, submit } from './helpers.ts'
+import { CWD, HOME, PDIR, ROOT, SDIR, SID, SW, cmd, done, host as baseHost, mainTask, submit, tick, settleClock as settle } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { noteTarget } from '../io/reaction.ts'
 
 declare const h: any
 const host = (on: any, o: any = {}) => { on('ui.render', async (x: any, e: any, next: any) => { try { return await next(e) } catch (err) { if (!/no implementation for ui\.render/.test(String(err))) throw err; return h(x.ui.resolve(e).Box, null) } }); return baseHost(on, o) }
 const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
-const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
-const settle = async (hh: any) => { await hh.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const REC = `${SDIR}/last-main-applied.json`, CLAIM = `${SDIR}/vote-claim-task-1`, UP = `${SDIR}/pending-upvote.json`, DOWN = `${SDIR}/pending-downvote.json`
 const TSID = 'task-1', RID = '11111111-2222-4333-8444-555555555555', T0S = 1_800_000_000
 const NEUTRAL = 'could you look at the second file again please'

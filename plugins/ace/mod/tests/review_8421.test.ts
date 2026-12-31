@@ -4,7 +4,7 @@ import { expect } from 'claude-code/testing'
 import { both, answerNow } from './both.ts'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, settle, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, settle, submit, drain as wait } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, TASK_ANSWER_END_FILE, USER_MESSAGES_FILE, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 
@@ -18,7 +18,6 @@ const mk = (o: any = {}) => ({ search: () => ({ stdout: S8 }), env: {}, ...(o.op
 const typed = ($: any, text = CI) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, turnId: 't1' } as any)
 const complete = ($: any, id: string, answer = 'ok', reason = 'answer') => $.turn.complete({ answer, durationMs: 5, isAborted: false, turnId: id, reason } as any)
 const edit = ($: any) => $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
-const wait = () => new Promise(r => setTimeout(r, 60))
 const traces = (h: any) => h.learns().map((l: any) => h.trace(l))
 const rowsOf = (h: any, ...ev: string[]) => h.rows().filter((r: any) => ev.includes(r.event))
 const stored = (h: any) => [...h.files.keys()].filter((k: string) => k.startsWith(PEND + '/'))

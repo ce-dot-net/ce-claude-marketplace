@@ -16,7 +16,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import S100 from './fixtures/search_100.ts'
-import { CWD, HOME, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, host, settle, spawn, submit } from './helpers.ts'
+import { CWD, HOME, HUMAN, PRJ, PROOT, ROOT, SDIR, SID, done, drain, host, settle, spawn, submit, until } from './helpers.ts'
 import { switchFileFor } from '../lib/cohort.ts'
 import { ACCT_HOME_SH } from '../lib/sh.ts'
 import { actionQuery, queryHomes } from '../handlers/action_trigger.ts'
@@ -698,9 +698,9 @@ const RON = { [RSW]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 
 const R2 = '22222222-2222-4222-8222-222222222222'
 const ANS = (ms = 2000) => ({ stdout: JSON.stringify({ ...JSON.parse(S8), retrieval_id: R2, supports: ['action_trigger_async', 'show_receipt'] }), advanceMs: ms })
 const held = () => { let release!: (a: any) => void; const p = new Promise<any>(r => { release = r }); return { p, release } }
-const tick = (ms = 20) => new Promise(r => setTimeout(r, ms))
-const until = async (f: () => boolean) => { for (let i = 0; i < 200 && !f(); i++) await tick(5) }
-const within = (p: Promise<any>, ms = 300) => Promise.race([p, tick(ms).then(() => 'HUNG')])
+// the tool result while the search is still held open (nobody released it): red by name when the mod went quiet and the result is not back
+const unheld = async (p: Promise<any>) => { let back = false; p.then(() => { back = true }, () => { back = true }); await until('the tool result, with the action search still running,', () => back); return p }
+const ended = (h: any) => until('the action_trigger row and its receipt', () => rowOf(h).length > 0 && receipts(h).length > 0)
 const receipts = (h: any) => [...h.files.entries()].filter(([k]: any) => k.startsWith(`${ROOT}/show-receipts-v2/`) && /\.(json|sent|dead)$/.test(k)).map(([, v]: any) => JSON.parse(v)).filter((e: any) => e.retrieval_id === R2)
 const blocks = (r: any) => ctx(r).split('<ace-patterns-action').length - 1
 const both = (a: any) => ({ ...a, stdout: JSON.stringify({ ...JSON.parse(a.stdout), supports: ['action_trigger_async', 'show_receipt'] }) })  // every answer keeps both switches on
@@ -717,11 +717,11 @@ test('(nb-a) an answer there before the first tool ends is delivered with it: de
 
 test('(nb-b) a late answer: the first result comes back unchanged without waiting, the lessons come with the second main tool (delivered_step 1)', async ($, on) => {
   const { h, g } = await late($, on)
-  const r1: any = await within($.tool.call(READ as any))
-  expect(r1).not.toBe('HUNG')  // not held by the running search
+  const r1: any = await unheld($.tool.call(READ as any))  // not held by the running search
   expect(ctx(r1)).toBe('')
+  await drain()
   expect(rowOf(h).length).toBe(0)
-  g.release(ANS()); await tick()
+  g.release(ANS()); await drain()
   const r2: any = await $.tool.call(EDIT as any)
   expect(blocks(r2)).toBe(1)
   expect(ctx(r2)).toContain('<ace-patterns-action op="read">')  // the op of the tool that started it
@@ -735,11 +735,10 @@ test('(nb-b) a late answer: the first result comes back unchanged without waitin
 
 test('(nb-c) still running at the second tool, there at the third: delivered_step 2', async ($, on) => {
   const { h, g } = await late($, on)
-  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')  // the first result never waits for the search
-  const r2: any = await within($.tool.call(EDIT as any))
-  expect(r2).not.toBe('HUNG')
+  await unheld($.tool.call(READ as any))  // the first result never waits for the search
+  const r2: any = await unheld($.tool.call(EDIT as any))
   expect(blocks(r2)).toBe(0)
-  g.release(ANS()); await tick()
+  g.release(ANS()); await drain()
   const r3: any = await $.tool.call(bash('x') as any)
   expect(blocks(r3)).toBe(1)
   expect(rowOf(h)[0].delivered_step).toBe(2)
@@ -748,12 +747,12 @@ test('(nb-c) still running at the second tool, there at the third: delivered_ste
 
 test('(nb-d) the task moved on before the answer: nothing shown, one row task_ended, an empty receipt', async ($, on) => {
   const { h, g } = await late($, on)
-  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')  // the first result never waits for the search
+  await unheld($.tool.call(READ as any))  // the first result never waits for the search
   await done($)
   await submit($, 'now please refactor the other module thoroughly')
   await $.turn.start({ text: 'now please refactor the other module thoroughly', turnId: 't2' } as any)
   g.release(ANS())
-  await until(() => rowOf(h).length > 0 && receipts(h).length > 0)
+  await ended(h); await drain()  // drained: a second row would be there by now
   const rows = rowOf(h)
   expect(rows.length).toBe(1)
   expect([rows[0].ok, rows[0].shown, rows[0].task_ended, rows[0].patterns_injected]).toEqual([false, false, true, 0])
@@ -765,16 +764,15 @@ test('(nb-d) the task moved on before the answer: nothing shown, one row task_en
 
 test('(nb-e) settled but no second tool in the task: the next task start writes the task_ended row, the new task is shown nothing of it', async ($, on) => {
   const { h, g } = await late($, on)
-  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')  // the first result never waits for the search
-  g.release(ANS()); await tick()
+  await unheld($.tool.call(READ as any))  // the first result never waits for the search
+  g.release(ANS()); await drain()
   expect(rowOf(h).length).toBe(0)
   await done($)
   await submit($, 'now please refactor the other module thoroughly')
   await $.turn.start({ text: 'now please refactor the other module thoroughly', turnId: 't2' } as any)
-  await until(() => rowOf(h).length > 0)
+  await ended(h); await drain()
   expect(rowOf(h).length).toBe(1)
   expect([rowOf(h)[0].task_ended, rowOf(h)[0].shown]).toEqual([true, false])
-  await until(() => receipts(h).length > 0)
   expect(receipts(h)[0]).toMatchObject({ shown_log_ids: [], nothing_shown: true })
   const r: any = await $.tool.call({ tool: 'Glob', pattern: '**/*.py' } as any)
   expect(blocks(r)).toBe(0)
@@ -783,21 +781,21 @@ test('(nb-e) settled but no second tool in the task: the next task start writes 
 
 test('(nb-f) control arm with a late answer: nothing shown, one row (control, delivered_step 1), an empty receipt', async ($, on) => {
   const { h, g } = await late($, on, { env: { ACE_AB_CONTROL_PCT: '100' } })
-  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')  // the first result never waits for the search
-  g.release(ANS()); await tick()
+  await unheld($.tool.call(READ as any))  // the first result never waits for the search
+  g.release(ANS()); await drain()
   const r2: any = await $.tool.call(EDIT as any)
   expect(ctx(r2)).toBe('')
   const rows = rowOf(h)
   expect(rows.length).toBe(1)
   expect([rows[0].arm, rows[0].ok, rows[0].shown, rows[0].delivered_step]).toEqual(['control', true, false, 1])
-  await until(() => receipts(h).length > 0)
+  await until('the empty receipt', () => receipts(h).length > 0)
   expect(receipts(h)[0]).toMatchObject({ shown_log_ids: [], nothing_shown: true })
 })
 
 test('(nb-g) an answer slower than 6000 ms is dropped even when it arrives late: one row timed_out, nothing shown', async ($, on) => {
   const { h, g } = await late($, on)
-  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')  // the first result never waits for the search
-  g.release(ANS(7000)); await tick()
+  await unheld($.tool.call(READ as any))  // the first result never waits for the search
+  g.release(ANS(7000)); await drain()
   const r2: any = await $.tool.call(EDIT as any)
   expect(blocks(r2)).toBe(0)
   const rows = rowOf(h)
@@ -808,8 +806,8 @@ test('(nb-g) an answer slower than 6000 ms is dropped even when it arrives late:
 
 test('(nb-h) two parallel later tool ends deliver once', async ($, on) => {
   const { h, g } = await late($, on)
-  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')  // the first result never waits for the search
-  g.release(ANS()); await tick()
+  await unheld($.tool.call(READ as any))  // the first result never waits for the search
+  g.release(ANS()); await drain()
   const [a, b]: any[] = await Promise.all([$.tool.call(EDIT as any), $.tool.call(bash('y') as any)])
   expect(blocks(a) + blocks(b)).toBe(1)
   expect(rowOf(h).length).toBe(1)
@@ -817,8 +815,8 @@ test('(nb-h) two parallel later tool ends deliver once', async ($, on) => {
 
 test('(nb-i) a sub-agent tool end between the first and the second main tool does not deliver it', async ($, on) => {
   const { h, g } = await late($, on)
-  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')  // the first result never waits for the search
-  g.release(ANS()); await tick()
+  await unheld($.tool.call(READ as any))  // the first result never waits for the search
+  g.release(ANS()); await drain()
   await spawn($, 'check the x module please', {})
   const ra: any = await $.tool.call({ ...EDIT, agentId: 'agent-1' } as any)
   expect(blocks(ra)).toBe(0)
@@ -830,8 +828,8 @@ test('(nb-i) a sub-agent tool end between the first and the second main tool doe
 
 test('(nb-j) a failed first tool: one row tool_failed, nothing pending (the next main tool shows nothing)', async ($, on) => {
   const { h, g } = await late($, on, { toolResult: (e: any) => e.tool === 'Read' ? { result: { error: 'boom' }, isError: true, text: 'boom' } : undefined })
-  await within($.tool.call(READ as any))
-  g.release(ANS()); await tick()
+  await unheld($.tool.call(READ as any))
+  g.release(ANS()); await drain()
   const r2: any = await $.tool.call(EDIT as any)
   expect(blocks(r2)).toBe(0)
   expect(rowOf(h).length).toBe(1)
@@ -841,13 +839,13 @@ test('(nb-j) a failed first tool: one row tool_failed, nothing pending (the next
 for (const [name, bad] of [['denied', { deny: 'Permission to use Edit has been denied.' }], ['isError', { result: { error: 'boom' }, isError: true, text: 'boom' }]] as const)
 test(`(nb-k) a settled answer is not carried by a ${name} main tool: it stays pending and comes with the next main tool that succeeded (delivered_step counts the skipped tool)`, async ($, on) => {
   const { h, g } = await late($, on, { toolResult: (e: any) => e.tool === 'Edit' ? bad : undefined })
-  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')
-  g.release(ANS()); await tick()
+  await unheld($.tool.call(READ as any))
+  g.release(ANS()); await drain()
   const r2: any = await $.tool.call(EDIT as any)
   expect(blocks(r2)).toBe(0)
   expect(rowOf(h).length).toBe(0)
   expect(h.state()!.delivered_after?.[LATE]).toBeUndefined()
-  await tick()
+  await drain()
   expect(receipts(h).length).toBe(0)
   const r3: any = await $.tool.call(bash('x') as any)
   expect(blocks(r3)).toBe(1)
@@ -858,8 +856,8 @@ test(`(nb-k) a settled answer is not carried by a ${name} main tool: it stays pe
 const endSession = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
 test('(nb-l) session end with a settled pending answer: one row task_ended with the retrieval id, an empty receipt, nothing shown', async ($, on) => {
   const { h, g } = await late($, on)
-  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')
-  g.release(ANS()); await tick()
+  await unheld($.tool.call(READ as any))
+  g.release(ANS()); await drain()
   await endSession($)
   const rows = rowOf(h)
   expect(rows.length).toBe(1)
@@ -869,17 +867,19 @@ test('(nb-l) session end with a settled pending answer: one row task_ended with 
 
 test('(nb-m) session end with the search still running: waits at most 4 s, then one row task_ended + timed_out, no retrieval id, no receipt', async ($, on) => {
   const { h, g } = await late($, on, { mockClock: true })
-  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')
-  let ended = false
-  const end = endSession($).then(() => { ended = true })
-  await tick(50)
-  expect(ended).toBe(false)  // it waits for the search ...
-  await h.clock.advance(4000); await end  // ... only as long as the bound
+  await unheld($.tool.call(READ as any))
+  let over = false
+  const end = endSession($).then(() => { over = true })
+  await drain()
+  expect(over).toBe(false)  // everything else is done, it waits for the search ...
+  await h.clock.advance(3999); await drain()
+  expect(over).toBe(false)
+  await h.clock.advance(1); await until('the session end at its 4 s bound', () => over); await end  // ... only as long as the bound
   const rows = rowOf(h)
   expect(rows.length).toBe(1)
   expect([rows[0].ok, rows[0].shown, rows[0].task_ended, rows[0].timed_out]).toEqual([false, false, true, true])
   expect(rows[0].retrieval_id).toBeUndefined()
-  g.release(ANS()); await tick()
+  g.release(ANS()); await drain()
   expect(receipts(h).length).toBe(0)
   expect(rowOf(h).length).toBe(1)
 })
@@ -888,8 +888,8 @@ test('(nb-n) the row write throws after the receipt was queued: the lessons stil
   let hh: any = null, armed = true, threw = 0
   const { h, g } = await late($, on, { clockThrow: () => armed && !!hh && receipts(hh).length > 0 ? (threw++, true) : false })  // every clock read after the action receipt (the row's timestamp among them) throws until the tool result is back
   hh = h
-  expect(await within($.tool.call(READ as any))).not.toBe('HUNG')
-  g.release(ANS()); await tick()
+  await unheld($.tool.call(READ as any))
+  g.release(ANS()); await drain()
   const r2: any = await $.tool.call(EDIT as any)
   armed = false
   expect(threw).toBeGreaterThan(0)  // the throw really happened

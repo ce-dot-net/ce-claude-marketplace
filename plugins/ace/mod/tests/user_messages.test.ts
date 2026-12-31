@@ -8,7 +8,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, submit, until } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { USER_MESSAGES_LINE } from '../io/usermsg.ts'
@@ -66,11 +66,11 @@ both('two texts typed at different times are delivered at different steps; the o
   expect(lastTrace(h).user_messages.map((m: any) => [m.text, m.after_step])).toEqual([['first correction here', 3], ['second correction here', 4]])
 })
 both('the delivering tool may have started before the typing (it ended after it): that is proof', async ($, on) => {
-  let release!: () => void
-  const h = host(on, { ...base(), toolResult: (e: any) => e.command === 'slow' ? new Promise(r => { release = () => r({ result: { stdout: 'ok', stderr: '', interrupted: false } }) }) as any : undefined })
+  let release!: () => void, started = false
+  const h = host(on, { ...base(), toolResult: (e: any) => e.command === 'slow' ? new Promise(r => { started = true; release = () => r({ result: { stdout: 'ok', stderr: '', interrupted: false } }) }) as any : undefined })
   await mainTask($, h)
   const p = tool($, 'slow')                  // in flight
-  await new Promise(r => setTimeout(r, 5))
+  await until('the slow tool call reached the host', () => started)
   h.advance(100); await typed($, CORR); h.advance(100)
   release(); await p
   await done($); await answerNow()

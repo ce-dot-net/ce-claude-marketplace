@@ -5,7 +5,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { both, answerNow } from './both.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, submit, drain as wait } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, TASK_ANSWER_END_FILE, USER_MESSAGES_FILE, serverTaskAnswerEnd, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { buildTrace, userMessagesField, ANSWER_END_MAX, USER_MESSAGES_TOTAL_MAX } from '../lib/trace.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
@@ -26,7 +26,6 @@ const mk = (o: any = {}) => ({ search: () => ({ stdout: S8 }), model: neutral, e
 const complete = ($: any, id: string, answer: string, reason = 'answer') => $.turn.complete({ answer, durationMs: 5, isAborted: reason !== 'answer', turnId: id, reason } as any)
 async function answerOnly($: any, text: string, id: string, answer = PREV) { await submit($, text); await $.turn.start({ text, turnId: id } as any); await complete($, id, answer) }
 const edit = ($: any) => $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
-const wait = () => new Promise(r => setTimeout(r, 60))
 const traces = (h: any) => h.learns().map((l: any) => h.trace(l))
 async function learned($: any, h: any) { await mainTask($, h); await done($); await answerNow(); await wait(); return h.trace(h.learns()[h.learns().length - 1]!) }
 

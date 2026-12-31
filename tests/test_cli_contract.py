@@ -82,8 +82,8 @@ class _Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = _route
 
 
-@pytest.fixture(scope="module")
-def server():
+@pytest.fixture
+def server():  # one server (and one request list) per test
     srv = HTTPServer(("127.0.0.1", 0), _Handler)
     srv.requests = []
     t = threading.Thread(target=srv.serve_forever, daemon=True)

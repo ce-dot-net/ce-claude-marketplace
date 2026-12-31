@@ -2,7 +2,7 @@
 // permission, feedback-only; the machine stretch: ./main_stretch.test.ts). An old applied-evidence-classes.json saying on changes nothing (never read).
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, spawn, submit, settle, needs, capGuard, expect } from './helpers.ts'
+import { HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, spawn, submit, settle, needs, capGuard, expect, drain } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, switchFileFor } from '../lib/cohort.ts'
 import { buildTrace } from '../lib/trace.ts'
 import { sha256Hex } from '../lib/cohort.ts'
@@ -35,7 +35,7 @@ test('a partial trace and the trace of the prompt that dropped it: neither carri
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
   h.advance(HOUR)
   await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
-  await new Promise(r => setTimeout(r, 50))
+  await settle(h, 2)
   expect(gone(sent(h, 1))).toEqual(NONE)
 })
 
@@ -70,7 +70,7 @@ test('a queued mid-turn prompt that runs later: neither trace carries a timestam
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
   h.advance(HOUR)
   await $.turn.complete({ answer: 'done', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' } as any)
-  await new Promise(r => setTimeout(r, 50))
+  await settle(h, 2)
   expect([gone(sent(h, 0)), gone(sent(h, 1))]).toEqual([NONE, NONE])
 })
 
@@ -83,7 +83,7 @@ test('a subagent trace: no timestamp', async ($, on) => {
   await $.turn.start({ text: 'audit the learn trace builder for missing fields', turnId: 'ta', agentId: 'agent-1' } as any)
   await $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b', agentId: 'agent-1' } as any)
   await done($, 'done', 'agent-1')
-  await new Promise(r => setTimeout(r, 50))
+  await settle(h, 1)
   expect(gone(sent(h))).toEqual(NONE)
 })
 
@@ -101,7 +101,7 @@ needs('judge', test)('a classifier denial during a task: no timestamp', async ($
 test('a queued vote (feedback-only trace): no timestamp', async ($, on) => {
   const h = host(on, mk({ mockClock: true }))
   await $.session.start({ cwd: '/proj', surface: null, isInteractive: true } as any)
-  for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2))
+  await drain()  // named last resort: the session start's own background probe has no row of its own
   h.put(`${SDIR}/last-main-applied.json`, JSON.stringify({ task_session_id: 'task-0', applied_log_ids: [1], at: T0 / 1000, answer_tail: 'x', retrieval_id: null }))
   await h.clock.advance(HOUR)
   await $.command.run({ command: 'ace-up', args: '' })

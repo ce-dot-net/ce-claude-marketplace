@@ -6,7 +6,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { PRJ, ROOT, SDIR, done, host, mainTask, st8a, submit, voteTrace } from './helpers.ts'
+import { PRJ, ROOT, SDIR, done, host, mainTask, st8a, submit, voteTrace, settleClock as settle } from './helpers.ts'
 import { T0S } from './vote_scenarios.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { VOTE_SCOPE_FILE, serverVoteScope, switchFileFor } from '../lib/cohort.ts'
@@ -17,7 +17,6 @@ const CAP_ON = { [CAP_FILE]: JSON.stringify({ on: true, at: T0S, org: 'org_t', p
 const judge = (r: any) => ({ isAnswered: true, text: JSON.stringify(String(r.prompt).includes('<user_message>\nplomvar') ? { label: 'reject', confidence: 0.95 } : { label: 'neutral', confidence: 0.9 }) })
 const base = (cap: boolean, o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: cap ? JSON.stringify({ ...JSON.parse(S8), supports: ['vote_scope'] }) : S8 }),
   env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, files: cap ? CAP_ON : {}, model: judge })
-const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 // previous task (evidenced: 'applied <pattern>' | shown only: 'done'), a manual or automatic vote, the next main task: its trace
 async function flow($: any, h: any, evid: boolean, vote: (h: any) => Promise<unknown>) {
   const { a } = st8a()

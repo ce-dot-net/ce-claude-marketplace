@@ -5,13 +5,12 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
-import { CWD, PRJ, ROOT, SDIR, SID, done, host as baseHost, mainTask, queuedVote, st8a, submit, voteTrace } from './helpers.ts'
+import { CWD, PRJ, ROOT, SDIR, SID, done, host as baseHost, mainTask, queuedVote, st8a, submit, voteTrace, tick } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 
 declare const h: any
 const host = (on: any, o: any = {}) => { on('ui.render', async (x: any, e: any, next: any) => { try { return await next(e) } catch (err) { if (!/no implementation for ui\.render/.test(String(err))) throw err; return h(x.ui.resolve(e).Box, null) } }); return baseHost(on, o) }
 const BAND = (props: any = {}) => ({ plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, bodyRows: 10, bodyColumns: 120, ...props } }) as any
-const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const start = ($: any, isInteractive = true) => $.session.start({ cwd: CWD, surface: null, isInteractive } as any)
 const REC = `${SDIR}/last-main-applied.json`
 const TSID = 'task-1', CLAIM = `${SDIR}/vote-claim-${TSID}`, RID = '11111111-2222-4333-8444-555555555555'

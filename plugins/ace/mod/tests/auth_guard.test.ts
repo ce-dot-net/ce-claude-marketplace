@@ -4,7 +4,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { sha256Hex } from '../lib/cohort.ts'
-import { HOME, HUMAN, PROOT, ROOT, SDIR, cliOf, done, host, mainTask, settle, spawn, submit, until } from './helpers.ts'
+import { HOME, HUMAN, PROOT, ROOT, SDIR, cliOf, done, host, mainTask, settle, spawn, submit, until, tick } from './helpers.ts'
 
 const CFG = `${HOME}/.config/ace/config.json`
 const ENGINE = { [`${PROOT}/engine/search.js`]: '' }
@@ -76,7 +76,6 @@ test('learn: a new token file releases the guard (the learn goes out again)', as
   expect(h.learns().length).toBe(1)
 })
 const start = ($: any) => $.session.start({ cwd: '/proj', surface: null, isInteractive: false } as any)
-const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 for (const [name, a] of [['token_expired (exit 4)', { exitCode: 4, stderr: '{"error":{"code":"token_expired","status":401,"message":"x"}}' }],
   ['not logged in', { exitCode: 1, stderr: 'Error: Not logged in' }], ['Server error (401)', { exitCode: 1, stderr: 'Server error (401): token expired' }]] as const)
   test(`session start: a ${name} status holds the token (one probe, no re-probe), the next prompt searches nothing`, async ($, on) => {

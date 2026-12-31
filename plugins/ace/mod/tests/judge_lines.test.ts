@@ -2,14 +2,13 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { done, host, mainTask, st8a, submit, voteTrace } from './helpers.ts'
+import { done, host, mainTask, st8a, submit, voteTrace, settleClock as settle } from './helpers.ts'
 import { ans } from './vote_scenarios.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
 
 const LINE1 = 'blorvex quintak marrel dovish plenter suvak trindle o'  // 53 characters
 const TEXT = LINE1 + '\n\nzuvanek'  // 53 + an empty line + 7 = 62 characters
-const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 
 test('a 3-line text of 62 characters goes to the judge; reject at 0.8 votes as for a one-line text', async ($, on) => {
   expect([[...LINE1].length, [...TEXT].length]).toEqual([53, 62])

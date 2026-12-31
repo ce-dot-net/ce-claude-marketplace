@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, SDIR, done, host, mainTask, settle, submit } from './helpers.ts'
+import { HUMAN, SDIR, done, host, mainTask, settle, submit, until } from './helpers.ts'
 
 const STATE = `${SDIR}/patterns-used-main.json`
 const rowsOf = (h: any, ...ev: string[]) => h.rows().filter((l: any) => ev.includes(l.event))
@@ -131,6 +131,6 @@ test('learn_lost no_python carries the task id', async ($, on) => {
   await mainTask($, h)
   const tsid = h.state()!.task_session_id
   await done($)
-  await new Promise(r => setTimeout(r, 80))
+  await until('the learn_lost row', () => rowsOf(h, 'learn_lost').length > 0)
   expect(rowsOf(h, 'learn_lost').map((l: any) => [l.reason, l.task_session_id])).toEqual([['no_python', tsid]])
 })

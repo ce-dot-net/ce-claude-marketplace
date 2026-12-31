@@ -5,7 +5,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { detachedLearnArgv } from '../lib/trace.ts'
-import { done, host, mainTask, PDIR, SDIR } from './helpers.ts'
+import { done, drain, host, mainTask, until, PDIR, SDIR } from './helpers.ts'
 
 const job = { learnArgv: ['node', 'learn.js'], trace: '/t', lock: '/l', log: '/g', rowOk: '{}', rowFail: '{}' }
 
@@ -20,7 +20,8 @@ test('the learn with no Python: nothing spawned, lock and trace file removed, le
   const h = host(on, { noPython: true, search: () => ({ stdout: S8 }) })
   await mainTask($, h)
   await done($, 'finished')
-  await new Promise(r => setTimeout(r, 80))
+  await until('the execution row (learning_sent false)', () => h.rows().some((r: any) => r.event === 'execution' && r.learning_sent === false))
+  await drain()  // named last resort: the file removals (absence asserted below) have no row of their own
   expect(h.learns().length).toBe(0)
   expect(h.runs.some((r: any) => !String(r.argv[0]).trim())).toBe(false)  // no spawn with an empty argv[0]
   const lost = h.rows().filter((r: any) => r.event === 'learn_lost')

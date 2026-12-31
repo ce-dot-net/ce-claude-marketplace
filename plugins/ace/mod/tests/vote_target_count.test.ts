@@ -7,7 +7,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, PRJ, ROOT, SDIR, SID, done, host as baseHost, settle as learned, st8a, submit, voteTrace } from './helpers.ts'
+import { HUMAN, PRJ, ROOT, SDIR, SID, done, host as baseHost, settle as learned, st8a, submit, voteTrace, settleClock as settle } from './helpers.ts'
 import { FOLLOWUP_FILE } from './vote_scenarios.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { UNRESOLVED_FILE, VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
@@ -29,7 +29,6 @@ const scoped = () => ({ stdout: JSON.stringify({ ...JSON.parse(S8), supports: ['
 function judge(r: any) { return { isAnswered: true, text: JSON.stringify(String(r.prompt).includes('<user_message>\nplomvar') ? { label: 'reject', confidence: 0.95 } : { label: 'neutral', confidence: 0.9 }) } }
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true,  // noDedupe: every task injects its lessons (else a later task shows nothing new)
    search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, model: judge, ...o })
-const settle = async (hh: any) => { await hh.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const reject = (_r: any) => ({ isAnswered: true, text: JSON.stringify({ label: 'reject', confidence: 0.95 }) })
 const rec = (hh: any) => JSON.parse(hh.files.get(REC)!)
 const casts = (hh: any) => hh.rows().filter((r: any) => r.event === 'vote_cast')

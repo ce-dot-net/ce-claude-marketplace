@@ -149,7 +149,7 @@ def test_engine_puts_the_connect_code_on_the_fetch_error(tmp_path):
     client.write_text(client.read_text() + """
 AceClient.prototype.storeExecutionTrace = async function () {
   globalThis.fetch = async () => { const e = new TypeError('fetch failed'); e.cause = { code: 'ECONNREFUSED' }; throw e; };
-  try { await this.opts.fetchFn('http://127.0.0.1:9/traces', { method: 'POST' }); }
+  try { await this.opts.fetchFn('http://ace-test.invalid/traces', { method: 'POST' }); }
   catch (e) { process.stderr.write('reason=' + (e.code || e.message) + '\\n'); throw e; }
 };
 """)

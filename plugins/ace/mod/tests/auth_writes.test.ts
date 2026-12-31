@@ -4,13 +4,12 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { sha256Hex } from '../lib/cohort.ts'
-import { CWD, HOME, PROOT, ROOT, cliOf, host } from './helpers.ts'
+import { CWD, HOME, PROOT, ROOT, cliOf, host, tick } from './helpers.ts'
 import { execPending, noAuthLine } from '../io/pending.ts'
 import { dataRoot } from '../io/state.ts'
 
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
 const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace-${name}`, args, origin: { kind: "composer" } } as any)).text as string
-const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const cliRuns = (h: any, sub: string) => h.runs.filter((r: any) => cliOf(r.argv)?.[0] === sub)
 const CFG = `${HOME}/.config/ace/config.json`
 const FILE = `${CWD}/pb.json`

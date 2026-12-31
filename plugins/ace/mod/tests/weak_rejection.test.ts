@@ -9,7 +9,7 @@ import G from './fixtures/golden.ts'
 import { VOTE_SCOPE_FILE, WEAK_REJECTION_FILE, switchFileFor } from '../lib/cohort.ts'
 import { feedbackDetect } from '../lib/trace.ts'
 import { pyLoads } from '../lib/pyjson.ts'
-import { ROOT, SDIR, SID, SW, done, host, submit, voteTrace } from './helpers.ts'
+import { ROOT, SDIR, SID, SW, done, host, submit, voteTrace, settleClock as settle } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 
 const st8 = JSON.parse(G.state_main_8), LOG = st8.retrieval_log_ids as Record<string, number>, [A, B, C] = (st8.pattern_ids as string[]).filter(id => id in LOG)  // lessons that have a log id
@@ -24,7 +24,6 @@ const H = 3600
 const BOTH = capFile(WEAK_REJECTION_FILE)  // weak_rejection alone opens the weak vote
 const OLD_AE = { [SW('applied-evidence-classes.json')]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: 'prj_t' }) }  // a file this version never reads
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o, files: { ...(o.files ?? {}) } })
-const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const checks = (h: any) => h.rows().filter((x: any) => x.event === 'rejection_check' && x.chars === [...NEUTRAL].length).pop()
 const rec = (h: any) => pyLoads(h.files.get(REC)!)
 // previous task: A and B declared on the Patterns used line, C named only by a tool step (token), then the reply

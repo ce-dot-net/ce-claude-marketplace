@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, host, mainTask, done, settle, PDIR } from './helpers.ts'
+import { CWD, host, mainTask, done, settle, until, PDIR } from './helpers.ts'
 
 const ROOT = '/home/u/.claude/plugins/data/ace-inline'
 const selectorRuns = (h: any) => h.runs.filter((r: any) => String(r.argv[0]).endsWith('/scripts/ace-python')).length
@@ -13,7 +13,7 @@ const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteracti
 test('only python3.12 on PATH: the selector finds it, EVERY spawn uses it (queue, installer, analyzers), the cache file is written', async ($, on) => {
   const h = host(on, { python: '/usr/bin/python3.12' })
   await start($)
-  await new Promise(r => setTimeout(r, 30))
+  await until('the queue helper spawn', () => !!pyArgv(h, 'ace_trace_queue.py'))
   expect(pyArgv(h, 'ace_trace_queue.py')![0]).toBe('/usr/bin/python3.12')
   expect(h.files.get(`${ROOT}/python_path`)?.trim()).toBe('/usr/bin/python3.12')
   expect(await $.command.run({ command: 'ace-insights', args: '' })).toBeDefined()
@@ -31,7 +31,7 @@ test('the learn launcher uses the resolved interpreter (detached learn works wit
 test('cache hit: python_path is used without running the selector again', async ($, on) => {
   const h = host(on, { files: { [`${ROOT}/python_path`]: '/opt/py/python3.11\n' } })
   await start($)
-  await new Promise(r => setTimeout(r, 30))
+  await until('the queue helper spawn', () => !!pyArgv(h, 'ace_trace_queue.py'))
   expect(pyArgv(h, 'ace_trace_queue.py')![0]).toBe('/opt/py/python3.11')
   expect(selectorRuns(h)).toBe(0)
 })
@@ -51,7 +51,7 @@ test('no Python >= 3.10: the commands say so, doctor names it, the learn is logg
   expect(doc.text).toMatch(/python {3}✗ no Python >= 3.10 found/)
   await mainTask($, h)
   await done($, 'finished')
-  await new Promise(r => setTimeout(r, 80))
+  await until('the learn_lost row', () => h.rows().some((r: any) => r.event === 'learn_lost'))
   expect(h.learns().length).toBe(0)
   expect(h.rows().some((r: any) => r.event === 'learn_lost')).toBe(true)
   expect(h.runs.some((r: any) => r.argv[0] === 'python3' || r.argv[0] === '')).toBe(false)
@@ -78,13 +78,13 @@ test('the cache names a REMOVED interpreter: the next spawn re-resolves through 
 test('the cache names python3.9 (too old): re-resolved', async ($, on) => {
   const h = host(on, { python: '/usr/bin/python3.13', pyVersions: { '/opt/py/python3.9': '3.9.18' }, files: { [`${ROOT}/python_path`]: '/opt/py/python3.9\n' } })
   await start($)
-  await new Promise(r => setTimeout(r, 30))
+  await until('the queue helper spawn', () => !!pyArgv(h, 'ace_trace_queue.py'))
   expect(pyArgv(h, 'ace_trace_queue.py')![0]).toBe('/usr/bin/python3.13')
 })
 test('a valid cached python3.11 is used with no selector run', async ($, on) => {
   const h = host(on, { python: '/usr/bin/python3.13', pyVersions: { '/opt/py/python3.11': '3.11.4' }, files: { [`${ROOT}/python_path`]: '/opt/py/python3.11\n' } })
   await start($)
-  await new Promise(r => setTimeout(r, 30))
+  await until('the queue helper spawn', () => !!pyArgv(h, 'ace_trace_queue.py'))
   expect(pyArgv(h, 'ace_trace_queue.py')![0]).toBe('/opt/py/python3.11')
   expect(selectorRuns(h)).toBe(0)
 })

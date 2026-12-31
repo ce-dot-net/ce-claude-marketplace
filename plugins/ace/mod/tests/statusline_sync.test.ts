@@ -2,7 +2,7 @@
 // which replaced ANY differing copy; tests/test_orphan_sweep.py pinned that). Harness: ./helpers.ts.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { CWD, PROOT, host } from './helpers.ts'
+import { CWD, PROOT, drain, host, until } from './helpers.ts'
 import { SHIPPED_STATUSLINE_SHA256 } from '../lib/statusline_hashes.ts'
 import { sha256Hex } from '../lib/cohort.ts'
 import OLD_SHIPPED from './fixtures/statusline_old.ts'
@@ -31,8 +31,10 @@ test('a copy the user modified is left alone, one statusline_user_modified row',
   await start($)
   expect(h.files.get(DST)).toBe('#!/bin/sh\necho MY OWN\n')
   expect(h.runs.some((r: any) => r.argv[0] === 'mv')).toBe(false)
-  await new Promise(r => setTimeout(r, 20))
-  expect(h.rows().filter((r: any) => r.event === 'statusline_user_modified').length).toBe(1)
+  const mod = () => h.rows().filter((r: any) => r.event === 'statusline_user_modified')
+  await until('the statusline_user_modified row', () => mod().length > 0)
+  await drain()  // named last resort: exactly one row is asserted, so a late second one must have had its chance
+  expect(mod().length).toBe(1)
 })
 test('a missing copy is never created', async ($, on) => {
   const h = host(on, { files: { [SRC]: NEW } })

@@ -4,11 +4,10 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { parseLogin } from '../ui/band.ts'
-import { CWD, cliOf, host } from './helpers.ts'
+import { CWD, cliOf, host, tick } from './helpers.ts'
 
 const start = ($: any, cwd = CWD) => $.session.start({ cwd, surface: null, isInteractive: false } as any)
 const run = async ($: any, name: string, args = '') => (await $.command.run({ command: `ace-${name}`, args, origin: { kind: "composer" } } as any)).text as string
-const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const NOT_LOGGED = (a: string[]) => a[0] === 'status' ? { exitCode: 3, stderr: '{"error":{"code":"not_logged_in","status":null,"message":"x"}}' } : undefined
 const OUT = '\n\u001b[36m  Open this URL to authenticate:\u001b[39m\n  https://ace.code-engine.app/device?code=ABCD-EFGH\n\n  Or enter this code manually: \u001b[1mABCD-EFGH\u001b[22m\n\n'
 const LINE = 'open https://ace.code-engine.app/device?code=ABCD-EFGH and enter the code ABCD-EFGH'

@@ -3,12 +3,11 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { done, host, mainTask, st8a, submit, voteTrace } from './helpers.ts'
+import { done, host, mainTask, st8a, submit, voteTrace, settleClock as settle } from './helpers.ts'
 import { NEUTRAL, ans } from './vote_scenarios.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { REJECTION_PROMPT_MAX, REJECTION_SYSTEM } from '../lib/rejection.ts'
 
-const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) }, ...(o.model ? { model: o.model } : {}) })
 async function flow($: any, h: any, reply: string) {
   await mainTask($, h); await done($, 'applied ' + st8a().a)

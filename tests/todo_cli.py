@@ -11,10 +11,12 @@ Usage:
 
 import argparse
 import json
+import os
 from pathlib import Path
 from datetime import datetime
 
-TODO_FILE = Path("/tmp/todos.json")
+# one file per run folder (TODO_FILE overrides): no fixed /tmp path shared between runs
+TODO_FILE = Path(os.environ.get("TODO_FILE") or Path.cwd() / "todos.json")
 
 
 def load_todos() -> list:

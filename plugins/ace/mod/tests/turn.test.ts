@@ -13,7 +13,7 @@ import { hasSubstantialWork, toolRec } from '../lib/trace.ts'
 import { evalStats, usedPatternIds, toolHaystack } from '../lib/evidence.ts'
 import { PRIVATE_WRITE_SH } from '../lib/sh.ts'
 import { statusLine, learnLine } from '../ui/status.ts'
-import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct , TINY} from './helpers.ts'
+import { CWD, EVAL_REQ, FULL_PCT, HOME, HUMAN, LOCAL_CLI, LOCKED, MALFORMED, MIN, PDIR, PLACEHOLDER, PRJ, PROOT, REAL, REL, ROOT, SDIR, SECOND, SID, UUID4, bodyOf, cliOf, cmd, done, dsSearches, execRow, host, mainTask, ranked, rejectFlow, settle, shownOf, spawn, st8a, submit, withPct , TINY, drain, until } from './helpers.ts'
 import type { Opts, Run, SearchAnswer } from './helpers.ts'
 
 // ---------- turn.complete: learn ----------
@@ -138,7 +138,7 @@ test('item 3: with the self-eval on, "learning sent" shows only once the learn w
     expect(h.logs.slice(from).some((l: string) => l.startsWith('ACE · learning sent'))).toBe(false)
     release()
     await settle(h, i + 1)
-    for (let k = 0; k < 50 && h.logs.length === from; k++) await new Promise(r => setTimeout(r, 5))
+    await until('the learning / review line', () => h.logs.length > from)
     expect(h.logs.slice(from).filter((l: string) => /^ACE · (learning|review)/.test(l))).toEqual([want])
   }
 })
@@ -149,7 +149,7 @@ test('item 3: a model error still sends the learn, then logs the line without re
   const r: any = await done($)
   expect(r.text).toBe('done')
   await settle(h)
-  for (let k = 0; k < 50 && !h.logs.length; k++) await new Promise(r => setTimeout(r, 5))
+  await until('the learning line', () => h.logs.length > 0)
   expect(h.learns().length).toBe(1)
   expect(h.logs.filter((l: string) => /^ACE · (learning|review)/.test(l))).toEqual(['ACE · learning sent'])
 })
@@ -208,7 +208,7 @@ test('item 1b: a self-eval still pending at session.end dispatches once with H2 
   expect(h.learns().length).toBe(1)
   expect(h.trace(h.learns()[0]!).applied_log_ids).toEqual([st8.retrieval_log_ids[a]])
   release()
-  for (let k = 0; k < 20; k++) await new Promise(r => setTimeout(r, 5))
+  await drain()  // named last resort: nothing may follow the released answer (a second learn would be a new run, there is no row to wait for)
   expect(h.learns().length).toBe(1)
   expect(h.rows().filter((x: any) => x.event === 'learn_dispatched').length).toBe(1)
 })
@@ -311,7 +311,7 @@ test('the same turn.complete delivered twice (a re-delivery): one learn; the nex
   await done($, 'all done')
   await done($, 'all done')
   await settle(h)
-  await new Promise(r => setTimeout(r, 50))
+  await drain()  // named last resort: no second learn may follow the duplicate Stop / done
   expect(h.learns().length).toBe(1)
   await mainTask($, h)
   await done($, 'second answer')
