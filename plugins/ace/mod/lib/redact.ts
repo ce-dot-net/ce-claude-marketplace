@@ -1025,7 +1025,10 @@ export function pathLabelSpans1(p: string): [number, number][] {
         // a key name ('MY_SERVICE_PASSWORD=<v>', 'clave-secreta=<v>': a label before the first '=' or ':') stays whole; the value after it goes
         // a ':' of a trailing ':<digits>' / '::<name>' tail (a rejected line or test suffix) is no key separator: that tail is judged as name
         const tail = colonTail(stem), eq = runs.findIndex(([at, r]) => (r === '=' || r === ':') && at < tail)
-        const keyEnd = eq > 0 && (runs.some((_, k) => k < eq && (own.has(k) || within.has(k))) || labelStem(stem.slice(0, runs[eq]![0]))) ? eq : 0
+        // 8.4.40: key / keys as the whole value right after that first '=' / ':' ('?sort=key', 'KEY_DIR=keys/'): a name before it made only of letter
+        // runs and separators is a name, not a value glued to a label, and stays too (a name with a digit is still hidden)
+        const valueKey = eq > 0 && own.has(eq + 1) && keyRun(runs[eq + 1]![1]) && runs.slice(eq + 2).every(([, r]) => sep(r)) && runs.slice(0, eq).every(([, r]) => sep(r) || letterRun(r))
+        const keyEnd = eq > 0 && (valueKey || runs.some((_, k) => k < eq && (own.has(k) || within.has(k))) || labelStem(stem.slice(0, runs[eq]![0]))) ? eq : 0
         let a = -1, b = -1
         runs.forEach(([at, r], k) => {
           if (sep(r) || k < keyEnd) return

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The value after `-p` of a registry login is hidden, as after `--password` (`docker login -u ci -p <value> registry` → `docker login -u ci -p [redacted]`; also podman, nerdctl, buildah, skopeo, oras, helm registry; with global options before `login` and with `-p` on a line continued by a trailing backslash). `docker run -p 8080:80` stays.
 - A config value attribute next to a secret-named `key` or `name` attribute is hidden (`<add key="ConnectionPassword" value="<value>" />` → `value="[redacted]"`), in either order and with other attributes between. `<add key="Timeout" value="30" />` stays.
 - A PowerShell write of a secret-named environment variable is hidden (`Set-Item Env:API_KEY "<value>"`, `Set-Item -Path Env:<name> -Value <value>`, `[Environment]::SetEnvironmentVariable("API_KEY", "<value>")` → the rest of the line `[redacted]`). `Get-Item Env:API_KEY` and plain names stay.
+- A plain name before `=key` or `=keys` stays readable (`GET /api/users?sort=key&order=asc` showed `?[redacted]=key`, `KEY_DIR=keys/` showed `KEY_[redacted]=keys/`). A name with a digit and what follows `=key/` stay hidden.
 
 ## [8.4.39] - 2027-01-01
 
