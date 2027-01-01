@@ -63,11 +63,11 @@ test('8.4.39: forms the server keeps readable that the plugin masks (the stricte
   ])
 })
 
-test('8.4.39: a quoted import alias and a glob of one component stay readable, as on the server (masked at 805b3f94; redact_home_8439_glob)', () => {
+test('8.4.39: an alias stays only after from or require(, a glob of one component is masked (the one home rule; redact_home_8439_glob)', () => {
   check([
-    ["'@/home/Nav'", "'@/home/Nav'"],
+    ["'@/home/Nav'", "'@<HOME>'"],
     ["import Nav from '@/home/Nav'", "import Nav from '@/home/Nav'"],
-    ['**/home/page.tsx', '**/home/page.tsx'],
+    ['**/home/page.tsx', '**<HOME>'],
     ['"~/home/x"', '"~/home/x"'],
   ])
 })

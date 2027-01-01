@@ -1,7 +1,7 @@
-// 8.4.39: globs and quoted import aliases with a home-named folder stay readable, as on the server (ace_server/redaction.py _posix_home_repl,
-// _stars_close): stars right before /home or /Users are a glob's unless the same token closes with the stars it opened with (bold, masked); a quoted
-// import alias ('@/home/Nav', from '@/home/a/b') and ~/home (a folder of one's own home) are code. Cases from the server's test_home_forms241.py,
-// names and values invented. This shows more than 8.4.38, by design.
+// 8.4.39, the plugin's one home rule (lib/home.ts): a star or a sign right before /home or /Users starts a home, so a glob with a home-named folder
+// is masked as in 8.4.38 (**/home/components/*.tsx -> **<HOME>/*.tsx, a named limit), unless another folder stands before it (a/**/home/x). An
+// @-alias stays only after from or require( (rule A); ~/home is a folder of one's own home (rule B). Cases from the server's test_home_forms241.py,
+// names and values invented. Changed from the glob rule of aca827d4: globs and aliases outside a real import are masked again.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { redact, redactSafe } from '../lib/redact.ts'
@@ -10,9 +10,10 @@ import { homeSpans, maskHome } from '../lib/home.ts'
 
 const check = (rows: readonly (readonly [string, string])[]) => { for (const [t, want] of rows) expect([t, maskHome(t)]).toEqual([t, want]) }
 const stays = (rows: readonly string[]) => check(rows.map(t => [t, t] as const))
+const masked = (rows: readonly string[]) => { for (const t of rows) expect([t, maskHome(t).includes('<HOME>')]).toEqual([t, true]) }
 
-test('8.4.39 glob: stars before a home-named folder are a glob and stay (the server STAR_GLOBS)', () => {
-  stays([
+test('8.4.39 glob: stars or ! right before a home-named folder start a home: masked, as in 8.4.38 (the server STAR_GLOBS keeps them)', () => {
+  masked([
     '**/home/components/*.tsx',
     '*/home/components/*.tsx',
     '!**/home/components/*.tsx',
@@ -29,8 +30,8 @@ test('8.4.39 glob: stars before a home-named folder are a glob and stay (the ser
   ])
 })
 
-test('8.4.39 glob: the glob family in tool configs stays', () => {
-  stays([
+test('8.4.39 glob: the glob family in tool configs is masked, as in 8.4.38 (a named limit)', () => {
+  masked([
     '"files": ["**/home/widgets/*.ts", "**/Users/list/*.tsx"]',  // ESLint flat config
     '{"include": ["**/home/views/**/*.ts"], "exclude": ["**/Users/panels/**"]}',  // tsconfig
     'content: ["**/home/cards/*.{js,tsx}"]',  // tailwind
@@ -53,26 +54,31 @@ test('8.4.39 glob: bold (the token closes with the stars it opened with) is mask
 
 test('8.4.39 glob: a real home next to a glob is still masked', () => {
   check([
-    ['**/home/components/*.tsx in /home/alice/app', '**/home/components/*.tsx in <HOME>/app'],
+    ['**/home/components/*.tsx in /home/alice/app', '**<HOME>/*.tsx in <HOME>/app'],
     ['cd /Users/alice/x && eslint "**/home/*.ts"', 'cd <HOME>/x && eslint "**/home/*.ts"'],
     ['"~/home/x" and /Users/alice/y', '"~/home/x" and <HOME>/y'],
   ])
 })
 
-test('8.4.39 alias: quoted import aliases and ~/home stay, as on the server', () => {
+test('8.4.39 alias: an @-alias after from or require( and ~/home stay', () => {
   stays([
-    "'@/home/Nav'",
     "import Nav from '@/home/Nav'",
-    '"@/Users/UserList"',
     '"~/home/x"',
     'require("~/home/x")',
     '~/home/config.nix',
     "import Nav from '@/home/components/Nav'",
     'require("@/home/lib/x")',
-    "import('@/home/lib/x')",
-    'import "@/home/styles/main.css"',
     '{"c": "from \\"@/home/lib/x\\""}',
-    'import x from "@/Users/jdoe/x.ts"',
+  ])
+})
+
+test('8.4.39 alias: an alias outside from / require(, and any alias under /Users, is masked, as in 8.4.38', () => {
+  check([
+    ["'@/home/Nav'", "'@<HOME>'"],
+    ['"@/Users/UserList"', '"@<HOME>"'],
+    ["import('@/home/lib/x')", "import('@<HOME>/x')"],
+    ['import "@/home/styles/main.css"', 'import "@<HOME>/main.css"'],
+    ['import x from "@/Users/jdoe/x.ts"', 'import x from "@<HOME>/x.ts"'],
   ])
 })
 
@@ -90,8 +96,8 @@ test('8.4.39 alias: a home behind a sigil that is no alias or glob is still mask
   ])
 })
 
-test('8.4.39 glob: every outgoing path (redact, redactSafe, cleanName, cleanText) keeps a glob and masks the bold form; homeSpans agrees', () => {
-  for (const t of ['**/home/components/*.tsx', "import Nav from '@/home/Nav'", '"~/home/x"']) {
+test('8.4.39 glob: every outgoing path (redact, redactSafe, cleanName, cleanText) keeps an imported alias and ~/home and masks the bold form; homeSpans agrees', () => {
+  for (const t of ["import Nav from '@/home/Nav'", '"~/home/x"', 'a/**/home/components/*.tsx']) {
     for (const [fn, o] of [['redact', redact(t)], ['redactSafe', redactSafe(t)], ['cleanName', cleanName(t)], ['cleanText', cleanText(t)?.text ?? '']] as const)
       expect([fn, t, o.includes('<HOME>')]).toEqual([fn, t, false])
     expect([t, homeSpans(t)]).toEqual([t, []])

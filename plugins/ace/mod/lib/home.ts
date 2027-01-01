@@ -14,8 +14,17 @@
 // reads it today (still changing there). Named limits: a UNC path (\\server\Users\<name>), ~name, a dashed name before an
 // unlisted folder (its later segments stay). A second masking changes nothing (a home right behind <HOME> and its path is no new home).
 // 8.4.39, as the server's _posix_home_repl / _posix_name_repl: "://" is asked on the whole token (any address scheme, also behind + ? & ^ %20), a name
-// of several words is masked whole inside a quote or when its path goes on; stricter than the server, on purpose: #/home/x and -I#/home/x stay
-// masked. As the server's _stars_close: a glob (**/home/components/*.tsx) and a quoted import alias ('@/home/Nav', "~/home/x") stay readable.
+// of several words is masked whole inside a quote or when its path goes on.
+// 8.4.39 home rule (one rule, the plugin's; the server takes it over). When unsure, hide. A /home/<name> or /Users/<name> is masked, except:
+// A. a web route (/home only, never /Users), ONLY as the whole quoted argument of: href= inside a tag (or starting the line, a pasted attribute);
+//    .push( / .replace( on router, history, navigation, location, $router or Router() (useRouter()); redirect( or navigate( (any receiver);
+//    .get( .post( .put( .delete( .use( on app, router, server, api, fastify or mux; an @-alias after from or require( (import x from '@/home/Nav').
+//    Nothing else keeps a route: no bare # or ?, no src= action= to=, no path: or matcher: key, no fetch(, no location or rewrite directive.
+// B. a folder inside another path is no home (src/home/x, docs/c++/home/x, ./home/x, ~/home/x, src/组件/home/x, café/home/x): the text right
+//    before the slash ends in a folder name (a letter or digit, . ~ - or the ++ of c++), or holds a slash itself (src/@/home/x, a/**/home/x). A
+//    letter of a script beyond Latin counts only behind a slash (文件在/Users/<name> is text). A sign right before the slash starts a home: @ ! ^ * #
+//    _ and the arrow or ellipsis (see @/home/<name>, **/home/<name>/x**, **/home/components/*.tsx, #/home/x, 12→/home/<name>); so does a word start,
+//    a quote, = : & ? a single +, a command, file://, a drive, a mount root or a flag word (-I/opt/c++/home/<name> is masked).
 // Linear: each pattern is anchored on a literal (Users / home / %2F / %5C / http) and every look-behind window is bounded.
 export const HOME_MARK = '<HOME>'
 const SYSTEM = new Set(['shared', 'public', 'default', 'default user', 'all users', 'ubuntu', 'ec2-user', 'vagrant', 'linuxbrew', 'runner', 'runneradmin',
@@ -47,25 +56,32 @@ const ENC_DRIVE = /(?:^|[^A-Za-z0-9]|%[0-9A-Fa-f]{2})[A-Za-z]%3[Aa]$/
 const FOLDER_BRACKET = /(?:[$/][[({]{1,2}[^[\](){}]{0,64}|[[({]{1,2}(?:\$|\.\.\.|@)?[a-z_][\w.-]{0,64})[\])}]{1,2}$/
 // also ? & + ^ (a query, a shell chain, a regex start), typographic quotes and the full-width colon
 const OLD_BREAK = /[\s"'`=,;()[\]{}<>|]/  // what ends the token that is asked for "://"
-const PATH_BREAK = /[\s"'`=,;()[\]{}<>|?&+^\u201c\u201d\u2018\u2019\u201e\u00ab\u00bb\uff1a]/
+const PATH_BREAK = /[\s"'`=,;()[\]{}<>|?&^\u201c\u201d\u2018\u2019\u201e\u00ab\u00bb\uff1a]|(?<!\+)\+(?!\+)/  // a single +, not the ++ of c++
 const MOUNT_ROOT = /(?:\/(?:mnt|cygdrive)\/[a-z]|(?<![\w.-])\/[a-z]|\/(?:var|export|nfs|data)|\/System\/Volumes\/Data|\/Volumes\/[^/\n"']{1,64}|(?<![\w./-])[ab])$/
 const TEXT_ESCAPE_END = /(?:\\[nrt]|\x1b\[[0-9;]{0,16}m|\\(?:u001[bB]|x1[bB]|e|033)\[[0-9;]{0,16}m)$/  // also a colour code written out (JSON \u001b[32m)
 const BEHIND_MARK = /<HOME>(?:[^\s"'`=,;:|()[\]{}<>\\]|\\(?![nrt]))*$/
-// 8.4.39, the server's _QUOTED_ALIAS, _IMPORTED, _FILE_FLAG, _NEXT_SEP, _MORE_PATH, _OPENING_STARS, _STAR_TOKEN (Python's Unicode \w as [\p{L}\p{N}_])
-const QUOTED_ALIAS = /["'\x60]@$/
-const IMPORTED = /(?<![\p{L}\p{N}_.\-])(?:from|import|require)[ \t]*\(?[ \t]*\\{0,3}["'\x60]@$/u
-const FILE_FLAG = /(?<![\p{L}\p{N}_\-])(?:-[A-Za-z]{0,8}[dFTK]|--data[\p{L}\p{N}_\-]{0,16})[ =]*\\{0,3}["'\x60]@$/u  // curl -d "@file"
-const NEXT_SEP = new RegExp(POSIX_SEP, 'y')
-const MORE_PATH = new RegExp(POSIX_SEP + String.raw`[^\s"'\x60]`, 'y')  // behind the name: a real folder, not a glob or alias target
-const OPENING_STARS = /(\*+)[@_#!]*$/
-const STAR_TOKEN = /^(?:[^\s"'\x60<>|\\]|\\(?![nrt]))*/
-// Markdown emphasis: the token closes with the stars it opened with. Behind "*", "/", ".", "{" or "," they are a glob's. 1,024 characters behind
-// the name at most (linear); a longer token counts as closed, which masks
-function starsClose(stars: string, s: string, start: number, end: number): boolean {
-  const rest = STAR_TOKEN.exec(s.slice(end, end + 1024))![0]
-  if (rest.length >= 1023) return true
-  const token = (s.slice(start, end) + rest).replace(/[.,:;!?)\]}\\]+$/, '')
-  return token.endsWith(stars) && !['*', '/', '.', '{', ','].includes(token.slice(0, -stars.length).slice(-1))
+// rule A: the slot before the opening quote (b ends there) and the whole quoted argument behind the path
+const TAG_HREF = /<[A-Za-z][^<>\n]{0,256}?[\s{]href=\{?\s{0,8}\\{0,3}(["'\x60])$/
+const LINE_HREF = /^[ \t]*href=\{?\s{0,8}\\{0,3}(["'\x60])$/
+const CALL_SLOT = new RegExp(String.raw`(?:(?:(?<![\p{L}\p{N}_$])(?:router|history|navigation|location)|\$router|Router\(\))\.(?:push|replace)`
+  + String.raw`|(?<![\p{L}\p{N}_$])(?:redirect|navigate)|(?<![\p{L}\p{N}_$])(?:app|router|server|api|fastify|mux)\.(?:get|post|put|delete|use))\(\s{0,8}\\{0,3}(["'\x60])$`, 'u')
+const IMPORT_SLOT = /(?<![\p{L}\p{N}_$.])(?:from[ \t]{1,8}|require\(\s{0,8})\\{0,3}(["'\x60])@{1,2}$/u
+const WHOLE_ARG = /(?:[^\s"'\x60<>\\]|\\\/){0,512}\\{0,3}(["'\x60])/y
+function keptRoute(s: string, m0: string, at: number, b: string): boolean {
+  if (!m0.replace(/^[\\/]+/, '').startsWith('home')) return false
+  const nl = b.lastIndexOf('\n'), line = nl >= 0 ? b.slice(nl + 1) : at <= 128 ? b : ''  // a pasted attribute: href= starts its line
+  const open = (IMPORT_SLOT.exec(b) ?? CALL_SLOT.exec(b) ?? TAG_HREF.exec(b) ?? LINE_HREF.exec(line))?.[1]
+  if (!open) return false
+  WHOLE_ARG.lastIndex = at + m0.length
+  return WHOLE_ARG.exec(s)?.[1] === open
+}
+// rule B: the text right before the slash names a folder of a longer path
+const FOLDER_END = /[A-Za-z0-9\u00c0-\u024f.~+\-]$/  // ASCII and Latin letters, digits, . ~ - and the ++ of c++
+function innerFolder(b: string): boolean {
+  const token = b.replace(/%(?:20|22|09)/gi, ' ').split(PATH_BREAK).pop()!.replace(/\\\//g, '/')
+  const tail = token.slice(token.lastIndexOf(':') + 1)
+  if (!tail || tail.startsWith('-')) return false
+  return FOLDER_END.test(tail) || /\/./.test(tail)
 }
 
 const before = (s: string, at: number, n: number) => s.slice(Math.max(0, at - n), at)
@@ -115,19 +131,10 @@ function posixRepl(s: string, m0: string, n: string | undefined, at: number, pre
   if (BEHIND_MARK.test(b)) return m0
   // any address scheme holds a path (http(s) never gets here): asked on the whole token first, before + ? & ^ or an encoded blank break it (8.4.39)
   if (b.split(OLD_BREAK).pop()!.replace(/\\\//g, '/').includes('://')) return wholeRepl(m0, n)
-  const token = b.replace(/%(?:20|22|09)/gi, ' ').split(PATH_BREAK).pop()!.replace(/\\\//g, '/')
+  if (keptRoute(s, m0, at, b)) return m0
   if (!TEXT_ESCAPE_END.test(b) && !MOUNT_ROOT.test(b)) {
-    if (QUOTED_ALIAS.test(b) && !FILE_FLAG.test(b) && (IMPORTED.test(b) || !sticky(NEXT_SEP, s, at + m0.length))) return m0  // a quoted import alias ('@/home/Nav', from '@/home/a/b')
-    // a sigil right before the slash is no folder (see @/home/..); behind * and ! only when the path goes on behind the name (#!/home/x/bin), else it
-    // is a glob (**/home/page.tsx). Stars count only when the token closes with them too (**/Users/x/repo**), else it is a glob
-    // (**/home/components/*.tsx). ~/home is a folder of one's own home.
-    const tail1 = token.slice(token.lastIndexOf(':') + 1)
-    const stars = OPENING_STARS.exec(tail1)
-    const sigils = sticky(MORE_PATH, s, at + m0.length) && (!stars || starsClose(stars[1]!, s, at, at + m0.length))
-    const tail0 = tail1.replace(sigils ? /[@_#*!]+$/ : /[@_#]+$/, '')
-    // a word of a non-Latin script right before the slash is text, no folder (also 'src/组件/home/..', a named limit: masked)
-    const tail = /[^\x00-\u024f]$/u.test(tail0) ? '' : tail0
-    if (FOLDER_BRACKET.test(b) || (tail && !tail.startsWith('-'))) return m0  // a folder inside another path (src/home/..); -I/home/.. is a flag
+    const word = b.split(OLD_BREAK).pop()!, flag = word.slice(word.lastIndexOf(':') + 1).startsWith('-')  // -I/opt/c++/home/<name>: a flag word
+    if (!flag && (FOLDER_BRACKET.test(b) || innerFolder(b))) return m0  // a folder inside another path (src/home/..), not a home
   }
   return nameRepl(s, m0, n, at, pre)
 }
