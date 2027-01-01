@@ -5,9 +5,7 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### 8.4.39 (after 8.4.38)
+## [8.4.39] - 2027-01-01
 
 Fewer lost tasks at session end, aborted helper turns learned, and three more privacy rules; the home folder masking follows one rule of the plugin's own.
 
