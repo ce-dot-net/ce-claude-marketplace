@@ -1,6 +1,7 @@
 // 8.4.39: a deferred task stored at session end carries ONE idempotency key, made when it is stored. The learn right after the store and a resend by the next
 // start's recovery (the session was cut after the send, before the stored file was removed) use that same key: queue id = temp file name = --idempotency-key,
-// so the server drops the duplicate. A stored file of an older version without a key recovers as before (a fresh key).
+// so the server drops the duplicate. A stored file of an older version without a key gets a key derived from the record (task and file name), the same on
+// every recovery of it.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
@@ -58,14 +59,23 @@ async function recoverWith($: any, on: any, key?: string) {
   expect(h.learns().length).toBe(2)
   return { h, first, again: h.learns()[1]!.argv }
 }
-test('a stored file of an older version without a key still recovers, with a fresh key', async ($, on) => {
+test('a stored file of an older version without a key recovers with a key derived from the record: a second recovery of it carries the same key', async ($, on) => {
   const { h, first, again } = await recoverWith($, on)
   expect(UUID4.test(job(again).id)).toBe(true)
   expect(keyOf(again)).toBe(job(again).id)
   expect(job(again).id).not.toBe(job(first).id)
   expect(stored(h)).toEqual([])
+  // the start was cut after the send, before the claim was removed: the record is back under its name and a later start resends it
+  const file = [...h.wrote.keys()].find((k: string) => k.startsWith(PEND + '/') && k.endsWith('.json'))!
+  const d = JSON.parse(h.wrote.get(file)!)
+  delete d.idempotency_key
+  h.put(file, JSON.stringify(d))
+  await $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
+  expect(h.learns().length).toBe(3)
+  expect(job(h.learns()[2]!.argv).id).toBe(job(again).id)
+  expect(keyOf(h.learns()[2]!.argv)).toBe(job(again).id)
 })
-test('a key that is not a uuid in a stored file is not used: a fresh key', async ($, on) => {
+test('a key that is not a uuid in a stored file is not used: a derived key', async ($, on) => {
   const { again } = await recoverWith($, on, '../../x')
   expect(UUID4.test(job(again).id)).toBe(true)
 })
