@@ -1196,26 +1196,30 @@ function attrSpans(t: string): [number, number][] {
   }
   return out
 }
-// 8.4.40 (pass 2): the text of an XML element named for a secret: '<password><v></password>', '<ns:ApiKey>..', '<password type="x">..', '<string name="api_key">..'
-// (the element name after a namespace prefix is a secret name: secretKey; or, in Android resources, the name attribute of '<string>' is a secret name
-// that ends in key, token or secret, and then a text with a blank in it is prose and stays: '<string name="forgot_password">Forgot your password?</string>'). The open tag counts
-// only at the text or line start, behind a blank, a quote or another tag's '>' (not glued to a word, '.' or ')': 'Promise<Token>', 'useState<AuthToken>()'),
-// and with no JSX expression attribute ('onChange={f}'). It is read with attrSpans' attribute scanner (a '>' inside a quoted attribute is no tag end);
-// every scan resumes right after the tag name, so an element inside an attribute value is read too. The text is an element's value only when the next
-// '<' after it (past one CDATA section) starts the close tag of the same name and no '{', '}', ';' or '(' stands before it outside the CDATA (code,
-// not a value); no close tag: no element ('login <user> <password>'). The next ']]>' and the next code character are cached forward (linear).
+// 8.4.40 (pass 2): the text of an XML element named for a secret: '<password><v></password>', '<ns:ApiKey>..', '<password type="x">..',
+// '<entry key="db.password">..', '<string name="api_key">..'. The element name after a namespace prefix, or a key / name attribute value, is a secret
+// name (secretKey); on Android '<string>' the name attribute counts only when it ends in key, token or secret, and a text with a blank or a plain
+// label ('Password') stays ('<string name="forgot_password">Forgot your password?</string>'). A tag with a JSX expression attribute ('onChange={f}') is
+// no XML. The open tag is read with attrSpans' attribute scanner (a '>' inside a quoted attribute is no tag end); every scan resumes right after the
+// tag name, so an element inside an attribute value is read too. The text is an element's value only when the next '<' after it (past one CDATA
+// section) starts the close tag of the same name: 'Promise<Token> {', 'useState<AuthToken>()', 'login <user> <password>' have none, and without a
+// close tag there is no element (whatever stands before the '<': a diff '+', grep's '12:', an escaped '\n'). One token between the tags is always
+// the value, whatever characters or entities it holds; a text with blanks or several lines is code, not a value, when (entities read as letters) it
+// reads like statements: several lines with '{', '}', ';' or '(', or a call 'f(..)', a '{..}' pair, or '; name =' / '; name('. Each candidate reads
+// only the text up to the next '<' and the next ']]>' is cached forward (linear).
 const TAG_END = /[ \t\r\n]*>/y
-const CODE_CHAR = /[{};(]/g
+const ENTITY = /&(?:#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z]+);/g
+const statements = (x: string) => (x.includes('\n') && /[{};(]/.test(x)) || (/\w\(/.test(x) && x.includes(')')) || (x.includes('{') && x.includes('}')) || /;[ \t]*\w+[ \t]*[=(]/.test(x)
 function elementSpans(t: string): [number, number][] {
   const out: [number, number][] = []
   if (!t.includes('</')) return out
   const open = new RegExp(TAG_OPEN.source, 'g'), attr = new RegExp(TAG_ATTR.source, 'dy'), end = new RegExp(TAG_END.source, 'y')
-  let cdEnd = -2, code = -2  // the first ']]>' / code character at or after the last searched position (-1: none left)
+  let cdEnd = -2  // the first ']]>' at or after the last searched position (-1: none left)
   for (let m; (m = open.exec(t)); ) {
-    const name = m[0].slice(1), after = m.index + m[0].length, before = t[m.index - 1]
+    const name = m[0].slice(1), after = m.index + m[0].length
     open.lastIndex = after  // right after the tag name: an element inside an attribute is read too
-    if (before !== undefined && !/[\s>"']/.test(before)) continue
-    let at = after, secret = secretKey(name.slice(name.lastIndexOf(':') + 1)), byName = false, jsx = false
+    const android = name === 'string'
+    let at = after, secret = !android && secretKey(name.slice(name.lastIndexOf(':') + 1)), jsx = false
     for (let k = 0; k < 64; k++) {
       attr.lastIndex = at
       const a = attr.exec(t)
@@ -1223,7 +1227,7 @@ function elementSpans(t: string): [number, number][] {
       at = attr.lastIndex
       const n = a[1]!.toLowerCase(), v = a[2] ?? a[3] ?? a[4] ?? ''
       if (a[4]?.startsWith('{')) jsx = true
-      if (!secret && name === 'string' && n === 'name' && v && v.length <= 128 && /(?:key|token|secret)$/i.test(v) && secretKey(v)) secret = byName = true
+      if (!secret && (n === 'name' || (!android && n === 'key')) && v && v.length <= 128 && (!android || /(?:key|token|secret)$/i.test(v)) && secretKey(v)) secret = true
     }
     end.lastIndex = at
     if (!secret || jsx || !end.test(t)) continue
@@ -1237,11 +1241,11 @@ function elementSpans(t: string): [number, number][] {
     }
     const lt = t.indexOf('<', i)
     if (lt < 0 || !t.startsWith('</' + name, lt) || !/[\s>]/.test(t[lt + 2 + name.length] ?? '')) continue
-    const from = cd >= 0 ? i : s0  // before a CDATA section only blanks stand; inside it anything may
-    if (code !== -1 && code < from) code = searchFrom(CODE_CHAR, t, from)?.index ?? -1
-    if (code >= 0 && code < lt) continue
-    const text = t.slice(s0, lt)
-    if (!text.trim() || (byName && /\s/.test(text.trim()))) continue
+    const text = (cd >= 0 ? t.slice(cd + 9, cdEnd) : t.slice(s0, lt)).trim()
+    if (!text) continue
+    if (/\s/.test(text)) {  // several words: prose on Android, code when it reads like statements (never inside CDATA)
+      if (android || (cd < 0 && statements(text.replace(ENTITY, 'x')))) continue
+    } else if (android && /^[A-Z]?[a-z]+$/.test(text)) continue  // a plain label
     out.push([s0, lt])
     open.lastIndex = lt
   }
