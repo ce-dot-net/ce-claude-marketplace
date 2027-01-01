@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Privacy
 
-- A config value attribute next to a secret-named `key` or `name` attribute is hidden (`<add key="ConnectionPassword" value="<value>" />` → `value="[redacted]"`), in either order and with other attributes between; in JSX `value={"<value>"}` too. `<add key="Timeout" value="30" />`, a whole number behind a counting name (`<add key="PasswordMinLength" value="12" />`) and a JSX expression (`value={password}`) stay.
+- A config value attribute next to a secret-named `key` or `name` attribute is hidden (`<add key="ConnectionPassword" value="<value>" />` → `value="[redacted]"`), in either order and with other attributes between; in JSX `value={"<value>"}` too. `<add key="Timeout" value="30" />`, a whole number behind a counting name (`<add key="PasswordMinLength" value="12" />`) a JSX expression (`value={password}`), a boolean and a reference to another setting (`value="${db.password}"`) stay.
 - A PowerShell write of a secret-named environment variable is hidden (`Set-Item Env:API_KEY "<value>"`, `Set-Item -Path Env:<name> -Value <value>`, `[Environment]::SetEnvironmentVariable("API_KEY", "<value>")` → the rest of the line `[redacted]`). `Get-Item Env:API_KEY`, plain names, a variable (`$null`) and a whole number behind a counting name (`Set-Item Env:MAX_TOKENS 1024`) stay.
 - A plain name before `=key` or `=keys` stays readable (`GET /api/users?sort=key&order=asc` showed `?[redacted]=key`, `KEY_DIR=keys/` showed `KEY_[redacted]=keys/`) when it has a word shape (at most four words of letters). A name with a digit, a random run of letters and what follows `=key/` stay hidden.
 - An assignment into the environment with a secret-named key is hidden (`os.environ["API_KEY"] = "<value>"`, also `process.env[...]`, `ENV[...]`, `$_ENV[...]` → the rest of the line `[redacted]`). A read such as `x = os.environ["API_KEY"]` stays.
@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `<password>…</password>` and other secret-named XML elements stay readable. No released version hides them; a narrow design is planned for later.
 - A secret written as a bare word or inside an expression after a secret-named subscript key stays readable (`cfg['password'] = hunter2`, `cfg["password"] = "<value>" + x`): it reads as code. In PowerShell a bare word is hidden.
 - A letters-only value of word shape before `=key` is shown as a name (`/a?<up to four words of letters>=key`).
-- `Set-Item -Path "Env:API_KEY" -Value <value>` (a quoted path) and `docker login -u "a;b" -p <value>` stay readable, as before.
+- A PowerShell write with a quoted path, `-LiteralPath` or `-Value` before `-Path` stays readable, as before (`Set-Item -Path "Env:API_KEY" -Value <value>`).
 
 ## [8.4.39] - 2027-01-01
 
