@@ -105,3 +105,10 @@ test('rule 4: what follows =key/ and a name with digits stay hidden', () => {
   expect(hidden([[`x=key/${V}`, ['=key/']], [`GET /a?sort=key&key=${V}`, ['/a?sort=key&key=']]])).toEqual([])
   expect(redact(`/a?${V}=key`)).not.toContain(V)
 })
+
+// rule 5: 'KEY_DIR=keys/' hid 'DIR' (the same cause as rule 4: a name of letter runs and separators before '=keys')
+test('rule 5: an env name before =keys/ stays readable', () => {
+  expect(unchanged(['KEY_DIR=keys/', 'export KEY_DIR=keys/', 'GPG-HOME=keys'])).toEqual([])
+  expect(hidden([[`KEY_DIR=keys/${V}`, ['KEY_DIR=keys/']]])).toEqual([])
+  expect(redact(`KEY_${V}=keys/`)).not.toContain(V)
+})
