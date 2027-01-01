@@ -1256,6 +1256,7 @@
     "mod/tests/lang_trivial_gate.test.ts",
     "mod/tests/launch_record.test.ts",
     "mod/tests/layout_removed.test.ts",
+    "mod/tests/learn_dispatched_ids_8439.test.ts",
     "mod/tests/lesson_fate.test.ts",
     "mod/tests/lesson_fields_8418.test.ts",
     "mod/tests/life.test.ts",
