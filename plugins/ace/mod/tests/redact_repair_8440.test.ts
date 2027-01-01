@@ -125,5 +125,14 @@ test('a literal behind a secret subscript key goes with a trailing comment', () 
   const N = ['4821', '3977'].join('')
   for (const t of [`cfg["password"] = ${N} # comment`, `cfg["password"] = ${N}  // note`, `cfg['password']=${V} # x`])
     for (const [n, f] of TEXT) expect([n, t, f(t).includes(N) || f(t).includes(V.slice(0, 5))]).toEqual([n, t, false])
-  expect(unchanged(['counts["tokens"] = 5 # per batch', 'e["hmac"] = sign(key, e)  # signed'])).toEqual([])
+  expect(unchanged(['e["hmac"] = sign(key, e)  # signed'])).toEqual([])
+  for (const [n, f] of TEXT) expect([n, f('counts["tokens"] = 5 # per batch')]).toEqual([n, 'counts["tokens"] = 5 # [redacted]'])  // the count stays, its comment goes
+})
+
+// a count is a whole number only: a comment start glued to it is no comment ('837465#<v>' goes whole), and the text of a comment after a count goes
+test('a count glued to a comment start, and the comment after a count, do not spare a value', () => {
+  const S = ['xQ9v', 'Lm2Rt'].join('')
+  for (const t of [`Set-Item Env:API_TOKENS 837465#${S}`, `Set-Item Env:API_TOKENS 837465//${S}`, `cfg["tokens"] = 5 # ${S}`, `cfg["max_tokens"] = 5; // ${S}`, `Set-Item Env:MAX_TOKENS 1024 # ${S}`])
+    for (const [n, f] of TEXT) expect([n, t, f(t).includes(S.slice(0, 5)) || f(t).includes(S.slice(-5))]).toEqual([n, t, false])
+  for (const [n, f] of TEXT) expect([n, f(`cfg["tokens"] = 5 # ${S}`).startsWith('cfg["tokens"] = 5 # ')]).toEqual([n, true])
 })
