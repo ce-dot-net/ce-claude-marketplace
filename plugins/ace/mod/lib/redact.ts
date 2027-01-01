@@ -1198,19 +1198,23 @@ function attrSpans(t: string): [number, number][] {
 }
 // 8.4.40 (pass 2): the text of an XML element named for a secret: '<password><v></password>', '<ns:ApiKey>..', '<password type="x">..', '<string name="api_key">..'
 // (the element name after a namespace prefix, or a key / name attribute value, is a secret name: secretKey). The open tag is read with attrSpans'
-// attribute scanner (a '>' inside a quoted attribute is no tag end); the text runs to the matching close tag '</name' (line breaks and CDATA
-// included) when it starts within CLOSE_MAX characters; without one it fails closed: to the end of the line, or when the rest of the line is blank, the
-// first non-empty line below (not after a lone '<', a close tag, or a blank, quote or punctuation right after the open tag: an empty element or a placeholder). The next close tag of each name is cached (one forward search per name: linear).
-const CLOSE_MAX = 65536
+// attribute scanner (a '>' inside a quoted attribute is no tag end); every scan resumes right after the tag name, so an element inside an attribute
+// value is read too. The text runs to the matching close tag '</name' however far (line breaks and CDATA included). Without one it fails closed:
+// after blanks and a '<![CDATA[' the first non-empty line and the lines after it, up to a blank line, a line starting with '<' or UNCLOSED_LINES lines.
+// Only a real placeholder is spared: the open tag at the text end, followed by a closing quote or bracket then a blank or the text end, or by a blank
+// and a plain lower-case word ('use <password> here', 'DB_CONN=<password>"'); and a lone '<' or a close tag right after it (an empty element cut by
+// lib/clean.ts cleanName's path split). The next close tag of each name is cached (one forward search per name: linear).
+const UNCLOSED_LINES = 20
 const TAG_END = /[ \t\r\n]*>/y
+const PLACEHOLDER_AFTER = /(?:$|["'`)\]}]+(?=\s|$)|[ \t]+[a-z]+(?=[\s.,;:!?)]|$)|<$|<\/)/y
 function elementSpans(t: string): [number, number][] {
   const out: [number, number][] = []
   if (!t.includes('<')) return out
-  const open = new RegExp(TAG_OPEN.source, 'g'), attr = new RegExp(TAG_ATTR.source, 'dy'), end = new RegExp(TAG_END.source, 'y')
+  const open = new RegExp(TAG_OPEN.source, 'g'), attr = new RegExp(TAG_ATTR.source, 'dy'), end = new RegExp(TAG_END.source, 'y'), ph = new RegExp(PLACEHOLDER_AFTER.source, 'y')
   const closeAt = new Map<string, number>()  // the first '</name' at or after the last searched position (-1: none left)
   for (let m; (m = open.exec(t)); ) {
-    const name = m[0].slice(1)
-    let at = m.index + m[0].length, secret = secretKey(name.slice(name.lastIndexOf(':') + 1))
+    const name = m[0].slice(1), after = m.index + m[0].length
+    let at = after, secret = secretKey(name.slice(name.lastIndexOf(':') + 1))
     for (let k = 0; k < 64; k++) {
       attr.lastIndex = at
       const a = attr.exec(t)
@@ -1220,20 +1224,29 @@ function elementSpans(t: string): [number, number][] {
       if (!secret && (n === 'key' || n === 'name') && v && v.length <= 128 && secretKey(v)) secret = true
     }
     end.lastIndex = at
-    if (!secret || !end.test(t)) { open.lastIndex = Math.max(at, m.index + 1); continue }
+    if (!secret || !end.test(t)) { open.lastIndex = after; continue }  // right after the tag name: an element inside an attribute is read too
     const s0 = end.lastIndex
     let c = closeAt.get(name)
     if (c === undefined || (c >= 0 && c < s0)) { c = s0; for (;;) { c = t.indexOf('</' + name, c); if (c < 0 || /[\s>]/.test(t[c + 2 + name.length] ?? '')) break; c++ } closeAt.set(name, c) }
-    let e: number
-    if (c >= 0 && c - s0 <= CLOSE_MAX) e = c
-    else {  // no close tag: fail closed
-      let l = t.indexOf('\n', s0); if (l < 0) l = t.length
-      e = l
-      const rest = t.slice(s0, l).trim()
-      // an empty element cut by a path split (lib/clean.ts cleanName: '<password><' + '/password>'), or a placeholder in prose ('use <password> here',
-      // 'DB_CONN=<password>"'): a blank, quote or punctuation right after the tag; the value is read only right after it or on the next non-empty line
-      if (rest === '<' || rest.startsWith('</') || (rest && !/[\p{L}\p{N}<]/u.test(t[s0]!))) e = s0
-      else if (!rest) { let i = l; while (i < t.length && /\s/.test(t[i]!)) i++; const n2 = t.indexOf('\n', i); e = i < t.length ? (n2 < 0 ? t.length : n2) : l }
+    let e = s0
+    if (c >= 0) e = c
+    else {  // no close tag: fail closed, unless a real placeholder
+      ph.lastIndex = s0
+      if (!ph.test(t)) {
+        let i = s0
+        while (t[i] === ' ' || t[i] === '\t') i++
+        if (t.startsWith('<![CDATA[', i)) i += 9
+        while (i < t.length && /\s/.test(t[i]!)) i++
+        if (i < t.length) {
+          e = t.indexOf('\n', i); if (e < 0) e = t.length
+          for (let k = 1; k < UNCLOSED_LINES && e < t.length; k++) {
+            let n2 = t.indexOf('\n', e + 1); if (n2 < 0) n2 = t.length
+            const line = t.slice(e + 1, n2).trim()
+            if (!line || line.startsWith('<')) break
+            e = n2
+          }
+        }
+      }
     }
     if (t.slice(s0, e).trim()) out.push([s0, e])
     open.lastIndex = Math.max(e, s0)
