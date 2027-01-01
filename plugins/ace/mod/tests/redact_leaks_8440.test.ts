@@ -126,3 +126,19 @@ test('rule 6: <password>v</password> hides the value', () => {
 test('rule 6: a plain element and an empty secret element stay as they are', () => {
   expect(unchanged(['<timeout>30</timeout>', '<password></password>', '<name>app</name>'])).toEqual([])
 })
+
+// rule 7: an assignment into the environment with a secret-named key
+test('rule 7: os.environ["API_KEY"] = "v" (and process.env, ENV, $_ENV) hides the value', () => {
+  expect(hidden([
+    [`os.environ["API_KEY"] = "${V}"`, ['os.environ["API_KEY"] = ']],
+    [`os.environ['GITHUB_TOKEN']='${V}'`, ["os.environ['GITHUB_TOKEN']="]],
+    [`process.env["DB_PASSWORD"] = '${V}';`, ['process.env["DB_PASSWORD"] = ']],
+    [`ENV['CLIENT_SECRET'] = "${V}"`, ["ENV['CLIENT_SECRET'] = "]],
+    [`$_ENV['API_KEY'] = '${V}';`, ["$_ENV['API_KEY'] = "]],
+  ])).toEqual([])
+})
+test('rule 7: a read, a comparison and a plain key stay as they are', () => {
+  expect(unchanged(['os.environ["LOG_LEVEL"] = "debug"'])).toEqual([])
+  for (const t of ['x = os.environ["API_KEY"]', 'os.environ.get("API_KEY")']) { expect(redact(t)).toBe(t); expect(redactSafe(t)).toBe(t) }  // (cleanName already hid 'x = os.environ' as a folder)
+  expect(redact(`if os.environ["API_KEY"] == "x":`)).toBe(`if os.environ["API_KEY"] == "x":`)
+})
