@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Speed
 
-- Linear time: the redaction and the reading of shell commands take time that grows with the text, also for texts that took much longer in 8.4.39.
+- Several kinds of text that took seconds in 8.4.39 (long runs of blanks or brackets) take milliseconds now, in the redaction and in the reading of shell commands.
 
 ### Privacy
 
