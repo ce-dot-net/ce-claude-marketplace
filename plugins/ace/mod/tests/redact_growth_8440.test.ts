@@ -25,3 +25,21 @@ test('one line of repeated "password: " before a long line: 250 KB -> 1 MB at mo
   console.log(`timing password line + long line: ${a.toFixed(0)} ms -> ${b.toFixed(0)} ms, growth ${(b / Math.max(a, 1)).toFixed(2)}`)
   expect(b / Math.max(a, 1) <= 6).toBe(true)
 })
+
+// the worst input of each literal test (a long run of every character two neighbouring parts share, then one character that fits neither): the bare
+// token and its trailing ';' ',' ')' once overlapped (40k ')' took 13.5 s). 5 KB -> 20 KB at most 8 x (linear about 4, quadratic 16), best of 3.
+const WORST: [string, (n: number) => string][] = [
+  ['bare token + ")"', n => 'cfg["password"] = ' + ')'.repeat(n) + ' x'], ['bare token + ";"', n => 'cfg["password"] = ' + ';'.repeat(n) + ' x'],
+  ['bare token + ","', n => 'cfg["password"] = ' + ','.repeat(n) + ' x'], ['count + ")"', n => 'counts["tokens"] = 5' + ')'.repeat(n) + 'x'],
+  ['count + blanks', n => 'counts["tokens"] = 5' + ' '.repeat(n) + 'x'], ['quoted + ")"', n => 'cfg["password"] = "a"' + ')'.repeat(n) + 'x'],
+  ['reference + ")"', n => 'cfg["password"] = "${a}"' + ')'.repeat(n) + 'x'], ['PowerShell count + ")"', n => 'Set-Item Env:API_TOKENS 5' + ')'.repeat(n) + 'x'],
+  ['attribute value', n => '<add key="ApiKey" value=' + ')'.repeat(n) + '"x'],
+]
+for (const [name, mk] of WORST)
+  test(`worst input, ${name}: 5 KB -> 20 KB at most 8 x`, { timeoutMs: 600_000 }, () => {
+    redactSafe(mk(1000))
+    let a = Infinity, b = Infinity
+    for (let i = 0; i < 3; i++) { let t0 = performance.now(); redactSafe(mk(5_000)); a = Math.min(a, performance.now() - t0); t0 = performance.now(); redactSafe(mk(20_000)); b = Math.min(b, performance.now() - t0) }
+    console.log(`timing worst ${name}: ${a.toFixed(1)} ms -> ${b.toFixed(1)} ms, growth ${(b / Math.max(a, 1)).toFixed(2)}`)
+    expect([name, b / Math.max(a, 1) <= 8]).toEqual([name, true])
+  })
