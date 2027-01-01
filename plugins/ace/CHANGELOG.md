@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 8.4.39 (after 8.4.38)
+
+- Privacy: in the query of a path without a host, the value after `key=` (any case) or after a secret name is hidden up to the next `&`, `#`, `/`, blank or quote (`curl /api/x?key=<value>&page=2` → `curl /api/x?key=[redacted]&page=2`); it stayed readable in 8.4.37. Query pieces without such a name (`?page=2&limit=50`, `?raw`, `?q=search+words`), line anchors (`#L10-L20`) and a web address with a host (`https://...`) are left as before; still readable: a word without `/`, `\` or `.` before its `?` (`x?key=<value>`), a value after `#`, the rest of a value after a `/` in it, trailing punctuation or a trailing non-Latin letter of a value, and a percent-encoded `key%3D<value>`.
+
 One new masking rule: your home folder leaves as `<HOME>`. All other redaction work of this version moved to 8.4.39.
 
 ### Privacy

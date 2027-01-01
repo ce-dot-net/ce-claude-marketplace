@@ -514,6 +514,18 @@ describe('8.4.38 home masking', () => {
   test('redactSafe: many colour codes inside homes (each refuses the text) grows linearly', () => { expectGrowth(f => fill('/Users/jd\x1b[1;32moe/x ', 1_000_000 * f), redactSafe, 'colour inside home') })
 })
 
+// 8.4.39: the labelled value in the query of a path without a host (lib/redact.ts queryLabelSpans): one long value, many '&k=v' pieces, many
+// pieces without '=' before a far '=' (the next '=' is searched once), and many short query paths apart
+describe('8.4.39 host-less query', () => {
+  const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
+  test('redact: "/a?key=" + one long value grows linearly', () => { expectGrowth(f => '/a?key=' + fill('Wq2Zm8', 1_000_000 * f), redact, '/a?key=<long>') })
+  test('redact: "/a?" + many "&k=v" pieces grows linearly', () => { expectGrowth(f => '/a?' + fill('k=v&', 1_000_000 * f), redact, '/a?<k=v& ...>') })
+  test('redact: "/a?" + many "&key=v" pieces grows linearly', () => { expectGrowth(f => '/a?' + fill('key=v&', 1_000_000 * f), redact, '/a?<key=v& ...>') })
+  test('redact: "/a?" + many "&x" pieces before one "=" grows linearly', () => { expectGrowth(f => '/a?' + fill('x&', 1_000_000 * f) + 'key=v', redact, '/a?<x& ...>key=v') })
+  test('redactSafe: many "/a?key=v" paths apart grows linearly', () => { expectGrowth(f => fill('/a?key=v ', 1_000_000 * f), redactSafe, '</a?key=v ...>') })
+  test('cleanName: a path with a long query of "&key=v" grows linearly', () => { expectGrowth(f => 'src/a.html?' + fill('key=v&', 500_000 * f), cleanName, 'cleanName ?<key=v& ...>') })
+})
+
 test('report: every fit with its margin', () => {
   const fit = [...SLOPES].sort((p, q) => q[1] - p[1])
     .map(([l, sl, r, c, m, k]) => `FIT slope ${sl.toFixed(2)} limit ${LIMIT} margin ${(LIMIT - sl).toFixed(2)} top/eighth ${r.toFixed(1)} enlarged x${k} smallest-cost ${c.toFixed(0)} empty runs  medians ms ${m.map(t => t.toFixed(3)).join(' / ')} steps ${m.slice(1).map((t, i) => (t / m[i]!).toFixed(1)).join(' / ')}  ${l.replace(/\n/g, '\\n')}`)

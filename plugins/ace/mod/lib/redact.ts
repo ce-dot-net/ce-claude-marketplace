@@ -1068,6 +1068,40 @@ export function pathLabelSpans(t: string): [number, number][] {
   }
   return out
 }
+// 8.4.39 (pass 2): the query of a path WITHOUT a host ('/api/x?key=V', './x.html?api_key=V'): a token (to a blank, quote, backtick, '<', '>', ']' or a label's '[redacted')
+// whose text before its first '?' holds a '/', '\\' or '.' and no '://'; each piece of the query (to the first '#', split at '&') whose name is 'key' or a secret
+// name (keyClass) hides its value (up to '&', '#' or '/'). A web address with a host is left to the URL rules. Each token is read once (linear).
+const QUERY_TOKEN = /(?:[^\s"'`<>[\]]|\[(?!redacted))+/g  // a label's '[redacted' and any ']' end it too: on pass 1's output a label never joins two pieces
+const VALUE_END_MARK = /(?:\\[nrt]|\x1b\[[0-9;?]*[A-Za-z])$/
+function queryLabelSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  if (!t.includes('?')) return out
+  for (const m of t.matchAll(QUERY_TOKEN)) {
+    const tok = m[0], q = tok.indexOf('?')
+    const head = q < 1 ? '' : tok.slice(0, q)
+    if (!/[\/\\.]/.test(head) || head.includes('://')) continue
+    const h = tok.indexOf('#', q), end = h < 0 ? tok.length : h
+    for (let a = q + 1, eq = -1, sl = -1; a < end; ) {
+      let b = tok.indexOf('&', a); if (b < 0 || b > end) b = end
+      if (eq < a && eq !== Infinity) { eq = tok.indexOf('=', a); if (eq < 0) eq = Infinity }  // the next '=' and '/' searched only once passed (linear)
+      if (eq > a && eq < b - 1 && eq - a <= 64 && (/^key$/i.test(tok.slice(a, eq)) || keyClass(tok, a, eq, false) === 'secret')) {
+        if (sl <= eq && sl !== Infinity) { sl = tok.indexOf('/', eq + 1); if (sl < 0) sl = Infinity }
+        // the value ends at a '/' (a path's part count stays: lib/clean.ts cleanName cleans part by part) and keeps readable what may end it
+        // as a boundary: trailing punctuation, a non-ASCII letter, an escaped '\\n' '\\r' '\\t' or a colour code (a home right after the
+        // value stays masked as before: '<v>,dk=/Users/<name>', '<v>\\n/home/<name>')
+        let v = Math.min(b, sl)
+        for (let x; v > eq + 1; ) {
+          if (!/[A-Za-z0-9_-]/.test(tok[v - 1]!)) v--
+          else if ((x = VALUE_END_MARK.exec(tok.slice(Math.max(eq + 1, v - 16), v)))) v -= x[0].length
+          else break
+        }
+        if (v > eq + 1) out.push([m.index + eq + 1, m.index + v])
+      }
+      a = b + 1
+    }
+  }
+  return out
+}
 // C744 (pass 2): the multi-line .netrc entry whose lines carry a tool's line prefix (NETRC_LINES)
 function netrcSpans(t: string): [number, number][] {
   const out: [number, number][] = []
@@ -1315,7 +1349,7 @@ const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, 
 // output a window would be counted over text whose hidden stretch is already shortened to a label, and reach as far again past it. The sentence rule
 // likewise counts its 40 characters on the original only (a label shortens the gap); on pass 1's output it runs only when the original's spans
 // cannot be placed (union: sentenceW, fail closed)
-const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), pathLabelSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
+const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), pathLabelSpans(t), queryLabelSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.

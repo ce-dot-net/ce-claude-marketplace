@@ -12550,5 +12550,99 @@
    "token/"
   ],
   "note": "C744 label rule: a passphrase below a label is hidden"
+ },
+ {
+  "id": "q8439:hide.query.key_hostless.1",
+  "source": "q8439",
+  "input": "curl /api/x?key=Wq2Zm8Xt5Vb1",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "curl /api/x?key="
+  ],
+  "note": "8.4.39: the value after a label in the query of a path without a host"
+ },
+ {
+  "id": "q8439:hide.query.key_hostless_amp.2",
+  "source": "q8439",
+  "input": "GET /v1/items?key=Wq2Zm8Xt5Vb1&page=2",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "/v1/items?key=",
+   "&page=2"
+  ],
+  "note": "8.4.39: the value after a label in the query of a path without a host"
+ },
+ {
+  "id": "q8439:hide.query.key_upper_file.3",
+  "source": "q8439",
+  "input": "./x.html?KEY=Wq2Zm8Xt5Vb1",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "./x.html?KEY="
+  ],
+  "note": "8.4.39: the value after a label in the query of a path without a host"
+ },
+ {
+  "id": "q8439:hide.query.key_after_piece.4",
+  "source": "q8439",
+  "input": "/a?page=2&key=Wq2Zm8Xt5Vb1#top",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "/a?page=2&key=",
+   "#top"
+  ],
+  "note": "8.4.39: the value after a label in the query of a path without a host"
+ },
+ {
+  "id": "q8439:keep.query.no_label.5",
+  "source": "q8439",
+  "input": "GET /v1/items?page=2&limit=50",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "GET /v1/items?page=2&limit=50"
+  ]
+ },
+ {
+  "id": "q8439:keep.query.raw_and_lines.6",
+  "source": "q8439",
+  "input": "cat ./x.html?raw src/a.ts#L10-L20",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "cat ./x.html?raw src/a.ts#L10-L20"
+  ]
+ },
+ {
+  "id": "q8439:keep.query.search_words.7",
+  "source": "q8439",
+  "input": "/s?q=search+words",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "/s?q=search+words"
+  ]
+ },
+ {
+  "id": "q8439:keep.query.host_route.8",
+  "source": "q8439",
+  "input": "https://h.test/v1/items?page=2&limit=50",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "https://h.test/v1/items?page=2&limit=50"
+  ]
  }
 ]
