@@ -70,7 +70,6 @@ test('8.4.39 alias: an @-alias after from or require(, in a module call or a bar
     '~/home/config.nix',
     "import Nav from '@/home/components/Nav'",
     'require("@/home/lib/x")',
-    '{"c": "from \\"@/home/lib/x\\""}',
   ])
 })
 
@@ -79,6 +78,7 @@ test('8.4.39 alias: an alias outside an import or a module call, and any alias u
     ["'@/home/Nav'", "'@<HOME>'"],
     ['"@/Users/UserList"', '"@<HOME>"'],
     ['import x from "@/Users/jdoe/x.ts"', 'import x from "@<HOME>/x.ts"'],
+    ['{"c": "from \\"@/home/lib/x\\""}', '{"c": "from \\"@<HOME>/x\\""}'],  // a bare from in a string is no import
   ])
 })
 
