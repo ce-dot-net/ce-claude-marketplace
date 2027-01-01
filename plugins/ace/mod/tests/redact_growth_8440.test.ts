@@ -14,3 +14,14 @@ for (const unit of ['h["token"] = ', 'Set-Item Env:API_KEY x ', '[Environment]::
     console.log(`timing ${JSON.stringify(unit)}: ${a.toFixed(0)} ms -> ${b.toFixed(0)} ms, growth ${(b / Math.max(a, 1)).toFixed(2)}`)
     expect([unit, b / Math.max(a, 1) <= 6]).toEqual([unit, true])
   })
+
+// one line of repeated 'password: ' before a long line (quadratic on the 8.4.40 window branch: the openers test sliced the whole line per key);
+// a guard here: same bound
+test('one line of repeated "password: " before a long line: 250 KB -> 1 MB at most 6 x', { timeoutMs: 600_000 }, () => {
+  const mk = (n: number) => fill('password: ', n / 2) + '\n' + 'x'.repeat(n / 2)
+  redactSafe(mk(10_000))
+  let a = Infinity, b = Infinity
+  for (let i = 0; i < 3; i++) { let t0 = performance.now(); redactSafe(mk(250_000)); a = Math.min(a, performance.now() - t0); t0 = performance.now(); redactSafe(mk(1_000_000)); b = Math.min(b, performance.now() - t0) }
+  console.log(`timing password line + long line: ${a.toFixed(0)} ms -> ${b.toFixed(0)} ms, growth ${(b / Math.max(a, 1)).toFixed(2)}`)
+  expect(b / Math.max(a, 1) <= 6).toBe(true)
+})

@@ -119,3 +119,11 @@ test('a secret subscript before a home path keeps the home masked', () => {
   const o = cleanName(`process.env['Authorization'] = '${V}', /Users/xysop/x`)
   expect([o.includes(V.slice(0, 5)), o.includes('xysop')]).toEqual([false, false])
 })
+
+// CHANGELOG probe: a number or a token of the secret shape behind a secret-named subscript key goes also with a comment after it
+test('a literal behind a secret subscript key goes with a trailing comment', () => {
+  const N = ['4821', '3977'].join('')
+  for (const t of [`cfg["password"] = ${N} # comment`, `cfg["password"] = ${N}  // note`, `cfg['password']=${V} # x`])
+    for (const [n, f] of TEXT) expect([n, t, f(t).includes(N) || f(t).includes(V.slice(0, 5))]).toEqual([n, t, false])
+  expect(unchanged(['counts["tokens"] = 5 # per batch', 'e["hmac"] = sign(key, e)  # signed'])).toEqual([])
+})
