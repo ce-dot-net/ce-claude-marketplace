@@ -41,10 +41,8 @@ test('8.4.39 tables: no must-hide line keeps its made-up home name in any outgoi
 })
 
 test('8.4.39 tables: the three decided lines', () => {
-  hidden(['{"path": "/home/jqdoe"}', '2027-01-01T10:00:00Z INFO opened "/home/jqdoe"'])
-  // href= as a pasted attribute is a route slot: it stays word for word (a named limit: a person's home written as an href is readable)
-  const route = 'href="/home/jqdoe"'
-  for (const [fn, o] of outs(route)) expect([fn, o]).toEqual([fn, route])
+  // the href= slot is withdrawn (an href= inside another attribute's text showed the name): the pasted attribute is hidden too
+  hidden(['{"path": "/home/jqdoe"}', '2027-01-01T10:00:00Z INFO opened "/home/jqdoe"', 'href="/home/jqdoe"'])
 })
 
 test('8.4.39 tables: the eleven review forms keep their home name hidden', () => {

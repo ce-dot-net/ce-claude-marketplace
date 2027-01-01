@@ -1,5 +1,5 @@
 // 8.4.39: the plugin's one home rule (lib/home.ts). A /home/<name> or /Users/<name> is masked, except (A) a /home/ route as the WHOLE quoted argument
-// of href= in a tag (or starting the line), a router's .push( / .replace(, redirect( / navigate(, a server verb on app router server api fastify mux,
+// of a router's .push( / .replace(, redirect( / navigate(, a server verb on app router server api fastify mux,
 // or an @-alias after from / require(; and (B) a folder inside another path. When unsure, it is masked. Names are invented.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -15,7 +15,6 @@ const stays = (rows: readonly string[]) => check(rows.map(t => [t, t] as const))
 
 test('8.4.39 rule A: each route slot keeps a /home/ path that is its whole quoted argument', () => {
   stays([
-    '<a href="/home/qzovex">x</a>', "<Link href={'/home/qzovex/x'}>", 'href="/home/qzovex"', '  href=\'/home/qzovex/x\'',
     "router.push('/home/qzovex')", 'history.replace("/home/qzovex")', "this.$router.push('/home/qzovex')", "useRouter().replace('/home/qzovex')",
     "navigation.push('/home/qzovex')", "location.replace('/home/qzovex')", "this.router.push('/home/qzovex/x')",
     'return redirect("/home/qzovex")', "navigate('/home/qzovex/x')", "res.redirect('/home/qzovex')",
@@ -50,6 +49,9 @@ test('8.4.39 rule A: a module call under /Users, without the @, not the whole fi
 test('8.4.39 rule A: not a slot, or not the whole argument, or under /Users: masked', () => {
   check([
     ['<a href="/Users/qzovex">', '<a href="<HOME>">'],
+    ['<a href="/home/qzovex">x</a>', '<a href="<HOME>">x</a>'], ["<Link href={'/home/qzovex/x'}>", "<Link href={'<HOME>/x'}>"],
+    ['href="/home/qzovex"', 'href="<HOME>"'], ["  href='/home/qzovex/x'", "  href='<HOME>/x'"],
+    [`<a title="see href='/home/qzovex'">`, `<a title="see href='<HOME>'">`],  // href= inside another attribute's text
     ['href="see /home/qzovex"', 'href="see <HOME>"'],
     ['<a href="/home/qzovex x">', '<a href="<HOME> x">'],
     ['href="/home/Jqzo Doe/x"', 'href="<HOME>/x"'],

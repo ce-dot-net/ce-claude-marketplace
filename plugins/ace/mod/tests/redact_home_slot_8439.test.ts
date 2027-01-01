@@ -1,5 +1,5 @@
 // 8.4.39: a route slot keeps a /home/ path only when the quoted argument ends there: behind the closing quote only blanks and then ) or , for a
-// call or require(, ; or the line end for from '...' (and only in a real import or export), } for href={'...'}. getRouter() is no router and
+// call or require(, ; or the line end for from '...' (and only in a real import or export). getRouter() is no router and
 // prose with "from" is no import. Names are invented.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -20,6 +20,7 @@ test('8.4.39 slot: a quoted argument that goes on behind the closing quote is no
     ['useRouter().push("/home/qzovex".concat(x))', 'useRouter().push("<HOME>".concat(x))'],
     ['navigate(`/home/qzovex`+id)', 'navigate(`<HOME>`+id)'],
     ['<Link href={"/home/qzovex" + part} />', '<Link href={"<HOME>" + part} />'],
+    ["<Link href={'/home/qzovex'} />", "<Link href={'<HOME>'} />"], ['<a href="/home/qzovex" class="x">', '<a href="<HOME>" class="x">'],  // no href= slot any more
     ['require("@/home/qzovex" + part)', 'require("@<HOME>" + part)'],
     ["import x from '@/home/qzovex' + y", "import x from '@<HOME>' + y"],
     ['{"c": "from \\"@/home/lib/x\\""}', '{"c": "from \\"@<HOME>/x\\""}'],
@@ -38,7 +39,7 @@ test('8.4.39 slot: getRouter() and prose with from are no slot', () => {
 test('8.4.39 slot: a whole argument still keeps its route', () => {
   for (const t of [
     "router.push('/home/qzovex', { replace: true })", "router.push( '/home/qzovex' )", 'app.get("/home/qzovex",h)',
-    "useRouter().push('/home/qzovex')", "<Link href={'/home/qzovex'} />", '<a href="/home/qzovex" class="x">',
+    "useRouter().push('/home/qzovex')",
     "import Nav from '@/home/Nav';", "} from '@/home/qzovex/x'", '  import { a } from "@/home/qzovex/x"',
     "import type { T } from '@/home/types'", "export { a } from '@/home/a'", "a(); import Nav from '@/home/Nav'",
     "const x = require('@/home/lib/x');",
