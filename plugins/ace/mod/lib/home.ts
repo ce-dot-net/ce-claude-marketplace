@@ -22,12 +22,15 @@ const SYSTEM = new Set(['shared', 'public', 'default', 'default user', 'all user
   'circleci', 'vscode', 'node', 'app', 'postgres', 'jovyan', 'user', 'git', 'admin', 'deploy', 'www-data', 'root'])
 const kept = (n: string) => SYSTEM.has(n.toLowerCase()) || /^[0-9]+$/.test(n)
 const NAME_CH = String.raw`[^/\\\s"'\x60<>:;,|?*()\[\]{}&#]`
-const NAME = String.raw`(?![$%])${NAME_CH}{0,127}(?<!\.)`  // no $USER / %USERNAME%, no sentence period
+// 8.4.39, as the server's r243 _HOME_NAME / _MORE_WORDS: an apostrophe between two letters is part of the name (C:/Users/o'neil/x), not before a drive
+const APOS = String.raw`(?<=\p{L})'(?=\p{L})(?![A-Za-z]:)`
+const NAME = String.raw`(?![$%])(?:${NAME_CH}|${APOS}){0,127}(?<!\.)`  // no $USER / %USERNAME%, no sentence period
 const POSIX_SEP = String.raw`\\{0,3}/`  // also JSON-escaped "\/"
 const WIN_SEP = String.raw`(?:\\{0,3}/|\\{1,4})`  // "\", JSON-escaped "\\", or "/"
-const MORE = String.raw`(?: [A-Z][^=/\\\s"'\x60<>:;,|?*()\[\]{}&#]{0,63}){1,2}`  // more words, only when a separator ends them
-const WIN_HOME = new RegExp(String.raw`(?:(?<![A-Za-z])|(?<=\\[nrt]))[A-Za-z]:${WIN_SEP}[Uu][Ss][Ee][Rr][Ss]${WIN_SEP}(?<n>${NAME}(?:${MORE}(?=[\\/]))?)`, 'g')
-const POSIX_HOME = new RegExp(String.raw`${POSIX_SEP}(?:Users|home)${POSIX_SEP}(?<n>${NAME}(?:${MORE}(?=${POSIX_SEP}))?)`, 'g')
+const WORD_CH = String.raw`[^=/\\\s"'\x60<>:;,|?*()\[\]{}&#]`
+const MORE = String.raw`(?: [A-Z]${WORD_CH}{0,63}(?:${APOS}${WORD_CH}{0,63}){0,4}){1,2}`  // more words, only when a separator ends them
+const WIN_HOME = new RegExp(String.raw`(?:(?<![A-Za-z])|(?<=\\[nrt]))[A-Za-z]:${WIN_SEP}[Uu][Ss][Ee][Rr][Ss]${WIN_SEP}(?<n>${NAME}(?:${MORE}(?=[\\/]))?)`, 'gu')
+const POSIX_HOME = new RegExp(String.raw`${POSIX_SEP}(?:Users|home)${POSIX_SEP}(?<n>${NAME}(?:${MORE}(?=${POSIX_SEP}))?)`, 'gu')
 const SUB = String.raw`-(?:(?:repos|Documents|Desktop|Downloads|Projects|projects|code|Code|dev|src|git|work|workspace|Developer|Library|AppData|OneDrive|source)(?![\p{L}\p{N}_])|-)`
 const AFTER_NAME = new RegExp(SUB, 'uy')
 const W = String.raw`[\p{L}\p{N}_]`
@@ -36,7 +39,7 @@ const DASH_HOME = new RegExp(String.raw`(?:(?<![\p{L}\p{N}_\-])|(?<=%2[Ff])|(?<=
 const PCT_HOME = new RegExp(String.raw`(?:%2[Ff](?:[Uu][Ss][Ee][Rr][Ss]|[Hh][Oo][Mm][Ee])%2[Ff]|%5[Cc][Uu][Ss][Ee][Rr][Ss]%5[Cc])(?<n>(?:(?!%(?:2[Ff]|5[Cc]|22|27|26|3[Ff]|23|3[Aa]|0[Aa]|0[Dd]))%[0-9A-Fa-f]{2}|[^%/\\\s"'\x60<>:;,|?*()\[\]{}&#=$]){1,128})`, 'g')
 // an http(s) address: scheme, host and route up to the first ? or # (a bracket pair belongs to it; a run of , ; ) ] } ends it when a home follows)
 const HTTP_URL = new RegExp(String.raw`[Hh][Tt][Tt][Pp][Ss]?:(?:\\{0,3}/){2}(?:[\[({]{1,2}[^\s"'\x60<>|?#\[\](){}\\]*[\])}]{1,2}|(?!\\[nrt])[^\s"'\x60<>|?#,;)\]}]|[,;)\]}]+(?![,;)\]}]|\\{0,3}/(?:Users|home)(?![\w-])|[A-Za-z]:[\\/]))*`, 'g')
-const FS_HOME = new RegExp(String.raw`(@fs)${POSIX_SEP}(?:Users|home)${POSIX_SEP}(?<n>${NAME})`, 'g')
+const FS_HOME = new RegExp(String.raw`(@fs)${POSIX_SEP}(?:Users|home)${POSIX_SEP}(?<n>${NAME})`, 'gu')
 const PCT_START = new RegExp(String.raw`(?:^|[\s"'\x60=:,;(\[{|&?#/\\<+]|(?<!<HOME)>|\\[nrt]|(?<![A-Za-z])(?![Hh][Tt][Tt][Pp][Ss]?%3[Aa])[A-Za-z][\w+.\-]{0,31}%3[Aa]%2[Ff]%2[Ff][\w.\-]{0,255}|%(?:09|0[Aa]|0[Dd]|20|22|26|27|28|2[Cc]|3[Aa]|3[Bb]|3[Cc]|3[Dd]|3[Ee]|3[Ff]|5[Bb]|7[Bb]|7[Cc])|(?:(?<![A-Za-z])|(?<=%2[Ff]))[A-Za-z]%3[Aa])$`)
 const WEB_TOKEN = /(?:^|[\s"'`<>])[Hh][Tt][Tt][Pp][Ss]?%3[Aa]%2[Ff]%2[Ff](?:(?!%(?:3[Ff]|23|3[Dd]|20|22|27|09|0[Aa]|0[Dd]|26|2[Cc]|3[Bb]|7[Cc]))[^\s"'`<>?#,;|&=])*$/
 const ENC_DRIVE = /(?:^|[^A-Za-z0-9]|%[0-9A-Fa-f]{2})[A-Za-z]%3[Aa]$/
@@ -61,31 +64,37 @@ const REQUEST_END = /\\{0,3}\/\d/y
 const REQUEST_START = /(?<![A-Za-z])(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) $/
 const QUOTE = /(\\*)(["'\x60])/g
 const sticky = (rx: RegExp, s: string, at: number) => { rx.lastIndex = at; return rx.test(s) }
-// whether a quote or JSON string is open at end, judged on its line (512 characters back at most; a longer line counts as quoted, which masks more);
-// an apostrophe between letters is no quote, an escaped quote inside a string does not close it
-function inQuote(s: string, end: number): boolean {
-  const start = Math.max(0, end - 512), nl = s.slice(start, end).lastIndexOf('\n')
-  if (nl < 0 && start) return true
-  let opened: string | null = null
-  QUOTE.lastIndex = nl >= 0 ? start + nl + 1 : start
-  for (let q; (q = QUOTE.exec(s)) && q.index + q[0].length <= end; ) {
-    const i = q.index + q[1]!.length
-    if (q[2] === "'" && /\p{L}/u.test(s[i - 1] ?? '') && /\p{L}/u.test(s[i + 1] ?? '')) continue
+// the server's _in_quote (r241): whether a quote or JSON string is open at end, judged on its line (512 characters back at most; a longer line
+// counts as quoted, which masks more); an apostrophe between letters is no quote, an escaped quote inside a string does not close it; one behind an
+// s may be a plural's apostrophe (users') or close a quote: both readings are followed, either open one counts. The text judged is pre + s: pre is
+// what stands before the segment s in the whole text (the up to 513 characters before an http(s) address split), so an address keeps the quote state.
+// Only the window and one character on each side are read (linear).
+function inQuote(s: string, end: number, pre = ''): boolean {
+  const P = pre.length, E = P + end, start = Math.max(0, E - 512), lo = Math.max(0, start - 1)
+  const w = (lo < P ? pre.slice(lo) : '') + s.slice(Math.max(0, lo - P), end + 1)  // pre + s, from lo to E + 1
+  const nl = w.lastIndexOf('\n', E - lo - 1), found = nl >= start - lo
+  if (!found && start) return true
+  let opened: string | null = null, plural: string | null = null
+  QUOTE.lastIndex = found ? nl + 1 : start - lo
+  for (let q; (q = QUOTE.exec(w)) && q.index + q[0].length <= E - lo; ) {
+    const i = q.index + q[1]!.length, b = w[i - 1] ?? '', a = w[i + 1] ?? ''
+    if (q[2] === "'" && /\p{L}/u.test(b) && /\p{L}/u.test(a)) continue
     const mark = q[2]! + (q[1]!.length % 2)
     opened = opened === null ? mark : opened === mark ? null : opened
+    if (!(q[2] === "'" && (b === 's' || b === 'S') && !/[\p{L}\p{N}]/u.test(a))) plural = plural === null ? mark : plural === mark ? null : plural
   }
-  return opened !== null
+  return opened !== null || plural !== null
 }
 // the further words of a POSIX name stay only on an unquoted command line whose argument ends at the slash behind them, after a lower-case first word
 // that is no kept account ('cp -r /home/jdoe Backup/'), and on an HTTP request line ('GET /home/user HTTP/1.1'); else the name is masked whole
-function nameRepl(s: string, m0: string, n: string | undefined, at: number): string {
+function nameRepl(s: string, m0: string, n: string | undefined, at: number, pre: string): string {
   if (!n) return m0
   const sp = n.indexOf(' '), end = at + m0.length
   if (n === 'user HTTP' && sticky(REQUEST_END, s, end) && REQUEST_START.test(before(s, at, 9))) return m0
-  if (sp > 0 && !keptWords(n) && /^\p{Ll}/u.test(n) && !SYSTEM.has(n.slice(0, sp)) && sticky(ARGUMENT_END, s, end) && !inQuote(s, at)) return HOME_MARK + n.slice(sp)
+  if (sp > 0 && !keptWords(n) && /^\p{Ll}/u.test(n) && !SYSTEM.has(n.slice(0, sp)) && sticky(ARGUMENT_END, s, end) && !inQuote(s, at, pre)) return HOME_MARK + n.slice(sp)
   return wholeRepl(m0, n)
 }
-function posixRepl(s: string, m0: string, n: string | undefined, at: number): string {
+function posixRepl(s: string, m0: string, n: string | undefined, at: number, pre: string): string {
   const b = before(s, at, 128)
   if (BEHIND_MARK.test(b)) return m0
   // any address scheme holds a path (http(s) never gets here): asked on the whole token first, before + ? & ^ or an encoded blank break it (8.4.39)
@@ -98,7 +107,7 @@ function posixRepl(s: string, m0: string, n: string | undefined, at: number): st
     const tail = /[^\x00-\u024f]$/u.test(tail0) ? '' : tail0
     if (FOLDER_BRACKET.test(b) || (tail && !tail.startsWith('-'))) return m0  // a folder inside another path (src/home/..); -I/home/.. is a flag
   }
-  return nameRepl(s, m0, n, at)
+  return nameRepl(s, m0, n, at, pre)
 }
 function dashRepl(s: string, m0: string, k: string, n: string, at: number): string {
   if (s.endsWith(HOME_MARK, at)) return m0
@@ -116,28 +125,31 @@ function pctRepl(s: string, m0: string, n: string, at: number): string {
   if (b.slice(-3).toLowerCase() === '%3a' && WEB_TOKEN.test(b) && !ENC_DRIVE.test(b)) return m0  // a colon inside an encoded web route
   return kept(unquote(n)) ? m0 : HOME_MARK
 }
-function maskPaths(t: string): string {
+// pre: what stands before t in the whole text (for the quote state, inQuote)
+function maskPaths(t: string, pre: string): string {
   t = t.replace(WIN_HOME, (m0, ...a) => winRepl(m0, a[a.length - 1].n))
-  t = t.replace(POSIX_HOME, (m0, ...a) => posixRepl(a[a.length - 2], m0, a[a.length - 1].n, a[a.length - 3]))
+  t = t.replace(POSIX_HOME, (m0, ...a) => posixRepl(a[a.length - 2], m0, a[a.length - 1].n, a[a.length - 3], pre))
   t = t.replace(DASH_HOME, (m0, ...a) => { const g = a[a.length - 1]; return dashRepl(a[a.length - 2], m0, g.k, g.n, a[a.length - 3]) })
   return t.includes('%') ? t.replace(PCT_HOME, (m0, ...a) => pctRepl(a[a.length - 2], m0, a[a.length - 1].n, a[a.length - 3])) : t
 }
 // an http(s) address: /@fs/ (Vite's local file) is read as plain text; else the route stays, only an encoded drive path inside it is masked
-function maskUrl(u: string): string {
+function maskUrl(u: string, pre: string): string {
   // also after a redaction mark: the user:password@host rule (8.4.8) reads 'host/@fs' as a user name and leaves '[redacted]@fs/..'
-  if (/[/\]]@fs\//.test(u.replace(/\\\//g, '/'))) return maskPaths(u.replace(FS_HOME, (m0, fs, ...a) => fs + wholeRepl(m0.slice(fs.length), a[a.length - 1].n)))
+  if (/[/\]]@fs\//.test(u.replace(/\\\//g, '/'))) return maskPaths(u.replace(FS_HOME, (m0, fs, ...a) => fs + wholeRepl(m0.slice(fs.length), a[a.length - 1].n)), pre)
   return u.includes('%') ? u.replace(PCT_HOME, (m0, ...a) => ENC_DRIVE.test(before(a[a.length - 2], a[a.length - 3], 300)) ? pctRepl(a[a.length - 2], m0, a[a.length - 1].n, a[a.length - 3]) : m0) : u
 }
+// the quote state at a segment start is judged on the whole text: inQuote reads at most 512 characters back, so 513 are enough
+const lineBefore = (text: string, at: number) => text.slice(Math.max(0, at - 513), at)
 export function maskHome(text: string): string {
   if (typeof text !== 'string' || !/users|home/i.test(text)) return text
   let out = '', last = 0
   HTTP_URL.lastIndex = 0
   for (let m; (m = HTTP_URL.exec(text)); ) {
-    out += maskPaths(text.slice(last, m.index)) + maskUrl(m[0])
+    out += maskPaths(text.slice(last, m.index), lineBefore(text, last)) + maskUrl(m[0], lineBefore(text, m.index))
     last = m.index + m[0].length
     if (m[0].length === 0) HTTP_URL.lastIndex++
   }
-  return out + maskPaths(text.slice(last))
+  return out + maskPaths(text.slice(last), lineBefore(text, last))
 }
 // where a home is masked, as [start, end) of the text: each form read on the text as given (not chained); lib/redact.ts controlReadings refuses a
 // text whose control character lies inside or right next to one of these in any of its readings
@@ -145,12 +157,13 @@ export function homeSpans(text: string): [number, number][] {
   if (typeof text !== 'string' || !/users|home/i.test(text)) return []
   const out: [number, number][] = []
   const scan = (seg: string, base: number) => {
+    const pre = lineBefore(text, base)
     const at = (rx: RegExp, keep: (m0: string, g: any, i: number) => boolean) => {
       rx.lastIndex = 0
       for (let m; (m = rx.exec(seg)); ) { if (!keep(m[0], m.groups ?? {}, m.index)) out.push([base + m.index, base + m.index + m[0].length]); if (!m[0]) rx.lastIndex++ }
     }
     at(WIN_HOME, (m0, g) => winRepl(m0, g.n) === m0)
-    at(POSIX_HOME, (m0, g, i) => posixRepl(seg, m0, g.n, i) === m0)
+    at(POSIX_HOME, (m0, g, i) => posixRepl(seg, m0, g.n, i, pre) === m0)
     at(DASH_HOME, (m0, g, i) => dashRepl(seg, m0, g.k, g.n, i) === m0)
     if (seg.includes('%')) at(PCT_HOME, (m0, g, i) => pctRepl(seg, m0, g.n, i) === m0)
   }
@@ -158,7 +171,7 @@ export function homeSpans(text: string): [number, number][] {
   HTTP_URL.lastIndex = 0
   for (let m; (m = HTTP_URL.exec(text)); ) {
     scan(text.slice(last, m.index), last)
-    if (maskUrl(m[0]) !== m[0]) out.push([m.index, m.index + m[0].length])  // a masked part inside an address: the whole address counts
+    if (maskUrl(m[0], lineBefore(text, m.index)) !== m[0]) out.push([m.index, m.index + m[0].length])  // a masked part inside an address: the whole address counts
     last = m.index + m[0].length
   }
   scan(text.slice(last), last)
