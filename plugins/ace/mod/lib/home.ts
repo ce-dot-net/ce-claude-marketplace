@@ -167,7 +167,9 @@ function nameRepl(s: string, m0: string, n: string | undefined, at: number, pre:
 }
 function posixRepl(s: string, m0: string, n: string | undefined, at: number, pre: string): string {
   const b = before(s, at, 128)
-  if (BEHIND_MARK.test(b)) return m0
+  // behind <HOME> in one path token (a second masking): kept right after the mark or where the text before the slash is a folder (rule B); a sign
+  // there starts a home, as it does after a POSIX home masked in the same pass (C:\Users\<name>\Desktop%20!/home/<name>)
+  if (BEHIND_MARK.test(b) && (b.endsWith(HOME_MARK) || innerFolder(b))) return m0
   // any address scheme holds a path (http(s) never gets here): asked on the whole token first, before + ? & ^ or an encoded blank break it (8.4.39)
   if (b.split(OLD_BREAK).pop()!.replace(/\\\//g, '/').includes('://')) return wholeRepl(m0, n)
   if (keptRoute(s, m0, at, b)) return m0
