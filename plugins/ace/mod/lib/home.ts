@@ -68,26 +68,28 @@ const CALL_SLOT = new RegExp(String.raw`(?:(?:(?<![\p{L}\p{N}_$])(?:router|histo
 const IMPORT_SLOT = /(?<![\p{L}\p{N}_$.])(?:from[ \t]{1,8}|require\(\s{0,8})\\{0,3}(["'\x60])@{1,2}$/u
 const WHOLE_ARG = /(?:[^\s"'\x60<>\\]|\\\/){0,512}\\{0,3}(["'\x60])/y
 // a module call or a bare import whose whole quoted FIRST argument is an @/home/ alias (jest.mock('@/home/Nav'), import('@/home/a'), import '@/home/a')
-const ALIAS_CALL = /(?<![\p{L}\p{N}_$.])(?:(?:jest\.(?:mock|unmock|requireActual|doMock)|vi\.(?:mock|importActual|doMock)|require\.resolve|import)\(\s{0,8}(?:\/\*[^*]{0,200}\*\/\s{0,8})?|import[ \t]{1,8})\\{0,3}(["'\x60])@$/u
-function aliasCall(s: string, end: number, b: string): boolean {
+const ALIAS_CALL = /(?<![\p{L}\p{N}_$.])(?:(?:jest\.(?:mock|unmock|requireActual|doMock)|vi\.(?:mock|importActual|doMock)|require\.resolve|import)\(\s{0,8}(?:\/\*[^*]{0,200}\*\/\s{0,8})?|(?:^|\n)[ \t]*import[ \t]{1,8})\\{0,3}(["'\x60])@$/u
+function aliasCall(s: string, end: number, b: string, at: number): boolean {
   const call = ALIAS_CALL.exec(b)
   if (!call) return false
+  if (!call[0].includes('(') && call.index === 0 && !call[0].startsWith('\n') && at > b.length) return false  // a bare import: b must reach the line start
   WHOLE_ARG.lastIndex = end
   if (WHOLE_ARG.exec(s)?.[1] !== call[1]) return false
   const after = s.slice(WHOLE_ARG.lastIndex, WHOLE_ARG.lastIndex + 16)
   return call[0].includes('(') ? /^\s*[,)]/.test(after) : sticky(STATEMENT_END, s, WHOLE_ARG.lastIndex)
 }
-// a real import or export statement up to its from '@ (also a multi-line import's closing } from '@): prose with "from" is none. The clause is
-// the grammar's: optional type, then comma-separated items, each an identifier, * (as identifier) or a { ... } list
+// a real import or export statement up to its from '@: the line begins (after blanks) with import or export and the clause follows the grammar:
+// import [type] (default | * as name | { ... } | default, * as name | default, { ... }); export [type] (* | * as name | { ... }). Prose is none
+// (export data from "@/home/x", I took it from '@/home/x', a JSON string holding an import)
 const ID = String.raw`[\p{L}_$][\p{L}\p{N}_$]{0,63}`
-const ITEM = String.raw`(?:\{[^{};]{0,400}\}|\*(?:\s{1,8}as\s{1,8}${ID})?|${ID})`
-const FROM_OPEN = String.raw`from[ \t]{1,8}\\{0,3}["'\x60]@{1,2}$`
-const REAL_IMPORT = new RegExp(String.raw`(?:^[ \t]*(?:\\{0,3}["'\x60])?|;[ \t]*)(?:import|export)\s{1,8}(?:type\s{1,8})?${ITEM}(?:\s{0,8},\s{0,8}${ITEM}){0,16}\s{0,8}${FROM_OPEN}|^[ \t]*\}[ \t]*${FROM_OPEN}`, 'u')
+const LIST = String.raw`\{[^{};]{0,400}\}`, STAR_AS = String.raw`\*\s{1,8}as\s{1,8}${ID}`
+const FROM_OPEN = String.raw`\s{0,8}from[ \t]{1,8}\\{0,3}["'\x60]@{1,2}$`
+const REAL_IMPORT = new RegExp(String.raw`^[ \t]*(?:import\s{1,8}(?:type\s{1,8})?(?:${ID}(?:\s{0,8},\s{0,8}(?:${STAR_AS}|${LIST}))?|${STAR_AS}|${LIST})|export\s{1,8}(?:type\s{1,8})?(?:\*(?:\s{1,8}as\s{1,8}${ID})?|${LIST}))${FROM_OPEN}`, 'u')
 // behind a from '...' or a bare import '...': blanks, then ; or a line break or the real end of the text (not the end of a short look-ahead)
 const STATEMENT_END = /[ \t]{0,16}(?:;|\r?\n|$)/y
 function keptRoute(s: string, m0: string, at: number, b: string): boolean {
   if (!m0.replace(/^[\\/]+/, '').startsWith('home') || /[\s"'\x60]/.test(m0)) return false  // a name of several words is no route
-  if (aliasCall(s, at + m0.length, b)) return true
+  if (aliasCall(s, at + m0.length, b, at)) return true
   const imp = IMPORT_SLOT.exec(b), slot = imp ?? CALL_SLOT.exec(b)
   if (!slot) return false
   WHOLE_ARG.lastIndex = at + m0.length
