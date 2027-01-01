@@ -18,9 +18,8 @@ function hidden(lines: string[]): string[] {
   return bad
 }
 
-// point 1: the XML element rule. An element counts only when its open tag stands at the line start, behind another tag, a blank or a quote (not glued
-// to a word, '.' or ')'), and a close tag of the same name follows with no '{', '}', ';', '(' and no other tag between. No close tag: no rule.
-test('element rule: generics are no tags', () => {
+// the XML element rule and the registry login -p rule left 8.4.40 (named limits): the ordinary text that their first form damaged stays a guard
+test('guard: generics stay', () => {
   const body = Array.from({ length: 40 }, (_, i) => `  const row${i} = compute(${i})`).join('\n')
   expect(unchanged([
     'async function f(): Promise<Token> {\n  const a = 1\n  return b\n}',
@@ -35,7 +34,7 @@ test('element rule: generics are no tags', () => {
     'export function localValue(L: { localSalt?: Promise<Salt> }, root: string): Promise<Salt> {\n  return L.localSalt\n}',
   ])).toEqual([])
 })
-test('element rule: placeholders, markup and Android strings with prose stay', () => {
+test('guard: placeholders, markup and Android strings with prose stay', () => {
   expect(unchanged([
     'Usage: mycli login <user> <password> [--force]',
     'verify_bump.py <old_pin> <new_version>\nCompares every changed file against `git show HEAD:<file>`.',
@@ -47,38 +46,7 @@ test('element rule: placeholders, markup and Android strings with prose stay', (
     '<token>\n  <type>ident</type>\n</token>',
   ])).toEqual([])
 })
-test('element rule: a closed secret element still hides its value', () => {
-  expect(hidden([
-    `<password>${V}</password>`,
-    `  <server><id>r</id><password>${V}</password></server>`,
-    `<ns:ApiKey>${V}</ns:ApiKey>`,
-    `<password type="plain">${V}</password>`,
-    `<string name="api_key">${V}</string>`,
-    `<string name="stripe_secret">${V}</string>`,
-    `<password>\n  ${V}\n</password>`,
-    `<password><![CDATA[${V}]]></password>`,
-    `<x title="<password>${V}</password>">`,
-  ])).toEqual([])
-})
-
-// point 1, second round: a single token between a secret open tag and its close tag is hidden whatever characters or entities it holds; the code
-// exemption is for text that reads like statements only. Lines of diffs, grep -n output and JSON-escaped text are read (nothing before '<' matters
-// when the close tag is the next '<'). A key / name attribute names the secret on any element; Android '<string>' keeps its narrow reading.
-test('element rule: one token between the tags is hidden whatever it holds', () => {
-  expect(hidden([`<password>${V};x</password>`, `<password>a(${V}</password>`, `<password>{${V}}</password>`, `<password>${V}&amp;x</password>`,
-    `<password>${V}&lt;&gt;</password>`, `<password>a&amp;b ${V}</password>`])).toEqual([])
-})
-test('element rule: diff, grep -n and JSON-escaped lines are read', () => {
-  expect(hidden([`+<password>${V}</password>`, `-    <password>${V}</password>`, `12:<password>${V}</password>`, `settings.xml:12:  <password>${V}</password>`,
-    `{"x": "<a>\\n<password>${V}</password>"}`, `a=<password>${V}</password>`, `(<password>${V}</password>)`, `x,<password>${V}</password>`])).toEqual([])
-})
-test('element rule: a secret key or name attribute names the value on any element', () => {
-  expect(hidden([`<entry key="db.password">${V}</entry>`, `<property name="api.token">${V}</property>`, `<setting name="Secret">${V}</setting>`])).toEqual([])
-  expect(unchanged(['<string name="api_key">Password</string>', '<string name="auth_token">Your token here</string>'])).toEqual([])
-})
-
-// point 3: the registry login rule ends at the command: ';', '&&', '|', a backtick, the line end or the next tool word (docker, podman, ...)
-test('login -p: a later command on the same line keeps its -p', () => {
+test('guard: login lines with later commands stay', () => {
   expect(unchanged([
     'Run `docker login` and then `docker run -p 8080:80 nginx` to start.',
     'After docker login, start it with docker run -p 8080:80 nginx',
@@ -90,12 +58,10 @@ test('login -p: a later command on the same line keeps its -p', () => {
     'podman login, podman run -p 5432:5432 db',
     '| docker login | docker run -p 80:80 |',
   ])).toEqual([])
-  expect(hidden([`docker login -u ci -p ${V} r.test`, `docker login \\\n  -u ci \\\n  -p ${V} r.test`, `docker login r.test && docker login -u ci -p ${V} r2.test`,
-    `helm registry login r.test -u x -p ${V}`, `docker --config /d login -p=${V}`])).toEqual([])
 })
 
 // point 4: behind a secret name, a whole number behind a counting name (plural tokens, or a name ending in count, limit, length, size, max, min) and
-// code that is no literal (an identifier or an expression) stay, in the attribute, element, subscript and PowerShell rules. A number behind any other
+// code that is no literal (an identifier or an expression) stay, in the attribute, subscript and PowerShell rules. A number behind any other
 // secret name (password, pin, ...) and a literal (a quoted string, a bare token of the secret shape) still go.
 test('secret-named keys with harmless values stay readable', () => {
   expect(unchanged([

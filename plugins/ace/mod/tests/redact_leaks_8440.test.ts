@@ -24,22 +24,6 @@ function unchanged(lines: string[]): string[] {
   return bad
 }
 
-// rule 1: the value after -p of a registry login command
-test('rule 1: the value after -p of docker / podman / helm registry login is hidden', () => {
-  expect(hidden([
-    [`docker login -u ci -p ${V} registry.example.test`, ['docker login -u ci -p ']],
-    [`docker login -p ${V}`, ['docker login -p ']],
-    [`docker login -u ci -p=${V} r.test`, ['docker login -u ci -p=']],
-    [`docker login -u ci -p${V}`, ['docker login -u ci -p']],
-    [`podman login -u x -p ${V} quay.example.test`, ['podman login -u x -p ']],
-    [`helm registry login r.example.test -u x -p ${V}`, ['helm registry login r.example.test -u x -p ']],
-    [`sudo docker login --username ci -p ${V}`, ['sudo docker login --username ci -p ']],
-  ])).toEqual([])
-})
-test('rule 1: other -p flags and a login without -p stay as they are', () => {
-  expect(unchanged(['docker run -p 8080:80 nginx', 'docker compose -p shop up -d',
-    'docker login registry.example.test', 'podman run -p 5432:5432 db', 'npm login -p'])).toEqual([])
-})
 
 // rule 2: a value attribute whose sibling key / name attribute is a secret name (either order)
 test('rule 2: <add key="<secret name>" value="<v>" /> hides the value', () => {
@@ -69,19 +53,6 @@ test('rule 3: Set-Item / New-Item Env:<secret name> and SetEnvironmentVariable h
 test('rule 3: a plain variable and a read stay as they are', () => {
   expect(unchanged(['Set-Item Env:LOG_LEVEL "debug"', 'Get-Item Env:API_KEY', '[Environment]::SetEnvironmentVariable("LOG_LEVEL", "debug")'])).toEqual([])
   expect(redact('echo $env:API_KEY')).toBe('echo $env:API_KEY')
-})
-test('rule 1: global options before login and a backslash line break before -p do not spare the value', () => {
-  expect(hidden([
-    [`docker --config ~/.d login -u ci -p ${V} reg.example.test`, ['docker --config ~/.d login -u ci -p ']],
-    [`podman --log-level debug login -u x -p ${V} quay.example.test`, ['podman --log-level debug login -u x -p ']],
-    [`docker -H tcp://h.test:2375 --tls login -p=${V}`, ['login -p=']],
-    [`docker login \\\n  -u ci \\\n  -p ${V} reg.example.test`, ['docker login \\\n  -u ci \\\n  -p ']],
-    [`docker login -u ci \\\n-p ${V}`, ['docker login -u ci \\\n-p ']],
-  ])).toEqual([])
-  expect(unchanged(['docker --context prod run -p 8080:80 nginx', 'docker login r.test \\\n  && docker run -p 80:80 x'])).toEqual([])
-})
-test('rule 1: a second login after another command on the same line is read too', () => {
-  expect(hidden([[`docker login r.test && docker login -u ci -p ${V} r2.test`, ['docker login r.test && docker login -u ci -p ']]])).toEqual([])
 })
 test('rule 2: other attributes between, the other quote inside, a long value and a tag over two lines do not spare the value', () => {
   const long = 'a'.repeat(600)
@@ -113,19 +84,6 @@ test('rule 5: an env name before =keys/ stays readable', () => {
   expect(redact(`KEY_${V}=keys/`)).not.toContain(V)
 })
 
-// rule 6: an XML element named for a secret holding the value (Maven settings.xml and similar)
-test('rule 6: <password>v</password> hides the value', () => {
-  expect(hidden([
-    [`<password>${V}</password>`, ['<password>', '</password>']],
-    [`  <server><id>r</id><username>u</username><password>${V}</password></server>`, ['<username>u</username><password>', '</password></server>']],
-    [`<ns:ApiKey>${V}</ns:ApiKey>`, ['<ns:ApiKey>']],
-    [`<Password>${V}</Password>`, ['<Password>']],
-    [`<clientSecret>${V}</clientSecret>`, ['<clientSecret>']],
-  ])).toEqual([])
-})
-test('rule 6: a plain element and an empty secret element stay as they are', () => {
-  expect(unchanged(['<timeout>30</timeout>', '<password></password>', '<name>app</name>'])).toEqual([])
-})
 
 // rule 7: an assignment into the environment with a secret-named key
 test('rule 7: os.environ["API_KEY"] = "v" (and process.env, ENV, $_ENV) hides the value', () => {
@@ -158,27 +116,13 @@ test('rule 8: a read, a comparison and a plain key stay as they are', () => {
   expect(unchanged(['headers["X-Request-Id"] = "abc-123"'])).toEqual([])
   for (const t of ['print(headers["X-Api-Key"])', 'if h["token"] === "x"', 'd["token"] => 1']) { expect(redact(t)).toBe(t); expect(redactSafe(t)).toBe(t) }
 })
-// (the open tag with attributes or a blank was hidden already with the tag's rest: the prose rule reads 'password ' before it)
-test('rule 6: attributes, blanks in the tags, a secret name attribute, several lines and CDATA do not spare the value', () => {
-  expect(hidden([
-    [`<password type="plain">${V}</password>`, []],
-    [`<password >${V}</password >`, []],
-    [`<password note="a>b">${V}</password>`, []],
-    [`<string name="api_key">${V}</string>`, ['<string name="api_key">', '</string>']],
-    [`<password>\n  ${V}\n</password>`, ['<password>', '</password>']],
-    [`<password><![CDATA[${V}]]></password>`, ['<password>']],
-  ])).toEqual([])
-  expect(unchanged(['<string name="app_name">Shop</string>', '<password/>'])).toEqual([])
-  expect(redact('<string name="api_key"></string>')).toBe('<string name="api_key"></string>')  // (cleanName hid its parts already)
-  for (const t of ['use <password> here', 'echo "DB_CONN=<password>"']) expect(redact(t)).toBe(t)  // a placeholder in prose
-})
-// an element without a close tag is no element since the 8.4.40 repair (redact_repair_8440.test.ts)
-test('rule 6: elements inside attributes and long values are hidden', () => {
-  const far = 'x'.repeat(70000)
-  expect(hidden([
-    [`<x title="<password>${V}</password>">`, ['<x title="<password>']],
-    [`<x title="oops <password>${V}</password>`, ['<x title="oops <password>']],
-    [`<password>${far}${V}</password>`, ['<password>', '</password>']],
-  ])).toEqual([])
-  for (const t of ['use <password> here', 'echo "DB_CONN=<password>"', 'see (<password>) below', 'the <password>']) expect(redact(t)).toBe(t)  // placeholders
+
+// rules 1 (the value after -p of a registry login) and 6 (an XML element named for a secret) left 8.4.40 (named limits in the CHANGELOG): only the
+// guard cases stay, forms other rules already hide and ordinary text that no release changes
+test('guards of the rules that left 8.4.40: other rules still hide these, ordinary text stays', () => {
+  expect(hidden([[`<password type="plain">${V}</password>`, []], [`<password >${V}</password >`, []], [`<password note="a>b">${V}</password>`, []]])).toEqual([])
+  expect(unchanged(['<timeout>30</timeout>', '<password></password>', '<name>app</name>', '<string name="app_name">Shop</string>', '<password/>',
+    'docker run -p 8080:80 nginx', 'docker compose -p shop up -d', 'docker login registry.example.test', 'podman run -p 5432:5432 db', 'npm login -p',
+    'docker --context prod run -p 8080:80 nginx', 'docker login r.test \\\n  && docker run -p 80:80 x'])).toEqual([])
+  for (const t of ['use <password> here', 'echo "DB_CONN=<password>"', 'see (<password>) below', 'the <password>']) expect(redact(t)).toBe(t)
 })
