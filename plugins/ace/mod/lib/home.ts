@@ -14,7 +14,7 @@
 // reads it today (still changing there). Named limits: a UNC path (\\server\Users\<name>), ~name, a dashed name before an
 // unlisted folder (its later segments stay). A second masking changes nothing (a home right behind <HOME> and its path is no new home).
 // 8.4.39, as the server's _posix_home_repl / _posix_name_repl: "://" is asked on the whole token (any address scheme, also behind + ? & ^ %20), a name
-// of several words is masked whole inside a quote or when its path goes on (only under /Users and Windows: a Linux /home name has no blank).
+// of several words is masked whole inside a quote or when its path goes on (under /home only after a capitalised first word, as 8.4.38).
 // 8.4.39 home rule (one rule, the plugin's; the server takes it over). When unsure, hide. A /home/<name> or /Users/<name> is masked, except:
 // A. a web route (/home only, never /Users, never a name of several words), ONLY as the whole quoted argument of: .push( / .replace( on router, history, navigation, location, $router or useRouter(); redirect( or
 //    navigate( (any receiver); .get( .post( .put( .delete( .use( on app, router, server, api, fastify or mux; an @-alias after from or require(
@@ -41,9 +41,9 @@ const WIN_SEP = String.raw`(?:\\{0,3}/|\\{1,4})`  // "\", JSON-escaped "\\", or 
 const WORD_CH = String.raw`[^=/\\\s"'\x60<>:;,|?*()\[\]{}&#]`
 const MORE = String.raw`(?: [A-Z]${WORD_CH}{0,63}(?:${APOS}${WORD_CH}{0,63}){0,4}){1,2}`  // more words, only when a separator ends them
 const WIN_HOME = new RegExp(String.raw`(?:(?<![A-Za-z])|(?<=\\[nrt]))[A-Za-z]:${WIN_SEP}[Uu][Ss][Ee][Rr][Ss]${WIN_SEP}(?<n>${NAME}(?:${MORE}(?=[\\/]))?)`, 'gu')
-// a name of several words only under /Users (and Windows, WIN_HOME): a Linux account name holds no blank, so under /home the first word is the name
-// (cp -r /home/jdoe Backup/ keeps Backup/, GET /home/news HTTP/1.1 keeps HTTP, as 8.4.38)
-const POSIX_HOME = new RegExp(String.raw`${POSIX_SEP}(?:Users${POSIX_SEP}(?<n>${NAME}(?:${MORE}(?=${POSIX_SEP}))?)|home${POSIX_SEP}(?<h>${NAME}))`, 'gu')
+// under /home a name of several words only after a capitalised first word, as 8.4.38 (/home/Jane Doe/x is masked whole); a lower-case first word is
+// the name alone, also in a quote (cp -r /home/jdoe Backup/ keeps Backup/, GET /home/news HTTP/1.1 keeps HTTP, as 8.4.38); /Users as the 8.4.39 rules
+const POSIX_HOME = new RegExp(String.raw`${POSIX_SEP}(?:Users${POSIX_SEP}(?<n>${NAME}(?:${MORE}(?=${POSIX_SEP}))?)|home${POSIX_SEP}(?<h>(?=\p{Lu})${NAME}${MORE}(?=${POSIX_SEP})|${NAME}))`, 'gu')
 const SUB = String.raw`-(?:(?:repos|Documents|Desktop|Downloads|Projects|projects|code|Code|dev|src|git|work|workspace|Developer|Library|AppData|OneDrive|source)(?![\p{L}\p{N}_])|-)`
 const AFTER_NAME = new RegExp(SUB, 'uy')
 const W = String.raw`[\p{L}\p{N}_]`
