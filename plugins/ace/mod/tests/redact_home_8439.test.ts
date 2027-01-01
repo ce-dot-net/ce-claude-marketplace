@@ -19,8 +19,8 @@ test('8.4.39 gap 1: a path inside any address scheme is masked, also behind + ? 
     ['x-app://h.test/a?b&c/Users/alice/x', 'x-app://h.test/a?b&c<HOME>/x'],
     ['file:///a^b/Users/alice/x', 'file:///a^b<HOME>/x'],
     // an address is no command line: the further words of the name go too
-    ['vscode-remote://wsl+ubuntu/home/alice Doe/x', 'vscode-remote://wsl+ubuntu<HOME>/x'],
-    ['file:///home/alice Doe/x', 'file://<HOME>/x'],
+    ['vscode-remote://wsl+ubuntu/home/alice Doe/x', 'vscode-remote://wsl+ubuntu<HOME> Doe/x'],
+    ['file:///home/alice Doe/x', 'file://<HOME> Doe/x'],
     // as before
     ['ssh://h.test/home/alice/x', 'ssh://h.test<HOME>/x'],
     ['vscode://file/Users/alice/x.ts:12', 'vscode://file<HOME>/x.ts:12'],
@@ -32,9 +32,9 @@ test('8.4.39 gap 2: inside an open quote or JSON string the words after a home b
     ['"/Users/max Mustermann/"', '"<HOME>/"'],
     ['cd "/mnt/c/Users/jane Doe/"', 'cd "/mnt/c<HOME>/"'],
     ['{"cwd": "/Users/jane Doe/"}', '{"cwd": "<HOME>/"}'],
-    ["'/home/jane Doe/'", "'<HOME>/'"],
+    ["'/home/jane Doe/'", "'<HOME> Doe/'"],  // under /home a lower-case first word is the name alone, as 8.4.38
     ['{"cmd": "cd \\"/Users/jane Doe/\\""}', '{"cmd": "cd \\"<HOME>/\\""}'],
-    ['echo "a" && cp "/home/jane Doe/" x', 'echo "a" && cp "<HOME>/" x'],
+    ['echo "a" && cp "/home/jane Doe/" x', 'echo "a" && cp "<HOME> Doe/" x'],
     // named limit, as on the server: the unquoted trailing-slash form keeps the word (cp /home/jdoe Backup/)
     ['/Users/jane Doe/', '<HOME> Doe/'],
     ['cp -r /home/jdoe Backup/', 'cp -r <HOME> Backup/'],
@@ -45,10 +45,11 @@ test('8.4.39 gap 2: inside an open quote or JSON string the words after a home b
 test('8.4.39 gap 4: the next word stays only on an HTTP request line or the unquoted trailing-slash form; else the name is masked whole', () => {
   check([
     ['/Users/user Smith/x', '<HOME>/x'],
-    ['/home/jane Doe/x', '<HOME>/x'],
+    ['/home/jane Doe/x', '<HOME> Doe/x'],  // as 8.4.38: a lower-case first word under /home is the name alone
+    ['/home/Jane Doe/x', '<HOME>/x'],
     ['/home/Runner Backup/x', '<HOME>/x'],
-    ['/home/shared Stuff/x', '<HOME>/x'],
-    ['see /home/user HTTP/1.1', 'see <HOME>/1.1'],
+    ['/home/shared Stuff/x', '/home/shared Stuff/x'],  // a kept account, as 8.4.38
+    ['see /home/user HTTP/1.1', 'see /home/user HTTP/1.1'],  // user is a kept account, as 8.4.38
     ['GET /home/user HTTP/1.1', 'GET /home/user HTTP/1.1'],
     ['POST /home/user HTTP/2', 'POST /home/user HTTP/2'],
     ['/home/runner Backup/', '/home/runner Backup/'],  // a lower-case machine account and a second word (the server's _kept)

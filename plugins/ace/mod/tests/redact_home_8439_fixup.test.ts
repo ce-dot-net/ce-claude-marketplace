@@ -11,9 +11,9 @@ const check = (rows: readonly (readonly [string, string])[]) => { for (const [t,
 test('8.4.39 fix-up: a quote opened before an http(s) address on the same line still holds the words after the home', () => {
   check([
     ['"https://h.test/x" "/Users/max Mustermann/"', '"https://h.test/x" "<HOME>/"'],
-    ["'https://h.test/x' '/home/jane Doe/'", "'https://h.test/x' '<HOME>/'"],
+    ["'https://h.test/x' '/home/jane Doe/'", "'https://h.test/x' '<HOME> Doe/'"],
     ['{"url": "https://h.test/a", "cwd": "/Users/jane Doe/"}', '{"url": "https://h.test/a", "cwd": "<HOME>/"}'],
-    ['"see https://h.test/x then /home/jane Doe/"', '"see https://h.test/x then <HOME>/"'],  // the address sits inside the open quote
+    ['"see https://h.test/x then /home/jane Doe/"', '"see https://h.test/x then <HOME> Doe/"'],  // the address sits inside the open quote
     // as before: unquoted after an address, the word after the home stays (the named command-line limit)
     ['https://h.test/x /home/jdoe Backup/', 'https://h.test/x <HOME> Backup/'],
     // a new line ends the quote

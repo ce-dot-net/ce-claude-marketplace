@@ -131,3 +131,13 @@ test('8.4.39 rule B: a home behind a masked Windows home in the same path is mas
   ])
   stays(['C:\\Users\\qzabcd\\Desktop/home/x'.replace('C:\\Users\\qzabcd', '<HOME>'), '<HOME>/src/home/x', '<HOME>/home/x'])
 })
+
+test('8.4.39: under /home the further words of a name count only after a capitalised first word, as 8.4.38 (web logs and copy targets keep their words)', () => {
+  check([
+    ['cp -r /home/jqdoe Backup/', 'cp -r <HOME> Backup/'], ["'cp -r /home/jqdoe Backup/'", "'cp -r <HOME> Backup/'"],
+    ['GET /home/news HTTP/1.1', 'GET <HOME> HTTP/1.1'], ['"GET /home/news HTTP/1.1"', '"GET <HOME> HTTP/1.1"'],
+    ['cp "/home/jqdoe Backup/" x', 'cp "<HOME> Backup/" x'],
+    ['/home/Jqane Doe/x', '<HOME>/x'], ["'/home/Jqane Doe/'", "'<HOME>/'"],
+    ['"/Users/jqane Doe/"', '"<HOME>/"'],  // /Users keeps the 8.4.39 rule
+  ])
+})
