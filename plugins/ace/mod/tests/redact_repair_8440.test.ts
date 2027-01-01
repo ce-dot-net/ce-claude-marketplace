@@ -82,3 +82,12 @@ test('numbers behind other secret names and literals still go', () => {
   for (const t of [`<add key="DbPassword" value="${N}" />`, `counts["password"] = ${N}`, `Set-Item Env:DB_PASSWORD ${N}`])
     for (const [n, f] of TEXT) expect([n, t, f(t).includes(N)]).toEqual([n, t, false])
 })
+
+// point 7: the name before '=key' / '=keys' stays readable only when it has a word shape: at most four words (split at separators and at a capital
+// after a small letter), each of at most 11 letters, a capital only first or all capitals. A random run of letters is hidden as before 8.4.40.
+test('a random letters-only name before =key stays hidden; word-shaped names stay readable', () => {
+  const R = ['qWzRtPlK', 'jHgFdSaMnBvC'].join(''), r = ['qwzrtplk', 'jhgfdsamnbvc'].join('')
+  expect(hidden([`/a?${R}${V}=key`])).toEqual([])
+  for (const t of [`/a?${R}=key`, `KEY_${R}=keys/`, `/a?${r}=key`]) for (const [n, f] of TEXT) expect([n, t, f(t).includes(R.slice(0, 8)) || f(t).includes(r.slice(0, 8))]).toEqual([n, t, false])
+  expect(unchanged(['GET /api/users?sort=key&order=asc', '/a?orderBy=key', 'KEY_DIR=keys/', 'export KEY_DIR=keys/', 'GET /v1/items?by=keys#top'])).toEqual([])
+})
