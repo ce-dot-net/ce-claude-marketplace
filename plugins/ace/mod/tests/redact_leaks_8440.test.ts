@@ -1,0 +1,42 @@
+// 8.4.40: secret values that 8.4.39 left readable in all four cleaning functions (redact, redactSafe, cleanText, cleanName), and two label
+// findings that hid a plain word. Values are invented.
+import { expect } from 'claude-code/testing'
+import { test } from './t.ts'
+import { redact, redactSafe } from '../lib/redact.ts'
+import { cleanName, cleanText } from '../lib/clean.ts'
+
+const V = 'Wq2Zm8Xt5Vb1'
+const ALL: [string, (s: string) => string][] = [['redact', redact], ['redactSafe', redactSafe], ['cleanText', s => cleanText(s)?.text ?? String(cleanText(s))], ['cleanName', cleanName]]
+const out = (f: (s: string) => string, s: string) => { const o = f(s) as any; return typeof o === 'string' ? o : JSON.stringify(o) }
+// every function hides V (no 5-character piece of it readable); every function but cleanName keeps the listed text
+function hidden(cases: [string, string[]][]): string[] {
+  const bad: string[] = []
+  for (const [t, keep] of cases) for (const [n, f] of ALL) {
+    const o = out(f, t)
+    if (o.includes(V) || o.includes(V.slice(0, 5)) || o.includes(V.slice(-5))) bad.push(`${n} shows the value: ${JSON.stringify(t)} => ${JSON.stringify(o)}`)
+    if (n !== 'cleanName') for (const k of keep) if (!o.includes(k)) bad.push(`${n} lost ${JSON.stringify(k)}: ${JSON.stringify(t)} => ${JSON.stringify(o)}`)
+  }
+  return bad
+}
+function unchanged(lines: string[]): string[] {
+  const bad: string[] = []
+  for (const t of lines) for (const [n, f] of ALL) { const o = out(f, t); if (o !== t) bad.push(`${n}: ${JSON.stringify(t)} => ${JSON.stringify(o)}`) }
+  return bad
+}
+
+// rule 1: the value after -p of a registry login command
+test('rule 1: the value after -p of docker / podman / helm registry login is hidden', () => {
+  expect(hidden([
+    [`docker login -u ci -p ${V} registry.example.test`, ['docker login -u ci -p ']],
+    [`docker login -p ${V}`, ['docker login -p ']],
+    [`docker login -u ci -p=${V} r.test`, ['docker login -u ci -p=']],
+    [`docker login -u ci -p${V}`, ['docker login -u ci -p']],
+    [`podman login -u x -p ${V} quay.example.test`, ['podman login -u x -p ']],
+    [`helm registry login r.example.test -u x -p ${V}`, ['helm registry login r.example.test -u x -p ']],
+    [`sudo docker login --username ci -p ${V}`, ['sudo docker login --username ci -p ']],
+  ])).toEqual([])
+})
+test('rule 1: other -p flags and a login without -p stay as they are', () => {
+  expect(unchanged(['docker run -p 8080:80 nginx', 'docker compose -p shop up -d',
+    'docker login registry.example.test', 'podman run -p 5432:5432 db', 'npm login -p'])).toEqual([])
+})
