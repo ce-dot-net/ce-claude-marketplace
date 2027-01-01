@@ -966,10 +966,10 @@ const one = (l: string) => (l.length > 3 && l.endsWith('s') ? [l, l.slice(0, -1)
 const harmlessWord = (r: string) => one(r.toLowerCase()).some(w => HARMLESS_WORDS.has(w))
 const labelRun = (r: string) => { const l = r.toLowerCase(); return LABEL_IN.test(l) || /^(?:pwds?|creds?)$/.test(l) || keyClass(r, 0, r.length, false) === 'secret' }
 const keyRun = (r: string) => /^keys?$/i.test(r)
-// 8.4.40: a name of word shape: ASCII letters and separators only, at most four words (split at non-letters and at a capital after a small letter),
+// 8.4.40: a plain name of word shape: ASCII letters, '_' and '-' only, at most four words (split at non-letters and at a capital after a small letter),
 // each of at most 11 letters with a capital only first, or all capitals ('sort', 'orderBy', 'KEY_DIR', 'GPG-HOME'; not a random run of letters)
 const wordName = (s: string) => {
-  if (/[^A-Za-z_.?&\- ]/.test(s)) return false
+  if (/[^A-Za-z_-]/.test(s)) return false
   const w = s.split(/[^A-Za-z]+/).filter(Boolean).flatMap(p => p.split(/(?<=[a-z])(?=[A-Z])/))
   return w.length > 0 && w.length <= 4 && w.every(x => /^(?:[A-Z]?[a-z]{1,10}|[A-Z]{1,11})$/.test(x))
 }
@@ -1016,13 +1016,21 @@ export function pathLabelSpans1(p: string): [number, number][] {
         // a key name ('MY_SERVICE_PASSWORD=<v>', 'clave-secreta=<v>': a label before the first '=' or ':') stays whole; the value after it goes
         // a ':' of a trailing ':<digits>' / '::<name>' tail (a rejected line or test suffix) is no key separator: that tail is judged as name
         const tail = colonTail(stem), eq = runs.findIndex(([at, r]) => (r === '=' || r === ':') && at < tail)
-        // 8.4.40: key / keys as the whole value right after that first '=' / ':' ('?sort=key', 'KEY_DIR=keys/'): a name of word shape before it
-        // (wordName) is a name, not a value glued to a label, and stays too (a name with a digit or a random run of letters is still hidden)
-        const valueKey = eq > 0 && own.has(eq + 1) && keyRun(runs[eq + 1]![1]) && runs.slice(eq + 2).every(([, r]) => sep(r)) && wordName(stem.slice(0, runs[eq]![0]))
-        const keyEnd = eq > 0 && (valueKey || runs.some((_, k) => k < eq && (own.has(k) || within.has(k))) || labelStem(stem.slice(0, runs[eq]![0]))) ? eq : 0
+        // 8.4.40: key / keys as the whole value right after that first '=' ('?sort=key', 'KEY_DIR=keys/'): the plain name right before it (letters,
+        // digits, '_', '-'), when it has a word shape (wordName), is a name, not a value glued to a label, and stays too. Only that plain name: the
+        // text before it is judged as before ('export KEY_DIR=keys' in a path keeps 'export' hidden), and so is a name before ':key' or with a digit
+        let p = eq
+        while (p > 0 && /^[A-Za-z0-9_-]+$/.test(runs[p - 1]![1])) p--
+        const valueKey = eq > 0 && runs[eq]![1] === '=' && p < eq && own.has(eq + 1) && keyRun(runs[eq + 1]![1]) && runs.slice(eq + 2).every(([, r]) => sep(r)) && wordName(stem.slice(runs[p]![0], runs[eq]![0]))
+        const labelKey = eq > 0 && (runs.some((_, k) => k < eq && (own.has(k) || within.has(k))) || labelStem(stem.slice(0, runs[eq]![0])))
+        const keyEnd = labelKey || valueKey ? eq : 0, keyFrom = labelKey ? 0 : p
         let a = -1, b = -1
         runs.forEach(([at, r], k) => {
-          if (sep(r) || k < keyEnd) return
+          if (k >= keyFrom && k < keyEnd) {  // the spared name: a span open before the plain name reaches up to it (no blank of its end)
+            if (a >= 0) { b = Math.max(b, at); while (b > a && /\s/.test(stem[b - 1]!)) b--; out.push([off + a, off + b]); a = -1 }
+            return
+          }
+          if (sep(r)) return
           if (own.has(k) || (letterRun(r) && harmlessWord(r))) { if (a >= 0) { out.push([off + a, off + b]); a = -1 } return }
           const lm = within.has(k) ? LABEL_IN.exec(r.toLowerCase()) : null
           if (lm) {  // only the label inside the run stays: the text before it joins the open span, the text after it opens a new one
@@ -1232,7 +1240,7 @@ function subscriptSpans(t: string): [number, number][] {
   let e = -1  // the end of the current line, found once per line (one-line text with many assignments: linear)
   for (const m of t.matchAll(SUBSCRIPT_SET)) {
     const a = m.index + m[0].length
-    if (e < a) { e = t.indexOf('\n', a); if (e < 0) e = t.length }
+    if (e < a) { e = t.indexOf('\n', a); if (e < 0) e = t.length; while (e > a && /[ \t\r]/.test(t[e - 1]!)) e-- }  // the value ends before trailing blanks
     if (e > a && secretKey(m[2]!) && !countValue(m[2]!, t, a) && !codeAt(t, a)) out.push([a, e])
   }
   return out
@@ -1249,7 +1257,7 @@ function psEnvSpans(t: string): [number, number][] {
     let e = -1  // the line end, found once per line (linear)
     for (const m of t.matchAll(rx)) {
       const n = m[m.length - 1]!, a = m.index + m[0].length
-      if (e < a) { e = t.indexOf('\n', a); if (e < 0) e = t.length }
+      if (e < a) { e = t.indexOf('\n', a); if (e < 0) e = t.length; while (e > a && /[ \t\r]/.test(t[e - 1]!)) e-- }  // the value ends before trailing blanks
       // a PowerShell bare word is a string literal: only a variable or an expression ('$null', '$x', '(Get-X)') or a count stays
       if (e > a && (secretKey(n) || envSecretX(n)) && !countValue(n, t, a) && !/[$(]/.test(t[a] ?? '')) out.push([a, e])
     }
