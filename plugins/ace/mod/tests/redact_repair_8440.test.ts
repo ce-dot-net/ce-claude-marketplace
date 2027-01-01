@@ -60,3 +60,19 @@ test('element rule: a closed secret element still hides its value', () => {
     `<x title="<password>${V}</password>">`,
   ])).toEqual([])
 })
+
+// point 1, second round: a single token between a secret open tag and its close tag is hidden whatever characters or entities it holds; the code
+// exemption is for text that reads like statements only. Lines of diffs, grep -n output and JSON-escaped text are read (nothing before '<' matters
+// when the close tag is the next '<'). A key / name attribute names the secret on any element; Android '<string>' keeps its narrow reading.
+test('element rule: one token between the tags is hidden whatever it holds', () => {
+  expect(hidden([`<password>${V};x</password>`, `<password>a(${V}</password>`, `<password>{${V}}</password>`, `<password>${V}&amp;x</password>`,
+    `<password>${V}&lt;&gt;</password>`, `<password>a&amp;b ${V}</password>`])).toEqual([])
+})
+test('element rule: diff, grep -n and JSON-escaped lines are read', () => {
+  expect(hidden([`+<password>${V}</password>`, `-    <password>${V}</password>`, `12:<password>${V}</password>`, `settings.xml:12:  <password>${V}</password>`,
+    `{"x": "<a>\\n<password>${V}</password>"}`, `a=<password>${V}</password>`, `(<password>${V}</password>)`, `x,<password>${V}</password>`])).toEqual([])
+})
+test('element rule: a secret key or name attribute names the value on any element', () => {
+  expect(hidden([`<entry key="db.password">${V}</entry>`, `<property name="api.token">${V}</property>`, `<setting name="Secret">${V}</setting>`])).toEqual([])
+  expect(unchanged(['<string name="api_key">Password</string>', '<string name="auth_token">Your token here</string>'])).toEqual([])
+})
