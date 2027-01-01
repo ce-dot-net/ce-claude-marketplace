@@ -1177,12 +1177,13 @@ const TAG_ATTR = /[ \t\r\n]+([A-Za-z_][A-Za-z0-9_.:-]*)[ \t]*=[ \t]*(?:"([^"\n]*
 // 8.4.40 repair: what stays behind a secret name in the attribute, subscript and PowerShell rules. A whole number behind a counting name (plural tokens,
 // or a name ending in count, limit, length, size, max or min: 'PasswordMinLength' value="12", counts["tokens"] = 5); a number behind any other secret
 // name (password, pin, code, otp, secret, ...) goes. And code that is no literal: the value to the line end is not one quoted string (closed or not, then
-// at most ';', ',', ')' and a comment) and not one bare token of the secret shape or a number: an identifier or an expression ('token', 'sign(key, e)',
+// at most ';', ',', ')' and a comment start: the comment itself is not read) and not one bare token of the secret shape or a
+// number (a comment may follow): an identifier or an expression ('token', 'sign(key, e)',
 // '"0" * 64', '[]', '$null'). Each test is sticky at the value start and stops at the first character that does not fit (linear).
 const COUNT_NAME = /(?:tokens|count|limit|length|size|max|min)$/i
-const WHOLE_AT = /[ \t]*(["']?)[0-9]+\1[ \t;,)]*(?=\r?\n|$)/y
-const QUOTED_AT = /[ \t]*(["'`])(?:(?!\1)[^\\\n]|\\.)*(?:\1[ \t;,)]*(?:(?:#|\/\/)[^\n]*)?)?(?=\r?\n|$)/y
-const BARE_AT = /[ \t]*([^\s"'`]+)[ \t;,)]*(?=\r?\n|$)/y
+const WHOLE_AT = /[ \t]*(["']?)[0-9]+\1[ \t;,)]*(?=#|\/\/|\r?\n|$)/y
+const QUOTED_AT = /[ \t]*(["'`])(?:(?!\1)[^\\\n]|\\.)*(?:\1[ \t;,)]*(?=#|\/\/|\r?\n|$)|(?=\r?\n|$))/y
+const BARE_AT = /[ \t]*([^\s"'`]+)[ \t;,)]*(?=#|\/\/|\r?\n|$)/y
 const secretShape = (v: string) => v.length >= 8 && /[0-9]/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v)
 const countValue = (name: string, t: string, a: number) => COUNT_NAME.test(name) && !!searchFrom(WHOLE_AT, t, a)
 // a boolean or a pure reference to another setting ('true', '${db.password}', '$(ApiKey)', '%PASSWORD%', '${env:NAME}' with the prefixes env, sys,
