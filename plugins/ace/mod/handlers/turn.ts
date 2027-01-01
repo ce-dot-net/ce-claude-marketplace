@@ -71,7 +71,7 @@ async function userMessagesRow($: any, s: Sess, typed: (NonNullable<Taken> & { q
 // true = a learn was dispatched (the detached launcher started); 'later' = it goes out after the self-eval, which logs the line
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop',
   legacySummaryCap = 2000, usedText = answer, anchorId: string | null = null,
-  partial?: { follow: { text: string; truncated: boolean; ts: string; answer_end?: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null; outcome?: { why?: string; skip?: string } },  // outcome: why a partial learn sent nothing (skipped / parked / no_python / not_sent); skip: the skip rule's own word
+  partial?: { follow: { text: string; truncated: boolean; ts: string; answer_end?: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null; outcome?: { why?: string; skip?: string }; bare?: boolean },  // outcome: why a partial learn sent nothing (skipped / parked / no_python / not_sent); skip: the skip rule's own word; bare (8.4.39, an aborted sub-agent turn): no retrieval_id, shown searches or applied ids
   deferred?: { answer?: string; evalOk?: boolean; onUnsent?: () => Promise<void>; key?: string },  // key: a stored deferred task's idempotency key (8.4.39)
   noState?: { anchor_from: string | null; anchor_deferred: boolean; session_dir_recreated: boolean }): Promise<boolean | 'later'> {  // noState: a turn end's facts for the no-state row (turnComplete)  // 8.4.25 deferred: the task was delegated; answer = its stored ORIGINAL answer (evalOk: a partial trace may self-eval)  // anchorId: the turn anchor, the task id a missing / unreadable state cannot give
   const t0 = await $.clock.now()
@@ -148,6 +148,9 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_skipped', hook, session_id: s.sessionId, reason: skip, tools: agentId ? recs.length : Math.min(L.turnSeen ?? recs.length, recs.length), tools_task: recs.length, ...refusedCounts(recs), ...hiddenCounts(recs), ...keys() /* local log only (lib/refused.ts) */, agent_id: agentId ?? null, task_session_id: state.task_session_id ?? null, ...contRow, ...pointedFields(state, joinAnswers(deferred?.answer, usedText)), source: 'mod' })
     return false
   }
+  // 8.4.39: an aborted sub-agent turn's trace books no search rows (the server consumes shown rows): a local copy without them, so no retrieval_id, no
+  // shown_by_retrieval, no fork_of and no applied ids (no retrieval log ids); reap and the last-task record keep nothing of these either way
+  if (partial?.bare) state = { ...state, retrieval_id: null, shown_searches: undefined, retrieval_log_ids: {}, fork_of_retrieval_id: undefined }
   if (typed?.raw.length) (L.umInflight ??= new Set()).add(fly = { raw: typed.raw, gone: new Set() })  // until dispatch: a turn that runs one of them as its own text takes it (dropPromoted)
   // 8.4.1: a held token (io/auth.ts): nothing goes out. Decided here, before the lock and the Haiku self-eval: no model call, no
   // pending vote taken, no last-main-applied record; the trace (H2 evidence only) is PARKED in the trace queue (--enqueue) and sent
@@ -584,7 +587,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
   // cleared (the turn's steps are dropped). reason, when cleared (and aborted on a deferred task's aborted turn, which keeps the deferral): not_a_wake (a turn that opens no task: a short reply, a reminder-only line),
   // no_record (a wake whose prompt this load never heard, so no stretch was made), disabled, aborted, anchor_mismatch (a turn bound to another task than the
   // one on disk), no_state (the turn's task state is already gone: reaped, or a sub-agent no hook anchored), error (the hook threw before its row was set)
-  let te: { task_session_id: string | null; attached: 'own' | 'deferred' | 'open_state' | 'machine_stretch' | 'continuation' | 'cleared'; tools: number; continuation_seq?: number; reason?: string; last_bound_task_id?: string | null; foreign_running?: number; bg_rule?: 'own' | 'no_before' | 'no_id' | 'no_task' } | undefined
+  let te: { task_session_id: string | null; attached: 'own' | 'deferred' | 'open_state' | 'machine_stretch' | 'continuation' | 'cleared'; tools: number; continuation_seq?: number; reason?: string; last_bound_task_id?: string | null; aborted_sent?: boolean; foreign_running?: number; bg_rule?: 'own' | 'no_before' | 'no_id' | 'no_task' } | undefined
   let foreignRunning = 0, bgRule: 'own' | 'no_before' | 'no_id' | 'no_task' | undefined
   const seqOf = (st: any) => { const c = continuationOf(st); return c ? { continuation_seq: c.seq } : {} }
   // a task's own turn: a main machine stretch says machine_stretch, a woken sub-agent continuation, anything else own
@@ -712,7 +715,15 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
         : st ? { task_session_id: st.task_session_id ?? null, attached: ownOf(st, false), tools, ...seqOf(st) }
         : await disabled($, s) ? { task_session_id: null, attached: 'cleared', tools, reason: 'disabled' }
         : { task_session_id: null, attached: 'cleared', tools, reason: 'no_state', last_bound_task_id: L.lastBoundTask ?? null }  // 8.4.39: the session's last bound main task, apart from task_session_id
-      if (aborted) await abstain($, L, s, agentId, st, e.reason, 'SubagentStop', String(e.answer ?? ''))
+      // 8.4.39: an errored / aborted sub-agent turn with the partial-trace gate open is learned once, now, through the partial path (its own work gate in learn,
+      // outcome unknown, bare: no retrieval / shown / applied ids); learn reaps the state and the tool records first, so a resend or a later resume has none of them
+      if (aborted && st && !(await partialTracesGate($, L, s))) {
+        const outcome: { why?: string; skip?: string } = {}
+        const r = await learn($, L, s, agentId, handback || String(e.answer ?? ''), 'SubagentStop', handback ? 4000 : 2000,
+          [handback, e.answer].filter(Boolean).join('\n'), null, { follow: null, outcome, bare: true })
+        te.aborted_sent = r !== false || outcome.why === 'parked'
+      }
+      else if (aborted) await abstain($, L, s, agentId, st, e.reason, 'SubagentStop', String(e.answer ?? ''))
       else await learn($, L, s, agentId, handback || e.answer, 'SubagentStop', handback ? 4000 : 2000,  // the cap only when full steps are off
         [handback, e.answer].filter(Boolean).join('\n'))  // §31: handback report + closing message, as ace_after_task
     }
