@@ -238,22 +238,25 @@ test('a task without a failed or refused step never looks the salt up: no read, 
   expect([h.reads.filter((p: string) => p.includes('local-salt') || p === ROOT).length, saltRuns(h).length, stats.length, h.files.has(KEYFILE)]).toEqual([0, 0, 0, false])
 })
 // the task kit runs the hooks of one load one after another, so two task ends cannot overlap there: the lookup itself is driven here with a made-up `$`
-// whose calls take turns (each one yields), exactly as two learns ending at once in one load would call it
+// whose calls take turns (each one yields) and of which none answers before both lookups are under way, exactly as two learns ending at once in one load would call it
 test('two lookups at once in one load share one creation attempt (one private write, one link, one value)', async () => {
   const files = new Map<string, string>(), runs: string[][] = []
-  const tick = () => new Promise(r => setTimeout(r, 1))
+  let open!: () => void
+  const underWay = new Promise<void>(r => { open = r })
   const $f: any = {
-    fs: { list: async (d: string) => { await tick(); return [...files.keys()].filter(k => k.startsWith(d + '/') && !k.slice(d.length + 1).includes('/')).map(k => ({ name: k.slice(d.length + 1), kind: 'file', isLink: false })) },
-      read: async (p: string) => { await tick(); if (!files.has(p)) throw new Error('ENOENT'); return files.get(p) },
-      exists: async (p: string) => { await tick(); return files.has(p) } },
-    process: { run: async (argv: string[], init: any = {}) => { await tick(); runs.push(argv)
+    fs: { list: async (d: string) => { await underWay; return [...files.keys()].filter(k => k.startsWith(d + '/') && !k.slice(d.length + 1).includes('/')).map(k => ({ name: k.slice(d.length + 1), kind: 'file', isLink: false })) },
+      read: async (p: string) => { await underWay; if (!files.has(p)) throw new Error('ENOENT'); return files.get(p) },
+      exists: async (p: string) => { await underWay; return files.has(p) } },
+    process: { run: async (argv: string[], init: any = {}) => { await underWay; runs.push(argv)
       if (argv[2] === PRIVATE_WRITE_SH) files.set(argv[4]!, init.stdin)
       else if (argv[0] === 'ln') { if (files.has(argv[2]!)) return { exitCode: 1 }; files.set(argv[2]!, files.get(argv[1]!)!) }
       else if (argv[0] === 'rm') for (const a of argv.slice(2)) files.delete(a)
       return { exitCode: 0, stdout: '', stderr: '' } } },
   }
   const L: any = {}
-  const [a, b] = await Promise.all([localValue($f, L, '/root'), localValue($f, L, '/root')])
+  const two = Promise.all([localValue($f, L, '/root'), localValue($f, L, '/root')])
+  open()
+  const [a, b] = await two
   expect(runs.filter(r => r[0] === 'ln').length).toBe(1)
   expect(runs.filter(r => r[2] === PRIVATE_WRITE_SH).length).toBe(1)
   expect(a).toEqual(b)

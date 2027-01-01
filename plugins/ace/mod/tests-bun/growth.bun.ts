@@ -11,7 +11,7 @@
 // printed by the first self-test). A fit's SMALLEST-size run (1/8) must cost at least MIN_CALLS (200) x EMPTY_NS, so all four points lie well above timer and loop noise on any machine: a
 // cheaper one is given a larger input automatically (doubling, up to MAX_SCALE = 1024 x); still cheaper: the fit THROWS "not measurable"; nothing is waved through. expectFlat bounds a cost by FLOOR_CALLS x EMPTY_NS.
 import { describe, expect, test } from 'bun:test'
-import { deepRedact, redact, dropMarks, redactedEmpty, cutTrailingAssign } from '../lib/redact.ts'
+import { deepRedact, redact, dropMarks, redactedEmpty, cutTrailingAssign, redactSafe } from '../lib/redact.ts'
 import { declaredIds, parseDeclaration } from '../lib/declare.ts'
 import { lastParagraphs } from '../io/usermsg.ts'
 import { dropLastWord, extractHuman, humanPart } from '../lib/humanpart.ts'
@@ -30,6 +30,8 @@ import { dropLastToken, lessonNames } from '../lib/stale.ts'
 import { compactLesson } from '../lib/render.ts'
 import { agentFrom, jobText, notificationIds } from '../io/continuation.ts'
 import { build, hostileCases } from '../tests/hostile_gen.ts'
+import { maskHome } from '../lib/home.ts'
+import { cleanName } from '../lib/clean.ts'
 
 const FRACS = [1 / 8, 1 / 4, 1 / 2, 1]
 const LIMIT = 1.25, BLOCK_MS = 10, REPEATS = 7, FLOOR_CALLS = 20, MIN_CALLS = 200, MAX_SCALE = 1024
@@ -493,6 +495,23 @@ describe('C744 path and value-first linear scans', () => {
   test('one long line of repeated quoted "value: x" grows linearly', () => {
     expectGrowth(f => fill('"value: x" ', 1_000_000 * f), redact, 'one line of "value: x"')
   })
+})
+
+// 8.4.38: the <HOME> masking (lib/home.ts) on its anchors repeated (each match reads a bounded window before it), and the path rule's new reads
+// (a token without '://' read whole when it holds ? # &; the text before '://' read as one piece)
+describe('8.4.38 home masking', () => {
+  const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
+  for (const unit of ['/Users/jdoe/x ', '/home/', '/home/a', 'C:\\Users\\Jane Doe\\', '-Users-a-', '-home-jdoe-repos', '%2FUsers%2Fa', 'x=%2Fhome%2Fjdoe%2F', '<HOME>/home/a', 'a/home/b/', '\\/Users\\/a'])
+    test(`maskHome: 1 MB of ${JSON.stringify(unit)} grows linearly`, () => { expectGrowth(f => fill(unit, 1_000_000 * f), maskHome, unit) })
+  test('maskHome: one http address with a long run of "," before a home grows linearly', () => {
+    expectGrowth(f => 'http://h' + ','.repeat(1_000_000 * f) + '/Users/jdoe/x', maskHome, 'http://h<,...>/Users')
+  })
+  test('maskHome: one long http route grows linearly', () => { expectGrowth(f => 'https://h/' + 'a/'.repeat(500_000 * f) + 'home/x', maskHome, 'https://h/<a/...>') })
+  test('cleanName: "a,key/" + repeated "x/" grows linearly', () => { expectGrowth(f => 'a,key/' + 'x/'.repeat(500_000 * f), cleanName, 'a,key/<x/ ...>') })
+  test('redact: 1 MB of command lines with a home path grows linearly', () => { expectGrowth(f => fill('cat /Users/jdoe/src/a.ts\n', 1_000_000 * f), redact, 'cat <home path> lines') })
+  test('redactSafe: many colour codes and many homes apart (the control-touch check) grows linearly', () => { expectGrowth(f => fill('\x1b[0m a /Users/jdoe/x ', 1_000_000 * f), redactSafe, 'colour + home') })
+  test('redactSafe: many erase-line codes and homes apart (not colour: the control-touch check) grows linearly', () => { expectGrowth(f => fill('\x1b[2K a /Users/jdoe/x ', 1_000_000 * f), redactSafe, 'erase-line + home') })
+  test('redactSafe: many colour codes inside homes (each refuses the text) grows linearly', () => { expectGrowth(f => fill('/Users/jd\x1b[1;32moe/x ', 1_000_000 * f), redactSafe, 'colour inside home') })
 })
 
 test('report: every fit with its margin', () => {

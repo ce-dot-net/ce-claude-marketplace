@@ -1,7 +1,8 @@
 // Text the person or the project supplies, cleaned before ace-cli sees it: redactSafe (the trace text's redaction), deepRedact for JSON
 // (key-aware: a value under a secret-named key, a {name|key, value} pair, a secret used as a key), and the number of values hidden.
 // Any change by the cleaning counts at least one hidden value (the stop never depends on a marker difference).
-import { CONTROL_MARK, deepRedact, PATH_EXT, pathLabelSpans1, redactSafe } from './redact'
+import { CONTROL_MARK, deepRedact, PATH_EXT, pathLabelSpans1, redactSafe, redactSafeCore } from './redact'
+import { maskHome } from './home'
 
 const MARK = /\[redacted/g
 const marks = (t: string) => (t.match(MARK) ?? []).length
@@ -27,10 +28,12 @@ export function cleanDeep(v: any): { value: any, hidden: number } | null {
 // rest of that name and every following part not made only of harmless words go as '[redacted]' (extension kept); then the shared cleaning on
 // the whole path and on each part alone (a value with no '/' around it, such as a URL's 'user:pass@host'). A changed part keeps its extension
 // from the closed list ('password=[redacted].md': the key=value rule takes the tail with the value).
-export function cleanName(n: string): string {
+// 8.4.38: the path cleaned exactly as in 8.4.37 (cleanName37), then the home folder as <HOME> once
+export const cleanName = (n: string): string => maskHome(cleanName37(n))
+function cleanName37(n: string): string {
   let s = n
   for (const [a, b] of pathLabelSpans1(n).reverse()) s = s.slice(0, a) + '[redacted]' + s.slice(b)
-  const orig = n.split('/'), out = redactSafe(s).split('/').map(p => p.includes('[redacted') ? p : redactSafe(p))
+  const orig = n.split('/'), out = redactSafeCore(s).split('/').map(p => p.includes('[redacted') ? p : redactSafeCore(p))
   if (out.length !== orig.length) return out.join('/')
   return out.map((p, i) => { const x = PATH_EXT.exec(orig[i]!)?.[0]; return x && p !== orig[i] && !p.endsWith(x) ? p + x : p }).join('/')
 }

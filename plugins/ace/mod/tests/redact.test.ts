@@ -2,7 +2,7 @@
 // credential URLs without a scheme, high-entropy strings. New rules write `[redacted:<kind>]`; the 8.1.3 rules keep `[redacted]`.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { NORMAL, PII_NORMAL, PII_SECRETS, SECRETS } from './fixtures/secret_cases.ts'
+import { HOME_CASES, NORMAL, PII_NORMAL, PII_SECRETS, SECRETS } from './fixtures/secret_cases.ts'
 
 // Suite wall time: the hostile strings below were built at 1-4 MB and fitted at 1/8..1 of that. A quarter of each (the same text, cut) gives the same
 // fitted exponent (the growth fits in mod/tests-bun/growth.bun.ts: log-log slope, load-proof) at a quarter of the cost; a quadratic rule still costs seconds on 250k-1M chars.
@@ -23,6 +23,10 @@ for (const [kind, text, secret] of SECRETS)
 test('false positives on the normal fixture: 0 (git SHAs, UUIDs, pattern ids, paths, data-URI images, integrity hashes stay)', () => {
   const fp = NORMAL.filter(x => redact(x) !== x)
   expect(fp).toEqual([])
+})
+test('8.4.38: a home folder in the fixture is masked as <HOME> (the /home/dev/... path moved here from the normal lines)', () => {
+  expect(HOME_CASES.length).toBeGreaterThan(0)
+  for (const [t, want] of HOME_CASES) expect([t, redact(t)]).toEqual([t, want])
 })
 for (const name of ['aws', 'google', 'gitlab', 'stripe', 'huggingface', 'private-key'])
   test(`prefix rule ${name} labels its own kind (not masked by the entropy rule)`, () => {

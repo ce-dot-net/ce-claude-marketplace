@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { PRJ, ROOT, host, mainTask, settle } from './helpers.ts'
+import { PRJ, ROOT, host, mainTask, settle, until } from './helpers.ts'
 import { USER_MESSAGES_FILE, switchFileFor } from '../lib/cohort.ts'
 
 const ANN = { [`${ROOT}/${switchFileFor(USER_MESSAGES_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: 1_800_000_000, org: 'org_t', project: PRJ }) }
@@ -12,13 +12,13 @@ const complete = ($: any, turnId: string, answer = 'done') => $.turn.complete({ 
 const traces = (h: any) => h.learns().map((l: any) => h.trace(l))
 
 test('DOUBLE immediate: the old trace went out before the text ran as its own turn: it must not carry the text', async ($, on) => {
-  const slow = { release: () => {} }
+  const slow = { release: () => {}, started: false }
   const h = host(on, { search: () => ({ stdout: S8 }), files: { ...ANN, '/home/u/.config/ace/config.json': JSON.stringify({ userMessages: true }) },
-    toolResult: (e: any) => e.command === 'slow' ? new Promise(r => { slow.release = () => r({ result: { stdout: 'ok', stderr: '', interrupted: false } }) }) as any : undefined })
+    toolResult: (e: any) => e.command === 'slow' ? new Promise(r => { slow.started = true; slow.release = () => r({ result: { stdout: 'ok', stderr: '', interrupted: false } }) }) as any : undefined })
   await mainTask($, h)
   await $.prompt.attachment({ type: 'queued_command', text: '<task-notification><task-id>b1</task-id></task-notification>', origin: { kind: 'engine' } } as any)
   const p = $.tool.call({ tool: 'Bash', command: 'slow' } as any)
-  await new Promise(r => setTimeout(r, 5))
+  await until('the slow tool call reached the host', () => slow.started)
   h.advance(100); await $.prompt.submit({ text: P, wait: false, origin: { kind: 'composer' }, turnId: 't1' } as any); h.advance(100)
   slow.release(); await p
   await complete($, 't1'); await settle(h, 1)

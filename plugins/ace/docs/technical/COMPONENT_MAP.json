@@ -887,14 +887,15 @@
    "purpose": "Strips secrets and personal identifiers out of any text before it is stored or sent.",
    "files": [
     "mod/lib/clean.ts",
+    "mod/lib/home.ts",
     "mod/lib/redact.ts",
     "mod/lib/redact_key_words.ts",
     "mod/lib/redact_rules.ts",
     "mod/lib/redact_words.ts"
    ],
    "entry": [
-    "mod/lib/redact.ts:1385",
-    "mod/lib/redact.ts:1549"
+    "mod/lib/redact.ts:1396",
+    "mod/lib/redact.ts:1588"
    ],
    "called_by": [
     {
@@ -925,7 +926,7 @@
    "background": [],
    "on_path": "supports: every text on capture, write and find passes here first",
    "smell": [
-    "file over 1,000 lines: mod/lib/redact.ts:1554"
+    "file over 1,000 lines: mod/lib/redact.ts:1597"
    ],
    "unknown": [
     "coverage of the rules; only entry points and callers were read"
@@ -1315,6 +1316,7 @@
     "mod/tests/redact_848/redact_rules.ts",
     "mod/tests/redact_diff_848.test.ts",
     "mod/tests/redact_german_8422.test.ts",
+    "mod/tests/redact_home_8438.test.ts",
     "mod/tests/redact_hostile.test.ts",
     "mod/tests/redact_keys.test.ts",
     "mod/tests/redact_keywords.test.ts",
@@ -1361,6 +1363,7 @@
     "mod/tests/slow_gen.ts",
     "mod/tests/stage_c.test.ts",
     "mod/tests/stale_check.test.ts",
+    "mod/tests/stale_timer_abort.test.ts",
     "mod/tests/state_unreadable.test.ts",
     "mod/tests/statusline_sync.test.ts",
     "mod/tests/step_status.test.ts",

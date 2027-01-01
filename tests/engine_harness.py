@@ -123,7 +123,7 @@ function log(o) { if (process.env.ACE_FAKE_CORE_LOG) fs.appendFileSync(process.e
 exports.createContext = async (o) => {
   o = o || {};
   log({ op: 'context', org: o.org || null, project: o.project || null });
-  return { serverUrl: 'http://127.0.0.1:1', apiToken: 'ace_user_FAKE', projectId: o.project || process.env.ACE_PROJECT_ID,
+  return { serverUrl: 'http://ace-test.invalid', apiToken: 'ace_user_FAKE', projectId: o.project || process.env.ACE_PROJECT_ID,
            orgId: o.org || process.env.ACE_ORG_ID, cacheTtlMinutes: 120, runtimeSettings: { patternDefaultSection: 'general' } };
 };
 """
@@ -232,7 +232,7 @@ def path_with(bin_dir: Path) -> str:
     return os.pathsep.join([str(bin_dir), "/usr/bin", "/bin"])
 
 
-def ace_config(xdg: Path, server_url="http://127.0.0.1:1"):
+def ace_config(xdg: Path, server_url="http://ace-test.invalid"):
     (xdg / "ace").mkdir(parents=True, exist_ok=True)
     (xdg / "ace" / "config.json").write_text(json.dumps({
         "serverUrl": server_url, "defaultOrgId": "org_fake", "cacheTtlMinutes": 120,

@@ -22,14 +22,14 @@ const complete = ($: any, turnId: string, answer = 'done') => $.turn.complete({ 
 const traces = (h: any) => h.learns().map((l: any) => h.trace(l))
 const attachedRows = (h: any) => h.rows().filter((r: any) => r.event === 'user_messages_attached')
 const slowHost = (on: any, o: any = {}) => {
-  const slow = { release: () => {} }
+  const slow = { running: false, release: () => {} }
   const h = host(on, { search: () => ({ stdout: S8 }), files: { ...ON, ...(o.files ?? {}) },
-    toolResult: (e: any) => e.command === 'slow' ? new Promise(r => { slow.release = () => r({ result: { stdout: 'ok', stderr: '', interrupted: false } }) }) as any : undefined })
+    toolResult: (e: any) => e.command === 'slow' ? new Promise(r => { slow.running = true; slow.release = () => { slow.running = false; r({ result: { stdout: 'ok', stderr: '', interrupted: false } }) } }) as any : undefined })
   return { h, slow }
 }
 // a new host: a machine text (a background task's notification) was delivered into the first turn, so this session has seen the event
 const newHost = async ($: any, h: any) => { await mainTask($, h); await delivered($, NOTE) }
-const slowCall = async ($: any) => { const p = $.tool.call({ tool: 'Bash', command: 'slow' } as any); await new Promise(r => setTimeout(r, 5)); return { p } }  // wrapped: an async function returning the promise would wait for it
+const slowCall = async ($: any, slow: { running: boolean }) => { const p = $.tool.call({ tool: 'Bash', command: 'slow' } as any); await until('the slow call running in the host', () => slow.running); return { p } }  // wrapped: an async function returning the promise would wait for it
 
 both('new host: a typed text with its queued_command event stays with the running task, at the step after which it was injected', async ($, on) => {
   const { h } = slowHost(on)
@@ -45,7 +45,7 @@ both('new host: a typed text with its queued_command event stays with the runnin
 both('new host, twin of "the delivering tool may have started before the typing": the call ended after the typing, but only the event proves delivery', async ($, on) => {
   const { h, slow } = slowHost(on)
   await newHost($, h)
-  const { p } = await slowCall($)
+  const { p } = await slowCall($, slow)
   h.advance(100); await typed($, 'and also rename the helper please'); h.advance(100)
   slow.release(); await p                              // step 3
   await delivered($, 'and also rename the helper please')
@@ -57,7 +57,7 @@ both('new host: a text without the event is not attached; it runs as its own tur
   const { h, slow } = slowHost(on)
   await newHost($, h)
   const P = 'and also rename the helper to typedProbe please'
-  const { p } = await slowCall($)
+  const { p } = await slowCall($, slow)
   h.advance(100); await typed($, P); h.advance(100)
   slow.release(); await p
   await complete($, 't1'); await answerNow(); await settle(h, 1)
@@ -73,7 +73,7 @@ both('new host: several texts behind one call, only the second gets its event: o
   const { h, slow } = slowHost(on)
   await newHost($, h)
   const T = ['first queued text, about the parser', 'second queued text, about the band', 'third queued text, about the docs']
-  const { p } = await slowCall($)
+  const { p } = await slowCall($, slow)
   for (const t of T) { h.advance(100); await typed($, t) }
   h.advance(100); slow.release(); await p
   await delivered($, T[1]!)
@@ -85,7 +85,7 @@ both('new host: several texts behind one call, only the second gets its event: o
 both('first turn on a new host: no event seen before; the tool end marks both, the one event proves one: the other is not attached', async ($, on) => {
   const { h, slow } = slowHost(on)
   await mainTask($, h)                                 // no event yet in this session
-  const { p } = await slowCall($)
+  const { p } = await slowCall($, slow)
   h.advance(100); await typed($, 'the absorbed one, please read it'); h.advance(100); await typed($, 'the queued one, it runs on its own'); h.advance(100)
   slow.release(); await p
   await delivered($, 'the absorbed one, please read it')
@@ -130,7 +130,7 @@ both('a host version that showed the event in this data root is a new host from 
   on('session.version', () => ({ value: { version: '2.1.346', base: '2.1.346', buildTime: '' } }))
   const { h, slow } = slowHost(on, { files: { [`${ROOT}/host-queued-command-2.1.346`]: '1' } })
   await mainTask($, h)
-  const { p } = await slowCall($)
+  const { p } = await slowCall($, slow)
   h.advance(100); await typed($, 'typed behind the call, never injected'); h.advance(100)
   slow.release(); await p
   await complete($, 't1'); await answerNow(); await settle(h, 1)
@@ -185,7 +185,7 @@ both('a typed text of several lines is proven when the attachment holds it as wh
 both('rows: the first turn on a new host counts the event proof and the dropped tool-end step', async ($, on) => {
   const { h, slow } = slowHost(on)
   await mainTask($, h)
-  const { p } = await slowCall($)
+  const { p } = await slowCall($, slow)
   h.advance(100); await typed($, 'the absorbed one, please read it'); h.advance(100); await typed($, 'the queued one, it runs on its own'); h.advance(100)
   slow.release(); await p
   await delivered($, 'the absorbed one, please read it')
@@ -224,7 +224,7 @@ both('old host, immediate shape: the old trace carries the tool-end text unless 
   const { h, slow } = slowHost(on)
   await mainTask($, h)
   const P = 'and also rename the helper to typedProbe please'
-  const { p } = await slowCall($)
+  const { p } = await slowCall($, slow)
   h.advance(100); await typed($, P); h.advance(100)
   slow.release(); await p
   await complete($, 't1'); await until('the old learn is sent (plain) or its self-eval is pending (default): t2 must start inside that window', () => h.learns().length >= 1 || defaults.held.length >= 1)
@@ -239,7 +239,7 @@ both('a re-asked old event (resume, a newly hooking plugin) outside a running ma
   const { h, slow } = slowHost(on)
   await newHost($, h)
   const P = 'typed behind the call, queued by the host'
-  const { p } = await slowCall($)
+  const { p } = await slowCall($, slow)
   h.advance(100); await typed($, P); h.advance(100)
   slow.release(); await p
   await complete($, 't1'); await answerNow(); await settle(h, 1)
@@ -296,7 +296,7 @@ both('own turn, exact match in NFD and NFC: a tool-end-marked text typed in NFD 
   const { h, slow } = slowHost(on)
   await mainTask($, h)
   const P = 'renommer la méthode café en thé, s’il vous plaît'
-  const { p } = await slowCall($)
+  const { p } = await slowCall($, slow)
   h.advance(100); await typed($, NFD(P)); h.advance(100)
   slow.release(); await p
   await complete($, 't1'); await until('the old learn is sent (plain) or its self-eval is pending (default): t2 must start inside that window', () => h.learns().length >= 1 || defaults.held.length >= 1)

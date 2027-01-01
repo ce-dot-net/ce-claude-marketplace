@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { SID, done, execRow, host, settle, spawn, submit } from './helpers.ts'
+import { SID, done, drain, execRow, host as host0, settle, spawn, submit } from './helpers.ts'
 
 const ID = (k: number) => `ctx-${2000000000 + k}-q${String(k).padStart(3, '0')}`.slice(0, 20)
 const LOG = (k: number) => 5000 + k
@@ -16,6 +16,8 @@ const search = (n = 8) => {
 const cmd = (...ks: number[]) => ({ tool: 'Bash', command: 'run ' + ks.flatMap(tok).join(' ') })
 const SECRET = 'qzxreason vmplanted'
 const said = (text: string, model?: string) => () => ({ isAnswered: true, text, usage: {}, ...(model ? { model } : {}) })
+// the injected clock: a real host timer (the 3 s bound of a finished stale check) would hold every drain
+const host = (on: any, o: any) => host0(on, { ...o, mockClock: true })
 async function flow(on: any, $: any, o: { model?: (req: any) => any; env?: Record<string, string>; interactive?: boolean; end?: boolean; text?: string; kind?: string } = {}) {
   const h = host(on, { search: () => ({ stdout: search() }), selfEval: true, ...(o.model ? { model: o.model } : {}), ...(o.env ? { env: o.env } : {}) })
   if (o.interactive !== undefined) await $.session.start({ cwd: '/proj', surface: null, isInteractive: o.interactive } as any)
@@ -90,16 +92,16 @@ test('not_run_hook: a sub-agent learn', async ($, on) => {
 for (const [name, late] of [['an aborted call settling', () => ({ isAnswered: false, reason: 'aborted' })],
   ['a real answer landing', said(`ACE_REVIEW: 70% | 4m saved | ok\nACE_USED: ${ID(2)}`)]] as const)
   test(`snapshot: ${name} after the session-end flush started -> flushed, no self_eval_ids, the trace on token evidence, one learn`, async ($, on) => {
-    let release: ((v: any) => void) | undefined
-    const h = host(on, { search: () => ({ stdout: search() }), selfEval: true, model: () => new Promise(r => { release = r }),
-      beforeWrite: async (p: string) => { if (/\/tmp\/ace-trace-/.test(p) && release) { release(late()); release = undefined; for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0)) } } })
+    let release: ((v: any) => void) | undefined, started = false
+    const h = host(on, { search: () => ({ stdout: search() }), selfEval: true, model: () => { started = true; return new Promise(r => { release = r }) },
+      beforeWrite: async (p: string) => { if (/\/tmp\/ace-trace-/.test(p) && release) { release(late()); release = undefined; await drain() } } })  // drained: the late answer was taken in before the trace is written
     await submit($)
     await $.turn.start({ text: 'go', turnId: 't1' } as any)
     await $.tool.call(cmd(1) as any)
     await done($, `done\nPatterns used: ${ID(0)}`)
     await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
-    await settle(h)
-    expect(release).toBeUndefined()  // the answer did land while the flushed learn was being built
+    await settle(h); await drain()  // one learn: a second one would be there by now
+    expect([started, release]).toEqual([true, undefined])  // the model call started, and its answer did land while the flushed learn was being built
     const t = h.trace(h.learns()[0]!)
     expect([fields(execRow(h)), h.learns().length, t.evidence_source, t.applied_log_ids]).toEqual([{ self_eval: 'flushed' }, 1, 'token', [LOG(0), LOG(1)]])
   })

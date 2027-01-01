@@ -137,7 +137,7 @@ def repeated(root, rows, case, cmd, err, later_items, early_sent=True, later_end
     return case + '-u1'
 
 
-@pytest.fixture(scope='module')
+@pytest.fixture
 def world(tmp_path_factory):
     root = tmp_path_factory.mktemp('w')
     projects = root / 'projects'

@@ -6,13 +6,12 @@ import { test } from './t.ts'
 import { CASES } from './fixtures/client_policy_cases.ts'
 import S8 from './fixtures/search_8.ts'
 import { CLIENT_POLICY_FILE, clientPolicyBand, clientPolicyState, validClientPolicy } from '../lib/cohort.ts'
-import { CWD, PROOT, REL, ROOT, SW, bound, host, submit } from './helpers.ts'
+import { CWD, PROOT, REL, ROOT, SW, bound, host, submit, tick } from './helpers.ts'
 
 const DAY = 86_400_000
 const MANIFEST = { [`${PROOT}/.claude-plugin/plugin.json`]: '{"name": "ace", "version": "8.1.4"}' }
 const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: false } as any)
-const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const run = async ($: any, name: string) => (await $.command.run({ command: `ace-${name}`, args: '', origin: { kind: "composer" } } as any)).text as string
 const withPolicy = (policy: any) => JSON.stringify({ ...JSON.parse(S8), client_policy: policy })
 

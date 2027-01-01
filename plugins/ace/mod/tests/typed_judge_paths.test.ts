@@ -4,7 +4,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HOME, ROOT, SDIR, done, host, mainTask, st8a, submit } from './helpers.ts'
+import { CWD, HOME, ROOT, SDIR, done, host, mainTask, st8a, submit, tick, settleClock as settle } from './helpers.ts'
 import { sha256Hex } from '../lib/cohort.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
@@ -13,8 +13,6 @@ const TEXT = 'vornek plasti drumel the ordo'
 const TEXT2 = 'skelvin trapo morrish again'
 const REC = `${SDIR}/last-main-applied.json`
 const REJECT = { isAnswered: true, text: JSON.stringify({ label: 'reject', confidence: 0.8 }) }
-const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
-const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const start = ($: any, interactive = true) => $.session.start({ cwd: CWD, surface: null, isInteractive: interactive } as any)
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true, search: () => ({ stdout: S8 }), model: () => REJECT, ...o, env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) } })
 const run = async ($: any, name: string) => (await $.command.run({ command: name, args: '' })).text as string

@@ -5,7 +5,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HOME, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, st8a, submit, voteTrace } from './helpers.ts'
+import { CWD, HOME, PRJ, PROOT, ROOT, SDIR, done, host, mainTask, spawn, st8a, submit, voteTrace, settleClock as settle } from './helpers.ts'
 import { FOLLOWUP_FILE, GOLDEN, NEUTRAL, SCENARIOS, T0S, ans, snapshot } from './vote_scenarios.ts'
 import { FOLLOWUP_LINE_LIVE, FOLLOWUP_LINE_SHADOW, FOLLOWUP_LINE_SINK, flushRejections } from '../handlers/prompt.ts'
 import { APPEND_SH, PRIVATE_WRITE_SH, SINK_WRITE_SH } from '../lib/sh.ts'
@@ -27,7 +27,6 @@ const rotating = (extra: (o: any) => void = () => {}) => { let n = 0; return () 
 const base = (o: any = {}) => ({ defaultArm: true, noDedupe: true, mockClock: true,
   search: o.search ?? rotating(r => { if (o.mode in KEY) r.followup_judging = KEY[o.mode]; o.extra?.(r) }), env: { ACE_FEEDBACK_DOWNVOTE: '1', ...(o.env ?? {}) },
   files: { ...(o.mode ? ON(o.mode) : {}), ...(o.files ?? {}) }, model: o.model ?? judge, ...(o.selfEval ? { selfEval: true } : {}) })
-const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const PF = `${SDIR}/pending-followup.json`
 const lmaRid = (h: any) => JSON.parse(h.files.get(`${SDIR}/last-main-applied.json`) ?? '{}').retrieval_id
 const TF = `${SDIR}/followup-target.json`   // review S1: the follow-up target has its own file, written only with the final record

@@ -447,11 +447,13 @@ FIX = os.environ.get("ABI_FIXTURE_DIR")
 
 
 @pytest.mark.skipif(not (FIX and (NVM / "v20.18.3").is_dir() and (NVM / "v22.14.0").is_dir()), reason="no ABI_FIXTURE_DIR / nvm nodes")
-def test_real_wrong_abi_probe_names_it():
+def test_real_wrong_abi_probe_names_it(tmp_path):
     import ace_cli_installer as i
+    import shutil
     env = dict(os.environ)
     # a node-22-built module under node 20 dies by SIGSEGV, a node-20-built one under node 22 throws NODE_MODULE_VERSION
     for built, runner, kind in (("abi22", "v20.18.3", "crash"), ("abi20", "v22.14.0", "abi")):
         env["PATH"] = "%s:%s" % (NVM / runner / "bin", os.environ["PATH"])
-        p = run_bounded([str(NVM / runner / "bin" / "node"), "-e", i._SQLITE_PROBE], cwd=str(Path(FIX) / built), capture_output=True, text=True)
+        shutil.copytree(str(Path(FIX) / built), str(tmp_path / built))  # the probe runs in this test's own copy
+        p = run_bounded([str(NVM / runner / "bin" / "node"), "-e", i._SQLITE_PROBE], cwd=str(tmp_path / built), capture_output=True, text=True)
         assert i.probe_kind(p.returncode, p.stderr) == kind, (built, runner, p.returncode)

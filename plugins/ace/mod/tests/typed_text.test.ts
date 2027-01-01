@@ -19,9 +19,9 @@ const PEER = '<cross-session-message from="bridge:session_x" from-name="Peer">pl
 const PEER_SHORT = '<cross-session-message from="bridge:session_x" from-name="Peer">ok</cross-session-message>'
 // a host with a slow Bash `slow` that ends when the test releases it
 function mk(on: any, partial = false) {
-  const slow = { release: () => {} }
-  const h = host(on, { search: () => ({ stdout: S8 }), files: { ...ANN(USER_MESSAGES_FILE), ...(partial ? ANN(PARTIAL_TRACES_FILE) : {}), [GC]: JSON.stringify({ userMessages: true, partialTraces: true }) },
-    toolResult: (e: any) => (e.command === 'slow' || e.file_path === '/slow') ? new Promise(r => { slow.release = () => r({ result: { stdout: 'ok', stderr: '', interrupted: false } }) }) as any : undefined })
+  const slow = { running: false, release: () => {} }
+  const h = host(on, { search: () => ({ stdout: S8 }), mockClock: true, files: { ...ANN(USER_MESSAGES_FILE), ...(partial ? ANN(PARTIAL_TRACES_FILE) : {}), [GC]: JSON.stringify({ userMessages: true, partialTraces: true }) },
+    toolResult: (e: any) => (e.command === 'slow' || e.file_path === '/slow') ? new Promise(r => { slow.running = true; slow.release = () => { slow.running = false; r({ result: { stdout: 'ok', stderr: '', interrupted: false } }) } }) as any : undefined })
   return Object.assign(h, { slow })
 }
 const typed = ($: any, text: string, turnId = 't1') => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, turnId } as any)
@@ -30,14 +30,15 @@ const traces = (h: any) => h.learns().map((l: any) => h.trace(l))
 const times = (h: any, text: string) => traces(h).reduce((n: number, t: any) => n + JSON.stringify(t).split(text).length - 1, 0)
 const msgs = (t: any) => (t?.user_messages ?? []).map((m: any) => m.text)
 const bg = ($: any) => $.classic.Stop({ session_id: SID, background_tasks: [{ type: 'subagent', status: 'running' }] } as any)
-const pause = () => new Promise(r => setTimeout(r, 5))
+// time between two events: the file times and the injected clock move together (a real host timer, e.g. the 3 s bound of a finished stale check, would hold every drain)
+const pass = async (h: any) => { h.advance(100); await h.clock.advance(100) }
 // waits for n learns, then lets the host fake go quiet and pins the count: an extra (wrong) learn is seen, not only a missing one
 const settleExact = async (h: any, n: number) => { await settle(h, n); await quiet(h); expect(h.learns().length).toBe(n) }
 // a text typed while a main tool call is ALREADY running; that call ends after the typing (today: "delivered")
 async function typedDuringRunningCall($: any, h: any, text = P, turnId = 't1', call: any = { tool: 'Bash', command: 'slow' }) {
   const p = $.tool.call(call)
-  await pause()
-  h.advance(100); await typed($, text, turnId); h.advance(100)
+  await until('the slow call running in the host', () => h.slow.running)
+  await pass(h); await typed($, text, turnId); await pass(h)
   h.slow.release(); await p
 }
 // the text then runs as its OWN turn, with work of its own, and is learned
@@ -100,7 +101,7 @@ both('DOUBLE skipped: the old task is not learned (no substantial work), its "de
 both('KEEP: a text delivered mid-turn (a call STARTED after the typing ended) stays with the running task and never becomes a new task\'s text', async ($, on) => {
   const h = mk(on)
   await mainTask($, h)
-  h.advance(100); await typed($, P); h.advance(100)
+  await pass(h); await typed($, P); await pass(h)
   await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)   // step 3, started after the typing
   await complete($, 't1'); await answerNow()
   await submit($, Q); await $.turn.start({ text: Q, turnId: 't2' } as any)
@@ -130,7 +131,7 @@ for (const [name, open, why] of openers) {
   both(`LOST: ${name}, the text typed BEFORE a tool call (delivered into the machine turn): it reaches a learned trace once`, async ($, on) => {
     const h = mk(on)
     await open($)
-    h.advance(100); await typed($, P); h.advance(100)
+    await pass(h); await typed($, P); await pass(h)
     await $.tool.call({ tool: 'Bash', command: 'git status' } as any)
     await complete($, 't1', 'machine answer'); await answerNow()
     await nextPersonTask($, h, 1)
@@ -141,7 +142,7 @@ for (const [name, open, why] of openers) {
     const h = mk(on)
     await open($)
     await $.tool.call({ tool: 'Bash', command: 'git status' } as any)
-    h.advance(100); await typed($, P); h.advance(100)
+    await pass(h); await typed($, P); await pass(h)
     await complete($, 't1', 'machine answer'); await answerNow()
     await ownTurn($, h, P, 't2', 1)  // the machine turn is not learned
     await nextPersonTask($, h, 2)
@@ -151,7 +152,7 @@ for (const [name, open, why] of openers) {
 both('LOST guard: a learned peer task opened the turn: the text typed into it reaches a learned trace once', async ($, on) => {
   const h = mk(on)
   await $.prompt.submit({ text: PEER, wait: false, origin: { kind: 'peer' }, isMeta: true } as any); await $.turn.start({ text: PEER, turnId: 't1' } as any)
-  h.advance(100); await typed($, P); h.advance(100)
+  await pass(h); await typed($, P); await pass(h)
   for (let i = 0; i < 3; i++) await $.tool.call({ tool: 'Bash', command: `step ${i}` } as any)
   await complete($, 't1', 'machine answer'); await answerNow()
   await nextPersonTask($, h, 2)
@@ -162,7 +163,7 @@ both('LOST guard: a notification turn of a DEFERRED person task: the text typed 
   await mainTask($, h, [EDIT])
   await bg($); await complete($, 't1', 'waiting for the agent')
   await $.prompt.submit({ text: NOTE, wait: false, origin: { kind: 'task-notification' }, isMeta: true } as any); await $.turn.start({ text: NOTE, turnId: 't3' } as any)
-  h.advance(100); await typed($, P, 't3'); h.advance(100)
+  await pass(h); await typed($, P, 't3'); await pass(h)
   await $.tool.call({ tool: 'Bash', command: 'pytest -q' } as any)
   await complete($, 't3', 'all merged'); await answerNow(); await settleExact(h, 1)
   await nextPersonTask($, h, 2)
@@ -172,7 +173,7 @@ both('LOST: a short correction (below the prompt minimum) typed into a peer turn
   const h = mk(on)
   const SHORT = 'nein, Zwo'
   await openers[1]![1]($)
-  h.advance(100); await typed($, SHORT); h.advance(100)
+  await pass(h); await typed($, SHORT); await pass(h)
   await $.tool.call({ tool: 'Bash', command: 'git status' } as any)
   await complete($, 't1', 'machine answer'); await answerNow()
   await nextPersonTask($, h, 1)
@@ -192,7 +193,7 @@ test('MATCH: a delivered "continue" stays with the old task when a later prompt 
   await held(async () => {
     const h = mk(on)
     await mainTask($, h)
-    h.advance(100); await typed($, 'continue'); h.advance(100)
+    await pass(h); await typed($, 'continue'); await pass(h)
     await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)   // started after the typing: delivered
     await complete($, 't1')
     expect([h.learns().length, defaults.held.length]).toEqual([0, 1])
@@ -204,7 +205,7 @@ test('MATCH: a delivered "continue" stays with the old task when a later prompt 
 both('MATCH: a skipped task\'s delivered "continue" (queued) is not taken by a later unrelated turn that contains the word', async ($, on) => {
   const h = mk(on)
   await submit($); await $.turn.start({ text: HUMAN, turnId: 't1' } as any)
-  h.advance(100); await typed($, 'continue'); h.advance(100)
+  await pass(h); await typed($, 'continue'); await pass(h)
   await $.tool.call({ tool: 'Read', file_path: '/proj/a.md' } as any)   // delivered; a read only: the task is skipped
   await complete($, 't1'); await answerNow()
   await until('a learn_skipped row (the path finished)', () => h.rows().some((r: any) => r.event === 'learn_skipped'))
@@ -229,7 +230,7 @@ both('ENDED TASK: a text typed into a turn whose task state is already gone is n
   const h = mk(on)
   await mainTask($, h)
   h.files.delete(`${SDIR}/patterns-used-main.json`)   // the running turn's task has no state any more
-  h.advance(100); await typed($, P); h.advance(100)
+  await pass(h); await typed($, P); await pass(h)
   await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)
   await complete($, 't1'); await answerNow()
   await ownTurn($, h, P, 't2', 1)  // the old task has no state: not learned
@@ -240,7 +241,7 @@ both('ENDED TASK, own turn skipped: a text typed into an anchored turn whose sta
   const h = mk(on)
   await mainTask($, h)
   h.files.delete(`${SDIR}/patterns-used-main.json`)   // the anchored task has no state any more
-  h.advance(100); await typed($, P); h.advance(100)
+  await pass(h); await typed($, P); await pass(h)
   await $.tool.call({ tool: 'Bash', command: 'cat x' } as any)   // marks it delivered under the old anchor
   await complete($, 't1'); await answerNow()
   await $.turn.start({ text: P, turnId: 't2' } as any)

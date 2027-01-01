@@ -34,6 +34,8 @@ import { DOMAIN_MAX, EMAIL_FILE_TLDS, EMAIL_SCALE, ENTROPY_LEN_FACTOR, ENTROPY_M
   START_LONE, START_OPEN_REF, START_VF, START_VF_NAME, START_VF_JSON, START_VF_JSON_HEAD, NETRC_LINES, START_TAIL_RE, START_NUM, START_KEY, START_AUTH_KEEP, VALUE_CODE, VALUE_FORMAT, VALUE_PROSE, VALUE_TAIL, CLOSE_TAIL, PIPED, WEAK_SEGS, START_CLOSED, ESC_COOKIE, ESC_COOKIE_VALUE, ESC_DEFINE, QUOTE_OR_EOL } from './redact_rules'
 
 import { back, keyClass, listedName, norm, OPEN_SECRET } from './redact_words'
+import { homeSpans, maskHome } from './home'
+import { PyFloat } from './pyjson'
 export { ENTROPY_LEN_FACTOR, ENTROPY_MIN, REDACT_BLOCK, SWITCH_MIN } from './redact_rules'
 
 // ---------- layer 1: stdin bodies ----------
@@ -1389,10 +1391,13 @@ function union(orig: string, o1: string, spans: [number, number][], spans1: [num
 const MARKER_ROW = /(?:\[redacted\]){2,}/g
 
 // ---------- public API ----------
+// 8.4.38: the one rule this version adds: after the secret rules the home folder becomes <HOME> (lib/home.ts maskHome). redactCore = the rules alone,
+// exactly 8.4.37's redact (the key-name test and the control-text readings use it: a home is no secret)
 export function redact<T>(text: T): T {
   if (typeof text !== 'string' || !text) return text
-  return redactWith(text, true) as any
+  return maskHome(redactWith(text, true)) as any
 }
+const redactCore = (text: string) => text ? redactWith(text, true) : text
 function redactWith(text: string, prose: boolean): string {
   const o1 = redactPass1(text)
   const spans = pass2w(text, prose), spans1 = o1 === text ? spans : pass2w(o1, prose, false)  // o1 === text: the same spans
@@ -1428,7 +1433,7 @@ export function redactPass1(text: string): string {
 export const secretKeyCache = new Map<string, boolean>()
 export const secretKey = (k: string) => {
   let v = secretKeyCache.get(k)
-  if (v === undefined) { v = redact(`${k}=x`) !== `${k}=x`; if (secretKeyCache.size < 10_000) secretKeyCache.set(k, v) }
+  if (v === undefined) { v = redactCore(`${k}=x`) !== `${k}=x`; if (secretKeyCache.size < 10_000) secretKeyCache.set(k, v) }
   return v
 }
 // Pass 1 (8.4.8's behaviour): a secret name by 8.4.8's vocabulary only (8.4.8's redact = pass 1); name / value pairs and deepRedactPass1 use it.
@@ -1449,7 +1454,7 @@ export function deepRedact(v: any, depth = 0): any { return deepWalk(v, depth, D
 export function deepRedactPass1(v: any, depth = 0): any { return deepWalk(v, depth, DEEP_PASS1) }
 function deepWalk(v: any, depth: number, f: Deep): any {
   if (typeof v === 'string') return f.str(v)
-  if (v === null || typeof v !== 'object') return v
+  if (v === null || typeof v !== 'object' || v instanceof PyFloat) return v  // 8.4.38: a parsed fraction (a stored record) stays a number
   if (depth > 50) return '[redacted]'  // ponytail: absurd nesting is dropped, never sent unchecked
   if (Array.isArray(v)) return v.map(x => deepWalk(x, depth + 1, f))
   // Round 10 / M3: {name|key: <secret name>, value: x} (MCP HTTP headers, env arrays): the value goes
@@ -1546,7 +1551,34 @@ export function controlReadings(t: unknown): { text: string; blocked: boolean; c
   const n = String(t ?? '').replace(/\r\n?/g, '\n')
   if (!HAS_CONTROL.test(n)) return { text: n, blocked: false, controls: false }
   const RAW = n.replace(CONTROL_BYTE, ''), G = n.replace(CONTROL, ''), S = n.replace(CONTROL, ' ')
-  return [n, RAW, G, S].some(x => redact(x) !== x) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }
+  if ([n, RAW, G, S].some(x => redactCore(x) !== x)) return { text: '', blocked: true, controls: true }
+  return homeTouched(n) ? { text: '', blocked: true, controls: true } : { text: S, blocked: false, controls: true }  // 8.4.38
+}
+// 8.4.38: a control character or sequence inside a home, or right next to it, in any reading (S: each a space, RAW: control bytes deleted, G: each
+// deleted) refuses the text; only a plain colour code (ESC [ digits ; m) right before a home is an ordinary boundary there (a coloured path listing);
+// right after a home the reading with the control bytes deleted leaves its bare ESC next to the home, so the text is refused (fails safe). Each reading keeps the place in n of every character; one sorted merge of home spans and controls (linear).
+const SGR = /^\x1b\[[0-9;]*m$/
+function homeTouched(n: string): boolean {
+  const reading = (rx: RegExp, rep: string) => {
+    let t = '', last = 0
+    const at: number[] = [], ctl: [number, number, number][] = []
+    for (const m of n.matchAll(new RegExp(rx.source, 'g'))) {
+      for (let i = last; i < m.index!; i++) { t += n[i]; at.push(i) }
+      if (rep) { t += rep; at.push(m.index!) }
+      ctl.push([m.index!, m.index! + m[0].length, SGR.test(m[0]) ? 1 : 0]); last = m.index! + m[0].length
+    }
+    for (let i = last; i < n.length; i++) { t += n[i]; at.push(i) }
+    return { t, at, ctl }
+  }
+  for (const { t, at, ctl } of [reading(CONTROL, ' '), reading(CONTROL_BYTE, ''), reading(CONTROL, '')]) {
+    const spans = homeSpans(t).map(([a, b]): [number, number] => [at[a]!, at[b - 1]! + 1]).sort((x, y) => x[0] - y[0])
+    let k = 0
+    for (const [na, nb] of spans) {
+      while (k < ctl.length && ctl[k]![1] < na) k++
+      for (let j = k; j < ctl.length && ctl[j]![0] <= nb; j++) { const [ca, cb, sgr] = ctl[j]!; if (!(sgr && (cb === na || ca === nb))) return true }
+    }
+  }
+  return false
 }
 // a KEY (deepRedact's key classifier, a {name, value} pair's name, the personal-data key kinds) with a control character: each reading of it is classified
 const keyForms = (k: string): string[] => {
@@ -1555,6 +1587,11 @@ const keyForms = (k: string): string[] => {
 }
 export function redactSafe<T>(text: T): T {
   if (typeof text !== 'string' || !text) return text
+  return maskHome(redactSafeCore(text))  as any  // 8.4.38: then the home folder as <HOME>
+}
+// 8.4.37's redactSafe (the rules alone; a control at a home still refuses): lib/clean.ts cleanName cleans a path part by part with it, then masks once
+export function redactSafeCore(text: string): string {
+  if (!text) return text
   const c = controlReadings(text)
-  return (!c.controls ? redact(c.text) : c.blocked ? CONTROL_MARK : c.text) as any
+  return !c.controls ? redactCore(c.text) : c.blocked ? CONTROL_MARK : c.text
 }

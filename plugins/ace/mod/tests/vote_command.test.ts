@@ -4,14 +4,13 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { VOTE_SCOPE_FILE, switchFileFor } from '../lib/cohort.ts'
-import { CWD, PRJ, ROOT, SDIR, cmd, done, host as baseHost, isFloorLoadError, mainTask, queuedVote, st8a, submit, voteTrace, floorTest } from './helpers.ts'
+import { CWD, PRJ, ROOT, SDIR, cmd, done, host as baseHost, isFloorLoadError, mainTask, queuedVote, st8a, submit, voteTrace, floorTest, tick } from './helpers.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { isNoTaskCommand } from '../lib/text.ts'
 
 declare const h: any
 const host = (on: any, o: any = {}) => { on('ui.render', async (x: any, e: any, next: any) => { try { return await next(e) } catch (err) { if (!/no implementation for ui\.render/.test(String(err))) throw err; return h(x.ui.resolve(e).Box, null) } }); return baseHost(on, o) }
 const BAND = { plugin: 'ace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, bodyRows: 10, bodyColumns: 120 } } as any
-const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
 const REC = `${SDIR}/last-main-applied.json`
 const TSID = 'task-1', CLAIM = `${SDIR}/vote-claim-${TSID}`

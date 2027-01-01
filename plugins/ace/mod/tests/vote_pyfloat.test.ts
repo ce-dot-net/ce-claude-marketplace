@@ -4,13 +4,12 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { num, pyLoads } from '../lib/pyjson.ts'
-import { CWD, SDIR, SID, done, host, mainTask, st8a, submit } from './helpers.ts'
+import { CWD, SDIR, SID, done, host, mainTask, st8a, submit, tick } from './helpers.ts'
 
 const PDIR = '/home/u/.claude/plugins/data/ace-inline/projects/prj_t'
 const RID = '11111111-2222-4333-8444-555555555555'
 const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: () => ({ stdout: S8 }), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...o })
 const start = ($: any) => $.session.start({ cwd: CWD, surface: null, isInteractive: true } as any)
-const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const end = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
 const DEAD = `${PDIR}/sessions/dead-session`
 const traces = (hh: any) => hh.enqueued.map((q: any) => JSON.parse(q.body))

@@ -4,10 +4,9 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import VERIFY from './fixtures/verify_cases.ts'
 import { classify, fixGitignore, LINES, ADOPT_LINE } from '../context/index.ts'
-import { CWD, HUMAN, PRJ, REL, ROOT, cliOf, done, host, mainTask, settle, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, REL, ROOT, cliOf, done, host, mainTask, settle, submit, tick } from './helpers.ts'
 
 const start = ($: any, cwd = CWD) => $.session.start({ cwd, surface: null, isInteractive: false } as any)
-const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const E = (m: string) => `{"level":"error","message":"{\\"error\\":\\"${m}\\"}"}`
 const statusRuns = (h: any) => h.runs.filter((r: any) => cliOf(r.argv)?.[0] === 'status')
 const flagOf = (argv: string[], f: string) => { const i = argv.indexOf(f); return i < 0 ? undefined : argv[i + 1] }

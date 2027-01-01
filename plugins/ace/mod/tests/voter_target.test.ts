@@ -7,7 +7,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { HUMAN, SDIR, SID, done, host, mainTask, st8a, submit, voteTrace } from './helpers.ts'
+import { HUMAN, SDIR, SID, done, host, mainTask, st8a, submit, voteTrace, settleClock as settle } from './helpers.ts'
 import { FOLLOWUP_FILE } from './vote_scenarios.ts'
 import { flushRejections } from '../handlers/prompt.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
@@ -22,7 +22,6 @@ const reject = () => ({ isAnswered: true, text: JSON.stringify({ label: 'reject'
 const resp = (mode?: string) => () => { const o = JSON.parse(S8); o.retrieval_id = RID; if (mode) o.followup_judging = mode === 'live' ? true : 'shadow'; return { stdout: JSON.stringify(o) } }
 const base = (o: any = {}) => ({ defaultArm: true, mockClock: true, search: resp(o.mode), env: { ACE_FEEDBACK_DOWNVOTE: '1' }, ...(o.model ? { model: o.model } : {}),
   files: o.mode ? { [FOLLOWUP_FILE]: JSON.stringify({ mode: o.mode, at: 1_800_000_000, org: 'org_t', project: 'prj_t' }) } : {} })
-const settle = async (h: any) => { await h.clock.advance(1); await flushRejections(); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1)) }
 const casts = (h: any) => h.rows().filter((r: any) => r.event === 'vote_cast')
 const rec = (h: any) => JSON.parse(h.files.get(REC)!)
 const skips = (h: any) => h.rows().filter((r: any) => r.event === 'reaction_skipped' && r.reason !== 'origin').map((r: any) => [r.reason, r.count, r.openers])  // the count rows (not the non-voter's own origin row)

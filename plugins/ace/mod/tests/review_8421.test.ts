@@ -4,9 +4,10 @@ import { expect } from 'claude-code/testing'
 import { both, answerNow } from './both.ts'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
-import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, settle, submit } from './helpers.ts'
+import { CWD, HUMAN, PRJ, ROOT, SDIR, SID, done, host, mainTask, settle, submit, drain as wait } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, TASK_ANSWER_END_FILE, USER_MESSAGES_FILE, sha256Hex, switchFileFor } from '../lib/cohort.ts'
 import { REJECTION_SYSTEM } from '../lib/rejection.ts'
+import { pyDumps } from '../lib/pyjson.ts'
 
 const T0S = 1_800_000_000
 const sw = (f: string, on = true) => ({ [`${ROOT}/${switchFileFor(f, 'org_t', PRJ)}`]: JSON.stringify({ on, at: T0S, org: 'org_t', project: PRJ }) })
@@ -18,7 +19,6 @@ const mk = (o: any = {}) => ({ search: () => ({ stdout: S8 }), env: {}, ...(o.op
 const typed = ($: any, text = CI) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, turnId: 't1' } as any)
 const complete = ($: any, id: string, answer = 'ok', reason = 'answer') => $.turn.complete({ answer, durationMs: 5, isAborted: false, turnId: id, reason } as any)
 const edit = ($: any) => $.tool.call({ tool: 'Edit', file_path: '/proj/z.py', old_string: 'a', new_string: 'b' } as any)
-const wait = () => new Promise(r => setTimeout(r, 60))
 const traces = (h: any) => h.learns().map((l: any) => h.trace(l))
 const rowsOf = (h: any, ...ev: string[]) => h.rows().filter((r: any) => ev.includes(r.event))
 const stored = (h: any) => [...h.files.keys()].filter((k: string) => k.startsWith(PEND + '/'))
@@ -134,4 +134,40 @@ both('(6) launcher failed, partial trace queued: the next task is flagged double
   await submit($, CI); await $.turn.start({ text: CI, turnId: 't2' } as any); await edit($); await complete($, 't2'); await wait()
   const t2 = JSON.parse(h.enqueued.at(-1)!.body!)   // the launcher failed: the finished traces are in the queue
   expect([t2.user_messages_double_booked_with, (t2.user_messages ?? []).length]).toEqual([tsid, 0])
+})
+// 8.4.38 (reading b1): a stored deferred task written before the home masking is cleaned again before it leaves
+both('b1: a stored deferred record is cleaned again: a home folder in its step input, action or result leaves as <HOME>', async ($, on) => {
+  const raw = JSON.stringify({ org: 'org_t', project: PRJ, task: 'task-h', at: T0S * 1000, state: { task_session_id: 'task-h', user_prompt: HUMAN, pattern_ids: [] },
+    tools: [{ tool: 'Edit', action: 'Edited /Users/jdoe/src/file.ts', result: 'Success in /Users/jdoe/src', failed: false, start_ms: 1, end_ms: 2,
+      input: { file_path: '/Users/jdoe/src/file.ts', old_string: 'a', new_string: 'b' }, output: { filePath: '/Users/jdoe/src/file.ts' } }] })
+  const h = host(on, mk({ files: { [`${PEND}/task-h.json`]: raw } }))
+  await start($); await wait()
+  expect(traces(h).length).toBe(1)
+  const t = JSON.stringify(traces(h)[0])
+  expect([t.includes('jdoe'), t.includes('<HOME>/src/file.ts')]).toEqual([false, true])
+})
+both('b1 (reading c): the stored typed texts and the stored prompt and answer end are cleaned again too', async ($, on) => {
+  const H = 'see /Users/jdoe/notes/a.md please'
+  const raw = JSON.stringify({ org: 'org_t', project: PRJ, task: 'task-t', at: T0S * 1000,
+    state: { task_session_id: 'task-t', user_prompt: 'fix /Users/jdoe/app/x.ts now', task_answer_end: 'done in /Users/jdoe/app', pattern_ids: [] },
+    tools: [{ tool: 'Edit', action: 'Edited a', result: 'Success', failed: false, start_ms: 1, end_ms: 2 }],
+    typed: { entries: [{ task: 'task-t', turn: 't9', ts: T0S * 1000, text: H, truncated: false, head: H, n: 1, answer_end: 'look at /Users/jdoe/b.md' }], records: [], dropped: 0 } })
+  const h = host(on, mk({ files: { [`${PEND}/task-t.json`]: raw } }))
+  await start($); await wait()
+  expect(traces(h).length).toBe(1)
+  const t = JSON.stringify(traces(h)[0])
+  expect([t.includes('jdoe'), t.includes('<HOME>/app/x.ts')]).toEqual([false, true])
+})
+// 8.4.38 (reading e): the re-cleaning of a stored record keeps its numbers as stored: a fraction, a whole float, an integer, null and nested lists leave
+// byte for byte as 8.4.37 sends them when nothing is to be hidden (a parsed fraction is a PyFloat box, never walked into)
+both('b1 (reading e): numbers of a stored record leave byte for byte as stored (fraction, 1.0, integer, null, nested lists)', async ($, on) => {
+  const INPUT = '{"lat": 52.52, "w": 1.0, "n": 3, "z": null, "l": [[1.5, 2], [null, "a"]], "e": 1e-07}'
+  const raw = `{"org": "org_t", "project": "${PRJ}", "task": "task-n", "at": ${T0S * 1000}, "state": {"task_session_id": "task-n", "user_prompt": "${HUMAN}", "pattern_ids": []}, `
+    + `"tools": [{"tool": "mcp__geo__lookup", "action": "Called lookup", "result": "Success", "failed": false, "start_ms": 1, "end_ms": 2, "input": ${INPUT}}]}`
+  const h = host(on, mk({ files: { [`${PEND}/task-n.json`]: raw } }))
+  await start($); await wait()
+  expect(h.learns().length).toBe(1)
+  const text: string = h.files.get(h.flag(h.learnArgv(h.learns()[0]), '--transcript'))
+  // 8.4.37 writes the record with pyDumps and reads its tool records back with JSON.parse (io/state.ts parseToolRecs): 1.0 leaves as 1 there too
+  expect([text.includes('"v"'), text.includes(pyDumps(JSON.parse(INPUT)))]).toEqual([false, true])
 })

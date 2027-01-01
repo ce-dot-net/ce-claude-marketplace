@@ -94,7 +94,8 @@ export type Opts = { search?: (argv: string[], stdin?: string) => SearchAnswer; 
 export type Run = { argv: string[]; stdin?: string; env?: Record<string, string>; timeoutMs?: number; files: Set<string> }
 
 // In-memory engine: fs (with mtimes on the mocked clock), env, clock, session, process. Every argv is recorded.
-export function host(on: any, o: Opts = {}) {
+export function host(on0: any, o: Opts = {}) {
+  const on = tracked(on0)  // every handler the fake answers counts as activity (see idle() below)
   const T0 = 1_800_000_000_000
   let now = T0
   const files = new Map<string, string>(), mtime = new Map<string, number>()
@@ -251,14 +252,9 @@ export function host(on: any, o: Opts = {}) {
   if (!clk) on('clock.after', () => ({ value: { cancel() {} } }))  // timers never fire without the mock clock
   // without the mock clock a sleep behaves like the real one: it ends after its ms (wall clock) or rejects when its signal aborts; clockSleepRefused: a
   // hook refuses it (the bounded phrase wait cannot be set)
-  if (!clk) on('clock.sleep', (_$: any, e: any) => {
+  if (!clk) on('clock.sleep', (_$: any, e: any, ctx: any) => {  // the host passes the abort signal as the THIRD argument (ctx.signal), not on the event
     if (o.clockSleepRefused) throw new Error('sleep refused')
-    return new Promise<{ value: undefined }>((ok, no) => {
-      const sig = e?.options?.signal ?? e?.signal
-      if (sig?.aborted) return no(new Error('aborted'))
-      const t = setTimeout(() => ok({ value: undefined }), Math.max(0, Number(e?.ms) || 0))
-      sig?.addEventListener?.('abort', () => { clearTimeout(t); no(new Error('aborted')) })
-    })
+    return fakeSleep(Number(e?.ms) || 0, ctx?.signal ?? e?.options?.signal ?? e?.signal)
   })
   on('ui.log', (_$: any, e: any) => { if (e.to !== 'debug') logs.push(e.text); else debug.push(e.text); return { value: undefined } })
   on('ui.status', (_$: any, e: any) => { statuses.push(e.text); return { value: undefined } })
@@ -440,20 +436,51 @@ export const capGuard = (t: any, mins: Record<string, number>) => {
   })
 }
 
-// The host fake has no drain of the mod's detached work (a `void` send after a hook returned): this polls the fake's own counters (run, read, file, log,
-// learn, queue) on a 0 ms timer and returns when they were unchanged for 5 rounds in a row. A TIMER REMAINS (here, not in the tests); there is no guessed duration.
-// A negative test ("nothing is sent") uses it; a positive one waits for its own end state with `until` / `settle`.
-export const quiet = async (h: any) => {
-  const fp = () => [h.runs.length, h.reads.length, h.files.size, h.logs.length, h.learns().length, h.enqueued.length, h.spawns?.length].join()
-  let last = fp(), n = 0
-  for (let i = 0; i < 1000 && n < 5; i++) { await new Promise(r => setTimeout(r, 0)); const f = fp(); if (f === last) n++; else { n = 0; last = f } }
+// ONE wait for the whole suite, no guessed duration. Every handler the host fake answers bumps ACT.n (a call the mod made on `$`), and the fake's
+// real sleeps (clock.sleep without the mock clock) are counted in ACT.timers. The mod's detached work is a chain of `await $.x()` calls, so when a
+// macrotask yield (a 0 ms setTimeout: every microtask ran, nothing waited) sees no new call and no real sleep pending, nothing can still change: that is the
+// drain the fake offers. Timers of the mock clock move only when a test advances it (h.clock.advance), so they never count here.
+export const ACT = { n: 0, timers: 0, created: 0, aborted: 0, abortedMs: [] as number[] }
+// the fake's real sleep (clock.sleep without the mock clock): ends after its ms or rejects when its signal aborts; each timer settles exactly once (an abort
+// after it ended changes nothing, the running count never goes below zero); created / aborted are counted
+export function fakeSleep(ms: number, sig?: AbortSignal): Promise<{ value: undefined }> {
+  return new Promise((ok, no) => {
+    if (sig?.aborted) return no(new Error('aborted'))
+    ACT.timers++; ACT.created++
+    let open = true
+    const t = setTimeout(() => { if (!open) return; open = false; ACT.timers--; ACT.n++; ok({ value: undefined }) }, Math.max(0, ms))
+    sig?.addEventListener?.('abort', () => { if (!open) return; open = false; clearTimeout(t); ACT.timers--; ACT.aborted++; ACT.abortedMs.push(ms); ACT.n++; no(new Error('aborted')) })
+  })
 }
-
-// Waits until cond() holds. The host fake offers no drain, so this still polls on a 5 ms timer; but running out of rounds is an ERROR naming what was
-// waited for (it used to return silently, and the test went on to assert on whatever was there).
+const wrapHandler = (fn: any) => fn?.constructor?.name === 'AsyncGeneratorFunction' ? async function* (this: any, ...a: any[]) { ACT.n++; return yield* fn.apply(this, a) }
+  : function (this: any, ...a: any[]) {
+    ACT.n++
+    let r: any
+    try { r = fn.apply(this, a) } catch (e) { ACT.n++; throw e }
+    return r && typeof r.then === 'function' ? r.then((v: any) => { ACT.n++; return v }, (e: any) => { ACT.n++; throw e }) : (ACT.n++, r)
+  }
+function tracked(on: any) { return (...args: any[]) => { const i = args.length - 1; if (typeof args[i] === 'function') args[i] = wrapHandler(args[i]); return on(...args) } }
+const macro = () => new Promise<void>(r => setTimeout(r, 0))  // the sandbox has only setTimeout (no setImmediate, MessageChannel, queueMicrotask): a 0 ms yield, never a duration
+// Returns when `rounds` macrotask yields in a row saw no call and no real sleep pending (cond, if given, is checked first each round: true returns at once).
+async function idle(rounds: number, cond?: () => boolean): Promise<boolean> {
+  const t0 = Date.now()
+  let quietN = 0, last = ACT.n
+  for (;;) {
+    if (cond?.()) return true
+    await macro()
+    if (ACT.n !== last || ACT.timers > 0) { last = ACT.n; quietN = 0 } else if (++quietN >= rounds) return !!cond?.()
+    if (Date.now() - t0 > 60_000) throw new Error('idle: the mod kept calling the host for 60 s')
+  }
+}
+// Drains the mod's detached work (no wait for a particular thing: use it where the test asserts that something did NOT happen, or has no end row to name).
+export const drain = (_h?: any) => idle(10).then(() => undefined)
+export const tick = drain
+export const quiet = drain
+// The clock-driven variant of the old local `settle(h)`: moves the mock clock 1 ms, flushes the rejection queue, drains.
+export const settleClock = async (h: any) => { await h.clock.advance(1); await flushRejections(); await drain() }
+// Waits until cond() holds. It returns the moment it does; when the mod went quiet (no call, no sleep) and it still does not, it is a HARD error naming what never came.
 export const until = async (what: string | (() => string), cond: () => boolean) => {
-  for (let i = 0; i < 200; i++) { if (cond()) return; await new Promise(r => setTimeout(r, 5)) }
-  if (!cond()) throw new Error(`settle: ${typeof what === 'function' ? what() : what} after 200 rounds`)
+  if (!await idle(50, cond)) throw new Error(`settle: ${typeof what === 'function' ? what() : what} never came (the mod made no further call)`)
 }
 // Waits for n learns (a path that sends nothing, parks or skips waits for its own end state with `until`).
 export const settle = (h: any, n = 1) => until(() => `${h.learns().length} of ${n} learns`, () => h.learns().length >= n)

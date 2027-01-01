@@ -67,6 +67,16 @@ From this version a learned trace (`POST /traces` to the ACE server) carries mor
   keys, `.env`-style lines (also behind a `grep -n`, `cat -n` or YAML `- ` prefix), `user:password@host`, `.netrc`,
   `.pgpass`, docker `auth`, Netscape cookie-jar lines, PHP `define('..._KEY', ...)` and long high-entropy strings.
   Your prompt is also stored redacted in the local task state.
+- **Home folder as `<HOME>`** (`mod/lib/home.ts`, after the secret rules, the same forms the ACE server masks): `/Users/<name>`,
+  `/home/<name>` (also JSON-escaped, behind `/mnt/c`, `/Volumes/<X>`, `/var`, `/data`, a diff's `a/` `b/` or a flag such as
+  `-I`), `C:\Users\<name>` (a name of several words when a separator ends it), Claude Code project folders
+  (`-Users-<name>-repos-...`), percent-encoded paths and, inside a web address, the query, the fragment and a `/@fs/` path
+  (the route itself stays readable). System and service accounts (`shared`, `public`, `default`, `ubuntu`, `runner`, `node`,
+  `app`, `postgres`, `user`, `git`, `admin`, `root` and the like) and a name of digits only stay. Stays readable: a UNC path,
+  `~name`, the later parts of a dashed name before an unlisted folder, a web address written percent-encoded.
+  Colour codes are read as in 8.4.37 (each a space); a plain colour code right before a home is a boundary, right after it the text
+  is refused, any other control inside or next to a home refuses the text. Also readable, on the 8.4.39 list: a home whose context a control code away from it breaks (`https://h<ESC>[32m.test/a#/home/<name>/y`, `file:<ESC>[0m///Users/<name>/x`, `/Vol<ESC>[32mumes/Data/Users/<name>/x`), a home in control text passed to `redact()` directly (not `redactSafe()`), a dash or flag form after a JSON-escaped `\n` (`"x\\n-Users-<name>-repos-p"`), and a home that a web address followed by `(` or `;` takes in as its route. Also masked, on the 8.4.39 list: `/home/` or `/Users/` in the middle of a path behind a mount-like or sigil folder (`/data/home/events.parquet`, `s3://bucket/home/data.csv`, `import x from '@/home/widgets'`, `~/home/widgets`): the word after it is taken as a user name. This is the only new masking rule of 8.4.38; the other redaction work moved to 8.4.39.
+  Further limits: a name of several words is taken whole only when each further word starts with an ASCII capital and a separator ends the name, so a lower-case, apostrophe or non-ASCII further word (`jane doe`, `Jan van Dijk`, `Jane O'Brien`, `Jörg Özil`, `/Users/Jane\ Doe`) keeps its later words; in a command (`/Users`, `/home`) the further words count only after a capitalised first word that is no kept account, and a capitalised word after a home can be swallowed as part of the name (`cat /Users/Kim README.md Src/x` → `cat <HOME>/x`); a Windows name is masked whole unless the whole name is a kept account; a non-Latin word right before `/home` or `/Users` counts as text, so the home is masked also inside a longer path (`src/组件/home/index.ts` loses its file name); `sed 's#/Users/<name>#X#g'` (also with `!`) and a home behind `%27`, `%28`, `%3A` or `%0A` stay readable; `/users/<name>` in lower case, `//Users/<name>`, `\\wsl$\...\home\<name>`, `/srv/home/<name>`, `/host_mnt/Users/<name>` and a tar listing's `Users/<name>/x` stay readable; app routes such as `/home/about` and service homes such as `jenkins`, `codespace`, `gitpod` or `pi` are masked; a relative folder named `a` or `b` right before `/home/` or `/Users/` is read as a diff's `a/` `b/` and the name after it is masked (as on the server); the trace sink path of `ACE_TRACE_SINK` is written to the local log as given.
 - **Redaction of prompt-derived text**: search queries on every automatic path (prompt, subagent spawn,
   a resumed run's first tool call) and the typed `/ace-search` query, the relevance log fields
   `user_prompt` / `search_query` / `file_path`, the tool records (haystack, file keys, action names) and the
@@ -613,7 +623,7 @@ MIT License - See [LICENSE](../../LICENSE)
 
 ---
 
-**Version**: v8.4.37
+**Version**: v8.4.38
 **Maintainer**: CE.NET Team
 **Requires**: Claude Code >= 2.1.311, ace-cli 4.4.7 pinned in package.json (@ace-sdk/core >= 3.12.1; installed with the plugin; a global ace-cli >= the pin is an untested fallback), Python >= 3.10 for the learn queue helper (Ubuntu 22.04+, Debian 12+, Homebrew/pyenv; the macOS system 3.9 is not enough: the detached learn and the queue need it). Windows not supported (WSL2 works).
 **Architecture**: mod + Python learn-queue helper + CLI/engine (no MCP)

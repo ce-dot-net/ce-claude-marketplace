@@ -1,4 +1,5 @@
 // turn.start / turn.complete: task anchors, the learn (Haiku self-eval, F-080 credit, detached launcher), abstain/reap.
+import { deepRedact, redactSafe } from '../lib/redact'
 import { localValue, readText, rm, run, writePrivate, readJson } from '../io/fs'
 import { interpreter } from '../io/python'
 import { healthMeta } from '../io/health'
@@ -795,6 +796,12 @@ export async function endDeferred($: any, L: Load, s: Sess): Promise<void> {
 }
 // session.start: a stored deferred task of THIS project is learned once, claimed by a rename first (`mv -n` exits 0 on macOS also when it moved nothing: the result is
 // checked). Unreadable, older than 7 days, switched off = dropped and counted; a claim left behind for over an hour (a killed start) is dropped and counted too.
+// a stored step is cleaned again before it leaves: its action and result through redactSafe, its input and output through deepRedact (today's rules, the
+// home folder included; a record written by an older version had neither)
+const recleanText = (x: any) => !x || typeof x !== 'object' ? x : { ...x, ...Object.fromEntries(['text', 'head', 'full', 'answer_end'].filter(k => typeof x[k] === 'string').map(k => [k, redactSafe(x[k])])) }
+const recleanTyped = (t: any) => !t || typeof t !== 'object' ? t : { ...t, ...(Array.isArray(t.entries) ? { entries: t.entries.map(recleanText) } : {}), ...(Array.isArray(t.records) ? { records: t.records.map(recleanText) } : {}) }
+const reclean = (r: any) => !r || typeof r !== 'object' ? r : { ...r, ...(typeof r.action === 'string' ? { action: redactSafe(r.action) } : {}),
+  ...(typeof r.result === 'string' ? { result: redactSafe(r.result) } : {}), ...('input' in r ? { input: deepRedact(r.input) } : {}), ...('output' in r ? { output: deepRedact(r.output) } : {}) }
 export const DEFERRED_MAX_AGE_MS = 7 * 86_400_000, CLAIM_STALE_MS = 3_600_000
 export async function recoverDeferred($: any, L: Load, s: Sess): Promise<void> {
   const dir = deferredDir(s)
@@ -819,12 +826,13 @@ export async function recoverDeferred($: any, L: Load, s: Sess): Promise<void> {
     const mv = await run($, ['/bin/mv', '-n', file, claim])
     if (!mv || mv.exitCode !== 0 || !(await $.fs.exists(claim)) || await $.fs.exists(file)) continue
     const state = { ...d.state }
+    for (const k of ['user_prompt', 'task_answer_end']) if (typeof state[k] === 'string') state[k] = redactSafe(state[k])  // 8.4.38: cleaned again
     delete state.rendered_context  // no re-insert of the old session's patterns after a compaction
     try {
       await writePrivate($, stateFile(s, 'main'), pyDumps(state))
       await clearTools($, L, s, 'main')
-      await writePrivate($, toolsFile(s, 'main'), d.tools.map((r: unknown) => pyDumps(r)).join('\n'))
-      await restoreTyped($, L, s, d.typed)
+      await writePrivate($, toolsFile(s, 'main'), d.tools.map((r: unknown) => pyDumps(reclean(r))).join('\n'))  // 8.4.38: cleaned again (a record of an older version)
+      await restoreTyped($, L, s, recleanTyped(d.typed))
       const from = typeof d.session_id === 'string' && d.session_id ? d.session_id : s.sessionId
       const stored = typeof d.answer === 'string' && d.answer ? cpSlice(d.answer, 4000) : undefined
       await learn($, L, { ...s, sessionId: from }, 'main', '', 'Stop', undefined, '', d.task, { follow: null }, { answer: stored })

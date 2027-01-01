@@ -42,7 +42,7 @@ pytestmark = [
 ]
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def live_env(tmp_path_factory):
     d = tmp_path_factory.mktemp("live")
     shutil.copy(str(E.REPO / ".claude" / "settings.json"), str(d / "settings.json"))

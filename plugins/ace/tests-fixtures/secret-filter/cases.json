@@ -1,5 +1,5 @@
 {
- "_doc": "secret-filter fixture (mod lib/redact.ts redact, shared-hooks/utils/redact.py redact): RECIPES, not values. A part is a literal string or {g, n}: r62/r64/rUP/rlow/rhex/rHEX n chars, uuid, b36s, rdig (n decimal digits), drawn from one xorshift32 stream (seed 2463534242) in this order: SECRETS first, then NORMAL, then pii.secrets, then pii.normal. secrets: text = pre + secret + post, the secret part must be gone after redact; normal: must stay byte-identical. pii (Round 13): secrets must be gone and labelled [redacted:<email|phone|iban>]; pii.normal must carry no PII label. Fake domains: random labels or reserved ones only; the only IBAN is the official example DE89 3704 0044 0532 0130 00.",
+ "_doc": "secret-filter fixture (mod lib/redact.ts redact, shared-hooks/utils/redact.py redact): RECIPES, not values. A part is a literal string or {g, n}: r62/r64/rUP/rlow/rhex/rHEX n chars, uuid, b36s, rdig (n decimal digits), drawn from one xorshift32 stream (seed 2463534242) in this order: SECRETS first, then NORMAL, then pii.secrets, then pii.normal. secrets: text = pre + secret + post, the secret part must be gone after redact; normal: must stay byte-identical. pii (Round 13): secrets must be gone and labelled [redacted:<email|phone|iban>]; pii.normal must carry no PII label. home (8.4.38): [input, expected, optional note] (an input equal to its expected stays readable: kept accounts, http(s) routes), no recipe parts (the stream is unchanged): a home folder is masked as <HOME> (lib/home.ts) after the secret rules; the /home/dev/... path moved here from normal. Fake domains: random labels or reserved ones only; the only IBAN is the official example DE89 3704 0044 0532 0130 00.",
  "secrets": [
   {
    "kind": "prefix:openai",
@@ -1218,9 +1218,6 @@
     "g": "rhex",
     "n": 64
    }
-  ],
-  [
-   "/home/dev/repos/github_com/ce-dot-net/ce-claude-marketplace/plugins/ace/mod/lib/trace.ts"
   ],
   [
    "data:image/png;base64,",
@@ -3906,5 +3903,144 @@
     "+4930.1234567"
    ]
   ]
- }
+ },
+ "home": [
+  [
+   "/home/dev/repos/github_com/ce-dot-net/ce-claude-marketplace/plugins/ace/mod/lib/trace.ts",
+   "<HOME>/repos/github_com/ce-dot-net/ce-claude-marketplace/plugins/ace/mod/lib/trace.ts"
+  ],
+  [
+   "/home/shared/x",
+   "/home/shared/x"
+  ],
+  [
+   "/Users/Shared/x",
+   "/Users/Shared/x"
+  ],
+  [
+   "/home/ubuntu/x",
+   "/home/ubuntu/x"
+  ],
+  [
+   "/home/ec2-user/x",
+   "/home/ec2-user/x"
+  ],
+  [
+   "/home/vagrant/x",
+   "/home/vagrant/x"
+  ],
+  [
+   "/home/linuxbrew/x",
+   "/home/linuxbrew/x"
+  ],
+  [
+   "/home/runner/work",
+   "/home/runner/work"
+  ],
+  [
+   "/home/runneradmin/x",
+   "/home/runneradmin/x"
+  ],
+  [
+   "/home/circleci/x",
+   "/home/circleci/x"
+  ],
+  [
+   "/home/vscode/x",
+   "/home/vscode/x"
+  ],
+  [
+   "/home/node/app",
+   "/home/node/app"
+  ],
+  [
+   "/home/app/x",
+   "/home/app/x"
+  ],
+  [
+   "/home/postgres/x",
+   "/home/postgres/x"
+  ],
+  [
+   "/home/jovyan/work",
+   "/home/jovyan/work"
+  ],
+  [
+   "/home/user/x",
+   "/home/user/x"
+  ],
+  [
+   "/home/git/x",
+   "/home/git/x"
+  ],
+  [
+   "/home/admin/x",
+   "/home/admin/x"
+  ],
+  [
+   "/home/deploy/x",
+   "/home/deploy/x"
+  ],
+  [
+   "/home/www-data/x",
+   "/home/www-data/x"
+  ],
+  [
+   "/home/root/x",
+   "/home/root/x"
+  ],
+  [
+   "/home/1000/x",
+   "/home/1000/x"
+  ],
+  [
+   "C:\\Users\\Public\\x",
+   "C:\\Users\\Public\\x"
+  ],
+  [
+   "C:\\Users\\Default User\\x",
+   "C:\\Users\\Default User\\x"
+  ],
+  [
+   "C:\\Users\\All Users\\x",
+   "C:\\Users\\All Users\\x"
+  ],
+  [
+   "https://h.test:8080/Users/alice/x",
+   "https://h.test:8080/Users/alice/x"
+  ],
+  [
+   "https://site/home/feed",
+   "https://site/home/feed"
+  ],
+  [
+   "HTTPS://H.TEST/Users/alice/x",
+   "HTTPS://H.TEST/Users/alice/x"
+  ],
+  [
+   "{\"u\": \"https:\\/\\/h.test\\/Users\\/alice\\/x\"}",
+   "{\"u\": \"https:\\/\\/h.test\\/Users\\/alice\\/x\"}"
+  ],
+  [
+   "https://h.test/a?next=/home/alice/x",
+   "https://h.test/a?next=<HOME>/x"
+  ],
+  [
+   "https://h.test/a#/Users/alice/x",
+   "https://h.test/a#<HOME>/x",
+   "note: a path after # is plain text and masked; the server keeps it today and follows in its next change (server follows)"
+  ],
+  [
+   "http://localhost:5173/@fs/Users/alice/app/x.ts",
+   "http://[redacted]@fs<HOME>/app/x.ts"
+  ],
+  [
+   "see @/home/alice/x",
+   "see @<HOME>/x"
+  ],
+  [
+   "src/home/alice/x",
+   "src/home/alice/x"
+  ]
+ ]
 }

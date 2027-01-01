@@ -5,10 +5,9 @@ import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { classify } from '../context/index.ts'
 import { MAX_REPROBES, REPROBE_EVERY_MS, REPROBE_MS, RECOVERED_LINE } from '../handlers/context.ts'
-import { SID, cliOf, host, submit } from './helpers.ts'
+import { SID, cliOf, host, submit, tick } from './helpers.ts'
 
 const start = ($: any) => $.session.start({ cwd: '/proj', surface: null, isInteractive: false } as any)
-const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2)) }
 const statusRuns = (h: any) => h.runs.filter((r: any) => cliOf(r.argv)?.[0] === 'status').length
 const BAD = { exitCode: 1, stderr: '{"level":"error","message":"{\\"error\\":\\"Server error (502): Bad Gateway\\"}"}' }
 const OK = { exitCode: 0, stdout: '{"playbook":{"total_patterns":1}}' }

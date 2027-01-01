@@ -1,9 +1,11 @@
 // stale_check (log only): names in the injected lessons vs the task's start HEAD. Real-repo git: tests/test_stale_check.py.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
-import { SID, done, host, mainTask, spawn, submit } from './helpers.ts'
+import { SID, done, drain, host as host0, mainTask, spawn, submit, until } from './helpers.ts'
 import { lessonNames, staleCheck } from '../lib/stale.ts'
 
+// the injected clock: the check's own bound (300 ms, 3 s) fires only when a test moves it, and no real timer of a finished check holds a later drain
+const host = (on: any, o: any) => host0(on, { ...o, mockClock: true })
 const lesson = (id: string, content: string) => ({ id, content, section: 's', confidence: 0.5, match_factors: { bandit_rank: 1, semantic_score: 0.5, retrieval_log_id: 7 } })
 const LESSONS = [
   lesson('ctx-1000000001-aaaa', 'Edit src/kept.py and call `keptFunc()` there.'),
@@ -160,10 +162,10 @@ for (const [where, opts, budget] of [['a learn the turn waits for', {}, 300], ['
     const h = host(on, { search: SEARCH, git: answer, ...opts })
     await mainTask($, h)
     await done($)
-    for (let k = 0; k < 50 && !h.runs.some((r: any) => r.argv.includes('--is-shallow-repository')); k++) await new Promise(r => setTimeout(r, 5))
+    await until('the first git call of the stale check', () => h.runs.some((r: any) => r.argv.includes('--is-shallow-repository')))
     expect(h.runs.find((r: any) => r.argv.includes('--is-shallow-repository'))?.timeoutMs).toBe(budget)
     // the self-eval learn is detached (nobody waits for it): the test waits for its dispatch, or the learn runs on past the test's end and its rows hit a closed host
-    for (let k = 0; k < 400 && !h.rows().some((r: any) => r.event === 'learn_dispatched'); k++) await new Promise(r => setTimeout(r, 10))
+    await until('a learn_dispatched row', () => h.rows().some((r: any) => r.event === 'learn_dispatched'))
   })
 test('staleCheck: the budget is the caller\'s', async () => {
   const f = fake(gitAll, 90)
@@ -174,13 +176,15 @@ test('staleCheck: the budget is the caller\'s', async () => {
 test('session end while the check still runs: the learn goes out, with reason exit, and nobody waits for the check', async ($, on) => {
   let free!: (v: string) => void
   const held = new Promise<string>(r => { free = r })
-  const h = host(on, { search: SEARCH, selfEval: true, git: a => a.includes('ls-tree') ? held : answer(a) })
+  const h = host(on, { search: SEARCH, selfEval: true, git: (a: string[]) => a.includes('ls-tree') ? held : answer(a) })
   await mainTask($, h)
   await done($)
-  for (let k = 0; k < 100 && !h.runs.some((r: any) => r.argv.includes('ls-tree')); k++) await new Promise(r => setTimeout(r, 5))
-  await new Promise(r => setTimeout(r, 50))  // the self-eval (failing model) has answered: the learn waits for the check
+  await until('the self-eval asked and the check in its ls-tree call', () => h.modelCalls.length > 0 && h.runs.some((r: any) => r.argv.includes('ls-tree')))
+  await drain()  // the self-eval (failing model) has answered: the learn waits for the check
   expect(h.learns().length).toBe(0)
-  await $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)
+  let ended = false
+  const end = $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any).then(() => { ended = true })
+  await until('the session end, with the check still running,', () => ended); await end
   const at = h.learns().length
   free('src/kept.py\0')
   expect(at).toBe(1)
@@ -193,8 +197,12 @@ for (const hang of ['--is-shallow-repository', 'ls-tree', 'log'])
     const f = fake(gitAll)
     const real = f.$.process.run
     f.$.process.run = (argv: string[], init: any) => argv.includes(hang) ? new Promise<any>(() => {}) : real(argv, init)
-    let waited = 0
-    ;(f.$.clock as any).sleep = (ms: number) => { waited = ms; return new Promise<void>(r => setTimeout(r, 20)) }
-    const r: any = await staleCheck(f.$, {}, '/p', 'h', ['x'], MANY, 'task', 300)
+    let waited = 0, ring: (() => void) | undefined, back = false
+    ;(f.$.clock as any).sleep = (ms: number) => { waited = ms; return new Promise<void>(r => { ring = r }) }
+    const check = staleCheck(f.$, {}, '/p', 'h', ['x'], MANY, 'task', 300).then(r => { back = true; return r })
+    await until('the budget timer', () => !!ring); await drain()
+    expect(back).toBe(false)  // git hangs and the budget is not over
+    ring!(); await until('the check, its budget over,', () => back)
+    const r: any = await check
     expect([r.reason, r.capped, r.lessons_checked, r.gone_ids, r.head_from, waited]).toEqual(['timeout', true, 1, [], 'task', 300])
   })
