@@ -170,5 +170,7 @@ test('rule 6: attributes, blanks in the tags, a secret name attribute, several l
     [`<password>${V}`, ['<password>']],
     [`<password>\n\n${V}\nnext`, ['<password>']],
   ])).toEqual([])
-  expect(unchanged(['<string name="app_name">Shop</string>', '<password/>', '<string name="api_key"></string>'])).toEqual([])
+  expect(unchanged(['<string name="app_name">Shop</string>', '<password/>'])).toEqual([])
+  expect(redact('<string name="api_key"></string>')).toBe('<string name="api_key"></string>')  // (cleanName hid its parts already)
+  for (const t of ['use <password> here', 'echo "DB_CONN=<password>"']) expect(redact(t)).toBe(t)  // a placeholder in prose
 })

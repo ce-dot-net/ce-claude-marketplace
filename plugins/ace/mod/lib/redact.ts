@@ -1196,13 +1196,48 @@ function attrSpans(t: string): [number, number][] {
   }
   return out
 }
-// 8.4.40 (pass 2): an XML element named for a secret holding the value on one line: '<password><v></password>', '<ns:ApiKey><v></ns:ApiKey>' (the
-// name after a namespace prefix is read by secretKey). The value is the text up to the next '<'; a scan from a '<' never passes the next '<' (linear).
-const XML_ELEMENT = /<([A-Za-z_][A-Za-z0-9_.:-]{0,63})>([^<\n]+)<\/\1>/dg
+// 8.4.40 (pass 2): the text of an XML element named for a secret: '<password><v></password>', '<ns:ApiKey>..', '<password type="x">..', '<string name="api_key">..'
+// (the element name after a namespace prefix, or a key / name attribute value, is a secret name: secretKey). The open tag is read with attrSpans'
+// attribute scanner (a '>' inside a quoted attribute is no tag end); the text runs to the matching close tag '</name' (line breaks and CDATA
+// included) when it starts within CLOSE_MAX characters; without one it fails closed: to the end of the line, or when the rest of the line is blank, the
+// first non-empty line below (not after a lone '<', a close tag, or a blank, quote or punctuation right after the open tag: an empty element or a placeholder). The next close tag of each name is cached (one forward search per name: linear).
+const CLOSE_MAX = 65536
+const TAG_END = /[ \t\r\n]*>/y
 function elementSpans(t: string): [number, number][] {
   const out: [number, number][] = []
-  if (!t.includes('</')) return out
-  for (const m of t.matchAll(XML_ELEMENT)) { const n = m[1]!; if (secretKey(n.slice(n.lastIndexOf(':') + 1))) out.push(m.indices![2]! as [number, number]) }
+  if (!t.includes('<')) return out
+  const open = new RegExp(TAG_OPEN.source, 'g'), attr = new RegExp(TAG_ATTR.source, 'dy'), end = new RegExp(TAG_END.source, 'y')
+  const closeAt = new Map<string, number>()  // the first '</name' at or after the last searched position (-1: none left)
+  for (let m; (m = open.exec(t)); ) {
+    const name = m[0].slice(1)
+    let at = m.index + m[0].length, secret = secretKey(name.slice(name.lastIndexOf(':') + 1))
+    for (let k = 0; k < 64; k++) {
+      attr.lastIndex = at
+      const a = attr.exec(t)
+      if (!a) break
+      at = attr.lastIndex
+      const n = a[1]!.toLowerCase(), v = a[2] ?? a[3] ?? a[4] ?? ''
+      if (!secret && (n === 'key' || n === 'name') && v && v.length <= 128 && secretKey(v)) secret = true
+    }
+    end.lastIndex = at
+    if (!secret || !end.test(t)) { open.lastIndex = Math.max(at, m.index + 1); continue }
+    const s0 = end.lastIndex
+    let c = closeAt.get(name)
+    if (c === undefined || (c >= 0 && c < s0)) { c = s0; for (;;) { c = t.indexOf('</' + name, c); if (c < 0 || /[\s>]/.test(t[c + 2 + name.length] ?? '')) break; c++ } closeAt.set(name, c) }
+    let e: number
+    if (c >= 0 && c - s0 <= CLOSE_MAX) e = c
+    else {  // no close tag: fail closed
+      let l = t.indexOf('\n', s0); if (l < 0) l = t.length
+      e = l
+      const rest = t.slice(s0, l).trim()
+      // an empty element cut by a path split (lib/clean.ts cleanName: '<password><' + '/password>'), or a placeholder in prose ('use <password> here',
+      // 'DB_CONN=<password>"'): a blank, quote or punctuation right after the tag; the value is read only right after it or on the next non-empty line
+      if (rest === '<' || rest.startsWith('</') || (rest && !/[\p{L}\p{N}<]/u.test(t[s0]!))) e = s0
+      else if (!rest) { let i = l; while (i < t.length && /\s/.test(t[i]!)) i++; const n2 = t.indexOf('\n', i); e = i < t.length ? (n2 < 0 ? t.length : n2) : l }
+    }
+    if (t.slice(s0, e).trim()) out.push([s0, e])
+    open.lastIndex = Math.max(e, s0)
+  }
   return out
 }
 // 8.4.40 (pass 2): a subscript assignment with a secret-named quoted key, on any receiver: 'os.environ["API_KEY"] = "<v>"', 'headers["X-Api-Key"] = "<v>"',
