@@ -91,3 +91,10 @@ test('a random letters-only name before =key stays hidden; word-shaped names sta
   for (const t of [`/a?${R}=key`, `KEY_${R}=keys/`, `/a?${r}=key`]) for (const [n, f] of TEXT) expect([n, t, f(t).includes(R.slice(0, 8)) || f(t).includes(r.slice(0, 8))]).toEqual([n, t, false])
   expect(unchanged(['GET /api/users?sort=key&order=asc', '/a?orderBy=key', 'KEY_DIR=keys/', 'export KEY_DIR=keys/', 'GET /v1/items?by=keys#top'])).toEqual([])
 })
+
+// point 4, follow-up: a boolean and a reference to another setting are no literal secret either ('true', '${db.password}', '$(ApiKey)')
+test('booleans and setting references behind a secret name stay readable', () => {
+  expect(unchanged(['<add key="RequirePasswordReset" value="true" />', '<property name="password" value="${db.password}"/>', '<Foo name="apiKey" value="$(ApiKey)"/>',
+    'cfg["use_token"] = "false"', 'h["password"] = "${DB_PASSWORD}"'])).toEqual([])
+  expect(hidden([`<property name="password" value="\${${V}}x"/>`, `<add key="ApiKey" value="true${V}" />`])).toEqual([])
+})
