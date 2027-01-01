@@ -78,10 +78,16 @@ function aliasCall(s: string, end: number, b: string): boolean {
   WHOLE_ARG.lastIndex = end
   if (WHOLE_ARG.exec(s)?.[1] !== call[1]) return false
   const after = s.slice(WHOLE_ARG.lastIndex, WHOLE_ARG.lastIndex + 16)
-  return call[0].includes('(') ? /^\s*[,)]/.test(after) : /^[ \t]*(?:;|\r?\n|$)/.test(after)
+  return call[0].includes('(') ? /^\s*[,)]/.test(after) : sticky(STATEMENT_END, s, WHOLE_ARG.lastIndex)
 }
-// a real import or export statement up to its from '@ (also a multi-line import's closing } from '@): prose with "from" is none
-const REAL_IMPORT = /(?:^[ \t]*(?:\\{0,3}["'\x60])?|;[ \t]*)(?:import|export)[\s{*][^;]*from[ \t]{1,8}\\{0,3}["'\x60]@{1,2}$|^[ \t]*\}[ \t]*from[ \t]{1,8}\\{0,3}["'\x60]@{1,2}$/
+// a real import or export statement up to its from '@ (also a multi-line import's closing } from '@): prose with "from" is none. The clause is
+// the grammar's: optional type, then comma-separated items, each an identifier, * (as identifier) or a { ... } list
+const ID = String.raw`[\p{L}_$][\p{L}\p{N}_$]{0,63}`
+const ITEM = String.raw`(?:\{[^{};]{0,400}\}|\*(?:\s{1,8}as\s{1,8}${ID})?|${ID})`
+const FROM_OPEN = String.raw`from[ \t]{1,8}\\{0,3}["'\x60]@{1,2}$`
+const REAL_IMPORT = new RegExp(String.raw`(?:^[ \t]*(?:\\{0,3}["'\x60])?|;[ \t]*)(?:import|export)\s{1,8}(?:type\s{1,8})?${ITEM}(?:\s{0,8},\s{0,8}${ITEM}){0,16}\s{0,8}${FROM_OPEN}|^[ \t]*\}[ \t]*${FROM_OPEN}`, 'u')
+// behind a from '...' or a bare import '...': blanks, then ; or a line break or the real end of the text (not the end of a short look-ahead)
+const STATEMENT_END = /[ \t]{0,16}(?:;|\r?\n|$)/y
 function keptRoute(s: string, m0: string, at: number, b: string): boolean {
   if (!m0.replace(/^[\\/]+/, '').startsWith('home') || /[\s"'\x60]/.test(m0)) return false  // a name of several words is no route
   if (aliasCall(s, at + m0.length, b)) return true
@@ -94,8 +100,9 @@ function keptRoute(s: string, m0: string, at: number, b: string): boolean {
   // the argument must end at the closing quote: only blanks and then ) or , (a call, require()), ; or the line end (from '...'), } (href={'...'})
   const after = s.slice(WHOLE_ARG.lastIndex, WHOLE_ARG.lastIndex + 16)
   if (imp && slot[0].startsWith('from')) {
-    const ls = s.lastIndexOf('\n', at - 1) + 1
-    return at - ls <= 512 && REAL_IMPORT.test(s.slice(ls, at)) && /^[ \t]*(?:;|\r?\n|$)/.test(after)
+    const w = before(s, at, 513), nl = w.lastIndexOf('\n')  // the line, read at most 512 characters back
+    if (nl < 0 && at > 512) return false
+    return REAL_IMPORT.test(w.slice(nl + 1)) && sticky(STATEMENT_END, s, WHOLE_ARG.lastIndex)
   }
   if (!href) return /^\s*[,)]/.test(after)
   return !/\{\s*\\{0,3}["'\x60]$/.test(slot[0]) || /^\s*\}/.test(after)
