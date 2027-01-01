@@ -40,3 +40,17 @@ test('rule 1: other -p flags and a login without -p stay as they are', () => {
   expect(unchanged(['docker run -p 8080:80 nginx', 'docker compose -p shop up -d',
     'docker login registry.example.test', 'podman run -p 5432:5432 db', 'npm login -p'])).toEqual([])
 })
+
+// rule 2: a value attribute whose sibling key / name attribute is a secret name (either order)
+test('rule 2: <add key="<secret name>" value="<v>" /> hides the value', () => {
+  expect(hidden([
+    [`<add key="ConnectionPassword" value="${V}" />`, ['<add key="ConnectionPassword" value="', '" />']],
+    [`<add name="ApiKey" value="${V}"/>`, ['<add name="ApiKey" value="']],
+    [`<add value='${V}' key='ClientSecret' />`, ["<add value='", "' key='ClientSecret' />"]],
+    [`  <add key = "DbToken"  value = "${V}" />`, ['<add key = "DbToken"']],
+  ])).toEqual([])
+})
+test('rule 2: a plain key keeps its value, an empty value stays empty', () => {
+  expect(unchanged(['<add key="Timeout" value="30" />', '<add key="BaseUrl" value="https://h.test/a" />'])).toEqual([])
+  expect(redact('<add key="ConnectionPassword" value="" />')).toBe('<add key="ConnectionPassword" value="" />')
+})
