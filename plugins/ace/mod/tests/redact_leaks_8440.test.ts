@@ -158,3 +158,17 @@ test('rule 8: a read, a comparison and a plain key stay as they are', () => {
   expect(unchanged(['headers["X-Request-Id"] = "abc-123"'])).toEqual([])
   for (const t of ['print(headers["X-Api-Key"])', 'if h["token"] === "x"', 'd["token"] => 1']) { expect(redact(t)).toBe(t); expect(redactSafe(t)).toBe(t) }
 })
+// (the open tag with attributes or a blank was hidden already with the tag's rest: the prose rule reads 'password ' before it)
+test('rule 6: attributes, blanks in the tags, a secret name attribute, several lines, CDATA and a missing close tag do not spare the value', () => {
+  expect(hidden([
+    [`<password type="plain">${V}</password>`, []],
+    [`<password >${V}</password >`, []],
+    [`<password note="a>b">${V}</password>`, []],
+    [`<string name="api_key">${V}</string>`, ['<string name="api_key">', '</string>']],
+    [`<password>\n  ${V}\n</password>`, ['<password>', '</password>']],
+    [`<password><![CDATA[${V}]]></password>`, ['<password>']],
+    [`<password>${V}`, ['<password>']],
+    [`<password>\n\n${V}\nnext`, ['<password>']],
+  ])).toEqual([])
+  expect(unchanged(['<string name="app_name">Shop</string>', '<password/>', '<string name="api_key"></string>'])).toEqual([])
+})
