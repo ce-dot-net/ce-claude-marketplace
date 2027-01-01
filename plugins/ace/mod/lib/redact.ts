@@ -1149,6 +1149,26 @@ function netrcSpans(t: string): [number, number][] {
   for (let m; (m = NETRC_LINES.exec(t)); ) out.push([m.index + m[1]!.length, m.index + m[0].length])
   return out
 }
+// 8.4.40 (pass 2): a value attribute whose sibling key / name attribute is a secret name (secretKey), in either order: '<add key="ConnectionPassword"
+// value="<v>" />', '<add value="<v>" name="ApiKey"/>'. The value goes to its closing quote (none on the line: to the line end). Names are at most 128
+// characters, a value before its name at most 512; each scan resumes after the value (linear).
+const KEY_ATTR = /\b(?:key|name)[ \t]*=[ \t]*(["'])([^"'\n<>]{1,128})\1[ \t]+value[ \t]*=[ \t]*(["'])/gi
+const VALUE_ATTR = /\bvalue[ \t]*=[ \t]*(["'])([^"'\n]{1,512})\1[ \t]+(?:key|name)[ \t]*=[ \t]*(["'])([^"'\n<>]{1,128})\3/dgi
+function attrSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  if (!/value/i.test(t)) return out
+  KEY_ATTR.lastIndex = 0
+  for (let m; (m = KEY_ATTR.exec(t)); ) {
+    const a = m.index + m[0].length
+    let b = t.indexOf(m[3]!, a), e = t.indexOf('\n', a)
+    if (e < 0) e = t.length
+    if (b < 0 || b > e) b = e
+    if (b > a && secretKey(m[2]!)) out.push([a, b])
+    KEY_ATTR.lastIndex = Math.max(b, a)
+  }
+  for (const m of t.matchAll(VALUE_ATTR)) if (secretKey(m[4]!)) out.push(m.indices![2]! as [number, number])
+  return out
+}
 const isAlnumCh = (c: string | undefined) => c !== undefined && /[A-Za-z0-9]/.test(c)
 function urlAtSpans(t: string): [number, number][] {
   const out: [number, number][] = []
@@ -1389,7 +1409,7 @@ const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, 
 // output a window would be counted over text whose hidden stretch is already shortened to a label, and reach as far again past it. The sentence rule
 // likewise counts its 40 characters on the original only (a label shortens the gap); on pass 1's output it runs only when the original's spans
 // cannot be placed (union: sentenceW, fail closed)
-const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), pathLabelSpans(t), queryLabelSpans(t), gluedNameSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
+const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), attrSpans(t), pathLabelSpans(t), queryLabelSpans(t), gluedNameSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.

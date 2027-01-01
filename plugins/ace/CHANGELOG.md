@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Privacy
 
 - The value after `-p` of a registry login is hidden, as after `--password` (`docker login -u ci -p <value> registry` → `docker login -u ci -p [redacted]`; also podman, nerdctl, buildah, skopeo, oras, helm registry). `docker run -p 8080:80` stays.
+- A config value attribute next to a secret-named `key` or `name` attribute is hidden (`<add key="ConnectionPassword" value="<value>" />` → `value="[redacted]"`), in either order. `<add key="Timeout" value="30" />` stays.
 
 ## [8.4.39] - 2027-01-01
 
