@@ -894,8 +894,8 @@
     "mod/lib/redact_words.ts"
    ],
    "entry": [
-    "mod/lib/redact.ts:1430",
-    "mod/lib/redact.ts:1622"
+    "mod/lib/redact.ts:1470",
+    "mod/lib/redact.ts:1662"
    ],
    "called_by": [
     {
@@ -926,7 +926,7 @@
    "background": [],
    "on_path": "supports: every text on capture, write and find passes here first",
    "smell": [
-    "file over 1,000 lines: mod/lib/redact.ts:1631"
+    "file over 1,000 lines: mod/lib/redact.ts:1676"
    ],
    "unknown": [
     "coverage of the rules; only entry points and callers were read"
@@ -1316,6 +1316,7 @@
     "mod/tests/redact_848/redact_rules.ts",
     "mod/tests/redact_diff_848.test.ts",
     "mod/tests/redact_german_8422.test.ts",
+    "mod/tests/redact_glued_8439.test.ts",
     "mod/tests/redact_home_8438.test.ts",
     "mod/tests/redact_hostile.test.ts",
     "mod/tests/redact_keys.test.ts",

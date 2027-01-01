@@ -1,7 +1,7 @@
 // Text the person or the project supplies, cleaned before ace-cli sees it: redactSafe (the trace text's redaction), deepRedact for JSON
 // (key-aware: a value under a secret-named key, a {name|key, value} pair, a secret used as a key), and the number of values hidden.
 // Any change by the cleaning counts at least one hidden value (the stop never depends on a marker difference).
-import { CONTROL_MARK, deepRedact, PATH_EXT, pathLabelSpans1, redactSafe, redactSafeCore } from './redact'
+import { CONTROL_MARK, deepRedact, PATH_EXT, pathLabelSpans1, redactSafe, redactSafeCore, redactSafeCore37 } from './redact'
 import { maskHome } from './home'
 
 const MARK = /\[redacted/g
@@ -33,7 +33,10 @@ export const cleanName = (n: string): string => maskHome(cleanName37(n))
 function cleanName37(n: string): string {
   let s = n
   for (const [a, b] of pathLabelSpans1(n).reverse()) s = s.slice(0, a) + '[redacted]' + s.slice(b)
-  const orig = n.split('/'), out = redactSafeCore(s).split('/').map(p => p.includes('[redacted') ? p : redactSafeCore(p))
+  // 8.4.39: a part is cleaned alone when 8.4.37's whole-path cleaning (redactSafeCore37) left it unmarked, so a value glued in a name that the
+  // whole-path cleaning now hides never spares the rest of its part from the part's own cleaning ('auth_<v>=<w>': the .env rule on the part alone)
+  const orig = n.split('/'), whole = redactSafeCore(s).split('/'), w37 = redactSafeCore37(s).split('/')
+  const out = whole.length === w37.length ? w37.map((p, i) => p.includes('[redacted') ? whole[i]! : redactSafeCore(p)) : whole.map(p => p.includes('[redacted') ? p : redactSafeCore(p))
   if (out.length !== orig.length) return out.join('/')
   return out.map((p, i) => { const x = PATH_EXT.exec(orig[i]!)?.[0]; return x && p !== orig[i] && !p.endsWith(x) ? p + x : p }).join('/')
 }

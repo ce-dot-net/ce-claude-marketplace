@@ -1102,6 +1102,46 @@ function queryLabelSpans(t: string): [number, number][] {
   }
   return out
 }
+// 8.4.39 (pass 2): a value glued to a label inside the NAME before '=' or ':' ('password.<v>:x', 'token_<v>: x', '<v>.password="..."'). The name is a run of
+// letters, marks, digits, '_', '.' and '-' right before an optional quote or '*' and a ':' or '=' (its last 256 characters); its pieces (split at '_', '.', '-')
+// of the glued-value shape go when the name without them is a secret name (secretKey: 8.4.37 hides the value after it). Glued-value shape: the prose
+// rule's shape (shapeOf: 8 or more characters, a digit, a letter, both cases), no label word inside, and either an end of two or more lower-case
+// letters right after a digit ('Hunter2xyz') or at least two digit runs with the entropy rule's class-switch rate ('Wq2Zm8Xt5Vb1'); so 'oauth2Client',
+// 'toBase64Url', 'sha256Hex', 'argon2idParams' stay. Only runs holding a whole ASCII piece of that shape are read (so dense key-word text costs
+// nothing more). A run right after '%' starts after its two hex digits ('%2Fs3BucketName'), one right after '[' or ';' after a colour code's
+// digits and 'm' (the reading with the control bytes deleted: '[32ms3BucketName'). Each run is read once;
+// secretKey is asked only when a piece has the shape (linear).
+const NAME_SEP = /["'*]{0,3}[ \t]*[:=]/y
+const GLUED_MAX = 256
+let gluedOn = true  // off only inside redactSafeCore37 (lib/clean.ts cleanName: which parts of a path are cleaned alone is decided as in 8.4.37)
+const gluedValue = (p: string) => shapeOf(p) && !labelRun(p) && (/[0-9][a-z]{2,}$/.test(p) || (classSwitches(p) >= SWITCH_MIN && (p.match(/[0-9]+/g)?.length ?? 0) >= 2))
+const GLUED_PIECE = /[A-Za-z0-9]{8,}/g
+const isNameCp = (c: string | undefined) => c !== undefined && /[\p{L}\p{M}\p{Nd}_.-]/u.test(c)
+const isPieceCp = (c: string | undefined) => c !== undefined && /[\p{L}\p{M}\p{Nd}]/u.test(c)
+function gluedNameSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  if (!gluedOn || !/[:=]/.test(t)) return out
+  // only a run that holds a whole piece of the glued-value shape is read: each run's bounds are found once (its first such piece), so linear
+  let rs = -1, e = -1
+  for (const c of t.matchAll(GLUED_PIECE)) {
+    const pa = c.index, pb = pa + c[0].length
+    if (pa < e || isPieceCp(t[pa - 1]) || isPieceCp(t[pb]) || !gluedValue(c[0])) continue
+    for (rs = pa; isNameCp(t[rs - 1]); ) rs--
+    for (e = pb; isNameCp(t[e]); ) e++
+    NAME_SEP.lastIndex = e
+    if (!NAME_SEP.test(t)) continue
+    // pieces of the name with their offsets; a name cut at 256 characters drops its first, partial piece
+    const run = t.slice(rs, e)
+    const s = rs + (t[rs - 1] === '%' && /^[0-9A-Fa-f]{2}/.test(run) ? 2 : /[[;]/.test(t[rs - 1] ?? '') ? (/^[0-9]+m/.exec(run)?.[0].length ?? 0) : 0), a = Math.max(s, e - GLUED_MAX), ps: [number, number][] = []
+    for (let i = a, j = a; j <= e; j++) if (j === e || '._-'.includes(t[j]!)) { if (j > i && (i > s || a === s)) ps.push([i, j]); i = j + 1 }
+    const val = ps.map(([x, y]) => gluedValue(t.slice(x, y)))
+    if (!val.includes(true)) continue
+    let rest = ''
+    ps.forEach(([x, y], k) => { if (!val[k]) rest += (rest ? t[x - 1] : '') + t.slice(x, y) })
+    if (/\p{L}/u.test(rest) && secretKey(rest)) out.push(...ps.filter((_, k) => val[k]))
+  }
+  return out
+}
 // C744 (pass 2): the multi-line .netrc entry whose lines carry a tool's line prefix (NETRC_LINES)
 function netrcSpans(t: string): [number, number][] {
   const out: [number, number][] = []
@@ -1349,7 +1389,7 @@ const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, 
 // output a window would be counted over text whose hidden stretch is already shortened to a label, and reach as far again past it. The sentence rule
 // likewise counts its 40 characters on the original only (a label shortens the gap); on pass 1's output it runs only when the original's spans
 // cannot be placed (union: sentenceW, fail closed)
-const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), pathLabelSpans(t), queryLabelSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
+const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), pathLabelSpans(t), queryLabelSpans(t), gluedNameSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.
@@ -1467,7 +1507,7 @@ export function redactPass1(text: string): string {
 export const secretKeyCache = new Map<string, boolean>()
 export const secretKey = (k: string) => {
   let v = secretKeyCache.get(k)
-  if (v === undefined) { v = redactCore(`${k}=x`) !== `${k}=x`; if (secretKeyCache.size < 10_000) secretKeyCache.set(k, v) }
+  if (v === undefined) { v = redactCore(`${k}=x`) !== `${k}=x`; if (secretKeyCache.size < 10_000 && gluedOn) secretKeyCache.set(k, v) }
   return v
 }
 // Pass 1 (8.4.8's behaviour): a secret name by 8.4.8's vocabulary only (8.4.8's redact = pass 1); name / value pairs and deepRedactPass1 use it.
@@ -1624,6 +1664,11 @@ export function redactSafe<T>(text: T): T {
   return maskHome(redactSafeCore(text))  as any  // 8.4.38: then the home folder as <HOME>
 }
 // 8.4.37's redactSafe (the rules alone; a control at a home still refuses): lib/clean.ts cleanName cleans a path part by part with it, then masks once
+// redactSafeCore without the 8.4.39 glued-name rule (gluedNameSpans): lib/clean.ts cleanName decides with it which parts of a path are cleaned alone
+export function redactSafeCore37(text: string): string {
+  gluedOn = false
+  try { return redactSafeCore(text) } finally { gluedOn = true }
+}
 export function redactSafeCore(text: string): string {
   if (!text) return text
   const c = controlReadings(text)
