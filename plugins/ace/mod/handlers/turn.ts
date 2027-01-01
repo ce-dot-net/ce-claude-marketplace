@@ -160,6 +160,8 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   if (!sinkSet) await noteDeadAuth($, s, L)
   const park = !sinkSet && await authHeld($, s)
   const playbook: string[] = state.pattern_ids ?? []
+  // 8.4.39: an aborted sub-agent turn (bare) says nothing about any lesson: its trace carries no shown ids (playbook_used, stale_check); kept locally for the rows
+  const wireShown: string[] = partial?.bare ? [] : playbook
   const rlog: Record<string, number> = state.retrieval_log_ids ?? {}
   // §31: the label stored at render wins; without one (no search before this trace: a skipped prompt / spawn, a fork, a failed search)
   // the conversation's arm (server request 2026-11-02) through the ONE stage c path (conversationArm: the stored arm, or drawn once and
@@ -208,7 +210,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
   let se: SelfEvalOutcome | undefined  // the self-eval's outcome once it is known; dispatch snapshots it on its first line (unset = the session-end flush sent the learn first)
   let staleDone: object | undefined, leave!: () => void
   const left = new Promise<void>(r => { leave = r })  // session end: the learn stops waiting for the check
-  const stale = staleCheck($, L, s.cwd, state.start_head || parentHead || git?.commit_hash, playbook, state.pattern_contents ?? {}, headFrom,
+  const stale = staleCheck($, L, s.cwd, state.start_head || parentHead || git?.commit_hash, wireShown, state.pattern_contents ?? {}, headFrom,
     later ? BUDGET_MS : BUDGET_WAITED_MS).then(r => (staleDone = r))
 
   const dispatch = async (modelUsed: string[] | null): Promise<boolean> => {
@@ -270,11 +272,11 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     }
     if (key === 'main' && !park && !machine && !partial && !nonVoter && hook === 'Stop' && (await followupMode($, s)) !== 'off')  // 8.4.3: the follow-up target, only with the final record, only while follow-ups are on
       await writePrivate($, followupTargetFile(s), JSON.stringify({ target_retrieval_id: state.retrieval_id ?? null, applied_log_ids: wire, task_session_id: tsid ?? null, at: await $.clock.now() / 1000 })).catch(() => {})
-    const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: playbook, agentType,
+    const { trace, success, failed_steps, cap, textCaps } = buildTrace({ userPrompt: prompt, tools: recs, answer, playbookUsed: wireShown, agentType,
       tsid, continuationOf: cont && (!subCont || await isSent($, L, s, cont.task_session_id)) ? cont : undefined /* only a task whose trace was sent */, agentId, parentTaskId: state.parent_task_id, retrievalId: state.retrieval_id ?? undefined, forkOf: agentId ? state.fork_of_retrieval_id ?? undefined : undefined, appliedLogIds: applied, shownSearches: state.shown_searches, evidenceSource: source, followup, userMessages, partialDeferred: !!partial, doubleBookedWith: dbl, userMessagesOmitted: userMessages ? queued?.dropped : undefined,
       taskAnswerEnd: key === 'main' && !machine && state.task_answer_end && await taskAnswerEndOpen($, L, s) ? state.task_answer_end : undefined,  // 8.4.22: the gates again, now
       renderVariant: variant, renderControlPct: controlPct, conversationId: s.sessionId, git, textCap: textCapChars(await $.env.get('ACE_TEXT_HARD_CAP_CHARS')),
-      pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (playbook.length ? { reason: 'exit' } : undefined)),
+      pluginVersion: s.clientId.slice(s.clientId.lastIndexOf('/') + 1), modHealth: healthMeta(L), staleCheck: await Promise.race([stale, left]).then(() => staleDone ?? (wireShown.length ? { reason: 'exit' } : undefined)),
       // a continuation carries the origin fields of the task it continues (its record), never this load's (a reload knows no isInteractive)
       interactive: subCont ? orig?.interactive : L.interactive, taskOrigin: machine ?? (cont ? state.task_origin : undefined), ...(subCont ? { promptOrigin: orig?.prompt_origin, humanPromptCount: orig?.human_prompt_count } : await readOrigin($, s)), hardCap: hardCapBytes(await $.env.get('ACE_TRACE_HARD_CAP_BYTES')), fullSteps: await fullStepsEnabled($, s), legacySummaryCap })
     if (partial) await relLog($, s, { timestamp: await nowIso($), event: 'partial_trace_taken', session_id: s.sessionId, task_session_id: tsid ?? null, steps: recs.length, follow_up: !!follow && !umGate, user_messages: trace.user_messages?.length ?? 0, source: 'mod' }).catch(() => {})

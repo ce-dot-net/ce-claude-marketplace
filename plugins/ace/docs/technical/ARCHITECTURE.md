@@ -59,7 +59,7 @@ the number of failed steps, informational only, never deciding success. There is
 run sends a trace with an outcome (the mod sees aborts through `turn.complete` `isAborted` / `reason`, turn.ts; the classic
 chain sees no abort, Stop does not fire on one). Since 8.4.39 an aborted or errored SUB-AGENT turn that passes the
 partial-trace gate and the work gate goes once as a partial trace (`partial_deferred`, no `result.success`) without
-`retrieval_id`, `shown_by_retrieval` or applied ids; an aborted main turn sends nothing. PermissionDenied traces (`agent_type`
+`retrieval_id`, `shown_by_retrieval`, applied ids or shown ids (`playbook_used` empty, no `stale_check`); an aborted main turn sends nothing. PermissionDenied traces (`agent_type`
 `permission_gate`) stay `success: false` (`permission-gate-1`, `failed_steps: 0`, `denied_steps: 1`, `playbook_used: []`): a standalone denial is no task, `end-outcome-2` covers task traces only. The server stores `result` unchanged, and the trace
 reaches it unchanged via `ace-cli learn --transcript` / the engine, so the new key needs no SDK change.
 v8.0.0 to 8.1.2 sent `success = no step failed`: one grep without a match, one red test run in a TDD loop or one
