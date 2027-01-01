@@ -389,7 +389,7 @@ There is no `hooks/hooks.json`, no `scripts/*_wrapper.sh` shim and no Python hoo
 | tool.judge | `handlers/permission.ts` | the `permission_gate` trace of a classifier deny |
 | turn.complete | `handlers/turn.ts` | **the one learn of a turn** (main and subagent), once per turn |
 | classic.Stop / classic.SubagentStop | `handlers/classic.ts` | effort and the background-task deferral for that learn (only a running subagent/workflow whose id was not already running when the task began defers it: the ids seen at the earlier main turn end are the task's `before_running`, kept in `seen-running.json` in the session folder, and an unknown set or an entry without an id decides as before); not delivered on guarded seats (Team/Enterprise, managed settings) |
-| session.end | `handlers/session.ts` | removes the session dir unless a learn lock is fresh |
+| session.end | `handlers/session.ts` | stores a deferred task first (`deferred-partial/`, one `session_end_deferred` row: stored, gate_closed, nothing_deferred or error), then the waits and its learn; removes the session dir unless a learn lock is fresh |
 | command.run | `handlers/command.ts` | every `/ace-*` command (`commands/index.ts`, registered by `registerCommands`) |
 
 **Fired counters** (`io/parts.ts`, counts and names only, per-load memory): every registration above (a glob also under the concrete event)

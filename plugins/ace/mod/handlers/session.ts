@@ -1,4 +1,4 @@
-import { endDeferred, recoverDeferred } from './turn'
+import { learnDeferred, recoverDeferred, storeDeferred } from './turn'
 // session.start / session.end: the session and its marker at start; at the end the pending self-evals are flushed
 // and the session dir is removed unless a detached learn still holds its lock.
 import { countUnsent } from '../io/usermsg'
@@ -80,12 +80,18 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
   const unload = reason === 'unload'
   const createdHere = !!s && L.folderCreated === s.sdir
   const removes = FINAL_END.has(reason) || (reason === 'other' && L.interactive === false && createdHere)
+  // 8.4.39: the VERY FIRST step of a session ending: a deferred task goes to the deferred-partial store (one local write). All session.end hooks share the
+  // SessionEnd budget (1.5 s unless the user changes it) and the host skips a hook past it; its learn (learnDeferred, below) may be cut off, the next start
+  // recovers the file (recoverDeferred). SESSION (not at unload): a deferred task is not finished because the plugin reloads; its deferral is on disk.
+  const kept = s && !unload ? await storeDeferred($, L, s) : undefined
   // FIRST, before any step that can run into the host's bound: which end this is and what it intends (will_remove; kept_why only when it keeps the folder).
   // The input names no process or loop (SessionEndInput: reason, sessionId, resume only); interactive (session.start's isInteractive) and created_here
   // are what this load knows about itself. A final end's outcome is its own row, in the finally below.
   if (s) await relLog($, s, { timestamp: await nowIso($), event: 'session_end', reason, will_remove: removes,
     ...(removes ? {} : { kept_why: reason === 'other' && L.interactive === false ? 'not_created_here' : 'reason' }),
     had_folder: await $.fs.exists(s.sdir).catch(() => false), interactive: L.interactive ?? null, created_here: createdHere, session_id: s.sessionId, source: 'mod' }).catch(() => {})
+  // one text-free row per session ending: stored | gate_closed | nothing_deferred | error (the task id only where there is a task)
+  if (s && kept) await relLog($, s, { timestamp: await nowIso($), event: 'session_end_deferred', outcome: kept.outcome, ...(kept.task ? { task_session_id: kept.task } : {}), session_id: s.sessionId, source: 'mod' }).catch(() => {})
   let removed = false, keptWhy = 'error'
   try { try {
   // votes: nothing here, with no exception. A vote is in the trace queue from its cast on (io/vote.ts queueVote); the queue outlives the session
@@ -95,8 +101,8 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
     if (s) {
       // LOAD (also at unload): the pending action answer is held in this load's memory only
       await endPendingAtExit($, L, 4000).catch(() => {})  // a trigger-at-action answer still pending: its task_ended row + empty receipt (a running search: at most 4 s, as the receipt drain below)
-      // SESSION (not at unload): a deferred task is not finished because the plugin reloads; its deferral is on disk
-      if (!unload) await endDeferred($, L, s).catch(() => {})  // 8.4.21: a deferred task is learned as a partial trace (stored for the next start if it fails)
+      // SESSION (not at unload): the task stored first (above) is learned as a partial trace; a failed or cut-off learn leaves its file for the next start
+      if (kept) await learnDeferred($, L, s, kept).catch(() => {})  // 8.4.21
       // SESSION (not at unload): the typed texts stay in their buffer for a later task of this conversation
       if (!unload) await countUnsent($, s).catch(() => {})  // 8.4.21: typed texts that never travelled are counted
       // LOAD (also at unload): mod-ended says this load ended cleanly (no false crash notice for a re-enable after 10 min); the next load's register() resets it
@@ -148,6 +154,7 @@ export async function sessionEnd($: HookArgs<'session.end'>[0], L: Load, e: Hook
   // LOAD (also at unload): this load's memory
   L.tools.clear(); L.toolBytes?.clear(); L.toolBudgetFull?.clear(); L.turnAnchor.clear(); L.spawnPrompts.clear(); L.late.clear(); L.agentTypes.clear(); L.earlyStart.clear()
   L.sess = null
+  L.lastBoundTask = undefined  // 8.4.39: the session's last bound task goes with the session
   L.reprobeGen++  // 8.2.4: stops a server_error re-probe chain
   return next(e)
 }

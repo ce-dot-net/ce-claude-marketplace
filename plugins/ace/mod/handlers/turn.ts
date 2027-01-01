@@ -496,6 +496,7 @@ export async function turnStart($: HookArgs<'turn.start'>[0], L: Load, e: HookAr
       if (anchor && anchor === L.midTurnTask) { const s0 = await ensure($, L), cur = s0 && await readSeen($, L, s0).catch(() => undefined); if (s0 && cur) await updateState($, L, s0, 'main', { before: cur, expectTask: anchor }) }
       L.midTurnTask = undefined
       L.turnAnchor.set(e.turnId, anchor as string | null)
+      if (anchor) L.lastBoundTask = anchor as string  // 8.4.39: the no_state turn_end row names it (last_bound_task_id)
       { const f = L.turnAnchorFrom ??= new Map(); if (f.size > 500) f.clear(); f.set(e.turnId, from) }
       // a turn bound to nothing: why, for its turn_end row (the prompt said it; a load that never heard the prompt reads the turn's text)
       if (anchor === null) { const w = L.turnWhy ??= new Map(); if (w.size > 500) w.clear(); w.set(e.turnId, L.pendingWhy ?? (wakeKind(e.text) === 'none' ? 'not_a_wake' : 'no_record')) }
@@ -583,7 +584,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
   // cleared (the turn's steps are dropped). reason, when cleared (and aborted on a deferred task's aborted turn, which keeps the deferral): not_a_wake (a turn that opens no task: a short reply, a reminder-only line),
   // no_record (a wake whose prompt this load never heard, so no stretch was made), disabled, aborted, anchor_mismatch (a turn bound to another task than the
   // one on disk), no_state (the turn's task state is already gone: reaped, or a sub-agent no hook anchored), error (the hook threw before its row was set)
-  let te: { task_session_id: string | null; attached: 'own' | 'deferred' | 'open_state' | 'machine_stretch' | 'continuation' | 'cleared'; tools: number; continuation_seq?: number; reason?: string; foreign_running?: number; bg_rule?: 'own' | 'no_before' | 'no_id' | 'no_task' } | undefined
+  let te: { task_session_id: string | null; attached: 'own' | 'deferred' | 'open_state' | 'machine_stretch' | 'continuation' | 'cleared'; tools: number; continuation_seq?: number; reason?: string; last_bound_task_id?: string | null; foreign_running?: number; bg_rule?: 'own' | 'no_before' | 'no_id' | 'no_task' } | undefined
   let foreignRunning = 0, bgRule: 'own' | 'no_before' | 'no_id' | 'no_task' | undefined
   const seqOf = (st: any) => { const c = continuationOf(st); return c ? { continuation_seq: c.seq } : {} }
   // a task's own turn: a main machine stretch says machine_stretch, a woken sub-agent continuation, anything else own
@@ -697,7 +698,7 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
         const noState = state ? undefined : { anchor_from: anchorFrom, anchor_deferred: (L.deferred ?? (await readText($, deferFile(s)))?.trim()) === anchor,
           session_dir_recreated: e.turnId !== undefined && L.folderTurn === e.turnId }
         await clearDeferred($, L, s)
-        te = !state ? { task_session_id: anchor ?? null, attached: 'cleared', tools, reason: 'no_state' }
+        te = !state ? { task_session_id: anchor ?? null, attached: 'cleared', tools, reason: 'no_state', last_bound_task_id: L.lastBoundTask ?? null }
           : { task_session_id: anchor ?? null, attached: wasDeferred ? 'deferred' : ownOf(state, true), tools, ...seqOf(state) }
         if ((await learn($, L, s, 'main', e.answer, 'Stop', undefined, undefined, anchor ?? null, undefined, wasDeferred ? { answer: stored } : undefined, noState)) === true) line = learnLine(review)
       }
@@ -709,7 +710,8 @@ export async function turnComplete($: HookArgs<'turn.complete'>[0], L: Load, e: 
       const aborted = e.reason !== 'answer' || e.isAborted
       te = aborted ? { task_session_id: st?.task_session_id ?? null, attached: 'cleared', tools, reason: 'aborted' }
         : st ? { task_session_id: st.task_session_id ?? null, attached: ownOf(st, false), tools, ...seqOf(st) }
-        : { task_session_id: null, attached: 'cleared', tools, reason: await disabled($, s) ? 'disabled' : 'no_state' }
+        : await disabled($, s) ? { task_session_id: null, attached: 'cleared', tools, reason: 'disabled' }
+        : { task_session_id: null, attached: 'cleared', tools, reason: 'no_state', last_bound_task_id: L.lastBoundTask ?? null }  // 8.4.39: the session's last bound main task, apart from task_session_id
       if (aborted) await abstain($, L, s, agentId, st, e.reason, 'SubagentStop', String(e.answer ?? ''))
       else await learn($, L, s, agentId, handback || e.answer, 'SubagentStop', handback ? 4000 : 2000,  // the cap only when full steps are off
         [handback, e.answer].filter(Boolean).join('\n'))  // §31: handback report + closing message, as ace_after_task
@@ -777,20 +779,30 @@ export async function closeMachineTask($: any, L: Load, s: Sess): Promise<void> 
 // normal pending state holds), then learned at once as a partial trace; the file goes when the learn returned (sent, queued or nothing to send). A learn that failed or a
 // hook that was cut off leaves it for the next session start of the SAME project (recoverDeferred). Typed texts are not stored with it (counted as unsent at end).
 export const deferredDir = (s: Sess) => `${s.pdir}/deferred-partial`
-export async function endDeferred($: any, L: Load, s: Sess): Promise<void> {
-  if (await partialTracesGate($, L, s)) { await rm($, deferAnswerFile(s)).catch(() => {}); return }  // the stored original answer must not linger (the deferral marker stays: the end row counts it)
-  const anchor = await deferredAnchor($, L, s)
-  const state = anchor ? await readState($, s, 'main') : undefined
-  if (!anchor || !state) return
-  const file = `${deferredDir(s)}/${safe(anchor)}.json`
-  const stored = await readDeferAnswer($, s, anchor).catch(() => undefined)
-  await writePrivate($, file, pyDumps({ org: s.org ?? null, project: s.project, session_id: s.sessionId, task: anchor, state, ...(stored ? { answer: stored } : {}), at: await $.clock.now(), tools: await takeTools($, L, s, 'main'), typed: await snapshotTyped($, L, s, anchor) }))
-  await clearDeferred($, L, s)
+// 8.4.39: split in two. storeDeferred is the FIRST step of session.end (a local write; all session.end hooks share the 1.5 s SessionEnd budget and the host
+// skips a hook past it); learnDeferred runs where the old endDeferred ran and may be cut off: the stored file is then recovered at the next start.
+export type DeferredStore = { outcome: 'stored' | 'gate_closed' | 'nothing_deferred' | 'error'; task?: string; file?: string; answer?: string }
+export async function storeDeferred($: any, L: Load, s: Sess): Promise<DeferredStore> {
+  let anchor: string | null = null
   try {
-    await learn($, L, s, 'main', '', 'Stop', undefined, '', anchor, { follow: null }, { answer: stored })  // session end: token evidence only, no model wait
-    await run($, ['/bin/rm', '-f', file])
+    if (await partialTracesGate($, L, s)) { await rm($, deferAnswerFile(s)).catch(() => {}); return { outcome: 'gate_closed' } }  // the stored original answer must not linger (the deferral marker stays: the end row counts it)
+    anchor = await deferredAnchor($, L, s)
+    const state = anchor ? await readState($, s, 'main') : undefined
+    if (!anchor || !state) return { outcome: 'nothing_deferred' }
+    const file = `${deferredDir(s)}/${safe(anchor)}.json`
+    const answer = await readDeferAnswer($, s, anchor).catch(() => undefined)
+    await writePrivate($, file, pyDumps({ org: s.org ?? null, project: s.project, session_id: s.sessionId, task: anchor, state, ...(answer ? { answer } : {}), at: await $.clock.now(), tools: await takeTools($, L, s, 'main'), typed: await snapshotTyped($, L, s, anchor) }))
+    await clearDeferred($, L, s)
+    return { outcome: 'stored', task: anchor, file, answer }
+  } catch { return { outcome: 'error', ...(anchor ? { task: anchor } : {}) } }  // the deferral stays: session_end_pending counts it
+}
+export async function learnDeferred($: any, L: Load, s: Sess, d: DeferredStore): Promise<void> {
+  if (d.outcome !== 'stored' || !d.task || !d.file) return
+  try {
+    await learn($, L, s, 'main', '', 'Stop', undefined, '', d.task, { follow: null }, { answer: d.answer })  // session end: token evidence only, no model wait
+    await run($, ['/bin/rm', '-f', d.file])
   } catch (err) {
-    await relLog($, s, { timestamp: await nowIso($), event: 'deferred_partial_stored', session_id: s.sessionId, task_session_id: anchor, count: 1, source: 'mod' }).catch(() => {})
+    await relLog($, s, { timestamp: await nowIso($), event: 'deferred_partial_stored', session_id: s.sessionId, task_session_id: d.task, count: 1, source: 'mod' }).catch(() => {})
     throw err
   }
 }

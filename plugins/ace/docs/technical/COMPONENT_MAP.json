@@ -27,7 +27,7 @@
     "mod/handlers/session.ts:25",
     "mod/handlers/session.ts:77",
     "mod/io/state.ts:62",
-    "mod/io/state.ts:150"
+    "mod/io/state.ts:151"
    ],
    "called_by": [
     {
@@ -36,7 +36,7 @@
     },
     {
      "who": "retrieval-inject, task-capture, feedback-votes, commands-ui (session record)",
-     "evidence": "mod/io/state.ts:150"
+     "evidence": "mod/io/state.ts:151"
     }
    ],
    "calls": [
@@ -540,7 +540,7 @@
    ],
    "entry": [
     "mod/handlers/turn.ts:458",
-    "mod/handlers/turn.ts:570",
+    "mod/handlers/turn.ts:571",
     "mod/handlers/tool.ts:46",
     "mod/handlers/permission.ts:21",
     "mod/lib/trace.ts:758",
@@ -626,7 +626,7 @@
    "writes": [
     {
      "store": "file: session state and deferred answers",
-     "evidence": "mod/handlers/turn.ts:679"
+     "evidence": "mod/handlers/turn.ts:680"
     },
     {
      "store": "file: ace-review-result.json in project logs",
