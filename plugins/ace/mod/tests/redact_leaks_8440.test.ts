@@ -83,3 +83,16 @@ test('rule 1: global options before login and a backslash line break before -p d
 test('rule 1: a second login after another command on the same line is read too', () => {
   expect(hidden([[`docker login r.test && docker login -u ci -p ${V} r2.test`, ['docker login r.test && docker login -u ci -p ']]])).toEqual([])
 })
+test('rule 2: other attributes between, the other quote inside, a long value and a tag over two lines do not spare the value', () => {
+  const long = 'a'.repeat(600)
+  expect(hidden([
+    [`<add key="DbPassword" description="x" value="${V}" />`, ['<add key="DbPassword" description="x" value="']],
+    [`<add value="${V}" description="x" key="DbPassword" />`, ['" description="x" key="DbPassword" />']],
+    [`<add key="DbPassword" value="it's${V}" />`, ['<add key="DbPassword" value="']],
+    [`<add key='DbPassword' value='say "${V}"' />`, ["<add key='DbPassword' value='"]],
+    [`<add value="it's${V}" key="DbPassword" />`, ['key="DbPassword" />']],
+    [`<add value="${long}${V}" key="DbPassword" />`, ['key="DbPassword" />']],
+    [`<add key="DbPassword"\n     value="${V}" />`, ['<add key="DbPassword"\n     value="']],
+  ])).toEqual([])
+  expect(unchanged(['<add key="Timeout" description="x" value="30" />', '<add value="30" description="it\'s" key="Timeout" />'])).toEqual([])
+})
