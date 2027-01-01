@@ -76,3 +76,20 @@ test('element rule: a secret key or name attribute names the value on any elemen
   expect(hidden([`<entry key="db.password">${V}</entry>`, `<property name="api.token">${V}</property>`, `<setting name="Secret">${V}</setting>`])).toEqual([])
   expect(unchanged(['<string name="api_key">Password</string>', '<string name="auth_token">Your token here</string>'])).toEqual([])
 })
+
+// point 3: the registry login rule ends at the command: ';', '&&', '|', a backtick, the line end or the next tool word (docker, podman, ...)
+test('login -p: a later command on the same line keeps its -p', () => {
+  expect(unchanged([
+    'Run `docker login` and then `docker run -p 8080:80 nginx` to start.',
+    'After docker login, start it with docker run -p 8080:80 nginx',
+    'docker login # then docker run -p 8080:80 nginx',
+    'docker login\ndocker run -p 8080:80 nginx',
+    'docker login && docker run -p 8080:80 nginx',
+    'docker login; mkdir -p /srv/data',
+    '- docker login, docker compose -p shop up -d',
+    'podman login, podman run -p 5432:5432 db',
+    '| docker login | docker run -p 80:80 |',
+  ])).toEqual([])
+  expect(hidden([`docker login -u ci -p ${V} r.test`, `docker login \\\n  -u ci \\\n  -p ${V} r.test`, `docker login r.test && docker login -u ci -p ${V} r2.test`,
+    `helm registry login r.test -u x -p ${V}`, `docker --config /d login -p=${V}`])).toEqual([])
+})
