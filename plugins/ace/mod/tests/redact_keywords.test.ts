@@ -98,7 +98,7 @@ test('a key-class word is treated as ".key": code, literals and bare numbers sta
 })
 
 test('words left out as ordinary, unlisted words and a plain word told without a separator stay readable', () => {
-  for (const t of ['chave: principal', 'clave: plainword', 'parola: casa', 'ключ: значение', 'código: A123', 'šifra: X100', 'キー: 値', 'Parola chiave: redazione',
+  for (const t of ['chave: principal', 'clave: plainword', 'ключ: значение', 'código: A123', 'šifra: X100', 'キー: 値', 'Parola chiave: redazione',
     'palabra clave: marketing', 'kata kunci: produk', 'mi contraseña es casa', 'パスワードは 忘れました', '注意：get_user_name', 'archivo: informe_final.pdf'])
     expect(redact(t)).toBe(t)
   // U2: a value of the secret shape told without a separator goes (only the value)

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The value of an XML element named for a secret is hidden (`<password><value></password>` in a Maven settings.xml → `<password>[redacted]</password>`; namespaced names, attributes in the tag, `<string name="api_key">` in Android resources, a value over several lines or in CDATA; without a close tag the rest of the line or the next non-empty line). A placeholder such as `use <password> here` stays. `<timeout>30</timeout>` stays.
 - An assignment into the environment with a secret-named key is hidden (`os.environ["API_KEY"] = "<value>"`, also `process.env[...]`, `ENV[...]`, `$_ENV[...]` → the rest of the line `[redacted]`). A read such as `x = os.environ["API_KEY"]` stays.
 - Any subscript assignment with a secret-named quoted key is hidden the same way (`headers["X-Api-Key"] = "<value>"`, `cfg['password']=<value>`). Reads, comparisons and plain keys stay.
+- `parola` (Italian for password) is a key word like `senha` or `segreto`: its value is hidden (`parola: <value>`, `DB_PAROLA=<value>`, `<value>.parola="..."`). Other words stay readable (`parolaccia`, `parole`, `la parola chiave è importante`).
 
 ## [8.4.39] - 2027-01-01
 
