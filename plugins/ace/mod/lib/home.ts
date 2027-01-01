@@ -16,15 +16,16 @@
 // 8.4.39, as the server's _posix_home_repl / _posix_name_repl: "://" is asked on the whole token (any address scheme, also behind + ? & ^ %20), a name
 // of several words is masked whole inside a quote or when its path goes on.
 // 8.4.39 home rule (one rule, the plugin's; the server takes it over). When unsure, hide. A /home/<name> or /Users/<name> is masked, except:
-// A. a web route (/home only, never /Users), ONLY as the whole quoted argument of: href= inside a tag (or starting the line, a pasted attribute);
-//    .push( / .replace( on router, history, navigation, location, $router or Router() (useRouter()); redirect( or navigate( (any receiver);
-//    .get( .post( .put( .delete( .use( on app, router, server, api, fastify or mux; an @-alias after from or require( (import x from '@/home/Nav').
+// A. a web route (/home only, never /Users, never a name of several words), ONLY as the whole quoted argument of: href= inside a tag (or starting
+//    the line, a pasted attribute); .push( / .replace( on router, history, navigation, location, $router or Router() (useRouter()); redirect( or
+//    navigate( (any receiver); .get( .post( .put( .delete( .use( on app, router, server, api, fastify or mux; an @-alias after from or require(
+//    (import x from '@/home/Nav'); an @-alias as the whole quoted FIRST argument of jest.mock / unmock / requireActual / doMock, vi.mock /
+//    importActual / doMock, require.resolve, import( (a /* comment */ may stand before it), or of a bare import '...' (nothing but ; behind it).
 //    Nothing else keeps a route: no bare # or ?, no src= action= to=, no path: or matcher: key, no fetch(, no location or rewrite directive.
-// B. a folder inside another path is no home (src/home/x, docs/c++/home/x, ./home/x, ~/home/x, src/组件/home/x, café/home/x): the text right
-//    before the slash ends in a folder name (a letter or digit, . ~ - or the ++ of c++), or holds a slash itself (src/@/home/x, a/**/home/x). A
-//    letter of a script beyond Latin counts only behind a slash (文件在/Users/<name> is text). A sign right before the slash starts a home: @ ! ^ * #
-//    _ and the arrow or ellipsis (see @/home/<name>, **/home/<name>/x**, **/home/components/*.tsx, #/home/x, 12→/home/<name>); so does a word start,
-//    a quote, = : & ? a single +, a command, file://, a drive, a mount root or a flag word (-I/opt/c++/home/<name> is masked).
+// B. a folder inside another path is no home (src/home/x, docs/c++/home/x, ./home/x, ~/home/x, src/组件/home/x, café/home/x): see innerFolder.
+//    A sign right before the slash starts a home, also behind an earlier folder: @ ! ^ * # _ and the arrow or ellipsis (see @/home/<name>,
+//    src/@/home/<name>, **/home/components/*.tsx, #/home/x, a/12→/home/<name>); so does a word start, a quote, = : & ?, a + outside c++ and g++,
+//    a command, file://, a drive, a mount root or a flag word (-I/opt/c++/home/<name> is masked).
 // Linear: each pattern is anchored on a literal (Users / home / %2F / %5C / http) and every look-behind window is bounded.
 export const HOME_MARK = '<HOME>'
 const SYSTEM = new Set(['shared', 'public', 'default', 'default user', 'all users', 'ubuntu', 'ec2-user', 'vagrant', 'linuxbrew', 'runner', 'runneradmin',
@@ -56,7 +57,7 @@ const ENC_DRIVE = /(?:^|[^A-Za-z0-9]|%[0-9A-Fa-f]{2})[A-Za-z]%3[Aa]$/
 const FOLDER_BRACKET = /(?:[$/][[({]{1,2}[^[\](){}]{0,64}|[[({]{1,2}(?:\$|\.\.\.|@)?[a-z_][\w.-]{0,64})[\])}]{1,2}$/
 // also ? & + ^ (a query, a shell chain, a regex start), typographic quotes and the full-width colon
 const OLD_BREAK = /[\s"'`=,;()[\]{}<>|]/  // what ends the token that is asked for "://"
-const PATH_BREAK = /[\s"'`=,;()[\]{}<>|?&^\u201c\u201d\u2018\u2019\u201e\u00ab\u00bb\uff1a]|(?<!\+)\+(?!\+)/  // a single +, not the ++ of c++
+const PATH_BREAK = /[\s"'`=,;()[\]{}<>|?&^\u201c\u201d\u2018\u2019\u201e\u00ab\u00bb\uff1a]/  // a + is cut in innerFolder (only c++ and g++ stay whole)
 const MOUNT_ROOT = /(?:\/(?:mnt|cygdrive)\/[a-z]|(?<![\w.-])\/[a-z]|\/(?:var|export|nfs|data)|\/System\/Volumes\/Data|\/Volumes\/[^/\n"']{1,64}|(?<![\w./-])[ab])$/
 const TEXT_ESCAPE_END = /(?:\\[nrt]|\x1b\[[0-9;]{0,16}m|\\(?:u001[bB]|x1[bB]|e|033)\[[0-9;]{0,16}m)$/  // also a colour code written out (JSON \u001b[32m)
 const BEHIND_MARK = /<HOME>(?:[^\s"'`=,;:|()[\]{}<>\\]|\\(?![nrt]))*$/
@@ -67,21 +68,39 @@ const CALL_SLOT = new RegExp(String.raw`(?:(?:(?<![\p{L}\p{N}_$])(?:router|histo
   + String.raw`|(?<![\p{L}\p{N}_$])(?:redirect|navigate)|(?<![\p{L}\p{N}_$])(?:app|router|server|api|fastify|mux)\.(?:get|post|put|delete|use))\(\s{0,8}\\{0,3}(["'\x60])$`, 'u')
 const IMPORT_SLOT = /(?<![\p{L}\p{N}_$.])(?:from[ \t]{1,8}|require\(\s{0,8})\\{0,3}(["'\x60])@{1,2}$/u
 const WHOLE_ARG = /(?:[^\s"'\x60<>\\]|\\\/){0,512}\\{0,3}(["'\x60])/y
+// a module call or a bare import whose whole quoted FIRST argument is an @/home/ alias (jest.mock('@/home/Nav'), import('@/home/a'), import '@/home/a')
+const ALIAS_CALL = /(?<![\p{L}\p{N}_$.])(?:(?:jest\.(?:mock|unmock|requireActual|doMock)|vi\.(?:mock|importActual|doMock)|require\.resolve|import)\(\s{0,8}(?:\/\*[^*]{0,200}\*\/\s{0,8})?|import[ \t]{1,8})\\{0,3}(["'\x60])@$/u
+function aliasCall(s: string, end: number, b: string): boolean {
+  const call = ALIAS_CALL.exec(b)
+  if (!call) return false
+  WHOLE_ARG.lastIndex = end
+  if (WHOLE_ARG.exec(s)?.[1] !== call[1]) return false
+  const after = s.slice(WHOLE_ARG.lastIndex, WHOLE_ARG.lastIndex + 16)
+  return call[0].includes('(') ? /^\s*[,)]/.test(after) : /^[ \t]*(?:;|\r?\n|$)/.test(after)
+}
 function keptRoute(s: string, m0: string, at: number, b: string): boolean {
-  if (!m0.replace(/^[\\/]+/, '').startsWith('home')) return false
+  if (!m0.replace(/^[\\/]+/, '').startsWith('home') || /[\s"'\x60]/.test(m0)) return false  // a name of several words is no route
+  if (aliasCall(s, at + m0.length, b)) return true
   const nl = b.lastIndexOf('\n'), line = nl >= 0 ? b.slice(nl + 1) : at <= 128 ? b : ''  // a pasted attribute: href= starts its line
   const open = (IMPORT_SLOT.exec(b) ?? CALL_SLOT.exec(b) ?? TAG_HREF.exec(b) ?? LINE_HREF.exec(line))?.[1]
   if (!open) return false
   WHOLE_ARG.lastIndex = at + m0.length
   return WHOLE_ARG.exec(s)?.[1] === open
 }
-// rule B: the text right before the slash names a folder of a longer path
-const FOLDER_END = /[A-Za-z0-9\u00c0-\u024f.~+\-]$/  // ASCII and Latin letters, digits, . ~ - and the ++ of c++
+// rule B: the text right before the slash names a folder of a longer path: it ends in an ASCII or Latin letter, a digit, . ~ or -, or is the
+// c++ / g++ folder; a run of non-Latin letters counts only as the whole last segment of a relative path that already holds a slash
+// (src/组件/home/x; not 文件在/Users/x, /opt/组件/home/x or a复制到/home/x). Any other sign before the slash starts a home, also behind an earlier
+// folder (src/@/home/x, a/**/home/x, a/12→/home/x); any other + ends the text (q=open++/home/x)
+const FOLDER_END = /[A-Za-z0-9À-ɏ.~\-]$/
+const CPP = /(?:^|\/)[cg]\+\+$/i
+const NON_LATIN_SEGMENT = /\/(?:(?![A-Za-zÀ-ɏ])[\p{L}\p{M}])+$/u
 function innerFolder(b: string): boolean {
   const token = b.replace(/%(?:20|22|09)/gi, ' ').split(PATH_BREAK).pop()!.replace(/\\\//g, '/')
-  const tail = token.slice(token.lastIndexOf(':') + 1)
+  let tail = token.slice(token.lastIndexOf(':') + 1)
+  if (CPP.test(tail)) return true
+  tail = tail.slice(tail.lastIndexOf('+') + 1)
   if (!tail || tail.startsWith('-')) return false
-  return FOLDER_END.test(tail) || /\/./.test(tail)
+  return FOLDER_END.test(tail) || (!tail.startsWith('/') && NON_LATIN_SEGMENT.test(tail))
 }
 
 const before = (s: string, at: number, n: number) => s.slice(Math.max(0, at - n), at)
