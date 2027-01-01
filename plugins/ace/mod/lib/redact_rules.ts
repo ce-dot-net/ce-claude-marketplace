@@ -64,12 +64,6 @@ export const ADD_RULES: [string, RegExp | [RegExp, RegExp], boolean][] = [
   // a value with a backslash is left to 'key+' (to the line end), as 'key+' leaves a backslash-free docker value to this row
   ['docker+', /"(?:auth|identitytoken)"[ \t]*:[ \t]*"(?=[^"\\\n]{4,}")/gi, false],
   ['flag+', [/--([A-Za-z0-9_üÜ-]*)/g, new RegExp(`token|password|passwd|pwd|secret|api[-_]?key|-key(?![a-z0-9])|(?<![a-z])auth(?![a-z])|(?<![a-z])pass(?![a-z])|authorization|credential|${DE_FLAG}`, 'gi')], false],
-  // 8.4.40: '-p' (the short form of --password, which 'flag+' hides) of a registry login, as pass 1's 'mysql-p': the rest of the line goes
-  // ('docker run -p 8080:80' and 'docker compose -p shop' stay: no login word before the flag). Up to four global options (each with at most one
-  // value token) may stand between the tool and 'login'; the flag is looked for on the LOGICAL line (lib/redact.ts loginSearch: a trailing
-  // backslash joins the next line), and a backslash line break counts as a blank before and after it. Kept last: other code finds rows by index.
-  ['login-p', [/\b(?:docker|podman|nerdctl|buildah|skopeo|oras|helm)(?:[ \t]+-{1,2}[A-Za-z][A-Za-z0-9-]*(?:=[^ \t\n]*|[ \t]+[^- \t\n][^ \t\n]*)?){0,4}(?:[ \t]+registry)?[ \t]+login\b/g,
-    /(?:[ \t]|\\\n)-p(?:=|(?:[ \t]|\\\n)*)/g], false],
 ]
 
 // ---- layer 3: substitutions (8.1.3, write '[redacted]') ----

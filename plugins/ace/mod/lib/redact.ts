@@ -370,24 +370,7 @@ function wordFlagSearch([name]: [RegExp, RegExp], s: string, pos: number, c: Sca
     return fakeMatch(s, m.index, v)
   }
 }
-// 8.4.40 ('login-p'): lazySearch on the logical line (a trailing backslash joins the next line), up to the end of the command: the first ';', '|',
-// '&', a backtick or the next tool word standing alone ('docker login, then docker run -p 8080:80': the second command keeps its -p)
-const CMD_END = /[;|&`]|(?<![\w./-])(?:docker|podman|nerdctl|buildah|skopeo|oras|helm)\b/g
-function loginSearch([kw, flag]: [RegExp, RegExp], s: string, pos: number, cache: ScanCache): RegExpExecArray | null {
-  for (;;) {
-    const m = searchFrom(kw, s, pos)
-    if (!m) return null
-    const from = m.index + m[0].length
-    if (cache.eol === undefined || cache.eol < from) cache.eol = logicalEnd(s, from)  // the logical line end, found once per line
-    if (cache.q === undefined || cache.q < from) cache.q = searchFrom(CMD_END, s, from)?.index ?? s.length  // the next command start, likewise
-    const eol = cache.eol, stop = Math.min(cache.q, eol)
-    if (cache.f === undefined || (cache.f !== null && cache.f.index < from)) cache.f = searchFrom(flag, s, from)
-    const f = cache.f
-    if (f && f.index < stop) return fakeMatch(s, m.index, f.index + f[0].length)
-    pos = Math.max(stop, from)  // a later login after the next command is read too
-  }
-}
-const SCANNERS: Record<string, typeof lazySearch> = { 'login-p': loginSearch, key: keySearch, flag: flag848Search, 'key+': keySearch, 'flag+': flagAddSearch, word: wordSearch, 'key+w': wordAddSearch, 'flag+w': wordFlagSearch }
+const SCANNERS: Record<string, typeof lazySearch> = { key: keySearch, flag: flag848Search, 'key+': keySearch, 'flag+': flagAddSearch, word: wordSearch, 'key+w': wordAddSearch, 'flag+w': wordFlagSearch }
 const WORD_RUN = /[\p{L}\p{M}\p{Nd}_.-]+/gu
 // the unconditional key words of the released rules (SPAN_RULES 'key': hidden whatever the value): a run holding one is theirs. The weak
 // alternatives of ADD_RULES 'key+' ('-key', '.key', a bare 'auth', which exempt code and plain values) never take a run from a listed word.
@@ -735,7 +718,7 @@ function addSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], boole
     let best = null as RegExpExecArray | null, bname = ''  // `as`: assigned inside the forEach closure
     rules.forEach(([name, rx], k) => {
       let m = next[k]
-      if (m === undefined || (m !== null && m.index < pos)) next[k] = m = Array.isArray(rx) ? (SCANNERS[name] ?? lazySearch)(rx, text, pos, caches[k]!) : searchFrom(rx, text, pos)
+      if (m === undefined || (m !== null && m.index < pos)) next[k] = m = Array.isArray(rx) ? SCANNERS[name]!(rx, text, pos, caches[k]!) : searchFrom(rx, text, pos)
       if (m && (!best || m.index < best.index)) { best = m; bname = name }
     })
     if (!best) break
@@ -1197,61 +1180,6 @@ function attrSpans(t: string): [number, number][] {
   }
   return out
 }
-// 8.4.40 (pass 2): the text of an XML element named for a secret: '<password><v></password>', '<ns:ApiKey>..', '<password type="x">..',
-// '<entry key="db.password">..', '<string name="api_key">..'. The element name after a namespace prefix, or a key / name attribute value, is a secret
-// name (secretKey); on Android '<string>' the name attribute counts only when it ends in key, token or secret, and a text with a blank or a plain
-// label ('Password') stays ('<string name="forgot_password">Forgot your password?</string>'). A tag with a JSX expression attribute ('onChange={f}') is
-// no XML. The open tag is read with attrSpans' attribute scanner (a '>' inside a quoted attribute is no tag end); every scan resumes right after the
-// tag name, so an element inside an attribute value is read too. The text is an element's value only when the next '<' after it (past one CDATA
-// section) starts the close tag of the same name: 'Promise<Token> {', 'useState<AuthToken>()', 'login <user> <password>' have none, and without a
-// close tag there is no element (whatever stands before the '<': a diff '+', grep's '12:', an escaped '\n'). One token between the tags is always
-// the value, whatever characters or entities it holds; a text with blanks or several lines is code, not a value, when (entities read as letters) it
-// reads like statements: several lines with '{', '}', ';' or '(', or a call 'f(..)', a '{..}' pair, or '; name =' / '; name('. Each candidate reads
-// only the text up to the next '<' and the next ']]>' is cached forward (linear).
-const TAG_END = /[ \t\r\n]*>/y
-const ENTITY = /&(?:#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z]+);/g
-const statements = (x: string) => (x.includes('\n') && /[{};(]/.test(x)) || (/\w\(/.test(x) && x.includes(')')) || (x.includes('{') && x.includes('}')) || /;[ \t]*\w+[ \t]*[=(]/.test(x)
-function elementSpans(t: string): [number, number][] {
-  const out: [number, number][] = []
-  if (!t.includes('</')) return out
-  const open = new RegExp(TAG_OPEN.source, 'g'), attr = new RegExp(TAG_ATTR.source, 'dy'), end = new RegExp(TAG_END.source, 'y')
-  let cdEnd = -2  // the first ']]>' at or after the last searched position (-1: none left)
-  for (let m; (m = open.exec(t)); ) {
-    const name = m[0].slice(1), after = m.index + m[0].length
-    open.lastIndex = after  // right after the tag name: an element inside an attribute is read too
-    const android = name === 'string'
-    let at = after, secret = !android && secretKey(name.slice(name.lastIndexOf(':') + 1)), jsx = false
-    for (let k = 0; k < 64; k++) {
-      attr.lastIndex = at
-      const a = attr.exec(t)
-      if (!a) break
-      at = attr.lastIndex
-      const n = a[1]!.toLowerCase(), v = a[2] ?? a[3] ?? a[4] ?? ''
-      if (a[4]?.startsWith('{')) jsx = true
-      if (!secret && (n === 'name' || (!android && n === 'key')) && v && v.length <= 128 && (!android || /(?:key|token|secret)$/i.test(v)) && secretKey(v)) secret = true
-    }
-    end.lastIndex = at
-    if (!secret || jsx || !end.test(t)) continue
-    const s0 = end.lastIndex
-    let i = s0, cd = -1
-    while (t[i] === ' ' || t[i] === '\t' || t[i] === '\r' || t[i] === '\n') i++
-    if (t.startsWith('<![CDATA[', i)) {
-      if (cdEnd !== -1 && cdEnd < i) cdEnd = t.indexOf(']]>', i)
-      if (cdEnd < 0) continue
-      cd = i; i = cdEnd + 3
-    }
-    const lt = t.indexOf('<', i)
-    if (lt < 0 || !t.startsWith('</' + name, lt) || !/[\s>]/.test(t[lt + 2 + name.length] ?? '')) continue
-    const text = (cd >= 0 ? t.slice(cd + 9, cdEnd) : t.slice(s0, lt)).trim()
-    if (!text) continue
-    if (/\s/.test(text)) {  // several words: prose on Android, code when it reads like statements (never inside CDATA)
-      if (android || (cd < 0 && statements(text.replace(ENTITY, 'x')))) continue
-    } else if (android && /^[A-Z]?[a-z]+$/.test(text)) continue  // a plain label
-    out.push([s0, lt])
-    open.lastIndex = lt
-  }
-  return out
-}
 // 8.4.40 (pass 2): a subscript assignment with a secret-named quoted key, on any receiver: 'os.environ["API_KEY"] = "<v>"', 'headers["X-Api-Key"] = "<v>"',
 // "$arr['client_secret'] = ...": the rest of the line goes when the key is a secret name (secretKey). A read ('x = os.environ["X"]') and a comparison
 // ('== "x"', '=== "x"') or a PHP '=>' stay. Keys are at most 128 characters; one forward scan.
@@ -1521,7 +1449,7 @@ const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, 
 // output a window would be counted over text whose hidden stretch is already shortened to a label, and reach as far again past it. The sentence rule
 // likewise counts its 40 characters on the original only (a label shortens the gap); on pass 1's output it runs only when the original's spans
 // cannot be placed (union: sentenceW, fail closed)
-const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), attrSpans(t), psEnvSpans(t), elementSpans(t), subscriptSpans(t), pathLabelSpans(t), queryLabelSpans(t), gluedNameSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
+const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), attrSpans(t), psEnvSpans(t), subscriptSpans(t), pathLabelSpans(t), queryLabelSpans(t), gluedNameSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.
