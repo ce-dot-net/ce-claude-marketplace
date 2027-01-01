@@ -36,6 +36,7 @@ for (const [name, how] of ABORTS) {
     expect([t.session_id, t.agent_id, t.partial_deferred, 'success' in t.result]).toEqual([st.task_session_id, A, true, false])
     expect(t.trajectory.map((x: any) => x.tool)).toEqual(['Edit', 'Bash'])
     expect(['retrieval_id' in t, 'shown_by_retrieval' in t, 'fork_of' in t, t.applied_log_ids]).toEqual([false, false, false, []])
+    expect([t.playbook_used, 'stale_check' in (t.metadata ?? {})]).toEqual([[], false])  // no shown ids either: without a retrieval_id the server would book them against later searches
     expect([l.argv.includes('--retrieval-id'), l.argv.includes('--applied-log-ids')]).toEqual([false, false])
     expect(h.state(A)).toBeUndefined()                            // reaped: nothing left to send twice
     expect(rowsOf(h, 'learn_skipped').filter((r: any) => r.agent_id === A).length).toBe(0)
