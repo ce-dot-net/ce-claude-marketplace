@@ -22,7 +22,7 @@ test('8.4.39 rule A: each route slot keeps a /home/ path that is its whole quote
     'app.get("/home/qzovex", handler)', "router.use('/home/qzovex', mw)", "server.post('/home/qzovex', h)", "api.put('/home/qzovex', h)",
     "fastify.delete('/home/qzovex', h)", "mux.get('/home/qzovex', h)",
     "import Nav from '@/home/Nav'", 'import { a } from "@/home/qzovex/x"', "export * from '@/home/types'", "const x = require('@/home/lib/x')",
-    "import m from '@@/home/models'", '{"c": "from \\"@/home/lib/x\\""}',
+    "import m from '@@/home/models'",
   ])
 })
 

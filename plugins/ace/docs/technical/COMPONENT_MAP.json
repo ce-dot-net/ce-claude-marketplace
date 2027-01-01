@@ -1324,6 +1324,7 @@
     "mod/tests/redact_home_8439_fixup.test.ts",
     "mod/tests/redact_home_8439_glob.test.ts",
     "mod/tests/redact_home_rule_8439.test.ts",
+    "mod/tests/redact_home_slot_8439.test.ts",
     "mod/tests/redact_home_tables_8439.test.ts",
     "mod/tests/redact_hostile.test.ts",
     "mod/tests/redact_keys.test.ts",
