@@ -96,3 +96,12 @@ test('rule 2: other attributes between, the other quote inside, a long value and
   ])).toEqual([])
   expect(unchanged(['<add key="Timeout" description="x" value="30" />', '<add value="30" description="it\'s" key="Timeout" />'])).toEqual([])
 })
+
+// rule 4: a plain word before '=key' is a name, not a value glued to a label ('?sort=key' hid 'sort')
+test('rule 4: a query name before =key stays readable', () => {
+  expect(unchanged(['GET /api/users?sort=key&order=asc', '/a?orderBy=key', 'GET /v1/items?by=keys#top'])).toEqual([])
+})
+test('rule 4: what follows =key/ and a name with digits stay hidden', () => {
+  expect(hidden([[`x=key/${V}`, ['=key/']], [`GET /a?sort=key&key=${V}`, ['/a?sort=key&key=']]])).toEqual([])
+  expect(redact(`/a?${V}=key`)).not.toContain(V)
+})
