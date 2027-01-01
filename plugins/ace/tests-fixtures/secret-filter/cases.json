@@ -1,5 +1,5 @@
 {
- "_doc": "secret-filter fixture (mod lib/redact.ts redact, shared-hooks/utils/redact.py redact): RECIPES, not values. A part is a literal string or {g, n}: r62/r64/rUP/rlow/rhex/rHEX n chars, uuid, b36s, rdig (n decimal digits), drawn from one xorshift32 stream (seed 2463534242) in this order: SECRETS first, then NORMAL, then pii.secrets, then pii.normal. secrets: text = pre + secret + post, the secret part must be gone after redact; normal: must stay byte-identical. pii (Round 13): secrets must be gone and labelled [redacted:<email|phone|iban>]; pii.normal must carry no PII label. home (8.4.38): [input, expected, optional note] (an input equal to its expected stays readable: kept accounts, http(s) routes), no recipe parts (the stream is unchanged): a home folder is masked as <HOME> (lib/home.ts) after the secret rules; the /home/dev/... path moved here from normal. Fake domains: random labels or reserved ones only; the only IBAN is the official example DE89 3704 0044 0532 0130 00.",
+ "_doc": "secret-filter fixture (mod lib/redact.ts redact, shared-hooks/utils/redact.py redact): RECIPES, not values. A part is a literal string or {g, n}: r62/r64/rUP/rlow/rhex/rHEX n chars, uuid, b36s, rdig (n decimal digits), drawn from one xorshift32 stream (seed 2463534242) in this order: SECRETS first, then NORMAL, then pii.secrets, then pii.normal. secrets: text = pre + secret + post, the secret part must be gone after redact; normal: must stay byte-identical. pii (Round 13): secrets must be gone and labelled [redacted:<email|phone|iban>]; pii.normal must carry no PII label. home (8.4.38): [input, expected, optional note] (an input equal to its expected stays readable: kept accounts, http(s) routes), no recipe parts (the stream is unchanged): a home folder is masked as <HOME> (lib/home.ts) after the secret rules; the /home/dev/... path moved here from normal; 8.4.39 adds other address schemes, quoted names of several words and the HTTP request line. Fake domains: random labels or reserved ones only; the only IBAN is the official example DE89 3704 0044 0532 0130 00.",
  "secrets": [
   {
    "kind": "prefix:openai",
@@ -4041,6 +4041,44 @@
   [
    "src/home/alice/x",
    "src/home/alice/x"
+  ],
+  [
+   "vscode-remote://wsl+ubuntu/home/alice/repo",
+   "vscode-remote://wsl+ubuntu<HOME>/repo"
+  ],
+  [
+   "vscode-remote://ssh-remote+devbox/home/alice/x",
+   "vscode-remote://ssh-remote+devbox<HOME>/x"
+  ],
+  [
+   "file:///My%20Files/home/alice/x",
+   "file:///My%20Files<HOME>/x"
+  ],
+  [
+   "\"/Users/max Mustermann/\"",
+   "\"<HOME>/\""
+  ],
+  [
+   "cd \"/mnt/c/Users/jane Doe/\"",
+   "cd \"/mnt/c<HOME>/\""
+  ],
+  [
+   "/Users/user Smith/x",
+   "<HOME>/x"
+  ],
+  [
+   "/Users/jane Doe/",
+   "<HOME> Doe/",
+   "note: an unquoted trailing-slash form keeps the word after the name (named limit, as the server)"
+  ],
+  [
+   "GET /home/user HTTP/1.1",
+   "GET /home/user HTTP/1.1"
+  ],
+  [
+   "-I#/home/alice/x",
+   "-I#<HOME>/x",
+   "note: the server keeps it readable (5.15.241); the plugin masks it (stricter side)"
   ]
  ]
 }

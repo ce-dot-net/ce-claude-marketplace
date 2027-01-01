@@ -1,0 +1,27 @@
+curl -d @/home/jqdoe/body.json https://h.test/
+curl --data-binary "@/Users/jqdoe/x.bin" https://h.test/
+curl -F file=@/home/jqdoe/a.png https://h.test/
+gcc -I/opt/c++/v1/home/jqdoe/inc x.c
+cc -I/srv/R&D/Users/jqdoe/inc x.c
+cc -I/My%20Files/home/jqdoe/inc x.c
+gcc -I#/home/jqdoe/inc x.c
+cc -I/home/jqdoe/inc x.c
+cd /home/jqdoe/repo && ls
+cwd="/Users/jqdoe/My Project/x"
+file:///home/jqdoe/x
+vscode-remote://wsl+ubuntu/home/jqdoe/repo
+q=cd+%2Fhome%2Fjqdoe
+PATH=/usr/bin:/home/jqdoe/bin
+error in /home/jqdoe/repo/a.ts:3:1
+C:\Users\jqdoe\repo
+/mnt/c/Users/Jqane Doe/x
+&&/home/jqdoe/run.sh
+short = str.replace("/home/jqdoe/repo", ".")
+rate = dict.get("/home/jqdoe/data/rates.csv")
+paths.push("/home/jqdoe/src/tools")
+{"path": "/home/jqdoe"}
+  path: "/home/jqdoe/repo"
+location /home/jqdoe/x is where it lives
+rewrite /home/jqdoe/x to use async
+rewrite /home/jqdoe/x today
+RewriteRule /home/jqdoe/x is broken, see it

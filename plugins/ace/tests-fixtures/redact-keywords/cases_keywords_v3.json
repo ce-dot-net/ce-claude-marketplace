@@ -12550,5 +12550,250 @@
    "token/"
   ],
   "note": "C744 label rule: a passphrase below a label is hidden"
+ },
+ {
+  "id": "q8439:hide.query.key_hostless.1",
+  "source": "q8439",
+  "input": "curl /api/x?key=Wq2Zm8Xt5Vb1",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "curl /api/x?key="
+  ],
+  "note": "8.4.39: the value after a label in the query of a path without a host"
+ },
+ {
+  "id": "q8439:hide.query.key_hostless_amp.2",
+  "source": "q8439",
+  "input": "GET /v1/items?key=Wq2Zm8Xt5Vb1&page=2",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "/v1/items?key=",
+   "&page=2"
+  ],
+  "note": "8.4.39: the value after a label in the query of a path without a host"
+ },
+ {
+  "id": "q8439:hide.query.key_upper_file.3",
+  "source": "q8439",
+  "input": "./x.html?KEY=Wq2Zm8Xt5Vb1",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "./x.html?KEY="
+  ],
+  "note": "8.4.39: the value after a label in the query of a path without a host"
+ },
+ {
+  "id": "q8439:hide.query.key_after_piece.4",
+  "source": "q8439",
+  "input": "/a?page=2&key=Wq2Zm8Xt5Vb1#top",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "/a?page=2&key=",
+   "#top"
+  ],
+  "note": "8.4.39: the value after a label in the query of a path without a host"
+ },
+ {
+  "id": "q8439:keep.query.no_label.5",
+  "source": "q8439",
+  "input": "GET /v1/items?page=2&limit=50",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "GET /v1/items?page=2&limit=50"
+  ]
+ },
+ {
+  "id": "q8439:keep.query.raw_and_lines.6",
+  "source": "q8439",
+  "input": "cat ./x.html?raw src/a.ts#L10-L20",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "cat ./x.html?raw src/a.ts#L10-L20"
+  ]
+ },
+ {
+  "id": "q8439:keep.query.search_words.7",
+  "source": "q8439",
+  "input": "/s?q=search+words",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "/s?q=search+words"
+  ]
+ },
+ {
+  "id": "q8439:keep.query.host_route.8",
+  "source": "q8439",
+  "input": "https://h.test/v1/items?page=2&limit=50",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "https://h.test/v1/items?page=2&limit=50"
+  ]
+ },
+ {
+  "id": "g8439:hide.glued.password_dot_colon.1",
+  "source": "g8439",
+  "input": "password.Qn7NnwjtwN9QKC:x",
+  "group": "hide",
+  "must_hide": [
+   "Qn7NnwjtwN9QKC"
+  ],
+  "must_keep": [
+   "password."
+  ],
+  "note": "8.4.39: a value glued to a label in the name before = or :"
+ },
+ {
+  "id": "g8439:hide.glued.token_underscore.2",
+  "source": "g8439",
+  "input": "token_Wq2Zm8Xt5Vb1: abc",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "token_"
+  ],
+  "note": "8.4.39: a value glued to a label in the name before = or :"
+ },
+ {
+  "id": "g8439:hide.glued.value_before_label.3",
+  "source": "g8439",
+  "input": "Hunter2xyz.password=\"keys/token\"",
+  "group": "hide",
+  "must_hide": [
+   "Hunter2xyz"
+  ],
+  "must_keep": [
+   ".password="
+  ],
+  "note": "8.4.39: a value glued to a label in the name before = or :"
+ },
+ {
+  "id": "g8439:hide.glued.api_key_underscore.4",
+  "source": "g8439",
+  "input": "api_key_Wq2Zm8Xt5Vb1=x",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "api_key_"
+  ],
+  "note": "8.4.39: a value glued to a label in the name before = or :"
+ },
+ {
+  "id": "g8439:hide.glued.senha_underscore.5",
+  "source": "g8439",
+  "input": "senha_Wq2Zm8Xt5Vb1=x",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "senha_"
+  ],
+  "note": "8.4.39: a value glued to a label in the name before = or :"
+ },
+ {
+  "id": "g8439:hide.glued.passwort_dot.6",
+  "source": "g8439",
+  "input": "Passwort.Wq2Zm8Xt5Vb1: x",
+  "group": "hide",
+  "must_hide": [
+   "Wq2Zm8Xt5Vb1"
+  ],
+  "must_keep": [
+   "Passwort."
+  ],
+  "note": "8.4.39: a value glued to a label in the name before = or :"
+ },
+ {
+  "id": "g8439:hide.glued.windows_path.7",
+  "source": "g8439",
+  "input": "cat home\\password.Qn7NnwjtwN9QKC:x",
+  "group": "hide",
+  "must_hide": [
+   "Qn7NnwjtwN9QKC"
+  ],
+  "must_keep": [
+   "password."
+  ],
+  "note": "8.4.39: a value glued to a label in the name before = or :"
+ },
+ {
+  "id": "g8439:keep.glued.password_reset.8",
+  "source": "g8439",
+  "input": "password_reset=true",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "password_reset="
+  ]
+ },
+ {
+  "id": "g8439:keep.glued.token_count.9",
+  "source": "g8439",
+  "input": "token_count: 5",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "token_count: "
+  ]
+ },
+ {
+  "id": "g8439:keep.glued.api_key_header.10",
+  "source": "g8439",
+  "input": "api_key_header: X-Api-Key",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "api_key_header: "
+  ]
+ },
+ {
+  "id": "g8439:keep.glued.oauth2_suffix.11",
+  "source": "g8439",
+  "input": "secret_oauth2Client=x",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "secret_oauth2Client="
+  ]
+ },
+ {
+  "id": "g8439:keep.glued.base64_suffix.12",
+  "source": "g8439",
+  "input": "token_toBase64Url=1",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "token_toBase64Url="
+  ]
+ },
+ {
+  "id": "g8439:keep.glued.no_label.13",
+  "source": "g8439",
+  "input": "user.Wq2Zm8Xt5Vb1=x",
+  "group": "keep",
+  "must_hide": [],
+  "must_keep": [
+   "user.Wq2Zm8Xt5Vb1=x"
+  ]
  }
 ]

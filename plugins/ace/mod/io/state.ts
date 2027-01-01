@@ -96,6 +96,7 @@ export type Load = {
   pendingTitle: string | undefined              // classic.UserPromptSubmit answers it
   learnedTurns: Set<string>                     // turn.complete keys already learned: one learn per turn
   turnAnchor: Map<string, string | null>        // main turnId -> tsid (null = machine turn)
+  lastBoundTask?: string                        // 8.4.39: the last task a main turn.start bound in this session (memory only), for the no_state turn_end row
   tools: Map<string, ToolRec[]>                 // write-through cache of mod-tools-<key>.json; key: 'main' or agentId
   calls?: Map<string, CallSeen>                 // lib/refused.ts: tool.check / tool.judge verdict flags and `ran` by tool_use_id, until the call's tool.call ends
   postSeen?: boolean                            // lib/refused.ts: this load heard classic.PostToolUse / PostToolUseFailure

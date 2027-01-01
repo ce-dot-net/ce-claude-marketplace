@@ -30,10 +30,10 @@ const MASKED: [string, string][] = [
   ['https://h.test/a#/Users/jdoe/x', 'https://h.test/a#<HOME>/x'],
   ['HTTP://localhost:5173/@fs/Users/jdoe/x.ts', 'HTTP://localhost:5173/@fs<HOME>/x.ts'],
   // a sigil before the slash is no folder (review of 12564dfe); a real folder stays (src/home/<name> in KEPT)
-  ['import x from "@/Users/jdoe/x.ts"', 'import x from "@<HOME>/x.ts"'],
   ['see @/home/jdoe/x', 'see @<HOME>/x'],
   ['**/Users/jdoe/x**', '**<HOME>/x**'],
   ['_/home/jdoe/x', '_<HOME>/x'],
+  ['import x from "@/Users/jdoe/x.ts"', 'import x from "@<HOME>/x.ts"'],  // 8.4.39: an alias under /Users is never kept (as 8.4.38)
   ['gcc -I/home/jdoe/inc -c a.c', 'gcc -I<HOME>/inc -c a.c'],
   ['/mnt/c/Users/jdoe/x', '/mnt/c<HOME>/x'],
   ['/cygdrive/c/Users/jdoe/x', '/cygdrive/c<HOME>/x'],
@@ -126,10 +126,10 @@ test('reading c 1 (final): a colour code that joins or splits a secret refuses t
   expect(redactSafe('NAME\x1b[0m\x1b[1mVALUE\x1b[0m\x1b[1mAGE')).toBe('NAME  VALUE  AGE')
   expect(redactSafe('src\x1b[0m/Users/kim/x')).toBe('src <HOME>/x')
 })
-// final round: a non-Latin word right before /home or /Users is text, so the home is masked, also after an earlier slash ('src/组件/home/index.ts':
-// a named limit, it loses 'index.ts'); a Windows name is masked whole unless it is a kept account
-test('reading c 4 (final): a non-Latin word before /home or /Users masks the home; a Windows name of several words is masked whole unless kept', () => {
-  for (const [t, want] of [['src/\u7ec4\u4ef6/home/index.ts', 'src/\u7ec4\u4ef6<HOME>'], ['\u6587\u4ef6\u5728/Users/jdoe/x.ts', '\u6587\u4ef6\u5728<HOME>/x.ts']] as const)
+// a non-Latin word right before /home or /Users is text, so the home is masked; 8.4.39: behind an earlier slash it is a folder of a longer path
+// ('src/组件/home/index.ts' stays, rule B); a Windows name is masked whole unless it is a kept account
+test('reading c 4 (final): a non-Latin word before /home or /Users masks the home unless a slash stands before it; a Windows name of several words is masked whole unless kept', () => {
+  for (const [t, want] of [['src/\u7ec4\u4ef6/home/index.ts', 'src/\u7ec4\u4ef6/home/index.ts'], ['\u6587\u4ef6\u5728/Users/jdoe/x.ts', '\u6587\u4ef6\u5728<HOME>/x.ts']] as const)
     expect([t, maskHome(t)]).toEqual([t, want])
   for (const [t, want] of [['C:\\Users\\Admin Team\\x', '<HOME>\\x'], ['C:\\Users\\Default User\\x', 'C:\\Users\\Default User\\x']] as const) expect([t, maskHome(t)]).toEqual([t, want])
 })

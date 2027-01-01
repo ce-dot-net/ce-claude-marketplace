@@ -514,6 +514,50 @@ describe('8.4.38 home masking', () => {
   test('redactSafe: many colour codes inside homes (each refuses the text) grows linearly', () => { expectGrowth(f => fill('/Users/jd\x1b[1;32moe/x ', 1_000_000 * f), redactSafe, 'colour inside home') })
 })
 
+// 8.4.39: the labelled value in the query of a path without a host (lib/redact.ts queryLabelSpans): one long value, many '&k=v' pieces, many
+// pieces without '=' before a far '=' (the next '=' is searched once), and many short query paths apart
+describe('8.4.39 host-less query', () => {
+  const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
+  test('redact: "/a?key=" + one long value grows linearly', () => { expectGrowth(f => '/a?key=' + fill('Wq2Zm8', 1_000_000 * f), redact, '/a?key=<long>') })
+  test('redact: "/a?" + many "&k=v" pieces grows linearly', () => { expectGrowth(f => '/a?' + fill('k=v&', 1_000_000 * f), redact, '/a?<k=v& ...>') })
+  test('redact: "/a?" + many "&key=v" pieces grows linearly', () => { expectGrowth(f => '/a?' + fill('key=v&', 1_000_000 * f), redact, '/a?<key=v& ...>') })
+  test('redact: "/a?" + many "&x" pieces before one "=" grows linearly', () => { expectGrowth(f => '/a?' + fill('x&', 1_000_000 * f) + 'key=v', redact, '/a?<x& ...>key=v') })
+  test('redactSafe: many "/a?key=v" paths apart grows linearly', () => { expectGrowth(f => fill('/a?key=v ', 1_000_000 * f), redactSafe, '</a?key=v ...>') })
+  test('cleanName: a path with a long query of "&key=v" grows linearly', () => { expectGrowth(f => 'src/a.html?' + fill('key=v&', 500_000 * f), cleanName, 'cleanName ?<key=v& ...>') })
+})
+
+// 8.4.39: a value glued to a label in the name before '=' or ':' (lib/redact.ts gluedNameSpans): one long name of glued values, one long name of plain
+// pieces before the label, many glued pairs (the secret-name test cached), many pairs with distinct names (the test not cached), a long run with no separator
+describe('8.4.39 glued name', () => {
+  const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
+  const distinct = (n: number) => { let s = ''; for (let i = 0; s.length < n; i++) s += `token_${i.toString(36)}.Wq2Zm8Xt5Vb1=x `; return s.slice(0, n) }
+  test('redact: "password." + one long name of glued values grows linearly', () => { expectGrowth(f => 'password.' + fill('Wq2Zm8Xt5Vb1.', 1_000_000 * f) + 'x=y', redact, 'password.<Wq2Zm8Xt5Vb1. ...>=y') })
+  test('redact: a long name of plain pieces before "password.<v>=" grows linearly', () => { expectGrowth(f => fill('ab.', 1_000_000 * f) + 'password.Wq2Zm8Xt5Vb1=x', redact, '<ab. ...>password.<v>=x') })
+  test('redact: many "password.<v>=x" pairs grows linearly', () => { expectGrowth(f => fill('password.Wq2Zm8Xt5Vb1=x ', 1_000_000 * f), redact, '<password.<v>=x ...>') })
+  test('redact: many glued pairs with distinct names grows linearly', () => { expectGrowth(f => distinct(1_000_000 * f), redact, '<token_<i>.<v>=x ...>') })
+  test('redact: one long run of glued-value shape with no separator grows linearly', () => { expectGrowth(f => fill('Wq2Zm8Xt5Vb1_', 1_000_000 * f), redact, '<Wq2Zm8Xt5Vb1_ ...>') })
+  test('redactSafe: many "Hunter2xyz.password=" pairs grows linearly', () => { expectGrowth(f => fill('Hunter2xyz.password="keys/token" ', 1_000_000 * f), redactSafe, '<Hunter2xyz.password= ...>') })
+  test('cleanName: a path of many glued names grows linearly', () => { expectGrowth(f => 'src/' + fill('token_Wq2Zm8Xt5Vb1:x/', 500_000 * f), cleanName, 'cleanName <token_<v>:x/ ...>') })
+})
+
+// 8.4.39: the home masking aligned with the server (lib/home.ts nameRepl / inQuote, the "://" token): each home reads at most 512 characters of its
+// line for an open quote and 128 for an address scheme; many homes on one long line, a long run of quotes, a long scheme token
+describe('8.4.39 home alignment', () => {
+  const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
+  for (const unit of ['"/Users/jane Doe/" ', '/Users/jane Doe/ ', '"a" /home/jdoe Backup/ ', "'/home/x Doe/' it's ", 'vscode-remote://wsl+ubuntu/home/a/x ', 'GET /home/user HTTP/1.1\n', '\\"/Users/jane Doe/\\" '])
+    test(`maskHome: 1 MB of ${JSON.stringify(unit)} grows linearly`, () => { expectGrowth(f => fill(unit, 1_000_000 * f), maskHome, unit) })
+  test('maskHome: a long run of quotes before one home grows linearly', () => { expectGrowth(f => '"'.repeat(1_000_000 * f) + '/Users/jane Doe/', maskHome, '<"...>/Users/jane Doe/') })
+  test('maskHome: one long scheme token before a home grows linearly', () => { expectGrowth(f => 'x://' + fill('a+', 1_000_000 * f) + '/home/jdoe/x', maskHome, 'x://<a+...>/home') })
+  test('redact: 1 MB of quoted two-word homes grows linearly', () => { expectGrowth(f => fill('cd "/mnt/c/Users/jane Doe/" && ', 1_000_000 * f), redact, 'cd "<two-word home>" lines') })
+  test('cleanName: a long line of scheme homes grows linearly', () => { expectGrowth(f => fill('file:///My%20Files/home/a/', 500_000 * f), cleanName, 'cleanName <file:///My%20Files/home/a/ ...>') })
+  // fix-up: the open-quote check reads only its bounded line slice (it scanned on to the next quote of the whole text, and a backslash run after the home)
+  test('maskHome: 1 MB of newline-separated unquoted "/home/jdoe Backup/" lines grows linearly', () => { expectGrowth(f => fill('/home/jdoe Backup/\n', 1_000_000 * f), maskHome, '/home/jdoe Backup/\\n lines') })
+  test('maskHome: a long backslash run after a home grows linearly', () => { expectGrowth(f => '/home/jdoe Backup/ ' + '\\'.repeat(1_000_000 * f), maskHome, '/home/jdoe Backup/ <\\...>') })
+  // the import slot reads at most 513 characters back for its line (it searched the whole text back for a newline per match). Fixed top size, not
+  // expectGrowth: that one shrinks the input until a run is short, where a backward newline search at memory speed does not show
+  T('maskHome: one long line of repeated "from \'@/home/x\' " grows linearly (125 KB .. 1 MB)', () => { expectLinear(f => fill("from '@/home/x' ", Math.floor(1_000_000 * f)), maskHome, "<from '@/home/x' ...> one line") })
+})
+
 test('report: every fit with its margin', () => {
   const fit = [...SLOPES].sort((p, q) => q[1] - p[1])
     .map(([l, sl, r, c, m, k]) => `FIT slope ${sl.toFixed(2)} limit ${LIMIT} margin ${(LIMIT - sl).toFixed(2)} top/eighth ${r.toFixed(1)} enlarged x${k} smallest-cost ${c.toFixed(0)} empty runs  medians ms ${m.map(t => t.toFixed(3)).join(' / ')} steps ${m.slice(1).map((t, i) => (t / m[i]!).toFixed(1)).join(' / ')}  ${l.replace(/\n/g, '\\n')}`)

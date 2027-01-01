@@ -294,8 +294,10 @@ test('S11 exactly one turn_end row per turn end across the branches of turnCompl
   for (const r of turnEnds(h)) {
     expect(r.session_id).toBe(SID)
     expect(typeof r.tools).toBe('number')
-    for (const k of Object.keys(r)) expect(['timestamp', 'event', 'session_id', 'agent_id', 'task_session_id', 'attached', 'tools', 'continuation_seq', 'reason', 'source', 'plugin_version', 'opener', 'bg_rule', 'foreign_running'].includes(k)).toBe(true)
+    for (const k of Object.keys(r)) expect(['timestamp', 'event', 'session_id', 'agent_id', 'task_session_id', 'attached', 'tools', 'continuation_seq', 'reason', 'source', 'plugin_version', 'opener', 'bg_rule', 'foreign_running', 'last_bound_task_id'].includes(k)).toBe(true)
+    if ('last_bound_task_id' in r) expect(r.reason).toBe('no_state')  // 8.4.39: only the no_state row names the session's last bound task
   }
+  expect(turnEnds(h).filter((r: any) => r.reason === 'no_state').every((r: any) => 'last_bound_task_id' in r)).toBe(true)
 })
 
 // ---------- S12 the trivial gate reads the ORIGINAL brief ----------

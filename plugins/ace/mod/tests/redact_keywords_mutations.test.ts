@@ -98,8 +98,8 @@ const mutatedPairs = (base: string[]) => {
 const mutatedTexts = (base: string[]) => mutatedPairs(base).map(x => x[0])
 const PARTS = 8
 const PART_TALLY: Tally[] = [
-  { same: 24742, discarded: 0, compared: 12026, by: {} }, { same: 35130, discarded: 0, compared: 20046, by: {} }, { same: 35152, discarded: 0, compared: 20024, by: {} }, { same: 35152, discarded: 0, compared: 20024, by: {} },
-  { same: 35212, discarded: 0, compared: 19964, by: {} }, { same: 35251, discarded: 0, compared: 19925, by: {} }, { same: 35222, discarded: 0, compared: 19954, by: {} }, { same: 35902, discarded: 216, compared: 18338, by: {} },
+  { same: 24569, discarded: 0, compared: 12007, by: {} }, { same: 35226, discarded: 0, compared: 20022, by: {} }, { same: 35260, discarded: 0, compared: 19964, by: {} }, { same: 35260, discarded: 0, compared: 19988, by: {} },
+  { same: 35260, discarded: 0, compared: 19988, by: {} }, { same: 35251, discarded: 0, compared: 19973, by: {} }, { same: 35222, discarded: 0, compared: 20098, by: {} }, { same: 35902, discarded: 216, compared: 18338, by: {} },
 ]
 const partRange = (n: number, i: number) => [Math.floor(n * i / PARTS), Math.floor(n * (i + 1) / PARTS)] as const
 for (let i = 0; i < PARTS; i++) test(`mutated shared case and fixture inputs, part ${i + 1} of ${PARTS}`, () => {

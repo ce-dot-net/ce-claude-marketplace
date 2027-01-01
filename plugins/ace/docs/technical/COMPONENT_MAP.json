@@ -27,7 +27,7 @@
     "mod/handlers/session.ts:25",
     "mod/handlers/session.ts:77",
     "mod/io/state.ts:62",
-    "mod/io/state.ts:150"
+    "mod/io/state.ts:151"
    ],
    "called_by": [
     {
@@ -36,7 +36,7 @@
     },
     {
      "who": "retrieval-inject, task-capture, feedback-votes, commands-ui (session record)",
-     "evidence": "mod/io/state.ts:150"
+     "evidence": "mod/io/state.ts:151"
     }
    ],
    "calls": [
@@ -539,8 +539,8 @@
     "mod/lib/script.ts"
    ],
    "entry": [
-    "mod/handlers/turn.ts:458",
-    "mod/handlers/turn.ts:570",
+    "mod/handlers/turn.ts:463",
+    "mod/handlers/turn.ts:576",
     "mod/handlers/tool.ts:46",
     "mod/handlers/permission.ts:21",
     "mod/lib/trace.ts:758",
@@ -564,7 +564,7 @@
     {
      "who": "delivery-queue",
      "what": "detached learn send",
-     "evidence": "mod/handlers/turn.ts:343"
+     "evidence": "mod/handlers/turn.ts:348"
     },
     {
      "who": "delivery-queue",
@@ -579,7 +579,7 @@
     {
      "who": "Claude model (Haiku)",
      "what": "self-eval of which lessons were used",
-     "evidence": "mod/handlers/turn.ts:414"
+     "evidence": "mod/handlers/turn.ts:419"
     },
     {
      "who": "retrieval-inject",
@@ -626,18 +626,18 @@
    "writes": [
     {
      "store": "file: session state and deferred answers",
-     "evidence": "mod/handlers/turn.ts:679"
+     "evidence": "mod/handlers/turn.ts:685"
     },
     {
      "store": "file: ace-review-result.json in project logs",
-     "evidence": "mod/handlers/turn.ts:426"
+     "evidence": "mod/handlers/turn.ts:431"
     }
    ],
    "leaves_machine": [
     {
      "what": "task, answer, tool records and lesson texts in a self-eval prompt",
      "to": "Anthropic model API through Claude Code",
-     "evidence": "mod/handlers/turn.ts:414"
+     "evidence": "mod/handlers/turn.ts:419"
     },
     {
      "what": "redacted typed texts inside the trace, only with userMessages consent",
@@ -648,25 +648,25 @@
    "models": [
     {
      "what": "Haiku self-eval: which shown lessons were applied",
-     "evidence": "mod/handlers/turn.ts:414"
+     "evidence": "mod/handlers/turn.ts:419"
     }
    ],
    "background": [
     {
      "what": "self-eval not awaited after the turn",
-     "evidence": "mod/handlers/turn.ts:393"
+     "evidence": "mod/handlers/turn.ts:398"
     }
    ],
    "on_path": "yes: capture (also write: hands the trace to delivery)",
    "smell": [
-    "one 780-line handler mixes capture, send and self-eval: mod/handlers/turn.ts:343, mod/handlers/turn.ts:407",
+    "one 780-line handler mixes capture, send and self-eval: mod/handlers/turn.ts:348, mod/handlers/turn.ts:412",
     "library builds a Python launcher script as a string: mod/lib/trace.ts:1068"
    ],
    "unknown": [],
    "in_use": {
     "limits": "asking which lessons were used: 15 s. The tool steps of a turn that ends without task state (for example an own turn opened by a text typed into a running task while the one pending slot is taken) are in no trace; counted over one week on one machine: at most 0.55 % of the main tool steps.",
     "asks_person": "nothing waits",
-    "evidence": "mod/handlers/turn.ts:401"
+    "evidence": "mod/handlers/turn.ts:406"
    }
   },
   {
@@ -789,7 +789,7 @@
    "called_by": [
     {
      "who": "task-capture",
-     "evidence": "mod/handlers/turn.ts:343"
+     "evidence": "mod/handlers/turn.ts:348"
     },
     {
      "who": "session-lifecycle",
@@ -871,7 +871,7 @@
     },
     {
      "what": "detached learn child after a task",
-     "evidence": "mod/handlers/turn.ts:343"
+     "evidence": "mod/handlers/turn.ts:348"
     }
    ],
    "on_path": "yes: write, keep",
@@ -894,8 +894,8 @@
     "mod/lib/redact_words.ts"
    ],
    "entry": [
-    "mod/lib/redact.ts:1396",
-    "mod/lib/redact.ts:1588"
+    "mod/lib/redact.ts:1470",
+    "mod/lib/redact.ts:1662"
    ],
    "called_by": [
     {
@@ -926,7 +926,7 @@
    "background": [],
    "on_path": "supports: every text on capture, write and find passes here first",
    "smell": [
-    "file over 1,000 lines: mod/lib/redact.ts:1597"
+    "file over 1,000 lines: mod/lib/redact.ts:1676"
    ],
    "unknown": [
     "coverage of the rules; only entry points and callers were read"
@@ -1213,6 +1213,7 @@
     "mod/tests/declare_turn.test.ts",
     "mod/tests/deferred_answer.test.ts",
     "mod/tests/deferred_keep.test.ts",
+    "mod/tests/deferred_key.test.ts",
     "mod/tests/delivery.test.ts",
     "mod/tests/engine_catch.test.ts",
     "mod/tests/evidence_delivery_boundary.test.ts",
@@ -1256,6 +1257,7 @@
     "mod/tests/lang_trivial_gate.test.ts",
     "mod/tests/launch_record.test.ts",
     "mod/tests/layout_removed.test.ts",
+    "mod/tests/learn_dispatched_ids_8439.test.ts",
     "mod/tests/lesson_fate.test.ts",
     "mod/tests/lesson_fields_8418.test.ts",
     "mod/tests/life.test.ts",
@@ -1316,7 +1318,14 @@
     "mod/tests/redact_848/redact_rules.ts",
     "mod/tests/redact_diff_848.test.ts",
     "mod/tests/redact_german_8422.test.ts",
+    "mod/tests/redact_glued_8439.test.ts",
     "mod/tests/redact_home_8438.test.ts",
+    "mod/tests/redact_home_8439.test.ts",
+    "mod/tests/redact_home_8439_fixup.test.ts",
+    "mod/tests/redact_home_8439_glob.test.ts",
+    "mod/tests/redact_home_rule_8439.test.ts",
+    "mod/tests/redact_home_slot_8439.test.ts",
+    "mod/tests/redact_home_tables_8439.test.ts",
     "mod/tests/redact_hostile.test.ts",
     "mod/tests/redact_keys.test.ts",
     "mod/tests/redact_keywords.test.ts",
@@ -1327,6 +1336,7 @@
     "mod/tests/redact_lang_unsafe_timing.test.ts",
     "mod/tests/redact_linebreak_8422.test.ts",
     "mod/tests/redact_matrix.test.ts",
+    "mod/tests/redact_query_8439.test.ts",
     "mod/tests/redact_sentence_rule.test.ts",
     "mod/tests/redact_starts.test.ts",
     "mod/tests/redact_timing_1m.test.ts",
@@ -1354,6 +1364,7 @@
     "mod/tests/self_eval_row.test.ts",
     "mod/tests/server_timing.test.ts",
     "mod/tests/session.test.ts",
+    "mod/tests/session_end_deferred.test.ts",
     "mod/tests/session_end_reason.test.ts",
     "mod/tests/session_unload.test.ts",
     "mod/tests/show_receipt.test.ts",
@@ -1370,6 +1381,7 @@
     "mod/tests/step_status_property.test.ts",
     "mod/tests/step_status_shapes.test.ts",
     "mod/tests/step_status_table.test.ts",
+    "mod/tests/subagent_aborted_partial_8439.test.ts",
     "mod/tests/pointed_ids.test.ts",
     "mod/tests/switch_write_rule.test.ts",
     "mod/tests/switches.test.ts",
@@ -1463,6 +1475,7 @@
     "mod/tests/fixtures/email_ascii_golden.ts",
     "mod/tests/fixtures/golden.ts",
     "mod/tests/fixtures/golden_compact.ts",
+    "mod/tests/fixtures/home_tables.ts",
     "mod/tests/fixtures/hostile_rules.ts",
     "mod/tests/fixtures/init_target_cases.ts",
     "mod/tests/fixtures/layout_a_vectors.ts",
@@ -1500,6 +1513,8 @@
     "tests-fixtures/client-policy/README.md",
     "tests-fixtures/client-policy/cases.json",
     "tests-fixtures/control-pct/vectors.json",
+    "tests-fixtures/home-tables/everyday_home_lines.txt",
+    "tests-fixtures/home-tables/must_hide_home_lines.txt",
     "tests-fixtures/layout-a/cohort_vectors.json",
     "tests-fixtures/project-context/README.md",
     "tests-fixtures/project-context/cases.json",

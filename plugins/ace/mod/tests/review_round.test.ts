@@ -2,7 +2,7 @@
 // A2 only PENDING entries count toward the 200 bound (sent / dead tombstones do not block). A3 one bad id (0, -1, 2**60, 1.5, '7') is dropped, not the whole receipt.
 // A5 a fractional number read back (PyFloat) in next_at / attempts / created_at is a number. A6 the drain is throttled (once per 60 s per load). A7 /ace-test falls back to the
 // unmarked ace-cli search when the engine gate exits 3. B1 a re-deferral never overwrites the stored ORIGINAL answer. B2 a partial trace whose delayed dispatch fails gives the typed
-// follow-up back to the queue. B3 token evidence sees the whole later answer (the 4000 cut is the self-eval's). B4 endDeferred clears the stored answer also when the gate is closed.
+// follow-up back to the queue. B3 token evidence sees the whole later answer (the 4000 cut is the self-eval's). B4 the session-end store (storeDeferred) clears the stored answer also when the gate is closed.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
