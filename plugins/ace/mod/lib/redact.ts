@@ -1197,59 +1197,53 @@ function attrSpans(t: string): [number, number][] {
   return out
 }
 // 8.4.40 (pass 2): the text of an XML element named for a secret: '<password><v></password>', '<ns:ApiKey>..', '<password type="x">..', '<string name="api_key">..'
-// (the element name after a namespace prefix, or a key / name attribute value, is a secret name: secretKey). The open tag is read with attrSpans'
-// attribute scanner (a '>' inside a quoted attribute is no tag end); every scan resumes right after the tag name, so an element inside an attribute
-// value is read too. The text runs to the matching close tag '</name' however far (line breaks and CDATA included). Without one it fails closed:
-// after blanks and a '<![CDATA[' the first non-empty line and the lines after it, up to a blank line, a line starting with '<' or UNCLOSED_LINES lines.
-// Only a real placeholder is spared: the open tag at the text end, followed by a closing quote or bracket then a blank or the text end, or by a blank
-// and a plain lower-case word ('use <password> here', 'DB_CONN=<password>"'); and a lone '<' or a close tag right after it (an empty element cut by
-// lib/clean.ts cleanName's path split). The next close tag of each name is cached (one forward search per name: linear).
-const UNCLOSED_LINES = 20
+// (the element name after a namespace prefix is a secret name: secretKey; or, in Android resources, the name attribute of '<string>' is a secret name
+// that ends in key, token or secret, and then a text with a blank in it is prose and stays: '<string name="forgot_password">Forgot your password?</string>'). The open tag counts
+// only at the text or line start, behind a blank, a quote or another tag's '>' (not glued to a word, '.' or ')': 'Promise<Token>', 'useState<AuthToken>()'),
+// and with no JSX expression attribute ('onChange={f}'). It is read with attrSpans' attribute scanner (a '>' inside a quoted attribute is no tag end);
+// every scan resumes right after the tag name, so an element inside an attribute value is read too. The text is an element's value only when the next
+// '<' after it (past one CDATA section) starts the close tag of the same name and no '{', '}', ';' or '(' stands before it outside the CDATA (code,
+// not a value); no close tag: no element ('login <user> <password>'). The next ']]>' and the next code character are cached forward (linear).
 const TAG_END = /[ \t\r\n]*>/y
-const PLACEHOLDER_AFTER = /(?:$|["'`)\]}]+(?=\s|$)|[ \t]+[a-z]+(?=[\s.,;:!?)]|$)|<$|<\/)/y
+const CODE_CHAR = /[{};(]/g
 function elementSpans(t: string): [number, number][] {
   const out: [number, number][] = []
-  if (!t.includes('<')) return out
-  const open = new RegExp(TAG_OPEN.source, 'g'), attr = new RegExp(TAG_ATTR.source, 'dy'), end = new RegExp(TAG_END.source, 'y'), ph = new RegExp(PLACEHOLDER_AFTER.source, 'y')
-  const closeAt = new Map<string, number>()  // the first '</name' at or after the last searched position (-1: none left)
+  if (!t.includes('</')) return out
+  const open = new RegExp(TAG_OPEN.source, 'g'), attr = new RegExp(TAG_ATTR.source, 'dy'), end = new RegExp(TAG_END.source, 'y')
+  let cdEnd = -2, code = -2  // the first ']]>' / code character at or after the last searched position (-1: none left)
   for (let m; (m = open.exec(t)); ) {
-    const name = m[0].slice(1), after = m.index + m[0].length
-    let at = after, secret = secretKey(name.slice(name.lastIndexOf(':') + 1))
+    const name = m[0].slice(1), after = m.index + m[0].length, before = t[m.index - 1]
+    open.lastIndex = after  // right after the tag name: an element inside an attribute is read too
+    if (before !== undefined && !/[\s>"']/.test(before)) continue
+    let at = after, secret = secretKey(name.slice(name.lastIndexOf(':') + 1)), byName = false, jsx = false
     for (let k = 0; k < 64; k++) {
       attr.lastIndex = at
       const a = attr.exec(t)
       if (!a) break
       at = attr.lastIndex
       const n = a[1]!.toLowerCase(), v = a[2] ?? a[3] ?? a[4] ?? ''
-      if (!secret && (n === 'key' || n === 'name') && v && v.length <= 128 && secretKey(v)) secret = true
+      if (a[4]?.startsWith('{')) jsx = true
+      if (!secret && name === 'string' && n === 'name' && v && v.length <= 128 && /(?:key|token|secret)$/i.test(v) && secretKey(v)) secret = byName = true
     }
     end.lastIndex = at
-    if (!secret || !end.test(t)) { open.lastIndex = after; continue }  // right after the tag name: an element inside an attribute is read too
+    if (!secret || jsx || !end.test(t)) continue
     const s0 = end.lastIndex
-    let c = closeAt.get(name)
-    if (c === undefined || (c >= 0 && c < s0)) { c = s0; for (;;) { c = t.indexOf('</' + name, c); if (c < 0 || /[\s>]/.test(t[c + 2 + name.length] ?? '')) break; c++ } closeAt.set(name, c) }
-    let e = s0
-    if (c >= 0) e = c
-    else {  // no close tag: fail closed, unless a real placeholder
-      ph.lastIndex = s0
-      if (!ph.test(t)) {
-        let i = s0
-        while (t[i] === ' ' || t[i] === '\t') i++
-        if (t.startsWith('<![CDATA[', i)) i += 9
-        while (i < t.length && /\s/.test(t[i]!)) i++
-        if (i < t.length) {
-          e = t.indexOf('\n', i); if (e < 0) e = t.length
-          for (let k = 1; k < UNCLOSED_LINES && e < t.length; k++) {
-            let n2 = t.indexOf('\n', e + 1); if (n2 < 0) n2 = t.length
-            const line = t.slice(e + 1, n2).trim()
-            if (!line || line.startsWith('<')) break
-            e = n2
-          }
-        }
-      }
+    let i = s0, cd = -1
+    while (t[i] === ' ' || t[i] === '\t' || t[i] === '\r' || t[i] === '\n') i++
+    if (t.startsWith('<![CDATA[', i)) {
+      if (cdEnd !== -1 && cdEnd < i) cdEnd = t.indexOf(']]>', i)
+      if (cdEnd < 0) continue
+      cd = i; i = cdEnd + 3
     }
-    if (t.slice(s0, e).trim()) out.push([s0, e])
-    open.lastIndex = Math.max(e, s0)
+    const lt = t.indexOf('<', i)
+    if (lt < 0 || !t.startsWith('</' + name, lt) || !/[\s>]/.test(t[lt + 2 + name.length] ?? '')) continue
+    const from = cd >= 0 ? i : s0  // before a CDATA section only blanks stand; inside it anything may
+    if (code !== -1 && code < from) code = searchFrom(CODE_CHAR, t, from)?.index ?? -1
+    if (code >= 0 && code < lt) continue
+    const text = t.slice(s0, lt)
+    if (!text.trim() || (byName && /\s/.test(text.trim()))) continue
+    out.push([s0, lt])
+    open.lastIndex = lt
   }
   return out
 }
