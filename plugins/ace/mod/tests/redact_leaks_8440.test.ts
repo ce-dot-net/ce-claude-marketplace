@@ -142,3 +142,19 @@ test('rule 7: a read, a comparison and a plain key stay as they are', () => {
   for (const t of ['x = os.environ["API_KEY"]', 'os.environ.get("API_KEY")']) { expect(redact(t)).toBe(t); expect(redactSafe(t)).toBe(t) }  // (cleanName already hid 'x = os.environ' as a folder)
   expect(redact(`if os.environ["API_KEY"] == "x":`)).toBe(`if os.environ["API_KEY"] == "x":`)
 })
+
+// rule 8: any subscript assignment whose quoted key is a secret label
+test('rule 8: headers["X-Api-Key"] = "v" and other secret-keyed subscripts hide the value', () => {
+  expect(hidden([
+    [`headers["X-Api-Key"] = "${V}"`, ['headers["X-Api-Key"] = ']],
+    [`cfg['password']=${V}`, ["cfg['password']="]],
+    [`req.headers["Authorization"] = \`Bearer ${V}\``, ['req.headers["Authorization"] = ']],
+    [`$arr['client_secret'] = '${V}';`, ["$arr['client_secret'] = "]],
+  ])).toEqual([])
+  // guard: a Terraform variable default was hidden already
+  expect(hidden([[`variable "db_password" { default = "${V}" }`, ['variable "db_password"']]])).toEqual([])
+})
+test('rule 8: a read, a comparison and a plain key stay as they are', () => {
+  expect(unchanged(['headers["X-Request-Id"] = "abc-123"'])).toEqual([])
+  for (const t of ['print(headers["X-Api-Key"])', 'if h["token"] === "x"', 'd["token"] => 1']) { expect(redact(t)).toBe(t); expect(redactSafe(t)).toBe(t) }
+})
