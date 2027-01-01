@@ -1,0 +1,16 @@
+// 8.4.40: the subscript and PowerShell rules on one long line grow linearly (each assignment once searched the line end to the end of the text:
+// quadratic). Growth 250 KB -> 1 MB at most 6 (linear about 4, quadratic 16; the other rules' linear cost damps what is measured), best of 3, relative only, as redact_lang_unsafe_timing.test.ts.
+import { expect } from 'claude-code/testing'
+import { test } from './t.ts'
+import { redactSafe } from '../lib/redact.ts'
+
+const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
+for (const unit of ['h["token"] = ', 'Set-Item Env:API_KEY x ', '[Environment]::SetEnvironmentVariable("API_KEY", x) ', 'h["token"]=a;b=c.map(function(d){return d+1});'])
+  test(`${JSON.stringify(unit)} on one line: 250 KB -> 1 MB at most 6 x`, { timeoutMs: 600_000 }, () => {
+    const small = fill(unit, 250_000), big = fill(unit, 1_000_000)
+    redactSafe(fill(unit, 10_000))
+    let a = Infinity, b = Infinity
+    for (let i = 0; i < 3; i++) { let t0 = performance.now(); redactSafe(small); a = Math.min(a, performance.now() - t0); t0 = performance.now(); redactSafe(big); b = Math.min(b, performance.now() - t0) }
+    console.log(`timing ${JSON.stringify(unit)}: ${a.toFixed(0)} ms -> ${b.toFixed(0)} ms, growth ${(b / Math.max(a, 1)).toFixed(2)}`)
+    expect([unit, b / Math.max(a, 1) <= 6]).toEqual([unit, true])
+  })

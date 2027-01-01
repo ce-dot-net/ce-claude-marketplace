@@ -1319,6 +1319,7 @@
     "mod/tests/redact_diff_848.test.ts",
     "mod/tests/redact_german_8422.test.ts",
     "mod/tests/redact_glued_8439.test.ts",
+    "mod/tests/redact_growth_8440.test.ts",
     "mod/tests/redact_home_8438.test.ts",
     "mod/tests/redact_home_8439.test.ts",
     "mod/tests/redact_home_8439_fixup.test.ts",
