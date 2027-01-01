@@ -1205,18 +1205,17 @@ function elementSpans(t: string): [number, number][] {
   for (const m of t.matchAll(XML_ELEMENT)) { const n = m[1]!; if (secretKey(n.slice(n.lastIndexOf(':') + 1))) out.push(m.indices![2]! as [number, number]) }
   return out
 }
-// 8.4.40 (pass 2): an assignment into the environment with a secret-named quoted key: 'os.environ["API_KEY"] = "<v>"', 'process.env['X'] = ...',
-// "ENV['X'] = ...", "$_ENV['X'] = ...": the rest of the line goes when the key is a secret name (secretKey). A read ('x = os.environ["X"]') and a
-// comparison ('== "x"') stay. Keys are at most 128 characters; one forward scan.
+// 8.4.40 (pass 2): a subscript assignment with a secret-named quoted key, on any receiver: 'os.environ["API_KEY"] = "<v>"', 'headers["X-Api-Key"] = "<v>"',
+// "$arr['client_secret'] = ...": the rest of the line goes when the key is a secret name (secretKey). A read ('x = os.environ["X"]') and a comparison
+// ('== "x"', '=== "x"') or a PHP '=>' stay. Keys are at most 128 characters; one forward scan.
 const SUBSCRIPT_SET = /\[[ \t]*(["'])([^"'\n\]]{1,128})\1[ \t]*\][ \t]*=(?![=>~])[ \t]*/g
-const ENV_RECEIVER = /(?:environ|(?<![A-Za-z0-9])env|(?<![A-Za-z0-9])ENV|_ENV)$/
 function subscriptSpans(t: string): [number, number][] {
   const out: [number, number][] = []
   if (!t.includes('[')) return out
   for (const m of t.matchAll(SUBSCRIPT_SET)) {
     const a = m.index + m[0].length
     let e = t.indexOf('\n', a); if (e < 0) e = t.length
-    if (e > a && ENV_RECEIVER.test(t.slice(Math.max(0, m.index - 16), m.index)) && secretKey(m[2]!)) out.push([a, e])
+    if (e > a && secretKey(m[2]!)) out.push([a, e])
   }
   return out
 }

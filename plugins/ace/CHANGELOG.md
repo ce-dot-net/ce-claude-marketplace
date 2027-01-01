@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A plain name before `=key` or `=keys` stays readable (`GET /api/users?sort=key&order=asc` showed `?[redacted]=key`, `KEY_DIR=keys/` showed `KEY_[redacted]=keys/`). A name with a digit and what follows `=key/` stay hidden.
 - The value of an XML element named for a secret is hidden (`<password><value></password>` in a Maven settings.xml → `<password>[redacted]</password>`; namespaced names too). `<timeout>30</timeout>` stays.
 - An assignment into the environment with a secret-named key is hidden (`os.environ["API_KEY"] = "<value>"`, also `process.env[...]`, `ENV[...]`, `$_ENV[...]` → the rest of the line `[redacted]`). A read such as `x = os.environ["API_KEY"]` stays.
+- Any subscript assignment with a secret-named quoted key is hidden the same way (`headers["X-Api-Key"] = "<value>"`, `cfg['password']=<value>`). Reads, comparisons and plain keys stay.
 
 ## [8.4.39] - 2027-01-01
 
