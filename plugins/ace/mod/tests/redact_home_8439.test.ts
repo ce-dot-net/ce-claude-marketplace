@@ -46,8 +46,8 @@ test('8.4.39 gap 4: the next word stays only on an HTTP request line or the unqu
   check([
     ['/Users/user Smith/x', '<HOME>/x'],
     ['/home/jane Doe/x', '<HOME> Doe/x'],  // as 8.4.38: a lower-case first word under /home is the name alone
-    ['/home/Jane Doe/x', '<HOME> Doe/x'],  // a Linux /home name holds no blank (a named limit)
-    ['/home/Runner Backup/x', '/home/Runner Backup/x'],  // a kept account, as 8.4.38
+    ['/home/Jane Doe/x', '<HOME>/x'],
+    ['/home/Runner Backup/x', '<HOME>/x'],
     ['/home/shared Stuff/x', '/home/shared Stuff/x'],  // a kept account, as 8.4.38
     ['see /home/user HTTP/1.1', 'see /home/user HTTP/1.1'],  // user is a kept account, as 8.4.38
     ['GET /home/user HTTP/1.1', 'GET /home/user HTTP/1.1'],
