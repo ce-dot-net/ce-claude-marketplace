@@ -63,7 +63,7 @@ const MOUNT_ROOT = /(?:\/(?:mnt|cygdrive)\/[a-z]|(?<![\w.-])\/[a-z]|\/(?:var|exp
 const TEXT_ESCAPE_END = /(?:\\[nrt]|\x1b\[[0-9;]{0,16}m|\\(?:u001[bB]|x1[bB]|e|033)\[[0-9;]{0,16}m)$/  // also a colour code written out (JSON \u001b[32m)
 const BEHIND_MARK = /<HOME>(?:[^\s"'`=,;:|()[\]{}<>\\]|\\(?![nrt]))*$/
 // rule A: the slot before the opening quote (b ends there) and the whole quoted argument behind the path
-const CALL_SLOT = new RegExp(String.raw`(?:(?:(?<![\p{L}\p{N}_$])(?:router|history|navigation|location)|\$router|(?<![\p{L}\p{N}_$])useRouter\(\))\.(?:push|replace)`
+const CALL_SLOT = new RegExp(String.raw`(?:(?:(?<![\p{L}\p{N}_$])(?:router|history|navigation|location)|(?<![\p{L}\p{N}_$])\$router|(?<![\p{L}\p{N}_$])useRouter\(\))\.(?:push|replace)`
   + String.raw`|(?<![\p{L}\p{N}_$])(?:redirect|navigate)|(?<![\p{L}\p{N}_$])(?:app|router|server|api|fastify|mux)\.(?:get|post|put|delete|use))\(\s{0,8}\\{0,3}(["'\x60])$`, 'u')
 const IMPORT_SLOT = /(?<![\p{L}\p{N}_$.])(?:from[ \t]{1,8}|require\(\s{0,8})\\{0,3}(["'\x60])@{1,2}$/u
 const WHOLE_ARG = /(?:[^\s"'\x60<>\\]|\\\/){0,512}\\{0,3}(["'\x60])/y
