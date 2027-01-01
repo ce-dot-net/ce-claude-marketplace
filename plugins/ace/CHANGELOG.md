@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 8.4.41 (after 8.4.39)
 
+### Speed
+
+- Linear time: the redaction and the reading of shell commands take time that grows with the text, also for texts that took much longer in 8.4.39.
+
 ### Privacy
 
 - A PowerShell write of a secret-named environment variable is hidden (`Set-Item Env:API_KEY "<value>"`, `Set-Item -Path Env:<name> -Value <value>`, `[Environment]::SetEnvironmentVariable("API_KEY", "<value>")` → the rest of the line `[redacted]`). `Get-Item Env:API_KEY`, plain names, a variable (`$null`) and a whole number behind a counting name (`Set-Item Env:MAX_TOKENS 1024`) stay.
