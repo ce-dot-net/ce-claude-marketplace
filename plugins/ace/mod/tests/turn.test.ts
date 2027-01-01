@@ -414,7 +414,7 @@ test('8.1.0 audit: the execution row carries source, agent_id, task_session_id, 
   expect(ex.task_session_id).toBe(h.state()?.task_session_id ?? ex.task_session_id)
   const d = h.rows().find((r: any) => r.event === 'learn_dispatched')
   expect(typeof d.applied_log_ids_count).toBe('number')
-  expect('applied_log_ids' in d).toBe(false)
+  expect(Array.isArray(d.applied_log_ids) && d.applied_log_ids.length === d.applied_log_ids_count).toBe(true)  // 8.4.39: the sent ids beside the count (learn_dispatched_ids_8439.test.ts)
 })
 
 // ---------- 8.2.2: origin fields on the learn trace (mod only) ----------

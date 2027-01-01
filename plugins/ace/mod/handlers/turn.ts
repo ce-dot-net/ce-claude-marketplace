@@ -373,7 +373,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     else if (partial?.outcome) partial.outcome.why = 'not_sent'
     await relLog($, s, { timestamp: await nowIso($), event: 'learn_dispatched', hook, session_id: s.sessionId, agent_id: agentId ?? null,
       agent_type: agentType, task_session_id: tsid ?? null, parent_task_id: state.parent_task_id ?? null, retrieval_id: state.retrieval_id ?? null,
-      applied_log_ids_count: trace.applied_log_ids.length, patterns_used: playbook.length, tools_executed: recs.length, success: success ?? null, spawn_exit: spawned?.exitCode ?? null,
+      applied_log_ids_count: trace.applied_log_ids.length, applied_log_ids: trace.applied_log_ids.filter(Number.isInteger).slice(0, APPLIED_LOG_IDS_CAP) /* 8.4.39: the sent ids, ids only, [] when none */, patterns_used: playbook.length, tools_executed: recs.length, success: success ?? null, spawn_exit: spawned?.exitCode ?? null,
       used_source: source, ...(trace.applied_log_ids.length && state.shown_scores ? { applied_profile: appliedProfile(state.shown_scores, trace.applied_log_ids) } : {}), ...contRow, source: 'mod' })
     return partial ? sent : !!spawned && spawned.exitCode === 0  // a queued partial trace will be sent: its follow-up is in it
     })() } finally { if (fly) L.umInflight?.delete(fly); await endTarget() }  // settleTyped removes it too: a throw before it never leaves it
