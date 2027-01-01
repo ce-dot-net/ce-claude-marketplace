@@ -1205,6 +1205,21 @@ function elementSpans(t: string): [number, number][] {
   for (const m of t.matchAll(XML_ELEMENT)) { const n = m[1]!; if (secretKey(n.slice(n.lastIndexOf(':') + 1))) out.push(m.indices![2]! as [number, number]) }
   return out
 }
+// 8.4.40 (pass 2): an assignment into the environment with a secret-named quoted key: 'os.environ["API_KEY"] = "<v>"', 'process.env['X'] = ...',
+// "ENV['X'] = ...", "$_ENV['X'] = ...": the rest of the line goes when the key is a secret name (secretKey). A read ('x = os.environ["X"]') and a
+// comparison ('== "x"') stay. Keys are at most 128 characters; one forward scan.
+const SUBSCRIPT_SET = /\[[ \t]*(["'])([^"'\n\]]{1,128})\1[ \t]*\][ \t]*=(?![=>~])[ \t]*/g
+const ENV_RECEIVER = /(?:environ|(?<![A-Za-z0-9])env|(?<![A-Za-z0-9])ENV|_ENV)$/
+function subscriptSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  if (!t.includes('[')) return out
+  for (const m of t.matchAll(SUBSCRIPT_SET)) {
+    const a = m.index + m[0].length
+    let e = t.indexOf('\n', a); if (e < 0) e = t.length
+    if (e > a && ENV_RECEIVER.test(t.slice(Math.max(0, m.index - 16), m.index)) && secretKey(m[2]!)) out.push([a, e])
+  }
+  return out
+}
 // 8.4.40 (pass 2): a PowerShell write of a secret-named environment variable: 'Set-Item Env:API_KEY "<v>"', 'New-Item -Path Env:\X -Value <v>',
 // '[Environment]::SetEnvironmentVariable("API_KEY", "<v>")': the rest of the line goes when the name is a secret name (secretKey or the .env rule's
 // envSecretX). ('$env:API_KEY = "<v>"' is the key rule's.) Names are at most 128 characters; one forward scan each.
@@ -1460,7 +1475,7 @@ const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, 
 // output a window would be counted over text whose hidden stretch is already shortened to a label, and reach as far again past it. The sentence rule
 // likewise counts its 40 characters on the original only (a label shortens the gap); on pass 1's output it runs only when the original's spans
 // cannot be placed (union: sentenceW, fail closed)
-const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), attrSpans(t), psEnvSpans(t), elementSpans(t), pathLabelSpans(t), queryLabelSpans(t), gluedNameSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
+const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), attrSpans(t), psEnvSpans(t), elementSpans(t), subscriptSpans(t), pathLabelSpans(t), queryLabelSpans(t), gluedNameSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.

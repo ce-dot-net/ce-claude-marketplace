@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A PowerShell write of a secret-named environment variable is hidden (`Set-Item Env:API_KEY "<value>"`, `Set-Item -Path Env:<name> -Value <value>`, `[Environment]::SetEnvironmentVariable("API_KEY", "<value>")` → the rest of the line `[redacted]`). `Get-Item Env:API_KEY` and plain names stay.
 - A plain name before `=key` or `=keys` stays readable (`GET /api/users?sort=key&order=asc` showed `?[redacted]=key`, `KEY_DIR=keys/` showed `KEY_[redacted]=keys/`). A name with a digit and what follows `=key/` stay hidden.
 - The value of an XML element named for a secret is hidden (`<password><value></password>` in a Maven settings.xml → `<password>[redacted]</password>`; namespaced names too). `<timeout>30</timeout>` stays.
+- An assignment into the environment with a secret-named key is hidden (`os.environ["API_KEY"] = "<value>"`, also `process.env[...]`, `ENV[...]`, `$_ENV[...]` → the rest of the line `[redacted]`). A read such as `x = os.environ["API_KEY"]` stays.
 
 ## [8.4.39] - 2027-01-01
 
