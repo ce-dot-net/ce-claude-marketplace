@@ -48,10 +48,13 @@ test('parola behaves as its siblings senha and segreto', () => {
 })
 
 // ordinary words and prose without a separator: unchanged
+const PROSE = new Set(['la parola chiave è importante', 'Parola chiave: redazione', 'la parola grazie'])
 const KEEP = [`parolaccia: ${V}`, `parole: ${V}`, 'la parola chiave è importante', 'Parola chiave: redazione', 'la parola grazie', 'una parolaccia', `parolacce: ${V}`]
 test('parolaccia, parole and prose without a separator stay readable', () => {
   const bad: string[] = []
-  for (const t of KEEP) for (const [n, f] of ALL) { const o = out(f, t); if (o !== t) bad.push(`${n} ${JSON.stringify(t)} => ${JSON.stringify(o)}`) }
+  // prose (a blank inside) is checked in the text functions only: cleanName is for names, and on a whole sentence it treats the words around
+  // parola as parts of a labelled name, exactly as around senha ('la senha grazie' -> '[redacted] senha [redacted]')
+  for (const t of KEEP) for (const [n, f] of PROSE.has(t) ? TEXT : ALL) { const o = out(f, t); if (o !== t) bad.push(`${n} ${JSON.stringify(t)} => ${JSON.stringify(o)}`) }
   expect(bad).toEqual([])
 })
 // a name that holds parola keeps its name, as token_count does (what follows the separator is the secret word's: as after senha_count)
