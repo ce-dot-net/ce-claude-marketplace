@@ -9,7 +9,7 @@ import { endRow, logsSafe, nowIso, relLog } from '../io/log'
 import { LAUNCHER_MS, aceEnv, cliHead, engineScript, ids, traceGit } from '../io/spawn'
 import { authHeld, noteDeadAuth } from '../io/auth'
 import { type Inflight, type Load, type Sess, noteSeen, readSeen, updateState, combineAnswers, deferAnswerFile, joinAnswers, readDeferAnswer, storeDeferAnswer, conversationArm, clearTools, cohortEnv, fullStepsEnabled, readState, stateFile, takeFollowup, takeTools, followupTargetFile, followupMode, uuid, type HookArgs, clearDeferred, deferFile, deferredAnchor, disabled, enqueue, toolsFile, ensure, pendingFile, pendingFile830, pendingMatches, readOrigin } from '../io/state'
-import { appliedControlPct, normalizeVariant } from '../lib/cohort'
+import { appliedControlPct, normalizeVariant, sha256Hex } from '../lib/cohort'
 import { APPLIED_LOG_IDS_CAP, type ToolRec, appliedLogIds, shownByRetrieval, shownUnion, parseAceReview, parseUsedIds, selfEvalPrompt, usedPatternIds, afterOf, textHaystack } from '../lib/evidence'
 import { DECLARED_CLASSES, NO_DECLARATION, evidenceByLogId, runIntake, weakRejectable, withoutNoneHeader } from '../lib/declare'
 import { num, pyDumps, pyLoads } from '../lib/pyjson'
@@ -829,6 +829,10 @@ const recleanTyped = (t: any) => !t || typeof t !== 'object' ? t : { ...t, ...(A
 const reclean = (r: any) => !r || typeof r !== 'object' ? r : { ...r, ...(typeof r.action === 'string' ? { action: redactSafe(r.action) } : {}),
   ...(typeof r.result === 'string' ? { result: redactSafe(r.result) } : {}), ...('input' in r ? { input: deepRedact(r.input) } : {}), ...('output' in r ? { output: deepRedact(r.output) } : {}) }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+// a stored record without a usable key (8.4.38 wrote none) gets one derived from the record itself, uuid-shaped: every recovery of it sends the same key.
+// Only the engine carries it: ace-cli 4.4.7 has no key option, so a send over ace-cli (ACE_ENGINE=cli, no engine, or its fallback) goes without one.
+const recordKey = (task: string, name: string) => { const h = sha256Hex(`ace-deferred\0${task}\0${name}`)
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${'89ab'[parseInt(h[16]!, 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}` }
 export const DEFERRED_MAX_AGE_MS = 7 * 86_400_000, CLAIM_STALE_MS = 3_600_000
 export async function recoverDeferred($: any, L: Load, s: Sess): Promise<void> {
   const dir = deferredDir(s)
@@ -862,7 +866,7 @@ export async function recoverDeferred($: any, L: Load, s: Sess): Promise<void> {
       await restoreTyped($, L, s, recleanTyped(d.typed))
       const from = typeof d.session_id === 'string' && d.session_id ? d.session_id : s.sessionId
       const stored = typeof d.answer === 'string' && d.answer ? cpSlice(d.answer, 4000) : undefined
-      const key = typeof d.idempotency_key === 'string' && UUID_RE.test(d.idempotency_key) ? d.idempotency_key : undefined  // an older file has none: a fresh key
+      const key = typeof d.idempotency_key === 'string' && UUID_RE.test(d.idempotency_key) ? d.idempotency_key : recordKey(d.task, name)  // an older file has none
       await learn($, L, { ...s, sessionId: from }, 'main', '', 'Stop', undefined, '', d.task, { follow: null }, { answer: stored, key })
       await run($, ['/bin/rm', '-f', claim])
     } catch (err) {
