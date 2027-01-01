@@ -553,6 +553,9 @@ describe('8.4.39 home alignment', () => {
   // fix-up: the open-quote check reads only its bounded line slice (it scanned on to the next quote of the whole text, and a backslash run after the home)
   test('maskHome: 1 MB of newline-separated unquoted "/home/jdoe Backup/" lines grows linearly', () => { expectGrowth(f => fill('/home/jdoe Backup/\n', 1_000_000 * f), maskHome, '/home/jdoe Backup/\\n lines') })
   test('maskHome: a long backslash run after a home grows linearly', () => { expectGrowth(f => '/home/jdoe Backup/ ' + '\\'.repeat(1_000_000 * f), maskHome, '/home/jdoe Backup/ <\\...>') })
+  // the import slot reads at most 513 characters back for its line (it searched the whole text back for a newline per match). Fixed top size, not
+  // expectGrowth: that one shrinks the input until a run is short, where a backward newline search at memory speed does not show
+  T('maskHome: one long line of repeated "from \'@/home/x\' " grows linearly (125 KB .. 1 MB)', () => { expectLinear(f => fill("from '@/home/x' ", Math.floor(1_000_000 * f)), maskHome, "<from '@/home/x' ...> one line") })
 })
 
 test('report: every fit with its margin', () => {

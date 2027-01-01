@@ -44,3 +44,18 @@ test('8.4.39 slot: a whole argument still keeps its route', () => {
     "const x = require('@/home/lib/x');",
   ]) check([[t, t]])
 })
+
+test('8.4.39 slot: prose after import or export is no import clause', () => {
+  check([
+    ["import the data from '@/home/jqdoe/x.json'", "import the data from '@<HOME>/x.json'"],
+    ['export all keys from "@/home/jqdoe/x"', 'export all keys from "@<HOME>/x"'],
+  ])
+  for (const t of ["import Nav, { a } from '@/home/Nav'", "import * as m from '@/home/m'", "export * as m from '@/home/m'", "import Nav, * as all from '@/home/Nav'"]) check([[t, t]])
+})
+
+test('8.4.39 slot: the line end after from or a bare import is the real end, not the end of a short look-ahead', () => {
+  check([
+    ["import x from '@/home/qzovex'" + ' '.repeat(20) + '+ y', "import x from '@<HOME>'" + ' '.repeat(20) + '+ y'],
+    ["import '@/home/qzovex'" + ' '.repeat(20) + 'as x', "import '@<HOME>'" + ' '.repeat(20) + 'as x'],
+  ])
+})
