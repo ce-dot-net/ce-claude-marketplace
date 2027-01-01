@@ -1183,7 +1183,10 @@ const TAG_ATTR = /[ \t\r\n]+([A-Za-z_][A-Za-z0-9_.:-]*)[ \t]*=[ \t]*(?:"([^"\n]*
 const COUNT_NAME = /(?:tokens|count|limit|length|size|max|min)$/i
 const WHOLE_AT = /[ \t]*(["']?)[0-9]+\1(?:[ \t;,)]*(?=\r?\n|$)|[ \t;,)]+(?:#|\/\/)[ \t]*)/y
 const QUOTED_AT = /[ \t]*(["'`])(?:(?!\1)[^\\\n]|\\.)*(?:\1[ \t;,)]*(?=#|\/\/|\r?\n|$)|(?=\r?\n|$))/y
-const BARE_AT = /[ \t]*([^\s"'`]+)[ \t;,)]*(?=#|\/\/|\r?\n|$)/y
+// the bare token is taken once, greedily; what follows it is read by its own test, and its trailing ';' ',' ')' are stripped by a backward scan (the
+// token and a trailing run in one pattern overlapped: quadratic on a long run of ')')
+const BARE_TOKEN = /[ \t]*([^\s"'`]+)/y
+const BARE_REST = /[ \t;,)]*(?=#|\/\/|\r?\n|$)/y
 const secretShape = (v: string) => v.length >= 8 && /[0-9]/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v)
 // a count: the whole number alone, or followed by a comment start after a blank or a closing delimiter ('837465#<v>' is no count); returns where
 // the hidden rest starts (the comment text: it goes to the line end, fail closed), or -1 when the value is no count
@@ -1199,8 +1202,12 @@ function codeAt(t: string, a: number): boolean {
   const r = searchFrom(REF_AT, t, a)
   if (r && refValue(r[2]!)) return true
   if (searchFrom(QUOTED_AT, t, a)) return false
-  const m = searchFrom(BARE_AT, t, a)
-  return !m || (/^[$A-Za-z_([{]/.test(m[1]!) && !secretShape(m[1]!))
+  const m = searchFrom(BARE_TOKEN, t, a)
+  if (!m || !searchFrom(BARE_REST, t, a + m[0].length)) return true  // more than one bare token: an expression
+  let k = m[1]!.length
+  while (k > 0 && (m[1]![k - 1] === ';' || m[1]![k - 1] === ',' || m[1]![k - 1] === ')')) k--
+  const tok = m[1]!.slice(0, k)
+  return !!tok && /^[$A-Za-z_([{]/.test(tok) && !secretShape(tok)
 }
 // a JSX expression value: value={name} (an identifier: stays) or anything else in braces (value={"<v>"}: hidden, to the '}' or at most 256 characters)
 const JSX_IDENT = /\{[ \t]*\$?[A-Za-z_][\w$.]*[ \t]*\}/y
