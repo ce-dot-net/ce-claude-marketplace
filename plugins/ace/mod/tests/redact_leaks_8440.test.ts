@@ -70,7 +70,10 @@ test('rule 2: other attributes between, the other quote inside, a long value and
 
 // rule 4: a plain word before '=key' is a name, not a value glued to a label ('?sort=key' hid 'sort')
 test('rule 4: a query name before =key stays readable', () => {
-  expect(unchanged(['GET /api/users?sort=key&order=asc', '/a?orderBy=key', 'GET /v1/items?by=keys#top'])).toEqual([])
+  expect(unchanged(['GET /api/users?sort=key&order=asc', 'GET /v1/items?by=keys#top'])).toEqual([])
+  // only the plain name right before '=key' is newly readable: cleanName still hides the 'a?' before it, as 8.4.39 did
+  for (const f of [redact, redactSafe, (s: string) => cleanText(s)?.text ?? String(cleanText(s))]) expect(f('/a?orderBy=key')).toBe('/a?orderBy=key')
+  expect([cleanName('/a?orderBy=key').includes('orderBy=key'), cleanName('/a?orderBy=key').includes('a?')]).toEqual([true, false])
 })
 test('rule 4: what follows =key/ and a name with digits stay hidden', () => {
   expect(hidden([[`x=key/${V}`, ['=key/']], [`GET /a?sort=key&key=${V}`, ['/a?sort=key&key=']]])).toEqual([])
@@ -79,7 +82,10 @@ test('rule 4: what follows =key/ and a name with digits stay hidden', () => {
 
 // rule 5: 'KEY_DIR=keys/' hid 'DIR' (the same cause as rule 4: a name of letter runs and separators before '=keys')
 test('rule 5: an env name before =keys/ stays readable', () => {
-  expect(unchanged(['KEY_DIR=keys/', 'export KEY_DIR=keys/', 'GPG-HOME=keys'])).toEqual([])
+  expect(unchanged(['KEY_DIR=keys/', 'GPG-HOME=keys'])).toEqual([])
+  // cleanName reads 'export KEY_DIR' as one name: only the plain name right before '=keys' is newly readable, 'export' stays hidden as in 8.4.39
+  for (const f of [redact, redactSafe, (s: string) => cleanText(s)?.text ?? String(cleanText(s))]) expect(f('export KEY_DIR=keys/')).toBe('export KEY_DIR=keys/')
+  expect(cleanName('export KEY_DIR=keys/')).toBe('[redacted] KEY_DIR=keys/')
   expect(hidden([[`KEY_DIR=keys/${V}`, ['KEY_DIR=keys/']]])).toEqual([])
   expect(redact(`KEY_${V}=keys/`)).not.toContain(V)
 })

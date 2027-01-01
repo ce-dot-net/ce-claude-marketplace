@@ -3,7 +3,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
 import { redact, redactSafe } from '../lib/redact.ts'
-import { cleanText } from '../lib/clean.ts'
+import { cleanName, cleanText } from '../lib/clean.ts'
 
 const V = ['Wq2Zm8', 'Xt5Vb1'].join('')
 const TEXT: [string, (s: string) => string][] = [['redact', redact], ['redactSafe', redactSafe], ['cleanText', s => { const o = cleanText(s) as any; return typeof o === 'string' ? o : String(o?.text ?? o) }]]
@@ -105,4 +105,17 @@ test('a reference with a literal default behind a secret name goes', () => {
   expect(hidden([`<property name="password" value="\${db.password:${V}}"/>`, `<add key="ApiKey" value="\${API_KEY:-${V}}" />`,
     `h["password"] = "\${DB_PASSWORD:-${V}}"`, `cfg['token'] = '\${token:${V}}'`, `<add key="ApiKey" value="\${${V}}" />`, `h["password"] = "$(${V})"`])).toEqual([])
   expect(unchanged(['<property name="password" value="${env:DB_PASSWORD}"/>'])).toEqual([])
+})
+
+// fuzz ruling: the label fix makes only the plain name right before '=key' / '=keys' readable (not before ':key', not the words before the name);
+// and a secret subscript whose value ends a path part keeps the home behind it masked
+test('label fix: only the plain name directly before =key is newly readable', () => {
+  const e = cleanName('export KEY_DIR=keys/'), o = cleanName('GET /api/orders?by=key'), a = cleanName('/a?orderBy=key')
+  expect([e.includes('export'), e.includes('KEY_DIR=keys/'), o.includes('orders'), o.includes('by=key'), a.includes('a?'), a.includes('orderBy=key')]).toEqual([false, true, false, true, false, true])
+  for (const [n, f] of [...TEXT, ['cleanName', cleanName] as [string, (s: string) => string]]) expect([n, f('sort:key/' + V).startsWith('sort')]).toEqual([n, false])
+  expect(redactSafe('<ns:Keys>abc</ns:Keys>')).toBe('<ns:Keys>abc</[redacted]:Keys>')
+})
+test('a secret subscript before a home path keeps the home masked', () => {
+  const o = cleanName(`process.env['Authorization'] = '${V}', /Users/xysop/x`)
+  expect([o.includes(V.slice(0, 5)), o.includes('xysop')]).toEqual([false, false])
 })
