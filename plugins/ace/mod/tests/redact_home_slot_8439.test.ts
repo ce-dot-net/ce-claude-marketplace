@@ -40,8 +40,8 @@ test('8.4.39 slot: a whole argument still keeps its route', () => {
   for (const t of [
     "router.push('/home/qzovex', { replace: true })", "router.push( '/home/qzovex' )", 'app.get("/home/qzovex",h)',
     "useRouter().push('/home/qzovex')",
-    "import Nav from '@/home/Nav';", "} from '@/home/qzovex/x'", '  import { a } from "@/home/qzovex/x"',
-    "import type { T } from '@/home/types'", "export { a } from '@/home/a'", "a(); import Nav from '@/home/Nav'",
+    "import Nav from '@/home/Nav';", '  import { a } from "@/home/qzovex/x"',
+    "import type { T } from '@/home/types'", "export { a } from '@/home/a'", 
     "const x = require('@/home/lib/x');",
   ]) check([[t, t]])
 })
@@ -59,4 +59,17 @@ test('8.4.39 slot: the line end after from or a bare import is the real end, not
     ["import x from '@/home/qzovex'" + ' '.repeat(20) + '+ y', "import x from '@<HOME>'" + ' '.repeat(20) + '+ y'],
     ["import '@/home/qzovex'" + ' '.repeat(20) + 'as x', "import '@<HOME>'" + ' '.repeat(20) + 'as x'],
   ])
+})
+
+test('8.4.39 slot: an import alias only on a line that begins with import or export and is a valid statement', () => {
+  check([
+    ['export data from "@/home/qzovex/x"', 'export data from "@<HOME>/x"'],
+    ["export x from '@/home/qzovex'", "export x from '@<HOME>'"],
+    ["} from '@/home/qzovex/x'", "} from '@<HOME>/x'"],
+    ["a(); import Nav from '@/home/qzovex'", "a(); import Nav from '@<HOME>'"],
+    ['"import x from \\"@/home/qzovex\\""', '"import x from \\"@<HOME>\\""'],
+    ["I said import '@/home/qzovex'", "I said import '@<HOME>'"],
+  ])
+  for (const t of ["export { a } from '@/home/a'", "export * as m from '@/home/m'", "export type { T } from '@/home/t';", "  import '@/home/styles/main.css'",
+    "const x = require('@/home/lib/x')", "const Nav = lazy(() => import('@/home/Nav/index'))"]) check([[t, t]])
 })
