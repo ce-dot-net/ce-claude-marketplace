@@ -829,9 +829,10 @@ const recleanTyped = (t: any) => !t || typeof t !== 'object' ? t : { ...t, ...(A
 const reclean = (r: any) => !r || typeof r !== 'object' ? r : { ...r, ...(typeof r.action === 'string' ? { action: redactSafe(r.action) } : {}),
   ...(typeof r.result === 'string' ? { result: redactSafe(r.result) } : {}), ...('input' in r ? { input: deepRedact(r.input) } : {}), ...('output' in r ? { output: deepRedact(r.output) } : {}) }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-// a stored record without a usable key (8.4.38 wrote none) gets one derived from the record itself, uuid-shaped: every recovery of it sends the same key.
+// a stored record without a usable key (8.4.38 wrote none) gets one derived from org, project, task and file name, uuid-shaped: every recovery of it sends
+// the same key, and two projects never share one.
 // Only the engine carries it: ace-cli 4.4.7 has no key option, so a send over ace-cli (ACE_ENGINE=cli, no engine, or its fallback) goes without one.
-const recordKey = (task: string, name: string) => { const h = sha256Hex(`ace-deferred\0${task}\0${name}`)
+export const recordKey = (org: string | null | undefined, project: string, task: string, name: string) => { const h = sha256Hex(`ace-deferred\0${org ?? ''}\0${project}\0${task}\0${name}`)
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${'89ab'[parseInt(h[16]!, 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}` }
 export const DEFERRED_MAX_AGE_MS = 7 * 86_400_000, CLAIM_STALE_MS = 3_600_000
 export async function recoverDeferred($: any, L: Load, s: Sess): Promise<void> {
@@ -866,7 +867,7 @@ export async function recoverDeferred($: any, L: Load, s: Sess): Promise<void> {
       await restoreTyped($, L, s, recleanTyped(d.typed))
       const from = typeof d.session_id === 'string' && d.session_id ? d.session_id : s.sessionId
       const stored = typeof d.answer === 'string' && d.answer ? cpSlice(d.answer, 4000) : undefined
-      const key = typeof d.idempotency_key === 'string' && UUID_RE.test(d.idempotency_key) ? d.idempotency_key : recordKey(d.task, name)  // an older file has none
+      const key = typeof d.idempotency_key === 'string' && UUID_RE.test(d.idempotency_key) ? d.idempotency_key : recordKey(s.org, s.project, d.task, name)  // an older file has none
       await learn($, L, { ...s, sessionId: from }, 'main', '', 'Stop', undefined, '', d.task, { follow: null }, { answer: stored, key })
       await run($, ['/bin/rm', '-f', claim])
     } catch (err) {
