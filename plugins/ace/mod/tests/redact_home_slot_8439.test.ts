@@ -73,3 +73,12 @@ test('8.4.39 slot: an import alias only on a line that begins with import or exp
   for (const t of ["export { a } from '@/home/a'", "export * as m from '@/home/m'", "export type { T } from '@/home/t';", "  import '@/home/styles/main.css'",
     "const x = require('@/home/lib/x')", "const Nav = lazy(() => import('@/home/Nav/index'))"]) check([[t, t]])
 })
+
+test('8.4.39 slot: a receiver needs an identifier boundary before it, also $router', () => {
+  check([
+    ['my$router.push("/home/qzovex/")', 'my$router.push("<HOME>/")'],
+    ["a$router.replace('/home/qzovex')", "a$router.replace('<HOME>')"],
+    ["myrouter.push('/home/qzovex')", "myrouter.push('<HOME>')"],
+  ])
+  for (const t of ["this.$router.push('/home/qzovex')", "$router.push('/home/qzovex')"]) check([[t, t]])
+})
