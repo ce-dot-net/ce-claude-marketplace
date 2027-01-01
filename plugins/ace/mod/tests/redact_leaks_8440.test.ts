@@ -159,7 +159,7 @@ test('rule 8: a read, a comparison and a plain key stay as they are', () => {
   for (const t of ['print(headers["X-Api-Key"])', 'if h["token"] === "x"', 'd["token"] => 1']) { expect(redact(t)).toBe(t); expect(redactSafe(t)).toBe(t) }
 })
 // (the open tag with attributes or a blank was hidden already with the tag's rest: the prose rule reads 'password ' before it)
-test('rule 6: attributes, blanks in the tags, a secret name attribute, several lines, CDATA and a missing close tag do not spare the value', () => {
+test('rule 6: attributes, blanks in the tags, a secret name attribute, several lines and CDATA do not spare the value', () => {
   expect(hidden([
     [`<password type="plain">${V}</password>`, []],
     [`<password >${V}</password >`, []],
@@ -167,25 +167,17 @@ test('rule 6: attributes, blanks in the tags, a secret name attribute, several l
     [`<string name="api_key">${V}</string>`, ['<string name="api_key">', '</string>']],
     [`<password>\n  ${V}\n</password>`, ['<password>', '</password>']],
     [`<password><![CDATA[${V}]]></password>`, ['<password>']],
-    [`<password>${V}`, ['<password>']],
-    [`<password>\n\n${V}\nnext`, ['<password>']],
   ])).toEqual([])
   expect(unchanged(['<string name="app_name">Shop</string>', '<password/>'])).toEqual([])
   expect(redact('<string name="api_key"></string>')).toBe('<string name="api_key"></string>')  // (cleanName hid its parts already)
   for (const t of ['use <password> here', 'echo "DB_CONN=<password>"']) expect(redact(t)).toBe(t)  // a placeholder in prose
 })
-test('rule 6: unclosed values after $ ! # @ or a blank, elements inside attributes, long and unclosed multi-line values are hidden', () => {
+// an element without a close tag is no element since the 8.4.40 repair (redact_repair_8440.test.ts)
+test('rule 6: elements inside attributes and long values are hidden', () => {
   const far = 'x'.repeat(70000)
   expect(hidden([
-    [`<password>$${V}`, ['<password>']],
-    [`<password>!${V}`, ['<password>']],
-    [`<password>#${V}`, ['<password>']],
-    [`<password>@${V}`, ['<password>']],
-    [`<password> ${V}`, ['<password>']],
     [`<x title="<password>${V}</password>">`, ['<x title="<password>']],
     [`<x title="oops <password>${V}</password>`, ['<x title="oops <password>']],
-    [`<password>\n  line one\n  ${V}\n\nafter`, ['<password>', 'after']],
-    [`<password><![CDATA[\n${V}`, ['<password>']],
     [`<password>${far}${V}</password>`, ['<password>', '</password>']],
   ])).toEqual([])
   for (const t of ['use <password> here', 'echo "DB_CONN=<password>"', 'see (<password>) below', 'the <password>']) expect(redact(t)).toBe(t)  // placeholders
