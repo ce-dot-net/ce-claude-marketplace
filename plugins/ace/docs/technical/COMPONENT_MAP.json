@@ -1337,6 +1337,7 @@
     "mod/tests/redact_leaks_8440.test.ts",
     "mod/tests/redact_linebreak_8422.test.ts",
     "mod/tests/redact_matrix.test.ts",
+    "mod/tests/redact_parola_8440.test.ts",
     "mod/tests/redact_query_8439.test.ts",
     "mod/tests/redact_sentence_rule.test.ts",
     "mod/tests/redact_starts.test.ts",
