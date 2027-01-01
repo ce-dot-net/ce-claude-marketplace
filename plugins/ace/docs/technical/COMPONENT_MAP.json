@@ -1374,6 +1374,7 @@
     "mod/tests/step_status_property.test.ts",
     "mod/tests/step_status_shapes.test.ts",
     "mod/tests/step_status_table.test.ts",
+    "mod/tests/subagent_aborted_partial_8439.test.ts",
     "mod/tests/pointed_ids.test.ts",
     "mod/tests/switch_write_rule.test.ts",
     "mod/tests/switches.test.ts",
