@@ -93,3 +93,26 @@ test('login -p: a later command on the same line keeps its -p', () => {
   expect(hidden([`docker login -u ci -p ${V} r.test`, `docker login \\\n  -u ci \\\n  -p ${V} r.test`, `docker login r.test && docker login -u ci -p ${V} r2.test`,
     `helm registry login r.test -u x -p ${V}`, `docker --config /d login -p=${V}`])).toEqual([])
 })
+
+// point 4: behind a secret name, a whole number behind a counting name (plural tokens, or a name ending in count, limit, length, size, max, min) and
+// code that is no literal (an identifier or an expression) stay, in the attribute, element, subscript and PowerShell rules. A number behind any other
+// secret name (password, pin, ...) and a literal (a quoted string, a bare token of the secret shape) still go.
+test('secret-named keys with harmless values stay readable', () => {
+  expect(unchanged([
+    '<add key="PasswordMinLength" value="12" />',
+    '<input type="password" name="password" value={password} />',
+    'counts["tokens"] = 5', 'usage["max_tokens"] = 1024', 'df["tokens"] = df["text"].apply(tok)',
+    'Set-Item Env:MAX_TOKENS 1024', 'Set-Item Env:TOKEN_COUNT 5', 'Set-Item Env:API_KEY $null',
+    '    e["hmac"] = sign(key, _signed_part(entry_id, e))', '        trace["used_ids_tokens"] = len(_used)', '    e["hmac"] = "0" * 64',
+    '    job["sig"] = Q.sign(key, job)', "    git_context['session_commits'] = commits", 'params["token"] = token', 'errors["password"] = []',
+    "    read['repeated_inside_the_same_session_only'] = sum(1 for x in units if x['station'] == SAME_SESSION)",
+    '    e["clean"], e["clean_sig"] = Q.CLEAN, "0" * 64',
+  ])).toEqual([])
+})
+test('numbers behind other secret names and literals still go', () => {
+  expect(hidden([`<add key="DbPassword" value="${V}" />`, `cfg['password']=${V}`, `headers["X-Api-Key"] = "${V}"`, `h["token"] = "${V}"; // note`,
+    'h["token"] = `' + V + '`', `Set-Item Env:API_KEY ${V}`, `Set-Item Env:MAX_TOKENS ${V}`, `counts["tokens"] = "${V}"`, `<add key="ApiKey" value={"${V}"} />`])).toEqual([])
+  const N = '48213977'
+  for (const t of [`<add key="DbPassword" value="${N}" />`, `counts["password"] = ${N}`, `Set-Item Env:DB_PASSWORD ${N}`])
+    for (const [n, f] of TEXT) expect([n, t, f(t).includes(N)]).toEqual([n, t, false])
+})
