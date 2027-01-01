@@ -54,8 +54,8 @@ test('8.4.39 rule A: not a slot, or not the whole argument, or under /Users: mas
     [`<a title="see href='/home/qzovex'">`, `<a title="see href='<HOME>'">`],  // href= inside another attribute's text
     ['href="see /home/qzovex"', 'href="see <HOME>"'],
     ['<a href="/home/qzovex x">', '<a href="<HOME> x">'],
-    ['href="/home/Jqzo Doe/x"', 'href="<HOME>/x"'],
-    ["app.get('/home/Jqzo Doe/x')", "app.get('<HOME>/x')"],
+    ['href="/home/Jqzo Doe/x"', 'href="<HOME> Doe/x"'],
+    ["app.get('/home/Jqzo Doe/x')", "app.get('<HOME> Doe/x')"],
     ['<a data-href="/home/qzovex">', '<a data-href="<HOME>">'],
     ['x.href = "/home/qzovex"', 'x.href = "<HOME>"'],
     ['<img src="/home/qzovex/x.png">', '<img src="<HOME>/x.png">'],
@@ -132,12 +132,15 @@ test('8.4.39 rule B: a home behind a masked Windows home in the same path is mas
   stays(['C:\\Users\\qzabcd\\Desktop/home/x'.replace('C:\\Users\\qzabcd', '<HOME>'), '<HOME>/src/home/x', '<HOME>/home/x'])
 })
 
-test('8.4.39: under /home the further words of a name count only after a capitalised first word, as 8.4.38 (web logs and copy targets keep their words)', () => {
+test('8.4.39: under /home the first word is the name (a Linux account name holds no blank): web logs and copy targets keep their words, as 8.4.38', () => {
   check([
     ['cp -r /home/jqdoe Backup/', 'cp -r <HOME> Backup/'], ["'cp -r /home/jqdoe Backup/'", "'cp -r <HOME> Backup/'"],
     ['GET /home/news HTTP/1.1', 'GET <HOME> HTTP/1.1'], ['"GET /home/news HTTP/1.1"', '"GET <HOME> HTTP/1.1"'],
     ['cp "/home/jqdoe Backup/" x', 'cp "<HOME> Backup/" x'],
-    ['/home/Jqane Doe/x', '<HOME>/x'], ["'/home/Jqane Doe/'", "'<HOME>/'"],
+    ['/home/Jqane Doe/x', '<HOME> Doe/x'], ["'/home/Jqane Doe/'", "'<HOME> Doe/'"],
+    // named limits: a Linux account name holds no blank, so a second word after a /home name stays, also quoted, when the path goes on, after a
+    // non-Latin first word; a kept account keeps its whole path
+    ['"/home/jqane Doe/x"', '"<HOME> Doe/x"'], ['/home/admin Smith/x', '/home/admin Smith/x'], ['/home/\u7530\u4e2d Taro/x', '<HOME> Taro/x'],
     ['"/Users/jqane Doe/"', '"<HOME>/"'],  // /Users keeps the 8.4.39 rule
   ])
 })
