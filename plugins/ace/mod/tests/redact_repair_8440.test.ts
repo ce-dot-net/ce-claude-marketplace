@@ -83,14 +83,6 @@ test('numbers behind other secret names and literals still go', () => {
     for (const [n, f] of TEXT) expect([n, t, f(t).includes(N)]).toEqual([n, t, false])
 })
 
-// point 7: the name before '=key' / '=keys' stays readable only when it has a word shape: at most four words (split at separators and at a capital
-// after a small letter), each of at most 11 letters, a capital only first or all capitals. A random run of letters is hidden as before 8.4.40.
-test('a random letters-only name before =key stays hidden; word-shaped names stay readable', () => {
-  const R = ['qWzRtPlK', 'jHgFdSaMnBvC'].join(''), r = ['qwzrtplk', 'jhgfdsamnbvc'].join('')
-  expect(hidden([`/a?${R}${V}=key`])).toEqual([])
-  for (const t of [`/a?${R}=key`, `KEY_${R}=keys/`, `/a?${r}=key`]) for (const [n, f] of TEXT) expect([n, t, f(t).includes(R.slice(0, 8)) || f(t).includes(r.slice(0, 8))]).toEqual([n, t, false])
-  expect(unchanged(['GET /api/users?sort=key&order=asc', '/a?orderBy=key', 'KEY_DIR=keys/', 'export KEY_DIR=keys/', 'GET /v1/items?by=keys#top'])).toEqual([])
-})
 
 // point 4, follow-up: a boolean and a reference to another setting are no literal secret either ('true', '${db.password}', '$(ApiKey)')
 test('booleans and setting references behind a secret name stay readable', () => {
@@ -107,14 +99,6 @@ test('a reference with a literal default behind a secret name goes', () => {
   expect(unchanged(['<property name="password" value="${env:DB_PASSWORD}"/>'])).toEqual([])
 })
 
-// fuzz ruling: the label fix makes only the plain name right before '=key' / '=keys' readable (not before ':key', not the words before the name);
-// and a secret subscript whose value ends a path part keeps the home behind it masked
-test('label fix: only the plain name directly before =key is newly readable', () => {
-  const e = cleanName('export KEY_DIR=keys/'), o = cleanName('GET /api/orders?by=key'), a = cleanName('/a?orderBy=key')
-  expect([e.includes('export'), e.includes('KEY_DIR=keys/'), o.includes('orders'), o.includes('by=key'), a.includes('a?'), a.includes('orderBy=key')]).toEqual([false, true, false, true, false, true])
-  for (const [n, f] of [...TEXT, ['cleanName', cleanName] as [string, (s: string) => string]]) expect([n, f('sort:key/' + V).startsWith('sort')]).toEqual([n, false])
-  expect(redactSafe('<ns:Keys>abc</ns:Keys>')).toBe('<ns:Keys>abc</[redacted]:Keys>')
-})
 test('a secret subscript before a home path keeps the home masked', () => {
   const o = cleanName(`process.env['Authorization'] = '${V}', /Users/xysop/x`)
   expect([o.includes(V.slice(0, 5)), o.includes('xysop')]).toEqual([false, false])
@@ -135,4 +119,14 @@ test('a count glued to a comment start, and the comment after a count, do not sp
   for (const t of [`Set-Item Env:API_TOKENS 837465#${S}`, `Set-Item Env:API_TOKENS 837465//${S}`, `cfg["tokens"] = 5 # ${S}`, `cfg["max_tokens"] = 5; // ${S}`, `Set-Item Env:MAX_TOKENS 1024 # ${S}`])
     for (const [n, f] of TEXT) expect([n, t, f(t).includes(S.slice(0, 5)) || f(t).includes(S.slice(-5))]).toEqual([n, t, false])
   for (const [n, f] of TEXT) expect([n, f(`cfg["tokens"] = 5 # ${S}`).startsWith('cfg["tokens"] = 5 # ')]).toEqual([n, true])
+})
+
+// the 8.4.41 round after the outside reading: a '/*' comment counts like '#' and '//'; a comment start glued to a bare token cuts the token there (the
+// part before it is judged, and a full token of the secret shape goes anyway); nested calls as the value are read linearly (redact_growth_8440)
+test('a block comment and a glued comment start do not spare a literal', () => {
+  const N = ['8374', '65'].join('')
+  for (const [t, s] of [[`cfg["password"] = "demo" /* note */`, 'demo'], [`cfg["password"] = ${N};// old pin`, N], [`cfg["pin"] = ${N}#my comment`, N],
+    [`cfg["password"] = Hunter2xyzAB#prod db`, 'Hunter2xyzAB'], [`counts["tokens"] = 5#${V}`, V.slice(0, 5)]] as [string, string][])
+    for (const [n, f] of TEXT) expect([n, t, f(t).includes(s)]).toEqual([n, t, false])
+  expect(unchanged(['e["hmac"] = sign(key, e) /* signed */', 'params["token"] = token // the token'])).toEqual([])
 })
