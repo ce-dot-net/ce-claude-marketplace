@@ -370,8 +370,9 @@ function wordFlagSearch([name]: [RegExp, RegExp], s: string, pos: number, c: Sca
     return fakeMatch(s, m.index, v)
   }
 }
-// 8.4.40 ('login-p'): lazySearch on the logical line (a trailing backslash joins the next line), up to the first ';', '|' or '&' (the next command)
-const CMD_END = /[;|&]/g
+// 8.4.40 ('login-p'): lazySearch on the logical line (a trailing backslash joins the next line), up to the end of the command: the first ';', '|',
+// '&', a backtick or the next tool word standing alone ('docker login, then docker run -p 8080:80': the second command keeps its -p)
+const CMD_END = /[;|&`]|(?<![\w./-])(?:docker|podman|nerdctl|buildah|skopeo|oras|helm)\b/g
 function loginSearch([kw, flag]: [RegExp, RegExp], s: string, pos: number, cache: ScanCache): RegExpExecArray | null {
   for (;;) {
     const m = searchFrom(kw, s, pos)
