@@ -1149,15 +1149,8 @@ function netrcSpans(t: string): [number, number][] {
   for (let m; (m = NETRC_LINES.exec(t)); ) out.push([m.index + m[1]!.length, m.index + m[0].length])
   return out
 }
-// 8.4.40 (pass 2): a value attribute whose sibling key / name attribute in the same tag is a secret name (secretKey), in any order and with other
-// attributes between: '<add key="ConnectionPassword" value="<v>" />', '<add value="<v>" description="x" name="ApiKey"/>'. A tag's attributes are read
-// from '<name' on (blanks and line breaks between them, at most 64; a key or name of at most 128 characters), up to anything that is no attribute ('>', '/>'); a quoted value runs to its own
-// closing quote on its line (the other quote may stand inside; none on the line: to the line end), an unquoted one to a blank or '>'. Each scan resumes
-// after the last attribute read (linear).
-const TAG_OPEN = /<[A-Za-z_][A-Za-z0-9_.:-]*/g
-const TAG_ATTR = /[ \t\r\n]+([A-Za-z_][A-Za-z0-9_.:-]*)[ \t]*=[ \t]*(?:"([^"\n]*)(?:"|(?=\n|$))|'([^'\n]*)(?:'|(?=\n|$))|([^\s>"']+))/dy
-// 8.4.40 repair: what stays behind a secret name in the attribute, subscript and PowerShell rules. A whole number behind a counting name (plural tokens,
-// or a name ending in count, limit, length, size, max or min: 'PasswordMinLength' value="12", counts["tokens"] = 5); a number behind any other secret
+// 8.4.41: what stays behind a secret name in the subscript and PowerShell rules. A whole number behind a counting name (plural tokens,
+// or a name ending in count, limit, length, size, max or min: counts["tokens"] = 5, Set-Item Env:MAX_TOKENS 1024); a number behind any other secret
 // name (password, pin, code, otp, secret, ...) goes. And code that is no literal: the value to the line end is not one quoted string (closed or not, then
 // at most ';', ',', ')' and a comment start '#', '//' or '/*': the comment itself is not read) and not one bare token of the secret shape or a
 // number (a comment may follow): an identifier or an expression ('token', 'sign(key, e)',
@@ -1196,37 +1189,6 @@ function codeAt(t: string, a: number): boolean {
   while (k > 0 && (full[k - 1] === ';' || full[k - 1] === ',' || full[k - 1] === ')')) k--
   const tok = full.slice(0, k)
   return !!tok && /^[$A-Za-z_([{]/.test(tok) && !secretShape(tok)
-}
-// a JSX expression value: value={name} (an identifier: stays) or anything else in braces (value={"<v>"}: hidden, to the '}' or at most 256 characters)
-const JSX_IDENT = /\{[ \t]*\$?[A-Za-z_][\w$.]*[ \t]*\}/y
-const JSX_ANY = /\{[^}\n]{0,256}\}?/y
-function attrSpans(t: string): [number, number][] {
-  const out: [number, number][] = []
-  if (!/value/i.test(t)) return out
-  TAG_OPEN.lastIndex = 0
-  for (let m; (m = TAG_OPEN.exec(t)); ) {
-    let secret = '', at = m.index + m[0].length
-    const values: [number, number, string][] = []
-    for (let k = 0; k < 64; k++) {
-      TAG_ATTR.lastIndex = at
-      const a = TAG_ATTR.exec(t)
-      if (!a) break
-      at = TAG_ATTR.lastIndex
-      const name = a[1]!.toLowerCase(), g = a[2] !== undefined ? 2 : a[3] !== undefined ? 3 : 4, v = a[g]!
-      if (name === 'value') {
-        if (!v) continue
-        const [x, y] = a.indices![g]! as [number, number]
-        if (g === 4 && v.startsWith('{')) {  // JSX: an identifier stays, anything else goes to its '}'
-          const id = searchFrom(JSX_IDENT, t, x)
-          if (!id || secretShape(id[0])) values.push([x, x + searchFrom(JSX_ANY, t, x)![0].length, ''])
-        } else values.push([x, y, v])
-      }
-      else if ((name === 'key' || name === 'name') && v && v.length <= 128 && secretKey(v)) secret = v  // a name of at most 128 characters
-    }
-    if (secret) for (const [x, y, v] of values) if (!(COUNT_NAME.test(secret) && /^[0-9]+$/.test(v)) && !refValue(v)) out.push([x, y])
-    TAG_OPEN.lastIndex = Math.max(at, m.index + 1)
-  }
-  return out
 }
 // 8.4.40 (pass 2): a subscript assignment with a secret-named quoted key, on any receiver: 'os.environ["API_KEY"] = "<v>"', 'headers["X-Api-Key"] = "<v>"',
 // "$arr['client_secret'] = ...": the rest of the line goes when the key is a secret name (secretKey). A read ('x = os.environ["X"]') and a comparison
@@ -1506,7 +1468,7 @@ const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, 
 // output a window would be counted over text whose hidden stretch is already shortened to a label, and reach as far again past it. The sentence rule
 // likewise counts its 40 characters on the original only (a label shortens the gap); on pass 1's output it runs only when the original's spans
 // cannot be placed (union: sentenceW, fail closed)
-const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), attrSpans(t), psEnvSpans(t), subscriptSpans(t), pathLabelSpans(t), queryLabelSpans(t), gluedNameSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
+const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), psEnvSpans(t), subscriptSpans(t), pathLabelSpans(t), queryLabelSpans(t), gluedNameSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.
