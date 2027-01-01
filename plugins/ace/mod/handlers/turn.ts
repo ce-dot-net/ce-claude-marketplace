@@ -72,7 +72,7 @@ async function userMessagesRow($: any, s: Sess, typed: (NonNullable<Taken> & { q
 export async function learn($: any, L: Load, s: Sess, key: string, answer: string, hook: 'Stop' | 'SubagentStop',
   legacySummaryCap = 2000, usedText = answer, anchorId: string | null = null,
   partial?: { follow: { text: string; truncated: boolean; ts: string; answer_end?: string; pasted_chars?: number; pasted_prose_chars?: number; truncated_chars?: number } | null; outcome?: { why?: string; skip?: string } },  // outcome: why a partial learn sent nothing (skipped / parked / no_python / not_sent); skip: the skip rule's own word
-  deferred?: { answer?: string; evalOk?: boolean; onUnsent?: () => Promise<void> },
+  deferred?: { answer?: string; evalOk?: boolean; onUnsent?: () => Promise<void>; key?: string },  // key: a stored deferred task's idempotency key (8.4.39)
   noState?: { anchor_from: string | null; anchor_deferred: boolean; session_dir_recreated: boolean }): Promise<boolean | 'later'> {  // noState: a turn end's facts for the no-state row (turnComplete)  // 8.4.25 deferred: the task was delegated; answer = its stored ORIGINAL answer (evalOk: a partial trace may self-eval)  // anchorId: the turn anchor, the task id a missing / unreadable state cannot give
   const t0 = await $.clock.now()
   const agentId = key === 'main' ? undefined : key
@@ -280,7 +280,7 @@ export async function learn($: any, L: Load, s: Sess, key: string, answer: strin
     // full steps: how often the hard cap bites (sizes only, never content)
     for (const c of textCaps) await relLog($, s, { timestamp: await nowIso($), event: 'text_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...c, source: 'mod' })
     if (cap) await relLog($, s, { timestamp: await nowIso($), event: 'trace_cap_hit', hook, session_id: s.sessionId, agent_id: agentId ?? null, task_session_id: tsid ?? null, ...cap, source: 'mod' })
-    const qid = uuid()  // 8.1.4: the trace queue id = the engine's Idempotency-Key = the temp file name
+    const qid = deferred?.key ?? uuid()  // 8.1.4: the trace queue id = the engine's Idempotency-Key = the temp file name; 8.4.39: a stored deferred task's key (a resend keeps it)
     // ACE_TRACE_SINK=file:<absolute dir>: the finished trace (what engine/learn.js POSTs to /traces: retrieval_id and applied_log_ids
     // are already in it) goes to <dir>/ace-trace-<Idempotency-Key>.json and NOTHING is sent: no launcher, no engine, no ace-cli
     // fallback, no queue. A set but invalid value fails closed (nothing sent, logged). Search is untouched.
@@ -781,7 +781,7 @@ export async function closeMachineTask($: any, L: Load, s: Sess): Promise<void> 
 export const deferredDir = (s: Sess) => `${s.pdir}/deferred-partial`
 // 8.4.39: split in two. storeDeferred is the FIRST step of session.end (a local write; all session.end hooks share the 1.5 s SessionEnd budget and the host
 // skips a hook past it); learnDeferred runs where the old endDeferred ran and may be cut off: the stored file is then recovered at the next start.
-export type DeferredStore = { outcome: 'stored' | 'gate_closed' | 'nothing_deferred' | 'error'; task?: string; file?: string; answer?: string }
+export type DeferredStore = { outcome: 'stored' | 'gate_closed' | 'nothing_deferred' | 'error'; task?: string; file?: string; answer?: string; key?: string }
 export async function storeDeferred($: any, L: Load, s: Sess): Promise<DeferredStore> {
   let anchor: string | null = null
   try {
@@ -791,15 +791,16 @@ export async function storeDeferred($: any, L: Load, s: Sess): Promise<DeferredS
     if (!anchor || !state) return { outcome: 'nothing_deferred' }
     const file = `${deferredDir(s)}/${safe(anchor)}.json`
     const answer = await readDeferAnswer($, s, anchor).catch(() => undefined)
-    await writePrivate($, file, pyDumps({ org: s.org ?? null, project: s.project, session_id: s.sessionId, task: anchor, state, ...(answer ? { answer } : {}), at: await $.clock.now(), tools: await takeTools($, L, s, 'main'), typed: await snapshotTyped($, L, s, anchor) }))
+    const key = uuid()  // 8.4.39: made once at store time: the send right after and any resend by recoverDeferred carry it (the server drops the duplicate)
+    await writePrivate($, file, pyDumps({ org: s.org ?? null, project: s.project, session_id: s.sessionId, task: anchor, idempotency_key: key, state, ...(answer ? { answer } : {}), at: await $.clock.now(), tools: await takeTools($, L, s, 'main'), typed: await snapshotTyped($, L, s, anchor) }))
     await clearDeferred($, L, s)
-    return { outcome: 'stored', task: anchor, file, answer }
+    return { outcome: 'stored', task: anchor, file, answer, key }
   } catch { return { outcome: 'error', ...(anchor ? { task: anchor } : {}) } }  // the deferral stays: session_end_pending counts it
 }
 export async function learnDeferred($: any, L: Load, s: Sess, d: DeferredStore): Promise<void> {
   if (d.outcome !== 'stored' || !d.task || !d.file) return
   try {
-    await learn($, L, s, 'main', '', 'Stop', undefined, '', d.task, { follow: null }, { answer: d.answer })  // session end: token evidence only, no model wait
+    await learn($, L, s, 'main', '', 'Stop', undefined, '', d.task, { follow: null }, { answer: d.answer, key: d.key })  // session end: token evidence only, no model wait
     await run($, ['/bin/rm', '-f', d.file])
   } catch (err) {
     await relLog($, s, { timestamp: await nowIso($), event: 'deferred_partial_stored', session_id: s.sessionId, task_session_id: d.task, count: 1, source: 'mod' }).catch(() => {})
@@ -814,6 +815,7 @@ const recleanText = (x: any) => !x || typeof x !== 'object' ? x : { ...x, ...Obj
 const recleanTyped = (t: any) => !t || typeof t !== 'object' ? t : { ...t, ...(Array.isArray(t.entries) ? { entries: t.entries.map(recleanText) } : {}), ...(Array.isArray(t.records) ? { records: t.records.map(recleanText) } : {}) }
 const reclean = (r: any) => !r || typeof r !== 'object' ? r : { ...r, ...(typeof r.action === 'string' ? { action: redactSafe(r.action) } : {}),
   ...(typeof r.result === 'string' ? { result: redactSafe(r.result) } : {}), ...('input' in r ? { input: deepRedact(r.input) } : {}), ...('output' in r ? { output: deepRedact(r.output) } : {}) }
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const DEFERRED_MAX_AGE_MS = 7 * 86_400_000, CLAIM_STALE_MS = 3_600_000
 export async function recoverDeferred($: any, L: Load, s: Sess): Promise<void> {
   const dir = deferredDir(s)
@@ -847,7 +849,8 @@ export async function recoverDeferred($: any, L: Load, s: Sess): Promise<void> {
       await restoreTyped($, L, s, recleanTyped(d.typed))
       const from = typeof d.session_id === 'string' && d.session_id ? d.session_id : s.sessionId
       const stored = typeof d.answer === 'string' && d.answer ? cpSlice(d.answer, 4000) : undefined
-      await learn($, L, { ...s, sessionId: from }, 'main', '', 'Stop', undefined, '', d.task, { follow: null }, { answer: stored })
+      const key = typeof d.idempotency_key === 'string' && UUID_RE.test(d.idempotency_key) ? d.idempotency_key : undefined  // an older file has none: a fresh key
+      await learn($, L, { ...s, sessionId: from }, 'main', '', 'Stop', undefined, '', d.task, { follow: null }, { answer: stored, key })
       await run($, ['/bin/rm', '-f', claim])
     } catch (err) {
       await run($, ['/bin/mv', '-n', claim, file])
