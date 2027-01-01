@@ -1,0 +1,91 @@
+// 8.4.39: the plugin's one home rule (lib/home.ts). A /home/<name> or /Users/<name> is masked, except (A) a /home/ route as the WHOLE quoted argument
+// of href= in a tag (or starting the line), a router's .push( / .replace(, redirect( / navigate(, a server verb on app router server api fastify mux,
+// or an @-alias after from / require(; and (B) a folder inside another path. When unsure, it is masked. Names are invented.
+import { expect } from 'claude-code/testing'
+import { test } from './t.ts'
+import { maskHome } from '../lib/home.ts'
+
+const check = (rows: readonly (readonly [string, string])[]) => {
+  for (const [t, want] of rows) {
+    expect([t, maskHome(t)]).toEqual([t, want])
+    expect([t, maskHome(want)]).toEqual([t, want])  // a second masking changes nothing
+  }
+}
+const stays = (rows: readonly string[]) => check(rows.map(t => [t, t] as const))
+
+test('8.4.39 rule A: each route slot keeps a /home/ path that is its whole quoted argument', () => {
+  stays([
+    '<a href="/home/qzovex">x</a>', "<Link href={'/home/qzovex/x'}>", 'href="/home/qzovex"', '  href=\'/home/qzovex/x\'',
+    "router.push('/home/qzovex')", 'history.replace("/home/qzovex")', "this.$router.push('/home/qzovex')", "useRouter().replace('/home/qzovex')",
+    "navigation.push('/home/qzovex')", "location.replace('/home/qzovex')", "this.router.push('/home/qzovex/x')",
+    'return redirect("/home/qzovex")', "navigate('/home/qzovex/x')", "res.redirect('/home/qzovex')",
+    'app.get("/home/qzovex", handler)', "router.use('/home/qzovex', mw)", "server.post('/home/qzovex', h)", "api.put('/home/qzovex', h)",
+    "fastify.delete('/home/qzovex', h)", "mux.get('/home/qzovex', h)",
+    "import Nav from '@/home/Nav'", 'import { a } from "@/home/qzovex/x"', "export * from '@/home/types'", "const x = require('@/home/lib/x')",
+    "import m from '@@/home/models'", '{"c": "from \\"@/home/lib/x\\""}',
+  ])
+})
+
+test('8.4.39 rule A: not a slot, or not the whole argument, or under /Users: masked', () => {
+  check([
+    ['<a href="/Users/qzovex">', '<a href="<HOME>">'],
+    ['href="see /home/qzovex"', 'href="see <HOME>"'],
+    ['<a href="/home/qzovex x">', '<a href="<HOME> x">'],
+    ['<a data-href="/home/qzovex">', '<a data-href="<HOME>">'],
+    ['x.href = "/home/qzovex"', 'x.href = "<HOME>"'],
+    ['<img src="/home/qzovex/x.png">', '<img src="<HOME>/x.png">'],
+    ['src="/home/qzovex/x"', 'src="<HOME>/x"'],
+    ["<form action='/home/qzovex'>", "<form action='<HOME>'>"],
+    ["<Link to='/home/qzovex'>", "<Link to='<HOME>'>"],
+    ["{ path: '/home/qzovex', component: Page }", "{ path: '<HOME>', component: Page }"],
+    ["matcher: ['/home/qzovex']", "matcher: ['<HOME>']"],
+    ['await fetch("/home/qzovex")', 'await fetch("<HOME>")'],
+    ['location /home/qzovex/ {', 'location <HOME>/ {'],
+    ['rewrite ^/old$ /home/qzovex permanent;', 'rewrite ^/old$ <HOME> permanent;'],
+    ['open /home/qzovex?tab=1', 'open <HOME>?tab=1'],
+    ['see /home/qzovex/x#top', 'see <HOME>/x#top'],
+    ['s.replace("/home/qzovex/x", "")', 's.replace("<HOME>/x", "")'],
+    ['paths.push("/home/qzovex")', 'paths.push("<HOME>")'],
+    ["nav.push('/home/qzovex')", "nav.push('<HOME>')"],
+    ['cfg.get("/home/qzovex")', 'cfg.get("<HOME>")'],
+    ["router.push('/Users/qzovex')", "router.push('<HOME>')"],
+    ["import('@/home/qzovex/x')", "import('@<HOME>/x')"],
+    ["require.resolve('@/home/qzovex')", "require.resolve('@<HOME>')"],
+    ["'@/home/qzovex'", "'@<HOME>'"],
+    ["import x from '/home/qzovex/x'", "import x from '<HOME>/x'"],
+    ['import x from "@/Users/qzovex/x.ts"', 'import x from "@<HOME>/x.ts"'],
+  ])
+})
+
+test('8.4.39 rule B: a folder inside another path is no home, also behind a non-ASCII folder name', () => {
+  stays([
+    'src/home/qzovex/x', 'docs/c++/home/qzovex/x', 'app/home/page.tsx', './home/qzovex/x', '../home/qzovex/x', '~/home/qzovex/x',
+    'src/\u7ec4\u4ef6/home/index.ts', 'caf\u00e9/home/qzovex/x', 'src/@/home/qzovex/x', 'a/**/home/qzovex/x', '$(pwd)/home/qzovex/x',
+  ])
+})
+
+test('8.4.39 rule B: a /home/ or /Users/ that starts a path is a home (word start, quote, = : & ? +, a sign, a flag word, a mount, file://)', () => {
+  check([
+    ['cd /home/qzovex/x', 'cd <HOME>/x'],
+    ['"/home/qzovex/x"', '"<HOME>/x"'],
+    ['cwd=/home/qzovex', 'cwd=<HOME>'],
+    ['PATH=/usr/bin:/home/qzovex/bin', 'PATH=/usr/bin:<HOME>/bin'],
+    ['file:///home/qzovex/x', 'file://<HOME>/x'],
+    ['/mnt/c/Users/qzovex/x', '/mnt/c<HOME>/x'],
+    ['gcc -I/opt/c++/home/qzovex/inc', 'gcc -I/opt/c++<HOME>/inc'],
+    ['see @/home/qzovex/x', 'see @<HOME>/x'],
+    ['**/home/qzovex/x**', '**<HOME>/x**'],
+    ['**/home/components/*.tsx', '**<HOME>/*.tsx'],
+    ['#/home/qzovex', '#<HOME>'],
+    ['12\u2192/home/qzovex/x', '12\u2192<HOME>/x'],
+    ['\u2026/home/qzovex/x', '\u2026<HOME>/x'],
+    ['!/home/qzovex/x', '!<HOME>/x'],
+    ['^/home/qzovex/x', '^<HOME>/x'],
+    ['_/home/qzovex/x', '_<HOME>/x'],
+    ['\u6587\u4ef6\u5728/Users/qzovex/x.ts', '\u6587\u4ef6\u5728<HOME>/x.ts'],
+    ['x?/home/qzovex', 'x?<HOME>'],
+    ['a&/home/qzovex', 'a&<HOME>'],
+    ['q=open+/home/qzovex', 'q=open+<HOME>'],
+    ['a%20/home/qzovex', 'a%20<HOME>'],
+  ])
+})
