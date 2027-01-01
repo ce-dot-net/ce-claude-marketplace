@@ -14,8 +14,8 @@
 // reads it today (still changing there). Named limits: a UNC path (\\server\Users\<name>), ~name, a dashed name before an
 // unlisted folder (its later segments stay). A second masking changes nothing (a home right behind <HOME> and its path is no new home).
 // 8.4.39, as the server's _posix_home_repl / _posix_name_repl: "://" is asked on the whole token (any address scheme, also behind + ? & ^ %20), a name
-// of several words is masked whole inside a quote or when its path goes on; stricter than the server, on purpose: '@/home/x', **/home/x, ~/home/x,
-// #/home/x and -I#/home/x stay masked.
+// of several words is masked whole inside a quote or when its path goes on; stricter than the server, on purpose: #/home/x and -I#/home/x stay
+// masked. As the server's _stars_close: a glob (**/home/components/*.tsx) and a quoted import alias ('@/home/Nav', "~/home/x") stay readable.
 // Linear: each pattern is anchored on a literal (Users / home / %2F / %5C / http) and every look-behind window is bounded.
 export const HOME_MARK = '<HOME>'
 const SYSTEM = new Set(['shared', 'public', 'default', 'default user', 'all users', 'ubuntu', 'ec2-user', 'vagrant', 'linuxbrew', 'runner', 'runneradmin',
@@ -51,6 +51,22 @@ const PATH_BREAK = /[\s"'`=,;()[\]{}<>|?&+^\u201c\u201d\u2018\u2019\u201e\u00ab\
 const MOUNT_ROOT = /(?:\/(?:mnt|cygdrive)\/[a-z]|(?<![\w.-])\/[a-z]|\/(?:var|export|nfs|data)|\/System\/Volumes\/Data|\/Volumes\/[^/\n"']{1,64}|(?<![\w./-])[ab])$/
 const TEXT_ESCAPE_END = /(?:\\[nrt]|\x1b\[[0-9;]{0,16}m|\\(?:u001[bB]|x1[bB]|e|033)\[[0-9;]{0,16}m)$/  // also a colour code written out (JSON \u001b[32m)
 const BEHIND_MARK = /<HOME>(?:[^\s"'`=,;:|()[\]{}<>\\]|\\(?![nrt]))*$/
+// 8.4.39, the server's _QUOTED_ALIAS, _IMPORTED, _FILE_FLAG, _NEXT_SEP, _MORE_PATH, _OPENING_STARS, _STAR_TOKEN (Python's Unicode \w as [\p{L}\p{N}_])
+const QUOTED_ALIAS = /["'\x60]@$/
+const IMPORTED = /(?<![\p{L}\p{N}_.\-])(?:from|import|require)[ \t]*\(?[ \t]*\\{0,3}["'\x60]@$/u
+const FILE_FLAG = /(?<![\p{L}\p{N}_\-])(?:-[A-Za-z]{0,8}[dFTK]|--data[\p{L}\p{N}_\-]{0,16})[ =]*\\{0,3}["'\x60]@$/u  // curl -d "@file"
+const NEXT_SEP = new RegExp(POSIX_SEP, 'y')
+const MORE_PATH = new RegExp(POSIX_SEP + String.raw`[^\s"'\x60]`, 'y')  // behind the name: a real folder, not a glob or alias target
+const OPENING_STARS = /(\*+)[@_#!]*$/
+const STAR_TOKEN = /^(?:[^\s"'\x60<>|\\]|\\(?![nrt]))*/
+// Markdown emphasis: the token closes with the stars it opened with. Behind "*", "/", ".", "{" or "," they are a glob's. 1,024 characters behind
+// the name at most (linear); a longer token counts as closed, which masks
+function starsClose(stars: string, s: string, start: number, end: number): boolean {
+  const rest = STAR_TOKEN.exec(s.slice(end, end + 1024))![0]
+  if (rest.length >= 1023) return true
+  const token = (s.slice(start, end) + rest).replace(/[.,:;!?)\]}\\]+$/, '')
+  return token.endsWith(stars) && !['*', '/', '.', '{', ','].includes(token.slice(0, -stars.length).slice(-1))
+}
 
 const before = (s: string, at: number, n: number) => s.slice(Math.max(0, at - n), at)
 // a Windows name is masked whole unless the whole name is a kept account
@@ -101,8 +117,14 @@ function posixRepl(s: string, m0: string, n: string | undefined, at: number, pre
   if (b.split(OLD_BREAK).pop()!.replace(/\\\//g, '/').includes('://')) return wholeRepl(m0, n)
   const token = b.replace(/%(?:20|22|09)/gi, ' ').split(PATH_BREAK).pop()!.replace(/\\\//g, '/')
   if (!TEXT_ESCAPE_END.test(b) && !MOUNT_ROOT.test(b)) {
-    // a sigil right before the slash is no folder ('@/Users/..', '**/home/..', '_/home/..'): stripped before the tail is judged
-    const tail0 = token.slice(token.lastIndexOf(':') + 1).replace(/[@*_~!#+]+$/, '')
+    if (QUOTED_ALIAS.test(b) && !FILE_FLAG.test(b) && (IMPORTED.test(b) || !sticky(NEXT_SEP, s, at + m0.length))) return m0  // a quoted import alias ('@/home/Nav', from '@/home/a/b')
+    // a sigil right before the slash is no folder (see @/home/..); behind * and ! only when the path goes on behind the name (#!/home/x/bin), else it
+    // is a glob (**/home/page.tsx). Stars count only when the token closes with them too (**/Users/x/repo**), else it is a glob
+    // (**/home/components/*.tsx). ~/home is a folder of one's own home.
+    const tail1 = token.slice(token.lastIndexOf(':') + 1)
+    const stars = OPENING_STARS.exec(tail1)
+    const sigils = sticky(MORE_PATH, s, at + m0.length) && (!stars || starsClose(stars[1]!, s, at, at + m0.length))
+    const tail0 = tail1.replace(sigils ? /[@_#*!]+$/ : /[@_#]+$/, '')
     // a word of a non-Latin script right before the slash is text, no folder (also 'src/组件/home/..', a named limit: masked)
     const tail = /[^\x00-\u024f]$/u.test(tail0) ? '' : tail0
     if (FOLDER_BRACKET.test(b) || (tail && !tail.startsWith('-'))) return m0  // a folder inside another path (src/home/..); -I/home/.. is a flag

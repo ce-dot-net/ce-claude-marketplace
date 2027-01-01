@@ -58,12 +58,17 @@ test('8.4.39 gap 4: the next word stays only on an HTTP request line or the unqu
 test('8.4.39: forms the server keeps readable that the plugin masks (the stricter side, named in the CHANGELOG)', () => {
   check([
     ['-I#/home/alice/x', '-I#<HOME>/x'],  // include flag with # (readable on the server in 5.15.241)
-    ["'@/home/Nav'", "'@<HOME>'"],  // (3) a quoted import alias
-    ["import Nav from '@/home/Nav'", "import Nav from '@<HOME>'"],
-    ['**/home/page.tsx', '**<HOME>'],  // (3) a glob of one component
-    ['"~/home/x"', '"~<HOME>"'],
     ['#/home/dashboard', '#<HOME>'],  // a hash route
     ['C:\\Users\\root Backup\\x', '<HOME>\\x'],  // a Windows name of several words is masked whole unless the whole name is kept
+  ])
+})
+
+test('8.4.39: a quoted import alias and a glob of one component stay readable, as on the server (masked at 805b3f94; redact_home_8439_glob)', () => {
+  check([
+    ["'@/home/Nav'", "'@/home/Nav'"],
+    ["import Nav from '@/home/Nav'", "import Nav from '@/home/Nav'"],
+    ['**/home/page.tsx', '**/home/page.tsx'],
+    ['"~/home/x"', '"~/home/x"'],
   ])
 })
 

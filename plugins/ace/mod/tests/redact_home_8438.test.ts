@@ -30,7 +30,6 @@ const MASKED: [string, string][] = [
   ['https://h.test/a#/Users/jdoe/x', 'https://h.test/a#<HOME>/x'],
   ['HTTP://localhost:5173/@fs/Users/jdoe/x.ts', 'HTTP://localhost:5173/@fs<HOME>/x.ts'],
   // a sigil before the slash is no folder (review of 12564dfe); a real folder stays (src/home/<name> in KEPT)
-  ['import x from "@/Users/jdoe/x.ts"', 'import x from "@<HOME>/x.ts"'],
   ['see @/home/jdoe/x', 'see @<HOME>/x'],
   ['**/Users/jdoe/x**', '**<HOME>/x**'],
   ['_/home/jdoe/x', '_<HOME>/x'],
@@ -51,6 +50,8 @@ const KEPT = ['/home/ubuntu/x', '/Users/Shared/x', 'C:\\Users\\Public\\x', 'C:\\
   '\\\\srv\\Users\\jdoe\\x', '~jdoe/x', '-home-jdoe-foo-bar', 'src/home/jdoe/x', '/home', 'https://example.com/docs/home/intro', 'see $HOME/x and /Users/$USER/x',
   // the server's live code (5.15.237): more kept accounts, a name of digits only, and an http(s) route stays readable (only /@fs/ in it is masked)
   '/home/app/x', '/home/postgres/x', '/home/jovyan/work', '/home/user/x', '/home/git/x', '/home/admin/x', '/home/deploy/x', '/home/www-data/x', '/home/root/x',
+  // 8.4.39, as the server (_IMPORTED): an imported quoted alias is code and stays (was masked in 8.4.38)
+  'import x from "@/Users/jdoe/x.ts"',
   '/home/1000/x', '-home-www-data-repos-x', 'https://h.test:8080/Users/alice/x', 'https://site/home/feed', 'HTTPS://H.TEST/Users/alice/x', '{"u": "https:\\/\\/h.test\\/Users\\/alice\\/x"}']
 
 test('<HOME>: the server forms are masked', () => {
