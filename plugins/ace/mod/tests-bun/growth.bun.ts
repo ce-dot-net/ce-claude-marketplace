@@ -540,6 +540,18 @@ describe('8.4.39 glued name', () => {
   test('cleanName: a path of many glued names grows linearly', () => { expectGrowth(f => 'src/' + fill('token_Wq2Zm8Xt5Vb1:x/', 500_000 * f), cleanName, 'cleanName <token_<v>:x/ ...>') })
 })
 
+// 8.4.39: the home masking aligned with the server (lib/home.ts nameRepl / inQuote, the "://" token): each home reads at most 512 characters of its
+// line for an open quote and 128 for an address scheme; many homes on one long line, a long run of quotes, a long scheme token
+describe('8.4.39 home alignment', () => {
+  const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
+  for (const unit of ['"/Users/jane Doe/" ', '/Users/jane Doe/ ', '"a" /home/jdoe Backup/ ', "'/home/x Doe/' it's ", 'vscode-remote://wsl+ubuntu/home/a/x ', 'GET /home/user HTTP/1.1\n', '\\"/Users/jane Doe/\\" '])
+    test(`maskHome: 1 MB of ${JSON.stringify(unit)} grows linearly`, () => { expectGrowth(f => fill(unit, 1_000_000 * f), maskHome, unit) })
+  test('maskHome: a long run of quotes before one home grows linearly', () => { expectGrowth(f => '"'.repeat(1_000_000 * f) + '/Users/jane Doe/', maskHome, '<"...>/Users/jane Doe/') })
+  test('maskHome: one long scheme token before a home grows linearly', () => { expectGrowth(f => 'x://' + fill('a+', 1_000_000 * f) + '/home/jdoe/x', maskHome, 'x://<a+...>/home') })
+  test('redact: 1 MB of quoted two-word homes grows linearly', () => { expectGrowth(f => fill('cd "/mnt/c/Users/jane Doe/" && ', 1_000_000 * f), redact, 'cd "<two-word home>" lines') })
+  test('cleanName: a long line of scheme homes grows linearly', () => { expectGrowth(f => fill('file:///My%20Files/home/a/', 500_000 * f), cleanName, 'cleanName <file:///My%20Files/home/a/ ...>') })
+})
+
 test('report: every fit with its margin', () => {
   const fit = [...SLOPES].sort((p, q) => q[1] - p[1])
     .map(([l, sl, r, c, m, k]) => `FIT slope ${sl.toFixed(2)} limit ${LIMIT} margin ${(LIMIT - sl).toFixed(2)} top/eighth ${r.toFixed(1)} enlarged x${k} smallest-cost ${c.toFixed(0)} empty runs  medians ms ${m.map(t => t.toFixed(3)).join(' / ')} steps ${m.slice(1).map((t, i) => (t / m[i]!).toFixed(1)).join(' / ')}  ${l.replace(/\n/g, '\\n')}`)

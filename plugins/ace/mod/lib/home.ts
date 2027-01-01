@@ -13,6 +13,9 @@
 // live code (5.15.237), which decides where its contract text differed. Limit: an encoded web address (https%3A%2F%2F..) is read as the server
 // reads it today (still changing there). Named limits: a UNC path (\\server\Users\<name>), ~name, a dashed name before an
 // unlisted folder (its later segments stay). A second masking changes nothing (a home right behind <HOME> and its path is no new home).
+// 8.4.39, as the server's _posix_home_repl / _posix_name_repl: "://" is asked on the whole token (any address scheme, also behind + ? & ^ %20), a name
+// of several words is masked whole inside a quote or when its path goes on; stricter than the server, on purpose: '@/home/x', **/home/x, ~/home/x,
+// #/home/x and -I#/home/x stay masked.
 // Linear: each pattern is anchored on a literal (Users / home / %2F / %5C / http) and every look-behind window is bounded.
 export const HOME_MARK = '<HOME>'
 const SYSTEM = new Set(['shared', 'public', 'default', 'default user', 'all users', 'ubuntu', 'ec2-user', 'vagrant', 'linuxbrew', 'runner', 'runneradmin',
@@ -40,6 +43,7 @@ const ENC_DRIVE = /(?:^|[^A-Za-z0-9]|%[0-9A-Fa-f]{2})[A-Za-z]%3[Aa]$/
 // a bracket group right before a path that makes it a folder ($(pwd)/home, app/(group)/home, [locale]/home); [INFO] /home is a label
 const FOLDER_BRACKET = /(?:[$/][[({]{1,2}[^[\](){}]{0,64}|[[({]{1,2}(?:\$|\.\.\.|@)?[a-z_][\w.-]{0,64})[\])}]{1,2}$/
 // also ? & + ^ (a query, a shell chain, a regex start), typographic quotes and the full-width colon
+const OLD_BREAK = /[\s"'`=,;()[\]{}<>|]/  // what ends the token that is asked for "://"
 const PATH_BREAK = /[\s"'`=,;()[\]{}<>|?&+^\u201c\u201d\u2018\u2019\u201e\u00ab\u00bb\uff1a]/
 const MOUNT_ROOT = /(?:\/(?:mnt|cygdrive)\/[a-z]|(?<![\w.-])\/[a-z]|\/(?:var|export|nfs|data)|\/System\/Volumes\/Data|\/Volumes\/[^/\n"']{1,64}|(?<![\w./-])[ab])$/
 const TEXT_ESCAPE_END = /(?:\\[nrt]|\x1b\[[0-9;]{0,16}m|\\(?:u001[bB]|x1[bB]|e|033)\[[0-9;]{0,16}m)$/  // also a colour code written out (JSON \u001b[32m)
@@ -48,21 +52,45 @@ const BEHIND_MARK = /<HOME>(?:[^\s"'`=,;:|()[\]{}<>\\]|\\(?![nrt]))*$/
 const before = (s: string, at: number, n: number) => s.slice(Math.max(0, at - n), at)
 // a Windows name is masked whole unless the whole name is a kept account
 const winRepl = (m0: string, n: string | undefined) => !n || kept(n) ? m0 : HOME_MARK
-// POSIX (a command line): the further words of a name only after a capitalised first word that is no kept account ('Jane Doe'); else the first word
-// alone is the name and the words after it stay ('cp -r /home/jdoe Backup/', 'GET /home/user HTTP/1.1')
-function homeRepl(m0: string, n: string | undefined): string {
+// 8.4.39, as the server (_kept, _posix_name_repl, _in_quote): a lower-case machine account followed by a second word stays (/home/runner Backup/)
+const MACHINE_FIRST = new Set(['root', 'ubuntu', 'ec2-user', 'vagrant', 'linuxbrew', 'runner', 'runneradmin', 'circleci', 'vscode', 'postgres', 'jovyan', 'www-data'])
+const keptWords = (n: string) => kept(n) || (n.includes(' ') && MACHINE_FIRST.has(n.slice(0, n.indexOf(' '))))
+const wholeRepl = (m0: string, n: string | undefined) => !n || keptWords(n) ? m0 : HOME_MARK
+const ARGUMENT_END = /\\{0,3}\/(?=[\s"'\x60;,)\]}|&<>]|$)/y
+const REQUEST_END = /\\{0,3}\/\d/y
+const REQUEST_START = /(?<![A-Za-z])(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) $/
+const QUOTE = /(\\*)(["'\x60])/g
+const sticky = (rx: RegExp, s: string, at: number) => { rx.lastIndex = at; return rx.test(s) }
+// whether a quote or JSON string is open at end, judged on its line (512 characters back at most; a longer line counts as quoted, which masks more);
+// an apostrophe between letters is no quote, an escaped quote inside a string does not close it
+function inQuote(s: string, end: number): boolean {
+  const start = Math.max(0, end - 512), nl = s.slice(start, end).lastIndexOf('\n')
+  if (nl < 0 && start) return true
+  let opened: string | null = null
+  QUOTE.lastIndex = nl >= 0 ? start + nl + 1 : start
+  for (let q; (q = QUOTE.exec(s)) && q.index + q[0].length <= end; ) {
+    const i = q.index + q[1]!.length
+    if (q[2] === "'" && /\p{L}/u.test(s[i - 1] ?? '') && /\p{L}/u.test(s[i + 1] ?? '')) continue
+    const mark = q[2]! + (q[1]!.length % 2)
+    opened = opened === null ? mark : opened === mark ? null : opened
+  }
+  return opened !== null
+}
+// the further words of a POSIX name stay only on an unquoted command line whose argument ends at the slash behind them, after a lower-case first word
+// that is no kept account ('cp -r /home/jdoe Backup/'), and on an HTTP request line ('GET /home/user HTTP/1.1'); else the name is masked whole
+function nameRepl(s: string, m0: string, n: string | undefined, at: number): string {
   if (!n) return m0
-  const sp = n.indexOf(' ')
-  if (sp < 0 || kept(n)) return kept(n) ? m0 : HOME_MARK
-  const first = n.slice(0, sp)
-  if (kept(first)) return m0
-  return /^\p{Lu}/u.test(first) ? HOME_MARK : HOME_MARK + n.slice(sp)
+  const sp = n.indexOf(' '), end = at + m0.length
+  if (n === 'user HTTP' && sticky(REQUEST_END, s, end) && REQUEST_START.test(before(s, at, 9))) return m0
+  if (sp > 0 && !keptWords(n) && /^\p{Ll}/u.test(n) && !SYSTEM.has(n.slice(0, sp)) && sticky(ARGUMENT_END, s, end) && !inQuote(s, at)) return HOME_MARK + n.slice(sp)
+  return wholeRepl(m0, n)
 }
 function posixRepl(s: string, m0: string, n: string | undefined, at: number): string {
   const b = before(s, at, 128)
   if (BEHIND_MARK.test(b)) return m0
+  // any address scheme holds a path (http(s) never gets here): asked on the whole token first, before + ? & ^ or an encoded blank break it (8.4.39)
+  if (b.split(OLD_BREAK).pop()!.replace(/\\\//g, '/').includes('://')) return wholeRepl(m0, n)
   const token = b.replace(/%(?:20|22|09)/gi, ' ').split(PATH_BREAK).pop()!.replace(/\\\//g, '/')
-  if (token.includes('://')) return homeRepl(m0, n)  // file:, vscode: and the like hold a path (http(s) never gets here)
   if (!TEXT_ESCAPE_END.test(b) && !MOUNT_ROOT.test(b)) {
     // a sigil right before the slash is no folder ('@/Users/..', '**/home/..', '_/home/..'): stripped before the tail is judged
     const tail0 = token.slice(token.lastIndexOf(':') + 1).replace(/[@*_~!#+]+$/, '')
@@ -70,7 +98,7 @@ function posixRepl(s: string, m0: string, n: string | undefined, at: number): st
     const tail = /[^\x00-\u024f]$/u.test(tail0) ? '' : tail0
     if (FOLDER_BRACKET.test(b) || (tail && !tail.startsWith('-'))) return m0  // a folder inside another path (src/home/..); -I/home/.. is a flag
   }
-  return homeRepl(m0, n)
+  return nameRepl(s, m0, n, at)
 }
 function dashRepl(s: string, m0: string, k: string, n: string, at: number): string {
   if (s.endsWith(HOME_MARK, at)) return m0
@@ -97,7 +125,7 @@ function maskPaths(t: string): string {
 // an http(s) address: /@fs/ (Vite's local file) is read as plain text; else the route stays, only an encoded drive path inside it is masked
 function maskUrl(u: string): string {
   // also after a redaction mark: the user:password@host rule (8.4.8) reads 'host/@fs' as a user name and leaves '[redacted]@fs/..'
-  if (/[/\]]@fs\//.test(u.replace(/\\\//g, '/'))) return maskPaths(u.replace(FS_HOME, (m0, fs, ...a) => fs + homeRepl(m0.slice(fs.length), a[a.length - 1].n)))
+  if (/[/\]]@fs\//.test(u.replace(/\\\//g, '/'))) return maskPaths(u.replace(FS_HOME, (m0, fs, ...a) => fs + wholeRepl(m0.slice(fs.length), a[a.length - 1].n)))
   return u.includes('%') ? u.replace(PCT_HOME, (m0, ...a) => ENC_DRIVE.test(before(a[a.length - 2], a[a.length - 3], 300)) ? pctRepl(a[a.length - 2], m0, a[a.length - 1].n, a[a.length - 3]) : m0) : u
 }
 export function maskHome(text: string): string {

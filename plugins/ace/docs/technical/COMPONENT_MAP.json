@@ -1318,6 +1318,7 @@
     "mod/tests/redact_german_8422.test.ts",
     "mod/tests/redact_glued_8439.test.ts",
     "mod/tests/redact_home_8438.test.ts",
+    "mod/tests/redact_home_8439.test.ts",
     "mod/tests/redact_hostile.test.ts",
     "mod/tests/redact_keys.test.ts",
     "mod/tests/redact_keywords.test.ts",
