@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Known limits
 
 - `docker login … -p <value>` stays readable. No released version hides it; a narrow design is planned for later.
+- A secret in an XML or JSX attribute pair (`<add key="ConnectionPassword" value="<value>" />`, in either order) stays readable, as in 8.4.39; the rule for it comes in the next version.
 - `<password>…</password>` and other secret-named XML elements stay readable. No released version hides their value in general (with an attribute, such as `<password type="plain">`, a value of the secret shape is hidden, as in 8.4.39; a short word stays readable there too); a narrow design is planned for later.
 - A secret written as a bare word or inside an expression after a secret-named subscript key stays readable (`cfg['password'] = hunter2`, `cfg["password"] = "<value>" + x`): it reads as code. In PowerShell a bare word is hidden.
 - A PowerShell write with a quoted path, `-LiteralPath` or `-Value` before `-Path` stays readable, as before (`Set-Item -Path "Env:API_KEY" -Value <value>`).
