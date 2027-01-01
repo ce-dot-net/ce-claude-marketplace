@@ -16,14 +16,13 @@
 // 8.4.39, as the server's _posix_home_repl / _posix_name_repl: "://" is asked on the whole token (any address scheme, also behind + ? & ^ %20), a name
 // of several words is masked whole inside a quote or when its path goes on.
 // 8.4.39 home rule (one rule, the plugin's; the server takes it over). When unsure, hide. A /home/<name> or /Users/<name> is masked, except:
-// A. a web route (/home only, never /Users, never a name of several words), ONLY as the whole quoted argument of: href= inside a tag (or starting
-//    the line, a pasted attribute); .push( / .replace( on router, history, navigation, location, $router or useRouter(); redirect( or
+// A. a web route (/home only, never /Users, never a name of several words), ONLY as the whole quoted argument of: .push( / .replace( on router, history, navigation, location, $router or useRouter(); redirect( or
 //    navigate( (any receiver); .get( .post( .put( .delete( .use( on app, router, server, api, fastify or mux; an @-alias after from or require(
 //    (import x from '@/home/Nav'); an @-alias as the whole quoted FIRST argument of jest.mock / unmock / requireActual / doMock, vi.mock /
 //    importActual / doMock, require.resolve, import( (a /* comment */ may stand before it), or of a bare import '...' (nothing but ; behind it).
 //    Whole argument: behind the closing quote only blanks and then ) or , (a call, require(), ; or the line end (from '...', only in a real
-//    import or export statement), } (href={'...'}); a concatenation ("/home/x/" + p) is none.
-//    Nothing else keeps a route: no bare # or ?, no src= action= to=, no path: or matcher: key, no fetch(, no location or rewrite directive.
+//    import or export statement); a concatenation ("/home/x/" + p) is none.
+//    Nothing else keeps a route: no href= (withdrawn: an href= inside another attribute's text showed the name), no bare # or ?, no src= action= to=, no path: or matcher: key, no fetch(, no location or rewrite directive.
 // B. a folder inside another path is no home (src/home/x, docs/c++/home/x, ./home/x, ~/home/x, src/组件/home/x, café/home/x): see innerFolder.
 //    A sign right before the slash starts a home, also behind an earlier folder: @ ! ^ * # _ and the arrow or ellipsis (see @/home/<name>,
 //    src/@/home/<name>, **/home/components/*.tsx, #/home/x, a/12→/home/<name>); so does a word start, a quote, = : & ?, a + outside c++ and g++,
@@ -64,8 +63,6 @@ const MOUNT_ROOT = /(?:\/(?:mnt|cygdrive)\/[a-z]|(?<![\w.-])\/[a-z]|\/(?:var|exp
 const TEXT_ESCAPE_END = /(?:\\[nrt]|\x1b\[[0-9;]{0,16}m|\\(?:u001[bB]|x1[bB]|e|033)\[[0-9;]{0,16}m)$/  // also a colour code written out (JSON \u001b[32m)
 const BEHIND_MARK = /<HOME>(?:[^\s"'`=,;:|()[\]{}<>\\]|\\(?![nrt]))*$/
 // rule A: the slot before the opening quote (b ends there) and the whole quoted argument behind the path
-const TAG_HREF = /<[A-Za-z][^<>\n]{0,256}?[\s{]href=\{?\s{0,8}\\{0,3}(["'\x60])$/
-const LINE_HREF = /^[ \t]*href=\{?\s{0,8}\\{0,3}(["'\x60])$/
 const CALL_SLOT = new RegExp(String.raw`(?:(?:(?<![\p{L}\p{N}_$])(?:router|history|navigation|location)|\$router|(?<![\p{L}\p{N}_$])useRouter\(\))\.(?:push|replace)`
   + String.raw`|(?<![\p{L}\p{N}_$])(?:redirect|navigate)|(?<![\p{L}\p{N}_$])(?:app|router|server|api|fastify|mux)\.(?:get|post|put|delete|use))\(\s{0,8}\\{0,3}(["'\x60])$`, 'u')
 const IMPORT_SLOT = /(?<![\p{L}\p{N}_$.])(?:from[ \t]{1,8}|require\(\s{0,8})\\{0,3}(["'\x60])@{1,2}$/u
@@ -91,21 +88,18 @@ const STATEMENT_END = /[ \t]{0,16}(?:;|\r?\n|$)/y
 function keptRoute(s: string, m0: string, at: number, b: string): boolean {
   if (!m0.replace(/^[\\/]+/, '').startsWith('home') || /[\s"'\x60]/.test(m0)) return false  // a name of several words is no route
   if (aliasCall(s, at + m0.length, b)) return true
-  const nl = b.lastIndexOf('\n'), line = nl >= 0 ? b.slice(nl + 1) : at <= 128 ? b : ''  // a pasted attribute: href= starts its line
-  const imp = IMPORT_SLOT.exec(b), call = imp ? null : CALL_SLOT.exec(b), href = imp || call ? null : TAG_HREF.exec(b) ?? LINE_HREF.exec(line)
-  const slot = imp ?? call ?? href
+  const imp = IMPORT_SLOT.exec(b), slot = imp ?? CALL_SLOT.exec(b)
   if (!slot) return false
   WHOLE_ARG.lastIndex = at + m0.length
   if (WHOLE_ARG.exec(s)?.[1] !== slot[1]) return false
-  // the argument must end at the closing quote: only blanks and then ) or , (a call, require()), ; or the line end (from '...'), } (href={'...'})
+  // the argument must end at the closing quote: only blanks and then ) or , (a call, require()), ; or the line end (from '...')
   const after = s.slice(WHOLE_ARG.lastIndex, WHOLE_ARG.lastIndex + 16)
   if (imp && slot[0].startsWith('from')) {
     const w = before(s, at, 513), nl = w.lastIndexOf('\n')  // the line, read at most 512 characters back
     if (nl < 0 && at > 512) return false
     return REAL_IMPORT.test(w.slice(nl + 1)) && sticky(STATEMENT_END, s, WHOLE_ARG.lastIndex)
   }
-  if (!href) return /^\s*[,)]/.test(after)
-  return !/\{\s*\\{0,3}["'\x60]$/.test(slot[0]) || /^\s*\}/.test(after)
+  return /^\s*[,)]/.test(after)
 }
 // rule B: the text right before the slash names a folder of a longer path: it ends in an ASCII or Latin letter, a digit, . ~ or -, or is the
 // c++ / g++ folder; a run of non-Latin letters counts only as the whole last segment of a relative path that already holds a slash

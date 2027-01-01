@@ -16,8 +16,9 @@ const hidden = (rows: readonly string[]) => {
   for (const t of rows) for (const [fn, o] of outs(t)) expect([t, fn, NAME.test(String(o))]).toEqual([t, fn, false])
 }
 // everyday lines (1-based) the rule masks on purpose: an @-alias outside an import or a module call (2, 6, 12-17, 19-23, 25-29), !/home (30, 31), a regex
-// start ^/home (34, 36, 38, 39), an ellipsis or arrow (40-42), a glob (49), a hash route (52), a path with a bare # (58)
-const LOST = [2, 6, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 34, 36, 38, 39, 40, 41, 42, 49, 52, 58]
+// start ^/home (34, 36, 38, 39), an ellipsis or arrow (40-42), an href= (43: the href= slot is withdrawn), a glob (49), a hash route (52), a path
+// with a bare # (58)
+const LOST = [2, 6, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 34, 36, 38, 39, 40, 41, 42, 43, 49, 52, 58]
 
 test('8.4.39 tables: both tables are whole', () => {
   expect([EVERYDAY.length, MUST_HIDE.length]).toEqual([58, 27])
