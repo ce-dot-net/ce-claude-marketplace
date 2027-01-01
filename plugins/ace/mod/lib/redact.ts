@@ -1165,24 +1165,32 @@ function netrcSpans(t: string): [number, number][] {
   for (let m; (m = NETRC_LINES.exec(t)); ) out.push([m.index + m[1]!.length, m.index + m[0].length])
   return out
 }
-// 8.4.40 (pass 2): a value attribute whose sibling key / name attribute is a secret name (secretKey), in either order: '<add key="ConnectionPassword"
-// value="<v>" />', '<add value="<v>" name="ApiKey"/>'. The value goes to its closing quote (none on the line: to the line end). Names are at most 128
-// characters, a value before its name at most 512; each scan resumes after the value (linear).
-const KEY_ATTR = /\b(?:key|name)[ \t]*=[ \t]*(["'])([^"'\n<>]{1,128})\1[ \t]+value[ \t]*=[ \t]*(["'])/gi
-const VALUE_ATTR = /\bvalue[ \t]*=[ \t]*(["'])([^"'\n]{1,512})\1[ \t]+(?:key|name)[ \t]*=[ \t]*(["'])([^"'\n<>]{1,128})\3/dgi
+// 8.4.40 (pass 2): a value attribute whose sibling key / name attribute in the same tag is a secret name (secretKey), in any order and with other
+// attributes between: '<add key="ConnectionPassword" value="<v>" />', '<add value="<v>" description="x" name="ApiKey"/>'. A tag's attributes are read
+// from '<name' on (blanks and line breaks between them, at most 64; a key or name of at most 128 characters), up to anything that is no attribute ('>', '/>'); a quoted value runs to its own
+// closing quote on its line (the other quote may stand inside; none on the line: to the line end), an unquoted one to a blank or '>'. Each scan resumes
+// after the last attribute read (linear).
+const TAG_OPEN = /<[A-Za-z_][A-Za-z0-9_.:-]*/g
+const TAG_ATTR = /[ \t\r\n]+([A-Za-z_][A-Za-z0-9_.:-]*)[ \t]*=[ \t]*(?:"([^"\n]*)(?:"|(?=\n|$))|'([^'\n]*)(?:'|(?=\n|$))|([^\s>"']+))/dy
 function attrSpans(t: string): [number, number][] {
   const out: [number, number][] = []
   if (!/value/i.test(t)) return out
-  KEY_ATTR.lastIndex = 0
-  for (let m; (m = KEY_ATTR.exec(t)); ) {
-    const a = m.index + m[0].length
-    let b = t.indexOf(m[3]!, a), e = t.indexOf('\n', a)
-    if (e < 0) e = t.length
-    if (b < 0 || b > e) b = e
-    if (b > a && secretKey(m[2]!)) out.push([a, b])
-    KEY_ATTR.lastIndex = Math.max(b, a)
+  TAG_OPEN.lastIndex = 0
+  for (let m; (m = TAG_OPEN.exec(t)); ) {
+    let secret = false, at = m.index + m[0].length
+    const values: [number, number][] = []
+    for (let k = 0; k < 64; k++) {
+      TAG_ATTR.lastIndex = at
+      const a = TAG_ATTR.exec(t)
+      if (!a) break
+      at = TAG_ATTR.lastIndex
+      const name = a[1]!.toLowerCase(), g = a[2] !== undefined ? 2 : a[3] !== undefined ? 3 : 4, v = a[g]!
+      if (name === 'value') { if (v) values.push(a.indices![g]! as [number, number]) }
+      else if ((name === 'key' || name === 'name') && v && v.length <= 128 && secretKey(v)) secret = true  // a name of at most 128 characters
+    }
+    if (secret) out.push(...values)
+    TAG_OPEN.lastIndex = Math.max(at, m.index + 1)
   }
-  for (const m of t.matchAll(VALUE_ATTR)) if (secretKey(m[4]!)) out.push(m.indices![2]! as [number, number])
   return out
 }
 // 8.4.40 (pass 2): a PowerShell write of a secret-named environment variable: 'Set-Item Env:API_KEY "<v>"', 'New-Item -Path Env:\X -Value <v>',
