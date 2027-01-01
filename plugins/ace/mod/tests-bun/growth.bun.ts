@@ -550,6 +550,9 @@ describe('8.4.39 home alignment', () => {
   test('maskHome: one long scheme token before a home grows linearly', () => { expectGrowth(f => 'x://' + fill('a+', 1_000_000 * f) + '/home/jdoe/x', maskHome, 'x://<a+...>/home') })
   test('redact: 1 MB of quoted two-word homes grows linearly', () => { expectGrowth(f => fill('cd "/mnt/c/Users/jane Doe/" && ', 1_000_000 * f), redact, 'cd "<two-word home>" lines') })
   test('cleanName: a long line of scheme homes grows linearly', () => { expectGrowth(f => fill('file:///My%20Files/home/a/', 500_000 * f), cleanName, 'cleanName <file:///My%20Files/home/a/ ...>') })
+  // fix-up: the open-quote check reads only its bounded line slice (it scanned on to the next quote of the whole text, and a backslash run after the home)
+  test('maskHome: 1 MB of newline-separated unquoted "/home/jdoe Backup/" lines grows linearly', () => { expectGrowth(f => fill('/home/jdoe Backup/\n', 1_000_000 * f), maskHome, '/home/jdoe Backup/\\n lines') })
+  test('maskHome: a long backslash run after a home grows linearly', () => { expectGrowth(f => '/home/jdoe Backup/ ' + '\\'.repeat(1_000_000 * f), maskHome, '/home/jdoe Backup/ <\\...>') })
 })
 
 test('report: every fit with its margin', () => {
