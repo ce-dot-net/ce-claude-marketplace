@@ -15,9 +15,9 @@ const NAME = /jqdoe|jqane/i
 const hidden = (rows: readonly string[]) => {
   for (const t of rows) for (const [fn, o] of outs(t)) expect([t, fn, NAME.test(String(o))]).toEqual([t, fn, false])
 }
-// everyday lines (1-based) the rule masks on purpose: an @-alias outside import/from/require (1-8, 12-17, 19-23, 25-29), !/home (30, 31), a regex
+// everyday lines (1-based) the rule masks on purpose: an @-alias outside an import or a module call (2, 6, 12-17, 19-23, 25-29), !/home (30, 31), a regex
 // start ^/home (34, 36, 38, 39), an ellipsis or arrow (40-42), a glob (49), a hash route (52), a path with a bare # (58)
-const LOST = [1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 34, 36, 38, 39, 40, 41, 42, 49, 52, 58]
+const LOST = [2, 6, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 34, 36, 38, 39, 40, 41, 42, 49, 52, 58]
 
 test('8.4.39 tables: both tables are whole', () => {
   expect([EVERYDAY.length, MUST_HIDE.length]).toEqual([58, 27])
@@ -56,4 +56,9 @@ test('8.4.39 tables: the must-hide examples of the 160,000-line reading of the s
   hidden(['nix build /home/jqdoe/nixos#host', 'cd /home/jqdoe/projects/C#/App', 'sqlite3 "/home/jqdoe/db?mode=ro"',
     'src="/home/jqdoe/repo"; cp -r "$src" /backup', 'action="/home/jqdoe/run"', 'readonly to="/home/jqdoe/out"',
     '{"path": "/home/jqdoe/repo", "children": []}', "await fetch('/home/jqdoe/data.json')", 'rewrite /home/jqdoe/x.py today;'])
+})
+
+test('8.4.39 tables: the forms of the review of the one rule keep their home name hidden', () => {
+  hidden(['a/12\u2192/home/jqdoe/x', 'src/\u2026/home/jqdoe/x', '/opt/\u7ec4\u4ef6/home/jqdoe/x', 'a\u590d\u5236\u5230/home/jqdoe/x', '++/home/jqdoe/x',
+    'q=open++/home/jqdoe/x', 'href="/home/Jqane Doe/x"', "app.get('/home/Jqane Doe/x')"])
 })

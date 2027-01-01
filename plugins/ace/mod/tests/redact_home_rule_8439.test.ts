@@ -26,11 +26,34 @@ test('8.4.39 rule A: each route slot keeps a /home/ path that is its whole quote
   ])
 })
 
+test('8.4.39 rule A: a module call keeps an @/home/ alias that is its whole quoted first argument', () => {
+  stays([
+    "jest.mock('@/home/Nav/menu')", 'jest.unmock("@/home/qzovex")', "jest.requireActual('@/home/utils')", "jest.doMock('@/home/a', () => ({}))",
+    "vi.mock('@/home/components/Nav')", "vi.importActual('@/home/utils/date')", "vi.doMock('@/home/a')", "const p = require.resolve('@/home/config')",
+    "const Nav = lazy(() => import('@/home/Nav/index'))", 'const Nav = lazy(() => import(/* webpackChunkName: "nav" */ \'@/home/Nav/index\'))',
+    "import '@/home/styles/main.css'", 'import "@/home/qzovex";',
+  ])
+})
+
+test('8.4.39 rule A: a module call under /Users, without the @, not the whole first argument, or another call: masked', () => {
+  check([
+    ['jest.mock("@/Users/qzovex")', 'jest.mock("@<HOME>")'],
+    ["jest.mock('/home/qzovex/x')", "jest.mock('<HOME>/x')"],
+    ["jest.mock('@/home/qzovex' + x)", "jest.mock('@<HOME>' + x)"],
+    ["jest.mock(x, '@/home/qzovex')", "jest.mock(x, '@<HOME>')"],
+    ["mock.module('@/home/qzovex')", "mock.module('@<HOME>')"],
+    ["import '@/home/qzovex' as x", "import '@<HOME>' as x"],
+    ['curl -d "@/home/qzovex/b.json"', 'curl -d "@<HOME>/b.json"'],
+  ])
+})
+
 test('8.4.39 rule A: not a slot, or not the whole argument, or under /Users: masked', () => {
   check([
     ['<a href="/Users/qzovex">', '<a href="<HOME>">'],
     ['href="see /home/qzovex"', 'href="see <HOME>"'],
     ['<a href="/home/qzovex x">', '<a href="<HOME> x">'],
+    ['href="/home/Jqzo Doe/x"', 'href="<HOME>/x"'],
+    ["app.get('/home/Jqzo Doe/x')", "app.get('<HOME>/x')"],
     ['<a data-href="/home/qzovex">', '<a data-href="<HOME>">'],
     ['x.href = "/home/qzovex"', 'x.href = "<HOME>"'],
     ['<img src="/home/qzovex/x.png">', '<img src="<HOME>/x.png">'],
@@ -49,8 +72,6 @@ test('8.4.39 rule A: not a slot, or not the whole argument, or under /Users: mas
     ["nav.push('/home/qzovex')", "nav.push('<HOME>')"],
     ['cfg.get("/home/qzovex")', 'cfg.get("<HOME>")'],
     ["router.push('/Users/qzovex')", "router.push('<HOME>')"],
-    ["import('@/home/qzovex/x')", "import('@<HOME>/x')"],
-    ["require.resolve('@/home/qzovex')", "require.resolve('@<HOME>')"],
     ["'@/home/qzovex'", "'@<HOME>'"],
     ["import x from '/home/qzovex/x'", "import x from '<HOME>/x'"],
     ['import x from "@/Users/qzovex/x.ts"', 'import x from "@<HOME>/x.ts"'],
@@ -60,7 +81,7 @@ test('8.4.39 rule A: not a slot, or not the whole argument, or under /Users: mas
 test('8.4.39 rule B: a folder inside another path is no home, also behind a non-ASCII folder name', () => {
   stays([
     'src/home/qzovex/x', 'docs/c++/home/qzovex/x', 'app/home/page.tsx', './home/qzovex/x', '../home/qzovex/x', '~/home/qzovex/x',
-    'src/\u7ec4\u4ef6/home/index.ts', 'caf\u00e9/home/qzovex/x', 'src/@/home/qzovex/x', 'a/**/home/qzovex/x', '$(pwd)/home/qzovex/x',
+    'src/\u7ec4\u4ef6/home/index.ts', 'caf\u00e9/home/qzovex/x', '$(pwd)/home/qzovex/x', 'g++/home/qzovex/x', '/opt/c++/home/qzovex/x',
   ])
 })
 
@@ -87,5 +108,14 @@ test('8.4.39 rule B: a /home/ or /Users/ that starts a path is a home (word star
     ['a&/home/qzovex', 'a&<HOME>'],
     ['q=open+/home/qzovex', 'q=open+<HOME>'],
     ['a%20/home/qzovex', 'a%20<HOME>'],
+    // a sign ends the text before the slash also behind an earlier slash; a non-Latin folder only as a whole segment of a relative path; ++ only in c++ or g++
+    ['src/@/home/qzovex/x', 'src/@<HOME>/x'],
+    ['a/**/home/qzovex/x', 'a/**<HOME>/x'],
+    ['a/12\u2192/home/qzovex/x', 'a/12\u2192<HOME>/x'],
+    ['src/\u2026/home/qzovex/x', 'src/\u2026<HOME>/x'],
+    ['/opt/\u7ec4\u4ef6/home/qzovex/x', '/opt/\u7ec4\u4ef6<HOME>/x'],
+    ['a\u590d\u5236\u5230/home/qzovex/x', 'a\u590d\u5236\u5230<HOME>/x'],
+    ['++/home/qzovex/x', '++<HOME>/x'],
+    ['q=open++/home/qzovex/x', 'q=open++<HOME>/x'],
   ])
 })

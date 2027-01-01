@@ -60,8 +60,10 @@ test('8.4.39 glob: a real home next to a glob is still masked', () => {
   ])
 })
 
-test('8.4.39 alias: an @-alias after from or require( and ~/home stay', () => {
+test('8.4.39 alias: an @-alias after from or require(, in a module call or a bare import, and ~/home stay', () => {
   stays([
+    "import('@/home/lib/x')",
+    'import "@/home/styles/main.css"',
     "import Nav from '@/home/Nav'",
     '"~/home/x"',
     'require("~/home/x")',
@@ -72,12 +74,10 @@ test('8.4.39 alias: an @-alias after from or require( and ~/home stay', () => {
   ])
 })
 
-test('8.4.39 alias: an alias outside from / require(, and any alias under /Users, is masked, as in 8.4.38', () => {
+test('8.4.39 alias: an alias outside an import or a module call, and any alias under /Users, is masked, as in 8.4.38', () => {
   check([
     ["'@/home/Nav'", "'@<HOME>'"],
     ['"@/Users/UserList"', '"@<HOME>"'],
-    ["import('@/home/lib/x')", "import('@<HOME>/x')"],
-    ['import "@/home/styles/main.css"', 'import "@<HOME>/main.css"'],
     ['import x from "@/Users/jdoe/x.ts"', 'import x from "@<HOME>/x.ts"'],
   ])
 })
@@ -92,12 +92,12 @@ test('8.4.39 alias: a home behind a sigil that is no alias or glob is still mask
     ['open("@/home/qzovex/x.json")', 'open("@<HOME>/x.json")'],
     ["'@/home/qzovex/x'", "'@<HOME>/x'"],  // quoted, not imported, and the path goes on: a folder
     ['see @/home/alice/x', 'see @<HOME>/x'],
-    ['src/@/home/qzovex/x', 'src/@/home/qzovex/x'],  // a folder inside another path, as before
+    ['src/@/home/qzovex/x', 'src/@<HOME>/x'],  // 8.4.39: a sign before the slash starts a home, also behind an earlier folder
   ])
 })
 
 test('8.4.39 glob: every outgoing path (redact, redactSafe, cleanName, cleanText) keeps an imported alias and ~/home and masks the bold form; homeSpans agrees', () => {
-  for (const t of ["import Nav from '@/home/Nav'", '"~/home/x"', 'a/**/home/components/*.tsx']) {
+  for (const t of ["import Nav from '@/home/Nav'", '"~/home/x"', 'src/home/components/*.tsx']) {
     for (const [fn, o] of [['redact', redact(t)], ['redactSafe', redactSafe(t)], ['cleanName', cleanName(t)], ['cleanText', cleanText(t)?.text ?? '']] as const)
       expect([fn, t, o.includes('<HOME>')]).toEqual([fn, t, false])
     expect([t, homeSpans(t)]).toEqual([t, []])
