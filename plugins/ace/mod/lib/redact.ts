@@ -966,13 +966,6 @@ const one = (l: string) => (l.length > 3 && l.endsWith('s') ? [l, l.slice(0, -1)
 const harmlessWord = (r: string) => one(r.toLowerCase()).some(w => HARMLESS_WORDS.has(w))
 const labelRun = (r: string) => { const l = r.toLowerCase(); return LABEL_IN.test(l) || /^(?:pwds?|creds?)$/.test(l) || keyClass(r, 0, r.length, false) === 'secret' }
 const keyRun = (r: string) => /^keys?$/i.test(r)
-// 8.4.40: a plain name of word shape: ASCII letters, '_' and '-' only, at most four words (split at non-letters and at a capital after a small letter),
-// each of at most 11 letters with a capital only first, or all capitals ('sort', 'orderBy', 'KEY_DIR', 'GPG-HOME'; not a random run of letters)
-const wordName = (s: string) => {
-  if (/[^A-Za-z_-]/.test(s)) return false
-  const w = s.split(/[^A-Za-z]+/).filter(Boolean).flatMap(p => p.split(/(?<=[a-z])(?=[A-Z])/))
-  return w.length > 0 && w.length <= 4 && w.every(x => /^(?:[A-Z]?[a-z]{1,10}|[A-Z]{1,11})$/.test(x))
-}
 // a run that IS a label word (a plural too): only such a run is kept; a run that merely contains one is a label whose rest is hidden
 const LABEL_IS = /^(?:password|passwd|passphrase|secret|token|bearer|credential|apikey|privatekey|pwd|cred)s?$/
 const exactLabel = (r: string) => LABEL_IS.test(r.toLowerCase()) || keyClass(r, 0, r.length, false) === 'secret'
@@ -1016,21 +1009,10 @@ export function pathLabelSpans1(p: string): [number, number][] {
         // a key name ('MY_SERVICE_PASSWORD=<v>', 'clave-secreta=<v>': a label before the first '=' or ':') stays whole; the value after it goes
         // a ':' of a trailing ':<digits>' / '::<name>' tail (a rejected line or test suffix) is no key separator: that tail is judged as name
         const tail = colonTail(stem), eq = runs.findIndex(([at, r]) => (r === '=' || r === ':') && at < tail)
-        // 8.4.40: key / keys as the whole value right after that first '=' ('?sort=key', 'KEY_DIR=keys/'): the plain name right before it (letters,
-        // digits, '_', '-'), when it has a word shape (wordName), is a name, not a value glued to a label, and stays too. Only that plain name: the
-        // text before it is judged as before ('export KEY_DIR=keys' in a path keeps 'export' hidden), and so is a name before ':key' or with a digit
-        let p = eq
-        while (p > 0 && /^[A-Za-z0-9_-]+$/.test(runs[p - 1]![1])) p--
-        const valueKey = eq > 0 && runs[eq]![1] === '=' && p < eq && own.has(eq + 1) && keyRun(runs[eq + 1]![1]) && runs.slice(eq + 2).every(([, r]) => sep(r)) && wordName(stem.slice(runs[p]![0], runs[eq]![0]))
-        const labelKey = eq > 0 && (runs.some((_, k) => k < eq && (own.has(k) || within.has(k))) || labelStem(stem.slice(0, runs[eq]![0])))
-        const keyEnd = labelKey || valueKey ? eq : 0, keyFrom = labelKey ? 0 : p
+        const keyEnd = eq > 0 && (runs.some((_, k) => k < eq && (own.has(k) || within.has(k))) || labelStem(stem.slice(0, runs[eq]![0]))) ? eq : 0
         let a = -1, b = -1
         runs.forEach(([at, r], k) => {
-          if (k >= keyFrom && k < keyEnd) {  // the spared name: a span open before the plain name reaches up to it (no blank of its end)
-            if (a >= 0) { b = Math.max(b, at); while (b > a && /\s/.test(stem[b - 1]!)) b--; out.push([off + a, off + b]); a = -1 }
-            return
-          }
-          if (sep(r)) return
+          if (sep(r) || k < keyEnd) return
           if (own.has(k) || (letterRun(r) && harmlessWord(r))) { if (a >= 0) { out.push([off + a, off + b]); a = -1 } return }
           const lm = within.has(k) ? LABEL_IN.exec(r.toLowerCase()) : null
           if (lm) {  // only the label inside the run stays: the text before it joins the open span, the text after it opens a new one
@@ -1177,16 +1159,16 @@ const TAG_ATTR = /[ \t\r\n]+([A-Za-z_][A-Za-z0-9_.:-]*)[ \t]*=[ \t]*(?:"([^"\n]*
 // 8.4.40 repair: what stays behind a secret name in the attribute, subscript and PowerShell rules. A whole number behind a counting name (plural tokens,
 // or a name ending in count, limit, length, size, max or min: 'PasswordMinLength' value="12", counts["tokens"] = 5); a number behind any other secret
 // name (password, pin, code, otp, secret, ...) goes. And code that is no literal: the value to the line end is not one quoted string (closed or not, then
-// at most ';', ',', ')' and a comment start: the comment itself is not read) and not one bare token of the secret shape or a
+// at most ';', ',', ')' and a comment start '#', '//' or '/*': the comment itself is not read) and not one bare token of the secret shape or a
 // number (a comment may follow): an identifier or an expression ('token', 'sign(key, e)',
 // '"0" * 64', '[]', '$null'). Each test is sticky at the value start and stops at the first character that does not fit (linear).
 const COUNT_NAME = /(?:tokens|count|limit|length|size|max|min)$/i
-const WHOLE_AT = /[ \t]*(["']?)[0-9]+\1(?:[ \t;,)]*(?=\r?\n|$)|[ \t;,)]+(?:#|\/\/)[ \t]*)/y
-const QUOTED_AT = /[ \t]*(["'`])(?:(?!\1)[^\\\n]|\\.)*(?:\1[ \t;,)]*(?=#|\/\/|\r?\n|$)|(?=\r?\n|$))/y
+const WHOLE_AT = /[ \t]*(["']?)[0-9]+\1(?:[ \t;,)]*(?=\r?\n|$)|[ \t;,)]+(?:#|\/\/|\/\*)[ \t]*)/y
+const QUOTED_AT = /[ \t]*(["'`])(?:(?!\1)[^\\\n]|\\.)*(?:\1[ \t;,)]*(?=#|\/\/|\/\*|\r?\n|$)|(?=\r?\n|$))/y
 // the bare token is taken once, greedily; what follows it is read by its own test, and its trailing ';' ',' ')' are stripped by a backward scan (the
 // token and a trailing run in one pattern overlapped: quadratic on a long run of ')')
 const BARE_TOKEN = /[ \t]*([^\s"'`]+)/y
-const BARE_REST = /[ \t;,)]*(?=#|\/\/|\r?\n|$)/y
+const BARE_REST = /[ \t;,)]*(?=#|\/\/|\/\*|\r?\n|$)/y
 const secretShape = (v: string) => v.length >= 8 && /[0-9]/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v)
 // a count: the whole number alone, or followed by a comment start after a blank or a closing delimiter ('837465#<v>' is no count); returns where
 // the hidden rest starts (the comment text: it goes to the line end, fail closed), or -1 when the value is no count
@@ -1203,10 +1185,16 @@ function codeAt(t: string, a: number): boolean {
   if (r && refValue(r[2]!)) return true
   if (searchFrom(QUOTED_AT, t, a)) return false
   const m = searchFrom(BARE_TOKEN, t, a)
-  if (!m || !searchFrom(BARE_REST, t, a + m[0].length)) return true  // more than one bare token: an expression
-  let k = m[1]!.length
-  while (k > 0 && (m[1]![k - 1] === ';' || m[1]![k - 1] === ',' || m[1]![k - 1] === ')')) k--
-  const tok = m[1]!.slice(0, k)
+  if (!m) return true
+  const full = m[1]!
+  if (secretShape(full)) return false  // a token of the secret shape is a literal, whatever follows it
+  // a comment start glued to the token ('837465#note', 'x;// note', 'y/*') cuts it there: a comment follows; else what follows the token is read
+  const h = full.indexOf('#'), s1 = full.indexOf('//'), s2 = full.indexOf('/*')
+  const cut = Math.min(h < 0 ? Infinity : h, s1 < 0 ? Infinity : s1, s2 < 0 ? Infinity : s2)
+  if (cut === Infinity && !searchFrom(BARE_REST, t, a + m[0].length)) return true  // more than one bare token: an expression
+  let k = cut === Infinity ? full.length : cut
+  while (k > 0 && (full[k - 1] === ';' || full[k - 1] === ',' || full[k - 1] === ')')) k--
+  const tok = full.slice(0, k)
   return !!tok && /^[$A-Za-z_([{]/.test(tok) && !secretShape(tok)
 }
 // a JSX expression value: value={name} (an identifier: stays) or anything else in braces (value={"<v>"}: hidden, to the '}' or at most 256 characters)
