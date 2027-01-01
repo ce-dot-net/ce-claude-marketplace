@@ -112,3 +112,17 @@ test('rule 5: an env name before =keys/ stays readable', () => {
   expect(hidden([[`KEY_DIR=keys/${V}`, ['KEY_DIR=keys/']]])).toEqual([])
   expect(redact(`KEY_${V}=keys/`)).not.toContain(V)
 })
+
+// rule 6: an XML element named for a secret holding the value (Maven settings.xml and similar)
+test('rule 6: <password>v</password> hides the value', () => {
+  expect(hidden([
+    [`<password>${V}</password>`, ['<password>', '</password>']],
+    [`  <server><id>r</id><username>u</username><password>${V}</password></server>`, ['<username>u</username><password>', '</password></server>']],
+    [`<ns:ApiKey>${V}</ns:ApiKey>`, ['<ns:ApiKey>']],
+    [`<Password>${V}</Password>`, ['<Password>']],
+    [`<clientSecret>${V}</clientSecret>`, ['<clientSecret>']],
+  ])).toEqual([])
+})
+test('rule 6: a plain element and an empty secret element stay as they are', () => {
+  expect(unchanged(['<timeout>30</timeout>', '<password></password>', '<name>app</name>'])).toEqual([])
+})
