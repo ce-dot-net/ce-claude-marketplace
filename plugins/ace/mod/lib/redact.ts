@@ -370,7 +370,23 @@ function wordFlagSearch([name]: [RegExp, RegExp], s: string, pos: number, c: Sca
     return fakeMatch(s, m.index, v)
   }
 }
-const SCANNERS: Record<string, typeof lazySearch> = { key: keySearch, flag: flag848Search, 'key+': keySearch, 'flag+': flagAddSearch, word: wordSearch, 'key+w': wordAddSearch, 'flag+w': wordFlagSearch }
+// 8.4.40 ('login-p'): lazySearch on the logical line (a trailing backslash joins the next line), up to the first ';', '|' or '&' (the next command)
+const CMD_END = /[;|&]/g
+function loginSearch([kw, flag]: [RegExp, RegExp], s: string, pos: number, cache: ScanCache): RegExpExecArray | null {
+  for (;;) {
+    const m = searchFrom(kw, s, pos)
+    if (!m) return null
+    const from = m.index + m[0].length
+    if (cache.eol === undefined || cache.eol < from) cache.eol = logicalEnd(s, from)  // the logical line end, found once per line
+    if (cache.q === undefined || cache.q < from) cache.q = searchFrom(CMD_END, s, from)?.index ?? s.length  // the next command start, likewise
+    const eol = cache.eol, stop = Math.min(cache.q, eol)
+    if (cache.f === undefined || (cache.f !== null && cache.f.index < from)) cache.f = searchFrom(flag, s, from)
+    const f = cache.f
+    if (f && f.index < stop) return fakeMatch(s, m.index, f.index + f[0].length)
+    pos = Math.max(stop, from)  // a later login after the next command is read too
+  }
+}
+const SCANNERS: Record<string, typeof lazySearch> = { 'login-p': loginSearch, key: keySearch, flag: flag848Search, 'key+': keySearch, 'flag+': flagAddSearch, word: wordSearch, 'key+w': wordAddSearch, 'flag+w': wordFlagSearch }
 const WORD_RUN = /[\p{L}\p{M}\p{Nd}_.-]+/gu
 // the unconditional key words of the released rules (SPAN_RULES 'key': hidden whatever the value): a run holding one is theirs. The weak
 // alternatives of ADD_RULES 'key+' ('-key', '.key', a bare 'auth', which exempt code and plain values) never take a run from a listed word.

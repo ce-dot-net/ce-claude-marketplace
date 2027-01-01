@@ -80,3 +80,6 @@ test('rule 1: global options before login and a backslash line break before -p d
   ])).toEqual([])
   expect(unchanged(['docker --context prod run -p 8080:80 nginx', 'docker login r.test \\\n  && docker run -p 80:80 x'])).toEqual([])
 })
+test('rule 1: a second login after another command on the same line is read too', () => {
+  expect(hidden([[`docker login r.test && docker login -u ci -p ${V} r2.test`, ['docker login r.test && docker login -u ci -p ']]])).toEqual([])
+})
