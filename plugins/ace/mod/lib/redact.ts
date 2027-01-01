@@ -1181,11 +1181,13 @@ const TAG_ATTR = /[ \t\r\n]+([A-Za-z_][A-Za-z0-9_.:-]*)[ \t]*=[ \t]*(?:"([^"\n]*
 // number (a comment may follow): an identifier or an expression ('token', 'sign(key, e)',
 // '"0" * 64', '[]', '$null'). Each test is sticky at the value start and stops at the first character that does not fit (linear).
 const COUNT_NAME = /(?:tokens|count|limit|length|size|max|min)$/i
-const WHOLE_AT = /[ \t]*(["']?)[0-9]+\1[ \t;,)]*(?=#|\/\/|\r?\n|$)/y
+const WHOLE_AT = /[ \t]*(["']?)[0-9]+\1(?:[ \t;,)]*(?=\r?\n|$)|[ \t;,)]+(?:#|\/\/)[ \t]*)/y
 const QUOTED_AT = /[ \t]*(["'`])(?:(?!\1)[^\\\n]|\\.)*(?:\1[ \t;,)]*(?=#|\/\/|\r?\n|$)|(?=\r?\n|$))/y
 const BARE_AT = /[ \t]*([^\s"'`]+)[ \t;,)]*(?=#|\/\/|\r?\n|$)/y
 const secretShape = (v: string) => v.length >= 8 && /[0-9]/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v)
-const countValue = (name: string, t: string, a: number) => COUNT_NAME.test(name) && !!searchFrom(WHOLE_AT, t, a)
+// a count: the whole number alone, or followed by a comment start after a blank or a closing delimiter ('837465#<v>' is no count); returns where
+// the hidden rest starts (the comment text: it goes to the line end, fail closed), or -1 when the value is no count
+const countEnd = (name: string, t: string, a: number) => { if (!COUNT_NAME.test(name)) return -1; const m = searchFrom(WHOLE_AT, t, a); return m ? m.index + m[0].length : -1 }
 // a boolean or a pure reference to another setting ('true', '${db.password}', '$(ApiKey)', '%PASSWORD%', '${env:NAME}' with the prefixes env, sys,
 // secrets only), quoted or not, as the whole value. A default part ('${NAME:-<v>}', '${name:<v>}') is a literal and no reference; neither is a
 // reference whose name has a piece of the secret shape
@@ -1242,7 +1244,9 @@ function subscriptSpans(t: string): [number, number][] {
   for (const m of t.matchAll(SUBSCRIPT_SET)) {
     const a = m.index + m[0].length
     if (e < a) { e = t.indexOf('\n', a); if (e < 0) e = t.length; while (e > a && /[ \t\r]/.test(t[e - 1]!)) e-- }  // the value ends before trailing blanks
-    if (e > a && secretKey(m[2]!) && !countValue(m[2]!, t, a) && !codeAt(t, a)) out.push([a, e])
+    if (e <= a || !secretKey(m[2]!)) continue
+    const c = countEnd(m[2]!, t, a)
+    if (c >= 0) { if (c < e) out.push([c, e]) } else if (!codeAt(t, a)) out.push([a, e])
   }
   return out
 }
@@ -1260,7 +1264,9 @@ function psEnvSpans(t: string): [number, number][] {
       const n = m[m.length - 1]!, a = m.index + m[0].length
       if (e < a) { e = t.indexOf('\n', a); if (e < 0) e = t.length; while (e > a && /[ \t\r]/.test(t[e - 1]!)) e-- }  // the value ends before trailing blanks
       // a PowerShell bare word is a string literal: only a variable or an expression ('$null', '$x', '(Get-X)') or a count stays
-      if (e > a && (secretKey(n) || envSecretX(n)) && !countValue(n, t, a) && !/[$(]/.test(t[a] ?? '')) out.push([a, e])
+      if (e <= a || !(secretKey(n) || envSecretX(n))) continue
+      const c = countEnd(n, t, a)
+      if (c >= 0) { if (c < e) out.push([c, e]) } else if (!/[$(]/.test(t[a] ?? '')) out.push([a, e])
     }
   }
   return out
