@@ -119,3 +119,13 @@ test('8.4.39 rule B: a /home/ or /Users/ that starts a path is a home (word star
     ['q=open++/home/qzovex/x', 'q=open++<HOME>/x'],
   ])
 })
+
+test('8.4.39 rule B: a home behind a masked Windows home in the same path is masked when a sign starts it, as after a POSIX home', () => {
+  check([
+    ["C:\\Users\\jqab'jqcd\\Desktop%20!/home/qzovex/x", '<HOME>\\Desktop%20!<HOME>/x'],
+    ['C:\\Users\\qzabcd\\Desktop%20!/home/qzovex/x', '<HOME>\\Desktop%20!<HOME>/x'],
+    ['C:\\Users\\qzabcd\\Desktop%20@/home/qzovex', '<HOME>\\Desktop%20@<HOME>'],
+    ['/Users/qzabcd/Desktop%20!/home/qzovex/x', '<HOME>/Desktop%20!<HOME>/x'],
+  ])
+  stays(['C:\\Users\\qzabcd\\Desktop/home/x'.replace('C:\\Users\\qzabcd', '<HOME>'), '<HOME>/src/home/x', '<HOME>/home/x'])
+})
