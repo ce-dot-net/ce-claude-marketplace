@@ -718,7 +718,7 @@ function addSpans(text: string, rules: [string, RegExp | [RegExp, RegExp], boole
     let best = null as RegExpExecArray | null, bname = ''  // `as`: assigned inside the forEach closure
     rules.forEach(([name, rx], k) => {
       let m = next[k]
-      if (m === undefined || (m !== null && m.index < pos)) next[k] = m = Array.isArray(rx) ? SCANNERS[name]!(rx, text, pos, caches[k]!) : searchFrom(rx, text, pos)
+      if (m === undefined || (m !== null && m.index < pos)) next[k] = m = Array.isArray(rx) ? (SCANNERS[name] ?? lazySearch)(rx, text, pos, caches[k]!) : searchFrom(rx, text, pos)
       if (m && (!best || m.index < best.index)) { best = m; bname = name }
     })
     if (!best) break
