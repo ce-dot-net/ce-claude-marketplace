@@ -1213,9 +1213,10 @@ const SUBSCRIPT_SET = /\[[ \t]*(["'])([^"'\n\]]{1,128})\1[ \t]*\][ \t]*=(?![=>~]
 function subscriptSpans(t: string): [number, number][] {
   const out: [number, number][] = []
   if (!t.includes('[')) return out
+  let e = -1  // the end of the current line, found once per line (one-line text with many assignments: linear)
   for (const m of t.matchAll(SUBSCRIPT_SET)) {
     const a = m.index + m[0].length
-    let e = t.indexOf('\n', a); if (e < 0) e = t.length
+    if (e < a) { e = t.indexOf('\n', a); if (e < 0) e = t.length }
     if (e > a && secretKey(m[2]!) && !countValue(m[2]!, t, a) && !codeAt(t, a)) out.push([a, e])
   }
   return out
@@ -1229,9 +1230,10 @@ function psEnvSpans(t: string): [number, number][] {
   const out: [number, number][] = []
   if (!/env/i.test(t)) return out
   for (const rx of PS_ENV) {
+    let e = -1  // the line end, found once per line (linear)
     for (const m of t.matchAll(rx)) {
       const n = m[m.length - 1]!, a = m.index + m[0].length
-      let e = t.indexOf('\n', a); if (e < 0) e = t.length
+      if (e < a) { e = t.indexOf('\n', a); if (e < 0) e = t.length }
       // a PowerShell bare word is a string literal: only a variable or an expression ('$null', '$x', '(Get-X)') or a count stays
       if (e > a && (secretKey(n) || envSecretX(n)) && !countValue(n, t, a) && !/[$(]/.test(t[a] ?? '')) out.push([a, e])
     }
