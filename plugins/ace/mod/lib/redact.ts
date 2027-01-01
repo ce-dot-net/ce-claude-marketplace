@@ -1177,11 +1177,16 @@ const QUOTED_AT = /[ \t]*(["'`])(?:(?!\1)[^\\\n]|\\.)*(?:\1[ \t;,)]*(?:(?:#|\/\/
 const BARE_AT = /[ \t]*([^\s"'`]+)[ \t;,)]*(?=\r?\n|$)/y
 const secretShape = (v: string) => v.length >= 8 && /[0-9]/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v)
 const countValue = (name: string, t: string, a: number) => COUNT_NAME.test(name) && !!searchFrom(WHOLE_AT, t, a)
-// a boolean or a reference to another setting ('true', '${db.password}', '$(ApiKey)', '%PASSWORD%'), quoted or not, as the whole value
-const REF_VALUE = /^(?:true|false|null|none|\$\{[\w.:-]{1,128}\}|\$\([\w.:-]{1,128}\)|%[\w.-]{1,128}%)$/i
-const REF_AT = /[ \t]*(["'`]?)(true|false|null|none|\$\{[\w.:-]{1,128}\}|\$\([\w.:-]{1,128}\)|%[\w.-]{1,128}%)\1[ \t;,)]*(?=\r?\n|$)/iy
+// a boolean or a pure reference to another setting ('true', '${db.password}', '$(ApiKey)', '%PASSWORD%', '${env:NAME}' with the prefixes env, sys,
+// secrets only), quoted or not, as the whole value. A default part ('${NAME:-<v>}', '${name:<v>}') is a literal and no reference; neither is a
+// reference whose name has a piece of the secret shape
+const REF_BODY = String.raw`(?:true|false|null|none|\$\{(?:(?:env|sys|secrets):)?[A-Za-z_][\w.]{0,127}\}|\$\((?:(?:env|sys|secrets):)?[A-Za-z_][\w.]{0,127}\)|%[A-Za-z_][\w.]{0,127}%)`
+const REF_VALUE = new RegExp(`^${REF_BODY}$`, 'i')
+const REF_AT = new RegExp(`[ \\t]*(["'\`]?)(${REF_BODY})\\1[ \\t;,)]*(?=\\r?\\n|$)`, 'iy')
+const refValue = (v: string) => REF_VALUE.test(v) && !v.split(/[^A-Za-z0-9]+/).some(secretShape)
 function codeAt(t: string, a: number): boolean {
-  if (searchFrom(REF_AT, t, a)) return true
+  const r = searchFrom(REF_AT, t, a)
+  if (r && refValue(r[2]!)) return true
   if (searchFrom(QUOTED_AT, t, a)) return false
   const m = searchFrom(BARE_AT, t, a)
   return !m || (/^[$A-Za-z_([{]/.test(m[1]!) && !secretShape(m[1]!))
@@ -1212,7 +1217,7 @@ function attrSpans(t: string): [number, number][] {
       }
       else if ((name === 'key' || name === 'name') && v && v.length <= 128 && secretKey(v)) secret = v  // a name of at most 128 characters
     }
-    if (secret) for (const [x, y, v] of values) if (!(COUNT_NAME.test(secret) && /^[0-9]+$/.test(v)) && !REF_VALUE.test(v)) out.push([x, y])
+    if (secret) for (const [x, y, v] of values) if (!(COUNT_NAME.test(secret) && /^[0-9]+$/.test(v)) && !refValue(v)) out.push([x, y])
     TAG_OPEN.lastIndex = Math.max(at, m.index + 1)
   }
   return out

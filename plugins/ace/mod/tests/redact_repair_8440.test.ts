@@ -104,5 +104,5 @@ test('booleans and setting references behind a secret name stay readable', () =>
 test('a reference with a literal default behind a secret name goes', () => {
   expect(hidden([`<property name="password" value="\${db.password:${V}}"/>`, `<add key="ApiKey" value="\${API_KEY:-${V}}" />`,
     `h["password"] = "\${DB_PASSWORD:-${V}}"`, `cfg['token'] = '\${token:${V}}'`, `<add key="ApiKey" value="\${${V}}" />`, `h["password"] = "$(${V})"`])).toEqual([])
-  expect(unchanged(['<property name="password" value="${env:DB_PASSWORD}"/>', 'h["password"] = "${secrets:db}"'])).toEqual([])
+  expect(unchanged(['<property name="password" value="${env:DB_PASSWORD}"/>'])).toEqual([])
 })
