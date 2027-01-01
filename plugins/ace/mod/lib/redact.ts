@@ -966,6 +966,13 @@ const one = (l: string) => (l.length > 3 && l.endsWith('s') ? [l, l.slice(0, -1)
 const harmlessWord = (r: string) => one(r.toLowerCase()).some(w => HARMLESS_WORDS.has(w))
 const labelRun = (r: string) => { const l = r.toLowerCase(); return LABEL_IN.test(l) || /^(?:pwds?|creds?)$/.test(l) || keyClass(r, 0, r.length, false) === 'secret' }
 const keyRun = (r: string) => /^keys?$/i.test(r)
+// 8.4.40: a name of word shape: ASCII letters and separators only, at most four words (split at non-letters and at a capital after a small letter),
+// each of at most 11 letters with a capital only first, or all capitals ('sort', 'orderBy', 'KEY_DIR', 'GPG-HOME'; not a random run of letters)
+const wordName = (s: string) => {
+  if (/[^A-Za-z_.?&\- ]/.test(s)) return false
+  const w = s.split(/[^A-Za-z]+/).filter(Boolean).flatMap(p => p.split(/(?<=[a-z])(?=[A-Z])/))
+  return w.length > 0 && w.length <= 4 && w.every(x => /^(?:[A-Z]?[a-z]{1,10}|[A-Z]{1,11})$/.test(x))
+}
 // a run that IS a label word (a plural too): only such a run is kept; a run that merely contains one is a label whose rest is hidden
 const LABEL_IS = /^(?:password|passwd|passphrase|secret|token|bearer|credential|apikey|privatekey|pwd|cred)s?$/
 const exactLabel = (r: string) => LABEL_IS.test(r.toLowerCase()) || keyClass(r, 0, r.length, false) === 'secret'
@@ -1009,9 +1016,9 @@ export function pathLabelSpans1(p: string): [number, number][] {
         // a key name ('MY_SERVICE_PASSWORD=<v>', 'clave-secreta=<v>': a label before the first '=' or ':') stays whole; the value after it goes
         // a ':' of a trailing ':<digits>' / '::<name>' tail (a rejected line or test suffix) is no key separator: that tail is judged as name
         const tail = colonTail(stem), eq = runs.findIndex(([at, r]) => (r === '=' || r === ':') && at < tail)
-        // 8.4.40: key / keys as the whole value right after that first '=' / ':' ('?sort=key', 'KEY_DIR=keys/'): a name before it made only of letter
-        // runs and separators is a name, not a value glued to a label, and stays too (a name with a digit is still hidden)
-        const valueKey = eq > 0 && own.has(eq + 1) && keyRun(runs[eq + 1]![1]) && runs.slice(eq + 2).every(([, r]) => sep(r)) && runs.slice(0, eq).every(([, r]) => sep(r) || letterRun(r))
+        // 8.4.40: key / keys as the whole value right after that first '=' / ':' ('?sort=key', 'KEY_DIR=keys/'): a name of word shape before it
+        // (wordName) is a name, not a value glued to a label, and stays too (a name with a digit or a random run of letters is still hidden)
+        const valueKey = eq > 0 && own.has(eq + 1) && keyRun(runs[eq + 1]![1]) && runs.slice(eq + 2).every(([, r]) => sep(r)) && wordName(stem.slice(0, runs[eq]![0]))
         const keyEnd = eq > 0 && (valueKey || runs.some((_, k) => k < eq && (own.has(k) || within.has(k))) || labelStem(stem.slice(0, runs[eq]![0]))) ? eq : 0
         let a = -1, b = -1
         runs.forEach(([at, r], k) => {
