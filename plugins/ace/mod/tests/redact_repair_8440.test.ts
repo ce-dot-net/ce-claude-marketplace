@@ -98,3 +98,11 @@ test('booleans and setting references behind a secret name stay readable', () =>
     'cfg["use_token"] = "false"', 'h["password"] = "${DB_PASSWORD}"'])).toEqual([])
   expect(hidden([`<property name="password" value="\${${V}}x"/>`, `<add key="ApiKey" value="true${V}" />`])).toEqual([])
 })
+
+// point 4, follow-up 2: a reference with a default part carries a literal: '${name:<v>}', '${NAME:-<v>}' go; a pure reference and the prefixes
+// env, sys, secrets stay; a reference whose name has the secret shape goes
+test('a reference with a literal default behind a secret name goes', () => {
+  expect(hidden([`<property name="password" value="\${db.password:${V}}"/>`, `<add key="ApiKey" value="\${API_KEY:-${V}}" />`,
+    `h["password"] = "\${DB_PASSWORD:-${V}}"`, `cfg['token'] = '\${token:${V}}'`, `<add key="ApiKey" value="\${${V}}" />`, `h["password"] = "$(${V})"`])).toEqual([])
+  expect(unchanged(['<property name="password" value="${env:DB_PASSWORD}"/>', 'h["password"] = "${secrets:db}"'])).toEqual([])
+})
