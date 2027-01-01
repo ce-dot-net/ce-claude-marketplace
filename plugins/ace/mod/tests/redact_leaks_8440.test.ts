@@ -174,3 +174,19 @@ test('rule 6: attributes, blanks in the tags, a secret name attribute, several l
   expect(redact('<string name="api_key"></string>')).toBe('<string name="api_key"></string>')  // (cleanName hid its parts already)
   for (const t of ['use <password> here', 'echo "DB_CONN=<password>"']) expect(redact(t)).toBe(t)  // a placeholder in prose
 })
+test('rule 6: unclosed values after $ ! # @ or a blank, elements inside attributes, long and unclosed multi-line values are hidden', () => {
+  const far = 'x'.repeat(70000)
+  expect(hidden([
+    [`<password>$${V}`, ['<password>']],
+    [`<password>!${V}`, ['<password>']],
+    [`<password>#${V}`, ['<password>']],
+    [`<password>@${V}`, ['<password>']],
+    [`<password> ${V}`, ['<password>']],
+    [`<x title="<password>${V}</password>">`, ['<x title="<password>']],
+    [`<x title="oops <password>${V}</password>`, ['<x title="oops <password>']],
+    [`<password>\n  line one\n  ${V}\n\nafter`, ['<password>', 'after']],
+    [`<password><![CDATA[\n${V}`, ['<password>']],
+    [`<password>${far}${V}</password>`, ['<password>', '</password>']],
+  ])).toEqual([])
+  for (const t of ['use <password> here', 'echo "DB_CONN=<password>"', 'see (<password>) below', 'the <password>']) expect(redact(t)).toBe(t)  // placeholders
+})
