@@ -61,12 +61,10 @@ test('guard: login lines with later commands stay', () => {
 })
 
 // point 4: behind a secret name, a whole number behind a counting name (plural tokens, or a name ending in count, limit, length, size, max, min) and
-// code that is no literal (an identifier or an expression) stay, in the attribute, subscript and PowerShell rules. A number behind any other
+// code that is no literal (an identifier or an expression) stay, in the subscript and PowerShell rules (the attribute rule left 8.4.41). A number behind any other
 // secret name (password, pin, ...) and a literal (a quoted string, a bare token of the secret shape) still go.
 test('secret-named keys with harmless values stay readable', () => {
   expect(unchanged([
-    '<add key="PasswordMinLength" value="12" />',
-    '<input type="password" name="password" value={password} />',
     'counts["tokens"] = 5', 'usage["max_tokens"] = 1024', 'df["tokens"] = df["text"].apply(tok)',
     'Set-Item Env:MAX_TOKENS 1024', 'Set-Item Env:TOKEN_COUNT 5', 'Set-Item Env:API_KEY $null',
     '    e["hmac"] = sign(key, _signed_part(entry_id, e))', '        trace["used_ids_tokens"] = len(_used)', '    e["hmac"] = "0" * 64',
@@ -76,27 +74,25 @@ test('secret-named keys with harmless values stay readable', () => {
   ])).toEqual([])
 })
 test('numbers behind other secret names and literals still go', () => {
-  expect(hidden([`<add key="DbPassword" value="${V}" />`, `cfg['password']=${V}`, `headers["X-Api-Key"] = "${V}"`, `h["token"] = "${V}"; // note`,
-    'h["token"] = `' + V + '`', `Set-Item Env:API_KEY ${V}`, `Set-Item Env:MAX_TOKENS ${V}`, `counts["tokens"] = "${V}"`, `<add key="ApiKey" value={"${V}"} />`])).toEqual([])
+  expect(hidden([`cfg['password']=${V}`, `headers["X-Api-Key"] = "${V}"`, `h["token"] = "${V}"; // note`,
+    'h["token"] = `' + V + '`', `Set-Item Env:API_KEY ${V}`, `Set-Item Env:MAX_TOKENS ${V}`, `counts["tokens"] = "${V}"`])).toEqual([])
   const N = '48213977'
-  for (const t of [`<add key="DbPassword" value="${N}" />`, `counts["password"] = ${N}`, `Set-Item Env:DB_PASSWORD ${N}`])
+  for (const t of [`counts["password"] = ${N}`, `Set-Item Env:DB_PASSWORD ${N}`])
     for (const [n, f] of TEXT) expect([n, t, f(t).includes(N)]).toEqual([n, t, false])
 })
 
 
 // point 4, follow-up: a boolean and a reference to another setting are no literal secret either ('true', '${db.password}', '$(ApiKey)')
 test('booleans and setting references behind a secret name stay readable', () => {
-  expect(unchanged(['<add key="RequirePasswordReset" value="true" />', '<property name="password" value="${db.password}"/>', '<Foo name="apiKey" value="$(ApiKey)"/>',
-    'cfg["use_token"] = "false"', 'h["password"] = "${DB_PASSWORD}"'])).toEqual([])
-  expect(hidden([`<property name="password" value="\${${V}}x"/>`, `<add key="ApiKey" value="true${V}" />`])).toEqual([])
+  expect(unchanged(['cfg["use_token"] = "false"', 'h["password"] = "${DB_PASSWORD}"', 'h["password"] = "$(ApiKey)"'])).toEqual([])
+  expect(hidden([`h["password"] = "\${${V}}x"`, `cfg["token"] = "true${V}"`])).toEqual([])
 })
 
 // point 4, follow-up 2: a reference with a default part carries a literal: '${name:<v>}', '${NAME:-<v>}' go; a pure reference and the prefixes
 // env, sys, secrets stay; a reference whose name has the secret shape goes
 test('a reference with a literal default behind a secret name goes', () => {
-  expect(hidden([`<property name="password" value="\${db.password:${V}}"/>`, `<add key="ApiKey" value="\${API_KEY:-${V}}" />`,
-    `h["password"] = "\${DB_PASSWORD:-${V}}"`, `cfg['token'] = '\${token:${V}}'`, `<add key="ApiKey" value="\${${V}}" />`, `h["password"] = "$(${V})"`])).toEqual([])
-  expect(unchanged(['<property name="password" value="${env:DB_PASSWORD}"/>'])).toEqual([])
+  expect(hidden([`h["password"] = "\${DB_PASSWORD:-${V}}"`, `cfg['token'] = '\${token:${V}}'`, `h["password"] = "\${${V}}"`, `h["password"] = "$(${V})"`])).toEqual([])
+  expect(unchanged(['h["password"] = "${env:DB_PASSWORD}"'])).toEqual([])
 })
 
 test('a secret subscript before a home path keeps the home masked', () => {

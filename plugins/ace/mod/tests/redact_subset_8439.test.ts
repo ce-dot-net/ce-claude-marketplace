@@ -1,6 +1,6 @@
 // 8.4.41 release property: for every input, every character the released v8.4.39 hides stays hidden (redact, redactSafe, cleanText, cleanName).
 // v8.4.39 is frozen in ./redact_8439 (git show v8.4.39:plugins/ace/mod/lib/...). Inputs: the shared key word cases, the probe lines of the 8.4.41
-// tests, and seeded random joins of them. Per character: the new output must be placeable in the input without showing any character the old output
+// tests with the frames below, and seeded random joins of them. Per character: the new output must be placeable in the input without showing any character the old output
 // hides (labels mark their place). No classes, no exceptions. The larger run over the tables and the public corpus lives beside the research data.
 import { expect } from 'claude-code/testing'
 import { test } from './t.ts'
@@ -73,14 +73,18 @@ export const PROBES = [
   `<password type="plain">${V}</password>`, `<password>${V}</password>`, `docker login -u ci -p ${V} r.test`, `e["hmac"] = sign(key, e)`, `params["token"] = token`,
   `process.env['Authorization'] = '${V}', /Users/xysop/x`, 'In una parola: funziona.', `parola: ${V}`, `Set-Item -Path Env:API_KEY -Value ${V} | x`,
   `headers["X-Api-Key"] = "${V}"`, `cfg['password'] = hunter2`, `cfg["token"] = f(f(f(x))) + y`, `<string name="api_key">${V}</string>`,
+  `<a key="password" value="x\\"/>`, `os.environ["API_KEY"] = none`, `Set-Item Env:API_KEY "${V}"`,
 ]
+// frames: a secret rule's line followed on the same line by a home path, a mail address or a tenant id (a rule that replaces text in the middle of
+// a line changes how the home, mail and id rules read what follows)
+export const FRAMES = [' /Users/annie Smith/', ' C:\\Users\\Jo Doe\\', ' a.b@example.org', ' 123e4567-e89b-12d3-a456-426614174000', ' /home/jo doe/x']
 const JOIN = [' ', '\n', ', ', '; ', ' && ', '\t', ' | ', '/', '=']
 function inputs(): string[] {
   const base = [...(JSON.parse(CASES) as { input: string }[]).map(c => c.input), ...PROBES]
   let seed = 84411
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
-  const out = [...base]
-  for (let i = 0; i < 1500; i++) { let t = base[Math.floor(rnd() * base.length)]!; const k = 1 + Math.floor(rnd() * 3); for (let j = 0; j < k; j++) t += JOIN[Math.floor(rnd() * JOIN.length)]! + base[Math.floor(rnd() * base.length)]!; out.push(t) }
+  const out = [...base, ...PROBES.flatMap(p => FRAMES.map(f => p + f))]
+  for (let i = 0; i < 1500; i++) { let t = base[Math.floor(rnd() * base.length)]!; const k = 1 + Math.floor(rnd() * 3); for (let j = 0; j < k; j++) t += JOIN[Math.floor(rnd() * JOIN.length)]! + base[Math.floor(rnd() * base.length)]!; if (rnd() < 0.3) t += FRAMES[Math.floor(rnd() * FRAMES.length)]!; out.push(t) }
   return out
 }
 

@@ -25,19 +25,6 @@ function unchanged(lines: string[]): string[] {
 }
 
 
-// rule 2: a value attribute whose sibling key / name attribute is a secret name (either order)
-test('rule 2: <add key="<secret name>" value="<v>" /> hides the value', () => {
-  expect(hidden([
-    [`<add key="ConnectionPassword" value="${V}" />`, ['<add key="ConnectionPassword" value="', '" />']],
-    [`<add name="ApiKey" value="${V}"/>`, ['<add name="ApiKey" value="']],
-    [`<add value='${V}' key='ClientSecret' />`, ["<add value='", "' key='ClientSecret' />"]],
-    [`  <add key = "DbToken"  value = "${V}" />`, ['<add key = "DbToken"']],
-  ])).toEqual([])
-})
-test('rule 2: a plain key keeps its value, an empty value stays empty', () => {
-  expect(unchanged(['<add key="Timeout" value="30" />', '<add key="BaseUrl" value="https://h.test/a" />'])).toEqual([])
-  expect(redact('<add key="ConnectionPassword" value="" />')).toBe('<add key="ConnectionPassword" value="" />')
-})
 
 // rule 3: PowerShell writes of a secret-named environment variable
 test('rule 3: Set-Item / New-Item Env:<secret name> and SetEnvironmentVariable hide the value', () => {
@@ -53,19 +40,6 @@ test('rule 3: Set-Item / New-Item Env:<secret name> and SetEnvironmentVariable h
 test('rule 3: a plain variable and a read stay as they are', () => {
   expect(unchanged(['Set-Item Env:LOG_LEVEL "debug"', 'Get-Item Env:API_KEY', '[Environment]::SetEnvironmentVariable("LOG_LEVEL", "debug")'])).toEqual([])
   expect(redact('echo $env:API_KEY')).toBe('echo $env:API_KEY')
-})
-test('rule 2: other attributes between, the other quote inside, a long value and a tag over two lines do not spare the value', () => {
-  const long = 'a'.repeat(600)
-  expect(hidden([
-    [`<add key="DbPassword" description="x" value="${V}" />`, ['<add key="DbPassword" description="x" value="']],
-    [`<add value="${V}" description="x" key="DbPassword" />`, ['" description="x" key="DbPassword" />']],
-    [`<add key="DbPassword" value="it's${V}" />`, ['<add key="DbPassword" value="']],
-    [`<add key='DbPassword' value='say "${V}"' />`, ["<add key='DbPassword' value='"]],
-    [`<add value="it's${V}" key="DbPassword" />`, ['key="DbPassword" />']],
-    [`<add value="${long}${V}" key="DbPassword" />`, ['key="DbPassword" />']],
-    [`<add key="DbPassword"\n     value="${V}" />`, ['<add key="DbPassword"\n     value="']],
-  ])).toEqual([])
-  expect(unchanged(['<add key="Timeout" description="x" value="30" />', '<add value="30" description="it\'s" key="Timeout" />'])).toEqual([])
 })
 
 

@@ -33,7 +33,6 @@ const WORST: [string, (n: number) => string][] = [
   ['bare token + ","', n => 'cfg["password"] = ' + ','.repeat(n) + ' x'], ['count + ")"', n => 'counts["tokens"] = 5' + ')'.repeat(n) + 'x'],
   ['count + blanks', n => 'counts["tokens"] = 5' + ' '.repeat(n) + 'x'], ['quoted + ")"', n => 'cfg["password"] = "a"' + ')'.repeat(n) + 'x'],
   ['reference + ")"', n => 'cfg["password"] = "${a}"' + ')'.repeat(n) + 'x'], ['PowerShell count + ")"', n => 'Set-Item Env:API_TOKENS 5' + ')'.repeat(n) + 'x'],
-  ['attribute value', n => '<add key="ApiKey" value=' + ')'.repeat(n) + '"x'],
   ['nested calls', n => 'cfg["token"] = ' + 'f('.repeat(n) + 'x' + ')'.repeat(n) + ' + y'], ['glued comment', n => 'cfg["password"] = ' + ')'.repeat(n) + '#' + ')'.repeat(n) + ' x'],
 ]
 for (const [name, mk] of WORST)
