@@ -54,3 +54,19 @@ test('rule 2: a plain key keeps its value, an empty value stays empty', () => {
   expect(unchanged(['<add key="Timeout" value="30" />', '<add key="BaseUrl" value="https://h.test/a" />'])).toEqual([])
   expect(redact('<add key="ConnectionPassword" value="" />')).toBe('<add key="ConnectionPassword" value="" />')
 })
+
+// rule 3: PowerShell writes of a secret-named environment variable
+test('rule 3: Set-Item / New-Item Env:<secret name> and SetEnvironmentVariable hide the value', () => {
+  expect(hidden([
+    [`Set-Item Env:API_KEY "${V}"`, ['Set-Item Env:API_KEY ']],
+    [`Set-Item -Path Env:GITHUB_TOKEN -Value ${V}`, ['Set-Item -Path Env:GITHUB_TOKEN -Value ']],
+    [`New-Item -Path Env:\\DB_PASSWORD -Value "${V}"`, ['New-Item -Path Env:\\DB_PASSWORD -Value ']],
+    [`[Environment]::SetEnvironmentVariable("API_KEY", "${V}")`, ['[Environment]::SetEnvironmentVariable("API_KEY", ']],
+    [`[System.Environment]::SetEnvironmentVariable('CLIENT_SECRET', '${V}', 'User')`, ["SetEnvironmentVariable('CLIENT_SECRET', "]],
+    [`$env:API_KEY = "${V}"`, ['$env:API_KEY = ']],
+  ])).toEqual([])
+})
+test('rule 3: a plain variable and a read stay as they are', () => {
+  expect(unchanged(['Set-Item Env:LOG_LEVEL "debug"', 'Get-Item Env:API_KEY', '[Environment]::SetEnvironmentVariable("LOG_LEVEL", "debug")'])).toEqual([])
+  expect(redact('echo $env:API_KEY')).toBe('echo $env:API_KEY')
+})
