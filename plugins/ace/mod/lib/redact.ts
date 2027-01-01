@@ -1149,6 +1149,85 @@ function netrcSpans(t: string): [number, number][] {
   for (let m; (m = NETRC_LINES.exec(t)); ) out.push([m.index + m[1]!.length, m.index + m[0].length])
   return out
 }
+// 8.4.41: what stays behind a secret name in the subscript and PowerShell rules. A whole number behind a counting name (plural tokens,
+// or a name ending in count, limit, length, size, max or min: counts["tokens"] = 5, Set-Item Env:MAX_TOKENS 1024); a number behind any other secret
+// name (password, pin, code, otp, secret, ...) goes. And code that is no literal: the value to the line end is not one quoted string (closed or not, then
+// at most ';', ',', ')' and a comment start '#', '//' or '/*': the comment itself is not read) and not one bare token of the secret shape or a
+// number (a comment may follow): an identifier or an expression ('token', 'sign(key, e)',
+// '"0" * 64', '[]', '$null'). Each test is sticky at the value start and stops at the first character that does not fit (linear).
+const COUNT_NAME = /(?:tokens|count|limit|length|size|max|min)$/i
+const WHOLE_AT = /[ \t]*(["']?)[0-9]+\1(?:[ \t;,)]*(?=\r?\n|$)|[ \t;,)]+(?:#|\/\/|\/\*)[ \t]*)/y
+const QUOTED_AT = /[ \t]*(["'`])(?:(?!\1)[^\\\n]|\\.)*(?:\1[ \t;,)]*(?=#|\/\/|\/\*|\r?\n|$)|(?=\r?\n|$))/y
+// the bare token is taken once, greedily; what follows it is read by its own test, and its trailing ';' ',' ')' are stripped by a backward scan (the
+// token and a trailing run in one pattern overlapped: quadratic on a long run of ')')
+const BARE_TOKEN = /[ \t]*([^\s"'`]+)/y
+const BARE_REST = /[ \t;,)]*(?=#|\/\/|\/\*|\r?\n|$)/y
+const secretShape = (v: string) => v.length >= 8 && /[0-9]/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v)
+// a count: the whole number alone, or followed by a comment start after a blank or a closing delimiter ('837465#<v>' is no count); returns where
+// the hidden rest starts (the comment text: it goes to the line end, fail closed), or -1 when the value is no count
+const countEnd = (name: string, t: string, a: number) => { if (!COUNT_NAME.test(name)) return -1; const m = searchFrom(WHOLE_AT, t, a); return m ? m.index + m[0].length : -1 }
+// a boolean or a pure reference to another setting ('true', '${db.password}', '$(ApiKey)', '%PASSWORD%', '${env:NAME}' with the prefixes env, sys,
+// secrets only), quoted or not, as the whole value. A default part ('${NAME:-<v>}', '${name:<v>}') is a literal and no reference; neither is a
+// reference whose name has a piece of the secret shape
+const REF_BODY = String.raw`(?:true|false|null|none|\$\{(?:(?:env|sys|secrets):)?[A-Za-z_][\w.]{0,127}\}|\$\((?:(?:env|sys|secrets):)?[A-Za-z_][\w.]{0,127}\)|%[A-Za-z_][\w.]{0,127}%)`
+const REF_VALUE = new RegExp(`^${REF_BODY}$`, 'i')
+const REF_AT = new RegExp(`[ \\t]*(["'\`]?)(${REF_BODY})\\1[ \\t;,)]*(?=\\r?\\n|$)`, 'iy')
+const refValue = (v: string) => REF_VALUE.test(v) && !v.split(/[^A-Za-z0-9]+/).some(secretShape)
+function codeAt(t: string, a: number): boolean {
+  const r = searchFrom(REF_AT, t, a)
+  if (r && refValue(r[2]!)) return true
+  if (searchFrom(QUOTED_AT, t, a)) return false
+  const m = searchFrom(BARE_TOKEN, t, a)
+  if (!m) return true
+  const full = m[1]!
+  if (secretShape(full)) return false  // a token of the secret shape is a literal, whatever follows it
+  // a comment start glued to the token ('837465#note', 'x;// note', 'y/*') cuts it there: a comment follows; else what follows the token is read
+  const h = full.indexOf('#'), s1 = full.indexOf('//'), s2 = full.indexOf('/*')
+  const cut = Math.min(h < 0 ? Infinity : h, s1 < 0 ? Infinity : s1, s2 < 0 ? Infinity : s2)
+  if (cut === Infinity && !searchFrom(BARE_REST, t, a + m[0].length)) return true  // more than one bare token: an expression
+  let k = cut === Infinity ? full.length : cut
+  while (k > 0 && (full[k - 1] === ';' || full[k - 1] === ',' || full[k - 1] === ')')) k--
+  const tok = full.slice(0, k)
+  return !!tok && /^[$A-Za-z_([{]/.test(tok) && !secretShape(tok)
+}
+// 8.4.40 (pass 2): a subscript assignment with a secret-named quoted key, on any receiver: 'os.environ["API_KEY"] = "<v>"', 'headers["X-Api-Key"] = "<v>"',
+// "$arr['client_secret'] = ...": the rest of the line goes when the key is a secret name (secretKey). A read ('x = os.environ["X"]') and a comparison
+// ('== "x"', '=== "x"') or a PHP '=>' stay. Keys are at most 128 characters; one forward scan.
+const SUBSCRIPT_SET = /\[[ \t]*(["'])([^"'\n\]]{1,128})\1[ \t]*\][ \t]*=(?![=>~])[ \t]*/g
+function subscriptSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  if (!t.includes('[')) return out
+  let e = -1  // the end of the current line, found once per line (one-line text with many assignments: linear)
+  for (const m of t.matchAll(SUBSCRIPT_SET)) {
+    const a = m.index + m[0].length
+    if (e < a) { e = t.indexOf('\n', a); if (e < 0) e = t.length; while (e > a && /[ \t\r]/.test(t[e - 1]!)) e-- }  // the value ends before trailing blanks
+    if (e <= a || !secretKey(m[2]!)) continue
+    const c = countEnd(m[2]!, t, a)
+    if (c >= 0) { if (c < e) out.push([c, e]) } else if (!codeAt(t, a)) out.push([a, e])
+  }
+  return out
+}
+// 8.4.40 (pass 2): a PowerShell write of a secret-named environment variable: 'Set-Item Env:API_KEY "<v>"', 'New-Item -Path Env:\X -Value <v>',
+// '[Environment]::SetEnvironmentVariable("API_KEY", "<v>")': the rest of the line goes when the name is a secret name (secretKey or the .env rule's
+// envSecretX). ('$env:API_KEY = "<v>"' is the key rule's.) Names are at most 128 characters; one forward scan each.
+const PS_ENV = [/\b(?:Set-Item|New-Item|si|ni)[ \t]+(?:-Path[ \t]+)?Env:\\?([A-Za-z_][A-Za-z0-9_]{0,127})[ \t]+(?:-Value[ \t]+)?(?=[^ \t\n])/gi,
+  /\bSetEnvironmentVariable[ \t]*\([ \t]*(["'])([A-Za-z_][A-Za-z0-9_]{0,127})\1[ \t]*,[ \t]*/gi]
+function psEnvSpans(t: string): [number, number][] {
+  const out: [number, number][] = []
+  if (!/env/i.test(t)) return out
+  for (const rx of PS_ENV) {
+    let e = -1  // the line end, found once per line (linear)
+    for (const m of t.matchAll(rx)) {
+      const n = m[m.length - 1]!, a = m.index + m[0].length
+      if (e < a) { e = t.indexOf('\n', a); if (e < 0) e = t.length; while (e > a && /[ \t\r]/.test(t[e - 1]!)) e-- }  // the value ends before trailing blanks
+      // a PowerShell bare word is a string literal: only a variable or an expression ('$null', '$x', '(Get-X)') or a count stays
+      if (e <= a || !(secretKey(n) || envSecretX(n))) continue
+      const c = countEnd(n, t, a)
+      if (c >= 0) { if (c < e) out.push([c, e]) } else if (!/[$(]/.test(t[a] ?? '')) out.push([a, e])
+    }
+  }
+  return out
+}
 const isAlnumCh = (c: string | undefined) => c !== undefined && /[A-Za-z0-9]/.test(c)
 function urlAtSpans(t: string): [number, number][] {
   const out: [number, number][] = []
@@ -1389,7 +1468,7 @@ const keyWindows = (t: string): [number, number][] => ruleSpans(t, KEY_ROW, {}, 
 // output a window would be counted over text whose hidden stretch is already shortened to a label, and reach as far again past it. The sentence rule
 // likewise counts its 40 characters on the original only (a label shortens the gap); on pass 1's output it runs only when the original's spans
 // cannot be placed (union: sentenceW, fail closed)
-const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), pathLabelSpans(t), queryLabelSpans(t), gluedNameSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
+const pass2 = (t: string, view = false, prose = true, orig = true) => mergeSpans(addSpans(t), orig ? keyWindows(t) : [], startSpans(t, view), netrcSpans(t), psEnvSpans(t), subscriptSpans(t), pathLabelSpans(t), queryLabelSpans(t), gluedNameSpans(t), urlAtSpans(t), escapedSpans(t), keySpans(t), proseSpans(t), pemSpans(t), inflectedSpans(t), breakSpans(t, view), phoneSpans(t), emailSpans(t), prose && orig ? sentenceSpans(t) : [])
 // On the match reading of t (lib/redact_words.ts norm), mapped back to t: the key words of other languages (WORD_SPAN_RULES as pass 1 runs its rows,
 // WORD_ADD_RULES as pass 2's 'key+'), and where the reading differs from t, pass 1's key / flag rows and pass 2 once more (the English and German words
 // behind an invisible character, a full-width colon, a Unicode space, a look-alike letter or an escape). Spans only add to what is hidden.

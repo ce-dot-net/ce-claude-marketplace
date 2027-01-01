@@ -215,7 +215,7 @@ function httpKey(first: string, w: string[]): string {
 
 // [family, readOnly, key] of one pipeline stage. key = the recovery key: the family, plus a script hash for an
 // interpreter's -c/-e/heredoc script, or method+host for curl/wget.
-function stageFamily(text: string): [string, boolean, string] {
+function stageFamily(text: string, depth = 0): [string, boolean, string] {
   let body = ''
   if (text.includes('<<')) {  // the heredoc body is data (hashed into the key)
     const k = text.indexOf('\n')
@@ -223,8 +223,9 @@ function stageFamily(text: string): [string, boolean, string] {
   }
   const raw = splitTop(pyStrip(text, WS), [' ', '\t', '\n']).filter(x => x && x !== '!')
   if (raw.length && raw[0]!.startsWith('(')) {  // subshell: its own chain decides
+    if (depth >= 20) throw new Error('subshells nested too deep')  // linear time: bashStep's first-word fallback answers
     const inner = raw[0]!.slice(1)
-    const [fam, dec, key] = analyze(inner.endsWith(')') ? inner.slice(0, -1) : inner)
+    const [fam, dec, key] = analyze(inner.endsWith(')') ? inner.slice(0, -1) : inner, depth + 1)
     return [fam, !dec, key]
   }
   let w: string[] = [], skip = false, writes = false, outRedir = false
@@ -287,12 +288,12 @@ function stageFamily(text: string): [string, boolean, string] {
 // [family, decisive, key] of a Bash command. Pipeline: the LAST stage (its exit code is the one the shell reports).
 // &&, ||, ;, newline chain: the LAST NON-READ-ONLY item (a trailing read-only item never decides), else the last item;
 // decisive if any item is not read-only.
-function analyze(cmd: string): [string, boolean, string] {
+function analyze(cmd: string, depth = 0): [string, boolean, string] {
   const items: [string, boolean, string][] = []
   for (const it of splitTop(cmd, CHAIN)) {
     const stages = splitTop(it, ['|']).filter(x => pyStrip(x, WS))
     if (stages.length) {
-      const r = stageFamily(pyStrip(pyStrip(stages[stages.length - 1]!, WS), '&'))
+      const r = stageFamily(pyStrip(pyStrip(stages[stages.length - 1]!, WS), '&'), depth)
       if (r[0]) items.push(r)
     }
   }

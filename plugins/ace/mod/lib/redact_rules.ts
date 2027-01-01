@@ -139,7 +139,7 @@ export const PROSE_DIRECT = /^[\s*_"'`([]*(?:(?:is|was|are|ist|lautet|war|es|era
 // a YAML item ('- '), a diff line ('+', '-').
 // round 9 N7: JS's \s written out (the same set redact.py JS_WS spells for Python, whose \s differs: \x1c-\x1f, \x85, no U+FEFF)
 export const JS_WS = String.raw`\t\n\v\f\r    -     　﻿`
-const ENV_HEAD = String.raw`(?:[ \t]*\d+[\t→]|[^${JS_WS}:]{1,256}:\d+:|[^${JS_WS}:]{1,256}-\d+-|\d+[:-]|[ \t]*-[ \t]+|[+-])?`
+const ENV_HEAD = String.raw`(?:[ \t]*\d+[\t→]|[^${JS_WS}:]{1,256}:\d+:|[^${JS_WS}:]{1,256}-\d+-|\d+[:-]|[ \t]*-[ \t]|[+-])?`
 export const ENV_LINE = new RegExp(String.raw`^(${ENV_HEAD}[ \t]*(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*)([^${JS_WS}][^\n]*)$`, 'gm')
 export const ENV_STRIP = new RegExp(String.raw`^${ENV_HEAD}[ \t]*(?:export[ \t]+)?`)
 export const ENV_SEGS = new Set(['SALT', 'SIGNING', 'DSN', 'PRIVATE', 'AUTH', 'CRED', 'CREDS', 'CERT', 'SEED', 'SIG', 'SIGNATURE', 'HMAC', 'ENCRYPTION', 'OTP', 'PASS', 'PWD', 'ACCESS', 'SESSION'])
@@ -173,9 +173,9 @@ export const START = /[\n\r]|["']|\\[nr]|<<<[ \t]*|(?:(?<![A-Za-z0-9_])|(?<=\\[n
 export const START_LINE_HEAD = /[ \t]*[+-]*[ \t]*(?:[0-9]+(?:[\t→]|\\t)|[^ \t\r\n:"'\\]{1,256}:[0-9]+:|[^ \t\r\n:"'\\]{1,256}-[0-9]+-|[0-9]+[:-])?[+-]*[ \t]*(?:-[ \t]+)?/y
 export const START_HEAD = /[ \t]*(?:-[ \t]+)?/y
 // the released (v8.4.30) readings of START_NV / START_NV_JSON, tried first; the readings below take names in any script beside them
-export const START_NV_848 = /name:[ \t]*(?:\\?["'])?([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/y
+export const START_NV_848 = /name:[ \t]*(?:\\?["'])?([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→][ \t]*)?(?:[+-][ \t]*)?(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/y
 export const START_NV_JSON_848 = /(?:name|key)\\?"[ \t]*:[ \t]*\\?"([A-Za-z_ÄÖÜäöü][A-Za-z0-9_.ÄÖÜäöü-]{0,127})\\?"[ \t]*,[ \t]*\\?"value\\?"[ \t]*:[ \t]*(?=\\?")/y
-export const START_NV = /(?:name|key):[ \t]*(?:\\?["'])?([\p{L}_][\p{L}\p{M}\p{N}_.-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→])?[+-]?[ \t]*(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/yu
+export const START_NV = /(?:name|key):[ \t]*(?:\\?["'])?([\p{L}_][\p{L}\p{M}\p{N}_.-]{0,127})(?:\\?["'])?[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:[0-9]+[\t→][ \t]*)?(?:[+-][ \t]*)?(?:-[ \t]+)?value:[ \t]*(?=[^ \t\r\n])/yu
 // a JSON name / value object inside a string ({\"name\": \"X\", \"value\": \"Y\"}: escaped quotes), read from the quote before 'name'
 export const START_NV_JSON = /(?:name|key)\\?"[ \t]*:[ \t]*\\?"([\p{L}_][\p{L}\p{M}\p{N}_.-]{0,127})\\?"[ \t]*,[ \t]*\\?"value\\?"[ \t]*:[ \t]*(?=\\?")/yu
 // a YAML block scalar indicator as the whole value ('|', '>-', '|+2', a comment after it): the value is the lines below that are more indented
@@ -209,11 +209,11 @@ export const START_AUTH_KEEP = /(?:[A-Za-z]+[,:;]?[ \t]+[A-Za-z(]|(?:true|false|
 // keyword), VALUE_FORMAT (a format field inside that string), the key's own name, or VALUE_PROSE (words only, bare 'auth' / 'conn' only).
 // A name segment is letters / '_' plus at most two digits. No bare dotted name ('a.b'): a password reads like that.
 // ponytail: 'auth: correct horse' in a config file stays readable (as in 8.4.9).
-export const VALUE_CODE = /^(?:(?:(?:await|new)[ \t]+)?[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}(?:[(\[{](?=\r?$)|[(\[](?:[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}(?:,[ \t]*[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}){0,8})?[)\]](?:[ \t]*=[ \t]*(?:None|null))?)|(?:[A-Z][a-z]+){2,}(?=[;)])|(?:return[ \t]+)?(?:None|True|False|none|null|true|false|nil|undefined|required)(?:[ \t]+if[ \t]+[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])[ \t]+else[ \t]+(?:True|False|None))?(?![A-Za-z0-9_-]))[ \t]*[)\]}]*[ \t]*[;,:]?[ \t]*\r?$/
+export const VALUE_CODE = /^(?:(?:(?:await|new)[ \t]+)?[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}(?:[(\[{](?=\r?$)|[(\[](?:[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}(?:,[ \t]*[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}){0,8})?[)\]](?:[ \t]*=[ \t]*(?:None|null))?)|(?:[A-Z][a-z]+){2,}(?=[;)])|(?:return[ \t]+)?(?:None|True|False|none|null|true|false|nil|undefined|required)(?:[ \t]+if[ \t]+[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])[ \t]+else[ \t]+(?:True|False|None))?(?![A-Za-z0-9_-]))[ \t]*(?:[)\]}]+[ \t]*)?(?:[;,:][ \t]*)?\r?$/
 export const VALUE_FORMAT = /^(?:%[sdr]|\{[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}\})(?:[ \t]+[a-z]+){0,8}$/
 export const VALUE_PROSE = /^[a-z]+[,:;]?[ \t]+[a-z]+(?![A-Za-z0-9_])(?:[ \t,.:;!?()-]+[A-Za-z]+(?![A-Za-z0-9_])){0,40}[ \t,.:;!?()\]}-]*\r?$/
-export const VALUE_TAIL = /^[ \t]*[)\]}]*[ \t]*[;,:]?[ \t]*\r?$/
-export const CLOSE_TAIL = /^(?:[ \t]*,[ \t]*[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}){0,8}[ \t]*[)\]}]*[;,:]?[ \t]*\r?$/
+export const VALUE_TAIL = /^[ \t]*(?:[)\]}]+[ \t]*)?(?:[;,:][ \t]*)?\r?$/
+export const CLOSE_TAIL = /^(?:[ \t]*,[ \t]*[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])(?:\.[A-Za-z_]+[0-9]{0,2}(?![A-Za-z0-9_])){0,16}){0,8}[ \t]*(?:[)\]}]+[;,:]?[ \t]*|[;,:][ \t]*)?\r?$/
 export const PIPED = /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:echo|printf|tee)\b|<<</i
 export const WEAK_SEGS = new Set(['AUTH', 'CONN'])
 // a quote that closes the string opened before the name, with a redirect, a pipe or the line end behind it: the assignment is empty
@@ -248,7 +248,7 @@ export const FORMAT_RULES: [string, RegExp, number, number][] = [
   ['pgpass', new RegExp(String.raw`^(${TOOL_PREFIX}[^${JS_WS}:]{1,253}:(?:\d{1,5}|\*):[^${JS_WS}:]{1,128}:[^${JS_WS}:]{1,128}:)([^${JS_WS}]+)$`, 'gm'), 2, 0],
   ['docker-auth', /("(?:auth|identitytoken)"[ \t]*:[ \t]*")([^"\n]{4,})(")/g, 2, 3],
   ['cookie-jar', new RegExp(String.raw`^(${TOOL_PREFIX}(?:#HttpOnly_)?[^\t\n\r]+\t(?:TRUE|FALSE)\t[^\t\n\r]*\t(?:TRUE|FALSE)\t\d+\t[^\t\n\r]*\t)([^\n\r]+)$`, 'gm'), 2, 0],
-  ['php-define', /(\bdefine\([ \t]*(['"])[A-Za-z0-9_ÄÖÜ]*(?:KEY|SECRET|PASSWORD|PASS|TOKEN|SALT|AUTH|PASSWORT|KENNWORT|ZUGANGSDATEN|SCHL(?:Ü|UE)SSEL|GEHEIMNIS|(?<![A-Z])PIN(?:CODE)?(?![A-Z]))[A-Za-z0-9_ÄÖÜ]*\2[ \t]*,[ \t]*(['"]))([^'"\n]*)(\3)/gi, 4, 5],
+  ['php-define', /(\bdefine\([ \t]*(['"])(?=[A-Za-z0-9_ÄÖÜ]*(?:KEY|SECRET|PASSWORD|PASS|TOKEN|SALT|AUTH|PASSWORT|KENNWORT|ZUGANGSDATEN|SCHL(?:Ü|UE)SSEL|GEHEIMNIS|(?<![A-Z])PIN(?:CODE)?(?![A-Z])))[A-Za-z0-9_ÄÖÜ]*\2[ \t]*,[ \t]*(['"]))([^'"\n]*)(\3)/gi, 4, 5],
 ]
 
 // ---- layer 9: a secret split over a name field and the value field right after it (write '[redacted:name-value]') ----

@@ -566,3 +566,18 @@ test('report: every fit with its margin', () => {
   console.log(`growth report (EMPTY_NS ${EMPTY_NS.toFixed(0)}; smallest margin first)\n` + [...fit, ...flat, ...ratio].join('\n'))
   expect(SLOPES.length).toBeGreaterThan(100)
 })
+
+describe('redact_growth_8440.test.ts: time grows with the text (8.4.41)', () => {
+  T('form 1', () => { expectGrowth(f => '('.repeat(Math.max(8, Math.round(200_000 * f))) + 'ls', bashStep, 'form 1') })
+  T('form 2', () => { expectGrowth(f => 'name: a\n' + ' '.repeat(Math.round(1_000_000 * f)) + 'b', redactSafe, 'form 2') })
+  T('form 3', () => { expectGrowth(f => '-' + ' '.repeat(Math.round(1_000_000 * f)) + '!', redactSafe, 'form 3') })
+  T('form 4', () => { expectGrowth(f => "define('" + 'KEY'.repeat(Math.round(300_000 * f)), redactSafe, 'form 4') })
+  T('form 5, against a control of the same size', () => {
+    const mk = (line: string) => line.repeat(Math.ceil(40_000 / line.length)).slice(0, 40_000)
+    const form = mk('auth: a()' + ' '.repeat(185) + 'x\n'), control = mk('auth: a' + ' '.repeat(185) + 'x\n')
+    for (let i = 0; i < 3; i++) { redactSafe(form); redactSafe(control) }  // warm both before measuring
+    const r = medianCpu(() => redactSafe(form), 7) / Math.max(medianCpu(() => redactSafe(control), 7), 0.5)
+    console.log(`form 5: ratio to the control ${r.toFixed(2)}`)
+    expect(r <= 5).toBe(true)
+  })
+})

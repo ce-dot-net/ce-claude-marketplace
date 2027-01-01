@@ -5,6 +5,26 @@ All notable changes to the ACE Plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.41] - 2027-01-01
+
+### Speed
+
+- Several kinds of text that took seconds in 8.4.39 (long runs of blanks or brackets) take milliseconds now, in the redaction and in the reading of shell commands.
+
+### Privacy
+
+- A PowerShell write of a secret-named environment variable is hidden (`Set-Item Env:API_KEY "<value>"`, `Set-Item -Path Env:<name> -Value <value>`, `[Environment]::SetEnvironmentVariable("API_KEY", "<value>")` → the rest of the line `[redacted]`). `Get-Item Env:API_KEY`, plain names, a variable (`$null`) and a whole number behind a counting name (`Set-Item Env:MAX_TOKENS 1024`) stay.
+- An assignment into the environment with a secret-named key is hidden (`os.environ["API_KEY"] = "<value>"`, also `process.env[...]`, `ENV[...]`, `$_ENV[...]` → the rest of the line `[redacted]`). A read such as `x = os.environ["API_KEY"]` and a boolean or `none` as the value (`os.environ["API_KEY"] = "true"`, `os.environ["API_KEY"] = none`) stay.
+- Any subscript assignment with a secret-named quoted key is hidden the same way (`headers["X-Api-Key"] = "<value>"`, `cfg['password']=<value>`) when the value is a literal (a quoted string, a number, a token of the secret shape; a comment `#`, `//` or `/*` may follow, also glued to the value: `cfg["password"] = <number> # comment`, `cfg["pin"] = <number>#note`). Reads, comparisons, plain keys, a boolean or `none` as the value (`cfg["password"] = none`), code as the value (`params["token"] = token`, `e["hmac"] = sign(key, e)`, `df["tokens"] = df["text"].apply(tok)`) and a whole number behind a counting name (`counts["tokens"] = 5`) stay; a comment after such a number goes (`counts["tokens"] = 5 # [redacted]`), and a number glued to `#`, `//` or `/*` is no count.
+
+### Known limits
+
+- `docker login … -p <value>` stays readable. No released version hides it; a narrow design is planned for later.
+- A secret in an XML or JSX attribute pair (`<add key="ConnectionPassword" value="<value>" />`, in either order) stays readable, as in 8.4.39; the rule for it comes in the next version.
+- `<password>…</password>` and other secret-named XML elements stay readable. No released version hides their value in general (with an attribute, such as `<password type="plain">`, a value of the secret shape is hidden, as in 8.4.39; a short word stays readable there too); a narrow design is planned for later.
+- A secret written as a bare word or inside an expression after a secret-named subscript key stays readable (`cfg['password'] = hunter2`, `cfg["password"] = "<value>" + x`): it reads as code. In PowerShell a bare word is hidden.
+- A PowerShell write with a quoted path, `-LiteralPath` or `-Value` before `-Path` stays readable, as before (`Set-Item -Path "Env:API_KEY" -Value <value>`).
+
 ## [8.4.39] - 2027-01-01
 
 Fewer lost tasks at session end, aborted helper turns learned, and three more privacy rules; the home folder masking follows one rule of the plugin's own.
