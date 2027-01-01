@@ -1159,23 +1159,49 @@ function netrcSpans(t: string): [number, number][] {
 // after the last attribute read (linear).
 const TAG_OPEN = /<[A-Za-z_][A-Za-z0-9_.:-]*/g
 const TAG_ATTR = /[ \t\r\n]+([A-Za-z_][A-Za-z0-9_.:-]*)[ \t]*=[ \t]*(?:"([^"\n]*)(?:"|(?=\n|$))|'([^'\n]*)(?:'|(?=\n|$))|([^\s>"']+))/dy
+// 8.4.40 repair: what stays behind a secret name in the attribute, subscript and PowerShell rules. A whole number behind a counting name (plural tokens,
+// or a name ending in count, limit, length, size, max or min: 'PasswordMinLength' value="12", counts["tokens"] = 5); a number behind any other secret
+// name (password, pin, code, otp, secret, ...) goes. And code that is no literal: the value to the line end is not one quoted string (closed or not, then
+// at most ';', ',', ')' and a comment) and not one bare token of the secret shape or a number: an identifier or an expression ('token', 'sign(key, e)',
+// '"0" * 64', '[]', '$null'). Each test is sticky at the value start and stops at the first character that does not fit (linear).
+const COUNT_NAME = /(?:tokens|count|limit|length|size|max|min)$/i
+const WHOLE_AT = /[ \t]*(["']?)[0-9]+\1[ \t;,)]*(?=\r?\n|$)/y
+const QUOTED_AT = /[ \t]*(["'`])(?:(?!\1)[^\\\n]|\\.)*(?:\1[ \t;,)]*(?:(?:#|\/\/)[^\n]*)?)?(?=\r?\n|$)/y
+const BARE_AT = /[ \t]*([^\s"'`]+)[ \t;,)]*(?=\r?\n|$)/y
+const secretShape = (v: string) => v.length >= 8 && /[0-9]/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v)
+const countValue = (name: string, t: string, a: number) => COUNT_NAME.test(name) && !!searchFrom(WHOLE_AT, t, a)
+function codeAt(t: string, a: number): boolean {
+  if (searchFrom(QUOTED_AT, t, a)) return false
+  const m = searchFrom(BARE_AT, t, a)
+  return !m || (/^[$A-Za-z_([{]/.test(m[1]!) && !secretShape(m[1]!))
+}
+// a JSX expression value: value={name} (an identifier: stays) or anything else in braces (value={"<v>"}: hidden, to the '}' or at most 256 characters)
+const JSX_IDENT = /\{[ \t]*\$?[A-Za-z_][\w$.]*[ \t]*\}/y
+const JSX_ANY = /\{[^}\n]{0,256}\}?/y
 function attrSpans(t: string): [number, number][] {
   const out: [number, number][] = []
   if (!/value/i.test(t)) return out
   TAG_OPEN.lastIndex = 0
   for (let m; (m = TAG_OPEN.exec(t)); ) {
-    let secret = false, at = m.index + m[0].length
-    const values: [number, number][] = []
+    let secret = '', at = m.index + m[0].length
+    const values: [number, number, string][] = []
     for (let k = 0; k < 64; k++) {
       TAG_ATTR.lastIndex = at
       const a = TAG_ATTR.exec(t)
       if (!a) break
       at = TAG_ATTR.lastIndex
       const name = a[1]!.toLowerCase(), g = a[2] !== undefined ? 2 : a[3] !== undefined ? 3 : 4, v = a[g]!
-      if (name === 'value') { if (v) values.push(a.indices![g]! as [number, number]) }
-      else if ((name === 'key' || name === 'name') && v && v.length <= 128 && secretKey(v)) secret = true  // a name of at most 128 characters
+      if (name === 'value') {
+        if (!v) continue
+        const [x, y] = a.indices![g]! as [number, number]
+        if (g === 4 && v.startsWith('{')) {  // JSX: an identifier stays, anything else goes to its '}'
+          const id = searchFrom(JSX_IDENT, t, x)
+          if (!id || secretShape(id[0])) values.push([x, x + searchFrom(JSX_ANY, t, x)![0].length, ''])
+        } else values.push([x, y, v])
+      }
+      else if ((name === 'key' || name === 'name') && v && v.length <= 128 && secretKey(v)) secret = v  // a name of at most 128 characters
     }
-    if (secret) out.push(...values)
+    if (secret) for (const [x, y, v] of values) if (!(COUNT_NAME.test(secret) && /^[0-9]+$/.test(v))) out.push([x, y])
     TAG_OPEN.lastIndex = Math.max(at, m.index + 1)
   }
   return out
@@ -1190,7 +1216,7 @@ function subscriptSpans(t: string): [number, number][] {
   for (const m of t.matchAll(SUBSCRIPT_SET)) {
     const a = m.index + m[0].length
     let e = t.indexOf('\n', a); if (e < 0) e = t.length
-    if (e > a && secretKey(m[2]!)) out.push([a, e])
+    if (e > a && secretKey(m[2]!) && !countValue(m[2]!, t, a) && !codeAt(t, a)) out.push([a, e])
   }
   return out
 }
@@ -1202,10 +1228,13 @@ const PS_ENV = [/\b(?:Set-Item|New-Item|si|ni)[ \t]+(?:-Path[ \t]+)?Env:\\?([A-Z
 function psEnvSpans(t: string): [number, number][] {
   const out: [number, number][] = []
   if (!/env/i.test(t)) return out
-  for (const rx of PS_ENV) for (const m of t.matchAll(rx)) {
-    const n = m[m.length - 1]!, a = m.index + m[0].length
-    let e = t.indexOf('\n', a); if (e < 0) e = t.length
-    if (e > a && (secretKey(n) || envSecretX(n))) out.push([a, e])
+  for (const rx of PS_ENV) {
+    for (const m of t.matchAll(rx)) {
+      const n = m[m.length - 1]!, a = m.index + m[0].length
+      let e = t.indexOf('\n', a); if (e < 0) e = t.length
+      // a PowerShell bare word is a string literal: only a variable or an expression ('$null', '$x', '(Get-X)') or a count stays
+      if (e > a && (secretKey(n) || envSecretX(n)) && !countValue(n, t, a) && !/[$(]/.test(t[a] ?? '')) out.push([a, e])
+    }
   }
   return out
 }
