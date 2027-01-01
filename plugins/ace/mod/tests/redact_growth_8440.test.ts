@@ -5,7 +5,7 @@ import { test } from './t.ts'
 import { redactSafe } from '../lib/redact.ts'
 
 const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
-for (const unit of ['h["token"] = ', 'Set-Item Env:API_KEY x ', '[Environment]::SetEnvironmentVariable("API_KEY", x) ', 'h["token"]=a;b=c.map(function(d){return d+1});'])
+for (const unit of ['h["token"] = ', 'Set-Item Env:API_KEY x ', '[Environment]::SetEnvironmentVariable("API_KEY", x) ', 'h["token"]=a;b=c.map(function(d){return d+1});', 'h["password"] = 5 # ', 'h["password"] = "a" # '])
   test(`${JSON.stringify(unit)} on one line: 250 KB -> 1 MB at most 6 x`, { timeoutMs: 600_000 }, () => {
     const small = fill(unit, 250_000), big = fill(unit, 1_000_000)
     redactSafe(fill(unit, 10_000))
