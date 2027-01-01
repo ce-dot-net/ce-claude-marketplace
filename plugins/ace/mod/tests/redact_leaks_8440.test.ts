@@ -70,3 +70,13 @@ test('rule 3: a plain variable and a read stay as they are', () => {
   expect(unchanged(['Set-Item Env:LOG_LEVEL "debug"', 'Get-Item Env:API_KEY', '[Environment]::SetEnvironmentVariable("LOG_LEVEL", "debug")'])).toEqual([])
   expect(redact('echo $env:API_KEY')).toBe('echo $env:API_KEY')
 })
+test('rule 1: global options before login and a backslash line break before -p do not spare the value', () => {
+  expect(hidden([
+    [`docker --config ~/.d login -u ci -p ${V} reg.example.test`, ['docker --config ~/.d login -u ci -p ']],
+    [`podman --log-level debug login -u x -p ${V} quay.example.test`, ['podman --log-level debug login -u x -p ']],
+    [`docker -H tcp://h.test:2375 --tls login -p=${V}`, ['login -p=']],
+    [`docker login \\\n  -u ci \\\n  -p ${V} reg.example.test`, ['docker login \\\n  -u ci \\\n  -p ']],
+    [`docker login -u ci \\\n-p ${V}`, ['docker login -u ci \\\n-p ']],
+  ])).toEqual([])
+  expect(unchanged(['docker --context prod run -p 8080:80 nginx', 'docker login r.test \\\n  && docker run -p 80:80 x'])).toEqual([])
+})
