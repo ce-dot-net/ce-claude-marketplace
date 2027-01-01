@@ -7,6 +7,7 @@ import { test } from './t.ts'
 import S8 from './fixtures/search_8.ts'
 import { CWD, PRJ, PROOT, ROOT, SID, UUID4, done, host, mainTask } from './helpers.ts'
 import { PARTIAL_TRACES_FILE, switchFileFor } from '../lib/cohort.ts'
+import * as turn from '../handlers/turn.ts'
 
 const T0S = 1_800_000_000
 const SW = { [`${ROOT}/${switchFileFor(PARTIAL_TRACES_FILE, 'org_t', PRJ)}`]: JSON.stringify({ on: true, at: T0S, org: 'org_t', project: PRJ }) }
@@ -78,4 +79,11 @@ test('a stored file of an older version without a key recovers with a key derive
 test('a key that is not a uuid in a stored file is not used: a derived key', async ($, on) => {
   const { again } = await recoverWith($, on, '../../x')
   expect(UUID4.test(job(again).id)).toBe(true)
+})
+
+test('the derived key includes org and project: two projects with the same task and file name never share one', () => {
+  const k = (turn as any).recordKey
+  expect(typeof k).toBe('function')
+  const a = k('org_t', 'prj-one', 'task-1', 'task-1.json'), b = k('org_t', 'prj-two', 'task-1', 'task-1.json'), c = k('org_u', 'prj-one', 'task-1', 'task-1.json')
+  expect([UUID4.test(a), a === k('org_t', 'prj-one', 'task-1', 'task-1.json'), a !== b, a !== c, k(null, 'prj-one', 'task-1', 'task-1.json') !== a]).toEqual([true, true, true, true, true])
 })
